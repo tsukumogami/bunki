@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  skeleton:
+    runs-on: ubuntu-latest
+    env:
+      ACTIONLINT_VERSION: "1.7.12"
+      ACTIONLINT_SHA256: "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
+      LICENSE_SHA256: "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Required files are present and not empty
+        run: |
+          status=0
+          for f in LICENSE README.md CLAUDE.md .gitignore .github/dependabot.yml; do
+            if [ ! -s "$f" ]; then
+              echo "::error file=$f::$f is missing or empty"
+              status=1
+            fi
+          done
+          exit "$status"
+
+      - name: LICENSE is the unmodified Apache-2.0 text
+        run: |
+          echo "$LICENSE_SHA256  LICENSE" | sha256sum --check --strict
+
+      - name: YAML files parse
+        run: |
+          status=0
+          while IFS= read -r -d '' f; do
+            if ! yq eval 'true' "$f" > /dev/null; then
+              echo "::error file=$f::$f does not parse as YAML"
+              status=1
+            fi
+          done < <(git ls-files -z -- '*.yml' '*.yaml')
+          exit "$status"
+
+      - name: actionlint
+        run: |
+          tarball="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl -fsSLo "$RUNNER_TEMP/$tarball" \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/${tarball}"
+          echo "$ACTIONLINT_SHA256  $RUNNER_TEMP/$tarball" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint" -color
