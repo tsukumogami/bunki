@@ -13,9 +13,10 @@ Thumbs.db
 *~
 
 # Local overlay files a workspace writes into each clone (CLAUDE.local.md,
-# .local.env and the like). Narrow on purpose, so locale files still show up.
+# .local.env and the like) and local env files such as .env.local. Narrower
+# than *.local* on purpose, so locale files still show up.
 *.local.*
-.local.env
+*.local
 
 # Claude Code local state, keeping the project settings and the shirabe
 # extensions a repository commits
