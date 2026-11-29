@@ -12,6 +12,10 @@ jobs:
   skeleton:
     runs-on: ubuntu-latest
     env:
+      # ACTIONLINT_SHA256 is the linux_amd64 line of the release's
+      # actionlint_<version>_checksums.txt; update both together.
+      # LICENSE_SHA256 is the sha256 of the Apache-2.0 text GitHub adds when a
+      # repository is created with that license.
       ACTIONLINT_VERSION: "1.7.12"
       ACTIONLINT_SHA256: "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
       LICENSE_SHA256: "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
@@ -36,6 +40,10 @@ jobs:
       # yq ships on the ubuntu-latest image; the step fails loudly if it's gone.
       - name: YAML files parse
         run: |
+          if ! command -v yq > /dev/null; then
+            echo "::error::yq is not on this runner image; install a pinned yq in this step"
+            exit 1
+          fi
           git ls-files -z -- '*.yml' '*.yaml' > "$RUNNER_TEMP/yaml-files"
           status=0
           while IFS= read -r -d '' f; do
