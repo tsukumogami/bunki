@@ -1,0 +1,25 @@
+# No language is chosen yet, so there's no language template here. Add GitHub's
+# template for the language once one is chosen.
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Editors
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Local overlay files a workspace writes into each clone (CLAUDE.local.md,
+# .local.env and the like) and local env files such as .env.local. Narrower
+# than *.local* on purpose, so locale files still show up.
+*.local.*
+*.local
+
+# Claude Code local state, keeping the project settings and the shirabe
+# extensions a repository commits
+.claude/*
+!.claude/settings.json
+!.claude/shirabe-extensions/

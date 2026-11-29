@@ -1,0 +1,11 @@
+version: 2
+updates:
+  # GitHub Actions is the only ecosystem the repository has so far. Add the
+  # language's package ecosystem when one is chosen.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      all:
+        patterns: ["*"]
