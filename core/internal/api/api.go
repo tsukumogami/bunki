@@ -1,8 +1,10 @@
 // Package api serves the page and its two JSON documents on loopback. Every
 // request passes a guard first: the Host must be the printed address, an API
 // request from another site is refused, and only GET and HEAD are answered.
-// Each request is answered from a fresh read; requests in flight at the same
-// time share one task-list read, and the server keeps no data once it's done.
+// Requests in flight at the same time share one task-list read, so a request
+// that joins a read already running can get a result up to about one niwa
+// run old; a request that finds none starts a fresh one. The server keeps no
+// data once a read is done.
 package api
 
 import (
@@ -217,14 +219,32 @@ func (s *Server) sharedRead(ctx context.Context) *taskRead {
 	s.mu.Unlock()
 	ctx = context.WithoutCancel(ctx)
 	go func() {
+		defer func() {
+			// net/http recovers a panic in a handler, but not in this
+			// goroutine, where it would stop the server. Every waiter gets
+			// a failed read instead, as a problem on the task list, and
+			// the next request starts a new read.
+			if recover() != nil {
+				read.result = readFailed()
+			}
+			s.mu.Lock()
+			s.reading = nil
+			s.mu.Unlock()
+			close(read.done)
+		}()
 		read.roots = tasks.ResolveRoots(s.roots)
 		read.result = s.tasks.Sessions(ctx, read.roots)
-		s.mu.Lock()
-		s.reading = nil
-		s.mu.Unlock()
-		close(read.done)
 	}()
 	return read
+}
+
+// readFailed is the result of a read whose task source panicked. Like a niwa
+// run that fails, it's a task list with no sessions and one problem.
+func readFailed() tasks.SourceResult {
+	return tasks.SourceResult{
+		Mode:     tasks.ModeListing,
+		Problems: []tasks.Problem{{Subject: "bunki-core", Error: "reading the task list failed unexpectedly"}},
+	}
 }
 
 func take(slots chan struct{}) bool {

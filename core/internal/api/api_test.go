@@ -28,7 +28,7 @@ var page = fstest.MapFS{
 // it blocks until hold is closed, after signalling on started. It keeps the
 // roots it was last asked with, counts its calls, notes whether two were ever
 // in flight at once, and keeps the error its context had once it was
-// released.
+// released. While panics is set it panics instead of answering.
 type source struct {
 	hold      chan struct{}
 	started   chan struct{}
@@ -40,6 +40,7 @@ type source struct {
 	running int
 	overlap bool
 	ctxErr  error
+	panics  bool
 }
 
 func (s *source) Sessions(ctx context.Context, roots tasks.Roots) tasks.SourceResult {
@@ -62,7 +63,11 @@ func (s *source) Sessions(ctx context.Context, roots tasks.Roots) tasks.SourceRe
 	}
 	s.mu.Lock()
 	s.ctxErr = ctx.Err()
+	panics := s.panics
 	s.mu.Unlock()
+	if panics {
+		panic("the source failed")
+	}
 	id := s.sessionID
 	if id == "" {
 		id = "s1"
@@ -301,6 +306,40 @@ func TestFinishedReadIsNotReused(t *testing.T) {
 	checkTaskList(t, <-first)
 	checkTaskList(t, <-second)
 
+	third := serve(context.Background(), h, "/api/tasks")
+	<-src.started
+	checkTaskList(t, <-third)
+	if calls, overlap, _ := src.stats(); calls != 2 || overlap {
+		t.Fatalf("source ran %d times (two at once: %v), want twice, one after the other", calls, overlap)
+	}
+}
+
+// A task source that panics doesn't stop the server or leave anyone waiting:
+// every request on that read gets a task list naming the failure, and the
+// next request starts a new read.
+func TestPanickingSourceFailsTheReadForEveryWaiter(t *testing.T) {
+	src, h, joined := heldServer()
+	src.panics = true
+	first := serve(context.Background(), h, "/api/tasks")
+	<-src.started
+	second := serve(context.Background(), h, "/api/tasks")
+	<-joined
+	close(src.hold)
+
+	for _, done := range []chan *httptest.ResponseRecorder{first, second} {
+		rec := <-done
+		var doc pagedata.TaskList
+		if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
+			t.Fatal(err)
+		}
+		if rec.Code != 200 || len(doc.Tasks) != 0 || len(doc.Problems) != 1 || doc.Problems[0].Subject != "bunki-core" {
+			t.Fatalf("got %d, %+v, want 200 and the failed read as a problem", rec.Code, doc)
+		}
+	}
+
+	src.mu.Lock()
+	src.panics = false
+	src.mu.Unlock()
 	third := serve(context.Background(), h, "/api/tasks")
 	<-src.started
 	checkTaskList(t, <-third)

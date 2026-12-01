@@ -57,6 +57,10 @@ func (Source) Sessions(ctx context.Context, roots tasks.Roots) tasks.SourceResul
 		return out
 	}
 	for _, root := range roots.Usable {
+		// The api server reads the task list under a context that's never
+		// cancelled, so a client going away doesn't end this loop; what
+		// bounds it there is the record size cap. The check stays for a
+		// caller that passes a cancellable context.
 		if ctx.Err() != nil {
 			out.Problems = append(out.Problems, tasks.Problem{Subject: "bunki-core", Error: "the request ended before every root was read"})
 			return out

@@ -205,7 +205,10 @@ The later event stream is a flushing handler per connection
 (`http.ResponseController`). Remote access uses `crypto/tls` with `ClientAuth` and
 `VerifyConnection` for the per-connection check, plus server read, write and idle
 timeouts. A held hook request is a handler blocked on a channel with a deadline,
-cancelled through the request context when the client goes away. `niwa` runs
+cancelled through the request context when the client goes away. The task-list
+read is shared by the requests in flight and runs on when the request that
+started it goes away, so the others still get its result: `niwa` is bounded by
+its timeout, and the session-record fallback by its file-size caps. `niwa` runs
 through `exec.CommandContext` in its own process group, the shape niwa's own
 session supervisor uses. `//go:embed` carries the built interface. Later file
 watching uses `fsnotify`.
