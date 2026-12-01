@@ -38,10 +38,9 @@ API, the `niwa` runner, the shaping function, the read-only file reader and the
 harness record on one input.
 
 The read-only guard lands complete in step 1, all four layers, so every later
-package is written under the bans from its first commit. The design scheduled the
-sentinel-home run last because it needs both endpoints; the skeleton already serves
-both, so the run moves up and the whole guard sits in one step's acceptance
-criteria. Later steps thicken one behaviour each: the task list in every `niwa`
+package is written under the bans from its first commit. The skeleton already
+serves both endpoints, so the sentinel-home run lands with the other three layers
+and the whole guard sits in one step's acceptance criteria. Later steps thicken one behaviour each: the task list in every `niwa`
 case, full conversation turns, refresh without losing the reader's place, and a
 tagged release.
 
@@ -61,18 +60,20 @@ tagged release.
 - [ ] With a fake `niwa` that prints a `niwa.session.list/v1` document holding one Claude session, `GET /api/tasks` returns a `bunki.task-list/v1` document with `mode` `listing` and one task named by that session's name.
 - [ ] `GET /api/tasks/<that task's id>/conversation` returns a `bunki.conversation/v1` document with status `ok` whose first item is a `prompt` with `request: true` holding the fixture record's first person prompt; an id not in the current list gets 404.
 - [ ] In a browser, the page shows the task in the left-hand region; selecting it shows the task's name in the conversation header and its request below, rendered as text.
-- [ ] Lint guard: golangci-lint (`forbidigo` and `depguard`) fails on a fixture package that calls `os.Create`, `os.WriteFile`, `os.OpenFile` with `O_WRONLY`, `O_RDWR`, `O_CREATE` or `O_APPEND`, `os.Remove`, `os.Rename`, `os.Mkdir`, `os.StartProcess` and `exec.Command("sh")`, reporting each of those calls, and passes on every non-test package under `core/cmd` and `core/internal`.
+- [ ] Lint guard: golangci-lint (`forbidigo` and `depguard`) fails on a fixture package that calls `os.Create`, `os.WriteFile`, `os.OpenFile` with `O_WRONLY`, `O_RDWR`, `O_CREATE` or `O_APPEND`, `os.Remove`, `os.Rename`, `os.Mkdir`, `os.Chmod`, `os.Link`, `os.Symlink`, `os.Truncate`, `os.Setenv`, `os.StartProcess`, `syscall.Exec` and `exec.Command("sh")`, reporting each of those calls, and passes on every non-test package under `core/cmd` and `core/internal`.
+- [ ] Network guard: the same lint rules ban outbound network clients in every package (`net.Dial`, a `net.Dialer` and its `DialContext`, `http.Get`, `http.Post`, an `http.Client`, `Client.Do` and `http.DefaultClient`); the fixture plants each and the lint run reports each, while the `niwa` runner's `os/exec` stays allowed by package name.
 - [ ] AST guard: `readonlycheck --self-test` plants a write call, an `os.OpenFile` with write flags, a non-literal program name in the `niwa` runner, an `os/exec` import outside the runner, a `//nolint` and an `import "C"`, and exits 0 only when it reports every planted violation; `readonlycheck` on the real tree exits 0.
 - [ ] Dependency guard: the allowlist check fails on a planted module outside the list and on a `core/tools` package in the `bunki-core` binary's `go list -deps` output, and passes on the real binary.
 - [ ] Sentinel-home guard: the built binary runs with `HOME` and `CLAUDE_CONFIG_DIR` pointing at fixture directories and serves one task-list read and three conversation reads; a listing of path, size, modification time and content hash of every file under those directories and the fixture workspace roots is identical before and after. A deliberately writing test build run through the same check makes it fail, naming the file it wrote.
 - [ ] With a fake `niwa` that logs its calls and the core's process launches recorded, the only program the core starts is that `niwa`, with arguments `sessions --json` and an environment holding only `PATH`, `HOME`, `LANG`, `LC_*`, `XDG_CONFIG_HOME`, `XDG_STATE_HOME` and `XDG_DATA_HOME`.
 - [ ] On a pull request the `skeleton` job runs unchanged beside two new jobs: `ui` (install from the lockfile with scripts disabled, type check, lint, unit tests, build) and `core` (format, vet, lint with the read-only rules, `readonlycheck` and its self-test, the allowlist and its planted failures, govulncheck, `go test -race` on Ubuntu and macOS, the end-to-end test and the sentinel-home run against a binary embedding the `ui` job's page). Each guard's failing-on-purpose run is a step whose failure fails the job.
+- [ ] bunki's `CLAUDE.md` lists the build and test commands, and they are the same commands the `ui` and `core` jobs run.
 
 **Check**: In the pull request's CI, the `core` job's end-to-end step starts the built binary with the fake `niwa` and the fixture home, fetches `/`, `/api/tasks` and the task's conversation, and prints the task name and the request text it found; the sentinel-home step reports no change for the real binary and names the written file for the writing build; the lint fixture, `readonlycheck --self-test` and allowlist self-test steps each print every planted violation as caught. A person with the fake `niwa` first on `PATH` can run `bunki-core --port 7471`, open `http://127.0.0.1:7471/`, select the task and read its request.
 
 **Dependencies**: None
 
-**Files**: `go.mod`, `core/cmd/bunki-core/`, `core/internal/api/`, `core/internal/fsread/`, `core/internal/niwarun/`, `core/internal/tasks/`, `core/internal/transcript/`, `core/internal/pagedata/`, `core/tools/readonlycheck/`, `.golangci.yml`, `ui/`, `testdata/`, `.github/workflows/`
+**Files**: `go.mod`, `core/cmd/bunki-core/`, `core/internal/api/`, `core/internal/fsread/`, `core/internal/niwarun/`, `core/internal/tasks/`, `core/internal/tasks/listing/`, `core/internal/transcript/`, `core/internal/pagedata/`, `core/internal/lintfixture/`, `core/tools/readonlycheck/`, `core/tools/lintfixture/`, `core/tools/sentinel/`, `core/tools/fixture/`, `core/tools/fakeniwa/`, `.golangci.yml`, `ui/`, `testdata/`, `.github/workflows/`, `.github/dependabot.yml`, `CLAUDE.md`, `README.md`
 
 ### Step 2: the task list shows the right tasks in every niwa case, with or without niwa's listing
 
@@ -87,7 +88,7 @@ tagged release.
 - [ ] With a fake `niwa` that has no session listing (as v0.45.0) and roots named, the list region says "Reading niwa's session records directly." and shows the same entries the listing produced for the same roots; with no roots named, it names the `--workspace-root` option and shows no entries.
 - [ ] With `niwa` absent from `PATH`, the list region names the `niwa` command and the error; with a fake `niwa` that prints a refusal and exits 1, it shows the refusal's message; with one of two workspaces unreadable, the other's sessions still show beside a message naming the unreadable root; with both unreadable, it names both.
 - [ ] With a fake `niwa` that returns no sessions, the list region says "No tasks yet."
-- [ ] A session whose id holds `..` or `/`, or whose instance path is relative, shows as a problem entry rather than a task, and `niwa` output over 32 MB shows as a failed listing.
+- [ ] Session ids and dispatch ids must be plain tokens (only letters, digits, `.`, `_` and `-`, and never `..`), and instance paths and workspace roots must be absolute. A table test feeds the shaping function, from both the listing and the record files, ids holding `..`, `/`, `\`, a space, `;`, `$`, a newline, a NUL, a non-ASCII letter and the empty string, and instance paths that are relative, `.`-led or empty; each comes back as a problem entry naming the session and the rule, never a task, and a valid session beside them still shows. `niwa` output over 32 MB shows as a failed listing.
 - [ ] The task-list response for every fixture validates against the committed `schema/bunki.task-list.v1.json`, a response missing a required field fails validation, and the `core` job fails when the schema regenerated from the core's response types differs from the committed file.
 - [ ] On the CI runner, a task-list request over 100 session records answers in under 1 second, median of 5.
 
@@ -95,11 +96,11 @@ tagged release.
 
 **Dependencies**: Step 1
 
-**Files**: `core/internal/tasks/`, `core/internal/tasks/listing/`, `core/internal/tasks/records/`, `core/internal/pagedata/`, `core/tools/schemagen/`, `schema/bunki.task-list.v1.json`, `testdata/niwa/`, `ui/src/`
+**Files**: `core/internal/tasks/`, `core/internal/tasks/listing/`, `core/internal/tasks/records/`, `core/internal/pagedata/`, `core/tools/schemagen/`, `core/tools/fakeniwa/`, `schema/bunki.task-list.v1.json`, `testdata/niwa/`, `ui/src/`, `.github/workflows/ci.yml`, `CLAUDE.md` (when a CI command changes)
 
 ### Step 3: the conversation shows every prompt, one line per tool burst and each turn's closing message
 
-The conversation view shows every prompt, one line per burst of tool calls and each turn's closing message, ignores harness bookkeeping, shows the empty and other-agent messages, and reads a 20 MB record within 2 seconds.
+The conversation view shows every prompt, one line per burst of tool calls and each turn's closing message, ignores harness bookkeeping, shows the empty and other-agent messages, and reads a 20 MB record within 2 seconds. It refuses, each with its own test and an unreadable status rather than content, a record path that resolves outside `<harness home>/projects/` (through a symlinked directory or `..`), a record that is itself a symlink, and a record that is a FIFO or other non-regular file, and the FIFO case returns without blocking.
 
 ### Step 4: the page refreshes on its own and on request without losing the reader's place
 
