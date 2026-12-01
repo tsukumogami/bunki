@@ -592,7 +592,7 @@ sends the request to `records.Source`, which returns `Mode: "records"`; with no
 roots it returns one problem naming `--workspace-root`.
 
 `Shape` first validates every session: ids must be plain tokens (letters, digits,
-dot, underscore, hyphen, no `..`), instance paths must be absolute, and names must
+`.`, `_` and `-`, no `..`), instance paths must be absolute, and names must
 use the characters niwa allows; a session failing a rule becomes a problem entry,
 not a task. It then drops sessions outside the named roots (comparing
 `filepath.Clean`ed, symlink-resolved paths), reports each named root that has no
