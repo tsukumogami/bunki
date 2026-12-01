@@ -89,6 +89,11 @@ func readRoot(root string) ([]tasks.Session, error) {
 	}
 	var out []tasks.Session
 	for _, name := range names {
+		// A record that can't be read, is too large or doesn't parse is
+		// skipped without a problem entry: niwa writes records while a
+		// session runs, so a half-written file is expected and says nothing
+		// about the workspace. A session with a bad field still parses and
+		// reaches tasks.Shape, which reports it.
 		data, err := fsread.ReadSmall(filepath.Join(dir, name), MaxRecord)
 		if err != nil {
 			continue

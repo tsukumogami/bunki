@@ -188,24 +188,50 @@ func TestShapeTurnsInvalidSessionsIntoProblems(t *testing.T) {
 	}
 	ws := sess("valid-root")
 	ws.WorkspaceRoot = "ws"
-	sessions = append(sessions, ws, sess("the-good-one"))
+	name := sess("valid-name")
+	name.SessionName = "bad\nname"
+	inst := sess("valid-instance")
+	inst.InstanceName = "bad\x00instance"
+	agent := sess("valid-agent")
+	agent.Agent = "a b"
+	sessions = append(sessions, ws, name, inst, agent, sess("the-good-one"))
 
-	tasks, list := Shape(SourceResult{Sessions: sessions}, Roots{})
+	source := Problem{Subject: "niwa", Error: "boom"}
+	tasks, list := Shape(SourceResult{Sessions: sessions, Problems: []Problem{source}}, Roots{})
 	if got := strings.Join(ids(tasks), ","); got != "the-good-one" {
 		t.Fatalf("tasks = %s, want only the valid session", got)
 	}
-	if want := len(sessions) - 1; len(list.Problems) != want {
+	if want := len(sessions); len(list.Problems) != want {
 		t.Fatalf("got %d problems, want %d: %+v", len(list.Problems), want, list.Problems)
 	}
-	for _, p := range list.Problems {
+	if list.Problems[0] != source {
+		t.Fatalf("source problems should come first: %+v", list.Problems)
+	}
+	rules := map[string]bool{
+		ruleSessionID: true, ruleDispatchID: true, ruleInstancePath: true, ruleWorkspaceRoot: true,
+		ruleSessionName: true, ruleInstanceName: true, ruleAgent: true,
+	}
+	byRule := map[string][]string{}
+	for _, p := range list.Problems[1:] {
 		if !strings.HasPrefix(p.Subject, "session ") && p.Subject != "a session with no id" {
 			t.Errorf("problem %+v doesn't name the session", p)
 		}
 		if strings.ContainsAny(p.Subject, "\n\x00") || !isASCII(p.Subject) {
 			t.Errorf("problem subject %q repeats a raw invalid id", p.Subject)
 		}
-		if !strings.HasPrefix(p.Error, "the ") || !strings.Contains(p.Error, "isn't") {
-			t.Errorf("problem %+v doesn't state the rule", p)
+		if !rules[p.Error] {
+			t.Errorf("problem %+v doesn't state one of the rules", p)
+		}
+		byRule[p.Error] = append(byRule[p.Error], p.Subject)
+	}
+	for rule, subject := range map[string]string{
+		ruleWorkspaceRoot: "session valid-root",
+		ruleSessionName:   "session valid-name",
+		ruleInstanceName:  "session valid-instance",
+		ruleAgent:         "session valid-agent",
+	} {
+		if got := strings.Join(byRule[rule], ","); got != subject {
+			t.Errorf("rule %q named %q, want %q", rule, got, subject)
 		}
 	}
 }
