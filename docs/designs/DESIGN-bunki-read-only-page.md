@@ -193,13 +193,14 @@ discipline into Go, in four layers that each fail CI on their own:
 
 - golangci-lint's `forbidigo`, with type information, bans every write, create,
   remove, rename, link, chmod and truncate call and every environment change, plus
-  `os.Open*` outside the file-reading package and `exec.Command*` outside the
-  `niwa` runner; `depguard` bans `os/exec`, `syscall`, `unsafe`, `plugin` and
+  `os.Open*` outside the file-reading package and `exec.Command*`,
+  `os.StartProcess`, `syscall.Exec` and `syscall.ForkExec` outside the `niwa`
+  runner; `depguard` bans `os/exec`, `syscall`, `unsafe`, `plugin` and
   `golang.org/x/sys` outside those two packages.
 - An AST test, in the style of tsuku's lint tests, requires every `os.OpenFile`
   flag to be built from read-only constants, the runner's program name to be the
   literal `"niwa"`, and no `//nolint`, `//go:linkname`, `import "C"` or assembly
-  anywhere.
+  in any package the binary is built from.
 - A `go list -deps` module allowlist, with a `--self-test` that plants each
   violation and expects the check to catch it, as koto's script does.
 - A run of the built binary against a sentinel home directory that fails if
@@ -288,8 +289,9 @@ while the other workspaces' tasks still come through.
 
 Classifying by output avoids knowing how old niwa builds reject an unknown command
 and works for development builds, where a version number would mislead. Probing on
-every request costs one short process launch every 5 seconds and notices a niwa
-upgrade without a restart. Keeping the shaping outside both sources is what makes
+every request costs one or two short process launches per 5-second poll (the
+conversation request looks the task up again) and notices a niwa upgrade without
+a restart. Keeping the shaping outside both sources is what makes
 "the same entries for the same roots" a property of shared code, and keeps the
 fallback down to reading files and mapping fields.
 
@@ -354,8 +356,11 @@ and joins the burst. A text event closes any open burst into a burst item and
 becomes the pending text. A prompt, or the end of the record, closes the turn: an
 open burst becomes an item, then the pending text becomes the closing message, or
 the turn gets a "no closing message yet" item. Events before the first prompt form
-a turn with no prompt. Each item carries the time of the line it came from and that
-line's `uuid` as a stable id.
+a turn with no prompt. Prompts and closing messages carry the time of the line
+they came from. Every item has a stable id: a prompt's or closing message's line
+`uuid`, a burst's first tool line `uuid`, and for a "no closing message yet" item
+the id of its turn's prompt (or `start` for the turn before the first prompt)
+with `:no-closing` appended.
 
 A whitelist is the only safe shape for a format that changes underneath the
 reader. The person marker was the one clean test for a prompt in real records (8
@@ -424,9 +429,13 @@ to loopback alone doesn't.
 - **Server-sent events now**: rejected because it needs a change source, file
   watching or the hook endpoint, that this slice doesn't build; that's the live
   updates feature.
-- **A per-start token in the URL**: rejected for now because it makes the printed
-  address awkward and protects mainly against other local programs, which remote
-  access will have to handle with a properly designed connection check anyway.
+- **A per-start token in the URL, exchanged for a cookie**: deferred, not
+  dismissed. It would stop other local users and programs from reading
+  conversations over the loopback port, which the guard here doesn't. It changes
+  the printed address and makes a request without the token fail, both of which
+  the requirements fix for this slice, and it's the first piece of the connection
+  check remote access has to design anyway. Until then the core says on start that
+  any local user can read the page (see Security Considerations).
 - **Hand-written TypeScript types**: rejected because they drift from the core
   without anything noticing.
 
@@ -446,8 +455,9 @@ Key assumptions:
 #### Chosen: Vite-built app in `ui/`, embedded in the core, with named empty slots
 
 `core/` holds the core, `ui/` the interface, `schema/` the committed JSON Schemas
-and `testdata/` the shared fixtures. The core's build embeds `ui/dist/`, so one
-binary carries the page and nothing is served from disk at run time.
+and `testdata/` the shared fixtures. The Go module's root is the repository root,
+so a one-file Go package in `ui/` can embed `ui/dist/`; one binary carries the page
+and nothing is served from disk at run time.
 
 The interface is React with TypeScript, built by Vite and tested with Vitest and
 Testing Library. It has no router and no state library: two fetch loops and React
@@ -533,28 +543,45 @@ flags.
 
 ```
 repository
-├── core/                      Go module (go.mod at core/)
+├── go.mod                     one Go module, rooted here
+├── core/
 │   ├── cmd/bunki-core/        main: flags, bind, print address, wire, serve
-│   ├── internal/api/          routes, Host/Origin guard, JSON responses, embedded page
-│   ├── internal/tasks/        TaskSource interface, shaping (key, name, order)
+│   ├── internal/api/          Server: guard, headers, limits, routes, handlers
+│   ├── internal/tasks/        TaskSource interface, ResolveRoots, Shape
 │   │   ├── listing/           niwa listing reader (runs niwa through niwarun)
 │   │   └── records/           fallback: reads <root>/.niwa/sessions/*.json; deleted later
 │   ├── internal/transcript/   ConversationSource: path rule, classifier, turn assembler
-│   ├── internal/niwarun/      the only package that imports os/exec; runs "niwa"
-│   ├── internal/fsread/       the only package that opens files; read-only, capped
+│   ├── internal/niwarun/      the only package that may start a process; runs "niwa"
+│   ├── internal/fsread/       the only package that touches the file system; read-only
 │   ├── internal/pagedata/     response types for both documents (schema source)
 │   ├── tools/schemagen/       writes schema/*.json from pagedata types
 │   └── tools/readonlycheck/   AST test and dependency allowlist with --self-test
 ├── ui/                        React + TypeScript, Vite, Vitest
+│   └── embed.go               package ui: //go:embed dist
 ├── schema/                    bunki.task-list.v1.json, bunki.conversation.v1.json
 ├── testdata/                  fake niwa, workspace roots, harness home, large record
 └── .golangci.yml              forbidigo and depguard rules
 ```
 
 `cmd/bunki-core` depends on `api`, which depends on the two interfaces, never on
-their implementations; `main` chooses the implementations. `tasks/listing` and
-`tasks/records` depend on `niwarun` and `fsread` respectively; `transcript`
-depends on `fsread`. Nothing else imports `os/exec` or opens files.
+their implementations; `main` chooses the implementations. `tasks/listing` depends
+on `niwarun`; `tasks`, `tasks/records` and `transcript` depend on `fsread`. Nothing
+else starts a process or touches the file system.
+
+The read-only bans cover every non-test Go file under `core/cmd` and
+`core/internal`, with no exceptions inside them. `core/tools` and `_test.go`
+files sit outside the bans, because the schema generator writes `schema/` and
+tests build fixture directories; `readonlycheck` fails if the `bunki-core`
+binary's dependency list (`go list -deps`) includes any `core/tools` package.
+
+`api.Server` owns the request path: it runs the guard and the headers, holds the
+concurrency limits, and its handlers call `TaskSource`, `ResolveRoots` and `Shape`
+for the list, look the task up by id for a conversation (404 when it's gone), and
+call `ConversationSource`.
+
+`fsread` offers `Lines(path, caps)` for records, `ReadSmall(path, max)` for
+session record files, `List(dir, pattern)` for the fallback's directory, and
+`Stat` and `Resolve` (symlink resolution) for roots and the record path check.
 
 ### Key Interfaces
 
@@ -575,7 +602,16 @@ type SourceResult struct {
 type TaskSource interface {
     Sessions(ctx context.Context, roots []string) SourceResult
 }
-func Shape(r SourceResult, roots []string) pagedata.TaskList
+// Task is one list entry plus the session it currently points at.
+type Task struct {
+    Entry   pagedata.TaskEntry // id, name, created, agent, workspace_root
+    Session Session            // the most recently created session for the key
+}
+// ResolveRoots checks each named root through fsread (exists, has .niwa/,
+// symlinks resolved) and returns the usable ones plus a problem per bad one.
+func ResolveRoots(named []string) (roots []string, problems []Problem)
+// Shape is pure: no file system, no processes.
+func Shape(r SourceResult, roots []string) ([]Task, pagedata.TaskList)
 
 // internal/transcript
 type ConversationSource interface {
@@ -594,19 +630,21 @@ roots it returns one problem naming `--workspace-root`.
 `Shape` first validates every session: ids must be plain tokens (letters, digits,
 `.`, `_` and `-`, no `..`), instance paths must be absolute, and names must
 use the characters niwa allows; a session failing a rule becomes a problem entry,
-not a task. It then drops sessions outside the named roots (comparing
-`filepath.Clean`ed, symlink-resolved paths), reports each named root that has no
-`.niwa/` directory as unreadable, keys sessions by dispatch id or else session id,
-keeps the latest created per key, names each task, and sorts. The task id the page
+not a task. When roots were named, it drops sessions whose workspace root isn't
+one of the roots `ResolveRoots` returned (compared after `filepath.Clean`); with
+no roots named in listing mode, every registered workspace's tasks are shown. It
+then keys sessions by dispatch id or else session id, keeps the latest created
+per key, names each task, and sorts. The task id the page
 sees is the key; it's only ever a lookup into the current list, never part of a
 path.
 
 `transcript.Source` finds the task's current session, derives the record path from
 `$CLAUDE_CONFIG_DIR` or `~/.claude`, the instance path and the validated session
-id, and checks the cleaned path stays under `<harness home>/projects/`. It reads
-the file through `fsread.Lines`, which opens it `O_RDONLY|O_NOFOLLOW`, refuses
-anything that isn't a regular file, stops at 256 MB, skips lines over 16 MB, and
-yields complete lines only. Any agent other than `claude` returns the other-agent
+id, resolves symlinks in it, and checks the resolved path stays under the resolved
+`<harness home>/projects/`. It reads the file through `fsread.Lines`, which opens
+it `O_RDONLY|O_NOFOLLOW|O_NONBLOCK` (so a planted FIFO can't block the open),
+checks with `fstat` that it's a regular file before reading, stops at 256 MB,
+skips lines over 16 MB, and yields complete lines only. Any agent other than `claude` returns the other-agent
 status without opening anything. `niwarun` caps `niwa`'s stdout at 32 MB and
 passes it a minimal environment.
 
@@ -636,21 +674,25 @@ returns the task list; `GET /api/tasks/{id}/conversation` returns a conversation
 method gets 405. The guard runs before routing: besides the Host and Origin
 checks, it answers 403 to an `/api/` request whose `Sec-Fetch-Site` is
 `cross-site`, since a cross-site request made without CORS carries no Origin.
-Responses carry a `default-src 'self'` Content-Security-Policy that forbids
-framing, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and
-`Cache-Control: no-store` on the API documents. The server sets read-header,
-read, write and idle timeouts, and at most two conversation reads and one `niwa`
-run happen at a time.
+Responses carry a Content-Security-Policy of `default-src 'self'; frame-ancestors
+'none'; base-uri 'none'; form-action 'none'`, `X-Content-Type-Options: nosniff`,
+`Referrer-Policy: no-referrer`, and `Cache-Control: no-store` on the API
+documents. The core sets no cookies and stores no credentials. The server sets
+read-header, read, write and idle timeouts. At most two conversation requests and
+one `niwa` run are in flight at a time; a request that finds its slot taken gets
+503 at once rather than queueing, and the page treats it like any failed refresh.
 
 ### Data Flow
 
 1. The page loads and requests `/api/tasks`. The guard checks Host and Origin.
-2. `api` calls `TaskSource.Sessions`, which runs `niwa sessions --json` through
-   `niwarun` or, when that isn't a listing, reads record files through `fsread`.
+2. `api.Server` calls `ResolveRoots` and `TaskSource.Sessions`, which runs
+   `niwa sessions --json` through `niwarun` or, when that isn't a listing, reads
+   record files through `fsread`.
 3. `Shape` turns the result into a `bunki.task-list/v1` document; `api` writes it.
-4. When the developer selects a task, the page requests its conversation. `api`
-   runs the task list again to find the task's current session (a resumed task's
-   id may have changed), then calls `ConversationSource.Conversation`.
+4. When the developer selects a task, the page requests its conversation.
+   `api.Server` runs steps 2 and 3 again and looks the id up in the fresh list,
+   since a resumed task's session id may have changed; an id that's gone gets
+   404. It then calls `ConversationSource.Conversation` with the `Task`.
 5. `transcript` reads the one record, classifies lines, assembles items and
    returns a `bunki.conversation/v1` document.
 6. Every 5 seconds, and on the refresh control, the page repeats steps 1 to 5 for
@@ -662,6 +704,32 @@ image block in a prompt as an "[image]" placeholder.
 
 ## Implementation Approach
 
+### Read-only guard acceptance
+
+The read-only guarantee is the claim this design leans on most, and a guard whose
+configuration exists but has never been seen to fail doesn't count. The guard is
+accepted only when CI shows each of these failing on purpose and passing on the
+real code:
+
+- **Lint.** golangci-lint's `forbidigo` and `depguard` rules fail on a fixture
+  package that calls `os.Create`, `os.WriteFile`, `os.OpenFile` with `O_WRONLY`,
+  `O_RDWR`, `O_CREATE` or `O_APPEND`, `os.Remove`, `os.Rename`, `os.Mkdir`,
+  `os.StartProcess` and `exec.Command("sh")`, and pass on the real packages.
+- **AST test.** `readonlycheck --self-test` plants a write call, an `os.OpenFile`
+  with write flags, a non-literal program name in `niwarun`, an `os/exec` import
+  outside `niwarun`, a `//nolint` and an `import "C"`, and passes only when every
+  planted violation is reported.
+- **Dependency allowlist.** It fails on a planted module outside the list, and on
+  a `core/tools` package in the binary's dependencies.
+- **Sentinel-home run.** The built binary runs with `HOME` and
+  `CLAUDE_CONFIG_DIR` pointing at fixture directories, both endpoints are
+  exercised, and the run fails when any file in those directories or the fixture
+  workspace roots was created, changed or removed. A deliberately writing test
+  build proves the check catches a write.
+
+The first three land in Phase 1; the sentinel-home run lands in Phase 5, once
+both endpoints exist.
+
 ### Phase 1: Core skeleton and read-only guard
 
 The Go module, `main`, the guarded server with an embedded placeholder page, and
@@ -669,54 +737,39 @@ the read-only enforcement go in first, so every later package is written under t
 lint bans from its first commit.
 
 Deliverables:
-- `core/go.mod`, `core/cmd/bunki-core`, `core/internal/api` (guard, routes, port
-  handling), `core/internal/fsread`, `core/internal/niwarun`
+- `go.mod`, `core/cmd/bunki-core`, `core/internal/api` (`Server`, guard, headers,
+  limits, port handling), `core/internal/fsread`, `core/internal/niwarun`
 - `.golangci.yml` with `forbidigo` and `depguard`; `core/tools/readonlycheck`
   with its self-test
 - CI job `core`: gofmt, vet, golangci-lint, readonlycheck, govulncheck,
   `go test -race` on Ubuntu and macOS
-
-Acceptance for the read-only guard. A guard whose configuration exists but has
-never been seen to fail doesn't count, so this phase is done only when CI shows
-each of these:
-
-- golangci-lint's `forbidigo` and `depguard` rules fail on a fixture package that
-  calls `os.Create`, `os.WriteFile`, `os.OpenFile` with `O_WRONLY`, `O_RDWR`,
-  `O_CREATE` or `O_APPEND`, `os.Remove`, `os.Rename`, `os.Mkdir` and
-  `exec.Command("sh")`, and pass on the real packages.
-- The AST test fails on purpose: `readonlycheck --self-test` plants a write call,
-  an `os.OpenFile` with write flags, a non-literal program name in `niwarun`, an
-  `os/exec` import outside `niwarun`, a `//nolint` and an `import "C"`, and
-  passes only when every planted violation is reported.
-- The dependency allowlist fails on a planted module outside the list.
-- The sentinel-home run (Phase 5) starts the built binary with `HOME` and
-  `CLAUDE_CONFIG_DIR` pointing at fixture directories, exercises both endpoints,
-  and fails when any file in them, or in the fixture workspace roots, was created,
-  changed or removed; a deliberately writing test build proves the check catches a
-  write.
+- The lint, AST-test and allowlist checks from the guard acceptance above
 
 ### Phase 2: Task list
 
-The listing reader, the fallback, the shaping function and the task-list
-document, tested against the fake `niwa` and fixture roots.
+The listing reader, the fallback, root resolution, the shaping function and the
+task-list document, wired to `GET /api/tasks` and tested against the fake `niwa`
+and fixture roots. Phases 2 and 3 don't depend on each other.
 
 Deliverables:
-- `core/internal/tasks`, `tasks/listing`, `tasks/records`
+- `core/internal/tasks`, `tasks/listing`, `tasks/records`; the `/api/tasks`
+  handler
 - `core/internal/pagedata` task-list types, `core/tools/schemagen`,
-  `schema/bunki.task-list.v1.json`
+  `schema/bunki.task-list.v1.json`, and the schema regenerate-and-compare step in
+  the `core` job
 - `testdata/niwa/` fake `niwa` scripts (listing, v0.45.0 rejection, refusal) and
-  fixture workspace roots
+  fixture workspace roots; the 100-session benchmark
 
 ### Phase 3: Conversation reader
 
-The path rule, classifier and turn assembler, tested against committed sample
-lines for every line shape the requirements name and a generated 20 MB record.
+The path rule, classifier and turn assembler, wired to
+`GET /api/tasks/{id}/conversation` and tested against committed sample lines for
+every line shape the requirements name and a generated 20 MB record.
 
 Deliverables:
-- `core/internal/transcript`
+- `core/internal/transcript`; the conversation handler
 - `pagedata` conversation types and `schema/bunki.conversation.v1.json`
-- `testdata/harness/` sample record lines; a benchmark test for the 100-session
-  list and the 20 MB record
+- `testdata/harness/` sample record lines; the 20 MB benchmark
 
 ### Phase 4: The page
 
@@ -731,48 +784,58 @@ Deliverables:
 
 ### Phase 5: Sentinel check and release
 
-A CI step that runs the built binary against fixtures with a sentinel home
-directory and fails on any new file, and a release configuration copied from
-niwa's for Linux and macOS on amd64 and arm64.
+The sentinel-home run from the guard acceptance, and a release configuration
+copied from niwa's for Linux and macOS on amd64 and arm64.
 
 Deliverables:
-- sentinel-home step in the `core` job
-- `.goreleaser.yaml` and a tag-triggered release workflow
+- sentinel-home step in the `core` job, with its deliberately writing test build
+- `.goreleaser.yaml` and a tag-triggered release workflow that publishes
+  checksums and a build provenance attestation
 
 ## Security Considerations
 
 The core reads private conversations and serves them over HTTP, so the main risks
 are who can read that port, what a crafted input file can make the core open, and
 how much work a request can cause. It writes nothing and runs one program, and
-the build checks both (Decision 1 and Phase 1's acceptance).
+the build checks both (Decision 1 and the read-only guard acceptance).
 
 **Inputs it doesn't control.** The core parses `niwa`'s output, niwa's session
 record files and harness records, any of which another process of the same user
 can write. None of them is executed. Every session id, instance path and name is
 validated in the shared shaping step before either source's data is used, and a
 session that fails becomes a problem entry instead of a task. The record path is
-built from the converted instance path and the validated id, and the cleaned
-result must stay under `<harness home>/projects/` before it's opened. `fsread`
-opens files read-only without following a final symlink, refuses anything that
-isn't a regular file, and caps sizes: 256 MB per record, 16 MB per line (longer
-lines are skipped), and 32 MB of `niwa` output, past which the listing counts as
-failed. Concurrent conversation reads and `niwa` runs are limited, so several tabs
-polling at once can't exhaust memory. A task id from the URL is a lookup key into
-the current list and never becomes part of a path.
+built from the converted instance path and the validated id; symlinks in it are
+resolved and the result must stay under the resolved `<harness home>/projects/`
+before it's opened. `fsread` opens files read-only and non-blocking without
+following a final symlink, so a FIFO planted at the record path can't stall the
+open, and checks the opened file is a regular file before reading. It caps sizes:
+256 MB per record, 16 MB per line (longer lines are skipped), and 32 MB of `niwa`
+output, past which the listing counts as failed. A conversation's text is a subset
+of its record, so a response is never larger than the 256 MB cap, and with at most
+two conversation requests and one `niwa` run in flight (further requests get 503
+at once instead of queueing) several tabs polling can't stack up work or memory.
+A task id from the URL is a lookup key into the current list and never becomes
+part of a path.
 
 **Programs it runs.** Only `niwa`, found through `PATH` (Go's `os/exec` already
 refuses a result in the current directory), with a fixed argument list, a 10-second
-timeout, its own process group and a minimal environment: `PATH`, `HOME`, locale
-and niwa's own variables. The program name is a literal and can't come from a
-flag, variable or request. Its output is untrusted data.
+timeout, its own process group and a fixed environment: `PATH`, `HOME`, `LANG`,
+the `LC_*` variables, `XDG_CONFIG_HOME`, `XDG_STATE_HOME` and `XDG_DATA_HOME`, and
+nothing else. The program name is a literal and can't come from a flag, variable
+or request. Its output is untrusted data, and any of it that reaches the terminal
+or a log is quoted with `%q`.
 
 **Who can reach it.** The core binds `127.0.0.1` only. The guard answers 403 to
 any request whose Host isn't exactly the printed address, which closes DNS
-rebinding, and to any `/api/` request with another Origin or a `Sec-Fetch-Site` of
-`cross-site`, which closes cross-site reads and keeps hostile pages from
-triggering work. No CORS headers are sent. The server sets timeouts and a header
-size limit, accepts only GET, and sends a strict Content-Security-Policy, `nosniff`,
-`no-referrer`, and `no-store` on the API documents.
+rebinding, and to any `/api/` request with another Origin, which closes cross-site
+reads. Browsers that send `Sec-Fetch-Site` also get 403 for a `cross-site`
+request, which keeps hostile pages from triggering work; an older browser that
+doesn't send it can still make the core do a read whose response it can't see.
+No CORS headers are sent, no cookies are set and no credentials are stored. The
+server sets timeouts and a header size limit, accepts only GET, and sends a
+Content-Security-Policy of `default-src 'self'; frame-ancestors 'none'; base-uri
+'none'; form-action 'none'`, `nosniff`, `no-referrer`, and `no-store` on the API
+documents.
 
 **What reaches the browser.** Prompt, closing and error text, tool names and
 names from niwa are rendered as React text, never as HTML, and images show as an
@@ -785,18 +848,24 @@ operating-system error, never file contents.
 module allowlist and scanned with `govulncheck` in CI. npm packages install from
 the lockfile with `npm ci --ignore-scripts`, and the built page loads nothing from
 other origins. Third-party Actions and linters are pinned by commit or exact
-version. Release archives ship with checksums; signing comes with the desktop
-shell's packaging.
+version. Releases come from a tag-triggered workflow with checksums and a build
+provenance attestation; code signing comes with the desktop shell's packaging.
 
 **Residual risks accepted.** Any process on the machine, including another
-user's, can connect to the loopback port and read conversations, because a
-per-start token is deferred to remote access; bunki isn't meant for shared hosts.
-A same-user process that can write the harness home or niwa's files can change
-what the page shows, and a symlinked directory under the harness projects
-directory is followed. The harness record format is undocumented and trusted only
-as far as the whitelist classifier. Remote access will need an authenticated,
-encrypted connection before any non-loopback listener exists; the loopback guards
-here don't carry over.
+user's, a sandboxed app, or a forwarded port in an editor or container, can
+connect to the loopback port and read conversations, which may hold secrets pasted
+into prompts. A per-start token would close this, but it changes the printed
+address and the requests the requirements say must succeed, so it's deferred to
+the remote access work, where the connection check gets designed. Until then the
+core prints, right after the address, a line saying any local user can read the
+page and that it shouldn't be run on a shared machine. Another local process could
+also take port 7471 first; the core then exits naming the port rather than picking
+another, but a developer who opens the address anyway reaches that process. A
+same-user process that can write the harness home or niwa's files can change what
+the page shows. The harness record format is undocumented and trusted only as far
+as the whitelist classifier. Remote access will need an authenticated, encrypted
+connection before any non-loopback listener exists; the loopback guards here don't
+carry over.
 
 ## Consequences
 
