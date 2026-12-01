@@ -25,8 +25,7 @@ dependency allowlist and a sentinel-home run, each shown failing on purpose), th
 CI jobs that run it all beside the existing `skeleton` job, and a release
 configuration for Linux and macOS.
 
-Everything lands in one pull request. Steps 1 to 4 are written out in full; step 5
-is one line until the steps before it are done.
+Everything lands in one pull request. All five steps are written out in full.
 
 ## Decomposition Strategy
 
@@ -142,7 +141,25 @@ tagged release.
 
 ### Step 5: a version tag publishes bunki-core for Linux and macOS
 
-Pushing a version tag publishes bunki-core binaries for Linux and macOS on amd64 and arm64 with checksums and a build provenance attestation.
+**Goal**: Pushing a version tag (`v*`) publishes bunki-core binaries for Linux and macOS on amd64 and arm64, each with the page embedded, plus a checksums file and a build provenance attestation. The release configuration is copied from niwa's and trimmed to bunki-core. Steps 1 to 4 left a binary that serves the page only when built with the `embedui` tag after `ui/dist` exists, so the release builds the page first and passes that tag. Code signing is out of scope; it comes with the desktop shell's packaging.
+
+This step also carries one fix to step 4's refresh, found in its review after its work closed: a core that accepts a request and never answers leaves the refresh in flight for good, so the page never says "bunki isn't responding." and every later refresh is skipped. It is the one page change in this step.
+
+**Acceptance Criteria**:
+
+- [ ] `.goreleaser.yaml` builds `./core/cmd/bunki-core` with `CGO_ENABLED=0` and `-tags embedui` for `linux` and `darwin` on `amd64` and `arm64` (four binaries, no Windows), names the archives by OS and architecture, and writes a checksums file covering every archive. A before-hook or the workflow builds `ui/dist` from the committed lockfile (`npm ci --ignore-scripts`, `npm run build` in `ui/`) before the Go build.
+- [ ] `.github/workflows/release.yml` runs only on a pushed tag matching `v*`, never on pull requests or branch pushes. It sets up Node 22 and the Go version from `go.mod`, runs goreleaser, and publishes the archives and checksums to the tag's GitHub release.
+- [ ] The workflow produces a build provenance attestation for the published archives with `actions/attest-build-provenance`, granting only the permissions that needs (`contents: write`, `id-token: write`, `attestations: write`) to the release job and nothing broader at the workflow level. Every third-party action is pinned to a full commit SHA.
+- [ ] The released binary is the read-only one: the workflow builds from the tagged commit with no build flags beyond those in `.goreleaser.yaml`, and the configuration has no build that skips `embedui`.
+- [ ] A CI job on every pull request runs `goreleaser check` and a snapshot build (`goreleaser release --snapshot --clean`) with read-only permissions, so a broken configuration fails before a tag is pushed; bunki's `CLAUDE.md` build-and-test commands gain the same commands.
+- [ ] The skeleton job's required-file list includes `.goreleaser.yaml` and `.github/workflows/release.yml`, and actionlint passes on the new workflow.
+- [ ] Each fetch the page makes is aborted after a fixed timeout shorter than the 5-second refresh (about 4 seconds), with an `AbortController` and a timer cleared once the fetch settles. An aborted fetch counts as a failed one: it ends the refresh in flight, the page keeps what it shows and adds "bunki isn't responding." once, and the next refresh runs. A test with fake timers and a fetch that never resolves shows the line after the timeout and then sees the next refresh fetch again.
+
+**Check**: In the pull request's CI, the skeleton job finds both new files, actionlint accepts the release workflow, the snapshot job passes `goreleaser check` and builds the four embedded binaries and the checksums file, and the `ui` job runs the hung-fetch test. After merge, outside this pull request, pushing a test tag publishes a release with four archives, a checksums file whose sums match them, and an attestation that `gh attestation verify` accepts for each archive; a downloaded binary serves the page on 127.0.0.1.
+
+**Dependencies**: Step 4
+
+**Files**: `.goreleaser.yaml`, `.github/workflows/release.yml`, `.github/workflows/ci.yml` (skeleton list and the snapshot job), `CLAUDE.md`, `ui/src/api.ts`, `ui/test/`
 
 ## Implementation Sequence
 
