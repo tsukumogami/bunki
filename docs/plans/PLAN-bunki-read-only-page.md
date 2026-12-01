@@ -25,8 +25,8 @@ dependency allowlist and a sentinel-home run, each shown failing on purpose), th
 CI jobs that run it all beside the existing `skeleton` job, and a release
 configuration for Linux and macOS.
 
-Everything lands in one pull request. Steps 1 and 2 are written out in full; steps 3
-to 5 are one line each until the steps before them are done.
+Everything lands in one pull request. Steps 1 to 3 are written out in full; steps 4
+and 5 are one line each until the steps before them are done.
 
 ## Decomposition Strategy
 
@@ -100,7 +100,24 @@ tagged release.
 
 ### Step 3: the conversation shows every prompt, one line per tool burst and each turn's closing message
 
-The conversation view shows every prompt, one line per burst of tool calls and each turn's closing message, ignores harness bookkeeping, shows the empty and other-agent messages, and reads a 20 MB record within 2 seconds. It refuses, each with its own test and an unreadable status rather than content, a record path that resolves outside `<harness home>/projects/` (through a symlinked directory or `..`), a record that is itself a symlink, and a record that is a FIFO or other non-regular file, and the FIFO case returns without blocking.
+**Goal**: Selecting a task shows its whole conversation read from the harness record: every prompt a person typed or queued, one line per burst of tool calls, and each turn's closing message, with harness bookkeeping left out. The reader stays inside the read-only guard: it opens only the one record, only through `core/internal/fsread`, and refuses any record that isn't a regular file under `<harness home>/projects/`, returning an unreadable status instead of content.
+
+**Acceptance Criteria**:
+
+- [ ] For a fixture record holding two turns, `GET /api/tasks/<id>/conversation` returns status `ok` and, in order: each turn's `prompt` item (the first with `request: true`, each with its line's time); one `burst` item per run of consecutive tool calls, carrying the call count and the tool names in first-use order; and the turn's `closing` item holding the assistant's last text, with its line's time. Text followed by more tool calls in the same turn is not a closing message; a turn that ends with no text after its last burst gets a `no_closing` item.
+- [ ] Events before the first prompt form a turn with no prompt, and its `no_closing` item, if any, has the id `start:no-closing`. Every other item's id is stable across two reads of the same record: a prompt's or closing's line `uuid`, a burst's first tool line `uuid`, and a `no_closing` item's prompt id with `:no-closing` appended.
+- [ ] Lines the harness writes itself produce no item. That covers system lines, lines marked `isSidechain`, `isMeta` or `isCompactSummary`, `user` lines holding only `tool_result` blocks, `thinking` blocks, and, on lines with no `origin`, strings that start with `<task-notification`, `<command-name`, `<command-message`, `<local-command-` or `<system-reminder`, or with the interruption marker. A `user` line whose `origin.kind` isn't `human` is not a prompt either. A fixture holding each kind shows only the person's prompts, bursts and closings. A line that isn't valid JSON is skipped, and a last line with no newline is held back.
+- [ ] A task whose record doesn't exist, or whose record's first conversation line carries another session's id, returns status `nothing_recorded`, and the page says "Nothing recorded yet."; a task whose agent isn't `claude` returns `other_agent` without opening any file, and the page says the conversation can't be shown for that agent.
+- [ ] Each of the following returns status `unreadable`, with an error naming the record and no items, and each has its own test: a record path that resolves outside `<harness home>/projects/` through a symlinked directory; one that escapes through `..` segments in the instance path or the home; a record file that is itself a symlink, even one pointing inside `projects/`, refused by a no-follow check on the unresolved path before any resolving; and a record that is a FIFO or another non-regular file. The FIFO case returns within 1 second without blocking.
+- [ ] A line over 16 MB is skipped and the items around it still show; reading stops at 256 MB. A 20 MB fixture record, generated at test time, is read and shaped in under 2 seconds on the CI runner, median of 5.
+- [ ] Every conversation response for the fixtures validates against a committed `schema/bunki.conversation.v1.json`, generated from the `pagedata` types by `core/tools/schemagen` and checked by its `-check` step in the `core` job, as the task-list schema is; a response missing a required field fails validation.
+- [ ] In the browser, the conversation region shows prompts and closings as text and each burst as one line naming its call count and tools; nothing from a record is rendered as HTML.
+
+**Check**: In the pull request's CI, the `core` job runs the conversation fixture tests (two-turn record, turn before the first prompt, bookkeeping lines, missing record, another session's record, other agent, symlinked directory, `..` escape, symlinked record, FIFO, oversized line) and prints each case's items or status, runs the regenerate-and-compare step for both schemas with no difference, and prints the 20 MB median under 2 seconds. A person running `bunki-core` with the fake `niwa` and the fixture harness home can select the fixture task and read its prompts, bursts and closings.
+
+**Dependencies**: Step 2
+
+**Files**: `core/internal/transcript/`, `core/internal/fsread/`, `core/internal/pagedata/`, `core/internal/api/`, `core/tools/schemagen/`, `core/tools/fixture/`, `schema/bunki.conversation.v1.json`, `testdata/harness/`, `ui/src/`, `ui/test/`, `.github/workflows/ci.yml`, `CLAUDE.md` (when a CI command changes)
 
 ### Step 4: the page refreshes on its own and on request without losing the reader's place
 
@@ -112,6 +129,6 @@ Pushing a version tag publishes bunki-core binaries for Linux and macOS on amd64
 
 ## Implementation Sequence
 
-Step 1 comes first. Steps 2 and 3 each need only the skeleton and can be worked side
-by side. Step 4 follows step 3, since refresh has to keep a full conversation's
+Step 1 comes first. Steps 2 and 3 each need only the skeleton, but they run one
+after the other in this pull request, step 3 after step 2. Step 4 follows step 3, since refresh has to keep a full conversation's
 scroll position, and step 5 comes last.
