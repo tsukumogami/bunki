@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"math"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -643,9 +644,10 @@ func checkSchema(t *testing.T, body []byte) {
 	}
 }
 
-// validateSchema checks v against the parts of JSON Schema the task list
-// schema uses: type, const, enum, format date-time, properties, required,
-// additionalProperties false and items.
+// validateSchema checks v against the parts of JSON Schema the committed
+// schemas use: type (integer meaning a number with no fractional part),
+// const, enum, format date-time, properties, required, additionalProperties
+// false and items.
 func validateSchema(s map[string]any, v any, at string) error {
 	if c, ok := s["const"]; ok && !reflect.DeepEqual(c, v) {
 		return fmt.Errorf("%s: %v isn't %v", at, v, c)
@@ -671,7 +673,7 @@ func validateSchema(s map[string]any, v any, at string) error {
 		}
 		matched := false
 		for _, name := range types {
-			if jsonType(v) == name {
+			if jsonType(v) == name || name == "integer" && isWholeNumber(v) {
 				matched = true
 			}
 		}
@@ -736,4 +738,11 @@ func jsonType(v any) string {
 		return "object"
 	}
 	return "unknown"
+}
+
+// isWholeNumber reports whether a decoded JSON value is a number with no
+// fractional part, which is what the schema's "integer" type allows.
+func isWholeNumber(v any) bool {
+	f, ok := v.(float64)
+	return ok && f == math.Trunc(f)
 }

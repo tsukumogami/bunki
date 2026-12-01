@@ -97,10 +97,59 @@ test("the conversation names the task and shows its request as text", () => {
   assert.ok(request >= 0 && prompt > request, "the request comes first, marked as the request");
 });
 
+test("a conversation shows prompts, bursts, closings and missing closings in order", () => {
+  const doc: ConversationDoc = {
+    ...conversation,
+    items: [
+      { id: "p1", kind: "prompt", time: "2026-11-30T10:00:05.12Z", text: "Fix the export.", request: true },
+      { id: "b1", kind: "burst", calls: 1, tools: ["Read"] },
+      { id: "c1", kind: "closing", time: "2026-11-30T10:01:00Z", text: "The export is fixed." },
+      { id: "p2", kind: "prompt", time: "2026-11-30T10:03:00Z", text: "Note it in the changelog.", request: false },
+      { id: "b2", kind: "burst", calls: 3, tools: ["Grep", "Edit"] },
+      { id: "p2:no-closing", kind: "no_closing" },
+    ],
+  };
+  const html = renderToStaticMarkup(<Conversation name="t" conversation={doc} state="shown" />);
+  const order = [
+    "Fix the export.",
+    "1 tool call: Read",
+    "The export is fixed.",
+    "Note it in the changelog.",
+    "3 tool calls: Grep, Edit",
+    "No closing message yet.",
+  ];
+  let at = -1;
+  for (const text of order) {
+    const next = html.indexOf(text);
+    assert.ok(next > at, `${text} should follow the item before it: ${html}`);
+    at = next;
+  }
+  assert.match(html, /<li class="burst">1 tool call: Read<\/li>/);
+  assert.match(html, /<time datetime="2026-11-30T10:01:00Z">2026-11-30T10:01:00Z<\/time>/i);
+  assert.match(html, /<time datetime="2026-11-30T10:00:05\.12Z">/i);
+  assert.ok(html.includes("Closing message"), html);
+});
+
+test("closings and tool names from the record are rendered as text", () => {
+  const doc: ConversationDoc = {
+    ...conversation,
+    items: [
+      { id: "p1", kind: "prompt", text: "go", request: true },
+      { id: "b1", kind: "burst", calls: 1, tools: ["<img src=x>"] },
+      { id: "c1", kind: "closing", time: "<i>t</i>", text: "Done <script>alert(1)</script>" },
+    ],
+  };
+  const html = renderToStaticMarkup(<Conversation name="t" conversation={doc} state="shown" />);
+  assert.ok(html.includes("1 tool call: &lt;img src=x&gt;"), html);
+  assert.ok(html.includes("Done &lt;script&gt;alert(1)&lt;/script&gt;"), html);
+  assert.ok(html.includes("&lt;i&gt;t&lt;/i&gt;"), html);
+  assert.ok(!html.includes("<img") && !html.includes("<script") && !html.includes("<i>"), html);
+});
+
 test("conversation statuses each get a message", () => {
   const cases: [ConversationDoc["status"], string][] = [
     ["nothing_recorded", "Nothing recorded yet."],
-    ["other_agent", "agent yet."],
+    ["other_agent", "This agent&#x27;s conversation can&#x27;t be shown yet."],
     ["unreadable", "Couldn&#x27;t read this task&#x27;s record: /x: denied"],
   ];
   for (const [status, text] of cases) {

@@ -66,8 +66,10 @@ type ConversationTask struct {
 	Name string `json:"name"`
 }
 
-// Item is one entry in a conversation. Request is set only on prompts, and
-// is true for the first one.
+// Item is one entry in a conversation. A prompt carries Time, Text and
+// Request, which is true for the first prompt only. A burst carries Calls and
+// Tools, the tool names in order of first use. A closing message carries Time
+// and Text. A no_closing item carries only its id and kind.
 type Item struct {
 	ID      string   `json:"id"`
 	Kind    string   `json:"kind"`

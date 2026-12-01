@@ -6,7 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 func collect(t *testing.T, path string, c Caps) []string {
@@ -181,5 +183,46 @@ func TestStat(t *testing.T) {
 	info, err := Stat(t.TempDir())
 	if err != nil || !info.IsDir() {
 		t.Fatalf("Stat = %v, %v", info, err)
+	}
+}
+
+func TestLstatDoesNotFollowOrOpen(t *testing.T) {
+	target := writeFile(t, "inside\n")
+	dir := t.TempDir()
+
+	link := filepath.Join(dir, "link.jsonl")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	info, err := Lstat(link)
+	if err != nil || info.Mode()&fs.ModeSymlink == 0 {
+		t.Fatalf("Lstat(symlink) = %v, %v; want a symlink", info, err)
+	}
+
+	info, err = Lstat(target)
+	if err != nil || !info.Mode().IsRegular() {
+		t.Fatalf("Lstat(regular file) = %v, %v", info, err)
+	}
+
+	fifo := filepath.Join(dir, "fifo.jsonl")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan fs.FileInfo, 1)
+	go func() {
+		info, _ := Lstat(fifo)
+		done <- info
+	}()
+	select {
+	case info := <-done:
+		if info == nil || info.Mode()&fs.ModeNamedPipe == 0 {
+			t.Fatalf("Lstat(fifo) = %v, want a named pipe", info)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Lstat blocked on a FIFO")
+	}
+
+	if _, err := Lstat(filepath.Join(dir, "missing")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("Lstat(missing) = %v, want fs.ErrNotExist", err)
 	}
 }

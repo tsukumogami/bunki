@@ -12,12 +12,16 @@ manager), all in the tsukumogami org.
 
 bunki has two parts. `core/` is bunki-core, a Go program (standard library only,
 module at the repository root) that serves a read-only page on 127.0.0.1: it lists
-tasks by running `niwa sessions --json` and shows a task's request from the agent's
-own conversation record. With a niwa that has no session listing, it reads niwa's
+tasks by running `niwa sessions --json` and shows a task's conversation from the
+agent's own record: every prompt, one line per burst of tool calls, and each turn's
+closing message. With a niwa that has no session listing, it reads niwa's
 session record files under each `--workspace-root` instead; that fallback lives in
-`core/internal/tasks/records` so it can be deleted on its own. The task list
-document's schema is `schema/bunki.task-list.v1.json`, generated from the Go types
-by `core/tools/schemagen`; rerun it after changing them. `ui/` is that page, written in TypeScript and React and
+`core/internal/tasks/records` so it can be deleted on its own. The record reader in
+`core/internal/transcript` opens only that one file, and only when it's a regular
+file, not a symlink, under the harness's `projects/` directory. The task list and
+conversation documents' schemas, `schema/bunki.task-list.v1.json` and
+`schema/bunki.conversation.v1.json`, are generated from the Go types by
+`core/tools/schemagen`; rerun it after changing them. `ui/` is that page, written in TypeScript and React and
 bundled with esbuild; bunki-core embeds the built page when built with the
 `embedui` tag.
 
@@ -60,6 +64,7 @@ go run "golang.org/x/vuln/cmd/govulncheck@v1.1.4" ./...
 go test -race ./...
 go run ./core/tools/schemagen -check
 go test -run 'TestTaskListFixtures|TestTaskListRejectsInvalidSessions|TestTaskListSpeed' -v ./core/cmd/bunki-core
+go test -run 'TestConversationFixtures|TestConversationSpeed' -v ./core/cmd/bunki-core
 CGO_ENABLED=0 go build -tags embedui -o "$RUNNER_TEMP/bunki-core" ./core/cmd/bunki-core
 BUNKI_CORE_BIN="$RUNNER_TEMP/bunki-core" go test -run TestEndToEnd -v ./core/cmd/bunki-core
 go run ./core/tools/sentinel -bin "$RUNNER_TEMP/bunki-core"

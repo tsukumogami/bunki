@@ -162,11 +162,14 @@ jobs:
       - name: Unit tests
         run: go test -race ./...
 
-      - name: Task list schema matches the Go types
+      - name: Schemas match the Go types
         run: go run ./core/tools/schemagen -check
 
       - name: Task list fixtures and speed
         run: go test -run 'TestTaskListFixtures|TestTaskListRejectsInvalidSessions|TestTaskListSpeed' -v ./core/cmd/bunki-core
+
+      - name: Conversation fixtures and speed
+        run: go test -run 'TestConversationFixtures|TestConversationSpeed' -v ./core/cmd/bunki-core
 
       - name: Build
         run: CGO_ENABLED=0 go build -tags embedui -o "$RUNNER_TEMP/bunki-core" ./core/cmd/bunki-core

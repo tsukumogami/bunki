@@ -97,6 +97,13 @@ func Stat(path string) (fs.FileInfo, error) {
 	return os.Stat(path)
 }
 
+// Lstat describes the file at path without following a final symlink, so a
+// symlink reports as one. It opens nothing, so a FIFO at path can't block it.
+// A missing path returns an error that matches fs.ErrNotExist.
+func Lstat(path string) (fs.FileInfo, error) {
+	return os.Lstat(path)
+}
+
 // ErrTooLarge is returned by ReadSmall when the file holds more than the
 // limit.
 var ErrTooLarge = errors.New("file is larger than the read limit")

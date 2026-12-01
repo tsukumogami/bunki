@@ -10,8 +10,9 @@ A desktop app for starting agent tasks and following each one through, built on
 ## Status
 
 There's no release yet. What exists is bunki-core, a small local server that shows
-a read-only page of the tasks niwa knows about and, for a selected task, the
-request that started it. It reads niwa's session listing and the agent's own
+a read-only page of the tasks niwa knows about and, for a selected task, its
+conversation: every prompt, one line per burst of tool calls, and each turn's
+closing message. It reads niwa's session listing and the agent's own
 conversation record; it never writes a file, never sends anything to a session,
 and runs no program but niwa.
 

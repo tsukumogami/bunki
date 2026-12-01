@@ -1,0 +1,91 @@
+{
+  "$id": "https://github.com/tsukumogami/bunki/schema/bunki.conversation.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "error": {
+      "type": "string"
+    },
+    "items": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "calls": {
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "prompt",
+              "burst",
+              "closing",
+              "no_closing"
+            ],
+            "type": "string"
+          },
+          "request": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string"
+          },
+          "time": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "schema": {
+      "const": "bunki.conversation/v1",
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "ok",
+        "nothing_recorded",
+        "other_agent",
+        "unreadable"
+      ],
+      "type": "string"
+    },
+    "task": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "type": "object"
+    }
+  },
+  "required": [
+    "items",
+    "schema",
+    "status",
+    "task"
+  ],
+  "title": "bunki.conversation/v1",
+  "type": "object"
+}
