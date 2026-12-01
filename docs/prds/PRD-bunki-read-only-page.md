@@ -1,6 +1,6 @@
 ---
 schema: prd/v1
-status: In Progress
+status: Done
 problem: |
   A developer who dispatches several agent sessions through niwa has no single
   place to see what each task was asked to do and what it has done since. They
@@ -24,7 +24,7 @@ absorbed:
 
 ## Status
 
-In Progress
+Done
 
 Absorbed [BRIEF-bunki-read-only-page](docs/briefs/BRIEF-bunki-read-only-page.md); carried in Absorbed Brief.
 
