@@ -1,0 +1,116 @@
+---
+schema: plan/v2
+status: Active
+execution_mode: single-pr
+split_mode_source: none
+tracking_level: none
+upstream: docs/designs/DESIGN-bunki-read-only-page.md
+milestone: "bunki read-only page"
+step_count: 5
+---
+
+# PLAN: bunki read-only page
+
+## Status
+
+Active
+
+## Scope Summary
+
+This plan builds what the design specifies: `bunki-core`, a Go binary that serves
+an embedded React page and two versioned JSON documents, a task list and a
+conversation, on a guarded loopback port, polled by the page every 5 seconds. It
+also builds the read-only guarantee the build enforces (lint bans, an AST test, a
+dependency allowlist and a sentinel-home run, each shown failing on purpose), the
+CI jobs that run it all beside the existing `skeleton` job, and a release
+configuration for Linux and macOS.
+
+Everything lands in one pull request. Steps 1 and 2 are written out in full; steps 3
+to 5 are one line each until the steps before them are done.
+
+## Decomposition Strategy
+
+Walking skeleton. Step 1 runs the whole path once: the built `bunki-core`, started
+with a fake `niwa` first on `PATH` and a fixture harness home, serves the page; the
+page lists the one task the fake listing reports and, once it's selected, shows that
+task's request read from its record. That crosses the embedded page, the guarded
+API, the `niwa` runner, the shaping function, the read-only file reader and the
+harness record on one input.
+
+The read-only guard lands complete in step 1, all four layers, so every later
+package is written under the bans from its first commit. The design scheduled the
+sentinel-home run last because it needs both endpoints; the skeleton already serves
+both, so the run moves up and the whole guard sits in one step's acceptance
+criteria. Later steps thicken one behaviour each: the task list in every `niwa`
+case, full conversation turns, refresh without losing the reader's place, and a
+tagged release.
+
+## Steps
+
+### Step 1: bunki-core lists a niwa task and shows its request in the browser, under the read-only guard
+
+**Goal**: Starting the built `bunki-core` binary with a fake `niwa` first on `PATH` and a fixture harness home, a browser opening the printed address sees the one task the fake listing reports and, after selecting it, that task's request read from its record. The path crosses the embedded page, the guarded loopback API, the `niwa` runner, the shaping function, the read-only file reader and the harness record. Every layer of the read-only guard lands in this step, each shown failing on purpose, so every later step is written under it.
+
+**Acceptance Criteria**:
+
+- [ ] Starting `bunki-core --port <free port>` prints `http://127.0.0.1:<port>/`, then a line saying any local user can read the page and it shouldn't be run on a shared machine; `GET /` at that address returns the page.
+- [ ] Starting it on a port another process holds exits non-zero with a message naming that port, and connecting to the machine's non-loopback address on the listening port is refused.
+- [ ] A request whose Host isn't exactly `127.0.0.1:<port>` gets 403; an `/api/` request whose Origin isn't `http://127.0.0.1:<port>` gets 403; an `/api/` request with `Sec-Fetch-Site: cross-site` gets 403; an `/api/` request with no Origin, or the core's own, gets 200; a POST to any route gets 405.
+- [ ] Every response carries `Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`; API responses also carry `Cache-Control: no-store`; no response sets a cookie or any CORS header.
+- [ ] With two conversation requests held in flight, a third gets 503 at once; with one `niwa` run held in flight, a request needing another gets 503 at once.
+- [ ] With a fake `niwa` that prints a `niwa.session.list/v1` document holding one Claude session, `GET /api/tasks` returns a `bunki.task-list/v1` document with `mode` `listing` and one task named by that session's name.
+- [ ] `GET /api/tasks/<that task's id>/conversation` returns a `bunki.conversation/v1` document with status `ok` whose first item is a `prompt` with `request: true` holding the fixture record's first person prompt; an id not in the current list gets 404.
+- [ ] In a browser, the page shows the task in the left-hand region; selecting it shows the task's name in the conversation header and its request below, rendered as text.
+- [ ] Lint guard: golangci-lint (`forbidigo` and `depguard`) fails on a fixture package that calls `os.Create`, `os.WriteFile`, `os.OpenFile` with `O_WRONLY`, `O_RDWR`, `O_CREATE` or `O_APPEND`, `os.Remove`, `os.Rename`, `os.Mkdir`, `os.StartProcess` and `exec.Command("sh")`, reporting each of those calls, and passes on every non-test package under `core/cmd` and `core/internal`.
+- [ ] AST guard: `readonlycheck --self-test` plants a write call, an `os.OpenFile` with write flags, a non-literal program name in the `niwa` runner, an `os/exec` import outside the runner, a `//nolint` and an `import "C"`, and exits 0 only when it reports every planted violation; `readonlycheck` on the real tree exits 0.
+- [ ] Dependency guard: the allowlist check fails on a planted module outside the list and on a `core/tools` package in the `bunki-core` binary's `go list -deps` output, and passes on the real binary.
+- [ ] Sentinel-home guard: the built binary runs with `HOME` and `CLAUDE_CONFIG_DIR` pointing at fixture directories and serves one task-list read and three conversation reads; a listing of path, size, modification time and content hash of every file under those directories and the fixture workspace roots is identical before and after. A deliberately writing test build run through the same check makes it fail, naming the file it wrote.
+- [ ] With a fake `niwa` that logs its calls and the core's process launches recorded, the only program the core starts is that `niwa`, with arguments `sessions --json` and an environment holding only `PATH`, `HOME`, `LANG`, `LC_*`, `XDG_CONFIG_HOME`, `XDG_STATE_HOME` and `XDG_DATA_HOME`.
+- [ ] On a pull request the `skeleton` job runs unchanged beside two new jobs: `ui` (install from the lockfile with scripts disabled, type check, lint, unit tests, build) and `core` (format, vet, lint with the read-only rules, `readonlycheck` and its self-test, the allowlist and its planted failures, govulncheck, `go test -race` on Ubuntu and macOS, the end-to-end test and the sentinel-home run against a binary embedding the `ui` job's page). Each guard's failing-on-purpose run is a step whose failure fails the job.
+
+**Check**: In the pull request's CI, the `core` job's end-to-end step starts the built binary with the fake `niwa` and the fixture home, fetches `/`, `/api/tasks` and the task's conversation, and prints the task name and the request text it found; the sentinel-home step reports no change for the real binary and names the written file for the writing build; the lint fixture, `readonlycheck --self-test` and allowlist self-test steps each print every planted violation as caught. A person with the fake `niwa` first on `PATH` can run `bunki-core --port 7471`, open `http://127.0.0.1:7471/`, select the task and read its request.
+
+**Dependencies**: None
+
+**Files**: `go.mod`, `core/cmd/bunki-core/`, `core/internal/api/`, `core/internal/fsread/`, `core/internal/niwarun/`, `core/internal/tasks/`, `core/internal/transcript/`, `core/internal/pagedata/`, `core/tools/readonlycheck/`, `.golangci.yml`, `ui/`, `testdata/`, `.github/workflows/`
+
+### Step 2: the task list shows the right tasks in every niwa case, with or without niwa's listing
+
+**Goal**: The task list shows exactly the developer's tasks whether or not the installed `niwa` offers its session listing: one entry per task, named and ordered the same way from either source, limited to the roots the developer named, and with every failure named in the list region instead of an empty list.
+
+**Acceptance Criteria**:
+
+- [ ] With three sessions recorded across two registered workspaces, the list shows three entries ordered newest first; two sessions with the same creation time are ordered by session id ascending, and a session with no creation time is listed last.
+- [ ] A session with a display name shows it; one without shows its instance name; one without either shows the first 8 characters of its session id.
+- [ ] Two sessions sharing a dispatch id show as one entry using the more recently created one, and a task whose session id changes between two refreshes while its dispatch id stays the same keeps the same task id and stays selected.
+- [ ] Started with `--workspace-root` naming one root, only that workspace's sessions are listed; naming two roots, both are; naming a root that doesn't exist, the list region names that root as unreadable.
+- [ ] With a fake `niwa` that has no session listing (as v0.45.0) and roots named, the list region says "Reading niwa's session records directly." and shows the same entries the listing produced for the same roots; with no roots named, it names the `--workspace-root` option and shows no entries.
+- [ ] With `niwa` absent from `PATH`, the list region names the `niwa` command and the error; with a fake `niwa` that prints a refusal and exits 1, it shows the refusal's message; with one of two workspaces unreadable, the other's sessions still show beside a message naming the unreadable root; with both unreadable, it names both.
+- [ ] With a fake `niwa` that returns no sessions, the list region says "No tasks yet."
+- [ ] A session whose id holds `..` or `/`, or whose instance path is relative, shows as a problem entry rather than a task, and `niwa` output over 32 MB shows as a failed listing.
+- [ ] The task-list response for every fixture validates against the committed `schema/bunki.task-list.v1.json`, a response missing a required field fails validation, and the `core` job fails when the schema regenerated from the core's response types differs from the committed file.
+- [ ] On the CI runner, a task-list request over 100 session records answers in under 1 second, median of 5.
+
+**Check**: In the pull request's CI, the `core` job runs the task-list fixture tests (listing, v0.45.0 fake, refusal, absent `niwa`, unreadable and missing roots, empty listing, shared dispatch ids) and prints each case's list entries and messages, runs the schema regenerate-and-compare step with no difference, and prints the 100-session benchmark's median under 1 second. A person can run `bunki-core --workspace-root <fixture root>` with the v0.45.0 fake `niwa` first on `PATH` and see "Reading niwa's session records directly." above that root's tasks.
+
+**Dependencies**: Step 1
+
+**Files**: `core/internal/tasks/`, `core/internal/tasks/listing/`, `core/internal/tasks/records/`, `core/internal/pagedata/`, `core/tools/schemagen/`, `schema/bunki.task-list.v1.json`, `testdata/niwa/`, `ui/src/`
+
+### Step 3: the conversation shows every prompt, one line per tool burst and each turn's closing message
+
+The conversation view shows every prompt, one line per burst of tool calls and each turn's closing message, ignores harness bookkeeping, shows the empty and other-agent messages, and reads a 20 MB record within 2 seconds.
+
+### Step 4: the page refreshes on its own and on request without losing the reader's place
+
+The page refreshes every 5 seconds and on the refresh control, keeps the selected task and scroll position, says "bunki isn't responding." when the core is gone, and leaves the right-hand region empty.
+
+### Step 5: a version tag publishes bunki-core for Linux and macOS
+
+Pushing a version tag publishes bunki-core binaries for Linux and macOS on amd64 and arm64 with checksums and a build provenance attestation.
+
+## Implementation Sequence
+
+Step 1 comes first. Steps 2 and 3 each need only the skeleton and can be worked side
+by side. Step 4 follows step 3, since refresh has to keep a full conversation's
+scroll position, and step 5 comes last.
