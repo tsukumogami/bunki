@@ -591,16 +591,24 @@ to start `niwa` becomes a problem naming `niwa` and the error. Any other output
 sends the request to `records.Source`, which returns `Mode: "records"`; with no
 roots it returns one problem naming `--workspace-root`.
 
-`Shape` drops sessions outside the named roots (comparing `filepath.Clean`ed,
-symlink-resolved paths), reports each named root that has no `.niwa/` directory
-as unreadable, keys sessions by dispatch id or else session id, keeps the latest
-created per key, names each task, and sorts. The task id the page sees is the key.
+`Shape` first validates every session: ids must be plain tokens (letters, digits,
+dot, underscore, hyphen, no `..`), instance paths must be absolute, and names must
+use the characters niwa allows; a session failing a rule becomes a problem entry,
+not a task. It then drops sessions outside the named roots (comparing
+`filepath.Clean`ed, symlink-resolved paths), reports each named root that has no
+`.niwa/` directory as unreadable, keys sessions by dispatch id or else session id,
+keeps the latest created per key, names each task, and sorts. The task id the page
+sees is the key; it's only ever a lookup into the current list, never part of a
+path.
 
 `transcript.Source` finds the task's current session, derives the record path from
-`$CLAUDE_CONFIG_DIR` or `~/.claude` and the instance path, and reads it through
-`fsread.Lines`, which opens the file `O_RDONLY|O_NOFOLLOW`, refuses anything that
-isn't a regular file, stops at 256 MB, and yields complete lines only. Any agent
-other than `claude` returns the other-agent status without opening anything.
+`$CLAUDE_CONFIG_DIR` or `~/.claude`, the instance path and the validated session
+id, and checks the cleaned path stays under `<harness home>/projects/`. It reads
+the file through `fsread.Lines`, which opens it `O_RDONLY|O_NOFOLLOW`, refuses
+anything that isn't a regular file, stops at 256 MB, skips lines over 16 MB, and
+yields complete lines only. Any agent other than `claude` returns the other-agent
+status without opening anything. `niwarun` caps `niwa`'s stdout at 32 MB and
+passes it a minimal environment.
 
 The two documents, as `pagedata` types and committed schemas:
 
@@ -625,7 +633,14 @@ bunki.conversation/v1
 Routes: `GET /` and `GET /assets/*` serve the embedded page; `GET /api/tasks`
 returns the task list; `GET /api/tasks/{id}/conversation` returns a conversation
 (404 for an unknown id, which the page treats as "no longer listed"). Every other
-method gets 405. The guard runs before routing.
+method gets 405. The guard runs before routing: besides the Host and Origin
+checks, it answers 403 to an `/api/` request whose `Sec-Fetch-Site` is
+`cross-site`, since a cross-site request made without CORS carries no Origin.
+Responses carry a `default-src 'self'` Content-Security-Policy that forbids
+framing, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and
+`Cache-Control: no-store` on the API documents. The server sets read-header,
+read, write and idle timeouts, and at most two conversation reads and one `niwa`
+run happen at a time.
 
 ### Data Flow
 
@@ -658,8 +673,8 @@ Deliverables:
   handling), `core/internal/fsread`, `core/internal/niwarun`
 - `.golangci.yml` with `forbidigo` and `depguard`; `core/tools/readonlycheck`
   with its self-test
-- CI job `core`: gofmt, vet, golangci-lint, readonlycheck, `go test -race` on
-  Ubuntu and macOS
+- CI job `core`: gofmt, vet, golangci-lint, readonlycheck, govulncheck,
+  `go test -race` on Ubuntu and macOS
 
 Acceptance for the read-only guard. A guard whose configuration exists but has
 never been seen to fail doesn't count, so this phase is done only when CI shows
@@ -726,7 +741,62 @@ Deliverables:
 
 ## Security Considerations
 
-Not written yet: a later /design phase replaces this line.
+The core reads private conversations and serves them over HTTP, so the main risks
+are who can read that port, what a crafted input file can make the core open, and
+how much work a request can cause. It writes nothing and runs one program, and
+the build checks both (Decision 1 and Phase 1's acceptance).
+
+**Inputs it doesn't control.** The core parses `niwa`'s output, niwa's session
+record files and harness records, any of which another process of the same user
+can write. None of them is executed. Every session id, instance path and name is
+validated in the shared shaping step before either source's data is used, and a
+session that fails becomes a problem entry instead of a task. The record path is
+built from the converted instance path and the validated id, and the cleaned
+result must stay under `<harness home>/projects/` before it's opened. `fsread`
+opens files read-only without following a final symlink, refuses anything that
+isn't a regular file, and caps sizes: 256 MB per record, 16 MB per line (longer
+lines are skipped), and 32 MB of `niwa` output, past which the listing counts as
+failed. Concurrent conversation reads and `niwa` runs are limited, so several tabs
+polling at once can't exhaust memory. A task id from the URL is a lookup key into
+the current list and never becomes part of a path.
+
+**Programs it runs.** Only `niwa`, found through `PATH` (Go's `os/exec` already
+refuses a result in the current directory), with a fixed argument list, a 10-second
+timeout, its own process group and a minimal environment: `PATH`, `HOME`, locale
+and niwa's own variables. The program name is a literal and can't come from a
+flag, variable or request. Its output is untrusted data.
+
+**Who can reach it.** The core binds `127.0.0.1` only. The guard answers 403 to
+any request whose Host isn't exactly the printed address, which closes DNS
+rebinding, and to any `/api/` request with another Origin or a `Sec-Fetch-Site` of
+`cross-site`, which closes cross-site reads and keeps hostile pages from
+triggering work. No CORS headers are sent. The server sets timeouts and a header
+size limit, accepts only GET, and sends a strict Content-Security-Policy, `nosniff`,
+`no-referrer`, and `no-store` on the API documents.
+
+**What reaches the browser.** Prompt, closing and error text, tool names and
+names from niwa are rendered as React text, never as HTML, and images show as an
+"[image]" placeholder. Rendering Markdown or links later needs a sanitizer and
+scheme checks first. The core logs no conversation text and no raw `niwa` output,
+only counts, statuses, durations and paths; error fields hold a path and an
+operating-system error, never file contents.
+
+**Dependencies and releases.** Go modules are pinned by `go.sum`, limited by the
+module allowlist and scanned with `govulncheck` in CI. npm packages install from
+the lockfile with `npm ci --ignore-scripts`, and the built page loads nothing from
+other origins. Third-party Actions and linters are pinned by commit or exact
+version. Release archives ship with checksums; signing comes with the desktop
+shell's packaging.
+
+**Residual risks accepted.** Any process on the machine, including another
+user's, can connect to the loopback port and read conversations, because a
+per-start token is deferred to remote access; bunki isn't meant for shared hosts.
+A same-user process that can write the harness home or niwa's files can change
+what the page shows, and a symlinked directory under the harness projects
+directory is followed. The harness record format is undocumented and trusted only
+as far as the whitelist classifier. Remote access will need an authenticated,
+encrypted connection before any non-loopback listener exists; the loopback guards
+here don't carry over.
 
 ## Consequences
 
