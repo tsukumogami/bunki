@@ -6,7 +6,9 @@ export function ConversationFooter() {
   return null;
 }
 
-export type ConversationState = "loading" | "shown" | "gone" | "failed";
+// A failed read isn't a state here: the page says "bunki isn't responding."
+// once, in the list region, and the conversation keeps what it shows.
+export type ConversationState = "loading" | "shown" | "gone";
 
 interface Props {
   name: string;
@@ -21,9 +23,8 @@ export function Conversation({ name, conversation, state }: Props) {
         <h2>{name}</h2>
       </header>
       {state === "gone" && <p className="notice">This task is no longer listed.</p>}
-      {state === "failed" && <p className="notice">bunki isn't responding.</p>}
-      {state === "loading" && conversation === null && <p className="notice">Loading...</p>}
-      {conversation !== null && state !== "gone" && <Body conversation={conversation} />}
+      {conversation === null && state === "loading" && <p className="notice">Loading...</p>}
+      {conversation !== null && <Body conversation={conversation} />}
       <ConversationFooter />
     </section>
   );

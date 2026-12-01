@@ -1,0 +1,542 @@
+// The page's refresh, rendered into a fake DOM (see dom.ts) with node:test's
+// mocked setInterval standing in for the 5-second timer and a fake core
+// answering the page's fetches.
+import { strict as assert } from "node:assert";
+import { test, type TestContext } from "node:test";
+import { act } from "react";
+import type { Fetch } from "../src/api";
+import { App, POLL_MS } from "../src/App";
+import type { Conversation as ConversationDoc, Item, TaskEntry, TaskList as TaskListDoc } from "../src/types";
+import { elements, FakeElement, FakeEvent, installDom } from "./dom";
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+const dom = installDom();
+// Imported only now: react-dom decides at load time whether there's a DOM.
+const { createRoot } = await import("react-dom/client");
+
+const NOT_RESPONDING = "bunki isn't responding.";
+
+// Failure is a way the core can fail to answer: the fetch rejects, a server
+// error, the 503 the core sends when its slots are taken, or a body that
+// isn't JSON.
+type Failure = "network" | "server-error" | "busy" | "not-json";
+const FAILURES: Failure[] = ["network", "server-error", "busy", "not-json"];
+
+function failed(kind: Failure): Response {
+  switch (kind) {
+    case "network":
+      throw new TypeError("fetch failed");
+    case "server-error":
+      return new Response("internal error", { status: 500 });
+    case "busy":
+      return new Response("busy", { status: 503 });
+    case "not-json":
+      return new Response("<html>not json</html>", { status: 200 });
+  }
+}
+
+function json(doc: unknown): Response {
+  return new Response(JSON.stringify(doc), { status: 200, headers: { "Content-Type": "application/json" } });
+}
+
+function conversationPath(id: string): string {
+  return `/api/tasks/${encodeURIComponent(id)}/conversation`;
+}
+
+// FakeCore answers the page's two reads from its fields as they are when the
+// answer is made. A held path waits until it's released, which keeps a fetch
+// in flight for as long as a test needs.
+class FakeCore {
+  tasks: TaskEntry[] = [];
+  conversations = new Map<string, Item[]>();
+  failTasks: Failure | null = null;
+  failConversation: Failure | null = null;
+  calls: string[] = [];
+  private holding = new Set<string>();
+  private waiting = new Map<string, (() => void)[]>();
+
+  readonly fetch: Fetch = async (input) => {
+    this.calls.push(input);
+    if (this.holding.has(input)) {
+      await new Promise<void>((resolve) => {
+        this.waiting.set(input, [...(this.waiting.get(input) ?? []), resolve]);
+      });
+    }
+    return this.answer(input);
+  };
+
+  hold(path: string): void {
+    this.holding.add(path);
+  }
+
+  release(path: string): void {
+    this.holding.delete(path);
+    const waiting = this.waiting.get(path) ?? [];
+    this.waiting.delete(path);
+    for (const go of waiting) {
+      go();
+    }
+  }
+
+  callsSince(n: number): string[] {
+    return this.calls.slice(n).sort();
+  }
+
+  private answer(path: string): Response {
+    if (path === "/api/tasks") {
+      if (this.failTasks !== null) {
+        return failed(this.failTasks);
+      }
+      const doc: TaskListDoc = { schema: "bunki.task-list/v1", mode: "listing", problems: [], tasks: this.tasks };
+      return json(doc);
+    }
+    const m = /^\/api\/tasks\/([^/]+)\/conversation$/.exec(path);
+    if (m === null || m[1] === undefined) {
+      return new Response("not found", { status: 404 });
+    }
+    if (this.failConversation !== null) {
+      return failed(this.failConversation);
+    }
+    const id = decodeURIComponent(m[1]);
+    const items = this.conversations.get(id);
+    if (items === undefined) {
+      return new Response("not found", { status: 404 });
+    }
+    const name = this.tasks.find((t) => t.id === id)?.name ?? id;
+    const doc: ConversationDoc = { schema: "bunki.conversation/v1", task: { id, name }, status: "ok", items };
+    return json(doc);
+  }
+}
+
+function task(id: string, name: string, created = "2026-11-30T10:00:00Z"): TaskEntry {
+  return { id, name, created, agent: "claude", workspace_root: "/ws" };
+}
+
+function prompt(id: string, text: string, request = false): Item {
+  return { id, kind: "prompt", time: "2026-11-30T10:00:05Z", text, request };
+}
+
+function burst(id: string, calls: number, tools: string[]): Item {
+  return { id, kind: "burst", calls, tools };
+}
+
+function closing(id: string, text: string): Item {
+  return { id, kind: "closing", time: "2026-11-30T10:01:00Z", text };
+}
+
+function noClosing(promptId: string): Item {
+  return { id: `${promptId}:no-closing`, kind: "no_closing" };
+}
+
+// settle lets every pending fetch answer and React commit what it set. The
+// timers React and the fetches use (setImmediate, microtasks) aren't mocked;
+// only setInterval is.
+async function settle(): Promise<void> {
+  await act(async () => {
+    for (let i = 0; i < 20; i++) {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+  });
+}
+
+interface Page {
+  root: FakeElement;
+  text(): string;
+  count(text: string): number;
+  elements(): FakeElement[];
+  byClass(name: string): FakeElement[];
+  button(name: string): FakeElement;
+  region(): FakeElement;
+  rows(): FakeElement[];
+  click(el: FakeElement): Promise<void>;
+  select(name: string): Promise<void>;
+  refresh(): Promise<void>;
+  tick(ms: number): Promise<void>;
+}
+
+async function withPage(t: TestContext, core: FakeCore, body: (page: Page) => Promise<void>): Promise<void> {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const container = dom.document.createElement("div");
+  dom.document.body.appendChild(container);
+  const root = createRoot(container as unknown as Element);
+  await act(async () => {
+    root.render(<App fetchFn={core.fetch} />);
+  });
+  await settle();
+
+  const page: Page = {
+    root: container,
+    text: () => container.textContent,
+    count: (text) => container.textContent.split(text).length - 1,
+    elements: () => elements(container),
+    byClass: (name) => elements(container).filter((e) => e.hasClass(name)),
+    button(name) {
+      const found = elements(container).filter((e) => e.localName === "button" && e.textContent === name);
+      assert.equal(found.length, 1, `one button named ${name}: ${container.textContent}`);
+      return found[0] as FakeElement;
+    },
+    region() {
+      const found = page.byClass("main");
+      assert.equal(found.length, 1, "one conversation region");
+      return found[0] as FakeElement;
+    },
+    rows() {
+      const list = page.byClass("items")[0];
+      return list === undefined ? [] : list.childNodes.filter((n): n is FakeElement => n instanceof FakeElement);
+    },
+    async click(el) {
+      await act(async () => {
+        el.dispatchEvent(new FakeEvent("click"));
+      });
+      await settle();
+    },
+    async select(name) {
+      await page.click(page.button(name));
+    },
+    async refresh() {
+      await page.click(page.button("Refresh"));
+    },
+    async tick(ms) {
+      await act(async () => {
+        t.mock.timers.tick(ms);
+      });
+      await settle();
+    },
+  };
+
+  try {
+    await body(page);
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  }
+}
+
+// seeded is a core listing one task, alpha, with a short conversation.
+function seeded(): FakeCore {
+  const core = new FakeCore();
+  core.tasks = [task("t-a", "alpha")];
+  core.conversations.set("t-a", [prompt("a1", "Alpha's first prompt.", true)]);
+  return core;
+}
+
+test("every 5 seconds, with no action, new tasks and new conversation items appear", async (t) => {
+  const core = seeded();
+  await withPage(t, core, async (page) => {
+    await page.select("alpha");
+    assert.ok(page.text().includes("Alpha's first prompt."), page.text());
+
+    core.tasks = [...core.tasks, task("t-b", "beta")];
+    core.conversations.set("t-a", [prompt("a1", "Alpha's first prompt.", true), burst("a2", 2, ["Read", "Edit"])]);
+    await page.tick(POLL_MS - 1);
+    assert.ok(!page.text().includes("beta"), "nothing new before the 5 seconds are up");
+    assert.ok(!page.text().includes("2 tool calls"), "nothing new before the 5 seconds are up");
+
+    await page.tick(1);
+    assert.ok(page.text().includes("beta"), page.text());
+    assert.ok(page.text().includes("2 tool calls: Read, Edit"), page.text());
+  });
+});
+
+test("the Refresh control fetches the list and the selected conversation at once", async (t) => {
+  const core = seeded();
+  await withPage(t, core, async (page) => {
+    const controls = page.elements().filter((e) => e.textContent === "Refresh");
+    assert.equal(controls.length, 1, "one refresh control");
+    assert.equal(controls[0]?.localName, "button");
+
+    let before = core.calls.length;
+    await page.refresh();
+    assert.deepEqual(core.callsSince(before), ["/api/tasks"], "with no task selected only the list is fetched");
+
+    await page.select("alpha");
+    core.tasks = [...core.tasks, task("t-b", "beta")];
+    core.conversations.set("t-a", [prompt("a1", "Alpha's first prompt.", true), prompt("a2", "Alpha's second prompt.")]);
+    before = core.calls.length;
+    await page.refresh();
+    assert.deepEqual(core.callsSince(before), ["/api/tasks", conversationPath("t-a")]);
+    assert.ok(page.text().includes("beta"), page.text());
+    assert.ok(page.text().includes("Alpha's second prompt."), page.text());
+  });
+});
+
+test("a refresh asked for while one is in flight joins it instead of fetching again", async (t) => {
+  const core = seeded();
+  await withPage(t, core, async (page) => {
+    await page.select("alpha");
+    core.hold("/api/tasks");
+    core.hold(conversationPath("t-a"));
+    const before = core.calls.length;
+    await page.refresh();
+    await page.refresh();
+    await page.tick(POLL_MS);
+    assert.deepEqual(core.callsSince(before), ["/api/tasks", conversationPath("t-a")], "one pair of fetches");
+
+    core.release("/api/tasks");
+    core.release(conversationPath("t-a"));
+    await settle();
+    const after = core.calls.length;
+    await page.refresh();
+    assert.deepEqual(core.callsSince(after), ["/api/tasks", conversationPath("t-a")], "the next refresh fetches again");
+  });
+});
+
+test("a failed refresh keeps what the page shows and says bunki isn't responding once, until both answer", async (t) => {
+  for (const kind of FAILURES) {
+    for (const target of ["list", "conversation", "both"] as const) {
+      await t.test(`${kind} on ${target}`, async (st) => {
+        const core = seeded();
+        await withPage(st, core, async (page) => {
+          await page.select("alpha");
+          assert.equal(page.count(NOT_RESPONDING), 0);
+
+          if (target !== "conversation") {
+            core.failTasks = kind;
+          }
+          if (target !== "list") {
+            core.failConversation = kind;
+          }
+          await page.tick(POLL_MS);
+          assert.equal(page.count(NOT_RESPONDING), 1, page.text());
+          page.button("alpha");
+          assert.ok(page.text().includes("Alpha's first prompt."), "the conversation stays shown");
+
+          await page.refresh();
+          assert.equal(page.count(NOT_RESPONDING), 1, "still once after another failed refresh");
+
+          core.failTasks = null;
+          core.failConversation = null;
+          await page.tick(POLL_MS);
+          assert.equal(page.count(NOT_RESPONDING), 0, page.text());
+          assert.ok(page.text().includes("Alpha's first prompt."), page.text());
+        });
+      });
+    }
+  }
+});
+
+test("the line stays until a refresh gets an answer for both the list and the conversation", async (t) => {
+  for (const first of ["list", "conversation"] as const) {
+    await t.test(`${first} answers first`, async (st) => {
+      const core = seeded();
+      await withPage(st, core, async (page) => {
+        await page.select("alpha");
+        core.failTasks = "busy";
+        core.failConversation = "busy";
+        await page.tick(POLL_MS);
+        assert.equal(page.count(NOT_RESPONDING), 1, page.text());
+
+        if (first === "list") {
+          core.failTasks = null;
+        } else {
+          core.failConversation = null;
+        }
+        await page.tick(POLL_MS);
+        assert.equal(page.count(NOT_RESPONDING), 1, "one answer isn't enough");
+
+        core.failTasks = null;
+        core.failConversation = null;
+        await page.tick(POLL_MS);
+        assert.equal(page.count(NOT_RESPONDING), 0, page.text());
+      });
+    });
+  }
+});
+
+test("a refresh keeps the selected task by its identity when the list reorders and the task is resumed", async (t) => {
+  const core = new FakeCore();
+  core.tasks = [task("d-1", "alpha", "2026-11-30T11:00:00Z"), task("d-2", "beta", "2026-11-30T10:00:00Z")];
+  core.conversations.set("d-1", [prompt("a1", "Alpha's first prompt.", true)]);
+  core.conversations.set("d-2", [prompt("b1", "Beta's first prompt.", true)]);
+  await withPage(t, core, async (page) => {
+    await page.select("beta");
+    assert.ok(page.text().includes("Beta's first prompt."), page.text());
+
+    // The core keys a task by its dispatch id, so beta resumed under a new
+    // session id reaches the page as the same task id, here with a new name
+    // and a newer creation time that moves it to the top of the list.
+    core.tasks = [task("d-2", "beta resumed", "2026-11-30T12:00:00Z"), task("d-1", "alpha", "2026-11-30T11:00:00Z")];
+    core.conversations.set("d-2", [prompt("b1", "Beta's first prompt.", true), prompt("b2", "Beta's second prompt.")]);
+    await page.tick(POLL_MS);
+
+    const buttons = page.byClass("task");
+    assert.deepEqual(
+      buttons.map((b) => b.textContent),
+      ["beta resumed", "alpha"],
+    );
+    const current = page.elements().filter((e) => e.getAttribute("aria-current") === "true");
+    assert.equal(current.length, 1);
+    assert.equal(current[0]?.textContent, "beta resumed");
+    assert.ok(page.text().includes("Beta's second prompt."), page.text());
+    assert.ok(!page.text().includes("Alpha's first prompt."), page.text());
+  });
+});
+
+test("a selected task that drops out of the list keeps its conversation until another is selected", async (t) => {
+  const core = new FakeCore();
+  core.tasks = [task("t-a", "alpha"), task("t-b", "beta")];
+  core.conversations.set("t-a", [prompt("a1", "Alpha's first prompt.", true)]);
+  core.conversations.set("t-b", [prompt("b1", "Beta's first prompt.", true)]);
+  await withPage(t, core, async (page) => {
+    await page.select("beta");
+    core.tasks = [task("t-a", "alpha")];
+    core.conversations.delete("t-b");
+    await page.tick(POLL_MS);
+
+    assert.ok(page.text().includes("Beta's first prompt."), "the conversation stays shown");
+    assert.ok(page.text().includes("This task is no longer listed."), page.text());
+    const heading = page.elements().filter((e) => e.localName === "h2");
+    assert.equal(heading[0]?.textContent, "beta");
+    assert.equal(page.elements().filter((e) => e.getAttribute("aria-current") === "true").length, 0);
+    assert.equal(page.count(NOT_RESPONDING), 0, "a task that's gone isn't a core that doesn't answer");
+
+    await page.tick(POLL_MS);
+    assert.ok(page.text().includes("Beta's first prompt."), "it stays across later refreshes");
+
+    await page.select("alpha");
+    assert.ok(page.text().includes("Alpha's first prompt."), page.text());
+    assert.ok(!page.text().includes("Beta's first prompt."), page.text());
+    assert.ok(!page.text().includes("no longer listed"), page.text());
+  });
+});
+
+test("a refresh keeps the reading position and the rows already shown", async (t) => {
+  const core = seeded();
+  const p1 = prompt("a1", "Alpha's first prompt.", true);
+  const b1 = burst("a2", 1, ["Read"]);
+  core.conversations.set("t-a", [p1, b1, noClosing("a1")]);
+  await withPage(t, core, async (page) => {
+    await page.select("alpha");
+    const region = page.region();
+    region.scrollTop = 240;
+    const first = page.rows();
+    assert.equal(first.length, 3);
+
+    // Without new items.
+    await page.tick(POLL_MS);
+    assert.strictEqual(page.region(), region);
+    assert.equal(region.scrollTop, 240);
+    const same = page.rows();
+    assert.equal(same.length, 3);
+    first.forEach((row, i) => assert.strictEqual(same[i], row, `row ${i} is the same node`));
+
+    // A closing message arrives where "No closing message yet." stood: that
+    // one row is replaced in place.
+    const c1 = closing("a3", "Alpha is done.");
+    core.conversations.set("t-a", [p1, b1, c1]);
+    await page.tick(POLL_MS);
+    assert.equal(region.scrollTop, 240);
+    const closed = page.rows();
+    assert.equal(closed.length, 3);
+    assert.strictEqual(closed[0], first[0]);
+    assert.strictEqual(closed[1], first[1]);
+    assert.notStrictEqual(closed[2], first[2]);
+    assert.ok(closed[2]?.hasClass("closing"), closed[2]?.className);
+    assert.ok(closed[2]?.textContent.includes("Alpha is done."));
+
+    // New items come after the old ones, on the timer and on the control.
+    core.conversations.set("t-a", [p1, b1, c1, prompt("a4", "Alpha's second prompt."), burst("a5", 2, ["Grep"])]);
+    await page.tick(POLL_MS);
+    core.conversations.set("t-a", [
+      p1,
+      b1,
+      c1,
+      prompt("a4", "Alpha's second prompt."),
+      burst("a5", 2, ["Grep"]),
+      noClosing("a4"),
+    ]);
+    await page.refresh();
+    assert.equal(region.scrollTop, 240);
+    const grown = page.rows();
+    assert.equal(grown.length, 6);
+    closed.forEach((row, i) => assert.strictEqual(grown[i], row, `row ${i} is the same node`));
+    const added = ["Alpha's second prompt.", "2 tool calls: Grep", "No closing message yet."];
+    added.forEach((text, i) => {
+      const row = grown[3 + i];
+      assert.ok(row?.textContent.includes(text), `row ${3 + i} holds ${text}: ${row?.textContent}`);
+    });
+  });
+});
+
+test("switching tasks starts the new conversation from the top and drops the old task's late answers", async (t) => {
+  const core = new FakeCore();
+  core.tasks = [task("t-a", "alpha"), task("t-b", "beta")];
+  core.conversations.set("t-a", [prompt("a1", "Alpha's first prompt.", true)]);
+  core.conversations.set("t-b", [prompt("b1", "Beta's first prompt.", true)]);
+  await withPage(t, core, async (page) => {
+    await page.select("alpha");
+    const region = page.region();
+    region.scrollTop = 300;
+
+    // A refresh's answer for alpha is still in flight when beta is selected.
+    core.hold(conversationPath("t-a"));
+    await page.tick(POLL_MS);
+    core.conversations.set("t-a", [prompt("a1", "Alpha's first prompt.", true), prompt("a2", "Alpha's late answer.")]);
+    await page.select("beta");
+    assert.equal(region.scrollTop, 0, "the new conversation starts from the top");
+    assert.ok(page.text().includes("Beta's first prompt."), page.text());
+    assert.ok(!page.text().includes("Alpha's"), page.text());
+
+    core.release(conversationPath("t-a"));
+    await settle();
+    assert.ok(page.text().includes("Beta's first prompt."), page.text());
+    assert.ok(!page.text().includes("Alpha's"), "the late answer for alpha isn't shown under beta");
+    assert.deepEqual(
+      page.rows().map((r) => r.textContent.includes("Beta's first prompt.")),
+      [true],
+    );
+
+    // The answer to selecting alpha arrives after beta is selected again.
+    core.hold(conversationPath("t-a"));
+    await page.select("alpha");
+    assert.ok(page.text().includes("Loading..."), page.text());
+    await page.select("beta");
+    core.release(conversationPath("t-a"));
+    await settle();
+    assert.ok(page.text().includes("Beta's first prompt."), page.text());
+    assert.ok(!page.text().includes("Alpha's"), page.text());
+  });
+});
+
+test("the right-hand region stays empty through refreshes", async (t) => {
+  const core = seeded();
+  await withPage(t, core, async (page) => {
+    const context = page.byClass("context");
+    assert.equal(context.length, 1);
+    await page.select("alpha");
+    await page.tick(POLL_MS);
+    await page.refresh();
+    assert.equal(context[0]?.childNodes.length, 0);
+    assert.equal(context[0]?.textContent, "");
+  });
+});
+
+test("markup in a refreshed response is shown as text", async (t) => {
+  const core = seeded();
+  await withPage(t, core, async (page) => {
+    await page.select("alpha");
+    // The same strings as the conversation escaping test, now arriving on a
+    // refresh, with markup in the task's name too.
+    core.tasks = [task("t-a", "<em>alpha</em>")];
+    core.conversations.set("t-a", [
+      prompt("a1", "Fix <b>empty</b> reports.", true),
+      burst("a2", 1, ["<img src=x>"]),
+      { id: "a3", kind: "closing", time: "<i>t</i>", text: "Done <script>alert(1)</script>" },
+    ]);
+    await page.tick(POLL_MS);
+
+    const text = page.text();
+    for (const shown of ["<em>alpha</em>", "Fix <b>empty</b> reports.", "1 tool call: <img src=x>", "<i>t</i>", "Done <script>alert(1)</script>"]) {
+      assert.ok(text.includes(shown), `${shown} is shown as text: ${text}`);
+    }
+    const tags = new Set(page.elements().map((e) => e.localName));
+    for (const tag of ["em", "b", "img", "i", "script"]) {
+      assert.ok(!tags.has(tag), `no <${tag}> element was made`);
+    }
+    for (const e of page.elements()) {
+      assert.ok(!Object.hasOwn(e, "innerHTML"), `<${e.localName}> was given HTML`);
+    }
+  });
+});
