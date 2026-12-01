@@ -36,7 +36,7 @@ work to go and look in each place. They end up either checking too often or not
 checking at all.
 
 bunki exists to be the place where a person starts agent tasks and follows each one
-through. Nothing of it exists yet: the repository holds no code. Before it can
+through. None of bunki exists yet: its repository holds no code. Before it can
 start tasks, answer questions or show live progress, it has to show a person their
 tasks and what each one has done. That's the gap this feature closes.
 
@@ -56,36 +56,37 @@ person can keep it open beside running work without worrying about disturbing
 anything. When they start another task through niwa, it shows up in the list once
 the page refreshes.
 
-The page is the first piece of the bunki window rather than a separate tool: the
-task list sits where the finished app's list goes, and the conversation sits where
-its conversation view goes. Later features add to the same window instead of
-replacing it.
+What they see is already the bunki window, not a throwaway viewer: the tasks and
+the conversation sit where they'll stay as bunki grows, so the person learns the
+layout once.
 
 ## User Journeys
 
-### Checking where a running task stands
+### Catching up on several tasks after a break
 
-A developer dispatched three tasks through niwa an hour ago and wants to know what
-one of them has done. They start bunki, open its page, find the task by name in the
-list, and open it. They read the request at the top, skim the one-line summaries of
-tool work, and read the agent's closing message for each turn down to the latest.
-They know where the task stands without having touched its instance.
+A developer dispatched four tasks through niwa before lunch and comes back wanting
+to know which ones finished and what each concluded. They start bunki, open its
+page and go down the list of task names, opening each in turn and reading only the
+newest turn's last message. Within a minute they know which task is done, which is
+still working and which stopped to report a problem, without opening a terminal or
+remembering which instance holds which task.
 
-### Seeing a task that was just started
+### Watching a task that was just started
 
-With the page already open, the same developer dispatches a fourth task through
-niwa from a terminal. They come back to the page, and once it refreshes the new task
-is in the list by its name. They open it and see its request, with little or nothing
-after it yet.
+With the page already open, the same developer dispatches a fifth task through niwa
+from a terminal. They come back to the page, and once it refreshes the new task is
+in the list under the name niwa gave it. They open it and see their request at the
+top, with little or nothing after it yet, and check back later as the first lines
+of tool work appear.
 
-### Reading a long task from the beginning
+### Reviewing how a finished task got its result
 
-A developer comes back to a task that ran for most of a day and wants to understand
-how it got to where it is. They open it and read top to bottom: what they asked
-for, each burst of tool work as one line, and each turn's last message, in the order
-the session recorded them. The tool lines keep the conversation readable; they
-don't have to wade through every file read and command output to follow the
-thread.
+A reviewer is about to look at a pull request an agent task opened and wants to
+know how the agent got there before reading the diff. They open that task and read
+it top to bottom: the request it was given, each burst of tool work as one line,
+and each turn's last message, in the order the session recorded them. The tool
+lines keep the thread readable, so they can see where the agent changed course
+without wading through every file read and command output.
 
 ## Scope Boundary
 
