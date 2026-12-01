@@ -309,6 +309,29 @@ test("a refresh asked for while one is in flight joins it instead of fetching ag
   });
 });
 
+test("a refresh shows the list and the conversation when the core answers both while both are in flight", async (t) => {
+  const core = seeded();
+  await withPage(t, core, async (page) => {
+    await page.select("alpha");
+    core.tasks = [...core.tasks, task("t-b", "beta")];
+    core.conversations.set("t-a", [prompt("a1", "Alpha's first prompt.", true), prompt("a2", "Alpha's second prompt.")]);
+    core.hold("/api/tasks");
+    core.hold(conversationPath("t-a"));
+    const before = core.calls.length;
+    await page.tick(POLL_MS);
+    assert.deepEqual(core.callsSince(before), ["/api/tasks", conversationPath("t-a")], "both reads are in flight at once");
+    assert.ok(!page.text().includes("beta"), "the list hasn't answered yet");
+    assert.ok(!page.text().includes("Alpha's second prompt."), "the conversation hasn't answered yet");
+
+    core.release("/api/tasks");
+    core.release(conversationPath("t-a"));
+    await settle();
+    assert.ok(page.text().includes("beta"), page.text());
+    assert.ok(page.text().includes("Alpha's second prompt."), page.text());
+    assert.equal(page.count(NOT_RESPONDING), 0, page.text());
+  });
+});
+
 test("a failed refresh keeps what the page shows and says bunki isn't responding once, until both answer", async (t) => {
   for (const kind of FAILURES) {
     for (const target of ["list", "conversation", "both"] as const) {

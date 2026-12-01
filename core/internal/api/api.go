@@ -1,8 +1,8 @@
 // Package api serves the page and its two JSON documents on loopback. Every
 // request passes a guard first: the Host must be the printed address, an API
 // request from another site is refused, and only GET and HEAD are answered.
-// Each request is answered from scratch; the server keeps no data between
-// requests.
+// Each request is answered from a fresh read; requests in flight at the same
+// time share one task-list read, and the server keeps no data once it's done.
 package api
 
 import (
@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
@@ -20,12 +21,12 @@ import (
 // ContentSecurityPolicy is sent on every response.
 const ContentSecurityPolicy = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 
-// Limits on work in flight. A request that finds its slot taken gets 503 at
-// once instead of queueing.
-const (
-	ConversationSlots = 2
-	NiwaSlots         = 1
-)
+// ConversationSlots is how many conversation requests may be in flight at
+// once. A conversation request that finds every slot taken gets 503 at once
+// instead of queueing. The task list has no slots: at most one read of it,
+// and so one niwa run, is in flight at a time, and a request that needs the
+// list while a read is in flight waits for that read's result.
+const ConversationSlots = 2
 
 // ConversationSource reads one task's conversation.
 type ConversationSource interface {
@@ -41,7 +42,24 @@ type Server struct {
 	conversations ConversationSource
 	page          fs.FS
 	convSlots     chan struct{}
-	niwaSlots     chan struct{}
+
+	// mu guards reading, the task-list read in flight or nil when there's
+	// none.
+	mu      sync.Mutex
+	reading *taskRead
+
+	// joined, when set, is called each time a request joins a read already
+	// in flight. Only tests set it, to know a request is waiting.
+	joined func()
+}
+
+// taskRead is one shared read of the task list: the roots are checked and the
+// source runs once, and every request waiting on the read gets the same
+// result. roots and result are set before done is closed and never after.
+type taskRead struct {
+	done   chan struct{}
+	roots  tasks.Roots
+	result tasks.SourceResult
 }
 
 // New returns a server for addr, the "127.0.0.1:<port>" the core printed.
@@ -57,7 +75,6 @@ func New(addr string, roots []string, ts tasks.TaskSource, cs ConversationSource
 		conversations: cs,
 		page:          page,
 		convSlots:     make(chan struct{}, ConversationSlots),
-		niwaSlots:     make(chan struct{}, NiwaSlots),
 	}
 }
 
@@ -136,7 +153,7 @@ func (s *Server) assets() http.Handler {
 }
 
 func (s *Server) taskList(w http.ResponseWriter, r *http.Request) {
-	_, list, ok := s.listTasks(w, r)
+	_, list, ok := s.listTasks(r.Context())
 	if !ok {
 		return
 	}
@@ -150,7 +167,7 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 	}
 	defer release(s.convSlots)
 
-	found, _, ok := s.listTasks(w, r)
+	found, _, ok := s.listTasks(r.Context())
 	if !ok {
 		return
 	}
@@ -164,20 +181,50 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 	http.Error(w, "no task with that id is listed", http.StatusNotFound)
 }
 
-// listTasks reads the current task list, holding the niwa slot while the
-// roots are checked and the source runs. Roots are checked on every request,
-// so a root created or removed after start counts at once. It answers 503
-// itself when the slot is taken.
-func (s *Server) listTasks(w http.ResponseWriter, r *http.Request) ([]tasks.Task, pagedata.TaskList, bool) {
-	if !take(s.niwaSlots) {
-		busy(w)
+// listTasks reads the current task list: it joins the read in flight or
+// starts one, waits for its result and shapes it. Roots are checked on every
+// read, so a root created or removed after start counts at once. It returns
+// false without writing anything when ctx ends first; the read goes on for
+// the others waiting on it.
+func (s *Server) listTasks(ctx context.Context) ([]tasks.Task, pagedata.TaskList, bool) {
+	read := s.sharedRead(ctx)
+	select {
+	case <-read.done:
+	case <-ctx.Done():
 		return nil, pagedata.TaskList{}, false
 	}
-	roots := tasks.ResolveRoots(s.roots)
-	result := s.tasks.Sessions(r.Context(), roots)
-	release(s.niwaSlots)
-	found, list := tasks.Shape(result, roots)
+	found, list := tasks.Shape(read.result, read.roots)
 	return found, list, true
+}
+
+// sharedRead returns the task-list read in flight, starting one when there's
+// none. The read runs apart from the request that starts it, under ctx
+// without its cancellation, so a starter whose client goes away doesn't end
+// the read others wait on; niwarun bounds each niwa run. Once the read is
+// done it's cleared before done is closed, so a request arriving after that
+// starts a new read rather than getting an old result.
+func (s *Server) sharedRead(ctx context.Context) *taskRead {
+	s.mu.Lock()
+	if read := s.reading; read != nil {
+		s.mu.Unlock()
+		if s.joined != nil {
+			s.joined()
+		}
+		return read
+	}
+	read := &taskRead{done: make(chan struct{})}
+	s.reading = read
+	s.mu.Unlock()
+	ctx = context.WithoutCancel(ctx)
+	go func() {
+		read.roots = tasks.ResolveRoots(s.roots)
+		read.result = s.tasks.Sessions(ctx, read.roots)
+		s.mu.Lock()
+		s.reading = nil
+		s.mu.Unlock()
+		close(read.done)
+	}()
+	return read
 }
 
 func take(slots chan struct{}) bool {

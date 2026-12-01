@@ -714,9 +714,11 @@ Responses carry a Content-Security-Policy of `default-src 'self'; frame-ancestor
 'none'; base-uri 'none'; form-action 'none'`, `X-Content-Type-Options: nosniff`,
 `Referrer-Policy: no-referrer`, and `Cache-Control: no-store` on the API
 documents. The core sets no cookies and stores no credentials. The server sets
-read-header, read, write and idle timeouts. At most two conversation requests and
-one `niwa` run are in flight at a time; a request that finds its slot taken gets
-503 at once rather than queueing, and the page treats it like any failed refresh.
+read-header, read, write and idle timeouts. At most one `niwa` run is in flight
+at a time: requests that need the task list while it runs wait for its result and
+share it instead of starting another. At most two conversation requests are in
+flight at a time; a third gets 503 at once rather than queueing, and the page
+treats it like any failed refresh.
 
 ### Data Flow
 
@@ -853,8 +855,9 @@ open, and checks the opened file is a regular file before reading. It caps sizes
 256 MB per record, 16 MB per line (longer lines are skipped), and 32 MB of `niwa`
 output, past which the listing counts as failed. A conversation's text is a subset
 of its record, so a response is never larger than the 256 MB cap, and with at most
-two conversation requests and one `niwa` run in flight (further requests get 503
-at once instead of queueing) several tabs polling can't stack up work or memory.
+one `niwa` run in flight (concurrent requests share its result) and at most two
+conversation requests (a third gets 503 at once instead of queueing) several tabs
+polling can't stack up work or memory.
 A task id from the URL is a lookup key into the current list and never becomes
 part of a path.
 

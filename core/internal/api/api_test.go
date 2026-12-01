@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 
@@ -25,20 +26,43 @@ var page = fstest.MapFS{
 
 // source reports one session, s1 unless sessionID is set; when hold is set,
 // it blocks until hold is closed, after signalling on started. It keeps the
-// roots it was last asked with.
+// roots it was last asked with, counts its calls, notes whether two were ever
+// in flight at once, and keeps the error its context had once it was
+// released.
 type source struct {
 	hold      chan struct{}
 	started   chan struct{}
 	sessionID string
 	roots     tasks.Roots
+
+	mu      sync.Mutex
+	calls   int
+	running int
+	overlap bool
+	ctxErr  error
 }
 
 func (s *source) Sessions(ctx context.Context, roots tasks.Roots) tasks.SourceResult {
+	s.mu.Lock()
 	s.roots = roots
+	s.calls++
+	s.running++
+	if s.running > 1 {
+		s.overlap = true
+	}
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.running--
+		s.mu.Unlock()
+	}()
 	if s.hold != nil {
 		s.started <- struct{}{}
 		<-s.hold
 	}
+	s.mu.Lock()
+	s.ctxErr = ctx.Err()
+	s.mu.Unlock()
 	id := s.sessionID
 	if id == "" {
 		id = "s1"
@@ -47,6 +71,51 @@ func (s *source) Sessions(ctx context.Context, roots tasks.Roots) tasks.SourceRe
 		DispatchID: "d1", SessionID: id, SessionName: "fix the report", InstancePath: "/ws/inst",
 		WorkspaceRoot: "/ws", Agent: "claude",
 	}}}
+}
+
+// stats reports the calls so far, whether two were ever in flight at once,
+// and the context error the last released call saw.
+func (s *source) stats() (calls int, overlap bool, ctxErr error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.calls, s.overlap, s.ctxErr
+}
+
+// heldServer is a server over a held source whose joined hook signals on the
+// returned channel each time a request joins the read in flight.
+func heldServer() (*source, http.Handler, chan struct{}) {
+	src := &source{hold: make(chan struct{}), started: make(chan struct{})}
+	srv := New(addr, nil, src, &conversations{}, page)
+	joined := make(chan struct{})
+	srv.joined = func() { joined <- struct{}{} }
+	return src, srv.Handler(), joined
+}
+
+// serve sends a GET for path under ctx in the background; the recorder
+// arrives on the returned channel once the handler has returned.
+func serve(ctx context.Context, h http.Handler, path string) chan *httptest.ResponseRecorder {
+	done := make(chan *httptest.ResponseRecorder, 1)
+	req := httptest.NewRequestWithContext(ctx, "GET", "http://"+addr+path, nil)
+	go func() {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		done <- rec
+	}()
+	return done
+}
+
+func checkTaskList(t *testing.T, rec *httptest.ResponseRecorder) {
+	t.Helper()
+	if rec.Code != 200 {
+		t.Fatalf("task list got %d, want 200", rec.Code)
+	}
+	var doc pagedata.TaskList
+	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Tasks) != 1 || doc.Tasks[0].Name != "fix the report" {
+		t.Fatalf("doc = %+v", doc)
+	}
 }
 
 type conversations struct {
@@ -193,21 +262,100 @@ func TestThirdConversationGets503(t *testing.T) {
 	}
 }
 
-func TestSecondNiwaRunGets503(t *testing.T) {
-	src := &source{hold: make(chan struct{}), started: make(chan struct{})}
-	h := New(addr, nil, src, &conversations{}, page).Handler()
-	done := make(chan int, 1)
-	go func() { done <- get(t, h, "GET", "/api/tasks", nil).Code }()
+// The page asks for the list and the selected conversation together; both
+// need the task list, and they share one niwa run instead of one being
+// refused.
+func TestConcurrentReadsShareOneNiwaRun(t *testing.T) {
+	src, h, joined := heldServer()
+	first := serve(context.Background(), h, "/api/tasks")
 	<-src.started
-	if code := get(t, h, "GET", "/api/tasks", nil).Code; code != 503 {
-		t.Fatalf("second task list got %d, want 503", code)
-	}
-	if code := get(t, h, "GET", "/api/tasks/d1/conversation", nil).Code; code != 503 {
-		t.Fatalf("conversation needing niwa got %d, want 503", code)
-	}
+	conv := serve(context.Background(), h, "/api/tasks/d1/conversation")
+	second := serve(context.Background(), h, "/api/tasks")
+	<-joined
+	<-joined
 	close(src.hold)
-	if code := <-done; code != 200 {
-		t.Fatalf("held task list got %d, want 200", code)
+
+	checkTaskList(t, <-first)
+	checkTaskList(t, <-second)
+	rec := <-conv
+	var doc pagedata.Conversation
+	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != 200 || doc.Task.Name != "fix the report" {
+		t.Fatalf("conversation got %d, %+v, want 200 and the task", rec.Code, doc)
+	}
+	if calls, overlap, _ := src.stats(); calls != 1 || overlap {
+		t.Fatalf("source ran %d times (two at once: %v), want once", calls, overlap)
+	}
+}
+
+// A read that has finished isn't reused: the next request runs niwa again.
+func TestFinishedReadIsNotReused(t *testing.T) {
+	src, h, joined := heldServer()
+	first := serve(context.Background(), h, "/api/tasks")
+	<-src.started
+	second := serve(context.Background(), h, "/api/tasks")
+	<-joined
+	close(src.hold)
+	checkTaskList(t, <-first)
+	checkTaskList(t, <-second)
+
+	third := serve(context.Background(), h, "/api/tasks")
+	<-src.started
+	checkTaskList(t, <-third)
+	if calls, overlap, _ := src.stats(); calls != 2 || overlap {
+		t.Fatalf("source ran %d times (two at once: %v), want twice, one after the other", calls, overlap)
+	}
+}
+
+// A request whose client goes away stops waiting at once and writes nothing;
+// the read goes on, uncancelled, for the request still waiting, whether the
+// one that went away started the read or joined it.
+func TestCancelledWaiterLeavesTheReadRunning(t *testing.T) {
+	for _, starter := range []bool{true, false} {
+		name := "joiner cancelled"
+		if starter {
+			name = "starter cancelled"
+		}
+		t.Run(name, func(t *testing.T) {
+			src, h, joined := heldServer()
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			startCtx, joinCtx := context.Background(), ctx
+			if starter {
+				startCtx, joinCtx = ctx, context.Background()
+			}
+			started := serve(startCtx, h, "/api/tasks")
+			<-src.started
+			join := serve(joinCtx, h, "/api/tasks")
+			<-joined
+
+			gone, stays := join, started
+			if starter {
+				gone, stays = started, join
+			}
+			cancel()
+			rec := <-gone
+			if rec.Body.Len() != 0 || rec.Header().Get("Content-Type") != "" {
+				t.Fatalf("cancelled request wrote %q (Content-Type %q), want nothing", rec.Body.String(), rec.Header().Get("Content-Type"))
+			}
+			select {
+			case <-stays:
+				t.Fatal("the other request returned before the read was released")
+			default:
+			}
+
+			close(src.hold)
+			checkTaskList(t, <-stays)
+			calls, overlap, ctxErr := src.stats()
+			if calls != 1 || overlap {
+				t.Fatalf("source ran %d times (two at once: %v), want once", calls, overlap)
+			}
+			if ctxErr != nil {
+				t.Fatalf("the read's context ended: %v", ctxErr)
+			}
+		})
 	}
 }
 
