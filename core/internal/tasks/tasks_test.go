@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/tsukumogami/bunki/core/internal/pagedata"
 )
 
 func at(s string) *time.Time {
@@ -204,7 +206,7 @@ func TestShapeTurnsInvalidSessionsIntoProblems(t *testing.T) {
 	if want := len(sessions); len(list.Problems) != want {
 		t.Fatalf("got %d problems, want %d: %+v", len(list.Problems), want, list.Problems)
 	}
-	if list.Problems[0] != source {
+	if list.Problems[0] != (pagedata.Problem{Subject: source.Subject, Error: source.Error}) {
 		t.Fatalf("source problems should come first: %+v", list.Problems)
 	}
 	rules := map[string]bool{
