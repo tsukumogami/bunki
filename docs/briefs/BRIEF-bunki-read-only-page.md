@@ -1,6 +1,6 @@
 ---
 schema: brief/v1
-status: Draft
+status: Accepted
 problem: |
   A person running several agent sessions through niwa has no one place to see
   what each task was asked to do and what it has done since. Finding out means
@@ -17,7 +17,7 @@ outcome: |
 
 ## Status
 
-Draft
+Accepted
 
 ## Problem Statement
 
@@ -122,12 +122,3 @@ without wading through every file read and command output.
 - The desktop shell. The page runs in an ordinary browser; packaging it as a
   desktop app comes later.
 - Grouping or filtering the task list. The list is a plain list of names here.
-
-## Open Questions
-
-- How quickly a newly started task must appear, and whether the person refreshes
-  by hand, automatically, or both, is for the PRD to settle.
-- Which sessions count as "the person's tasks" when several niwa workspaces exist
-  on one machine is for the PRD to settle.
-
-None of these questions block the brief.
