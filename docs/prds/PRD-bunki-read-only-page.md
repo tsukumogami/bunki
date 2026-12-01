@@ -16,7 +16,8 @@ goals: |
   message. Looking never changes anything, new tasks show up on their own, and
   the page is laid out as the first part of the bunki window later features
   fill in.
-upstream: docs/briefs/BRIEF-bunki-read-only-page.md
+absorbed:
+  - docs/briefs/BRIEF-bunki-read-only-page.md
 ---
 
 # PRD: bunki read-only page
@@ -24,6 +25,36 @@ upstream: docs/briefs/BRIEF-bunki-read-only-page.md
 ## Status
 
 Accepted
+
+Absorbed [BRIEF-bunki-read-only-page](docs/briefs/BRIEF-bunki-read-only-page.md); carried in Absorbed Brief.
+
+## Absorbed Brief
+
+The feature exists because a developer running several niwa-dispatched agent
+tasks has nowhere to see them together. Each task lives in its own instance with
+its own record, so checking on one means remembering where it runs and reading a
+raw record full of tool payloads. With four tasks started in the morning, the
+developer either checks too often or stops checking. bunki is meant to be where
+tasks are started and followed, and none of it can exist before it can show a
+person their tasks. The Problem Statement below states this in full.
+
+The outcome the brief asked for: the developer starts bunki on their own machine,
+opens its page, sees their tasks by name, and reads one task's conversation the
+way the session recorded it, with tool work condensed to a line per burst and
+each turn's last message kept. Looking never sends input, attaches nothing and
+changes no setup, and a newly started task appears once the page refreshes. The
+page is already the bunki window rather than a throwaway viewer, so the layout is
+learned once. The Goals carry this outcome.
+
+The brief followed three people: a developer catching up on several tasks after a
+break, the same developer watching a task they just dispatched appear and start
+working, and a reviewer reading a finished task top to bottom before reviewing
+its pull request. Those are the first three User Stories. Its scope held the
+local process, the task list, the conversation view, refresh, the left and middle
+regions, and read-only behavior, and pushed out starting tasks, replying,
+answering requests, pushed live updates, the context region, remote access, the
+desktop shell and list grouping. The Requirements and Out of Scope sections carry
+that boundary.
 
 ## Problem Statement
 
