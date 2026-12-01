@@ -1,0 +1,1 @@
+{"schema":"niwa.refusal/v1","command":"sessions","request":{"json":true},"reason":"failed","detail":"the workspace registry is unreadable"}

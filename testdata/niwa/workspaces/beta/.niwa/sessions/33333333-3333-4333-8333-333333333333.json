@@ -1,0 +1,17 @@
+{
+  "session_id": "33333333-3333-4333-8333-333333333333",
+  "instance_name": "beta-1",
+  "instance_path": "/srv/fixture/beta/beta-1",
+  "transcript_path": "",
+  "created": "2026-11-30T12:00:00Z",
+  "ephemeral": false,
+  "agent": "claude",
+  "handle": "",
+  "label": "",
+  "origin": "",
+  "keep_alive": false,
+  "accepts_session_messages": false,
+  "parent_session_id": "",
+  "dispatch_profile": "",
+  "on_reap_failures": ""
+}

@@ -1,0 +1,19 @@
+{
+  "session_id": "55555555-5555-4555-8555-555555555555",
+  "instance_name": "gamma-1",
+  "instance_path": "/srv/fixture/gamma/gamma-1",
+  "transcript_path": "",
+  "created": "2026-11-29T09:00:00Z",
+  "ephemeral": true,
+  "agent": "claude",
+  "handle": "",
+  "label": "",
+  "origin": "dispatch",
+  "keep_alive": false,
+  "accepts_session_messages": true,
+  "session_name": "retry-flaky-test resumed",
+  "dispatch_id": "dispatch-gamma-retry",
+  "parent_session_id": "",
+  "dispatch_profile": "",
+  "on_reap_failures": ""
+}

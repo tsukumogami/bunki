@@ -1,0 +1,156 @@
+// Command readonlycheck is two layers of bunki-core's read-only guard.
+//
+// The source check parses every Go file of this module that the bunki-core
+// binary is built from, as `go list -deps` reports them, and fails on a call
+// that writes, removes, renames, links or changes permissions, on an
+// os.OpenFile whose flags aren't read-only constants, on an exec call outside
+// the niwa runner or with a program other than the literal "niwa", on an
+// outbound network client, on os/exec, syscall, unsafe, plugin or cgo imports
+// where they aren't allowed, on assembly, and on //nolint and //go:linkname
+// comments.
+//
+// The dependency allowlist fails when the binary is built from any package
+// outside the standard library and this module, or from a package under
+// core/tools.
+//
+// -self-test and -self-test-deps plant a violation of each rule in memory
+// and pass only when every one is reported.
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+)
+
+func main() {
+	selfTest := flag.Bool("self-test", false, "plant a violation of each source rule and check every one is reported")
+	selfTestDeps := flag.Bool("self-test-deps", false, "plant allowlist violations and check every one is reported")
+	tags := flag.String("tags", "embedui", "build tags the binary is built with")
+	target := flag.String("pkg", "./core/cmd/bunki-core", "the binary's main package")
+	flag.Parse()
+
+	switch {
+	case *selfTest:
+		os.Exit(report(selfTestSources()))
+	case *selfTestDeps:
+		os.Exit(report(selfTestAllowlist()))
+	}
+
+	pkgs, err := goList(*target, *tags)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "readonlycheck: %v\n", err)
+		os.Exit(1)
+	}
+	violations := append(CheckDeps(pkgs), CheckSources(pkgs)...)
+	for _, v := range violations {
+		fmt.Println(v)
+	}
+	if len(violations) > 0 {
+		fmt.Printf("readonlycheck: %d violations\n", len(violations))
+		os.Exit(1)
+	}
+	files, own := 0, 0
+	for _, p := range pkgs {
+		if p.Module == Module {
+			own++
+			files += len(p.Sources)
+		}
+	}
+	fmt.Printf("readonlycheck: %d packages in the binary, all on the allowlist; %d files in %d packages of this module, no violation\n",
+		len(pkgs), files, own)
+}
+
+// report prints a self-test's results and returns the exit code.
+func report(lines []string, failed bool) int {
+	for _, l := range lines {
+		fmt.Println(l)
+	}
+	if failed {
+		fmt.Println("readonlycheck: self-test FAILED")
+		return 1
+	}
+	fmt.Println("readonlycheck: self-test passed, every planted violation was caught")
+	return 0
+}
+
+// goListPackage is the part of `go list -json` output the checks read.
+type goListPackage struct {
+	ImportPath string
+	Dir        string
+	Standard   bool
+	Module     *struct{ Path string }
+	GoFiles    []string
+	CgoFiles   []string
+	SFiles     []string
+	Error      *struct{ Err string }
+}
+
+// goList runs `go list -deps -json` for the binary's main package and reads
+// the source of every file this module contributes.
+func goList(target, tags string) ([]Package, error) {
+	cmd := exec.Command("go", "list", "-deps", "-json", "-tags", tags, target)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("go list: %v\n%s", err, stderr.String())
+	}
+	pkgs, err := parseGoList(bytes.NewReader(out))
+	if err != nil {
+		return nil, err
+	}
+	for i := range pkgs {
+		p := &pkgs[i]
+		if p.Module != Module {
+			continue
+		}
+		for _, name := range append(append([]string{}, p.GoFiles...), p.CgoFiles...) {
+			src, err := os.ReadFile(filepath.Join(p.Dir, name))
+			if err != nil {
+				return nil, err
+			}
+			p.Sources[name] = src
+		}
+	}
+	return pkgs, nil
+}
+
+// parseGoList decodes the stream of JSON objects `go list -json` prints.
+// Sources is left empty for goList to fill.
+func parseGoList(r io.Reader) ([]Package, error) {
+	dec := json.NewDecoder(r)
+	var pkgs []Package
+	for {
+		var g goListPackage
+		err := dec.Decode(&g)
+		if errors.Is(err, io.EOF) {
+			return pkgs, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		if g.Error != nil {
+			return nil, fmt.Errorf("go list: %s: %s", g.ImportPath, g.Error.Err)
+		}
+		p := Package{
+			ImportPath: g.ImportPath,
+			Dir:        g.Dir,
+			Standard:   g.Standard,
+			GoFiles:    g.GoFiles,
+			CgoFiles:   g.CgoFiles,
+			SFiles:     g.SFiles,
+			Sources:    map[string][]byte{},
+		}
+		if g.Module != nil {
+			p.Module = g.Module.Path
+		}
+		pkgs = append(pkgs, p)
+	}
+}

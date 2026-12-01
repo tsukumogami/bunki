@@ -1,0 +1,107 @@
+# golangci-lint v2 configuration.
+#
+# Besides the standard linters, forbidigo and depguard carry bunki-core's
+# read-only rules: the core never writes, removes, renames or links a file,
+# never changes permissions or the environment, never opens an outbound
+# network connection, and starts no program but niwa. Reading files is
+# confined to core/internal/fsread and starting niwa to core/internal/niwarun.
+#
+# core/internal/lintfixture breaks every rule on purpose; CI runs
+# core/tools/lintfixture to show each one being reported. Tests and the test
+# tooling under core/tools are outside these rules.
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - depguard
+    - forbidigo
+  settings:
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^os\.(Create|CreateTemp|WriteFile|Mkdir|MkdirAll|MkdirTemp|Remove|RemoveAll|Rename|Link|Symlink|Chmod|Chown|Lchown|Chtimes|Truncate|NewFile|Pipe|CopyFS)$
+          msg: "read-only: bunki-core never creates, changes or removes a file"
+        - pattern: ^os\.(O_WRONLY|O_RDWR|O_CREATE|O_APPEND|O_TRUNC|O_EXCL|O_SYNC)$
+          msg: "read-only: bunki-core opens files read-only"
+        - pattern: ^os\.File\.(Write|WriteString|WriteAt|ReadFrom|Truncate|Chmod|Chown|Chdir|Sync)$
+          msg: "read-only: bunki-core never writes through a file"
+        - pattern: ^os\.(Setenv|Unsetenv|Clearenv|Chdir)$
+          msg: "read-only: bunki-core never changes its environment or directory"
+        - pattern: ^os\.StartProcess$
+          msg: "read-only: bunki-core starts no program but niwa, through core/internal/niwarun"
+        - pattern: ^syscall\.(Exec|ForkExec|StartProcess|Creat|Unlink|Unlinkat|Rmdir|Mkdir|Mkdirat|Rename|Renameat|Link|Symlink|Chmod|Fchmod|Chown|Fchown|Lchown|Truncate|Ftruncate|Write|Pwrite|Setenv|Unsetenv|Clearenv|Chdir|Syscall|Syscall6|RawSyscall|RawSyscall6|O_WRONLY|O_RDWR|O_CREAT|O_APPEND|O_TRUNC|O_EXCL)$
+          msg: "read-only: bunki-core makes no writing or process-starting system call"
+        - pattern: ^net\.(Dial|DialTimeout|DialTCP|DialUDP|DialIP|DialUnix|Dialer)(\..+)?$
+          msg: "read-only: bunki-core opens no outbound connection"
+        - pattern: ^http\.(Get|Head|Post|PostForm|DefaultClient|DefaultTransport)$
+          msg: "read-only: bunki-core sends no HTTP request"
+        - pattern: ^http\.(Client|Transport)(\..+)?$
+          msg: "read-only: bunki-core sends no HTTP request"
+        - pattern: ^os\.(Open|OpenFile|OpenRoot|OpenInRoot|ReadFile|ReadDir|DirFS|Stat|Lstat|Readlink)$
+          msg: "fsread-only: only core/internal/fsread touches the file system"
+        - pattern: ^filepath\.(EvalSymlinks|Walk|WalkDir|Glob)$
+          msg: "fsread-only: only core/internal/fsread touches the file system"
+        - pattern: ^exec\.(Command|CommandContext|LookPath)$
+          msg: "niwarun-only: only core/internal/niwarun starts a program, and only niwa"
+    depguard:
+      rules:
+        exec:
+          list-mode: lax
+          files:
+            - $all
+            - "!$test"
+            - "!**/core/internal/niwarun/**"
+            - "!**/core/tools/**"
+          deny:
+            - pkg: os/exec
+              desc: "niwarun-only: only core/internal/niwarun starts a program"
+        syscall:
+          list-mode: lax
+          files:
+            - $all
+            - "!$test"
+            - "!**/core/internal/niwarun/**"
+            - "!**/core/internal/fsread/**"
+            - "!**/core/tools/**"
+          deny:
+            - pkg: syscall
+              desc: "read-only: system calls are confined to core/internal/fsread and core/internal/niwarun"
+            - pkg: golang.org/x/sys
+              desc: "read-only: system calls are confined to core/internal/fsread and core/internal/niwarun"
+        unsafe:
+          list-mode: lax
+          files:
+            - $all
+            - "!$test"
+          deny:
+            - pkg: unsafe
+              desc: "read-only: unsafe reaches around the type system and these rules"
+            - pkg: plugin
+              desc: "read-only: plugins load code these rules never saw"
+  exclusions:
+    generated: lax
+    presets:
+      - std-error-handling
+    rules:
+      - path: _test\.go$
+        linters:
+          - depguard
+          - forbidigo
+      - path: core/tools/
+        linters:
+          - depguard
+          - forbidigo
+      - path: core/internal/fsread/
+        linters:
+          - forbidigo
+        text: fsread-only
+      - path: core/internal/niwarun/
+        linters:
+          - forbidigo
+        text: niwarun-only
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false

@@ -1,0 +1,177 @@
+// Command schemagen writes the JSON Schemas of the two documents bunki-core
+// serves, schema/bunki.task-list.v1.json and
+// schema/bunki.conversation.v1.json, from the Go types bunki-core encodes
+// them with, so the committed schemas can't drift from what the core serves.
+//
+// Run it from the repository root. With -check it writes nothing: it exits 1
+// and prints the schema it would write for each committed file that differs.
+//
+// It's test tooling, outside bunki-core's binary, so it may write files.
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"reflect"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/tasks"
+)
+
+// idBase is what each schema's $id starts with; its path follows.
+const idBase = "https://github.com/tsukumogami/bunki/"
+
+// Document is one schema schemagen writes: where it lives from the
+// repository root, its title, and the Go type it describes.
+type Document struct {
+	Path  string
+	Title string
+	Type  reflect.Type
+}
+
+// Documents are the schemas schemagen writes, one per served document.
+var Documents = []Document{
+	{Path: "schema/bunki.task-list.v1.json", Title: pagedata.TaskListSchema, Type: reflect.TypeOf(pagedata.TaskList{})},
+	{Path: "schema/bunki.conversation.v1.json", Title: pagedata.ConversationSchema, Type: reflect.TypeOf(pagedata.Conversation{})},
+}
+
+func main() {
+	check := flag.Bool("check", false, "compare with the committed schemas instead of writing them")
+	flag.Parse()
+
+	status := 0
+	for _, d := range Documents {
+		out, err := Generate(d)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "schemagen: %s: %v\n", d.Path, err)
+			os.Exit(1)
+		}
+		if !*check {
+			if err := os.WriteFile(d.Path, out, 0o644); err != nil {
+				fmt.Fprintf(os.Stderr, "schemagen: %v\n", err)
+				os.Exit(1)
+			}
+			continue
+		}
+		committed, err := os.ReadFile(d.Path)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "schemagen: %v\n", err)
+			status = 1
+			continue
+		}
+		if !bytes.Equal(committed, out) {
+			fmt.Fprintf(os.Stderr, "schemagen: %s doesn't match the Go types; run `go run ./core/tools/schemagen` and commit the result. It should read:\n%s", d.Path, out)
+			status = 1
+			continue
+		}
+		fmt.Printf("%s matches the Go types\n", d.Path)
+	}
+	os.Exit(status)
+}
+
+// overrides replace the generated schema of a field, keyed by
+// "<Go type name>.<json name>", where the Go type alone doesn't say enough.
+var overrides = map[string]map[string]any{
+	"TaskList.schema": {"const": pagedata.TaskListSchema, "type": "string"},
+	"TaskList.mode":   {"enum": []string{string(tasks.ModeListing), string(tasks.ModeRecords)}, "type": "string"},
+
+	"Conversation.schema": {"const": pagedata.ConversationSchema, "type": "string"},
+	"Conversation.status": {"enum": conversationStatuses, "type": "string"},
+	"Item.kind":           {"enum": itemKinds, "type": "string"},
+	"Item.time":           {"format": "date-time", "type": "string"},
+}
+
+// conversationStatuses are the statuses a conversation document may have.
+var conversationStatuses = []string{pagedata.StatusOK, pagedata.StatusNothingRecorded, pagedata.StatusOtherAgent, pagedata.StatusUnreadable}
+
+// itemKinds are the kinds a conversation item may have.
+var itemKinds = []string{pagedata.KindPrompt, pagedata.KindBurst, pagedata.KindClosing, pagedata.KindNoClosing}
+
+var timePtr = reflect.TypeOf((*time.Time)(nil))
+
+// Generate returns d's schema text, indented by two spaces and ending in a
+// newline. Keys come out sorted, so the text is stable.
+func Generate(d Document) ([]byte, error) {
+	s, err := object(d.Type)
+	if err != nil {
+		return nil, err
+	}
+	s["$schema"] = "https://json-schema.org/draft/2020-12/schema"
+	s["$id"] = idBase + d.Path
+	s["title"] = d.Title
+	out, err := json.MarshalIndent(s, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	return append(out, '\n'), nil
+}
+
+// object describes a struct: every field is required unless it's omitempty,
+// and no other property is allowed.
+func object(t reflect.Type) (map[string]any, error) {
+	props := map[string]any{}
+	required := []string{}
+	for i := 0; i < t.NumField(); i++ {
+		f := t.Field(i)
+		name, opts, _ := strings.Cut(f.Tag.Get("json"), ",")
+		if name == "-" || !f.IsExported() {
+			continue
+		}
+		if name == "" {
+			return nil, fmt.Errorf("%s.%s has no json name", t.Name(), f.Name)
+		}
+		if s, ok := overrides[t.Name()+"."+name]; ok {
+			props[name] = s
+		} else {
+			s, err := value(f.Type)
+			if err != nil {
+				return nil, fmt.Errorf("%s.%s: %w", t.Name(), f.Name, err)
+			}
+			props[name] = s
+		}
+		if !strings.Contains(opts, "omitempty") {
+			required = append(required, name)
+		}
+	}
+	sort.Strings(required)
+	return map[string]any{
+		"additionalProperties": false,
+		"properties":           props,
+		"required":             required,
+		"type":                 "object",
+	}, nil
+}
+
+func value(t reflect.Type) (map[string]any, error) {
+	if t == timePtr {
+		return map[string]any{"format": "date-time", "type": []string{"string", "null"}}, nil
+	}
+	switch t.Kind() {
+	case reflect.String:
+		return map[string]any{"type": "string"}, nil
+	case reflect.Bool:
+		return map[string]any{"type": "boolean"}, nil
+	case reflect.Int:
+		return map[string]any{"type": "integer"}, nil
+	case reflect.Pointer:
+		// Apart from the task's creation time above, the only pointer fields
+		// are omitempty ones, so a nil one is left out rather than sent as
+		// null, and the field is described by what it points at.
+		return value(t.Elem())
+	case reflect.Slice:
+		items, err := value(t.Elem())
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"items": items, "type": "array"}, nil
+	case reflect.Struct:
+		return object(t)
+	}
+	return nil, fmt.Errorf("no schema for Go type %s", t)
+}

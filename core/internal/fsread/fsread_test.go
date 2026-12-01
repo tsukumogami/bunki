@@ -1,0 +1,228 @@
+package fsread
+
+import (
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+func collect(t *testing.T, path string, c Caps) []string {
+	t.Helper()
+	var got []string
+	err := Lines(path, c, func(line []byte) bool {
+		got = append(got, string(line))
+		return true
+	})
+	if err != nil {
+		t.Fatalf("Lines(%q): %v", path, err)
+	}
+	return got
+}
+
+func writeFile(t *testing.T, content string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "record.jsonl")
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestLinesHoldsBackUnterminatedLastLine(t *testing.T) {
+	path := writeFile(t, "one\ntwo\r\nthree")
+	got := collect(t, path, RecordCaps)
+	want := []string{"one", "two"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestLinesSkipsLongLines(t *testing.T) {
+	long := strings.Repeat("x", 100)
+	path := writeFile(t, "short\n"+long+"\nafter\n")
+	got := collect(t, path, Caps{MaxBytes: 1 << 20, MaxLine: 10})
+	want := []string{"short", "after"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestLinesSkipsLinesLongerThanTheBuffer(t *testing.T) {
+	long := strings.Repeat("y", 200<<10)
+	path := writeFile(t, long+"\nkept\n")
+	got := collect(t, path, Caps{MaxBytes: 1 << 20, MaxLine: 1 << 10})
+	if len(got) != 1 || got[0] != "kept" {
+		t.Fatalf("got %d lines, want only %q", len(got), "kept")
+	}
+}
+
+func TestLinesStopsAtMaxBytes(t *testing.T) {
+	path := writeFile(t, "aaaa\nbbbb\ncccc\n")
+	got := collect(t, path, Caps{MaxBytes: 7, MaxLine: 100})
+	if len(got) != 1 || got[0] != "aaaa" {
+		t.Fatalf("got %q, want only the first line", got)
+	}
+}
+
+func TestLinesStopsWhenAsked(t *testing.T) {
+	path := writeFile(t, "a\nb\nc\n")
+	n := 0
+	err := Lines(path, RecordCaps, func([]byte) bool {
+		n++
+		return false
+	})
+	if err != nil || n != 1 {
+		t.Fatalf("n=%d err=%v, want one call and no error", n, err)
+	}
+}
+
+func TestLinesMissingFile(t *testing.T) {
+	err := Lines(filepath.Join(t.TempDir(), "missing.jsonl"), RecordCaps, func([]byte) bool { return true })
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("got %v, want fs.ErrNotExist", err)
+	}
+}
+
+func TestLinesRefusesDirectory(t *testing.T) {
+	err := Lines(t.TempDir(), RecordCaps, func([]byte) bool { return true })
+	if !errors.Is(err, ErrNotRegular) {
+		t.Fatalf("got %v, want ErrNotRegular", err)
+	}
+}
+
+func TestLinesDoesNotFollowFinalSymlink(t *testing.T) {
+	target := writeFile(t, "secret\n")
+	link := filepath.Join(t.TempDir(), "link.jsonl")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	err := Lines(link, RecordCaps, func([]byte) bool { return true })
+	if err == nil {
+		t.Fatal("Lines followed a final symlink")
+	}
+}
+
+func TestResolve(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "target")
+	if err := os.Mkdir(target, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Resolve(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := filepath.EvalSymlinks(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != want {
+		t.Fatalf("Resolve = %q, want %q", got, want)
+	}
+	if _, err := Resolve(filepath.Join(dir, "missing")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("got %v, want fs.ErrNotExist", err)
+	}
+}
+
+func TestReadSmall(t *testing.T) {
+	path := writeFile(t, `{"session_id":"s1"}`)
+	got, err := ReadSmall(path, 64)
+	if err != nil || string(got) != `{"session_id":"s1"}` {
+		t.Fatalf("ReadSmall = %q, %v", got, err)
+	}
+	if _, err := ReadSmall(path, 5); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("got %v, want ErrTooLarge", err)
+	}
+	if _, err := ReadSmall(t.TempDir(), 64); !errors.Is(err, ErrNotRegular) {
+		t.Fatalf("got %v, want ErrNotRegular for a directory", err)
+	}
+	link := filepath.Join(t.TempDir(), "link.json")
+	if err := os.Symlink(path, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadSmall(link, 64); err == nil {
+		t.Fatal("ReadSmall followed a final symlink")
+	}
+}
+
+func TestListKeepsRegularFilesWithTheSuffix(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"b.json", "a.json", "notes.txt"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(dir, "dir.json"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "a.json"), filepath.Join(dir, "link.json")); err != nil {
+		t.Fatal(err)
+	}
+	got, err := List(dir, ".json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(got, "|") != "a.json|b.json" {
+		t.Fatalf("List = %q, want only the two regular .json files, sorted", got)
+	}
+	if _, err := List(filepath.Join(dir, "missing"), ".json"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("got %v, want fs.ErrNotExist", err)
+	}
+}
+
+func TestStat(t *testing.T) {
+	info, err := Stat(t.TempDir())
+	if err != nil || !info.IsDir() {
+		t.Fatalf("Stat = %v, %v", info, err)
+	}
+}
+
+func TestLstatDoesNotFollowOrOpen(t *testing.T) {
+	target := writeFile(t, "inside\n")
+	dir := t.TempDir()
+
+	link := filepath.Join(dir, "link.jsonl")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	info, err := Lstat(link)
+	if err != nil || info.Mode()&fs.ModeSymlink == 0 {
+		t.Fatalf("Lstat(symlink) = %v, %v; want a symlink", info, err)
+	}
+
+	info, err = Lstat(target)
+	if err != nil || !info.Mode().IsRegular() {
+		t.Fatalf("Lstat(regular file) = %v, %v", info, err)
+	}
+
+	fifo := filepath.Join(dir, "fifo.jsonl")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan fs.FileInfo, 1)
+	go func() {
+		info, _ := Lstat(fifo)
+		done <- info
+	}()
+	select {
+	case info := <-done:
+		if info == nil || info.Mode()&fs.ModeNamedPipe == 0 {
+			t.Fatalf("Lstat(fifo) = %v, want a named pipe", info)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Lstat blocked on a FIFO")
+	}
+
+	if _, err := Lstat(filepath.Join(dir, "missing")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("Lstat(missing) = %v, want fs.ErrNotExist", err)
+	}
+}

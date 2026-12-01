@@ -1,0 +1,139 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { getConversation, getTasks, type Fetch } from "./api";
+import { ContextPanel } from "./ContextPanel";
+import { Conversation, type ConversationState } from "./Conversation";
+import { TaskList } from "./TaskList";
+import type { Conversation as ConversationDoc, TaskList as TaskListDoc } from "./types";
+
+// The page refreshes the list and the selected conversation this often.
+export const POLL_MS = 5000;
+
+interface Props {
+  fetchFn: Fetch;
+}
+
+// Selection is the selected task as the fetches see it. generation goes up on
+// every switch; a conversation answer is shown only while the generation it
+// was asked under is current, so a late answer for the task selected before
+// is dropped instead of shown under the new one.
+interface Selection {
+  id: string | null;
+  generation: number;
+}
+
+export function App({ fetchFn }: Props) {
+  const [list, setList] = useState<TaskListDoc | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [conversation, setConversation] = useState<ConversationDoc | null>(null);
+  const [conversationState, setConversationState] = useState<ConversationState>("loading");
+  // Each flag says the last read of its resource got no answer from the core.
+  // They're kept apart so "bunki isn't responding." goes only once a refresh
+  // has an answer for both.
+  const [listFailed, setListFailed] = useState(false);
+  const [conversationFailed, setConversationFailed] = useState(false);
+
+  const selection = useRef<Selection>({ id: null, generation: 0 });
+  // The refresh in flight, if any. The timer and the Refresh control both go
+  // through refresh(), and one asked for while another runs joins it rather
+  // than starting a second pair of fetches.
+  const inFlight = useRef<Promise<void> | null>(null);
+  const region = useRef<HTMLElement>(null);
+
+  const loadList = useCallback(async () => {
+    const r = await getTasks(fetchFn);
+    if (r.ok) {
+      setList(r.value);
+      setListFailed(false);
+    } else {
+      setListFailed(true);
+    }
+  }, [fetchFn]);
+
+  const loadConversation = useCallback(
+    async (id: string, generation: number) => {
+      const r = await getConversation(fetchFn, id);
+      if (selection.current.generation !== generation) {
+        return;
+      }
+      if (r.ok) {
+        setConversation(r.value);
+        setConversationState("shown");
+        setConversationFailed(false);
+      } else if (r.reason === "gone") {
+        // The core answered: the task left the list. What's shown stays.
+        setConversationState("gone");
+        setConversationFailed(false);
+      } else {
+        setConversationFailed(true);
+      }
+    },
+    [fetchFn],
+  );
+
+  const refresh = useCallback((): Promise<void> => {
+    const running = inFlight.current;
+    if (running !== null) {
+      return running;
+    }
+    const { id, generation } = selection.current;
+    const done = () => {
+      inFlight.current = null;
+    };
+    const started = Promise.all([loadList(), id === null ? null : loadConversation(id, generation)]).then(done, done);
+    inFlight.current = started;
+    return started;
+  }, [loadList, loadConversation]);
+
+  useEffect(() => {
+    void refresh();
+    const timer = setInterval(() => void refresh(), POLL_MS);
+    return () => clearInterval(timer);
+  }, [refresh]);
+
+  // A newly selected task's conversation is read from the top. Only a switch
+  // moves the reading position; a refresh never does.
+  useLayoutEffect(() => {
+    if (region.current !== null) {
+      region.current.scrollTop = 0;
+    }
+  }, [selected]);
+
+  const select = (id: string) => {
+    if (id === selection.current.id) {
+      return;
+    }
+    const generation = selection.current.generation + 1;
+    selection.current = { id, generation };
+    setSelected(id);
+    setConversation(null);
+    setConversationState("loading");
+    void loadConversation(id, generation);
+  };
+
+  const selectedName =
+    list?.tasks.find((t) => t.id === selected)?.name ?? conversation?.task.name ?? "";
+
+  return (
+    <div className="layout">
+      <aside className="column tasks">
+        <header className="tasks-header">
+          <h1>bunki</h1>
+          <button type="button" className="refresh" onClick={() => void refresh()}>
+            Refresh
+          </button>
+        </header>
+        <TaskList list={list} selected={selected} failed={listFailed || conversationFailed} onSelect={select} />
+      </aside>
+      <main className="column main" ref={region}>
+        {selected === null ? (
+          <p className="notice">Select a task to read its conversation.</p>
+        ) : (
+          <Conversation key={selected} name={selectedName} conversation={conversation} state={conversationState} />
+        )}
+      </main>
+      <aside className="column context">
+        <ContextPanel />
+      </aside>
+    </div>
+  );
+}

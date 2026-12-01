@@ -1,0 +1,323 @@
+// A small stand-in for the browser's DOM, enough for react-dom/client to
+// render the page under node: elements with attributes and a scroll offset,
+// text nodes, child insertion and removal, and event dispatch through capture
+// and bubble listeners. The page's toolchain carries no DOM package, and the
+// refresh tests need real DOM nodes to show that a refresh keeps the rows and
+// the reading position.
+//
+// installDom() has to run before react-dom/client is first imported: React
+// decides at load time whether it runs in a browser.
+
+const XHTML = "http://www.w3.org/1999/xhtml";
+const ELEMENT_NODE = 1;
+const TEXT_NODE = 3;
+const DOCUMENT_NODE = 9;
+
+type EventFn = (event: FakeEvent) => void;
+
+interface Listener {
+  type: string;
+  fn: EventFn;
+  capture: boolean;
+}
+
+function isCapture(options: boolean | { capture?: boolean } | undefined): boolean {
+  return typeof options === "boolean" ? options : options?.capture === true;
+}
+
+// FakeEvent carries the fields React's synthetic mouse event reads. button 0
+// is the primary button: React ignores a click made with any other.
+export class FakeEvent {
+  target: FakeNode | null = null;
+  currentTarget: FakeNode | null = null;
+  readonly bubbles = true;
+  readonly cancelable = true;
+  readonly button = 0;
+  readonly timeStamp = 1;
+  defaultPrevented = false;
+  stopped = false;
+
+  constructor(readonly type: string) {}
+
+  preventDefault(): void {
+    this.defaultPrevented = true;
+  }
+
+  stopPropagation(): void {
+    this.stopped = true;
+  }
+}
+
+export class FakeNode {
+  parentNode: FakeNode | null = null;
+  childNodes: FakeNode[] = [];
+  private listeners: Listener[] = [];
+
+  constructor(
+    readonly nodeType: number,
+    readonly nodeName: string,
+    public ownerDocument: FakeDocument | null,
+  ) {}
+
+  get firstChild(): FakeNode | null {
+    return this.childNodes[0] ?? null;
+  }
+
+  get lastChild(): FakeNode | null {
+    return this.childNodes[this.childNodes.length - 1] ?? null;
+  }
+
+  get nextSibling(): FakeNode | null {
+    const siblings = this.parentNode?.childNodes;
+    if (siblings === undefined) {
+      return null;
+    }
+    return siblings[siblings.indexOf(this) + 1] ?? null;
+  }
+
+  get textContent(): string {
+    return this.childNodes.map((c) => c.textContent).join("");
+  }
+
+  set textContent(text: string) {
+    for (const c of this.childNodes) {
+      c.parentNode = null;
+    }
+    this.childNodes = [];
+    const value = String(text);
+    if (value !== "") {
+      this.appendChild(new FakeText(value, this.ownerDocument));
+    }
+  }
+
+  appendChild<T extends FakeNode>(child: T): T {
+    return this.insertBefore(child, null);
+  }
+
+  insertBefore<T extends FakeNode>(child: T, before: FakeNode | null): T {
+    child.parentNode?.removeChild(child);
+    if (before === null) {
+      this.childNodes.push(child);
+    } else {
+      const at = this.childNodes.indexOf(before);
+      if (at < 0) {
+        throw new Error("insertBefore: the reference node isn't a child of this node");
+      }
+      this.childNodes.splice(at, 0, child);
+    }
+    child.parentNode = this;
+    return child;
+  }
+
+  removeChild<T extends FakeNode>(child: T): T {
+    const at = this.childNodes.indexOf(child);
+    if (at < 0) {
+      throw new Error("removeChild: the node isn't a child of this node");
+    }
+    this.childNodes.splice(at, 1);
+    child.parentNode = null;
+    return child;
+  }
+
+  remove(): void {
+    this.parentNode?.removeChild(this);
+  }
+
+  contains(other: FakeNode | null): boolean {
+    for (let n = other; n !== null; n = n.parentNode) {
+      if (n === this) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  addEventListener(type: string, fn: EventFn, options?: boolean | { capture?: boolean }): void {
+    this.listeners.push({ type, fn, capture: isCapture(options) });
+  }
+
+  removeEventListener(type: string, fn: EventFn, options?: boolean | { capture?: boolean }): void {
+    const capture = isCapture(options);
+    this.listeners = this.listeners.filter((l) => !(l.type === type && l.fn === fn && l.capture === capture));
+  }
+
+  // dispatchEvent runs the capture listeners from the top of the tree down to
+  // this node, then the bubble listeners back up, as a browser does. React
+  // listens on its root container, so a click on a button reaches it there.
+  dispatchEvent(event: FakeEvent): boolean {
+    event.target = this;
+    const path: FakeNode[] = [];
+    for (let n: FakeNode | null = this; n !== null; n = n.parentNode) {
+      path.push(n);
+    }
+    for (const node of [...path].reverse()) {
+      if (!event.stopped) {
+        node.fire(event, true);
+      }
+    }
+    for (const node of path) {
+      if (!event.stopped) {
+        node.fire(event, false);
+      }
+    }
+    event.currentTarget = null;
+    return !event.defaultPrevented;
+  }
+
+  private fire(event: FakeEvent, capture: boolean): void {
+    event.currentTarget = this;
+    for (const l of [...this.listeners]) {
+      if (l.type === event.type && l.capture === capture) {
+        l.fn.call(this, event);
+      }
+    }
+  }
+}
+
+export class FakeText extends FakeNode {
+  constructor(
+    public nodeValue: string,
+    ownerDocument: FakeDocument | null,
+  ) {
+    super(TEXT_NODE, "#text", ownerDocument);
+  }
+
+  override get textContent(): string {
+    return this.nodeValue;
+  }
+
+  override set textContent(text: string) {
+    this.nodeValue = String(text);
+  }
+}
+
+export class FakeElement extends FakeNode {
+  readonly tagName: string;
+  readonly localName: string;
+  readonly namespaceURI: string;
+  readonly style: Record<string, string> = {};
+  // A browser clamps scrollTop to the content's height; nothing here lays
+  // content out, so it keeps whatever was last set. The tests read it to see
+  // whether the page or React set it.
+  scrollTop = 0;
+  scrollLeft = 0;
+  private readonly attributes = new Map<string, string>();
+
+  constructor(tag: string, ownerDocument: FakeDocument, namespaceURI: string = XHTML) {
+    super(ELEMENT_NODE, tag.toUpperCase(), ownerDocument);
+    this.tagName = tag.toUpperCase();
+    this.localName = tag.toLowerCase();
+    this.namespaceURI = namespaceURI;
+  }
+
+  setAttribute(name: string, value: string): void {
+    this.attributes.set(name.toLowerCase(), String(value));
+  }
+
+  getAttribute(name: string): string | null {
+    return this.attributes.get(name.toLowerCase()) ?? null;
+  }
+
+  hasAttribute(name: string): boolean {
+    return this.attributes.has(name.toLowerCase());
+  }
+
+  removeAttribute(name: string): void {
+    this.attributes.delete(name.toLowerCase());
+  }
+
+  get className(): string {
+    return this.getAttribute("class") ?? "";
+  }
+
+  set className(value: string) {
+    this.setAttribute("class", value);
+  }
+
+  hasClass(name: string): boolean {
+    return this.className.split(/\s+/).includes(name);
+  }
+
+  focus(): void {}
+
+  blur(): void {}
+}
+
+// FakeIFrame exists only so React's `instanceof HTMLIFrameElement` check,
+// made on every commit while it looks for the focused element, has a class.
+class FakeIFrame {}
+
+export class FakeWindow {
+  readonly HTMLIFrameElement = FakeIFrame;
+  readonly event = undefined;
+  readonly location = { protocol: "http:", href: "http://127.0.0.1/" };
+
+  constructor(readonly document: FakeDocument) {}
+
+  get self(): FakeWindow {
+    return this;
+  }
+
+  get top(): FakeWindow {
+    return this;
+  }
+
+  addEventListener(): void {}
+
+  removeEventListener(): void {}
+}
+
+export class FakeDocument extends FakeNode {
+  readonly documentElement: FakeElement;
+  readonly head: FakeElement;
+  readonly body: FakeElement;
+  activeElement: FakeElement;
+  defaultView: FakeWindow | null = null;
+
+  constructor() {
+    super(DOCUMENT_NODE, "#document", null);
+    this.documentElement = new FakeElement("html", this);
+    this.head = new FakeElement("head", this);
+    this.body = new FakeElement("body", this);
+    this.documentElement.appendChild(this.head);
+    this.documentElement.appendChild(this.body);
+    this.appendChild(this.documentElement);
+    this.activeElement = this.body;
+  }
+
+  createElement(tag: string): FakeElement {
+    return new FakeElement(tag, this);
+  }
+
+  createElementNS(namespaceURI: string, tag: string): FakeElement {
+    return new FakeElement(tag, this, namespaceURI);
+  }
+
+  createTextNode(text: string): FakeText {
+    return new FakeText(String(text), this);
+  }
+}
+
+// installDom puts a fresh document and window on the global object.
+export function installDom(): { document: FakeDocument; window: FakeWindow } {
+  const document = new FakeDocument();
+  const window = new FakeWindow(document);
+  document.defaultView = window;
+  Object.assign(globalThis, { window, document, HTMLIFrameElement: FakeIFrame });
+  return { document, window };
+}
+
+// elements lists every element under root, root included, in document order.
+export function elements(root: FakeNode): FakeElement[] {
+  const found: FakeElement[] = [];
+  const walk = (node: FakeNode) => {
+    if (node instanceof FakeElement) {
+      found.push(node);
+    }
+    for (const c of node.childNodes) {
+      walk(c);
+    }
+  };
+  walk(root);
+  return found;
+}

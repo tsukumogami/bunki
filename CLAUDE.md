@@ -10,12 +10,95 @@ manager), all in the tsukumogami org.
 
 ## State
 
-The repository is a skeleton: `LICENSE`, `README.md`, this file, `.gitignore`,
-`.github/dependabot.yml` and a CI check. The CI job lists those files as required;
-add a file to its list when it becomes required too. No language, framework or
-build is chosen yet, so there is no code to build or test.
-When the first code lands, add its build and test commands here and its checks to
-`.github/workflows/ci.yml`.
+bunki has two parts. `core/` is bunki-core, a Go program (standard library only,
+module at the repository root) that serves a read-only page on 127.0.0.1: it lists
+tasks by running `niwa sessions --json` and shows a task's conversation from the
+agent's own record: every prompt, one line per burst of tool calls, and each turn's
+closing message. With a niwa that has no session listing, it reads niwa's
+session record files under each `--workspace-root` instead; that fallback lives in
+`core/internal/tasks/records` so it can be deleted on its own. The record reader in
+`core/internal/transcript` opens only that one file, and only when it's a regular
+file, not a symlink, under the harness's `projects/` directory. The task list and
+conversation documents' schemas, `schema/bunki.task-list.v1.json` and
+`schema/bunki.conversation.v1.json`, are generated from the Go types by
+`core/tools/schemagen`; rerun it after changing them. `ui/` is that page, written in TypeScript and React and
+bundled with esbuild; bunki-core embeds the built page when built with the
+`embedui` tag.
+
+bunki-core is read-only: it writes no file and runs no program but niwa. That's
+enforced, not just stated. `.golangci.yml` bans write calls, network clients and
+process starts (only `core/internal/fsread` may open files and only
+`core/internal/niwarun` may run niwa), `core/tools/readonlycheck` checks the whole
+dependency graph of the binary the same way, and the sentinel runs the built
+binary and fails if any file under its home changes. Each guard has a self-test
+with planted violations, so a guard that stops catching things fails CI too.
+
+The CI job `skeleton` lists the required files; add a file to its list when it
+becomes required too.
+
+### Build and test
+
+The page, from `ui/` (Node 22):
+
+```bash
+npm ci --ignore-scripts
+npm run typecheck
+npm run lint
+npm test
+npm run build
+```
+
+The core, from the repository root (Go version from `go.mod`). The `embedui`
+build and `readonlycheck` need `ui/dist`, so build the page first:
+
+```bash
+test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+go vet ./...
+go install "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2"
+golangci-lint run ./...
+go run ./core/tools/lintfixture golangci-lint
+go run ./core/tools/readonlycheck
+go run ./core/tools/readonlycheck -self-test
+go run ./core/tools/readonlycheck -self-test-deps
+go run "golang.org/x/vuln/cmd/govulncheck@v1.1.4" ./...
+go test -race ./...
+go run ./core/tools/schemagen -check
+go test -run 'TestTaskListFixtures|TestTaskListRejectsInvalidSessions|TestTaskListSpeed' -v ./core/cmd/bunki-core
+go test -run 'TestConversationFixtures|TestConversationSpeed' -v ./core/cmd/bunki-core
+CGO_ENABLED=0 go build -tags embedui -o "$RUNNER_TEMP/bunki-core" ./core/cmd/bunki-core
+BUNKI_CORE_BIN="$RUNNER_TEMP/bunki-core" go test -run TestEndToEnd -v ./core/cmd/bunki-core
+go run ./core/tools/sentinel -bin "$RUNNER_TEMP/bunki-core"
+go test -c -o "$RUNNER_TEMP/bunki-core-writer" ./core/cmd/bunki-core
+go run ./core/tools/sentinel -bin "$RUNNER_TEMP/bunki-core-writer" -expect-change -env BUNKI_CORE_AS_WRITER=1
+```
+
+Set `RUNNER_TEMP` to any scratch directory when running these locally. On Linux,
+CI also sets `BUNKI_E2E_STRACE=1` for the end-to-end test, which then runs the
+binary under `strace` and fails if it starts any program but niwa.
+
+The release configuration, from the repository root with goreleaser v2 (Node 22
+and Go as above). The snapshot build runs the page's install and build itself,
+then builds the four embedded binaries into `dist/`; the checks after it use
+`sha256sum`, as on Linux:
+
+```bash
+goreleaser check
+goreleaser release --snapshot --clean
+test "$(find dist -maxdepth 1 -name 'bunki-core_*.tar.gz' | wc -l)" -eq 4 || { echo "expected 4 archives in dist"; exit 1; }
+test "$(wc -l < dist/checksums.txt)" -eq 4 || { echo "expected 4 lines in dist/checksums.txt"; exit 1; }
+(cd dist && sha256sum --check --strict checksums.txt)
+test "$(find dist -mindepth 2 -type f -name bunki-core -exec go version -m {} \; | grep -c -e '-tags=embedui$')" -eq 4 || { echo "expected 4 binaries built with -tags=embedui"; exit 1; }
+test "$(find dist -mindepth 2 -type f -name bunki-core -exec go version -m {} \; | grep -c -e 'CGO_ENABLED=0$')" -eq 4 || { echo "expected 4 binaries built with CGO_ENABLED=0"; exit 1; }
+```
+
+### Releases
+
+Pushing a version tag (`v*`) runs `.github/workflows/release.yml`: goreleaser
+builds bunki-core from the tagged commit with `.goreleaser.yaml` (Linux and
+macOS, amd64 and arm64, always with `-tags embedui`), publishes the archives and
+`checksums.txt` to the tag's GitHub release, and the workflow attests the
+archives' build provenance. Only that job gets write permissions. The binaries
+aren't code-signed yet.
 
 ## Conventions
 
@@ -27,8 +110,20 @@ When the first code lands, add its build and test commands here and its checks t
 
 ## CI
 
-`.github/workflows/ci.yml` runs one job, `skeleton`, on every pull request and on
-pushes to `main`. It checks that the required files exist and aren't empty, that
-`LICENSE` is the unmodified Apache-2.0 text, that every YAML file parses, and runs
-actionlint on the workflows. Add a language's build and tests as separate jobs, and
-keep the `skeleton` job's name, since branch protection may require it by name.
+`.github/workflows/ci.yml` runs four jobs on every pull request and on pushes to
+`main`:
+
+- `skeleton` checks that the required files exist and aren't empty, that
+  `LICENSE` is the unmodified Apache-2.0 text, that every YAML file parses, and
+  runs actionlint on the workflows. Keep its name, since branch protection may
+  require it by name.
+- `ui` runs the page's commands above and uploads `ui/dist` as the `ui-dist`
+  artifact.
+- `core` downloads `ui-dist` and runs the core's commands above, on Linux and
+  macOS. gofmt, golangci-lint, the lint-guard fixture and govulncheck run on Linux
+  only.
+- `snapshot` runs the release configuration's commands above on Linux, with the
+  workflow's read-only token, so a broken `.goreleaser.yaml` fails before a tag
+  is pushed.
+
+Keep the commands above and the CI steps the same; change both together.

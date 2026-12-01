@@ -1,0 +1,102 @@
+import type { Conversation as ConversationDoc, Item } from "./types";
+
+// ConversationFooter is where later work puts controls under the
+// conversation. It renders nothing yet.
+export function ConversationFooter() {
+  return null;
+}
+
+// A failed read isn't a state here: the page says "bunki isn't responding."
+// once, in the list region, and the conversation keeps what it shows.
+export type ConversationState = "loading" | "shown" | "gone";
+
+interface Props {
+  name: string;
+  conversation: ConversationDoc | null;
+  state: ConversationState;
+}
+
+export function Conversation({ name, conversation, state }: Props) {
+  return (
+    <section className="conversation" aria-label="Conversation">
+      <header>
+        <h2>{name}</h2>
+      </header>
+      {state === "gone" && <p className="notice">This task is no longer listed.</p>}
+      {conversation === null && state === "loading" && <p className="notice">Loading...</p>}
+      {conversation !== null && <Body conversation={conversation} />}
+      <ConversationFooter />
+    </section>
+  );
+}
+
+function Body({ conversation }: { conversation: ConversationDoc }) {
+  switch (conversation.status) {
+    case "nothing_recorded":
+      return <p className="notice">Nothing recorded yet.</p>;
+    case "other_agent":
+      return <p className="notice">This agent's conversation can't be shown yet.</p>;
+    case "unreadable":
+      return <p className="notice">Couldn't read this task's record: {conversation.error ?? "unknown error"}</p>;
+    case "ok":
+      return (
+        <ol className="items">
+          {conversation.items.map((item) => (
+            <ItemView key={item.id} item={item} />
+          ))}
+        </ol>
+      );
+  }
+}
+
+// ItemView renders one item. Everything from the record goes in as text
+// children, which React escapes, so nothing a record holds becomes HTML.
+function ItemView({ item }: { item: Item }) {
+  switch (item.kind) {
+    case "prompt":
+      return (
+        <li className={item.request ? "prompt request" : "prompt"}>
+          <p className="label">
+            {item.request ? "Request" : "Prompt"}
+            <Time time={item.time} />
+          </p>
+          <p className="text">{item.text ?? ""}</p>
+        </li>
+      );
+    case "burst":
+      return <li className="burst">{burstLine(item)}</li>;
+    case "closing":
+      return (
+        <li className="closing">
+          <p className="label">
+            Closing message
+            <Time time={item.time} />
+          </p>
+          <p className="text">{item.text ?? ""}</p>
+        </li>
+      );
+    case "no_closing":
+      return <li className="no-closing">No closing message yet.</li>;
+  }
+}
+
+// burstLine reads "<n> tool call(s): <tools>", the tools named once each in
+// the order they were first used.
+export function burstLine(item: Item): string {
+  const calls = item.calls ?? 0;
+  const tools = (item.tools ?? []).join(", ");
+  return `${calls} ${calls === 1 ? "tool call" : "tool calls"}: ${tools}`;
+}
+
+// Time shows a line's time as plain text, as the record gave it.
+function Time({ time }: { time?: string | undefined }) {
+  if (!time) {
+    return null;
+  }
+  return (
+    <>
+      {" "}
+      <time dateTime={time}>{time}</time>
+    </>
+  );
+}
