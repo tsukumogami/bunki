@@ -60,9 +60,9 @@ This feature builds that first slice, read-only.
 ## User Stories
 
 - As a developer who dispatched several tasks through niwa before a break, I want
-  to go down a list of task names and read each one's latest closing message, so
-  that I know within a minute which tasks finished, which are still working and
-  which stopped on a problem.
+  to open each task from a list of names and see its latest closing message and
+  when it was written, or that its current turn has no closing message yet, so
+  that I can tell which tasks have answered and which are still mid-turn.
 - As a developer who just dispatched a new task from a terminal while the page is
   open, I want it to show up in the list under the name niwa gave it, so that I can
   open it and watch its first tool work appear.
@@ -70,6 +70,9 @@ This feature builds that first slice, read-only.
   that task's whole conversation top to bottom with tool work collapsed to one line
   per burst, so that I can see where the agent changed course without wading
   through every file read and command output.
+- As a developer whose installed niwa predates its session listing, I want the
+  page to tell me what it needs (the workspace roots to read) instead of showing
+  an empty list, so that I can still use it before upgrading niwa.
 
 ## Requirements
 
@@ -78,168 +81,257 @@ This feature builds that first slice, read-only.
 **Starting and serving**
 
 - **R1.** bunki ships a core program the developer starts from a terminal on their
-  own machine. On start it prints the address of the page it serves.
-- **R2.** The core serves the page and its data only on the loopback interface. It
-  doesn't accept connections from other machines.
-- **R3.** The developer can choose the port the core listens on. When the chosen
-  port is taken, the core exits with a message naming the port instead of picking
-  another one silently.
+  own machine. On start it prints the address of the page it serves, in the form
+  `http://127.0.0.1:<port>/`.
+- **R2.** The core listens only on the loopback interface.
+- **R3.** The developer can choose the port at start; the printed address uses
+  it. When the chosen port is taken, the core exits non-zero with a message naming
+  the port instead of picking another one.
+- **R4.** The core answers a request only when its Host header names the loopback
+  address and port the core printed, and refuses cross-origin requests to its
+  data. This keeps other web pages open in the same browser from reading
+  conversations.
 
 **Task list**
 
-- **R4.** The task list shows one entry per agent session niwa has a session record
-  for, across the niwa workspaces the core reads (R6).
-- **R5.** Each entry shows the session's display name as niwa records it. When a
-  session has no display name, the entry shows its instance name, and when that
-  is missing too, a shortened session id.
-- **R6.** By default the core reads every workspace niwa has registered. The
-  developer can limit the core to one or more named workspace roots at start.
-- **R7.** The list is ordered newest first by the time niwa recorded the session.
-- **R8.** The core gets the session list from niwa's own machine-readable session
+- **R5.** The task list shows one entry per agent session niwa has a session
+  record for, across the workspaces the core reads (R7).
+- **R6.** Each entry shows the session's display name as niwa records it. When a
+  session has no display name, the entry shows its instance name, and when that is
+  missing too, the first 8 characters of its session id.
+- **R7.** By default the core reads every workspace niwa has registered. The
+  developer can limit the core to one or more workspace roots at start. A named
+  root that doesn't exist or holds no niwa workspace is reported as unreadable
+  under R10.
+- **R8.** The list is ordered by the session's creation time as niwa records it,
+  newest first. Ties are broken by session id, ascending. Sessions with no
+  creation time come last.
+- **R9.** The core gets the session list from niwa's own machine-readable session
   listing when the installed niwa offers it. When it doesn't (niwa v0.45.0 and
   earlier don't), the core reads niwa's session record files from the workspace
-  roots the developer named at start (R6), and says on start that it is using
-  that fallback. Given the same workspace roots, both paths produce the same
-  entries.
-- **R9.** When the session list can't be read at all (niwa missing, a refusal, an
-  unreadable workspace), the page says what failed in the list region instead of
-  showing an empty list. A workspace that can't be read doesn't hide the others.
+  roots named at start, and the list region says it is using that fallback. On
+  the fallback with no roots named, the list region says niwa's listing isn't
+  available and names the start option for workspace roots. Given the same
+  workspace roots, both paths produce the same entries.
+- **R10.** When the session list can't be read, the list region shows a message
+  instead of an empty list. The message names what failed (the niwa command, or
+  the workspace root) and the error niwa or the operating system reported. A
+  workspace that can't be read doesn't hide the others' sessions.
+- **R11.** When the list reads cleanly and holds no sessions, the list region says
+  "No tasks yet."
+- **R12.** A task's identity is its niwa dispatch id, or its session id when niwa
+  recorded no dispatch id. A task keeps that identity across refreshes even when
+  niwa resumes it under a new session id.
 
 **Conversation view**
 
-- **R10.** Selecting a task shows its conversation in the middle region, under a
+- **R13.** Selecting a task shows its conversation in the middle region, under a
   header holding the task's name.
-- **R11.** The conversation shows, in the order the session's record holds them:
+- **R14.** The conversation shows, in the order the session's record holds them:
   each prompt the person sent (the first one marked as the request), one line per
-  burst of tool activity, and the last assistant message of each turn.
-- **R12.** A burst is a run of one or more tool calls with no assistant text between
-  them. A burst's line names how many tool calls it holds and which tools, in
-  order of first use, without showing tool inputs or outputs.
-- **R13.** A turn runs from a person's prompt to the next one, or to the end of the
-  record. Its last assistant message is the last assistant text in it. Assistant
-  text that isn't the last in its turn isn't shown, and a turn with no assistant
-  text shows no closing message.
-- **R14.** Record entries that aren't a person's prompt, an assistant message or a
-  tool result are left out. A record line counts as a person's prompt only when
-  the harness marks it as typed or queued by a person. Left out, even though some
-  are recorded the same way prompts are: harness bookkeeping lines, attachments,
-  injected reminders, task notifications, messages from other sessions, slash
-  command wrappers and their output, compaction summaries, assistant thinking,
-  and work done inside subagents.
-- **R15.** A task whose record doesn't exist yet, or holds no prompt yet, shows its
-  header and a line saying nothing has been recorded yet, not an error.
-- **R16.** A record line that can't be parsed, including a last line still being
+  burst of tool activity, and the last assistant message of each turn. Each
+  prompt and each closing message shows the time the record gives it.
+- **R15.** A burst is a run of one or more tool calls with no assistant text between
+  them. A burst's line gives the number of calls and the tools used, each named
+  once, in order of first use: for example "5 tool calls: Read, Grep, Edit". A
+  call that fails counts like any other. A subagent call is one call. The line
+  shows no tool input or output.
+- **R16.** A turn runs from a person's prompt to the next one, or to the end of the
+  record. Its closing message is the last assistant text in it; assistant text
+  followed by more tool calls in the same turn isn't shown. A turn with no
+  assistant text after its last burst ends with the line "No closing message yet."
+  Bursts and text recorded before the first prompt are shown first, as a turn
+  with no prompt.
+- **R17.** A record line counts as a person's prompt only when the harness marks it
+  as typed or queued by a person, or, in records that carry no such mark, when it
+  is none of the excluded shapes below. Left out of the view, and never starting a
+  turn: harness bookkeeping lines, attachments, injected reminders, task
+  notifications, messages from other sessions, slash command wrappers and their
+  output, compaction summaries, tool results, assistant thinking, and work done
+  inside subagents.
+- **R18.** Prompts and closing messages show as plain text with line breaks kept;
+  markup in them is shown, not interpreted. Non-text parts of a prompt (such as an
+  image) show as a placeholder naming their kind.
+- **R19.** A task whose record doesn't exist yet, or holds no prompt yet, shows its
+  header and the line "Nothing recorded yet." The same line shows when the record
+  found at the expected place belongs to a different session id.
+- **R20.** A record line that can't be parsed, including a last line still being
   written, is skipped; the rest of the conversation still shows.
+- **R21.** Selecting a task whose agent isn't the one whose records the core reads
+  (a Codex session) shows its header and the line "This agent's conversation can't
+  be shown yet."
+- **R22.** For a resumed task, the conversation reads the record of the session id
+  niwa currently lists for it.
 
 **Refresh**
 
-- **R17.** The page refreshes the task list and the open conversation on its own at
-  a fixed interval of no more than 5 seconds, and offers a control that refreshes
-  both at once.
-- **R18.** A refresh keeps the selected task selected and keeps the reading
-  position in the conversation when the conversation hasn't changed. A task keeps
-  its identity across refreshes even when niwa resumes its session under a new
-  session id.
+- **R23.** The page refreshes the task list and the open conversation every 5
+  seconds, and offers a control that refreshes both at once.
+- **R24.** A refresh keeps the selected task selected (by its identity, R12) and
+  never moves the reading position; new entries appear below the ones already
+  shown.
 
 **Layout**
 
-- **R19.** The page has a list region on the left and a conversation region in the
+- **R25.** The page has a list region on the left and a conversation region in the
   middle. The right-hand context region is absent or empty.
-- **R20.** The page contains no control for starting a task, writing to a session,
+- **R26.** The page contains no control for starting a task, writing to a session,
   stepping in, answering a permission request or question, or showing a waiting
   state.
 
 ### Non-functional
 
-- **R21. Read-only.** The core writes no file outside its own temporary space. In
+- **R27. Read-only.** The core writes no file outside its own temporary space. In
   particular it writes nothing to the agent harness's settings, its plugin
   registry, anything under the harness's home directory, any session's hooks, or
   any niwa instance or workspace. It opens session records for reading only,
-  sends no input to any session and registers no hook.
-- **R22. One record per task.** For a task's conversation the core reads only that
+  sends no input to any session and registers no hook. The only program it runs
+  is `niwa`.
+- **R28. One record per task.** For a task's conversation the core reads only that
   session's own harness record. It reads nothing else under the harness's home
   directory.
-- **R23. Replaceable readers.** Reading niwa's session list and reading a harness
-  record each sit behind one module with one interface, so the fallback in R8 can
+- **R29. Replaceable readers.** Reading niwa's session list and reading a harness
+  record each sit behind one module with one interface, so the fallback in R9 can
   be deleted, and the record reader replaced by a later event log, without
   changing the page or the data the page receives.
-- **R24. Stable page data.** The page gets the task list and a conversation as JSON
-  documents with a declared shape. A later live-update stream carries the same
-  shapes.
-- **R25. Responsiveness.** On a developer laptop, the core answers a task-list
-  request for 100 sessions within 1 second, and a conversation request for a
-  20 MB record within 2 seconds.
-- **R26. Build of record.** The core and the page build and test in the
+- **R30. Declared page data.** The page gets the task list and a conversation as
+  JSON documents, each with a schema committed to the repository. A task entry
+  carries its identity, display name, creation time and agent. A conversation
+  carries the task's identity and name and an ordered list of items, each a
+  prompt (with a request flag), a burst (with its call count and tool names) or a
+  closing message, plus its time where R14 shows one.
+- **R31. Responsiveness.** On the CI runner, the median of 5 task-list requests
+  over a fixture of 100 session records is under 1 second, and the median of 5
+  conversation requests for a 20 MB fixture record (about 5,000 lines, mostly
+  tool calls and results) is under 2 seconds.
+- **R32. Build of record.** The core and the page build and test in the
   repository's hosted CI on every pull request.
 
 ## Acceptance Criteria
 
-- [ ] Starting the core prints a `http://127.0.0.1:<port>/` address, and opening it
-      in a browser shows the page. (R1)
-- [ ] A connection to the core's port from another machine's address is refused;
-      the listening socket is bound to a loopback address only. (R2)
-- [ ] Starting the core with a port that another process holds exits non-zero with
-      a message naming that port. (R3)
-- [ ] With three dispatched sessions recorded across two registered workspaces, the
-      list shows three entries, newest first. (R4, R6, R7)
-- [ ] Starting the core limited to one workspace root lists only that workspace's
-      sessions. (R6)
-- [ ] An entry for a session with a display name shows it; a session without one
-      shows its instance name; a session without either shows a shortened session
-      id. (R5)
-- [ ] Against a niwa that has the session listing, the core uses it; against niwa
-      v0.45.0, the core prints that it is using the record-file fallback. Given the
-      same workspace roots and records, both produce the same entries. (R8)
-- [ ] A fixture where a session record's session id changes between two refreshes
-      while its dispatch id stays the same keeps that task selected. (R18)
-- [ ] With niwa absent from the path, the list region shows a message naming the
-      failure instead of an empty list. With one of two workspaces unreadable, the
-      other workspace's sessions still show, along with a message about the
-      unreadable one. (R9)
-- [ ] Selecting a task shows its name in the conversation header. (R10)
-- [ ] For a fixture record with two prompts, a turn of text then three tool calls
-      then text, and a second turn of two tool calls then text, the view shows: the
-      request, one tool line naming 3 calls, the first turn's last text, the second
-      prompt, one tool line naming 2 calls, the second turn's last text, in that
-      order. (R11, R12, R13)
-- [ ] A burst line names the tool count and the tools in order of first use, and
-      shows no tool input or output text. (R12)
+Fixtures below are files the tests create: a fake `niwa` placed first on the
+path, fixture workspace roots with session record files, and a fixture harness
+home directory holding records.
+
+**Starting and serving**
+
+- [ ] Starting the core with a free port prints `http://127.0.0.1:<that port>/`,
+      and a request to it returns the page. (R1, R3)
+- [ ] The core's listening socket is bound to a loopback address; connecting to
+      the machine's non-loopback address on that port, from the same machine, is
+      refused. (R2)
+- [ ] Starting the core on a port another process holds exits non-zero with a
+      message naming that port. (R3)
+- [ ] A data request whose Host header names another host is refused, and a data
+      request carrying an Origin other than the core's own address gets no
+      cross-origin permission. (R4)
+
+**Task list**
+
+- [ ] With three sessions recorded across two registered workspaces, the list
+      shows three entries ordered by creation time, newest first. (R5, R7, R8)
+- [ ] Two sessions with the same creation time are ordered by session id,
+      ascending, and a session with no creation time is listed last. (R8)
+- [ ] Starting the core limited to one root lists only that workspace's sessions;
+      limited to two roots, it lists both; limited to a root that doesn't exist,
+      the list region names that root as unreadable. (R7, R10)
+- [ ] A session with a display name shows it; one without shows its instance name;
+      one without either shows the first 8 characters of its session id. (R6)
+- [ ] With a fake niwa that offers the session listing, the core uses it. With a
+      fake niwa that reports itself as v0.45.0, the list region says the fallback
+      is in use, and given the same roots both produce the same entries. (R9)
+- [ ] With a fake niwa v0.45.0 and no roots named, the list region names the start
+      option for workspace roots and shows no entries. (R9)
+- [ ] With niwa absent from the path, the list region names the niwa command and
+      the error. With a fake niwa that prints a refusal and exits 1, the list region
+      shows the refusal's message. With one of two workspaces unreadable, the
+      other's sessions still show beside a message naming the unreadable root. With
+      both unreadable, the list region names both. (R10)
+- [ ] With a fake niwa that returns no sessions, the list region says "No tasks
+      yet." (R11)
+- [ ] A fixture where a session's id changes between two refreshes while its
+      dispatch id stays the same keeps that task selected, and its conversation
+      then comes from the new session id's record. (R12, R22, R24)
+
+**Conversation view**
+
+- [ ] Selecting a task shows its name in the conversation header. (R13)
+- [ ] For a fixture record with two prompts, a first turn of text, three tool calls
+      and text, and a second turn of two tool calls and text, the view shows, in
+      order: the request, one burst line for 3 calls, the first turn's last text,
+      the second prompt, one burst line for 2 calls, the second turn's last text.
+      Each prompt and closing message shows the time from its record line.
+      (R14, R15, R16)
+- [ ] A burst of Read, Grep, Read, Edit and a failed Bash call shows "5 tool calls:
+      Read, Grep, Edit, Bash" and none of the calls' inputs or outputs. (R15)
+- [ ] A burst holding one subagent call counts it as one call, and nothing from the
+      subagent's own files appears. (R15, R17)
 - [ ] In a turn with two assistant texts separated by a tool call, only the second
-      text shows as the closing message, and the tool call shows as its own
-      burst line. (R12, R13)
+      shows, as the closing message, and the tool call shows as its own burst
+      line. (R15, R16)
+- [ ] In a fixture where one assistant message is recorded across several lines
+      (thinking, then text, then a tool call), the text isn't shown and the tool
+      call joins the following burst. (R15, R16, R17)
+- [ ] A turn whose last entry is a burst ends with "No closing message yet." (R16)
+- [ ] A record whose first entries are a burst and a text before any prompt shows
+      them first, with no prompt above them. (R16)
+- [ ] A prompt marked as typed and a prompt marked as queued each start a turn. In
+      a fixture without the person mark, a plain string prompt starts a turn and the
+      excluded shapes don't. (R17)
 - [ ] Fixture lines for harness bookkeeping, attachments, injected reminders, task
       notifications, messages from other sessions, slash command wrappers and their
-      output, compaction summaries, thinking blocks and subagent work don't appear
-      in the view, and none of them starts a new turn. (R14)
-- [ ] In a fixture where one assistant message is recorded across several lines
-      (thinking, then text, then a tool call), the text before the tool call isn't
-      shown as a closing message and the tool call joins the following burst.
-      (R12, R13)
-- [ ] A session with no record file, and one whose record holds no prompt, each
-      show the header and a "nothing recorded yet" line. (R15)
-- [ ] A record whose last line is truncated mid-object, or which holds one
-      malformed line in the middle, shows every other entry. (R16)
-- [ ] With the page open, a session dispatched through niwa appears in the list
-      within 10 seconds without any action, and immediately after using the
-      refresh control. (R17)
-- [ ] After a refresh with no new record lines, the selected task and the scroll
-      position are unchanged. (R18)
+      output, compaction summaries, tool results and thinking blocks don't appear
+      in the view and don't start a turn. (R17)
+- [ ] A closing message containing `<b>x</b>` and a line break shows those
+      characters literally on two lines; a prompt with an image part shows an image
+      placeholder. (R18)
+- [ ] A session with no record file, one whose record holds no prompt, and one
+      whose record carries a different session id each show the header and
+      "Nothing recorded yet." (R19)
+- [ ] A record whose last line is cut off mid-object, or which holds one malformed
+      line in the middle, shows every other entry. (R20)
+- [ ] Selecting a Codex session shows its header and "This agent's conversation
+      can't be shown yet." (R21)
+
+**Refresh**
+
+- [ ] With the page open, a session added to the fake niwa's output appears in the
+      list within 7 seconds without any action, and right after using the refresh
+      control. (R23)
+- [ ] With a conversation open, a line appended to its record appears within 7
+      seconds without any action, and right after using the refresh control.
+      (R23)
+- [ ] After refreshes with and without new record lines, the selected task and the
+      scroll position are unchanged, and new entries are below the old ones. (R24)
+
+**Layout**
+
 - [ ] The page shows a list region on the left and a conversation region in the
-      middle, and nothing in a right-hand region. (R19)
+      middle, and nothing in a right-hand region. (R25)
 - [ ] The page has no text input, no button that starts a task, and no control
-      that sends anything to a session. (R20)
-- [ ] With the core running through a full session list read and three
-      conversation reads, a file-system snapshot of the harness home directory,
-      every niwa workspace read and every instance shows no file created, changed
-      or removed. (R21, R22)
-- [ ] The core's source has one module that reads niwa's session list and one that
-      reads harness records; no other module reads either source. (R23)
-- [ ] The task-list and conversation responses validate against the schemas the
-      repository declares for them. (R24)
-- [ ] A benchmark fixture of 100 sessions lists within 1 second, and a 20 MB record
-      returns its conversation within 2 seconds, on the CI runner. (R25)
+      that sends anything to a session. (R26)
+
+**Non-functional**
+
+- [ ] A test takes a listing of path, size, modification time and content hash of
+      every file under the fixture harness home, the fixture workspace roots and
+      their instances, runs one task-list read and three conversation reads, and
+      takes it again: the listings are identical. (R27)
+- [ ] With a fake niwa that logs its calls, and the core's process launches
+      recorded, the only program the core starts is that niwa. (R27)
+- [ ] With every file under the fixture harness home except the selected task's
+      record made unreadable, the list and that conversation load with no access
+      error. (R28)
+- [ ] A test that replaces each reader module with a stub returning fixed data gets
+      the expected task-list and conversation JSON, and a source search finds no
+      other module that opens niwa's records, runs niwa, or opens a harness record.
+      (R29)
+- [ ] The task-list and conversation responses for the fixtures validate against
+      the committed schemas, and a response missing a required field fails
+      validation. (R30)
+- [ ] The benchmark test meets the thresholds in R31 on the CI runner. (R31)
 - [ ] The repository's CI runs the core's and the page's builds and tests on a pull
-      request. (R26)
+      request. (R32)
 
 ## Out of Scope
 
@@ -249,6 +341,8 @@ This feature builds that first slice, read-only.
   read-only.
 - **Answering permission requests or questions** (cards and a waiting strip). That
   needs a hook endpoint that holds and answers requests, which is later work.
+- **Task status badges.** The list shows names only; whether a task has answered
+  shows in its conversation (R16), not as a status in the list.
 - **Live updates pushed to the page.** The page polls; an event stream that pushes
   changes over the same shapes comes later.
 - **The right-hand context region**, such as a task's workflow step.
@@ -259,7 +353,8 @@ This feature builds that first slice, read-only.
 - **Sessions not dispatched through niwa.** A harness session started by hand has
   no niwa session record and isn't listed.
 - **Codex sessions' conversations.** niwa can dispatch Codex sessions; they are
-  listed by name, but reading their record is later work.
+  listed by name, but reading their record is later work (R21).
+- **Rendering markup** in prompts and messages. Text shows as plain text (R18).
 
 ## Decisions and Trade-offs
 
@@ -280,8 +375,8 @@ with a start option to limit the core to named workspace roots.
 **Assumptions:**
 - niwa's session listing covers every registered workspace by default.
 
-**Consequences:** The fallback reader (R8) can't see the registry the way niwa can,
-so it reads only the roots the developer names.
+**Consequences:** The fallback reader (R9) doesn't read niwa's own configuration to
+find the registry, so it reads only the roots the developer names.
 <!-- decision:end -->
 
 <!-- decision:start id="refresh-shape" status="confirmed" -->
@@ -289,18 +384,18 @@ so it reads only the roots the developer names.
 
 **Question:** Does the page refresh on its own, by hand, or both?
 
-**Choice:** Both: it polls at a fixed interval of no more than 5 seconds and offers
-a refresh control. The core re-reads its sources on each request.
+**Choice:** Both: it polls every 5 seconds and offers a refresh control. The core
+re-reads its sources on each request.
 
 **Alternatives considered:**
 - Manual refresh only: the "watching a new task" story would need constant clicks.
 - A pushed event stream now: that's the live-updates feature, which needs a change
-  source this slice doesn't have; polling over the same JSON shapes lets it replace
-  polling later without changing the page's data.
+  source this slice doesn't have. Polling over declared JSON shapes (R30) lets a
+  later stream carry the same shapes without changing the page's data.
 
 **Assumptions:**
 - Re-reading a few hundred session records and one transcript every few seconds is
-  cheap on a developer machine (R25 bounds it).
+  cheap on a developer machine (R31 bounds it).
 
 **Consequences:** Up to one interval of delay before a new task or line appears.
 <!-- decision:end -->
@@ -322,7 +417,7 @@ request, because each prompt starts the turn whose closing message follows.
 - A follow-up given to a task through niwa is recorded as a prompt in the same
   record.
 
-**Consequences:** Turns are delimited by prompts, which R13 relies on.
+**Consequences:** Turns are delimited by prompts, which R16 relies on.
 <!-- decision:end -->
 
 <!-- decision:start id="what-is-a-prompt" status="confirmed" -->
@@ -347,22 +442,45 @@ wrappers.
 
 **Assumptions:**
 - Records written by older harness versions without the person marker can be
-  classified by excluding the known non-prompt shapes.
+  classified by excluding the shapes R17 lists.
 
 **Consequences:** A follow-up sent through a slash command doesn't start a turn of
 its own in the view.
+<!-- decision:end -->
+
+<!-- decision:start id="loopback-guard" status="confirmed" -->
+### Decision: Guarding the loopback server
+
+**Question:** Is listening on loopback enough to keep conversations private?
+
+**Choice:** No. The core also checks the Host header and refuses cross-origin data
+requests (R4).
+
+**Alternatives considered:**
+- Loopback only: any web page open in the same browser can reach a loopback
+  server, and a rebinding host name can make its reads same-origin.
+- A per-start access token in the page address: stronger, but it complicates the
+  address the developer opens and belongs with the later remote-access work.
+
+**Assumptions:**
+- No other program on the machine is hostile; the guard is against web pages.
+
+**Consequences:** Opening the page through any address other than the printed one
+fails.
 <!-- decision:end -->
 
 ## Known Limitations
 
 - The harness record is an undocumented format. A harness update can change it,
   and the conversation view may then miss or misplace entries until the reader is
-  updated. R23 keeps that change in one module.
+  updated. R29 keeps that change in one module.
 - Until a niwa release carries the session listing, the developer has to name the
   workspace roots to read.
 - Subagent work is kept in separate files beside the session's record. The view
   shows a subagent call as one tool call in a burst and doesn't open those files.
 - The harness record's file name is derived from the instance path by a rule that
   can map two paths to one name. The core guards against reading the wrong record
-  by checking the session id inside it.
+  by checking the session id inside it (R19).
+- A resumed task shows only the record of its current session id (R22), so turns
+  recorded under an earlier session id don't appear.
 - Polling means a new task or new line can take up to one interval to show.
