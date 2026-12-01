@@ -76,6 +76,30 @@ Set `RUNNER_TEMP` to any scratch directory when running these locally. On Linux,
 CI also sets `BUNKI_E2E_STRACE=1` for the end-to-end test, which then runs the
 binary under `strace` and fails if it starts any program but niwa.
 
+The release configuration, from the repository root with goreleaser v2 (Node 22
+and Go as above). The snapshot build runs the page's install and build itself,
+then builds the four embedded binaries into `dist/`; the checks after it use
+`sha256sum`, as on Linux:
+
+```bash
+goreleaser check
+goreleaser release --snapshot --clean
+test "$(find dist -maxdepth 1 -name 'bunki-core_*.tar.gz' | wc -l)" -eq 4 || { echo "expected 4 archives in dist"; exit 1; }
+test "$(wc -l < dist/checksums.txt)" -eq 4 || { echo "expected 4 lines in dist/checksums.txt"; exit 1; }
+(cd dist && sha256sum --check --strict checksums.txt)
+test "$(find dist -mindepth 2 -type f -name bunki-core -exec go version -m {} \; | grep -c -e '-tags=embedui$')" -eq 4 || { echo "expected 4 binaries built with -tags=embedui"; exit 1; }
+test "$(find dist -mindepth 2 -type f -name bunki-core -exec go version -m {} \; | grep -c -e 'CGO_ENABLED=0$')" -eq 4 || { echo "expected 4 binaries built with CGO_ENABLED=0"; exit 1; }
+```
+
+### Releases
+
+Pushing a version tag (`v*`) runs `.github/workflows/release.yml`: goreleaser
+builds bunki-core from the tagged commit with `.goreleaser.yaml` (Linux and
+macOS, amd64 and arm64, always with `-tags embedui`), publishes the archives and
+`checksums.txt` to the tag's GitHub release, and the workflow attests the
+archives' build provenance. Only that job gets write permissions. The binaries
+aren't code-signed yet.
+
 ## Conventions
 
 - Commit messages and pull request titles follow Conventional Commits
@@ -86,7 +110,7 @@ binary under `strace` and fails if it starts any program but niwa.
 
 ## CI
 
-`.github/workflows/ci.yml` runs three jobs on every pull request and on pushes to
+`.github/workflows/ci.yml` runs four jobs on every pull request and on pushes to
 `main`:
 
 - `skeleton` checks that the required files exist and aren't empty, that
@@ -98,5 +122,8 @@ binary under `strace` and fails if it starts any program but niwa.
 - `core` downloads `ui-dist` and runs the core's commands above, on Linux and
   macOS. gofmt, golangci-lint, the lint-guard fixture and govulncheck run on Linux
   only.
+- `snapshot` runs the release configuration's commands above on Linux, with the
+  workflow's read-only token, so a broken `.goreleaser.yaml` fails before a tag
+  is pushed.
 
 Keep the commands above and the CI steps the same; change both together.

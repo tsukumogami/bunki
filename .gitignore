@@ -3,6 +3,9 @@
 *.test
 *.out
 
+# goreleaser's output
+/dist/
+
 # The page's dependencies and build output
 ui/node_modules/
 ui/dist/

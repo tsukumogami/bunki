@@ -1,0 +1,56 @@
+# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+#
+# Builds bunki-core for Linux and macOS with the page embedded. A version tag
+# runs this through .github/workflows/release.yml; every pull request runs
+# `goreleaser check` and a snapshot build in CI.
+version: 2
+
+project_name: bunki-core
+
+# bunki-core embeds ui/dist only when built with the embedui tag, so the page
+# is built first, from the committed lockfile, the same way CI builds it.
+before:
+  hooks:
+    - npm --prefix ui ci --ignore-scripts
+    - npm --prefix ui run build
+
+builds:
+  # The one build. It always passes the embedui tag; there is no build of the
+  # placeholder page. The flags here are the only ones a release uses.
+  - id: bunki-core
+    main: ./core/cmd/bunki-core
+    binary: bunki-core
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    tags:
+      - embedui
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - id: bunki-core
+    formats:
+      - tar.gz
+    name_template: "bunki-core_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - README.md
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+changelog:
+  disable: true
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-next"
