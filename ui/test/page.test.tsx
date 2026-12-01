@@ -1,0 +1,96 @@
+import { strict as assert } from "node:assert";
+import { test } from "node:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { App } from "../src/App";
+import { Conversation } from "../src/Conversation";
+import { TaskList } from "../src/TaskList";
+import type { Conversation as ConversationDoc, TaskList as TaskListDoc } from "../src/types";
+
+const list: TaskListDoc = {
+  schema: "bunki.task-list/v1",
+  mode: "listing",
+  problems: [],
+  tasks: [
+    {
+      id: "dispatch-fix-report",
+      name: "fix-report-export",
+      created: "2026-11-30T10:00:00Z",
+      agent: "claude",
+      workspace_root: "/ws",
+    },
+  ],
+};
+
+const conversation: ConversationDoc = {
+  schema: "bunki.conversation/v1",
+  task: { id: "dispatch-fix-report", name: "fix-report-export" },
+  status: "ok",
+  items: [
+    {
+      id: "u1",
+      kind: "prompt",
+      time: "2026-11-30T10:00:05.12Z",
+      text: "Fix the flaky report export and add a test that covers <b>empty</b> reports.",
+      request: true,
+    },
+    { id: "u2", kind: "prompt", text: "Also note the fix in the changelog.", request: false },
+  ],
+};
+
+const noop = () => {};
+
+test("the task list shows each task as a button named by the task", () => {
+  const html = renderToStaticMarkup(<TaskList list={list} selected={null} failed={false} onSelect={noop} />);
+  assert.match(html, /<button[^>]*class="task"[^>]*>fix-report-export<\/button>/);
+});
+
+test("the selected task is marked", () => {
+  const html = renderToStaticMarkup(
+    <TaskList list={list} selected="dispatch-fix-report" failed={false} onSelect={noop} />,
+  );
+  assert.match(html, /class="task selected"/);
+  assert.match(html, /aria-current="true"/);
+});
+
+test("the task list shows problems and a failed refresh", () => {
+  const withProblem: TaskListDoc = { ...list, problems: [{ subject: "niwa", error: "couldn't run niwa" }] };
+  const html = renderToStaticMarkup(<TaskList list={withProblem} selected={null} failed={true} onSelect={noop} />);
+  assert.ok(html.includes("niwa: couldn&#x27;t run niwa"), html);
+  assert.ok(html.includes("bunki isn&#x27;t responding."), html);
+  assert.ok(html.includes("fix-report-export"), "a failed refresh keeps the last list on screen");
+});
+
+test("the conversation names the task and shows its request as text", () => {
+  const html = renderToStaticMarkup(
+    <Conversation name="fix-report-export" conversation={conversation} state="shown" />,
+  );
+  assert.match(html, /<h2>fix-report-export<\/h2>/);
+  assert.ok(html.includes("covers &lt;b&gt;empty&lt;/b&gt; reports."), html);
+  assert.ok(!html.includes("<b>empty</b>"), "the request must be rendered as text, not HTML");
+  const request = html.indexOf("Request");
+  const prompt = html.indexOf("Also note the fix");
+  assert.ok(request >= 0 && prompt > request, "the request comes first, marked as the request");
+});
+
+test("conversation statuses each get a message", () => {
+  const cases: [ConversationDoc["status"], string][] = [
+    ["nothing_recorded", "Nothing recorded yet."],
+    ["other_agent", "agent yet."],
+    ["unreadable", "Couldn&#x27;t read this task&#x27;s record: /x: denied"],
+  ];
+  for (const [status, text] of cases) {
+    const doc: ConversationDoc = { ...conversation, status, error: "/x: denied", items: [] };
+    const html = renderToStaticMarkup(<Conversation name="t" conversation={doc} state="shown" />);
+    assert.ok(html.includes(text), `${status}: ${html}`);
+  }
+  const gone = renderToStaticMarkup(<Conversation name="t" conversation={conversation} state="gone" />);
+  assert.ok(gone.includes("no longer listed"), gone);
+});
+
+test("the page has the list, conversation and context columns", () => {
+  const html = renderToStaticMarkup(<App fetchFn={() => new Promise<Response>(noop)} />);
+  assert.match(html, /class="column tasks"/);
+  assert.match(html, /class="column main"/);
+  assert.match(html, /class="column context"/);
+  assert.ok(html.includes("Select a task"), html);
+});

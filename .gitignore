@@ -1,5 +1,12 @@
-# No language is chosen yet, so there's no language template here. Add GitHub's
-# template for the language once one is chosen.
+# Go
+/bunki-core
+*.test
+*.out
+
+# The page's dependencies and build output
+ui/node_modules/
+ui/dist/
+ui/.test-build/
 
 # OS
 .DS_Store

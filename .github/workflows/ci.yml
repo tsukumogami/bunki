@@ -66,3 +66,118 @@ jobs:
           echo "$ACTIONLINT_SHA256  $RUNNER_TEMP/$tarball" | sha256sum --check --strict
           tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP" actionlint
           "$RUNNER_TEMP/actionlint" -color
+
+  # The page: type check, lint (with the lint's own planted-violation
+  # self-test), unit tests and the production build. The build is handed to
+  # the core job, which embeds it.
+  ui:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: "22.20.0"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Install
+        run: npm ci --ignore-scripts
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ui-dist
+          path: ui/dist
+          if-no-files-found: error
+
+  # bunki-core: static checks, the read-only guards with their self-tests,
+  # unit tests, then the built binary run end to end against a fake niwa and
+  # under the sentinel, which also has to catch a build that writes.
+  core:
+    needs: ui
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    # The commands below are the ones CLAUDE.md lists; change both together.
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - uses: actions/setup-go@7a3fe6cf4cb3a834922a1244abfce67bcef6a0c5 # v6.2.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: ui-dist
+          path: ui/dist
+
+      - name: gofmt
+        if: runner.os == 'Linux'
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: golangci-lint
+        if: runner.os == 'Linux'
+        run: |
+          go install "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2"
+          golangci-lint run ./...
+
+      - name: Lint guard catches every planted violation
+        if: runner.os == 'Linux'
+        run: go run ./core/tools/lintfixture golangci-lint
+
+      - name: Read-only check
+        run: go run ./core/tools/readonlycheck
+
+      - name: Read-only check self-test
+        run: go run ./core/tools/readonlycheck -self-test
+
+      - name: Module allowlist self-test
+        run: go run ./core/tools/readonlycheck -self-test-deps
+
+      - name: govulncheck
+        if: runner.os == 'Linux'
+        run: go run "golang.org/x/vuln/cmd/govulncheck@v1.1.4" ./...
+
+      - name: Unit tests
+        run: go test -race ./...
+
+      - name: Build
+        run: CGO_ENABLED=0 go build -tags embedui -o "$RUNNER_TEMP/bunki-core" ./core/cmd/bunki-core
+
+      - name: Install strace
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y strace
+
+      - name: End to end
+        env:
+          BUNKI_E2E_STRACE: ${{ runner.os == 'Linux' && '1' || '' }}
+        run: BUNKI_CORE_BIN="$RUNNER_TEMP/bunki-core" go test -run TestEndToEnd -v ./core/cmd/bunki-core
+
+      - name: Sentinel
+        run: go run ./core/tools/sentinel -bin "$RUNNER_TEMP/bunki-core"
+
+      - name: Sentinel catches a writing build
+        run: |
+          go test -c -o "$RUNNER_TEMP/bunki-core-writer" ./core/cmd/bunki-core
+          go run ./core/tools/sentinel -bin "$RUNNER_TEMP/bunki-core-writer" -expect-change -env BUNKI_CORE_AS_WRITER=1

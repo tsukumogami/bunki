@@ -1,0 +1,85 @@
+// Command bunki-core serves the bunki page on loopback. It lists the tasks
+// niwa knows about and shows each one's conversation, reading what niwa and
+// the harness already record. It never writes a file and never starts any
+// program but niwa.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"strconv"
+	"time"
+
+	"github.com/tsukumogami/bunki/core/internal/api"
+	"github.com/tsukumogami/bunki/core/internal/niwarun"
+	"github.com/tsukumogami/bunki/core/internal/tasks/listing"
+	"github.com/tsukumogami/bunki/core/internal/transcript"
+	"github.com/tsukumogami/bunki/ui"
+)
+
+// DefaultPort is the port bunki-core listens on unless told otherwise.
+const DefaultPort = 7471
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	code := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
+	stop()
+	os.Exit(code)
+}
+
+// run starts the server and blocks until ctx is done or the server fails.
+// It returns the process exit code.
+func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("bunki-core", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	port := flags.Int("port", DefaultPort, "loopback port to listen on (0 picks a free one)")
+	if err := flags.Parse(args); err != nil {
+		return 2
+	}
+	if flags.NArg() > 0 {
+		fmt.Fprintf(stderr, "bunki-core: unexpected argument %q\n", flags.Arg(0))
+		return 2
+	}
+	if *port < 0 || *port > 65535 {
+		fmt.Fprintf(stderr, "bunki-core: port %d is out of range\n", *port)
+		return 2
+	}
+
+	ln, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(*port)))
+	if err != nil {
+		fmt.Fprintf(stderr, "bunki-core: can't listen on 127.0.0.1 port %d: %v\n", *port, err)
+		return 1
+	}
+	addr := ln.Addr().String()
+
+	srv := api.New(addr, listing.Source{Run: niwarun.Sessions}, transcript.NewSource(), ui.Page()).HTTPServer()
+
+	fmt.Fprintf(stdout, "http://%s/\n", addr)
+	fmt.Fprintln(stdout, "Any local user on this machine can read this page; don't run bunki-core on a shared machine.")
+
+	served := make(chan error, 1)
+	go func() { served <- srv.Serve(ln) }()
+
+	select {
+	case err := <-served:
+		fmt.Fprintf(stderr, "bunki-core: %v\n", err)
+		return 1
+	case <-ctx.Done():
+	}
+
+	shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdown); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		fmt.Fprintf(stderr, "bunki-core: shutting down: %v\n", err)
+		return 1
+	}
+	return 0
+}

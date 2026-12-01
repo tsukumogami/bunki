@@ -1,0 +1,89 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+  line-height: 1.45;
+}
+
+body {
+  margin: 0;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(12rem, 18rem) minmax(0, 1fr) minmax(0, 16rem);
+  min-height: 100vh;
+}
+
+.column {
+  padding: 1rem;
+  overflow-y: auto;
+  max-height: 100vh;
+  box-sizing: border-box;
+}
+
+.tasks {
+  border-right: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+}
+
+.tasks h1 {
+  font-size: 1.1rem;
+  margin: 0 0 1rem;
+}
+
+.task-list ul,
+.items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.task {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 0.4rem 0.5rem;
+  margin-bottom: 0.25rem;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.task:hover,
+.task.selected {
+  border-color: color-mix(in srgb, currentColor 30%, transparent);
+}
+
+.conversation h2 {
+  margin-top: 0;
+}
+
+.prompt {
+  margin-bottom: 1rem;
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid color-mix(in srgb, currentColor 30%, transparent);
+}
+
+.prompt.request {
+  border-left-color: currentColor;
+}
+
+.prompt .label {
+  margin: 0 0 0.25rem;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  opacity: 0.7;
+}
+
+.prompt .text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.notice,
+.problem {
+  opacity: 0.8;
+}

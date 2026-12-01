@@ -1,0 +1,70 @@
+package listing
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/tsukumogami/bunki/core/internal/niwarun"
+	"github.com/tsukumogami/bunki/core/internal/tasks"
+)
+
+func printing(stdout string, code int) Source {
+	return Source{Run: func(context.Context) (niwarun.Result, error) {
+		return niwarun.Result{Stdout: []byte(stdout), ExitCode: code}, nil
+	}}
+}
+
+const oneSession = `{"schema":"niwa.session.list/v1",
+"workspaces":[{"root":"/ws","names":["ws"],"state":"ok"},{"root":"/broken","names":["b"],"state":"sessions-unreadable"}],
+"sessions":[{"session":{"dispatch_id":"d1","session_id":"s1","short_id":"s1","session_name":"fix the report",
+"instance_name":"inst","instance_path":"/ws/inst","workspace_root":"/ws","agent":"claude"},
+"exists":"yes","has_instance":true,"created":"2026-11-30T10:00:00Z"}]}`
+
+func TestListingDocument(t *testing.T) {
+	r := printing(oneSession, 0).Sessions(context.Background())
+	if r.Mode != tasks.ModeListing {
+		t.Fatalf("mode = %q", r.Mode)
+	}
+	if len(r.Sessions) != 1 {
+		t.Fatalf("got %d sessions, want 1", len(r.Sessions))
+	}
+	s := r.Sessions[0]
+	if s.DispatchID != "d1" || s.SessionID != "s1" || s.SessionName != "fix the report" ||
+		s.InstancePath != "/ws/inst" || s.WorkspaceRoot != "/ws" || s.Agent != "claude" || s.Created == nil {
+		t.Fatalf("session = %+v", s)
+	}
+	if len(r.Problems) != 1 || r.Problems[0].Subject != "/broken" {
+		t.Fatalf("problems = %+v, want one naming /broken", r.Problems)
+	}
+}
+
+func TestRefusal(t *testing.T) {
+	r := printing(`{"schema":"niwa.refusal/v1","command":"sessions","request":{},"reason":"failed","detail":"registry unreadable"}`, 1).
+		Sessions(context.Background())
+	if len(r.Sessions) != 0 || len(r.Problems) != 1 {
+		t.Fatalf("got %+v", r)
+	}
+	if !strings.Contains(r.Problems[0].Error, "registry unreadable") {
+		t.Fatalf("problem = %+v, want the refusal's detail", r.Problems[0])
+	}
+}
+
+func TestStartFailureNamesNiwa(t *testing.T) {
+	src := Source{Run: func(context.Context) (niwarun.Result, error) {
+		return niwarun.Result{}, errors.New(`exec: "niwa": executable file not found in $PATH`)
+	}}
+	r := src.Sessions(context.Background())
+	if len(r.Problems) != 1 || r.Problems[0].Subject != "niwa" ||
+		!strings.Contains(r.Problems[0].Error, "executable file not found") {
+		t.Fatalf("problems = %+v", r.Problems)
+	}
+}
+
+func TestOtherOutputIsNotAListing(t *testing.T) {
+	r := printing("Error: unknown command \"sessions\" for \"niwa\"\n", 1).Sessions(context.Background())
+	if len(r.Sessions) != 0 || len(r.Problems) != 1 {
+		t.Fatalf("got %+v", r)
+	}
+}
