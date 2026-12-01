@@ -63,8 +63,8 @@ refusal prints a `niwa.refusal/v1` document and exits 1. The command is merged i
 niwa's source but not yet in a release; niwa v0.45.0 and earlier don't have it. So
 the core needs a fallback that reads niwa's session record files,
 `<workspace root>/.niwa/sessions/<session id>.json`, directly, and the fallback
-has to be easy to delete once niwa v0.46.0, the first release after v0.45.0,
-ships the command. Those files are niwa's private format, which is the other
+has to be easy to delete once the first niwa release that ships the listing,
+expected to be v0.46.0, is the oldest niwa bunki supports. Those files are niwa's private format, which is the other
 reason to keep the fallback small and contained.
 
 The page has to list one entry per task, where a task is identified by its
@@ -218,7 +218,11 @@ discipline into Go, in four layers that each fail CI on their own:
   `os.Open*` outside the file-reading package and `exec.Command*`,
   `os.StartProcess`, `syscall.Exec` and `syscall.ForkExec` outside the `niwa`
   runner; `depguard` bans `os/exec`, `syscall`, `unsafe`, `plugin` and
-  `golang.org/x/sys` outside those two packages.
+  `golang.org/x/sys` outside those two packages. It also bans outbound network
+  clients everywhere (`net.Dial`, `net.Dialer`, `DialContext`, `http.Get`,
+  `http.Post`, `http.Client`, `Client.Do`, `http.DefaultClient`), so the core
+  can't send a session input over the network; the `niwa` runner's `os/exec`
+  stays allowed by name.
 - An AST test, in the style of tsuku's lint tests, requires every `os.OpenFile`
   flag to be built from read-only constants, the runner's program name to be the
   literal `"niwa"`, and no `//nolint`, `//go:linkname`, `import "C"` or assembly
@@ -319,7 +323,8 @@ fallback down to reading files and mapping fields.
 
 #### Alternatives Considered
 
-- **Check `niwa version` against v0.46.0**: rejected because it misreads
+- **Check `niwa version` against the first release with the listing**: rejected
+  because the release number isn't known yet, and the check misreads
   development builds and costs a second process launch when the listing's output
   already says which case applies.
 - **Detect once at start**: rejected because a niwa upgrade during a session would
@@ -474,15 +479,17 @@ Key assumptions:
 - The core's language can embed a directory of files into its binary at build
   time.
 
-#### Chosen: Vite-built app in `ui/`, embedded in the core, with named empty slots
+#### Chosen: esbuild-built app in `ui/`, embedded in the core, with named empty slots
 
 `core/` holds the core, `ui/` the interface, `schema/` the committed JSON Schemas
 and `testdata/` the shared fixtures. The Go module's root is the repository root,
 so a one-file Go package in `ui/` can embed `ui/dist/`; one binary carries the page
 and nothing is served from disk at run time.
 
-The interface is React with TypeScript, built by Vite and tested with Vitest and
-Testing Library. It has no router and no state library: two fetch loops and React
+The interface is React with TypeScript. esbuild bundles it, `tsc` type-checks
+it, and its unit tests are esbuild bundles run by Node's built-in test runner; a
+small script over the TypeScript compiler's API is its lint. Its packages are
+React, React DOM, esbuild, TypeScript and their type definitions. It has no router and no state library: two fetch loops and React
 state cover one list and one conversation. Styling is plain CSS with custom
 properties.
 
@@ -503,8 +510,11 @@ schema check, the response-time benchmark, and a build embedding the `ui` job's
 output). Dependabot gains the core's package ecosystem and npm.
 
 Embedding keeps the one-binary-per-platform property the desktop shell wants and
-keeps the core from opening files the requirements don't name. Vite and Vitest
-are the plain default for a new React and TypeScript app. Naming the future slots
+keeps the core from opening files the requirements don't name. A page of two
+regions needs a bundler, a type checker and a test runner, not a framework's
+dev server and plugin graph: esbuild, `tsc` and Node's runner cover them with
+seven packages, type definitions included, so the lockfile, Dependabot's load and the supply-chain surface
+stay small. Naming the future slots
 in code leaves room without drawing anything. Separate jobs keep the existing
 repository checks untouched and let the page and the core fail independently.
 
@@ -512,6 +522,9 @@ repository checks untouched and let the page and the core fail independently.
 
 - **Serve `ui/dist` from disk beside the binary**: rejected because it's two
   things to ship and the core would open files outside the requirements' list.
+- **Vite with Vitest, Testing Library and ESLint**: the plain default for a new
+  React app, rejected because it brings several hundred packages for a page that
+  needs a bundle, a type check and a handful of tests.
 - **Next.js or another server-rendering framework**: rejected because it brings
   its own server, and the core is the server.
 - **A component library such as Material or Chakra**: rejected because the slice
@@ -538,7 +551,8 @@ conversation reader opens exactly one harness record, classifies its lines with 
 whitelist that ignores anything it doesn't know, and runs a small state machine
 that emits prompts, bursts and closing messages. A later hook-fed event log
 replaces it behind the same interface, and the fallback package is deleted once
-bunki requires niwa v0.46.0.
+bunki requires the first niwa release that ships the listing, expected to be
+v0.46.0.
 
 The pieces fit because each later feature lands in one place. Live updates add a
 server-sent event handler that pushes the same two documents. Remote access adds
@@ -578,7 +592,7 @@ repository
 │   ├── internal/pagedata/     response types for both documents (schema source)
 │   ├── tools/schemagen/       writes schema/*.json from pagedata types
 │   └── tools/readonlycheck/   AST test and dependency allowlist with --self-test
-├── ui/                        React + TypeScript, Vite, Vitest
+├── ui/                        React + TypeScript, esbuild, node:test
 │   └── embed.go               package ui: //go:embed dist
 ├── schema/                    bunki.task-list.v1.json, bunki.conversation.v1.json
 ├── testdata/                  fake niwa, workspace roots, harness home, large record
@@ -736,7 +750,10 @@ real code:
 - **Lint.** golangci-lint's `forbidigo` and `depguard` rules fail on a fixture
   package that calls `os.Create`, `os.WriteFile`, `os.OpenFile` with `O_WRONLY`,
   `O_RDWR`, `O_CREATE` or `O_APPEND`, `os.Remove`, `os.Rename`, `os.Mkdir`,
-  `os.StartProcess` and `exec.Command("sh")`, and pass on the real packages.
+  `os.Chmod`, `os.Link`, `os.Symlink`, `os.Truncate`, `os.Setenv`,
+  `os.StartProcess`, `syscall.Exec`, `exec.Command("sh")`, `net.Dial`, a
+  `net.Dialer`, `http.Get`, `http.Post`, an `http.Client` and
+  `http.DefaultClient`, report each one, and pass on the real packages.
 - **AST test.** `readonlycheck --self-test` plants a write call, an `os.OpenFile`
   with write flags, a non-literal program name in `niwarun`, an `os/exec` import
   outside `niwarun`, a `//nolint` and an `import "C"`, and passes only when every
@@ -749,8 +766,9 @@ real code:
   workspace roots was created, changed or removed. A deliberately writing test
   build proves the check catches a write.
 
-The first three land in Phase 1; the sentinel-home run lands in Phase 5, once
-both endpoints exist.
+All four land in Phase 1. The sentinel-home run exercises both endpoints from
+the first commit, against the skeleton's fixture task, so every later package is
+checked by it as it lands.
 
 ### Phase 1: Core skeleton and read-only guard
 
@@ -765,7 +783,9 @@ Deliverables:
   with its self-test
 - CI job `core`: gofmt, vet, golangci-lint, readonlycheck, govulncheck,
   `go test -race` on Ubuntu and macOS
-- The lint, AST-test and allowlist checks from the guard acceptance above
+- The lint, AST-test, allowlist and sentinel-home checks from the guard
+  acceptance above, the sentinel-home step with its deliberately writing test
+  build
 
 ### Phase 2: Task list
 
@@ -799,18 +819,17 @@ The React app with both regions, polling, refresh and the status messages,
 embedded in the core binary.
 
 Deliverables:
-- `ui/` (Vite, React, TypeScript, Vitest), types generated from `schema/`
+- `ui/` (React, TypeScript, esbuild, node:test), types generated from `schema/`
 - `TaskList`, `Conversation`, `ContextPanel` and the named empty slots
 - CI job `ui`; the `core` job builds with the `ui` job's output embedded
 - Dependabot entries for `gomod` and `npm`; README section on starting the core
 
-### Phase 5: Sentinel check and release
+### Phase 5: Release
 
-The sentinel-home run from the guard acceptance, and a release configuration
-copied from niwa's for Linux and macOS on amd64 and arm64.
+A release configuration copied from niwa's for Linux and macOS on amd64 and
+arm64.
 
 Deliverables:
-- sentinel-home step in the `core` job, with its deliberately writing test build
 - `.goreleaser.yaml` and a tag-triggered release workflow that publishes
   checksums and a build provenance attestation
 
