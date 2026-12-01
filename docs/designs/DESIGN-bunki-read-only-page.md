@@ -136,19 +136,593 @@ For the core this page grows into:
 
 ## Considered Options
 
-Not written yet: a later /design phase replaces this line.
+### Decision 1: The core's language
+
+Delegated to /decision.
+
+The core chosen now is the one later features grow: an event stream fed by file
+watching, the page served over TLS to another machine with a check on every
+connection, and a hook endpoint that holds a session's permission requests and
+questions open, answers them and resumes the session. It has to write no files,
+run no program but `niwa`, and ship as one self-contained binary per platform the
+desktop shell can sign, bundle and start. Rust, Go and TypeScript on Node are all
+live; the interface is React and TypeScript in every case.
+
+The case for Rust rested on reuse. koto ships `koto-session-reader`, a Rust crate
+that's read-only by construction: `#![forbid(unsafe_code)]`, a `clippy.toml` that
+bans every write, create, remove, spawn and socket call, one module allowed to
+open files, a dependency allowlist, and a check script that tests itself in CI.
+But that crate reads koto's own session store, not harness records or niwa's
+session files, so this page would link nothing from it. niwa and tsuku keep their
+Go code under `internal/`, so a Go core links nothing from them either. Whatever
+the language, reading niwa's listing and condensing harness records is bunki's
+own code. For later koto workflow state, shirabe's dashboard design names the
+bunki desktop app as a client of the JSON document `shirabe` prints, says clients
+don't recompute what it holds, and rejects a library crate shared with bunki. So
+the one in-process koto read planned for bunki's data happens inside shirabe, and
+bunki reads printed bytes.
+
+Key assumptions:
+
+- bunki reaches koto workflow state through shirabe's printed document, or
+  another command's printed output, not by linking koto's or shirabe's crates. If
+  that changes, Rust's reuse case comes back and Rust should win.
+- Starting tasks from the window, when it comes, goes through `niwa`, not
+  through koto's session-creating API. If that changes, the core gains a writing
+  koto link and Rust wins outright.
+- Remote access means this same core serving the page to another machine, not a
+  separate headless host.
+- The first platforms are Linux and macOS on amd64 and arm64, matching the
+  release pipelines of the tools bunki works beside.
+
+#### Chosen: Go
+
+The core is one Go module that builds a single `CGO_ENABLED=0` binary per
+platform. `net/http` serves the loopback API behind the Host and Origin checks.
+The later event stream is a flushing handler per connection
+(`http.ResponseController`). Remote access uses `crypto/tls` with `ClientAuth` and
+`VerifyConnection` for the per-connection check, plus server read, write and idle
+timeouts. A held hook request is a handler blocked on a channel with a deadline,
+cancelled through the request context when the client goes away. `niwa` runs
+through `exec.CommandContext` in its own process group, the shape niwa's own
+session supervisor uses. `//go:embed` carries the built interface. Later file
+watching uses `fsnotify`.
+
+"Writes no files, runs only `niwa`" is enforced by the build, copying koto's
+discipline into Go, in four layers that each fail CI on their own:
+
+- golangci-lint's `forbidigo`, with type information, bans every write, create,
+  remove, rename, link, chmod and truncate call and every environment change, plus
+  `os.Open*` outside the file-reading package and `exec.Command*` outside the
+  `niwa` runner; `depguard` bans `os/exec`, `syscall`, `unsafe`, `plugin` and
+  `golang.org/x/sys` outside those two packages.
+- An AST test, in the style of tsuku's lint tests, requires every `os.OpenFile`
+  flag to be built from read-only constants, the runner's program name to be the
+  literal `"niwa"`, and no `//nolint`, `//go:linkname`, `import "C"` or assembly
+  anywhere.
+- A `go list -deps` module allowlist, with a `--self-test` that plants each
+  violation and expects the check to catch it, as koto's script does.
+- A run of the built binary against a sentinel home directory that fails if
+  anything appears in it, as niwa's tests do.
+
+The drivers that separate the options are the later features and shipping, and Go
+is the simplest fit for both. Long-held streams, held hook requests, TLS with
+per-connection checks, timeouts, graceful shutdown and supervising `niwa` children
+all come from Go's standard library with one cancellation model. In Rust they need
+either an async stack (tokio, hyper or axum, tower, rustls), whose dependency
+graph no clippy rule inspects and which koto's dependency gate bans, or a
+synchronous thread-per-connection core where disconnect detection, waiting on a
+child with a timeout and fan-out to many streams are hand-written. The project's
+Rust precedent stops here: koto chose synchronous Rust because it has no
+networking, no concurrency and no long-running tasks. Go's release pipeline already
+exists in niwa and can be copied nearly as is, and Go is the language of the one
+program the core runs.
+
+#### Alternatives Considered
+
+- **Rust**: a Cargo workspace with a strict readers crate, a single `niwa`-runner
+  crate and a server crate, copying koto's clippy bans, `forbid(unsafe_code)`,
+  sanctioned file module, dependency allowlist and self-testing check. Its tested
+  read-only pattern, stronger enums and the project's recent moves to Rust are real
+  advantages, and an earlier recommendation for bunki favored a Rust core on the
+  strength of linking koto's reader. This design reverses that recommendation
+  because, once the files were read, there turned out to be nothing for this core
+  to link. Rejected because its distinct advantage, linking koto's reader, gives
+  this page nothing, later koto reads go through a printed document any language
+  reads, and the rest doesn't outweigh Go's simpler long-held-connection code,
+  smaller standard-library dependency graph and cheaper release. Rust wins instead
+  if the core will read koto's store or shirabe's code in process, or if bunki
+  takes on creating sessions through koto.
+- **TypeScript on Node**: a strict TypeScript core sharing types with the
+  interface, shipped as a Node single executable now and run through Electron's
+  `utilityProcess` later, guarded by ESLint bans and Node's permission model.
+  Rejected because every release before the desktop shell carries a standalone
+  executable of roughly 90 to 120 MB per platform with no pipeline anywhere in the
+  project, the read-only guarantee is a run-time guard rather than a build check
+  and can't express "only `niwa`", and Go matches its concurrency while adding
+  small binaries and static checks. Its one lasting edge, one language with the
+  interface, is narrowed by the committed schemas this design already requires.
+
+### Decision 2: Getting the task list
+
+Resolved inline.
+
+niwa's listing is the right source, but it isn't released yet, so the core needs
+a way to tell whether the installed niwa has it and a fallback for when it
+doesn't. The fallback reads files niwa considers private and has to be deleted
+later, so it should be as small as possible, and the two paths have to produce the
+same entries for the same workspaces.
+
+Key assumptions:
+
+- `niwa sessions --json` finishes in well under a second for a few hundred
+  sessions. It reads the same record files the fallback would.
+- An older niwa prints no `niwa.session.list/v1` document when it's handed an
+  unknown subcommand.
+
+#### Chosen: Probe the listing on every request, classify by output, share the shaping
+
+On every task-list request the core runs `niwa sessions --json` and looks at what
+it printed. A document whose `schema` is `niwa.session.list/v1` is used. A
+`niwa.refusal/v1` document is a failure, shown with the refusal's message. A
+failure to start `niwa` at all is a failure naming the command and the operating
+system's error. Anything else, which is what an older niwa produces when it
+rejects an unknown subcommand, means the listing isn't available and the fallback
+runs.
+
+The fallback module reads `<root>/.niwa/sessions/*.json` for each root named with
+`--workspace-root`, maps each record to the same session type the listing yields,
+skips files that don't parse, and checks the names it will display against the
+character set niwa itself allows, since any process of the same user can write
+those files. With no roots named, it returns one problem telling the developer
+the listing isn't available and to name roots with `--workspace-root`. It never
+reads niwa's own configuration to find the registered workspaces.
+
+Both paths feed one shaping function: filter to the named roots (compared after
+canonicalizing paths), key each session by dispatch id or else session id, keep
+the most recently created session per key, name the task by session name, then
+instance name, then the first 8 characters of the session id, and sort newest
+first by creation time, ties by session id ascending, untimed last. A workspace
+the listing reports as `sessions-unreadable` becomes a problem naming that root
+while the other workspaces' tasks still come through.
+
+Classifying by output avoids knowing how old niwa builds reject an unknown command
+and works for development builds, where a version number would mislead. Probing on
+every request costs one short process launch every 5 seconds and notices a niwa
+upgrade without a restart. Keeping the shaping outside both sources is what makes
+"the same entries for the same roots" a property of shared code, and keeps the
+fallback down to reading files and mapping fields.
+
+#### Alternatives Considered
+
+- **Check `niwa version` against v0.46.0**: rejected because it misreads
+  development builds and costs a second process launch when the listing's output
+  already says which case applies.
+- **Detect once at start**: rejected because a niwa upgrade during a session would
+  go unnoticed and the fallback message would stay wrong until a restart.
+- **Let the fallback read niwa's global configuration to find every registered
+  workspace**: rejected because it reaches into a second private niwa file, and a
+  configuration file at that, which the core shouldn't open.
+
+### Decision 3: Turning a harness record into a conversation
+
+Resolved inline.
+
+The harness record is undocumented, grows new line types, and records many things
+in the same shape as a person's prompt. The parser has to pick out exactly the
+prompts, tool calls and closing text, ignore everything else, and stay correct on
+a file that's being written while it reads.
+
+Key assumptions:
+
+- Each assistant line holds one content block, in the order the model produced
+  them. Sampled records all did; a line holding several blocks would still be read
+  in block order.
+- The request that starts a dispatched session carries the harness's person
+  marker.
+
+#### Chosen: Stateless re-read, whitelist classifier, small turn assembler
+
+The module derives the record's path as
+`<harness home>/projects/<instance path, each non-alphanumeric character replaced
+by "-">/<session id>.jsonl`, where the harness home is `$CLAUDE_CONFIG_DIR` when
+that's set and `~/.claude` otherwise. It opens only that path. A missing file or
+directory means "Nothing recorded yet."
+
+Every request reads the file from the start with a buffered line reader. A last
+line with no newline is held back as possibly half-written, and a line that isn't
+valid JSON is skipped. The first conversation line's `sessionId` must equal the
+requested id; if it doesn't, the record belongs to some other session that maps to
+the same directory, and the page shows "Nothing recorded yet."
+
+Classification is a whitelist. Only `user` and `assistant` lines count, and lines
+marked `isSidechain`, `isMeta` or `isCompactSummary` are ignored. A `user` line is
+a prompt when its content is a string, or an array of text and image blocks, and
+its `origin.kind` is `human`. When a line has no `origin` at all, as in records
+written before the marker existed, a string is a prompt unless it starts with one
+of the harness's own tags (`<task-notification`, `<command-name`,
+`<command-message`, `<local-command-`, `<system-reminder`) or the interruption
+marker. A `user` line holding `tool_result` blocks only closes calls. An
+`assistant` line's one block becomes a text event (`text`), a tool event
+(`tool_use`, with its name or "unknown"), or nothing (`thinking` and anything
+unknown).
+
+A small state machine turns events into items. It holds the open burst (a call
+count and the tool names in first-use order) and the pending text. A tool event
+throws away pending text, since text followed by more calls was said mid-turn,
+and joins the burst. A text event closes any open burst into a burst item and
+becomes the pending text. A prompt, or the end of the record, closes the turn: an
+open burst becomes an item, then the pending text becomes the closing message, or
+the turn gets a "no closing message yet" item. Events before the first prompt form
+a turn with no prompt. Each item carries the time of the line it came from and that
+line's `uuid` as a stable id.
+
+A whitelist is the only safe shape for a format that changes underneath the
+reader. The person marker was the one clean test for a prompt in real records (8
+of 61 string user lines in one sampled session were prompts), and the tag
+fallback covers older records. A full re-read keeps the core free of caches that
+could disagree with the file; a 20 MB file is one sequential read, well inside the
+2-second budget. The state machine holds every turn rule in one place, which is
+where the tests point.
+
+#### Alternatives Considered
+
+- **Tail the file incrementally with a cached offset per record**: rejected
+  because the state has to survive file replacement and compaction, and the event
+  log that replaces this module brings incremental updates properly.
+- **Follow the `parentUuid` chain instead of file order**: rejected because the
+  chain forks on parallel tool calls and resumes, and file order matched the chain
+  in every sample.
+- **Treat every string user line as a prompt**: rejected because turns would split
+  at every task notification, injected reminder and slash command.
+
+### Decision 4: Loopback API, page data and refresh
+
+Resolved inline.
+
+The page needs a task list and one conversation, refreshed every 5 seconds, from
+an API that only this machine's browser, and only the page bunki serves, can read.
+The same data later travels over an event stream and possibly to a remote page.
+
+Key assumptions:
+
+- Re-rendering a few thousand conversation items every 5 seconds is cheap in React
+  when each item has a stable key.
+
+#### Chosen: Two versioned JSON resources, a Host and Origin guard, and polling
+
+The core binds `127.0.0.1:<port>`, IPv4 loopback only, with a default port of 7471
+and a `--port` option. A taken port makes it exit non-zero naming the port. On
+start it prints `http://127.0.0.1:<port>/`.
+
+It serves `GET /` and `GET /assets/*` (the built page), `GET /api/tasks` (a
+`bunki.task-list/v1` document) and `GET /api/tasks/{id}/conversation` (a
+`bunki.conversation/v1` document). One middleware in front of every route answers
+403 when the Host header isn't exactly `127.0.0.1:<port>`, and 403 on any `/api/`
+request carrying an Origin other than `http://127.0.0.1:<port>`. The core sends no
+CORS headers.
+
+The page fetches both resources on load, every 5 seconds, and when the refresh
+control is used. Items are keyed by id, so React keeps rendered rows in place and
+appends new ones, and the scroll position holds. A failed fetch keeps the shown
+data and adds "bunki isn't responding." until a fetch succeeds.
+
+The JSON Schemas for both documents are generated from the core's response types
+and committed under `schema/`. A CI check regenerates them and fails on any
+difference, and the page's TypeScript types are generated from the committed
+schemas.
+
+Polling two plain resources is the least machinery that meets a 5-second refresh,
+and the same documents become the payloads a later event stream sends, so the
+page's state code doesn't change when the stream arrives. The versioned names let
+that stream and a future remote client check what they're reading. The Host check
+closes DNS rebinding, and the Origin check closes cross-site reads, which binding
+to loopback alone doesn't.
+
+#### Alternatives Considered
+
+- **Server-sent events now**: rejected because it needs a change source, file
+  watching or the hook endpoint, that this slice doesn't build; that's the live
+  updates feature.
+- **A per-start token in the URL**: rejected for now because it makes the printed
+  address awkward and protects mainly against other local programs, which remote
+  access will have to handle with a properly designed connection check anyway.
+- **Hand-written TypeScript types**: rejected because they drift from the core
+  without anything noticing.
+
+### Decision 5: Building, laying out and shipping the interface
+
+Resolved inline.
+
+The interface is a small React and TypeScript app that has to ship with the core,
+leave named room for the regions later features add without showing any of them,
+and build in hosted CI next to the repository's existing checks.
+
+Key assumptions:
+
+- The core's language can embed a directory of files into its binary at build
+  time.
+
+#### Chosen: Vite-built app in `ui/`, embedded in the core, with named empty slots
+
+`core/` holds the core, `ui/` the interface, `schema/` the committed JSON Schemas
+and `testdata/` the shared fixtures. The core's build embeds `ui/dist/`, so one
+binary carries the page and nothing is served from disk at run time.
+
+The interface is React with TypeScript, built by Vite and tested with Vitest and
+Testing Library. It has no router and no state library: two fetch loops and React
+state cover one list and one conversation. Styling is plain CSS with custom
+properties.
+
+The page is a CSS grid with three named columns, `list`, `conversation` and
+`context`, under a header row; `context` has zero width in this slice. The
+components follow the regions later features fill. `TaskList` on the left has an
+empty `TaskListHeader` slot where the New task bar goes. `Conversation` in the
+middle has an empty `ConversationFooter` slot where the composer and Step in go,
+and renders items by `kind`, so cards and a waiting strip arrive as new kinds.
+`ContextPanel` on the right is in the tree and renders nothing. The slots are
+named places in the code, not visible placeholders, so the page shows no control
+it doesn't support.
+
+CI keeps the `skeleton` job as it is and adds two jobs on every pull request:
+`ui` (install from the lockfile, type-check, lint, unit tests, build) and `core`
+(format check, lint including the read-only rules, unit and fixture tests, the
+schema check, the response-time benchmark, and a build embedding the `ui` job's
+output). Dependabot gains the core's package ecosystem and npm.
+
+Embedding keeps the one-binary-per-platform property the desktop shell wants and
+keeps the core from opening files the requirements don't name. Vite and Vitest
+are the plain default for a new React and TypeScript app. Naming the future slots
+in code leaves room without drawing anything. Separate jobs keep the existing
+repository checks untouched and let the page and the core fail independently.
+
+#### Alternatives Considered
+
+- **Serve `ui/dist` from disk beside the binary**: rejected because it's two
+  things to ship and the core would open files outside the requirements' list.
+- **Next.js or another server-rendering framework**: rejected because it brings
+  its own server, and the core is the server.
+- **A component library such as Material or Chakra**: rejected because the slice
+  needs neither the weight nor the look, and the desktop work decides styling.
+- **Visible "coming soon" placeholders**: rejected because the page must show no
+  control for features it doesn't have, and the text would have to come out
+  later.
 
 ## Decision Outcome
 
-Not written yet: a later /design phase replaces this line.
+bunki's core is a Go program, `bunki-core`, that binds `127.0.0.1:7471` (or the
+`--port` it's given), prints its address, and serves three things: the React page
+embedded in its binary, a `bunki.task-list/v1` document and a
+`bunki.conversation/v1` document. Every request passes a Host and Origin check
+first. The page polls both documents every 5 seconds and on the refresh control,
+keying items by id so the selection and scroll position hold.
+
+Behind the API sit two readers, each one Go interface with one job. The task
+reader runs `niwa sessions --json` on every request and uses the listing when the
+output says it's one; otherwise it falls back to a separate package that reads
+session record files from the roots the developer named. Both paths feed one
+shaping function that keys, names and orders tasks, so they can't disagree. The
+conversation reader opens exactly one harness record, classifies its lines with a
+whitelist that ignores anything it doesn't know, and runs a small state machine
+that emits prompts, bursts and closing messages. A later hook-fed event log
+replaces it behind the same interface, and the fallback package is deleted once
+bunki requires niwa v0.46.0.
+
+The pieces fit because each later feature lands in one place. Live updates add a
+server-sent event handler that pushes the same two documents. Remote access adds
+a TLS listener and a connection check in front of the same handlers. Answering
+sessions adds a hook endpoint whose held requests are ordinary Go handlers waiting
+on a channel. None of them changes the page's data shapes, and the read-only
+checks the build enforces now, lint bans, an AST test, a dependency allowlist and
+a sentinel home directory, keep holding for every package except the ones those
+features deliberately add.
 
 ## Solution Architecture
 
-Not written yet: a later /design phase replaces this line.
+### Overview
+
+The developer runs `bunki-core` in a terminal. It parses its flags, binds the
+loopback port, prints `http://127.0.0.1:<port>/` and serves until interrupted. A
+browser opening that address gets the page, which asks the core for the task list
+and, once a task is selected, its conversation, and asks again every 5 seconds.
+Each request is answered from scratch: the core runs `niwa` or reads one record,
+shapes the result and returns JSON. It keeps no state between requests except its
+flags.
+
+### Components
+
+```
+repository
+├── core/                      Go module (go.mod at core/)
+│   ├── cmd/bunki-core/        main: flags, bind, print address, wire, serve
+│   ├── internal/api/          routes, Host/Origin guard, JSON responses, embedded page
+│   ├── internal/tasks/        TaskSource interface, shaping (key, name, order)
+│   │   ├── listing/           niwa listing reader (runs niwa through niwarun)
+│   │   └── records/           fallback: reads <root>/.niwa/sessions/*.json; deleted later
+│   ├── internal/transcript/   ConversationSource: path rule, classifier, turn assembler
+│   ├── internal/niwarun/      the only package that imports os/exec; runs "niwa"
+│   ├── internal/fsread/       the only package that opens files; read-only, capped
+│   ├── internal/pagedata/     response types for both documents (schema source)
+│   ├── tools/schemagen/       writes schema/*.json from pagedata types
+│   └── tools/readonlycheck/   AST test and dependency allowlist with --self-test
+├── ui/                        React + TypeScript, Vite, Vitest
+├── schema/                    bunki.task-list.v1.json, bunki.conversation.v1.json
+├── testdata/                  fake niwa, workspace roots, harness home, large record
+└── .golangci.yml              forbidigo and depguard rules
+```
+
+`cmd/bunki-core` depends on `api`, which depends on the two interfaces, never on
+their implementations; `main` chooses the implementations. `tasks/listing` and
+`tasks/records` depend on `niwarun` and `fsread` respectively; `transcript`
+depends on `fsread`. Nothing else imports `os/exec` or opens files.
+
+### Key Interfaces
+
+```go
+// internal/tasks
+type Session struct {
+    DispatchID, SessionID, SessionName, InstanceName string
+    InstancePath, WorkspaceRoot, Agent              string
+    Created                                         *time.Time
+}
+type Problem struct{ Subject, Error string } // a command or a root, and what failed
+type Mode string                             // "listing" or "records"
+type SourceResult struct {
+    Sessions []Session
+    Problems []Problem
+    Mode     Mode
+}
+type TaskSource interface {
+    Sessions(ctx context.Context, roots []string) SourceResult
+}
+func Shape(r SourceResult, roots []string) pagedata.TaskList
+
+// internal/transcript
+type ConversationSource interface {
+    Conversation(ctx context.Context, t Task) pagedata.Conversation
+}
+```
+
+`listing.Source` runs `niwa sessions --json` with a 10-second timeout and decodes
+stdout. A `niwa.session.list/v1` document yields its rows, and each workspace with
+state `sessions-unreadable` becomes a problem naming its root. A
+`niwa.refusal/v1` document becomes one problem with the refusal's message. Failing
+to start `niwa` becomes a problem naming `niwa` and the error. Any other output
+sends the request to `records.Source`, which returns `Mode: "records"`; with no
+roots it returns one problem naming `--workspace-root`.
+
+`Shape` drops sessions outside the named roots (comparing `filepath.Clean`ed,
+symlink-resolved paths), reports each named root that has no `.niwa/` directory
+as unreadable, keys sessions by dispatch id or else session id, keeps the latest
+created per key, names each task, and sorts. The task id the page sees is the key.
+
+`transcript.Source` finds the task's current session, derives the record path from
+`$CLAUDE_CONFIG_DIR` or `~/.claude` and the instance path, and reads it through
+`fsread.Lines`, which opens the file `O_RDONLY|O_NOFOLLOW`, refuses anything that
+isn't a regular file, stops at 256 MB, and yields complete lines only. Any agent
+other than `claude` returns the other-agent status without opening anything.
+
+The two documents, as `pagedata` types and committed schemas:
+
+```
+bunki.task-list/v1
+  schema    "bunki.task-list/v1"
+  mode      "listing" | "records"
+  problems  [{ subject, error }]
+  tasks     [{ id, name, created (RFC 3339 or null), agent, workspace_root }]
+
+bunki.conversation/v1
+  schema    "bunki.conversation/v1"
+  task      { id, name }
+  status    "ok" | "nothing_recorded" | "other_agent" | "unreadable"
+  error     string, set only when status is "unreadable" (names the path)
+  items     [{ id, kind: "prompt" | "burst" | "closing" | "no_closing",
+               time (RFC 3339, prompt and closing only),
+               text (prompt and closing), request (prompt; true for the first),
+               calls, tools (burst) }]
+```
+
+Routes: `GET /` and `GET /assets/*` serve the embedded page; `GET /api/tasks`
+returns the task list; `GET /api/tasks/{id}/conversation` returns a conversation
+(404 for an unknown id, which the page treats as "no longer listed"). Every other
+method gets 405. The guard runs before routing.
+
+### Data Flow
+
+1. The page loads and requests `/api/tasks`. The guard checks Host and Origin.
+2. `api` calls `TaskSource.Sessions`, which runs `niwa sessions --json` through
+   `niwarun` or, when that isn't a listing, reads record files through `fsread`.
+3. `Shape` turns the result into a `bunki.task-list/v1` document; `api` writes it.
+4. When the developer selects a task, the page requests its conversation. `api`
+   runs the task list again to find the task's current session (a resumed task's
+   id may have changed), then calls `ConversationSource.Conversation`.
+5. `transcript` reads the one record, classifies lines, assembles items and
+   returns a `bunki.conversation/v1` document.
+6. Every 5 seconds, and on the refresh control, the page repeats steps 1 to 5 for
+   the list and the selected task, merges by id and keeps the scroll offset. A
+   failed request leaves the last data on screen with "bunki isn't responding."
+
+The page renders every string as text through React, never as HTML, and shows an
+image block in a prompt as an "[image]" placeholder.
 
 ## Implementation Approach
 
-Not written yet: a later /design phase replaces this line.
+### Phase 1: Core skeleton and read-only guard
+
+The Go module, `main`, the guarded server with an embedded placeholder page, and
+the read-only enforcement go in first, so every later package is written under the
+lint bans from its first commit.
+
+Deliverables:
+- `core/go.mod`, `core/cmd/bunki-core`, `core/internal/api` (guard, routes, port
+  handling), `core/internal/fsread`, `core/internal/niwarun`
+- `.golangci.yml` with `forbidigo` and `depguard`; `core/tools/readonlycheck`
+  with its self-test
+- CI job `core`: gofmt, vet, golangci-lint, readonlycheck, `go test -race` on
+  Ubuntu and macOS
+
+Acceptance for the read-only guard. A guard whose configuration exists but has
+never been seen to fail doesn't count, so this phase is done only when CI shows
+each of these:
+
+- golangci-lint's `forbidigo` and `depguard` rules fail on a fixture package that
+  calls `os.Create`, `os.WriteFile`, `os.OpenFile` with `O_WRONLY`, `O_RDWR`,
+  `O_CREATE` or `O_APPEND`, `os.Remove`, `os.Rename`, `os.Mkdir` and
+  `exec.Command("sh")`, and pass on the real packages.
+- The AST test fails on purpose: `readonlycheck --self-test` plants a write call,
+  an `os.OpenFile` with write flags, a non-literal program name in `niwarun`, an
+  `os/exec` import outside `niwarun`, a `//nolint` and an `import "C"`, and
+  passes only when every planted violation is reported.
+- The dependency allowlist fails on a planted module outside the list.
+- The sentinel-home run (Phase 5) starts the built binary with `HOME` and
+  `CLAUDE_CONFIG_DIR` pointing at fixture directories, exercises both endpoints,
+  and fails when any file in them, or in the fixture workspace roots, was created,
+  changed or removed; a deliberately writing test build proves the check catches a
+  write.
+
+### Phase 2: Task list
+
+The listing reader, the fallback, the shaping function and the task-list
+document, tested against the fake `niwa` and fixture roots.
+
+Deliverables:
+- `core/internal/tasks`, `tasks/listing`, `tasks/records`
+- `core/internal/pagedata` task-list types, `core/tools/schemagen`,
+  `schema/bunki.task-list.v1.json`
+- `testdata/niwa/` fake `niwa` scripts (listing, v0.45.0 rejection, refusal) and
+  fixture workspace roots
+
+### Phase 3: Conversation reader
+
+The path rule, classifier and turn assembler, tested against committed sample
+lines for every line shape the requirements name and a generated 20 MB record.
+
+Deliverables:
+- `core/internal/transcript`
+- `pagedata` conversation types and `schema/bunki.conversation.v1.json`
+- `testdata/harness/` sample record lines; a benchmark test for the 100-session
+  list and the 20 MB record
+
+### Phase 4: The page
+
+The React app with both regions, polling, refresh and the status messages,
+embedded in the core binary.
+
+Deliverables:
+- `ui/` (Vite, React, TypeScript, Vitest), types generated from `schema/`
+- `TaskList`, `Conversation`, `ContextPanel` and the named empty slots
+- CI job `ui`; the `core` job builds with the `ui` job's output embedded
+- Dependabot entries for `gomod` and `npm`; README section on starting the core
+
+### Phase 5: Sentinel check and release
+
+A CI step that runs the built binary against fixtures with a sentinel home
+directory and fails on any new file, and a release configuration copied from
+niwa's for Linux and macOS on amd64 and arm64.
+
+Deliverables:
+- sentinel-home step in the `core` job
+- `.goreleaser.yaml` and a tag-triggered release workflow
 
 ## Security Considerations
 
@@ -156,4 +730,46 @@ Not written yet: a later /design phase replaces this line.
 
 ## Consequences
 
-Not written yet: a later /design phase replaces this line.
+### Positive
+
+- The read-only guarantee is checked by the build: a change that writes a file or
+  runs another program fails lint, the AST test or the sentinel run before review.
+- Each later feature lands in one package: the event stream in `api`, remote
+  access as a second listener, the hook endpoint as new handlers, the event log as
+  a second `ConversationSource`. The page's data shapes don't change.
+- Deleting the fallback is deleting `tasks/records` and one branch in
+  `tasks/listing`; shaping and tests stay.
+- One static binary per platform, built by a pipeline copied from niwa, is what
+  the desktop shell will sign and start.
+
+### Negative
+
+- The Go read-only lint setup doesn't exist anywhere yet and carries the most
+  important guarantee, so it has to be written and kept with care.
+- The core can't link koto's Rust reader. If bunki later needs to read koto's
+  store in process, that's a second program or a port.
+- Re-reading a whole record every 5 seconds costs a full scan of a large file per
+  poll while a task is selected.
+- The repository carries two toolchains, Go and npm.
+- The harness record format is undocumented; a change upstream can break the
+  classifier until the event log replaces it.
+- koto's `docs/STABILITY.md` describes bunki as a Rust importer of koto's
+  session-creating API, which this design doesn't do.
+
+### Mitigations
+
+- `readonlycheck --self-test` plants every banned call and import in CI, so a
+  weakened rule fails loudly, the same way koto's check proves itself.
+- Later koto workflow state comes from `shirabe`'s printed dashboard document,
+  which any language reads; adding that program to the allowed list is a
+  deliberate change to `niwarun`'s sibling, reviewed like any other.
+- The benchmark test pins the 20 MB budget in CI; incremental reading arrives
+  with the event log rather than as a cache here.
+- `ui` and `core` are separate CI jobs with their own lockfiles and Dependabot
+  entries.
+- The classifier whitelists what it knows and ignores the rest, and sample lines
+  for each shape are committed, so a format change shows up as a failing fixture
+  when the samples are refreshed.
+- The route bunki takes to koto state (a printed document, sessions started
+  through niwa) is recorded here, so a reader comparing it with koto's stability
+  note knows which plan bunki follows.
