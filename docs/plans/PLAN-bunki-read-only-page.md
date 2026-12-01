@@ -25,8 +25,8 @@ dependency allowlist and a sentinel-home run, each shown failing on purpose), th
 CI jobs that run it all beside the existing `skeleton` job, and a release
 configuration for Linux and macOS.
 
-Everything lands in one pull request. Steps 1 to 3 are written out in full; steps 4
-and 5 are one line each until the steps before them are done.
+Everything lands in one pull request. Steps 1 to 4 are written out in full; step 5
+is one line until the steps before it are done.
 
 ## Decomposition Strategy
 
@@ -121,7 +121,24 @@ tagged release.
 
 ### Step 4: the page refreshes on its own and on request without losing the reader's place
 
-The page refreshes every 5 seconds and on the refresh control, keeps the selected task and scroll position, says "bunki isn't responding." when the core is gone, and leaves the right-hand region empty.
+**Goal**: The page refreshes the task list and the selected task's conversation every 5 seconds and when the refresh control is used, keeps the selected task (by its identity) and the conversation region's scroll offset across every refresh, shows new conversation items below the ones already shown, says "bunki isn't responding." while the core doesn't answer, and leaves the right-hand region empty. Step 1 already polls both resources every 5 seconds from `ui/src/App.tsx`; this step adds the control, one shared refresh path the timer and the control both call, the failure line, and the tests that pin the reader's place. The core needs no change: both endpoints already re-read on every request.
+
+**Acceptance Criteria**:
+
+- [ ] The page has one refresh control, a `<button>` with an accessible name of "Refresh". Activating it fetches `/api/tasks` and, when a task is selected, `/api/tasks/<id>/conversation` at once, without waiting for the next 5-second tick. The timer and the control go through one refresh function, and a refresh started while another is in flight doesn't start a second pair of fetches.
+- [ ] With fake timers, a task added to the mocked `/api/tasks` response appears in the list after advancing 5 seconds with no action, and right after the control is used; an item added to the mocked conversation response appears the same way.
+- [ ] When either fetch fails (a network error, a non-2xx status, the 503 the core sends when busy, or a body that isn't JSON), the page keeps the list and conversation it shows and adds the line "bunki isn't responding." exactly once; the next refresh that gets both answers removes the line. A test covers each failure kind and the recovery.
+- [ ] A refresh keeps the selected task selected by its identity, including when the list's order changes and when the task's session id changes while its dispatch id stays the same. When the selected task drops out of the list, the selection and the conversation region stay as they were until the person selects another task, and the page doesn't crash.
+- [ ] A refresh never moves the conversation region's reading position: in a test that sets the region's `scrollTop` and then refreshes with and without new items, `scrollTop` is unchanged, the existing rows are the same DOM nodes (items keyed by id), and new items come after the old ones. A refresh that returns a `closing` item where a `no_closing` item stood replaces that one row in place.
+- [ ] Switching to another task resets the conversation region to that task's conversation from the top; a response for the previously selected task that arrives after the switch is dropped, never shown under the new task.
+- [ ] The right-hand region still renders empty, with no control or placeholder text.
+- [ ] Nothing from a response is rendered as HTML after a refresh; the escaping test from step 3 also runs through a refresh.
+
+**Check**: In the pull request's CI, the `ui` job runs the page tests for the 5-second refresh, the control, each failure kind and the recovery, the selection held by identity, the scroll offset held with and without new items, the stale response dropped after a switch, and the empty right-hand region, all with fake timers and a mocked `fetch`. A person running `bunki-core` with the fake `niwa` and the fixture harness home sees a task appended to the fake listing and a line appended to its record appear within 7 seconds, keeps their place while reading, and sees "bunki isn't responding." after stopping the core, gone again once it's back.
+
+**Dependencies**: Step 3
+
+**Files**: `ui/src/App.tsx`, `ui/src/api.ts`, `ui/src/Conversation.tsx`, `ui/src/TaskList.tsx`, `ui/src/styles.css`, `ui/test/`, `.github/workflows/ci.yml` and `CLAUDE.md` (only if a CI command changes)
 
 ### Step 5: a version tag publishes bunki-core for Linux and macOS
 
