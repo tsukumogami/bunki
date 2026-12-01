@@ -88,7 +88,7 @@ export function burstLine(item: Item): string {
 }
 
 // Time shows a line's time as plain text, as the record gave it.
-function Time({ time }: { time?: string }) {
+function Time({ time }: { time?: string | undefined }) {
   if (!time) {
     return null;
   }
