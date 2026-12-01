@@ -1,6 +1,6 @@
 ---
 schema: prd/v1
-status: Draft
+status: Accepted
 problem: |
   A developer who dispatches several agent sessions through niwa has no single
   place to see what each task was asked to do and what it has done since. They
@@ -23,7 +23,7 @@ upstream: docs/briefs/BRIEF-bunki-read-only-page.md
 
 ## Status
 
-Draft
+Accepted
 
 ## Problem Statement
 
