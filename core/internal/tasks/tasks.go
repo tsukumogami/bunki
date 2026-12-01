@@ -1,6 +1,7 @@
 // Package tasks turns the sessions a source reports into the task list the
-// page shows. Sources live in subpackages; Shape is shared by all of them, so
-// they can't disagree about which tasks exist or what they're called.
+// page shows. Sources live in subpackages; ResolveRoots and Shape are shared
+// by all of them, so they can't disagree about which tasks exist, which roots
+// they come from or what they're called.
 package tasks
 
 import (
@@ -8,9 +9,11 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/tsukumogami/bunki/core/internal/fsread"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 )
 
@@ -21,8 +24,13 @@ type Session struct {
 	Created                                          *time.Time
 }
 
-// Problem is a command or a root, and what failed.
-type Problem struct{ Subject, Error string }
+// Problem is a command or a root, and what failed. Workspace is set when
+// Subject is a workspace root, so Shape can leave out problems about roots
+// the developer didn't name.
+type Problem struct {
+	Subject, Error string
+	Workspace      bool
+}
 
 // Mode says where the sessions came from.
 type Mode string
@@ -43,7 +51,74 @@ type SourceResult struct {
 // TaskSource reads the sessions behind the task list. It's called on every
 // request and keeps nothing between calls.
 type TaskSource interface {
-	Sessions(ctx context.Context) SourceResult
+	Sessions(ctx context.Context, roots Roots) SourceResult
+}
+
+// Root is one usable workspace root named with --workspace-root.
+type Root struct {
+	// Path is the root as named, cleaned. A source reads under it and
+	// reports it as the sessions' workspace root.
+	Path string
+
+	// Resolved is Path with every symlink resolved. niwa may report a root
+	// either way, so a session matches a root by either.
+	Resolved string
+}
+
+// Roots is what ResolveRoots made of the named roots.
+type Roots struct {
+	// Named is whether any root was named. With none, the listing shows
+	// every registered workspace and the fallback has nothing to read.
+	Named bool
+
+	// Usable are the named roots that exist and hold a .niwa directory.
+	Usable []Root
+
+	// Problems name each root that isn't usable.
+	Problems []Problem
+}
+
+// ResolveRoots checks each named root through fsread: it must be absolute,
+// exist and hold a .niwa directory. Symlinks are resolved and a root named
+// twice is kept once. Each root that fails becomes a problem naming it.
+func ResolveRoots(named []string) Roots {
+	rs := Roots{Named: len(named) > 0}
+	seen := map[string]bool{}
+	for _, n := range named {
+		if !filepath.IsAbs(n) {
+			rs.Problems = append(rs.Problems, Problem{Subject: n, Error: "this workspace root isn't an absolute path", Workspace: true})
+			continue
+		}
+		p := filepath.Clean(n)
+		resolved, err := fsread.Resolve(p)
+		if err != nil {
+			rs.Problems = append(rs.Problems, Problem{Subject: p, Error: "this workspace root is unreadable: " + err.Error(), Workspace: true})
+			continue
+		}
+		info, err := fsread.Stat(filepath.Join(resolved, ".niwa"))
+		if err != nil || !info.IsDir() {
+			rs.Problems = append(rs.Problems, Problem{Subject: p, Error: "this isn't a niwa workspace root: it has no .niwa directory", Workspace: true})
+			continue
+		}
+		if seen[resolved] {
+			continue
+		}
+		seen[resolved] = true
+		rs.Usable = append(rs.Usable, Root{Path: p, Resolved: resolved})
+	}
+	return rs
+}
+
+// includes reports whether path is one of the usable roots, by its named or
+// its resolved form.
+func (rs Roots) includes(path string) bool {
+	p := filepath.Clean(path)
+	for _, r := range rs.Usable {
+		if p == r.Path || p == r.Resolved {
+			return true
+		}
+	}
+	return false
 }
 
 // Task is one list entry plus the session it currently points at.
@@ -60,17 +135,27 @@ var token = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 // digits, spaces and -_.:/, at most 128 characters.
 var displayName = regexp.MustCompile(`^[A-Za-z0-9 _.:/-]{1,128}$`)
 
-// Shape validates the sessions in r, keys each by dispatch id (or session id
-// when there's none), keeps the most recently created session per key, names
-// each task and sorts newest first. It touches no file and runs nothing.
-func Shape(r SourceResult) ([]Task, pagedata.TaskList) {
+// Shape turns what a source found into the task list. It lists the roots'
+// problems and the source's, validates every session, and drops the
+// sessions, and the workspace problems, of roots the developer didn't name
+// when any were named. It then keys each session by dispatch id (or session
+// id when there's none), keeps the most recently created session per key,
+// names each task and sorts newest first. It touches no file and runs
+// nothing.
+func Shape(r SourceResult, roots Roots) ([]Task, pagedata.TaskList) {
 	list := pagedata.TaskList{
 		Schema:   pagedata.TaskListSchema,
 		Mode:     string(r.Mode),
 		Problems: []pagedata.Problem{},
 		Tasks:    []pagedata.TaskEntry{},
 	}
+	for _, p := range roots.Problems {
+		list.Problems = append(list.Problems, pagedata.Problem{Subject: p.Subject, Error: p.Error})
+	}
 	for _, p := range r.Problems {
+		if p.Workspace && roots.Named && !roots.includes(p.Subject) {
+			continue
+		}
 		list.Problems = append(list.Problems, pagedata.Problem{Subject: p.Subject, Error: p.Error})
 	}
 
@@ -79,6 +164,9 @@ func Shape(r SourceResult) ([]Task, pagedata.TaskList) {
 	for _, s := range r.Sessions {
 		if err := validate(s); err != "" {
 			list.Problems = append(list.Problems, pagedata.Problem{Subject: subject(s), Error: err})
+			continue
+		}
+		if roots.Named && !roots.includes(s.WorkspaceRoot) {
 			continue
 		}
 		key := s.DispatchID
@@ -117,23 +205,34 @@ func Shape(r SourceResult) ([]Task, pagedata.TaskList) {
 	return tasks, list
 }
 
-// validate returns why s can't be shown as a task, or "" when it can.
+// The rules a session must pass, as a problem entry states them.
+const (
+	ruleSessionID     = "the session id isn't a plain token (letters, digits, '.', '_' and '-', never '..')"
+	ruleDispatchID    = "the dispatch id isn't a plain token (letters, digits, '.', '_' and '-', never '..')"
+	ruleInstancePath  = "the instance path isn't absolute"
+	ruleWorkspaceRoot = "the workspace root isn't absolute"
+	ruleSessionName   = "the session name holds characters niwa doesn't allow"
+	ruleInstanceName  = "the instance name holds characters niwa doesn't allow"
+	ruleAgent         = "the agent name isn't a plain token"
+)
+
+// validate returns the rule s breaks, or "" when it can be shown as a task.
 func validate(s Session) string {
 	switch {
 	case !isToken(s.SessionID):
-		return "the session id isn't a plain token"
+		return ruleSessionID
 	case s.DispatchID != "" && !isToken(s.DispatchID):
-		return "the dispatch id isn't a plain token"
-	case s.InstancePath == "" || !filepath.IsAbs(s.InstancePath):
-		return "the instance path isn't absolute"
-	case s.WorkspaceRoot != "" && !filepath.IsAbs(s.WorkspaceRoot):
-		return "the workspace root isn't absolute"
+		return ruleDispatchID
+	case !filepath.IsAbs(s.InstancePath):
+		return ruleInstancePath
+	case !filepath.IsAbs(s.WorkspaceRoot):
+		return ruleWorkspaceRoot
 	case s.SessionName != "" && !displayName.MatchString(s.SessionName):
-		return "the session name holds characters niwa doesn't allow"
+		return ruleSessionName
 	case s.InstanceName != "" && !displayName.MatchString(s.InstanceName):
-		return "the instance name holds characters niwa doesn't allow"
+		return ruleInstanceName
 	case s.Agent != "" && !isToken(s.Agent):
-		return "the agent name isn't a plain token"
+		return ruleAgent
 	}
 	return ""
 }
@@ -142,13 +241,25 @@ func isToken(s string) bool {
 	return token.MatchString(s) && !strings.Contains(s, "..")
 }
 
-// subject names a session in a problem without repeating anything that
-// failed validation.
+// maxSubjectID is how much of an invalid session id a problem repeats.
+const maxSubjectID = 64
+
+// subject names a session in a problem. A valid id is shown as it is; an
+// invalid one is quoted with every byte outside printable ASCII escaped and
+// cut to maxSubjectID characters, so the session is named without echoing
+// what failed validation.
 func subject(s Session) string {
-	if isToken(s.SessionID) {
+	switch {
+	case isToken(s.SessionID):
 		return "session " + s.SessionID
+	case s.SessionID == "":
+		return "a session with no id"
 	}
-	return "a session"
+	id := s.SessionID
+	if len(id) > maxSubjectID {
+		id = id[:maxSubjectID]
+	}
+	return "session " + strconv.QuoteToASCII(id)
 }
 
 func name(s Session) string {

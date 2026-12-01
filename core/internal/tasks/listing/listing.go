@@ -1,6 +1,8 @@
 // Package listing reads the task list from niwa's own session listing,
 // `niwa sessions --json`. It decides what niwa printed by the document's
-// schema, not by niwa's version, so development builds work too.
+// schema, not by niwa's version, so development builds work too. Output that
+// is neither a listing nor a refusal, which is what a niwa without the
+// listing prints, goes to the fallback source.
 package listing
 
 import (
@@ -28,6 +30,10 @@ type Runner func(ctx context.Context) (niwarun.Result, error)
 // Source is a tasks.TaskSource backed by niwa's listing.
 type Source struct {
 	Run Runner
+
+	// Fallback answers when the installed niwa has no listing. Without one,
+	// that case is a failure naming the missing listing.
+	Fallback tasks.TaskSource
 }
 
 type sessionList struct {
@@ -60,7 +66,7 @@ type refusal struct {
 }
 
 // Sessions runs niwa and turns what it printed into sessions and problems.
-func (s Source) Sessions(ctx context.Context) tasks.SourceResult {
+func (s Source) Sessions(ctx context.Context, roots tasks.Roots) tasks.SourceResult {
 	res, err := s.Run(ctx)
 	if err != nil {
 		return failed("niwa", "couldn't run niwa sessions --json: "+err.Error())
@@ -90,8 +96,10 @@ func (s Source) Sessions(ctx context.Context) tasks.SourceResult {
 		}
 		return failed("niwa", "niwa refused to list sessions: "+msg)
 	default:
-		// An older niwa that has no session listing ends up here. Reading
-		// niwa's session records directly comes in a later change.
+		// An older niwa that has no session listing ends up here.
+		if s.Fallback != nil {
+			return s.Fallback.Sessions(ctx, roots)
+		}
 		return failed("niwa", "this niwa has no session listing (niwa sessions --json)")
 	}
 }
@@ -101,8 +109,9 @@ func fromListing(doc sessionList) tasks.SourceResult {
 	for _, w := range doc.Workspaces {
 		if w.State == unreadableState {
 			out.Problems = append(out.Problems, tasks.Problem{
-				Subject: w.Root,
-				Error:   "niwa couldn't read this workspace's sessions",
+				Subject:   w.Root,
+				Error:     "this workspace's sessions are unreadable: niwa couldn't read its session records",
+				Workspace: true,
 			})
 		}
 	}

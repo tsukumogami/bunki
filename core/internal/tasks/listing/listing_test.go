@@ -22,8 +22,12 @@ const oneSession = `{"schema":"niwa.session.list/v1",
 "instance_name":"inst","instance_path":"/ws/inst","workspace_root":"/ws","agent":"claude"},
 "exists":"yes","has_instance":true,"created":"2026-11-30T10:00:00Z"}]}`
 
+// v045Output is what niwa v0.45.0 prints on stdout for `sessions --json`:
+// nothing, since cobra writes the unknown-command error to stderr.
+const v045Output = ""
+
 func TestListingDocument(t *testing.T) {
-	r := printing(oneSession, 0).Sessions(context.Background())
+	r := printing(oneSession, 0).Sessions(context.Background(), tasks.Roots{})
 	if r.Mode != tasks.ModeListing {
 		t.Fatalf("mode = %q", r.Mode)
 	}
@@ -35,14 +39,15 @@ func TestListingDocument(t *testing.T) {
 		s.InstancePath != "/ws/inst" || s.WorkspaceRoot != "/ws" || s.Agent != "claude" || s.Created == nil {
 		t.Fatalf("session = %+v", s)
 	}
-	if len(r.Problems) != 1 || r.Problems[0].Subject != "/broken" {
-		t.Fatalf("problems = %+v, want one naming /broken", r.Problems)
+	if len(r.Problems) != 1 || r.Problems[0].Subject != "/broken" || !r.Problems[0].Workspace ||
+		!strings.Contains(r.Problems[0].Error, "unreadable") {
+		t.Fatalf("problems = %+v, want one naming /broken as unreadable", r.Problems)
 	}
 }
 
 func TestRefusal(t *testing.T) {
 	r := printing(`{"schema":"niwa.refusal/v1","command":"sessions","request":{},"reason":"failed","detail":"registry unreadable"}`, 1).
-		Sessions(context.Background())
+		Sessions(context.Background(), tasks.Roots{})
 	if len(r.Sessions) != 0 || len(r.Problems) != 1 {
 		t.Fatalf("got %+v", r)
 	}
@@ -55,16 +60,73 @@ func TestStartFailureNamesNiwa(t *testing.T) {
 	src := Source{Run: func(context.Context) (niwarun.Result, error) {
 		return niwarun.Result{}, errors.New(`exec: "niwa": executable file not found in $PATH`)
 	}}
-	r := src.Sessions(context.Background())
+	r := src.Sessions(context.Background(), tasks.Roots{})
 	if len(r.Problems) != 1 || r.Problems[0].Subject != "niwa" ||
 		!strings.Contains(r.Problems[0].Error, "executable file not found") {
 		t.Fatalf("problems = %+v", r.Problems)
 	}
 }
 
-func TestOtherOutputIsNotAListing(t *testing.T) {
-	r := printing("Error: unknown command \"sessions\" for \"niwa\"\n", 1).Sessions(context.Background())
+func TestOversizedOutputIsAFailedListing(t *testing.T) {
+	fallback := &recorder{}
+	src := Source{
+		Run: func(context.Context) (niwarun.Result, error) {
+			return niwarun.Result{}, niwarun.ErrOutputTooLarge
+		},
+		Fallback: fallback,
+	}
+	r := src.Sessions(context.Background(), tasks.Roots{})
+	if len(r.Problems) != 1 || !strings.Contains(r.Problems[0].Error, "32 MB") {
+		t.Fatalf("problems = %+v, want a failure naming the 32 MB cap", r.Problems)
+	}
+	if fallback.called {
+		t.Fatal("oversized output went to the fallback")
+	}
+}
+
+func TestOtherOutputWithoutFallbackFails(t *testing.T) {
+	r := printing(v045Output, 1).Sessions(context.Background(), tasks.Roots{})
 	if len(r.Sessions) != 0 || len(r.Problems) != 1 {
 		t.Fatalf("got %+v", r)
+	}
+}
+
+// recorder is a fallback that notes it was asked and what roots it got.
+type recorder struct {
+	called bool
+	roots  tasks.Roots
+}
+
+func (f *recorder) Sessions(_ context.Context, roots tasks.Roots) tasks.SourceResult {
+	f.called = true
+	f.roots = roots
+	return tasks.SourceResult{Mode: tasks.ModeRecords}
+}
+
+func TestOtherOutputGoesToTheFallback(t *testing.T) {
+	roots := tasks.Roots{Named: true, Usable: []tasks.Root{{Path: "/ws", Resolved: "/ws"}}}
+	for _, out := range []string{v045Output, "Error: unknown command \"sessions\" for \"niwa\"\n", `{"schema":"niwa.other/v1"}`, "not json"} {
+		fallback := &recorder{}
+		src := printing(out, 1)
+		src.Fallback = fallback
+		r := src.Sessions(context.Background(), roots)
+		if !fallback.called || r.Mode != tasks.ModeRecords {
+			t.Fatalf("output %q: fallback called=%v mode=%q", out, fallback.called, r.Mode)
+		}
+		if len(fallback.roots.Usable) != 1 || fallback.roots.Usable[0].Path != "/ws" {
+			t.Fatalf("fallback got roots %+v", fallback.roots)
+		}
+	}
+}
+
+func TestListingAndRefusalNeverReachTheFallback(t *testing.T) {
+	for _, out := range []string{oneSession, `{"schema":"niwa.refusal/v1","reason":"failed"}`} {
+		fallback := &recorder{}
+		src := printing(out, 0)
+		src.Fallback = fallback
+		src.Sessions(context.Background(), tasks.Roots{})
+		if fallback.called {
+			t.Fatalf("output %q went to the fallback", out)
+		}
 	}
 }

@@ -36,6 +36,7 @@ type ConversationSource interface {
 type Server struct {
 	addr          string
 	origin        string
+	roots         []string
 	tasks         tasks.TaskSource
 	conversations ConversationSource
 	page          fs.FS
@@ -44,11 +45,14 @@ type Server struct {
 }
 
 // New returns a server for addr, the "127.0.0.1:<port>" the core printed.
-// page holds index.html and the assets/ directory.
-func New(addr string, ts tasks.TaskSource, cs ConversationSource, page fs.FS) *Server {
+// roots are the workspace roots named with --workspace-root, absolute; with
+// none, every workspace niwa lists is shown. page holds index.html and the
+// assets/ directory.
+func New(addr string, roots []string, ts tasks.TaskSource, cs ConversationSource, page fs.FS) *Server {
 	return &Server{
 		addr:          addr,
 		origin:        "http://" + addr,
+		roots:         roots,
 		tasks:         ts,
 		conversations: cs,
 		page:          page,
@@ -161,15 +165,18 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 }
 
 // listTasks reads the current task list, holding the niwa slot while the
-// source runs. It answers 503 itself when the slot is taken.
+// roots are checked and the source runs. Roots are checked on every request,
+// so a root created or removed after start counts at once. It answers 503
+// itself when the slot is taken.
 func (s *Server) listTasks(w http.ResponseWriter, r *http.Request) ([]tasks.Task, pagedata.TaskList, bool) {
 	if !take(s.niwaSlots) {
 		busy(w)
 		return nil, pagedata.TaskList{}, false
 	}
-	result := s.tasks.Sessions(r.Context())
+	roots := tasks.ResolveRoots(s.roots)
+	result := s.tasks.Sessions(r.Context(), roots)
 	release(s.niwaSlots)
-	found, list := tasks.Shape(result)
+	found, list := tasks.Shape(result, roots)
 	return found, list, true
 }
 

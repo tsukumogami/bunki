@@ -19,12 +19,15 @@ export function TaskList({ list, selected, failed, onSelect }: Props) {
       <TaskListHeader />
       {failed && <p className="notice">bunki isn't responding.</p>}
       {list === null && !failed && <p className="notice">Loading tasks...</p>}
+      {list?.mode === "records" && <p className="notice">Reading niwa's session records directly.</p>}
       {list?.problems.map((p, i) => (
         <p className="problem" key={`${p.subject}-${i}`}>
           {p.subject}: {p.error}
         </p>
       ))}
-      {list !== null && list.tasks.length === 0 && <p className="notice">No tasks yet.</p>}
+      {list !== null && list.tasks.length === 0 && list.problems.length === 0 && (
+        <p className="notice">No tasks yet.</p>
+      )}
       <ul>
         {list?.tasks.map((t) => (
           <li key={t.id}>

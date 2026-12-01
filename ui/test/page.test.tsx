@@ -60,6 +60,31 @@ test("the task list shows problems and a failed refresh", () => {
   assert.ok(html.includes("fix-report-export"), "a failed refresh keeps the last list on screen");
 });
 
+test("an empty list says there are no tasks yet", () => {
+  const empty: TaskListDoc = { ...list, tasks: [] };
+  const html = renderToStaticMarkup(<TaskList list={empty} selected={null} failed={false} onSelect={noop} />);
+  assert.ok(html.includes("No tasks yet."), html);
+  assert.ok(!html.includes("session records"), "the listing isn't the records fallback");
+});
+
+test("a list with only problems names them and doesn't say there are no tasks", () => {
+  const problemsOnly: TaskListDoc = {
+    ...list,
+    tasks: [],
+    problems: [{ subject: "/ws/beta", error: "this workspace root is unreadable" }],
+  };
+  const html = renderToStaticMarkup(<TaskList list={problemsOnly} selected={null} failed={false} onSelect={noop} />);
+  assert.ok(html.includes("/ws/beta: this workspace root is unreadable"), html);
+  assert.ok(!html.includes("No tasks yet."), html);
+});
+
+test("the records fallback says so above the list", () => {
+  const records: TaskListDoc = { ...list, mode: "records" };
+  const html = renderToStaticMarkup(<TaskList list={records} selected={null} failed={false} onSelect={noop} />);
+  assert.ok(html.includes("Reading niwa&#x27;s session records directly."), html);
+  assert.ok(html.includes("fix-report-export"), html);
+});
+
 test("the conversation names the task and shows its request as text", () => {
   const html = renderToStaticMarkup(
     <Conversation name="fix-report-export" conversation={conversation} state="shown" />,

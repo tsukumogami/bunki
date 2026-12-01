@@ -1,0 +1,19 @@
+{
+  "session_id": "22222222-2222-4222-8222-222222222222",
+  "instance_name": "alpha-1",
+  "instance_path": "/srv/fixture/alpha/alpha-1",
+  "transcript_path": "/srv/fixture/claude-home/projects/-srv-fixture-alpha-alpha-1/22222222-2222-4222-8222-222222222222.jsonl",
+  "created": "2026-11-30T13:00:00.5+01:00",
+  "ephemeral": true,
+  "agent": "claude",
+  "handle": "alpha-report",
+  "label": "",
+  "origin": "dispatch",
+  "keep_alive": false,
+  "accepts_session_messages": true,
+  "session_name": "fix-report-export",
+  "dispatch_id": "dispatch-alpha-report",
+  "parent_session_id": "",
+  "dispatch_profile": "",
+  "on_reap_failures": ""
+}

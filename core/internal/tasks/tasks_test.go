@@ -1,6 +1,9 @@
 package tasks
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -13,20 +16,25 @@ func at(s string) *time.Time {
 	return &t
 }
 
-func TestShapeOneSession(t *testing.T) {
-	r := SourceResult{
-		Mode: ModeListing,
-		Sessions: []Session{{
-			DispatchID:    "d1",
-			SessionID:     "s1",
-			SessionName:   "fix the report",
-			InstancePath:  "/ws/inst",
-			WorkspaceRoot: "/ws",
-			Agent:         "claude",
-			Created:       at("2026-11-30T10:00:00Z"),
-		}},
+// sess is a valid session in workspace /ws.
+func sess(id string) Session {
+	return Session{SessionID: id, InstancePath: "/ws/inst", WorkspaceRoot: "/ws", Agent: "claude"}
+}
+
+func ids(list []Task) []string {
+	var out []string
+	for _, t := range list {
+		out = append(out, t.Entry.ID)
 	}
-	tasks, list := Shape(r)
+	return out
+}
+
+func TestShapeOneSession(t *testing.T) {
+	s := sess("s1")
+	s.DispatchID = "d1"
+	s.SessionName = "fix the report"
+	s.Created = at("2026-11-30T10:00:00Z")
+	tasks, list := Shape(SourceResult{Mode: ModeListing, Sessions: []Session{s}}, Roots{})
 	if list.Schema != "bunki.task-list/v1" || list.Mode != "listing" {
 		t.Fatalf("schema=%q mode=%q", list.Schema, list.Mode)
 	}
@@ -45,17 +53,30 @@ func TestShapeOneSession(t *testing.T) {
 	}
 }
 
+func TestShapeOrdersNewestFirstTiesByIDUntimedLast(t *testing.T) {
+	untimed := sess("aaaa")
+	tieB := sess("cccc")
+	tieB.Created = at("2026-11-30T12:00:00Z")
+	tieA := sess("bbbb")
+	tieA.Created = at("2026-11-30T12:00:00Z")
+	older := sess("0000")
+	older.Created = at("2026-11-30T09:00:00Z")
+	tasks, _ := Shape(SourceResult{Sessions: []Session{untimed, tieB, older, tieA}}, Roots{})
+	if got := strings.Join(ids(tasks), ","); got != "bbbb,cccc,0000,aaaa" {
+		t.Fatalf("order = %s, want bbbb,cccc,0000,aaaa", got)
+	}
+}
+
 func TestShapeKeysByDispatchIDAndKeepsTheNewest(t *testing.T) {
-	r := SourceResult{Sessions: []Session{
-		{DispatchID: "d1", SessionID: "old", InstancePath: "/i", Created: at("2026-11-30T10:00:00Z")},
-		{DispatchID: "d1", SessionID: "new", InstancePath: "/i", Created: at("2026-11-30T11:00:00Z")},
-		{SessionID: "solo", InstancePath: "/i"},
-	}}
-	tasks, list := Shape(r)
+	old, nw, solo := sess("old"), sess("new"), sess("solo")
+	old.DispatchID, nw.DispatchID = "d1", "d1"
+	old.Created, nw.Created = at("2026-11-30T10:00:00Z"), at("2026-11-30T11:00:00Z")
+	nw.SessionName = "resumed"
+	tasks, list := Shape(SourceResult{Sessions: []Session{nw, old, solo}}, Roots{})
 	if len(tasks) != 2 {
 		t.Fatalf("got %d tasks, want 2", len(tasks))
 	}
-	if tasks[0].Entry.ID != "d1" || tasks[0].Session.SessionID != "new" {
+	if tasks[0].Entry.ID != "d1" || tasks[0].Session.SessionID != "new" || tasks[0].Entry.Name != "resumed" {
 		t.Fatalf("first task = %+v, want d1 pointing at the newer session", tasks[0])
 	}
 	if list.Tasks[1].ID != "solo" || list.Tasks[1].Created != nil {
@@ -63,45 +84,193 @@ func TestShapeKeysByDispatchIDAndKeepsTheNewest(t *testing.T) {
 	}
 }
 
+func TestShapeKeepsTheTaskIDWhenTheSessionIDChanges(t *testing.T) {
+	first := sess("s-before")
+	first.DispatchID = "d1"
+	first.Created = at("2026-11-30T10:00:00Z")
+	second := sess("s-after")
+	second.DispatchID = "d1"
+	second.Created = at("2026-11-30T10:05:00Z")
+
+	a, _ := Shape(SourceResult{Sessions: []Session{first}}, Roots{})
+	b, _ := Shape(SourceResult{Sessions: []Session{first, second}}, Roots{})
+	if len(a) != 1 || len(b) != 1 || a[0].Entry.ID != b[0].Entry.ID {
+		t.Fatalf("task ids %v then %v, want one unchanged id", ids(a), ids(b))
+	}
+	if b[0].Session.SessionID != "s-after" {
+		t.Fatalf("the task points at %q, want the resumed session", b[0].Session.SessionID)
+	}
+}
+
 func TestShapeNamesFallBack(t *testing.T) {
-	r := SourceResult{Sessions: []Session{
-		{SessionID: "aaaaaaaa-1111", InstanceName: "inst-a", InstancePath: "/i"},
-		{SessionID: "bbbbbbbb-2222", InstancePath: "/i"},
-	}}
-	_, list := Shape(r)
-	if list.Tasks[0].Name != "inst-a" || list.Tasks[1].Name != "bbbbbbbb" {
-		t.Fatalf("names = %q, %q", list.Tasks[0].Name, list.Tasks[1].Name)
+	a := sess("aaaaaaaa-1111")
+	a.InstanceName = "inst-a"
+	b := sess("bbbbbbbb-2222")
+	c := sess("cccccccc-3333")
+	c.SessionName = "named"
+	c.InstanceName = "inst-c"
+	_, list := Shape(SourceResult{Sessions: []Session{a, b, c}}, Roots{})
+	got := []string{list.Tasks[0].Name, list.Tasks[1].Name, list.Tasks[2].Name}
+	if strings.Join(got, ",") != "inst-a,bbbbbbbb,named" {
+		t.Fatalf("names = %q", got)
+	}
+}
+
+func TestShapeKeepsOnlyTheNamedRoots(t *testing.T) {
+	inA, inB := sess("a1"), sess("b1")
+	inA.WorkspaceRoot, inB.WorkspaceRoot = "/roots/a", "/roots/b"
+	// niwa may report the resolved form of a root named through a symlink.
+	inLinked := sess("c1")
+	inLinked.WorkspaceRoot = "/real/c/"
+	r := SourceResult{
+		Mode:     ModeListing,
+		Sessions: []Session{inA, inB, inLinked},
+		Problems: []Problem{
+			{Subject: "/roots/b", Error: "unreadable", Workspace: true},
+			{Subject: "/real/c", Error: "unreadable", Workspace: true},
+			{Subject: "niwa", Error: "a warning"},
+		},
+	}
+	roots := Roots{Named: true, Usable: []Root{{Path: "/roots/a", Resolved: "/roots/a"}, {Path: "/links/c", Resolved: "/real/c"}}}
+	tasks, list := Shape(r, roots)
+	if got := strings.Join(ids(tasks), ","); got != "a1,c1" {
+		t.Fatalf("tasks = %s, want a1,c1", got)
+	}
+	if len(list.Problems) != 2 || list.Problems[0].Subject != "/real/c" || list.Problems[1].Subject != "niwa" {
+		t.Fatalf("problems = %+v, want the named root's and niwa's only", list.Problems)
+	}
+
+	_, all := Shape(r, Roots{})
+	if len(all.Tasks) != 3 || len(all.Problems) != 3 {
+		t.Fatalf("with no roots named every workspace shows: %+v", all)
+	}
+}
+
+func TestShapeListsRootProblemsFirst(t *testing.T) {
+	roots := Roots{Named: true, Problems: []Problem{{Subject: "/gone", Error: "this workspace root is unreadable", Workspace: true}}}
+	r := SourceResult{Mode: ModeRecords, Sessions: []Session{sess("s1")}}
+	tasks, list := Shape(r, roots)
+	if len(tasks) != 0 {
+		t.Fatalf("a session outside every usable root was listed: %v", ids(tasks))
+	}
+	if len(list.Problems) != 1 || list.Problems[0].Subject != "/gone" {
+		t.Fatalf("problems = %+v", list.Problems)
 	}
 }
 
 func TestShapeTurnsInvalidSessionsIntoProblems(t *testing.T) {
-	r := SourceResult{
-		Problems: []Problem{{Subject: "niwa", Error: "boom"}},
-		Sessions: []Session{
-			{SessionID: "../escape", InstancePath: "/i"},
-			{SessionID: "a/b", InstancePath: "/i"},
-			{SessionID: "ok", InstancePath: "relative/path"},
-			{SessionID: "ok2", InstancePath: "/i", SessionName: "bad\nname"},
-		},
+	badIDs := map[string]string{
+		"dot-dot":   "a..b",
+		"slash":     "a/b",
+		"backslash": `a\b`,
+		"space":     "a b",
+		"semicolon": "a;b",
+		"dollar":    "a$b",
+		"newline":   "a\nb",
+		"nul":       "a\x00b",
+		"non-ascii": "café",
+		"empty":     "",
 	}
-	_, list := Shape(r)
-	if len(list.Tasks) != 0 {
-		t.Fatalf("got tasks %+v, want none", list.Tasks)
+	var sessions []Session
+	for _, id := range badIDs {
+		sessions = append(sessions, sess(id))
+		d := sess("valid-session")
+		d.DispatchID = id
+		if id == "" {
+			continue // an empty dispatch id means "none" and is allowed
+		}
+		sessions = append(sessions, d)
 	}
-	if len(list.Problems) != 5 {
-		t.Fatalf("got %d problems, want 5: %+v", len(list.Problems), list.Problems)
+	for _, p := range []string{"relative/path", "./inst", ""} {
+		s := sess("valid-path-" + filepath.Base(p))
+		s.InstancePath = p
+		sessions = append(sessions, s)
 	}
-	if list.Problems[0].Subject != "niwa" {
-		t.Fatalf("source problems should come first: %+v", list.Problems)
+	ws := sess("valid-root")
+	ws.WorkspaceRoot = "ws"
+	sessions = append(sessions, ws, sess("the-good-one"))
+
+	tasks, list := Shape(SourceResult{Sessions: sessions}, Roots{})
+	if got := strings.Join(ids(tasks), ","); got != "the-good-one" {
+		t.Fatalf("tasks = %s, want only the valid session", got)
 	}
-	if list.Problems[1].Subject != "a session" {
-		t.Fatalf("an invalid id must not be repeated in the subject: %+v", list.Problems[1])
+	if want := len(sessions) - 1; len(list.Problems) != want {
+		t.Fatalf("got %d problems, want %d: %+v", len(list.Problems), want, list.Problems)
+	}
+	for _, p := range list.Problems {
+		if !strings.HasPrefix(p.Subject, "session ") && p.Subject != "a session with no id" {
+			t.Errorf("problem %+v doesn't name the session", p)
+		}
+		if strings.ContainsAny(p.Subject, "\n\x00") || !isASCII(p.Subject) {
+			t.Errorf("problem subject %q repeats a raw invalid id", p.Subject)
+		}
+		if !strings.HasPrefix(p.Error, "the ") || !strings.Contains(p.Error, "isn't") {
+			t.Errorf("problem %+v doesn't state the rule", p)
+		}
 	}
 }
 
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x20 || s[i] > 0x7e {
+			return false
+		}
+	}
+	return true
+}
+
 func TestShapeEmptyListsAreNotNull(t *testing.T) {
-	_, list := Shape(SourceResult{Mode: ModeListing})
+	_, list := Shape(SourceResult{Mode: ModeListing}, Roots{})
 	if list.Tasks == nil || list.Problems == nil {
 		t.Fatal("empty task list must encode as [] not null")
+	}
+}
+
+func TestResolveRoots(t *testing.T) {
+	dir := t.TempDir()
+	good := filepath.Join(dir, "good")
+	plain := filepath.Join(dir, "plain")
+	for _, d := range []string{filepath.Join(good, ".niwa"), plain} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(good, link); err != nil {
+		t.Fatal(err)
+	}
+	missing := filepath.Join(dir, "missing")
+
+	rs := ResolveRoots([]string{good + "/", link, missing, plain, "relative"})
+	if !rs.Named {
+		t.Fatal("Named is false with roots named")
+	}
+	if len(rs.Usable) != 1 || rs.Usable[0].Path != good {
+		t.Fatalf("usable = %+v, want the good root once (the link resolves to it)", rs.Usable)
+	}
+	resolved, err := filepath.EvalSymlinks(good)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rs.Usable[0].Resolved != resolved {
+		t.Fatalf("resolved = %q, want %q", rs.Usable[0].Resolved, resolved)
+	}
+	if len(rs.Problems) != 3 {
+		t.Fatalf("problems = %+v, want missing, plain and relative", rs.Problems)
+	}
+	if rs.Problems[0].Subject != missing || !strings.Contains(rs.Problems[0].Error, "unreadable") {
+		t.Fatalf("missing root problem = %+v", rs.Problems[0])
+	}
+	if !strings.Contains(rs.Problems[1].Error, ".niwa") {
+		t.Fatalf("plain root problem = %+v", rs.Problems[1])
+	}
+	for _, p := range rs.Problems {
+		if !p.Workspace {
+			t.Fatalf("root problem %+v isn't marked as a workspace problem", p)
+		}
+	}
+
+	if none := ResolveRoots(nil); none.Named || len(none.Usable) != 0 || len(none.Problems) != 0 {
+		t.Fatalf("no roots named = %+v", none)
 	}
 }

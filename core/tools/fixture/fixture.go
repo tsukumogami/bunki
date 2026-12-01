@@ -113,12 +113,25 @@ func Create(root string) (Layout, error) {
 		return l, err
 	}
 
-	build := exec.Command("go", "build", "-o", filepath.Join(l.NiwaDir, "niwa"), "./core/tools/fakeniwa")
-	build.Dir = repo
-	if out, err := build.CombinedOutput(); err != nil {
-		return l, fmt.Errorf("building the fake niwa: %v\n%s", err, out)
+	if err := BuildFakeNiwa(filepath.Join(l.NiwaDir, "niwa")); err != nil {
+		return l, err
 	}
 	return l, nil
+}
+
+// BuildFakeNiwa builds core/tools/fakeniwa to the executable at path. The
+// fake reads stdout.txt, stderr.txt and exit.txt from beside path.
+func BuildFakeNiwa(path string) error {
+	repo, err := RepoRoot()
+	if err != nil {
+		return err
+	}
+	build := exec.Command("go", "build", "-o", path, "./core/tools/fakeniwa")
+	build.Dir = repo
+	if out, err := build.CombinedOutput(); err != nil {
+		return fmt.Errorf("building the fake niwa: %v\n%s", err, out)
+	}
+	return nil
 }
 
 // CallsLog is where the fake niwa logs each call.

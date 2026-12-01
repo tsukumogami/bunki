@@ -14,12 +14,14 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/api"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/tasks/listing"
+	"github.com/tsukumogami/bunki/core/internal/tasks/records"
 	"github.com/tsukumogami/bunki/core/internal/transcript"
 	"github.com/tsukumogami/bunki/ui"
 )
@@ -41,6 +43,19 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("bunki-core", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	port := flags.Int("port", DefaultPort, "loopback port to listen on (0 picks a free one)")
+	var roots []string
+	flags.Func("workspace-root", "show only the tasks of the niwa workspace at `dir`; repeat for more than one. "+
+		"A niwa without a session listing (niwa sessions --json) needs at least one", func(v string) error {
+		if v == "" {
+			return errors.New("the workspace root is empty")
+		}
+		abs, err := filepath.Abs(v)
+		if err != nil {
+			return err
+		}
+		roots = append(roots, abs)
+		return nil
+	})
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
@@ -60,7 +75,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	addr := ln.Addr().String()
 
-	srv := api.New(addr, listing.Source{Run: niwarun.Sessions}, transcript.NewSource(), ui.Page()).HTTPServer()
+	srv := newServer(addr, roots).HTTPServer()
 
 	fmt.Fprintf(stdout, "http://%s/\n", addr)
 	fmt.Fprintln(stdout, "Any local user on this machine can read this page; don't run bunki-core on a shared machine.")
@@ -82,4 +97,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+// newServer wires the real sources: niwa's listing, falling back to niwa's
+// session records under the named roots when niwa has no listing.
+func newServer(addr string, roots []string) *api.Server {
+	src := listing.Source{Run: niwarun.Sessions, Fallback: records.Source{}}
+	return api.New(addr, roots, src, transcript.NewSource(), ui.Page())
 }

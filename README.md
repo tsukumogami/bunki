@@ -27,6 +27,24 @@ It prints the address to open, on 127.0.0.1 (port 7471 unless you pass
 `--port`). Any local user can read that page, so don't run it on a shared
 machine.
 
+By default the page lists the tasks of every workspace niwa knows about. Pass
+`--workspace-root <dir>` (repeat it for more than one) to show only those
+workspaces. A niwa older than the session listing (`niwa sessions --json`)
+can't list tasks itself; bunki-core then reads niwa's session records under each
+`--workspace-root` directly, says so above the list, and shows nothing until you
+name at least one root.
+
+To see that fallback without a real niwa, put a fake one that has no session
+listing first on `PATH`; `testdata/niwa/v0.45.0` holds what it prints and
+`testdata/niwa/workspaces/` holds fixture workspace roots:
+
+```bash
+mkdir -p /tmp/fake-niwa
+cp testdata/niwa/v0.45.0/* /tmp/fake-niwa/
+go build -o /tmp/fake-niwa/niwa ./core/tools/fakeniwa
+PATH=/tmp/fake-niwa ./bunki-core --workspace-root "$PWD/testdata/niwa/workspaces/alpha"
+```
+
 ## Contributing
 
 See the organization's

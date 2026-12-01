@@ -9,8 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 )
 
@@ -88,4 +90,57 @@ func Lines(path string, c Caps, fn func(line []byte) bool) error {
 // returns an error that matches fs.ErrNotExist.
 func Resolve(path string) (string, error) {
 	return filepath.EvalSymlinks(path)
+}
+
+// Stat describes the file at path, following symlinks.
+func Stat(path string) (fs.FileInfo, error) {
+	return os.Stat(path)
+}
+
+// ErrTooLarge is returned by ReadSmall when the file holds more than the
+// limit.
+var ErrTooLarge = errors.New("file is larger than the read limit")
+
+// ReadSmall reads the whole of the small file at path, opened the same way
+// Lines opens a file. A file holding more than limit bytes returns an error
+// matching ErrTooLarge and no content.
+func ReadSmall(path string, limit int64) ([]byte, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s: %w", path, ErrNotRegular)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("%s: %w", path, ErrTooLarge)
+	}
+	return data, nil
+}
+
+// List returns the names of the regular files in dir whose names end in
+// suffix, sorted. Symlinks, directories and other entries are left out. A
+// missing dir returns an error that matches fs.ErrNotExist.
+func List(dir, suffix string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, e := range entries {
+		if e.Type().IsRegular() && strings.HasSuffix(e.Name(), suffix) {
+			names = append(names, e.Name())
+		}
+	}
+	return names, nil
 }

@@ -1,0 +1,2 @@
+Error: unknown command "sessions" for "niwa"
+Run 'niwa --help' for usage.

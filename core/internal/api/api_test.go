@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -21,20 +23,29 @@ var page = fstest.MapFS{
 	"assets/app-1.css": {Data: []byte("body{}")},
 }
 
-// source reports one session; when hold is set, it blocks until hold is
-// closed, after signalling on started.
+// source reports one session, s1 unless sessionID is set; when hold is set,
+// it blocks until hold is closed, after signalling on started. It keeps the
+// roots it was last asked with.
 type source struct {
-	hold    chan struct{}
-	started chan struct{}
+	hold      chan struct{}
+	started   chan struct{}
+	sessionID string
+	roots     tasks.Roots
 }
 
-func (s *source) Sessions(ctx context.Context) tasks.SourceResult {
+func (s *source) Sessions(ctx context.Context, roots tasks.Roots) tasks.SourceResult {
+	s.roots = roots
 	if s.hold != nil {
 		s.started <- struct{}{}
 		<-s.hold
 	}
+	id := s.sessionID
+	if id == "" {
+		id = "s1"
+	}
 	return tasks.SourceResult{Mode: tasks.ModeListing, Sessions: []tasks.Session{{
-		DispatchID: "d1", SessionID: "s1", SessionName: "fix the report", InstancePath: "/ws/inst", Agent: "claude",
+		DispatchID: "d1", SessionID: id, SessionName: "fix the report", InstancePath: "/ws/inst",
+		WorkspaceRoot: "/ws", Agent: "claude",
 	}}}
 }
 
@@ -53,7 +64,7 @@ func (c *conversations) Conversation(ctx context.Context, t tasks.Task) pagedata
 		Schema: pagedata.ConversationSchema,
 		Task:   pagedata.ConversationTask{ID: t.Entry.ID, Name: t.Entry.Name},
 		Status: pagedata.StatusOK,
-		Items:  []pagedata.Item{{ID: "u1", Kind: pagedata.KindPrompt, Text: "do it", Request: &yes}},
+		Items:  []pagedata.Item{{ID: "u1", Kind: pagedata.KindPrompt, Text: "from " + t.Session.SessionID, Request: &yes}},
 	}
 }
 
@@ -69,7 +80,7 @@ func get(t *testing.T, h http.Handler, method, path string, headers map[string]s
 }
 
 func TestGuard(t *testing.T) {
-	h := New(addr, &source{}, &conversations{}, page).Handler()
+	h := New(addr, nil, &source{}, &conversations{}, page).Handler()
 	cases := []struct {
 		name    string
 		method  string
@@ -137,7 +148,7 @@ func checkHeaders(t *testing.T, rec *httptest.ResponseRecorder, api bool) {
 }
 
 func TestTaskList(t *testing.T) {
-	h := New(addr, &source{}, &conversations{}, page).Handler()
+	h := New(addr, nil, &source{}, &conversations{}, page).Handler()
 	rec := get(t, h, "GET", "/api/tasks", nil)
 	var doc pagedata.TaskList
 	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
@@ -152,7 +163,7 @@ func TestTaskList(t *testing.T) {
 }
 
 func TestConversation(t *testing.T) {
-	h := New(addr, &source{}, &conversations{}, page).Handler()
+	h := New(addr, nil, &source{}, &conversations{}, page).Handler()
 	rec := get(t, h, "GET", "/api/tasks/d1/conversation", nil)
 	var doc pagedata.Conversation
 	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
@@ -165,7 +176,7 @@ func TestConversation(t *testing.T) {
 
 func TestThirdConversationGets503(t *testing.T) {
 	conv := &conversations{hold: make(chan struct{}), started: make(chan struct{})}
-	h := New(addr, &source{}, conv, page).Handler()
+	h := New(addr, nil, &source{}, conv, page).Handler()
 	done := make(chan int, 2)
 	for range 2 {
 		go func() { done <- get(t, h, "GET", "/api/tasks/d1/conversation", nil).Code }()
@@ -184,7 +195,7 @@ func TestThirdConversationGets503(t *testing.T) {
 
 func TestSecondNiwaRunGets503(t *testing.T) {
 	src := &source{hold: make(chan struct{}), started: make(chan struct{})}
-	h := New(addr, src, &conversations{}, page).Handler()
+	h := New(addr, nil, src, &conversations{}, page).Handler()
 	done := make(chan int, 1)
 	go func() { done <- get(t, h, "GET", "/api/tasks", nil).Code }()
 	<-src.started
@@ -197,5 +208,58 @@ func TestSecondNiwaRunGets503(t *testing.T) {
 	close(src.hold)
 	if code := <-done; code != 200 {
 		t.Fatalf("held task list got %d, want 200", code)
+	}
+}
+
+func TestNamedRootsReachTheSource(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, ".niwa"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	missing := filepath.Join(dir, "missing")
+	src := &source{}
+	h := New(addr, []string{dir, missing}, src, &conversations{}, page).Handler()
+	rec := get(t, h, "GET", "/api/tasks", nil)
+	if !src.roots.Named || len(src.roots.Usable) != 1 || src.roots.Usable[0].Path != dir {
+		t.Fatalf("source got roots %+v, want %s usable", src.roots, dir)
+	}
+	var doc pagedata.TaskList
+	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	// The source's one session is under /ws, which wasn't named.
+	if len(doc.Tasks) != 0 {
+		t.Fatalf("tasks = %+v, want none outside the named roots", doc.Tasks)
+	}
+	if len(doc.Problems) != 1 || doc.Problems[0].Subject != missing || !strings.Contains(doc.Problems[0].Error, "unreadable") {
+		t.Fatalf("problems = %+v, want the missing root named as unreadable", doc.Problems)
+	}
+}
+
+// A resumed task gets a new session id under the same dispatch id; the page
+// keeps the task id it selected, and the conversation follows the new
+// session.
+func TestChangedSessionKeepsTheTaskAndSelection(t *testing.T) {
+	src := &source{}
+	h := New(addr, nil, src, &conversations{}, page).Handler()
+	var before pagedata.TaskList
+	if err := json.Unmarshal(get(t, h, "GET", "/api/tasks", nil).Body.Bytes(), &before); err != nil {
+		t.Fatal(err)
+	}
+	src.sessionID = "s2"
+	var after pagedata.TaskList
+	if err := json.Unmarshal(get(t, h, "GET", "/api/tasks", nil).Body.Bytes(), &after); err != nil {
+		t.Fatal(err)
+	}
+	if len(before.Tasks) != 1 || len(after.Tasks) != 1 || before.Tasks[0].ID != after.Tasks[0].ID {
+		t.Fatalf("task ids changed: %+v then %+v", before.Tasks, after.Tasks)
+	}
+	rec := get(t, h, "GET", "/api/tasks/"+before.Tasks[0].ID+"/conversation", nil)
+	var conv pagedata.Conversation
+	if err := json.Unmarshal(rec.Body.Bytes(), &conv); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != 200 || len(conv.Items) != 1 || conv.Items[0].Text != "from s2" {
+		t.Fatalf("status %d, conversation %+v, want the new session's", rec.Code, conv)
 	}
 }

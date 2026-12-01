@@ -130,3 +130,56 @@ func TestResolve(t *testing.T) {
 		t.Fatalf("got %v, want fs.ErrNotExist", err)
 	}
 }
+
+func TestReadSmall(t *testing.T) {
+	path := writeFile(t, `{"session_id":"s1"}`)
+	got, err := ReadSmall(path, 64)
+	if err != nil || string(got) != `{"session_id":"s1"}` {
+		t.Fatalf("ReadSmall = %q, %v", got, err)
+	}
+	if _, err := ReadSmall(path, 5); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("got %v, want ErrTooLarge", err)
+	}
+	if _, err := ReadSmall(t.TempDir(), 64); !errors.Is(err, ErrNotRegular) {
+		t.Fatalf("got %v, want ErrNotRegular for a directory", err)
+	}
+	link := filepath.Join(t.TempDir(), "link.json")
+	if err := os.Symlink(path, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadSmall(link, 64); err == nil {
+		t.Fatal("ReadSmall followed a final symlink")
+	}
+}
+
+func TestListKeepsRegularFilesWithTheSuffix(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"b.json", "a.json", "notes.txt"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(dir, "dir.json"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "a.json"), filepath.Join(dir, "link.json")); err != nil {
+		t.Fatal(err)
+	}
+	got, err := List(dir, ".json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(got, "|") != "a.json|b.json" {
+		t.Fatalf("List = %q, want only the two regular .json files, sorted", got)
+	}
+	if _, err := List(filepath.Join(dir, "missing"), ".json"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("got %v, want fs.ErrNotExist", err)
+	}
+}
+
+func TestStat(t *testing.T) {
+	info, err := Stat(t.TempDir())
+	if err != nil || !info.IsDir() {
+		t.Fatalf("Stat = %v, %v", info, err)
+	}
+}

@@ -1,7 +1,8 @@
 // Command fakeniwa stands in for niwa in tests. Each run appends one JSON
 // line holding its arguments and environment to calls.log beside its
-// executable, prints stdout.txt from beside it, and exits with the code in
-// exit.txt (0 when that file is missing).
+// executable, prints stdout.txt and stderr.txt from beside it to standard
+// output and standard error, and exits with the code in exit.txt (0 when
+// that file is missing). A missing stdout.txt or stderr.txt prints nothing.
 package main
 
 import (
@@ -43,6 +44,13 @@ func main() {
 		fail(err)
 	}
 	if _, err := os.Stdout.Write(out); err != nil {
+		fail(err)
+	}
+	errOut, err := os.ReadFile(filepath.Join(dir, "stderr.txt"))
+	if err != nil && !os.IsNotExist(err) {
+		fail(err)
+	}
+	if _, err := os.Stderr.Write(errOut); err != nil {
 		fail(err)
 	}
 
