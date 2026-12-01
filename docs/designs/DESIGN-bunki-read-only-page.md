@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Draft
+status: Proposed
 problem: |
   bunki has no code, and its first slice needs a local core process that finds a
   developer's niwa-dispatched tasks and turns each task's undocumented harness
@@ -8,14 +8,36 @@ problem: |
   writing anything. The core chosen here is the one later features grow: live
   updates, remote access and answering sessions all land in it, so its language
   and its seams have to fit those features, not only this read-only page.
+decision: |
+  The core is a Go program, bunki-core, serving an embedded React page and two
+  versioned JSON documents (a task list and a conversation) on 127.0.0.1 behind a
+  Host, Origin and Sec-Fetch-Site guard, polled by the page every 5 seconds. The
+  task reader runs `niwa sessions --json` on each request and falls back to a
+  separate, deletable package that reads niwa's session record files from named
+  roots; both feed one pure shaping function. The conversation reader opens only
+  the selected task's harness record, classifies lines with a whitelist and
+  assembles prompts, tool bursts and closing messages with a small state machine.
+  "Writes no files, runs only niwa" is enforced by lint bans, an AST test, a
+  dependency allowlist and a sentinel-home run, each shown failing on purpose.
+rationale: |
+  Go's standard library covers what the core grows into (event streams, held hook
+  requests, TLS with per-connection checks, supervising niwa) with one
+  cancellation model and a release pipeline copied from niwa. Rust's distinct
+  advantage, linking koto's reader, gives this page nothing because that crate
+  reads koto's store, and later koto state arrives as a printed document any
+  language reads; Node would ship a large runtime per release and guard read-only
+  only at run time. Classifying niwa's output instead of its version, re-reading
+  records statelessly, and keeping both readers behind one interface each keep
+  the fallback and the record parser easy to delete or replace later.
 upstream: docs/prds/PRD-bunki-read-only-page.md
+decision_provenance: inline-resolved
 ---
 
 # DESIGN: bunki read-only page
 
 ## Status
 
-Draft
+Proposed
 
 ## Context and Problem Statement
 
