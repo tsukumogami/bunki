@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { getConversation, getTasks, type Fetch } from "../src/api";
+import { FETCH_TIMEOUT_MS, getConversation, getTasks, type Fetch } from "../src/api";
 
 function respond(status: number, body: unknown): Fetch {
   return async () => new Response(JSON.stringify(body), { status });
@@ -40,4 +40,57 @@ test("getConversation asks for the task's own path, relative to the page", async
   const r = await getConversation(fetchFn, "a/b c");
   assert.equal(r.ok, true);
   assert.equal(asked, "/api/tasks/a%2Fb%20c/conversation");
+});
+
+// nextTurn lets every pending promise run; setImmediate isn't mocked.
+function nextTurn(): Promise<void> {
+  return new Promise<void>((resolve) => setImmediate(resolve));
+}
+
+test("a read the core never answers fails once the timeout is up, and its fetch is aborted", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const signals: AbortSignal[] = [];
+  // Never settles and ignores the abort, like a core that took the request
+  // and went quiet.
+  const hung: Fetch = (_input, init) => {
+    if (init?.signal) {
+      signals.push(init.signal);
+    }
+    return new Promise<Response>(() => {});
+  };
+  let result: unknown = null;
+  void getTasks(hung).then((r) => {
+    result = r;
+  });
+
+  t.mock.timers.tick(FETCH_TIMEOUT_MS - 1);
+  await nextTurn();
+  assert.equal(result, null, "the read is still waiting just before the timeout");
+  assert.equal(signals.length, 1);
+  assert.equal(signals[0]?.aborted, false);
+
+  t.mock.timers.tick(1);
+  await nextTurn();
+  assert.deepEqual(result, { ok: false, reason: "failed" });
+  assert.equal(signals[0]?.aborted, true);
+});
+
+test("a read that gets an answer clears its timer, so its fetch is never aborted later", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const signals: AbortSignal[] = [];
+  const fetchFn: Fetch = async (_input, init) => {
+    if (init?.signal) {
+      signals.push(init.signal);
+    }
+    return new Response(JSON.stringify({ schema: "bunki.task-list/v1", mode: "listing", problems: [], tasks: [] }), {
+      status: 200,
+    });
+  };
+  const r = await getTasks(fetchFn);
+  assert.equal(r.ok, true);
+
+  t.mock.timers.tick(FETCH_TIMEOUT_MS * 2);
+  await nextTurn();
+  assert.equal(signals.length, 1);
+  assert.equal(signals[0]?.aborted, false);
 });

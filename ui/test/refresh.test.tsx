@@ -4,7 +4,7 @@
 import { strict as assert } from "node:assert";
 import { test, type TestContext } from "node:test";
 import { act } from "react";
-import type { Fetch } from "../src/api";
+import { FETCH_TIMEOUT_MS, type Fetch } from "../src/api";
 import { App, POLL_MS } from "../src/App";
 import type { Conversation as ConversationDoc, Item, TaskEntry, TaskList as TaskListDoc } from "../src/types";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
@@ -45,7 +45,9 @@ function conversationPath(id: string): string {
 
 // FakeCore answers the page's two reads from its fields as they are when the
 // answer is made. A held path waits until it's released, which keeps a fetch
-// in flight for as long as a test needs.
+// in flight for as long as a test needs. A hung path never answers a fetch
+// made while it hangs and ignores the abort, like a core that took the
+// request and went quiet.
 class FakeCore {
   tasks: TaskEntry[] = [];
   conversations = new Map<string, Item[]>();
@@ -54,9 +56,13 @@ class FakeCore {
   calls: string[] = [];
   private holding = new Set<string>();
   private waiting = new Map<string, (() => void)[]>();
+  private hanging = new Set<string>();
 
   readonly fetch: Fetch = async (input) => {
     this.calls.push(input);
+    if (this.hanging.has(input)) {
+      return new Promise<Response>(() => {});
+    }
     if (this.holding.has(input)) {
       await new Promise<void>((resolve) => {
         this.waiting.set(input, [...(this.waiting.get(input) ?? []), resolve]);
@@ -76,6 +82,16 @@ class FakeCore {
     for (const go of waiting) {
       go();
     }
+  }
+
+  hang(path: string): void {
+    this.hanging.add(path);
+  }
+
+  // answerAgain ends a hang for fetches made from now on; the ones already
+  // made stay unanswered.
+  answerAgain(path: string): void {
+    this.hanging.delete(path);
   }
 
   callsSince(n: number): string[] {
@@ -154,8 +170,18 @@ interface Page {
   tick(ms: number): Promise<void>;
 }
 
-async function withPage(t: TestContext, core: FakeCore, body: (page: Page) => Promise<void>): Promise<void> {
-  t.mock.timers.enable({ apis: ["setInterval"] });
+// MockedTimer names a timer API withPage can mock. Only setInterval is mocked
+// unless a test asks for setTimeout too, which drives the read timeout; the
+// other tests keep it real, so their held fetches never time out mid-test.
+type MockedTimer = "setInterval" | "setTimeout";
+
+async function withPage(
+  t: TestContext,
+  core: FakeCore,
+  body: (page: Page) => Promise<void>,
+  timers: MockedTimer[] = ["setInterval"],
+): Promise<void> {
+  t.mock.timers.enable({ apis: timers });
   const container = dom.document.createElement("div");
   dom.document.body.appendChild(container);
   const root = createRoot(container as unknown as Element);
@@ -341,6 +367,51 @@ test("the line stays until a refresh gets an answer for both the list and the co
         await page.tick(POLL_MS);
         assert.equal(page.count(NOT_RESPONDING), 0, page.text());
       });
+    });
+  }
+});
+
+test("a read the core never answers times out, says bunki isn't responding once, and the next refresh fetches again", async (t) => {
+  for (const target of ["list", "conversation"] as const) {
+    await t.test(`hung ${target}`, async (st) => {
+      const core = seeded();
+      const hungPath = target === "list" ? "/api/tasks" : conversationPath("t-a");
+      const both = ["/api/tasks", conversationPath("t-a")];
+      await withPage(
+        st,
+        core,
+        async (page) => {
+          await page.select("alpha");
+          core.hang(hungPath);
+
+          let before = core.calls.length;
+          await page.tick(POLL_MS);
+          assert.deepEqual(core.callsSince(before), both, "the refresh is asked");
+          await page.tick(FETCH_TIMEOUT_MS - 1);
+          assert.equal(page.count(NOT_RESPONDING), 0, "the read is still waiting");
+
+          await page.tick(1);
+          assert.equal(page.count(NOT_RESPONDING), 1, page.text());
+          page.button("alpha");
+          assert.ok(page.text().includes("Alpha's first prompt."), "the conversation stays shown");
+
+          // The timed-out refresh is over, so the next one fetches again
+          // rather than joining it.
+          before = core.calls.length;
+          await page.tick(POLL_MS - FETCH_TIMEOUT_MS);
+          assert.deepEqual(core.callsSince(before), both, "the next refresh fetches again");
+          await page.tick(FETCH_TIMEOUT_MS);
+          assert.equal(page.count(NOT_RESPONDING), 1, "still once after the next read times out too");
+
+          core.answerAgain(hungPath);
+          before = core.calls.length;
+          await page.tick(POLL_MS - FETCH_TIMEOUT_MS);
+          assert.deepEqual(core.callsSince(before), both);
+          assert.equal(page.count(NOT_RESPONDING), 0, page.text());
+          assert.ok(page.text().includes("Alpha's first prompt."), page.text());
+        },
+        ["setInterval", "setTimeout"],
+      );
     });
   }
 });
