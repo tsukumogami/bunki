@@ -238,6 +238,63 @@ func TestShapeTurnsInvalidSessionsIntoProblems(t *testing.T) {
 	}
 }
 
+// TestShapeAcceptsNiwaInstanceNames lists sessions whose instance names are
+// the ones niwa makes: a dispatched instance is <config>+<slug>-<id>, or
+// <config>+-<id> with no slug, and a created one is <config> or <config>-<n>.
+func TestShapeAcceptsNiwaInstanceNames(t *testing.T) {
+	for _, n := range []string{
+		"fv4v+fv4_beta_count-8a97da33",
+		"tsuku+bunki_plus_instance_names-8c9282ef",
+		"demo+-8a97da33",
+		"my.config_1+a-0123abcd",
+		"demo",
+		"demo-2",
+		strings.Repeat("a", 119) + "+-01234567",
+	} {
+		s := sess("s1")
+		s.InstanceName = n
+		tasks, list := Shape(SourceResult{Sessions: []Session{s}}, Roots{})
+		if len(list.Problems) != 0 {
+			t.Errorf("instance name %q refused: %s", n, list.Problems[0].Error)
+			continue
+		}
+		if len(tasks) != 1 || list.Tasks[0].Name != n {
+			t.Errorf("instance name %q: tasks = %+v, want one named by it", n, list.Tasks)
+		}
+	}
+}
+
+// TestShapeRefusesInstanceNamesOutsideNiwasSet keeps refusing an instance
+// name niwa never makes, above all one that could name a path: a separator,
+// '.' or '..'. An empty name means the source reported none and is allowed.
+func TestShapeRefusesInstanceNamesOutsideNiwasSet(t *testing.T) {
+	for _, n := range []string{
+		"a/b",
+		"../escape",
+		`a\b`,
+		".",
+		"..",
+		"a..b",
+		"a b",
+		"a:b",
+		"a;b",
+		"café",
+		"a\nb",
+		strings.Repeat("a", 129),
+	} {
+		s := sess("s1")
+		s.InstanceName = n
+		tasks, list := Shape(SourceResult{Sessions: []Session{s}}, Roots{})
+		if len(tasks) != 0 || len(list.Problems) != 1 || list.Problems[0].Error != ruleInstanceName {
+			t.Errorf("instance name %q: tasks = %+v, problems = %+v, want it refused", n, list.Tasks, list.Problems)
+		}
+	}
+	s := sess("s1")
+	if tasks, list := Shape(SourceResult{Sessions: []Session{s}}, Roots{}); len(tasks) != 1 || len(list.Problems) != 0 {
+		t.Errorf("an empty instance name: tasks = %+v, problems = %+v, want it listed", list.Tasks, list.Problems)
+	}
+}
+
 func isASCII(s string) bool {
 	for i := 0; i < len(s); i++ {
 		if s[i] < 0x20 || s[i] > 0x7e {
