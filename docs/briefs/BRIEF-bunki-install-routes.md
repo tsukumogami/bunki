@@ -29,7 +29,8 @@ bunki has to find a workflow run, download its files and unpack them by hand.
 
 The routes people reach for first don't help. On Ubuntu the habit is a package
 manager or a downloaded .deb; on macOS it's Homebrew or a disk image dragged to
-Applications; the people bunki is for also use tsuku, the toolkit's own installer.
+Applications; the people bunki is for also use tsuku, the installer from the same
+project as niwa, koto and shirabe.
 None of these offers bunki today. The one route that exists for both systems, the
 install script, makes things worse on Ubuntu 24.04: it exits without error and
 writes a launcher entry, but the app it unpacked per user can't start Chromium's
@@ -45,7 +46,8 @@ tells a person which of these they'll meet on the route they picked.
 
 ## User Outcome
 
-A person on Ubuntu 24.04 or macOS who already has the toolkit picks the install
+A person on Ubuntu 24.04 or macOS who already has the toolkit (niwa, koto,
+shirabe and Claude Code) picks the install
 route they use for other software, reads one short procedure written for that
 route, runs it, and then finds bunki in their launcher and opens it like any other
 app. The procedure names every question the system asks on the way, so nothing
@@ -69,41 +71,34 @@ Homebrew tap, are written down once and don't have to be rediscovered.
 A developer who manages their tools with tsuku runs `tsuku install
 tsukumogami/bunki` on Ubuntu 24.04 or macOS. No sudo, no second command. When it
 finishes, bunki is in the launcher; on Ubuntu the last lines say the app runs
-without Chromium's sandbox there and why. This case shows that the
-toolkit's own installer is a complete route and that the one sandbox exception is
-stated, not hidden.
+without Chromium's sandbox there and why.
 
 ### An Ubuntu user installs the .deb or adds the apt source
 
 A developer on Ubuntu 24.04 downloads the release's .deb and installs it with apt,
 or adds bunki's signed apt source once and runs `sudo apt install bunki`. Either
 way bunki lands system-wide with its sandbox working, and on the apt route a later
-`apt upgrade` brings the next version. This case shows the routes that
-trade one administrator password for the sandbox.
+`apt upgrade` brings the next version.
 
 ### A macOS user installs with Homebrew or a disk image
 
 A developer on macOS runs `brew install --cask tsukumogami/tap/bunki`, or
 downloads the .dmg in a browser, opens it and drags bunki to Applications. The
 written procedure says exactly what the first open asks for on each path, since a
-browser download meets Gatekeeper and a Homebrew install may not. This case
-shows the two routes a Mac user expects, including the one that needs no
-terminal.
+browser download meets Gatekeeper and a Homebrew install may not.
 
 ### Anyone runs the install script
 
 A developer copies the one-line command from the README. On macOS it installs into
 their own Applications folder without sudo, as it does today. On Ubuntu it fetches
 the release's .deb, checks it against the release checksums and installs it with
-sudo, so the app it leaves behind starts. This case shows that the script no
-longer reports success for an app that can't open.
+sudo, so the app it leaves behind starts.
 
 ### The maintainer cuts the first release
 
 The maintainer, having done the owner-only setup the docs list, pushes a version
 tag. The release that results carries every file each route needs, and every
-route above installs that version. This case shows that one tag feeds all
-routes.
+route above installs that version.
 
 ## Scope Boundary
 
