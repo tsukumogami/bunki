@@ -1,14 +1,28 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { App } from "./App";
+import { storedCredentials, takeCode } from "./api";
+import { Start } from "./Start";
 import "./styles.css";
 
 const root = document.getElementById("root");
 if (root === null) {
   throw new Error("the page has no #root element");
 }
+
+// The start code travels only in the printed address's fragment. It's taken
+// once and stripped from the address bar at once, so it isn't left in the
+// history, a bookmark or a copied address.
+const code = takeCode(window.location.hash);
+if (window.location.hash !== "") {
+  window.history.replaceState(null, "", window.location.pathname + window.location.search);
+}
+
 createRoot(root).render(
   <StrictMode>
-    <App fetchFn={(input, init) => window.fetch(input, init)} />
+    <Start
+      fetchFn={(input, init) => window.fetch(input, init)}
+      store={storedCredentials(window.localStorage)}
+      code={code}
+    />
   </StrictMode>,
 );

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { getConversation, getTasks, type Fetch } from "./api";
 import { ContextPanel } from "./ContextPanel";
 import { Conversation, type ConversationState } from "./Conversation";
+import { MessageBox } from "./MessageBox";
 import { TaskList } from "./TaskList";
 import type { Conversation as ConversationDoc, TaskList as TaskListDoc } from "./types";
 
@@ -9,7 +10,10 @@ import type { Conversation as ConversationDoc, TaskList as TaskListDoc } from ".
 export const POLL_MS = 5000;
 
 interface Props {
+  // fetchFn sends the page's credential with every request.
   fetchFn: Fetch;
+  // onRefused is called when the core no longer takes the credential.
+  onRefused?: () => void;
 }
 
 // Selection is the selected task as the fetches see it. generation goes up on
@@ -21,7 +25,7 @@ interface Selection {
   generation: number;
 }
 
-export function App({ fetchFn }: Props) {
+export function App({ fetchFn, onRefused }: Props) {
   const [list, setList] = useState<TaskListDoc | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [conversation, setConversation] = useState<ConversationDoc | null>(null);
@@ -44,10 +48,12 @@ export function App({ fetchFn }: Props) {
     if (r.ok) {
       setList(r.value);
       setListFailed(false);
+    } else if (r.reason === "refused") {
+      onRefused?.();
     } else {
       setListFailed(true);
     }
-  }, [fetchFn]);
+  }, [fetchFn, onRefused]);
 
   const loadConversation = useCallback(
     async (id: string, generation: number) => {
@@ -59,6 +65,8 @@ export function App({ fetchFn }: Props) {
         setConversation(r.value);
         setConversationState("shown");
         setConversationFailed(false);
+      } else if (r.reason === "refused") {
+        onRefused?.();
       } else if (r.reason === "gone") {
         // The core answered: the task left the list. What's shown stays.
         setConversationState("gone");
@@ -67,7 +75,7 @@ export function App({ fetchFn }: Props) {
         setConversationFailed(true);
       }
     },
-    [fetchFn],
+    [fetchFn, onRefused],
   );
 
   const refresh = useCallback((): Promise<void> => {
@@ -128,7 +136,13 @@ export function App({ fetchFn }: Props) {
         {selected === null ? (
           <p className="notice">Select a task to read its conversation.</p>
         ) : (
-          <Conversation key={selected} name={selectedName} conversation={conversation} state={conversationState} />
+          <Conversation
+            key={selected}
+            name={selectedName}
+            conversation={conversation}
+            state={conversationState}
+            footer={<MessageBox taskId={selected} fetchFn={fetchFn} onRefused={onRefused} />}
+          />
         )}
       </main>
       <aside className="column context">

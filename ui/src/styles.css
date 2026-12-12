@@ -131,3 +131,28 @@ body {
 .problem {
   opacity: 0.8;
 }
+
+.message-box {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 1.5rem;
+}
+
+.message-box textarea {
+  font: inherit;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.message-box button {
+  justify-self: start;
+}
+
+.message-box .detail {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.notice.start {
+  padding: 2rem;
+}

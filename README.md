@@ -10,23 +10,28 @@ A desktop app for starting agent tasks and following each one through, built on
 ## Status
 
 There's no release yet. What exists is bunki-core, a small local server that shows
-a read-only page of the tasks niwa knows about and, for a selected task, its
+a page of the tasks niwa knows about and, for a selected task, its
 conversation: every prompt, one line per burst of tool calls, and each turn's
-closing message. It reads niwa's session listing and the agent's own
-conversation record; it never writes a file, never sends anything to a session,
-and runs no program but niwa.
+closing message. From the page you can send a message to a task, which bunki
+hands to `niwa retask`. It reads niwa's session listing and the agent's own
+conversation record, writes files only under its data directory, and runs no
+program but niwa.
 
 To build and run it from a clone, with Node 22 and the Go version in `go.mod`:
 
 ```bash
 (cd ui && npm ci --ignore-scripts && npm run build)
 go build -tags embedui -o bunki-core ./core/cmd/bunki-core
-./bunki-core
+./bunki-core --data-dir ~/.bunki
 ```
 
-It prints the address to open, on 127.0.0.1 (port 7471 unless you pass
-`--port`). Any local user can read that page, so don't run it on a shared
-machine.
+`--data-dir` names the directory bunki keeps its own files in; it's created
+owner-only if missing, and bunki refuses one that's a symlink, someone else's,
+or readable by others. bunki-core prints one line, the address to open, on
+127.0.0.1 (port 7471 unless you pass `--port`), ending in a one-time start code
+after `#`. Opening it lets that browser use the page; the page keeps the
+credential it gets for that start, so a reload or a second tab keeps working.
+Restarting bunki-core prints a new link.
 
 By default the page lists the tasks of every workspace niwa knows about. Pass
 `--workspace-root <dir>` (repeat it for more than one) to show only those
@@ -43,7 +48,7 @@ listing first on `PATH`; `testdata/niwa/v0.45.0` holds what it prints and
 mkdir -p /tmp/fake-niwa
 cp testdata/niwa/v0.45.0/* /tmp/fake-niwa/
 go build -o /tmp/fake-niwa/niwa ./core/tools/fakeniwa
-PATH=/tmp/fake-niwa ./bunki-core --workspace-root "$PWD/testdata/niwa/workspaces/alpha"
+PATH=/tmp/fake-niwa ./bunki-core --data-dir /tmp/bunki-data --workspace-root "$PWD/testdata/niwa/workspaces/alpha"
 ```
 
 ## Contributing

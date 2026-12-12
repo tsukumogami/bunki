@@ -1,7 +1,11 @@
 // Package niwarun is the only package in bunki-core that starts a process,
-// and the only program it starts is niwa, found through PATH, with a fixed
-// argument list, a fixed set of environment variables, a time limit and its
-// own process group.
+// and the only program it starts is niwa. niwa is looked up only on the
+// absolute directories of the search path the appenv seam resolved, never
+// relative to bunki-core's working directory. Each command bunki-core may run
+// is one typed function with a fixed argument shape, built from constants and
+// validated values only (core/tools/readonlycheck checks this), and each run
+// gets a fixed set of environment variables, a time limit and its own process
+// group.
 package niwarun
 
 import (
@@ -9,15 +13,20 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/tsukumogami/bunki/core/internal/fsread"
 )
 
-// Timeout is how long one niwa run may take before it's killed.
-const Timeout = 10 * time.Second
+// Time limits, per command.
+const (
+	SessionsTimeout = 10 * time.Second
+	RetaskTimeout   = 2 * time.Minute
+)
 
 // MaxOutput is the most niwa standard output the core keeps. A run that
 // prints more fails with ErrOutputTooLarge.
@@ -26,35 +35,80 @@ const MaxOutput = 32 << 20
 // ErrOutputTooLarge is returned when niwa prints more than MaxOutput bytes.
 var ErrOutputTooLarge = errors.New("niwa printed more than 32 MB")
 
+// ErrNotFound is returned when no directory of the search path holds niwa.
+var ErrNotFound = errors.New(`"niwa" not found in any absolute directory of PATH`)
+
+// The argument words of the commands below.
+const (
+	subSessions  = "sessions"
+	subRetask    = "retask"
+	flagJSON     = "--json"
+	endOfOptions = "--"
+)
+
 // Result is what one niwa run printed and how it exited.
 type Result struct {
 	Stdout   []byte
 	ExitCode int
 }
 
+// Runner runs niwa from its search path.
+type Runner struct {
+	// SearchPath holds the absolute directories niwa is looked up in, in
+	// order. It's also the PATH niwa runs with.
+	SearchPath []string
+}
+
+// invocation is one niwa run. args is always a []string literal of
+// constants and validated values; readonlycheck holds this package to that.
+type invocation struct {
+	args    []string
+	dir     string
+	timeout time.Duration
+	max     int
+}
+
 // Sessions runs `niwa sessions --json`. A run that starts and exits, with any
 // exit code, returns its output and exit code and a nil error; the caller
-// decides what the output means. An error means niwa couldn't be started,
-// was killed at the time limit, or printed too much.
-func Sessions(ctx context.Context) (Result, error) {
-	ctx, cancel := context.WithTimeout(ctx, Timeout)
+// decides what the output means. An error means niwa couldn't be found or
+// started, was killed at the time limit, or printed too much.
+func (r Runner) Sessions(ctx context.Context) (Result, error) {
+	return r.run(ctx, invocation{
+		args:    []string{subSessions, flagJSON},
+		timeout: SessionsTimeout,
+		max:     MaxOutput,
+	})
+}
+
+// run starts niwa as inv says and waits for it.
+func (r Runner) run(ctx context.Context, inv invocation) (Result, error) {
+	path, err := r.find()
+	if err != nil {
+		return Result{}, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, inv.timeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, "niwa", "sessions", "--json")
-	cmd.Env = Env(os.Environ())
+	cmd := exec.CommandContext(ctx, "niwa", inv.args...)
+	// exec looked "niwa" up on bunki-core's own PATH; that answer is
+	// discarded for the one found on the search path.
+	cmd.Path = path
+	cmd.Err = nil
+	cmd.Dir = inv.dir
+	cmd.Env = Env(syscall.Environ(), r.SearchPath)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
 		// Kill the whole group, so a child niwa started can't outlive it.
 		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	}
 	cmd.WaitDelay = time.Second
-	out := &cappedBuffer{max: MaxOutput}
+	out := &cappedBuffer{max: inv.max}
 	cmd.Stdout = out
 	cmd.Stderr = io.Discard
 
-	err := cmd.Run()
+	err = cmd.Run()
 	if ctx.Err() != nil {
-		return Result{}, fmt.Errorf("niwa didn't finish within %s", Timeout)
+		return Result{}, fmt.Errorf("niwa didn't finish within %s", inv.timeout)
 	}
 	if out.over {
 		return Result{}, ErrOutputTooLarge
@@ -69,19 +123,37 @@ func Sessions(ctx context.Context) (Result, error) {
 	return Result{Stdout: out.buf}, nil
 }
 
-// Env keeps only the variables niwa needs from environ: PATH, HOME, LANG,
-// the LC_* variables, XDG_CONFIG_HOME, XDG_STATE_HOME and XDG_DATA_HOME.
-func Env(environ []string) []string {
-	var kept []string
+// find returns the first executable regular file named niwa in an absolute
+// directory of the search path. Relative entries are skipped even if the
+// search path wasn't cleaned, so nothing resolves against the working
+// directory.
+func (r Runner) find() (string, error) {
+	for _, dir := range r.SearchPath {
+		if !filepath.IsAbs(dir) {
+			continue
+		}
+		path := filepath.Join(dir, "niwa")
+		info, err := fsread.Stat(path)
+		if err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0 {
+			return path, nil
+		}
+	}
+	return "", ErrNotFound
+}
+
+// Env keeps only the variables niwa needs from environ: HOME, LANG, the LC_*
+// and XDG_* variables and CLAUDE_CONFIG_DIR, so the tasks niwa wakes use the
+// person's harness home. PATH is replaced by the search path.
+func Env(environ []string, searchPath []string) []string {
+	kept := []string{"PATH=" + strings.Join(searchPath, string(filepath.ListSeparator))}
 	for _, kv := range environ {
 		name, _, ok := strings.Cut(kv, "=")
 		if !ok {
 			continue
 		}
 		switch {
-		case name == "PATH", name == "HOME", name == "LANG",
-			name == "XDG_CONFIG_HOME", name == "XDG_STATE_HOME", name == "XDG_DATA_HOME",
-			strings.HasPrefix(name, "LC_"):
+		case name == "HOME", name == "LANG", name == "CLAUDE_CONFIG_DIR",
+			strings.HasPrefix(name, "LC_"), strings.HasPrefix(name, "XDG_"):
 			kept = append(kept, kv)
 		}
 	}

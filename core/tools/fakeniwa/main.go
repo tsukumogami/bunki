@@ -1,8 +1,10 @@
 // Command fakeniwa stands in for niwa in tests. Each run appends one JSON
-// line holding its arguments and environment to calls.log beside its
-// executable, prints stdout.txt and stderr.txt from beside it to standard
-// output and standard error, and exits with the code in exit.txt (0 when
-// that file is missing). A missing stdout.txt or stderr.txt prints nothing.
+// line holding its arguments, environment and working directory to calls.log
+// beside its executable, prints stdout.txt and stderr.txt from beside it to
+// standard output and standard error, and exits with the code in exit.txt (0
+// when that file is missing). A missing stdout.txt or stderr.txt prints
+// nothing. For subcommand <sub>, the first argument, <sub>.stdout.txt,
+// <sub>.stderr.txt and <sub>.exit.txt are used instead when present.
 package main
 
 import (
@@ -21,10 +23,15 @@ func main() {
 	}
 	dir := filepath.Dir(exe)
 
+	cwd, err := os.Getwd()
+	if err != nil {
+		fail(err)
+	}
 	call, err := json.Marshal(struct {
 		Args []string `json:"args"`
 		Env  []string `json:"env"`
-	}{os.Args[1:], os.Environ()})
+		Dir  string   `json:"dir"`
+	}{os.Args[1:], os.Environ(), cwd})
 	if err != nil {
 		fail(err)
 	}
@@ -39,14 +46,28 @@ func main() {
 		fail(err)
 	}
 
-	out, err := os.ReadFile(filepath.Join(dir, "stdout.txt"))
+	sub := ""
+	if len(os.Args) > 1 {
+		sub = filepath.Base(os.Args[1])
+	}
+	file := func(name string) string {
+		if sub != "" {
+			own := filepath.Join(dir, sub+"."+name)
+			if _, err := os.Stat(own); err == nil {
+				return own
+			}
+		}
+		return filepath.Join(dir, name)
+	}
+
+	out, err := os.ReadFile(file("stdout.txt"))
 	if err != nil && !os.IsNotExist(err) {
 		fail(err)
 	}
 	if _, err := os.Stdout.Write(out); err != nil {
 		fail(err)
 	}
-	errOut, err := os.ReadFile(filepath.Join(dir, "stderr.txt"))
+	errOut, err := os.ReadFile(file("stderr.txt"))
 	if err != nil && !os.IsNotExist(err) {
 		fail(err)
 	}
@@ -55,7 +76,7 @@ func main() {
 	}
 
 	code := 0
-	if b, err := os.ReadFile(filepath.Join(dir, "exit.txt")); err == nil {
+	if b, err := os.ReadFile(file("exit.txt")); err == nil {
 		if code, err = strconv.Atoi(strings.TrimSpace(string(b))); err != nil {
 			fail(err)
 		}

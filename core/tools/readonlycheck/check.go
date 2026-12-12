@@ -16,9 +16,10 @@ const Module = "github.com/tsukumogami/bunki"
 
 // Package paths inside the module the rules single out.
 const (
-	runnerPkg = Module + "/core/internal/niwarun"
-	readerPkg = Module + "/core/internal/fsread"
-	toolsPkg  = Module + "/core/tools"
+	runnerPkg  = Module + "/core/internal/niwarun"
+	readerPkg  = Module + "/core/internal/fsread"
+	appdataPkg = Module + "/core/internal/appdata"
+	toolsPkg   = Module + "/core/tools"
 )
 
 // Rule names, as printed in every violation.
@@ -27,6 +28,8 @@ const (
 	RuleNetworkClient  = "network-client"
 	RuleOpenFlags      = "open-flags"
 	RuleProgramName    = "program-name"
+	RuleNiwaArgs       = "niwa-args"
+	RuleRootHandle     = "root-handle"
 	RuleExecImport     = "exec-import"
 	RuleSyscallImport  = "syscall-import"
 	RuleUnsafeImport   = "unsafe-import"
@@ -80,6 +83,11 @@ var banned = map[string]map[string]string{
 	"net/http": set(RuleNetworkClient,
 		"Get", "Head", "Post", "PostForm", "Client", "DefaultClient", "Transport", "DefaultTransport"),
 }
+
+// appdataWrites are the write calls the data-directory package may make:
+// creating its one directory and setting its mode. Every other write it makes
+// goes through its os.Root handle.
+var appdataWrites = map[string]bool{"os.Mkdir": true, "os.Chmod": true}
 
 // readOnlyFlags are the only flags an os.OpenFile call may combine.
 var readOnlyFlags = map[string]bool{
@@ -141,20 +149,45 @@ func CheckSources(pkgs []Package) []Violation {
 			names = append(names, name)
 		}
 		sort.Strings(names)
+		consts := packageConsts(p, names)
 		for _, name := range names {
-			out = append(out, checkFile(p.ImportPath, name, p.Sources[name])...)
+			out = append(out, checkFile(p.ImportPath, name, p.Sources[name], consts)...)
 		}
 	}
 	return out
 }
 
-func checkFile(pkgPath, name string, src []byte) []Violation {
+// packageConsts returns the names of the package-level constants declared
+// in p's files.
+func packageConsts(p Package, names []string) map[string]bool {
+	consts := map[string]bool{}
+	for _, name := range names {
+		file, err := parser.ParseFile(token.NewFileSet(), name, p.Sources[name], 0)
+		if err != nil {
+			continue
+		}
+		for _, d := range file.Decls {
+			gen, ok := d.(*ast.GenDecl)
+			if !ok || gen.Tok != token.CONST {
+				continue
+			}
+			for _, spec := range gen.Specs {
+				for _, id := range spec.(*ast.ValueSpec).Names {
+					consts[id.Name] = true
+				}
+			}
+		}
+	}
+	return consts
+}
+
+func checkFile(pkgPath, name string, src []byte, consts map[string]bool) []Violation {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, path.Join(pkgPath, name), src, parser.ParseComments)
 	if err != nil {
 		return []Violation{{RuleUnparsableFile, path.Join(pkgPath, name), err.Error()}}
 	}
-	c := fileChecker{fset: fset, imports: map[string]string{}}
+	c := fileChecker{fset: fset, imports: map[string]string{}, pkg: pkgPath, consts: consts}
 
 	for _, group := range file.Comments {
 		for _, cm := range group.List {
@@ -185,8 +218,8 @@ func checkFile(pkgPath, name string, src []byte) []Violation {
 			c.add(RuleUnsafeImport, imp.Pos(), "package "+p+" isn't allowed")
 		case p == "os/exec" && pkgPath != runnerPkg:
 			c.add(RuleExecImport, imp.Pos(), "os/exec is imported outside "+runnerPkg)
-		case (p == "syscall" || strings.HasPrefix(p, "golang.org/x/sys")) && pkgPath != runnerPkg && pkgPath != readerPkg:
-			c.add(RuleSyscallImport, imp.Pos(), p+" is imported outside the runner and the file reader")
+		case (p == "syscall" || strings.HasPrefix(p, "golang.org/x/sys")) && pkgPath != runnerPkg && pkgPath != readerPkg && pkgPath != appdataPkg:
+			c.add(RuleSyscallImport, imp.Pos(), p+" is imported outside the runner, the file reader and the data directory")
 		}
 	}
 
@@ -196,6 +229,10 @@ func checkFile(pkgPath, name string, src []byte) []Violation {
 			c.selector(n)
 		case *ast.CallExpr:
 			c.call(n)
+		case *ast.KeyValueExpr:
+			c.argsField(n)
+		case *ast.AssignStmt:
+			c.assign(n)
 		}
 		return true
 	})
@@ -205,6 +242,8 @@ func checkFile(pkgPath, name string, src []byte) []Violation {
 type fileChecker struct {
 	fset    *token.FileSet
 	imports map[string]string // local name -> import path
+	pkg     string            // the file's import path
+	consts  map[string]bool   // the package's package-level constants
 	out     []Violation
 }
 
@@ -236,7 +275,13 @@ func (c *fileChecker) selector(sel *ast.SelectorExpr) {
 		return
 	}
 	if rule, ok := banned[p][name]; ok {
+		if c.pkg == appdataPkg && appdataWrites[p+"."+name] {
+			return
+		}
 		c.add(rule, sel.Pos(), p+"."+name+" is banned in bunki-core")
+	}
+	if p == "os" && (name == "OpenRoot" || name == "Root" || name == "OpenInRoot") && c.pkg != appdataPkg {
+		c.add(RuleRootHandle, sel.Pos(), "os."+name+" gives a handle that can write; only "+appdataPkg+" may hold one")
 	}
 }
 
@@ -254,6 +299,90 @@ func (c *fileChecker) call(call *ast.CallExpr) {
 		c.program(call, 0)
 	case p == "os/exec" && name == "CommandContext":
 		c.program(call, 1)
+		c.niwaArgs(call, 2)
+	}
+	if p == "os/exec" && name == "Command" {
+		c.niwaArgs(call, 1)
+	}
+}
+
+// niwaArgs checks the arguments an exec call passes niwa, from index i on:
+// each is a string literal, or the whole list is an invocation's args field
+// spread with "...", which argsField holds to constants and validated values.
+func (c *fileChecker) niwaArgs(call *ast.CallExpr, i int) {
+	if len(call.Args) <= i {
+		return
+	}
+	if call.Ellipsis.IsValid() {
+		sel, ok := call.Args[len(call.Args)-1].(*ast.SelectorExpr)
+		if len(call.Args) != i+1 || !ok || sel.Sel.Name != "args" {
+			c.add(RuleNiwaArgs, call.Pos(), "niwa's arguments must be string literals or an invocation's args spread alone")
+		}
+		return
+	}
+	for _, a := range call.Args[i:] {
+		if lit, ok := a.(*ast.BasicLit); !ok || lit.Kind != token.STRING {
+			c.add(RuleNiwaArgs, a.Pos(), "niwa's arguments must be string literals or an invocation's args spread alone")
+		}
+	}
+}
+
+// argsField checks an args: field in the runner: it must be a []string
+// literal whose elements are string literals, the package's constants, or
+// a validated value's Arg().
+func (c *fileChecker) argsField(kv *ast.KeyValueExpr) {
+	if c.pkg != runnerPkg {
+		return
+	}
+	if key, ok := kv.Key.(*ast.Ident); !ok || key.Name != "args" {
+		return
+	}
+	lit, ok := kv.Value.(*ast.CompositeLit)
+	if !ok || !isStringSlice(lit.Type) {
+		c.add(RuleNiwaArgs, kv.Pos(), "an invocation's args must be a []string literal")
+		return
+	}
+	for _, e := range lit.Elts {
+		if !c.fixedArg(e) {
+			c.add(RuleNiwaArgs, e.Pos(), "an argument to niwa must be a string literal, a package constant or a validated value's Arg()")
+		}
+	}
+}
+
+// fixedArg reports whether e is a string literal, a package constant or a
+// call of a no-argument Arg method.
+func (c *fileChecker) fixedArg(e ast.Expr) bool {
+	switch e := e.(type) {
+	case *ast.BasicLit:
+		return e.Kind == token.STRING
+	case *ast.Ident:
+		return c.consts[e.Name]
+	case *ast.CallExpr:
+		sel, ok := e.Fun.(*ast.SelectorExpr)
+		return ok && sel.Sel.Name == "Arg" && len(e.Args) == 0
+	}
+	return false
+}
+
+func isStringSlice(e ast.Expr) bool {
+	arr, ok := e.(*ast.ArrayType)
+	if !ok || arr.Len != nil {
+		return false
+	}
+	id, ok := arr.Elt.(*ast.Ident)
+	return ok && id.Name == "string"
+}
+
+// assign refuses, in the runner, any assignment to an args field after the
+// literal that set it, and to an exec.Cmd's Args.
+func (c *fileChecker) assign(as *ast.AssignStmt) {
+	if c.pkg != runnerPkg {
+		return
+	}
+	for _, lhs := range as.Lhs {
+		if sel, ok := lhs.(*ast.SelectorExpr); ok && (sel.Sel.Name == "args" || sel.Sel.Name == "Args") {
+			c.add(RuleNiwaArgs, lhs.Pos(), "niwa's arguments are set once, in an args literal")
+		}
 	}
 }
 

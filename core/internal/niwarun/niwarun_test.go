@@ -9,49 +9,47 @@ import (
 	"testing"
 )
 
-func TestEnvKeepsOnlyAllowedVariables(t *testing.T) {
+func TestEnvKeepsOnlyAllowedVariablesAndUsesTheSearchPath(t *testing.T) {
 	in := []string{
-		"PATH=/bin",
+		"PATH=/bin:relative",
 		"HOME=/home/dev",
 		"LANG=C.UTF-8",
 		"LC_ALL=C",
 		"XDG_CONFIG_HOME=/c",
-		"XDG_STATE_HOME=/s",
-		"XDG_DATA_HOME=/d",
 		"XDG_RUNTIME_DIR=/r",
 		"CLAUDE_CONFIG_DIR=/claude",
 		"ANTHROPIC_API_KEY=secret",
 		"PATHX=/nope",
 		"broken",
 	}
-	got := Env(in)
+	got := Env(in, []string{"/opt/niwa/bin", "/usr/bin"})
 	want := []string{
-		"PATH=/bin",
+		"PATH=/opt/niwa/bin:/usr/bin",
 		"HOME=/home/dev",
 		"LANG=C.UTF-8",
 		"LC_ALL=C",
 		"XDG_CONFIG_HOME=/c",
-		"XDG_STATE_HOME=/s",
-		"XDG_DATA_HOME=/d",
+		"XDG_RUNTIME_DIR=/r",
+		"CLAUDE_CONFIG_DIR=/claude",
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("Env = %q, want %q", got, want)
 	}
 }
 
-func fakeNiwa(t *testing.T, script string) {
+// fakeNiwa writes a shell-script niwa to a new directory and returns it.
+func fakeNiwa(t *testing.T, script string) string {
 	t.Helper()
 	dir := t.TempDir()
-	path := filepath.Join(dir, "niwa")
-	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+script), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "niwa"), []byte("#!/bin/sh\n"+script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return dir
 }
 
 func TestSessionsReturnsOutputAndExitCode(t *testing.T) {
-	fakeNiwa(t, "printf '%s\\n' \"$*\"\nexit 3\n")
-	res, err := Sessions(context.Background())
+	r := Runner{SearchPath: []string{"/bin", fakeNiwa(t, "printf '%s\\n' \"$*\"\nexit 3\n")}}
+	res, err := r.Sessions(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,9 +62,135 @@ func TestSessionsReturnsOutputAndExitCode(t *testing.T) {
 }
 
 func TestSessionsReportsAMissingNiwa(t *testing.T) {
-	t.Setenv("PATH", t.TempDir())
-	if _, err := Sessions(context.Background()); err == nil {
-		t.Fatal("Sessions succeeded with no niwa on PATH")
+	r := Runner{SearchPath: []string{t.TempDir()}}
+	if _, err := r.Sessions(context.Background()); err == nil {
+		t.Fatal("Sessions succeeded with no niwa on the search path")
+	}
+}
+
+func TestNiwaIsNeverFoundRelativeToTheWorkingDirectory(t *testing.T) {
+	work := t.TempDir()
+	for _, d := range []string{work, filepath.Join(work, "bin")} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(d, "niwa"), []byte("#!/bin/sh\necho planted\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(work)
+	r := Runner{SearchPath: []string{"bin", "", "."}}
+	if _, err := r.Sessions(context.Background()); err != ErrNotFound {
+		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+	r.SearchPath = append(r.SearchPath, fakeNiwa(t, "echo real\n"))
+	res, err := r.Sessions(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(string(res.Stdout)); got != "real" {
+		t.Fatalf("ran the niwa that printed %q, want the one on the absolute entry", got)
+	}
+}
+
+func TestRetaskRunsFromTheWorkspaceWithTheFixedShape(t *testing.T) {
+	// niwa runs in the workspace, so it leaves its notes there.
+	dir := fakeNiwa(t, `pwd > cwd
+for a in "$@"; do printf '%s\n' "$a"; done > args
+echo '{"schema":"niwa.retask/v1","session":{},"stopped_first":false,"open_ask":false,"declined":[{"tool":"Bash","label":"waiting"}]}'
+`)
+	ws := t.TempDir()
+	target, _ := NewTarget("sess-1")
+	prompt, _ := NewPrompt("--interrupt heron")
+	got := Runner{SearchPath: []string{dir}}.Retask(context.Background(), ws, target, prompt)
+	if got.Outcome != Delivered || len(got.Declined) != 1 || got.Declined[0].Tool != "Bash" {
+		t.Fatalf("answer = %+v", got)
+	}
+	args, _ := os.ReadFile(filepath.Join(ws, "args"))
+	if want := "retask\n--json\n--\nsess-1\n--interrupt heron\n"; string(args) != want {
+		t.Fatalf("args = %q, want %q", args, want)
+	}
+	cwd, _ := os.ReadFile(filepath.Join(ws, "cwd"))
+	resolved, _ := filepath.EvalSymlinks(ws)
+	if got := strings.TrimSpace(string(cwd)); got != ws && got != resolved {
+		t.Fatalf("niwa ran in %q, want %q", got, ws)
+	}
+}
+
+func TestReadRetask(t *testing.T) {
+	cases := []struct {
+		name string
+		out  string
+		exit int
+		want Answer
+	}{
+		{"delivered", `{"schema":"niwa.retask/v1","stopped_first":true}`, 0, Answer{Outcome: Delivered}},
+		{"refused", `{"schema":"niwa.refusal/v1","reason":"unknown-target","detail":"no worker <b>x</b>"}`, 1,
+			Answer{Outcome: Refused, Reason: "unknown-target", Detail: "no worker <b>x</b>"}},
+		{"refusal with a malformed reason", `{"schema":"niwa.refusal/v1","reason":"Not A Word"}`, 1, Answer{Outcome: Unreadable}},
+		{"refusal with no reason", `{"schema":"niwa.refusal/v1"}`, 1, Answer{Outcome: Unreadable}},
+		{"retask document on a failing exit", `{"schema":"niwa.retask/v1"}`, 1, Answer{Outcome: Unreadable}},
+		{"other schema", `{"schema":"niwa.dispatch/v1"}`, 0, Answer{Outcome: Unreadable}},
+		{"no document", ``, 0, Answer{Outcome: Unreadable}},
+		{"text", `delivered`, 0, Answer{Outcome: Unreadable}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := readRetask(Result{Stdout: []byte(c.out), ExitCode: c.exit})
+			if got.Outcome != c.want.Outcome || got.Reason != c.want.Reason || got.Detail != c.want.Detail {
+				t.Fatalf("got %+v, want %+v", got, c.want)
+			}
+		})
+	}
+}
+
+func TestRetaskWithNoNiwaIsUnreadable(t *testing.T) {
+	target, _ := NewTarget("s1")
+	prompt, _ := NewPrompt("hi")
+	if got := (Runner{}).Retask(context.Background(), "/", target, prompt); got.Outcome != Unreadable {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestRetaskRefusesUnvalidatedValues(t *testing.T) {
+	prompt, _ := NewPrompt("hi")
+	marker := filepath.Join(t.TempDir(), "ran")
+	r := Runner{SearchPath: []string{fakeNiwa(t, "touch '"+marker+"'\n")}}
+	if got := r.Retask(context.Background(), "/", Target{}, prompt); got.Outcome != Unreadable {
+		t.Fatalf("an empty target got %+v", got)
+	}
+	target, _ := NewTarget("s1")
+	if got := r.Retask(context.Background(), "relative", target, prompt); got.Outcome != Unreadable {
+		t.Fatalf("a relative directory got %+v", got)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("niwa ran")
+	}
+}
+
+func TestNewTargetAndPrompt(t *testing.T) {
+	for _, s := range []string{"", "a b", "../x", "a..b", "-rf", strings.Repeat("a", 129)} {
+		if s == "-rf" {
+			// A token may start with a dash: it always follows "--".
+			continue
+		}
+		if _, err := NewTarget(s); err == nil {
+			t.Errorf("NewTarget(%q) passed", s)
+		}
+	}
+	for _, s := range []string{"", "   \n", "a\x00b", string([]byte{0xff}), strings.Repeat("a", MaxPrompt+1)} {
+		if _, err := NewPrompt(s); err == nil {
+			t.Errorf("NewPrompt(%q) passed", s)
+		}
+	}
+	if _, err := NewPrompt("heron"); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestClipKeepsRunesWhole(t *testing.T) {
+	if got := clip("aé", 2); got != "a" {
+		t.Fatalf("clip = %q", got)
 	}
 }
 

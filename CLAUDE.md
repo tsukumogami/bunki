@@ -11,8 +11,9 @@ manager), all in the tsukumogami org.
 ## State
 
 bunki has two parts. `core/` is bunki-core, a Go program (standard library only,
-module at the repository root) that serves a read-only page on 127.0.0.1: it lists
-tasks by running `niwa sessions --json` and shows a task's conversation from the
+module at the repository root) that serves a page on 127.0.0.1: it lists
+tasks by running `niwa sessions --json`, sends a message to a task with
+`niwa retask --json -- <target> <text>`, and shows a task's conversation from the
 agent's own record: every prompt, one line per burst of tool calls, and each turn's
 closing message. With a niwa that has no session listing, it reads niwa's
 session record files under each `--workspace-root` instead; that fallback lives in
@@ -25,13 +26,20 @@ conversation documents' schemas, `schema/bunki.task-list.v1.json` and
 bundled with esbuild; bunki-core embeds the built page when built with the
 `embedui` tag.
 
-bunki-core is read-only: it writes no file and runs no program but niwa. That's
-enforced, not just stated. `.golangci.yml` bans write calls, network clients and
-process starts (only `core/internal/fsread` may open files and only
-`core/internal/niwarun` may run niwa), `core/tools/readonlycheck` checks the whole
-dependency graph of the binary the same way, and the sentinel runs the built
-binary and fails if any file under its home changes. Each guard has a self-test
-with planted violations, so a guard that stops catching things fails CI too.
+bunki-core writes files only under its `--data-dir` and runs no program but niwa,
+found on the absolute entries of its PATH. That's enforced, not just stated.
+`.golangci.yml` bans write calls, network clients and process starts (only
+`core/internal/fsread` may open files to read, only `core/internal/appdata` may
+write, and only under the data directory, and only `core/internal/niwarun` may
+run niwa), `core/tools/readonlycheck` checks the whole dependency graph of the
+binary the same way and holds niwa's arguments to constants and validated
+values, and the sentinel runs the built binary and fails if any file under its
+home, harness home or workspace changes. Each guard has a self-test with planted
+violations, so a guard that stops catching things fails CI too.
+
+Every `/api/` request but the start-code exchange needs the per-start credential
+in `X-Bunki-Credential`, and requests that change something need the page's
+exact Origin; `core/internal/guard` holds those rules.
 
 The CI job `skeleton` lists the required files; add a file to its list when it
 becomes required too.
@@ -74,7 +82,8 @@ go run ./core/tools/sentinel -bin "$RUNNER_TEMP/bunki-core-writer" -expect-chang
 
 Set `RUNNER_TEMP` to any scratch directory when running these locally. On Linux,
 CI also sets `BUNKI_E2E_STRACE=1` for the end-to-end test, which then runs the
-binary under `strace` and fails if it starts any program but niwa.
+binary under `strace` and fails if it starts any program but niwa, or runs niwa
+with a command shape not on its allow-list.
 
 The release configuration, from the repository root with goreleaser v2 (Node 22
 and Go as above). The snapshot build runs the page's install and build itself,

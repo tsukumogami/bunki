@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"math"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -16,6 +17,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tsukumogami/bunki/core/internal/appenv"
+	"github.com/tsukumogami/bunki/core/internal/guard"
+	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/tools/fixture"
 )
@@ -305,6 +309,27 @@ func TestTaskListSpeed(t *testing.T) {
 	}
 }
 
+// testHandler is the real handler for fixtureAddr with niwa looked up on
+// path, which is read as PATH is. It spends the start code and returns the
+// credential.
+func testHandler(t *testing.T, path string, roots []string) (http.Handler, string) {
+	t.Helper()
+	g, err := guard.New(fixtureAddr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, code, _ := strings.Cut(g.Link(), "#")
+	cred, ok := g.Exchange(code)
+	if !ok {
+		t.Fatal("the start code wasn't accepted")
+	}
+	env, err := appenv.Resolve(appenv.Options{DataDir: t.TempDir(), PATH: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return newServer(g, roots, niwarun.Runner{SearchPath: env.SearchPath}).Handler(), cred
+}
+
 // buildFake builds the fake niwa once for a test and returns its path.
 func buildFake(t *testing.T) string {
 	t.Helper()
@@ -529,10 +554,11 @@ func listingFor(t *testing.T, workspaces []niwaWorkspace) []byte {
 // logs it, and returns it.
 func taskList(t *testing.T, niwaPath string, roots []string) pagedata.TaskList {
 	t.Helper()
-	t.Setenv("PATH", niwaPath)
-	h := newServer(fixtureAddr, roots).Handler()
+	h, cred := testHandler(t, niwaPath, roots)
+	req := httptest.NewRequest("GET", "http://"+fixtureAddr+"/api/tasks", nil)
+	req.Header.Set(guard.CredentialHeader, cred)
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("GET", "http://"+fixtureAddr+"/api/tasks", nil))
+	h.ServeHTTP(rec, req)
 	if rec.Code != 200 {
 		t.Fatalf("GET /api/tasks = %d: %s", rec.Code, rec.Body.String())
 	}

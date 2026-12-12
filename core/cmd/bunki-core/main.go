@@ -1,7 +1,9 @@
 // Command bunki-core serves the bunki page on loopback. It lists the tasks
-// niwa knows about and shows each one's conversation, reading what niwa and
-// the harness already record. It never writes a file and never starts any
-// program but niwa.
+// niwa knows about, shows each one's conversation, reading what niwa and the
+// harness already record, and sends a message to a task through niwa. It
+// writes files only under the data directory it's given (core/internal/appdata)
+// and never starts any program but niwa, found on the absolute entries of its
+// PATH.
 package main
 
 import (
@@ -19,6 +21,9 @@ import (
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/api"
+	"github.com/tsukumogami/bunki/core/internal/appdata"
+	"github.com/tsukumogami/bunki/core/internal/appenv"
+	"github.com/tsukumogami/bunki/core/internal/guard"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/tasks/listing"
 	"github.com/tsukumogami/bunki/core/internal/tasks/records"
@@ -43,6 +48,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("bunki-core", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	port := flags.Int("port", DefaultPort, "loopback port to listen on (0 picks a free one)")
+	dataDir := flags.String("data-dir", "", "the `dir` bunki keeps its own files in, created owner-only if missing (required)")
 	var roots []string
 	flags.Func("workspace-root", "show only the tasks of the niwa workspace at `dir`; repeat for more than one. "+
 		"A niwa without a session listing (niwa sessions --json) needs at least one", func(v string) error {
@@ -68,6 +74,22 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
+	env, err := appenv.Resolve(appenv.Options{DataDir: *dataDir, PATH: os.Getenv("PATH")})
+	if errors.Is(err, appenv.ErrNoDataDir) {
+		fmt.Fprintln(stderr, "bunki-core: --data-dir is required: name the directory bunki keeps its own files in")
+		return 2
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "bunki-core: %v\n", err)
+		return 2
+	}
+	data, err := appdata.Open(env.DataDir)
+	if err != nil {
+		fmt.Fprintf(stderr, "bunki-core: %v\n", err)
+		return 1
+	}
+	defer data.Close()
+
 	ln, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(*port)))
 	if err != nil {
 		fmt.Fprintf(stderr, "bunki-core: can't listen on 127.0.0.1 port %d: %v\n", *port, err)
@@ -75,10 +97,15 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	addr := ln.Addr().String()
 
-	srv := newServer(addr, roots).HTTPServer()
+	g, err := guard.New(addr)
+	if err != nil {
+		ln.Close()
+		fmt.Fprintf(stderr, "bunki-core: can't make the start code: %v\n", err)
+		return 1
+	}
+	srv := newServer(g, roots, niwarun.Runner{SearchPath: env.SearchPath}).HTTPServer()
 
-	fmt.Fprintf(stdout, "http://%s/\n", addr)
-	fmt.Fprintln(stdout, "Any local user on this machine can read this page; don't run bunki-core on a shared machine.")
+	fmt.Fprintln(stdout, g.Link())
 
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(ln) }()
@@ -100,8 +127,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 }
 
 // newServer wires the real sources: niwa's listing, falling back to niwa's
-// session records under the named roots when niwa has no listing.
-func newServer(addr string, roots []string) *api.Server {
-	src := listing.Source{Run: niwarun.Sessions, Fallback: records.Source{}}
-	return api.New(addr, roots, src, transcript.NewSource(), ui.Page())
+// session records under the named roots when niwa has no listing, and niwa
+// retask for messages.
+func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner) *api.Server {
+	src := listing.Source{Run: niwa.Sessions, Fallback: records.Source{}}
+	return api.New(g, roots, src, transcript.NewSource(), niwa, ui.Page())
 }

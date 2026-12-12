@@ -1,10 +1,5 @@
+import type { ReactNode } from "react";
 import type { Conversation as ConversationDoc, Item } from "./types";
-
-// ConversationFooter is where later work puts controls under the
-// conversation. It renders nothing yet.
-export function ConversationFooter() {
-  return null;
-}
 
 // A failed read isn't a state here: the page says "bunki isn't responding."
 // once, in the list region, and the conversation keeps what it shows.
@@ -14,9 +9,11 @@ interface Props {
   name: string;
   conversation: ConversationDoc | null;
   state: ConversationState;
+  // footer holds the controls under the conversation.
+  footer?: ReactNode;
 }
 
-export function Conversation({ name, conversation, state }: Props) {
+export function Conversation({ name, conversation, state, footer }: Props) {
   return (
     <section className="conversation" aria-label="Conversation">
       <header>
@@ -25,7 +22,7 @@ export function Conversation({ name, conversation, state }: Props) {
       {state === "gone" && <p className="notice">This task is no longer listed.</p>}
       {conversation === null && state === "loading" && <p className="notice">Loading...</p>}
       {conversation !== null && <Body conversation={conversation} />}
-      <ConversationFooter />
+      {footer}
     </section>
   );
 }

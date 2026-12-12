@@ -12,11 +12,47 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/tsukumogami/bunki/core/internal/guard"
+	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
 )
 
 const addr = "127.0.0.1:7471"
+
+// cred is the credential of the server testServer made last; get and serve
+// send it unless told otherwise.
+var cred string
+
+// testServer makes a server with a fresh guard, spends its start code and
+// keeps the credential in cred.
+func testServer(roots []string, src tasks.TaskSource, conv ConversationSource, m Messenger) *Server {
+	g, err := guard.New(addr)
+	if err != nil {
+		panic(err)
+	}
+	_, code, _ := strings.Cut(g.Link(), "#")
+	c, ok := g.Exchange(code)
+	if !ok {
+		panic("the start code wasn't accepted")
+	}
+	cred = c
+	if m == nil {
+		m = &messenger{}
+	}
+	return New(g, roots, src, conv, m, page)
+}
+
+// messenger records the retasks it's asked for and answers with answer.
+type messenger struct {
+	answer niwarun.Answer
+	calls  []string
+}
+
+func (m *messenger) Retask(_ context.Context, dir string, target niwarun.Target, prompt niwarun.Prompt) niwarun.Answer {
+	m.calls = append(m.calls, dir+" "+target.Arg()+" "+prompt.Arg())
+	return m.answer
+}
 
 var page = fstest.MapFS{
 	"index.html":       {Data: []byte("<!doctype html><title>bunki</title>")},
@@ -90,7 +126,7 @@ func (s *source) stats() (calls int, overlap bool, ctxErr error) {
 // returned channel each time a request joins the read in flight.
 func heldServer() (*source, http.Handler, chan struct{}) {
 	src := &source{hold: make(chan struct{}), started: make(chan struct{})}
-	srv := New(addr, nil, src, &conversations{}, page)
+	srv := testServer(nil, src, &conversations{}, nil)
 	joined := make(chan struct{})
 	srv.joined = func() { joined <- struct{}{} }
 	return src, srv.Handler(), joined
@@ -101,6 +137,7 @@ func heldServer() (*source, http.Handler, chan struct{}) {
 func serve(ctx context.Context, h http.Handler, path string) chan *httptest.ResponseRecorder {
 	done := make(chan *httptest.ResponseRecorder, 1)
 	req := httptest.NewRequestWithContext(ctx, "GET", "http://"+addr+path, nil)
+	req.Header.Set(guard.CredentialHeader, cred)
 	go func() {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
@@ -144,8 +181,24 @@ func (c *conversations) Conversation(ctx context.Context, t tasks.Task) pagedata
 
 func get(t *testing.T, h http.Handler, method, path string, headers map[string]string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(method, "http://"+addr+path, nil)
+	return send(t, h, method, path, "", headers)
+}
+
+// send makes a request with body, carrying the credential unless headers
+// set the credential header themselves ("" to send none).
+func send(t *testing.T, h http.Handler, method, path, body string, headers map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(method, "http://"+addr+path, strings.NewReader(body))
+	req.Header.Set(guard.CredentialHeader, cred)
 	for k, v := range headers {
+		if k == "Host" {
+			req.Host = v
+			continue
+		}
+		if v == "" {
+			req.Header.Del(k)
+			continue
+		}
 		req.Header.Set(k, v)
 	}
 	rec := httptest.NewRecorder()
@@ -154,47 +207,152 @@ func get(t *testing.T, h http.Handler, method, path string, headers map[string]s
 }
 
 func TestGuard(t *testing.T) {
-	h := New(addr, nil, &source{}, &conversations{}, page).Handler()
+	h := testServer(nil, &source{}, &conversations{}, nil).Handler()
+	own := "http://" + addr
+	none := map[string]string{guard.CredentialHeader: ""}
 	cases := []struct {
 		name    string
 		method  string
 		path    string
 		headers map[string]string
 		want    int
+		reason  string
 	}{
-		{"page", "GET", "/", nil, 200},
-		{"asset", "GET", "/assets/app-1.js", nil, 200},
-		{"asset directory", "GET", "/assets/", nil, 404},
-		{"api without origin", "GET", "/api/tasks", nil, 200},
-		{"api with own origin", "GET", "/api/tasks", map[string]string{"Origin": "http://" + addr}, 200},
-		{"api same-origin fetch", "GET", "/api/tasks", map[string]string{"Sec-Fetch-Site": "same-origin"}, 200},
-		{"wrong host", "GET", "/", map[string]string{"Host": "localhost:7471"}, 403},
-		{"rebinding host", "GET", "/api/tasks", map[string]string{"Host": "evil.example:7471"}, 403},
-		{"other origin", "GET", "/api/tasks", map[string]string{"Origin": "http://evil.example"}, 403},
-		{"other port origin", "GET", "/api/tasks", map[string]string{"Origin": "http://127.0.0.1:9999"}, 403},
-		{"cross-site", "GET", "/api/tasks", map[string]string{"Sec-Fetch-Site": "cross-site"}, 403},
-		{"post page", "POST", "/", nil, 405},
-		{"post api", "POST", "/api/tasks", nil, 405},
-		{"put conversation", "PUT", "/api/tasks/d1/conversation", nil, 405},
-		{"post unknown route", "POST", "/nowhere", nil, 405},
-		{"unknown task", "GET", "/api/tasks/nope/conversation", nil, 404},
+		{"page", "GET", "/", none, 200, ""},
+		{"asset", "GET", "/assets/app-1.js", none, 200, ""},
+		{"asset directory", "GET", "/assets/", none, 404, ""},
+		{"api with the credential", "GET", "/api/tasks", nil, 200, ""},
+		{"api with own origin", "GET", "/api/tasks", map[string]string{"Origin": own}, 200, ""},
+		{"api same-origin fetch", "GET", "/api/tasks", map[string]string{"Sec-Fetch-Site": "same-origin"}, 200, ""},
+		{"api without the credential", "GET", "/api/tasks", none, 403, guard.ReasonCredential},
+		{"api with a wrong credential", "GET", "/api/tasks", map[string]string{guard.CredentialHeader: "nope"}, 403, guard.ReasonCredential},
+		{"conversation without the credential", "GET", "/api/tasks/d1/conversation", none, 403, guard.ReasonCredential},
+		{"wrong host", "GET", "/", map[string]string{"Host": "localhost:7471"}, 403, guard.ReasonHost},
+		{"rebinding host", "GET", "/api/tasks", map[string]string{"Host": "evil.example:7471"}, 403, guard.ReasonHost},
+		{"other origin", "GET", "/api/tasks", map[string]string{"Origin": "http://evil.example"}, 403, guard.ReasonOrigin},
+		{"other port origin", "GET", "/api/tasks", map[string]string{"Origin": "http://127.0.0.1:9999"}, 403, guard.ReasonOrigin},
+		{"null origin", "GET", "/api/tasks", map[string]string{"Origin": "null"}, 403, guard.ReasonOrigin},
+		{"cross-site", "GET", "/api/tasks", map[string]string{"Sec-Fetch-Site": "cross-site"}, 403, guard.ReasonOrigin},
+		{"same-site", "GET", "/api/tasks", map[string]string{"Sec-Fetch-Site": "same-site"}, 403, guard.ReasonOrigin},
+		{"send without origin", "POST", "/api/tasks/d1/messages", nil, 403, guard.ReasonOrigin},
+		{"send from another port", "POST", "/api/tasks/d1/messages", map[string]string{"Origin": "http://127.0.0.1:7472"}, 403, guard.ReasonOrigin},
+		{"send without the credential", "POST", "/api/tasks/d1/messages", map[string]string{"Origin": own, guard.CredentialHeader: ""}, 403, guard.ReasonCredential},
+		{"exchange without origin", "POST", "/api/session", none, 403, guard.ReasonOrigin},
+		{"post page", "POST", "/", nil, 405, ""},
+		{"post api list", "POST", "/api/tasks", map[string]string{"Origin": own}, 405, ""},
+		{"put conversation", "PUT", "/api/tasks/d1/conversation", map[string]string{"Origin": own}, 405, ""},
+		{"post unknown route", "POST", "/nowhere", nil, 405, ""},
+		{"unknown task", "GET", "/api/tasks/nope/conversation", nil, 404, ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			req := httptest.NewRequest(c.method, "http://"+addr+c.path, nil)
-			for k, v := range c.headers {
-				if k == "Host" {
-					req.Host = v
-					continue
-				}
-				req.Header.Set(k, v)
-			}
-			rec := httptest.NewRecorder()
-			h.ServeHTTP(rec, req)
+			rec := send(t, h, c.method, c.path, "", c.headers)
 			if rec.Code != c.want {
 				t.Fatalf("status %d, want %d", rec.Code, c.want)
 			}
+			if c.reason != "" {
+				var doc struct{ Reason string }
+				if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil || doc.Reason != c.reason {
+					t.Fatalf("body %q, want reason %q", rec.Body.String(), c.reason)
+				}
+			}
 			checkHeaders(t, rec, strings.HasPrefix(c.path, "/api/"))
+		})
+	}
+}
+
+func TestExchange(t *testing.T) {
+	g, err := guard.New(addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := New(g, nil, &source{}, &conversations{}, &messenger{}, page).Handler()
+	_, code, _ := strings.Cut(g.Link(), "#")
+	own := map[string]string{"Origin": "http://" + addr, guard.CredentialHeader: ""}
+
+	if rec := send(t, h, "POST", "/api/session", `{"code":"wrong"}`, own); rec.Code != 403 || !strings.Contains(rec.Body.String(), guard.ReasonLinkUsed) {
+		t.Fatalf("a wrong code got %d %q", rec.Code, rec.Body.String())
+	}
+	rec := send(t, h, "POST", "/api/session", `{"code":"`+code+`"}`, own)
+	var doc struct{ Credential string }
+	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil || rec.Code != 200 || doc.Credential == "" {
+		t.Fatalf("exchange got %d %q", rec.Code, rec.Body.String())
+	}
+	if rec := get(t, h, "GET", "/api/tasks", map[string]string{guard.CredentialHeader: doc.Credential}); rec.Code != 200 {
+		t.Fatalf("the exchanged credential got %d", rec.Code)
+	}
+	if rec := send(t, h, "POST", "/api/session", `{"code":"`+code+`"}`, own); rec.Code != 403 || !strings.Contains(rec.Body.String(), guard.ReasonLinkUsed) {
+		t.Fatalf("a replayed code got %d %q", rec.Code, rec.Body.String())
+	}
+	big := `{"code":"` + strings.Repeat("a", 2048) + `"}`
+	if rec := send(t, h, "POST", "/api/session", big, own); rec.Code != 400 {
+		t.Fatalf("an oversized exchange got %d", rec.Code)
+	}
+}
+
+func TestSendMessage(t *testing.T) {
+	own := map[string]string{"Origin": "http://" + addr}
+	cases := []struct {
+		name   string
+		answer niwarun.Answer
+		want   ActResult
+	}{
+		{"delivered", niwarun.Answer{Outcome: niwarun.Delivered, Declined: []niwarun.Declined{{Tool: "Bash", Label: "run"}, {Label: "ask"}}},
+			ActResult{Result: "delivered", Declined: []niwarun.Declined{{Tool: "Bash", Label: "run"}, {Tool: "an unnamed tool", Label: "ask"}}}},
+		{"refused", niwarun.Answer{Outcome: niwarun.Refused, Reason: "busy", Detail: "<b>working</b>"},
+			ActResult{Result: "refused", Reason: "busy", Sentence: "This task is still working.", Detail: "<b>working</b>", Declined: []niwarun.Declined{}}},
+		{"refused with an unknown word", niwarun.Answer{Outcome: niwarun.Refused, Reason: "new-word"},
+			ActResult{Result: "refused", Reason: "new-word", Sentence: "niwa refused this request (reason: `new-word`).", Declined: []niwarun.Declined{}}},
+		{"unreadable", niwarun.Answer{Outcome: niwarun.Unreadable},
+			ActResult{Result: "unreadable", Sentence: UnreadableSentence, Declined: []niwarun.Declined{}}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			m := &messenger{answer: c.answer}
+			h := testServer(nil, &source{}, &conversations{}, m).Handler()
+			rec := send(t, h, "POST", "/api/tasks/d1/messages", `{"text":"heron","mode":"now"}`, own)
+			if rec.Code != 200 {
+				t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+			}
+			var got ActResult
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			gotJSON, _ := json.Marshal(got)
+			wantJSON, _ := json.Marshal(c.want)
+			if string(gotJSON) != string(wantJSON) {
+				t.Fatalf("answer %s, want %s", gotJSON, wantJSON)
+			}
+			if len(m.calls) != 1 || m.calls[0] != "/ws s1 heron" {
+				t.Fatalf("retask calls %q, want one for s1 from /ws", m.calls)
+			}
+		})
+	}
+}
+
+func TestSendMessageRefusesBadRequests(t *testing.T) {
+	own := map[string]string{"Origin": "http://" + addr}
+	cases := []struct {
+		name, path, body string
+		want             int
+	}{
+		{"empty text", "/api/tasks/d1/messages", `{"text":"  ","mode":"now"}`, 400},
+		{"no mode", "/api/tasks/d1/messages", `{"text":"hi"}`, 400},
+		{"other mode", "/api/tasks/d1/messages", `{"text":"hi","mode":"later"}`, 400},
+		{"not json", "/api/tasks/d1/messages", `hi`, 400},
+		{"too long", "/api/tasks/d1/messages", `{"text":"` + strings.Repeat("a", niwarun.MaxPrompt+1) + `","mode":"now"}`, 400},
+		{"unknown task", "/api/tasks/nope/messages", `{"text":"hi","mode":"now"}`, 404},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			m := &messenger{}
+			h := testServer(nil, &source{}, &conversations{}, m).Handler()
+			if rec := send(t, h, "POST", c.path, c.body, own); rec.Code != c.want {
+				t.Fatalf("status %d, want %d", rec.Code, c.want)
+			}
+			if len(m.calls) != 0 {
+				t.Fatalf("niwa was asked: %q", m.calls)
+			}
 		})
 	}
 }
@@ -222,7 +380,7 @@ func checkHeaders(t *testing.T, rec *httptest.ResponseRecorder, api bool) {
 }
 
 func TestTaskList(t *testing.T) {
-	h := New(addr, nil, &source{}, &conversations{}, page).Handler()
+	h := testServer(nil, &source{}, &conversations{}, nil).Handler()
 	rec := get(t, h, "GET", "/api/tasks", nil)
 	var doc pagedata.TaskList
 	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
@@ -237,7 +395,7 @@ func TestTaskList(t *testing.T) {
 }
 
 func TestConversation(t *testing.T) {
-	h := New(addr, nil, &source{}, &conversations{}, page).Handler()
+	h := testServer(nil, &source{}, &conversations{}, nil).Handler()
 	rec := get(t, h, "GET", "/api/tasks/d1/conversation", nil)
 	var doc pagedata.Conversation
 	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
@@ -250,7 +408,7 @@ func TestConversation(t *testing.T) {
 
 func TestThirdConversationGets503(t *testing.T) {
 	conv := &conversations{hold: make(chan struct{}), started: make(chan struct{})}
-	h := New(addr, nil, &source{}, conv, page).Handler()
+	h := testServer(nil, &source{}, conv, nil).Handler()
 	done := make(chan int, 2)
 	for range 2 {
 		go func() { done <- get(t, h, "GET", "/api/tasks/d1/conversation", nil).Code }()
@@ -405,7 +563,7 @@ func TestNamedRootsReachTheSource(t *testing.T) {
 	}
 	missing := filepath.Join(dir, "missing")
 	src := &source{}
-	h := New(addr, []string{dir, missing}, src, &conversations{}, page).Handler()
+	h := testServer([]string{dir, missing}, src, &conversations{}, nil).Handler()
 	rec := get(t, h, "GET", "/api/tasks", nil)
 	if !src.roots.Named || len(src.roots.Usable) != 1 || src.roots.Usable[0].Path != dir {
 		t.Fatalf("source got roots %+v, want %s usable", src.roots, dir)
@@ -428,7 +586,7 @@ func TestNamedRootsReachTheSource(t *testing.T) {
 // session.
 func TestChangedSessionKeepsTheTaskAndSelection(t *testing.T) {
 	src := &source{}
-	h := New(addr, nil, src, &conversations{}, page).Handler()
+	h := testServer(nil, src, &conversations{}, nil).Handler()
 	var before pagedata.TaskList
 	if err := json.Unmarshal(get(t, h, "GET", "/api/tasks", nil).Body.Bytes(), &before); err != nil {
 		t.Fatal(err)

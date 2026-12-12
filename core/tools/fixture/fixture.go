@@ -113,6 +113,10 @@ func Create(root string) (Layout, error) {
 		return l, err
 	}
 
+	if err := os.WriteFile(filepath.Join(l.NiwaDir, "retask.stdout.txt"), []byte(RetaskDelivered+"\n"), 0o600); err != nil {
+		return l, err
+	}
+
 	if err := BuildFakeNiwa(filepath.Join(l.NiwaDir, "niwa")); err != nil {
 		return l, err
 	}
@@ -137,10 +141,15 @@ func BuildFakeNiwa(path string) error {
 // CallsLog is where the fake niwa logs each call.
 func (l Layout) CallsLog() string { return filepath.Join(l.NiwaDir, "calls.log") }
 
+// RetaskDelivered is what the fixture's fake niwa prints for retask: a
+// delivery with nothing declined.
+const RetaskDelivered = `{"schema":"niwa.retask/v1","session":{"id":"` + SessionID + `"},"stopped_first":false,"open_ask":false,"declined":[],"names_lost":false}`
+
 // Call is one logged run of the fake niwa.
 type Call struct {
 	Args []string `json:"args"`
 	Env  []string `json:"env"`
+	Dir  string   `json:"dir"`
 }
 
 // sessionList is the niwa.session.list/v1 document reporting the fixture's

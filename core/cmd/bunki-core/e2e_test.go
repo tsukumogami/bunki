@@ -12,19 +12,22 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
-	"github.com/tsukumogami/bunki/core/internal/niwarun"
+	"github.com/tsukumogami/bunki/core/internal/guard"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/tools/fixture"
 )
 
 // TestEndToEnd runs a built bunki-core, named by BUNKI_CORE_BIN, against the
 // fixture: a fake niwa first on PATH and a fixture harness home. With
-// BUNKI_E2E_STRACE=1 (Linux) it records every program the core starts.
+// BUNKI_E2E_STRACE=1 (Linux) it records every program the core starts, with
+// its arguments, and allows only niwa runs whose arguments have a shape in
+// niwaShapes.
 func TestEndToEnd(t *testing.T) {
 	bin := os.Getenv("BUNKI_CORE_BIN")
 	if bin == "" {
@@ -49,7 +52,8 @@ func TestEndToEnd(t *testing.T) {
 		"XDG_RUNTIME_DIR=" + filepath.Join(l.Root, "runtime"),
 		"BUNKI_E2E_CANARY=must-not-reach-niwa",
 	}
-	argv := []string{bin, "--port", "0"}
+	// The data directory is outside every directory the fixture watches.
+	argv := []string{bin, "--port", "0", "--data-dir", filepath.Join(l.Root, "data")}
 	traceFile := filepath.Join(l.Root, "execve.trace")
 	tracing := os.Getenv("BUNKI_E2E_STRACE") == "1"
 	if tracing {
@@ -57,7 +61,7 @@ func TestEndToEnd(t *testing.T) {
 		if err != nil {
 			t.Fatalf("BUNKI_E2E_STRACE=1 but strace isn't on PATH: %v", err)
 		}
-		argv = append([]string{strace, "-f", "-qq", "-e", "trace=execve", "-o", traceFile}, argv...)
+		argv = append([]string{strace, "-f", "-qq", "-s", "4096", "-e", "trace=execve", "-o", traceFile}, argv...)
 	}
 
 	cmd := exec.Command(argv[0], argv[1:]...)
@@ -91,16 +95,14 @@ func TestEndToEnd(t *testing.T) {
 	}
 	t.Cleanup(stop)
 
-	lines := readLines(t, stdout, 2)
-	base := lines[0]
-	t.Logf("bunki-core printed: %s", base)
-	if !regexp.MustCompile(`^http://127\.0\.0\.1:\d+/$`).MatchString(base) {
-		t.Fatalf("first line %q isn't the address", base)
+	link := readLines(t, stdout, 1)[0]
+	if !linkRe.MatchString(link) {
+		t.Fatalf("bunki-core printed %q, want http://127.0.0.1:<port>/#<code>", link)
 	}
-	if !strings.Contains(lines[1], "Any local user") || !strings.Contains(lines[1], "shared machine") {
-		t.Fatalf("second line %q isn't the shared-machine warning", lines[1])
-	}
+	base, code, _ := strings.Cut(link, "#")
+	t.Logf("bunki-core printed: %s#<code>", base)
 	hostPort := strings.TrimSuffix(strings.TrimPrefix(base, "http://"), "/")
+	origin := "http://" + hostPort
 	_, port, err := net.SplitHostPort(hostPort)
 	if err != nil {
 		t.Fatal(err)
@@ -120,9 +122,27 @@ func TestEndToEnd(t *testing.T) {
 		}
 	})
 
+	var cred string
+	t.Run("code exchange", func(t *testing.T) {
+		status, body := do(t, "POST", base+"api/session", `{"code":"`+code+`"}`, map[string]string{"Origin": origin})
+		var doc struct{ Credential string }
+		if err := json.Unmarshal(body, &doc); status != 200 || err != nil || doc.Credential == "" {
+			t.Fatalf("exchange = %d %s", status, body)
+		}
+		cred = doc.Credential
+		status, _ = do(t, "POST", base+"api/session", `{"code":"`+code+`"}`, map[string]string{"Origin": origin})
+		if status != 403 {
+			t.Fatalf("the replayed code got %d, want 403", status)
+		}
+	})
+	if cred == "" {
+		t.FailNow()
+	}
+	authed := map[string]string{guard.CredentialHeader: cred}
+
 	var taskID string
 	t.Run("task list", func(t *testing.T) {
-		resp, body := fetch(t, "GET", base+"api/tasks", nil)
+		resp, body := fetch(t, "GET", base+"api/tasks", authed)
 		if resp.StatusCode != 200 {
 			t.Fatalf("GET /api/tasks = %d: %s", resp.StatusCode, body)
 		}
@@ -145,7 +165,7 @@ func TestEndToEnd(t *testing.T) {
 	}
 
 	t.Run("conversation", func(t *testing.T) {
-		resp, body := fetch(t, "GET", base+"api/tasks/"+taskID+"/conversation", nil)
+		resp, body := fetch(t, "GET", base+"api/tasks/"+taskID+"/conversation", authed)
 		if resp.StatusCode != 200 {
 			t.Fatalf("conversation = %d: %s", resp.StatusCode, body)
 		}
@@ -163,9 +183,18 @@ func TestEndToEnd(t *testing.T) {
 		}
 		t.Logf("request text: %s", first.Text)
 
-		resp, _ = fetch(t, "GET", base+"api/tasks/not-a-listed-task/conversation", nil)
+		resp, _ = fetch(t, "GET", base+"api/tasks/not-a-listed-task/conversation", authed)
 		if resp.StatusCode != 404 {
 			t.Fatalf("unknown task = %d, want 404", resp.StatusCode)
+		}
+	})
+
+	t.Run("send", func(t *testing.T) {
+		status, body := do(t, "POST", base+"api/tasks/"+taskID+"/messages", `{"text":"heron","mode":"now"}`,
+			map[string]string{"Origin": origin, guard.CredentialHeader: cred})
+		var doc struct{ Result string }
+		if err := json.Unmarshal(body, &doc); status != 200 || err != nil || doc.Result != "delivered" {
+			t.Fatalf("send = %d %s, want delivered", status, body)
 		}
 	})
 
@@ -178,11 +207,13 @@ func TestEndToEnd(t *testing.T) {
 			want    int
 		}{
 			{"foreign host", "GET", "", map[string]string{"Host": "localhost:" + port}, 403},
-			{"foreign origin", "GET", "api/tasks", map[string]string{"Origin": "http://evil.example"}, 403},
-			{"cross-site fetch", "GET", "api/tasks", map[string]string{"Sec-Fetch-Site": "cross-site"}, 403},
-			{"own origin", "GET", "api/tasks", map[string]string{"Origin": "http://" + hostPort}, 200},
+			{"no credential", "GET", "api/tasks", nil, 403},
+			{"foreign origin", "GET", "api/tasks", map[string]string{guard.CredentialHeader: cred, "Origin": "http://evil.example"}, 403},
+			{"cross-site fetch", "GET", "api/tasks", map[string]string{guard.CredentialHeader: cred, "Sec-Fetch-Site": "cross-site"}, 403},
+			{"own origin", "GET", "api/tasks", map[string]string{guard.CredentialHeader: cred, "Origin": origin}, 200},
+			{"send with no origin", "POST", "api/tasks/" + taskID + "/messages", map[string]string{guard.CredentialHeader: cred}, 403},
 			{"post page", "POST", "", nil, 405},
-			{"post api", "POST", "api/tasks", nil, 405},
+			{"post api list", "POST", "api/tasks", map[string]string{guard.CredentialHeader: cred, "Origin": origin}, 405},
 		}
 		for _, c := range cases {
 			resp, _ := fetch(t, c.method, base+c.path, c.headers)
@@ -215,7 +246,7 @@ func TestEndToEnd(t *testing.T) {
 	})
 
 	t.Run("taken port", func(t *testing.T) {
-		again := exec.Command(bin, "--port", port)
+		again := exec.Command(bin, "--port", port, "--data-dir", filepath.Join(l.Root, "data-2"))
 		again.Env = env
 		out, err := again.CombinedOutput()
 		if err == nil {
@@ -236,30 +267,39 @@ func TestEndToEnd(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var calls int
+		var calls, retasks int
 		for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
 			var c fixture.Call
 			if err := json.Unmarshal([]byte(line), &c); err != nil {
 				t.Fatal(err)
 			}
 			calls++
-			if !slices.Equal(c.Args, []string{"sessions", "--json"}) {
+			if slices.Equal(c.Args, []string{"retask", "--json", "--", fixture.SessionID, "heron"}) {
+				retasks++
+				if c.Dir != l.Workspace {
+					t.Errorf("retask ran in %s, want %s", c.Dir, l.Workspace)
+				}
+			} else if !slices.Equal(c.Args, []string{"sessions", "--json"}) {
 				t.Errorf("niwa called with %q", c.Args)
 			}
-			if kept := niwarun.Env(c.Env); len(kept) != len(c.Env) {
-				t.Errorf("niwa got variables outside the allowed set: %q", c.Env)
-			}
 			for _, kv := range c.Env {
-				if strings.HasPrefix(kv, "BUNKI_E2E_CANARY=") || strings.HasPrefix(kv, "CLAUDE_CONFIG_DIR=") ||
-					strings.HasPrefix(kv, "XDG_RUNTIME_DIR=") {
-					t.Errorf("niwa got %s", kv)
+				name, value, _ := strings.Cut(kv, "=")
+				switch {
+				case name == "PATH":
+					if value != l.NiwaDir {
+						t.Errorf("niwa got PATH %q, want the search path %q", value, l.NiwaDir)
+					}
+				case name == "HOME", name == "LANG", name == "CLAUDE_CONFIG_DIR",
+					strings.HasPrefix(name, "LC_"), strings.HasPrefix(name, "XDG_"):
+				default:
+					t.Errorf("niwa got %s", name)
 				}
 			}
 		}
-		if calls < 2 {
-			t.Fatalf("niwa was called %d times, want at least 2", calls)
+		if calls < 2 || retasks != 1 {
+			t.Fatalf("niwa was called %d times with %d retasks, want at least 2 and exactly 1", calls, retasks)
 		}
-		t.Logf("niwa was called %d times, each with sessions --json", calls)
+		t.Logf("niwa was called %d times: sessions --json, and retask once", calls)
 	})
 
 	t.Run("programs started", func(t *testing.T) {
@@ -270,14 +310,19 @@ func TestEndToEnd(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		execve := regexp.MustCompile(`execve\("([^"]+)".*\) = 0$`)
+		niwa := filepath.Join(l.NiwaDir, "niwa")
 		started := map[string]bool{}
 		for _, line := range strings.Split(string(data), "\n") {
-			if m := execve.FindStringSubmatch(line); m != nil {
-				started[filepath.Clean(m[1])] = true
+			path, args, ok := parseExecve(line)
+			if !ok {
+				continue
+			}
+			started[path] = true
+			if path == niwa && !niwaShapeAllowed(args) {
+				t.Errorf("niwa was started with %q, a shape not on the allow-list", args)
 			}
 		}
-		want := map[string]bool{bin: true, filepath.Join(l.NiwaDir, "niwa"): true}
+		want := map[string]bool{bin: true, niwa: true}
 		for path := range started {
 			if !want[path] {
 				t.Errorf("the core started %s", path)
@@ -364,4 +409,59 @@ func checkSecurityHeaders(t *testing.T, resp *http.Response, api bool) {
 			t.Errorf("%s %s sets %s", resp.Request.Method, resp.Request.URL.Path, k)
 		}
 	}
+}
+
+// execveRe matches a successful execve line from strace -s 4096: the path,
+// then the argument array.
+var execveRe = regexp.MustCompile(`^(?:\d+\s+)?execve\("((?:[^"\\]|\\.)*)", \[(.*)\], .*\) = 0$`)
+
+// stringRe matches one quoted strace string.
+var stringRe = regexp.MustCompile(`"((?:[^"\\]|\\.)*)"`)
+
+// parseExecve returns the program path and its arguments after argv[0] from
+// one strace line, or false when the line isn't a successful execve.
+func parseExecve(line string) (string, []string, bool) {
+	m := execveRe.FindStringSubmatch(line)
+	if m == nil {
+		return "", nil, false
+	}
+	var argv []string
+	for _, a := range stringRe.FindAllStringSubmatch(m[2], -1) {
+		s, err := strconv.Unquote(`"` + a[1] + `"`)
+		if err != nil {
+			s = a[1]
+		}
+		argv = append(argv, s)
+	}
+	if len(argv) > 0 {
+		argv = argv[1:]
+	}
+	return filepath.Clean(m[1]), argv, true
+}
+
+// niwaShapes are the niwa command shapes bunki-core may run. "<target>" and
+// "<text>" stand for one argument each; every other word must match exactly.
+var niwaShapes = [][]string{
+	{"sessions", "--json"},
+	{"retask", "--json", "--", "<target>", "<text>"},
+}
+
+// niwaShapeAllowed reports whether args has one of niwaShapes.
+func niwaShapeAllowed(args []string) bool {
+	for _, shape := range niwaShapes {
+		if len(shape) != len(args) {
+			continue
+		}
+		ok := true
+		for i, word := range shape {
+			if !strings.HasPrefix(word, "<") && args[i] != word {
+				ok = false
+				break
+			}
+		}
+		if ok {
+			return true
+		}
+	}
+	return false
 }

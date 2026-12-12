@@ -1,8 +1,9 @@
 // Command sentinel is the sentinel-home check. It lays out the fixture, lists
 // every file under the fixture's home, harness home and workspace (path,
 // size, modification time and content hash), runs a built bunki-core against
-// them, makes one task-list request and three conversation requests, and lists
-// the files again.
+// them with its data directory outside them, makes the page's requests (the
+// start-code exchange, one task list, three conversations and one sent
+// message), and lists the files again.
 //
 // By default it fails when anything changed. With -expect-change it fails
 // when nothing changed, which is how CI shows the check catches a writing
@@ -100,7 +101,9 @@ func check(bin string, extraEnv []string) ([]string, error) {
 
 // exercise starts bin, makes the requests and stops it.
 func exercise(bin string, l fixture.Layout, extraEnv []string) error {
-	cmd := exec.Command(bin, "--port", "0")
+	// The data directory is outside every watched directory: writing there
+	// is the one write bunki-core is allowed.
+	cmd := exec.Command(bin, "--port", "0", "--data-dir", filepath.Join(l.Root, "data"))
 	cmd.Env = append([]string{
 		"HOME=" + l.Home,
 		"CLAUDE_CONFIG_DIR=" + l.ClaudeHome,
@@ -126,18 +129,30 @@ func exercise(bin string, l fixture.Layout, extraEnv []string) error {
 		}
 	}()
 
-	base, err := firstLine(stdout)
+	link, err := firstLine(stdout)
 	if err != nil {
 		return err
 	}
 	go func() { _, _ = io.Copy(io.Discard, stdout) }()
+	base, code, ok := strings.Cut(link, "#")
+	if !ok {
+		return fmt.Errorf("bunki-core printed %q, with no start code", link)
+	}
+	c := client{origin: strings.TrimSuffix(base, "/")}
+	var session struct {
+		Credential string `json:"credential"`
+	}
+	if err := c.do("POST", base+"api/session", `{"code":"`+code+`"}`, &session); err != nil {
+		return err
+	}
+	c.credential = session.Credential
 
 	var list struct {
 		Tasks []struct {
 			ID string `json:"id"`
 		} `json:"tasks"`
 	}
-	if err := getJSON(base+"api/tasks", &list); err != nil {
+	if err := c.do("GET", base+"api/tasks", "", &list); err != nil {
 		return err
 	}
 	if len(list.Tasks) != 1 {
@@ -147,12 +162,21 @@ func exercise(bin string, l fixture.Layout, extraEnv []string) error {
 		var conv struct {
 			Status string `json:"status"`
 		}
-		if err := getJSON(base+"api/tasks/"+list.Tasks[0].ID+"/conversation", &conv); err != nil {
+		if err := c.do("GET", base+"api/tasks/"+list.Tasks[0].ID+"/conversation", "", &conv); err != nil {
 			return err
 		}
 		if conv.Status != "ok" {
 			return fmt.Errorf("conversation status %q, want ok", conv.Status)
 		}
+	}
+	var sent struct {
+		Result string `json:"result"`
+	}
+	if err := c.do("POST", base+"api/tasks/"+list.Tasks[0].ID+"/messages", `{"text":"heron","mode":"now"}`, &sent); err != nil {
+		return err
+	}
+	if sent.Result != "delivered" {
+		return fmt.Errorf("send result %q, want delivered", sent.Result)
 	}
 	return nil
 }
@@ -177,15 +201,28 @@ func firstLine(r io.Reader) (string, error) {
 	}
 }
 
-func getJSON(url string, v any) error {
-	client := &http.Client{Timeout: 10 * time.Second}
-	resp, err := client.Get(url)
+// client makes the page's requests: from its origin, with its credential.
+type client struct {
+	origin     string
+	credential string
+}
+
+func (c client) do(method, url, body string, v any) error {
+	req, err := http.NewRequest(method, url, strings.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Origin", c.origin)
+	if c.credential != "" {
+		req.Header.Set("X-Bunki-Credential", c.credential)
+	}
+	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("GET %s: %s", url, resp.Status)
+		return fmt.Errorf("%s %s: %s", method, url, resp.Status)
 	}
 	return json.NewDecoder(resp.Body).Decode(v)
 }
