@@ -6,7 +6,9 @@ directly, and the package manager's own prompts are the only ones you'll see.
 Every prompt is listed below, in the order it appears. No step here asks you to
 change a system setting, pass an extra flag or change a file's permissions. The
 package itself installs an AppArmor profile, `/etc/apparmor.d/bunki`, which
-lets bunki's sandbox run on 24.04; uninstalling removes it.
+lets bunki's sandbox run on 24.04, but only when AppArmor is enabled, as it is
+on a standard Ubuntu 24.04 desktop. Where it isn't, the package installs no
+profile and bunki's sandbox doesn't need one. Uninstalling removes the profile.
 
 ## Before you start
 
@@ -34,6 +36,8 @@ lets bunki's sandbox run on 24.04; uninstalling removes it.
 2. On the run's summary page, under **Artifacts**, download
    `bunki_<commit>_ubuntu-24.04_amd64.deb` into your Downloads folder.
    `<commit>` is the first seven characters of the commit the run built.
+   Download it from the page in your browser: `gh run download` can't fetch
+   this artifact and fails with `zip: not a valid zip file`.
 
 ## 2. Check the download
 
@@ -156,7 +160,16 @@ Both print nothing.
 
    `purge` rather than `remove`: `remove` leaves the package listed in
    `dpkg -l` as removed but not purged (`rc`); `purge` clears that too. Both
-   remove the AppArmor profile.
+   remove the AppArmor profile, when one was installed.
+
+   At the end apt may say that some packages "were automatically installed
+   and are no longer required". Those are libraries installed along with bunki
+   that nothing else uses now. To remove them too, run the command below; apt
+   lists them and asks `Do you want to continue? [Y/n]`, and you press Enter:
+
+   ```bash
+   sudo apt autoremove
+   ```
 
 3. Delete the folder bunki keeps its files in:
 
@@ -165,3 +178,13 @@ Both print nothing.
    ```
 
    That's `~/.config/bunki` unless you've set `XDG_CONFIG_HOME`.
+
+4. If you want nothing from bunki left, delete the font cache too:
+
+   ```bash
+   rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/fontconfig"
+   ```
+
+   bunki's first start creates `~/.cache/fontconfig` when no other program
+   has yet. Other programs share it and rebuild it when it's missing, so
+   leaving it in place does no harm.
