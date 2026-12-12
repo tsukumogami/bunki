@@ -10,8 +10,9 @@ import (
 // retask go on once bunki-core is told to stop, before it cancels the run
 // and niwarun kills niwa's process group. bunki-core's shutdown limit in
 // core/cmd/bunki-core/main.go is longer, and the desktop app's
-// STOP_TIMEOUT_MS in desktop/src/main/core.ts longer again; change the three
-// together.
+// STOP_TIMEOUT_MS in desktop/src/main/core.ts longer again, each counting on
+// niwarun.KillWait for the kill; change them together, with stopTimeout in
+// core/cmd/bunki-core/e2e_test.go.
 const RunGrace = 3 * time.Second
 
 // runs tracks the niwa runs that start a task or send a message. They run

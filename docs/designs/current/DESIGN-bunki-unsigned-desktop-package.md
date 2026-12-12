@@ -444,7 +444,7 @@ launcher
 bunki-core's command line gains one flag:
 
 ```
-bunki-core [--port N] [--workspace-root DIR]... [--exit-with-stdin]
+bunki-core --data-dir DIR [--port N] [--workspace-root DIR]... [--exit-with-stdin]
 ```
 
 With the flag, end of file on standard input ends bunki-core as an interrupt
@@ -508,7 +508,8 @@ app changes its own. The options exist for tests; the app passes none.
    there after 6 seconds, the app kills it and exits; by then its niwa is
    already gone, so the kill can't leave one behind.
 
-No state is written besides Chromium's own files and the app log under the
+No state is written besides Chromium's own files, the app log and
+bunki-core's data folder (`core/`, its lock and held messages) under the
 folders named in the next section.
 
 ## Shared Decisions: App Files and Finding the Toolkit

@@ -29,9 +29,11 @@ export const START_TIMEOUT_MS = 25000;
  * (ShutdownLimit in core/cmd/bunki-core/main.go): its HTTP server drains
  * while a task start or a send still waiting on niwa gets 3 seconds
  * (RunGrace in core/internal/api/runs.go), after which bunki-core kills that
- * niwa run's process group and waits up to a second for it to end. This is
- * longer than that, with a second for the process to exit. Change the three
- * together.
+ * niwa run's process group and waits up to a second for it to end
+ * (niwarun.KillWait). This is longer than that, with a second for the
+ * process to exit. Change it with RunGrace, ShutdownLimit in
+ * core/cmd/bunki-core/main.go and its copy, stopTimeout, in
+ * core/cmd/bunki-core/e2e_test.go.
  */
 export const STOP_TIMEOUT_MS = 6000;
 

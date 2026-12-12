@@ -43,11 +43,12 @@ const DefaultPort = 7471
 // send in flight, then about a second for niwarun to kill what's left and
 // for the answer to be recorded. The desktop app waits longer than this for
 // bunki-core to exit before killing it (STOP_TIMEOUT_MS in
-// desktop/src/main/core.ts); change the three together.
+// desktop/src/main/core.ts, copied as stopTimeout in e2e_test.go); change
+// them together.
 const ShutdownLimit = 5 * time.Second
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), niwarun.StopSignals...)
 	defer stop()
 	code := run(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
 	stop()

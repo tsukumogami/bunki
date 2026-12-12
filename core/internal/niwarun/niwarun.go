@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -23,7 +24,22 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/fsread"
 )
 
-// Time limits, per command.
+// StopSignals are the signals that make bunki-core shut down and end every
+// niwa run it started: Ctrl-C and the SIGTERM a logout or a plain kill
+// sends. They live here because only this package may import syscall.
+var StopSignals = []os.Signal{os.Interrupt, syscall.SIGTERM}
+
+// KillWait is how long a run waits for niwa's process group to end after
+// it's killed; RunGrace in core/internal/api/runs.go, ShutdownLimit in
+// core/cmd/bunki-core/main.go and STOP_TIMEOUT_MS in desktop/src/main/core.ts
+// count on it.
+const KillWait = time.Second
+
+// Time limits, per command. bunki-core runs the version probe, and the
+// workspace listing when held messages are left over, before it prints its
+// address, so the desktop app's START_TIMEOUT_MS in desktop/src/main/core.ts
+// has to be longer than ProbeTimeout plus WorkspacesTimeout; change it with
+// them.
 const (
 	SessionsTimeout   = 10 * time.Second
 	WorkspacesTimeout = 10 * time.Second
@@ -109,7 +125,7 @@ func (r Runner) run(ctx context.Context, inv invocation) (Result, error) {
 		// Kill the whole group, so a child niwa started can't outlive it.
 		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	}
-	cmd.WaitDelay = time.Second
+	cmd.WaitDelay = KillWait
 	out := &cappedBuffer{max: inv.max}
 	cmd.Stdout = out
 	cmd.Stderr = io.Discard
