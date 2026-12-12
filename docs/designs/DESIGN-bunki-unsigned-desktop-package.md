@@ -568,7 +568,66 @@ Deliverables:
 
 ## Security Considerations
 
-Not written yet: a later /design phase replaces this line.
+**Unsigned packages from CI.** The packages carry an ad-hoc signature, which
+proves nothing about who built them, and the person approves them by hand. A
+reviewer can only trust a package as far as they trust the pull request's CI
+run that built it. The install documents send people to the build page of the
+repository's own workflow runs and nowhere else, and say that a file from
+anywhere else shouldn't be approved. Downloads need a signed-in GitHub account
+with read access, so the files aren't linkable by strangers. Signing and
+notarization are deliberately out of scope; until they exist, this is the trust
+model, and the documents say so.
+
+**Supply chain.** The app adds Electron, electron-builder and their
+dependencies. `desktop/package.json` pins exact versions, `package-lock.json`
+pins the tree with integrity hashes, and CI installs with
+`npm ci --ignore-scripts`, so no dependency runs code at install time. The new
+CI steps pin third-party actions by commit hash, as the existing jobs do, and
+run with the workflow's read-only token. electron-builder downloads the
+Electron runtime during packaging; it verifies the download against the
+checksum file Electron publishes for that version.
+
+**Running the person's shell.** The shell read runs the person's own startup
+files, which is what their terminal does every time they open it, so it runs
+nothing the person doesn't already run. It runs with no terminal and standard
+input from `/dev/null`, so a startup file can't wait on a prompt, and the whole
+process group is killed at 5 seconds. Its output is parsed only between the
+markers, as `NAME=value` pairs; nothing in it is executed or passed to a shell.
+Tool paths are resolved by file lookup and run with `execFile`, never through a
+shell string.
+
+**Credentials in the environment.** The environment the app keeps can hold
+GH_TOKEN, GITHUB_TOKEN and SSH_AUTH_SOCK. It goes to bunki-core and nowhere
+else: it isn't logged, isn't written to disk, and bunki-core still passes niwa
+only PATH, HOME, LANG, the LC_ variables and the XDG directory variables, an
+allowlist with a test that this design doesn't change. The renderer never sees
+the environment, because it has no Node access and no preload script.
+
+**The window.** The renderer runs with Chromium's sandbox on, context isolation
+on and Node off. The window can't navigate away from
+`http://127.0.0.1:7471/` or open a second window; outside links go to the
+default browser only when they're `http:` or `https:`, so a `file:` or custom
+scheme link in a conversation does nothing. The two app pages take their data
+from a query string and render it as text, never as HTML. On Ubuntu the
+sandbox depends on the AppArmor profile the deb installs, and CI fails a deb
+without it.
+
+**Local exposure.** bunki-core keeps its loopback-only listener and its Host
+and Origin checks, so any local process can read the page as it can today, and
+no more. A fixed port lets another local program take 7471 first; bunki then
+shows the busy-port message and starts nothing, and never connects the window
+to a server it didn't start, because it only loads the address its own
+bunki-core printed.
+
+**Files.** The app writes only under the per-user folders in the shared
+decisions section, with the person's own permissions. It installs nothing
+setuid besides Chromium's `chrome-sandbox` helper, which the deb sets as
+electron-builder's template does and which only applies where user namespaces
+are unavailable.
+
+**Residual risk.** A person who approves a package from an untrusted source
+runs untrusted code; that's inherent to unsigned distribution and is named in
+the install documents. Nothing here needs escalation before implementation.
 
 
 ## Consequences
