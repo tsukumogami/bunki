@@ -7,8 +7,8 @@ Every prompt is listed below, in the order it appears. No step here asks you to
 change a system setting, pass an extra flag or change a file's permissions. The
 package itself installs an AppArmor profile, `/etc/apparmor.d/bunki`, which
 lets bunki's sandbox run on 24.04, but only when AppArmor is enabled, as it is
-on a standard Ubuntu 24.04 desktop. Where it isn't, the package installs no
-profile and bunki's sandbox doesn't need one. Uninstalling removes the profile.
+on a standard Ubuntu 24.04 desktop, and accepts the profile. Where it isn't,
+the package installs no profile and bunki's sandbox doesn't need one. Uninstalling removes the profile.
 
 ## Before you start
 
@@ -32,7 +32,8 @@ profile and bunki's sandbox doesn't need one. Uninstalling removes the profile.
 
 1. Sign in to GitHub and open the repository's
    [CI runs](https://github.com/tsukumogami/bunki/actions/workflows/ci.yml).
-   Pick a green run, either a push to `main` or a pull request.
+   Pick a green run, either a push to `main` or a pull request from a branch
+   of this repository; a pull request from a fork builds no package.
 2. On the run's summary page, under **Artifacts**, download
    `bunki_<commit>_ubuntu-24.04_amd64.deb` into your Downloads folder.
    `<commit>` is the first seven characters of the commit the run built.
@@ -163,9 +164,11 @@ Both print nothing.
    remove the AppArmor profile, when one was installed.
 
    At the end apt may say that some packages "were automatically installed
-   and are no longer required". Those are libraries installed along with bunki
-   that nothing else uses now. To remove them too, run the command below; apt
-   lists them and asks `Do you want to continue? [Y/n]`, and you press Enter:
+   and are no longer required". Most are libraries installed along with
+   bunki that nothing else uses now, but the list can also hold packages left
+   over from before, such as old kernels. To remove them, run the command
+   below; apt lists them and asks `Do you want to continue? [Y/n]`. Read the
+   list, then press Enter, or answer `n` if it names anything you still need:
 
    ```bash
    sudo apt autoremove
