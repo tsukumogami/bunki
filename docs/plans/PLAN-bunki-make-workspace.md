@@ -69,7 +69,25 @@ Walking skeleton. Step 1 makes a workspace from the page against a fake niwa tha
 
 ### Step 3: A make bunki didn't see finish reads as not finished after a restart
 
-The record survives bunki ending: a running make becomes unknown repositories on the next start, a make cut off before niwa listed its repositories says it can't be retried from here, an unreadable or oversized record offers only dismiss, and an unwritable data directory refuses the make before niwa runs.
+**Goal**: The record survives bunki ending. When bunki-core starts and finds a record still marked `running: make` or `running: retry`, it treats the run as cut off: repositories that were waiting or cloning become unknown, `running` is cleared, and the record shows as not finished with Retry for the unknown repositories. A make cut off before niwa's `repos` line (`listed` false) sets `no_retry: not-listed` and says it can't be retried from here, with no repository list when no line was seen. A record that can't be read, is over 256 KiB, doesn't decode, fails the validated-type parse, or whose id doesn't match its file name shows by its file name with dismiss only. A data directory bunki can't write refuses a make before niwa runs. It builds on step 2's `makes.Manager.Load` (called in `main.go` before serving; today it skips unparseable records and keeps a loaded `running` field as is), `State().Records`, `Dismiss`, `GET /api/workspaces`' `not_finished`/`missing`/`make_id` rows (which today skip a record whose make is running), and the page's record view in `ui/src/MakeView.tsx`.
+
+**Acceptance Criteria**:
+
+- [ ] A record left with `running: make`, `listed: true`, `api` cloned and `web` cloning reads after a restart as not finished: `running` is empty, `web` is `unknown`, the page offers Retry for `web`, and `GET /api/workspaces` marks the workspace `not_finished` with `missing: ["web"]`; the rewritten record is on disk before the server answers.
+- [ ] A record left with `running: retry` for `web` reads the same way, with `web` unknown and the other repositories as they were.
+- [ ] A record left `running: make` with `listed: false` reads with `no_retry: not-listed`, the page shows its name and folder with the not-listed sentence, no repository list when it has none, and no Retry, before and after a second restart; `POST /api/makes/{id}/retry` is refused for it with no niwa call.
+- [ ] A record file that doesn't decode, one over 256 KiB, one whose `id` differs from its file name, and one whose folder fails `niwarun.NewFolder` each show in `GET /api/makes` by file name as unreadable with dismiss only; Retry is refused for them and dismiss removes the file. Recovery leaves their bytes unchanged.
+- [ ] bunki reads at most 100 records; past that the rest are listed as unreadable and a new make is refused while 100 records exist.
+- [ ] With `<data dir>/makes` not writable, `POST /api/makes` answers the record-unwritable refusal and the fake niwa records no call.
+- [ ] A make refused by niwa before any progress line leaves no record and no lines on disk.
+- [ ] A make ended inside bunki without niwa's answer (the run's context cancelled, as a graceful quit does, between niwa's first progress line and its `repos` line) gets the same rule as a recovered one before the record is written for the last time: `running` cleared, waiting and cloning repositories unknown, and `no_retry: not-listed` while `listed` is false. After a restart the view shows the not-listed sentence with no Retry.
+- [ ] A second bunki-core started on the same data directory stops at `appdata.Open` with `appdata.ErrLocked` before it serves or recovers anything, so recovery never touches a record a live core holds; a test pins this with two cores on one temporary data directory.
+
+**Check**: Run `go test ./core/cmd/bunki-core -run TestMakeAfterRestart`. The test writes records into a data directory (running make listed, running retry, running make not listed, a garbage file, an oversized file, an id mismatch), starts bunki-core on it against the fake niwa, and passes when `GET /api/makes` and `GET /api/workspaces` show each as the criteria say, the fake niwa's call log is empty after retries of the not-listed and unreadable records, dismiss removes the unreadable file, and a make with `makes/` read-only is refused with no niwa call. `npm test` in `ui` covers the unknown rows with Retry, the not-listed view without Retry, and the unreadable row with dismiss only.
+
+**Dependencies**: Step 2
+
+**Files**: `core/internal/makes/makes.go` (recovery in `Load`, unreadable entries, the 100-record limit), `core/internal/makes` tests, `core/internal/refusal` (the not-listed and unreadable sentences), `core/internal/api/makes.go`, `core/internal/api/start.go` (rows for recovered records), `core/cmd/bunki-core/make_test.go`, `ui/src/MakeView.tsx`, `ui/src/NewTask.tsx`, `ui/src/types.ts`, `ui/test/`
 
 ### Step 4: The form checks its fields, picks a default folder, and every refusal reads as a sentence
 
