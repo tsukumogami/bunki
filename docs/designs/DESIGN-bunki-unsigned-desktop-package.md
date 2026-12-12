@@ -341,15 +341,19 @@ launcher
 
 - **`desktop/`**, a new npm package beside `ui/`, with its own
   `package.json` (exact versions), `package-lock.json`, `tsconfig.json` and
-  `electron-builder.yml`. It holds no page code: the window shows what
-  bunki-core serves.
+  `electron-builder.yml`. esbuild (the bundler `ui/` already uses) compiles the
+  main process to one file; Playwright drives the Electron tests. It holds no
+  page code: the window shows what bunki-core serves.
 - **`desktop/src/main/main.ts`**: app start-up and lifetime. Sets the name,
   takes the single-instance lock (a second launch focuses the existing window
   and exits), runs the toolkit check, starts bunki-core, opens the window, and
   quits on `window-all-closed` on both systems.
 - **`desktop/src/main/toolkit.ts`**: the shared toolkit finder. Reads the login
   shell, builds the PATH, resolves the four tools, reads and compares their
-  versions, and returns a result the tool-check page renders. Has no Electron
+  versions (all four version commands at once, so the check takes at most 5
+  seconds after the shell read), and returns a result the tool-check page
+  renders. The page has no retry button: the person fixes the tool and opens
+  bunki again, as the PRD describes. Has no Electron
   dependency, so it's unit-tested under plain Node with a stand-in shell and
   stand-in tools.
 - **`desktop/src/main/core.ts`**: starts bunki-core from
@@ -358,16 +362,23 @@ launcher
   output, and stops it on quit.
 - **`desktop/src/main/window.ts`**: the `BrowserWindow` with
   `sandbox: true`, `contextIsolation: true`, `nodeIntegration: false` and no
-  preload script. `will-navigate` and `will-redirect` cancel any navigation
-  away from bunki-core's origin; `setWindowOpenHandler` denies every new
-  window and hands `http:` and `https:` addresses to `shell.openExternal`.
+  `webviewTag: false` and no preload script. `will-navigate`,
+  `will-frame-navigate` and `will-redirect` cancel any navigation page content
+  starts away from bunki-core's origin (the main process's own `loadFile` of a
+  bundled page doesn't pass through them); `setWindowOpenHandler` denies every
+  new window and hands `http:` and `https:` addresses to `shell.openExternal`;
+  the session's permission request and check handlers deny everything.
 - **`desktop/src/pages/`**: two static HTML pages packaged with the app, one
   listing failing tools and one for a stopped or unreachable bunki-core. The
-  main process loads them with a query string carrying the data; they hold no
-  script beyond rendering it. These are the only pages besides bunki-core's
+  main process loads them with a query string carrying the data; their only
+  script renders it as text, and a content security policy allows nothing but
+  their own packaged script and style. These are the only pages besides bunki-core's
   that the window shows.
 - **bunki-core**: unchanged except for `--exit-with-stdin` in
-  `core/cmd/bunki-core/main.go`.
+  `core/cmd/bunki-core/main.go`, which also makes the server's request
+  contexts children of the run context (`http.Server.BaseContext`), so a
+  `niwa sessions --json` in flight is cancelled, with its process group, the
+  moment standard input closes.
 - **`docs/install/macos.md`** and **`docs/install/ubuntu.md`**: the install
   steps, linked from the README.
 - **CI `desktop` job** in `.github/workflows/ci.yml`.
@@ -421,9 +432,11 @@ The options exist for tests; the app calls it with none.
    bunki-core passes niwa only its existing cut-down environment, so the extra
    variables stay with bunki-core for a later feature.
 4. The page fetches `/api/...` from bunki-core as in a browser.
-5. Quit closes bunki-core's standard input; bunki-core shuts down, which kills
-   any running niwa's process group; the app kills bunki-core if it's still
-   there after 3 seconds and exits.
+5. Quit closes bunki-core's standard input. bunki-core cancels every request
+   context, which kills any running niwa's process group within niwarun's
+   1-second wait, then shuts the server down. If bunki-core is somehow still
+   there after 3 seconds, the app kills it and exits; by then its niwa is
+   already gone, so the kill can't leave one behind.
 
 No state is written besides Chromium's own files and the app log under the
 folders named in the next section.
@@ -473,22 +486,35 @@ and anything `~/.bashrc` adds is missing. `findToolkit()` in
    shell's, with PATH replaced by step 2's. It carries SSH_AUTH_SOCK, HOME,
    XDG_CONFIG_HOME, GH_CONFIG_DIR, GH_TOKEN, GITHUB_TOKEN and the GIT_
    variables when the shell sets them, so a later feature starting a task
-   passes `Toolkit.env` to it unchanged.
+   passes `Toolkit.env` to it unchanged. `LD_PRELOAD`, `LD_LIBRARY_PATH`,
+   `DYLD_*`, `NODE_OPTIONS` and `ELECTRON_RUN_AS_NODE` are removed, and empty
+   or relative PATH entries are dropped. The shell's output is read between
+   markers carrying a per-read random value, and more than 1 MiB of it counts
+   as a failed read.
 5. Minimum versions are niwa 0.49.0, koto 0.48.0, shirabe 0.66.0 and Claude
    Code 2.1.183, read with `niwa --version`, `koto version --json`,
-   `shirabe --version` and `claude --version`, 5 seconds each.
+   `shirabe --version` and `claude --version`, all four at once, 5 seconds
+   each. This list and step 2's directories are the source the code follows;
+   Decision 2 explains why they were chosen.
 
 **The local address.** bunki-core listens on 127.0.0.1 port 7471 on every
 start, and with `--exit-with-stdin` it never outlives the app, so the port is
 free again by the next start. A later feature can hand a task
-`http://127.0.0.1:7471/` and expect it to reach bunki after a restart.
+`http://127.0.0.1:7471/` and expect it to reach bunki after a restart. The
+port is predictable, which is safe only while bunki-core serves nothing that
+changes state. Any endpoint a later feature adds that starts a task, answers a
+permission card or changes anything else must require a secret a local process
+can't guess, for example one the app generates once and keeps in app data
+readable only by the person, so the address stays stable across restarts
+while the secret guards it.
 
 ## Implementation Approach
 
 ### Phase 1: bunki-core ends with its standard input
 
 Add `--exit-with-stdin` to `core/cmd/bunki-core/main.go`: a goroutine reads
-`os.Stdin` to end of file and cancels the run context. Unit test with a pipe;
+`os.Stdin` to end of file and cancels the run context, and the server's
+`BaseContext` returns that context so in-flight niwa runs end with it. Unit test with a pipe;
 end-to-end test that closing stdin ends the process and a fake niwa it was
 running. The read-only checks, their self-tests and the sentinel run
 unchanged. This goes first because the app depends on it and it's the only
@@ -511,8 +537,13 @@ that run on Linux under `xvfb-run` against `fakeniwa`: window shows the task
 list, navigation stays put, closing leaves no bunki process, SIGKILL of the
 main process takes bunki-core and its niwa with it within 5 seconds, a second
 launch starts no second bunki-core, the busy-port and stopped-core messages,
-and a 500-item conversation whose last item scrolls into view. Run the
-existing ui test suite's page tests unchanged.
+a 500-item conversation whose last item scrolls into view, no `--no-sandbox`
+switch on the app or its renderer processes, and every permission request
+denied. Add a first `desktop` CI job on `ubuntu-latest` that downloads the
+`ui-dist` artifact into `ui/dist` (as the `core` job does), builds bunki-core
+with `-tags embedui`, installs with `npm ci --ignore-scripts`, fetches the
+Electron runtime in its own checked step, and runs these tests, so they gate
+pull requests from this phase on. The existing ui tests run unchanged.
 
 Deliverables:
 
@@ -535,7 +566,8 @@ Deliverables:
 
 ### Phase 4: packages and the CI job
 
-Add `electron-builder.yml`: app id, product name `bunki`, mac target `dmg` for
+Add `electron-builder.yml`: app id, product name `bunki`, the runtime fuses
+from the security section, mac target `dmg` for
 `arm64` and `x64` with identity `-`, `minimumSystemVersion` 15.0, linux target
 `deb` for `x64` with category Development, `extraResources` taking
 `build/core/<os>-<arch>/bunki-core` to `bunki-core`, and artifact names
@@ -546,8 +578,14 @@ app and bunki-core matching the image's architecture; `go version -m` on each
 packaged bunki-core showing `-tags=embedui` and `vcs.revision` equal to the
 build's commit; `dpkg-deb -c` listing an AppArmor profile for bunki and
 `chrome-sandbox`; `npm ci --ignore-scripts` from the lockfile and a check that
-every version in `desktop/package.json` is exact. Each file uploads on its own
-with 14-day retention.
+every version in `desktop/package.json` is exact. The Ubuntu leg then installs
+the built deb with `apt` on the `ubuntu-24.04` runner and runs the Electron
+tests against the installed app, so the sandbox check covers the packaged
+profile and helper; a person still confirms it on a desktop install, where the
+namespace restriction is certain to be on. Each file uploads on its own with
+14-day retention, and its SHA-256 goes to the job summary. Packaging and upload
+run for pushes to main and for pull requests from branches in this repository;
+a fork's pull request runs the tests only.
 
 Deliverables:
 
@@ -570,65 +608,106 @@ Deliverables:
 
 **Unsigned packages from CI.** The packages carry an ad-hoc signature, which
 proves nothing about who built them, and the person approves them by hand. A
-reviewer can only trust a package as far as they trust the pull request's CI
-run that built it. The install documents send people to the build page of the
-repository's own workflow runs and nowhere else, and say that a file from
-anywhere else shouldn't be approved. Downloads need a signed-in GitHub account
-with read access, so the files aren't linkable by strangers. Signing and
-notarization are deliberately out of scope; until they exist, this is the trust
-model, and the documents say so.
+reviewer can trust a package only as far as they trust the pull request whose
+CI run built it. bunki is a public repository, so any signed-in GitHub account
+can download a build's files; the sign-in requirement limits anonymous
+scraping, not who can fetch them. Three rules follow. Packages are built and
+uploaded only for pushes to main and for pull requests whose branch is in this
+repository; a pull request from a fork runs the tests but uploads no package,
+so the build page never offers an installable file made from an outside
+contributor's code. Each leg writes the SHA-256 of every file it uploads to
+the job summary, so a person can check that the file they approved is the one
+CI built. The install documents send people only to this repository's own
+workflow runs and say that a file from anywhere else shouldn't be approved.
+Signing, notarization and build provenance attestations are deliberately out
+of scope; until they exist, this is the trust model, and the documents say so.
 
-**Supply chain.** The app adds Electron, electron-builder and their
-dependencies. `desktop/package.json` pins exact versions, `package-lock.json`
-pins the tree with integrity hashes, and CI installs with
-`npm ci --ignore-scripts`, so no dependency runs code at install time. The new
-CI steps pin third-party actions by commit hash, as the existing jobs do, and
-run with the workflow's read-only token. electron-builder downloads the
-Electron runtime during packaging; it verifies the download against the
-checksum file Electron publishes for that version.
+**Supply chain.** The app adds Electron, electron-builder, esbuild and
+Playwright and their dependencies. `desktop/package.json` pins exact versions,
+`package-lock.json` pins the tree with integrity hashes, and CI installs with
+`npm ci --ignore-scripts`, so no dependency runs code at install time. The
+Electron runtime is fetched in one explicit step, for the tests and for
+packaging, and checked against the SHA-256 list Electron publishes with that
+release. That list comes from the same GitHub release as the runtime, so it
+catches a corrupted download, not a compromised Electron release; the pinned
+version is the control for that. New CI steps pin third-party actions by commit
+hash, as the existing jobs do, and run with the workflow's read-only token.
 
 **Running the person's shell.** The shell read runs the person's own startup
 files, which is what their terminal does every time they open it, so it runs
-nothing the person doesn't already run. It runs with no terminal and standard
-input from `/dev/null`, so a startup file can't wait on a prompt, and the whole
-process group is killed at 5 seconds. Its output is parsed only between the
-markers, as `NAME=value` pairs; nothing in it is executed or passed to a shell.
-Tool paths are resolved by file lookup and run with `execFile`, never through a
-shell string.
+nothing the person doesn't already run, though a startup file that starts a
+background program will now do so on every bunki launch too. It runs with no
+terminal and standard input from `/dev/null`, so a startup file can't wait on a
+prompt, and the whole process group is killed at 5 seconds. The markers around
+the environment carry a random value generated for each read, so a startup file
+can't forge them, and output past 1 MiB is discarded and counts as a failed
+read. Only `NAME=value` pairs between the markers are kept; nothing in the
+output is executed or passed to a shell. Empty and relative PATH entries are
+dropped. Tool paths are resolved by file lookup and run with `execFile`, never
+through a shell string.
 
 **Credentials in the environment.** The environment the app keeps can hold
-GH_TOKEN, GITHUB_TOKEN and SSH_AUTH_SOCK. It goes to bunki-core and nowhere
-else: it isn't logged, isn't written to disk, and bunki-core still passes niwa
-only PATH, HOME, LANG, the LC_ variables and the XDG directory variables, an
-allowlist with a test that this design doesn't change. The renderer never sees
-the environment, because it has no Node access and no preload script.
+GH_TOKEN, GITHUB_TOKEN and SSH_AUTH_SOCK, and it reaches bunki-core in this
+feature even though nothing here uses them, because the PRD requires the
+environment to be in place for the task-starting feature. Before it's handed
+on, loader and runtime-injection variables are removed: `LD_PRELOAD`,
+`LD_LIBRARY_PATH`, `DYLD_*`, `NODE_OPTIONS` and `ELECTRON_RUN_AS_NODE`. It goes
+to bunki-core and nowhere else: it isn't logged or written to disk, and
+bunki-core still passes niwa only PATH, HOME, LANG, the LC_ variables and the
+XDG directory variables, an allowlist with a test that this design doesn't
+change. The renderer never sees it, because it has no Node access and no
+preload script.
 
-**The window.** The renderer runs with Chromium's sandbox on, context isolation
-on and Node off. The window can't leave
-`http://127.0.0.1:7471/` or open a second window; outside links go to the
-default browser only when they're `http:` or `https:`, so a `file:` or custom
-scheme link in a conversation does nothing. The two app pages take their data
-from a query string and render it as text, never as HTML. On Ubuntu the
-sandbox depends on the AppArmor profile the deb installs, and CI fails a deb
-without it.
+**The window and the Electron runtime.** The renderer runs with Chromium's
+sandbox on, context isolation on, Node off and the `webview` tag off. The app
+denies every permission request (camera, notifications, clipboard reads and the
+rest) with session permission handlers. Navigation started by page content, in
+the main frame or a sub-frame, is cancelled unless it stays on
+`http://127.0.0.1:7471/`; the two bundled pages are loaded only by the main
+process, which page content can't do. No second window opens; outside links go
+to the default browser only when they're `http:` or `https:`, so a `file:` or
+custom-scheme link in a conversation does nothing. The two bundled pages carry
+a content security policy that allows only their own packaged script and
+style, and render the data they're given as text, never as HTML. The packaged
+runtime's fuses are set at build time: running as plain Node, the Node
+inspector arguments and `NODE_OPTIONS` are off, and the app loads only from its
+own archive with its integrity checked, so the installed `bunki` binary can't
+be turned into a general-purpose Node interpreter.
+
+**Ubuntu's sandbox pieces.** The deb installs two things that touch system
+security, both from electron-builder's template. An AppArmor profile for
+`/opt/bunki/bunki` is the unconfined kind Ubuntu itself ships for browsers: it
+confines nothing and exists to let the app create user namespaces under 24.04's
+restriction, which Chromium's sandbox needs. The `chrome-sandbox` helper is
+installed setuid root, as in every Electron deb; it's Chromium's own fallback
+sandbox, used only when namespaces aren't available. CI fails a deb without the
+profile, and the install documents name both.
 
 **Local exposure.** bunki-core keeps its loopback-only listener and its Host
-and Origin checks, so any local process can read the page as it can today, and
-no more. A fixed port lets another local program take 7471 first; bunki then
-shows the busy-port message and starts nothing, and never connects the window
-to a server it didn't start, because it only loads the address its own
-bunki-core printed.
+and Origin checks, and it serves no write endpoint. What changes is that it now
+runs for a whole session at a known port and holds the person's tokens in its
+environment. Any local process, including another user's on a shared machine,
+can read the page, as with today's bunki-core; the install documents repeat
+bunki-core's warning about shared machines. If another program takes port 7471
+first, bunki shows the busy-port message and starts nothing, and the window
+never loads an address its own bunki-core didn't print.
 
 **Files.** The app writes only under the per-user folders in the shared
-decisions section, with the person's own permissions. It installs nothing
-setuid besides Chromium's `chrome-sandbox` helper, which the deb sets as
-electron-builder's template does and which only applies where user namespaces
-are unavailable.
+decisions section, with the person's own permissions.
+
+**Escalated to later features.**
+
+- A fixed, predictable port is safe only while bunki-core is read-only. Before
+  any endpoint that starts a task, answers a permission card or otherwise
+  changes state exists, it must require a secret that a local process can't
+  guess. The shared decisions section records this as a condition on the port.
+- Build provenance attestations, alongside signing, are the next step for
+  package trust. Until then the same-repository rule and the published
+  checksums are the control.
 
 **Residual risk.** A person who approves a package from an untrusted source
 runs untrusted code; that's inherent to unsigned distribution and is named in
-the install documents. Nothing here needs escalation before implementation.
-
+the install documents.
 
 ## Consequences
 
