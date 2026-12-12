@@ -78,8 +78,12 @@ func main() {
 // overrides replace the generated schema of a field, keyed by
 // "<Go type name>.<json name>", where the Go type alone doesn't say enough.
 var overrides = map[string]map[string]any{
-	"TaskList.schema": {"const": pagedata.TaskListSchema, "type": "string"},
-	"TaskList.mode":   {"enum": []string{string(tasks.ModeListing), string(tasks.ModeRecords)}, "type": "string"},
+	"TaskList.schema":   {"const": pagedata.TaskListSchema, "type": "string"},
+	"TaskList.mode":     {"enum": []string{string(tasks.ModeListing), string(tasks.ModeRecords)}, "type": "string"},
+	"TaskEntry.mark":    {"enum": pagedata.Marks, "type": "string"},
+	"Held.state":        {"enum": pagedata.HeldStates, "type": "string"},
+	"Held.created":      {"format": "date-time", "type": "string"},
+	"Held.last_attempt": {"format": "date-time", "type": "string"},
 
 	"Conversation.schema": {"const": pagedata.ConversationSchema, "type": "string"},
 	"Conversation.status": {"enum": conversationStatuses, "type": "string"},

@@ -106,8 +106,10 @@ jobs:
           if-no-files-found: error
 
   # bunki-core: static checks, the read-only guards with their self-tests,
-  # unit tests, then the built binary run end to end against a fake niwa and
-  # under the sentinel, which also has to catch a build that writes.
+  # unit tests, the promptness test, then the built binary run end to end
+  # against a fake niwa and under the sentinel, which also has to catch a
+  # build that writes. Everything runs on Linux and macOS except the steps
+  # marked Linux-only, each of which says why.
   core:
     needs: ui
     strategy:
@@ -129,6 +131,7 @@ jobs:
           name: ui-dist
           path: ui/dist
 
+      # Formatting doesn't depend on the OS; one run is enough.
       - name: gofmt
         if: runner.os == 'Linux'
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
@@ -136,12 +139,15 @@ jobs:
       - name: go vet
         run: go vet ./...
 
+      # The lint rules read the source, which is the same on both OSes, so
+      # the lint and its planted-violation fixture run once, on Linux.
       - name: golangci-lint
         if: runner.os == 'Linux'
         run: |
           go install "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2"
           golangci-lint run ./...
 
+      # Linux-only with the lint above: it runs that lint.
       - name: Lint guard catches every planted violation
         if: runner.os == 'Linux'
         run: go run ./core/tools/lintfixture golangci-lint
@@ -155,6 +161,8 @@ jobs:
       - name: Module allowlist self-test
         run: go run ./core/tools/readonlycheck -self-test-deps
 
+      # The advisories are checked against the module graph, which is the
+      # same on both OSes; one run is enough.
       - name: govulncheck
         if: runner.os == 'Linux'
         run: go run "golang.org/x/vuln/cmd/govulncheck@v1.1.4" ./...
@@ -171,9 +179,18 @@ jobs:
       - name: Conversation fixtures and speed
         run: go test -run 'TestConversationFixtures|TestConversationSpeed' -v ./core/cmd/bunki-core
 
+      - name: Promptness with 20 tasks
+        run: go test -run TestPromptness -v ./core/cmd/bunki-core
+
+      - name: Strace check self-test
+        run: go test -run TestStraceAllowList -v ./core/cmd/bunki-core
+
       - name: Build
         run: CGO_ENABLED=0 go build -tags embedui -o "$RUNNER_TEMP/bunki-core" ./core/cmd/bunki-core
 
+      # strace is Linux-only; macOS has no equivalent on the runner without
+      # disabling System Integrity Protection, so there the end-to-end test
+      # runs without recording the programs the core starts.
       - name: Install strace
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y strace

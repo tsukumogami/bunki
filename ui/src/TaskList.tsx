@@ -1,4 +1,35 @@
-import type { TaskList as TaskListDoc } from "./types";
+import { useState } from "react";
+import { withdrawHeld, type Fetch } from "./api";
+import { WITHDRAW_FAILED } from "./MessageBox";
+import type { HeldTask, Mark, TaskList as TaskListDoc } from "./types";
+
+// HELD_UNREADABLE is shown when bunki found held-message files it couldn't
+// read; it leaves them as they are.
+export const HELD_UNREADABLE = "bunki couldn't read its held messages.";
+
+// LOST is shown once while the last task-list read got no answer from the
+// core. Every mark then reads Unknown, and the page starts and sends nothing
+// until a read answers again.
+export const LOST = "Lost connection to bunki.";
+
+// NOT_RESPONDING is shown when only the selected conversation's read got no
+// answer.
+export const NOT_RESPONDING = "bunki isn't responding.";
+
+// markLabels are the words each mark shows as.
+export const markLabels: Record<Mark, string> = {
+  working: "Working",
+  your_turn: "Your turn",
+  not_running: "Not running",
+  unknown: "Unknown",
+};
+
+// MarkLabel shows a task's mark as text. Only Your turn gets a cue of its
+// own, so the tasks waiting on the person stand out; nothing else is raised.
+export function MarkLabel({ mark }: { mark: Mark | undefined }) {
+  const m: Mark = mark !== undefined && mark in markLabels ? mark : "unknown";
+  return <span className={m === "your_turn" ? "mark mark-your-turn" : "mark"}>{markLabels[m]}</span>;
+}
 
 // TaskListHeader is where later work puts controls above the list. It
 // renders nothing yet.
@@ -9,22 +40,38 @@ export function TaskListHeader() {
 interface Props {
   list: TaskListDoc | null;
   selected: string | null;
+  // failed says the last conversation read got no answer.
   failed: boolean;
+  // lost says the last task-list read got no answer.
+  lost?: boolean;
   onSelect: (id: string) => void;
+  // fetchFn withdraws the held messages of tasks no longer listed.
+  fetchFn?: Fetch | undefined;
+  // onRefused is called when the core refuses the page's credential.
+  onRefused?: (() => void) | undefined;
+  // onChanged is called once a held message is removed, so the list is
+  // read again.
+  onChanged?: (() => void) | undefined;
 }
 
-export function TaskList({ list, selected, failed, onSelect }: Props) {
+export function TaskList({ list, selected, failed, lost = false, onSelect, fetchFn, onRefused, onChanged }: Props) {
   return (
     <nav className="task-list" aria-label="Tasks">
       <TaskListHeader />
-      {failed && <p className="notice">bunki isn't responding.</p>}
-      {list === null && !failed && <p className="notice">Loading tasks...</p>}
+      {lost && (
+        <p className="notice lost" role="alert">
+          {LOST}
+        </p>
+      )}
+      {failed && !lost && <p className="notice">{NOT_RESPONDING}</p>}
+      {list === null && !failed && !lost && <p className="notice">Loading tasks...</p>}
       {list?.mode === "records" && <p className="notice">Reading niwa's session records directly.</p>}
       {list?.problems.map((p, i) => (
         <p className="problem" key={`${p.subject}-${i}`}>
           {p.subject}: {p.error}
         </p>
       ))}
+      {list?.held_unreadable === true && <p className="problem">{HELD_UNREADABLE}</p>}
       {list !== null && list.tasks.length === 0 && list.problems.length === 0 && (
         <p className="notice">No tasks yet.</p>
       )}
@@ -37,11 +84,109 @@ export function TaskList({ list, selected, failed, onSelect }: Props) {
               aria-current={t.id === selected ? "true" : undefined}
               onClick={() => onSelect(t.id)}
             >
-              {t.name}
+              <span className="task-name">{t.name}</span> <MarkLabel mark={lost ? "unknown" : t.mark} />
             </button>
           </li>
         ))}
       </ul>
+      {list?.held_elsewhere !== undefined && list.held_elsewhere.length > 0 && (
+        <section className="held-elsewhere" aria-label="Messages for tasks no longer listed">
+          <h2>Messages for tasks no longer listed</h2>
+          <ul>
+            {list.held_elsewhere.map((h) => (
+              <HeldElsewhere key={h.id} item={h} fetchFn={fetchFn} onRefused={onRefused} onChanged={onChanged} />
+            ))}
+          </ul>
+        </section>
+      )}
     </nav>
+  );
+}
+
+// HeldElsewhere shows the held message of a task no longer listed in the
+// state it's in: waiting or being sent, delivered with the calls niwa
+// declined, or returned with bunki's sentence, niwa's detail and the text.
+// A waiting or returned message can be withdrawn and a delivered one's
+// notice cleared, as for a listed task; a message being sent can't. Text
+// and detail are text children, which React escapes.
+export function HeldElsewhere({
+  item,
+  fetchFn,
+  onRefused,
+  onChanged,
+}: {
+  item: HeldTask;
+  fetchFn?: Fetch | undefined;
+  onRefused?: (() => void) | undefined;
+  onChanged?: (() => void) | undefined;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const h = item.held;
+
+  const remove = async () => {
+    if (fetchFn === undefined) {
+      return;
+    }
+    setBusy(true);
+    setFailed(false);
+    const r = await withdrawHeld(fetchFn, item.id);
+    setBusy(false);
+    if (r.ok || r.reason === "gone") {
+      onChanged?.();
+    } else if (r.reason === "credential") {
+      onRefused?.();
+    } else {
+      setFailed(true);
+    }
+  };
+
+  const control = (label: string) =>
+    fetchFn !== undefined && (
+      <button type="button" disabled={busy} onClick={() => void remove()}>
+        {label}
+      </button>
+    );
+
+  return (
+    <li className="held-task">
+      <span className="task-name">{item.name}</span>
+      {(h.state === "waiting" || h.state === "sending") && (
+        <div className="held">
+          <p className="label">{h.state === "sending" ? "Sending now" : "Waiting to be sent when the turn ends"}</p>
+          <p className="text">{h.text}</p>
+          {h.state === "waiting" && control("Withdraw")}
+        </div>
+      )}
+      {h.state === "delivered" && (
+        <div className="notice sent">
+          <p>Sent: {h.text}</p>
+          {h.declined.length > 0 && (
+            <ul className="declined">
+              {h.declined.map((d, i) => (
+                <li key={i}>
+                  niwa declined a call to {d.tool}
+                  {d.label !== "" && <> ({d.label})</>}
+                </li>
+              ))}
+            </ul>
+          )}
+          {control("Clear")}
+        </div>
+      )}
+      {h.state === "returned" && (
+        <div className="notice refused">
+          <p>{h.sentence ?? ""}</p>
+          {h.detail !== undefined && h.detail !== "" && <p className="detail">{h.detail}</p>}
+          <p className="text">{h.text}</p>
+          {control("Withdraw")}
+        </div>
+      )}
+      {failed && (
+        <p className="notice" role="alert">
+          {WITHDRAW_FAILED}
+        </p>
+      )}
+    </li>
   );
 }

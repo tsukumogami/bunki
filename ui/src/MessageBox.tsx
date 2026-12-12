@@ -1,0 +1,300 @@
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { sendMessage, withdrawHeld, type Declined, type Fetch, type SendMode, type SendResult } from "./api";
+import type { Held, Mark } from "./types";
+
+// Notice is what the box shows about the last send.
+export type Notice =
+  | { kind: "sent"; text: string; declined: Declined[] }
+  | { kind: "held"; busy: boolean }
+  | { kind: "refused"; sentence: string; detail: string }
+  | { kind: "unreadable"; sentence: string }
+  | { kind: "not-sent" }
+  | { kind: "withdraw-failed" };
+
+// The sentences about holding a message.
+export const HELD_BUSY = "The task is still working, so bunki is holding this message and sends it when the turn ends.";
+export const HELD_CHOSEN = "bunki sends this message when the task's turn ends.";
+export const WITHDRAW_FAILED = "bunki couldn't withdraw the held message.";
+
+// canSend says whether Send is enabled: not while a send is running, not
+// for a box that's empty or holds only whitespace, not while the connection
+// to bunki is lost, and not for a task that can't take messages.
+export function canSend(text: string, sending: boolean, lost = false, blocked = false): boolean {
+  return !sending && !lost && !blocked && text.trim() !== "";
+}
+
+// sendMode is how the box sends: while the task is marked Working the
+// person chooses between holding the message for the turn's end and
+// interrupting; otherwise it goes now.
+export function sendMode(mark: Mark | undefined, choice: "hold" | "interrupt"): SendMode {
+  return mark === "working" ? choice : "now";
+}
+
+// afterSend is the box's text and notice once a send of text in mode has
+// answered. A delivery or a held message clears the box; every other answer
+// keeps the text, so nothing typed is lost. A refused credential returns
+// null: the page then asks for the link instead.
+export function afterSend(text: string, r: SendResult, mode: SendMode = "now"): { text: string; notice: Notice } | null {
+  switch (r.result) {
+    case "delivered":
+      return { text: "", notice: { kind: "sent", text, declined: r.declined } };
+    case "held":
+      return { text: "", notice: { kind: "held", busy: mode !== "hold" } };
+    case "refused":
+      return { text, notice: { kind: "refused", sentence: r.sentence, detail: r.detail } };
+    case "unreadable":
+      return { text, notice: { kind: "unreadable", sentence: r.sentence } };
+    case "not-sent":
+      return { text, notice: { kind: "not-sent" } };
+    case "credential":
+      return null;
+  }
+}
+
+// withText puts text taken back from a held message into the box, after
+// what the box already holds.
+export function withText(current: string, text: string): string {
+  if (text === "") {
+    return current;
+  }
+  return current.trim() === "" ? text : `${current}\n\n${text}`;
+}
+
+// heldKey names one state of one held message, so the box handles a
+// delivered or returned message once.
+function heldKey(taskId: string, h: Held): string {
+  return `${taskId} ${h.state} ${h.created} ${h.last_attempt ?? ""}`;
+}
+
+interface Props {
+  taskId: string;
+  fetchFn: Fetch;
+  onRefused?: (() => void) | undefined;
+  // mark is the task's mark from the latest list.
+  mark?: Mark | undefined;
+  // held is the task's held message from the latest list.
+  held?: Held | undefined;
+  // onChanged is called once a message is held or a held one removed, so
+  // the list is read again.
+  onChanged?: (() => void) | undefined;
+  // lost says the last task-list read got no answer; nothing is sent then.
+  lost?: boolean | undefined;
+  // blocked is the sentence for why the task can't take messages any more,
+  // or null when it can. The box stays, read-only, with the sentence in
+  // place of Send; the held strip's Withdraw still works.
+  blocked?: string | null | undefined;
+}
+
+// MessageBox sends a message to the selected task, or holds it for the
+// turn's end, and shows the task's held message above the box.
+export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, lost = false, blocked = null }: Props) {
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  const [withdrawing, setWithdrawing] = useState(false);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [choice, setChoice] = useState<"hold" | "interrupt">("hold");
+  const handled = useRef(new Set<string>());
+
+  // A delivered message is shown once and its notice cleared; a returned
+  // one comes back to the box with its sentence, and is taken back.
+  useEffect(() => {
+    if (held === undefined || (held.state !== "delivered" && held.state !== "returned")) {
+      return;
+    }
+    const key = heldKey(taskId, held);
+    if (handled.current.has(key)) {
+      return;
+    }
+    handled.current.add(key);
+    void (async () => {
+      const r = await withdrawHeld(fetchFn, taskId);
+      if (!r.ok && r.reason === "credential") {
+        onRefused?.();
+        return;
+      }
+      if (held.state === "delivered") {
+        setNotice({ kind: "sent", text: held.text, declined: held.declined });
+      } else if (r.ok) {
+        setText((current) => withText(current, r.text));
+        setNotice({ kind: "refused", sentence: held.sentence ?? "", detail: held.detail ?? "" });
+      }
+      onChanged?.();
+    })();
+  }, [taskId, held, fetchFn, onRefused, onChanged]);
+
+  const mode = sendMode(mark, choice);
+  const isBlocked = blocked !== null;
+
+  const send = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!canSend(text, sending, lost, isBlocked)) {
+      return;
+    }
+    const sent = text;
+    setSending(true);
+    setNotice(null);
+    const r = await sendMessage(fetchFn, taskId, sent, mode);
+    setSending(false);
+    const next = afterSend(sent, r, mode);
+    if (next === null) {
+      onRefused?.();
+      return;
+    }
+    // A delivery clears only what was sent; text typed while it ran stays.
+    setText((current) => (current === sent ? next.text : current));
+    setNotice(next.notice);
+    if (r.result === "held") {
+      onChanged?.();
+    }
+  };
+
+  const withdraw = async () => {
+    setWithdrawing(true);
+    const r = await withdrawHeld(fetchFn, taskId);
+    setWithdrawing(false);
+    if (r.ok) {
+      setText((current) => withText(current, r.text));
+      setNotice(null);
+      onChanged?.();
+    } else if (r.reason === "credential") {
+      onRefused?.();
+    } else if (r.reason !== "gone") {
+      setNotice({ kind: "withdraw-failed" });
+    }
+  };
+
+  return (
+    <>
+      {held !== undefined && <HeldView held={held} withdrawing={withdrawing} onWithdraw={() => void withdraw()} />}
+      <form className="message-box" onSubmit={(e) => void send(e)}>
+        <label className="label" htmlFor="message-text">
+          Message
+        </label>
+        <textarea
+          id="message-text"
+          value={text}
+          readOnly={isBlocked}
+          aria-disabled={isBlocked ? "true" : undefined}
+          onChange={(e) => setText(e.target.value)}
+          rows={3}
+        />
+        {mark === "working" && !isBlocked && (
+          <fieldset className="send-mode" disabled={lost}>
+            <legend>The task is working</legend>
+            <label>
+              <input
+                type="radio"
+                name="send-mode"
+                value="hold"
+                checked={choice === "hold"}
+                onChange={() => setChoice("hold")}
+              />{" "}
+              Send when the turn ends
+            </label>
+            <label>
+              <input
+                type="radio"
+                name="send-mode"
+                value="interrupt"
+                checked={choice === "interrupt"}
+                onChange={() => setChoice("interrupt")}
+              />{" "}
+              Interrupt and send
+            </label>
+          </fieldset>
+        )}
+        {isBlocked ? (
+          <p className="notice refused cannot-message" role="alert">
+            {blocked}
+          </p>
+        ) : (
+          <button type="submit" disabled={!canSend(text, sending, lost)}>
+            {sending ? "Sending..." : "Send"}
+          </button>
+        )}
+        {notice !== null && <NoticeView notice={notice} />}
+      </form>
+    </>
+  );
+}
+
+// HeldView shows a held message waiting or being sent, under the
+// conversation's last item. Its text is a text child, which React escapes.
+export function HeldView({
+  held,
+  withdrawing,
+  onWithdraw,
+}: {
+  held: Held;
+  withdrawing: boolean;
+  onWithdraw: () => void;
+}) {
+  if (held.state !== "waiting" && held.state !== "sending") {
+    return null;
+  }
+  return (
+    <div className="held" role="status">
+      <p className="label">{held.state === "sending" ? "Sending now" : "Waiting to be sent when the turn ends"}</p>
+      <p className="text">{held.text}</p>
+      {held.state === "waiting" && (
+        <button type="button" disabled={withdrawing} onClick={onWithdraw}>
+          Withdraw
+        </button>
+      )}
+    </div>
+  );
+}
+
+// NoticeView shows a notice. niwa's detail and the sent text are text
+// children, which React escapes.
+export function NoticeView({ notice }: { notice: Notice }) {
+  switch (notice.kind) {
+    case "sent":
+      return (
+        <div className="notice sent" role="status">
+          <p>Sent: {notice.text}</p>
+          {notice.declined.length > 0 && (
+            <ul className="declined">
+              {notice.declined.map((d, i) => (
+                <li key={i}>
+                  niwa declined a call to {d.tool}
+                  {d.label !== "" && <> ({d.label})</>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      );
+    case "held":
+      return (
+        <p className="notice held-notice" role="status">
+          {notice.busy ? HELD_BUSY : HELD_CHOSEN}
+        </p>
+      );
+    case "refused":
+      return (
+        <div className="notice refused" role="alert">
+          <p>{notice.sentence}</p>
+          {notice.detail !== "" && <p className="detail">{notice.detail}</p>}
+        </div>
+      );
+    case "unreadable":
+      return (
+        <p className="notice unreadable" role="alert">
+          {notice.sentence}
+        </p>
+      );
+    case "not-sent":
+      return (
+        <p className="notice" role="alert">
+          bunki didn't send this message.
+        </p>
+      );
+    case "withdraw-failed":
+      return (
+        <p className="notice" role="alert">
+          {WITHDRAW_FAILED}
+        </p>
+      );
+  }
+}

@@ -1,0 +1,236 @@
+// A lost connection and a task that can't take messages, on the whole page
+// rendered into the fake DOM (see dom.ts) against a fake core, with
+// node:test's mocked setInterval standing in for the 5-second refresh.
+import { strict as assert } from "node:assert";
+import { test, type TestContext } from "node:test";
+import { act } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { Fetch } from "../src/api";
+import { App, POLL_MS } from "../src/App";
+import { canStart, NewTaskView } from "../src/NewTask";
+import { LOST } from "../src/TaskList";
+import type { Held, TaskEntry } from "../src/types";
+import { elements, FakeElement, FakeEvent, installDom } from "./dom";
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+const dom = installDom();
+// React handles typing through input events only when the document has
+// oninput; this file types into the message box, so it gives it one.
+Reflect.set(dom.document, "oninput", null);
+// Imported only now: react-dom decides at load time whether there's a DOM.
+const { createRoot } = await import("react-dom/client");
+
+function json(doc: unknown): Response {
+  return new Response(JSON.stringify(doc), { status: 200, headers: { "Content-Type": "application/json" } });
+}
+
+// FakeCore answers the page's reads and records every request as
+// "<method> <path>". While failTasks is set, the task list read fails the
+// way a core that has gone away does.
+class FakeCore {
+  tasks: TaskEntry[] = [];
+  failTasks = false;
+  calls: string[] = [];
+
+  readonly fetch: Fetch = async (input, init) => {
+    const method = init?.method ?? "GET";
+    this.calls.push(`${method} ${input}`);
+    if (method === "DELETE") {
+      return json({ text: "held text" });
+    }
+    if (method === "POST") {
+      return json({ result: "delivered", declined: [] });
+    }
+    if (input === "/api/tasks") {
+      if (this.failTasks) {
+        throw new TypeError("fetch failed");
+      }
+      return json({ schema: "bunki.task-list/v1", mode: "listing", problems: [], tasks: this.tasks });
+    }
+    if (input === "/api/workspaces") {
+      // The fake DOM has no <select>, so the new-task form isn't drawn
+      // here; NewTaskView's own test below covers Start.
+      return json({ schema: "bunki.workspaces/v1", state: "none", sentence: "No workspaces.", workspaces: [] });
+    }
+    if (input === "/api/run-as") {
+      return json({ schema: "bunki.run-as/v1", options: [] });
+    }
+    const m = /^\/api\/tasks\/([^/]+)\/conversation$/.exec(input);
+    if (m !== null && m[1] !== undefined) {
+      const id = decodeURIComponent(m[1]);
+      return json({ schema: "bunki.conversation/v1", task: { id, name: id }, status: "ok", items: [] });
+    }
+    return new Response("not found", { status: 404 });
+  };
+
+  // acts are the requests that would start or send something.
+  acts(): string[] {
+    return this.calls.filter((c) => c.startsWith("POST "));
+  }
+}
+
+function task(id: string, name: string, extra: Partial<TaskEntry> = {}): TaskEntry {
+  return { id, name, created: "2026-11-30T10:00:00Z", agent: "claude", workspace_root: "/ws", mark: "your_turn", ...extra };
+}
+
+async function settle(): Promise<void> {
+  await act(async () => {
+    for (let i = 0; i < 20; i++) {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+  });
+}
+
+async function withPage(t: TestContext, core: FakeCore, body: (root: FakeElement) => Promise<void>): Promise<void> {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const container = dom.document.createElement("div");
+  dom.document.body.appendChild(container);
+  const root = createRoot(container as unknown as Element);
+  await act(async () => {
+    root.render(<App fetchFn={core.fetch} />);
+  });
+  await settle();
+  try {
+    await body(container);
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  }
+}
+
+async function tick(t: TestContext, ms: number): Promise<void> {
+  await act(async () => {
+    t.mock.timers.tick(ms);
+  });
+  await settle();
+}
+
+async function dispatch(el: FakeElement, type: string): Promise<void> {
+  await act(async () => {
+    el.dispatchEvent(new FakeEvent(type));
+  });
+  await settle();
+}
+
+function byId(root: FakeElement, id: string): FakeElement {
+  const el = elements(root).find((e) => e.getAttribute("id") === id);
+  assert.ok(el, `#${id} in ${root.textContent}`);
+  return el;
+}
+
+function button(root: FakeElement, text: string): FakeElement | undefined {
+  return elements(root).find((e) => e.localName === "button" && e.textContent === text);
+}
+
+// type puts text in a text box the way a person's typing reaches React.
+async function type(el: FakeElement, text: string): Promise<void> {
+  Reflect.set(el, "value", text);
+  await dispatch(el, "input");
+}
+
+function count(root: FakeElement, text: string): number {
+  return root.textContent.split(text).length - 1;
+}
+
+function marks(root: FakeElement): string[] {
+  return elements(root)
+    .filter((e) => e.hasClass("mark"))
+    .map((e) => e.textContent);
+}
+
+test("a failed poll says the connection is lost once, marks every task Unknown and stops sends until a poll answers", async (t) => {
+  const core = new FakeCore();
+  core.tasks = [task("t-a", "alpha"), task("t-b", "beta", { mark: "working" })];
+  await withPage(t, core, async (root) => {
+    const alpha = elements(root).find((e) => e.localName === "button" && e.textContent.startsWith("alpha"));
+    assert.ok(alpha);
+    await dispatch(alpha, "click");
+    await type(byId(root, "message-text"), "heron");
+    const send = () => button(root, "Send");
+    assert.equal(send()?.hasAttribute("disabled"), false, "Send is enabled with text typed");
+    assert.deepEqual(marks(root), ["Your turn", "Working", "Your turn"]);
+    assert.equal(count(root, LOST), 0);
+
+    core.failTasks = true;
+    await tick(t, POLL_MS);
+    assert.equal(count(root, LOST), 1, root.textContent);
+    assert.deepEqual(marks(root), ["Unknown", "Unknown", "Unknown"], "the list and the header read Unknown");
+    assert.equal(send()?.hasAttribute("disabled"), true, "Send is disabled while the connection is lost");
+
+    // A submit that gets past the disabled button still sends nothing.
+    const forms = elements(root).filter((e) => e.localName === "form");
+    assert.equal(forms.length, 1);
+    for (const f of forms) {
+      await dispatch(f, "submit");
+    }
+    assert.deepEqual(core.acts(), [], "no start or message request leaves the page");
+
+    await tick(t, POLL_MS);
+    assert.equal(count(root, LOST), 1, "still once after another failed poll");
+
+    core.failTasks = false;
+    await tick(t, POLL_MS);
+    assert.equal(count(root, LOST), 0, root.textContent);
+    assert.deepEqual(marks(root), ["Your turn", "Working", "Your turn"]);
+    assert.equal(send()?.hasAttribute("disabled"), false, "Send is enabled again");
+    assert.equal(Reflect.get(byId(root, "message-text"), "value"), "heron", "the typed message is kept");
+
+    const box = byId(root, "message-text");
+    const form = elements(root).find((e) => e.localName === "form" && elements(e).includes(box));
+    assert.ok(form);
+    await dispatch(form, "submit");
+    assert.deepEqual(core.acts(), ["POST /api/tasks/t-a/messages"], "a send goes once the connection is back");
+  });
+});
+
+test("a task that can't take messages shows the sentence in place of Send, and its held message can still be withdrawn", async (t) => {
+  const core = new FakeCore();
+  const held: Held = { state: "waiting", text: "held text", declined: [], created: "2026-11-30T10:00:00Z" };
+  const sentence = "niwa no longer knows this task, so it can't take messages.";
+  core.tasks = [
+    task("t-a", "alpha", { can_message: false, message_reason: "unknown-target", message_sentence: sentence, mark: "working", held }),
+  ];
+  await withPage(t, core, async (root) => {
+    const alpha = elements(root).find((e) => e.localName === "button" && e.textContent.startsWith("alpha"));
+    assert.ok(alpha);
+    await dispatch(alpha, "click");
+    assert.equal(count(root, sentence), 1, root.textContent);
+    assert.equal(button(root, "Send"), undefined, "no Send control");
+    assert.ok(!root.textContent.includes("Interrupt and send"), "no send choice");
+    const box = byId(root, "message-text");
+    assert.ok(box.hasAttribute("readonly"), "the box is read-only");
+
+    const form = elements(root).find((e) => e.localName === "form" && elements(e).includes(box));
+    assert.ok(form);
+    await dispatch(form, "submit");
+    assert.deepEqual(core.acts(), [], "nothing is sent");
+
+    const withdraw = button(root, "Withdraw");
+    assert.ok(withdraw, root.textContent);
+    await dispatch(withdraw, "click");
+    assert.ok(core.calls.includes("DELETE /api/tasks/t-a/held"), core.calls.join(", "));
+  });
+});
+
+test("while the connection is lost Start is disabled and a start is refused before it's asked for", () => {
+  const form = { workspace: "/ws", runAs: "plain", name: "", text: "fix the export" };
+  assert.equal(canStart(form, false), true);
+  assert.equal(canStart(form, false, true), false);
+  const view = (lost: boolean) =>
+    renderToStaticMarkup(
+      <NewTaskView
+        workspaces={{ schema: "bunki.workspaces/v1", state: "ready", workspaces: [{ name: "ws", root: "/ws" }] }}
+        runAs={[{ id: "plain", label: "Plain request" }]}
+        form={form}
+        starting={false}
+        lost={lost}
+        notice={null}
+        onChange={() => {}}
+        onSubmit={() => {}}
+      />,
+    );
+  assert.match(view(false), /<button type="submit">Start<\/button>/);
+  assert.match(view(true), /<button type="submit" disabled="">Start<\/button>/);
+});

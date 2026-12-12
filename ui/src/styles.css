@@ -75,8 +75,22 @@ body {
   border-color: color-mix(in srgb, currentColor 30%, transparent);
 }
 
+.mark {
+  font-size: 0.85em;
+  opacity: 0.75;
+}
+
+.mark-your-turn {
+  opacity: 1;
+  font-weight: bold;
+  padding: 0 0.3rem;
+  border-radius: 3px;
+  background: color-mix(in srgb, currentColor 15%, transparent);
+}
+
 .conversation h2 {
   margin-top: 0;
+  margin-bottom: 0.25rem;
 }
 
 .prompt {
@@ -130,4 +144,85 @@ body {
 .notice,
 .problem {
   opacity: 0.8;
+}
+
+.message-box {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 1.5rem;
+}
+
+.message-box textarea {
+  font: inherit;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.message-box button {
+  justify-self: start;
+}
+
+.message-box .detail {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.held {
+  margin-top: 1rem;
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid currentColor;
+}
+
+.held .text,
+.held-elsewhere .text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.held-elsewhere h2 {
+  font-size: 1rem;
+}
+
+.send-mode {
+  border: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 0.25rem;
+}
+
+.notice.start {
+  padding: 2rem;
+}
+
+.new-task {
+  margin-bottom: 1.5rem;
+}
+
+.new-task h2 {
+  font-size: 1rem;
+  margin: 0 0 0.5rem;
+}
+
+.new-task-form {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.new-task-form select,
+.new-task-form input,
+.new-task-form textarea {
+  font: inherit;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.new-task-form button {
+  justify-self: start;
+  margin-top: 0.25rem;
+}
+
+.new-task .detail {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
