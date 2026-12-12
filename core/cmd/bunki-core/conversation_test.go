@@ -30,24 +30,26 @@ const convTaskID = "dispatch-conversation"
 
 // convEnv is where one case's session lives: the harness home bunki-core is
 // given as CLAUDE_CONFIG_DIR, the workspace and instance niwa reports, the
-// session's agent and its id.
+// instance's name, the session's agent and its id.
 type convEnv struct {
-	home      string
-	workspace string
-	instance  string
-	agent     string
-	sessionID string
+	home         string
+	workspace    string
+	instance     string
+	instanceName string
+	agent        string
+	sessionID    string
 }
 
 func newConvEnv(t *testing.T) convEnv {
 	t.Helper()
 	root := t.TempDir()
 	return convEnv{
-		home:      filepath.Join(root, "claude-home"),
-		workspace: filepath.Join(root, "workspace"),
-		instance:  filepath.Join(root, "workspace", "inst-1"),
-		agent:     "claude",
-		sessionID: fixture.SessionID,
+		home:         filepath.Join(root, "claude-home"),
+		workspace:    filepath.Join(root, "workspace"),
+		instance:     filepath.Join(root, "workspace", "inst-1"),
+		instanceName: "inst-1",
+		agent:        "claude",
+		sessionID:    fixture.SessionID,
 	}
 }
 
@@ -119,6 +121,21 @@ func TestConversationFixtures(t *testing.T) {
 			`burst b0000000-0000-4000-8000-000000000014 1 Bash`,
 			`closing b0000000-0000-4000-8000-000000000017 2026-11-30T11:00:17Z "The build script is tidy."`,
 		})
+	})
+
+	t.Run("a niwa dispatch instance name with '+' lists and reads", func(t *testing.T) {
+		// niwa names a dispatched instance <config>+<slug>-<id>.
+		e := newConvEnv(t)
+		e.instanceName = "workspace+fix_report-8a97da33"
+		e.instance = filepath.Join(e.workspace, e.instanceName)
+		e.writeRecord(t, harnessRecord(t, "record.jsonl"))
+		list := taskList(t, niwaDir(t, fake, sessionListing(t, e), nil, 0), nil)
+		wantProblems(t, list)
+		wantTasks(t, list, []string{convTaskID}, []string{fixture.TaskName})
+		doc := conversation(t, fake, e)
+		if doc.Status != "ok" || len(doc.Items) != 7 {
+			t.Fatalf("status %q with %d items, want ok with 7", doc.Status, len(doc.Items))
+		}
 	})
 
 	t.Run("a missing record is nothing recorded", func(t *testing.T) {
@@ -299,7 +316,7 @@ func sessionListing(t *testing.T, e convEnv) []byte {
 		"session_id":     e.sessionID,
 		"short_id":       e.sessionID[:8],
 		"session_name":   fixture.TaskName,
-		"instance_name":  "inst-1",
+		"instance_name":  e.instanceName,
 		"instance_path":  e.instance,
 		"workspace_root": e.workspace,
 		"agent":          e.agent,

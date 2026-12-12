@@ -135,6 +135,12 @@ var token = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 // digits, spaces and -_.:/, at most 128 characters.
 var displayName = regexp.MustCompile(`^[A-Za-z0-9 _.:/-]{1,128}$`)
 
+// instanceName is the shape of the instance directory names niwa makes: a
+// config name (letters, digits, '.', '_' and '-'), and for a dispatched or
+// named instance a '+' and a slug, as in <config>+<slug>-<id>. At most 128
+// characters.
+var instanceName = regexp.MustCompile(`^[A-Za-z0-9._+-]{1,128}$`)
+
 // Shape turns what a source found into the task list. It lists the roots'
 // problems and the source's, validates every session, and drops the
 // sessions, and the workspace problems, of roots the developer didn't name
@@ -212,7 +218,7 @@ const (
 	ruleInstancePath  = "the instance path isn't absolute"
 	ruleWorkspaceRoot = "the workspace root isn't absolute"
 	ruleSessionName   = "the session name holds characters niwa doesn't allow"
-	ruleInstanceName  = "the instance name holds characters niwa doesn't allow"
+	ruleInstanceName  = "the instance name isn't one niwa makes (letters, digits, '.', '_', '-' and '+', never '.' or '..')"
 	ruleAgent         = "the agent name isn't a plain token"
 )
 
@@ -229,7 +235,7 @@ func validate(s Session) string {
 		return ruleWorkspaceRoot
 	case s.SessionName != "" && !displayName.MatchString(s.SessionName):
 		return ruleSessionName
-	case s.InstanceName != "" && !displayName.MatchString(s.InstanceName):
+	case s.InstanceName != "" && !isInstanceName(s.InstanceName):
 		return ruleInstanceName
 	case s.Agent != "" && !isToken(s.Agent):
 		return ruleAgent
@@ -239,6 +245,12 @@ func validate(s Session) string {
 
 func isToken(s string) bool {
 	return token.MatchString(s) && !strings.Contains(s, "..")
+}
+
+// isInstanceName reports whether s is a name niwa could give an instance: one
+// directory name, so never '.' and never holding "..".
+func isInstanceName(s string) bool {
+	return instanceName.MatchString(s) && s != "." && !strings.Contains(s, "..")
 }
 
 // maxSubjectID is how much of an invalid session id a problem repeats.
