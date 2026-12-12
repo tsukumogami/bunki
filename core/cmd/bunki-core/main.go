@@ -48,7 +48,7 @@ const DefaultPort = 7471
 const ShutdownLimit = 5 * time.Second
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), niwarun.StopSignals...)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	code := run(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
 	stop()

@@ -14,7 +14,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -23,11 +22,6 @@ import (
 
 	"github.com/tsukumogami/bunki/core/internal/fsread"
 )
-
-// StopSignals are the signals that make bunki-core shut down and end every
-// niwa run it started: Ctrl-C and the SIGTERM a logout or a plain kill
-// sends. They live here because only this package may import syscall.
-var StopSignals = []os.Signal{os.Interrupt, syscall.SIGTERM}
 
 // KillWait is how long a run waits for niwa's process group to end after
 // it's killed; RunGrace in core/internal/api/runs.go, ShutdownLimit in

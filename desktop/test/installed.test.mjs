@@ -347,13 +347,15 @@ async function stoppedPageText(win) {
 
 /** Closes the window as a person would and checks the app quits and leaves nothing running. */
 async function closeAndCheckGone(app, exited) {
+  // The design promises every bunki process ends within 5 seconds of a quit
+  // with nothing in flight, so the clock starts as the window closes.
+  const closedAt = Date.now();
   await app.closeWindow().catch(() => {});
-  const timeout = sleep(10_000).then(() => "timeout");
-  assert.notEqual(await Promise.race([exited, timeout]), "timeout", "the app didn't quit when its window closed");
+  const timeout = sleep(5_000).then(() => "timeout");
+  assert.notEqual(await Promise.race([exited, timeout]), "timeout", "the app didn't quit within 5 seconds of its window closing");
 
-  await sleep(5_000);
-  assert.equal(pgrep("bunki"), "", "a bunki process is still running 5 seconds after the window closed");
-  assert.equal(pgrep("bunki-core"), "", "a bunki-core process is still running 5 seconds after the window closed");
+  const gone = await waitFor(() => pgrep("bunki") === "" && pgrep("bunki-core") === "", Math.max(0, closedAt + 5_000 - Date.now()));
+  assert.ok(gone, "a bunki or bunki-core process was still running 5 seconds after the window closed");
 }
 
 /**
