@@ -331,7 +331,13 @@ jobs:
             echo "::error::shellcheck is not on this runner image; install a pinned shellcheck in this step"
             exit 1
           fi
-          shellcheck install.sh packaging/*.sh desktop/scripts/*.sh
+          shellcheck install.sh packaging/*.sh packaging/homebrew/*.sh desktop/scripts/*.sh
+
+      # The cask template filled from a made-up checksums.txt; ruby on the
+      # runner image checks the result's syntax.
+      - name: update-cask.sh fills the Homebrew cask
+        working-directory: .
+        run: packaging/homebrew/test-update-cask.sh
 
       # install.sh against the tarball just built, served from a folder with
       # a checksums.txt made there, in a scratch HOME. The app isn't
