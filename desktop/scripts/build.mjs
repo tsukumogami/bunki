@@ -2,11 +2,14 @@
 // dist/pages/, the files the packaged app loads. The main window shows
 // bunki-core's page; the app ships two pages of its own, the tool-check page
 // shown instead when a tool is missing or too old, and the stopped-core page
-// shown when bunki-core can't start or stops.
-import { copyFileSync, mkdirSync, rmSync } from "node:fs";
+// shown when bunki-core can't start or stops. It also writes the icon and the
+// toolkit minimums the packages carry beside the app.
+import { copyFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as esbuild from "esbuild";
+import { INSTALL_URLS, MINIMUMS, TOOL_NAMES } from "../src/main/toolkit.ts";
+import { writeIcon } from "./make-icon.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 rmSync(join(root, "dist"), { recursive: true, force: true });
@@ -42,3 +45,16 @@ mkdirSync(join(root, "dist", "pages"), { recursive: true });
 for (const file of ["tool-check.html", "tool-check.css", "core-stopped.html", "core-stopped.css"]) {
   copyFileSync(join(root, "src", "pages", file), join(root, "dist", "pages", file));
 }
+
+// The icon, which electron-builder.yml's linux.icon names; the Linux tarball
+// also carries it as bunki.png for install.sh.
+writeIcon(join(root, "dist", "icons", "512x512.png"));
+
+// The toolkit minimums, one "<tool> <minimum> <install page>" line each, taken
+// from toolkit.ts so they're written down once. Every package ships the file
+// in the app's resources folder as toolkit-minimums, and install.sh reads
+// niwa's line from the app it just installed.
+writeFileSync(
+  join(root, "dist", "toolkit-minimums"),
+  TOOL_NAMES.map((name) => `${name} ${MINIMUMS[name]} ${INSTALL_URLS[name]}\n`).join(""),
+);

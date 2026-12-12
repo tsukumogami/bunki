@@ -36,19 +36,19 @@ removes the profile.
    Pick a green run, either a push to `main` or a pull request from a branch
    of this repository; a pull request from a fork builds no package.
 2. On the run's summary page, under **Artifacts**, download
-   `bunki_<commit>_ubuntu-24.04_amd64.deb` into your Downloads folder.
+   `bunki_<commit>_amd64.deb` into your Downloads folder.
    `<commit>` is the first seven characters of the commit the run built.
    Download it from the page in your browser: `gh run download` can't fetch
    this artifact and fails with `zip: not a valid zip file`.
 
 ## 2. Check the download
 
-The same summary page has an **Ubuntu 24.04 package** section with the
+The same summary page has an **Ubuntu 24.04 package and Linux tarball** section with the
 package's SHA-256. In a terminal, print your copy's:
 
 ```bash
 cd ~/Downloads
-sha256sum bunki_<commit>_ubuntu-24.04_amd64.deb
+sha256sum bunki_<commit>_amd64.deb
 ```
 
 The long hex string it prints must be exactly the one on the summary page. If
@@ -59,7 +59,7 @@ it isn't, delete the file and download it again; don't install it.
 In the same terminal:
 
 ```bash
-sudo apt install ./bunki_<commit>_ubuntu-24.04_amd64.deb
+sudo apt install ./bunki_<commit>_amd64.deb
 ```
 
 Keep the `./`: it tells apt this is a file, not a package name. You'll see, in

@@ -1,9 +1,24 @@
 name: Release
 
-# A pushed version tag builds bunki-core from the tagged commit with
-# .goreleaser.yaml, publishes the four archives and checksums.txt to the tag's
-# GitHub release, and attests where the archives were built. Nothing else
-# starts this workflow.
+# A pushed version tag (v<major>.<minor>.<patch>, with an optional -suffix)
+# builds everything a release offers from the tagged commit and publishes it
+# to the tag's GitHub release:
+#
+# - bunki-core_<version>_<os>_<arch>.tar.gz, four archives, from goreleaser
+#   (.goreleaser.yaml);
+# - bunki-<version>-macos-arm64.zip and bunki-<version>-macos-x64.zip, the
+#   ad-hoc signed app;
+# - bunki-<version>-linux-x64.tar.gz, the app folder with its icon and
+#   launcher entry template;
+# - bunki_<version>_amd64.deb;
+# - install.sh, the per-user installer;
+# - checksums.txt, one SHA-256 line for every file above.
+#
+# <version> is the tag without its leading v. Every build, the page, the
+# core archives, the packages and checksums.txt, runs in jobs with a
+# read-only token. Only the release job can write; it checks out and builds
+# nothing, and it attests the build provenance of every asset before the
+# release is published. Nothing else starts this workflow.
 on:
   push:
     tags:
@@ -12,19 +27,71 @@ on:
 permissions: {}
 
 jobs:
-  release:
+  # The version every file is named by, checked once.
+  version:
     runs-on: ubuntu-latest
-    # Only what publishing and the attestation need: contents to create the
-    # release and upload to it, id-token and attestations to sign and store
-    # the provenance.
     permissions:
-      contents: write
-      id-token: write
-      attestations: write
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: The tag names a version
+        id: version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=${TAG#v}
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::the tag $TAG isn't v<major>.<minor>.<patch>, with an optional -suffix"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  # The page, built once and embedded in every bunki-core the packages carry.
+  ui:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: ui
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: "22.20.0"
+
+      - name: Install
+        run: npm ci --ignore-scripts
+
+      - name: Build
+        run: npm run build
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ui-dist
+          path: ui/dist
+          if-no-files-found: error
+
+  # The deb and the tarball, built and checked as CI's desktop job does, with
+  # the package version set to the release's, then installed with
+  # install.sh in a scratch HOME.
+  linux:
+    needs: [version, ui]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      BUNKI_VERSION: ${{ needs.version.outputs.version }}
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
           persist-credentials: false
 
       - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
@@ -36,16 +103,375 @@ jobs:
           go-version-file: go.mod
           cache: false
 
-      - name: Build and publish
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: ui-dist
+          path: ui/dist
+
+      - name: Every dependency is pinned to an exact version
+        run: npm run check-versions
+
+      - name: Install
+        run: npm ci --ignore-scripts
+
+      - name: Fetch the Electron runtime
+        run: node node_modules/electron/install.js
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Build bunki-core
+        working-directory: .
+        run: CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags embedui -o desktop/build/core/linux-x64/bunki-core ./core/cmd/bunki-core
+
+      - name: Package the deb and the tarball
+        run: npm run package:linux -- -c.extraMetadata.version="$BUNKI_VERSION"
+
+      - name: Check the deb and the tarball
+        run: |
+          commit=$(git rev-parse HEAD)
+          scripts/check-deb.sh "release/bunki_${BUNKI_VERSION}_amd64.deb" "$commit"
+          scripts/check-tar.sh "release/bunki-${BUNKI_VERSION}-linux-x64.tar.gz" "$commit"
+          test "$(dpkg-deb -f "release/bunki_${BUNKI_VERSION}_amd64.deb" Version)" = "$BUNKI_VERSION" || { echo "::error::the deb's Version isn't $BUNKI_VERSION"; exit 1; }
+
+      - name: install.sh installs the tarball, uninstalls it and refuses a tampered one
+        working-directory: .
+        run: packaging/test-install.sh desktop/release "$BUNKI_VERSION"
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: linux-packages
+          path: |
+            desktop/release/bunki_${{ env.BUNKI_VERSION }}_amd64.deb
+            desktop/release/bunki-${{ env.BUNKI_VERSION }}-linux-x64.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  # The two macOS zips, built and checked as CI's desktop-macos job does,
+  # with the app version set to the release's, then the one for this
+  # runner's architecture installed with install.sh in a scratch HOME.
+  macos:
+    needs: [version, ui]
+    runs-on: macos-latest
+    permissions:
+      contents: read
+    env:
+      BUNKI_VERSION: ${{ needs.version.outputs.version }}
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: "22.20.0"
+
+      - uses: actions/setup-go@7a3fe6cf4cb3a834922a1244abfce67bcef6a0c5 # v6.2.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: ui-dist
+          path: ui/dist
+
+      - name: Every dependency is pinned to an exact version
+        run: npm run check-versions
+
+      - name: Install
+        run: npm ci --ignore-scripts
+
+      - name: Fetch the Electron runtimes
+        run: |
+          mkdir -p build/electron
+          for arch in arm64 x64; do
+            rm -rf node_modules/electron/dist node_modules/electron/path.txt
+            npm_config_arch="$arch" node node_modules/electron/install.js
+            mv node_modules/electron/dist "build/electron/darwin-$arch"
+          done
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Build bunki-core
+        working-directory: .
+        run: |
+          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -tags embedui -o desktop/build/core/darwin-arm64/bunki-core ./core/cmd/bunki-core
+          CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -tags embedui -o desktop/build/core/darwin-x64/bunki-core ./core/cmd/bunki-core
+
+      - name: Package the zips
+        run: |
+          npm run package:mac:arm64 -- -c.extraMetadata.version="$BUNKI_VERSION"
+          npm run package:mac:x64 -- -c.extraMetadata.version="$BUNKI_VERSION"
+
+      - name: Check the zips
+        run: |
+          commit=$(git rev-parse HEAD)
+          scripts/check-zip.sh "release/bunki-${BUNKI_VERSION}-macos-arm64.zip" arm64 "$commit"
+          scripts/check-zip.sh "release/bunki-${BUNKI_VERSION}-macos-x64.zip" x64 "$commit"
+
+      - name: install.sh installs the zip, uninstalls it and refuses a tampered one
+        working-directory: .
+        run: packaging/test-install.sh desktop/release "$BUNKI_VERSION"
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: macos-packages
+          path: |
+            desktop/release/bunki-${{ env.BUNKI_VERSION }}-macos-arm64.zip
+            desktop/release/bunki-${{ env.BUNKI_VERSION }}-macos-x64.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  # The bunki-core archives. goreleaser builds them without publishing,
+  # embedding the same ui-dist build the desktop packages carry: its own
+  # hooks that install and build the page are skipped (--skip=before), and
+  # ui-dist is put where they'd have written it.
+  core:
+    needs: [version, ui]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-go@7a3fe6cf4cb3a834922a1244abfce67bcef6a0c5 # v6.2.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: ui-dist
+          path: ui/dist
+
+      - name: Build bunki-core
         uses: goreleaser/goreleaser-action@ec59f474b9834571250b370d4735c50f8e2d1e29 # v7.0.0
         with:
           distribution: goreleaser
           version: "~> v2"
-          args: release --clean
+          args: release --clean --skip=publish,before
+        # goreleaser publishes nothing here; the read-only token is there in
+        # case it looks for one when it loads its environment.
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: core-archives
+          path: dist/bunki-core_*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  # Every asset in one folder, with one checksums.txt over all of it, still
+  # with a read-only token: the core archives, the packages and install.sh.
+  assets:
+    needs: [version, core, linux, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      BUNKI_VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: core-archives
+          path: ${{ runner.temp }}/assets
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: "*-packages"
+          path: ${{ runner.temp }}/assets
+          merge-multiple: true
+
+      - name: Gather the assets and write checksums.txt
+        env:
+          ASSETS: ${{ runner.temp }}/assets
+        run: |
+          cp install.sh "$ASSETS/"
+          packaging/checksums.sh "$ASSETS"
+          (cd "$ASSETS" && sha256sum --check --strict checksums.txt)
+          for name in \
+            "bunki-core_${BUNKI_VERSION}_linux_amd64.tar.gz" \
+            "bunki-core_${BUNKI_VERSION}_linux_arm64.tar.gz" \
+            "bunki-core_${BUNKI_VERSION}_darwin_amd64.tar.gz" \
+            "bunki-core_${BUNKI_VERSION}_darwin_arm64.tar.gz" \
+            "bunki-${BUNKI_VERSION}-macos-arm64.zip" \
+            "bunki-${BUNKI_VERSION}-macos-x64.zip" \
+            "bunki-${BUNKI_VERSION}-linux-x64.tar.gz" \
+            "bunki_${BUNKI_VERSION}_amd64.deb" \
+            install.sh; do
+            grep -q "  ${name}\$" "$ASSETS/checksums.txt" || { echo "::error::checksums.txt has no line for $name"; exit 1; }
+          done
+          test "$(wc -l < "$ASSETS/checksums.txt")" -eq 9 || { echo "::error::expected 9 lines in checksums.txt"; cat "$ASSETS/checksums.txt"; exit 1; }
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-assets
+          path: ${{ runner.temp }}/assets/*
+          if-no-files-found: error
+          retention-days: 7
+
+  # The one job that writes, and it runs nothing from the repository: no
+  # checkout, no build. It takes the gathered assets, checks them against
+  # their checksums.txt, attests every file's provenance, and creates the
+  # release as a draft, given every file, and only then published, so nobody
+  # sees a release with half its files.
+  release:
+    needs: [version, assets]
+    runs-on: ubuntu-latest
+    # Only what publishing and the attestation need: contents to create the
+    # release and upload to it, id-token and attestations to sign and store
+    # the provenance.
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: release-assets
+          path: ${{ runner.temp }}/assets
+
+      - name: The assets match checksums.txt
+        working-directory: ${{ runner.temp }}/assets
+        run: |
+          sha256sum --check --strict checksums.txt
+          test "$(find . -maxdepth 1 -type f ! -name checksums.txt | wc -l)" -eq "$(wc -l < checksums.txt)" || { echo "::error::a file isn't listed in checksums.txt"; exit 1; }
 
       - name: Attest build provenance
         uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3.0.0
         with:
-          subject-path: dist/*.tar.gz
+          subject-path: ${{ runner.temp }}/assets/*
+
+      - name: Publish the release
+        env:
+          ASSETS: ${{ runner.temp }}/assets
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          prerelease=()
+          if [[ "$TAG" == *-* ]]; then
+            prerelease=(--prerelease)
+          fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "$TAG" --notes "" "${prerelease[@]}" "$ASSETS"/*
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+
+  # The signed apt repository, built new from the release's deb. It stays off
+  # until the repository's owner sets the variable APT_PUBLISH to true and
+  # adds the key and the bucket's credentials (packaging/apt/README.md lists
+  # them); until then, and for a prerelease tag, it does nothing. It runs
+  # after the release is out and has no GitHub write permission: it only
+  # writes to the bucket.
+  apt:
+    needs: [version, release]
+    if: vars.APT_PUBLISH == 'true' && !contains(github.ref_name, '-')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      BUNKI_VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      # Secrets can't gate a job, so this step does: every later step runs
+      # only when all of them are there.
+      - name: The signing key and the bucket's credentials are set
+        id: ready
+        env:
+          GPG_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
+          KEY_ID: ${{ secrets.APT_S3_ACCESS_KEY_ID }}
+          SECRET: ${{ secrets.APT_S3_SECRET_ACCESS_KEY }}
+          ENDPOINT: ${{ vars.APT_S3_ENDPOINT }}
+          BUCKET: ${{ vars.APT_S3_BUCKET }}
+        run: |
+          missing=()
+          [ -n "$GPG_KEY" ] || missing+=(secret APT_GPG_PRIVATE_KEY)
+          [ -n "$KEY_ID" ] || missing+=(secret APT_S3_ACCESS_KEY_ID)
+          [ -n "$SECRET" ] || missing+=(secret APT_S3_SECRET_ACCESS_KEY)
+          [ -n "$ENDPOINT" ] || missing+=(variable APT_S3_ENDPOINT)
+          [ -n "$BUCKET" ] || missing+=(variable APT_S3_BUCKET)
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::warning::APT_PUBLISH is true but these aren't set, so the apt repository wasn't updated: ${missing[*]}"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        if: steps.ready.outputs.ready == 'true'
+        with:
+          persist-credentials: false
+
+      # The deb as published, checked against the release's checksums.txt.
+      # Nothing is read back from the bucket: the repository is built new
+      # from this one deb, so a file planted in the bucket is never signed.
+      - name: Fetch the release's deb
+        if: steps.ready.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          mkdir "$RUNNER_TEMP/packages"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/packages" --pattern checksums.txt --pattern "bunki_${BUNKI_VERSION}_amd64.deb"
+          cd "$RUNNER_TEMP/packages"
+          grep "  bunki_${BUNKI_VERSION}_amd64.deb\$" checksums.txt > deb.sha256 || { echo "::error::checksums.txt has no line for the deb"; exit 1; }
+          sha256sum --check --strict deb.sha256
+
+      - name: Install apt-ftparchive
+        if: steps.ready.outputs.ready == 'true'
+        run: command -v apt-ftparchive > /dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends apt-utils; }
+
+      # The key goes into a GnuPG home of its own under the runner's
+      # scratch folder; the fingerprint is read back from it.
+      - name: Import the signing key
+        if: steps.ready.outputs.ready == 'true'
+        env:
+          GPG_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
+          GNUPGHOME: ${{ runner.temp }}/gnupg
+        run: |
+          mkdir -m 700 "$GNUPGHOME"
+          printf '%s\n' "$GPG_KEY" | gpg --batch --import
+          fingerprint=$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1 == "fpr" { print $10; exit }')
+          [ -n "$fingerprint" ] || { echo "::error::APT_GPG_PRIVATE_KEY holds no secret key"; exit 1; }
+          echo "APT_GPG_KEY_ID=$fingerprint" >> "$GITHUB_ENV"
+
+      - name: Build and sign the repository
+        if: steps.ready.outputs.ready == 'true'
+        env:
+          GNUPGHOME: ${{ runner.temp }}/gnupg
+        run: |
+          packaging/apt/build-repo.sh "$RUNNER_TEMP/repo" "$RUNNER_TEMP/packages/bunki_${BUNKI_VERSION}_amd64.deb"
+          gpgv --keyring "$RUNNER_TEMP/repo/bunki-archive-keyring.gpg" "$RUNNER_TEMP/repo/dists/stable/InRelease"
+
+      # The deb goes up before the indexes that name it, so a reader never
+      # sees an index pointing at a file that isn't there yet. Earlier debs
+      # stay in the bucket but no index names them, so apt offers only this
+      # release.
+      - name: Publish the repository
+        if: steps.ready.outputs.ready == 'true'
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.APT_S3_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.APT_S3_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          ENDPOINT: ${{ vars.APT_S3_ENDPOINT }}
+          BUCKET: ${{ vars.APT_S3_BUCKET }}
+        run: |
+          aws s3 sync --no-progress --endpoint-url "$ENDPOINT" "$RUNNER_TEMP/repo/pool/" "s3://$BUCKET/pool/"
+          aws s3 cp --no-progress --endpoint-url "$ENDPOINT" "$RUNNER_TEMP/repo/bunki-archive-keyring.gpg" "s3://$BUCKET/bunki-archive-keyring.gpg"
+          aws s3 sync --no-progress --endpoint-url "$ENDPOINT" "$RUNNER_TEMP/repo/dists/" "s3://$BUCKET/dists/"

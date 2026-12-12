@@ -1,32 +1,34 @@
 #!/usr/bin/env bash
-# Checks a built bunki disk image before anyone downloads it. It attaches the
-# image read-only and checks the bunki.app inside: the signature verifies and
-# is ad-hoc, the app, its Electron framework and the bundled bunki-core are
-# all built for the given architecture, bunki-core has the page embedded and
-# was built from the given commit, Info.plist names the bundle id and macOS
-# 15.0 as the minimum, the app archive holds the tool-check and stopped-core
-# pages, and the runtime's fuses are set as electron-builder.yml sets them
-# (scripts/check-fuses.mjs). The fuses are written before signing, so the
-# signature check covers them. Every failure is reported, not only the first.
+# Checks a built bunki macOS zip before anyone downloads it. It unpacks the
+# zip with ditto, as install.sh does, and checks the bunki.app inside: the
+# zip holds bunki.app and nothing else, the signature verifies and is ad-hoc,
+# the app, its Electron framework and the bundled bunki-core are all built
+# for the given architecture, bunki-core has the page embedded and was built
+# from the given commit, Info.plist names the bundle id and macOS 15.0 as the
+# minimum, the app archive holds the tool-check and stopped-core pages, the
+# toolkit-minimums file is there, and the runtime's fuses are set as
+# electron-builder.yml sets them (scripts/check-fuses.mjs). The fuses are
+# written before signing, so the signature check covers them. Every failure
+# is reported, not only the first.
 #
-# Runs on macOS (hdiutil, codesign, lipo, PlistBuddy), from any directory,
-# with Go and the desktop app's node_modules installed.
+# Runs on macOS (ditto, codesign, lipo, PlistBuddy), from any directory, with
+# Go and the desktop app's node_modules installed.
 #
-# Usage: check-dmg.sh <dmg> <arm64|x64> <commit>
+# Usage: check-zip.sh <zip> <arm64|x64> <commit>
 set -euo pipefail
 
 if [ "$#" -ne 3 ]; then
-  echo "usage: check-dmg.sh <dmg> <arm64|x64> <commit>" >&2
+  echo "usage: check-zip.sh <zip> <arm64|x64> <commit>" >&2
   exit 2
 fi
-dmg=$1
+zip=$1
 arch=$2
 commit=$3
 case "$arch" in
   arm64) mach=arm64 goarch=arm64 ;;
   x64) mach=x86_64 goarch=amd64 ;;
   *)
-    echo "check-dmg: architecture must be arm64 or x64, not $arch" >&2
+    echo "check-zip: architecture must be arm64 or x64, not $arch" >&2
     exit 2
     ;;
 esac
@@ -34,47 +36,43 @@ desktop=$(cd "$(dirname "$0")/.." && pwd)
 status=0
 
 fail() {
-  echo "check-dmg: $*" >&2
+  echo "check-zip: $*" >&2
   status=1
 }
 
-if [ ! -s "$dmg" ]; then
-  echo "check-dmg: $dmg is missing or empty" >&2
+if [ ! -s "$zip" ]; then
+  echo "check-zip: $zip is missing or empty" >&2
   exit 1
 fi
 
-if ! hdiutil verify -quiet "$dmg"; then
-  echo "check-dmg: $dmg doesn't pass hdiutil verify" >&2
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+if ! ditto -x -k "$zip" "$work"; then
+  echo "check-zip: $zip doesn't unpack with ditto" >&2
   exit 1
 fi
 
-mnt=$(mktemp -d)
-attached=0
-cleanup() {
-  if [ "$attached" -eq 1 ]; then
-    hdiutil detach -quiet "$mnt" || hdiutil detach -quiet -force "$mnt" || true
-  fi
-  rmdir "$mnt" 2>/dev/null || true
-}
-trap cleanup EXIT
-hdiutil attach -readonly -nobrowse -noautoopen -quiet -mountpoint "$mnt" "$dmg"
-attached=1
-
-app="$mnt/bunki.app"
+app="$work/bunki.app"
 if [ ! -d "$app" ]; then
-  echo "check-dmg: $dmg doesn't hold bunki.app" >&2
+  echo "check-zip: $zip doesn't hold bunki.app" >&2
   exit 1
 fi
+for entry in "$work"/* "$work"/.[!.]*; do
+  [ -e "$entry" ] || continue
+  [ "$entry" = "$app" ] || fail "$zip holds ${entry#"$work"/} beside bunki.app"
+done
+
 exe="$app/Contents/MacOS/bunki"
 framework="$app/Contents/Frameworks/Electron Framework.framework/Electron Framework"
 core="$app/Contents/Resources/bunki-core"
 plist="$app/Contents/Info.plist"
-for path in "$exe" "$framework" "$core" "$plist" "$app/Contents/Resources/app.asar"; do
+for path in "$exe" "$framework" "$core" "$plist" "$app/Contents/Resources/app.asar" "$app/Contents/Resources/toolkit-minimums"; do
   [ -e "$path" ] || fail "bunki.app doesn't hold ${path#"$app"/}"
 done
 
 # The signature: the whole bundle, nested code included, and bunki-core on
-# its own, each verified strictly and each ad-hoc.
+# its own, each verified strictly and each ad-hoc. A zip that lost the
+# framework's symbolic links fails here.
 codesign --verify --deep --strict "$app" || fail "the signature of bunki.app doesn't verify"
 details=$(codesign -dv "$app" 2>&1 || true)
 grep -qx 'Signature=adhoc' <<<"$details" || fail "bunki.app isn't ad-hoc signed"
@@ -84,7 +82,7 @@ if [ -f "$core" ]; then
   grep -qx 'Signature=adhoc' <<<"$details" || fail "bunki-core isn't ad-hoc signed"
 fi
 
-# Each binary holds exactly the image's architecture.
+# Each binary holds exactly the zip's architecture.
 for path in "$exe" "$framework" "$core"; do
   [ -f "$path" ] || continue
   got=$(lipo -archs "$path" 2>/dev/null || echo unreadable)
@@ -123,7 +121,12 @@ if [ -f "$asar" ]; then
   done
 fi
 
+minimums="$app/Contents/Resources/toolkit-minimums"
+if [ -f "$minimums" ]; then
+  grep -Eq '^niwa [0-9]+\.[0-9]+\.[0-9]+ https://' "$minimums" || fail "toolkit-minimums has no niwa line"
+fi
+
 if [ "$status" -eq 0 ]; then
-  echo "check-dmg: $dmg holds an ad-hoc signed $mach bunki.app for macOS 15.0 with its fuses set, the pages and an embedded bunki-core from $commit"
+  echo "check-zip: $zip holds an ad-hoc signed $mach bunki.app for macOS 15.0 with its fuses set, the pages, the toolkit minimums and an embedded bunki-core from $commit"
 fi
 exit "$status"

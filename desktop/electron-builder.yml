@@ -8,8 +8,10 @@
 # -c.electronDist (the package:mac:* scripts).
 #
 # bunki-core is built before packaging, for each target's architecture, into
-# build/core/<os>-<arch>/bunki-core, and ships in the app's resources folder.
-# BUNKI_SHA, the short commit hash, names the files.
+# build/core/<os>-<arch>/bunki-core, and ships in the app's resources folder,
+# next to toolkit-minimums, the tool minimums npm run build writes from
+# src/main/toolkit.ts. BUNKI_VERSION names the files: the short commit hash in
+# CI, the tag without its leading v in a release.
 appId: dev.tsukumogami.bunki
 productName: bunki
 electronDist: node_modules/electron/dist
@@ -29,8 +31,8 @@ publish: null
 # the macOS signature covers them. The installed bunki can't be run as plain
 # Node (ELECTRON_RUN_AS_NODE), takes no NODE_OPTIONS and no --inspect
 # arguments, and loads its code only from its own app.asar, whose integrity
-# is checked where Electron supports that. scripts/check-deb.sh and
-# scripts/check-dmg.sh read them back.
+# is checked where Electron supports that. scripts/check-deb.sh,
+# scripts/check-tar.sh and scripts/check-zip.sh read them back.
 electronFuses:
   runAsNode: false
   enableNodeOptionsEnvironmentVariable: false
@@ -38,27 +40,48 @@ electronFuses:
   onlyLoadAppFromAsar: true
   enableEmbeddedAsarIntegrityValidation: true
 
+# Two Linux packages from the same app folder: the deb, and a tarball of the
+# folder for per-user installs (install.sh). The tarball's top folder is
+# bunki-<version>-linux-x64, and beside the app it holds bunki.png, the
+# 512-pixel icon scripts/make-icon.mjs draws, and bunki.desktop.in, the
+# launcher entry install.sh fills in. Both extra files land in the deb's
+# /opt/bunki too, where nothing reads them; the deb's own launcher entry and
+# icons come from electron-builder.
 linux:
   target:
     - target: deb
+      arch: [x64]
+    - target: tar.gz
       arch: [x64]
   executableName: bunki
   category: Development
   synopsis: Start agent tasks and follow each one through
   maintainer: tsukumogami <https://github.com/tsukumogami/bunki>
+  icon: dist/icons
   extraResources:
     - from: build/core/linux-x64/bunki-core
       to: bunki-core
+    - from: dist/toolkit-minimums
+      to: toolkit-minimums
+  extraFiles:
+    - from: dist/icons/512x512.png
+      to: bunki.png
+    - from: linux/bunki.desktop.in
+      to: bunki.desktop.in
+  # The tarball's name; the deb section below names the deb.
+  artifactName: bunki-${env.BUNKI_VERSION}-linux-x64.${ext}
 
-# Two disk images, one per architecture, each holding a bunki-core built for
-# it. The signature is ad-hoc (identity "-"): there is no Apple certificate,
-# so Gatekeeper treats the app as unidentified, but every binary is sealed and
-# Apple Silicon runs it. The hardened runtime is off because its library
-# validation refuses ad-hoc signed frameworks; it matters only for
-# notarization, which needs a certificate.
+# Two zip archives of bunki.app, one per architecture, each holding a
+# bunki-core built for it. The signature is ad-hoc (identity "-"): there is
+# no Apple certificate, so Gatekeeper treats the app as unidentified, but
+# every binary is sealed and Apple Silicon runs it. The hardened runtime is
+# off because its library validation refuses ad-hoc signed frameworks; it
+# matters only for notarization, which needs a certificate. The zip keeps the
+# bundle's symbolic links, so ditto -x -k unpacks an app whose signature still
+# verifies.
 mac:
   target:
-    - target: dmg
+    - target: zip
       arch: [arm64, x64]
   identity: "-"
   hardenedRuntime: false
@@ -67,10 +90,9 @@ mac:
   extraResources:
     - from: build/core/darwin-${arch}/bunki-core
       to: bunki-core
-
-dmg:
-  artifactName: bunki-${env.BUNKI_SHA}-macos-${arch}.${ext}
-  writeUpdateInfo: false
+    - from: dist/toolkit-minimums
+      to: toolkit-minimums
+  artifactName: bunki-${env.BUNKI_VERSION}-macos-${arch}.${ext}
 
 # The deb's after-install script copies the AppArmor profile it ships in
 # /opt/bunki/resources/apparmor-profile to /etc/apparmor.d/bunki, which lets
@@ -83,7 +105,7 @@ dmg:
 # libasound2. Setting depends replaces the default list, so compare it with
 # electron-builder's default when upgrading electron-builder.
 deb:
-  artifactName: bunki_${env.BUNKI_SHA}_ubuntu-24.04_amd64.${ext}
+  artifactName: bunki_${env.BUNKI_VERSION}_amd64.${ext}
   depends:
     - libgtk-3-0
     - libnotify4
