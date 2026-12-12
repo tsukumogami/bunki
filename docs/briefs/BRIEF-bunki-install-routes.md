@@ -86,8 +86,8 @@ trade one administrator password for the sandbox.
 A developer on macOS runs `brew install --cask tsukumogami/tap/bunki`, or
 downloads the .dmg in a browser, opens it and drags bunki to Applications. The
 written procedure says exactly what the first open asks for on each path, since a
-browser download meets Gatekeeper and a Homebrew install may not. This journey
-validates the two routes a Mac user expects, including the one that needs no
+browser download meets Gatekeeper and a Homebrew install may not. This case
+shows the two routes a Mac user expects, including the one that needs no
 terminal.
 
 ### Anyone runs the install script
