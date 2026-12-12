@@ -40,16 +40,24 @@ function main(): void {
   toolkitPromise.catch(() => {});
 
   // On Linux, Chromium's network process creates an NSS certificate store in
-  // $XDG_DATA_HOME/pki, and the GPU process's Mesa driver keeps a shader
-  // cache in $XDG_CACHE_HOME/mesa_shader_cache. Point the app's own XDG data
-  // and cache folders inside its app folder so both land there; bunki-core
-  // and anything it starts keep the environment the toolkit finder built
-  // from launchEnv, and the default browser an outside link opens gets the
-  // user's own values back from launchEnv.
+  // $XDG_DATA_HOME/pki, and GTK keeps its dconf cache in $XDG_CACHE_HOME.
+  // Point the app's own XDG data and cache folders inside its app folder so
+  // both land there; bunki-core and anything it starts keep the environment
+  // the toolkit finder built from launchEnv, and the default browser an
+  // outside link opens gets the user's own values back from launchEnv.
+  //
+  // The GPU process can't be moved that way: Chromium forks it from a zygote
+  // started before this code runs, so it keeps the launch environment, and
+  // its Mesa or NVIDIA driver would write a shader cache under the user's
+  // ~/.cache. The page needs no GPU, so on Linux the app draws in software
+  // and never loads the driver. Moving the GPU into the main process
+  // (--in-process-gpu) would also work, but would put the driver outside the
+  // sandbox.
   setLaunchEnv(launchEnv);
   if (process.platform === "linux") {
     process.env.XDG_DATA_HOME = join(app.getPath("userData"), "data");
     process.env.XDG_CACHE_HOME = join(app.getPath("userData"), "cache");
+    app.disableHardwareAcceleration();
   }
 
   app.on("window-all-closed", () => app.quit());
