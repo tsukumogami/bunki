@@ -11,6 +11,13 @@ ui/node_modules/
 ui/dist/
 ui/.test-build/
 
+# The desktop app's dependencies, its bundled main process, the bunki-core
+# copied in for packaging, and electron-builder's output
+desktop/node_modules/
+desktop/dist/
+desktop/build/
+desktop/release/
+
 # OS
 .DS_Store
 Thumbs.db

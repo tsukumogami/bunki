@@ -1,0 +1,39 @@
+# electron-builder configuration for the bunki desktop app.
+#
+# The Electron runtime is the one node_modules/electron holds, fetched and
+# checked against Electron's published SHA-256 list by its install script in
+# a step of its own, so the packager downloads no runtime.
+#
+# bunki-core is built before packaging, for each target's architecture, into
+# build/core/<os>-<arch>/bunki-core, and ships in the app's resources folder.
+# BUNKI_SHA, the short commit hash, names the files.
+appId: dev.tsukumogami.bunki
+productName: bunki
+electronDist: node_modules/electron/dist
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/main.js
+  - package.json
+asar: true
+# Nothing updates itself; packages come from CI runs.
+publish: null
+
+linux:
+  target:
+    - target: deb
+      arch: [x64]
+  executableName: bunki
+  category: Development
+  synopsis: Start agent tasks and follow each one through
+  maintainer: tsukumogami <https://github.com/tsukumogami/bunki>
+  extraResources:
+    - from: build/core/linux-x64/bunki-core
+      to: bunki-core
+
+# The deb's after-install script copies the AppArmor profile it ships in
+# /opt/bunki/resources/apparmor-profile to /etc/apparmor.d/bunki, which lets
+# Chromium's sandbox create user namespaces on Ubuntu 24.04.
+deb:
+  artifactName: bunki_${env.BUNKI_SHA}_ubuntu-24.04_amd64.${ext}
