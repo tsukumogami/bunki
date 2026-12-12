@@ -311,7 +311,13 @@ func (s *Store) Hold(t Task, text string) (Message, error) {
 		}
 	}
 	m.Name = t.Name
-	if len(m.Text)+len(separator)+len(m.Pending) > niwarun.MaxPrompt {
+	// What niwa is sent is the text, then the pending text after a
+	// separator when there is any.
+	size := len(m.Text)
+	if m.Pending != "" {
+		size += len(separator) + len(m.Pending)
+	}
+	if size > niwarun.MaxPrompt {
 		return Message{}, ErrTooLong
 	}
 	if err := s.write(t.ID, m); err != nil {

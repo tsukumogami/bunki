@@ -143,7 +143,16 @@ export function App({ fetchFn, onRefused }: Props) {
           </button>
         </header>
         <NewTask fetchFn={fetchFn} onRefused={onRefused} onStarted={started} lost={lost} />
-        <TaskList list={list} selected={selected} failed={conversationFailed} lost={lost} onSelect={select} />
+        <TaskList
+          list={list}
+          selected={selected}
+          failed={conversationFailed}
+          lost={lost}
+          onSelect={select}
+          fetchFn={fetchFn}
+          onRefused={onRefused}
+          onChanged={started}
+        />
       </aside>
       <main className="column main" ref={region}>
         {selected === null ? (

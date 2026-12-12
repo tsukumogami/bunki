@@ -96,7 +96,8 @@ func (s *Server) withdraw(w http.ResponseWriter, r *http.Request) {
 
 // addHeld adds each task's held message to the list. A held message whose
 // task isn't listed goes in HeldElsewhere, under the task's last known
-// name.
+// name, in whatever state it's in: the page shows that state and offers
+// the same withdraw a listed task's message has.
 func (s *Server) addHeld(list *pagedata.TaskList) {
 	if s.held == nil {
 		return

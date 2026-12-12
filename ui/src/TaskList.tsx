@@ -1,4 +1,7 @@
-import type { Mark, TaskList as TaskListDoc } from "./types";
+import { useState } from "react";
+import { withdrawHeld, type Fetch } from "./api";
+import { WITHDRAW_FAILED } from "./MessageBox";
+import type { HeldTask, Mark, TaskList as TaskListDoc } from "./types";
 
 // HELD_UNREADABLE is shown when bunki found held-message files it couldn't
 // read; it leaves them as they are.
@@ -42,9 +45,16 @@ interface Props {
   // lost says the last task-list read got no answer.
   lost?: boolean;
   onSelect: (id: string) => void;
+  // fetchFn withdraws the held messages of tasks no longer listed.
+  fetchFn?: Fetch | undefined;
+  // onRefused is called when the core refuses the page's credential.
+  onRefused?: (() => void) | undefined;
+  // onChanged is called once a held message is removed, so the list is
+  // read again.
+  onChanged?: (() => void) | undefined;
 }
 
-export function TaskList({ list, selected, failed, lost = false, onSelect }: Props) {
+export function TaskList({ list, selected, failed, lost = false, onSelect, fetchFn, onRefused, onChanged }: Props) {
   return (
     <nav className="task-list" aria-label="Tasks">
       <TaskListHeader />
@@ -80,17 +90,103 @@ export function TaskList({ list, selected, failed, lost = false, onSelect }: Pro
         ))}
       </ul>
       {list?.held_elsewhere !== undefined && list.held_elsewhere.length > 0 && (
-        <section className="held-elsewhere" aria-label="Held for tasks no longer listed">
-          <h2>Held for tasks no longer listed</h2>
+        <section className="held-elsewhere" aria-label="Messages for tasks no longer listed">
+          <h2>Messages for tasks no longer listed</h2>
           <ul>
             {list.held_elsewhere.map((h) => (
-              <li key={h.id}>
-                <span className="task-name">{h.name}</span>: <span className="text">{h.held.text}</span>
-              </li>
+              <HeldElsewhere key={h.id} item={h} fetchFn={fetchFn} onRefused={onRefused} onChanged={onChanged} />
             ))}
           </ul>
         </section>
       )}
     </nav>
+  );
+}
+
+// HeldElsewhere shows the held message of a task no longer listed in the
+// state it's in: waiting or being sent, delivered with the calls niwa
+// declined, or returned with bunki's sentence, niwa's detail and the text.
+// A waiting or returned message can be withdrawn and a delivered one's
+// notice cleared, as for a listed task; a message being sent can't. Text
+// and detail are text children, which React escapes.
+export function HeldElsewhere({
+  item,
+  fetchFn,
+  onRefused,
+  onChanged,
+}: {
+  item: HeldTask;
+  fetchFn?: Fetch | undefined;
+  onRefused?: (() => void) | undefined;
+  onChanged?: (() => void) | undefined;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const h = item.held;
+
+  const remove = async () => {
+    if (fetchFn === undefined) {
+      return;
+    }
+    setBusy(true);
+    setFailed(false);
+    const r = await withdrawHeld(fetchFn, item.id);
+    setBusy(false);
+    if (r.ok || r.reason === "gone") {
+      onChanged?.();
+    } else if (r.reason === "credential") {
+      onRefused?.();
+    } else {
+      setFailed(true);
+    }
+  };
+
+  const control = (label: string) =>
+    fetchFn !== undefined && (
+      <button type="button" disabled={busy} onClick={() => void remove()}>
+        {label}
+      </button>
+    );
+
+  return (
+    <li className="held-task">
+      <span className="task-name">{item.name}</span>
+      {(h.state === "waiting" || h.state === "sending") && (
+        <div className="held">
+          <p className="label">{h.state === "sending" ? "Sending now" : "Waiting to be sent when the turn ends"}</p>
+          <p className="text">{h.text}</p>
+          {h.state === "waiting" && control("Withdraw")}
+        </div>
+      )}
+      {h.state === "delivered" && (
+        <div className="notice sent">
+          <p>Sent: {h.text}</p>
+          {h.declined.length > 0 && (
+            <ul className="declined">
+              {h.declined.map((d, i) => (
+                <li key={i}>
+                  niwa declined a call to {d.tool}
+                  {d.label !== "" && <> ({d.label})</>}
+                </li>
+              ))}
+            </ul>
+          )}
+          {control("Clear")}
+        </div>
+      )}
+      {h.state === "returned" && (
+        <div className="notice refused">
+          <p>{h.sentence ?? ""}</p>
+          {h.detail !== undefined && h.detail !== "" && <p className="detail">{h.detail}</p>}
+          <p className="text">{h.text}</p>
+          {control("Withdraw")}
+        </div>
+      )}
+      {failed && (
+        <p className="notice" role="alert">
+          {WITHDRAW_FAILED}
+        </p>
+      )}
+    </li>
   );
 }
