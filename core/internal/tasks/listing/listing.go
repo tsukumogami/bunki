@@ -57,6 +57,7 @@ type row struct {
 		WorkspaceRoot string `json:"workspace_root"`
 		Agent         string `json:"agent"`
 	} `json:"session"`
+	Exists  string `json:"exists"`
 	Created string `json:"created"`
 }
 
@@ -124,6 +125,7 @@ func fromListing(doc sessionList) tasks.SourceResult {
 			InstancePath:  r.Session.InstancePath,
 			WorkspaceRoot: r.Session.WorkspaceRoot,
 			Agent:         r.Session.Agent,
+			Exists:        r.Exists,
 		}
 		if t, err := time.Parse(time.RFC3339, r.Created); err == nil {
 			s.Created = &t

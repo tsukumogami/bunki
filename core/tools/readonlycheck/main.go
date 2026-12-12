@@ -3,11 +3,15 @@
 // The source check parses every Go file of this module that the bunki-core
 // binary is built from, as `go list -deps` reports them, and fails on a call
 // that writes, removes, renames, links or changes permissions, on an
-// os.OpenFile whose flags aren't read-only constants, on an exec call outside
-// the niwa runner or with a program other than the literal "niwa", on an
-// outbound network client, on os/exec, syscall, unsafe, plugin or cgo imports
-// where they aren't allowed, on assembly, and on //nolint and //go:linkname
-// comments.
+// os.OpenFile whose flags aren't read-only constants, on an os.Root handle
+// outside the data-directory package, on an exec call outside the niwa
+// runner or with a program other than the literal "niwa", on niwa arguments
+// that aren't built from string literals, package constants and validated
+// values' Arg(), on an outbound network client, on os/exec, syscall, unsafe,
+// plugin or cgo imports where they aren't allowed, on assembly, and on
+// //nolint and //go:linkname comments. The data-directory package
+// (core/internal/appdata) is the one named exception: it may create its
+// directory and set its mode, and import syscall for its lock.
 //
 // The dependency allowlist fails when the binary is built from any package
 // outside the standard library and this module, or from a package under

@@ -54,6 +54,12 @@ export class CoreStartError extends Error {
 export interface StartOptions {
   binary: string;
   env: NodeJS.ProcessEnv;
+  /**
+   * The directory bunki-core keeps its own files in (its required
+   * --data-dir). bunki-core creates it owner-only when it's missing, but not
+   * its parent.
+   */
+  dataDir: string;
   port?: number;
   startTimeoutMs?: number;
 }
@@ -79,7 +85,8 @@ export function isBusyPort(exitCode: number | null, lastErrorLine: string, port:
 export function startCore(opts: StartOptions): Promise<RunningCore> {
   const port = opts.port ?? CORE_PORT;
   const startTimeoutMs = opts.startTimeoutMs ?? START_TIMEOUT_MS;
-  const child: ChildProcessWithoutNullStreams = spawn(opts.binary, ["--port", String(port), "--exit-with-stdin"], {
+  const args = ["--port", String(port), "--data-dir", opts.dataDir, "--exit-with-stdin"];
+  const child: ChildProcessWithoutNullStreams = spawn(opts.binary, args, {
     env: opts.env,
     stdio: ["pipe", "pipe", "pipe"],
   });

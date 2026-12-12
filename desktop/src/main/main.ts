@@ -68,6 +68,15 @@ function coreBinary(): string {
   return join(process.resourcesPath, "bunki-core");
 }
 
+/**
+ * The folder bunki-core keeps its own files in (its lock and held messages),
+ * a subfolder of the app's own folder, which Electron has made by the time
+ * the app is ready. bunki-core creates it owner-only on its first start.
+ */
+function coreDataDir(): string {
+  return join(app.getPath("userData"), "core");
+}
+
 function onWillQuit(event: Electron.Event): void {
   if (core === null || coreStopped) {
     return;
@@ -123,7 +132,7 @@ async function start(toolkitPromise: Promise<Toolkit>): Promise<void> {
   }
   let running: RunningCore;
   try {
-    running = await startCore({ binary: coreBinary(), env: toolkit.env });
+    running = await startCore({ binary: coreBinary(), env: toolkit.env, dataDir: coreDataDir() });
   } catch (err) {
     if (err instanceof CoreStartError) {
       // Nothing is running and nothing else starts; closing this window

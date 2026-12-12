@@ -18,6 +18,8 @@ function standIn(t, body) {
 }
 
 const env = { PATH: "/usr/bin:/bin" };
+// The stand-ins never create it.
+const dataDir = "/nonexistent/bunki-core-data";
 
 async function startFailure(opts) {
   try {
@@ -32,7 +34,7 @@ async function startFailure(opts) {
 
 test("a bunki-core that exits 3 reports the status and its last error line", async (t) => {
   const binary = standIn(t, 'echo "first line" >&2\necho "bunki-core: <b>broken</b>" >&2\nexit 3');
-  const report = await startFailure({ binary, env, port: 7471 });
+  const report = await startFailure({ binary, env, dataDir, port: 7471 });
   assert.deepEqual(report, {
     kind: "start-failed",
     port: 7471,
@@ -46,14 +48,14 @@ test("a bunki-core that exits 3 reports the status and its last error line", asy
 test("a bunki-core that prints nothing is killed at the start limit", async (t) => {
   const binary = standIn(t, "exec sleep 30");
   const started = Date.now();
-  const report = await startFailure({ binary, env, startTimeoutMs: 500 });
+  const report = await startFailure({ binary, env, dataDir, startTimeoutMs: 500 });
   assert.equal(report.kind, "start-timeout");
   assert.equal(report.signal, "SIGKILL");
   assert.ok(Date.now() - started < 3000, "the start limit wasn't kept");
 });
 
 test("a binary that can't be run is a start failure", async () => {
-  const report = await startFailure({ binary: "/nonexistent/bunki-core", env });
+  const report = await startFailure({ binary: "/nonexistent/bunki-core", env, dataDir });
   assert.equal(report.kind, "start-failed");
   assert.equal(report.exitCode, null);
 });
@@ -69,7 +71,7 @@ test("the busy-port exit is told apart from other failures", async (t) => {
   t.after(() => rmSync(join(lineFile, ".."), { recursive: true, force: true }));
   writeFileSync(lineFile, `${line}\n`);
   const binary = standIn(t, `cat '${lineFile}' >&2\nexit 1`);
-  const report = await startFailure({ binary, env, port });
+  const report = await startFailure({ binary, env, dataDir, port });
   assert.equal(report.kind, "busy-port");
   assert.equal(report.port, port);
 
@@ -83,6 +85,24 @@ test("the busy-port exit is told apart from other failures", async (t) => {
   );
 });
 
+test("bunki-core gets its port, data folder and --exit-with-stdin, and its link is kept as printed", async (t) => {
+  const argsFile = join(mkdtempSync(join(tmpdir(), "bunki-core-test-")), "args");
+  t.after(() => rmSync(join(argsFile, ".."), { recursive: true, force: true }));
+  // The real bunki-core prints its address with the start code as the fragment.
+  const link = "http://127.0.0.1:7471/#Ab3_-x9ZqWm2Lr8KpTn5Vc7Hd1Jf4Gs6Ye0Ui2Oa9Q";
+  const binary = standIn(t, `printf '%s\\n' "$@" > '${argsFile}'\necho '${link}'\nexec cat > /dev/null`);
+  const core = await startCore({ binary, env, dataDir: "/home/someone/.config/bunki/core" });
+  t.after(() => core.stop());
+  assert.equal(core.url, link, "the link wasn't kept exactly as printed");
+  assert.deepEqual(readFileSync(argsFile, "utf8").trim().split("\n"), [
+    "--port",
+    "7471",
+    "--data-dir",
+    "/home/someone/.config/bunki/core",
+    "--exit-with-stdin",
+  ]);
+});
+
 test("a running bunki-core that is killed is reported once, and a stopped one isn't", async (t) => {
   const pidFile = join(mkdtempSync(join(tmpdir(), "bunki-core-test-")), "pid");
   t.after(() => rmSync(join(pidFile, ".."), { recursive: true, force: true }));
@@ -91,7 +111,7 @@ test("a running bunki-core that is killed is reported once, and a stopped one is
     t,
     `echo $$ > '${pidFile}'\necho "http://127.0.0.1:7471/"\necho "bunki-core: dying" >&2\nexec sleep 30`,
   );
-  const core = await startCore({ binary, env });
+  const core = await startCore({ binary, env, dataDir });
   const exited = new Promise((resolve) => core.onExit(resolve));
   process.kill(Number(readFileSync(pidFile, "utf8").trim()), "SIGKILL");
   const report = await exited;
@@ -99,7 +119,7 @@ test("a running bunki-core that is killed is reported once, and a stopped one is
   assert.equal(report.signal, "SIGKILL");
   assert.equal(report.lastErrorLine, "bunki-core: dying");
 
-  const quiet = await startCore({ binary, env });
+  const quiet = await startCore({ binary, env, dataDir });
   let told = false;
   quiet.onExit(() => {
     told = true;

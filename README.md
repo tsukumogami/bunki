@@ -10,23 +10,45 @@ A desktop app for starting agent tasks and following each one through, built on
 ## Status
 
 There's no release yet. What exists is bunki-core, a small local server that shows
-a read-only page of the tasks niwa knows about and, for a selected task, its
-conversation: every prompt, one line per burst of tool calls, and each turn's
-closing message. It reads niwa's session listing and the agent's own
-conversation record; it never writes a file, never sends anything to a session,
-and runs no program but niwa.
+a page of the tasks niwa knows about, each marked Working, Your turn, Not
+running or Unknown, and, for a selected task, its conversation: every prompt,
+one line per burst of tool calls, and each turn's closing message. From the page you can start a task in one of niwa's
+workspaces, as a plain request or as a shirabe skill, which bunki hands to
+`niwa dispatch`, and send a message to a task, which it hands to `niwa retask`.
+While a task is Working you choose between interrupting it and holding the
+message until its turn ends, the default; a send that finds the task still
+working is held too. bunki keeps one held message per task, survives its own
+restart with it, delivers it once the turn ends, and gives the text back
+whenever niwa refuses it or bunki can't tell whether niwa got it.
+Every refusal reads as a sentence for niwa's reason word, with niwa's own
+detail under it. Once niwa says a task can't take messages any more (it no
+longer knows the task, or its session, instance or conversation record is
+gone), the page stops offering to send to it until bunki restarts. If the page
+loses its connection to bunki, it says "Lost connection to bunki.", shows every
+task as Unknown and starts or sends nothing until bunki answers again.
+It reads niwa's session and workspace listings, the agent's own conversation
+record, the harness's per-process status records and its list of installed
+plugins, writes files only under its
+data directory, and runs no program but niwa. It needs niwa v0.49.0 or later;
+with an older niwa, or none on its `PATH`, the page says so and doesn't offer to
+start a task.
 
 To build and run it from a clone, with Node 22 and the Go version in `go.mod`:
 
 ```bash
 (cd ui && npm ci --ignore-scripts && npm run build)
 go build -tags embedui -o bunki-core ./core/cmd/bunki-core
-./bunki-core
+./bunki-core --data-dir ~/.bunki
 ```
 
-It prints the address to open, on 127.0.0.1 (port 7471 unless you pass
-`--port`). Any local user can read that page, so don't run it on a shared
-machine.
+`--data-dir` names the directory bunki keeps its own files in; it's created
+owner-only if missing, and bunki refuses one that's a symlink, someone else's,
+or readable by others. It holds a `lock` file and `held/`, one file per held
+message. bunki-core prints one line, the address to open, on
+127.0.0.1 (port 7471 unless you pass `--port`), ending in a one-time start code
+after `#`. Opening it lets that browser use the page; the page keeps the
+credential it gets for that start, so a reload or a second tab keeps working.
+Restarting bunki-core prints a new link.
 
 By default the page lists the tasks of every workspace niwa knows about. Pass
 `--workspace-root <dir>` (repeat it for more than one) to show only those
@@ -37,8 +59,10 @@ name at least one root.
 
 bunki-core stops on Ctrl-C. With `--exit-with-stdin` it also stops when its
 standard input closes, and a `niwa sessions --json` it's running at that moment
-is stopped too. The desktop app starts it this way, holding the other end of a
-pipe, so bunki-core never outlives the app even when the app is killed.
+is stopped too; a task start or a message already handed to niwa is left to
+finish. The desktop app starts it this way, holding the other end of a pipe, so
+bunki-core never outlives the app even when the app is killed, with its data
+directory in a `core` folder inside the app's own folder.
 
 The desktop app isn't released yet either. Each CI run builds it as an
 unsigned Ubuntu 24.04 package and as two ad-hoc signed macOS disk images, one
@@ -56,7 +80,7 @@ listing first on `PATH`; `testdata/niwa/v0.45.0` holds what it prints and
 mkdir -p /tmp/fake-niwa
 cp testdata/niwa/v0.45.0/* /tmp/fake-niwa/
 go build -o /tmp/fake-niwa/niwa ./core/tools/fakeniwa
-PATH=/tmp/fake-niwa ./bunki-core --workspace-root "$PWD/testdata/niwa/workspaces/alpha"
+PATH=/tmp/fake-niwa ./bunki-core --data-dir /tmp/bunki-data --workspace-root "$PWD/testdata/niwa/workspaces/alpha"
 ```
 
 ## Contributing

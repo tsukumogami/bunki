@@ -1,8 +1,16 @@
 // Command sentinel is the sentinel-home check. It lays out the fixture, lists
 // every file under the fixture's home, harness home and workspace (path,
-// size, modification time and content hash), runs a built bunki-core against
-// them, makes one task-list request and three conversation requests, and lists
-// the files again.
+// mode, size, modification time and content hash), runs a built bunki-core
+// against them with its data directory outside them, and has it serve an
+// open page's reads and then the scripted session (fixture.RunScript): a
+// start, a message sent now, a held message withdrawn and another delivered
+// once the turn ends. Then it lists the files again.
+//
+// During the script the fixture plays the harness and rewrites the
+// session's process record and transcript; those two files must end with
+// exactly the content the fixture wrote, and only their modification time
+// may differ. Every other file must be unchanged, and the data directory
+// must hold only bunki-core's lock and its held-message directory.
 //
 // By default it fails when anything changed. With -expect-change it fails
 // when nothing changed, which is how CI shows the check catches a writing
@@ -13,13 +21,11 @@ import (
 	"bufio"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"io/fs"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -88,6 +94,16 @@ func check(bin string, extraEnv []string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The fixture plays the harness during the script and rewrites two of
+	// its files; each may change only to the content the fixture gave it.
+	writes, err := l.ScriptWrites()
+	if err != nil {
+		return nil, err
+	}
+	expected, err := expectedEntries(l.Watched(), before, writes)
+	if err != nil {
+		return nil, err
+	}
 	if err := exercise(bin, l, extraEnv); err != nil {
 		return nil, err
 	}
@@ -95,12 +111,18 @@ func check(bin string, extraEnv []string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return diff(before, after), nil
+	changes := diff(before, after, expected)
+	if err := checkDataDir(l); err != nil {
+		changes = append(changes, err.Error())
+	}
+	return changes, nil
 }
 
-// exercise starts bin, makes the requests and stops it.
+// exercise starts bin, runs the scripted session against it and stops it.
 func exercise(bin string, l fixture.Layout, extraEnv []string) error {
-	cmd := exec.Command(bin, "--port", "0")
+	// The data directory is outside every watched directory: writing there
+	// is the one write bunki-core is allowed.
+	cmd := exec.Command(bin, "--port", "0", "--data-dir", dataDir(l))
 	cmd.Env = append([]string{
 		"HOME=" + l.Home,
 		"CLAUDE_CONFIG_DIR=" + l.ClaudeHome,
@@ -126,33 +148,59 @@ func exercise(bin string, l fixture.Layout, extraEnv []string) error {
 		}
 	}()
 
-	base, err := firstLine(stdout)
+	link, err := firstLine(stdout)
 	if err != nil {
 		return err
 	}
 	go func() { _, _ = io.Copy(io.Discard, stdout) }()
-
-	var list struct {
+	c, err := fixture.Connect(link)
+	if err != nil {
+		return err
+	}
+	// Three conversation reads, as an open page makes.
+	ts := struct {
 		Tasks []struct {
 			ID string `json:"id"`
 		} `json:"tasks"`
-	}
-	if err := getJSON(base+"api/tasks", &list); err != nil {
+	}{}
+	if err := c.Do("GET", "api/tasks", "", &ts); err != nil {
 		return err
 	}
-	if len(list.Tasks) != 1 {
-		return fmt.Errorf("task list has %d tasks, want 1", len(list.Tasks))
+	if len(ts.Tasks) != 1 {
+		return fmt.Errorf("task list has %d tasks, want 1", len(ts.Tasks))
 	}
 	for range 3 {
 		var conv struct {
 			Status string `json:"status"`
 		}
-		if err := getJSON(base+"api/tasks/"+list.Tasks[0].ID+"/conversation", &conv); err != nil {
+		if err := c.Do("GET", "api/tasks/"+ts.Tasks[0].ID+"/conversation", "", &conv); err != nil {
 			return err
 		}
 		if conv.Status != "ok" {
 			return fmt.Errorf("conversation status %q, want ok", conv.Status)
 		}
+	}
+	return fixture.RunScript(l, c, func(format string, args ...any) {
+		fmt.Printf("sentinel: "+format+"\n", args...)
+	})
+}
+
+// dataDir is the data directory the sentinel gives bunki-core.
+func dataDir(l fixture.Layout) string { return filepath.Join(l.Root, "data") }
+
+// checkDataDir fails unless the data directory holds only the lock and
+// the held-message directory.
+func checkDataDir(l fixture.Layout) error {
+	entries, err := os.ReadDir(dataDir(l))
+	if err != nil {
+		return err
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	if strings.Join(names, ",") != "held,lock" {
+		return fmt.Errorf("the data directory holds %q, want only held and lock", names)
 	}
 	return nil
 }
@@ -177,23 +225,28 @@ func firstLine(r io.Reader) (string, error) {
 	}
 }
 
-func getJSON(url string, v any) error {
-	client := &http.Client{Timeout: 10 * time.Second}
-	resp, err := client.Get(url)
-	if err != nil {
-		return err
+// entry describes one file or directory: its mode, size and, for a file
+// its content hash and for a symlink its target, and apart from those its
+// modification time.
+type entry struct {
+	desc  string
+	mtime int64
+}
+
+func (e entry) String() string { return fmt.Sprintf("%s mtime=%d", e.desc, e.mtime) }
+
+func describe(mode fs.FileMode, size int64, extra string) string {
+	d := fmt.Sprintf("%s size=%d", mode, size)
+	if extra != "" {
+		d += " " + extra
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("GET %s: %s", url, resp.Status)
-	}
-	return json.NewDecoder(resp.Body).Decode(v)
+	return d
 }
 
 // snapshot describes every entry under each watched directory, keyed by
 // "<label>/<relative path>".
-func snapshot(watched map[string]string) (map[string]string, error) {
-	out := map[string]string{}
+func snapshot(watched map[string]string) (map[string]entry, error) {
+	out := map[string]entry{}
 	for label, dir := range watched {
 		err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
@@ -207,27 +260,52 @@ func snapshot(watched map[string]string) (map[string]string, error) {
 			if err != nil {
 				return err
 			}
-			desc := fmt.Sprintf("%s size=%d mtime=%d", info.Mode(), info.Size(), info.ModTime().UnixNano())
+			extra := ""
 			switch {
 			case info.Mode().IsRegular():
 				sum, err := hashFile(path)
 				if err != nil {
 					return err
 				}
-				desc += " sha256=" + sum
+				extra = "sha256=" + sum
 			case info.Mode()&fs.ModeSymlink != 0:
 				target, err := os.Readlink(path)
 				if err != nil {
 					return err
 				}
-				desc += " target=" + target
+				extra = "target=" + target
 			}
-			out[filepath.ToSlash(filepath.Join(label, rel))] = desc
+			out[key(label, rel)] = entry{desc: describe(info.Mode(), info.Size(), extra), mtime: info.ModTime().UnixNano()}
 			return nil
 		})
 		if err != nil {
 			return nil, err
 		}
+	}
+	return out, nil
+}
+
+func key(label, rel string) string { return filepath.ToSlash(filepath.Join(label, rel)) }
+
+// expectedEntries turns the fixture's own writes, by absolute path, into
+// the description each file must have afterwards, keyed as snapshot keys
+// them: the mode it had before, the written content's size and hash.
+func expectedEntries(watched map[string]string, before map[string]entry, writes map[string][]byte) (map[string]string, error) {
+	out := map[string]string{}
+	for path, content := range writes {
+		k := ""
+		for label, dir := range watched {
+			if rel, err := filepath.Rel(dir, path); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				k = key(label, rel)
+			}
+		}
+		old, ok := before[k]
+		if k == "" || !ok {
+			return nil, fmt.Errorf("the fixture writes %s, which isn't a watched file", path)
+		}
+		mode, _, _ := strings.Cut(old.desc, " ")
+		sum := sha256.Sum256(content)
+		out[k] = mode + fmt.Sprintf(" size=%d sha256=%s", len(content), hex.EncodeToString(sum[:]))
 	}
 	return out, nil
 }
@@ -245,15 +323,21 @@ func hashFile(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-func diff(before, after map[string]string) []string {
+// diff lists what changed between two snapshots. A file the fixture
+// rewrote must match its expected description; only its modification time
+// may differ.
+func diff(before, after map[string]entry, expected map[string]string) []string {
 	var changes []string
-	for path, desc := range after {
+	for path, now := range after {
 		old, ok := before[path]
+		want, rewritten := expected[path]
 		switch {
 		case !ok:
 			changes = append(changes, "created "+path)
-		case old != desc:
-			changes = append(changes, "changed "+path+" ("+old+" -> "+desc+")")
+		case rewritten && now.desc != want:
+			changes = append(changes, "changed "+path+" (want "+want+" as the fixture wrote it, got "+now.desc+")")
+		case !rewritten && old != now:
+			changes = append(changes, "changed "+path+" ("+old.String()+" -> "+now.String()+")")
 		}
 	}
 	for path := range before {

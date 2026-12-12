@@ -11,14 +11,36 @@ manager), all in the tsukumogami org.
 ## State
 
 bunki has two parts. `core/` is bunki-core, a Go program (standard library only,
-module at the repository root) that serves a read-only page on 127.0.0.1: it lists
-tasks by running `niwa sessions --json` and shows a task's conversation from the
+module at the repository root) that serves a page on 127.0.0.1: it lists
+tasks by running `niwa sessions --json`, starts a task with `niwa dispatch --detach
+--json --interactive --keep-alive=false --environment - [--name n] [--skill s] --
+<prompt>` from the chosen workspace folder (the workspaces come from `niwa workspace
+list --json`, the run-as list from the harness's installed-plugins record, read in
+`core/internal/skills`), sends a message to a task with
+`niwa retask --json [--interrupt] -- <target> <text>`, holds a message for a
+task's turn end in `core/internal/held` (one owner-only file per task under
+`<data dir>/held/`, written through `appdata`, delivered by a loop that ticks
+every second and computes the task's mark through the same `marks.Marker` the
+task list uses; an attempt bunki can't read the answer to, or one a crash cut
+short, hands the text back rather than retrying), and shows a task's conversation from the
 agent's own record: every prompt, one line per burst of tool calls, and each turn's
-closing message. With a niwa that has no session listing, it reads niwa's
+closing message. Once at start it runs `niwa sessions --json bunki-version-probe`
+from `/`: a `usage` refusal means niwa is older than v0.49.0, and the page then
+offers no start, as it does when niwa isn't on the search path. With a niwa that has no session listing, it reads niwa's
 session record files under each `--workspace-root` instead; that fallback lives in
 `core/internal/tasks/records` so it can be deleted on its own. The record reader in
 `core/internal/transcript` opens only that one file, and only when it's a regular
-file, not a symlink, under the harness's `projects/` directory. The task list and
+file, not a symlink, under the harness's `projects/` directory. Each listed
+task carries a mark (`working`, `your_turn`, `not_running` or `unknown`) from
+`core/internal/marks`, which reads the harness's per-process status records,
+`<harness home>/sessions/<pid>.json`, keeping only `sessionId`, `status` and
+`waitingFor`, together with niwa's `exists` answer and the kind of the
+transcript's last turn-bearing line; any read it can't trust gives `unknown`,
+never `working`. A task niwa refused a message to with `unknown-target`,
+`job-entry-gone`, `instance-gone` or `transcript-gone` (a send or a held
+delivery) is listed with `can_message: false` and the reason's sentence; that
+is kept in memory only, so the data directory still holds just `lock` and
+`held/`. The task list and
 conversation documents' schemas, `schema/bunki.task-list.v1.json` and
 `schema/bunki.conversation.v1.json`, are generated from the Go types by
 `core/tools/schemagen`; rerun it after changing them. `ui/` is that page, written in TypeScript and React and
@@ -30,9 +52,11 @@ zsh or sh only, killed after 5 seconds), builds PATH from it plus a fixed list
 of install folders, and checks each tool's version against bunki's minimum.
 That module doesn't import `electron`, so its tests run under plain Node. With
 every tool in order the app starts bunki-core from its resources with that
-environment and `--exit-with-stdin`, holding the other end of that pipe so
-bunki-core never outlives the app, and shows the page in a sandboxed window of
-its own. Otherwise it shows its bundled tool-check page,
+environment, `--data-dir` set to the `core` folder inside the app's own
+folder (`app.getPath('userData')`), and `--exit-with-stdin`, holding the other
+end of that pipe so bunki-core never outlives the app, and shows the page in a
+sandboxed window of its own, loading the exact link bunki-core prints so the
+start code in its fragment reaches the page. Otherwise it shows its bundled tool-check page,
 `desktop/src/pages/tool-check`, naming the failing tools, and starts nothing.
 `desktop/src/main/core.ts` watches bunki-core: when it can't start, prints
 nothing within 5 seconds, finds port 7471 taken, or exits while its page
@@ -63,13 +87,20 @@ checking that it works and uninstalling it. They name the package file names,
 the toolkit minimums in `toolkit.ts`, the folders `toolkit.ts` searches and the
 folders the app keeps its files in, so change them when any of those change.
 
-bunki-core is read-only: it writes no file and runs no program but niwa. That's
-enforced, not just stated. `.golangci.yml` bans write calls, network clients and
-process starts (only `core/internal/fsread` may open files and only
-`core/internal/niwarun` may run niwa), `core/tools/readonlycheck` checks the whole
-dependency graph of the binary the same way, and the sentinel runs the built
-binary and fails if any file under its home changes. Each guard has a self-test
-with planted violations, so a guard that stops catching things fails CI too.
+bunki-core writes files only under its `--data-dir` and runs no program but niwa,
+found on the absolute entries of its PATH. That's enforced, not just stated.
+`.golangci.yml` bans write calls, network clients and process starts (only
+`core/internal/fsread` may open files to read, only `core/internal/appdata` may
+write, and only under the data directory, and only `core/internal/niwarun` may
+run niwa), `core/tools/readonlycheck` checks the whole dependency graph of the
+binary the same way and holds niwa's arguments to constants and validated
+values, and the sentinel runs the built binary and fails if any file under its
+home, harness home or workspace changes. Each guard has a self-test with planted
+violations, so a guard that stops catching things fails CI too.
+
+Every `/api/` request but the start-code exchange needs the per-start credential
+in `X-Bunki-Credential`, and requests that change something need the page's
+exact Origin; `core/internal/guard` holds those rules.
 
 The CI job `skeleton` lists the required files; add a file to its list when it
 becomes required too.
@@ -103,6 +134,8 @@ go test -race ./...
 go run ./core/tools/schemagen -check
 go test -run 'TestTaskListFixtures|TestTaskListRejectsInvalidSessions|TestTaskListSpeed' -v ./core/cmd/bunki-core
 go test -run 'TestConversationFixtures|TestConversationSpeed' -v ./core/cmd/bunki-core
+go test -run TestPromptness -v ./core/cmd/bunki-core
+go test -run TestStraceAllowList -v ./core/cmd/bunki-core
 CGO_ENABLED=0 go build -tags embedui -o "$RUNNER_TEMP/bunki-core" ./core/cmd/bunki-core
 BUNKI_CORE_BIN="$RUNNER_TEMP/bunki-core" go test -run TestEndToEnd -v ./core/cmd/bunki-core
 go run ./core/tools/sentinel -bin "$RUNNER_TEMP/bunki-core"
@@ -110,9 +143,18 @@ go test -c -o "$RUNNER_TEMP/bunki-core-writer" ./core/cmd/bunki-core
 go run ./core/tools/sentinel -bin "$RUNNER_TEMP/bunki-core-writer" -expect-change -env BUNKI_CORE_AS_WRITER=1
 ```
 
-Set `RUNNER_TEMP` to any scratch directory when running these locally. On Linux,
-CI also sets `BUNKI_E2E_STRACE=1` for the end-to-end test, which then runs the
-binary under `strace` and fails if it starts any program but niwa.
+Set `RUNNER_TEMP` to any scratch directory when running these locally. The
+sentinel and the end-to-end test run the same scripted session
+(`core/tools/fixture/script.go`): a start, a message sent now, a held message
+withdrawn before delivery and another delivered once the fixture's turn ends.
+On Linux, CI also sets `BUNKI_E2E_STRACE=1` for the end-to-end test, which then
+runs the binary under `strace` and fails if it starts any program but niwa, or
+runs niwa with a shape other than the four on its allow-list
+(`sessions --json [target]`, `workspace list --json`, the one `dispatch` shape
+and `retask --json [--interrupt] -- <target> <prompt>`); `TestStraceAllowList`
+is that check's self-test. `TestPromptness` lists 20 tasks and measures how
+soon a started task, a new conversation item, a mark change and a held
+message's delivery show, against limits of 5, 10, 10 and 15 seconds.
 
 The desktop app's Ubuntu package, from `desktop/` (Node 22.18 or later, whose
 type stripping `npm test` relies on, and Go as above, Linux, after the page's
@@ -125,7 +167,7 @@ the task list; with niwa missing and koto too old, where it shows the
 tool-check page and no bunki-core runs; and through the failure cases (the
 main process killed, a second launch, port 7471 taken, bunki-core exiting,
 silent or killed, and an empty task list), then the window itself (the exact
-address bunki-core prints, fragment and query kept; outside links reaching a
+link bunki-core prints, its start code and an added query included; outside links reaching a
 stand-in `xdg-open`, which must see the launcher's XDG data and cache
 folders, not bunki's, while refused navigations leave the window put; every
 permission denied; `ELECTRON_RUN_AS_NODE=1` not running Node; a 500-item
@@ -235,7 +277,8 @@ aren't code-signed yet.
   artifact.
 - `core` downloads `ui-dist` and runs the core's commands above, on Linux and
   macOS. gofmt, golangci-lint, the lint-guard fixture and govulncheck run on Linux
-  only.
+  only, since what they check doesn't differ by OS; strace runs on Linux only,
+  since macOS runners have no equivalent. The workflow says why at each step.
 - `desktop` downloads `ui-dist` and runs the desktop app's commands above on
   `ubuntu-24.04`, checks that `check-deb.sh` fails a deb whose bunki can run as
   Node, then uploads the deb as its own download kept 14 days, with

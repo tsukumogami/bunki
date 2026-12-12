@@ -226,3 +226,28 @@ func TestLstatDoesNotFollowOrOpen(t *testing.T) {
 		t.Fatalf("Lstat(missing) = %v, want fs.ErrNotExist", err)
 	}
 }
+
+func TestDirsKeepsOnlyDirectories(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"b", "a"} {
+		if err := os.Mkdir(filepath.Join(dir, name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "file"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "a"), filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Dirs(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(got, "|") != "a|b" {
+		t.Fatalf("Dirs = %q, want only the two directories, sorted", got)
+	}
+	if _, err := Dirs(filepath.Join(dir, "missing")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("got %v, want fs.ErrNotExist", err)
+	}
+}

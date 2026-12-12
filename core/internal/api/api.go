@@ -1,10 +1,12 @@
-// Package api serves the page and its two JSON documents on loopback. Every
-// request passes a guard first: the Host must be the printed address, an API
-// request from another site is refused, and only GET and HEAD are answered.
-// Requests in flight at the same time share one task-list read, so a request
-// that joins a read already running can get a result up to about one niwa
-// run old; a request that finds none starts a fresh one. The server keeps no
-// data once a read is done.
+// Package api serves the page, its JSON documents and the routes that act,
+// on loopback. Every request passes the guard first (core/internal/guard):
+// the Host must be the printed address, every /api/ request but the start-code
+// exchange needs the credential, and a request that changes something needs
+// the page's exact Origin. Every answer carries the security headers. Requests
+// in flight at the same time share one task-list read, so a request that
+// joins a read already running can get a result up to about one niwa run
+// old; a request that finds none starts a fresh one. The server keeps no data
+// once a read is done.
 package api
 
 import (
@@ -17,12 +19,13 @@ import (
 	"sync"
 	"time"
 
+	"github.com/tsukumogami/bunki/core/internal/guard"
+	"github.com/tsukumogami/bunki/core/internal/held"
+	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/refusal"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
 )
-
-// ContentSecurityPolicy is sent on every response.
-const ContentSecurityPolicy = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 
 // ConversationSlots is how many conversation requests may be in flight at
 // once. A conversation request that finds every slot taken gets 503 at once
@@ -31,15 +34,37 @@ const ContentSecurityPolicy = "default-src 'self'; frame-ancestors 'none'; base-
 // list while a read is in flight waits for that read's result.
 const ConversationSlots = 2
 
+// Body limits, in bytes.
+const (
+	maxExchangeBody = 1 << 10
+	maxMessageBody  = niwarun.MaxPrompt + 1<<10
+)
+
+// UnreadableSentence is what the page shows when niwa's answer to an action
+// couldn't be read, so bunki can't tell whether niwa acted.
+const UnreadableSentence = "bunki couldn't read niwa's answer. Check the task list before trying again."
+
 // ConversationSource reads one task's conversation.
 type ConversationSource interface {
 	Conversation(ctx context.Context, t tasks.Task) pagedata.Conversation
 }
 
+// Messenger sends a message to a task through niwa, as it is or after
+// stopping the task's turn. niwarun.Runner is the real one.
+type Messenger interface {
+	Retask(ctx context.Context, dir string, target niwarun.Target, prompt niwarun.Prompt) niwarun.Answer
+	RetaskInterrupt(ctx context.Context, dir string, target niwarun.Target, prompt niwarun.Prompt) niwarun.Answer
+}
+
+// Marker marks each listed task. marks.Marker is the real one.
+type Marker interface {
+	Marks(ts []tasks.Task) []string
+}
+
 // Server answers the page's requests for one listening address.
 type Server struct {
-	addr          string
-	origin        string
+	guard         *guard.Guard
+	messenger     Messenger
 	roots         []string
 	tasks         tasks.TaskSource
 	conversations ConversationSource
@@ -47,9 +72,29 @@ type Server struct {
 	convSlots     chan struct{}
 
 	// life is the context the server runs under, set by HTTPServer. When it
-	// ends, every request and every task-list read in flight is cancelled.
-	// nil means the server never stops them.
+	// ends, every request and every task-list read in flight is cancelled,
+	// but for the niwa runs that start a task or send a message, which
+	// finish once niwa has them. nil means the server never stops them.
 	life context.Context
+
+	// marker marks the listed tasks; without one, every task is Unknown.
+	marker Marker
+
+	// held keeps the messages held for a turn's end; without it, a busy
+	// task's answer is a refusal and nothing can be held.
+	held *held.Store
+
+	// starting is how the server starts tasks; dispatching is held while
+	// one start runs, so a second is refused rather than queued.
+	starting    Starting
+	dispatching sync.Mutex
+
+	// gone holds the tasks niwa said can't take messages any more, each
+	// with the reason word it gave (see NoteRefusal). It's kept in memory
+	// only, so the data directory holds nothing but the held messages; a
+	// restart offers the message box again, and the next send finds out.
+	goneMu sync.Mutex
+	gone   map[string]string
 
 	// mu guards reading, the task-list read in flight or nil when there's
 	// none.
@@ -70,14 +115,13 @@ type taskRead struct {
 	result tasks.SourceResult
 }
 
-// New returns a server for addr, the "127.0.0.1:<port>" the core printed.
-// roots are the workspace roots named with --workspace-root, absolute; with
-// none, every workspace niwa lists is shown. page holds index.html and the
-// assets/ directory.
-func New(addr string, roots []string, ts tasks.TaskSource, cs ConversationSource, page fs.FS) *Server {
+// New returns a server guarded by g. roots are the workspace roots named with
+// --workspace-root, absolute; with none, every workspace niwa lists is shown.
+// page holds index.html and the assets/ directory.
+func New(g *guard.Guard, roots []string, ts tasks.TaskSource, cs ConversationSource, m Messenger, page fs.FS) *Server {
 	return &Server{
-		addr:          addr,
-		origin:        "http://" + addr,
+		guard:         g,
+		messenger:     m,
 		roots:         roots,
 		tasks:         ts,
 		conversations: cs,
@@ -86,9 +130,16 @@ func New(addr string, roots []string, ts tasks.TaskSource, cs ConversationSource
 	}
 }
 
+// SetMarks has the server mark each listed task through m.
+func (s *Server) SetMarks(m Marker) {
+	s.marker = m
+}
+
 // HTTPServer wraps the handler with the timeouts the core runs with. Every
 // request, and every task-list read with the niwa run it holds, is cancelled
-// when ctx ends, so a server told to stop leaves no niwa running.
+// when ctx ends, so a server told to stop leaves no listing niwa running. A
+// start's dispatch and a send's retask run apart from the request's
+// cancellation and finish once niwa has them.
 func (s *Server) HTTPServer(ctx context.Context) *http.Server {
 	s.life = ctx
 	return &http.Server{
@@ -96,9 +147,11 @@ func (s *Server) HTTPServer(ctx context.Context) *http.Server {
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      30 * time.Second,
-		IdleTimeout:       60 * time.Second,
-		MaxHeaderBytes:    32 << 10,
+		// A start waits for niwa's dispatch and a send for its retask, each
+		// of which may take its whole limit.
+		WriteTimeout:   niwarun.DispatchTimeout + 30*time.Second,
+		IdleTimeout:    60 * time.Second,
+		MaxHeaderBytes: 32 << 10,
 	}
 }
 
@@ -107,45 +160,188 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", s.index)
 	mux.Handle("GET /assets/", s.assets())
+	mux.HandleFunc("POST /api/session", s.exchange)
 	mux.HandleFunc("GET /api/tasks", s.taskList)
 	mux.HandleFunc("GET /api/tasks/{id}/conversation", s.conversation)
-	return s.guard(mux)
+	mux.HandleFunc("POST /api/tasks/{id}/messages", s.message)
+	mux.HandleFunc("DELETE /api/tasks/{id}/held", s.withdraw)
+	mux.HandleFunc("GET /api/workspaces", s.workspaces)
+	mux.HandleFunc("GET /api/run-as", s.runAs)
+	mux.HandleFunc("POST /api/tasks", s.start)
+	return s.guarded(mux)
 }
 
-// guard sets the security headers and refuses anything the page wouldn't
-// send, before any route runs.
-func (s *Server) guard(next http.Handler) http.Handler {
+// guarded sets the security headers and refuses anything the guard refuses,
+// before any route runs. Outside /api/, only GET and HEAD are answered.
+func (s *Server) guarded(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Security-Policy", ContentSecurityPolicy)
-		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("Referrer-Policy", "no-referrer")
+		guard.SetHeaders(h)
 		api := strings.HasPrefix(r.URL.Path, "/api/")
 		if api {
 			h.Set("Cache-Control", "no-store")
 		}
 
-		if r.Host != s.addr {
-			http.Error(w, "forbidden: unexpected Host", http.StatusForbidden)
+		kind := guard.Open
+		switch {
+		case !api:
+		case r.URL.Path == "/api/session":
+			kind = guard.Exchange
+		case r.Method == http.MethodGet || r.Method == http.MethodHead:
+			kind = guard.Read
+		default:
+			kind = guard.Act
+		}
+		if reason := s.guard.Check(r, kind); reason != "" {
+			writeStatus(w, http.StatusForbidden, map[string]string{"reason": reason})
 			return
 		}
-		if api {
-			if o := r.Header.Get("Origin"); o != "" && o != s.origin {
-				http.Error(w, "forbidden: request from another origin", http.StatusForbidden)
-				return
-			}
-			if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
-				http.Error(w, "forbidden: cross-site request", http.StatusForbidden)
-				return
-			}
-		}
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		if !api && r.Method != http.MethodGet && r.Method != http.MethodHead {
 			h.Set("Allow", "GET, HEAD")
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// exchange spends the start code the page read from the address's fragment
+// and answers the credential.
+func (s *Server) exchange(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Code string `json:"code"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxExchangeBody)).Decode(&body); err != nil {
+		writeStatus(w, http.StatusBadRequest, map[string]string{"reason": "bad-request"})
+		return
+	}
+	credential, ok := s.guard.Exchange(body.Code)
+	if !ok {
+		writeStatus(w, http.StatusForbidden, map[string]string{"reason": guard.ReasonLinkUsed})
+		return
+	}
+	writeJSON(w, map[string]string{"credential": credential})
+}
+
+// Results of an acting request.
+const (
+	resultDelivered  = "delivered"
+	resultHeld       = "held"
+	resultRefused    = "refused"
+	resultUnreadable = "unreadable"
+)
+
+// unnamedTool stands in for a declined call's tool when niwa gives no name.
+const unnamedTool = "an unnamed tool"
+
+// ActResult is the answer to an acting request. Sentence is bunki's own,
+// chosen by Reason; Detail is niwa's explanation, shown as plain text.
+type ActResult struct {
+	Result   string             `json:"result"`
+	Reason   string             `json:"reason,omitempty"`
+	Sentence string             `json:"sentence,omitempty"`
+	Detail   string             `json:"detail,omitempty"`
+	Declined []niwarun.Declined `json:"declined"`
+}
+
+// Send modes.
+const (
+	modeNow       = "now"
+	modeInterrupt = "interrupt"
+	modeHold      = "hold"
+)
+
+// message sends the page's text to a listed task through niwa retask, run
+// from the task's workspace root, or holds it for the turn's end. niwa's
+// answer alone decides whether the message was delivered. A busy answer
+// becomes a held message.
+func (s *Server) message(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Text string `json:"text"`
+		Mode string `json:"mode"`
+	}
+	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxMessageBody)).Decode(&body)
+	if err != nil || (body.Mode != modeNow && body.Mode != modeInterrupt && body.Mode != modeHold) ||
+		(body.Mode == modeHold && s.held == nil) {
+		writeStatus(w, http.StatusBadRequest, map[string]string{"reason": "bad-request"})
+		return
+	}
+	prompt, err := niwarun.NewPrompt(body.Text)
+	if err != nil {
+		writeStatus(w, http.StatusBadRequest, map[string]string{"reason": "bad-request", "detail": err.Error()})
+		return
+	}
+
+	task, ok := s.findTask(w, r)
+	if !ok {
+		return
+	}
+	target, err := niwarun.NewTarget(task.Session.SessionID)
+	if err != nil {
+		writeJSON(w, ActResult{Result: resultUnreadable, Sentence: UnreadableSentence, Declined: []niwarun.Declined{}})
+		return
+	}
+
+	if body.Mode == modeHold {
+		s.hold(w, task, body.Text, nil)
+		return
+	}
+	// Once niwa has the message, it finishes whether or not the page waits.
+	ctx := context.WithoutCancel(r.Context())
+	var answer niwarun.Answer
+	if body.Mode == modeInterrupt {
+		answer = s.messenger.RetaskInterrupt(ctx, task.Session.WorkspaceRoot, target, prompt)
+	} else {
+		answer = s.messenger.Retask(ctx, task.Session.WorkspaceRoot, target, prompt)
+	}
+	if answer.Outcome == niwarun.Refused {
+		s.NoteRefusal(task.Entry.ID, answer.Reason)
+	}
+	if answer.Outcome == niwarun.Refused && answer.Reason == reasonBusy && s.held != nil {
+		s.hold(w, task, body.Text, &answer)
+		return
+	}
+	writeJSON(w, actResult(answer))
+}
+
+// findTask finds the listed task the request's path names. It answers 404
+// itself when there's none, and nothing when the request ended first.
+func (s *Server) findTask(w http.ResponseWriter, r *http.Request) (tasks.Task, bool) {
+	found, _, ok := s.listTasks(r.Context())
+	if !ok {
+		return tasks.Task{}, false
+	}
+	id := r.PathValue("id")
+	for _, t := range found {
+		if t.Entry.ID == id {
+			return t, true
+		}
+	}
+	http.Error(w, "no task with that id is listed", http.StatusNotFound)
+	return tasks.Task{}, false
+}
+
+func actResult(a niwarun.Answer) ActResult {
+	res := ActResult{Declined: []niwarun.Declined{}}
+	for _, d := range a.Declined {
+		if d.Tool == "" {
+			d.Tool = unnamedTool
+		}
+		res.Declined = append(res.Declined, d)
+	}
+	switch a.Outcome {
+	case niwarun.Delivered:
+		res.Result = resultDelivered
+	case niwarun.Refused:
+		res.Result = resultRefused
+		res.Reason = a.Reason
+		res.Sentence = refusal.Sentence(a.Reason)
+		res.Detail = a.Detail
+	default:
+		res.Result = resultUnreadable
+		res.Sentence = UnreadableSentence
+	}
+	return res
 }
 
 func (s *Server) index(w http.ResponseWriter, r *http.Request) {
@@ -164,12 +360,54 @@ func (s *Server) assets() http.Handler {
 	})
 }
 
+// taskList answers the task list, each task with its mark. Marks are read
+// fresh for every request, never shared with another request's read, so a
+// read that fails marks that refresh Unknown.
 func (s *Server) taskList(w http.ResponseWriter, r *http.Request) {
-	_, list, ok := s.listTasks(r.Context())
+	found, list, ok := s.listTasks(r.Context())
 	if !ok {
 		return
 	}
+	if s.marker != nil {
+		marks := s.marker.Marks(found)
+		for i := range list.Tasks {
+			if i < len(marks) {
+				list.Tasks[i].Mark = marks[i]
+			}
+		}
+	}
+	s.addGone(&list)
+	s.addHeld(&list)
 	writeJSON(w, list)
+}
+
+// NoteRefusal records niwa's refusal of a message to task id, a direct send
+// or a held delivery. A reason saying the task can't take messages any more
+// (refusal.Gone) makes the task list show it with can_message false from
+// then on; any other reason changes nothing.
+func (s *Server) NoteRefusal(id, reason string) {
+	if !refusal.Gone(reason) {
+		return
+	}
+	s.goneMu.Lock()
+	defer s.goneMu.Unlock()
+	if s.gone == nil {
+		s.gone = map[string]string{}
+	}
+	s.gone[id] = reason
+}
+
+// addGone marks each listed task niwa said can't take messages.
+func (s *Server) addGone(list *pagedata.TaskList) {
+	s.goneMu.Lock()
+	defer s.goneMu.Unlock()
+	for i := range list.Tasks {
+		if reason, ok := s.gone[list.Tasks[i].ID]; ok {
+			list.Tasks[i].CanMessage = false
+			list.Tasks[i].MessageReason = reason
+			list.Tasks[i].MessageSentence = refusal.Sentence(reason)
+		}
+	}
 }
 
 func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
@@ -277,6 +515,11 @@ func busy(w http.ResponseWriter) {
 }
 
 func writeJSON(w http.ResponseWriter, v any) {
+	writeStatus(w, http.StatusOK, v)
+}
+
+func writeStatus(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
 }

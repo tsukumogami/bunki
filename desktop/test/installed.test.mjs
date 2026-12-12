@@ -598,30 +598,44 @@ test("a healthy install whose niwa lists no tasks shows bunki-core's empty list"
   await closeAndCheckGone(app, exited);
 });
 
-test("the window loads the exact address bunki-core prints and keeps its query and fragment", async (t) => {
-  const { env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0" });
-  // The stand-in runs the real bunki-core and adds a query and a fragment to
-  // the address it prints; the rest of its output passes through.
-  const suffix = "?view=all#task-fix-report-export";
-  swapCore(t, (real) => `'${real}' "$@" | { IFS= read -r line; printf '%s${suffix}\\n' "$line"; exec cat; }`);
+test("the window loads the exact address bunki-core prints, its start code and query included", async (t) => {
+  const { work, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0" });
+  // bunki-core prints its address with a single-use start code as the
+  // fragment. The stand-in runs the real bunki-core, puts a query before that
+  // fragment, and records the line it prints; the rest of the output passes
+  // through.
+  const printedFile = join(work, "printed");
+  swapCore(
+    t,
+    (real) =>
+      `'${real}' "$@" | { IFS= read -r line; out="\${line%%#*}?view=all#\${line#*#}"; ` +
+      `printf '%s\\n' "$out" > '${printedFile}'; printf '%s\\n' "$out"; exec cat; }`,
+  );
 
   const { app, exited } = await launch(t, env);
   const win = await app.firstWindow();
+  // The home is fresh, so the window holds no credential from an earlier
+  // start: the list shows only if the start code reached the page.
   await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
-  const printed = `http://127.0.0.1:7471/${suffix}`;
-  assert.equal(win.url(), printed, "the window didn't load the address bunki-core printed");
+  const printed = readFileSync(printedFile, "utf8").trim();
+  assert.match(printed, /^http:\/\/127\.0\.0\.1:7471\/\?view=all#[A-Za-z0-9_-]{43}$/, "bunki-core didn't print its link");
+  // The page drops the spent code from the address bar and keeps the rest.
+  const kept = printed.slice(0, printed.indexOf("#"));
+  assert.equal(win.url(), kept, "the window isn't on the address bunki-core printed");
   // One refresh of the list later the page hasn't changed it, so neither has
   // the window.
   await sleep(6_000);
-  assert.equal(win.url(), printed, "the window's address changed");
+  assert.equal(win.url(), kept, "the window's address changed");
 
   // An address on bunki-core's origin with its own query and fragment is
-  // bunki-core's too: the window goes there.
+  // bunki-core's too: the window goes there, and the page, finding the code
+  // in it spent, carries on with the credential it already holds.
   const again = "http://127.0.0.1:7471/?view=again#top";
   await win.evaluate((href) => {
     window.location.href = href;
   }, again);
-  await win.waitForURL(again, { timeout: 10_000 });
+  await win.waitForURL("http://127.0.0.1:7471/?view=again", { timeout: 10_000 });
+  await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
 
   await closeAndCheckGone(app, exited);
 });

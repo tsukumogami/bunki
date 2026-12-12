@@ -1,0 +1,350 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/tsukumogami/bunki/core/internal/guard"
+	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/tools/fixture"
+)
+
+// started is a bunki-core run in this process against the fixture.
+type started struct {
+	l      fixture.Layout
+	base   string // http://127.0.0.1:<port>/
+	origin string // http://127.0.0.1:<port>
+	code   string
+}
+
+// start runs bunki-core in this process with path as PATH and a new data
+// directory, and returns once it has printed its link. It stops when the
+// test ends.
+func start(t *testing.T, l fixture.Layout, path string) started {
+	t.Helper()
+	s, _ := startIn(t, l, path, filepath.Join(t.TempDir(), "data"))
+	return s
+}
+
+// startIn runs bunki-core in this process with path as PATH and data as its
+// data directory, and returns once it has printed its link. stop ends it and
+// waits for it to exit; it also stops when the test ends.
+func startIn(t *testing.T, l fixture.Layout, path, data string) (s started, stop func()) {
+	t.Helper()
+	t.Setenv("PATH", path)
+	t.Setenv("HOME", l.Home)
+	t.Setenv("CLAUDE_CONFIG_DIR", l.ClaudeHome)
+	ctx, cancel := context.WithCancel(context.Background())
+	var stdout, stderr syncBuffer
+	done := make(chan int, 1)
+	args := []string{"--port", "0", "--data-dir", data}
+	go func() { done <- run(ctx, args, nil, &stdout, &stderr) }()
+	var once sync.Once
+	stop = func() {
+		once.Do(func() {
+			cancel()
+			if code := <-done; code != 0 {
+				t.Errorf("bunki-core exited %d: %s", code, stderr.String())
+			}
+		})
+	}
+	t.Cleanup(stop)
+
+	link := stdout.waitLines(t, 1)[0]
+	if !linkRe.MatchString(link) {
+		t.Fatalf("bunki-core printed %q, want http://127.0.0.1:<port>/#<code>", link)
+	}
+	base, code, _ := strings.Cut(link, "#")
+	return started{l: l, base: base, origin: strings.TrimSuffix(base, "/"), code: code}, stop
+}
+
+// do sends one request the way the page does and returns the status and
+// body.
+func do(t *testing.T, method, url, body string, headers map[string]string) (int, []byte) {
+	t.Helper()
+	req, err := http.NewRequest(method, url, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp.StatusCode, data
+}
+
+// exchange spends s's start code and returns the credential.
+func (s started) exchange(t *testing.T) string {
+	t.Helper()
+	status, body := do(t, "POST", s.base+"api/session", `{"code":"`+s.code+`"}`, map[string]string{"Origin": s.origin})
+	var doc struct{ Credential string }
+	if err := json.Unmarshal(body, &doc); status != 200 || err != nil || doc.Credential == "" {
+		t.Fatalf("exchange = %d %s", status, body)
+	}
+	return doc.Credential
+}
+
+// taskID reads the task list with cred and returns the one task's id.
+func (s started) taskID(t *testing.T, cred string) string {
+	t.Helper()
+	status, body := do(t, "GET", s.base+"api/tasks", "", map[string]string{guard.CredentialHeader: cred})
+	var list pagedata.TaskList
+	if err := json.Unmarshal(body, &list); status != 200 || err != nil || len(list.Tasks) != 1 {
+		t.Fatalf("task list = %d %s", status, body)
+	}
+	return list.Tasks[0].ID
+}
+
+// retaskCalls returns the logged niwa calls other than the reads: the
+// listing, the version probe and the workspace list.
+func retaskCalls(t *testing.T, l fixture.Layout) []fixture.Call {
+	t.Helper()
+	data, err := os.ReadFile(l.CallsLog())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls []fixture.Call
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		var c fixture.Call
+		if err := json.Unmarshal([]byte(line), &c); err != nil {
+			t.Fatal(err)
+		}
+		if !isRead(c.Args) {
+			calls = append(calls, c)
+		}
+	}
+	return calls
+}
+
+// isRead reports whether args are one of the niwa reads bunki-core runs.
+func isRead(args []string) bool {
+	return slices.Equal(args, []string{"sessions", "--json"}) ||
+		slices.Equal(args, []string{"sessions", "--json", "bunki-version-probe"}) ||
+		slices.Equal(args, []string{"workspace", "list", "--json"})
+}
+
+func wantReason(t *testing.T, what string, status int, body []byte, reason string) {
+	t.Helper()
+	var doc struct{ Reason string }
+	if err := json.Unmarshal(body, &doc); status != 403 || err != nil || doc.Reason != reason {
+		t.Errorf("%s = %d %s, want 403 %s", what, status, body, reason)
+	}
+}
+
+// TestSendMessage is the step's check: the page's requests, from the printed
+// link through a send of "heron", against a fake niwa listing one task.
+func TestSendMessage(t *testing.T) {
+	l, err := fixture.Create(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := start(t, l, l.NiwaDir)
+	cred := s.exchange(t)
+	id := s.taskID(t, cred)
+	messages := s.base + "api/tasks/" + id + "/messages"
+	heron := `{"text":"heron","mode":"now"}`
+
+	status, body := do(t, "POST", messages, heron, map[string]string{"Origin": s.origin, guard.CredentialHeader: cred})
+	var answer struct {
+		Result   string
+		Declined []any
+	}
+	if err := json.Unmarshal(body, &answer); status != 200 || err != nil || answer.Result != "delivered" {
+		t.Fatalf("send = %d %s, want delivered", status, body)
+	}
+	t.Logf("send answered %s", strings.TrimSpace(string(body)))
+
+	calls := retaskCalls(t, l)
+	want := []string{"retask", "--json", "--", fixture.SessionID, "heron"}
+	if len(calls) != 1 || !slices.Equal(calls[0].Args, want) {
+		t.Fatalf("niwa calls %+v, want exactly %q", calls, want)
+	}
+	if !sameDir(t, calls[0].Dir, l.Workspace) {
+		t.Fatalf("retask ran in %s, want the workspace root %s", calls[0].Dir, l.Workspace)
+	}
+	t.Logf("niwa got %q in %s", calls[0].Args, calls[0].Dir)
+
+	status, body = do(t, "GET", s.base+"api/tasks", "", nil)
+	wantReason(t, "the task list with no credential", status, body, guard.ReasonCredential)
+	status, body = do(t, "GET", s.base+"api/tasks", "", map[string]string{guard.CredentialHeader: cred + "x"})
+	wantReason(t, "the task list with a wrong credential", status, body, guard.ReasonCredential)
+	if status, _ := do(t, "GET", s.base+"api/tasks", "", map[string]string{guard.CredentialHeader: cred}); status != 200 {
+		t.Errorf("the task list with the credential and no Origin = %d, want 200", status)
+	}
+
+	sibling := "http://127.0.0.1:1"
+	for _, h := range []map[string]string{
+		{guard.CredentialHeader: cred},
+		{guard.CredentialHeader: cred, "Origin": sibling},
+		{guard.CredentialHeader: cred, "Origin": "null"},
+		{guard.CredentialHeader: cred, "Origin": s.origin, "Sec-Fetch-Site": "same-site"},
+	} {
+		status, body := do(t, "POST", messages, heron, h)
+		wantReason(t, "a send with "+h["Origin"]+h["Sec-Fetch-Site"], status, body, guard.ReasonOrigin)
+	}
+	if n := len(retaskCalls(t, l)); n != 1 {
+		t.Fatalf("refused sends reached niwa: %d calls", n)
+	}
+
+	status, body = do(t, "POST", s.base+"api/session", `{"code":"`+s.code+`"}`, map[string]string{"Origin": s.origin})
+	wantReason(t, "the replayed code", status, body, guard.ReasonLinkUsed)
+	status, body = do(t, "POST", s.base+"api/session", `{"code":"unknown"}`, map[string]string{"Origin": s.origin})
+	wantReason(t, "an unknown code", status, body, guard.ReasonLinkUsed)
+}
+
+// A refusal comes back as the sentence for its reason word, with niwa's
+// detail as it was; a word the table doesn't know gets the fallback.
+func TestSendMessageRefused(t *testing.T) {
+	l, err := fixture.Create(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := start(t, l, l.NiwaDir)
+	cred := s.exchange(t)
+	id := s.taskID(t, cred)
+	if err := os.WriteFile(filepath.Join(l.NiwaDir, "retask.exit.txt"), []byte("1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ reason, sentence string }{
+		{"unknown-target", "niwa no longer knows this task, so it can't take messages."},
+		{"brand-new", "niwa refused this request (reason: `brand-new`)."},
+	} {
+		doc := `{"schema":"niwa.refusal/v1","command":"retask","reason":"` + c.reason + `","detail":"no session <i>x</i>"}`
+		if err := os.WriteFile(filepath.Join(l.NiwaDir, "retask.stdout.txt"), []byte(doc), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		status, body := do(t, "POST", s.base+"api/tasks/"+id+"/messages", `{"text":"heron","mode":"now"}`,
+			map[string]string{"Origin": s.origin, guard.CredentialHeader: cred})
+		var answer struct{ Result, Reason, Sentence, Detail string }
+		if err := json.Unmarshal(body, &answer); status != 200 || err != nil {
+			t.Fatalf("send = %d %s", status, body)
+		}
+		if answer.Result != "refused" || answer.Reason != c.reason || answer.Sentence != c.sentence || answer.Detail != "no session <i>x</i>" {
+			t.Fatalf("send answered %s", body)
+		}
+	}
+}
+
+// niwa is found only on an absolute entry of PATH: a relative entry and an
+// empty one, which would both resolve against the working directory, are
+// skipped, and the niwa planted there never runs.
+func TestNiwaIsNeverRunFromTheWorkingDirectory(t *testing.T) {
+	l, err := fixture.Create(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	work := t.TempDir()
+	marker := filepath.Join(t.TempDir(), "planted-niwa-ran")
+	for _, dir := range []string{work, filepath.Join(work, "bin")} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		script := "#!/bin/sh\ntouch '" + marker + "'\nexit 1\n"
+		if err := os.WriteFile(filepath.Join(dir, "niwa"), []byte(script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(work)
+
+	s := start(t, l, "bin::"+l.NiwaDir)
+	cred := s.exchange(t)
+	s.taskID(t, cred)
+	if _, err := os.Lstat(marker); err == nil {
+		t.Fatal("a niwa in the working directory ran")
+	}
+	if _, err := os.Lstat(l.CallsLog()); err != nil {
+		t.Fatalf("the fake niwa on the absolute entry never ran: %v", err)
+	}
+}
+
+// The strace check's allow-list accepts the shapes bunki-core runs and fails
+// any other niwa subcommand or flag, its parser reads argv as strace prints
+// it, and the check over a whole trace fails a planted extra argument and a
+// planted program: the check's self-test.
+func TestStraceAllowList(t *testing.T) {
+	for _, args := range [][]string{
+		{"sessions", "--json"},
+		{"sessions", "--json", "bunki-version-probe"},
+		{"workspace", "list", "--json"},
+		{"retask", "--json", "--", "s1", "heron"},
+		{"retask", "--json", "--", "s1", "two words, \"quoted\""},
+		{"retask", "--json", "--interrupt", "--", "s1", "heron"},
+		{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "--", "fix it"},
+		{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "--name", "n", "--", "fix it"},
+		{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "--skill", "shirabe:work-on", "--", "/shirabe:work-on fix it"},
+		{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "--name", "n", "--skill", "shirabe:work-on", "--", "/shirabe:work-on fix it"},
+	} {
+		if !niwaShapeAllowed(args) {
+			t.Errorf("%q refused", args)
+		}
+	}
+	for _, args := range [][]string{
+		{"dispatch", "--json", "--", "x"},
+		{"dispatch", "--detach", "--json", "--interactive", "--environment", "-", "--", "x"},
+		{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "--skill", "s", "--name", "n", "--", "x"},
+		{"sessions", "--json", "some-session"},
+		{"workspace", "list"},
+		{"retask", "--interrupt", "--json", "--", "s1", "heron"},
+		{"retask", "--json", "s1", "heron"},
+		{"retask", "--json", "--", "s1"},
+		{"retask", "--json", "--", "s1", "heron", "--extra"},
+		{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "--name", "--", "x"},
+		{"sessions"},
+		{"worktree", "add"},
+		{},
+	} {
+		if niwaShapeAllowed(args) {
+			t.Errorf("%q allowed", args)
+		}
+	}
+
+	line := `4242  execve("/tmp/bin/niwa", ["niwa", "retask", "--json", "--", "s1", "say \"hi\"\n"], 0xc000 /* 5 vars */) = 0`
+	path, args, ok := parseExecve(line)
+	if !ok || path != "/tmp/bin/niwa" || !slices.Equal(args, []string{"retask", "--json", "--", "s1", "say \"hi\"\n"}) {
+		t.Fatalf("parsed %q %q %v", path, args, ok)
+	}
+	if _, _, ok := parseExecve(`4242  execve("/tmp/bin/niwa", ["niwa"], 0xc000 /* 5 vars */) = -1 ENOENT (No such file or directory)`); ok {
+		t.Fatal("a failed execve parsed")
+	}
+
+	const bin, niwa = "/tmp/bin/bunki-core", "/tmp/bin/niwa"
+	clean := strings.Join([]string{
+		`100   execve("/tmp/bin/bunki-core", ["bunki-core", "--port", "0"], 0xc000 /* 5 vars */) = 0`,
+		`101   execve("/tmp/bin/niwa", ["niwa", "sessions", "--json", "bunki-version-probe"], 0xc000 /* 5 vars */) = 0`,
+		`102   execve("/tmp/bin/niwa", ["niwa", "sessions", "--json"], 0xc000 /* 5 vars */) = 0`,
+		`103   execve("/tmp/bin/niwa", ["niwa", "workspace", "list", "--json"], 0xc000 /* 5 vars */) = 0`,
+		`104   execve("/tmp/bin/niwa", ["niwa", "dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "--", "fix it"], 0xc000 /* 5 vars */) = 0`,
+		`105   execve("/tmp/bin/niwa", ["niwa", "retask", "--json", "--interrupt", "--", "s1", "heron"], 0xc000 /* 5 vars */) = 0`,
+	}, "\n")
+	if problems, shapes := traceProblems(clean, bin, niwa); len(problems) != 0 || len(shapes) != 4 {
+		t.Fatalf("a clean trace gave %q, shapes %q, want no problems and the four shapes", problems, shapes)
+	}
+	for name, planted := range map[string]string{
+		"an extra argument": `106   execve("/tmp/bin/niwa", ["niwa", "retask", "--json", "--", "s1", "heron", "--extra"], 0xc000 /* 5 vars */) = 0`,
+		"another program":   `106   execve("/bin/sh", ["sh", "-c", "niwa"], 0xc000 /* 5 vars */) = 0`,
+	} {
+		problems, _ := traceProblems(clean+"\n"+planted, bin, niwa)
+		if len(problems) != 1 {
+			t.Errorf("planted %s: the check reported %q, want one problem", name, problems)
+			continue
+		}
+		t.Logf("planted %s: %s", name, problems[0])
+	}
+}

@@ -1,0 +1,254 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/tsukumogami/bunki/core/internal/niwarun"
+	"github.com/tsukumogami/bunki/core/internal/skills"
+)
+
+// Schemas of the documents the new-task box reads.
+const (
+	workspacesSchema = "bunki.workspaces/v1"
+	runAsSchema      = "bunki.run-as/v1"
+)
+
+// The sentences the new-task box shows.
+const (
+	NiwaMissingSentence   = "bunki can't find niwa."
+	NiwaTooOldSentence    = "bunki needs niwa v0.49.0 or later."
+	NoWorkspaceSentence   = "niwa has no workspace on this machine yet."
+	WorkspacesUnreadable  = "bunki couldn't read niwa's list of workspaces."
+	AlreadyStarting       = "bunki is already starting a task."
+	WorkspaceGoneSentence = "niwa doesn't list this workspace any more."
+)
+
+// The states of the workspaces document. Only StateReady offers starting a
+// task.
+const (
+	StateReady        = "ready"
+	StateNone         = "none"
+	StateMissing      = "missing"
+	StateTooOld       = "too-old"
+	StateUnreadable   = "unreadable"
+	plainRunAs        = "plain"
+	plainRunAsLabel   = "Plain request"
+	resultStarted     = "started"
+	reasonStarting    = "already-starting"
+	reasonNoWorkspace = "workspace-unknown"
+)
+
+// maxStartBody bounds a start request's body.
+const maxStartBody = niwarun.MaxPrompt + 4<<10
+
+// Starter starts tasks through niwa. niwarun.Runner is the real one.
+type Starter interface {
+	Workspaces(ctx context.Context) ([]niwarun.Workspace, error)
+	Dispatch(ctx context.Context, dir string, req niwarun.DispatchRequest) niwarun.Answer
+}
+
+// Starting is what the server needs to start tasks: niwa, what the version
+// probe found when bunki-core started, and the harness home whose
+// installed-plugins record lists the skills a task can run as.
+type Starting struct {
+	Niwa        Starter
+	Version     niwarun.Version
+	HarnessHome string
+}
+
+// SetStarting lets the server start tasks. Without it, the page is told
+// bunki can't find niwa.
+func (s *Server) SetStarting(st Starting) {
+	s.starting = st
+}
+
+// Workspaces is the document behind the new-task box's workspace list.
+type Workspaces struct {
+	Schema     string              `json:"schema"`
+	State      string              `json:"state"`
+	Sentence   string              `json:"sentence,omitempty"`
+	Workspaces []niwarun.Workspace `json:"workspaces"`
+}
+
+// RunAs is one way to run a new task.
+type RunAs struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+}
+
+// RunAsList is the document behind the new-task box's run-as list.
+type RunAsList struct {
+	Schema  string  `json:"schema"`
+	Options []RunAs `json:"options"`
+}
+
+// notReady returns the state and sentence that keep the page from offering
+// to start a task because of niwa itself, or "" when niwa is ready.
+func (s *Server) notReady() (string, string) {
+	switch {
+	case s.starting.Niwa == nil || s.starting.Version == niwarun.VersionMissing:
+		return StateMissing, NiwaMissingSentence
+	case s.starting.Version == niwarun.VersionTooOld:
+		return StateTooOld, NiwaTooOldSentence
+	}
+	return "", ""
+}
+
+func (s *Server) workspaces(w http.ResponseWriter, r *http.Request) {
+	doc := Workspaces{Schema: workspacesSchema, Workspaces: []niwarun.Workspace{}}
+	if state, sentence := s.notReady(); state != "" {
+		doc.State, doc.Sentence = state, sentence
+		writeJSON(w, doc)
+		return
+	}
+	found, err := s.starting.Niwa.Workspaces(r.Context())
+	switch {
+	case errors.Is(err, niwarun.ErrNotFound):
+		doc.State, doc.Sentence = StateMissing, NiwaMissingSentence
+	case err != nil:
+		doc.State, doc.Sentence = StateUnreadable, WorkspacesUnreadable
+	case len(found) == 0:
+		doc.State, doc.Sentence = StateNone, NoWorkspaceSentence
+	default:
+		doc.State, doc.Workspaces = StateReady, found
+	}
+	writeJSON(w, doc)
+}
+
+func (s *Server) runAs(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, RunAsList{Schema: runAsSchema, Options: s.runAsOptions()})
+}
+
+// runAsOptions reads the run-as list afresh: Plain request, then each
+// shirabe skill alphabetically.
+func (s *Server) runAsOptions() []RunAs {
+	opts := []RunAs{{ID: plainRunAs, Label: plainRunAsLabel}}
+	for _, name := range skills.List(s.starting.HarnessHome) {
+		id := skills.Plugin + ":" + name
+		opts = append(opts, RunAs{ID: id, Label: id})
+	}
+	return opts
+}
+
+// StartResult is the answer to a start request.
+type StartResult struct {
+	ActResult
+	ID string `json:"id,omitempty"`
+}
+
+// start starts one task: it checks the request, checks the workspace against
+// niwa's latest list, builds the prompt and runs one niwa dispatch from the
+// workspace's folder. Only one start runs at a time.
+func (s *Server) start(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Workspace string `json:"workspace"`
+		RunAs     string `json:"run_as"`
+		Text      string `json:"text"`
+		Name      string `json:"name"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxStartBody)).Decode(&body); err != nil {
+		writeStatus(w, http.StatusBadRequest, map[string]string{"reason": "bad-request"})
+		return
+	}
+	var req niwarun.DispatchRequest
+	if body.Name != "" {
+		name, err := niwarun.NewName(body.Name)
+		if err != nil {
+			writeStatus(w, http.StatusBadRequest, map[string]string{"reason": "bad-request", "detail": err.Error()})
+			return
+		}
+		req.Name = name
+	}
+	if _, err := niwarun.NewPrompt(body.Text); err != nil {
+		writeStatus(w, http.StatusBadRequest, map[string]string{"reason": "bad-request", "detail": err.Error()})
+		return
+	}
+
+	if state, sentence := s.notReady(); state != "" {
+		writeJSON(w, refused(state, sentence))
+		return
+	}
+	if !s.dispatching.TryLock() {
+		writeJSON(w, refused(reasonStarting, AlreadyStarting))
+		return
+	}
+	defer s.dispatching.Unlock()
+
+	text := body.Text
+	if body.RunAs != plainRunAs {
+		skill, ok := s.offeredSkill(body.RunAs)
+		if !ok {
+			writeStatus(w, http.StatusBadRequest, map[string]string{"reason": "bad-request", "detail": "that run-as choice isn't offered"})
+			return
+		}
+		req.Skill = skill
+		text = SkillPrompt(skill, body.Text)
+	}
+	prompt, err := niwarun.NewPrompt(text)
+	if err != nil {
+		writeStatus(w, http.StatusBadRequest, map[string]string{"reason": "bad-request", "detail": err.Error()})
+		return
+	}
+	req.Prompt = prompt
+
+	found, err := s.starting.Niwa.Workspaces(r.Context())
+	switch {
+	case errors.Is(err, niwarun.ErrNotFound):
+		writeJSON(w, refused(StateMissing, NiwaMissingSentence))
+		return
+	case err != nil:
+		writeJSON(w, StartResult{ActResult: ActResult{Result: resultUnreadable, Sentence: UnreadableSentence, Declined: []niwarun.Declined{}}})
+		return
+	}
+	dir := ""
+	for _, ws := range found {
+		if ws.Root == body.Workspace {
+			dir = ws.Root
+			break
+		}
+	}
+	if dir == "" {
+		writeJSON(w, refused(reasonNoWorkspace, WorkspaceGoneSentence))
+		return
+	}
+
+	// Once niwa is starting the task, it finishes whether or not the page
+	// waits.
+	answer := s.starting.Niwa.Dispatch(context.WithoutCancel(r.Context()), dir, req)
+	if answer.Outcome == niwarun.Started {
+		writeJSON(w, StartResult{ActResult: ActResult{Result: resultStarted, Declined: []niwarun.Declined{}}, ID: answer.ID})
+		return
+	}
+	writeJSON(w, StartResult{ActResult: actResult(answer)})
+}
+
+// offeredSkill returns the skill runAs names when the run-as list offers it
+// now.
+func (s *Server) offeredSkill(runAs string) (niwarun.Skill, bool) {
+	plugin, name, ok := strings.Cut(runAs, ":")
+	if !ok || plugin != skills.Plugin {
+		return niwarun.Skill{}, false
+	}
+	for _, offered := range skills.List(s.starting.HarnessHome) {
+		if offered == name {
+			skill, err := niwarun.NewSkill(plugin, name)
+			return skill, err == nil
+		}
+	}
+	return niwarun.Skill{}, false
+}
+
+// SkillPrompt is the prompt that runs skill on text: the slash command and
+// text's first line, then the rest of text unchanged.
+func SkillPrompt(skill niwarun.Skill, text string) string {
+	return "/" + skill.String() + " " + text
+}
+
+// refused is bunki's own refusal of a start, before niwa is asked.
+func refused(reason, sentence string) StartResult {
+	return StartResult{ActResult: ActResult{Result: resultRefused, Reason: reason, Sentence: sentence, Declined: []niwarun.Declined{}}}
+}
