@@ -1,22 +1,45 @@
 ---
 schema: design/v1
-status: Draft
+status: Proposed
 problem: |
   bunki-core is built and checked to be read-only, and nothing it reads tells
   it whether a session is mid-turn. To let a person start tasks and talk to
-  them from the page, the core has to run state-changing niwa commands,
-  keep messages waiting for a turn's end in files of its own, tell working
-  sessions from ones whose turn ended, accept acting requests only from the
+  them from the page, the core has to run state-changing niwa commands, keep
+  messages waiting for a turn's end in files of its own, tell working
+  sessions from ones whose turn ended, accept requests only from the
   person's own page, and find niwa and the person's tools when a desktop
   launcher starts it, all on niwa v0.49.0's released contract.
+decision: |
+  The core runs niwa dispatch and retask through typed functions with fixed
+  argument shapes, and writes only through one package confined to its data
+  directory, with every existing build guard kept and narrowed to these
+  named exceptions. Marks come from the harness's per-process status,
+  cross-checked with niwa's exists field and the transcript's turn-end line,
+  and fail toward Unknown. A message held for a turn's end is one owner-only
+  file per task that a loop in the core delivers through retask, across
+  restarts, handing the text back whenever delivery is uncertain. Every data
+  request needs a per-start credential the page gets by exchanging a
+  single-use code from the printed link's fragment. The data directory and
+  tool search path come from one seam that follows the unsigned desktop
+  package design.
+rationale: |
+  niwa v0.49.0 reports no turn state and doesn't queue, so bunki has to read
+  the same status retask consults and hold messages itself; files survive
+  restarts where memory and browser storage don't. Keeping the guards and
+  adding named exits is cheaper and safer than replacing them. Port-scoped
+  browser storage is the only credential carrier no other origin or local
+  user can read, and a single-use code makes a leaked link worthless once
+  used. Deferring file location and tool finding to the desktop package
+  design behind one seam avoids two answers to the same question.
 upstream: docs/prds/PRD-bunki-start-and-talk-to-task.md
+decision_provenance: inline-resolved
 ---
 
 # DESIGN: bunki start and talk to a task
 
 ## Status
 
-Draft
+Proposed
 
 ## Context and Problem Statement
 
