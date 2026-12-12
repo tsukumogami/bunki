@@ -124,7 +124,8 @@ message is drawn as it scrolls into view; none is blank or cut off.
    If niwa lives elsewhere, `command -v niwa` prints where; move that file
    aside the same way. bunki looks on your login shell's PATH and in
    `~/.tsuku/bin`, `~/.tsuku/tools/current`, `~/.local/bin`, `~/.claude/local`,
-   `/opt/homebrew/bin` and `/usr/local/bin`, so niwa has to be in none of them. Open a new terminal and run
+   `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`, `/bin`, `/usr/sbin` and
+   `/sbin`, so niwa has to be in none of them. Open a new terminal and run
    `command -v niwa`: it should print nothing. If it prints a path, move that
    file aside too, and put it back when you restore niwa below.
 3. Open bunki from Launchpad. Instead of the task list it shows a page saying
@@ -177,4 +178,14 @@ Both print nothing.
 
    ```bash
    rm -rf ~/Library/Application\ Support/bunki ~/Library/Logs/bunki
+   ```
+
+4. macOS itself may also have left two files of its own for bunki: its
+   preferences, `~/Library/Preferences/dev.tsukumogami.bunki.plist`, and the
+   saved window state, `~/Library/Saved Application State/dev.tsukumogami.bunki.savedState`.
+   Delete them if they're there (`rm -rf` says nothing when they aren't):
+
+   ```bash
+   rm -rf ~/Library/Preferences/dev.tsukumogami.bunki.plist \
+     ~/Library/Saved\ Application\ State/dev.tsukumogami.bunki.savedState
    ```

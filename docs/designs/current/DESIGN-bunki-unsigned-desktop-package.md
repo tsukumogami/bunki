@@ -19,7 +19,7 @@ decision: |
   sandboxed window stays on bunki-core's address. Files live in Electron's
   per-user folders under the name bunki. electron-builder makes ad-hoc signed
   DMGs per Mac architecture and a deb with the AppArmor profile Ubuntu 24.04
-  needs, and a new CI job checks and uploads each for 14 days.
+  needs, and two new CI jobs check and upload each for 14 days.
 rationale: |
   Electron keeps the page in the same Chromium it's tested in and adds no
   language beyond Node and Go; electron-builder is the packager whose deb works
@@ -250,8 +250,9 @@ discarding what it reads, and treats end of file the way it treats an
 interrupt: it shuts the server down, which cancels any running
 `niwa sessions --json`, whose cancel already kills niwa's whole process group.
 The app starts bunki-core with a pipe on standard input and never writes to
-it. On quit it closes the pipe and waits up to 3 seconds for bunki-core to
-exit, then kills it. If the main process dies, the pipe closes by itself. The
+it. On quit it closes the pipe and waits up to 6 seconds for bunki-core to
+exit, longer than the 5 seconds bunki-core gives its own shutdown, then kills
+it. If the main process dies, the pipe closes by itself. The
 change uses `io` and `os` only, so the lint bans and dependency allowlist
 don't move, and without the flag bunki-core behaves exactly as today.
 
@@ -307,15 +308,18 @@ Key assumptions:
 - An Apple Silicon macOS runner can build the Intel DMG with electron-builder.
 - Fourteen days is within the repository's artifact retention limit.
 
-#### Chosen: one `desktop` job with a macOS and an Ubuntu leg
+#### Chosen: a `desktop` job on Ubuntu and a `desktop-macos` job on macOS
 
-A new `desktop` job in `ci.yml`, after the `ui` job, runs on `macos-latest`
-(both DMGs) and `ubuntu-latest` (the deb, plus the Electron end-to-end tests
-under `xvfb-run`). Each leg builds bunki-core with `go build -tags embedui`
-for each architecture it packages, the same flags the `core` job uses,
-installs the desktop dependencies with `npm ci --ignore-scripts`, runs
-electron-builder, checks the result, and uploads each file with
-`actions/upload-artifact` set to `archive: false` and `retention-days: 14`.
+Two new jobs in `ci.yml` run after the `ui` job. `desktop` runs on
+`ubuntu-24.04`: it builds the deb, checks it with `scripts/check-deb.sh`,
+installs it with `apt` and runs the installed-app test against it under
+`xvfb-run` with openbox. `desktop-macos` runs on `macos-latest`: it builds
+both DMGs and checks each with `scripts/check-dmg.sh`. Each job builds
+bunki-core with `go build -tags embedui` for each architecture it packages,
+the same flags the `core` job uses, installs the desktop dependencies with
+`npm ci --ignore-scripts`, runs the unit tests and electron-builder, checks
+the result, and uploads each file with `actions/upload-artifact` set to
+`archive: false` and `retention-days: 14`.
 
 #### Alternatives Considered
 
@@ -364,8 +368,12 @@ launcher
 - **`desktop/`**, a new npm package beside `ui/`, with its own
   `package.json` (exact versions), `package-lock.json`, `tsconfig.json` and
   `electron-builder.yml`. esbuild (the bundler `ui/` already uses) compiles the
-  main process to one file; Playwright drives the Electron tests. It holds no
-  page code: the window shows what bunki-core serves.
+  main process to one file. The modules with no Electron dependency have unit
+  tests under plain Node, and the installed-app test
+  (`desktop/test/installed.test.mjs`) starts the installed app with
+  `--remote-debugging-port=0` and drives its window over the DevTools protocol,
+  through playwright-core's `connectOverCDP`. Apart from its two bundled pages
+  it holds no page code: the window shows what bunki-core serves.
 - **`desktop/src/main/main.ts`**: app start-up and lifetime. Sets the name,
   takes the single-instance lock (a second launch focuses the existing window
   and exits), runs the toolkit check, starts bunki-core, opens the window, and
@@ -381,15 +389,24 @@ launcher
 - **`desktop/src/main/core.ts`**: starts bunki-core from
   `process.resourcesPath/bunki-core`, waits up to 5 seconds for its first
   output line, recognizes the busy-port exit, keeps the last line of its error
-  output, and stops it on quit.
+  output, and stops it on quit, killing it if it's still running after 6
+  seconds.
 - **`desktop/src/main/window.ts`**: the `BrowserWindow` with
-  `sandbox: true`, `contextIsolation: true`, `nodeIntegration: false` and no
+  `sandbox: true`, `contextIsolation: true`, `nodeIntegration: false`,
   `webviewTag: false` and no preload script. `will-navigate`,
   `will-frame-navigate` and `will-redirect` cancel any navigation page content
   starts away from bunki-core's origin (the main process's own `loadFile` of a
   bundled page doesn't pass through them); `setWindowOpenHandler` denies every
-  new window and hands `http:` and `https:` addresses to `shell.openExternal`;
-  the session's permission request and check handlers deny everything.
+  new window. An outside `http:` or `https:` address goes to the default
+  browser: on macOS through `shell.openExternal`, on Linux by starting
+  `xdg-open` detached with the app's environment but the launcher's own
+  `XDG_DATA_HOME` and `XDG_CACHE_HOME` (or neither, when the launcher set
+  neither), since the app points its own at folders inside its app data. The
+  rule for which addresses leave the window lives in `navigation.ts`, which
+  has no Electron dependency. Electron's default menu, with Reload and Toggle
+  Developer Tools, is replaced: Linux has no menu, and macOS has only the app,
+  Edit and Window menus, built from their roles. main.ts's session permission
+  request and check handlers deny everything.
 - **`desktop/src/pages/`**: two static HTML pages packaged with the app, one
   listing failing tools and one for a stopped or unreachable bunki-core. The
   main process loads them with a query string carrying the data; their only
@@ -403,7 +420,9 @@ launcher
   moment standard input closes.
 - **`docs/install/macos.md`** and **`docs/install/ubuntu.md`**: the install
   steps, linked from the README.
-- **CI `desktop` job** in `.github/workflows/ci.yml`.
+- **CI `desktop` and `desktop-macos` jobs** in `.github/workflows/ci.yml`,
+  with `desktop/scripts/check-deb.sh` and `desktop/scripts/check-dmg.sh`
+  checking the packages they build.
 
 ### Key Interfaces
 
@@ -435,13 +454,23 @@ interface ToolResult {
 interface Toolkit {
   env: Record<string, string>;  // launcher env overlaid with the shell's, PATH rebuilt
   shellRead: 'ok' | 'timeout' | 'failed' | 'unsupported-shell';
+  shell: string;                // the login shell's name, e.g. "fish"
+  shellTimeoutMs: number;       // the shell read's limit, which the page states
   tools: ToolResult[];
 }
-function findToolkit(opts?: { shell?: string; home?: string; platform?: NodeJS.Platform;
-                              shellTimeoutMs?: number; versionTimeoutMs?: number }): Promise<Toolkit>;
+interface FindOptions {
+  shell?: string;
+  home?: string;
+  platform?: NodeJS.Platform;
+  shellTimeoutMs?: number;
+  versionTimeoutMs?: number;
+  systemDirs?: string[];        // replaces the system folders
+}
+function findToolkit(launchEnv: NodeJS.ProcessEnv, opts?: FindOptions): Promise<Toolkit>;
 ```
 
-The options exist for tests; the app calls it with none.
+`launchEnv` is the environment the app was started with, copied before the
+app changes its own. The options exist for tests; the app passes none.
 
 ### Data Flow
 
@@ -457,7 +486,7 @@ The options exist for tests; the app calls it with none.
 5. Quit closes bunki-core's standard input. bunki-core cancels every request
    context, which kills any running niwa's process group within niwarun's
    1-second wait, then shuts the server down. If bunki-core is somehow still
-   there after 3 seconds, the app kills it and exits; by then its niwa is
+   there after 6 seconds, the app kills it and exits; by then its niwa is
    already gone, so the kill can't leave one behind.
 
 No state is written besides Chromium's own files and the app log under the
@@ -498,8 +527,9 @@ and anything `~/.bashrc` adds is missing. `findToolkit()` in
    shell environment, and the result records which.
 2. Build PATH as: the shell's PATH, then `~/.tsuku/bin`,
    `~/.tsuku/tools/current`, `~/.local/bin`, `~/.claude/local`, then on macOS
-   `/opt/homebrew/bin` and `/usr/local/bin`, on Ubuntu `/usr/local/bin` and
-   `/home/linuxbrew/.linuxbrew/bin`, then the system default PATH; duplicates
+   `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`, `/bin`, `/usr/sbin` and
+   `/sbin`, on Ubuntu `/usr/local/bin`, `/home/linuxbrew/.linuxbrew/bin`,
+   `/usr/local/sbin`, `/usr/sbin`, `/usr/bin`, `/sbin` and `/bin`; duplicates
    are dropped, first one wins.
 3. Each tool is the first executable file of its name on that PATH, found by
    path lookup, never by asking the shell (a shell function such as an
@@ -558,25 +588,18 @@ Create `desktop/` with Electron, TypeScript and esbuild at exact versions.
 Implement `main.ts`, `core.ts`, `window.ts` and the stopped-core page: single
 instance, start bunki-core with `--exit-with-stdin` from the resources folder
 (or `BUNKI_CORE_BIN` in development), the 5-second start limit, the busy-port
-message, navigation lock and external links, quit on window close, Quit and
-the shortcut, and the app name and log path. Add Playwright Electron tests
-that run on Linux under `xvfb-run` against `fakeniwa`: window shows the task
-list, navigation stays put, closing leaves no bunki process, SIGKILL of the
-main process takes bunki-core and its niwa with it within 5 seconds, a second
-launch starts no second bunki-core, the busy-port and stopped-core messages,
-a 500-item conversation whose last item scrolls into view, no `--no-sandbox`
-switch on the app or its renderer processes, and every permission request
-denied. Add a first `desktop` CI job on `ubuntu-latest` that downloads the
-`ui-dist` artifact into `ui/dist` (as the `core` job does), builds bunki-core
-with `-tags embedui`, installs with `npm ci --ignore-scripts`, fetches the
-Electron runtime in its own checked step, and runs these tests, so they gate
-pull requests from this phase on. The existing ui tests run unchanged.
+message, navigation lock and external links, the replaced menu, quit on
+window close, and the app name and log path. Unit tests under plain Node cover
+`core.ts` against stand-in bunki-core scripts, the navigation rule and the
+browser's environment in `navigation.ts`, and the stopped-core page's words.
+The app's own behaviour is tested once it's installed (Phase 4). The existing
+ui tests run unchanged.
 
 Deliverables:
 
 - `desktop/package.json`, `package-lock.json`, `tsconfig.json`,
-  `src/main/{main,core,window}.ts`, `src/pages/core-stopped.html`
-- `desktop/test/` unit and Electron tests, `testdata` fixture of 500 items
+  `src/main/{main,core,window,navigation}.ts`, `src/pages/core-stopped.html`
+- `desktop/test/` unit tests
 
 ### Phase 3: finding and checking the toolkit
 
@@ -584,14 +607,14 @@ Implement `toolkit.ts` and the tool-check page, and call it before bunki-core
 starts. Unit tests under Node with stand-in shells (one that prints noise
 around the environment, one that sleeps past 5 seconds, one that isn't bash,
 zsh or sh) and stand-in tools (missing, old, exactly the minimum, a hanging
-version command, no version printed, two failing at once). Electron test: a
-missing niwa shows the page and no bunki-core runs.
+version command, no version printed, two failing at once). The installed-app
+test adds that a missing niwa shows the page and no bunki-core runs.
 
 Deliverables:
 
 - `desktop/src/main/toolkit.ts`, `src/pages/tool-check.html`, tests
 
-### Phase 4: packages and the CI job
+### Phase 4: packages and the CI jobs
 
 Add `electron-builder.yml`: app id, product name `bunki`, the runtime fuses
 from the security section, mac target `dmg` for
@@ -599,25 +622,50 @@ from the security section, mac target `dmg` for
 `deb` for `x64` with category Development, `extraResources` taking
 `build/core/<os>-<arch>/bunki-core` to `bunki-core`, and artifact names
 `bunki-<sha>-macos-arm64.dmg`, `bunki-<sha>-macos-x64.dmg` and
-`bunki_<sha>_ubuntu-24.04_amd64.deb`. Add the `desktop` CI job with its checks:
-`codesign --verify --deep --strict` on each app bundle; `lipo -archs` on the
-app and bunki-core matching the image's architecture; `go version -m` on each
-packaged bunki-core showing `-tags=embedui` and `vcs.revision` equal to the
-build's commit; `dpkg-deb -c` listing an AppArmor profile for bunki and
-`chrome-sandbox`; `npm ci --ignore-scripts` from the lockfile and a check that
-every version in `desktop/package.json` is exact. The Ubuntu leg then installs
-the built deb with `apt` on the `ubuntu-24.04` runner and runs the Electron
-tests against the installed app, so the sandbox check covers the packaged
-profile and helper; a person still confirms it on a desktop install, where the
-namespace restriction is certain to be on. Each file uploads on its own with
-14-day retention, and its SHA-256 goes to the job summary. Packaging and upload
-run for pushes to main and for pull requests from branches in this repository;
-a fork's pull request runs the tests only.
+`bunki_<sha>_ubuntu-24.04_amd64.deb`. Both CI jobs install with
+`npm ci --ignore-scripts` from the lockfile and check that every version in
+`desktop/package.json` is exact.
+
+The `desktop` job, on `ubuntu-24.04`, checks the deb with
+`scripts/check-deb.sh`: an AppArmor profile for `/opt/bunki/bunki` and
+`chrome-sandbox` in the package, the fuses read back by
+`scripts/check-fuses.mjs`, and `go version -m` on the packaged bunki-core
+showing an amd64 build with `-tags=embedui` and `vcs.revision` equal to the
+build's commit. It also checks that the script fails a deb whose bunki can
+run as Node. It then installs the deb with `apt` and runs the installed-app
+test under `xvfb-run` with openbox, against a fake niwa: the window shows the
+task list, a missing niwa and an old koto show the tool-check page with no
+bunki-core running, closing or killing the app leaves no bunki, bunki-core or
+niwa process, a second launch brings the first window forward, the busy-port
+and stopped-core pages, the exact address bunki-core prints, outside links
+reaching a stand-in `xdg-open` with the launcher's own XDG folders while
+refused navigations leave the window put, every permission denied,
+`ELECTRON_RUN_AS_NODE=1` not running Node, and a 500-item conversation whose
+last item scrolls into view. The test starts the app with
+`--remote-debugging-port=0` and drives the window over the DevTools protocol,
+since the fuses turn off Node's inspector. Running the installed app covers
+the packaged AppArmor profile and helper; a person still confirms it on a
+desktop install, where the namespace restriction is certain to be on.
+
+The `desktop-macos` job, on `macos-latest`, checks each DMG with
+`scripts/check-dmg.sh`: `codesign --verify --deep --strict` and an ad-hoc
+signature, `lipo -archs` on the app, its Electron framework and bunki-core
+matching the image's architecture, bunki-core's build settings and commit,
+the bundle id and minimum macOS version in `Info.plist`, the bundled pages and
+the fuses. It also checks that the script fails an image holding the other
+architecture's bunki-core and a bunki that can run as Node. The DMGs are not
+launched in CI.
+
+Each file uploads on its own with 14-day retention, and its SHA-256 goes to
+the job summary. Upload runs for pushes to main and for pull requests from
+branches in this repository; a fork's pull request runs the checks only.
 
 Deliverables:
 
-- `desktop/electron-builder.yml`, `.github/workflows/ci.yml` (`desktop` job),
-  `desktop/scripts/check-package.sh`
+- `desktop/electron-builder.yml`, `.github/workflows/ci.yml` (`desktop` and
+  `desktop-macos` jobs), `desktop/scripts/check-deb.sh`,
+  `desktop/scripts/check-dmg.sh`, `desktop/scripts/check-fuses.mjs`,
+  `desktop/test/installed.test.mjs`
 
 ### Phase 5: install documents
 
@@ -642,15 +690,16 @@ scraping, not who can fetch them. Three rules follow. Packages are built and
 uploaded only for pushes to main and for pull requests whose branch is in this
 repository; a pull request from a fork runs the tests but uploads no package,
 so the build page never offers an installable file made from an outside
-contributor's code. Each leg writes the SHA-256 of every file it uploads to
+contributor's code. Each job writes the SHA-256 of every file it uploads to
 the job summary, so a person can check that the file they approved is the one
 CI built. The install documents send people only to this repository's own
 workflow runs and say that a file from anywhere else shouldn't be approved.
 Signing, notarization and build provenance attestations are deliberately out
 of scope; until they exist, this is the trust model, and the documents say so.
 
-**Supply chain.** The app adds Electron, electron-builder, esbuild and
-Playwright and their dependencies. `desktop/package.json` pins exact versions,
+**Supply chain.** The app adds Electron, electron-builder, esbuild,
+`@electron/fuses` and playwright-core (the installed-app test's DevTools
+protocol client) and their dependencies. `desktop/package.json` pins exact versions,
 `package-lock.json` pins the tree with integrity hashes, and CI installs with
 `npm ci --ignore-scripts`, so no dependency runs code at install time. The
 Electron runtime is fetched in one explicit step, for the tests and for
@@ -693,7 +742,11 @@ the main frame or a sub-frame, is cancelled unless it stays on
 `http://127.0.0.1:7471/`; the two bundled pages are loaded only by the main
 process, which page content can't do. No second window opens; outside links go
 to the default browser only when they're `http:` or `https:`, so a `file:` or
-custom-scheme link in a conversation does nothing. The two bundled pages carry
+custom-scheme link in a conversation does nothing. On Linux the browser gets
+the launcher's own XDG data and cache folders, not the ones the app set for
+itself, so a browser it starts doesn't keep its files in bunki's folder. The
+app replaces Electron's default menu, so Reload and Toggle Developer Tools
+can't be reached from a menu or its shortcuts. The two bundled pages carry
 a content security policy that allows only their own packaged script and
 style, and render the data they're given as text, never as HTML. The packaged
 runtime's fuses are set at build time: running as plain Node, the Node
@@ -759,7 +812,7 @@ the install documents.
   up to 5 seconds when they're slow and can pick up whatever they print or do.
 - Unsigned packages ask the person to approve the app by hand, and macOS's
   approval flow can change between releases.
-- The Intel DMG is only checked, never launched, in CI.
+- The DMGs are only checked, never launched, in CI.
 - Downloads need a signed-in GitHub account and expire after 14 days.
 
 ### Mitigations
@@ -771,6 +824,6 @@ the install documents.
   tool-check page says the shell wasn't read, and the read never takes a
   terminal or waits on input.
 - The install documents name every prompt and give the macOS terminal fallback.
-- The architecture and signature checks run on the Intel image, and the install
+- The architecture and signature checks run on both images, and the install
   walk-through includes an Intel Mac when one is available.
 - The install documents state the sign-in and expiry up front.
