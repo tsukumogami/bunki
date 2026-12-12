@@ -1,6 +1,6 @@
 ---
 schema: prd/v1
-status: Draft
+status: Accepted
 problem: |
   bunki only runs for someone who clones it, builds it, starts it in a terminal and
   opens a browser tab. People who already have niwa, koto, shirabe and Claude Code
@@ -21,7 +21,7 @@ upstream: docs/briefs/BRIEF-bunki-unsigned-desktop-package.md
 
 ## Status
 
-Draft
+Accepted
 
 ## Problem Statement
 
