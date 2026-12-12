@@ -126,7 +126,22 @@ Walking skeleton. Step 1 sends one message from the page to a task listed by a f
 
 ### Step 5: Refusals, declined calls and lost connections read as sentences
 
-The refusal table, declined-calls notice, disabled message box, unreadable answers and connection loss.
+**Goal**: Every way a start or a send can fail reads as a sentence the person can act on, and the page never acts on a connection it has lost. Most of the pieces exist after steps 1-4: `core/internal/refusal` maps each niwa v0.49.0 dispatch and retask reason word to a sentence with the "niwa refused this request (reason: `<word>`)." fallback, the API puts "an unnamed tool" in declined calls with no name, and the message box and held strip show refusal sentences and declined calls. This step closes the gaps: a task that can no longer take messages gets a disabled message box with the reason, and a failed poll shows "Lost connection to bunki.", shows every mark as Unknown and blocks starts and sends until a poll succeeds.
+
+**Acceptance Criteria**:
+
+- [ ] `GET /api/tasks` carries `can_message` per task: false once a retask for that task (a direct send or a held delivery) was refused with `unknown-target`, `job-entry-gone`, `instance-gone` or `transcript-gone`, true otherwise. The page disables the message box and the send choice for such a task and shows the refusal sentence in place of the box; the held strip's withdraw still works.
+- [ ] Every reason word niwa v0.49.0 documents for `niwa dispatch` and `niwa retask` has a table test in `core/internal/refusal` checking its sentence, and an unknown word gets the fallback naming the word; niwa's `detail` is rendered under the sentence as escaped plain text on both the new-task box and the message box (a test plants markup in `detail` and finds it escaped).
+- [ ] A delivered answer to a send, an interrupt or a held delivery shows each declined call as "niwa declined a call to <tool>" with its label, and "an unnamed tool" where niwa gave no name; a test covers a declined call with no tool name end to end through the fake niwa.
+- [ ] An unreadable answer from niwa (malformed JSON, an exit with no document, a timeout) reads as the unreadable sentence on both boxes and keeps the typed text; it never reads as delivered or started.
+- [ ] When a task-list poll fails, the page shows "Lost connection to bunki." once, shows every task's mark as Unknown, and disables Start and Send; a later successful poll removes the sentence, restores the marks and re-enables both. No start or message request leaves the page while the connection is marked lost.
+- [ ] The guards stay green: readonlycheck, golangci, the sentinel, the strace end-to-end allow-list, and the data directory holds only `lock` and `held/`.
+
+**Check**: Run the ui tests with a fake core: a failed poll shows "Lost connection to bunki.", every mark reads Unknown and Send and Start are disabled; the next successful poll clears it. Run a core end-to-end test against the fake niwa where the retask answers `unknown-target`: the send reads the unknown-target sentence with the text kept, and `GET /api/tasks` then shows `can_message: false` for that task; a send to another task answering delivered with a nameless declined call shows "an unnamed tool". The refusal table test covers every documented reason word plus an unknown one.
+
+**Dependencies**: Step 4
+
+**Files**: `core/internal/refusal`, `core/internal/api`, `core/internal/pagedata`, `core/internal/held`, `core/cmd/bunki-core`, `core/tools/fakeniwa`, `core/tools/fixture`, `schema/`, `ui/src`, `ui/test`
 
 ### Step 6: Looking still changes nothing, promptly, on Linux and macOS
 
