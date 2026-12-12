@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Draft
+status: Proposed
 problem: |
   bunki-core runs niwa only for commands that answer within seconds and
   print one document. Making a workspace is a run of up to an hour whose
@@ -9,14 +9,36 @@ problem: |
   that stream, carry it to a page that only polls, and remember a make
   across its own restart, without adding a second way to act, write or run
   niwa beside the ones the start-and-talk design puts in place.
+decision: |
+  A new core package, makes, owns one background run of `niwa workspace
+  make --json` or `niwa workspace retry --json`, started through two new
+  typed niwarun functions in their own process group. It reads niwa's lines
+  as they arrive, keeps one record per make under appdata (written before
+  niwa starts, cleared of its running mark only by niwa's answer or by the
+  ended-without-a-result rule, applied again at start-up), and serves the
+  state on credential-guarded /api/makes routes that the page polls every
+  second while a run is live. Refusal sentences join the refusal package,
+  the form joins the new-task box, and readonlycheck, the sentinel and the
+  strace test each allow the two new command shapes with a self-test.
+rationale: |
+  Every piece the feature needs already exists in the start-and-talk
+  design, so the design adds a package and extends four others rather than
+  a second credential, writer, way of running niwa or push channel. A
+  1-second poll meets the 2-second promptness bound without a new
+  transport. bunki's own record is the only reliable signal of a cut-off
+  make, because niwa lists one as ok. A process group plus Linux's
+  parent-death signal ends niwa with bunki, and where that can't be
+  guaranteed (macOS, git's own children) the record still keeps the page
+  truthful.
 upstream: docs/prds/PRD-bunki-make-workspace.md
+decision_provenance: inline-resolved
 ---
 
 # DESIGN: bunki make a workspace
 
 ## Status
 
-Draft
+Proposed
 
 ## Context and Problem Statement
 
