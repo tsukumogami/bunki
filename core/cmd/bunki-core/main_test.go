@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -37,7 +39,7 @@ func TestMain(m *testing.M) {
 func runUntilInterrupt(args []string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	return run(ctx, args, os.Stdout, os.Stderr)
+	return run(ctx, args, os.Stdin, os.Stdout, os.Stderr)
 }
 
 // syncBuffer is a bytes.Buffer that run's goroutine and the test can share.
@@ -81,7 +83,7 @@ func TestTakenPortExitsNamingThePort(t *testing.T) {
 	port := ln.Addr().(*net.TCPAddr).Port
 
 	var stdout, stderr bytes.Buffer
-	code := run(context.Background(), []string{"--port", strconv.Itoa(port)}, &stdout, &stderr)
+	code := run(context.Background(), []string{"--port", strconv.Itoa(port)}, nil, &stdout, &stderr)
 	if code == 0 {
 		t.Fatal("run succeeded on a taken port")
 	}
@@ -96,7 +98,7 @@ func TestTakenPortExitsNamingThePort(t *testing.T) {
 func TestBadArguments(t *testing.T) {
 	for _, args := range [][]string{{"--port", "70000"}, {"--port", "-1"}, {"extra"}, {"--nope"}, {"--workspace-root", ""}} {
 		var stdout, stderr bytes.Buffer
-		if code := run(context.Background(), args, &stdout, &stderr); code != 2 {
+		if code := run(context.Background(), args, nil, &stdout, &stderr); code != 2 {
 			t.Errorf("args %q: exit %d, want 2", args, code)
 		}
 	}
@@ -106,7 +108,7 @@ func TestPrintsAddressAndWarningThenStops(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	var stdout, stderr syncBuffer
 	done := make(chan int, 1)
-	go func() { done <- run(ctx, []string{"--port", "0"}, &stdout, &stderr) }()
+	go func() { done <- run(ctx, []string{"--port", "0"}, nil, &stdout, &stderr) }()
 
 	lines := stdout.waitLines(t, 2)
 	if !strings.HasPrefix(lines[0], "http://127.0.0.1:") || !strings.HasSuffix(lines[0], "/") {
@@ -118,5 +120,63 @@ func TestPrintsAddressAndWarningThenStops(t *testing.T) {
 	cancel()
 	if code := <-done; code != 0 {
 		t.Fatalf("exit %d after cancel, stderr %q", code, stderr.String())
+	}
+}
+
+// startWithPipe runs the core on a free port with stdin a pipe the test
+// holds, and returns the pipe's writing end, the address and the exit code's
+// channel.
+func startWithPipe(t *testing.T, ctx context.Context, args ...string) (*io.PipeWriter, string, <-chan int) {
+	t.Helper()
+	r, w := io.Pipe()
+	t.Cleanup(func() { _ = w.Close() })
+	var stdout, stderr syncBuffer
+	done := make(chan int, 1)
+	go func() { done <- run(ctx, append([]string{"--port", "0"}, args...), r, &stdout, &stderr) }()
+	return w, stdout.waitLines(t, 1)[0], done
+}
+
+func TestExitWithStdinStopsWhenStdinCloses(t *testing.T) {
+	w, _, done := startWithPipe(t, context.Background(), "--exit-with-stdin")
+	if _, err := w.Write([]byte("anything written is ignored\n")); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case code := <-done:
+		t.Fatalf("stopped with %d before stdin closed", code)
+	case <-time.After(200 * time.Millisecond):
+	}
+	_ = w.Close()
+	select {
+	case code := <-done:
+		if code != 0 {
+			t.Fatalf("exit %d after stdin closed, want 0", code)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("still running 5 seconds after stdin closed")
+	}
+}
+
+func TestWithoutExitWithStdinClosedStdinChangesNothing(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	w, addr, done := startWithPipe(t, ctx)
+	_ = w.Close()
+	select {
+	case code := <-done:
+		t.Fatalf("stopped with %d when stdin closed without --exit-with-stdin", code)
+	case <-time.After(time.Second):
+	}
+	resp, err := http.Get(addr)
+	if err != nil {
+		t.Fatalf("not serving after stdin closed: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET / = %d after stdin closed", resp.StatusCode)
+	}
+	cancel()
+	if code := <-done; code != 0 {
+		t.Fatalf("exit %d after cancel", code)
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"io/fs"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -44,6 +45,11 @@ type Server struct {
 	conversations ConversationSource
 	page          fs.FS
 	convSlots     chan struct{}
+
+	// life is the context the server runs under, set by HTTPServer. When it
+	// ends, every request and every task-list read in flight is cancelled.
+	// nil means the server never stops them.
+	life context.Context
 
 	// mu guards reading, the task-list read in flight or nil when there's
 	// none.
@@ -80,10 +86,14 @@ func New(addr string, roots []string, ts tasks.TaskSource, cs ConversationSource
 	}
 }
 
-// HTTPServer wraps the handler with the timeouts the core runs with.
-func (s *Server) HTTPServer() *http.Server {
+// HTTPServer wraps the handler with the timeouts the core runs with. Every
+// request, and every task-list read with the niwa run it holds, is cancelled
+// when ctx ends, so a server told to stop leaves no niwa running.
+func (s *Server) HTTPServer(ctx context.Context) *http.Server {
+	s.life = ctx
 	return &http.Server{
 		Handler:           s.Handler(),
+		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -200,9 +210,10 @@ func (s *Server) listTasks(ctx context.Context) ([]tasks.Task, pagedata.TaskList
 }
 
 // sharedRead returns the task-list read in flight, starting one when there's
-// none. The read runs apart from the request that starts it, under ctx
-// without its cancellation, so a starter whose client goes away doesn't end
-// the read others wait on; niwarun bounds each niwa run. Once the read is
+// none. The read runs apart from the request that starts it, under the
+// server's own context (or ctx without its cancellation when there's none),
+// so a starter whose client goes away doesn't end the read others wait on;
+// niwarun bounds each niwa run, and the server stopping cancels it. Once the read is
 // done it's cleared before done is closed, so a request arriving after that
 // starts a new read rather than getting an old result.
 func (s *Server) sharedRead(ctx context.Context) *taskRead {
@@ -218,6 +229,9 @@ func (s *Server) sharedRead(ctx context.Context) *taskRead {
 	s.reading = read
 	s.mu.Unlock()
 	ctx = context.WithoutCancel(ctx)
+	if s.life != nil {
+		ctx = s.life
+	}
 	go func() {
 		defer func() {
 			// net/http recovers a panic in a handler, but not in this

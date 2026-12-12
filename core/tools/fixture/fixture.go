@@ -141,6 +141,12 @@ func (l Layout) CallsLog() string { return filepath.Join(l.NiwaDir, "calls.log")
 type Call struct {
 	Args []string `json:"args"`
 	Env  []string `json:"env"`
+	Pid  int      `json:"pid"`
+}
+
+// Hang makes the fake niwa wait secs seconds before it answers.
+func (l Layout) Hang(secs int) error {
+	return os.WriteFile(filepath.Join(l.NiwaDir, "sleep.txt"), []byte(fmt.Sprintf("%d\n", secs)), 0o600)
 }
 
 // sessionList is the niwa.session.list/v1 document reporting the fixture's

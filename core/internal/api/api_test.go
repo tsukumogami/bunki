@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
@@ -448,5 +449,32 @@ func TestChangedSessionKeepsTheTaskAndSelection(t *testing.T) {
 	}
 	if rec.Code != 200 || len(conv.Items) != 1 || conv.Items[0].Text != "from s2" {
 		t.Fatalf("status %d, conversation %+v, want the new session's", rec.Code, conv)
+	}
+}
+
+// When the server's own context ends, a task-list read in flight is
+// cancelled, so the niwa run it holds ends with the server.
+func TestServerStopCancelsTheReadInFlight(t *testing.T) {
+	src := &source{hold: make(chan struct{}), started: make(chan struct{})}
+	srv := New(addr, nil, src, &conversations{}, page)
+	life, stop := context.WithCancel(context.Background())
+	defer stop()
+	h := srv.HTTPServer(life).Handler
+	reqCtx, cancelReq := context.WithCancel(context.Background())
+	defer cancelReq()
+	done := serve(reqCtx, h, "/api/tasks")
+	<-src.started
+	stop()
+	cancelReq()
+	<-done
+	close(src.hold)
+	for deadline := time.Now().Add(5 * time.Second); ; {
+		if calls, _, ctxErr := src.stats(); calls == 1 && ctxErr != nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the read's context wasn't cancelled when the server stopped")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }

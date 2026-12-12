@@ -32,17 +32,20 @@ const DefaultPort = 7471
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	code := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
+	code := run(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
 	stop()
 	os.Exit(code)
 }
 
 // run starts the server and blocks until ctx is done or the server fails.
-// It returns the process exit code.
-func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+// With --exit-with-stdin it also stops, as on an interrupt, when stdin
+// reaches end of file. It returns the process exit code.
+func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("bunki-core", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	port := flags.Int("port", DefaultPort, "loopback port to listen on (0 picks a free one)")
+	exitWithStdin := flags.Bool("exit-with-stdin", false, "stop when standard input closes, as on an interrupt; "+
+		"the desktop app holds a pipe open so bunki-core never outlives it")
 	var roots []string
 	flags.Func("workspace-root", "show only the tasks of the niwa workspace at `dir`; repeat for more than one. "+
 		"A niwa without a session listing (niwa sessions --json) needs at least one", func(v string) error {
@@ -75,7 +78,21 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	addr := ln.Addr().String()
 
-	srv := newServer(addr, roots).HTTPServer()
+	ctx, cancelRun := context.WithCancel(ctx)
+	defer cancelRun()
+	if *exitWithStdin {
+		go func() {
+			// Whatever arrives is discarded; end of file, or a read error,
+			// means whoever held the other end is gone.
+			_, _ = io.Copy(io.Discard, stdin)
+			cancelRun()
+		}()
+	}
+
+	// Requests and task-list reads run under the run context, so a niwa run
+	// in flight is cancelled, with its process group, the moment the core is
+	// told to stop.
+	srv := newServer(addr, roots).HTTPServer(ctx)
 
 	fmt.Fprintf(stdout, "http://%s/\n", addr)
 	fmt.Fprintln(stdout, "Any local user on this machine can read this page; don't run bunki-core on a shared machine.")

@@ -35,6 +35,11 @@ can't list tasks itself; bunki-core then reads niwa's session records under each
 `--workspace-root` directly, says so above the list, and shows nothing until you
 name at least one root.
 
+bunki-core stops on Ctrl-C. With `--exit-with-stdin` it also stops when its
+standard input closes, and a `niwa sessions --json` it's running at that moment
+is stopped too. The desktop app starts it this way, holding the other end of a
+pipe, so bunki-core never outlives the app even when the app is killed.
+
 To see that fallback without a real niwa, put a fake one that has no session
 listing first on `PATH`; `testdata/niwa/v0.45.0` holds what it prints and
 `testdata/niwa/workspaces/` holds fixture workspace roots:

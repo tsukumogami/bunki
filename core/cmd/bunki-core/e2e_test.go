@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -290,6 +291,101 @@ func TestEndToEnd(t *testing.T) {
 		}
 		t.Logf("programs started: %d (bunki-core and the fake niwa)", len(started))
 	})
+}
+
+// TestEndToEndExitWithStdin runs a built bunki-core, named by
+// BUNKI_CORE_BIN, with --exit-with-stdin and a fake niwa that hangs. Closing
+// the core's standard input while niwa is running has to end both within 5
+// seconds, the core with status 0.
+func TestEndToEndExitWithStdin(t *testing.T) {
+	bin := os.Getenv("BUNKI_CORE_BIN")
+	if bin == "" {
+		t.Skip("set BUNKI_CORE_BIN to a built bunki-core to run the end-to-end test")
+	}
+	l, err := fixture.Create(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Hang(60); err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := exec.Command(bin, "--port", "0", "--exit-with-stdin")
+	cmd.Env = []string{"HOME=" + l.Home, "CLAUDE_CONFIG_DIR=" + l.ClaudeHome, "PATH=" + l.NiwaDir}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	exited := make(chan error, 1)
+	t.Cleanup(func() {
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		select {
+		case <-exited:
+		case <-time.After(5 * time.Second):
+		}
+	})
+	base := readLines(t, stdout, 1)[0]
+
+	// The task list waits on the hanging niwa.
+	go func() {
+		client := &http.Client{Timeout: 30 * time.Second}
+		if resp, err := client.Get(base + "api/tasks"); err == nil {
+			_ = resp.Body.Close()
+		}
+	}()
+	niwaPid := 0
+	for deadline := time.Now().Add(10 * time.Second); niwaPid == 0 && time.Now().Before(deadline); {
+		if data, err := os.ReadFile(l.CallsLog()); err == nil {
+			for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+				var c fixture.Call
+				if json.Unmarshal([]byte(line), &c) == nil && c.Pid > 0 {
+					niwaPid = c.Pid
+				}
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if niwaPid == 0 {
+		t.Fatal("the fake niwa never started")
+	}
+	if err := syscall.Kill(niwaPid, 0); err != nil {
+		t.Fatalf("the fake niwa (pid %d) isn't running before stdin closes: %v", niwaPid, err)
+	}
+
+	go func() { exited <- cmd.Wait() }()
+	closed := time.Now()
+	if err := stdin.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-exited:
+		exited <- err
+		if err != nil {
+			t.Fatalf("bunki-core exited with %v after stdin closed, stderr %q", err, stderr.String())
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatalf("bunki-core still running 5 seconds after stdin closed, stderr %q", stderr.String())
+	}
+	for {
+		if err := syscall.Kill(niwaPid, 0); errors.Is(err, syscall.ESRCH) {
+			break
+		}
+		if time.Since(closed) > 5*time.Second {
+			t.Fatalf("the fake niwa (pid %d) still running 5 seconds after stdin closed", niwaPid)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Logf("bunki-core and the fake niwa it was running ended %s after stdin closed", time.Since(closed).Round(time.Millisecond))
 }
 
 // readLines reads n lines from r, failing after 20 seconds.
