@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tsukumogami/bunki/core/internal/api"
 	"github.com/tsukumogami/bunki/core/internal/guard"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/tools/fixture"
@@ -228,6 +229,35 @@ func TestEndToEnd(t *testing.T) {
 		}
 	})
 
+	// A workspace make, followed until niwa's answer: the recorded stream,
+	// printed at once, makes both repositories.
+	madeFolder := filepath.Join(l.Root, "made")
+	t.Run("make", func(t *testing.T) {
+		body := `{"name":"` + fixture.MakeWorkspaceName + `","folder":"` + madeFolder + `","repos":["https://example.test/api.git","https://example.test/web.git"]}`
+		status, data := do(t, "POST", base+"api/makes", body, map[string]string{guard.CredentialHeader: cred, "Origin": origin})
+		if status != 200 || !strings.Contains(string(data), `"result":"started"`) {
+			t.Fatalf("make = %d %s, want started", status, data)
+		}
+		deadline := time.Now().Add(20 * time.Second)
+		for {
+			status, data := do(t, "GET", base+"api/makes", "", authed)
+			var doc api.Makes
+			if err := json.Unmarshal(data, &doc); status != 200 || err != nil {
+				t.Fatalf("makes = %d %s", status, data)
+			}
+			if doc.Current == nil && doc.Last != nil {
+				if doc.Last.Result != "finished" {
+					t.Fatalf("the make ended %+v, want finished", doc.Last)
+				}
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("the make didn't end within 20 seconds: %s", data)
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+	})
+
 	t.Run("guard", func(t *testing.T) {
 		cases := []struct {
 			name    string
@@ -245,6 +275,8 @@ func TestEndToEnd(t *testing.T) {
 			{"post page", "POST", "", nil, 405},
 			{"delete api list", "DELETE", "api/tasks", map[string]string{guard.CredentialHeader: cred, "Origin": origin}, 405},
 			{"start without origin", "POST", "api/tasks", map[string]string{guard.CredentialHeader: cred}, 403},
+			{"make without origin", "POST", "api/makes", map[string]string{guard.CredentialHeader: cred}, 403},
+			{"make without credential", "POST", "api/makes", map[string]string{"Origin": origin}, 403},
 		}
 		for _, c := range cases {
 			resp, _ := fetch(t, c.method, base+c.path, c.headers)
@@ -298,7 +330,7 @@ func TestEndToEnd(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var calls, retasks, interrupts, dispatches int
+		var calls, retasks, interrupts, dispatches, makes int
 		for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
 			var c fixture.Call
 			if err := json.Unmarshal([]byte(line), &c); err != nil {
@@ -321,6 +353,12 @@ func TestEndToEnd(t *testing.T) {
 				if c.Stdin != `{"path":["`+l.NiwaDir+`"]}` {
 					t.Errorf("dispatch read %q, want the search path", c.Stdin)
 				}
+			} else if slices.Equal(c.Args, []string{"workspace", "make", "--json", "--repo", "https://example.test/api.git",
+				"--repo", "https://example.test/web.git", fixture.MakeWorkspaceName, madeFolder}) {
+				makes++
+				if !sameDir(t, c.Dir, l.Root) {
+					t.Errorf("the make ran in %s, want the folder's parent %s", c.Dir, l.Root)
+				}
 			} else if slices.Equal(c.Args, []string{"sessions", "--json", "bunki-version-probe"}) {
 				if c.Dir != "/" {
 					t.Errorf("the version probe ran in %s, want /", c.Dir)
@@ -342,10 +380,10 @@ func TestEndToEnd(t *testing.T) {
 				}
 			}
 		}
-		if calls < 4 || retasks != 2 || interrupts != 1 || dispatches != 1 {
-			t.Fatalf("niwa was called %d times with %d retasks, %d interrupts and %d dispatches, want at least 4, 2 retasks and 1 of the others", calls, retasks, interrupts, dispatches)
+		if calls < 4 || retasks != 2 || interrupts != 1 || dispatches != 1 || makes != 1 {
+			t.Fatalf("niwa was called %d times with %d retasks, %d interrupts, %d dispatches and %d makes, want at least 4, 2 retasks and 1 of the others", calls, retasks, interrupts, dispatches, makes)
 		}
-		t.Logf("niwa was called %d times: the version probe, sessions --json, workspace list --json, retask twice (sent now and delivered when held), retask --interrupt once and dispatch once", calls)
+		t.Logf("niwa was called %d times: the version probe, sessions --json, workspace list --json, retask twice (sent now and delivered when held), retask --interrupt once, dispatch once and workspace make once", calls)
 		entries, err := os.ReadDir(filepath.Join(l.Root, "data"))
 		if err != nil {
 			t.Fatal(err)
@@ -354,8 +392,8 @@ func TestEndToEnd(t *testing.T) {
 		for _, e := range entries {
 			names = append(names, e.Name())
 		}
-		if strings.Join(names, ",") != "held,lock" {
-			t.Fatalf("the data directory holds %q, want only held and lock", names)
+		if strings.Join(names, ",") != "held,lock,makes" {
+			t.Fatalf("the data directory holds %q, want only held, lock and makes", names)
 		}
 	})
 
@@ -496,6 +534,7 @@ var niwaShapes = []struct {
 	{"workspace list --json", []string{"workspace", "list", "--json"}},
 	{"dispatch", []string{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "[--name]", "[<name>]", "[--skill]", "[<skill>]", "--", "<text>"}},
 	{"retask --json [--interrupt] -- <target> <prompt>", []string{"retask", "--json", "[--interrupt]", "--", "<target>", "<text>"}},
+	{"workspace make --json", []string{"workspace", "make", "--json", "{--repo <line>}+", "<name>", "<folder>"}},
 }
 
 // niwaShapeAllowed reports whether args have one of niwaShapes.
@@ -513,12 +552,23 @@ func niwaShape(args []string) string {
 
 // matchShape reports whether args match words. An optional word, in
 // brackets, may be left out; "--name <name>" and "--skill <skill>" are
-// each left out or given as a pair.
+// each left out or given as a pair. A group in braces followed by "+",
+// "{--repo <line>}+", is its words given one or more times. A word in angle
+// brackets is any one argument.
 func matchShape(words, args []string) bool {
 	if len(words) == 0 {
 		return len(args) == 0
 	}
 	w := words[0]
+	if strings.HasPrefix(w, "{") && strings.HasSuffix(w, "}+") {
+		inner := strings.Fields(strings.TrimSuffix(strings.TrimPrefix(w, "{"), "}+"))
+		if len(args) < len(inner) || !matchShape(inner, args[:len(inner)]) {
+			return false
+		}
+		rest := args[len(inner):]
+		// One more repetition, or the group ends here.
+		return matchShape(words, rest) || matchShape(words[1:], rest)
+	}
 	if strings.HasPrefix(w, "[") {
 		inner := strings.Trim(w, "[]")
 		// A flag that takes a value is optional with its value.

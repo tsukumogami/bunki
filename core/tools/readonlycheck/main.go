@@ -7,7 +7,10 @@
 // outside the data-directory package, on an exec call outside the niwa
 // runner or with a program other than the literal "niwa", on niwa arguments
 // that aren't built from string literals, package constants and validated
-// values' Arg(), on an outbound network client, on os/exec, syscall, unsafe,
+// values' Arg() (or the spread of RepoLines.Args()), on niwa arguments whose
+// leading words aren't one of the shapes bunki-core may run (sessions
+// --json, workspace list --json, dispatch, retask --json and workspace make
+// --json), on an outbound network client, on os/exec, syscall, unsafe,
 // plugin or cgo imports where they aren't allowed, on assembly, and on
 // //nolint and //go:linkname comments. The data-directory package
 // (core/internal/appdata) is the one named exception: it may create its

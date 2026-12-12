@@ -22,7 +22,12 @@ task's turn end in `core/internal/held` (one owner-only file per task under
 `<data dir>/held/`, written through `appdata`, delivered by a loop that ticks
 every second and computes the task's mark through the same `marks.Marker` the
 task list uses; an attempt bunki can't read the answer to, or one a crash cut
-short, hands the text back rather than retrying), and shows a task's conversation from the
+short, hands the text back rather than retrying), makes a workspace when the
+person asks, with `niwa workspace make --json --repo <line> [--repo <line> ...]
+<name> <folder>` run from the folder's parent (`core/internal/makes`: one make at
+a time, niwa's progress lines read as they arrive into the state `GET /api/makes`
+serves, and an owner-only record under `<data dir>/makes/` while niwa runs,
+removed once every repository is cloned or niwa refuses), and shows a task's conversation from the
 agent's own record: every prompt, one line per burst of tool calls, and each turn's
 closing message. Once at start it runs `niwa sessions --json bunki-version-probe`
 from `/`: a `usage` refusal means niwa is older than v0.49.0, and the page then
@@ -39,8 +44,8 @@ transcript's last turn-bearing line; any read it can't trust gives `unknown`,
 never `working`. A task niwa refused a message to with `unknown-target`,
 `job-entry-gone`, `instance-gone` or `transcript-gone` (a send or a held
 delivery) is listed with `can_message: false` and the reason's sentence; that
-is kept in memory only, so the data directory still holds just `lock` and
-`held/`. The task list and
+is kept in memory only, so the data directory still holds just `lock`,
+`held/` and `makes/`. The task list and
 conversation documents' schemas, `schema/bunki.task-list.v1.json` and
 `schema/bunki.conversation.v1.json`, are generated from the Go types by
 `core/tools/schemagen`; rerun it after changing them. `ui/` is that page, written in TypeScript and React and
@@ -109,9 +114,12 @@ sentinel and the end-to-end test run the same scripted session
 withdrawn before delivery and another delivered once the fixture's turn ends.
 On Linux, CI also sets `BUNKI_E2E_STRACE=1` for the end-to-end test, which then
 runs the binary under `strace` and fails if it starts any program but niwa, or
-runs niwa with a shape other than the four on its allow-list
-(`sessions --json [target]`, `workspace list --json`, the one `dispatch` shape
-and `retask --json [--interrupt] -- <target> <prompt>`); `TestStraceAllowList`
+runs niwa with a shape other than the five on its allow-list
+(`sessions --json [target]`, `workspace list --json`, the one `dispatch` shape,
+`retask --json [--interrupt] -- <target> <prompt>` and
+`workspace make --json --repo <line> [--repo <line> ...] <name> <folder>`);
+`readonlycheck` holds the source to the same words, so a planted
+`workspace destroy` fails it; `TestStraceAllowList`
 is that check's self-test. `TestPromptness` lists 20 tasks and measures how
 soon a started task, a new conversation item, a mark change and a held
 message's delivery show, against limits of 5, 10, 10 and 15 seconds.

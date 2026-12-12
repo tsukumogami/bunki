@@ -102,3 +102,55 @@ export interface RunAsList {
   schema: "bunki.run-as/v1";
   options: RunAs[];
 }
+
+// The make-a-workspace document: the make running now, if any, and how the
+// last one ended.
+
+export type MakeStepState = "running" | "done" | "failed";
+
+// MakeStep is one step niwa reported: config, register, clone or content,
+// or a word a later niwa adds.
+export interface MakeStep {
+  name: string;
+  state: MakeStepState | string;
+}
+
+export type MakeRepoState = "waiting" | "cloning" | "cloned" | "failed" | "unknown";
+
+export interface MakeRepo {
+  name: string;
+  state: MakeRepoState | string;
+  reason: string;
+  detail: string;
+}
+
+// MakeRun is the make running now. steps and repos are empty until niwa
+// prints its first line.
+export interface MakeRun {
+  id: string;
+  kind: "make";
+  name: string;
+  folder: string;
+  listed: boolean;
+  steps: MakeStep[];
+  repos: MakeRepo[];
+}
+
+export type MakeResult = "finished" | "not-finished" | "refused" | "unreadable";
+
+// MakeLast is how the last make ended.
+export interface MakeLast {
+  id: string;
+  result: MakeResult;
+  reason: string;
+  sentence: string;
+  detail: string;
+  name: string;
+  folder: string;
+}
+
+export interface Makes {
+  schema: "bunki.makes/v1";
+  current: MakeRun | null;
+  last: MakeLast | null;
+}

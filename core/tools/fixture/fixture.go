@@ -131,6 +131,15 @@ func Create(root string) (Layout, error) {
 		"sessions.bunki-version-probe.exit.txt":   "1",
 		"dispatch.stdout.txt":                     DispatchStarted(l),
 	}
+	stream, err := MakeStream()
+	if err != nil {
+		return l, err
+	}
+	// A make prints the recorded stream at once; a test that needs pauses
+	// writes workspace.make.pauses.txt.
+	if err := os.WriteFile(filepath.Join(l.NiwaDir, "workspace.make.stdout.txt"), stream, 0o600); err != nil {
+		return l, err
+	}
 	for name, body := range answers {
 		if err := os.WriteFile(filepath.Join(l.NiwaDir, name), []byte(body+"\n"), 0o600); err != nil {
 			return l, err

@@ -1,10 +1,9 @@
 // Command bunki-core serves the bunki page on loopback. It lists the tasks
 // niwa knows about, shows each one's conversation, reading what niwa and the
-// harness already record, and starts tasks and sends them messages through
-// niwa. It
-// writes files only under the data directory it's given (core/internal/appdata)
-// and never starts any program but niwa, found on the absolute entries of its
-// PATH.
+// harness already record, starts tasks and sends them messages through niwa,
+// and makes a niwa workspace when the person asks. It writes files only
+// under the data directory it's given (core/internal/appdata) and never
+// starts any program but niwa, found on the absolute entries of its PATH.
 package main
 
 import (
@@ -26,6 +25,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/appenv"
 	"github.com/tsukumogami/bunki/core/internal/guard"
 	"github.com/tsukumogami/bunki/core/internal/held"
+	"github.com/tsukumogami/bunki/core/internal/makes"
 	"github.com/tsukumogami/bunki/core/internal/marks"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
@@ -123,6 +123,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	server, deliverer := newServer(g, roots, niwa, version, store)
+	// A make runs under ctx, so bunki ending ends niwa's make; Wait lets
+	// the run write its record before the data directory is closed.
+	maker := makes.New(ctx, data, niwa)
+	defer maker.Wait()
+	server.SetMakes(maker)
 	srv := server.HTTPServer()
 
 	// The delivery loop runs whether or not a page is open, and stops

@@ -1,4 +1,4 @@
-import type { Conversation, RunAsList, TaskList, Workspaces } from "./types";
+import type { Conversation, Makes, RunAsList, TaskList, Workspaces } from "./types";
 
 // Fetch is the part of window.fetch the page uses, so tests can pass a fake.
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
@@ -366,3 +366,71 @@ export async function startTask(fetchFn: Fetch, req: StartRequest): Promise<Star
     clearTimeout(timer);
   }
 }
+
+// MAKE_POLL_MS is how often the page reads the make while one runs.
+export const MAKE_POLL_MS = 1000;
+
+export function getMakes(fetchFn: Fetch): Promise<Result<Makes>> {
+  return read<Makes>(fetchFn, "/api/makes", "bunki.makes/v1");
+}
+
+// MAKE_TIMEOUT_MS is how long a make's start waits for the core, which
+// answers as soon as niwa is running, before niwa prints anything.
+export const MAKE_TIMEOUT_MS = 15_000;
+
+// MakeRequest is one workspace to make: its name, its folder, and one
+// repository line per --repo, as the person wrote them.
+export interface MakeRequest {
+  name: string;
+  folder: string;
+  repos: string[];
+}
+
+// MakeStartResult is what came of asking for a make, read like a start's
+// result.
+export type MakeStartResult =
+  | { result: "started"; id: string }
+  | { result: "refused"; reason: string; sentence: string; detail: string }
+  | { result: "unreadable"; sentence: string }
+  | { result: "credential" }
+  | { result: "not-sent" };
+
+// startMake asks the core to make a workspace. Anything that leaves the page
+// unsure whether the make started is unreadable; the page never asks again
+// on its own.
+export async function startMake(fetchFn: Fetch, req: MakeRequest): Promise<MakeStartResult> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), MAKE_TIMEOUT_MS);
+  try {
+    const resp = await fetchFn("/api/makes", {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify({ name: req.name, folder: req.folder, repos: req.repos }),
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    if (resp.status === 403) {
+      return (await refusalReason(resp)) === "credential-refused" ? { result: "credential" } : { result: "not-sent" };
+    }
+    if (resp.status >= 400 && resp.status < 500) {
+      return { result: "not-sent" };
+    }
+    const doc: unknown = resp.ok ? await resp.json() : null;
+    const d = (typeof doc === "object" && doc !== null ? doc : {}) as Record<string, unknown>;
+    const str = (v: unknown) => (typeof v === "string" ? v : "");
+    switch (d.result) {
+      case "started":
+        return { result: "started", id: str(d.id) };
+      case "refused":
+        return { result: "refused", reason: str(d.reason), sentence: str(d.sentence), detail: str(d.detail) };
+    }
+    return { result: "unreadable", sentence: UNREADABLE_MAKE };
+  } catch {
+    return { result: "unreadable", sentence: UNREADABLE_MAKE };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// UNREADABLE_MAKE is shown when the page can't tell whether the make started.
+export const UNREADABLE_MAKE = "bunki couldn't read the core's answer. Check the list of workspaces before trying again.";

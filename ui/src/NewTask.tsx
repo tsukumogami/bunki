@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { getRunAs, getWorkspaces, startTask, type Fetch, type StartTaskResult } from "./api";
-import type { RunAs, Workspaces } from "./types";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { getMakes, getRunAs, getWorkspaces, MAKE_POLL_MS, startTask, type Fetch, type StartTaskResult } from "./api";
+import { EMPTY_FIELDS, MakeForm, MakeNoticeView, type MakeFields, type MakeNotice } from "./MakeForm";
+import { MakeView } from "./MakeView";
+import type { MakeLast, MakeRun, RunAs, Workspace, Workspaces } from "./types";
 
 // PLAIN is the run-as choice for a plain request; the list always has it.
 export const PLAIN: RunAs = { id: "plain", label: "Plain request" };
@@ -60,6 +62,43 @@ export function afterStart(form: Form, r: StartTaskResult): { form: Form; notice
   }
 }
 
+// Mode is what the box shows: the new-task form, the make form, or the make
+// running now.
+export type Mode = "task" | "make-form" | "making";
+
+// canOfferMake says whether the box offers "Make a workspace": only when
+// niwa answered its list of workspaces, with or without one in it.
+export function canOfferMake(workspaces: Workspaces | "failed" | null): boolean {
+  return workspaces !== null && workspaces !== "failed" && (workspaces.state === "ready" || workspaces.state === "none");
+}
+
+// madeWorkspace is the row of the listing that a finished make made: the
+// one at its folder, or, since niwa reports the folder's real path, the one
+// with its name.
+export function madeWorkspace(rows: Workspace[], last: MakeLast): Workspace | undefined {
+  return rows.find((w) => w.root === last.folder) ?? rows.find((w) => w.name === last.name);
+}
+
+// afterMakeEnded is where the box goes once a make has ended: back to the
+// form with a refusal, or back to the new-task box, with a notice unless the
+// make finished.
+export function afterMakeEnded(last: MakeLast | null): { mode: Mode; notice: MakeNotice | null } {
+  if (last === null) {
+    return { mode: "task", notice: null };
+  }
+  switch (last.result) {
+    case "finished":
+      return { mode: "task", notice: null };
+    case "refused":
+      return {
+        mode: "make-form",
+        notice: { kind: "refused", sentence: last.sentence !== "" ? last.sentence : fallbackSentence(last.reason), detail: last.detail },
+      };
+    default:
+      return { mode: "task", notice: { kind: "unreadable", sentence: last.sentence } };
+  }
+}
+
 // runAsOptions puts Plain request first, whatever the core sent.
 export function runAsOptions(options: RunAs[]): RunAs[] {
   return [PLAIN, ...options.filter((o) => o.id !== PLAIN.id)];
@@ -84,6 +123,45 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false }: Props) 
   const [form, setForm] = useState<Form>({ workspace: "", runAs: PLAIN.id, name: "", text: "" });
   const [starting, setStarting] = useState(false);
   const [notice, setNotice] = useState<StartNotice | null>(null);
+  const [mode, setMode] = useState<Mode>("task");
+  const [fields, setFields] = useState<MakeFields>(EMPTY_FIELDS);
+  const [makeNotice, setMakeNotice] = useState<MakeNotice | null>(null);
+  const [run, setRun] = useState<MakeRun | null>(null);
+  const live = useRef(true);
+
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
+
+  // ended handles a make that's no longer running. A finished one reads the
+  // workspaces again and chooses the new one.
+  const ended = useCallback(
+    async (last: MakeLast | null) => {
+      const next = afterMakeEnded(last);
+      setRun(null);
+      setMakeNotice(next.notice);
+      if (last !== null && last.result === "finished") {
+        const r = await getWorkspaces(fetchFn);
+        if (!live.current) {
+          return;
+        }
+        if (r.ok) {
+          setWorkspaces(r.value);
+          const made = madeWorkspace(r.value.workspaces, last) ?? r.value.workspaces[0];
+          if (made !== undefined) {
+            setForm((f) => ({ ...f, workspace: made.root }));
+          }
+        } else if (r.reason === "refused") {
+          onRefused?.();
+        }
+      }
+      setMode(next.mode);
+    },
+    [fetchFn, onRefused],
+  );
 
   useEffect(() => {
     let live = true;
@@ -108,10 +186,69 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false }: Props) 
         setRunAs(runAsOptions(r.value.options));
       }
     });
+    // A page opened while a make runs goes straight to following it.
+    void getMakes(fetchFn).then((r) => {
+      if (live && r.ok && r.value.current !== null) {
+        setRun(r.value.current);
+        setMode("making");
+      }
+    });
     return () => {
       live = false;
     };
   }, [fetchFn, onRefused]);
+
+  // While a make runs, the box reads it every second until it ends.
+  useEffect(() => {
+    if (mode !== "making") {
+      return;
+    }
+    let stopped = false;
+    let inFlight = false;
+    const timer = setInterval(() => {
+      if (inFlight) {
+        return;
+      }
+      inFlight = true;
+      void getMakes(fetchFn).then((r) => {
+        inFlight = false;
+        if (stopped) {
+          return;
+        }
+        if (r.ok) {
+          if (r.value.current !== null) {
+            setRun(r.value.current);
+          } else {
+            stopped = true;
+            clearInterval(timer);
+            void ended(r.value.last);
+          }
+        } else if (r.reason === "refused") {
+          onRefused?.();
+        }
+      });
+    }, MAKE_POLL_MS);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, [mode, fetchFn, ended, onRefused]);
+
+  const openMake = useCallback(() => {
+    setNotice(null);
+    setMakeNotice(null);
+    setMode("make-form");
+  }, []);
+
+  const backToTask = useCallback(() => {
+    setMakeNotice(null);
+    setMode("task");
+  }, []);
+
+  const makeStarted = useCallback((id: string, sent: MakeFields) => {
+    setRun({ id, kind: "make", name: sent.name.trim(), folder: sent.folder.trim(), listed: false, steps: [], repos: [] });
+    setMode("making");
+  }, []);
 
   const submit = useCallback(
     async (e: FormEvent) => {
@@ -138,9 +275,38 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false }: Props) 
     [fetchFn, form, starting, lost, onRefused, onStarted],
   );
 
+  if (mode === "make-form") {
+    return (
+      <section className="new-task" aria-label="New task">
+        <h2>Make a workspace</h2>
+        <MakeForm
+          fetchFn={fetchFn}
+          fields={fields}
+          notice={makeNotice}
+          lost={lost}
+          onChange={setFields}
+          onNotice={setMakeNotice}
+          onBack={backToTask}
+          onStarted={makeStarted}
+          onRefused={onRefused}
+        />
+      </section>
+    );
+  }
+  if (mode === "making" && run !== null) {
+    return (
+      <section className="new-task" aria-label="New task">
+        <h2>Make a workspace</h2>
+        <MakeView run={run} />
+      </section>
+    );
+  }
+
   return (
     <NewTaskView
       workspaces={workspaces}
+      makeNotice={makeNotice}
+      onMake={openMake}
       runAs={runAs}
       form={form}
       starting={starting}
@@ -159,13 +325,27 @@ interface ViewProps {
   starting: boolean;
   lost?: boolean | undefined;
   notice: StartNotice | null;
+  // makeNotice is how the last make ended, when it didn't finish.
+  makeNotice?: MakeNotice | null | undefined;
   onChange: (f: Form) => void;
   onSubmit: (e: FormEvent) => void;
+  onMake?: (() => void) | undefined;
 }
 
 // NewTaskView draws the box. Starting is offered only when niwa is ready and
 // lists a workspace; otherwise the box says why not.
-export function NewTaskView({ workspaces, runAs, form, starting, lost = false, notice, onChange, onSubmit }: ViewProps) {
+export function NewTaskView({
+  workspaces,
+  runAs,
+  form,
+  starting,
+  lost = false,
+  notice,
+  makeNotice = null,
+  onChange,
+  onSubmit,
+  onMake,
+}: ViewProps) {
   let body;
   if (workspaces === null) {
     body = null;
@@ -237,6 +417,12 @@ export function NewTaskView({ workspaces, runAs, form, starting, lost = false, n
       <h2>New task</h2>
       {body}
       {notice !== null && <StartNoticeView notice={notice} />}
+      {makeNotice !== null && <MakeNoticeView notice={makeNotice} />}
+      {canOfferMake(workspaces) && (
+        <button type="button" className="make-open" disabled={starting} onClick={onMake}>
+          Make a workspace
+        </button>
+      )}
     </section>
   );
 }

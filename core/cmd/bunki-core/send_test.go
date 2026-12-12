@@ -290,6 +290,9 @@ func TestStraceAllowList(t *testing.T) {
 		{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "--name", "n", "--", "fix it"},
 		{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "--skill", "shirabe:work-on", "--", "/shirabe:work-on fix it"},
 		{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "--name", "n", "--skill", "shirabe:work-on", "--", "/shirabe:work-on fix it"},
+		{"workspace", "make", "--json", "--repo", "https://example.test/api.git", "acme", "/w/acme"},
+		{"workspace", "make", "--json", "--repo", "https://example.test/api.git", "--repo", "https://example.test/web.git", "acme", "/w/acme"},
+		{"workspace", "make", "--json", "--repo", "name=api,group=g,url=https://example.test/api.git", "acme", "/w/acme"},
 	} {
 		if !niwaShapeAllowed(args) {
 			t.Errorf("%q refused", args)
@@ -308,6 +311,11 @@ func TestStraceAllowList(t *testing.T) {
 		{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "--name", "--", "x"},
 		{"sessions"},
 		{"worktree", "add"},
+		{"workspace", "make", "--json", "acme", "/w/acme"},
+		{"workspace", "make", "--json", "--repo", "acme", "/w/acme"},
+		{"workspace", "make", "--json", "--repo", "r", "acme", "/w/acme", "extra"},
+		{"workspace", "make", "--repo", "r", "acme", "/w/acme"},
+		{"workspace", "destroy", "--json"},
 		{},
 	} {
 		if niwaShapeAllowed(args) {
@@ -332,9 +340,10 @@ func TestStraceAllowList(t *testing.T) {
 		`103   execve("/tmp/bin/niwa", ["niwa", "workspace", "list", "--json"], 0xc000 /* 5 vars */) = 0`,
 		`104   execve("/tmp/bin/niwa", ["niwa", "dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "--", "fix it"], 0xc000 /* 5 vars */) = 0`,
 		`105   execve("/tmp/bin/niwa", ["niwa", "retask", "--json", "--interrupt", "--", "s1", "heron"], 0xc000 /* 5 vars */) = 0`,
+		`106   execve("/tmp/bin/niwa", ["niwa", "workspace", "make", "--json", "--repo", "https://example.test/api.git", "acme", "/w/acme"], 0xc000 /* 5 vars */) = 0`,
 	}, "\n")
-	if problems, shapes := traceProblems(clean, bin, niwa); len(problems) != 0 || len(shapes) != 4 {
-		t.Fatalf("a clean trace gave %q, shapes %q, want no problems and the four shapes", problems, shapes)
+	if problems, shapes := traceProblems(clean, bin, niwa); len(problems) != 0 || len(shapes) != 5 {
+		t.Fatalf("a clean trace gave %q, shapes %q, want no problems and the five shapes", problems, shapes)
 	}
 	for name, planted := range map[string]string{
 		"an extra argument": `106   execve("/tmp/bin/niwa", ["niwa", "retask", "--json", "--", "s1", "heron", "--extra"], 0xc000 /* 5 vars */) = 0`,

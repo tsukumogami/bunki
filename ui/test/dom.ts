@@ -241,6 +241,51 @@ export class FakeElement extends FakeNode {
   focus(): void {}
 
   blur(): void {}
+
+  // options is a <select>'s option elements, which React walks to mark the
+  // chosen one.
+  get options(): FakeOption[] {
+    return elements(this).filter((e): e is FakeOption => e instanceof FakeOption);
+  }
+}
+
+// FakeOption is an <option>: its value is its value attribute, or its text.
+// Choosing one unchooses the others in its <select>, as in a browser.
+export class FakeOption extends FakeElement {
+  private chosen = false;
+  defaultSelected = false;
+  disabled = false;
+
+  get selected(): boolean {
+    return this.chosen;
+  }
+
+  set selected(v: boolean) {
+    if (v) {
+      let select: FakeNode | null = this.parentNode;
+      while (select !== null && !(select instanceof FakeElement && select.localName === "select")) {
+        select = select.parentNode;
+      }
+      for (const o of select instanceof FakeElement ? select.options : []) {
+        o.chosen = false;
+      }
+    }
+    this.chosen = v;
+  }
+
+  get value(): string {
+    return this.getAttribute("value") ?? this.textContent;
+  }
+
+  set value(v: string) {
+    this.setAttribute("value", v);
+  }
+}
+
+// selectedValue is the value of a <select>'s chosen option, as a browser's
+// select.value reads it.
+export function selectedValue(select: FakeElement): string | undefined {
+  return select.options.find((o) => o.selected)?.value;
 }
 
 // FakeIFrame exists only so React's `instanceof HTMLIFrameElement` check,
@@ -286,7 +331,7 @@ export class FakeDocument extends FakeNode {
   }
 
   createElement(tag: string): FakeElement {
-    return new FakeElement(tag, this);
+    return tag.toLowerCase() === "option" ? new FakeOption(tag, this) : new FakeElement(tag, this);
   }
 
   createElementNS(namespaceURI: string, tag: string): FakeElement {
