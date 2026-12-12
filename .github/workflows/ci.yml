@@ -322,6 +322,24 @@ jobs:
           cat "$work/err"
           grep -q 'RunAsNode is enabled, not disabled' "$work/err"
 
+      # shellcheck ships on the runner image; the step fails loudly if it's
+      # gone.
+      - name: shellcheck install.sh and the packaging scripts
+        working-directory: .
+        run: |
+          if ! command -v shellcheck > /dev/null; then
+            echo "::error::shellcheck is not on this runner image; install a pinned shellcheck in this step"
+            exit 1
+          fi
+          shellcheck install.sh packaging/*.sh desktop/scripts/*.sh
+
+      # install.sh against the tarball just built, served from a folder with
+      # a checksums.txt made there, in a scratch HOME. The app isn't
+      # launched.
+      - name: install.sh installs the tarball, uninstalls it and refuses a tampered one
+        working-directory: .
+        run: packaging/test-install.sh desktop/release "${{ steps.build.outputs.version }}"
+
       - name: Install the deb
         working-directory: desktop/release
         run: |
@@ -484,6 +502,13 @@ jobs:
           # two faults.
           grep -q 'Contents/Resources/bunki-core is x86_64, not arm64' "$work/err"
           grep -q 'RunAsNode is enabled, not disabled' "$work/err"
+
+      # install.sh against the zip for this runner's architecture, served
+      # from a folder with a checksums.txt made there, in a scratch HOME; the
+      # test verifies the installed app's signature. The app isn't launched.
+      - name: install.sh installs the zip, uninstalls it and refuses a tampered one
+        working-directory: .
+        run: packaging/test-install.sh desktop/release "${{ steps.build.outputs.version }}"
 
       - name: Publish the zips' SHA-256
         if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
