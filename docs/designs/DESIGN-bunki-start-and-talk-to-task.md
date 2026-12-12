@@ -152,13 +152,18 @@ A `marks` package reads, for each listed session, the live per-process
 record whose `sessionId` matches, niwa's `exists` field, and the kind of the
 transcript's last turn-bearing line. The mapping is:
 
-- no live record and niwa's `exists` isn't true: Not running;
+- no live record: Not running when niwa answered for the session (whether
+  or not `exists` is true, since a listed session with no live process
+  isn't running); Unknown when niwa's answer for it couldn't be read;
 - `busy` or `shell`: Working;
 - `waiting` (a permission request or a question): Working in this feature,
   never Your turn; the later permission card gives it a mark of its own;
-- `idle`: Your turn only when the transcript's last turn-bearing line is a
-  `turn_duration` line, otherwise Working, which covers the moment between
-  the harness flipping its status and the transcript catching up;
+- `idle`: Your turn when the transcript's last turn-bearing line is a
+  `turn_duration` line, or when `marks` has seen the same process `idle`
+  for at least 3 seconds (an interrupt or stop never writes
+  `turn_duration`, and the line normally follows the status by about 2
+  seconds); otherwise Working, which covers the moment between the harness
+  flipping its status and the transcript catching up;
 - an unreadable record, an unknown status, or two live records for one
   session: Unknown.
 
@@ -166,7 +171,10 @@ This agrees with what delivery will do, since it's the same status retask
 checks, and it tells a permission wait and background work apart from a
 finished turn, which the transcript alone can't. The transcript check reuses
 the conversation reader bunki already has and keeps only the line's subtype,
-never its content.
+never its content. `marks` keeps one small in-memory table (session id to
+the time it first saw that process `idle`), shared by the task list and the
+delivery loop, so a mark is computed the same way whether or not a page is
+polling.
 
 #### Alternatives Considered
 
@@ -193,23 +201,37 @@ withdrawable.
 
 Key assumptions:
 
-- One core process per data directory. A lock file created exclusively in
-  the data directory at start refuses a second core.
+- One core process per data directory. An advisory lock (`flock`) on a
+  `lock` file in the data directory refuses a second core; the operating
+  system releases it when a core dies, so a crash leaves no stale lock.
 
 #### Chosen: one file per task, delivered by a loop in the core
 
 Each held message is one JSON file under `<data dir>/held/`, named by the
 task's id (already validated as a plain token), owner-only, written
-atomically (temporary file, fsync, rename). A delivery loop in the core
-ticks every second. For each held task it tries `niwa retask --json` when the
-latest mark is Your turn or Not running and at least 5 seconds have passed
-since its last attempt, and otherwise once 10 seconds have passed. A `busy`
-refusal keeps the file. A delivered answer removes it and records the
-delivery for the page. Any other refusal moves the file to a `returned`
-state holding the text, reason word and detail, until the page puts the text
-back in the message box and acknowledges. At start the loop reads the
-directory, so a message held when the app closed is delivered late rather
-than lost; files it can't read are reported once and left untouched.
+atomically (temporary file, fsync, rename). Every read-modify-write of a
+task's file, by a route or by the loop, takes that task's mutex in the
+`held` store for the file write only, never across a niwa call. Text
+added while an attempt is in flight goes into the file's `pending` field;
+when the attempt ends, `pending` becomes the held text (after a delivery)
+or is appended to it after a blank line (after any other answer), so an
+append is never lost to a delivery. A delivery loop in the
+core ticks every second. For each held task it computes the mark through
+`marks` and tries `niwa retask --json` when the mark is Your turn or Not
+running and at least 5 seconds have passed since its last attempt, and
+otherwise once 10 seconds have passed. Before each attempt it writes the
+file's state as `sending`. A `busy` refusal sets it back to `waiting`. A
+delivered answer sets it to `delivered` with niwa's declined calls, so the
+page shows the delivery and any declined permission request or question
+even if it was closed at the time; the page clears that notice once it has
+shown it. Any other refusal sets `returned` with the reason word and detail.
+An answer bunki can't read, or a timeout, sets `returned` with reason
+`unreadable` rather than trying again, because niwa may have delivered it.
+At start the loop reads the directory: a file left in `sending` (a crash
+mid-attempt) becomes `returned` with reason `unreadable` for the same
+reason; files it can't read are reported once and left untouched. A message
+held when the app closed is delivered late rather than lost, and no message
+is sent twice by bunki on its own.
 
 A file per task makes "one held message per task" structural, keeps each
 append a read-modify-write of one small file, and limits a bad write to one
@@ -315,7 +337,8 @@ Key assumptions:
 #### Chosen: a single-use start code exchanged for a per-start credential
 
 At start, bunki-core makes two random values with `crypto/rand` and keeps
-both in memory only: a 32-byte credential and a single-use start code. It
+both in memory only: a 32-byte credential and a 32-byte single-use start
+code. It
 prints `http://127.0.0.1:<port>/#<code>`; a fragment never reaches a server,
 a proxy or a Referer.
 
@@ -330,19 +353,26 @@ port can't read it) and lets reloads and new tabs work for the whole start.
 It sends the credential as an `X-Bunki-Credential` header from the one fetch
 wrapper in `ui/src/api.ts`. The header isn't CORS-safelisted, so a
 cross-origin caller would need a preflight, which bunki never answers. The
-core compares with `crypto/subtle.ConstantTimeCompare`.
+core compares both the code and the credential with
+`crypto/subtle.ConstantTimeCompare`. The exchange route reads at most 1 KiB
+of body.
 
 The guard becomes:
 
 - every request: Host must equal the printed address, as today;
-- every `/api/*` request, reads included: the credential header must match,
-  a foreign Origin (including `null`) is refused, and `Sec-Fetch-Site`, when
+- every `/api/*` request except the exchange, reads included: the
+  credential header must match;
+- every `/api/*` request, the exchange included: a foreign Origin (including `null`) is refused, and `Sec-Fetch-Site`, when
   sent, must be `same-origin` (a sibling loopback port sends `same-site`,
   which today's check lets through);
 - acting routes and the exchange: POST (or DELETE) only, and Origin must be
   present and exactly `http://127.0.0.1:<port>`;
 - `GET /` and `/assets/*` stay open; they hold no data, and the page must load
-  before it can read the fragment.
+  before it can read the fragment;
+- every answer carries `Content-Security-Policy: default-src 'self';
+  frame-ancestors 'none'`, `X-Content-Type-Options: nosniff` and
+  `Referrer-Policy: no-referrer`, so an injected script has nowhere to send
+  the credential and no other page can frame the send controls.
 
 A missing or refused credential gets 403 with reason `credential-refused`;
 the page clears its stored value and shows "Open the link bunki printed when
@@ -401,9 +431,10 @@ with the highest version across scopes, and lists the
 `skills/<name>/SKILL.md` directories under its install path as
 `shirabe:<name>`, alphabetically after Plain request. A skill run sends the
 prompt `/shirabe:<name> <first line>` followed by the remaining lines, with
-`--skill shirabe:<name>` for niwa's telemetry and `--keep-alive=false` so
-niwa doesn't put its own paragraph first. Any failure (no record, no shirabe
-entry, an unreadable directory) yields Plain only.
+`--skill shirabe:<name>` for niwa's telemetry. Every dispatch, plain or
+skill, passes `--keep-alive=false` so niwa puts nothing of its own before
+the person's text. Any failure (no record, no shirabe entry, an unreadable
+directory) yields Plain only.
 
 On a machine where shirabe is installed per project, including niwa
 instances, a user-scope-only rule would list nothing; the newest installed
@@ -446,7 +477,9 @@ writes files or runs niwa; nothing else computes a path. Until the desktop
 package design lands, `Resolve` takes the directory from a required
 `--data-dir` flag and the search path from the inherited PATH, so bunki
 writes nowhere it wasn't told to. Adopting that design's answer changes only
-`Resolve`'s body. niwa is looked up on the search path, and dispatch passes
+`Resolve`'s body. Whatever its source, `Resolve` drops empty and relative
+entries from the search path, so nothing resolves against bunki's working
+directory. niwa is looked up on the search path, and dispatch passes
 the path to the task through `--environment -` (`{"path": [...]}`), which
 niwa keeps first on the task's PATH across resume and retask.
 
@@ -492,8 +525,8 @@ each new power arriving through one named seam that the build still checks.
 
 At start it resolves its data directory and tool search path through one
 function whose answer will come from the unsigned desktop package feature's
-design (Decision 6), checks niwa's version with a contract probe, takes a
-lock on the data directory, and makes a fresh credential and single-use
+design (Decision 6), takes a lock on the data directory, checks niwa's
+version with a contract probe, and makes a fresh credential and single-use
 start code (Decision 4). The page exchanges the code for the credential and
 sends it on every data request.
 
@@ -513,7 +546,9 @@ record, and a skill run is the slash command as the prompt's first text
 The decisions fit together on one rule: the page's marks are advice, and
 niwa's answer to `retask` is the only thing that decides whether a message
 was delivered. A wrong mark can delay a held message by at most the 10-second
-retry, never lose or duplicate it.
+retry. bunki never sends a held message twice on its own: when it can't tell
+whether niwa delivered one (an unreadable answer, a timeout, a crash
+mid-attempt), it hands the text back to the person instead of retrying.
 
 Two things change for the earlier read-only page. Every `/api/*` request,
 reads included, now needs the credential, which supersedes the read-only
@@ -527,15 +562,16 @@ line warning that any local user can read the page goes away.
 
 bunki-core stays one Go process serving the embedded page on 127.0.0.1. At
 start it resolves its environment once (data directory and tool search
-path) through the `appenv` seam, checks niwa's version, takes the data
-directory's lock, makes a fresh credential and single-use start code, and
-starts a delivery loop for
-held messages. Reads work as today, with two more read routes (workspaces
-and the run-as list) and three additive fields on each task (mark, held
-message, refusal state). Acting goes through three new routes that start a
-task, send or hold a message, and withdraw a held one. Each acting route
-checks the credential and the request's origin, then calls one typed
-`niwarun` function; everything bunki writes goes through `appdata`.
+path) through the `appenv` seam, opens the data directory and takes its
+lock, checks niwa's version, makes a fresh credential and single-use start
+code, and starts a delivery loop for held messages. Reads work as today,
+now behind the credential, with two more read routes (workspaces and the
+run-as list) and additive fields on each task (mark, held message, whether
+it can take messages). Acting goes through four routes that start a task,
+send or hold a message, and withdraw or take back a held one, plus the
+route that exchanges the start code. Each acting route checks the
+credential and the request's origin, then calls one typed `niwarun` function
+or the `held` store; everything bunki writes goes through `appdata`.
 
 ### Components
 
@@ -544,17 +580,21 @@ core/cmd/bunki-core        flags, start sequence, wiring
 core/internal/appenv       Resolve(): data dir + tool search path   (the seam)
 core/internal/appdata      the only writer; owner-only files under the data dir
 core/internal/niwarun      typed niwa commands: Sessions, Workspaces,
-                           Dispatch, Retask, Probe; per-command timeouts
-core/internal/marks        harness per-process status + exists + turn end -> mark
-core/internal/held         held-message store (on appdata) + delivery loop
+                           Probe, Dispatch, Retask; per-command timeouts
+core/internal/marks        harness per-process status + exists + turn end
+                           -> mark; in-memory "idle since" table
+core/internal/held         held-message store (on appdata), per-task mutex,
+                           delivery loop
 core/internal/skills       installed-plugins record -> run-as list
-core/internal/guard        credential and origin checks for acting routes
+core/internal/guard        credential, start code, origin checks and
+                           response headers for every /api/* route
 core/internal/refusal      reason word -> sentence table, with the fallback
 core/internal/api          routes; uses the packages above
 core/internal/tasks, transcript, fsread   as today (transcript gains the
                            last-turn-line kind used by marks)
 ui/src                     new-task box, message box, held-message strip,
-                           marks, credential handling in the fetch wrapper
+                           marks, code exchange and credential in the fetch
+                           wrapper
 ```
 
 `appenv` and `appdata` sit under everything that touches the disk; `api`
@@ -568,7 +608,7 @@ never builds a path or a niwa argument list itself.
 package appenv
 type Env struct {
     DataDir    string   // owner-only directory for bunki's files
-    SearchPath []string // directories searched for niwa; passed to tasks
+    SearchPath []string // absolute directories searched for niwa; passed to tasks
 }
 func Resolve(opts Options) (Env, error)
 ```
@@ -576,6 +616,16 @@ func Resolve(opts Options) (Env, error)
 Until the desktop package design lands, `Options` carries `--data-dir`
 (required) and the inherited PATH; adopting that design changes only
 `Resolve`.
+
+**The writer.** `appdata.Open(dir)` creates the directory 0700 if it's
+missing; if it exists, it must be a real directory (not a symlink) owned by
+the current user with mode 0700, or bunki stops with a message naming the
+path. It then opens it as an `os.Root`, so every later file operation is
+relative to that handle and can't follow a symlink out, and takes an
+advisory `flock` on `lock`; a second core fails to take it and exits. Files
+are created 0600. `Write`, `Read`, `Remove` and `List` accept only names
+made of `[a-z0-9_-]` (lowercase, so no two names collide on a
+case-insensitive disk).
 
 **niwa commands.** Each function builds a fixed argument list, runs niwa
 from the search path with a minimal environment (PATH from the search path,
@@ -591,25 +641,27 @@ the person's harness home), and parses by `schema` and reason word only:
 | `Retask` | `niwa retask --json [--interrupt] -- <target> <prompt>` | the task's workspace root | 2 min |
 
 `Dispatch` writes `{"path": SearchPath}` to niwa's standard input for
-`--environment -`. Timeouts, a missing document and an unreadable document
-all return one "couldn't read niwa's answer" result, which the page shows as
-the PRD's sentence and never retries on its own.
+`--environment -`. Only one `Dispatch` runs at a time; a second start while
+one is running is refused with "bunki is already starting a task." Timeouts,
+a missing document and an unreadable document all return one "couldn't read
+niwa's answer" result, which the page shows as the PRD's sentence and which
+bunki never retries on its own.
 
-**Routes.** Every `/api/*` request needs the `X-Bunki-Credential` header
-and passes the origin checks of Decision 4; acting routes also need an exact
-Origin. `GET /` and `/assets/*` stay open.
+**Routes.** Every `/api/*` route passes the origin checks of Decision 4 and,
+except the exchange, needs the `X-Bunki-Credential` header; routes that
+change something also need an exact Origin. `GET /` and `/assets/*` stay
+open.
 
 | Route | Purpose |
 |---|---|
 | `POST /api/session` | spends the single-use start code and answers the credential; `link-used` once spent |
-| `GET /api/tasks` | as today, plus per task `mark` (`working`, `your_turn`, `not_running`, `unknown`), `held` (text, mode, `returned` reason and detail, or absent), `can_message` (false after unknown-target, job-entry-gone, instance-gone or transcript-gone) |
+| `GET /api/tasks` | as today, plus per task `mark` (`working`, `your_turn`, `not_running`, `unknown`), `held` (state `waiting`, `sending`, `delivered` with declined calls, or `returned` with reason and detail; absent when none), `can_message` (false after unknown-target, job-entry-gone, instance-gone or transcript-gone) |
 | `GET /api/tasks/{id}/conversation` | as today; sent messages appear as prompts from the record |
 | `GET /api/workspaces` | rows in state `ok`, deduplicated by folder; or the "no workspace yet" state |
 | `GET /api/run-as` | `Plain request`, then `shirabe:<name>` alphabetically |
 | `POST /api/tasks` | `{workspace, run_as, text}`: one dispatch; answers the new task's id or a refusal |
 | `POST /api/tasks/{id}/messages` | `{text, mode: now \| interrupt \| hold}`: `now` sends and turns a `busy` answer into a held message; `interrupt` sends with `--interrupt`; `hold` stores or appends |
-| `DELETE /api/tasks/{id}/held` | withdraws the held message and returns its text |
-| `POST /api/tasks/{id}/held/ack` | the page took a returned message back into the box |
+| `DELETE /api/tasks/{id}/held` | withdraws a waiting message or takes back a returned one, answering its text; clears a `delivered` notice once the page has shown it |
 
 Each acting answer is a small JSON document: `{"result": "started" |
 "delivered" | "held" | "refused" | "unreadable", "reason", "detail",
@@ -629,31 +681,35 @@ under the sentence as plain text.
 **Held file.** `<data dir>/held/<task id>.json`:
 
 ```json
-{"v":1,"target":"<niwa target>","workspace":"<root>","text":"...",
- "state":"waiting|returned","reason":"","detail":"",
+{"v":1,"session_id":"<id>","target":"<niwa target>","workspace":"<root>",
+ "text":"...","pending":"","state":"waiting|sending|delivered|returned",
+ "reason":"","detail":"","declined":[],
  "created":"<RFC 3339>","last_attempt":"<RFC 3339>"}
 ```
 
-The data directory also holds `lock` (created exclusively at start, holding
-the pid) and nothing else in this feature.
+On load, `target` and `session_id` must be plain tokens and `workspace` must
+be the root of a workspace niwa currently lists; a file that fails either is
+reported as unreadable and left as it is. The data directory holds `lock`
+and `held/` and nothing else in this feature.
 
 ### Data Flow
 
 **Start.** `appenv.Resolve` gives the data directory and search path;
-`appdata.Open` creates the directory 0700 if needed and takes `lock` (a
-second core exits with a message); `niwarun.Probe` decides between "bunki
-can't find niwa", "bunki needs niwa v0.49.0 or later" and ready; the
-credential and start code are made; `held` reads `held/` and reports unreadable files once,
-leaving them untouched; the address `http://127.0.0.1:<port>/#<code>` is
-printed. The page strips the fragment, exchanges the code once, and keeps
-the credential in `localStorage`.
+`appdata.Open` checks or creates the directory and takes the lock;
+`niwarun.Probe` decides between "bunki can't find niwa", "bunki needs niwa
+v0.49.0 or later" and ready; the credential and start code are made; `held`
+reads `held/`, turns any file left in `sending` into `returned` with reason
+`unreadable`, and reports unreadable files once, leaving them untouched;
+the address `http://127.0.0.1:<port>/#<code>` is printed. The page strips
+the fragment, exchanges the code once, and keeps the credential in
+`localStorage`.
 
 **Listing.** On each `GET /api/tasks`, `Sessions` lists tasks as today;
 `marks` reads `<harness home>/sessions/*.json` once per request (bounded
 count and size), matches records to sessions, and combines status, niwa's
-`exists` and the transcript's last turn-bearing line into a mark; `held`
-adds each task's held message. Any failed read yields Unknown for that task
-only.
+`exists`, the transcript's last turn-bearing line and its idle-since table
+into a mark; `held` adds each task's held state. Any failed read yields
+Unknown for that task only.
 
 **Starting a task.** The page posts the sentence, workspace and run-as
 choice and locks its fields. The core validates the workspace against the
@@ -669,12 +725,14 @@ answers `held`. Any other refusal: the text comes back with the sentence.
 `interrupt` is the same with `--interrupt`. `hold` writes or appends to the
 held file without running niwa.
 
-**Delivery loop.** Every second, for each waiting held file: if the task's
-latest mark is Your turn or Not running and 5 seconds have passed since the
-last attempt, or 10 seconds have passed regardless, run `Retask`. Delivered
-removes the file; `busy` updates `last_attempt`; any other refusal sets
-`returned` with the reason and detail. A task that drops out of the list
-keeps its file.
+**Delivery loop.** Every second, for each held file in `waiting`, the loop
+computes the task's mark through `marks` (whether or not a page is open). If
+the mark is Your turn or Not running and 5 seconds have passed since the
+last attempt, or 10 seconds have passed regardless, it writes `sending` and
+runs `Retask`. Delivered sets `delivered` with the declined calls; `busy`
+sets `waiting`; any other refusal, an unreadable answer or a timeout sets
+`returned`. Text the person added meanwhile moves from `pending` as
+described in Decision 2. A task that drops out of the list keeps its file.
 
 **Connection loss.** The page's poll failing shows "Lost connection to
 bunki." and every mark as Unknown; the page sends no start or message until
@@ -682,65 +740,76 @@ a poll succeeds.
 
 ## Implementation Approach
 
+Each phase builds only on the ones before it, so every phase can merge with
+its tests passing and the guards green.
+
 ### Phase 1: The seam and the writer
 
-`appenv` with `Resolve`, the `--data-dir` flag, `appdata` with owner-only
-writes, symlink refusal and the lock file, and the guards' new exceptions:
-lint path exclusion, `readonlycheck`'s niwarun argument rule, and planted
-violations for each. Nothing acts yet.
+`appenv` with `Resolve`, the `--data-dir` flag, and `appdata` with its
+ownership and mode check, `os.Root` handle, name rule and `flock`. Lint gains
+the path exclusion for `appdata`'s writes, with a planted violation outside
+it. Nothing acts yet.
 
 Deliverables:
 - `core/internal/appenv`, `core/internal/appdata`
-- `.golangci.yml`, `core/tools/readonlycheck` updates and self-tests
+- `.golangci.yml` update and its self-test
 
 ### Phase 2: Typed niwa commands and the version probe
 
 `niwarun` grows `Workspaces`, `Probe`, `Dispatch` and `Retask` with
-per-command timeouts and `--environment -`; the fake niwa grows matching
-documents and refusals; `refusal` holds the sentence table.
+per-command timeouts, `--environment -` and the single dispatch at a time.
+`readonlycheck` gains the rule that `niwarun` builds its arguments from
+constants and validated values, now that the functions exist; the strace
+test's allowed command shapes grow to match. The fake niwa grows matching
+documents and refusals, and `refusal` holds the sentence table.
 
 Deliverables:
 - `core/internal/niwarun`, `core/internal/refusal`, `core/tools/fakeniwa`
+- `core/tools/readonlycheck` rule and self-test, strace allow-list
 
 ### Phase 3: Marks
 
-`marks` over the harness's per-process records, `exists` and the transcript's
-last line kind, with fixtures for each status and each failure; the task
-list gains `mark`.
+`marks` over the harness's per-process records, `exists`, the transcript's
+last line kind and the idle-since table, with fixtures for each status and
+each failure; the task list gains `mark`.
 
 Deliverables:
 - `core/internal/marks`, `core/internal/transcript` addition,
   `schema/bunki.task-list.v1.json` additive fields
 
-### Phase 4: Acting routes and the guard
+### Phase 4: Held messages
 
-The credential and start code, `POST /api/session`, `guard` on every
-`/api/*` route, the page's code exchange, the start, message, withdraw and acknowledge
-routes, `GET /api/workspaces` and `GET /api/run-as` (with `skills`).
-
-Deliverables:
-- `core/internal/guard`, `core/internal/skills`, `core/internal/api`
-
-### Phase 5: Held messages
-
-`held` store and delivery loop, restart recovery, returned messages.
+The `held` store with its per-task mutex, `pending` handling and load
+checks, and the delivery loop using `marks` and `Retask`, including restart
+recovery from `sending`. It needs Phases 1 to 3 and nothing after.
 
 Deliverables:
 - `core/internal/held`, wiring in `core/cmd/bunki-core`
 
+### Phase 5: The guard and the routes
+
+The credential and start code, `POST /api/session`, `guard` on every
+`/api/*` route with the response headers, `GET /api/workspaces`, `GET
+/api/run-as` (with `skills`), and the start, message and held routes on top
+of `niwarun` and `held`. The read-only page's test that pins the printed
+line and its "no Origin gets 200" test change with it.
+
+Deliverables:
+- `core/internal/guard`, `core/internal/skills`, `core/internal/api`
+
 ### Phase 6: The page
 
-New-task box, message box with the send choice, held-message strip with
-withdraw, marks with text labels, declined-calls notice, refusal and
-connection sentences, credential in the fetch wrapper.
+Code exchange and credential in the fetch wrapper, new-task box, message box
+with the send choice, held-message strip with withdraw and take-back, marks
+with text labels, declined-calls notice, refusal and connection sentences.
 
 Deliverables:
 - `ui/src` components and tests
 
-### Phase 7: Guards end to end
+### Phase 7: End to end
 
 The sentinel's scripted start, send, hold, withdraw and delivery; the
-strace test's allowed command shapes; the timed promptness test with 20
+strace test run over the same script; the timed promptness test with 20
 tasks; CI on Linux and macOS.
 
 Deliverables:
@@ -750,56 +819,90 @@ Deliverables:
 
 This is the first bunki feature that can change anything: it starts agent
 tasks as the person, sends messages into their sessions (and so declines any
-pending permission request or question), and writes files. Four areas apply.
+pending permission request or question), and writes files. Five areas
+apply.
 
 **Who can act.** Anything listening on 127.0.0.1 is reachable by every local
 user and by any web page the person's browser opens. The guard of Decision 4
-answers this: a per-start credential, reached through a single-use start
-code in the printed link's fragment, kept in `localStorage` scoped to
-bunki's exact origin and port, and sent as the non-safelisted
-`X-Bunki-Credential` header, compared in constant time. Acting routes also
-need an exact Origin, and `Sec-Fetch-Site` must be `same-origin` when sent,
-which shuts out a page on a sibling loopback port. Host stays checked on
-every request. The tests for this include a request from another loopback
-port with `Sec-Fetch-Site: same-site`, a forged-header curl request, an
-earlier start's credential and a spent code, because a curl-only test would
-pass a guard that leaks.
+answers this: a 32-byte per-start credential, reached through a 32-byte
+single-use start code in the printed link's fragment, kept in `localStorage`
+scoped to bunki's exact origin and port, and sent as the non-safelisted
+`X-Bunki-Credential` header. Both values are compared in constant time.
+Routes that change something also need an exact Origin, and
+`Sec-Fetch-Site` must be `same-origin` when sent, which shuts out a page on a
+sibling loopback port. Host stays checked on every request. Every answer
+carries a Content-Security-Policy of `default-src 'self'; frame-ancestors
+'none'`, `nosniff` and `no-referrer`, so an injected script has nowhere to
+send the credential and no page can frame the send controls; all niwa
+`detail` and message text is rendered as text, never markup. Only one
+dispatch runs at a time, so even a caller holding the credential can't start
+instances in parallel. The tests cover a request from another loopback port
+with `Sec-Fetch-Site: same-site`, a forged-header curl request, an earlier
+start's credential, a spent code, the headers on each answer, and the page's
+own flow succeeding, because a curl-only test would pass a guard that leaks.
 
-Residual risk: a local user who reads the start code before the page uses
-it (on Linux, from a browser that a click on the printed link cold-started,
-whose arguments every user can read) can redeem it and act as the person
-until bunki restarts. The person's page then fails visibly with "someone
-else may have used the link", and a restart rotates both values. Any process
-running as the person can always act; that's outside what a loopback guard
-can stop. Whatever later starts bunki from a launcher must hand the code to
-the page without putting it in process arguments or a log other users can
-read.
-
-**What bunki may write and run.** Only `appdata` writes, only under the data
-directory it opened, refusing symlinks, with directories 0700 and files
-0600; a lock file stops a second core from sharing the directory. niwa runs
-only through typed functions with fixed argument shapes and `--` before any
-free text, so prompt text can't become a flag. The build keeps enforcing
-this (lint, the dependency-graph check, the sentinel, the strace test), each
-guard with a planted violation that must fail.
+**What bunki may write and run.** Only `appdata` writes. It refuses a data
+directory that is a symlink, isn't owned by the person or isn't mode 0700,
+works through an `os.Root` handle so no file operation can follow a link out,
+accepts only lowercase plain names, and creates files 0600; an `flock` on
+`lock` stops a second core and dies with the process. niwa runs only through
+typed functions with fixed argument shapes and `--` before any free text,
+so prompt text can't become a flag. The search path drops empty and relative
+entries, so nothing resolves against bunki's working directory. The build
+keeps enforcing all of this (lint, the dependency-graph check, the sentinel,
+the strace test), each guard with a planted violation that must fail.
 
 **Inputs bunki parses.** niwa's documents, the harness's per-process status
 records, transcripts, the installed-plugins record, held files and request
 bodies are all size- and count-capped and parsed with the standard decoder.
-A task id or skill name is checked as a plain token before it names a file
-or appears in an argument. niwa's `detail` and all message text are rendered
-as text, never markup. A bad read yields Unknown or Plain only, never a
-guess. bunki downloads and runs nothing it fetched.
+A task id, session id or skill name is checked as a plain token before it
+names a file or appears in an argument. A held file's `workspace` is used as
+a working directory only when niwa currently lists it as a workspace root.
+A bad read yields Unknown or Plain only, never a guess. bunki downloads and
+runs nothing it fetched.
 
 **Data exposure.** Conversations and held messages are personal. The read
 API used to serve conversations to any local user who could reach the port;
 it now needs the credential, and held files are owner-only on disk. The
 fragment keeps the code out of servers, proxies and Referers. bunki logs no
 credential, code or message text, and never reads the harness's job state
-files, which carry a credential. The tool search path comes from the one seam
-and gives tasks the same trust a terminal-started dispatch already has; a
-writable directory early on that path is a risk the person's own terminal
-shares.
+files, which carry a credential.
+
+**Unattended delivery.** A held message can be delivered with no page open,
+including after a restart, and `retask` declines any permission request or
+question the session is waiting on. The PRD requires delivery to keep
+trying whatever the mark, so bunki doesn't skip waiting sessions; instead
+the delivered state keeps niwa's declined calls in the held file until the
+page has shown them, so the person learns what was declined even if they
+weren't watching. bunki never sends a held message twice on its own: an
+unreadable answer, a timeout or a crash mid-attempt hands the text back.
+
+### Residual risks
+
+- **Message text in process arguments.** niwa v0.49.0 takes the prompt as an
+  argument to `dispatch` and `retask`, so other users on the machine can read
+  it from the process list while the command runs (up to minutes for a
+  dispatch). bunki can't avoid this without a niwa change; if a later niwa
+  reads the prompt from standard input, `niwarun` should use it. The
+  exposure is the same as running `niwa dispatch` from the person's own
+  terminal.
+- **The start code race.** A local user who reads the start code before the
+  page uses it (on Linux, from a browser that a click on the printed link
+  cold-started, whose arguments every user can read) can redeem it and act
+  as the person until bunki restarts. The person's page then fails visibly
+  ("someone else may have used the link"), and a restart rotates both
+  values. Whatever later starts bunki from a launcher must hand the code to
+  the page without putting it in process arguments or a log other users can
+  read; that's a requirement on the desktop package design, with a test.
+- **Agents started by bunki.** The tasks bunki starts run as the person and
+  handle untrusted content. One that can read the browser profile could take
+  the credential and start or message tasks without a permission prompt. A
+  harness sandbox that blocks reads of the browser profile prevents this;
+  without one, it's accepted, since such an agent can already act as the
+  person through niwa directly.
+- **Held messages kept indefinitely.** A held message for a task that drops
+  out of the list stays on disk, owner-only, until the person withdraws it;
+  the PRD asks for it to be kept.
 
 ## Consequences
 
@@ -810,7 +913,7 @@ shares.
 - Marks agree with what delivery does, because both come from the status
   the harness keeps for each live process.
 - A held message survives bunki closing and is delivered late rather than
-  lost.
+  lost, and bunki never sends one twice on its own.
 - The read-only guarantee keeps its shape and its enforcement: each new
   write or program start is a named exception with a self-test.
 - Where files go and how tools are found can change to the desktop package
@@ -836,7 +939,12 @@ shares.
   package design has to hand the code to the page without putting it in
   process arguments or a log other users can read.
 - Dispatch can take up to 10 minutes, during which the new-task box stays
-  locked.
+  locked, and only one start runs at a time.
+- When bunki can't tell whether niwa delivered a held message, it hands the
+  text back rather than retrying, so the person sometimes has to check the
+  conversation and send again.
+- Message text is visible in the process list while niwa runs, as it is for
+  a dispatch from the person's terminal.
 
 ### Mitigations
 
@@ -850,3 +958,5 @@ shares.
 - The page says how to get a credential when it lacks one; a restart costs
   little, since tasks are niwa sessions and held messages are on disk. The
   start box shows "Starting…" while a dispatch runs.
+- A handed-back message comes with the PRD's "check the task list before
+  trying again" sentence, and the conversation shows whether it arrived.
