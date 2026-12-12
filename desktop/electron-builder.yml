@@ -2,7 +2,10 @@
 #
 # The Electron runtime is the one node_modules/electron holds, fetched and
 # checked against Electron's published SHA-256 list by its install script in
-# a step of its own, so the packager downloads no runtime.
+# a step of its own, so the packager downloads no runtime. That script fetches
+# only one architecture, so each macOS build fetches its runtime the same way,
+# moves it to build/electron/darwin-<arch> and names it with
+# -c.electronDist (the package:mac:* scripts).
 #
 # bunki-core is built before packaging, for each target's architecture, into
 # build/core/<os>-<arch>/bunki-core, and ships in the app's resources folder.
@@ -33,6 +36,28 @@ linux:
   extraResources:
     - from: build/core/linux-x64/bunki-core
       to: bunki-core
+
+# Two disk images, one per architecture, each holding a bunki-core built for
+# it. The signature is ad-hoc (identity "-"): there is no Apple certificate,
+# so Gatekeeper treats the app as unidentified, but every binary is sealed and
+# Apple Silicon runs it. The hardened runtime is off because its library
+# validation refuses ad-hoc signed frameworks; it matters only for
+# notarization, which needs a certificate.
+mac:
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+  identity: "-"
+  hardenedRuntime: false
+  minimumSystemVersion: "15.0"
+  category: public.app-category.developer-tools
+  extraResources:
+    - from: build/core/darwin-${arch}/bunki-core
+      to: bunki-core
+
+dmg:
+  artifactName: bunki-${env.BUNKI_SHA}-macos-${arch}.${ext}
+  writeUpdateInfo: false
 
 # The deb's after-install script copies the AppArmor profile it ships in
 # /opt/bunki/resources/apparmor-profile to /etc/apparmor.d/bunki, which lets

@@ -32,11 +32,14 @@ function main(): void {
   toolkitPromise.catch(() => {});
 
   // On Linux, Chromium's network process creates an NSS certificate store in
-  // $XDG_DATA_HOME/pki. Point the app's own XDG data folder inside its app
-  // folder so that store lands there; bunki-core and anything it starts keep
-  // the one the toolkit finder built from launchEnv.
+  // $XDG_DATA_HOME/pki, and the GPU process's Mesa driver keeps a shader
+  // cache in $XDG_CACHE_HOME/mesa_shader_cache. Point the app's own XDG data
+  // and cache folders inside its app folder so both land there; bunki-core
+  // and anything it starts keep the environment the toolkit finder built
+  // from launchEnv.
   if (process.platform === "linux") {
     process.env.XDG_DATA_HOME = join(app.getPath("userData"), "data");
+    process.env.XDG_CACHE_HOME = join(app.getPath("userData"), "cache");
   }
 
   app.on("window-all-closed", () => app.quit());

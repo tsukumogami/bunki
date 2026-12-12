@@ -252,6 +252,8 @@ async function closeAndCheckGone(app, exited) {
  * ~/.cache/fontconfig. Every Chromium-based program on the machine shares
  * it, and the library builds it as the process starts, before any of the
  * app's code runs. On a desktop where a browser has run it's already there.
+ * Other caches, such as the GPU driver's shader cache, follow the app's own
+ * XDG_CACHE_HOME into ~/.config/bunki and need no exception.
  */
 function checkWrites(home, before) {
   const within = (p, dir) => p === dir || p.startsWith(dir + sep);

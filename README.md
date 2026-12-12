@@ -40,6 +40,11 @@ standard input closes, and a `niwa sessions --json` it's running at that moment
 is stopped too. The desktop app starts it this way, holding the other end of a
 pipe, so bunki-core never outlives the app even when the app is killed.
 
+The desktop app isn't released yet either. Each CI run builds it as an
+unsigned Ubuntu 24.04 package and as two ad-hoc signed macOS disk images, one
+for Apple Silicon and one for Intel, needing macOS 15 or later; a pull request
+from a branch in this repository offers them as downloads on its run page.
+
 To see that fallback without a real niwa, put a fake one that has no session
 listing first on `PATH`; `testdata/niwa/v0.45.0` holds what it prints and
 `testdata/niwa/workspaces/` holds fixture workspace roots:

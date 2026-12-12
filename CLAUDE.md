@@ -123,6 +123,40 @@ sudo apt install "./release/bunki_$(git rev-parse --short=7 HEAD)_ubuntu-24.04_a
 xvfb-run -a npm run test:installed
 ```
 
+The macOS disk images, from `desktop/` on a Mac (Node and Go as above), one
+for Apple Silicon and one for Intel. The electron package's script fetches
+only one architecture into `node_modules/electron/dist`, so it runs once per
+architecture and each runtime moves to `build/electron/darwin-<arch>`, which
+the `package:mac:*` scripts name. The images are ad-hoc signed; electron-builder
+skips signing on a pull request unless `CSC_FOR_PULL_REQUEST` is `true`, which
+CI sets. `scripts/check-dmg.sh` attaches an image read-only and checks the
+signature, each binary's architecture, bunki-core's build settings and commit,
+the minimum macOS version and the bundled pages; CI also checks that it fails
+an Apple Silicon image holding the Intel bunki-core:
+
+```bash
+npm run check-versions
+npm ci --ignore-scripts
+mkdir -p build/electron
+for arch in arm64 x64; do
+  rm -rf node_modules/electron/dist node_modules/electron/path.txt
+  npm_config_arch="$arch" node node_modules/electron/install.js
+  mv node_modules/electron/dist "build/electron/darwin-$arch"
+done
+npm run typecheck
+npm test
+npm run build
+(cd .. && CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -tags embedui -o desktop/build/core/darwin-arm64/bunki-core ./core/cmd/bunki-core)
+(cd .. && CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -tags embedui -o desktop/build/core/darwin-x64/bunki-core ./core/cmd/bunki-core)
+BUNKI_SHA="$(git rev-parse --short=7 HEAD)" CSC_FOR_PULL_REQUEST=true npm run package:mac:arm64
+BUNKI_SHA="$(git rev-parse --short=7 HEAD)" CSC_FOR_PULL_REQUEST=true npm run package:mac:x64
+scripts/check-dmg.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-arm64.dmg" arm64 "$(git rev-parse HEAD)"
+scripts/check-dmg.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-x64.dmg" x64 "$(git rev-parse HEAD)"
+```
+
+Afterwards `node_modules/electron/dist` is gone; `node node_modules/electron/install.js`
+puts the host's runtime back.
+
 The release configuration, from the repository root with goreleaser v2 (Node 22
 and Go as above). The snapshot build runs the page's install and build itself,
 then builds the four embedded binaries into `dist/`; the checks after it use
@@ -157,7 +191,7 @@ aren't code-signed yet.
 
 ## CI
 
-`.github/workflows/ci.yml` runs five jobs on every pull request and on pushes to
+`.github/workflows/ci.yml` runs six jobs on every pull request and on pushes to
 `main`:
 
 - `skeleton` checks that the required files exist and aren't empty, that
@@ -173,6 +207,11 @@ aren't code-signed yet.
   `ubuntu-24.04`, then uploads the deb as its own download kept 14 days, with
   its SHA-256 in the job summary. A pull request from a fork runs the checks
   and the test but uploads nothing.
+- `desktop-macos` downloads `ui-dist` and runs the macOS disk images' commands
+  above on `macos-latest`, then checks that `check-dmg.sh` fails an image
+  holding the other architecture's bunki-core, and uploads each image as its
+  own download kept 14 days, with their SHA-256 in the job summary. A pull
+  request from a fork runs the checks but uploads nothing.
 - `snapshot` runs the release configuration's commands above on Linux, with the
   workflow's read-only token, so a broken `.goreleaser.yaml` fails before a tag
   is pushed.
