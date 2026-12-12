@@ -94,6 +94,8 @@ go test -race ./...
 go run ./core/tools/schemagen -check
 go test -run 'TestTaskListFixtures|TestTaskListRejectsInvalidSessions|TestTaskListSpeed' -v ./core/cmd/bunki-core
 go test -run 'TestConversationFixtures|TestConversationSpeed' -v ./core/cmd/bunki-core
+go test -run TestPromptness -v ./core/cmd/bunki-core
+go test -run TestStraceAllowList -v ./core/cmd/bunki-core
 CGO_ENABLED=0 go build -tags embedui -o "$RUNNER_TEMP/bunki-core" ./core/cmd/bunki-core
 BUNKI_CORE_BIN="$RUNNER_TEMP/bunki-core" go test -run TestEndToEnd -v ./core/cmd/bunki-core
 go run ./core/tools/sentinel -bin "$RUNNER_TEMP/bunki-core"
@@ -101,10 +103,18 @@ go test -c -o "$RUNNER_TEMP/bunki-core-writer" ./core/cmd/bunki-core
 go run ./core/tools/sentinel -bin "$RUNNER_TEMP/bunki-core-writer" -expect-change -env BUNKI_CORE_AS_WRITER=1
 ```
 
-Set `RUNNER_TEMP` to any scratch directory when running these locally. On Linux,
-CI also sets `BUNKI_E2E_STRACE=1` for the end-to-end test, which then runs the
-binary under `strace` and fails if it starts any program but niwa, or runs niwa
-with a command shape not on its allow-list.
+Set `RUNNER_TEMP` to any scratch directory when running these locally. The
+sentinel and the end-to-end test run the same scripted session
+(`core/tools/fixture/script.go`): a start, a message sent now, a held message
+withdrawn before delivery and another delivered once the fixture's turn ends.
+On Linux, CI also sets `BUNKI_E2E_STRACE=1` for the end-to-end test, which then
+runs the binary under `strace` and fails if it starts any program but niwa, or
+runs niwa with a shape other than the four on its allow-list
+(`sessions --json [target]`, `workspace list --json`, the one `dispatch` shape
+and `retask --json [--interrupt] -- <target> <prompt>`); `TestStraceAllowList`
+is that check's self-test. `TestPromptness` lists 20 tasks and measures how
+soon a started task, a new conversation item, a mark change and a held
+message's delivery show, against limits of 5, 10, 10 and 15 seconds.
 
 The release configuration, from the repository root with goreleaser v2 (Node 22
 and Go as above). The snapshot build runs the page's install and build itself,
@@ -151,7 +161,8 @@ aren't code-signed yet.
   artifact.
 - `core` downloads `ui-dist` and runs the core's commands above, on Linux and
   macOS. gofmt, golangci-lint, the lint-guard fixture and govulncheck run on Linux
-  only.
+  only, since what they check doesn't differ by OS; strace runs on Linux only,
+  since macOS runners have no equivalent. The workflow says why at each step.
 - `snapshot` runs the release configuration's commands above on Linux, with the
   workflow's read-only token, so a broken `.goreleaser.yaml` fails before a tag
   is pushed.

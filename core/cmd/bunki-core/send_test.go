@@ -275,8 +275,9 @@ func TestNiwaIsNeverRunFromTheWorkingDirectory(t *testing.T) {
 }
 
 // The strace check's allow-list accepts the shapes bunki-core runs and fails
-// any other niwa subcommand or flag, and its parser reads argv as strace
-// prints it.
+// any other niwa subcommand or flag, its parser reads argv as strace prints
+// it, and the check over a whole trace fails a planted extra argument and a
+// planted program: the check's self-test.
 func TestStraceAllowList(t *testing.T) {
 	for _, args := range [][]string{
 		{"sessions", "--json"},
@@ -286,6 +287,8 @@ func TestStraceAllowList(t *testing.T) {
 		{"retask", "--json", "--", "s1", "two words, \"quoted\""},
 		{"retask", "--json", "--interrupt", "--", "s1", "heron"},
 		{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "--", "fix it"},
+		{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "--name", "n", "--", "fix it"},
+		{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "--skill", "shirabe:work-on", "--", "/shirabe:work-on fix it"},
 		{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "--name", "n", "--skill", "shirabe:work-on", "--", "/shirabe:work-on fix it"},
 	} {
 		if !niwaShapeAllowed(args) {
@@ -301,6 +304,8 @@ func TestStraceAllowList(t *testing.T) {
 		{"retask", "--interrupt", "--json", "--", "s1", "heron"},
 		{"retask", "--json", "s1", "heron"},
 		{"retask", "--json", "--", "s1"},
+		{"retask", "--json", "--", "s1", "heron", "--extra"},
+		{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "--name", "--", "x"},
 		{"sessions"},
 		{"worktree", "add"},
 		{},
@@ -317,5 +322,29 @@ func TestStraceAllowList(t *testing.T) {
 	}
 	if _, _, ok := parseExecve(`4242  execve("/tmp/bin/niwa", ["niwa"], 0xc000 /* 5 vars */) = -1 ENOENT (No such file or directory)`); ok {
 		t.Fatal("a failed execve parsed")
+	}
+
+	const bin, niwa = "/tmp/bin/bunki-core", "/tmp/bin/niwa"
+	clean := strings.Join([]string{
+		`100   execve("/tmp/bin/bunki-core", ["bunki-core", "--port", "0"], 0xc000 /* 5 vars */) = 0`,
+		`101   execve("/tmp/bin/niwa", ["niwa", "sessions", "--json", "bunki-version-probe"], 0xc000 /* 5 vars */) = 0`,
+		`102   execve("/tmp/bin/niwa", ["niwa", "sessions", "--json"], 0xc000 /* 5 vars */) = 0`,
+		`103   execve("/tmp/bin/niwa", ["niwa", "workspace", "list", "--json"], 0xc000 /* 5 vars */) = 0`,
+		`104   execve("/tmp/bin/niwa", ["niwa", "dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "--", "fix it"], 0xc000 /* 5 vars */) = 0`,
+		`105   execve("/tmp/bin/niwa", ["niwa", "retask", "--json", "--interrupt", "--", "s1", "heron"], 0xc000 /* 5 vars */) = 0`,
+	}, "\n")
+	if problems, shapes := traceProblems(clean, bin, niwa); len(problems) != 0 || len(shapes) != 4 {
+		t.Fatalf("a clean trace gave %q, shapes %q, want no problems and the four shapes", problems, shapes)
+	}
+	for name, planted := range map[string]string{
+		"an extra argument": `106   execve("/tmp/bin/niwa", ["niwa", "retask", "--json", "--", "s1", "heron", "--extra"], 0xc000 /* 5 vars */) = 0`,
+		"another program":   `106   execve("/bin/sh", ["sh", "-c", "niwa"], 0xc000 /* 5 vars */) = 0`,
+	} {
+		problems, _ := traceProblems(clean+"\n"+planted, bin, niwa)
+		if len(problems) != 1 {
+			t.Errorf("planted %s: the check reported %q, want one problem", name, problems)
+			continue
+		}
+		t.Logf("planted %s: %s", name, problems[0])
 	}
 }

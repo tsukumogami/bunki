@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"syscall"
@@ -194,38 +196,21 @@ func TestEndToEnd(t *testing.T) {
 		}
 	})
 
-	t.Run("send", func(t *testing.T) {
-		status, body := do(t, "POST", base+"api/tasks/"+taskID+"/messages", `{"text":"heron","mode":"now"}`,
-			map[string]string{"Origin": origin, guard.CredentialHeader: cred})
-		var doc struct{ Result string }
-		if err := json.Unmarshal(body, &doc); status != 200 || err != nil || doc.Result != "delivered" {
-			t.Fatalf("send = %d %s, want delivered", status, body)
-		}
-		status, body = do(t, "POST", base+"api/tasks/"+taskID+"/messages", `{"text":"kestrel","mode":"interrupt"}`,
-			map[string]string{"Origin": origin, guard.CredentialHeader: cred})
-		if err := json.Unmarshal(body, &doc); status != 200 || err != nil || doc.Result != "delivered" {
-			t.Fatalf("interrupt = %d %s, want delivered", status, body)
+	// The scripted session the sentinel runs: a start, a message sent now,
+	// one held and withdrawn, one held and delivered when the turn ends.
+	t.Run("script", func(t *testing.T) {
+		c := fixture.Client{Base: base, Origin: origin, Credential: cred}
+		if err := fixture.RunScript(l, c, t.Logf); err != nil {
+			t.Fatal(err)
 		}
 	})
 
-	t.Run("start", func(t *testing.T) {
-		auth := map[string]string{guard.CredentialHeader: cred}
-		status, body := do(t, "GET", base+"api/workspaces", "", auth)
-		if status != 200 || !strings.Contains(string(body), `"state":"ready"`) {
-			t.Fatalf("workspaces = %d %s", status, body)
-		}
-		status, body = do(t, "GET", base+"api/run-as", "", auth)
-		if status != 200 || !strings.Contains(string(body), `"shirabe:work-on"`) {
-			t.Fatalf("run-as = %d %s", status, body)
-		}
-		req, err := json.Marshal(map[string]string{"workspace": l.Workspace, "run_as": "shirabe:work-on", "text": "fix the login redirect", "name": "login fix"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		status, body = do(t, "POST", base+"api/tasks", string(req), map[string]string{"Origin": origin, guard.CredentialHeader: cred})
-		var doc struct{ Result, ID string }
-		if err := json.Unmarshal(body, &doc); status != 200 || err != nil || doc.Result != "started" || doc.ID != fixture.StartedID {
-			t.Fatalf("start = %d %s, want started", status, body)
+	t.Run("interrupt", func(t *testing.T) {
+		status, body := do(t, "POST", base+"api/tasks/"+taskID+"/messages", `{"text":"kestrel","mode":"interrupt"}`,
+			map[string]string{"Origin": origin, guard.CredentialHeader: cred})
+		var doc struct{ Result string }
+		if err := json.Unmarshal(body, &doc); status != 200 || err != nil || doc.Result != "delivered" {
+			t.Fatalf("interrupt = %d %s, want delivered", status, body)
 		}
 	})
 
@@ -306,7 +291,8 @@ func TestEndToEnd(t *testing.T) {
 				t.Fatal(err)
 			}
 			calls++
-			if slices.Equal(c.Args, []string{"retask", "--json", "--", fixture.SessionID, "heron"}) {
+			if slices.Equal(c.Args, []string{"retask", "--json", "--", fixture.SessionID, fixture.ScriptNow}) ||
+				slices.Equal(c.Args, []string{"retask", "--json", "--", fixture.SessionID, fixture.ScriptHeld}) {
 				retasks++
 				if c.Dir != l.Workspace {
 					t.Errorf("retask ran in %s, want %s", c.Dir, l.Workspace)
@@ -342,10 +328,10 @@ func TestEndToEnd(t *testing.T) {
 				}
 			}
 		}
-		if calls < 4 || retasks != 1 || interrupts != 1 || dispatches != 1 {
-			t.Fatalf("niwa was called %d times with %d retasks, %d interrupts and %d dispatches, want at least 4 and exactly 1 of each", calls, retasks, interrupts, dispatches)
+		if calls < 4 || retasks != 2 || interrupts != 1 || dispatches != 1 {
+			t.Fatalf("niwa was called %d times with %d retasks, %d interrupts and %d dispatches, want at least 4, 2 retasks and 1 of the others", calls, retasks, interrupts, dispatches)
 		}
-		t.Logf("niwa was called %d times: the version probe, sessions --json, workspace list --json, retask once, retask --interrupt once and dispatch once", calls)
+		t.Logf("niwa was called %d times: the version probe, sessions --json, workspace list --json, retask twice (sent now and delivered when held), retask --interrupt once and dispatch once", calls)
 		entries, err := os.ReadDir(filepath.Join(l.Root, "data"))
 		if err != nil {
 			t.Fatal(err)
@@ -368,29 +354,11 @@ func TestEndToEnd(t *testing.T) {
 			t.Fatal(err)
 		}
 		niwa := filepath.Join(l.NiwaDir, "niwa")
-		started := map[string]bool{}
-		for _, line := range strings.Split(string(data), "\n") {
-			path, args, ok := parseExecve(line)
-			if !ok {
-				continue
-			}
-			started[path] = true
-			if path == niwa && !niwaShapeAllowed(args) {
-				t.Errorf("niwa was started with %q, a shape not on the allow-list", args)
-			}
+		problems, shapes := traceProblems(string(data), bin, niwa)
+		for _, p := range problems {
+			t.Error(p)
 		}
-		want := map[string]bool{bin: true, niwa: true}
-		for path := range started {
-			if !want[path] {
-				t.Errorf("the core started %s", path)
-			}
-		}
-		for path := range want {
-			if !started[path] {
-				t.Errorf("%s never started", path)
-			}
-		}
-		t.Logf("programs started: %d (bunki-core and the fake niwa)", len(started))
+		t.Logf("programs started: bunki-core and the fake niwa; niwa shapes run: %q", shapes)
 	})
 }
 
@@ -496,37 +464,105 @@ func parseExecve(line string) (string, []string, bool) {
 	return filepath.Clean(m[1]), argv, true
 }
 
-// niwaShapes are the niwa command shapes bunki-core may run. "<target>",
-// "<text>", "<name>" and "<skill>" stand for one argument each; every other
-// word must match exactly.
-var niwaShapes = [][]string{
-	{"sessions", "--json"},
-	{"sessions", "--json", "bunki-version-probe"},
-	{"workspace", "list", "--json"},
-	{"retask", "--json", "--", "<target>", "<text>"},
-	{"retask", "--json", "--interrupt", "--", "<target>", "<text>"},
-	{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "--", "<text>"},
-	{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "--name", "<name>", "--", "<text>"},
-	{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "--skill", "<skill>", "--", "<text>"},
-	{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "--name", "<name>", "--skill", "<skill>", "--", "<text>"},
+// niwaShapes are the niwa command shapes bunki-core may run, the design's
+// four: the session listing (with the version probe's one target), the
+// workspace list, the one dispatch shape with its optional name and skill,
+// and retask with its optional --interrupt. "<target>", "<text>", "<name>"
+// and "<skill>" stand for one argument each, "[...]" words are optional
+// together, and every other word must match exactly.
+var niwaShapes = []struct {
+	name  string
+	words []string
+}{
+	{"sessions --json [target]", []string{"sessions", "--json", "[bunki-version-probe]"}},
+	{"workspace list --json", []string{"workspace", "list", "--json"}},
+	{"dispatch", []string{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "[--name]", "[<name>]", "[--skill]", "[<skill>]", "--", "<text>"}},
+	{"retask --json [--interrupt] -- <target> <prompt>", []string{"retask", "--json", "[--interrupt]", "--", "<target>", "<text>"}},
 }
 
-// niwaShapeAllowed reports whether args has one of niwaShapes.
-func niwaShapeAllowed(args []string) bool {
+// niwaShapeAllowed reports whether args have one of niwaShapes.
+func niwaShapeAllowed(args []string) bool { return niwaShape(args) != "" }
+
+// niwaShape names the shape args have, or "" when they have none.
+func niwaShape(args []string) string {
 	for _, shape := range niwaShapes {
-		if len(shape) != len(args) {
-			continue
-		}
-		ok := true
-		for i, word := range shape {
-			if !strings.HasPrefix(word, "<") && args[i] != word {
-				ok = false
-				break
-			}
-		}
-		if ok {
-			return true
+		if matchShape(shape.words, args) {
+			return shape.name
 		}
 	}
-	return false
+	return ""
+}
+
+// matchShape reports whether args match words. An optional word, in
+// brackets, may be left out; "--name <name>" and "--skill <skill>" are
+// each left out or given as a pair.
+func matchShape(words, args []string) bool {
+	if len(words) == 0 {
+		return len(args) == 0
+	}
+	w := words[0]
+	if strings.HasPrefix(w, "[") {
+		inner := strings.Trim(w, "[]")
+		// A flag that takes a value is optional with its value.
+		if len(words) > 1 && strings.HasPrefix(words[1], "[<") {
+			value := strings.Trim(words[1], "[]")
+			if len(args) >= 2 && args[0] == inner && matchShape(append([]string{value}, words[2:]...), args[1:]) {
+				return true
+			}
+			return matchShape(words[2:], args)
+		}
+		if len(args) > 0 && matchShape(append([]string{inner}, words[1:]...), args) {
+			return true
+		}
+		return matchShape(words[1:], args)
+	}
+	if len(args) == 0 {
+		return false
+	}
+	if !strings.HasPrefix(w, "<") && args[0] != w {
+		return false
+	}
+	return matchShape(words[1:], args[1:])
+}
+
+// traceProblems reads an strace execve log and lists what breaks the rule:
+// a program other than bin and niwa started, either one never started, or
+// niwa run with arguments of no shape in niwaShapes. It also returns the
+// shapes niwa ran, sorted.
+func traceProblems(trace, bin, niwa string) (problems, shapes []string) {
+	started := map[string]bool{}
+	seen := map[string]bool{}
+	for _, line := range strings.Split(trace, "\n") {
+		path, args, ok := parseExecve(line)
+		if !ok {
+			continue
+		}
+		started[path] = true
+		if path != niwa {
+			continue
+		}
+		shape := niwaShape(args)
+		if shape == "" {
+			problems = append(problems, fmt.Sprintf("niwa was started with %q, a shape not on the allow-list", args))
+			continue
+		}
+		seen[shape] = true
+	}
+	want := map[string]bool{bin: true, niwa: true}
+	for path := range started {
+		if !want[path] {
+			problems = append(problems, "the core started "+path)
+		}
+	}
+	for path := range want {
+		if !started[path] {
+			problems = append(problems, path+" never started")
+		}
+	}
+	for s := range seen {
+		shapes = append(shapes, s)
+	}
+	sort.Strings(problems)
+	sort.Strings(shapes)
+	return problems, shapes
 }

@@ -235,8 +235,6 @@ func installShirabe(claudeHome string) error {
 	return os.WriteFile(filepath.Join(claudeHome, "plugins", "installed_plugins.json"), record, 0o600)
 }
 
-// Call is one logged run of the fake niwa. Stdin is what it read from its
-// standard input, given `--environment -`.
 // RetaskBusy is niwa's refusal of a retask to a session still in its turn.
 const RetaskBusy = `{"schema":"niwa.refusal/v1","command":"retask","reason":"busy","detail":"the session is in a turn"}`
 
@@ -260,7 +258,8 @@ func EndTurn(l Layout) error {
 	return ProcessRecord(l.ClaudeHome, FixturePID, SessionID, "idle", nil)
 }
 
-// Call is one niwa run the fake logged.
+// Call is one logged run of the fake niwa. Stdin is what it read from its
+// standard input, given `--environment -`.
 type Call struct {
 	Args  []string `json:"args"`
 	Env   []string `json:"env"`
@@ -327,7 +326,22 @@ func ProcessRecord(claudeHome string, pid int, sessionID, status string, waiting
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	rec, err := json.Marshal(map[string]any{
+	rec, err := processRecordBytes(pid, sessionID, status, waitingFor)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, fmt.Sprintf("%d.json", pid)), rec, 0o600)
+}
+
+// processRecordPath is where the fixture's harness home keeps process pid's
+// record.
+func (l Layout) processRecordPath(pid int) string {
+	return filepath.Join(l.ClaudeHome, "sessions", fmt.Sprintf("%d.json", pid))
+}
+
+// processRecordBytes is the record ProcessRecord writes.
+func processRecordBytes(pid int, sessionID, status string, waitingFor any) ([]byte, error) {
+	return json.Marshal(map[string]any{
 		"pid":        pid,
 		"sessionId":  sessionID,
 		"status":     status,
@@ -337,10 +351,6 @@ func ProcessRecord(claudeHome string, pid int, sessionID, status string, waiting
 		"startedAt":  1_800_000_000_000,
 		"version":    "2.1.0",
 	})
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(filepath.Join(dir, fmt.Sprintf("%d.json", pid)), rec, 0o600)
 }
 
 // Listed is one session a SessionListing reports.
