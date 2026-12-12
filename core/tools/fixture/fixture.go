@@ -274,6 +274,7 @@ type Call struct {
 	Env   []string `json:"env"`
 	Dir   string   `json:"dir"`
 	Stdin string   `json:"stdin"`
+	Pid   int      `json:"pid"`
 }
 
 // sessionList is the niwa.session.list/v1 document reporting the fixture's

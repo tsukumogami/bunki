@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -30,16 +29,17 @@ func TestMain(m *testing.M) {
 			fmt.Fprintf(os.Stderr, "writer build: %v\n", err)
 			os.Exit(1)
 		}
-		os.Exit(runUntilInterrupt(os.Args[1:]))
+		os.Exit(serve(os.Args[1:], os.Stdout, os.Stderr))
+	}
+	if os.Getenv(coreEnv) == "1" {
+		os.Exit(serve(os.Args[1:], os.Stdout, os.Stderr))
 	}
 	os.Exit(m.Run())
 }
 
-func runUntilInterrupt(args []string) int {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
-	return run(ctx, args, os.Stdout, os.Stderr)
-}
+// coreEnv turns a test build of this package into bunki-core as main runs
+// it, signals included, so a test can stop it the way the desktop app does.
+const coreEnv = "BUNKI_CORE_AS_CORE"
 
 // syncBuffer is a bytes.Buffer that run's goroutine and the test can share.
 type syncBuffer struct {

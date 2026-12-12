@@ -207,32 +207,42 @@ func (r *run) setRepo(name, state, reason, detail string) {
 
 // end decides how the run ended. The answer counts only when it was niwa's
 // last line, no line failed to decode, the output wasn't cut and the run
-// wasn't ended by its context: a make document listing every repository
+// wasn't ended by its context (bunki ending, or the run's time limit,
+// which limited reports): a make document listing every repository
 // cloned is finished, one with any not cloned is not finished, and a
 // refusal is refused. Anything else is unreadable, and every repository
 // still waiting or cloning becomes unknown. The answer carries each
 // repository's state at the end.
-func (r *run) end(a *answer, bad bool, res niwarun.StreamResult) Last {
-	last := r.decide(a, bad, res)
+func (r *run) end(a *answer, bad bool, res niwarun.StreamResult, limited bool) Last {
+	last := r.decide(a, bad, res, limited)
 	last.ID, last.Kind, last.Repo, last.Name, last.Folder = r.ID, r.Kind, r.Repo, r.Name, r.Folder
 	last.Repos = append([]Repo{}, r.Repos...)
 	return last
 }
 
 // decide is end's result, reason, sentence and detail. A run bunki's context
-// ended is cut off, whatever niwa printed. A niwa that never
+// ended is cut off, whatever niwa printed, unless the context ended at the
+// run's time limit (limited): then it's an answer bunki couldn't read. A
+// niwa that never
 // started printed nothing and made nothing, so that run reads as refused,
 // like a refusal niwa gives before any work. A retry's refusal says
 // repo-cloned (the repository is marked cloned, and a workspace with every
 // repository cloned is finished) or instance-unknown (the record can't be
 // retried again).
-func (r *run) decide(a *answer, bad bool, res niwarun.StreamResult) Last {
+func (r *run) decide(a *answer, bad bool, res niwarun.StreamResult, limited bool) Last {
 	var last Last
 	if res.Err != nil && a == nil && !bad && !r.progressed {
 		last.Result, last.Reason, last.Sentence = Refused, ReasonNotStarted, NotStartedSentence
 		if r.Kind == KindRetry {
 			last.Sentence = RetryNotStartedSentence
 		}
+		return last
+	}
+	if res.Cancelled && limited {
+		// The run passed its time limit and bunki ended niwa: bunki is
+		// still running, so it isn't cut off, but niwa gave no answer.
+		r.unknown()
+		last.Result, last.Sentence = Unreadable, UnreadableSentence
 		return last
 	}
 	if res.Cancelled {

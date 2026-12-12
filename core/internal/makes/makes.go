@@ -28,6 +28,14 @@ import (
 // Dir is the data directory's subdirectory that holds one record per make.
 const Dir = "makes"
 
+// The longest a run may take. Past it bunki ends niwa, and the run reads as
+// an answer bunki couldn't read, not as cut off: bunki didn't end, the run
+// did.
+const (
+	MakeLimit  = 60 * time.Minute
+	RetryLimit = 30 * time.Minute
+)
+
 // The sentences the page shows for bunki's own refusals and for an answer it
 // couldn't read.
 const (
@@ -271,6 +279,9 @@ type Manager struct {
 	// MaxRecords, by id: the file name.
 	unread map[string]string
 	group  sync.WaitGroup
+	// makeLimit and retryLimit are MakeLimit and RetryLimit; tests shorten
+	// them.
+	makeLimit, retryLimit time.Duration
 }
 
 // run is a record: the make, and the retries of it that follow.
@@ -297,9 +308,13 @@ type run struct {
 }
 
 // New returns a manager whose runs write their records in dir and run niwa
-// under ctx: ending ctx ends a make in progress.
+// under ctx: ending ctx ends a make in progress, and the run reads as cut
+// off. A make also ends after MakeLimit and a retry after RetryLimit.
 func New(ctx context.Context, dir *appdata.Dir, niwa Niwa) *Manager {
-	return &Manager{ctx: ctx, dir: dir, niwa: niwa, now: time.Now, records: map[string]*run{}, unread: map[string]string{}}
+	return &Manager{
+		ctx: ctx, dir: dir, niwa: niwa, now: time.Now, records: map[string]*run{}, unread: map[string]string{},
+		makeLimit: MakeLimit, retryLimit: RetryLimit,
+	}
 }
 
 // idRe is a record id: 16 lowercase hex characters.
@@ -457,11 +472,13 @@ func (m *Manager) Start(req Request) (string, error) {
 	m.records[id] = r
 	m.run = r
 	m.last = nil
-	lines, wait := m.niwa.Make(m.ctx, req.Name, req.Folder, req.Repos)
+	runCtx, cancel := context.WithTimeout(m.ctx, m.makeLimit)
+	lines, wait := m.niwa.Make(runCtx, req.Name, req.Folder, req.Repos)
 	m.group.Add(1)
 	go func() {
 		defer m.group.Done()
-		m.watch(r, lines, wait)
+		defer cancel()
+		m.watch(r, lines, wait, runCtx)
 	}()
 	return id, nil
 }
@@ -528,11 +545,13 @@ func (m *Manager) Retry(id, repo string) error {
 	r.progressed = false
 	m.run = r
 	m.last = nil
-	lines, wait := m.niwa.Retry(m.ctx, folder, name, repoName)
+	runCtx, cancel := context.WithTimeout(m.ctx, m.retryLimit)
+	lines, wait := m.niwa.Retry(runCtx, folder, name, repoName)
 	m.group.Add(1)
 	go func() {
 		defer m.group.Done()
-		m.watch(r, lines, wait)
+		defer cancel()
+		m.watch(r, lines, wait, runCtx)
 	}()
 	return nil
 }
@@ -656,7 +675,9 @@ func (m *Manager) Wait() {
 }
 
 // watch reads niwa's lines into the run and ends it once niwa is done.
-func (m *Manager) watch(r *run, lines <-chan niwarun.Line, wait func() niwarun.StreamResult) {
+// runCtx is the run's own context: past its deadline, with the manager's
+// context still live, the run hit its time limit.
+func (m *Manager) watch(r *run, lines <-chan niwarun.Line, wait func() niwarun.StreamResult, runCtx context.Context) {
 	var answer *answer
 	bad := false
 	for line := range lines {
@@ -679,10 +700,11 @@ func (m *Manager) watch(r *run, lines <-chan niwarun.Line, wait func() niwarun.S
 		m.mu.Unlock()
 	}
 	res := wait()
+	limited := m.ctx.Err() == nil && errors.Is(runCtx.Err(), context.DeadlineExceeded)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	last := r.end(answer, bad, res)
+	last := r.end(answer, bad, res, limited)
 	// A finished run, and a make niwa refused, leave no record; anything
 	// else keeps it, with the run's answer, for a retry or a dismiss.
 	if last.Result == Finished || last.Result == Refused && r.Kind == KindMake {

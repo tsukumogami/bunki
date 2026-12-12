@@ -38,12 +38,22 @@ import (
 // DefaultPort is the port bunki-core listens on unless told otherwise.
 const DefaultPort = 7471
 
+// ShutdownLimit is how long bunki-core takes to end once told to: the
+// server's shutdown, and a running make's niwa ended and its record written
+// back as cut off. The desktop app kills bunki-core a little after it, so
+// ending niwa (niwarun.KillGrace and niwarun.KillWait) fits inside it.
+const ShutdownLimit = 3 * time.Second
+
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	os.Exit(serve(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+// serve runs bunki-core until an interrupt or the termination signal the
+// desktop app sends, and returns the exit code.
+func serve(args []string, stdout, stderr io.Writer) int {
+	ctx, stop := signal.NotifyContext(context.Background(), niwarun.EndSignals...)
 	defer stop()
-	code := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
-	stop()
-	os.Exit(code)
+	return run(ctx, args, stdout, stderr)
 }
 
 // run starts the server and blocks until ctx is done or the server fails.
@@ -124,7 +134,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	server, deliverer := newServer(g, roots, niwa, version, store)
 	// A make runs under ctx, so bunki ending ends niwa's make; Wait lets
-	// the run write its record before the data directory is closed.
+	// the run write its record, as cut off, before the data directory is
+	// closed. Ending niwa takes at most niwarun.KillGrace and
+	// niwarun.KillWait, inside ShutdownLimit.
 	maker := makes.New(ctx, data, niwa)
 	defer maker.Wait()
 	// The kept records of makes that didn't finish are read before the
@@ -161,7 +173,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	case <-ctx.Done():
 	}
 
-	shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	// niwa's make was told to end when ctx ended, so it ends while the
+	// server shuts down.
+	shutdown, cancel := context.WithTimeout(context.Background(), ShutdownLimit)
 	defer cancel()
 	if err := srv.Shutdown(shutdown); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		fmt.Fprintf(stderr, "bunki-core: shutting down: %v\n", err)

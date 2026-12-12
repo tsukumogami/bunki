@@ -6,9 +6,11 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -200,9 +202,30 @@ func failedStream(err error) (<-chan Line, func() StreamResult) {
 	return ch, func() StreamResult { return StreamResult{Err: err} }
 }
 
+// KillGrace is how long a streaming run that bunki ends gets between the
+// SIGTERM sent to niwa's process group and the SIGKILL that follows.
+const KillGrace = 2 * time.Second
+
+// KillWait is how long a streaming run waits for niwa's end, and for the
+// pipe its group holds, after the SIGKILL. Past it the pipe is closed and
+// the run ends anyway.
+const KillWait = 500 * time.Millisecond
+
+// EndSignals are the signals that end bunki-core: an interrupt, and the
+// termination signal the desktop app sends. Ending bunki ends a streaming
+// run, so they're named here beside the run they end.
+var EndSignals = []os.Signal{os.Interrupt, syscall.SIGTERM}
+
 // stream starts niwa as inv says and hands its standard output back line by
 // line. inv.timeout and inv.max aren't used: a streaming run ends with its
 // context, and its output is bounded per line.
+//
+// niwa runs in its own process group. Ending ctx sends SIGTERM to the group,
+// then SIGKILL KillGrace later if niwa hasn't ended, so a child left behind
+// (git) ends too; KillWait after that the run stops waiting. niwa is started
+// from a goroutine that holds its operating-system thread until niwa exits,
+// because a parent-death signal (set where the platform has one, see
+// setParentDeath) fires when the starting thread ends, not the process.
 func (r Runner) stream(ctx context.Context, inv invocation) (<-chan Line, func() StreamResult) {
 	path, err := r.find()
 	if err != nil {
@@ -214,17 +237,51 @@ func (r Runner) stream(ctx context.Context, inv invocation) (<-chan Line, func()
 	cmd.Dir = inv.dir
 	cmd.Env = Env(syscall.Environ(), r.SearchPath)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	setParentDeath(cmd.SysProcAttr)
+	// exited is closed once Wait has returned: niwa has exited and been
+	// reaped, so its pid is no longer niwa's to signal.
+	exited := make(chan struct{})
 	cmd.Cancel = func() error {
-		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		pgid := cmd.Process.Pid
+		err := syscall.Kill(-pgid, syscall.SIGTERM)
+		go func() {
+			t := time.NewTimer(KillGrace)
+			defer t.Stop()
+			select {
+			case <-exited:
+			case <-t.C:
+				_ = syscall.Kill(-pgid, syscall.SIGKILL)
+			}
+		}()
+		return err
 	}
-	cmd.WaitDelay = time.Second
+	// Past the grace and the wait, exec stops waiting for niwa's pipes. The
+	// same bound holds after a niwa that ended on its own left a child
+	// holding its output open.
+	cmd.WaitDelay = KillGrace + KillWait
 	tail := &tailBuffer{max: stderrTail}
 	cmd.Stderr = tail
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return failedStream(err)
-	}
-	if err := cmd.Start(); err != nil {
+	// niwa's output reaches the reader through an in-memory pipe, so Wait
+	// can run as soon as niwa starts, on the thread that started it.
+	pr, pw := io.Pipe()
+	cmd.Stdout = pw
+
+	started := make(chan error, 1)
+	var waitErr error
+	go func() {
+		defer close(exited)
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		if err := cmd.Start(); err != nil {
+			started <- err
+			return
+		}
+		started <- nil
+		waitErr = cmd.Wait()
+		_ = pw.Close()
+	}()
+	if err := <-started; err != nil {
+		<-exited
 		return failedStream(err)
 	}
 
@@ -234,9 +291,9 @@ func (r Runner) stream(ctx context.Context, inv invocation) (<-chan Line, func()
 	go func() {
 		defer close(read)
 		defer close(lines)
-		cut = readLines(stdout, lines)
+		cut = readLines(pr, lines)
 		// Drain what's left so niwa never blocks on a full pipe after a cut.
-		_, _ = io.Copy(io.Discard, stdout)
+		_, _ = io.Copy(io.Discard, pr)
 	}()
 
 	var once sync.Once
@@ -244,15 +301,15 @@ func (r Runner) stream(ctx context.Context, inv invocation) (<-chan Line, func()
 	wait := func() StreamResult {
 		once.Do(func() {
 			<-read
-			err := cmd.Wait()
+			<-exited
 			res.Cut = cut
 			res.Cancelled = ctx.Err() != nil
 			var exitErr *exec.ExitError
 			switch {
-			case errors.As(err, &exitErr):
+			case errors.As(waitErr, &exitErr):
 				res.ExitCode = exitErr.ExitCode()
-			case err != nil:
-				res.Err = err
+			case waitErr != nil && !errors.Is(waitErr, exec.ErrWaitDelay):
+				res.Err = waitErr
 			}
 		})
 		return res

@@ -17,6 +17,10 @@
 // duration repeating, and after each line appends {"line":i,"at":<time>} to
 // stream.log beside the executable, so a test knows when each line was
 // printed.
+//
+// When an ignore-term.txt is found the same way, it ignores SIGTERM, as a
+// niwa stuck in a clone might, so only a SIGKILL ends it. Each logged call
+// carries the run's process id.
 package main
 
 import (
@@ -24,11 +28,13 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -59,7 +65,8 @@ func main() {
 		Env   []string `json:"env"`
 		Dir   string   `json:"dir"`
 		Stdin string   `json:"stdin,omitempty"`
-	}{os.Args[1:], os.Environ(), cwd, stdin})
+		Pid   int      `json:"pid"`
+	}{os.Args[1:], os.Environ(), cwd, stdin, os.Getpid()})
 	if err != nil {
 		fail(err)
 	}
@@ -106,6 +113,10 @@ func main() {
 			}
 		}
 		return filepath.Join(dir, name)
+	}
+
+	if _, err := os.Stat(file("ignore-term.txt")); err == nil {
+		signal.Ignore(syscall.SIGTERM)
 	}
 
 	out, err := os.ReadFile(file("stdout.txt"))
