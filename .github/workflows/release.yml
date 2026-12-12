@@ -271,6 +271,10 @@ jobs:
           distribution: goreleaser
           version: "~> v2"
           args: release --clean --skip=publish
+        # goreleaser publishes nothing here, but may still look for a token
+        # when it loads its environment.
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
 
       # The packages land outside the checkout; goreleaser above needed a
       # clean tree.
