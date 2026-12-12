@@ -1,6 +1,6 @@
 ---
 schema: brief/v1
-status: Draft
+status: Accepted
 problem: |
   Nobody can install bunki Desktop from a release yet: no tag has been pushed, the
   install guides walk through CI downloads that need a GitHub sign-in and expire,
@@ -17,7 +17,7 @@ outcome: |
 
 ## Status
 
-Draft
+Accepted
 
 ## Problem Statement
 
