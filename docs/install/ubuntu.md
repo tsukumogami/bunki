@@ -6,9 +6,10 @@ directly, and the package manager's own prompts are the only ones you'll see.
 Every prompt is listed below, in the order it appears. No step here asks you to
 change a system setting, pass an extra flag or change a file's permissions. The
 package itself installs an AppArmor profile, `/etc/apparmor.d/bunki`, which
-lets bunki's sandbox run on 24.04, but only when AppArmor is enabled, as it is
-on a standard Ubuntu 24.04 desktop, and accepts the profile. Where it isn't,
-the package installs no profile and bunki's sandbox doesn't need one. Uninstalling removes the profile.
+lets bunki's sandbox run on 24.04, but only when AppArmor is enabled (as on a
+standard 24.04 desktop) and accepts the profile. Otherwise the package
+installs no profile, and bunki's sandbox runs without one. Uninstalling
+removes the profile.
 
 ## Before you start
 
