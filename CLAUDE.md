@@ -41,7 +41,14 @@ with its exit status and last error line, and nothing else starts. Only one
 copy of the app runs: the single-instance lock is taken before the toolkit
 check, and a second launch brings the first window forward and exits. Each
 page's words come from a pure function in `desktop/src/shared/` that `npm test`
-covers.
+covers. The window stays on bunki-core's origin (`desktop/src/main/navigation.ts`,
+also tested under plain Node): page content can't navigate it anywhere else or
+open a second window, an outside `http:` or `https:` link goes to the default
+browser, and every permission request and check is denied. The packaged
+runtime's fuses (`electronFuses` in `electron-builder.yml`) turn off
+`ELECTRON_RUN_AS_NODE`, `NODE_OPTIONS` and the `--inspect` arguments and load
+the app only from its checked `app.asar`; `scripts/check-fuses.mjs` reads them
+back for both package checks.
 
 bunki-core is read-only: it writes no file and runs no program but niwa. That's
 enforced, not just stated. `.golangci.yml` bans write calls, network clients and
@@ -104,10 +111,19 @@ tools in `~/.tsuku/tools/current`: with a fake niwa, where the window shows
 the task list; with niwa missing and koto too old, where it shows the
 tool-check page and no bunki-core runs; and through the failure cases (the
 main process killed, a second launch, port 7471 taken, bunki-core exiting,
-silent or killed, and an empty task list). The cases that need a failing
-bunki-core swap a stand-in into the app's resources and put the real one back,
-using `sudo -n` when the file isn't writable, as under `/opt/bunki`. It needs a
-display, `xvfb-run` in CI, and port 7471 free:
+silent or killed, and an empty task list), then the window itself (the exact
+address bunki-core prints, fragment and query kept; outside links reaching a
+stand-in `xdg-open` while refused navigations leave the window put; every
+permission denied; `ELECTRON_RUN_AS_NODE=1` not running Node; a 500-item
+conversation, from `go run ./core/tools/fixturedir -items 500`, scrolled item by
+item to its last). The fuses turn off Node's inspector, so the test starts the
+app with `--remote-debugging-port=0` and drives the window over the DevTools
+protocol; it can't reach the main process. The cases that need a failing or
+altered bunki-core swap a stand-in into the app's resources and put the real
+one back, using `sudo -n` when the file isn't writable, as under `/opt/bunki`.
+It needs a display, `xvfb-run` in CI, and port 7471 free. Without one,
+`BUNKI_APP_ARGS="--ozone-platform=headless --ozone-override-screen-size=1600,1000"`
+gives the windows their real size:
 
 ```bash
 npm run check-versions
@@ -131,8 +147,9 @@ the `package:mac:*` scripts name. The images are ad-hoc signed; electron-builder
 skips signing on a pull request unless `CSC_FOR_PULL_REQUEST` is `true`, which
 CI sets. `scripts/check-dmg.sh` attaches an image read-only and checks the
 signature, each binary's architecture, bunki-core's build settings and commit,
-the minimum macOS version and the bundled pages; CI also checks that it fails
-an Apple Silicon image holding the Intel bunki-core:
+the minimum macOS version, the bundled pages and the fuses; CI also checks that
+it fails an Apple Silicon image holding the Intel bunki-core and a bunki that
+can run as Node:
 
 ```bash
 npm run check-versions
@@ -204,12 +221,14 @@ aren't code-signed yet.
   macOS. gofmt, golangci-lint, the lint-guard fixture and govulncheck run on Linux
   only.
 - `desktop` downloads `ui-dist` and runs the desktop app's commands above on
-  `ubuntu-24.04`, then uploads the deb as its own download kept 14 days, with
+  `ubuntu-24.04`, checks that `check-deb.sh` fails a deb whose bunki can run as
+  Node, then uploads the deb as its own download kept 14 days, with
   its SHA-256 in the job summary. A pull request from a fork runs the checks
   and the test but uploads nothing.
 - `desktop-macos` downloads `ui-dist` and runs the macOS disk images' commands
   above on `macos-latest`, then checks that `check-dmg.sh` fails an image
-  holding the other architecture's bunki-core, and uploads each image as its
+  holding the other architecture's bunki-core and a bunki that can run as
+  Node, and uploads each image as its
   own download kept 14 days, with their SHA-256 in the job summary. A pull
   request from a fork runs the checks but uploads nothing.
 - `snapshot` runs the release configuration's commands above on Linux, with the

@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/transcript"
 )
@@ -142,6 +143,75 @@ type Call struct {
 	Args []string `json:"args"`
 	Env  []string `json:"env"`
 	Pid  int      `json:"pid"`
+}
+
+// LongItemText is the text of item i (counted from 1) of a conversation
+// WriteLongConversation wrote with n items: "Item 0001 of 0500", with
+// "(prompt)" or "(closing)" after it.
+func LongItemText(i, n int) string {
+	kind := "prompt"
+	if i%2 == 0 {
+		kind = "closing"
+	}
+	return fmt.Sprintf("Item %04d of %04d (%s)", i, n, kind)
+}
+
+// WriteLongConversation replaces the session's record with one that the
+// page shows as exactly n conversation items, n even: n/2 turns, each a
+// person's prompt followed by the assistant's closing message. Item i reads
+// LongItemText(i, n).
+func (l Layout) WriteLongConversation(n int) error {
+	if n <= 0 || n%2 != 0 {
+		return fmt.Errorf("a long conversation needs a positive, even item count, not %d", n)
+	}
+	type message struct {
+		Role    string `json:"role"`
+		Content any    `json:"content"`
+	}
+	type origin struct {
+		Kind string `json:"kind"`
+	}
+	type line struct {
+		Type        string  `json:"type"`
+		UUID        string  `json:"uuid"`
+		ParentUUID  *string `json:"parentUuid"`
+		SessionID   string  `json:"sessionId"`
+		Timestamp   string  `json:"timestamp"`
+		IsSidechain bool    `json:"isSidechain"`
+		Origin      *origin `json:"origin,omitempty"`
+		Message     message `json:"message"`
+	}
+	start := time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
+	var out []byte
+	var parent *string
+	for i := 1; i <= n; i++ {
+		rec := line{
+			UUID:       fmt.Sprintf("b0000000-0000-4000-8000-%012d", i),
+			ParentUUID: parent,
+			SessionID:  SessionID,
+			Timestamp:  start.Add(time.Duration(i) * time.Second).Format("2006-01-02T15:04:05.000Z"),
+		}
+		if i%2 == 1 {
+			rec.Type = "user"
+			rec.Origin = &origin{Kind: "human"}
+			rec.Message = message{Role: "user", Content: LongItemText(i, n)}
+		} else {
+			rec.Type = "assistant"
+			rec.Message = message{Role: "assistant", Content: []map[string]string{{"type": "text", "text": LongItemText(i, n)}}}
+		}
+		b, err := json.Marshal(rec)
+		if err != nil {
+			return err
+		}
+		out = append(append(out, b...), '\n')
+		id := rec.UUID
+		parent = &id
+	}
+	path := transcript.RecordPath(l.ClaudeHome, l.Instance, SessionID)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(path, out, 0o600)
 }
 
 // Hang makes the fake niwa wait secs seconds before it answers.

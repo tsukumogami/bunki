@@ -22,13 +22,24 @@
 // app's resources for the length of the case, with sudo when that file isn't
 // writable (as under /opt/bunki), and put the real one back afterwards.
 //
+// The last ones check the window itself: it loads the exact address
+// bunki-core prints and keeps it, outside links go to a stand-in default
+// browser while the window stays put, refused navigations leave it where it
+// was, every permission is denied, ELECTRON_RUN_AS_NODE doesn't turn the
+// app into Node, and a 500-item conversation scrolls from its first item to
+// its last with every item drawn.
+//
+// The packaged app's fuses turn off Node's --inspect arguments, so the test
+// can't reach the main process; it starts the app with Chromium's
+// --remote-debugging-port and drives the window over the DevTools protocol.
+//
 // Linux only; CI runs it under xvfb-run after installing the deb. It needs
 // the go command, to lay out the fixture, and pgrep. The app reads the login
 // shell from the user's passwd entry, so the shell variables only arrive
 // when that shell is bash, zsh or sh, as on CI.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
   accessSync,
   chmodSync,
@@ -47,7 +58,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { _electron as electron } from "playwright-core";
+import { chromium } from "playwright-core";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const appPath = process.env.BUNKI_APP || "/opt/bunki/bunki";
@@ -89,13 +100,18 @@ function writeExec(path, body) {
  * Lays out the fixture and a fresh home with the toolkit in
  * ~/.tsuku/tools/current, and returns the home, the fixture's layout and the
  * launcher environment. With withNiwa false there's no niwa; kotoVersion is
- * the version the stand-in koto prints.
+ * the version the stand-in koto prints; items, when given, is how many items
+ * the fixture task's conversation holds.
  */
-function setUp(t, { withNiwa, kotoVersion }) {
+function setUp(t, { withNiwa, kotoVersion, items }) {
   const work = mkdtempSync(join(tmpdir(), "bunki-desktop-test-"));
   t.after(() => rmSync(work, { recursive: true, force: true }));
+  const itemArgs = items === undefined ? [] : ["-items", String(items)];
   const layout = JSON.parse(
-    execFileSync("go", ["run", "./core/tools/fixturedir", join(work, "fixture")], { cwd: repo, encoding: "utf8" }),
+    execFileSync("go", ["run", "./core/tools/fixturedir", ...itemArgs, join(work, "fixture")], {
+      cwd: repo,
+      encoding: "utf8",
+    }),
   );
   const home = join(work, "home");
   const tools = join(home, ".tsuku", "tools", "current");
@@ -132,12 +148,19 @@ function setUp(t, { withNiwa, kotoVersion }) {
   return { work, home, tools, layout, env };
 }
 
-async function launch(t, env) {
+/**
+ * Starts the app with env and any extra args, and connects to it over the
+ * DevTools protocol. Returns the driver, the app's process, a promise of its
+ * exit (the signal's name or the status), and its error output so far.
+ */
+async function launch(t, env, args = []) {
   assert.equal(pgrep("bunki"), "", "a bunki process is already running");
   assert.equal(pgrep("bunki-core"), "", "a bunki-core process is already running");
-  const app = await electron.launch({ executablePath: appPath, args: extraArgs, env, timeout: 30_000 });
-  const proc = app.process();
-  const exited = new Promise((resolve) => proc.once("exit", resolve));
+  const proc = spawn(appPath, [...extraArgs, ...args, "--remote-debugging-port=0"], {
+    env,
+    stdio: ["ignore", "ignore", "pipe"],
+  });
+  const exited = new Promise((resolve) => proc.once("exit", (code, signal) => resolve(signal ?? code)));
   // Waits for the exit too, so the next case's pgrep doesn't see this one's
   // unreaped process.
   t.after(async () => {
@@ -146,7 +169,63 @@ async function launch(t, env) {
     }
     await exited;
   });
-  return { app, proc, exited };
+  // The error output is read to its end, so the app never blocks on it; only
+  // its start is kept, for messages.
+  let stderr = "";
+  proc.stderr.setEncoding("utf8");
+  const endpoint = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`the app printed no DevTools address within 30 seconds:\n${stderr}`)), 30_000);
+    proc.stderr.on("data", (chunk) => {
+      if (stderr.length < 64 * 1024) {
+        stderr += chunk;
+      }
+      const m = /DevTools listening on (ws:\/\/\S+)/.exec(stderr);
+      if (m) {
+        clearTimeout(timer);
+        resolve(m[1]);
+      }
+    });
+    void exited.then((how) => {
+      clearTimeout(timer);
+      reject(new Error(`the app exited (${how}) before it printed a DevTools address:\n${stderr}`));
+    });
+  });
+  const browser = await chromium.connectOverCDP(endpoint, { timeout: 30_000 });
+  t.after(() => browser.close().catch(() => {}));
+  return { app: driver(browser), proc, exited };
+}
+
+/** The app's window, reached over the DevTools protocol. */
+function driver(browser) {
+  const pages = () => browser.contexts().flatMap((c) => c.pages());
+  return {
+    /** The window's page, once it's left about:blank. */
+    async firstWindow() {
+      const deadline = Date.now() + 30_000;
+      for (;;) {
+        const page = pages().find((p) => p.url() !== "" && p.url() !== "about:blank");
+        if (page !== undefined) {
+          return page;
+        }
+        assert.ok(Date.now() < deadline, "the app opened no window within 30 seconds");
+        await sleep(100);
+      }
+    },
+    /** How many windows the app has: its page targets, as Chromium counts them. */
+    async windowCount() {
+      const session = await browser.newBrowserCDPSession();
+      try {
+        const { targetInfos } = await session.send("Target.getTargets");
+        return targetInfos.filter((info) => info.type === "page").length;
+      } finally {
+        await session.detach().catch(() => {});
+      }
+    },
+    /** Closes the window, which emits its close event as the window's close button does. */
+    async closeWindow() {
+      await Promise.all(pages().map((p) => p.close()));
+    },
+  };
 }
 
 /** Waits until check() returns true, up to ms; returns whether it did. */
@@ -183,7 +262,6 @@ function pids(name) {
  * "timeout" if it's still running after ms.
  */
 async function secondLaunch(t, env, ms) {
-  const { spawn } = await import("node:child_process");
   const second = spawn(appPath, extraArgs, { env, stdio: "ignore" });
   const exited = new Promise((resolve) => second.once("exit", (code, signal) => resolve(signal ?? code)));
   t.after(async () => {
@@ -199,7 +277,8 @@ async function secondLaunch(t, env, ms) {
  * Replaces the bunki-core in the app's resources with a /bin/sh stand-in
  * running body, for the length of the test, and puts the real one back after.
  * The real one is kept in a directory of its own, removed only once it's
- * back, since the case's work directory may go first.
+ * back, since the case's work directory may go first. body may be a function
+ * of the real one's path, for a stand-in that runs it.
  */
 function swapCore(t, body) {
   const work = mkdtempSync(join(tmpdir(), "bunki-desktop-core-"));
@@ -220,7 +299,7 @@ function swapCore(t, body) {
   const saved = join(work, "bunki-core.real");
   copyFileSync(resource, saved);
   const standIn = join(work, "bunki-core.stand-in");
-  writeExec(standIn, body);
+  writeExec(standIn, typeof body === "function" ? body(saved) : body);
   cp(standIn, resource);
   t.after(() => {
     cp(saved, resource);
@@ -237,7 +316,7 @@ async function stoppedPageText(win) {
 
 /** Closes the window as a person would and checks the app quits and leaves nothing running. */
 async function closeAndCheckGone(app, exited) {
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close()).catch(() => {});
+  await app.closeWindow().catch(() => {});
   const timeout = sleep(10_000).then(() => "timeout");
   assert.notEqual(await Promise.race([exited, timeout]), "timeout", "the app didn't quit when its window closed");
 
@@ -279,8 +358,7 @@ test("the installed app finds the toolkit, shows the task list and leaves nothin
   const firstTask = win.locator(".task-list li button.task").first();
   await firstTask.waitFor({ state: "visible", timeout: 10_000 });
   assert.equal((await firstTask.textContent())?.trim(), layout.TaskName);
-  const windows = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
-  assert.equal(windows, 1, "the app opened more than one window");
+  assert.equal(await app.windowCount(), 1, "the app opened more than one window");
 
   const cores = pgrep("bunki-core");
   assert.notEqual(cores, "", "no bunki-core is running while the window is open");
@@ -331,8 +409,7 @@ test("with niwa missing and koto too old, the installed app shows the tool check
     assert.ok(text.includes(want), `the tool-check page doesn't show ${JSON.stringify(want)}:\n${text}`);
   }
   assert.ok(!text.includes("shirabe"), `the tool-check page lists shirabe, which is fine:\n${text}`);
-  const windows = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
-  assert.equal(windows, 1, "the app opened more than one window");
+  assert.equal(await app.windowCount(), 1, "the app opened more than one window");
 
   assert.equal(pgrep("bunki-core"), "", "bunki-core is running while the tool-check page shows");
   await sleep(1_000);
@@ -375,16 +452,14 @@ test("a second launch over the task list brings the first window forward and sta
   await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
   const cores = pids("bunki-core");
   assert.equal(cores.length, 1, "one bunki-core should be running");
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].minimize());
 
+  // The test can't reach the main process to minimize the window first, so
+  // it checks the window is still the one window and is shown afterwards.
   const status = await secondLaunch(t, env, 5_000);
   assert.notEqual(status, "timeout", "the second launch didn't exit within 5 seconds");
   assert.deepEqual(pids("bunki-core"), cores, "the second launch changed which bunki-core runs");
-  const state = await app.evaluate(({ BrowserWindow }) => {
-    const all = BrowserWindow.getAllWindows();
-    return { count: all.length, minimized: all[0].isMinimized(), visible: all[0].isVisible() };
-  });
-  assert.deepEqual(state, { count: 1, minimized: false, visible: true }, "the first window didn't come forward");
+  assert.equal(await app.windowCount(), 1, "the second launch opened another window");
+  assert.equal(await win.evaluate(() => document.visibilityState), "visible", "the first window isn't shown");
   assert.match(win.url(), /^http:\/\/127\.0\.0\.1:7471\//, "the first window left the task list");
 
   await closeAndCheckGone(app, exited);
@@ -400,8 +475,7 @@ test("a second launch over the tool-check page exits and starts nothing", async 
   assert.notEqual(status, "timeout", "the second launch didn't exit within 5 seconds");
   assert.equal(pgrep("bunki-core"), "", "a bunki-core started");
   assert.match(win.url(), /\/pages\/tool-check\.html\?/, "the first window left the tool-check page");
-  const windows = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
-  assert.equal(windows, 1, "the app opened another window");
+  assert.equal(await app.windowCount(), 1, "the app opened another window");
 
   await closeAndCheckGone(app, exited);
 });
@@ -488,6 +562,277 @@ test("a healthy install whose niwa lists no tasks shows bunki-core's empty list"
   const win = await app.firstWindow();
   await win.locator(".task-list .notice", { hasText: "No tasks yet." }).waitFor({ state: "visible", timeout: 10_000 });
   assert.match(win.url(), /^http:\/\/127\.0\.0\.1:7471\//, "the window isn't on bunki-core's page");
+
+  await closeAndCheckGone(app, exited);
+});
+
+test("the window loads the exact address bunki-core prints and keeps its query and fragment", async (t) => {
+  const { env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0" });
+  // The stand-in runs the real bunki-core and adds a query and a fragment to
+  // the address it prints; the rest of its output passes through.
+  const suffix = "?view=all#task-fix-report-export";
+  swapCore(t, (real) => `'${real}' "$@" | { IFS= read -r line; printf '%s${suffix}\\n' "$line"; exec cat; }`);
+
+  const { app, exited } = await launch(t, env);
+  const win = await app.firstWindow();
+  await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
+  const printed = `http://127.0.0.1:7471/${suffix}`;
+  assert.equal(win.url(), printed, "the window didn't load the address bunki-core printed");
+  // One refresh of the list later the page hasn't changed it, so neither has
+  // the window.
+  await sleep(6_000);
+  assert.equal(win.url(), printed, "the window's address changed");
+
+  // An address on bunki-core's origin with its own query and fragment is
+  // bunki-core's too: the window goes there.
+  const again = "http://127.0.0.1:7471/?view=again#top";
+  await win.evaluate((href) => {
+    window.location.href = href;
+  }, again);
+  await win.waitForURL(again, { timeout: 10_000 });
+
+  await closeAndCheckGone(app, exited);
+});
+
+test("outside links open in the default browser and the window stays on bunki-core", async (t) => {
+  const { work, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0" });
+  // A stand-in xdg-open, the program Electron runs to open the default
+  // browser on Linux, records each address it's given.
+  const browserDir = join(work, "browser");
+  mkdirSync(browserDir);
+  const opened = join(browserDir, "opened.log");
+  writeExec(join(browserDir, "xdg-open"), `printf '%s\\n' "$*" >> '${opened}'`);
+  const launchEnv = { ...env, PATH: `${browserDir}:${env.PATH}` };
+  const openedLines = () => (existsSync(opened) ? readFileSync(opened, "utf8").trim().split("\n") : []);
+
+  const { app, exited } = await launch(t, launchEnv);
+  const win = await app.firstWindow();
+  await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
+  const home = win.url();
+  assert.match(home, /^http:\/\/127\.0\.0\.1:7471\//);
+
+  // Links as a conversation could hold them, put on bunki-core's page in a
+  // box of their own above the rest, so each one is there to click.
+  const links = {
+    outside: { href: "https://example.com/bunki-test/outside" },
+    blank: { href: "https://example.com/bunki-test/blank", target: "_blank" },
+    port: { href: "http://127.0.0.1:7472/bunki-test" },
+    file: { href: "file:///etc/hostname" },
+    script: { href: "javascript:document.body.dataset.ran='yes'" },
+    scheme: { href: "bunki-test-scheme:open" },
+    mail: { href: "mailto:someone@example.com" },
+  };
+  const boxes = await win.evaluate((all) => {
+    const box = document.createElement("div");
+    box.style.cssText = "position:fixed;top:0;left:0;z-index:2147483647;background:#fff;padding:4px";
+    for (const [id, { href, target }] of Object.entries(all)) {
+      const a = document.createElement("a");
+      a.id = `bunki-test-${id}`;
+      a.href = href;
+      a.textContent = id;
+      a.style.display = "block";
+      if (target) {
+        a.target = target;
+      }
+      box.append(a);
+    }
+    document.body.append(box);
+    return Object.fromEntries(
+      Object.keys(all).map((id) => {
+        const r = document.getElementById(`bunki-test-${id}`).getBoundingClientRect();
+        return [id, { x: r.left + r.width / 2, y: r.top + r.height / 2 }];
+      }),
+    );
+  }, links);
+  // Clicks by mouse position, at places read before the first click, and
+  // page reads by evaluate: once a navigation is cancelled, Playwright's
+  // locators wait for it to finish, which it never does.
+  const click = async (id) => {
+    await win.mouse.click(boxes[id].x, boxes[id].y);
+    await sleep(1_000);
+    assert.equal(win.url(), home, `the window left bunki-core's page after the ${id} link`);
+    assert.equal(await app.windowCount(), 1, `the ${id} link opened a second window`);
+  };
+
+  await click("outside");
+  assert.ok(
+    await waitFor(() => openedLines().includes(links.outside.href), 5_000),
+    `the default browser didn't get the outside link: ${openedLines()}`,
+  );
+  await click("blank");
+  assert.ok(
+    await waitFor(() => openedLines().includes(links.blank.href), 5_000),
+    `the default browser didn't get the target=_blank link: ${openedLines()}`,
+  );
+  const popup = "https://example.com/bunki-test/window-open";
+  await win.evaluate((href) => {
+    window.open(href);
+  }, popup);
+  assert.ok(await waitFor(() => openedLines().includes(popup), 5_000), `the default browser didn't get window.open's address`);
+  assert.equal(await app.windowCount(), 1, "window.open opened a second window");
+  assert.equal(win.url(), home, "window.open moved the window");
+
+  // Refused: another port, a file outside the app, a script address, a
+  // custom scheme and mail. The window stays; only http: and https:
+  // addresses ever reach the browser.
+  for (const id of ["port", "file", "script", "scheme", "mail"]) {
+    await click(id);
+  }
+  for (const href of ["http://127.0.0.1:7472/", "file:///etc/hostname"]) {
+    await win.evaluate((to) => {
+      window.location.href = to;
+    }, href);
+    await sleep(1_000);
+    assert.equal(win.url(), home, `the window went to ${href}`);
+  }
+  assert.equal(await win.evaluate(() => document.body.dataset.ran ?? "no"), "no", "the javascript: link ran");
+  assert.equal(
+    await win.evaluate(() => document.querySelectorAll(".task-list li button.task").length),
+    1,
+    "bunki-core's page is gone",
+  );
+  const notWeb = openedLines().filter((line) => !/^https?:\/\//.test(line));
+  assert.deepEqual(notWeb, [], "a non-web address reached the default browser");
+
+  await closeAndCheckGone(app, exited);
+});
+
+test("every permission the window asks for or checks is denied", async (t) => {
+  const { env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0" });
+  // Chromium's stand-in camera and microphone, so a request for them gets as
+  // far as asking for the permission on a machine with neither.
+  const { app, exited } = await launch(t, env, ["--use-fake-device-for-media-stream"]);
+  const win = await app.firstWindow();
+  await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
+
+  const results = await win.evaluate(async () => {
+    const out = {};
+    for (const name of ["notifications", "geolocation", "camera", "microphone", "clipboard-read", "midi"]) {
+      try {
+        out[`check ${name}`] = (await navigator.permissions.query({ name })).state;
+      } catch (err) {
+        out[`check ${name}`] = `refused: ${err.name}`;
+      }
+    }
+    out["request notifications"] = await Notification.requestPermission();
+    out["request geolocation"] = await new Promise((resolve) =>
+      navigator.geolocation.getCurrentPosition(
+        () => resolve("granted"),
+        (err) => resolve(err.code === err.PERMISSION_DENIED ? "denied" : `error ${err.code}`),
+        { timeout: 5_000 },
+      ),
+    );
+    for (const [name, constraints] of [
+      ["camera", { video: true }],
+      ["microphone", { audio: true }],
+    ]) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia(constraints);
+        stream.getTracks().forEach((track) => track.stop());
+        out[`request ${name}`] = "granted";
+      } catch (err) {
+        out[`request ${name}`] = err.name;
+      }
+    }
+    try {
+      await navigator.clipboard.readText();
+      out["request clipboard-read"] = "granted";
+    } catch (err) {
+      out["request clipboard-read"] = err.name;
+    }
+    return out;
+  });
+  const want = {
+    "check notifications": "denied",
+    "check geolocation": "denied",
+    "check camera": "denied",
+    "check microphone": "denied",
+    "check clipboard-read": "denied",
+    "check midi": "denied",
+    "request notifications": "denied",
+    "request geolocation": "denied",
+    "request camera": "NotAllowedError",
+    "request microphone": "NotAllowedError",
+    "request clipboard-read": "NotAllowedError",
+  };
+  assert.deepEqual(results, want, "a permission wasn't denied");
+
+  await closeAndCheckGone(app, exited);
+});
+
+test("with ELECTRON_RUN_AS_NODE set, the installed app still runs as bunki, not as Node", async (t) => {
+  const { work, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0" });
+  const marker = join(work, "ran-as-node");
+  const script = `require("fs").writeFileSync(${JSON.stringify(marker)}, "node"); process.exit(7)`;
+  let started;
+  try {
+    started = await launch(t, { ...env, ELECTRON_RUN_AS_NODE: "1" }, ["-e", script]);
+  } catch (err) {
+    assert.ok(!existsSync(marker), "the app ran its arguments as a Node script");
+    throw err;
+  }
+  const { app, exited } = started;
+  const win = await app.firstWindow();
+  await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
+  assert.ok(!existsSync(marker), "the app ran its arguments as a Node script");
+
+  await closeAndCheckGone(app, exited);
+});
+
+test("a 500-item conversation scrolls from its first item to its last with every item drawn", async (t) => {
+  const items = 500;
+  const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0", items });
+  // bunki-core reads the harness's records from CLAUDE_CONFIG_DIR, which the
+  // launcher environment passes on to it.
+  const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
+  const win = await app.firstWindow();
+  const task = win.locator(".task-list li button.task").first();
+  await task.waitFor({ state: "visible", timeout: 10_000 });
+  assert.equal((await task.textContent())?.trim(), layout.TaskName);
+  await task.click();
+  const shown = win.locator(".conversation ol.items > li");
+  await shown.nth(items - 1).waitFor({ state: "attached", timeout: 15_000 });
+  assert.equal(await shown.count(), items, "the page doesn't hold every item");
+
+  // Each item in order is brought into view, given a frame to draw, and
+  // checked: it's the item that belongs there, its box isn't empty and lies
+  // inside the window, and the page at its middle is the item.
+  const problems = await win.evaluate(async (n) => {
+    const pad = (i) => String(i).padStart(4, "0");
+    const nextFrame = () =>
+      new Promise((resolve) => {
+        const timer = setTimeout(resolve, 200);
+        requestAnimationFrame(() => {
+          clearTimeout(timer);
+          resolve();
+        });
+      });
+    const lis = [...document.querySelectorAll(".conversation ol.items > li")];
+    const found = [];
+    for (let i = 0; i < lis.length; i++) {
+      const li = lis[i];
+      const want = `Item ${pad(i + 1)} of ${pad(n)}`;
+      li.scrollIntoView({ block: "nearest" });
+      await nextFrame();
+      const box = li.getBoundingClientRect();
+      if (!li.innerText.includes(want)) {
+        found.push(`item ${i + 1} reads ${JSON.stringify(li.innerText)}, not ${want}`);
+      }
+      if (box.width <= 0 || box.height <= 0) {
+        found.push(`item ${i + 1} has an empty box`);
+        continue;
+      }
+      if (box.top < 0 || box.bottom > window.innerHeight + 1 || box.left < 0 || box.right > window.innerWidth + 1) {
+        found.push(`item ${i + 1} isn't inside the window after scrolling to it`);
+      }
+      const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      if (hit === null || !li.contains(hit)) {
+        found.push(`item ${i + 1} isn't what the window shows at its place`);
+      }
+    }
+    return found;
+  }, items);
+  assert.deepEqual(problems, [], "the conversation didn't scroll through every item");
 
   await closeAndCheckGone(app, exited);
 });

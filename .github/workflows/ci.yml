@@ -265,6 +265,20 @@ jobs:
       - name: Check the deb
         run: scripts/check-deb.sh "release/${{ steps.build.outputs.deb }}" "${{ steps.build.outputs.commit }}"
 
+      - name: check-deb.sh fails a deb whose bunki can run as Node
+        run: |
+          work=$(mktemp -d)
+          dpkg-deb -R "release/${{ steps.build.outputs.deb }}" "$work/pkg"
+          node -e 'require("@electron/fuses").flipFuses(process.argv[1], { version: "1", 0: true })' "$work/pkg/opt/bunki/bunki"
+          dpkg-deb --root-owner-group -b "$work/pkg" "$work/broken.deb"
+          if scripts/check-deb.sh "$work/broken.deb" "${{ steps.build.outputs.commit }}" 2> "$work/err"; then
+            echo "::error::check-deb.sh passed a deb whose bunki can run as Node"
+            exit 1
+          fi
+          cat "$work/err"
+          # The line scripts/check-fuses.mjs prints for the flipped fuse.
+          grep -q 'RunAsNode is enabled, not disabled' "$work/err"
+
       - name: Install the deb
         working-directory: desktop/release
         run: |
@@ -272,7 +286,7 @@ jobs:
           sudo apt-get install -y xvfb
           sudo apt install -y "./${{ steps.build.outputs.deb }}"
 
-      - name: The installed app shows the task list, the tool check or the stopped-core page and leaves nothing running
+      - name: The installed app shows the task list, the tool check or the stopped-core page, keeps its window on bunki-core and leaves nothing running
         run: xvfb-run -a npm run test:installed
 
       - name: Publish the deb's SHA-256
@@ -396,7 +410,7 @@ jobs:
       - name: Check the Intel image
         run: scripts/check-dmg.sh "release/${{ steps.build.outputs.x64 }}" x64 "${{ steps.build.outputs.commit }}"
 
-      - name: check-dmg.sh fails an image whose bunki-core is the other architecture's
+      - name: check-dmg.sh fails an image whose bunki-core is the other architecture's and whose bunki can run as Node
         run: |
           work=$(mktemp -d)
           mkdir "$work/mnt" "$work/src"
@@ -404,13 +418,17 @@ jobs:
           ditto "$work/mnt/bunki.app" "$work/src/bunki.app"
           hdiutil detach -quiet "$work/mnt" || hdiutil detach -quiet -force "$work/mnt"
           cp build/core/darwin-x64/bunki-core "$work/src/bunki.app/Contents/Resources/bunki-core"
+          node -e 'require("@electron/fuses").flipFuses(process.argv[1], { version: "1", 0: true })' "$work/src/bunki.app"
           hdiutil create -quiet -srcfolder "$work/src" -volname bunki -format UDZO "$work/broken.dmg"
           if scripts/check-dmg.sh "$work/broken.dmg" arm64 "${{ steps.build.outputs.commit }}" 2> "$work/err"; then
-            echo "::error::check-dmg.sh passed an Apple Silicon image holding the Intel bunki-core"
+            echo "::error::check-dmg.sh passed an Apple Silicon image holding the Intel bunki-core and a bunki that can run as Node"
             exit 1
           fi
           cat "$work/err"
+          # The lines check-dmg.sh and scripts/check-fuses.mjs print for the
+          # two faults.
           grep -q 'Contents/Resources/bunki-core is x86_64, not arm64' "$work/err"
+          grep -q 'RunAsNode is enabled, not disabled' "$work/err"
 
       - name: Publish the images' SHA-256
         if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository

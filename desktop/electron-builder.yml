@@ -25,6 +25,19 @@ asar: true
 # Nothing updates itself; packages come from CI runs.
 publish: null
 
+# The runtime's fuses, written into the bunki binary before it's signed, so
+# the macOS signature covers them. The installed bunki can't be run as plain
+# Node (ELECTRON_RUN_AS_NODE), takes no NODE_OPTIONS and no --inspect
+# arguments, and loads its code only from its own app.asar, whose integrity
+# is checked where Electron supports that. scripts/check-deb.sh and
+# scripts/check-dmg.sh read them back.
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  onlyLoadAppFromAsar: true
+  enableEmbeddedAsarIntegrityValidation: true
+
 linux:
   target:
     - target: deb

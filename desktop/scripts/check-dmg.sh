@@ -4,8 +4,10 @@
 # is ad-hoc, the app, its Electron framework and the bundled bunki-core are
 # all built for the given architecture, bunki-core has the page embedded and
 # was built from the given commit, Info.plist names the bundle id and macOS
-# 15.0 as the minimum, and the app archive holds the tool-check and
-# stopped-core pages. Every failure is reported, not only the first.
+# 15.0 as the minimum, the app archive holds the tool-check and stopped-core
+# pages, and the runtime's fuses are set as electron-builder.yml sets them
+# (scripts/check-fuses.mjs). The fuses are written before signing, so the
+# signature check covers them. Every failure is reported, not only the first.
 #
 # Runs on macOS (hdiutil, codesign, lipo, PlistBuddy), from any directory,
 # with Go and the desktop app's node_modules installed.
@@ -104,6 +106,12 @@ if [ -f "$plist" ]; then
   [ "$bundle" = "dev.tsukumogami.bunki" ] || fail "Info.plist's CFBundleIdentifier is '$bundle', not dev.tsukumogami.bunki"
 fi
 
+if [ -f "$framework" ]; then
+  if ! (cd "$desktop" && node scripts/check-fuses.mjs "$app") >&2; then
+    fail "the fuses of bunki.app aren't set as electron-builder.yml sets them"
+  fi
+fi
+
 asar="$app/Contents/Resources/app.asar"
 if [ -f "$asar" ]; then
   listing=
@@ -116,6 +124,6 @@ if [ -f "$asar" ]; then
 fi
 
 if [ "$status" -eq 0 ]; then
-  echo "check-dmg: $dmg holds an ad-hoc signed $mach bunki.app for macOS 15.0 with the pages and an embedded bunki-core from $commit"
+  echo "check-dmg: $dmg holds an ad-hoc signed $mach bunki.app for macOS 15.0 with its fuses set, the pages and an embedded bunki-core from $commit"
 fi
 exit "$status"

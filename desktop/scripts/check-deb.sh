@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 # Checks a built bunki deb before anyone downloads it: it must hold the
-# AppArmor profile for /opt/bunki/bunki and the chrome-sandbox helper, and the
-# bunki-core inside it must be an amd64 build with the page embedded, made
-# from the given commit.
+# AppArmor profile for /opt/bunki/bunki and the chrome-sandbox helper, the
+# bunki binary's fuses must be set as electron-builder.yml sets them
+# (scripts/check-fuses.mjs), and the bunki-core inside it must be an amd64
+# build with the page embedded, made from the given commit.
+#
+# Runs from any directory, with Go and the desktop app's node_modules
+# installed.
 #
 # Usage: check-deb.sh <deb> <commit>
 set -euo pipefail
@@ -13,6 +17,7 @@ if [ "$#" -ne 2 ]; then
 fi
 deb=$1
 commit=$2
+desktop=$(cd "$(dirname "$0")/.." && pwd)
 status=0
 
 fail() {
@@ -43,6 +48,13 @@ if [ -f "$profile" ]; then
   fi
 fi
 
+app="$work/opt/bunki/bunki"
+if [ -f "$app" ]; then
+  if ! (cd "$desktop" && node scripts/check-fuses.mjs "$app") >&2; then
+    fail "the fuses of /opt/bunki/bunki aren't set as electron-builder.yml sets them"
+  fi
+fi
+
 core="$work/opt/bunki/resources/bunki-core"
 if [ -f "$core" ]; then
   info=$(go version -m "$core")
@@ -53,6 +65,6 @@ if [ -f "$core" ]; then
 fi
 
 if [ "$status" -eq 0 ]; then
-  echo "check-deb: $deb holds the AppArmor profile, chrome-sandbox and an amd64 embedded bunki-core from $commit"
+  echo "check-deb: $deb holds the AppArmor profile, chrome-sandbox, a bunki with its fuses set and an amd64 embedded bunki-core from $commit"
 fi
 exit "$status"

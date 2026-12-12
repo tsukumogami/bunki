@@ -5,9 +5,9 @@
 // tool-check page instead and starts nothing. When bunki-core can't start,
 // or stops while its page shows, the window shows the stopped-core page and
 // nothing else starts. Only one copy runs: a second launch brings the first
-// one's window forward and exits.
+// one's window forward and exits. Every permission a page asks for is denied.
 import { join } from "node:path";
-import { app, BrowserWindow, dialog } from "electron";
+import { app, BrowserWindow, dialog, session } from "electron";
 import { startCore, CoreStartError, type RunningCore } from "./core.ts";
 import { findToolkit, type Toolkit } from "./toolkit.ts";
 import { bringForward, openCoreStoppedWindow, openToolCheckWindow, openWindow, showCoreStopped } from "./window.ts";
@@ -76,8 +76,21 @@ function toReport(toolkit: Toolkit): ToolCheckReport {
   return { shellRead: toolkit.shellRead, shell: toolkit.shell, tools: toolkit.tools };
 }
 
+/**
+ * Denies every permission any page in the app asks for or checks: camera,
+ * microphone, notifications, geolocation, clipboard reads, opening an
+ * outside program for a custom-scheme link, devices and the rest.
+ */
+function denyPermissions(): void {
+  const ses = session.defaultSession;
+  ses.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  ses.setPermissionCheckHandler(() => false);
+  ses.setDevicePermissionHandler(() => false);
+}
+
 async function start(toolkitPromise: Promise<Toolkit>): Promise<void> {
   await app.whenReady();
+  denyPermissions();
   let toolkit: Toolkit;
   try {
     toolkit = await toolkitPromise;
