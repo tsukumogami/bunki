@@ -194,8 +194,8 @@ the repository lines the person gave, by the names niwa reports for them.
   is ended by bunki. When niwa ends without a result or refusal line (it
   exited without one, printed something bunki can't read, or was ended for
   time), the page says "bunki couldn't read niwa's answer. The workspace may
-  be partly made." and the workspace is not finished, with its repositories
-  in the state niwa last reported or unknown.
+  be partly made." and the workspace is not finished. Repositories niwa had
+  reported cloned or failed keep that state; the rest become unknown.
 
 **Retrying one repository**
 
@@ -214,22 +214,24 @@ the repository lines the person gave, by the names niwa reports for them.
   `group-name-invalid`, `workspace-unknown`, `not-in-workspace`, `usage` and
   `failed`. Three get more than a sentence:
   - `repo-cloned`: the page shows the repository as cloned, since niwa says
-    it is.
+    it is, and it counts as cloned toward the workspace being finished.
   - `repo-path-occupied`: "A leftover copy of this repository is in the
     workspace's folder, so niwa won't clone over it. Remove that folder and
     retry."
   - `instance-unknown`: "niwa didn't record this workspace before it was cut
     off, so it can't be retried from here." The page names the workspace's
     folder, says it has to be removed with niwa before a workspace can be
-    made there again, and offers no further Retry for that workspace.
+    made there again, and offers no further Retry for that workspace. bunki
+    keeps this in its record, so it holds after a restart.
 
 **Finishing**
 
-- **R11.** When the workspace is finished, the page returns to the new-task
-  box with the new workspace chosen.
-- **R12.** While a make's workspace is not finished and nothing runs, the
-  page offers "Go on without them". Choosing it returns to the new-task box
-  with the workspace chosen.
+- **R11.** When the workspace becomes finished, whether by the make or by a
+  retry, the page returns to the new-task box with the new workspace chosen.
+- **R12.** While a workspace is not finished and no make or retry runs, its
+  view (R14) offers "Go on without them". Choosing it returns to the new-task
+  box with the workspace chosen. While a make or retry runs, the action isn't
+  there.
 
 **A workspace that isn't finished**
 
@@ -239,8 +241,15 @@ the repository lines the person gave, by the names niwa reports for them.
   repository's name and last state, and whether a make or retry is running.
   A record bunki finds at start saying something was running means bunki
   ended mid-run; bunki marks those repositories that were waiting or cloning
-  as unknown and never retries on its own.
-- **R14.** A not-finished workspace is never shown as ready. In the new-task
+  as unknown and never retries on its own. When niwa refuses the make, nothing
+  was made (niwa takes back what a refused make did), and bunki deletes the
+  record at once. When bunki ended before niwa listed the repositories, the
+  record has no repository names: the view lists the repository lines as
+  given, each unknown, offers no Retry, and says "bunki ended before niwa
+  listed the repositories, so they can't be retried from here.", naming the
+  folder as R10 does for `instance-unknown`.
+- **R14.** While bunki holds its record of a workspace, that workspace is
+  never shown as ready. In the new-task
   box's workspace choice it is listed, can be chosen, and carries "Not
   finished"; when it's chosen, a note beside the choice names the
   repositories not cloned, says "A task can't start here until these clone.",
@@ -255,9 +264,11 @@ the repository lines the person gave, by the names niwa reports for them.
   workspace shows like any other.
 - **R17.** On a not-finished workspace with nothing running, the person can
   dismiss bunki's record. The page first asks them to confirm with
-  "Forget bunki's record of this workspace? Nothing niwa made is changed or
-  removed." and removes the record only when they do. Dismissing while a make
-  or retry runs is refused.
+  "Forget bunki's record of this workspace? It will then show like any other
+  workspace niwa lists, and nothing niwa made is changed or removed." and
+  removes the record only when they do. After that the workspace shows as
+  niwa lists it, with no "Not finished" mark. Dismissing while a make or
+  retry runs is refused.
 - **R18.** When bunki can't write its record (for example, its files
   directory isn't writable), the make isn't started and the page says "bunki
   can't keep a record of this make, so it won't start it." A record bunki
@@ -284,11 +295,11 @@ the repository lines the person gave, by the names niwa reports for them.
   retry it reads from niwa's JSON Lines output: it branches on each line's
   schema and event name and on reason words, ignores events and fields it
   doesn't know, and never matches on niwa's human-readable text.
-- **R22. One mechanism each.** The make uses the start-and-talk feature's
-  credential and origin check, its single place for the app's files
-  directory and the tool search path, its single place for running niwa, and
-  its new-task box, workspace choice and refusal display. It adds no second
-  mechanism for any of them.
+- **R22. One mechanism each.** The make uses four pieces of the
+  start-and-talk feature and adds no second mechanism for any of them: (a)
+  its credential and origin check; (b) its single place for the app's files
+  directory and the tool search path; (c) its single place for running niwa;
+  (d) its new-task box, with its workspace choice and refusal display.
 - **R23. Platforms.** Everything above works on macOS and on Ubuntu 24.04,
   with niwa v0.49.0 or later. The automated tests pass on both, and feed both
   v0.49.0's order of progress lines and the order with tsukumogami/niwa#805
@@ -302,7 +313,9 @@ exits with a chosen code, and records each call's arguments and working
 directory. The walks marked **(walk)** are done by a person on Linux with
 niwa v0.49.0 installed and the start-and-talk feature working; they depend
 on tsukumogami/bunki#10 being fixed, and until it is they can't be done. The
-first three are the checks for this feature's three evidence lines. "A
+first three together walk the whole outcome: making a workspace with one
+repository failing, retrying that one alone, and starting a task in the
+result. "A
 repository the walker can't read" is a private repository on a host the
 walker's account has no access to yet.
 
@@ -364,7 +377,8 @@ walker's account has no access to yet.
       from waiting to cloned. (R5, R23)
 - [ ] For each clone reason (`unreachable`, `network`, `other`, and an unknown
       word) the failed repository shows R6's sentence and its `detail` as
-      text; a `detail` holding HTML shows as literal text. (R6)
+      text; a `detail` holding HTML shows as literal text, and a failed
+      repository with no `detail` shows the sentence alone. (R6)
 - [ ] For each reason word R7 lists, fake niwa's refusal gives a sentence
       that no other word in the list gives, followed by the `detail`, and the
       form keeps its contents; an unknown word gives the fallback sentence.
@@ -397,7 +411,18 @@ walker's account has no access to yet.
       choosing it shows the box with the workspace chosen, marked "Not
       finished", with R14's note naming that repository and a Retry, and the
       record file still there. A start sent there that fake niwa's dispatch
-      refuses shows the start-and-talk feature's refusal display. (R12, R14)
+      refuses shows the start-and-talk feature's refusal display. While fake
+      niwa still runs, "Go on without them" isn't shown. (R12, R14)
+- [ ] A retry whose result lists the last missing repository cloned, or a
+      `repo-cloned` refusal for it, returns to the new-task box with the
+      workspace chosen and no "Not finished" mark. (R10, R11)
+- [ ] A make refused by fake niwa leaves no record file. With bunki stopped
+      before fake niwa prints its `repos` line and started again, the view
+      lists the repository lines as given, each unknown, with no Retry and
+      R13's sentence. (R13)
+- [ ] While fake niwa's make runs, a task start and a message sent through
+      the start-and-talk feature still reach fake niwa's `dispatch` and
+      `retask`. (R4)
 - [ ] With the page closed while fake niwa is mid-stream and opened again,
       the page shows the states niwa has printed so far and keeps updating;
       fake niwa wasn't ended. (R15)
@@ -410,7 +435,8 @@ walker's account has no access to yet.
       lists every repository cloned, the file is gone. (R13, R16)
 - [ ] Dismiss shows R17's confirmation; cancelling keeps the record, and
       confirming removes only that record file, with the workspace folder's
-      entries unchanged. Dismiss sent while fake niwa runs is refused. (R17)
+      entries unchanged, and the workspace then shows with no "Not finished"
+      mark. Dismiss sent while fake niwa runs is refused. (R17)
 - [ ] With bunki's files directory made read-only, a make is refused with
       R18's sentence and fake niwa records no call. A record file holding
       bytes that aren't a record shows R18's sentence with only the dismiss
