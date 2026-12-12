@@ -292,3 +292,37 @@ func TestARefusedMakeLeavesNothingOnDisk(t *testing.T) {
 		t.Fatalf("makes/ holds %v (%v), want nothing", entries, err)
 	}
 }
+
+// A make niwa ended before its repos line, by failing or printing something
+// bunki can't read, keeps niwa's answer: the cut-off rule and its not-listed
+// word are only for a run bunki ended.
+func TestAMakeNiwaEndedBeforeReposIsNotCutOff(t *testing.T) {
+	cases := []struct {
+		what  string
+		lines []string
+		res   niwarun.StreamResult
+	}{
+		{"niwa failed", []string{stepStarted}, niwarun.StreamResult{ExitCode: 1}},
+		{"niwa printed junk", []string{stepStarted, "not json"}, niwarun.StreamResult{ExitCode: 0}},
+	}
+	for _, c := range cases {
+		t.Run(c.what, func(t *testing.T) {
+			d, path := openDir(t)
+			f := newFake()
+			m := New(context.Background(), d, f)
+			id, err := m.Start(request(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.say(t, c.lines...)
+			f.finish(m, c.res)
+			rec, ok := readRecord(t, path, id)
+			if !ok || rec.Running != "" || rec.NoRetry == NoRetryNotListed || rec.Last.Reason == ReasonCutOff {
+				t.Fatalf("record = %+v, want kept, not running, not cut off", rec)
+			}
+			if last := m.State().Last; last == nil || last.Sentence == CutOffSentence {
+				t.Fatalf("last = %+v, want niwa's answer, not the cut-off sentence", last)
+			}
+		})
+	}
+}

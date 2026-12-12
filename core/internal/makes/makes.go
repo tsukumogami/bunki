@@ -358,9 +358,11 @@ func (m *Manager) Load() error {
 	return errors.Join(errs...)
 }
 
-// cutOff applies the rule for a run that ended without niwa's answer:
-// nothing runs, every repository still waiting or cloning is unknown, and a
-// record niwa never listed the repositories of can't be retried.
+// cutOff applies the rule for a run bunki ended before niwa answered,
+// whether bunki cancelled it (watch) or bunki itself ended and the run is
+// recovered at the next start (Load): nothing runs, every repository still
+// waiting or cloning is unknown, and a record niwa never listed the
+// repositories of can't be retried. A run niwa ended doesn't get it.
 func (r *run) cutOff() {
 	r.unknown()
 	r.running, r.retryRepo = "", ""
@@ -687,10 +689,18 @@ func (m *Manager) watch(r *run, lines <-chan niwarun.Line, wait func() niwarun.S
 		_ = m.dir.Remove(r.file())
 		delete(m.records, r.ID)
 	} else {
-		// The lines stay off disk for a make niwa printed nothing for, as
-		// they were while it ran.
+		// The lines reach the disk only once niwa printed a progress line
+		// (see wroteLines), so a make niwa printed nothing for keeps none.
 		r.ended = &RecordLast{Result: last.Result, Reason: last.Reason, Detail: last.Detail, Repo: r.Repo}
-		r.cutOff()
+		if last.Reason == ReasonCutOff {
+			// bunki cancelled the run itself, as a graceful quit does: the
+			// same rule as a run recovered after a restart.
+			r.cutOff()
+		} else {
+			// niwa ended the run, so its answer, whatever it was, stands:
+			// the not-listed word would blame bunki for niwa's failure.
+			r.running, r.retryRepo = "", ""
+		}
 		_ = m.write(r)
 	}
 	m.last = &last
