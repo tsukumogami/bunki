@@ -260,11 +260,9 @@ function pids(name) {
 }
 
 /**
- * Runs a second copy of the app with env and returns its exit status, or
- * "timeout" if it's still running after ms.
+ * The X window id of the app's one shown window, found by the process id
+ * the window carries.
  */
-// appWindow returns the X window id of the app's one shown window, found
-// by the process id the window carries.
 function appWindow(pid) {
   const ids = execFileSync("xdotool", ["search", "--onlyvisible", "--pid", String(pid)], { encoding: "utf8" })
     .split("\n")
@@ -273,13 +271,19 @@ function appWindow(pid) {
   return ids[0];
 }
 
-// mapState returns an X window's map state as xwininfo prints it:
-// IsViewable, IsUnMapped or IsUnviewable.
+/**
+ * An X window's map state as xwininfo prints it: IsViewable, IsUnMapped or
+ * IsUnviewable.
+ */
 function mapState(id) {
   const out = execFileSync("xwininfo", ["-id", id], { encoding: "utf8" });
   return /Map State: (\S+)/.exec(out)?.[1] ?? "unknown";
 }
 
+/**
+ * Runs a second copy of the app with env and returns its exit status, or
+ * "timeout" if it's still running after ms.
+ */
 async function secondLaunch(t, env, ms) {
   const second = spawn(appPath, extraArgs, { env, stdio: "ignore" });
   const exited = new Promise((resolve) => second.once("exit", (code, signal) => resolve(signal ?? code)));
