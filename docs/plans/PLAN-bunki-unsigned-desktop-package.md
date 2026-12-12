@@ -34,13 +34,13 @@ Walking skeleton. Step 1 crosses every new integration at once: bunki-core's `--
 - [ ] Started with `--exit-with-stdin`, bunki-core exits with status 0 within 5 seconds of its standard input closing, and a fakeniwa it was running at that moment is gone too.
 - [ ] Started without the flag, bunki-core ignores its standard input closing and keeps serving, and the existing read-only checks (lint bans, dependency allowlist, sentinel and their self-tests) pass unchanged in CI.
 - [ ] Opening `/opt/bunki/bunki` with fakeniwa first on PATH shows a window with no address bar whose page lists the fixture's tasks, the first task row visible.
-- [ ] Closing that window quits the app, and 5 seconds later `pgrep -f` finds no `bunki` or `bunki-core` process.
+- [ ] Closing that window quits the app, and 5 seconds later `pgrep -x bunki` and `pgrep -x bunki-core` (matching the process name, not the command line, which can hold the checkout path) find nothing.
 - [ ] `dpkg-deb -c` on the built deb lists an AppArmor profile for bunki, and `go version -m` on the bunki-core inside it reports amd64, `-tags=embedui` and a `vcs.revision` equal to the build's commit.
 - [ ] When the deb can't be built (electron-builder fails, or the AppArmor profile is missing from it), the `desktop` job fails and the pull request's checks show it red.
 - [ ] The run page offers `bunki_<sha>_ubuntu-24.04_amd64.deb` as its own download kept 14 days, and a pull request from a fork runs the job's tests but produces no package download.
 - [ ] After a launch and close, every new file the app wrote is under `~/.config/bunki` (or `$XDG_CONFIG_HOME/bunki`), and nothing appears elsewhere in the home directory.
 
-**Check**: In the CI `desktop` job on `ubuntu-24.04`, build `bunki_<sha>_ubuntu-24.04_amd64.deb`, install it with `sudo apt install ./bunki_<sha>_ubuntu-24.04_amd64.deb`, then run the Electron test that launches `/opt/bunki/bunki` under `xvfb-run` with fakeniwa first on PATH and the session listing fixture as its output. It must see the first task row in the window, close the window, and find no `bunki` or `bunki-core` process 5 seconds later (`pgrep -f bunki` prints nothing). The job passes, and the deb is downloadable as its own artifact from the run page.
+**Check**: In the CI `desktop` job on `ubuntu-24.04`, build `bunki_<sha>_ubuntu-24.04_amd64.deb`, install it with `sudo apt install ./bunki_<sha>_ubuntu-24.04_amd64.deb`, then run the Electron test that launches `/opt/bunki/bunki` under `xvfb-run` with fakeniwa first on PATH and the session listing fixture as its output. It must see the first task row in the window, close the window, and find no `bunki` or `bunki-core` process 5 seconds later (`pgrep -x bunki` and `pgrep -x bunki-core` print nothing). The job passes, and the deb is downloadable as its own artifact from the run page.
 
 **Dependencies**: None
 
@@ -63,7 +63,7 @@ Walking skeleton. Step 1 crosses every new integration at once: bunki-core's `--
 - [ ] When the login shell sets SSH_AUTH_SOCK, GH_CONFIG_DIR and a GIT_ variable, and the launcher environment carries LD_PRELOAD and NODE_OPTIONS, the running bunki-core's environment (read from `/proc/<pid>/environ`) holds the first three and neither of the last two, and its PATH has no empty or relative entry.
 - [ ] bunki-core's existing test that niwa receives only PATH, HOME, LANG, the LC_ variables and the XDG directory variables still passes unchanged.
 
-**Check**: Run the toolkit unit tests under plain Node with `npm test` in `desktop/` and see every stand-in shell and stand-in tool case above pass, then run `go test ./core/...` and see the niwa environment allowlist test pass. In the CI `desktop` job, the Electron tests against the installed deb under `xvfb-run` start `/opt/bunki/bunki` with `PATH=/usr/bin:/bin` and fakeniwa installed only as `~/.tsuku/tools/current/niwa` (with stand-in koto, shirabe and claude at their minimums) and see the task list; with that niwa removed they see the tool-check page naming niwa as missing, and `pgrep -f bunki-core` finds nothing.
+**Check**: Run the toolkit unit tests under plain Node with `npm test` in `desktop/` and see every stand-in shell and stand-in tool case above pass, then run `go test ./core/...` and see the niwa environment allowlist test pass. In the CI `desktop` job, the Electron tests against the installed deb under `xvfb-run` start `/opt/bunki/bunki` with `PATH=/usr/bin:/bin` and fakeniwa installed only as `~/.tsuku/tools/current/niwa` (with stand-in koto, shirabe and claude at their minimums) and see the task list; with that niwa removed they see the tool-check page naming niwa as missing, and `pgrep -x bunki-core` finds nothing.
 
 **Dependencies**: Step 1
 
