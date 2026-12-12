@@ -45,7 +45,7 @@ func notFinished(t *testing.T) (*Manager, *fakeNiwa, string, string) {
 	t.Helper()
 	d, path := openDir(t)
 	f := newFake()
-	m := New(context.Background(), d, f)
+	m := New(context.Background(), d, f, testGrace)
 	id, err := m.Start(request(t))
 	if err != nil {
 		t.Fatal(err)
@@ -199,7 +199,7 @@ func TestRetryEndings(t *testing.T) {
 func TestRepoClonedLeavesTheRecordWhileAnotherIsMissing(t *testing.T) {
 	d, path := openDir(t)
 	f := newFake()
-	m := New(context.Background(), d, f)
+	m := New(context.Background(), d, f, testGrace)
 	id, err := m.Start(request(t))
 	if err != nil {
 		t.Fatal(err)
@@ -336,7 +336,7 @@ func TestLoad(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = d.Close() })
 	f2 := newFake()
-	m2 := New(context.Background(), d, f2)
+	m2 := New(context.Background(), d, f2, testGrace)
 	if err := m2.Load(); err != nil {
 		t.Fatal(err)
 	}
@@ -369,7 +369,7 @@ func TestLoad(t *testing.T) {
 
 	// No makes folder at all holds no records.
 	d3, _ := openDir(t)
-	m3 := New(context.Background(), d3, newFake())
+	m3 := New(context.Background(), d3, newFake(), testGrace)
 	if err := m3.Load(); err != nil || len(m3.State().Records) != 0 {
 		t.Fatalf("Load with no makes folder = %v %+v", err, m3.State().Records)
 	}

@@ -866,7 +866,7 @@ func TestMakeAfterRestart(t *testing.T) {
 	before := snapshot()
 	var out2, err2 syncBuffer
 	done := make(chan int, 1)
-	go func() { done <- run(t.Context(), []string{"--port", "0", "--data-dir", data}, &out2, &err2) }()
+	go func() { done <- run(t.Context(), []string{"--port", "0", "--data-dir", data}, nil, &out2, &err2) }()
 	select {
 	case code := <-done:
 		if code == 0 || !strings.Contains(err2.String(), appdata.ErrLocked.Error()) || out2.String() != "" {

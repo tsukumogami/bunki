@@ -131,8 +131,8 @@ var (
 
 // Niwa runs the make and the retry. niwarun.Runner is the real one.
 type Niwa interface {
-	Make(ctx context.Context, name niwarun.WorkspaceName, folder niwarun.Folder, repos niwarun.RepoLines) (<-chan niwarun.Line, func() niwarun.StreamResult)
-	Retry(ctx context.Context, folder niwarun.Folder, instance niwarun.WorkspaceName, repo niwarun.RepoName) (<-chan niwarun.Line, func() niwarun.StreamResult)
+	Make(ctx context.Context, grace time.Duration, name niwarun.WorkspaceName, folder niwarun.Folder, repos niwarun.RepoLines) (<-chan niwarun.Line, func() niwarun.StreamResult)
+	Retry(ctx context.Context, grace time.Duration, folder niwarun.Folder, instance niwarun.WorkspaceName, repo niwarun.RepoName) (<-chan niwarun.Line, func() niwarun.StreamResult)
 }
 
 // Request is one make to start, every part validated.
@@ -266,6 +266,9 @@ type Manager struct {
 	dir  *appdata.Dir
 	niwa Niwa
 	now  func() time.Time
+	// grace is how long niwa gets between SIGTERM and SIGKILL when a run
+	// is ended.
+	grace time.Duration
 
 	// mu guards run, records, last and every write of a record, so two
 	// requests can't both claim the slot.
@@ -309,10 +312,12 @@ type run struct {
 
 // New returns a manager whose runs write their records in dir and run niwa
 // under ctx: ending ctx ends a make in progress, and the run reads as cut
-// off. A make also ends after MakeLimit and a retry after RetryLimit.
-func New(ctx context.Context, dir *appdata.Dir, niwa Niwa) *Manager {
+// off. A make also ends after MakeLimit and a retry after RetryLimit. An
+// ended run's niwa gets SIGTERM, then SIGKILL grace later; bunki-core passes
+// api.RunGrace.
+func New(ctx context.Context, dir *appdata.Dir, niwa Niwa, grace time.Duration) *Manager {
 	return &Manager{
-		ctx: ctx, dir: dir, niwa: niwa, now: time.Now, records: map[string]*run{}, unread: map[string]string{},
+		ctx: ctx, dir: dir, niwa: niwa, now: time.Now, grace: grace, records: map[string]*run{}, unread: map[string]string{},
 		makeLimit: MakeLimit, retryLimit: RetryLimit,
 	}
 }
@@ -473,7 +478,7 @@ func (m *Manager) Start(req Request) (string, error) {
 	m.run = r
 	m.last = nil
 	runCtx, cancel := context.WithTimeout(m.ctx, m.makeLimit)
-	lines, wait := m.niwa.Make(runCtx, req.Name, req.Folder, req.Repos)
+	lines, wait := m.niwa.Make(runCtx, m.grace, req.Name, req.Folder, req.Repos)
 	m.group.Add(1)
 	go func() {
 		defer m.group.Done()
@@ -546,7 +551,7 @@ func (m *Manager) Retry(id, repo string) error {
 	m.run = r
 	m.last = nil
 	runCtx, cancel := context.WithTimeout(m.ctx, m.retryLimit)
-	lines, wait := m.niwa.Retry(runCtx, folder, name, repoName)
+	lines, wait := m.niwa.Retry(runCtx, m.grace, folder, name, repoName)
 	m.group.Add(1)
 	go func() {
 		defer m.group.Done()

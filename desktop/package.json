@@ -1,0 +1,37 @@
+{
+  "name": "bunki",
+  "productName": "bunki",
+  "version": "0.0.0",
+  "description": "A desktop app for starting agent tasks and following each one through",
+  "homepage": "https://github.com/tsukumogami/bunki",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/tsukumogami/bunki.git"
+  },
+  "author": "tsukumogami",
+  "license": "Apache-2.0",
+  "private": true,
+  "main": "dist/main.js",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.pages.json",
+    "build": "node scripts/build.mjs",
+    "check-versions": "node scripts/check-versions.mjs",
+    "package:linux": "electron-builder --linux deb --x64 --publish never",
+    "package:mac:arm64": "electron-builder --mac dmg --arm64 --publish never -c.electronDist=build/electron/darwin-arm64",
+    "package:mac:x64": "electron-builder --mac dmg --x64 --publish never -c.electronDist=build/electron/darwin-x64",
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test test/toolkit.test.mjs test/toolcheck.test.mjs test/core.test.mjs test/corestopped.test.mjs test/navigation.test.mjs",
+    "test:installed": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test test/installed.test.mjs"
+  },
+  "devDependencies": {
+    "@electron/fuses": "1.8.0",
+    "@types/node": "22.19.15",
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0",
+    "esbuild": "0.27.4",
+    "playwright-core": "1.66.0",
+    "typescript": "5.9.3"
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}

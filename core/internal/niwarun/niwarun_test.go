@@ -5,8 +5,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 func TestEnvKeepsOnlyAllowedVariablesAndUsesTheSearchPath(t *testing.T) {
@@ -169,6 +172,57 @@ func TestRetaskWithNoNiwaIsUnreadable(t *testing.T) {
 	prompt, _ := NewPrompt("hi")
 	if got := (Runner{}).Retask(context.Background(), "/", target, prompt); got.Outcome != Unreadable {
 		t.Fatalf("got %+v", got)
+	}
+}
+
+// Cancelling the caller's context, as bunki-core does to the runs left at
+// the end of its shutdown grace, kills niwa's whole process group well
+// before the retask's own time limit, and the answer is unreadable.
+func TestCancelledRetaskKillsTheProcessGroup(t *testing.T) {
+	ws := t.TempDir()
+	// niwa starts a child that would outlive it, notes both pids, and
+	// waits.
+	dir := fakeNiwa(t, `sleep 60 &
+echo $! > child.tmp && mv child.tmp child
+echo $$ > niwa.tmp && mv niwa.tmp niwa
+wait
+`)
+	target, _ := NewTarget("s1")
+	prompt, _ := NewPrompt("hi")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	answered := make(chan Answer, 1)
+	go func() { answered <- Runner{SearchPath: []string{"/bin", dir}}.Retask(ctx, ws, target, prompt) }()
+
+	pid := func(name string) int {
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			if b, err := os.ReadFile(filepath.Join(ws, name)); err == nil {
+				if n, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil {
+					return n
+				}
+			}
+		}
+		t.Fatalf("niwa didn't write %s", name)
+		return 0
+	}
+	niwa, child := pid("niwa"), pid("child")
+	cancelled := time.Now()
+	cancel()
+	select {
+	case got := <-answered:
+		if got.Outcome != Unreadable {
+			t.Fatalf("a cancelled retask got %+v, want unreadable", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the retask didn't return within 5 seconds of being cancelled")
+	}
+	for _, p := range []int{niwa, child} {
+		for syscall.Kill(p, 0) == nil {
+			if time.Since(cancelled) > 5*time.Second {
+				t.Fatalf("process %d still running 5 seconds after the cancel", p)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
 	}
 }
 

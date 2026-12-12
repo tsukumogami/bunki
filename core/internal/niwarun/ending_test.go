@@ -66,12 +66,16 @@ func waitEnded(t *testing.T, pids []int, d time.Duration) {
 	}
 }
 
+// testGrace is the grace these tests give a streaming run: api.RunGrace, the
+// one bunki-core passes, which niwarun can't import.
+const testGrace = 2 * time.Second
+
 // TestEndingNiwa: ending a run sends SIGTERM to niwa's process group first,
-// and SIGKILL KillGrace later when niwa ignores it; either way niwa and the
+// and SIGKILL the grace later when niwa ignores it; either way niwa and the
 // child it left in the group end, and the run's wait returns.
 func TestEndingNiwa(t *testing.T) {
-	if KillGrace != 2*time.Second || KillWait != 500*time.Millisecond {
-		t.Fatalf("KillGrace %s and KillWait %s, want 2s and 500ms", KillGrace, KillWait)
+	if KillWait != 500*time.Millisecond {
+		t.Fatalf("KillWait %s, want 500ms", KillWait)
 	}
 	cases := []struct {
 		what string
@@ -82,8 +86,8 @@ func TestEndingNiwa(t *testing.T) {
 		// min and max bound how long the run takes to end after its cancel.
 		min, max time.Duration
 	}{
-		{"a niwa that ends on SIGTERM", "trap 'echo term; exit 143' TERM", true, 0, KillGrace / 2},
-		{"a niwa that ignores SIGTERM", "trap '' TERM", false, KillGrace - 100*time.Millisecond, KillGrace + KillWait + 500*time.Millisecond},
+		{"a niwa that ends on SIGTERM", "trap 'echo term; exit 143' TERM", true, 0, testGrace / 2},
+		{"a niwa that ignores SIGTERM", "trap '' TERM", false, testGrace - 100*time.Millisecond, testGrace + KillWait + 500*time.Millisecond},
 	}
 	for _, c := range cases {
 		t.Run(c.what, func(t *testing.T) {
@@ -92,7 +96,7 @@ func TestEndingNiwa(t *testing.T) {
 			name, f, repos := mustMake(t, "acme", filepath.Join(t.TempDir(), "acme"), "r")
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			lines, wait := Runner{SearchPath: []string{"/bin", "/usr/bin", dir}}.Make(ctx, name, f, repos)
+			lines, wait := Runner{SearchPath: []string{"/bin", "/usr/bin", dir}}.Make(ctx, testGrace, name, f, repos)
 			if l := <-lines; string(l) != "{}" {
 				t.Fatalf("first line %q", l)
 			}
@@ -123,9 +127,9 @@ func TestEndingNiwaThatEndedOnItsOwn(t *testing.T) {
 	dir := fakeNiwa(t, "echo '{}'\nsleep 60 &\necho \"$$ $!\" > '"+pids+"'\nexit 0\n")
 	name, f, repos := mustMake(t, "acme", filepath.Join(t.TempDir(), "acme"), "r")
 	began := time.Now()
-	got, res := collect(Runner{SearchPath: []string{"/bin", "/usr/bin", dir}}.Make(context.Background(), name, f, repos))
+	got, res := collect(Runner{SearchPath: []string{"/bin", "/usr/bin", dir}}.Make(context.Background(), testGrace, name, f, repos))
 	t.Cleanup(func() { _ = syscall.Kill(pidsOf(t, pids)[1], syscall.SIGKILL) })
-	if took := time.Since(began); took > KillGrace+KillWait+time.Second {
+	if took := time.Since(began); took > testGrace+KillWait+time.Second {
 		t.Fatalf("the run took %s with a child holding the output", took)
 	}
 	if len(got) != 1 || res.Cancelled || res.Err != nil || res.ExitCode != 0 {

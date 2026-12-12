@@ -124,7 +124,7 @@ func TestMakeTimeLimit(t *testing.T) {
 	}
 	niwa, pids := stuckNiwa(t, stepStarted, reposThree, webCloned, docsFailed, apiStarted)
 	d, path := openDir(t)
-	m := New(context.Background(), d, niwa)
+	m := New(context.Background(), d, niwa, testGrace)
 	m.makeLimit = 300 * time.Millisecond
 	began := time.Now()
 	id, err := m.Start(limitedRequest(t))
@@ -134,7 +134,7 @@ func TestMakeTimeLimit(t *testing.T) {
 	ids := readPids(t, pids)
 	m.Wait()
 	took := time.Since(began)
-	if took > m.makeLimit+niwarun.KillGrace+niwarun.KillWait+time.Second {
+	if took > m.makeLimit+testGrace+niwarun.KillWait+time.Second {
 		t.Errorf("the make ended %s after it started, past its limit and the grace", took)
 	}
 	gone(t, ids)
@@ -207,7 +207,7 @@ func TestBunkiEndingIsCutOffNotTheLimit(t *testing.T) {
 	niwa, pids := stuckNiwa(t, stepStarted, reposThree, webCloned)
 	d, path := openDir(t)
 	ctx, cancel := context.WithCancel(context.Background())
-	m := New(ctx, d, niwa)
+	m := New(ctx, d, niwa, testGrace)
 	id, err := m.Start(limitedRequest(t))
 	if err != nil {
 		t.Fatal(err)

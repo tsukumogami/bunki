@@ -786,6 +786,19 @@ sets `waiting`; any other refusal, an unreadable answer or a timeout sets
 `returned`. Text the person added meanwhile moves from `pending` as
 described in Decision 2. A task that drops out of the list keeps its file.
 
+**Stopping.** A start's `Dispatch` and a send's `Retask` run apart from the
+request that asked for them, so a page that goes away doesn't cut one short,
+and while the core is up each keeps its own time limit. They don't outlive
+the core, though. When it's told to stop, it refuses new ones, gives those
+running 2 seconds to finish, then cancels the rest, which kills each one's
+niwa process group, and its whole shutdown ends within 3 seconds, under the
+desktop app's 3.5-second wait. A dispatch cut off this way answers unreadable,
+as one at its time limit does. A send cut off this way can't tell whether niwa
+got the message, so its text becomes a `returned` held message with reason
+`unreadable`, shown after the next start and never sent again by bunki on its
+own; a send asked for once the core is stopping is held instead, joined to
+such a message rather than replacing it.
+
 **Connection loss.** The page's poll failing shows "Lost connection to
 bunki." and every mark as Unknown; the page sends no start or message until
 a poll succeeds.

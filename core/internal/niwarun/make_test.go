@@ -84,7 +84,7 @@ func TestMakeRunsFromTheParentWithTheFixedShape(t *testing.T) {
 	parent := t.TempDir()
 	folder := filepath.Join(parent, "acme")
 	name, f, repos := mustMake(t, "acme", folder, "https://example.test/api.git", "name=web,group=g,url=https://example.test/web.git")
-	lines, wait := Runner{SearchPath: []string{"/bin", "/usr/bin", bin}}.Make(context.Background(), name, f, repos)
+	lines, wait := Runner{SearchPath: []string{"/bin", "/usr/bin", bin}}.Make(context.Background(), testGrace, name, f, repos)
 	got, res := collect(lines, wait)
 	if res != (StreamResult{}) {
 		t.Fatalf("result %+v, want a clean exit", res)
@@ -118,7 +118,7 @@ func TestMakeStreamEnds(t *testing.T) {
 	}
 	for _, c := range cases {
 		bin := recordingNiwa(t, c.out, c.code)
-		got, res := collect(Runner{SearchPath: []string{"/bin", "/usr/bin", bin}}.Make(context.Background(), name, f, repos))
+		got, res := collect(Runner{SearchPath: []string{"/bin", "/usr/bin", bin}}.Make(context.Background(), testGrace, name, f, repos))
 		if len(got) != c.lines || res.Cut != c.cut || res.ExitCode != c.code || res.Err != nil || res.Cancelled {
 			t.Errorf("%s: %d lines, result %+v; want %d lines, cut %v, exit %d", c.what, len(got), res, c.lines, c.cut, c.code)
 		}
@@ -127,11 +127,11 @@ func TestMakeStreamEnds(t *testing.T) {
 
 func TestMakeWithNoNiwaFailsToStart(t *testing.T) {
 	name, f, repos := mustMake(t, "acme", filepath.Join(t.TempDir(), "acme"), "r")
-	got, res := collect(Runner{SearchPath: []string{t.TempDir()}}.Make(context.Background(), name, f, repos))
+	got, res := collect(Runner{SearchPath: []string{t.TempDir()}}.Make(context.Background(), testGrace, name, f, repos))
 	if len(got) != 0 || res.Err == nil {
 		t.Fatalf("no niwa gave %q %+v, want an error", got, res)
 	}
-	got, res = collect(Runner{SearchPath: []string{t.TempDir()}}.Make(context.Background(), WorkspaceName{}, f, repos))
+	got, res = collect(Runner{SearchPath: []string{t.TempDir()}}.Make(context.Background(), testGrace, WorkspaceName{}, f, repos))
 	if len(got) != 0 || res.Err == nil {
 		t.Fatalf("an empty name gave %q %+v, want an error", got, res)
 	}
@@ -143,7 +143,7 @@ func TestMakeCancelEndsTheProcessGroup(t *testing.T) {
 	dir := fakeNiwa(t, "echo '{}'\nsleep 60 &\nsleep 60\n")
 	name, f, repos := mustMake(t, "acme", filepath.Join(t.TempDir(), "acme"), "r")
 	ctx, cancel := context.WithCancel(context.Background())
-	lines, wait := Runner{SearchPath: []string{"/bin", "/usr/bin", dir}}.Make(ctx, name, f, repos)
+	lines, wait := Runner{SearchPath: []string{"/bin", "/usr/bin", dir}}.Make(ctx, testGrace, name, f, repos)
 	if l := <-lines; string(l) != "{}" {
 		t.Fatalf("first line %q", l)
 	}
@@ -181,7 +181,7 @@ func TestRetryRunsFromTheFolderWithTheFixedShape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, res := collect(Runner{SearchPath: []string{"/bin", "/usr/bin", bin}}.Retry(context.Background(), f, name, repo))
+	got, res := collect(Runner{SearchPath: []string{"/bin", "/usr/bin", bin}}.Retry(context.Background(), testGrace, f, name, repo))
 	if !slices.Equal(got, []string{`{"a":1}`}) || res.ExitCode != 7 || res.Err != nil || res.Cut {
 		t.Fatalf("lines %q, result %+v", got, res)
 	}
@@ -193,7 +193,7 @@ func TestRetryRunsFromTheFolderWithTheFixedShape(t *testing.T) {
 		t.Fatalf("niwa ran in %s, want %s", dir, folder)
 	}
 
-	got, res = collect(Runner{SearchPath: []string{bin}}.Retry(context.Background(), f, name, RepoName{}))
+	got, res = collect(Runner{SearchPath: []string{bin}}.Retry(context.Background(), testGrace, f, name, RepoName{}))
 	if len(got) != 0 || res.Err == nil {
 		t.Fatalf("an empty repository gave %q %+v, want an error", got, res)
 	}

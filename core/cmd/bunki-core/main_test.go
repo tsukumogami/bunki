@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -29,10 +31,10 @@ func TestMain(m *testing.M) {
 			fmt.Fprintf(os.Stderr, "writer build: %v\n", err)
 			os.Exit(1)
 		}
-		os.Exit(serve(os.Args[1:], os.Stdout, os.Stderr))
+		os.Exit(serve(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 	}
 	if os.Getenv(coreEnv) == "1" {
-		os.Exit(serve(os.Args[1:], os.Stdout, os.Stderr))
+		os.Exit(serve(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 	}
 	os.Exit(m.Run())
 }
@@ -82,7 +84,7 @@ func TestTakenPortExitsNamingThePort(t *testing.T) {
 	port := ln.Addr().(*net.TCPAddr).Port
 
 	var stdout, stderr bytes.Buffer
-	code := run(context.Background(), []string{"--port", strconv.Itoa(port), "--data-dir", filepath.Join(t.TempDir(), "data")}, &stdout, &stderr)
+	code := run(context.Background(), []string{"--port", strconv.Itoa(port), "--data-dir", filepath.Join(t.TempDir(), "data")}, nil, &stdout, &stderr)
 	if code == 0 {
 		t.Fatal("run succeeded on a taken port")
 	}
@@ -101,7 +103,7 @@ func TestBadArguments(t *testing.T) {
 		{"--nope"}, {"--workspace-root", "", "--data-dir", data}, {"--port", "0"}, {"--port", "0", "--data-dir", ""},
 	} {
 		var stdout, stderr bytes.Buffer
-		if code := run(context.Background(), args, &stdout, &stderr); code != 2 {
+		if code := run(context.Background(), args, nil, &stdout, &stderr); code != 2 {
 			t.Errorf("args %q: exit %d, want 2", args, code)
 		}
 	}
@@ -112,7 +114,7 @@ func TestBadArguments(t *testing.T) {
 
 func TestRefusesToStartWithoutADataDir(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	if code := run(context.Background(), []string{"--port", "0"}, &stdout, &stderr); code != 2 {
+	if code := run(context.Background(), []string{"--port", "0"}, nil, &stdout, &stderr); code != 2 {
 		t.Fatalf("exit %d, want 2", code)
 	}
 	if !strings.Contains(stderr.String(), "--data-dir") || stdout.Len() != 0 {
@@ -129,7 +131,7 @@ func TestRefusesAnUnsafeDataDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer
-	if code := run(context.Background(), []string{"--port", "0", "--data-dir", loose}, &stdout, &stderr); code == 0 {
+	if code := run(context.Background(), []string{"--port", "0", "--data-dir", loose}, nil, &stdout, &stderr); code == 0 {
 		t.Fatal("started on a 0755 data directory")
 	}
 	if !strings.Contains(stderr.String(), loose) || stdout.Len() != 0 {
@@ -142,7 +144,7 @@ func TestPrintsTheLinkOnlyThenStops(t *testing.T) {
 	var stdout, stderr syncBuffer
 	data := filepath.Join(t.TempDir(), "data")
 	done := make(chan int, 1)
-	go func() { done <- run(ctx, []string{"--port", "0", "--data-dir", data}, &stdout, &stderr) }()
+	go func() { done <- run(ctx, []string{"--port", "0", "--data-dir", data}, nil, &stdout, &stderr) }()
 
 	line := stdout.waitLines(t, 1)[0]
 	if !linkRe.MatchString(line) {
@@ -164,3 +166,63 @@ func TestPrintsTheLinkOnlyThenStops(t *testing.T) {
 // linkRe is the one line bunki-core prints: its address with the start code
 // as the fragment.
 var linkRe = regexp.MustCompile(`^http://127\.0\.0\.1:\d+/#[A-Za-z0-9_-]{43}$`)
+
+// startWithPipe runs the core on a free port, with a data directory of its
+// own and stdin a pipe the test holds, and returns the pipe's writing end,
+// the printed link and the exit code's channel.
+func startWithPipe(t *testing.T, ctx context.Context, args ...string) (*io.PipeWriter, string, <-chan int) {
+	t.Helper()
+	r, w := io.Pipe()
+	t.Cleanup(func() { _ = w.Close() })
+	var stdout, stderr syncBuffer
+	done := make(chan int, 1)
+	args = append([]string{"--port", "0", "--data-dir", filepath.Join(t.TempDir(), "data")}, args...)
+	go func() { done <- run(ctx, args, r, &stdout, &stderr) }()
+	return w, stdout.waitLines(t, 1)[0], done
+}
+
+func TestExitWithStdinStopsWhenStdinCloses(t *testing.T) {
+	w, _, done := startWithPipe(t, context.Background(), "--exit-with-stdin")
+	if _, err := w.Write([]byte("anything written is ignored\n")); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case code := <-done:
+		t.Fatalf("stopped with %d before stdin closed", code)
+	case <-time.After(200 * time.Millisecond):
+	}
+	_ = w.Close()
+	select {
+	case code := <-done:
+		if code != 0 {
+			t.Fatalf("exit %d after stdin closed, want 0", code)
+		}
+	case <-time.After(ShutdownLimit):
+		t.Fatalf("still running %v after stdin closed", ShutdownLimit)
+	}
+}
+
+func TestWithoutExitWithStdinClosedStdinChangesNothing(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	w, link, done := startWithPipe(t, ctx)
+	_ = w.Close()
+	select {
+	case code := <-done:
+		t.Fatalf("stopped with %d when stdin closed without --exit-with-stdin", code)
+	case <-time.After(time.Second):
+	}
+	// The page itself needs no credential; the fragment never leaves the client.
+	resp, err := http.Get(link)
+	if err != nil {
+		t.Fatalf("not serving after stdin closed: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET / = %d after stdin closed", resp.StatusCode)
+	}
+	cancel()
+	if code := <-done; code != 0 {
+		t.Fatalf("exit %d after cancel", code)
+	}
+}

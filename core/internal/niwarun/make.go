@@ -170,28 +170,30 @@ type StreamResult struct {
 // Make runs `niwa workspace make --json --repo <r1> [--repo <r2> ...] <name>
 // <folder>` from the folder's parent. It returns niwa's lines as they're
 // printed, and a wait function to call once the channel is closed. Ending ctx
-// ends niwa's whole process group. No validated value starts with '-', so no
-// "--" is needed before the operands.
-func (r Runner) Make(ctx context.Context, name WorkspaceName, folder Folder, repos RepoLines) (<-chan Line, func() StreamResult) {
+// ends niwa's whole process group: SIGTERM, then SIGKILL grace later. No
+// validated value starts with '-', so no "--" is needed before the operands.
+func (r Runner) Make(ctx context.Context, grace time.Duration, name WorkspaceName, folder Folder, repos RepoLines) (<-chan Line, func() StreamResult) {
 	if name.s == "" || folder.s == "" || len(repos.lines) == 0 {
 		return failedStream(errors.New("a make needs a name, a folder and at least one repository"))
 	}
 	return r.stream(ctx, invocation{
-		dir:  folder.Parent(),
-		args: append(append([]string{subWorkspace, subMake, flagJSON}, repos.Args()...), name.Arg(), folder.Arg()),
+		dir:   folder.Parent(),
+		args:  append(append([]string{subWorkspace, subMake, flagJSON}, repos.Args()...), name.Arg(), folder.Arg()),
+		grace: grace,
 	})
 }
 
 // Retry runs `niwa workspace retry --json <instance> <repo>` from the
 // workspace's folder, where niwa finds the workspace; the instance is named
 // by the workspace's name. It streams like Make.
-func (r Runner) Retry(ctx context.Context, folder Folder, instance WorkspaceName, repo RepoName) (<-chan Line, func() StreamResult) {
+func (r Runner) Retry(ctx context.Context, grace time.Duration, folder Folder, instance WorkspaceName, repo RepoName) (<-chan Line, func() StreamResult) {
 	if folder.s == "" || instance.s == "" || repo.s == "" {
 		return failedStream(errors.New("a retry needs a folder, a workspace name and a repository"))
 	}
 	return r.stream(ctx, invocation{
-		dir:  folder.Arg(),
-		args: []string{subWorkspace, subRetry, flagJSON, instance.Arg(), repo.Arg()},
+		dir:   folder.Arg(),
+		args:  []string{subWorkspace, subRetry, flagJSON, instance.Arg(), repo.Arg()},
+		grace: grace,
 	})
 }
 
@@ -202,15 +204,6 @@ func failedStream(err error) (<-chan Line, func() StreamResult) {
 	return ch, func() StreamResult { return StreamResult{Err: err} }
 }
 
-// KillGrace is how long a streaming run that bunki ends gets between the
-// SIGTERM sent to niwa's process group and the SIGKILL that follows.
-const KillGrace = 2 * time.Second
-
-// KillWait is how long a streaming run waits for niwa's end, and for the
-// pipe its group holds, after the SIGKILL. Past it the pipe is closed and
-// the run ends anyway.
-const KillWait = 500 * time.Millisecond
-
 // EndSignals are the signals that end bunki-core: an interrupt, and the
 // termination signal the desktop app sends. Ending bunki ends a streaming
 // run, so they're named here beside the run they end.
@@ -218,10 +211,11 @@ var EndSignals = []os.Signal{os.Interrupt, syscall.SIGTERM}
 
 // stream starts niwa as inv says and hands its standard output back line by
 // line. inv.timeout and inv.max aren't used: a streaming run ends with its
-// context, and its output is bounded per line.
+// context, and its output is bounded per line. inv.grace is the time between
+// SIGTERM and SIGKILL; bunki-core passes api.RunGrace.
 //
 // niwa runs in its own process group. Ending ctx sends SIGTERM to the group,
-// then SIGKILL KillGrace later if niwa hasn't ended, so a child left behind
+// then SIGKILL inv.grace later if niwa hasn't ended, so a child left behind
 // (git) ends too; KillWait after that the run stops waiting. niwa is started
 // from a goroutine that holds its operating-system thread until niwa exits,
 // because a parent-death signal (set where the platform has one, see
@@ -245,7 +239,7 @@ func (r Runner) stream(ctx context.Context, inv invocation) (<-chan Line, func()
 		pgid := cmd.Process.Pid
 		err := syscall.Kill(-pgid, syscall.SIGTERM)
 		go func() {
-			t := time.NewTimer(KillGrace)
+			t := time.NewTimer(inv.grace)
 			defer t.Stop()
 			select {
 			case <-exited:
@@ -258,7 +252,7 @@ func (r Runner) stream(ctx context.Context, inv invocation) (<-chan Line, func()
 	// Past the grace and the wait, exec stops waiting for niwa's pipes. The
 	// same bound holds after a niwa that ended on its own left a child
 	// holding its output open.
-	cmd.WaitDelay = KillGrace + KillWait
+	cmd.WaitDelay = inv.grace + KillWait
 	tail := &tailBuffer{max: stderrTail}
 	cmd.Stderr = tail
 	// niwa's output reaches the reader through an in-memory pipe, so Wait

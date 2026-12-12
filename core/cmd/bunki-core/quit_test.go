@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tsukumogami/bunki/core/internal/api"
 	"github.com/tsukumogami/bunki/core/internal/guard"
 	"github.com/tsukumogami/bunki/core/internal/makes"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
@@ -30,8 +31,8 @@ func TestQuitEndsTheMake(t *testing.T) {
 	if ShutdownLimit != 3*time.Second {
 		t.Fatalf("ShutdownLimit = %s, want 3s", ShutdownLimit)
 	}
-	if niwarun.KillGrace+niwarun.KillWait >= ShutdownLimit {
-		t.Fatalf("ending niwa takes up to %s, past ShutdownLimit %s", niwarun.KillGrace+niwarun.KillWait, ShutdownLimit)
+	if api.RunGrace+niwarun.KillWait >= ShutdownLimit {
+		t.Fatalf("ending niwa takes up to %s, past ShutdownLimit %s", api.RunGrace+niwarun.KillWait, ShutdownLimit)
 	}
 	for _, sig := range []os.Signal{os.Interrupt, syscall.SIGTERM} {
 		t.Run(sig.String(), func(t *testing.T) { quitMidMake(t, sig) })
@@ -118,7 +119,7 @@ func quitMidMake(t *testing.T, sig os.Signal) {
 		t.Fatalf("bunki-core didn't exit within %s of %s; took %s: %s", ShutdownLimit, sig, time.Since(began), stderr.String())
 	}
 	took := time.Since(began)
-	if took < niwarun.KillGrace-200*time.Millisecond {
+	if took < api.RunGrace-200*time.Millisecond {
 		t.Errorf("bunki-core exited %s after %s, before the grace a niwa ignoring SIGTERM gets", took, sig)
 	}
 	if !procEnded(niwaPid) {

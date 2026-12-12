@@ -1,0 +1,111 @@
+package api
+
+import (
+	"context"
+	"sync"
+	"time"
+)
+
+// RunGrace is how long StopRuns lets a task start's dispatch or a send's
+// retask go on once bunki-core is told to stop, before it cancels the run
+// and niwarun kills niwa's process group. bunki-core's shutdown limit in
+// core/cmd/bunki-core/main.go is longer, and the desktop app's
+// STOP_TIMEOUT_MS in desktop/src/main/core.ts longer again, each counting on
+// niwarun.KillWait for the kill; change them together, with stopTimeout in
+// core/cmd/bunki-core/e2e_test.go. All of them together fit inside the 5
+// seconds a quit has to end every bunki process, which is what sets this
+// one: a dispatch with --detach or a retask normally answers well inside
+// it, and nothing is lost to a run it cuts off, since a send cut off is
+// kept as a returned held message and a start answers unreadable.
+const RunGrace = 2 * time.Second
+
+// runs tracks the niwa runs that start a task or send a message. They run
+// apart from the request that asked for them, so a page that goes away
+// doesn't cut one short, but not apart from bunki-core: every one runs under
+// one context that StopRuns cancels once the grace period is over. Each run
+// keeps its own time limit from niwarun while bunki-core is up.
+type runs struct {
+	mu       sync.Mutex
+	ctx      context.Context
+	cancel   context.CancelFunc
+	n        int
+	stopping bool
+	// idle is made by stop and closed when the last run ends.
+	idle chan struct{}
+}
+
+// init makes the shared context on first use. The caller holds mu.
+func (r *runs) init() {
+	if r.ctx == nil {
+		r.ctx, r.cancel = context.WithCancel(context.Background())
+	}
+}
+
+// begin counts one run in and returns the context it runs under and the
+// function that counts it out, which the caller calls once the run's answer
+// is recorded. It returns false once bunki-core is stopping: no new run
+// starts then.
+func (r *runs) begin() (context.Context, func(), bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.init()
+	if r.stopping {
+		return nil, nil, false
+	}
+	r.n++
+	var once sync.Once
+	return r.ctx, func() { once.Do(r.end) }, true
+}
+
+// isStopping reports whether stop has been called.
+func (r *runs) isStopping() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.stopping
+}
+
+func (r *runs) end() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.n--
+	if r.n == 0 && r.idle != nil {
+		close(r.idle)
+		r.idle = nil
+	}
+}
+
+// stop refuses new runs, waits up to grace for the runs in flight to end,
+// then cancels those left and waits for them to end. A cancelled run ends
+// within niwarun.KillWait after the kill, so stop returns at most about
+// KillWait after grace.
+func (r *runs) stop(grace time.Duration) {
+	r.mu.Lock()
+	r.init()
+	r.stopping = true
+	idle := make(chan struct{})
+	if r.n == 0 {
+		close(idle)
+	} else {
+		r.idle = idle
+	}
+	r.mu.Unlock()
+
+	t := time.NewTimer(grace)
+	defer t.Stop()
+	select {
+	case <-idle:
+	case <-t.C:
+	}
+	r.cancel()
+	<-idle
+}
+
+// StopRuns ends the task starts and sends in flight when bunki-core stops:
+// it refuses new ones at once, gives those running up to grace to finish,
+// then cancels the rest, which kills each one's niwa process group, and
+// returns once every one has ended and its answer is recorded. A send cut
+// off this way is handed back as a held message (see message). Call it
+// once.
+func (s *Server) StopRuns(grace time.Duration) {
+	s.runs.stop(grace)
+}

@@ -45,7 +45,7 @@ func loaded(t *testing.T, path string) (*Manager, *fakeNiwa) {
 	}
 	t.Cleanup(func() { _ = d.Close() })
 	f := newFake()
-	m := New(context.Background(), d, f)
+	m := New(context.Background(), d, f, testGrace)
 	if err := m.Load(); err != nil {
 		t.Fatalf("Load = %v", err)
 	}
@@ -250,7 +250,7 @@ func TestACancelledMakeIsCutOff(t *testing.T) {
 		t.Run(c.what, func(t *testing.T) {
 			d, path := openDir(t)
 			f := newFake()
-			m := New(context.Background(), d, f)
+			m := New(context.Background(), d, f, testGrace)
 			id, err := m.Start(request(t))
 			if err != nil {
 				t.Fatal(err)
@@ -281,7 +281,7 @@ func TestACancelledMakeIsCutOff(t *testing.T) {
 func TestARefusedMakeLeavesNothingOnDisk(t *testing.T) {
 	d, path := openDir(t)
 	f := newFake()
-	m := New(context.Background(), d, f)
+	m := New(context.Background(), d, f, testGrace)
 	if _, err := m.Start(request(t)); err != nil {
 		t.Fatal(err)
 	}
@@ -309,7 +309,7 @@ func TestAMakeNiwaEndedBeforeReposIsNotCutOff(t *testing.T) {
 		t.Run(c.what, func(t *testing.T) {
 			d, path := openDir(t)
 			f := newFake()
-			m := New(context.Background(), d, f)
+			m := New(context.Background(), d, f, testGrace)
 			id, err := m.Start(request(t))
 			if err != nil {
 				t.Fatal(err)

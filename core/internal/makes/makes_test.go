@@ -28,11 +28,15 @@ type fakeNiwa struct {
 	retries []string
 }
 
+// testGrace is the grace these tests give a run: api.RunGrace, the one
+// bunki-core passes, which makes can't import.
+const testGrace = 2 * time.Second
+
 func newFake() *fakeNiwa {
 	return &fakeNiwa{lines: make(chan niwarun.Line, 64), res: make(chan niwarun.StreamResult, 1)}
 }
 
-func (f *fakeNiwa) Make(context.Context, niwarun.WorkspaceName, niwarun.Folder, niwarun.RepoLines) (<-chan niwarun.Line, func() niwarun.StreamResult) {
+func (f *fakeNiwa) Make(context.Context, time.Duration, niwarun.WorkspaceName, niwarun.Folder, niwarun.RepoLines) (<-chan niwarun.Line, func() niwarun.StreamResult) {
 	f.mu.Lock()
 	f.calls++
 	f.mu.Unlock()
@@ -42,7 +46,7 @@ func (f *fakeNiwa) Make(context.Context, niwarun.WorkspaceName, niwarun.Folder, 
 	return f.lines, func() niwarun.StreamResult { return <-f.res }
 }
 
-func (f *fakeNiwa) Retry(_ context.Context, folder niwarun.Folder, instance niwarun.WorkspaceName, repo niwarun.RepoName) (<-chan niwarun.Line, func() niwarun.StreamResult) {
+func (f *fakeNiwa) Retry(_ context.Context, _ time.Duration, folder niwarun.Folder, instance niwarun.WorkspaceName, repo niwarun.RepoName) (<-chan niwarun.Line, func() niwarun.StreamResult) {
 	f.mu.Lock()
 	f.calls++
 	f.retries = append(f.retries, folder.Arg()+" "+instance.Arg()+" "+repo.Arg())
@@ -157,7 +161,7 @@ func TestStartWritesTheRecordBeforeNiwaAndRemovesItWhenFinished(t *testing.T) {
 			t.Errorf("record mode %v %v, want 600", info, err)
 		}
 	}
-	m := New(context.Background(), d, f)
+	m := New(context.Background(), d, f, testGrace)
 	id, err := m.Start(request(t))
 	if err != nil || len(id) != 16 {
 		t.Fatalf("Start = %q %v", id, err)
@@ -226,7 +230,7 @@ func TestEndings(t *testing.T) {
 		t.Run(c.what, func(t *testing.T) {
 			d, path := openDir(t)
 			f := newFake()
-			m := New(context.Background(), d, f)
+			m := New(context.Background(), d, f, testGrace)
 			id, err := m.Start(request(t))
 			if err != nil {
 				t.Fatal(err)
@@ -277,7 +281,7 @@ func TestStartWithNoRecordRunsNoNiwa(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := newFake()
-	m := New(context.Background(), d, f)
+	m := New(context.Background(), d, f, testGrace)
 	if _, err := m.Start(request(t)); !errors.Is(err, ErrRecord) {
 		t.Fatalf("Start = %v, want ErrRecord", err)
 	}

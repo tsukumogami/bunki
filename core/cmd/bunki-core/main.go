@@ -38,30 +38,43 @@ import (
 // DefaultPort is the port bunki-core listens on unless told otherwise.
 const DefaultPort = 7471
 
-// ShutdownLimit is how long bunki-core takes to end once told to: the
-// server's shutdown, and a running make's niwa ended and its record written
-// back as cut off. The desktop app kills bunki-core a little after it, so
-// ending niwa (niwarun.KillGrace and niwarun.KillWait) fits inside it.
+// ShutdownLimit is the longest bunki-core takes to stop once told to. The
+// HTTP server drains and, alongside it, StopRuns gives a task start or a send
+// in flight api.RunGrace to finish, then niwarun.KillWait for niwarun to kill
+// what's left and half a second for the answer to be recorded. A make or
+// retry in flight is told to end at the same moment: niwa gets SIGTERM, then
+// SIGKILL api.RunGrace later, then niwarun.KillWait for its process group to
+// end, and the make's record is written back as cut off before the data
+// directory is closed. It's a budget: the context below bounds only the
+// server's drain, and the end-to-end test and TestQuitEndsTheMake check the
+// whole stop against it. The desktop app waits longer than this for
+// bunki-core to exit before killing it (STOP_TIMEOUT_MS in
+// desktop/src/main/core.ts, copied as stopTimeout in e2e_test.go), and all
+// of it fits inside the 5 seconds a quit has to end every bunki process;
+// change them together.
 const ShutdownLimit = 3 * time.Second
 
 func main() {
-	os.Exit(serve(os.Args[1:], os.Stdout, os.Stderr))
+	os.Exit(serve(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
 
 // serve runs bunki-core until an interrupt or the termination signal the
 // desktop app sends, and returns the exit code.
-func serve(args []string, stdout, stderr io.Writer) int {
+func serve(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), niwarun.EndSignals...)
 	defer stop()
-	return run(ctx, args, stdout, stderr)
+	return run(ctx, args, stdin, stdout, stderr)
 }
 
 // run starts the server and blocks until ctx is done or the server fails.
-// It returns the process exit code.
-func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+// With --exit-with-stdin it also stops, as on an interrupt, when stdin
+// reaches end of file. It returns the process exit code.
+func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("bunki-core", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	port := flags.Int("port", DefaultPort, "loopback port to listen on (0 picks a free one)")
+	exitWithStdin := flags.Bool("exit-with-stdin", false, "stop when standard input closes, as on an interrupt; "+
+		"the desktop app holds a pipe open so bunki-core never outlives it")
 	dataDir := flags.String("data-dir", "", "the `dir` bunki keeps its own files in, created owner-only if missing (required)")
 	var roots []string
 	flags.Func("workspace-root", "show only the tasks of the niwa workspace at `dir`; repeat for more than one. "+
@@ -86,6 +99,19 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if *port < 0 || *port > 65535 {
 		fmt.Fprintf(stderr, "bunki-core: port %d is out of range\n", *port)
 		return 2
+	}
+
+	// The watch starts before the version probe and the held messages are
+	// read, so a closed stdin cancels those too.
+	ctx, cancelRun := context.WithCancel(ctx)
+	defer cancelRun()
+	if *exitWithStdin {
+		go func() {
+			// Whatever arrives is discarded; end of file, or a read error,
+			// means whoever held the other end is gone.
+			_, _ = io.Copy(io.Discard, stdin)
+			cancelRun()
+		}()
 	}
 
 	env, err := appenv.Resolve(appenv.Options{DataDir: *dataDir, PATH: os.Getenv("PATH")})
@@ -133,12 +159,17 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	server, deliverer := newServer(g, roots, niwa, version, store)
-	// A make runs under ctx, so bunki ending ends niwa's make; Wait lets
-	// the run write its record, as cut off, before the data directory is
-	// closed. Ending niwa takes at most niwarun.KillGrace and
-	// niwarun.KillWait, inside ShutdownLimit.
-	maker := makes.New(ctx, data, niwa)
-	defer maker.Wait()
+	// A make runs under ctx, so bunki ending ends niwa's make, which gets
+	// SIGTERM and then SIGKILL api.RunGrace later; Wait lets the run write
+	// its record, as cut off, before the data directory is closed. The wait
+	// ends ctx first, so a return on a server failure doesn't wait out a
+	// make. Ending niwa takes at most api.RunGrace and niwarun.KillWait,
+	// inside ShutdownLimit.
+	maker := makes.New(ctx, data, niwa, api.RunGrace)
+	defer func() {
+		cancelRun()
+		maker.Wait()
+	}()
 	// The kept records of makes that didn't finish are read before the
 	// page is offered, and one still running when bunki ended is written
 	// back as cut off; one bunki can't read is left as it is.
@@ -146,7 +177,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "bunki-core: can't read or recover the make records in %s: %v\n", env.DataDir, err)
 	}
 	server.SetMakes(maker)
-	srv := server.HTTPServer()
+	// Requests and task-list reads run under the run context, so a listing
+	// niwa run in flight is cancelled, with its process group, the moment
+	// the core is told to stop.
+	srv := server.HTTPServer(ctx)
 
 	// The delivery loop runs whether or not a page is open, and stops
 	// before the data directory is closed.
@@ -169,15 +203,27 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	select {
 	case err := <-served:
 		fmt.Fprintf(stderr, "bunki-core: %v\n", err)
+		server.StopRuns(api.RunGrace)
 		return 1
 	case <-ctx.Done():
 	}
 
-	// niwa's make was told to end when ctx ended, so it ends while the
-	// server shuts down.
+	// The server drains while StopRuns gives a task start or a send in
+	// flight up to api.RunGrace to finish, then kills what's left, so no
+	// niwa run outlives bunki-core. niwa's make was told to end when ctx
+	// ended, so it ends meanwhile. The drain is bounded by ShutdownLimit;
+	// StopRuns and the make by RunGrace and niwarun.KillWait, which fit
+	// inside it.
+	runsStopped := make(chan struct{})
+	go func() {
+		defer close(runsStopped)
+		server.StopRuns(api.RunGrace)
+	}()
 	shutdown, cancel := context.WithTimeout(context.Background(), ShutdownLimit)
 	defer cancel()
-	if err := srv.Shutdown(shutdown); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	err = srv.Shutdown(shutdown)
+	<-runsStopped
+	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		fmt.Fprintf(stderr, "bunki-core: shutting down: %v\n", err)
 		return 1
 	}

@@ -47,7 +47,7 @@ func startIn(t *testing.T, l fixture.Layout, path, data string) (s started, stop
 	var stdout, stderr syncBuffer
 	done := make(chan int, 1)
 	args := []string{"--port", "0", "--data-dir", data}
-	go func() { done <- run(ctx, args, &stdout, &stderr) }()
+	go func() { done <- run(ctx, args, nil, &stdout, &stderr) }()
 	var once sync.Once
 	stop = func() {
 		once.Do(func() {

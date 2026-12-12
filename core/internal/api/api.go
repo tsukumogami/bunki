@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json"
 	"io/fs"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -69,6 +70,15 @@ type Server struct {
 	conversations ConversationSource
 	page          fs.FS
 	convSlots     chan struct{}
+
+	// life is the context the server runs under, set by HTTPServer. When it
+	// ends, every request and every task-list read in flight is cancelled,
+	// but for the niwa runs that start a task or send a message, which runs
+	// tracks and StopRuns ends. nil means the server never stops the reads.
+	life context.Context
+
+	// runs tracks the niwa runs that start a task or send a message.
+	runs runs
 
 	// marker marks the listed tasks; without one, every task is Unknown.
 	marker Marker
@@ -137,10 +147,17 @@ func (s *Server) SetMarks(m Marker) {
 	s.marker = m
 }
 
-// HTTPServer wraps the handler with the timeouts the core runs with.
-func (s *Server) HTTPServer() *http.Server {
+// HTTPServer wraps the handler with the timeouts the core runs with. Every
+// request, and every task-list read with the niwa run it holds, is cancelled
+// when ctx ends, so a server told to stop leaves no listing niwa running. A
+// start's dispatch and a send's retask run apart from the request's
+// cancellation, so a page that goes away doesn't cut them short; StopRuns
+// gives them a grace period when the server stops and then ends them.
+func (s *Server) HTTPServer(ctx context.Context) *http.Server {
+	s.life = ctx
 	return &http.Server{
 		Handler:           s.Handler(),
+		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		// A start waits for niwa's dispatch and a send for its retask, each
@@ -286,14 +303,33 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		s.hold(w, task, body.Text, nil)
 		return
 	}
-	// Once niwa has the message, it finishes whether or not the page waits.
-	ctx := context.WithoutCancel(r.Context())
+	// Once niwa has the message, it finishes whether or not the page waits,
+	// unless bunki-core stops first (see StopRuns).
+	ctx, done, ok := s.runs.begin()
+	if !ok {
+		// bunki-core is stopping, so niwa isn't asked. The message waits
+		// for the next start instead, when there's somewhere to keep it.
+		if s.held != nil {
+			s.hold(w, task, body.Text, nil)
+			return
+		}
+		writeJSON(w, ActResult{Result: resultUnreadable, Sentence: UnreadableSentence, Declined: []niwarun.Declined{}})
+		return
+	}
 	var answer niwarun.Answer
 	if body.Mode == modeInterrupt {
 		answer = s.messenger.RetaskInterrupt(ctx, task.Session.WorkspaceRoot, target, prompt)
 	} else {
 		answer = s.messenger.Retask(ctx, task.Session.WorkspaceRoot, target, prompt)
 	}
+	if answer.Outcome == niwarun.Unreadable && ctx.Err() != nil {
+		// bunki-core cut the run short as it stopped, and niwa may or may
+		// not have the message. The page may be gone too, so the text is
+		// handed back as a held message the page shows after the next
+		// start, as a held delivery cut short is.
+		s.handBack(task, body.Text)
+	}
+	done()
 	if answer.Outcome == niwarun.Refused {
 		s.NoteRefusal(task.Entry.ID, answer.Reason)
 	}
@@ -448,9 +484,10 @@ func (s *Server) listTasks(ctx context.Context) ([]tasks.Task, pagedata.TaskList
 }
 
 // sharedRead returns the task-list read in flight, starting one when there's
-// none. The read runs apart from the request that starts it, under ctx
-// without its cancellation, so a starter whose client goes away doesn't end
-// the read others wait on; niwarun bounds each niwa run. Once the read is
+// none. The read runs apart from the request that starts it, under the
+// server's own context (or ctx without its cancellation when there's none),
+// so a starter whose client goes away doesn't end the read others wait on;
+// niwarun bounds each niwa run, and the server stopping cancels it. Once the read is
 // done it's cleared before done is closed, so a request arriving after that
 // starts a new read rather than getting an old result.
 func (s *Server) sharedRead(ctx context.Context) *taskRead {
@@ -466,6 +503,9 @@ func (s *Server) sharedRead(ctx context.Context) *taskRead {
 	s.reading = read
 	s.mu.Unlock()
 	ctx = context.WithoutCancel(ctx)
+	if s.life != nil {
+		ctx = s.life
+	}
 	go func() {
 		defer func() {
 			// net/http recovers a panic in a handler, but not in this

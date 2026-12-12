@@ -48,15 +48,15 @@ func (s *Server) Tasks(ctx context.Context) ([]tasks.Task, bool) {
 }
 
 // hold holds text for t. busy is niwa's answer when a send met a busy task:
-// if the message can't be held, that answer goes back as it is.
+// if the message can't be held, that answer goes back as it is. Once
+// bunki-core is stopping, a returned message isn't replaced but joined, since
+// it may be a send just cut short that no page has shown.
 func (s *Server) hold(w http.ResponseWriter, t tasks.Task, text string, busy *niwarun.Answer) {
-	_, err := s.held.Hold(held.Task{
-		ID:        t.Entry.ID,
-		SessionID: t.Session.SessionID,
-		Target:    t.Session.SessionID,
-		Workspace: t.Session.WorkspaceRoot,
-		Name:      t.Entry.Name,
-	}, text)
+	keep := s.held.Hold
+	if s.runs.isStopping() {
+		keep = s.held.HoldStopping
+	}
+	_, err := keep(heldTask(t), text)
 	switch {
 	case err == nil:
 		writeJSON(w, ActResult{Result: resultHeld, Declined: []niwarun.Declined{}})
@@ -69,6 +69,28 @@ func (s *Server) hold(w http.ResponseWriter, t tasks.Task, text string, busy *ni
 	default:
 		writeJSON(w, ActResult{Result: resultRefused, Reason: reasonHeldNotKept, Sentence: HeldNotKeptSentence, Declined: []niwarun.Declined{}})
 	}
+}
+
+// heldTask is what the held store keeps of listed task t.
+func heldTask(t tasks.Task) held.Task {
+	return held.Task{
+		ID:        t.Entry.ID,
+		SessionID: t.Session.SessionID,
+		Target:    t.Session.SessionID,
+		Workspace: t.Session.WorkspaceRoot,
+		Name:      t.Entry.Name,
+	}
+}
+
+// handBack keeps text, a message to t whose retask bunki-core cut short as
+// it stopped, as a held message handed back as unreadable, so the page
+// shows it after the next start and never sends it again on its own.
+// Without a held store there's nowhere to keep it.
+func (s *Server) handBack(t tasks.Task, text string) {
+	if s.held == nil {
+		return
+	}
+	_, _ = s.held.HandBack(heldTask(t), text)
 }
 
 // withdraw removes a task's held message: a waiting one is withdrawn and a
