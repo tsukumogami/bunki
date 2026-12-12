@@ -320,7 +320,8 @@ Two new jobs in `ci.yml` run after the `ui` job. `desktop` runs on
 `ubuntu-24.04`: it builds the deb, checks it with `scripts/check-deb.sh`,
 installs it with `apt` and runs the installed-app test against it under
 `xvfb-run` with openbox. `desktop-macos` runs on `macos-latest`: it builds
-both DMGs and checks each with `scripts/check-dmg.sh`. Each job builds
+both macOS packages (first DMGs, now zips; see Phase 4) and checks each with
+its check script. Each job builds
 bunki-core with `go build -tags embedui` for each architecture it packages,
 the same flags the `core` job uses, installs the desktop dependencies with
 `npm ci --ignore-scripts`, runs the unit tests and electron-builder, checks
@@ -436,7 +437,7 @@ launcher
 - **`docs/install/macos.md`** and **`docs/install/ubuntu.md`**: the install
   steps, linked from the README.
 - **CI `desktop` and `desktop-macos` jobs** in `.github/workflows/ci.yml`,
-  with `desktop/scripts/check-deb.sh` and `desktop/scripts/check-dmg.sh`
+  with `desktop/scripts/check-deb.sh` and `desktop/scripts/check-zip.sh` (and the tarball with `check-tar.sh`)
   checking the packages they build.
 
 ### Key Interfaces
@@ -643,12 +644,19 @@ Deliverables:
 ### Phase 4: packages and the CI jobs
 
 Add `electron-builder.yml`: app id, product name `bunki`, the runtime fuses
-from the security section, mac target `dmg` for
-`arm64` and `x64` with identity `-`, `minimumSystemVersion` 15.0, linux target
-`deb` for `x64` with category Development, `extraResources` taking
-`build/core/<os>-<arch>/bunki-core` to `bunki-core`, and artifact names
-`bunki-<sha>-macos-arm64.dmg`, `bunki-<sha>-macos-x64.dmg` and
-`bunki_<sha>_ubuntu-24.04_amd64.deb`. Both CI jobs install with
+from the security section, mac target `zip` for
+`arm64` and `x64` with identity `-`, `minimumSystemVersion` 15.0, linux
+targets `deb` and `tar.gz` for `x64` with category Development,
+`extraResources` taking `build/core/<os>-<arch>/bunki-core` to `bunki-core`
+and the toolkit minimums to `toolkit-minimums`, and artifact names
+`bunki-<version>-macos-arm64.zip`, `bunki-<version>-macos-x64.zip`,
+`bunki-<version>-linux-x64.tar.gz` and `bunki_<version>_amd64.deb`, where
+`<version>` (`BUNKI_VERSION`) is the short commit in CI and the tag without
+its `v` in a release. The tarball also carries a 512-pixel icon, drawn by
+`scripts/make-icon.mjs`, and a launcher entry template at its top. The
+packages started as DMGs and a deb named for Ubuntu 24.04; the zip and the
+tarball replaced the DMGs so one file per platform serves `install.sh`, the
+Homebrew cask and a person unpacking it by hand. Both CI jobs install with
 `npm ci --ignore-scripts` from the lockfile and check that every version in
 `desktop/package.json` is exact.
 
@@ -673,13 +681,17 @@ since the fuses turn off Node's inspector. Running the installed app covers
 the packaged AppArmor profile and helper; a person still confirms it on a
 desktop install, where the namespace restriction is certain to be on.
 
-The `desktop-macos` job, on `macos-latest`, checks each DMG with
-`scripts/check-dmg.sh`: `codesign --verify --deep --strict` and an ad-hoc
+The same job checks the tarball with `scripts/check-tar.sh` (the same
+contents and fuses as the deb, plus the icon's size and the launcher entry
+template) and that it fails a tarball whose bunki can run as Node.
+
+The `desktop-macos` job, on `macos-latest`, checks each zip with
+`scripts/check-zip.sh`: `codesign --verify --deep --strict` and an ad-hoc
 signature, `lipo -archs` on the app, its Electron framework and bunki-core
-matching the image's architecture, bunki-core's build settings and commit,
+matching the zip's architecture, bunki-core's build settings and commit,
 the bundle id and minimum macOS version in `Info.plist`, the bundled pages and
-the fuses. It also checks that the script fails an image holding the other
-architecture's bunki-core and a bunki that can run as Node. The DMGs are not
+the fuses. It also checks that the script fails a zip holding the other
+architecture's bunki-core and a bunki that can run as Node. The apps are not
 launched in CI.
 
 Each file uploads on its own with 14-day retention, and its SHA-256 goes to
@@ -690,8 +702,9 @@ Deliverables:
 
 - `desktop/electron-builder.yml`, `.github/workflows/ci.yml` (`desktop` and
   `desktop-macos` jobs), `desktop/scripts/check-deb.sh`,
-  `desktop/scripts/check-dmg.sh`, `desktop/scripts/check-fuses.mjs`,
-  `desktop/test/installed.test.mjs`
+  `desktop/scripts/check-tar.sh`, `desktop/scripts/check-zip.sh`,
+  `desktop/scripts/check-fuses.mjs`, `desktop/scripts/make-icon.mjs`,
+  `desktop/linux/bunki.desktop.in`, `desktop/test/installed.test.mjs`
 
 ### Phase 5: install documents
 
@@ -704,6 +717,49 @@ folders the app writes, and uninstall. Link both from the README.
 Deliverables:
 
 - `docs/install/macos.md`, `docs/install/ubuntu.md`, `README.md`
+
+### Phase 6: releases and the install routes
+
+A version tag publishes the packages from one release, which four install
+routes read: `install.sh`, a Homebrew cask, an apt repository and tsuku.
+
+`release.yml` builds and checks the deb, the tarball and both zips from the
+tagged commit in jobs with a read-only token, as CI does, with the tag's
+version set into the packages. The one job with write permissions has
+goreleaser build the bunki-core archives without publishing (its own
+checksums file is turned off), gathers them with the packages and
+`install.sh`, writes one `checksums.txt` over every file with
+`packaging/checksums.sh`, attests each file's build provenance, and creates
+the release as a draft before publishing it, so no one sees half a release.
+The `snapshot` CI job runs the same checksum step over its archives.
+
+`install.sh`, at the repository root and attached to every release, installs
+per user without sudo and never edits shell startup files. It picks the zip
+or the tarball for the machine, checks it against `checksums.txt` (failing
+when there's no SHA-256 tool), copies `bunki.app` into `~/Applications` with
+`ditto` on macOS, and on Linux unpacks into a version folder under
+`${XDG_DATA_HOME:-~/.local/share}/bunki` with a `current` link, a launcher
+entry pointing at it and the icon. It looks for niwa the way `toolkit.ts`
+does, reading the minimum from the package's `toolkit-minimums` so it isn't
+written down twice, and reports a missing or old niwa without failing.
+`--uninstall` and `--purge` remove what it installed and the app's data.
+`packaging/test-install.sh` runs it in a scratch home against the packages
+each CI run builds, including a tampered package that must be refused.
+
+`packaging/homebrew/bunki.rb` is a cask template that
+`packaging/homebrew/update-cask.sh` fills from a release's `checksums.txt`;
+nothing publishes it. `packaging/apt/build-repo.sh` adds the deb to an apt
+repository signed with gpg, and a `release.yml` job uploads it to an
+S3-compatible bucket, since the deb is too large for GitHub Pages. That job
+stays off until the owner sets `APT_PUBLISH` and the key and bucket settings
+`packaging/apt/README.md` lists. CI tests it with a signing key made for the
+run.
+
+Deliverables:
+
+- `.github/workflows/release.yml`, `.goreleaser.yaml`, `install.sh`,
+  `packaging/checksums.sh`, `packaging/test-install.sh`,
+  `packaging/homebrew/`, `packaging/apt/`
 
 ## Security Considerations
 
@@ -841,7 +897,7 @@ the install documents.
   up to 5 seconds when they're slow and can pick up whatever they print or do.
 - Unsigned packages ask the person to approve the app by hand, and macOS's
   approval flow can change between releases.
-- The DMGs are only checked, never launched, in CI.
+- The macOS zips are only checked, never launched, in CI.
 - Downloads need a signed-in GitHub account and expire after 14 days.
 
 ### Mitigations

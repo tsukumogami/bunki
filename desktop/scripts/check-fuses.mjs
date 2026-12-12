@@ -2,8 +2,8 @@
 // electron-builder.yml sets: RunAsNode, EnableNodeOptionsEnvironmentVariable
 // and EnableNodeCliInspectArguments off, OnlyLoadAppFromAsar and
 // EnableEmbeddedAsarIntegrityValidation on. It prints each one's state and
-// exits 1, naming every fuse that's wrong, when any is. check-deb.sh and
-// check-dmg.sh run it.
+// exits 1, naming every fuse that's wrong, when any is. check-deb.sh,
+// check-tar.sh and check-zip.sh run it.
 //
 // Usage: node scripts/check-fuses.mjs <the bunki binary, or bunki.app on macOS>
 import fuses from "@electron/fuses";

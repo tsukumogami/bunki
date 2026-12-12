@@ -1,7 +1,7 @@
 # Install bunki on macOS
 
-These steps install a bunki disk image built by CI on macOS 15 (Sequoia) or
-later. The image isn't notarized: it's ad-hoc signed, with no Apple developer
+These steps install a bunki zip built by CI on macOS 15 (Sequoia) or later.
+The app in it isn't notarized: it's ad-hoc signed, with no Apple developer
 certificate, so macOS asks you to confirm it once before it opens. Every prompt
 you'll see is listed below, in the order it appears.
 
@@ -22,41 +22,45 @@ you'll see is listed below, in the order it appears.
   | Claude Code (`claude`) | 2.1.183 |
 
   If one is missing or older, bunki opens a page naming it and what it needs.
+- **Safari keeps the zip.** Safari unpacks a downloaded zip and deletes it
+  unless Safari > Settings > General > "Open 'safe' files after downloading"
+  is off. Turn it off before you download, so step 2 has a file to check.
+  Other browsers keep the zip as it is.
 
-## 1. Download the image
+## 1. Download the zip
 
 1. Sign in to GitHub and open the repository's
    [CI runs](https://github.com/tsukumogami/bunki/actions/workflows/ci.yml).
    Pick a green run, either a push to `main` or a pull request.
-2. On the run's summary page, under **Artifacts**, download the image for your
+2. On the run's summary page, under **Artifacts**, download the zip for your
    Mac. Apple menu > About This Mac shows which one you have:
 
-   | Mac | Image |
-   |-----|-------|
-   | Apple Silicon (chip: Apple M1 or later) | `bunki-<commit>-macos-arm64.dmg` |
-   | Intel (processor: Intel) | `bunki-<commit>-macos-x64.dmg` |
+   | Mac | Zip |
+   |-----|-----|
+   | Apple Silicon (chip: Apple M1 or later) | `bunki-<commit>-macos-arm64.zip` |
+   | Intel (processor: Intel) | `bunki-<commit>-macos-x64.zip` |
 
    `<commit>` is the first seven characters of the commit the run built.
 
 ## 2. Check the download
 
-The same summary page has a **macOS disk images** section listing each image's
+The same summary page has a **macOS zips** section listing each zip's
 SHA-256. In Terminal, print your copy's:
 
 ```bash
-shasum -a 256 ~/Downloads/bunki-<commit>-macos-arm64.dmg
+shasum -a 256 ~/Downloads/bunki-<commit>-macos-arm64.zip
 ```
 
-(Use the `x64` name for an Intel image.) The long hex string it prints must be
+(Use the `x64` name for an Intel zip.) The long hex string it prints must be
 exactly the one on the summary page for that file name. If it isn't, delete
 the file and download it again; don't open it.
 
 ## 3. Install
 
-1. Double-click the `.dmg` in Downloads. A window opens with `bunki` in it.
+1. Double-click the zip in Downloads. Archive Utility puts `bunki` (the app,
+   `bunki.app`) beside it.
 2. Drag `bunki` into your Applications folder.
-3. Eject the image (the eject button next to `bunki` in Finder's sidebar). You
-   can delete the `.dmg` afterwards.
+3. You can delete the zip afterwards.
 
 ## 4. Open bunki the first time
 

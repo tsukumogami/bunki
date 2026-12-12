@@ -212,7 +212,21 @@ It needs a display with a window manager (`xvfb-run` with openbox in CI),
 `xdotool` and `xwininfo`, through which the second-launch case minimizes the
 window and reads it back, and port 7471 free. Without a display,
 `BUNKI_APP_ARGS="--ozone-platform=headless --ozone-override-screen-size=1600,1000"`
-runs every case but that one, with the windows at their real size:
+runs every case but that one, with the windows at their real size.
+
+Every package is named by `BUNKI_VERSION`: the short commit on a pull request
+or a push to `main`, the tag without its `v` in a release (which also passes
+`-c.extraMetadata.version="$BUNKI_VERSION"` so the deb and the app carry it;
+elsewhere they say 0.0.0). `npm run build` writes the 512-pixel icon
+(`scripts/make-icon.mjs`, drawn in code) and `toolkit-minimums`, the
+`toolkit.ts` minimums one tool per line, which every package carries in its
+resources for `install.sh`. `package:linux` makes both the deb and
+`bunki-<version>-linux-x64.tar.gz`, the app folder with `bunki.png` and the
+launcher entry template `bunki.desktop.in` (from `linux/`) at its top.
+`scripts/check-tar.sh` checks the tarball as `check-deb.sh` checks the deb,
+fuses included, and CI checks that both fail a package whose bunki can run as
+Node. The packaging scripts at the repository root then run against these
+packages (`apt-ftparchive` from apt-utils, `gpg` and `shellcheck` needed):
 
 ```bash
 npm run check-versions
@@ -222,23 +236,30 @@ npm run typecheck
 npm test
 npm run build
 (cd .. && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags embedui -o desktop/build/core/linux-x64/bunki-core ./core/cmd/bunki-core)
-BUNKI_SHA="$(git rev-parse --short=7 HEAD)" npm run package:linux
-scripts/check-deb.sh "release/bunki_$(git rev-parse --short=7 HEAD)_ubuntu-24.04_amd64.deb" "$(git rev-parse HEAD)"
-sudo apt install "./release/bunki_$(git rev-parse --short=7 HEAD)_ubuntu-24.04_amd64.deb"
+BUNKI_VERSION="$(git rev-parse --short=7 HEAD)" npm run package:linux
+scripts/check-deb.sh "release/bunki_$(git rev-parse --short=7 HEAD)_amd64.deb" "$(git rev-parse HEAD)"
+scripts/check-tar.sh "release/bunki-$(git rev-parse --short=7 HEAD)-linux-x64.tar.gz" "$(git rev-parse HEAD)"
+(cd .. && shellcheck install.sh packaging/*.sh packaging/homebrew/*.sh packaging/apt/*.sh desktop/scripts/*.sh)
+(cd .. && packaging/apt/test-repo.sh "desktop/release/bunki_$(git rev-parse --short=7 HEAD)_amd64.deb")
+(cd .. && packaging/homebrew/test-update-cask.sh)
+(cd .. && packaging/test-install.sh desktop/release "$(git rev-parse --short=7 HEAD)")
+sudo apt install "./release/bunki_$(git rev-parse --short=7 HEAD)_amd64.deb"
 xvfb-run -a -s "-screen 0 1600x1000x24" sh -c 'openbox & npm run test:installed'
 ```
 
-The macOS disk images, from `desktop/` on a Mac (Node and Go as above), one
-for Apple Silicon and one for Intel. The electron package's script fetches
-only one architecture into `node_modules/electron/dist`, so it runs once per
-architecture and each runtime moves to `build/electron/darwin-<arch>`, which
-the `package:mac:*` scripts name. The images are ad-hoc signed; electron-builder
-skips signing on a pull request unless `CSC_FOR_PULL_REQUEST` is `true`, which
-CI sets. `scripts/check-dmg.sh` attaches an image read-only and checks the
-signature, each binary's architecture, bunki-core's build settings and commit,
-the minimum macOS version, the bundled pages and the fuses; CI also checks that
-it fails an Apple Silicon image holding the Intel bunki-core and a bunki that
-can run as Node:
+The macOS zips, from `desktop/` on a Mac (Node and Go as above), one for
+Apple Silicon and one for Intel, each holding `bunki.app` alone. The electron
+package's script fetches only one architecture into
+`node_modules/electron/dist`, so it runs once per architecture and each
+runtime moves to `build/electron/darwin-<arch>`, which the `package:mac:*`
+scripts name. The apps are ad-hoc signed; electron-builder skips signing on a
+pull request unless `CSC_FOR_PULL_REQUEST` is `true`, which CI sets.
+`scripts/check-zip.sh` unpacks a zip with `ditto` and checks the signature,
+each binary's architecture, bunki-core's build settings and commit, the
+minimum macOS version, the bundled pages, `toolkit-minimums` and the fuses;
+CI also checks that it fails an Apple Silicon zip holding the Intel
+bunki-core and a bunki that can run as Node, then installs the runner's zip
+with `install.sh` as on Linux, checking the installed app's signature:
 
 ```bash
 npm run check-versions
@@ -254,10 +275,11 @@ npm test
 npm run build
 (cd .. && CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -tags embedui -o desktop/build/core/darwin-arm64/bunki-core ./core/cmd/bunki-core)
 (cd .. && CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -tags embedui -o desktop/build/core/darwin-x64/bunki-core ./core/cmd/bunki-core)
-BUNKI_SHA="$(git rev-parse --short=7 HEAD)" CSC_FOR_PULL_REQUEST=true npm run package:mac:arm64
-BUNKI_SHA="$(git rev-parse --short=7 HEAD)" CSC_FOR_PULL_REQUEST=true npm run package:mac:x64
-scripts/check-dmg.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-arm64.dmg" arm64 "$(git rev-parse HEAD)"
-scripts/check-dmg.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-x64.dmg" x64 "$(git rev-parse HEAD)"
+BUNKI_VERSION="$(git rev-parse --short=7 HEAD)" CSC_FOR_PULL_REQUEST=true npm run package:mac:arm64
+BUNKI_VERSION="$(git rev-parse --short=7 HEAD)" CSC_FOR_PULL_REQUEST=true npm run package:mac:x64
+scripts/check-zip.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-arm64.zip" arm64 "$(git rev-parse HEAD)"
+scripts/check-zip.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-x64.zip" x64 "$(git rev-parse HEAD)"
+(cd .. && packaging/test-install.sh desktop/release "$(git rev-parse --short=7 HEAD)")
 ```
 
 Afterwards `node_modules/electron/dist` is gone; `node node_modules/electron/install.js`
@@ -265,27 +287,56 @@ puts the host's runtime back.
 
 The release configuration, from the repository root with goreleaser v2 (Node 22
 and Go as above). The snapshot build runs the page's install and build itself,
-then builds the four embedded binaries into `dist/`; the checks after it use
-`sha256sum`, as on Linux:
+then builds the four embedded binaries into `dist/`. goreleaser writes no
+checksums file: `packaging/checksums.sh` writes one `checksums.txt` over a
+folder of assets, as the release does over all of them. The checks after it
+use `sha256sum`, as on Linux, and need `RUNNER_TEMP` set as for the core:
 
 ```bash
 goreleaser check
 goreleaser release --snapshot --clean
 test "$(find dist -maxdepth 1 -name 'bunki-core_*.tar.gz' | wc -l)" -eq 4 || { echo "expected 4 archives in dist"; exit 1; }
-test "$(wc -l < dist/checksums.txt)" -eq 4 || { echo "expected 4 lines in dist/checksums.txt"; exit 1; }
-(cd dist && sha256sum --check --strict checksums.txt)
+test ! -e dist/checksums.txt || { echo "goreleaser wrote dist/checksums.txt; its checksum should be disabled"; exit 1; }
+mkdir "$RUNNER_TEMP/assets"
+cp dist/bunki-core_*.tar.gz install.sh "$RUNNER_TEMP/assets/"
+packaging/checksums.sh "$RUNNER_TEMP/assets"
+test "$(wc -l < "$RUNNER_TEMP/assets/checksums.txt")" -eq 5 || { echo "expected 5 lines in checksums.txt"; exit 1; }
+(cd "$RUNNER_TEMP/assets" && sha256sum --check --strict checksums.txt)
 test "$(find dist -mindepth 2 -type f -name bunki-core -exec go version -m {} \; | grep -c -e '-tags=embedui$')" -eq 4 || { echo "expected 4 binaries built with -tags=embedui"; exit 1; }
 test "$(find dist -mindepth 2 -type f -name bunki-core -exec go version -m {} \; | grep -c -e 'CGO_ENABLED=0$')" -eq 4 || { echo "expected 4 binaries built with CGO_ENABLED=0"; exit 1; }
 ```
 
 ### Releases
 
-Pushing a version tag (`v*`) runs `.github/workflows/release.yml`: goreleaser
-builds bunki-core from the tagged commit with `.goreleaser.yaml` (Linux and
-macOS, amd64 and arm64, always with `-tags embedui`), publishes the archives and
-`checksums.txt` to the tag's GitHub release, and the workflow attests the
-archives' build provenance. Only that job gets write permissions. The binaries
-aren't code-signed yet.
+Pushing a version tag (`v<major>.<minor>.<patch>`, optionally `-suffix`) runs
+`.github/workflows/release.yml`. Its `linux` and `macos` jobs build, check and
+install-test the deb, the Linux tarball and the two macOS zips from the
+tagged commit, as above, with a read-only token. The `release` job, the only
+one with write permissions, has goreleaser build bunki-core with
+`.goreleaser.yaml` (Linux and macOS, amd64 and arm64, always with
+`-tags embedui`) without publishing, puts those four archives, the packages
+and `install.sh` in one folder, writes one `checksums.txt` over them with
+`packaging/checksums.sh`, attests every file's build provenance, and
+publishes the release from a draft. Nothing is code-signed beyond the macOS
+apps' ad-hoc signature.
+
+The release feeds four install routes. `install.sh`, fetched from
+`releases/latest/download/install.sh`, installs per user without sudo:
+`~/Applications/bunki.app` on macOS (copied with `ditto`, signature kept);
+on Linux a version folder under `${XDG_DATA_HOME:-~/.local/share}/bunki`
+with a `current` link, a launcher entry and the icon. It checks the download
+against `checksums.txt` and fails when neither `sha256sum` nor `shasum` is
+there, never edits shell startup files, and reports a missing or too-old niwa
+(read from the package's `toolkit-minimums`, found from the login shell's
+PATH and the folders `toolkit.ts` searches) without failing.
+`--uninstall` removes what it installed and `--purge` the app's data too;
+`BUNKI_VERSION` and `BUNKI_DOWNLOAD_BASE` override the version and the
+download place, which `packaging/test-install.sh` uses. The Homebrew cask
+`packaging/homebrew/bunki.rb` is a template `update-cask.sh` fills from a
+release's `checksums.txt`; nothing publishes it. The `apt` job signs an apt
+repository with `packaging/apt/build-repo.sh` and uploads it to an
+S3-compatible bucket, and stays off until the owner sets it up as
+`packaging/apt/README.md` says.
 
 ## Conventions
 
@@ -311,14 +362,14 @@ aren't code-signed yet.
   only, since what they check doesn't differ by OS; strace runs on Linux only,
   since macOS runners have no equivalent. The workflow says why at each step.
 - `desktop` downloads `ui-dist` and runs the desktop app's commands above on
-  `ubuntu-24.04`, checks that `check-deb.sh` fails a deb whose bunki can run as
-  Node, then uploads the deb as its own download kept 14 days, with
-  its SHA-256 in the job summary. A pull request from a fork runs the checks
-  and the test but uploads nothing.
-- `desktop-macos` downloads `ui-dist` and runs the macOS disk images' commands
-  above on `macos-latest`, then checks that `check-dmg.sh` fails an image
+  `ubuntu-24.04`, checks that `check-deb.sh` and `check-tar.sh` fail a package
+  whose bunki can run as Node, then uploads the deb and the tarball as their
+  own downloads kept 14 days, with their SHA-256 in the job summary. A pull
+  request from a fork runs the checks and the tests but uploads nothing.
+- `desktop-macos` downloads `ui-dist` and runs the macOS zips' commands
+  above on `macos-latest`, then checks that `check-zip.sh` fails a zip
   holding the other architecture's bunki-core and a bunki that can run as
-  Node, and uploads each image as its
+  Node, and uploads each zip as its
   own download kept 14 days, with their SHA-256 in the job summary. A pull
   request from a fork runs the checks but uploads nothing.
 - `snapshot` runs the release configuration's commands above on Linux, with the

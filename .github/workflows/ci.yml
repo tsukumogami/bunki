@@ -29,7 +29,10 @@ jobs:
       - name: Required files are present and not empty
         run: |
           status=0
-          for f in LICENSE README.md CLAUDE.md .gitignore .github/dependabot.yml .goreleaser.yaml .github/workflows/release.yml; do
+          for f in LICENSE README.md CLAUDE.md .gitignore .github/dependabot.yml .goreleaser.yaml .github/workflows/release.yml \
+            install.sh packaging/checksums.sh packaging/test-install.sh \
+            packaging/homebrew/bunki.rb packaging/homebrew/update-cask.sh packaging/homebrew/test-update-cask.sh \
+            packaging/apt/build-repo.sh packaging/apt/test-repo.sh packaging/apt/README.md; do
             if [ ! -s "$f" ]; then
               echo "::error file=$f::$f is missing or empty"
               status=1

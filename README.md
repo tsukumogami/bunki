@@ -84,12 +84,31 @@ bunki-core never outlives the app even when the app is killed, with its data
 directory in a `core` folder inside the app's own folder.
 
 The desktop app isn't released yet either. Each CI run builds it as an
-unsigned Ubuntu 24.04 package and as two ad-hoc signed macOS disk images, one
-for Apple Silicon and one for Intel, needing macOS 15 or later; a pull request
-from a branch in this repository offers them as downloads on its run page.
-To install one, follow [Install bunki on macOS](docs/install/macos.md) or
+unsigned Ubuntu 24.04 deb (`bunki_<commit>_amd64.deb`), a Linux tarball
+(`bunki-<commit>-linux-x64.tar.gz`) and two ad-hoc signed macOS zips
+(`bunki-<commit>-macos-arm64.zip` and `-macos-x64.zip`), needing macOS 15 or
+later; a pull request from a branch in this repository offers them as
+downloads on its run page. To install one, follow
+[Install bunki on macOS](docs/install/macos.md) or
 [Install bunki on Ubuntu 24.04](docs/install/ubuntu.md); each lists the prompts
 you'll see and how to uninstall.
+
+Once a version is released, its release page carries those packages named by
+the version instead of the commit, with one `checksums.txt` covering them and
+bunki-core's archives, and `install.sh`, which installs the app for the current
+user without sudo on macOS (Apple Silicon or Intel) and on x86-64 Linux:
+
+```bash
+curl -fsSL https://github.com/tsukumogami/bunki/releases/latest/download/install.sh | bash
+```
+
+It checks the download against `checksums.txt`, never edits your shell
+startup files, and tells you if niwa is missing or too old. To take it out,
+run it with `--uninstall`, adding `--purge` to remove the app's data too:
+
+```bash
+curl -fsSL https://github.com/tsukumogami/bunki/releases/latest/download/install.sh | bash -s -- --uninstall
+```
 
 To see that fallback without a real niwa, put a fake one that has no session
 listing first on `PATH`; `testdata/niwa/v0.45.0` holds what it prints and
