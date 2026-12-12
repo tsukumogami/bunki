@@ -210,7 +210,7 @@ func TestHeldMessages(t *testing.T) {
 	time.Sleep(6 * time.Second)
 	after := retasks(t, l)[before:]
 	want := []string{"retask", "--json", "--", fixture.SessionID, "please continue\n\nand add tests"}
-	if len(after) != 1 || !slices.Equal(after[0].Args, want) || after[0].Dir != l.Workspace {
+	if len(after) != 1 || !slices.Equal(after[0].Args, want) || !sameDir(t, after[0].Dir, l.Workspace) {
 		t.Fatalf("retasks after the turn ended: %+v, want exactly one of %q from %s", after, want, l.Workspace)
 	}
 	if len(h.Declined) != 0 {

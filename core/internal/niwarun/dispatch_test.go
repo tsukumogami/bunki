@@ -86,7 +86,7 @@ func TestDispatchShapes(t *testing.T) {
 			if !slices.Equal(args, c.want) {
 				t.Fatalf("niwa saw %q, want %q", args, c.want)
 			}
-			if dir := strings.TrimSpace(readBeside(t, bin, "dir")); dir != ws {
+			if dir := strings.TrimSpace(readBeside(t, bin, "dir")); !sameDir(t, dir, ws) {
 				t.Fatalf("niwa ran in %s, want the workspace folder %s", dir, ws)
 			}
 			var env struct {
@@ -210,4 +210,20 @@ func TestProbe(t *testing.T) {
 	if v := (Runner{SearchPath: []string{t.TempDir()}}).Probe(context.Background()); v != VersionMissing {
 		t.Fatalf("no niwa gave %s, want missing", v)
 	}
+}
+
+// sameDir says whether a and b name the same folder once symlinks are
+// resolved: a fake niwa records its working directory resolved, and on
+// macOS t.TempDir() is under /var, a symlink to /private/var.
+func sameDir(t *testing.T, a, b string) bool {
+	t.Helper()
+	ra, err := filepath.EvalSymlinks(a)
+	if err != nil {
+		return false
+	}
+	rb, err := filepath.EvalSymlinks(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ra == rb
 }

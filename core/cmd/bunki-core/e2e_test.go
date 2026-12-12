@@ -308,14 +308,14 @@ func TestEndToEnd(t *testing.T) {
 			if slices.Equal(c.Args, []string{"retask", "--json", "--", fixture.SessionID, fixture.ScriptNow}) ||
 				slices.Equal(c.Args, []string{"retask", "--json", "--", fixture.SessionID, fixture.ScriptHeld}) {
 				retasks++
-				if c.Dir != l.Workspace {
+				if !sameDir(t, c.Dir, l.Workspace) {
 					t.Errorf("retask ran in %s, want %s", c.Dir, l.Workspace)
 				}
 			} else if slices.Equal(c.Args, []string{"retask", "--json", "--interrupt", "--", fixture.SessionID, "kestrel"}) {
 				interrupts++
 			} else if len(c.Args) > 0 && c.Args[0] == "dispatch" {
 				dispatches++
-				if c.Dir != l.Workspace {
+				if !sameDir(t, c.Dir, l.Workspace) {
 					t.Errorf("dispatch ran in %s, want %s", c.Dir, l.Workspace)
 				}
 				if c.Stdin != `{"path":["`+l.NiwaDir+`"]}` {

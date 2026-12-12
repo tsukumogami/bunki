@@ -112,7 +112,7 @@ func TestStartTask(t *testing.T) {
 	if !slices.Equal(calls[0].Args, want) {
 		t.Fatalf("dispatch args %q, want %q", calls[0].Args, want)
 	}
-	if calls[0].Dir != l.Workspace {
+	if !sameDir(t, calls[0].Dir, l.Workspace) {
 		t.Fatalf("dispatch ran in %s, want the workspace folder %s", calls[0].Dir, l.Workspace)
 	}
 	var stdin struct {
@@ -258,4 +258,20 @@ func addStartedSession(t *testing.T, l fixture.Layout) {
 	if err := os.WriteFile(filepath.Join(l.NiwaDir, "sessions.stdout.txt"), append(out, '\n'), 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// sameDir says whether a and b name the same folder once symlinks are
+// resolved: a fake niwa records its working directory resolved, and on
+// macOS t.TempDir() is under /var, a symlink to /private/var.
+func sameDir(t *testing.T, a, b string) bool {
+	t.Helper()
+	ra, err := filepath.EvalSymlinks(a)
+	if err != nil {
+		return false
+	}
+	rb, err := filepath.EvalSymlinks(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ra == rb
 }

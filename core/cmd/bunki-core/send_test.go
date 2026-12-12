@@ -176,7 +176,7 @@ func TestSendMessage(t *testing.T) {
 	if len(calls) != 1 || !slices.Equal(calls[0].Args, want) {
 		t.Fatalf("niwa calls %+v, want exactly %q", calls, want)
 	}
-	if calls[0].Dir != l.Workspace {
+	if !sameDir(t, calls[0].Dir, l.Workspace) {
 		t.Fatalf("retask ran in %s, want the workspace root %s", calls[0].Dir, l.Workspace)
 	}
 	t.Logf("niwa got %q in %s", calls[0].Args, calls[0].Dir)
