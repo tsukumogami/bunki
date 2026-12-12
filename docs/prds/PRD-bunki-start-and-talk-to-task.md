@@ -1,6 +1,6 @@
 ---
 schema: prd/v1
-status: Accepted
+status: In Progress
 problem: |
   bunki's page shows a task's conversation but gives the person no way to act
   on it. Starting a task, finding which task has ended its turn and wants
@@ -24,7 +24,7 @@ absorbed:
 
 ## Status
 
-Accepted
+In Progress
 
 Absorbed [BRIEF-bunki-start-and-talk-to-task](docs/briefs/BRIEF-bunki-start-and-talk-to-task.md); carried in Absorbed Brief.
 
