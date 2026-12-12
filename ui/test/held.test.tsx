@@ -1,0 +1,198 @@
+// Held messages: the send choice while a task works, the held strip with its
+// withdraw control, a returned message coming back to the box, a delivered
+// one shown once, and the list's notices.
+import { strict as assert } from "node:assert";
+import { test } from "node:test";
+import { act } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { sendMessage, withdrawHeld, type Fetch } from "../src/api";
+import { afterSend, HELD_BUSY, HELD_CHOSEN, HeldView, MessageBox, NoticeView, sendMode, withText } from "../src/MessageBox";
+import { HELD_UNREADABLE, TaskList } from "../src/TaskList";
+import type { Held, TaskList as TaskListDoc } from "../src/types";
+import { elements, FakeEvent, installDom, type FakeElement } from "./dom";
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+const dom = installDom();
+const { createRoot } = await import("react-dom/client");
+
+function reply(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+}
+
+const waiting: Held = { state: "waiting", text: "please continue\n\nand add tests", declined: [], created: "2026-12-01T10:00:00Z" };
+
+const list: TaskListDoc = {
+  schema: "bunki.task-list/v1",
+  mode: "listing",
+  problems: [],
+  tasks: [
+    { id: "d1", name: "fix-report", created: null, agent: "claude", workspace_root: "/ws", mark: "working", held: waiting },
+  ],
+  held_elsewhere: [],
+  held_unreadable: false,
+};
+
+test("while the task works the box offers holding, the default, and interrupting", () => {
+  assert.equal(sendMode("working", "hold"), "hold");
+  assert.equal(sendMode("working", "interrupt"), "interrupt");
+  assert.equal(sendMode("your_turn", "hold"), "now");
+  assert.equal(sendMode(undefined, "interrupt"), "now");
+
+  const html = renderToStaticMarkup(<MessageBox taskId="d1" fetchFn={async () => reply(200, {})} mark="working" />);
+  assert.ok(html.includes("Send when the turn ends"), html);
+  assert.ok(html.includes("Interrupt and send"), html);
+  assert.match(html, /checked="" value="hold"/);
+  const idle = renderToStaticMarkup(<MessageBox taskId="d1" fetchFn={async () => reply(200, {})} mark="your_turn" />);
+  assert.ok(!idle.includes("Send when the turn ends"), idle);
+});
+
+test("sendMessage posts the mode and reads a held answer", async () => {
+  let body = "";
+  const r = await sendMessage(
+    async (_input, init) => {
+      body = String(init?.body);
+      return reply(200, { result: "held", declined: [] });
+    },
+    "d1",
+    "heron",
+    "hold",
+  );
+  assert.equal(body, '{"text":"heron","mode":"hold"}');
+  assert.deepEqual(r, { result: "held" });
+});
+
+test("a held answer clears the box; a busy send says the task is still working", () => {
+  assert.deepEqual(afterSend("heron", { result: "held" }, "now"), { text: "", notice: { kind: "held", busy: true } });
+  assert.deepEqual(afterSend("heron", { result: "held" }, "hold"), { text: "", notice: { kind: "held", busy: false } });
+  const busy = renderToStaticMarkup(<NoticeView notice={{ kind: "held", busy: true }} />);
+  assert.ok(busy.includes("still working"), busy);
+  assert.ok(!busy.includes("refused"), busy);
+  assert.ok(HELD_BUSY.includes("holding"));
+  assert.ok(renderToStaticMarkup(<NoticeView notice={{ kind: "held", busy: false }} />).includes("turn ends"));
+  assert.ok(HELD_CHOSEN.length > 0);
+});
+
+test("withdrawHeld sends DELETE to the task's held path and reads the answer", async () => {
+  const asked: string[] = [];
+  const r = await withdrawHeld(async (input, init) => {
+    asked.push(`${init?.method} ${input}`);
+    return reply(200, { text: "heron" });
+  }, "a/b");
+  assert.deepEqual(r, { ok: true, text: "heron" });
+  assert.deepEqual(asked, ["DELETE /api/tasks/a%2Fb/held"]);
+  assert.deepEqual(await withdrawHeld(async () => reply(409, { reason: "sending" }), "d1"), { ok: false, reason: "sending" });
+  assert.deepEqual(await withdrawHeld(async () => reply(404, {}), "d1"), { ok: false, reason: "gone" });
+  assert.deepEqual(await withdrawHeld(async () => reply(403, { reason: "credential-refused" }), "d1"), {
+    ok: false,
+    reason: "credential",
+  });
+});
+
+test("the held strip shows a waiting message with a withdraw control, and a sending one without", () => {
+  const html = renderToStaticMarkup(<HeldView held={waiting} withdrawing={false} onWithdraw={() => {}} />);
+  assert.ok(html.includes("Waiting to be sent when the turn ends"), html);
+  assert.ok(html.includes("please continue"), html);
+  assert.ok(html.includes(">Withdraw</button>"), html);
+  const sending = renderToStaticMarkup(<HeldView held={{ ...waiting, state: "sending" }} withdrawing={false} onWithdraw={() => {}} />);
+  assert.ok(!sending.includes("Withdraw"), sending);
+  assert.equal(renderToStaticMarkup(<HeldView held={{ ...waiting, state: "delivered" }} withdrawing={false} onWithdraw={() => {}} />), "");
+});
+
+test("text taken back goes after what the box holds", () => {
+  assert.equal(withText("", "heron"), "heron");
+  assert.equal(withText("  ", "heron"), "heron");
+  assert.equal(withText("kestrel", "heron"), "kestrel\n\nheron");
+  assert.equal(withText("kestrel", ""), "kestrel");
+});
+
+test("the list says when held messages couldn't be read and shows those of unlisted tasks", () => {
+  const html = renderToStaticMarkup(
+    <TaskList
+      list={{ ...list, held_unreadable: true, held_elsewhere: [{ id: "d9", name: "old task", held: waiting }] }}
+      selected={null}
+      failed={false}
+      onSelect={() => {}}
+    />,
+  );
+  assert.ok(html.includes("bunki couldn&#x27;t read its held messages."), html);
+  assert.equal(HELD_UNREADABLE, "bunki couldn't read its held messages.");
+  assert.ok(html.includes("old task"), html);
+  assert.ok(html.includes("please continue"), html);
+});
+
+// render mounts a message box and lets its effects and fetches settle.
+async function render(node: React.ReactNode) {
+  const container = dom.document.createElement("div");
+  dom.document.body.appendChild(container);
+  const root = createRoot(container as unknown as Element);
+  await act(async () => {
+    root.render(node);
+  });
+  await settle();
+  return { container, root };
+}
+
+async function settle() {
+  await act(async () => {
+    for (let i = 0; i < 20; i++) {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+  });
+}
+
+function textarea(container: FakeElement): FakeElement {
+  const el = elements(container).find((e) => e.tagName.toLowerCase() === "textarea");
+  assert.ok(el);
+  return el;
+}
+
+test("a returned message comes back to the box with its sentence, and is taken back", async () => {
+  const asked: string[] = [];
+  const fetchFn: Fetch = async (input, init) => {
+    asked.push(`${init?.method} ${input}`);
+    return reply(200, { text: "heron" });
+  };
+  const returned: Held = { ...waiting, state: "returned", text: "heron", reason: "unknown-target", sentence: "niwa no longer knows this task.", detail: "gone" };
+  const { container, root } = await render(<MessageBox taskId="d1" fetchFn={fetchFn} mark="your_turn" held={returned} />);
+  assert.deepEqual(asked, ["DELETE /api/tasks/d1/held"]);
+  assert.equal(Reflect.get(textarea(container), "value"), "heron");
+  assert.ok(container.textContent.includes("niwa no longer knows this task."), container.textContent);
+  assert.ok(container.textContent.includes("gone"), container.textContent);
+  await act(() => root.unmount());
+});
+
+test("a delivered message is shown once with its declined calls and its notice cleared", async () => {
+  const asked: string[] = [];
+  const fetchFn: Fetch = async (input, init) => {
+    asked.push(`${init?.method} ${input}`);
+    return reply(200, { text: "" });
+  };
+  const delivered: Held = { ...waiting, state: "delivered", declined: [{ tool: "Bash", label: "run tests" }] };
+  const { container, root } = await render(<MessageBox taskId="d1" fetchFn={fetchFn} held={delivered} />);
+  assert.deepEqual(asked, ["DELETE /api/tasks/d1/held"]);
+  assert.ok(container.textContent.includes("Sent: please continue"), container.textContent);
+  assert.ok(container.textContent.includes("niwa declined a call to Bash"), container.textContent);
+  await act(() => root.render(<MessageBox taskId="d1" fetchFn={fetchFn} held={delivered} />));
+  await settle();
+  assert.equal(asked.length, 1);
+  await act(() => root.unmount());
+});
+
+test("withdrawing puts the held text back in the box", async () => {
+  const asked: string[] = [];
+  const fetchFn: Fetch = async (input, init) => {
+    asked.push(`${init?.method} ${input}`);
+    return reply(200, { text: waiting.text });
+  };
+  const { container, root } = await render(<MessageBox taskId="d1" fetchFn={fetchFn} mark="working" held={waiting} />);
+  assert.deepEqual(asked, []);
+  const button = elements(container).find((e) => e.tagName.toLowerCase() === "button" && e.textContent === "Withdraw");
+  assert.ok(button);
+  await act(async () => {
+    button.dispatchEvent(new FakeEvent("click"));
+  });
+  await settle();
+  assert.deepEqual(asked, ["DELETE /api/tasks/d1/held"]);
+  assert.equal(Reflect.get(textarea(container), "value"), waiting.text);
+  await act(() => root.unmount());
+});

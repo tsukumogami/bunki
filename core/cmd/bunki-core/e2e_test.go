@@ -201,6 +201,11 @@ func TestEndToEnd(t *testing.T) {
 		if err := json.Unmarshal(body, &doc); status != 200 || err != nil || doc.Result != "delivered" {
 			t.Fatalf("send = %d %s, want delivered", status, body)
 		}
+		status, body = do(t, "POST", base+"api/tasks/"+taskID+"/messages", `{"text":"kestrel","mode":"interrupt"}`,
+			map[string]string{"Origin": origin, guard.CredentialHeader: cred})
+		if err := json.Unmarshal(body, &doc); status != 200 || err != nil || doc.Result != "delivered" {
+			t.Fatalf("interrupt = %d %s, want delivered", status, body)
+		}
 	})
 
 	t.Run("start", func(t *testing.T) {
@@ -294,7 +299,7 @@ func TestEndToEnd(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var calls, retasks, dispatches int
+		var calls, retasks, interrupts, dispatches int
 		for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
 			var c fixture.Call
 			if err := json.Unmarshal([]byte(line), &c); err != nil {
@@ -306,6 +311,8 @@ func TestEndToEnd(t *testing.T) {
 				if c.Dir != l.Workspace {
 					t.Errorf("retask ran in %s, want %s", c.Dir, l.Workspace)
 				}
+			} else if slices.Equal(c.Args, []string{"retask", "--json", "--interrupt", "--", fixture.SessionID, "kestrel"}) {
+				interrupts++
 			} else if len(c.Args) > 0 && c.Args[0] == "dispatch" {
 				dispatches++
 				if c.Dir != l.Workspace {
@@ -335,10 +342,21 @@ func TestEndToEnd(t *testing.T) {
 				}
 			}
 		}
-		if calls < 4 || retasks != 1 || dispatches != 1 {
-			t.Fatalf("niwa was called %d times with %d retasks and %d dispatches, want at least 4 and exactly 1 of each", calls, retasks, dispatches)
+		if calls < 4 || retasks != 1 || interrupts != 1 || dispatches != 1 {
+			t.Fatalf("niwa was called %d times with %d retasks, %d interrupts and %d dispatches, want at least 4 and exactly 1 of each", calls, retasks, interrupts, dispatches)
 		}
-		t.Logf("niwa was called %d times: the version probe, sessions --json, workspace list --json, retask once and dispatch once", calls)
+		t.Logf("niwa was called %d times: the version probe, sessions --json, workspace list --json, retask once, retask --interrupt once and dispatch once", calls)
+		entries, err := os.ReadDir(filepath.Join(l.Root, "data"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		if strings.Join(names, ",") != "held,lock" {
+			t.Fatalf("the data directory holds %q, want only held and lock", names)
+		}
 	})
 
 	t.Run("programs started", func(t *testing.T) {
@@ -486,6 +504,7 @@ var niwaShapes = [][]string{
 	{"sessions", "--json", "bunki-version-probe"},
 	{"workspace", "list", "--json"},
 	{"retask", "--json", "--", "<target>", "<text>"},
+	{"retask", "--json", "--interrupt", "--", "<target>", "<text>"},
 	{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "--", "<text>"},
 	{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "--name", "<name>", "--", "<text>"},
 	{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "--skill", "<skill>", "--", "<text>"},

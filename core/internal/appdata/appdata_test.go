@@ -116,3 +116,72 @@ func TestSecondOpenIsRefusedUntilTheFirstCloses(t *testing.T) {
 	}
 	again.Close()
 }
+
+func TestFilesInASubdirectory(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "bunki")
+	d, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if err := d.MakeDir("held"); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.MakeDir("held"); err != nil {
+		t.Fatalf("making it again: %v", err)
+	}
+	if info, err := os.Lstat(filepath.Join(path, "held")); err != nil || info.Mode().Perm() != 0o700 {
+		t.Fatalf("held mode %v %v", info.Mode(), err)
+	}
+	name := filepath.Join("held", "a.json")
+	for _, body := range []string{"first", "second"} {
+		if err := d.WriteFile(name, []byte(body)); err != nil {
+			t.Fatal(err)
+		}
+		got, err := d.ReadFile(name, 1<<10)
+		if err != nil || string(got) != body {
+			t.Fatalf("read %q %v, want %q", got, err, body)
+		}
+	}
+	if info, err := os.Lstat(filepath.Join(path, name)); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("file mode %v %v", info.Mode(), err)
+	}
+	names, err := d.List("held")
+	if err != nil || strings.Join(names, ",") != "a.json" {
+		t.Fatalf("list = %q %v, want only the file, no temporary one", names, err)
+	}
+	if _, err := d.ReadFile(name, 3); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("a read over the limit = %v", err)
+	}
+	if err := d.Remove(name); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Remove(name); err != nil {
+		t.Fatalf("removing a missing file: %v", err)
+	}
+}
+
+func TestFileOperationsStayInTheDirectory(t *testing.T) {
+	outside := t.TempDir()
+	path := filepath.Join(t.TempDir(), "bunki")
+	d, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if err := os.Symlink(outside, filepath.Join(path, "held")); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.MakeDir("held"); err == nil {
+		t.Fatal("a symlinked subdirectory was accepted")
+	}
+	if err := d.WriteFile(filepath.Join("held", "a.json"), []byte("x")); err == nil {
+		t.Fatal("a write followed a symlink out of the directory")
+	}
+	if err := d.WriteFile(filepath.Join("..", "escape"), []byte("x")); err == nil {
+		t.Fatal("a write left the directory")
+	}
+	if entries, _ := os.ReadDir(outside); len(entries) != 0 {
+		t.Fatalf("something was written outside: %v", entries)
+	}
+}

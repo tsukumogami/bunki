@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/guard"
+	"github.com/tsukumogami/bunki/core/internal/held"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/refusal"
@@ -47,10 +48,11 @@ type ConversationSource interface {
 	Conversation(ctx context.Context, t tasks.Task) pagedata.Conversation
 }
 
-// Messenger sends a message to a task through niwa. niwarun.Runner is the
-// real one.
+// Messenger sends a message to a task through niwa, as it is or after
+// stopping the task's turn. niwarun.Runner is the real one.
 type Messenger interface {
 	Retask(ctx context.Context, dir string, target niwarun.Target, prompt niwarun.Prompt) niwarun.Answer
+	RetaskInterrupt(ctx context.Context, dir string, target niwarun.Target, prompt niwarun.Prompt) niwarun.Answer
 }
 
 // Marker marks each listed task. marks.Marker is the real one.
@@ -70,6 +72,10 @@ type Server struct {
 
 	// marker marks the listed tasks; without one, every task is Unknown.
 	marker Marker
+
+	// held keeps the messages held for a turn's end; without it, a busy
+	// task's answer is a refusal and nothing can be held.
+	held *held.Store
 
 	// starting is how the server starts tasks; dispatching is held while
 	// one start runs, so a second is refused rather than queued.
@@ -138,6 +144,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tasks", s.taskList)
 	mux.HandleFunc("GET /api/tasks/{id}/conversation", s.conversation)
 	mux.HandleFunc("POST /api/tasks/{id}/messages", s.message)
+	mux.HandleFunc("DELETE /api/tasks/{id}/held", s.withdraw)
 	mux.HandleFunc("GET /api/workspaces", s.workspaces)
 	mux.HandleFunc("GET /api/run-as", s.runAs)
 	mux.HandleFunc("POST /api/tasks", s.start)
@@ -199,6 +206,7 @@ func (s *Server) exchange(w http.ResponseWriter, r *http.Request) {
 // Results of an acting request.
 const (
 	resultDelivered  = "delivered"
+	resultHeld       = "held"
 	resultRefused    = "refused"
 	resultUnreadable = "unreadable"
 )
@@ -216,15 +224,25 @@ type ActResult struct {
 	Declined []niwarun.Declined `json:"declined"`
 }
 
+// Send modes.
+const (
+	modeNow       = "now"
+	modeInterrupt = "interrupt"
+	modeHold      = "hold"
+)
+
 // message sends the page's text to a listed task through niwa retask, run
-// from the task's workspace root. niwa's answer alone decides whether the
-// message was delivered.
+// from the task's workspace root, or holds it for the turn's end. niwa's
+// answer alone decides whether the message was delivered. A busy answer
+// becomes a held message.
 func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Text string `json:"text"`
 		Mode string `json:"mode"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxMessageBody)).Decode(&body); err != nil || body.Mode != "now" {
+	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxMessageBody)).Decode(&body)
+	if err != nil || (body.Mode != modeNow && body.Mode != modeInterrupt && body.Mode != modeHold) ||
+		(body.Mode == modeHold && s.held == nil) {
 		writeStatus(w, http.StatusBadRequest, map[string]string{"reason": "bad-request"})
 		return
 	}
@@ -234,20 +252,8 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	found, _, ok := s.listTasks(r.Context())
+	task, ok := s.findTask(w, r)
 	if !ok {
-		return
-	}
-	id := r.PathValue("id")
-	var task *tasks.Task
-	for i := range found {
-		if found[i].Entry.ID == id {
-			task = &found[i]
-			break
-		}
-	}
-	if task == nil {
-		http.Error(w, "no task with that id is listed", http.StatusNotFound)
 		return
 	}
 	target, err := niwarun.NewTarget(task.Session.SessionID)
@@ -256,9 +262,40 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if body.Mode == modeHold {
+		s.hold(w, task, body.Text, nil)
+		return
+	}
 	// Once niwa has the message, it finishes whether or not the page waits.
-	answer := s.messenger.Retask(context.WithoutCancel(r.Context()), task.Session.WorkspaceRoot, target, prompt)
+	ctx := context.WithoutCancel(r.Context())
+	var answer niwarun.Answer
+	if body.Mode == modeInterrupt {
+		answer = s.messenger.RetaskInterrupt(ctx, task.Session.WorkspaceRoot, target, prompt)
+	} else {
+		answer = s.messenger.Retask(ctx, task.Session.WorkspaceRoot, target, prompt)
+	}
+	if answer.Outcome == niwarun.Refused && answer.Reason == reasonBusy && s.held != nil {
+		s.hold(w, task, body.Text, &answer)
+		return
+	}
 	writeJSON(w, actResult(answer))
+}
+
+// findTask finds the listed task the request's path names. It answers 404
+// itself when there's none, and nothing when the request ended first.
+func (s *Server) findTask(w http.ResponseWriter, r *http.Request) (tasks.Task, bool) {
+	found, _, ok := s.listTasks(r.Context())
+	if !ok {
+		return tasks.Task{}, false
+	}
+	id := r.PathValue("id")
+	for _, t := range found {
+		if t.Entry.ID == id {
+			return t, true
+		}
+	}
+	http.Error(w, "no task with that id is listed", http.StatusNotFound)
+	return tasks.Task{}, false
 }
 
 func actResult(a niwarun.Answer) ActResult {
@@ -316,6 +353,7 @@ func (s *Server) taskList(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	s.addHeld(&list)
 	writeJSON(w, list)
 }
 

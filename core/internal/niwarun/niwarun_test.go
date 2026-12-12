@@ -117,6 +117,26 @@ echo '{"schema":"niwa.retask/v1","session":{},"stopped_first":false,"open_ask":f
 	}
 }
 
+func TestRetaskInterruptAddsTheFlagBeforeTheTarget(t *testing.T) {
+	dir := fakeNiwa(t, `for a in "$@"; do printf '%s\n' "$a"; done > args
+echo '{"schema":"niwa.retask/v1","session":{},"stopped_first":true,"open_ask":false,"declined":[]}'
+`)
+	ws := t.TempDir()
+	target, _ := NewTarget("sess-1")
+	prompt, _ := NewPrompt("heron")
+	got := Runner{SearchPath: []string{dir}}.RetaskInterrupt(context.Background(), ws, target, prompt)
+	if got.Outcome != Delivered {
+		t.Fatalf("answer = %+v", got)
+	}
+	args, _ := os.ReadFile(filepath.Join(ws, "args"))
+	if want := "retask\n--json\n--interrupt\n--\nsess-1\nheron\n"; string(args) != want {
+		t.Fatalf("args = %q, want %q", args, want)
+	}
+	if got := (Runner{SearchPath: []string{dir}}).RetaskInterrupt(context.Background(), "relative", target, prompt); got.Outcome != Unreadable {
+		t.Fatalf("a relative directory = %+v, want unreadable", got)
+	}
+}
+
 func TestReadRetask(t *testing.T) {
 	cases := []struct {
 		name string

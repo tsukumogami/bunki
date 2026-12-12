@@ -25,8 +25,10 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/appdata"
 	"github.com/tsukumogami/bunki/core/internal/appenv"
 	"github.com/tsukumogami/bunki/core/internal/guard"
+	"github.com/tsukumogami/bunki/core/internal/held"
 	"github.com/tsukumogami/bunki/core/internal/marks"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
+	"github.com/tsukumogami/bunki/core/internal/tasks"
 	"github.com/tsukumogami/bunki/core/internal/tasks/listing"
 	"github.com/tsukumogami/bunki/core/internal/tasks/records"
 	"github.com/tsukumogami/bunki/core/internal/transcript"
@@ -98,6 +100,15 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	// page says what's wrong and doesn't offer to start a task.
 	version := niwa.Probe(ctx)
 
+	// Held messages are read before the page is offered: a file left in
+	// sending by a crash is handed back, and one bunki can't read is left
+	// as it is and reported.
+	store, err := held.Load(data, func() ([]string, error) { return workspaceRoots(ctx, niwa) })
+	if err != nil {
+		fmt.Fprintf(stderr, "bunki-core: can't read the held messages in %s: %v\n", env.DataDir, err)
+		return 1
+	}
+
 	ln, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(*port)))
 	if err != nil {
 		fmt.Fprintf(stderr, "bunki-core: can't listen on 127.0.0.1 port %d: %v\n", *port, err)
@@ -111,7 +122,21 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "bunki-core: can't make the start code: %v\n", err)
 		return 1
 	}
-	srv := newServer(g, roots, niwa, version).HTTPServer()
+	server, deliverer := newServer(g, roots, niwa, version, store)
+	srv := server.HTTPServer()
+
+	// The delivery loop runs whether or not a page is open, and stops
+	// before the data directory is closed.
+	delivering, stopDelivering := context.WithCancel(ctx)
+	delivered := make(chan struct{})
+	go func() {
+		defer close(delivered)
+		deliverer.Run(delivering)
+	}()
+	defer func() {
+		stopDelivering()
+		<-delivered
+	}()
 
 	fmt.Fprintln(stdout, g.Link())
 
@@ -137,13 +162,36 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 // newServer wires the real sources: niwa's listing, falling back to niwa's
 // session records under the named roots when niwa has no listing, the
 // harness's per-process status records for each task's mark, niwa retask
-// for messages, and niwa dispatch, with the harness's installed-plugins
-// record, for starting tasks.
-func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, version niwarun.Version) *api.Server {
+// for messages, held messages kept in store, and niwa dispatch, with the
+// harness's installed-plugins record, for starting tasks. It also returns
+// the loop that delivers held messages; the task list and the loop share
+// one Marker, so a mark is worked out the same way for both.
+func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, version niwarun.Version, store *held.Store) (*api.Server, *held.Deliverer) {
 	src := listing.Source{Run: niwa.Sessions, Fallback: records.Source{}}
 	conv := transcript.NewSource()
+	marker := marks.New(conv)
 	srv := api.New(g, roots, src, conv, niwa, ui.Page())
-	srv.SetMarks(marks.New(conv))
+	srv.SetMarks(marker)
+	srv.SetHeld(store)
 	srv.SetStarting(api.Starting{Niwa: niwa, Version: version, HarnessHome: conv.Home})
-	return srv
+	d := &held.Deliverer{
+		Store: store,
+		Niwa:  niwa,
+		Tasks: srv.Tasks,
+		Mark:  func(t tasks.Task) string { return marker.Marks([]tasks.Task{t})[0] },
+	}
+	return srv, d
+}
+
+// workspaceRoots are the roots of the workspaces niwa lists now.
+func workspaceRoots(ctx context.Context, niwa niwarun.Runner) ([]string, error) {
+	ws, err := niwa.Workspaces(ctx)
+	if err != nil {
+		return nil, err
+	}
+	roots := make([]string, 0, len(ws))
+	for _, w := range ws {
+		roots = append(roots, w.Root)
+	}
+	return roots, nil
 }

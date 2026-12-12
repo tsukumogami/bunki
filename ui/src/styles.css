@@ -167,6 +167,30 @@ body {
   overflow-wrap: anywhere;
 }
 
+.held {
+  margin-top: 1rem;
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid currentColor;
+}
+
+.held .text,
+.held-elsewhere .text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.held-elsewhere h2 {
+  font-size: 1rem;
+}
+
+.send-mode {
+  border: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 0.25rem;
+}
+
 .notice.start {
   padding: 2rem;
 }

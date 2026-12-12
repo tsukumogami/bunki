@@ -17,7 +17,12 @@ tasks by running `niwa sessions --json`, starts a task with `niwa dispatch --det
 <prompt>` from the chosen workspace folder (the workspaces come from `niwa workspace
 list --json`, the run-as list from the harness's installed-plugins record, read in
 `core/internal/skills`), sends a message to a task with
-`niwa retask --json -- <target> <text>`, and shows a task's conversation from the
+`niwa retask --json [--interrupt] -- <target> <text>`, holds a message for a
+task's turn end in `core/internal/held` (one owner-only file per task under
+`<data dir>/held/`, written through `appdata`, delivered by a loop that ticks
+every second and computes the task's mark through the same `marks.Marker` the
+task list uses; an attempt bunki can't read the answer to, or one a crash cut
+short, hands the text back rather than retrying), and shows a task's conversation from the
 agent's own record: every prompt, one line per burst of tool calls, and each turn's
 closing message. Once at start it runs `niwa sessions --json bunki-version-probe`
 from `/`: a `usage` refusal means niwa is older than v0.49.0, and the page then

@@ -1,5 +1,7 @@
 // Package appdata is the only package in bunki-core that writes a file, and
-// it writes only under the one data directory it was opened on.
+// it writes only under the one data directory it was opened on. Other
+// packages write there through Dir's methods: MakeDir, WriteFile, which
+// replaces a file atomically, and Remove.
 //
 // Open creates the directory owner-only when it's missing. When it's there,
 // it must be a real directory, not a symlink, owned by the current user and
@@ -13,8 +15,11 @@ package appdata
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
+	"sort"
 	"syscall"
 )
 
@@ -112,4 +117,126 @@ func (d *Dir) Path() string { return d.path }
 // Close releases the lock and the directory handle.
 func (d *Dir) Close() error {
 	return errors.Join(d.lock.Close(), d.root.Close())
+}
+
+// ErrTooLarge is returned by ReadFile for a file longer than its limit.
+var ErrTooLarge = errors.New("the file is larger than bunki reads")
+
+// TmpSuffix is what WriteFile adds to a name for the temporary file it
+// writes before renaming it into place, so a reader of the directory can tell
+// one left by a crash from a real file.
+const TmpSuffix = ".tmp"
+
+// MakeDir makes the subdirectory name, owner-only, when it's missing. When
+// it's there it must be a real directory, not a symlink; its mode is set to
+// 0700 either way.
+func (d *Dir) MakeDir(name string) error {
+	err := d.root.Mkdir(name, DirMode)
+	if err != nil && !errors.Is(err, fs.ErrExist) {
+		return fmt.Errorf("can't create %s in %s: %w", name, d.path, err)
+	}
+	info, err := d.root.Lstat(name)
+	if err != nil {
+		return fmt.Errorf("can't read %s in %s: %w", name, d.path, err)
+	}
+	if !info.IsDir() || info.Mode()&fs.ModeSymlink != 0 {
+		return fmt.Errorf("%s in %s isn't a directory", name, d.path)
+	}
+	if err := d.root.Chmod(name, DirMode); err != nil {
+		return fmt.Errorf("can't make %s in %s owner-only: %w", name, d.path, err)
+	}
+	return nil
+}
+
+// List names the regular files in the subdirectory dir, sorted.
+func (d *Dir) List(dir string) ([]string, error) {
+	f, err := d.root.Open(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	entries, err := f.ReadDir(-1)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, e := range entries {
+		if e.Type().IsRegular() {
+			names = append(names, e.Name())
+		}
+	}
+	sort.Strings(names)
+	return names, nil
+}
+
+// ReadFile reads the regular file name, never following a symlink, and
+// refuses one longer than max bytes.
+func (d *Dir) ReadFile(name string, max int64) ([]byte, error) {
+	f, err := d.root.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s isn't a regular file", name)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, max+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > max {
+		return nil, ErrTooLarge
+	}
+	return data, nil
+}
+
+// WriteFile replaces the file name with data atomically: it writes a
+// temporary file beside it, owner-only, syncs it, renames it into place and
+// syncs the directory. A reader sees the old content or the new, never part
+// of either.
+func (d *Dir) WriteFile(name string, data []byte) error {
+	tmp := name + TmpSuffix
+	f, err := d.root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, FileMode)
+	if err != nil {
+		return err
+	}
+	_, werr := f.Write(data)
+	serr := f.Sync()
+	cerr := f.Close()
+	if err := errors.Join(werr, serr, cerr); err != nil {
+		_ = d.root.Remove(tmp)
+		return err
+	}
+	if err := d.root.Chmod(tmp, FileMode); err != nil {
+		_ = d.root.Remove(tmp)
+		return err
+	}
+	if err := d.root.Rename(tmp, name); err != nil {
+		_ = d.root.Remove(tmp)
+		return err
+	}
+	return d.syncDir(filepath.Dir(name))
+}
+
+// Remove removes the file name; a file already gone isn't an error.
+func (d *Dir) Remove(name string) error {
+	err := d.root.Remove(name)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return d.syncDir(filepath.Dir(name))
+}
+
+// syncDir syncs the subdirectory dir, so a rename or removal in it lasts.
+func (d *Dir) syncDir(dir string) error {
+	f, err := d.root.OpenFile(dir, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		return err
+	}
+	serr := f.Sync()
+	return errors.Join(serr, f.Close())
 }

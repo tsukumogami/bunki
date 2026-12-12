@@ -54,6 +54,11 @@ func (m *messenger) Retask(_ context.Context, dir string, target niwarun.Target,
 	return m.answer
 }
 
+func (m *messenger) RetaskInterrupt(_ context.Context, dir string, target niwarun.Target, prompt niwarun.Prompt) niwarun.Answer {
+	m.calls = append(m.calls, "interrupt "+dir+" "+target.Arg()+" "+prompt.Arg())
+	return m.answer
+}
+
 var page = fstest.MapFS{
 	"index.html":       {Data: []byte("<!doctype html><title>bunki</title>")},
 	"assets/app-1.js":  {Data: []byte("console.log(1)")},
@@ -343,6 +348,7 @@ func TestSendMessageRefusesBadRequests(t *testing.T) {
 		{"empty text", "/api/tasks/d1/messages", `{"text":"  ","mode":"now"}`, 400},
 		{"no mode", "/api/tasks/d1/messages", `{"text":"hi"}`, 400},
 		{"other mode", "/api/tasks/d1/messages", `{"text":"hi","mode":"later"}`, 400},
+		{"hold with no store", "/api/tasks/d1/messages", `{"text":"hi","mode":"hold"}`, 400},
 		{"not json", "/api/tasks/d1/messages", `hi`, 400},
 		{"too long", "/api/tasks/d1/messages", `{"text":"` + strings.Repeat("a", niwarun.MaxPrompt+1) + `","mode":"now"}`, 400},
 		{"unknown task", "/api/tasks/nope/messages", `{"text":"hi","mode":"now"}`, 404},

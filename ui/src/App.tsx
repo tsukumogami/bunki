@@ -152,7 +152,16 @@ export function App({ fetchFn, onRefused }: Props) {
             mark={selectedTask?.mark}
             conversation={conversation}
             state={conversationState}
-            footer={<MessageBox taskId={selected} fetchFn={fetchFn} onRefused={onRefused} />}
+            footer={
+              <MessageBox
+                taskId={selected}
+                fetchFn={fetchFn}
+                onRefused={onRefused}
+                mark={selectedTask?.mark}
+                held={selectedTask?.held}
+                onChanged={started}
+              />
+            }
           />
         )}
       </main>

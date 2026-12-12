@@ -1,5 +1,9 @@
 import type { Mark, TaskList as TaskListDoc } from "./types";
 
+// HELD_UNREADABLE is shown when bunki found held-message files it couldn't
+// read; it leaves them as they are.
+export const HELD_UNREADABLE = "bunki couldn't read its held messages.";
+
 // markLabels are the words each mark shows as.
 export const markLabels: Record<Mark, string> = {
   working: "Working",
@@ -40,6 +44,7 @@ export function TaskList({ list, selected, failed, onSelect }: Props) {
           {p.subject}: {p.error}
         </p>
       ))}
+      {list?.held_unreadable === true && <p className="problem">{HELD_UNREADABLE}</p>}
       {list !== null && list.tasks.length === 0 && list.problems.length === 0 && (
         <p className="notice">No tasks yet.</p>
       )}
@@ -57,6 +62,18 @@ export function TaskList({ list, selected, failed, onSelect }: Props) {
           </li>
         ))}
       </ul>
+      {list?.held_elsewhere !== undefined && list.held_elsewhere.length > 0 && (
+        <section className="held-elsewhere" aria-label="Held for tasks no longer listed">
+          <h2>Held for tasks no longer listed</h2>
+          <ul>
+            {list.held_elsewhere.map((h) => (
+              <li key={h.id}>
+                <span className="task-name">{h.name}</span>: <span className="text">{h.held.text}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </nav>
   );
 }

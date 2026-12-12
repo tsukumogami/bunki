@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -30,27 +31,40 @@ type started struct {
 // test ends.
 func start(t *testing.T, l fixture.Layout, path string) started {
 	t.Helper()
+	s, _ := startIn(t, l, path, filepath.Join(t.TempDir(), "data"))
+	return s
+}
+
+// startIn runs bunki-core in this process with path as PATH and data as its
+// data directory, and returns once it has printed its link. stop ends it and
+// waits for it to exit; it also stops when the test ends.
+func startIn(t *testing.T, l fixture.Layout, path, data string) (s started, stop func()) {
+	t.Helper()
 	t.Setenv("PATH", path)
 	t.Setenv("HOME", l.Home)
 	t.Setenv("CLAUDE_CONFIG_DIR", l.ClaudeHome)
 	ctx, cancel := context.WithCancel(context.Background())
 	var stdout, stderr syncBuffer
 	done := make(chan int, 1)
-	args := []string{"--port", "0", "--data-dir", filepath.Join(t.TempDir(), "data")}
+	args := []string{"--port", "0", "--data-dir", data}
 	go func() { done <- run(ctx, args, &stdout, &stderr) }()
-	t.Cleanup(func() {
-		cancel()
-		if code := <-done; code != 0 {
-			t.Errorf("bunki-core exited %d: %s", code, stderr.String())
-		}
-	})
+	var once sync.Once
+	stop = func() {
+		once.Do(func() {
+			cancel()
+			if code := <-done; code != 0 {
+				t.Errorf("bunki-core exited %d: %s", code, stderr.String())
+			}
+		})
+	}
+	t.Cleanup(stop)
 
 	link := stdout.waitLines(t, 1)[0]
 	if !linkRe.MatchString(link) {
 		t.Fatalf("bunki-core printed %q, want http://127.0.0.1:<port>/#<code>", link)
 	}
 	base, code, _ := strings.Cut(link, "#")
-	return started{l: l, base: base, origin: strings.TrimSuffix(base, "/"), code: code}
+	return started{l: l, base: base, origin: strings.TrimSuffix(base, "/"), code: code}, stop
 }
 
 // do sends one request the way the page does and returns the status and
@@ -270,6 +284,7 @@ func TestStraceAllowList(t *testing.T) {
 		{"workspace", "list", "--json"},
 		{"retask", "--json", "--", "s1", "heron"},
 		{"retask", "--json", "--", "s1", "two words, \"quoted\""},
+		{"retask", "--json", "--interrupt", "--", "s1", "heron"},
 		{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "--", "fix it"},
 		{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "--name", "n", "--skill", "shirabe:work-on", "--", "/shirabe:work-on fix it"},
 	} {

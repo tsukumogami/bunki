@@ -237,6 +237,30 @@ func installShirabe(claudeHome string) error {
 
 // Call is one logged run of the fake niwa. Stdin is what it read from its
 // standard input, given `--environment -`.
+// RetaskBusy is niwa's refusal of a retask to a session still in its turn.
+const RetaskBusy = `{"schema":"niwa.refusal/v1","command":"retask","reason":"busy","detail":"the session is in a turn"}`
+
+// TurnEnded is the transcript line the harness writes when a turn ends.
+const TurnEnded = `{"type":"system","subtype":"turn_duration","sessionId":"` + SessionID + `","durationMs":2100}`
+
+// EndTurn makes the fixture session's turn end: its transcript's last line
+// is a turn_duration line and its process record is idle.
+func EndTurn(l Layout) error {
+	f, err := os.OpenFile(transcript.RecordPath(l.ClaudeHome, l.Instance, SessionID), os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := f.WriteString(TurnEnded + "\n"); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return ProcessRecord(l.ClaudeHome, FixturePID, SessionID, "idle", nil)
+}
+
+// Call is one niwa run the fake logged.
 type Call struct {
 	Args  []string `json:"args"`
 	Env   []string `json:"env"`

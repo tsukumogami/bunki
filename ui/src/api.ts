@@ -204,12 +204,17 @@ export interface Declined {
   label: string;
 }
 
-// SendResult is what came of a send. "delivered", "refused" and "unreadable"
-// are the core's answers; "credential" means the core didn't take the page's
-// credential, and "not-sent" means the core turned the request down before
-// asking niwa.
+// SendMode is how a message goes: now, after stopping the task's turn, or
+// held until the turn ends.
+export type SendMode = "now" | "interrupt" | "hold";
+
+// SendResult is what came of a send. "delivered", "held", "refused" and
+// "unreadable" are the core's answers; "credential" means the core didn't
+// take the page's credential, and "not-sent" means the core turned the
+// request down before asking niwa.
 export type SendResult =
   | { result: "delivered"; declined: Declined[] }
+  | { result: "held" }
   | { result: "refused"; reason: string; sentence: string; detail: string }
   | { result: "unreadable"; sentence: string }
   | { result: "credential" }
@@ -218,17 +223,18 @@ export type SendResult =
 // UNREADABLE is shown when the page can't tell whether niwa got the message.
 export const UNREADABLE = "bunki couldn't read niwa's answer. Check the task list before trying again.";
 
-// sendMessage sends text to the task now. Anything that leaves the page
-// unsure whether niwa acted, a timeout or a network failure included, is
+// sendMessage sends text to the task in mode, now unless told otherwise. A
+// busy task's answer comes back held. Anything that leaves the page unsure
+// whether niwa acted, a timeout or a network failure included, is
 // unreadable; the page never sends again on its own.
-export async function sendMessage(fetchFn: Fetch, id: string, text: string): Promise<SendResult> {
+export async function sendMessage(fetchFn: Fetch, id: string, text: string, mode: SendMode = "now"): Promise<SendResult> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), SEND_TIMEOUT_MS);
   try {
     const resp = await fetchFn(`/api/tasks/${encodeURIComponent(id)}/messages`, {
       method: "POST",
       headers: { Accept: "application/json", "Content-Type": "application/json" },
-      body: JSON.stringify({ text, mode: "now" }),
+      body: JSON.stringify({ text, mode }),
       cache: "no-store",
       signal: controller.signal,
     });
@@ -244,6 +250,8 @@ export async function sendMessage(fetchFn: Fetch, id: string, text: string): Pro
     switch (d.result) {
       case "delivered":
         return { result: "delivered", declined: declinedList(d.declined) };
+      case "held":
+        return { result: "held" };
       case "refused":
         return { result: "refused", reason: str(d.reason), sentence: str(d.sentence), detail: str(d.detail) };
     }
@@ -252,6 +260,39 @@ export async function sendMessage(fetchFn: Fetch, id: string, text: string): Pro
     return { result: "unreadable", sentence: UNREADABLE };
   } finally {
     clearTimeout(timer);
+  }
+}
+
+// WithdrawResult is what came of withdrawing a held message: its text, or
+// why it stayed. "sending" means a delivery is in flight.
+export type WithdrawResult =
+  | { ok: true; text: string }
+  | { ok: false; reason: "sending" | "gone" | "credential" | "failed" };
+
+// withdrawHeld removes the task's held message and answers its text: a
+// waiting message is withdrawn, a returned one taken back, and a delivered
+// one's notice cleared, with no text.
+export async function withdrawHeld(fetchFn: Fetch, id: string): Promise<WithdrawResult> {
+  try {
+    const resp = await fetchFn(`/api/tasks/${encodeURIComponent(id)}/held`, {
+      method: "DELETE",
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+    });
+    if (resp.status === 403) {
+      return { ok: false, reason: (await refusalReason(resp)) === "credential-refused" ? "credential" : "failed" };
+    }
+    if (resp.status === 404) {
+      return { ok: false, reason: "gone" };
+    }
+    if (resp.status === 409) {
+      return { ok: false, reason: (await refusalReason(resp)) === "sending" ? "sending" : "failed" };
+    }
+    const doc: unknown = resp.ok ? await resp.json() : null;
+    const text = typeof doc === "object" && doc !== null ? (doc as { text?: unknown }).text : undefined;
+    return typeof text === "string" ? { ok: true, text } : { ok: false, reason: "failed" };
+  } catch {
+    return { ok: false, reason: "failed" };
   }
 }
 

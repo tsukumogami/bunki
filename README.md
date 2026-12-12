@@ -15,6 +15,11 @@ running or Unknown, and, for a selected task, its conversation: every prompt,
 one line per burst of tool calls, and each turn's closing message. From the page you can start a task in one of niwa's
 workspaces, as a plain request or as a shirabe skill, which bunki hands to
 `niwa dispatch`, and send a message to a task, which it hands to `niwa retask`.
+While a task is Working you choose between interrupting it and holding the
+message until its turn ends, the default; a send that finds the task still
+working is held too. bunki keeps one held message per task, survives its own
+restart with it, delivers it once the turn ends, and gives the text back
+whenever niwa refuses it or bunki can't tell whether niwa got it.
 It reads niwa's session and workspace listings, the agent's own conversation
 record, the harness's per-process status records and its list of installed
 plugins, writes files only under its
@@ -32,7 +37,8 @@ go build -tags embedui -o bunki-core ./core/cmd/bunki-core
 
 `--data-dir` names the directory bunki keeps its own files in; it's created
 owner-only if missing, and bunki refuses one that's a symlink, someone else's,
-or readable by others. bunki-core prints one line, the address to open, on
+or readable by others. It holds a `lock` file and `held/`, one file per held
+message. bunki-core prints one line, the address to open, on
 127.0.0.1 (port 7471 unless you pass `--port`), ending in a one-time start code
 after `#`. Opening it lets that browser use the page; the page keeps the
 credential it gets for that start, so a reload or a second tab keeps working.

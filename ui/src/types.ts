@@ -8,6 +8,22 @@ export interface Problem {
 // Mark is what a task is doing, as bunki-core worked it out.
 export type Mark = "working" | "your_turn" | "not_running" | "unknown";
 
+// HeldState is where a message held for a turn's end stands.
+export type HeldState = "waiting" | "sending" | "delivered" | "returned";
+
+// Held is a task's held message. A delivered one carries the calls niwa
+// declined; a returned one niwa's reason, bunki's sentence and niwa's detail.
+export interface Held {
+  state: HeldState;
+  text: string;
+  reason?: string;
+  sentence?: string;
+  detail?: string;
+  declined: { tool: string; label: string }[];
+  created: string;
+  last_attempt?: string;
+}
+
 export interface TaskEntry {
   id: string;
   name: string;
@@ -15,6 +31,14 @@ export interface TaskEntry {
   agent: string;
   workspace_root: string;
   mark: Mark;
+  held?: Held;
+}
+
+// HeldTask is a held message whose task the list no longer shows.
+export interface HeldTask {
+  id: string;
+  name: string;
+  held: Held;
 }
 
 export interface TaskList {
@@ -22,6 +46,8 @@ export interface TaskList {
   mode: "listing" | "records";
   problems: Problem[];
   tasks: TaskEntry[];
+  held_elsewhere?: HeldTask[];
+  held_unreadable?: boolean;
 }
 
 export type ConversationStatus = "ok" | "nothing_recorded" | "other_agent" | "unreadable";

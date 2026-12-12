@@ -17,7 +17,54 @@ type TaskList struct {
 	Mode     string      `json:"mode"`
 	Problems []Problem   `json:"problems"`
 	Tasks    []TaskEntry `json:"tasks"`
+
+	// HeldElsewhere are the held messages of tasks the list no longer
+	// shows, each under the task's last known name.
+	HeldElsewhere []HeldTask `json:"held_elsewhere"`
+
+	// HeldUnreadable is set when bunki found held-message files it couldn't
+	// read. It leaves them as they are.
+	HeldUnreadable bool `json:"held_unreadable"`
 }
+
+// HeldTask is a held message whose task isn't listed.
+type HeldTask struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Held Held   `json:"held"`
+}
+
+// Held is a task's held message as the page shows it. Text is everything
+// held, the text added during an attempt included. A delivered message
+// carries the calls niwa declined; a returned one its reason word, bunki's
+// sentence for it and niwa's detail.
+type Held struct {
+	State       string     `json:"state"`
+	Text        string     `json:"text"`
+	Reason      string     `json:"reason,omitempty"`
+	Sentence    string     `json:"sentence,omitempty"`
+	Detail      string     `json:"detail,omitempty"`
+	Declined    []Declined `json:"declined"`
+	Created     string     `json:"created"`
+	LastAttempt string     `json:"last_attempt,omitempty"`
+}
+
+// Declined is one call niwa declined while delivering a message.
+type Declined struct {
+	Tool  string `json:"tool"`
+	Label string `json:"label"`
+}
+
+// Held-message states.
+const (
+	HeldWaiting   = "waiting"
+	HeldSending   = "sending"
+	HeldDelivered = "delivered"
+	HeldReturned  = "returned"
+)
+
+// HeldStates are the states a held message may be in.
+var HeldStates = []string{HeldWaiting, HeldSending, HeldDelivered, HeldReturned}
 
 // Problem is something that kept tasks from being listed: a command or a
 // workspace root, and what went wrong with it.
@@ -36,6 +83,9 @@ type TaskEntry struct {
 
 	// Mark is what the task is doing: one of the Mark constants.
 	Mark string `json:"mark"`
+
+	// Held is the task's held message; absent when it has none.
+	Held *Held `json:"held,omitempty"`
 }
 
 // Task marks. Working covers a turn in progress, a permission request or a

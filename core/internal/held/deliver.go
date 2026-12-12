@@ -1,0 +1,186 @@
+package held
+
+import (
+	"context"
+	"sync"
+	"time"
+
+	"github.com/tsukumogami/bunki/core/internal/niwarun"
+	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/tasks"
+)
+
+// Delivery timing.
+const (
+	// Tick is how often the loop looks at the waiting messages.
+	Tick = time.Second
+	// Settle is the least time between two attempts on one task, and how
+	// long after the last attempt a task whose turn has ended is tried.
+	Settle = 5 * time.Second
+	// Retry is how long after the last attempt a message is tried whatever
+	// the task's mark.
+	Retry = 10 * time.Second
+)
+
+// Retasker sends a prompt to a session. niwarun.Runner is the real one.
+type Retasker interface {
+	Retask(ctx context.Context, dir string, target niwarun.Target, prompt niwarun.Prompt) niwarun.Answer
+}
+
+// Deliverer is the loop that delivers held messages.
+type Deliverer struct {
+	Store *Store
+	Niwa  Retasker
+	// Tasks reads the task list as niwa reports it now, false when it
+	// couldn't be read.
+	Tasks func(ctx context.Context) ([]tasks.Task, bool)
+	// Mark marks one task, through the Marker the task list uses.
+	Mark func(t tasks.Task) string
+
+	now func() time.Time
+
+	mu       sync.Mutex
+	inFlight map[string]bool
+	wg       sync.WaitGroup
+}
+
+// Run ticks every Tick until ctx ends, then waits for the attempts in
+// flight. An attempt cut short by ctx ending is returned as unreadable,
+// as a crash would leave it.
+func (d *Deliverer) Run(ctx context.Context) {
+	t := time.NewTicker(Tick)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			d.wg.Wait()
+			return
+		case <-t.C:
+			d.tick(ctx)
+		}
+	}
+}
+
+func (d *Deliverer) clock() time.Time {
+	if d.now != nil {
+		return d.now()
+	}
+	return time.Now()
+}
+
+// tick tries each waiting message that is due.
+func (d *Deliverer) tick(ctx context.Context) {
+	var waiting []string
+	all := d.Store.All()
+	for id, m := range all {
+		if m.State == pagedata.HeldWaiting && !d.busy(id) {
+			waiting = append(waiting, id)
+		}
+	}
+	if len(waiting) == 0 {
+		return
+	}
+	listed, _ := d.Tasks(ctx)
+	now := d.clock()
+	for _, id := range waiting {
+		m := all[id]
+		t := task(id, m, listed)
+		mark := pagedata.MarkUnknown
+		if d.Mark != nil {
+			mark = d.Mark(t)
+		}
+		if !due(m, mark, now) {
+			continue
+		}
+		d.attempt(ctx, id)
+	}
+}
+
+// task is the listed task with id, or one made from the held file when the
+// task isn't listed: then niwa hasn't said whether it exists.
+func task(id string, m Message, listed []tasks.Task) tasks.Task {
+	for _, t := range listed {
+		if t.Entry.ID == id {
+			return t
+		}
+	}
+	return tasks.Task{
+		Entry:   pagedata.TaskEntry{ID: id, Name: m.Name, WorkspaceRoot: m.Workspace},
+		Session: tasks.Session{SessionID: m.SessionID, WorkspaceRoot: m.Workspace},
+	}
+}
+
+// due reports whether a waiting message should be tried now: when its
+// task's turn has ended or it isn't running and Settle has passed since the
+// last attempt, or when Retry has passed since the last attempt, or since
+// it was held if there's been none.
+func due(m Message, mark string, now time.Time) bool {
+	last, tried := parse(m.LastAttempt)
+	if tried && now.Sub(last) < Settle {
+		return false
+	}
+	if mark == pagedata.MarkYourTurn || mark == pagedata.MarkNotRunning {
+		return true
+	}
+	if !tried {
+		if created, ok := parse(m.Created); ok {
+			last = created
+		} else {
+			return true
+		}
+	}
+	return now.Sub(last) >= Retry
+}
+
+func parse(s string) (time.Time, bool) {
+	if s == "" {
+		return time.Time{}, false
+	}
+	t, err := time.Parse(time.RFC3339, s)
+	return t, err == nil
+}
+
+func (d *Deliverer) busy(id string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.inFlight[id]
+}
+
+// attempt marks the message sending and runs one retask for it in the
+// background; the task's mutex isn't held while niwa runs.
+func (d *Deliverer) attempt(ctx context.Context, id string) {
+	m, ok, err := d.Store.begin(id)
+	if err != nil || !ok {
+		return
+	}
+	d.mu.Lock()
+	if d.inFlight == nil {
+		d.inFlight = map[string]bool{}
+	}
+	d.inFlight[id] = true
+	d.mu.Unlock()
+	d.wg.Add(1)
+	go func() {
+		defer d.wg.Done()
+		defer func() {
+			d.mu.Lock()
+			delete(d.inFlight, id)
+			d.mu.Unlock()
+		}()
+		_ = d.Store.finish(id, d.send(ctx, m))
+	}()
+}
+
+// send runs retask for m, or answers unreadable when m's target or text
+// isn't one niwa can take.
+func (d *Deliverer) send(ctx context.Context, m Message) niwarun.Answer {
+	target, err := niwarun.NewTarget(m.Target)
+	if err != nil {
+		return niwarun.Answer{Outcome: niwarun.Unreadable}
+	}
+	prompt, err := niwarun.NewPrompt(m.Text)
+	if err != nil {
+		return niwarun.Answer{Outcome: niwarun.Unreadable}
+	}
+	return d.Niwa.Retask(ctx, m.Workspace, target, prompt)
+}

@@ -1,0 +1,347 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
+	"testing"
+	"time"
+
+	"github.com/tsukumogami/bunki/core/internal/guard"
+	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/tools/fixture"
+)
+
+// answerRetask has the fake niwa answer every retask with doc and exit code.
+func answerRetask(t *testing.T, l fixture.Layout, doc string, exit int) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(l.NiwaDir, "retask.stdout.txt"), []byte(doc+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(l.NiwaDir, "retask.exit.txt"), []byte{byte('0' + exit), '\n'}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// message posts text in mode to task id and returns the answer's result.
+func (s started) message(t *testing.T, cred, id, text, mode string) map[string]any {
+	t.Helper()
+	body, err := json.Marshal(map[string]string{"text": text, "mode": mode})
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, out := do(t, "POST", s.base+"api/tasks/"+id+"/messages", string(body),
+		map[string]string{"Origin": s.origin, guard.CredentialHeader: cred})
+	var doc map[string]any
+	if err := json.Unmarshal(out, &doc); status != 200 || err != nil {
+		t.Fatalf("%s send = %d %s", mode, status, out)
+	}
+	return doc
+}
+
+// list reads the task list.
+func (s started) list(t *testing.T, cred string) pagedata.TaskList {
+	t.Helper()
+	status, body := do(t, "GET", s.base+"api/tasks", "", map[string]string{guard.CredentialHeader: cred})
+	var list pagedata.TaskList
+	if err := json.Unmarshal(body, &list); status != 200 || err != nil {
+		t.Fatalf("task list = %d %s", status, body)
+	}
+	return list
+}
+
+// held returns the held message of the one listed task, nil when none.
+func (s started) held(t *testing.T, cred string) *pagedata.Held {
+	t.Helper()
+	list := s.list(t, cred)
+	if len(list.Tasks) != 1 {
+		t.Fatalf("task list has %d tasks", len(list.Tasks))
+	}
+	return list.Tasks[0].Held
+}
+
+// waitHeld polls the task list until the task's held state is want, for up
+// to limit.
+func (s started) waitHeld(t *testing.T, cred, want string, limit time.Duration) *pagedata.Held {
+	t.Helper()
+	deadline := time.Now().Add(limit)
+	for {
+		h := s.held(t, cred)
+		if h != nil && h.State == want {
+			return h
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("held message is %+v after %s, want %s", h, limit, want)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}
+
+// heldFile is a task's held file in data.
+func heldFile(data, id string) string {
+	return filepath.Join(data, "held", id+".json")
+}
+
+func readHeld(t *testing.T, data, id string) map[string]any {
+	t.Helper()
+	b, err := os.ReadFile(heldFile(data, id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+// writeHeld plants a held file for id with the given state.
+func writeHeld(t *testing.T, l fixture.Layout, data, id, state string) {
+	t.Helper()
+	m := map[string]any{
+		"v": 1, "session_id": fixture.SessionID, "target": fixture.SessionID, "workspace": l.Workspace,
+		"name": fixture.TaskName, "text": "planted", "pending": "", "state": state,
+		"reason": "", "detail": "", "declined": []any{},
+		"created": "2026-12-01T10:00:00Z", "last_attempt": "2026-12-01T10:00:01Z",
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(heldFile(data, id), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// retasks are the retask calls the fake niwa logged.
+func retasks(t *testing.T, l fixture.Layout) []fixture.Call {
+	t.Helper()
+	if _, err := os.Stat(l.CallsLog()); os.IsNotExist(err) {
+		return nil
+	}
+	var out []fixture.Call
+	for _, c := range retaskCalls(t, l) {
+		if len(c.Args) > 0 && c.Args[0] == "retask" {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// dataEntries names what the data directory holds.
+func dataEntries(t *testing.T, data string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	sort.Strings(names)
+	return names
+}
+
+// TestHeldMessages is the step's check: a message held while the task works
+// survives a restart, is delivered once when the turn ends, a file left in
+// sending is handed back, and an unreadable file is left as it is.
+func TestHeldMessages(t *testing.T) {
+	l, err := fixture.Create(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.ProcessRecord(l.ClaudeHome, fixture.FixturePID, fixture.SessionID, "busy", nil); err != nil {
+		t.Fatal(err)
+	}
+	// Until the turn ends, niwa answers busy, so an attempt the 10-second
+	// retry makes leaves the message waiting.
+	answerRetask(t, l, fixture.RetaskBusy, 1)
+	data := filepath.Join(t.TempDir(), "data")
+
+	s, stop := startIn(t, l, l.NiwaDir, data)
+	cred := s.exchange(t)
+	id := s.taskID(t, cred)
+
+	if got := s.message(t, cred, id, "please continue", "hold"); got["result"] != "held" {
+		t.Fatalf("hold answered %v, want held", got)
+	}
+	if h := s.held(t, cred); h == nil || h.State != pagedata.HeldWaiting {
+		t.Fatalf("held message %+v, want waiting", h)
+	}
+	if n := len(retasks(t, l)); n != 0 {
+		t.Fatalf("holding ran %d retasks", n)
+	}
+	t.Log("held \"please continue\": waiting, no retask")
+
+	if got := s.message(t, cred, id, "and add tests", "hold"); got["result"] != "held" {
+		t.Fatalf("second hold answered %v, want held", got)
+	}
+	if text := readHeld(t, data, id)["text"]; text != "please continue\n\nand add tests" {
+		t.Fatalf("held text %q, want both lines after a blank line", text)
+	}
+	for path, want := range map[string]os.FileMode{heldFile(data, id): 0o600, filepath.Join(data, "held"): 0o700} {
+		info, err := os.Stat(path)
+		if err != nil || info.Mode().Perm() != want {
+			t.Fatalf("%s mode %v (%v), want %v", path, info.Mode(), err, want)
+		}
+	}
+	t.Log("held \"and add tests\": the file holds both, after a blank line")
+
+	stop()
+	s, stop = startIn(t, l, l.NiwaDir, data)
+	cred = s.exchange(t)
+	if h := s.held(t, cred); h == nil || h.State != pagedata.HeldWaiting || h.Text != "please continue\n\nand add tests" {
+		t.Fatalf("after a restart the held message is %+v, want it waiting", h)
+	}
+	t.Log("after a restart the held message is still waiting")
+
+	before := len(retasks(t, l))
+	answerRetask(t, l, fixture.RetaskDelivered, 0)
+	if err := fixture.EndTurn(l); err != nil {
+		t.Fatal(err)
+	}
+	ended := time.Now()
+	h := s.waitHeld(t, cred, pagedata.HeldDelivered, 15*time.Second)
+	t.Logf("delivered %s after the turn ended", time.Since(ended).Round(100*time.Millisecond))
+	// A second attempt would come at least 5 seconds after the first.
+	time.Sleep(6 * time.Second)
+	after := retasks(t, l)[before:]
+	want := []string{"retask", "--json", "--", fixture.SessionID, "please continue\n\nand add tests"}
+	if len(after) != 1 || !slices.Equal(after[0].Args, want) || after[0].Dir != l.Workspace {
+		t.Fatalf("retasks after the turn ended: %+v, want exactly one of %q from %s", after, want, l.Workspace)
+	}
+	if len(h.Declined) != 0 {
+		t.Fatalf("delivered with declined calls %+v", h.Declined)
+	}
+	t.Log("exactly one retask, with the combined text")
+
+	stop()
+	writeHeld(t, l, data, id, pagedata.HeldSending)
+	before = len(retasks(t, l))
+	s, stop = startIn(t, l, l.NiwaDir, data)
+	cred = s.exchange(t)
+	h = s.held(t, cred)
+	if h == nil || h.State != pagedata.HeldReturned || h.Reason != "unreadable" || h.Text != "planted" {
+		t.Fatalf("a file left in sending reads %+v, want returned as unreadable", h)
+	}
+	time.Sleep(2 * time.Second)
+	if n := len(retasks(t, l)) - before; n != 0 {
+		t.Fatalf("a returned message was retried %d times", n)
+	}
+	t.Log("a file left in sending reads returned, reason unreadable, and isn't retried")
+
+	stop()
+	broken := []byte(`{"v":1,"session_id":"` + fixture.SessionID + `","text":`)
+	if err := os.WriteFile(heldFile(data, id), broken, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before = len(retasks(t, l))
+	s, stop = startIn(t, l, l.NiwaDir, data)
+	cred = s.exchange(t)
+	list := s.list(t, cred)
+	if !list.HeldUnreadable || list.Tasks[0].Held != nil {
+		t.Fatalf("with an unreadable held file the list reads %+v", list)
+	}
+	if got := s.message(t, cred, id, "osprey", "hold"); got["reason"] != "held-unreadable" {
+		t.Fatalf("holding over an unreadable file answered %v", got)
+	}
+	time.Sleep(2 * time.Second)
+	stop()
+	if got, err := os.ReadFile(heldFile(data, id)); err != nil || string(got) != string(broken) {
+		t.Fatalf("the unreadable file changed: %q %v", got, err)
+	}
+	if n := len(retasks(t, l)) - before; n != 0 {
+		t.Fatalf("an unreadable file was sent %d times", n)
+	}
+	if got := dataEntries(t, data); !slices.Equal(got, []string{"held", "lock"}) {
+		t.Fatalf("the data directory holds %q, want only held and lock", got)
+	}
+	t.Log("an unreadable held file is left byte for byte and reported")
+}
+
+// A plain send that meets a busy task becomes a held message; an interrupt
+// runs retask with --interrupt; withdrawing a waiting message answers its
+// text and removes the file; a refusal returns the message, and taking it
+// back answers its text.
+func TestSendModes(t *testing.T) {
+	l, err := fixture.Create(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.ProcessRecord(l.ClaudeHome, fixture.FixturePID, fixture.SessionID, "busy", nil); err != nil {
+		t.Fatal(err)
+	}
+	data := filepath.Join(t.TempDir(), "data")
+	s, _ := startIn(t, l, l.NiwaDir, data)
+	cred := s.exchange(t)
+	id := s.taskID(t, cred)
+	auth := map[string]string{"Origin": s.origin, guard.CredentialHeader: cred}
+
+	if got := s.message(t, cred, id, "kestrel", "interrupt"); got["result"] != "delivered" {
+		t.Fatalf("interrupt answered %v", got)
+	}
+	calls := retasks(t, l)
+	if want := []string{"retask", "--json", "--interrupt", "--", fixture.SessionID, "kestrel"}; len(calls) != 1 || !slices.Equal(calls[0].Args, want) {
+		t.Fatalf("interrupt ran %+v, want %q", calls, want)
+	}
+
+	answerRetask(t, l, fixture.RetaskBusy, 1)
+	if got := s.message(t, cred, id, "heron", "now"); got["result"] != "held" {
+		t.Fatalf("a busy send answered %v, want held", got)
+	}
+	if h := s.held(t, cred); h == nil || h.State != pagedata.HeldWaiting || h.Text != "heron" {
+		t.Fatalf("held message %+v", h)
+	}
+	n := len(retasks(t, l))
+	status, body := do(t, "DELETE", s.base+"api/tasks/"+id+"/held", "", auth)
+	var doc struct{ Text string }
+	if err := json.Unmarshal(body, &doc); status != 200 || err != nil || doc.Text != "heron" {
+		t.Fatalf("withdraw = %d %s", status, body)
+	}
+	if _, err := os.Stat(heldFile(data, id)); !os.IsNotExist(err) {
+		t.Fatalf("the withdrawn file is still there: %v", err)
+	}
+	if h := s.held(t, cred); h != nil {
+		t.Fatalf("withdrawn message still listed: %+v", h)
+	}
+	if status, _ := do(t, "DELETE", s.base+"api/tasks/"+id+"/held", "", auth); status != 404 {
+		t.Fatalf("withdrawing nothing = %d, want 404", status)
+	}
+	if got := len(retasks(t, l)); got != n {
+		t.Fatalf("withdrawing ran niwa")
+	}
+
+	if status, body := do(t, "POST", s.base+"api/tasks/"+id+"/messages", `{"text":"kingfisher","mode":"later"}`, auth); status != 400 {
+		t.Fatalf("another mode = %d %s, want 400", status, body)
+	}
+}
+
+// A held message the loop sends and niwa refuses comes back returned with
+// the refusal; taking it back answers the text.
+func TestHeldMessageReturned(t *testing.T) {
+	l, err := fixture.Create(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	answerRetask(t, l, `{"schema":"niwa.refusal/v1","command":"retask","reason":"unknown-target","detail":"gone"}`, 1)
+	data := filepath.Join(t.TempDir(), "data")
+	s, _ := startIn(t, l, l.NiwaDir, data)
+	cred := s.exchange(t)
+	id := s.taskID(t, cred)
+	if got := s.message(t, cred, id, "heron", "hold"); got["result"] != "held" {
+		t.Fatalf("hold answered %v", got)
+	}
+	// The fixture's session is idle, so its turn has ended.
+	h := s.waitHeld(t, cred, pagedata.HeldReturned, 10*time.Second)
+	if h.Reason != "unknown-target" || h.Detail != "gone" || h.Sentence == "" || h.Text != "heron" {
+		t.Fatalf("returned message %+v", h)
+	}
+	status, body := do(t, "DELETE", s.base+"api/tasks/"+id+"/held", "", map[string]string{"Origin": s.origin, guard.CredentialHeader: cred})
+	var doc struct{ Text string }
+	if err := json.Unmarshal(body, &doc); status != 200 || err != nil || doc.Text != "heron" {
+		t.Fatalf("take back = %d %s", status, body)
+	}
+}

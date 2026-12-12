@@ -96,18 +96,41 @@ type Answer struct {
 // reasonRe is the shape of a niwa reason word.
 var reasonRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 
+// flagInterrupt has retask stop the session's turn before it delivers.
+const flagInterrupt = "--interrupt"
+
 // Retask runs `niwa retask --json -- <target> <prompt>` from dir, the task's
 // workspace root, which must be absolute.
 func (r Runner) Retask(ctx context.Context, dir string, target Target, prompt Prompt) Answer {
 	if !filepath.IsAbs(dir) || target.s == "" || prompt.s == "" {
 		return Answer{Outcome: Unreadable}
 	}
-	res, err := r.run(ctx, invocation{
+	return r.retask(ctx, invocation{
 		args:    []string{subRetask, flagJSON, endOfOptions, target.Arg(), prompt.Arg()},
 		dir:     dir,
 		timeout: RetaskTimeout,
 		max:     maxAnswer,
 	})
+}
+
+// RetaskInterrupt runs `niwa retask --json --interrupt -- <target> <prompt>`
+// from dir, the task's workspace root, which must be absolute: niwa stops the
+// session's turn and then delivers.
+func (r Runner) RetaskInterrupt(ctx context.Context, dir string, target Target, prompt Prompt) Answer {
+	if !filepath.IsAbs(dir) || target.s == "" || prompt.s == "" {
+		return Answer{Outcome: Unreadable}
+	}
+	return r.retask(ctx, invocation{
+		args:    []string{subRetask, flagJSON, flagInterrupt, endOfOptions, target.Arg(), prompt.Arg()},
+		dir:     dir,
+		timeout: RetaskTimeout,
+		max:     maxAnswer,
+	})
+}
+
+// retask runs one retask invocation and reads its answer.
+func (r Runner) retask(ctx context.Context, inv invocation) Answer {
+	res, err := r.run(ctx, inv)
 	if err != nil {
 		return Answer{Outcome: Unreadable}
 	}

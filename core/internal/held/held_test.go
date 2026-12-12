@@ -1,0 +1,439 @@
+package held
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/tsukumogami/bunki/core/internal/appdata"
+	"github.com/tsukumogami/bunki/core/internal/niwarun"
+	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/tasks"
+)
+
+const ws = "/ws"
+
+var task1 = Task{ID: "d1", SessionID: "s1", Target: "s1", Workspace: ws, Name: "fix the report"}
+
+func roots() ([]string, error) { return []string{ws}, nil }
+
+// clock is a settable time.
+type clock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *clock) now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.t
+}
+
+func (c *clock) add(d time.Duration) {
+	c.mu.Lock()
+	c.t = c.t.Add(d)
+	c.mu.Unlock()
+}
+
+func openDir(t *testing.T) (*appdata.Dir, string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "data")
+	d, err := appdata.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	return d, path
+}
+
+func newStore(t *testing.T, d *appdata.Dir, c *clock) *Store {
+	t.Helper()
+	s, err := load(d, roots, c.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func fileOf(t *testing.T, path, id string) Message {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(path, Dir, id+".json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m Message
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+func TestHoldAppendsAndWritesOwnerOnly(t *testing.T) {
+	d, path := openDir(t)
+	c := &clock{t: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)}
+	s := newStore(t, d, c)
+	if _, err := s.Hold(task1, "one"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Hold(task1, "two"); err != nil {
+		t.Fatal(err)
+	}
+	m := fileOf(t, path, "d1")
+	if m.Text != "one\n\ntwo" || m.State != pagedata.HeldWaiting || m.V != 1 || m.Target != "s1" || m.Workspace != ws {
+		t.Fatalf("file = %+v", m)
+	}
+	info, err := os.Stat(filepath.Join(path, Dir, "d1.json"))
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("file mode %v %v", info.Mode(), err)
+	}
+	entries, _ := os.ReadDir(filepath.Join(path, Dir))
+	if len(entries) != 1 {
+		t.Fatalf("held/ holds %d entries, want only the file", len(entries))
+	}
+}
+
+func TestHoldRefusesTooLongAndBadTasks(t *testing.T) {
+	d, _ := openDir(t)
+	s := newStore(t, d, &clock{})
+	if _, err := s.Hold(task1, strings.Repeat("a", niwarun.MaxPrompt-10)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Hold(task1, strings.Repeat("b", 20)); !errors.Is(err, ErrTooLong) {
+		t.Fatalf("err = %v, want too long", err)
+	}
+	bad := task1
+	bad.ID = "../x"
+	if _, err := s.Hold(bad, "x"); err == nil {
+		t.Fatal("a task id that isn't a token was held")
+	}
+}
+
+func TestPendingDuringAnAttempt(t *testing.T) {
+	cases := []struct {
+		name      string
+		answer    niwarun.Answer
+		state     string
+		text      string
+		reason    string
+		declined  int
+		heldAfter bool
+	}{
+		{"delivered", niwarun.Answer{Outcome: niwarun.Delivered, Declined: []niwarun.Declined{{Tool: "Bash"}}}, pagedata.HeldWaiting, "two", "", 1, true},
+		{"busy", niwarun.Answer{Outcome: niwarun.Refused, Reason: "busy"}, pagedata.HeldWaiting, "one\n\ntwo", "", 0, true},
+		{"refused", niwarun.Answer{Outcome: niwarun.Refused, Reason: "unknown-target", Detail: "d"}, pagedata.HeldReturned, "one\n\ntwo", "unknown-target", 0, true},
+		{"unreadable", niwarun.Answer{Outcome: niwarun.Unreadable}, pagedata.HeldReturned, "one\n\ntwo", ReasonUnreadable, 0, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			d, path := openDir(t)
+			s := newStore(t, d, &clock{})
+			if _, err := s.Hold(task1, "one"); err != nil {
+				t.Fatal(err)
+			}
+			m, ok, err := s.begin("d1")
+			if err != nil || !ok || m.Text != "one" {
+				t.Fatalf("begin = %+v %v %v", m, ok, err)
+			}
+			if got := fileOf(t, path, "d1"); got.State != pagedata.HeldSending || got.LastAttempt == "" {
+				t.Fatalf("file during the attempt = %+v", got)
+			}
+			if _, err := s.Hold(task1, "two"); err != nil {
+				t.Fatal(err)
+			}
+			if got := fileOf(t, path, "d1"); got.Pending != "two" || got.Text != "one" {
+				t.Fatalf("text added during the attempt = %+v", got)
+			}
+			if _, err := s.Withdraw("d1"); !errors.Is(err, ErrSending) {
+				t.Fatalf("withdraw during the attempt = %v", err)
+			}
+			if err := s.finish("d1", c.answer); err != nil {
+				t.Fatal(err)
+			}
+			got := fileOf(t, path, "d1")
+			if got.State != c.state || got.Text != c.text || got.Pending != "" || got.Reason != c.reason || len(got.Declined) != c.declined {
+				t.Fatalf("after %s: %+v", c.name, got)
+			}
+		})
+	}
+}
+
+func TestWithdraw(t *testing.T) {
+	d, path := openDir(t)
+	s := newStore(t, d, &clock{})
+	if _, err := s.Withdraw("d1"); !errors.Is(err, ErrNone) {
+		t.Fatalf("withdraw of nothing = %v", err)
+	}
+	if _, err := s.Hold(task1, "heron"); err != nil {
+		t.Fatal(err)
+	}
+	text, err := s.Withdraw("d1")
+	if err != nil || text != "heron" {
+		t.Fatalf("withdraw = %q %v", text, err)
+	}
+	if _, err := os.Stat(filepath.Join(path, Dir, "d1.json")); !os.IsNotExist(err) {
+		t.Fatal("the file is still there")
+	}
+
+	// A delivered notice is cleared, with no text to give back.
+	if _, err := s.Hold(task1, "heron"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.begin("d1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.finish("d1", niwarun.Answer{Outcome: niwarun.Delivered}); err != nil {
+		t.Fatal(err)
+	}
+	if text, err := s.Withdraw("d1"); err != nil || text != "" {
+		t.Fatalf("clearing a delivered notice = %q %v", text, err)
+	}
+	if len(s.All()) != 0 {
+		t.Fatal("the notice is still held")
+	}
+}
+
+func TestLoad(t *testing.T) {
+	d, path := openDir(t)
+	dir := filepath.Join(path, Dir)
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	good := func(state, workspace, target string) []byte {
+		b, _ := json.Marshal(Message{V: 1, SessionID: "s1", Target: target, Workspace: workspace, Text: "t", State: state, Declined: []niwarun.Declined{}})
+		return b
+	}
+	files := map[string][]byte{
+		"waiting.json":      good(pagedata.HeldWaiting, ws, "s1"),
+		"sending.json":      good(pagedata.HeldSending, ws, "s1"),
+		"elsewhere.json":    good(pagedata.HeldWaiting, "/other", "s1"),
+		"badtarget.json":    good(pagedata.HeldWaiting, ws, "-- x"),
+		"broken.json":       []byte("{"),
+		"waiting.json.tmp":  []byte("partial"),
+		"not a task id.txt": []byte("x"),
+	}
+	for name, b := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := newStore(t, d, &clock{})
+	all := s.All()
+	var ids []string
+	for id := range all {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	if strings.Join(ids, ",") != "sending,waiting" {
+		t.Fatalf("loaded %q", ids)
+	}
+	if m := all["sending"]; m.State != pagedata.HeldReturned || m.Reason != ReasonUnreadable {
+		t.Fatalf("a file left in sending = %+v", m)
+	}
+	if got := fileOf(t, path, "sending"); got.State != pagedata.HeldReturned {
+		t.Fatalf("the sending file wasn't rewritten: %+v", got)
+	}
+	if !s.Unreadable() {
+		t.Fatal("unreadable files weren't reported")
+	}
+	for _, name := range []string{"elsewhere.json", "badtarget.json", "broken.json", "not a task id.txt"} {
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil || string(b) != string(files[name]) {
+			t.Fatalf("%s changed: %q %v", name, b, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "waiting.json.tmp")); !os.IsNotExist(err) {
+		t.Fatal("a temporary file left by a crash is still there")
+	}
+	if _, err := s.Hold(Task{ID: "broken", SessionID: "s1", Target: "s1", Workspace: ws}, "x"); !errors.Is(err, ErrUnreadable) {
+		t.Fatalf("holding over an unreadable file = %v", err)
+	}
+	if _, err := s.Withdraw("broken"); !errors.Is(err, ErrUnreadable) {
+		t.Fatalf("withdrawing an unreadable file = %v", err)
+	}
+}
+
+func TestLoadWithoutRootsCountsEveryFileUnreadable(t *testing.T) {
+	d, path := openDir(t)
+	if _, err := newStore(t, d, &clock{}).Hold(task1, "x"); err != nil {
+		t.Fatal(err)
+	}
+	s, err := load(d, func() ([]string, error) { return nil, errors.New("no niwa") }, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.All()) != 0 || !s.Unreadable() {
+		t.Fatal("a file that couldn't be checked was loaded")
+	}
+	if _, err := os.Stat(filepath.Join(path, Dir, "d1.json")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDue(t *testing.T) {
+	t0 := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	at := func(d time.Duration) string { return t0.Add(d).Format(time.RFC3339Nano) }
+	cases := []struct {
+		name string
+		m    Message
+		mark string
+		now  time.Duration
+		want bool
+	}{
+		{"your turn, never tried", Message{Created: at(0)}, pagedata.MarkYourTurn, 0, true},
+		{"not running, never tried", Message{Created: at(0)}, pagedata.MarkNotRunning, 0, true},
+		{"working, held 9s ago", Message{Created: at(0)}, pagedata.MarkWorking, 9 * time.Second, false},
+		{"working, held 10s ago", Message{Created: at(0)}, pagedata.MarkWorking, 10 * time.Second, true},
+		{"your turn, tried 4.9s ago", Message{Created: at(0), LastAttempt: at(0)}, pagedata.MarkYourTurn, 4900 * time.Millisecond, false},
+		{"your turn, tried 5s ago", Message{Created: at(0), LastAttempt: at(0)}, pagedata.MarkYourTurn, 5 * time.Second, true},
+		{"unknown, tried 9s ago", Message{Created: at(0), LastAttempt: at(0)}, pagedata.MarkUnknown, 9 * time.Second, false},
+		{"unknown, tried 10s ago", Message{Created: at(0), LastAttempt: at(0)}, pagedata.MarkUnknown, 10 * time.Second, true},
+	}
+	for _, c := range cases {
+		if got := due(c.m, c.mark, t0.Add(c.now)); got != c.want {
+			t.Errorf("%s: due = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// retasker answers every retask with answer, after release is closed when
+// it's set, and counts the calls.
+type retasker struct {
+	mu      sync.Mutex
+	answer  niwarun.Answer
+	release chan struct{}
+	prompts []string
+}
+
+func (r *retasker) Retask(_ context.Context, dir string, target niwarun.Target, prompt niwarun.Prompt) niwarun.Answer {
+	r.mu.Lock()
+	r.prompts = append(r.prompts, dir+" "+target.Arg()+" "+prompt.Arg())
+	release := r.release
+	r.mu.Unlock()
+	if release != nil {
+		<-release
+	}
+	return r.answer
+}
+
+func (r *retasker) count() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.prompts)
+}
+
+func TestDelivererUsesTheListedTaskAndItsMark(t *testing.T) {
+	d, _ := openDir(t)
+	c := &clock{t: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)}
+	s := newStore(t, d, c)
+	if _, err := s.Hold(task1, "heron"); err != nil {
+		t.Fatal(err)
+	}
+	listed := []tasks.Task{{Entry: pagedata.TaskEntry{ID: "d1"}, Session: tasks.Session{SessionID: "s1", WorkspaceRoot: ws, Exists: "yes"}}}
+	var marked []tasks.Task
+	mark := pagedata.MarkWorking
+	r := &retasker{answer: niwarun.Answer{Outcome: niwarun.Refused, Reason: "busy"}}
+	dl := &Deliverer{
+		Store: s, Niwa: r, now: c.now,
+		Tasks: func(context.Context) ([]tasks.Task, bool) { return listed, true },
+		Mark:  func(t tasks.Task) string { marked = append(marked, t); return mark },
+	}
+	ctx := context.Background()
+	dl.tick(ctx)
+	dl.wg.Wait()
+	if r.count() != 0 {
+		t.Fatal("a working task's message was sent at once")
+	}
+	if len(marked) != 1 || marked[0].Session.Exists != "yes" {
+		t.Fatalf("marked %+v, want the listed task with niwa's exists", marked)
+	}
+	c.add(10 * time.Second)
+	dl.tick(ctx)
+	dl.wg.Wait()
+	if r.count() != 1 {
+		t.Fatalf("after 10s, %d retasks, want 1", r.count())
+	}
+	if got := s.All()["d1"]; got.State != pagedata.HeldWaiting {
+		t.Fatalf("after busy: %+v", got)
+	}
+	// Your turn, but within 5 seconds of the last attempt.
+	mark = pagedata.MarkYourTurn
+	c.add(4 * time.Second)
+	dl.tick(ctx)
+	dl.wg.Wait()
+	if r.count() != 1 {
+		t.Fatal("retried within 5 seconds")
+	}
+	c.add(time.Second)
+	r.answer = niwarun.Answer{Outcome: niwarun.Delivered}
+	dl.tick(ctx)
+	dl.wg.Wait()
+	if r.count() != 2 || s.All()["d1"].State != pagedata.HeldDelivered {
+		t.Fatalf("after the turn ended: %d retasks, %+v", r.count(), s.All()["d1"])
+	}
+	if r.prompts[1] != "/ws s1 heron" {
+		t.Fatalf("retask %q", r.prompts[1])
+	}
+	c.add(time.Minute)
+	dl.tick(ctx)
+	dl.wg.Wait()
+	if r.count() != 2 {
+		t.Fatal("a delivered message was sent again")
+	}
+}
+
+func TestDelivererNeverHoldsTheTaskMutexAcrossNiwa(t *testing.T) {
+	d, _ := openDir(t)
+	c := &clock{t: time.Now()}
+	s := newStore(t, d, c)
+	if _, err := s.Hold(task1, "one"); err != nil {
+		t.Fatal(err)
+	}
+	r := &retasker{answer: niwarun.Answer{Outcome: niwarun.Delivered}, release: make(chan struct{})}
+	dl := &Deliverer{
+		Store: s, Niwa: r, now: c.now,
+		Tasks: func(context.Context) ([]tasks.Task, bool) { return nil, true },
+		Mark:  func(tasks.Task) string { return pagedata.MarkNotRunning },
+	}
+	dl.tick(context.Background())
+	for r.count() == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.Hold(task1, "two")
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("holding waited for niwa")
+	}
+	// A tick while the attempt is in flight starts no second one.
+	dl.tick(context.Background())
+	close(r.release)
+	dl.wg.Wait()
+	if r.count() != 1 {
+		t.Fatalf("%d retasks, want 1", r.count())
+	}
+	if got := s.All()["d1"]; got.State != pagedata.HeldWaiting || got.Text != "two" {
+		t.Fatalf("after delivery the added text should wait: %+v", got)
+	}
+}
+
+func TestUnlistedTaskIsMarkedFromItsFile(t *testing.T) {
+	m := Message{SessionID: "s1", Workspace: ws, Name: "old name"}
+	got := task("d9", m, nil)
+	if got.Entry.ID != "d9" || got.Session.SessionID != "s1" || got.Session.Answered() {
+		t.Fatalf("task = %+v", got)
+	}
+}

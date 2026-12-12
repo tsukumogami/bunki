@@ -178,7 +178,27 @@ func exercise(bin string, l fixture.Layout, extraEnv []string) error {
 	if sent.Result != "delivered" {
 		return fmt.Errorf("send result %q, want delivered", sent.Result)
 	}
-	return nil
+	// A held message is written under the data directory only. The
+	// fixture's process is idle, so the delivery loop sends it once the
+	// turn counts as ended; the held message is then cleared, as the page
+	// clears a delivered notice. While an attempt is in flight the clear
+	// is refused, so it's tried again.
+	if err := c.do("POST", base+"api/tasks/"+list.Tasks[0].ID+"/messages", `{"text":"osprey","mode":"hold"}`, &sent); err != nil {
+		return err
+	}
+	if sent.Result != "held" {
+		return fmt.Errorf("hold result %q, want held", sent.Result)
+	}
+	var withdrawn struct {
+		Text string `json:"text"`
+	}
+	for range 20 {
+		time.Sleep(500 * time.Millisecond)
+		if err = c.do("DELETE", base+"api/tasks/"+list.Tasks[0].ID+"/held", "", &withdrawn); err == nil {
+			return nil
+		}
+	}
+	return err
 }
 
 func firstLine(r io.Reader) (string, error) {

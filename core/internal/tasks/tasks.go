@@ -164,6 +164,8 @@ func Shape(r SourceResult, roots Roots) ([]Task, pagedata.TaskList) {
 		Mode:     string(r.Mode),
 		Problems: []pagedata.Problem{},
 		Tasks:    []pagedata.TaskEntry{},
+
+		HeldElsewhere: []pagedata.HeldTask{},
 	}
 	for _, p := range roots.Problems {
 		list.Problems = append(list.Problems, pagedata.Problem{Subject: p.Subject, Error: p.Error})
