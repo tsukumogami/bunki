@@ -32,8 +32,9 @@ export function App({ fetchFn, onRefused }: Props) {
   const [conversation, setConversation] = useState<ConversationDoc | null>(null);
   const [conversationState, setConversationState] = useState<ConversationState>("loading");
   // Each flag says the last read of its resource got no answer from the core.
-  // They're kept apart so "bunki isn't responding." goes only once a refresh
-  // has an answer for both.
+  // A failed list read means the connection is lost: every mark shows as
+  // Unknown and nothing is started or sent until a list read answers. A
+  // failed conversation read alone says "bunki isn't responding.".
   const [listFailed, setListFailed] = useState(false);
   const [conversationFailed, setConversationFailed] = useState(false);
 
@@ -128,6 +129,8 @@ export function App({ fetchFn, onRefused }: Props) {
   };
 
   const selectedTask = list?.tasks.find((t) => t.id === selected);
+  const lost = listFailed;
+  const selectedMark = lost ? "unknown" : selectedTask?.mark;
   const selectedName = selectedTask?.name ?? conversation?.task.name ?? "";
 
   return (
@@ -139,8 +142,8 @@ export function App({ fetchFn, onRefused }: Props) {
             Refresh
           </button>
         </header>
-        <NewTask fetchFn={fetchFn} onRefused={onRefused} onStarted={started} />
-        <TaskList list={list} selected={selected} failed={listFailed || conversationFailed} onSelect={select} />
+        <NewTask fetchFn={fetchFn} onRefused={onRefused} onStarted={started} lost={lost} />
+        <TaskList list={list} selected={selected} failed={conversationFailed} lost={lost} onSelect={select} />
       </aside>
       <main className="column main" ref={region}>
         {selected === null ? (
@@ -149,7 +152,7 @@ export function App({ fetchFn, onRefused }: Props) {
           <Conversation
             key={selected}
             name={selectedName}
-            mark={selectedTask?.mark}
+            mark={selectedMark}
             conversation={conversation}
             state={conversationState}
             footer={
@@ -157,8 +160,10 @@ export function App({ fetchFn, onRefused }: Props) {
                 taskId={selected}
                 fetchFn={fetchFn}
                 onRefused={onRefused}
-                mark={selectedTask?.mark}
+                mark={selectedMark}
                 held={selectedTask?.held}
+                lost={lost}
+                blocked={selectedTask?.can_message === false ? (selectedTask.message_sentence ?? "") : null}
                 onChanged={started}
               />
             }

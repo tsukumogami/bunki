@@ -32,6 +32,13 @@ export interface TaskEntry {
   workspace_root: string;
   mark: Mark;
   held?: Held;
+  // can_message is false once niwa refused a message to the task with a
+  // reason saying it can't take messages any more; message_sentence is
+  // bunki's sentence for that reason. The page reads only an explicit
+  // false as "can't take messages".
+  can_message?: boolean;
+  message_reason?: string;
+  message_sentence?: string;
 }
 
 // HeldTask is a held message whose task the list no longer shows.

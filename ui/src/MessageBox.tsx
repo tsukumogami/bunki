@@ -16,10 +16,11 @@ export const HELD_BUSY = "The task is still working, so bunki is holding this me
 export const HELD_CHOSEN = "bunki sends this message when the task's turn ends.";
 export const WITHDRAW_FAILED = "bunki couldn't withdraw the held message.";
 
-// canSend says whether Send is enabled: not while a send is running, and
-// not for a box that's empty or holds only whitespace.
-export function canSend(text: string, sending: boolean): boolean {
-  return !sending && text.trim() !== "";
+// canSend says whether Send is enabled: not while a send is running, not
+// for a box that's empty or holds only whitespace, not while the connection
+// to bunki is lost, and not for a task that can't take messages.
+export function canSend(text: string, sending: boolean, lost = false, blocked = false): boolean {
+  return !sending && !lost && !blocked && text.trim() !== "";
 }
 
 // sendMode is how the box sends: while the task is marked Working the
@@ -76,11 +77,17 @@ interface Props {
   // onChanged is called once a message is held or a held one removed, so
   // the list is read again.
   onChanged?: (() => void) | undefined;
+  // lost says the last task-list read got no answer; nothing is sent then.
+  lost?: boolean | undefined;
+  // blocked is the sentence for why the task can't take messages any more,
+  // or null when it can. The box stays, read-only, with the sentence in
+  // place of Send; the held strip's Withdraw still works.
+  blocked?: string | null | undefined;
 }
 
 // MessageBox sends a message to the selected task, or holds it for the
 // turn's end, and shows the task's held message above the box.
-export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged }: Props) {
+export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, lost = false, blocked = null }: Props) {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
@@ -116,10 +123,11 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged }
   }, [taskId, held, fetchFn, onRefused, onChanged]);
 
   const mode = sendMode(mark, choice);
+  const isBlocked = blocked !== null;
 
   const send = async (e: FormEvent) => {
     e.preventDefault();
-    if (!canSend(text, sending)) {
+    if (!canSend(text, sending, lost, isBlocked)) {
       return;
     }
     const sent = text;
@@ -162,9 +170,16 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged }
         <label className="label" htmlFor="message-text">
           Message
         </label>
-        <textarea id="message-text" value={text} onChange={(e) => setText(e.target.value)} rows={3} />
-        {mark === "working" && (
-          <fieldset className="send-mode">
+        <textarea
+          id="message-text"
+          value={text}
+          readOnly={isBlocked}
+          aria-disabled={isBlocked ? "true" : undefined}
+          onChange={(e) => setText(e.target.value)}
+          rows={3}
+        />
+        {mark === "working" && !isBlocked && (
+          <fieldset className="send-mode" disabled={lost}>
             <legend>The task is working</legend>
             <label>
               <input
@@ -188,9 +203,15 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged }
             </label>
           </fieldset>
         )}
-        <button type="submit" disabled={!canSend(text, sending)}>
-          {sending ? "Sending..." : "Send"}
-        </button>
+        {isBlocked ? (
+          <p className="notice refused cannot-message" role="alert">
+            {blocked}
+          </p>
+        ) : (
+          <button type="submit" disabled={!canSend(text, sending, lost)}>
+            {sending ? "Sending..." : "Send"}
+          </button>
+        )}
         {notice !== null && <NoticeView notice={notice} />}
       </form>
     </>

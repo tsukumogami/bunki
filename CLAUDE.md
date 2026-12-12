@@ -36,7 +36,11 @@ task carries a mark (`working`, `your_turn`, `not_running` or `unknown`) from
 `<harness home>/sessions/<pid>.json`, keeping only `sessionId`, `status` and
 `waitingFor`, together with niwa's `exists` answer and the kind of the
 transcript's last turn-bearing line; any read it can't trust gives `unknown`,
-never `working`. The task list and
+never `working`. A task niwa refused a message to with `unknown-target`,
+`job-entry-gone`, `instance-gone` or `transcript-gone` (a send or a held
+delivery) is listed with `can_message: false` and the reason's sentence; that
+is kept in memory only, so the data directory still holds just `lock` and
+`held/`. The task list and
 conversation documents' schemas, `schema/bunki.task-list.v1.json` and
 `schema/bunki.conversation.v1.json`, are generated from the Go types by
 `core/tools/schemagen`; rerun it after changing them. `ui/` is that page, written in TypeScript and React and

@@ -437,3 +437,44 @@ func TestUnlistedTaskIsMarkedFromItsFile(t *testing.T) {
 		t.Fatalf("task = %+v", got)
 	}
 }
+
+// A refused delivery is told to Refused with its task and reason word; a
+// delivered one isn't.
+func TestDelivererReportsRefusals(t *testing.T) {
+	d, _ := openDir(t)
+	c := &clock{t: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)}
+	s := newStore(t, d, c)
+	if _, err := s.Hold(task1, "heron"); err != nil {
+		t.Fatal(err)
+	}
+	var refused []string
+	r := &retasker{answer: niwarun.Answer{Outcome: niwarun.Refused, Reason: "instance-gone"}}
+	dl := &Deliverer{
+		Store: s, Niwa: r, now: c.now,
+		Tasks:   func(context.Context) ([]tasks.Task, bool) { return nil, true },
+		Mark:    func(tasks.Task) string { return pagedata.MarkNotRunning },
+		Refused: func(id, reason string) { refused = append(refused, id+" "+reason) },
+	}
+	dl.tick(context.Background())
+	dl.wg.Wait()
+	if len(refused) != 1 || refused[0] != "d1 instance-gone" {
+		t.Fatalf("refused %q, want d1 instance-gone", refused)
+	}
+	if got := s.All()["d1"]; got.State != pagedata.HeldReturned || got.Reason != "instance-gone" {
+		t.Fatalf("after the refusal: %+v", got)
+	}
+
+	if _, err := s.Withdraw("d1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Hold(task1, "egret"); err != nil {
+		t.Fatal(err)
+	}
+	r.answer = niwarun.Answer{Outcome: niwarun.Delivered}
+	c.add(time.Minute)
+	dl.tick(context.Background())
+	dl.wg.Wait()
+	if len(refused) != 1 {
+		t.Fatalf("a delivery was reported refused: %q", refused)
+	}
+}

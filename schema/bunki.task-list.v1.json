@@ -123,6 +123,9 @@
           "agent": {
             "type": "string"
           },
+          "can_message": {
+            "type": "boolean"
+          },
           "created": {
             "format": "date-time",
             "type": [
@@ -202,6 +205,12 @@
             ],
             "type": "string"
           },
+          "message_reason": {
+            "type": "string"
+          },
+          "message_sentence": {
+            "type": "string"
+          },
           "name": {
             "type": "string"
           },
@@ -211,6 +220,7 @@
         },
         "required": [
           "agent",
+          "can_message",
           "created",
           "id",
           "mark",

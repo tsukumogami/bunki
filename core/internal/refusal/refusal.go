@@ -31,6 +31,20 @@ var sentences = map[string]string{
 	"build-forks":      "The installed harness is too old for niwa to continue this task.",
 }
 
+// gone are the retask reason words that say the task can't take messages
+// any more: trying again won't help, so the page stops offering to send.
+var gone = map[string]bool{
+	"unknown-target":  true,
+	"job-entry-gone":  true,
+	"instance-gone":   true,
+	"transcript-gone": true,
+}
+
+// Gone reports whether reason says the task can no longer take messages.
+func Gone(reason string) bool {
+	return gone[reason]
+}
+
 // Sentence returns the sentence for reason, or the fallback naming the word
 // when the table has none.
 func Sentence(reason string) string {

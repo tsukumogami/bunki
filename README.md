@@ -20,6 +20,12 @@ message until its turn ends, the default; a send that finds the task still
 working is held too. bunki keeps one held message per task, survives its own
 restart with it, delivers it once the turn ends, and gives the text back
 whenever niwa refuses it or bunki can't tell whether niwa got it.
+Every refusal reads as a sentence for niwa's reason word, with niwa's own
+detail under it. Once niwa says a task can't take messages any more (it no
+longer knows the task, or its session, instance or conversation record is
+gone), the page stops offering to send to it until bunki restarts. If the page
+loses its connection to bunki, it says "Lost connection to bunki.", shows every
+task as Unknown and starts or sends nothing until bunki answers again.
 It reads niwa's session and workspace listings, the agent's own conversation
 record, the harness's per-process status records and its list of installed
 plugins, writes files only under its

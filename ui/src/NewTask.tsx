@@ -27,9 +27,10 @@ export type StartNotice =
   | { kind: "not-sent" };
 
 // canStart says whether Start is enabled: not while a start runs, not
-// without a workspace, and not for a request that's empty or only whitespace.
-export function canStart(form: Form, starting: boolean): boolean {
-  return !starting && form.workspace !== "" && form.text.trim() !== "";
+// while the connection to bunki is lost, not without a workspace, and not
+// for a request that's empty or only whitespace.
+export function canStart(form: Form, starting: boolean, lost = false): boolean {
+  return !starting && !lost && form.workspace !== "" && form.text.trim() !== "";
 }
 
 // fallbackSentence names the reason word when the core sent no sentence.
@@ -70,11 +71,14 @@ interface Props {
   // onStarted is called once niwa has started a task, so the list can be
   // read again at once.
   onStarted?: (() => void) | undefined;
+  // lost says the last task-list read got no answer; nothing is started
+  // then.
+  lost?: boolean | undefined;
 }
 
 // NewTask is the new-task box: it reads the workspaces and run-as choices
 // once, then starts a task with one niwa dispatch.
-export function NewTask({ fetchFn, onRefused, onStarted }: Props) {
+export function NewTask({ fetchFn, onRefused, onStarted, lost = false }: Props) {
   const [workspaces, setWorkspaces] = useState<Workspaces | "failed" | null>(null);
   const [runAs, setRunAs] = useState<RunAs[]>([PLAIN]);
   const [form, setForm] = useState<Form>({ workspace: "", runAs: PLAIN.id, name: "", text: "" });
@@ -112,7 +116,7 @@ export function NewTask({ fetchFn, onRefused, onStarted }: Props) {
   const submit = useCallback(
     async (e: FormEvent) => {
       e.preventDefault();
-      if (!canStart(form, starting)) {
+      if (!canStart(form, starting, lost)) {
         return;
       }
       const sent = form;
@@ -131,7 +135,7 @@ export function NewTask({ fetchFn, onRefused, onStarted }: Props) {
         onStarted?.();
       }
     },
-    [fetchFn, form, starting, onRefused, onStarted],
+    [fetchFn, form, starting, lost, onRefused, onStarted],
   );
 
   return (
@@ -140,6 +144,7 @@ export function NewTask({ fetchFn, onRefused, onStarted }: Props) {
       runAs={runAs}
       form={form}
       starting={starting}
+      lost={lost}
       notice={notice}
       onChange={setForm}
       onSubmit={(e) => void submit(e)}
@@ -152,6 +157,7 @@ interface ViewProps {
   runAs: RunAs[];
   form: Form;
   starting: boolean;
+  lost?: boolean | undefined;
   notice: StartNotice | null;
   onChange: (f: Form) => void;
   onSubmit: (e: FormEvent) => void;
@@ -159,7 +165,7 @@ interface ViewProps {
 
 // NewTaskView draws the box. Starting is offered only when niwa is ready and
 // lists a workspace; otherwise the box says why not.
-export function NewTaskView({ workspaces, runAs, form, starting, notice, onChange, onSubmit }: ViewProps) {
+export function NewTaskView({ workspaces, runAs, form, starting, lost = false, notice, onChange, onSubmit }: ViewProps) {
   let body;
   if (workspaces === null) {
     body = null;
@@ -220,7 +226,7 @@ export function NewTaskView({ workspaces, runAs, form, starting, notice, onChang
           rows={3}
           onChange={(e) => onChange({ ...form, text: e.target.value })}
         />
-        <button type="submit" disabled={!canStart(form, starting)}>
+        <button type="submit" disabled={!canStart(form, starting, lost)}>
           {starting ? STARTING : "Start"}
         </button>
       </form>

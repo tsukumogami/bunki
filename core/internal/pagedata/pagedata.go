@@ -86,6 +86,13 @@ type TaskEntry struct {
 
 	// Held is the task's held message; absent when it has none.
 	Held *Held `json:"held,omitempty"`
+
+	// CanMessage is false once niwa refused a message to the task with a
+	// reason saying it can't take messages any more; MessageReason is that
+	// reason word and MessageSentence bunki's sentence for it.
+	CanMessage      bool   `json:"can_message"`
+	MessageReason   string `json:"message_reason,omitempty"`
+	MessageSentence string `json:"message_sentence,omitempty"`
 }
 
 // Task marks. Working covers a turn in progress, a permission request or a

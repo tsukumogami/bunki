@@ -82,6 +82,13 @@ type Server struct {
 	starting    Starting
 	dispatching sync.Mutex
 
+	// gone holds the tasks niwa said can't take messages any more, each
+	// with the reason word it gave (see NoteRefusal). It's kept in memory
+	// only, so the data directory holds nothing but the held messages; a
+	// restart offers the message box again, and the next send finds out.
+	goneMu sync.Mutex
+	gone   map[string]string
+
 	// mu guards reading, the task-list read in flight or nil when there's
 	// none.
 	mu      sync.Mutex
@@ -274,6 +281,9 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 	} else {
 		answer = s.messenger.Retask(ctx, task.Session.WorkspaceRoot, target, prompt)
 	}
+	if answer.Outcome == niwarun.Refused {
+		s.NoteRefusal(task.Entry.ID, answer.Reason)
+	}
 	if answer.Outcome == niwarun.Refused && answer.Reason == reasonBusy && s.held != nil {
 		s.hold(w, task, body.Text, &answer)
 		return
@@ -353,8 +363,38 @@ func (s *Server) taskList(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	s.addGone(&list)
 	s.addHeld(&list)
 	writeJSON(w, list)
+}
+
+// NoteRefusal records niwa's refusal of a message to task id, a direct send
+// or a held delivery. A reason saying the task can't take messages any more
+// (refusal.Gone) makes the task list show it with can_message false from
+// then on; any other reason changes nothing.
+func (s *Server) NoteRefusal(id, reason string) {
+	if !refusal.Gone(reason) {
+		return
+	}
+	s.goneMu.Lock()
+	defer s.goneMu.Unlock()
+	if s.gone == nil {
+		s.gone = map[string]string{}
+	}
+	s.gone[id] = reason
+}
+
+// addGone marks each listed task niwa said can't take messages.
+func (s *Server) addGone(list *pagedata.TaskList) {
+	s.goneMu.Lock()
+	defer s.goneMu.Unlock()
+	for i := range list.Tasks {
+		if reason, ok := s.gone[list.Tasks[i].ID]; ok {
+			list.Tasks[i].CanMessage = false
+			list.Tasks[i].MessageReason = reason
+			list.Tasks[i].MessageSentence = refusal.Sentence(reason)
+		}
+	}
 }
 
 func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {

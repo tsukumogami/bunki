@@ -4,6 +4,15 @@ import type { Mark, TaskList as TaskListDoc } from "./types";
 // read; it leaves them as they are.
 export const HELD_UNREADABLE = "bunki couldn't read its held messages.";
 
+// LOST is shown once while the last task-list read got no answer from the
+// core. Every mark then reads Unknown, and the page starts and sends nothing
+// until a read answers again.
+export const LOST = "Lost connection to bunki.";
+
+// NOT_RESPONDING is shown when only the selected conversation's read got no
+// answer.
+export const NOT_RESPONDING = "bunki isn't responding.";
+
 // markLabels are the words each mark shows as.
 export const markLabels: Record<Mark, string> = {
   working: "Working",
@@ -28,16 +37,24 @@ export function TaskListHeader() {
 interface Props {
   list: TaskListDoc | null;
   selected: string | null;
+  // failed says the last conversation read got no answer.
   failed: boolean;
+  // lost says the last task-list read got no answer.
+  lost?: boolean;
   onSelect: (id: string) => void;
 }
 
-export function TaskList({ list, selected, failed, onSelect }: Props) {
+export function TaskList({ list, selected, failed, lost = false, onSelect }: Props) {
   return (
     <nav className="task-list" aria-label="Tasks">
       <TaskListHeader />
-      {failed && <p className="notice">bunki isn't responding.</p>}
-      {list === null && !failed && <p className="notice">Loading tasks...</p>}
+      {lost && (
+        <p className="notice lost" role="alert">
+          {LOST}
+        </p>
+      )}
+      {failed && !lost && <p className="notice">{NOT_RESPONDING}</p>}
+      {list === null && !failed && !lost && <p className="notice">Loading tasks...</p>}
       {list?.mode === "records" && <p className="notice">Reading niwa's session records directly.</p>}
       {list?.problems.map((p, i) => (
         <p className="problem" key={`${p.subject}-${i}`}>
@@ -57,7 +74,7 @@ export function TaskList({ list, selected, failed, onSelect }: Props) {
               aria-current={t.id === selected ? "true" : undefined}
               onClick={() => onSelect(t.id)}
             >
-              <span className="task-name">{t.name}</span> <MarkLabel mark={t.mark} />
+              <span className="task-name">{t.name}</span> <MarkLabel mark={lost ? "unknown" : t.mark} />
             </button>
           </li>
         ))}

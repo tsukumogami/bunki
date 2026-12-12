@@ -179,6 +179,9 @@ func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, version niwa
 		Niwa:  niwa,
 		Tasks: srv.Tasks,
 		Mark:  func(t tasks.Task) string { return marker.Marks([]tasks.Task{t})[0] },
+		// A delivery refused because the task can't take messages any more
+		// takes the message box away, as a refused send does.
+		Refused: srv.NoteRefusal,
 	}
 	return srv, d
 }

@@ -211,6 +211,7 @@ func Shape(r SourceResult, roots Roots) ([]Task, pagedata.TaskList) {
 				Agent:         s.Agent,
 				WorkspaceRoot: s.WorkspaceRoot,
 				Mark:          pagedata.MarkUnknown,
+				CanMessage:    true,
 			},
 			Session: s,
 		})

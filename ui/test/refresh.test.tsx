@@ -15,6 +15,14 @@ const dom = installDom();
 const { createRoot } = await import("react-dom/client");
 
 const NOT_RESPONDING = "bunki isn't responding.";
+const LOST = "Lost connection to bunki.";
+
+// failLines counts the lines saying a read got no answer: "Lost connection
+// to bunki." for the list, "bunki isn't responding." for the conversation
+// alone. The page shows at most one of them.
+function failLines(page: { count(text: string): number }): number {
+  return page.count(LOST) + page.count(NOT_RESPONDING);
+}
 
 // Failure is a way the core can fail to answer: the fetch rejects, a server
 // error, the 503 the core sends when its slots are taken, or a body that
@@ -332,7 +340,7 @@ test("a refresh shows the list and the conversation when the core answers both w
     await settle();
     assert.ok(page.text().includes("beta"), page.text());
     assert.ok(page.text().includes("Alpha's second prompt."), page.text());
-    assert.equal(page.count(NOT_RESPONDING), 0, page.text());
+    assert.equal(failLines(page), 0, page.text());
   });
 });
 
@@ -343,7 +351,7 @@ test("a failed refresh keeps what the page shows and says bunki isn't responding
         const core = seeded();
         await withPage(st, core, async (page) => {
           await page.select("alpha");
-          assert.equal(page.count(NOT_RESPONDING), 0);
+          assert.equal(failLines(page), 0);
 
           if (target !== "conversation") {
             core.failTasks = kind;
@@ -352,17 +360,18 @@ test("a failed refresh keeps what the page shows and says bunki isn't responding
             core.failConversation = kind;
           }
           await page.tick(POLL_MS);
-          assert.equal(page.count(NOT_RESPONDING), 1, page.text());
+          assert.equal(failLines(page), 1, page.text());
+          assert.equal(page.count(target === "conversation" ? NOT_RESPONDING : LOST), 1, page.text());
           page.button("alpha");
           assert.ok(page.text().includes("Alpha's first prompt."), "the conversation stays shown");
 
           await page.refresh();
-          assert.equal(page.count(NOT_RESPONDING), 1, "still once after another failed refresh");
+          assert.equal(failLines(page), 1, "still once after another failed refresh");
 
           core.failTasks = null;
           core.failConversation = null;
           await page.tick(POLL_MS);
-          assert.equal(page.count(NOT_RESPONDING), 0, page.text());
+          assert.equal(failLines(page), 0, page.text());
           assert.ok(page.text().includes("Alpha's first prompt."), page.text());
         });
       });
@@ -379,7 +388,7 @@ test("the line stays until a refresh gets an answer for both the list and the co
         core.failTasks = "busy";
         core.failConversation = "busy";
         await page.tick(POLL_MS);
-        assert.equal(page.count(NOT_RESPONDING), 1, page.text());
+        assert.equal(failLines(page), 1, page.text());
 
         if (first === "list") {
           core.failTasks = null;
@@ -387,12 +396,12 @@ test("the line stays until a refresh gets an answer for both the list and the co
           core.failConversation = null;
         }
         await page.tick(POLL_MS);
-        assert.equal(page.count(NOT_RESPONDING), 1, "one answer isn't enough");
+        assert.equal(failLines(page), 1, "one answer isn't enough");
 
         core.failTasks = null;
         core.failConversation = null;
         await page.tick(POLL_MS);
-        assert.equal(page.count(NOT_RESPONDING), 0, page.text());
+        assert.equal(failLines(page), 0, page.text());
       });
     });
   }
@@ -415,10 +424,10 @@ test("a read the core never answers times out, says bunki isn't responding once,
           await page.tick(POLL_MS);
           assert.deepEqual(core.callsSince(before), both, "the refresh is asked");
           await page.tick(FETCH_TIMEOUT_MS - 1);
-          assert.equal(page.count(NOT_RESPONDING), 0, "the read is still waiting");
+          assert.equal(failLines(page), 0, "the read is still waiting");
 
           await page.tick(1);
-          assert.equal(page.count(NOT_RESPONDING), 1, page.text());
+          assert.equal(failLines(page), 1, page.text());
           page.button("alpha");
           assert.ok(page.text().includes("Alpha's first prompt."), "the conversation stays shown");
 
@@ -428,13 +437,13 @@ test("a read the core never answers times out, says bunki isn't responding once,
           await page.tick(POLL_MS - FETCH_TIMEOUT_MS);
           assert.deepEqual(core.callsSince(before), both, "the next refresh fetches again");
           await page.tick(FETCH_TIMEOUT_MS);
-          assert.equal(page.count(NOT_RESPONDING), 1, "still once after the next read times out too");
+          assert.equal(failLines(page), 1, "still once after the next read times out too");
 
           core.answerAgain(hungPath);
           before = core.calls.length;
           await page.tick(POLL_MS - FETCH_TIMEOUT_MS);
           assert.deepEqual(core.callsSince(before), both);
-          assert.equal(page.count(NOT_RESPONDING), 0, page.text());
+          assert.equal(failLines(page), 0, page.text());
           assert.ok(page.text().includes("Alpha's first prompt."), page.text());
         },
         ["setInterval", "setTimeout"],
@@ -489,7 +498,7 @@ test("a selected task that drops out of the list keeps its conversation until an
     const heading = page.elements().filter((e) => e.localName === "h2" && e.textContent !== "New task");
     assert.equal(heading[0]?.textContent, "beta");
     assert.equal(page.elements().filter((e) => e.getAttribute("aria-current") === "true").length, 0);
-    assert.equal(page.count(NOT_RESPONDING), 0, "a task that's gone isn't a core that doesn't answer");
+    assert.equal(failLines(page), 0, "a task that's gone isn't a core that doesn't answer");
 
     await page.tick(POLL_MS);
     assert.ok(page.text().includes("Beta's first prompt."), "it stays across later refreshes");

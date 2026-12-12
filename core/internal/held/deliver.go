@@ -36,6 +36,10 @@ type Deliverer struct {
 	Tasks func(ctx context.Context) ([]tasks.Task, bool)
 	// Mark marks one task, through the Marker the task list uses.
 	Mark func(t tasks.Task) string
+	// Refused, when set, is told each refusal niwa gives a delivery, by
+	// task id and reason word, so the task list can stop offering to send
+	// to a task that can't take messages.
+	Refused func(id, reason string)
 
 	now func() time.Time
 
@@ -167,7 +171,11 @@ func (d *Deliverer) attempt(ctx context.Context, id string) {
 			delete(d.inFlight, id)
 			d.mu.Unlock()
 		}()
-		_ = d.Store.finish(id, d.send(ctx, m))
+		answer := d.send(ctx, m)
+		_ = d.Store.finish(id, answer)
+		if answer.Outcome == niwarun.Refused && d.Refused != nil {
+			d.Refused(id, answer.Reason)
+		}
 	}()
 }
 

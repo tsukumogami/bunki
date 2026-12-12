@@ -15,6 +15,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/guard"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/refusal"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
 )
 
@@ -616,5 +617,64 @@ func TestChangedSessionKeepsTheTaskAndSelection(t *testing.T) {
 	}
 	if rec.Code != 200 || len(conv.Items) != 1 || conv.Items[0].Text != "from s2" {
 		t.Fatalf("status %d, conversation %+v, want the new session's", rec.Code, conv)
+	}
+}
+
+// A send or an interrupt refused with a reason saying the task can't take
+// messages any more makes the list show can_message false, with the reason
+// and its sentence; any other answer leaves it true. A held delivery's
+// refusal arrives through NoteRefusal the same way.
+func TestCanMessage(t *testing.T) {
+	own := map[string]string{"Origin": "http://" + addr}
+	canMessage := func(t *testing.T, h http.Handler) pagedata.TaskEntry {
+		t.Helper()
+		var doc pagedata.TaskList
+		if err := json.Unmarshal(get(t, h, "GET", "/api/tasks", nil).Body.Bytes(), &doc); err != nil || len(doc.Tasks) != 1 {
+			t.Fatalf("task list %+v %v", doc, err)
+		}
+		return doc.Tasks[0]
+	}
+	cases := []struct {
+		mode   string
+		answer niwarun.Answer
+		want   bool
+	}{
+		{"now", niwarun.Answer{Outcome: niwarun.Delivered}, true},
+		{"now", niwarun.Answer{Outcome: niwarun.Unreadable}, true},
+		{"now", niwarun.Answer{Outcome: niwarun.Refused, Reason: "busy"}, true},
+		{"now", niwarun.Answer{Outcome: niwarun.Refused, Reason: "concurrency"}, true},
+		{"now", niwarun.Answer{Outcome: niwarun.Refused, Reason: "unknown-target"}, false},
+		{"now", niwarun.Answer{Outcome: niwarun.Refused, Reason: "job-entry-gone"}, false},
+		{"interrupt", niwarun.Answer{Outcome: niwarun.Refused, Reason: "instance-gone"}, false},
+		{"now", niwarun.Answer{Outcome: niwarun.Refused, Reason: "transcript-gone"}, false},
+	}
+	for _, c := range cases {
+		t.Run(c.mode+" "+string(c.answer.Outcome)+" "+c.answer.Reason, func(t *testing.T) {
+			h := testServer(nil, &source{}, &conversations{}, &messenger{answer: c.answer}).Handler()
+			if e := canMessage(t, h); !e.CanMessage {
+				t.Fatalf("before the send: %+v", e)
+			}
+			if rec := send(t, h, "POST", "/api/tasks/d1/messages", `{"text":"heron","mode":"`+c.mode+`"}`, own); rec.Code != 200 {
+				t.Fatalf("send %d %s", rec.Code, rec.Body.String())
+			}
+			e := canMessage(t, h)
+			if e.CanMessage != c.want {
+				t.Fatalf("after the send: %+v, want can_message %v", e, c.want)
+			}
+			if !c.want && (e.MessageReason != c.answer.Reason || e.MessageSentence != refusal.Sentence(c.answer.Reason)) {
+				t.Fatalf("after the send: %+v, want the reason and its sentence", e)
+			}
+		})
+	}
+
+	s := testServer(nil, &source{}, &conversations{}, nil)
+	h := s.Handler()
+	s.NoteRefusal("d1", "held-for-person")
+	if e := canMessage(t, h); !e.CanMessage {
+		t.Fatalf("held-for-person took the box away: %+v", e)
+	}
+	s.NoteRefusal("d1", "transcript-gone")
+	if e := canMessage(t, h); e.CanMessage || e.MessageReason != "transcript-gone" {
+		t.Fatalf("a held delivery's transcript-gone: %+v", e)
 	}
 }
