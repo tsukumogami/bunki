@@ -1,8 +1,9 @@
 # yaml-language-server: $schema=https://goreleaser.com/static/schema.json
 #
 # Builds bunki-core for Linux and macOS with the page embedded. A version tag
-# runs this through .github/workflows/release.yml; every pull request runs
-# `goreleaser check` and a snapshot build in CI.
+# runs this through .github/workflows/release.yml, which builds the archives
+# here without publishing them and publishes them with the desktop packages;
+# every pull request runs `goreleaser check` and a snapshot build in CI.
 version: 2
 
 project_name: bunki-core
@@ -45,9 +46,11 @@ archives:
       - LICENSE
       - README.md
 
+# A release publishes one checksums.txt covering every asset, the desktop
+# packages and install.sh included, so goreleaser writes none of its own:
+# release.yml runs packaging/checksums.sh over all of them.
 checksum:
-  name_template: checksums.txt
-  algorithm: sha256
+  disable: true
 
 changelog:
   disable: true
