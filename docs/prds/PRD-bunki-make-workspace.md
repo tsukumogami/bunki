@@ -1,6 +1,6 @@
 ---
 schema: prd/v1
-status: Draft
+status: Accepted
 problem: |
   To start a task on repositories they haven't set up yet, a person has to
   leave bunki's page for a terminal, run niwa's workspace command with a
@@ -22,7 +22,7 @@ upstream: docs/briefs/BRIEF-bunki-make-workspace.md
 
 ## Status
 
-Draft
+Accepted
 
 ## Problem Statement
 
