@@ -276,7 +276,11 @@ the repository lines the person gave, by the names niwa reports for them.
   record has no repository names: the view lists the repository lines as
   given, each unknown, offers no Retry, and says "bunki ended before niwa
   listed the repositories, so they can't be retried from here.", naming the
-  folder as R10 does for `instance-unknown`.
+  folder as R10 does for `instance-unknown`. A repository line goes to disk
+  only once niwa has printed its first progress line (by then niwa has turned
+  away any line holding a credential), so when bunki ended before niwa printed
+  anything, the record has no lines either: the view shows the name and folder
+  with the same sentence and no repository list.
 - **R14.** While bunki holds its record of a workspace, that workspace is
   never shown as ready. In the new-task
   box's workspace choice it is listed, can be chosen, and carries "Not
@@ -446,9 +450,11 @@ walker's account has no access to yet.
       `repo-cloned` refusal for it, returns to the new-task box with the
       workspace chosen and no "Not finished" mark. (R10, R11)
 - [ ] A make refused by fake niwa leaves no record file. With bunki stopped
-      before fake niwa prints its `repos` line and started again, the view
-      lists the repository lines as given, each unknown, with no Retry and
-      R13's sentence. (R13)
+      after fake niwa's first progress line but before its `repos` line and
+      started again, the view lists the repository lines as given, each
+      unknown, with no Retry and R13's sentence. With bunki stopped before
+      fake niwa prints any line and started again, the view shows the name
+      and folder, no repository list, no Retry and R13's sentence. (R13)
 - [ ] While fake niwa's make runs, a task start and a message sent through
       the start-and-talk feature still reach fake niwa's `dispatch` and
       `retask`. (R4)

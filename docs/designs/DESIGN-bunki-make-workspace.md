@@ -427,7 +427,10 @@ characters:
 ```
 
 `listed` is false until niwa's `repos` line; with `listed` false after a
-cut-off, `no_retry` is `not-listed` and the view says so (PRD R13).
+cut-off, `no_retry` is `not-listed` and the view says so (PRD R13). A
+record cut off before niwa's first progress line has no lines at all, and the
+view shows its name and folder with the same sentence and no repository list,
+as R13 says.
 `instance-unknown` from a retry sets `no_retry` too, so it holds after a
 restart (PRD R10). On every read, the record's name, folder, lines and
 repository names are parsed into the same validated types the routes use,
