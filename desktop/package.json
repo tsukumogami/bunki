@@ -20,7 +20,7 @@
     "package:mac:arm64": "electron-builder --mac dmg --arm64 --publish never -c.electronDist=build/electron/darwin-arm64",
     "package:mac:x64": "electron-builder --mac dmg --x64 --publish never -c.electronDist=build/electron/darwin-x64",
     "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test test/toolkit.test.mjs test/toolcheck.test.mjs test/core.test.mjs test/corestopped.test.mjs test/navigation.test.mjs",
-    "test:installed": "node --test test/installed.test.mjs"
+    "test:installed": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test test/installed.test.mjs"
   },
   "devDependencies": {
     "@electron/fuses": "1.8.0",

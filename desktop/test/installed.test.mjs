@@ -8,6 +8,7 @@
 // environment carries LD_PRELOAD and NODE_OPTIONS.
 //
 // The first case checks that the window shows the task list, that
+// bunki-core made its data folder ~/.config/bunki/core with mode 0700, that
 // bunki-core got the shell's variables and none of the loader ones, and that
 // closing the window leaves no bunki or bunki-core process and nothing
 // written outside ~/.config/bunki. The second removes niwa and makes koto
@@ -53,6 +54,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -61,6 +63,11 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
+// core.ts uses only erasable TypeScript, so Node runs it as npm test does.
+import { START_TIMEOUT_MS } from "../src/main/core.ts";
+
+/** The start limit as the stopped-core page says it. */
+const startLimit = `${START_TIMEOUT_MS / 1000} seconds`;
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const appPath = process.env.BUNKI_APP || "/opt/bunki/bunki";
@@ -332,7 +339,8 @@ function swapCore(t, body) {
 
 /** The window's main text once the stopped-core page shows in it. */
 async function stoppedPageText(win) {
-  await win.waitForURL(/^file:\/\/.*\/pages\/core-stopped\.html\?/, { timeout: 25_000 });
+  // A silent bunki-core shows the page only once the start limit has passed.
+  await win.waitForURL(/^file:\/\/.*\/pages\/core-stopped\.html\?/, { timeout: START_TIMEOUT_MS + 10_000 });
   await win.locator("main h1").waitFor({ state: "attached", timeout: 10_000 });
   return win.locator("main").innerText();
 }
@@ -382,6 +390,13 @@ test("the installed app finds the toolkit, shows the task list and leaves nothin
   await firstTask.waitFor({ state: "visible", timeout: 10_000 });
   assert.equal((await firstTask.textContent())?.trim(), layout.TaskName);
   assert.equal(await app.windowCount(), 1, "the app opened more than one window");
+
+  // The launcher environment sets no XDG_CONFIG_HOME, so the app's folder is
+  // ~/.config/bunki and bunki-core's data folder, which it makes on its
+  // first start, is the core folder inside it.
+  const dataDir = statSync(join(home, ".config", "bunki", "core"), { throwIfNoEntry: false });
+  assert.ok(dataDir?.isDirectory(), "bunki-core's data folder ~/.config/bunki/core isn't there");
+  assert.equal(dataDir.mode & 0o777, 0o700, "bunki-core's data folder isn't mode 0700");
 
   const cores = pgrep("bunki-core");
   assert.notEqual(cores, "", "no bunki-core is running while the window is open");
@@ -548,7 +563,7 @@ test("a bunki-core that exits 3 shows the stopped-core page with the status and 
   await closeAndCheckGone(app, exited);
 });
 
-test("a bunki-core that prints nothing is killed after 15 seconds and the stopped-core page shows", async (t) => {
+test(`a bunki-core that prints nothing is killed after ${startLimit} and the stopped-core page shows`, async (t) => {
   const { work, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0" });
   const pidFile = join(work, "stand-in.pid");
   // exec keeps the shell's pid, so the pid written is the one that sleeps.
@@ -557,7 +572,7 @@ test("a bunki-core that prints nothing is killed after 15 seconds and the stoppe
   const { app, exited } = await launch(t, env);
   const win = await app.firstWindow();
   const text = await stoppedPageText(win);
-  assert.ok(text.includes("within 15 seconds"), `the page doesn't say bunki-core printed nothing in time:\n${text}`);
+  assert.ok(text.includes(`within ${startLimit}`), `the page doesn't say bunki-core printed nothing in time:\n${text}`);
   assert.ok(existsSync(pidFile), "the stand-in bunki-core never ran");
   assert.ok(!alive(Number(readFileSync(pidFile, "utf8").trim())), "the silent bunki-core is still running");
 

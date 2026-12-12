@@ -59,7 +59,9 @@ sandboxed window of its own, loading the exact link bunki-core prints so the
 start code in its fragment reaches the page. Otherwise it shows its bundled tool-check page,
 `desktop/src/pages/tool-check`, naming the failing tools, and starts nothing.
 `desktop/src/main/core.ts` watches bunki-core: when it can't start, prints
-nothing within 15 seconds (longer than its own 10-second niwa probe), finds port 7471 taken, or exits while its page
+nothing within 25 seconds (longer than its niwa version probe and its
+`niwa workspace list`, 10 seconds each, which can run back to back before it
+prints), finds port 7471 taken, or exits while its page
 shows, the window shows the other bundled page, `desktop/src/pages/core-stopped`,
 with its exit status and last error line, and nothing else starts. Only one
 copy of the app runs: the single-instance lock is taken before the toolkit
