@@ -17,6 +17,8 @@
 #   and --uninstall --purge removes that too;
 # - a tampered package, a checksums.txt without the package's line and a
 #   system with neither sha256sum nor shasum all fail with nothing installed;
+# - a version that is neither a release's nor a commit's, and a plain-HTTP
+#   download address, are refused;
 # - --purge without --uninstall and an unknown option are refused.
 #
 # Usage: test-install.sh <folder holding the package for this system> <version>
@@ -93,7 +95,7 @@ run_installer() {
   shift 3
   # shellcheck disable=SC2086 # EXTRA_ENV is a list of VAR=value words
   env -u XDG_DATA_HOME -u XDG_CONFIG_HOME -u BUNKI_VERSION -u BUNKI_DOWNLOAD_BASE \
-    HOME="$h" PATH="${TEST_PATH:-/usr/bin:/bin:/usr/sbin:/sbin}" BUNKI_VERSION="$version" BUNKI_DOWNLOAD_BASE="$base" ${EXTRA_ENV:-} \
+    HOME="$h" PATH="${TEST_PATH:-/usr/bin:/bin:/usr/sbin:/sbin}" BUNKI_VERSION="${BUNKI_VERSION_OVERRIDE:-$version}" BUNKI_DOWNLOAD_BASE="$base" ${EXTRA_ENV:-} \
     bash -s -- "$@" < "$installer" > "$out" 2>&1
 }
 
@@ -106,6 +108,9 @@ expect_installed() {
     if codesign --verify --deep --strict "$app"; then pass "the installed bunki.app's signature verifies"; else fail "the installed bunki.app's signature doesn't verify"; fi
     if codesign -dv "$app" 2>&1 | grep -qx 'Signature=adhoc'; then pass "the installed bunki.app is ad-hoc signed"; else fail "the installed bunki.app isn't ad-hoc signed"; fi
     [ -x "$app/Contents/Resources/bunki-core" ] && pass "bunki-core is in the installed app" || fail "bunki-core is missing from the installed app"
+    for leftover in "$h/Applications"/.bunki.installing.*; do
+      [ -e "$leftover" ] && fail "a staging folder was left: $leftover"
+    done
   else
     local root="$data/bunki" desktop="$data/applications/bunki.desktop" icon="$data/icons/hicolor/512x512/apps/bunki.png"
     [ -x "$root/$version/bunki" ] && pass "$root/$version/bunki is there" || fail "$root/$version/bunki is missing"
@@ -156,6 +161,26 @@ fake_niwa() {
 
 base="file://$serve"
 
+# The niwa minimum, read from the package's toolkit-minimums as install.sh
+# reads it, and a version one step below it.
+if [ "$platform" = macos ]; then
+  minimums=$(unzip -p "$serve/$artifact" bunki.app/Contents/Resources/toolkit-minimums)
+else
+  minimums=$(tar -xzOf "$serve/$artifact" "bunki-$version-linux-x64/resources/toolkit-minimums")
+fi
+minimum=$(printf '%s\n' "$minimums" | awk '$1 == "niwa" { print $2; exit }')
+IFS=. read -r major minor patch <<EOF
+$minimum
+EOF
+if [ "$patch" -gt 0 ]; then
+  too_old="$major.$minor.$((patch - 1))"
+elif [ "$minor" -gt 0 ]; then
+  too_old="$major.$((minor - 1)).999"
+else
+  too_old="$((major - 1)).999.999"
+fi
+echo "niwa minimum $minimum from the package; $too_old is too old"
+
 echo "== install, reinstall, uninstall"
 h=$(new_home)
 if run_installer "$h" "$base" "$work/out1"; then pass "install exits 0"; else fail "install failed:"; cat "$work/out1" >&2; fi
@@ -174,10 +199,11 @@ if run_installer "$h" "$base" "$work/out4" --uninstall --purge; then pass "--uni
 
 echo "== niwa too old, then new enough"
 h=$(new_home)
-fake_niwa "$h" 0.48.2
+fake_niwa "$h" "$too_old"
 if run_installer "$h" "$base" "$work/out5"; then pass "install with an old niwa exits 0"; else fail "install with an old niwa failed:"; cat "$work/out5" >&2; fi
 cat "$work/out5"
-grep -q "$h/.tsuku/bin/niwa is 0.48.2" "$work/out5" && pass "the old niwa is reported" || fail "the old niwa isn't reported"
+grep -q "$h/.tsuku/bin/niwa is $too_old" "$work/out5" && pass "the old niwa is reported" || fail "the old niwa isn't reported"
+grep -q "$minimum" "$work/out5" && pass "the report names the minimum $minimum" || fail "the report doesn't name the minimum $minimum"
 expect_installed "$h"
 fake_niwa "$h" 99.0.0
 if run_installer "$h" "$base" "$work/out6"; then pass "install with a new niwa exits 0"; else fail "install with a new niwa failed:"; cat "$work/out6" >&2; fi
@@ -232,6 +258,24 @@ h=$(new_home)
 if TEST_PATH="$nosha" run_installer "$h" "$base" "$work/out12"; then fail "install.sh installed with no checksum tool"; else pass "no checksum tool fails"; fi
 cat "$work/out12"
 grep -q "neither sha256sum nor shasum" "$work/out12" && pass "the failure names the missing tools" || fail "the failure doesn't name the missing tools"
+expect_not_installed "$h"
+
+echo "== refused versions and a plain-HTTP address"
+for bad in current ../x 1.2 latest; do
+  h=$(new_home)
+  if BUNKI_VERSION_OVERRIDE="$bad" run_installer "$h" "$base" "$work/out-version"; then
+    fail "the version '$bad' was accepted"
+  else
+    grep -q "isn't a bunki version" "$work/out-version" && pass "the version '$bad' is refused" || { fail "the version '$bad' failed for another reason:"; cat "$work/out-version" >&2; }
+  fi
+  expect_not_installed "$h"
+done
+h=$(new_home)
+if run_installer "$h" "http://127.0.0.1:9" "$work/out-http"; then
+  fail "a plain-HTTP download address was accepted"
+else
+  grep -qi 'protocol' "$work/out-http" && pass "a plain-HTTP download address is refused by protocol" || { fail "the plain-HTTP address failed for another reason:"; cat "$work/out-http" >&2; }
+fi
 expect_not_installed "$h"
 
 echo "== refused options"
