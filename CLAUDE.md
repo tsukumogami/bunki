@@ -121,9 +121,11 @@ app with `--remote-debugging-port=0` and drives the window over the DevTools
 protocol; it can't reach the main process. The cases that need a failing or
 altered bunki-core swap a stand-in into the app's resources and put the real
 one back, using `sudo -n` when the file isn't writable, as under `/opt/bunki`.
-It needs a display, `xvfb-run` in CI, and port 7471 free. Without one,
+It needs a display with a window manager (`xvfb-run` with openbox in CI),
+`xdotool` and `xwininfo`, through which the second-launch case minimizes the
+window and reads it back, and port 7471 free. Without a display,
 `BUNKI_APP_ARGS="--ozone-platform=headless --ozone-override-screen-size=1600,1000"`
-gives the windows their real size:
+runs every case but that one, with the windows at their real size:
 
 ```bash
 npm run check-versions
@@ -136,7 +138,7 @@ npm run build
 BUNKI_SHA="$(git rev-parse --short=7 HEAD)" npm run package:linux
 scripts/check-deb.sh "release/bunki_$(git rev-parse --short=7 HEAD)_ubuntu-24.04_amd64.deb" "$(git rev-parse HEAD)"
 sudo apt install "./release/bunki_$(git rev-parse --short=7 HEAD)_ubuntu-24.04_amd64.deb"
-xvfb-run -a npm run test:installed
+xvfb-run -a -s "-screen 0 1600x1000x24" sh -c 'openbox & npm run test:installed'
 ```
 
 The macOS disk images, from `desktop/` on a Mac (Node and Go as above), one

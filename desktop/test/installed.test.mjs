@@ -33,8 +33,10 @@
 // can't reach the main process; it starts the app with Chromium's
 // --remote-debugging-port and drives the window over the DevTools protocol.
 //
-// Linux only; CI runs it under xvfb-run after installing the deb. It needs
-// the go command, to lay out the fixture, and pgrep. The app reads the login
+// Linux only; CI runs it under xvfb-run, with openbox as the window
+// manager, after installing the deb. It needs the go command, to lay out the
+// fixture, pgrep, and xdotool and xwininfo for the second-launch case, which
+// minimizes the window through the window manager. The app reads the login
 // shell from the user's passwd entry, so the shell variables only arrive
 // when that shell is bash, zsh or sh, as on CI.
 import { test } from "node:test";
@@ -261,6 +263,23 @@ function pids(name) {
  * Runs a second copy of the app with env and returns its exit status, or
  * "timeout" if it's still running after ms.
  */
+// appWindow returns the X window id of the app's one shown window, found
+// by the process id the window carries.
+function appWindow(pid) {
+  const ids = execFileSync("xdotool", ["search", "--onlyvisible", "--pid", String(pid)], { encoding: "utf8" })
+    .split("\n")
+    .filter((l) => l !== "");
+  assert.equal(ids.length, 1, `expected one shown X window for the app, found ${ids.length}`);
+  return ids[0];
+}
+
+// mapState returns an X window's map state as xwininfo prints it:
+// IsViewable, IsUnMapped or IsUnviewable.
+function mapState(id) {
+  const out = execFileSync("xwininfo", ["-id", id], { encoding: "utf8" });
+  return /Map State: (\S+)/.exec(out)?.[1] ?? "unknown";
+}
+
 async function secondLaunch(t, env, ms) {
   const second = spawn(appPath, extraArgs, { env, stdio: "ignore" });
   const exited = new Promise((resolve) => second.once("exit", (code, signal) => resolve(signal ?? code)));
@@ -447,19 +466,28 @@ test("killing the app's main process takes bunki-core and a hanging niwa with it
 
 test("a second launch over the task list brings the first window forward and starts no second bunki-core", async (t) => {
   const { env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0" });
-  const { app, exited } = await launch(t, env);
+  const { app, proc, exited } = await launch(t, env);
   const win = await app.firstWindow();
   await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
   const cores = pids("bunki-core");
   assert.equal(cores.length, 1, "one bunki-core should be running");
 
-  // The test can't reach the main process to minimize the window first, so
-  // it checks the window is still the one window and is shown afterwards.
+  // The test can't reach the main process, and Electron's DevTools protocol
+  // has no window-state commands, so the window is minimized through the X
+  // server and its window manager, as a person would, and read back the
+  // same way: a minimized window is unmapped, a restored one viewable.
+  const xwin = appWindow(proc.pid);
+  execFileSync("xdotool", ["windowminimize", "--sync", xwin]);
+  assert.equal(mapState(xwin), "IsUnMapped", "the window manager didn't minimize the window");
+
   const status = await secondLaunch(t, env, 5_000);
   assert.notEqual(status, "timeout", "the second launch didn't exit within 5 seconds");
   assert.deepEqual(pids("bunki-core"), cores, "the second launch changed which bunki-core runs");
   assert.equal(await app.windowCount(), 1, "the second launch opened another window");
-  assert.equal(await win.evaluate(() => document.visibilityState), "visible", "the first window isn't shown");
+  assert.ok(
+    await waitFor(() => mapState(xwin) === "IsViewable", 5_000),
+    `the first window didn't come forward: its map state is ${mapState(xwin)}`,
+  );
   assert.match(win.url(), /^http:\/\/127\.0\.0\.1:7471\//, "the first window left the task list");
 
   await closeAndCheckGone(app, exited);

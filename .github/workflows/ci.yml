@@ -283,11 +283,13 @@ jobs:
         working-directory: desktop/release
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb
+          sudo apt-get install -y xvfb openbox xdotool x11-utils
           sudo apt install -y "./${{ steps.build.outputs.deb }}"
 
+      # openbox is the window manager the second-launch case minimizes the
+      # window through; xvfb alone has none.
       - name: The installed app shows the task list, the tool check or the stopped-core page, keeps its window on bunki-core and leaves nothing running
-        run: xvfb-run -a npm run test:installed
+        run: xvfb-run -a -s "-screen 0 1600x1000x24" sh -c 'openbox & npm run test:installed'
 
       - name: Publish the deb's SHA-256
         if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository

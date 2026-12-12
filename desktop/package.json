@@ -23,6 +23,7 @@
     "test:installed": "node --test test/installed.test.mjs"
   },
   "devDependencies": {
+    "@electron/fuses": "1.8.0",
     "@types/node": "22.19.15",
     "electron": "45.7.0",
     "electron-builder": "26.18.0",
