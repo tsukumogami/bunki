@@ -1,0 +1,86 @@
+---
+schema: plan/v2
+status: Active
+execution_mode: single-pr
+split_mode_source: none
+tracking_level: none
+upstream: docs/designs/DESIGN-bunki-make-workspace.md
+milestone: "bunki make a workspace"
+step_count: 6
+---
+
+# PLAN: bunki make a workspace
+
+## Status
+
+Active
+
+## Scope Summary
+
+Lets a person make a niwa workspace from bunki's new-task box: the page shows the folder before anything runs, bunki-core runs `niwa workspace make --json`, the page shows each step and repository as niwa reports it, one repository can be retried with `niwa workspace retry --json`, and the person lands back in the new-task box with the workspace chosen. bunki keeps a record of each make in its own data directory so a make it didn't see finish never shows as ready. The plan builds on the start-and-talk feature (tsukumogami/bunki#11) and starts once that feature has merged; it reuses its credential, data directory and search path, typed niwa commands, refusal sentences and new-task box. The whole plan lands as one pull request. The Linux walks also need tsukumogami/bunki#10 fixed, which this plan doesn't do.
+
+## Decomposition Strategy
+
+Walking skeleton. Step 1 makes a workspace from the page against a fake niwa that replays a recorded v0.49.0 make stream: the page posts the form on a credential-guarded route, the core runs the make through a new typed `niwarun` function, writes the record through `appdata`, serves progress that the page polls every second, and the build guard accepts the new command shape with a planted-violation self-test. That crosses every new integration on one real input. Step 2 adds the not-finished path on the same run: a failed repository, Retry, "Go on without them" and dismiss. The later steps thicken it: the record across a restart, the form's checks and every refusal sentence, ending niwa with bunki and the time limits, and the run-time guards and end-to-end runs on Linux and macOS.
+
+## Steps
+
+### Step 1: Make a workspace from the page and watch each repository clone
+
+**Goal**: A person opens "Make a workspace" in the new-task box, enters a name, a folder and two repository lines, and presses Make; bunki-core runs `niwa workspace make --json --repo <r1> --repo <r2> <name> <folder>`, the page shows each step and each repository move from waiting to cloning to cloned as niwa prints them, and when the make finishes the page is back in the new-task box with the new workspace chosen. The step crosses page to core (a new credential-guarded acting route), core to niwa (a long-running streaming command through a new typed `niwarun` function), the record in bunki's data directory, and the build guard that allows the new command shape. It runs on a fake niwa that replays a recorded v0.49.0 make stream with a pause between lines.
+
+**Acceptance Criteria**:
+
+- [ ] Pressing Make with name `acme`, folder `<temp>/acme` and the lines `https://example.test/api.git` and `https://example.test/web.git` makes the fake niwa record exactly one call, `workspace make --json --repo https://example.test/api.git --repo https://example.test/web.git acme <temp>/acme`, run from `<temp>`.
+- [ ] While the fake niwa pauses between lines, `GET /api/makes` answers a `current` run whose steps and repositories match the lines printed so far, within 2 seconds of each line; the page polls every second while the run is live and draws the same states.
+- [ ] While the make runs, `<data dir>/makes/` holds one owner-only (0600) record whose `running` is `make`; after the `niwa.workspace.make/v1` line with both repositories cloned, the record is gone and `last.result` is `finished`.
+- [ ] After the make finishes, the page shows the new-task box with the workspace whose folder is `<temp>/acme` chosen, and sending a task from there makes the fake niwa record one `dispatch` call run from `<temp>/acme`.
+- [ ] A second `POST /api/makes` while the first runs answers "A workspace is already being made. Wait for it to finish." and the fake niwa records no second call; `GET /api/tasks` and `POST /api/tasks` keep answering during the make.
+- [ ] `POST /api/makes` with no credential, a wrong credential, no Origin or a sibling-port Origin answers 403 and the fake niwa records no call.
+- [ ] `readonlycheck` passes on the real code and fails on its planted violation, a `niwarun` function that builds `workspace destroy` from constants; the strace test accepts the `workspace make --json` shape.
+
+**Check**: Run `go test ./core/cmd/bunki-core -run TestMakeWorkspace`. The test starts bunki-core with a temporary data directory and the fake niwa first on the search path, exchanges the start code for the credential, posts the make, and polls `GET /api/makes` once a second while the fake niwa replays its stream. It passes when the fake niwa's call log holds exactly the make command above with `<temp>` as the working directory, each line's state shows up in a poll within 2 seconds, the record exists with mode 0600 during the run and is gone after it, and `last.result` is `finished`. Then run `go run ./core/tools/readonlycheck` and `go run ./core/tools/readonlycheck -self-test` and see the first pass and the planted `workspace destroy` fail as intended; `npm test` in `ui` covers the form, the progress view and the return to the new-task box.
+
+**Dependencies**: None
+
+**Files**: `core/internal/niwarun`, `core/internal/makes`, `core/internal/api`, `core/cmd/bunki-core/main.go`, `core/cmd/bunki-core/e2e_test.go`, `core/tools/fakeniwa`, `core/tools/readonlycheck`, `ui/src/MakeForm.tsx`, `ui/src/MakeView.tsx`
+
+### Step 2: Retry a repository that didn't clone, or go on without it
+
+**Goal**: When a make ends with a repository not cloned (niwa exits 7), the page shows that repository as failed with the sentence for niwa's clone reason and offers Retry; pressing it runs `niwa workspace retry --json <name> <repo>` from the workspace's folder and shows the repository move to cloned. A person can instead go on without it, and the workspace then shows as "Not finished" in the new-task box until every repository is cloned.
+
+**Acceptance Criteria**:
+
+- [ ] When the fake niwa's make stream ends with `web` failed with reason `unreachable` and exit 7, the page shows `web` as failed with the sentence for `unreachable` and niwa's `detail` as plain text under it, `api` as cloned, and a Retry button for `web` only.
+- [ ] Pressing Retry for `web` makes the fake niwa record exactly `workspace retry --json acme web`, run from `<temp>/acme`; when its stream ends with `web` cloned, the record is gone and the page returns to the new-task box with the workspace chosen.
+- [ ] A retry the fake niwa refuses with `repo-path-occupied` shows that reason's sentence and keeps Retry; one refused with `instance-unknown` shows its sentence naming the folder, offers no Retry, and still offers no Retry after bunki restarts.
+- [ ] A retry answered `repo-cloned` marks the repository cloned.
+- [ ] Pressing "Go on without them" (offered only while nothing runs) returns to the new-task box with the workspace chosen, marked "Not finished", with the note "A task can't start here until these clone." and a Retry that opens the same view.
+- [ ] Dismissing the record asks "Forget bunki's record of this workspace? It will then show like any other workspace niwa lists, and nothing niwa made is changed or removed." and, once confirmed, removes the record; the workspace then shows like any other niwa lists. `DELETE /api/makes/{id}` while a run is live is refused.
+- [ ] `POST /api/makes/{id}/retry` with an id that isn't 16 lowercase hex characters, or a repository the record doesn't list, answers 400 and the fake niwa records no call; the strace test accepts the `workspace retry --json` shape.
+
+**Check**: Run `go test ./core/cmd/bunki-core -run TestRetryRepository`. The test makes a workspace against a fake niwa stream that fails `web` with `unreachable` and exits 7, posts a retry for `web`, and replays a retry stream that clones it. It passes when the call log holds the make and then exactly `workspace retry --json acme web` with `<temp>/acme` as the working directory, the record shows `web` failed before the retry and is gone after it, and a second run with `instance-unknown` leaves the record with no retry offered across a restart of bunki-core. `npm test` in `ui` covers the failed row, Retry, "Go on without them", the "Not finished" mark and note, and the dismiss confirmation.
+
+**Dependencies**: Step 1
+
+**Files**: `core/internal/niwarun`, `core/internal/makes`, `core/internal/refusal`, `core/internal/api`, `core/cmd/bunki-core/e2e_test.go`, `ui/src/MakeView.tsx`, `ui/src/NewTaskBox.tsx`
+
+### Step 3: A make bunki didn't see finish reads as not finished after a restart
+
+The record survives bunki ending: a running make becomes unknown repositories on the next start, a make cut off before niwa listed its repositories says it can't be retried from here, an unreadable or oversized record offers only dismiss, and an unwritable data directory refuses the make before niwa runs.
+
+### Step 4: The form checks its fields, picks a default folder, and every refusal reads as a sentence
+
+The form suggests `<parent>/<name>` from niwa's workspace listing, checks the name, the folder, its parent and the 20-repository cap before niwa runs, and every make, retry and clone reason word shows its fixed sentence with niwa's detail under it.
+
+### Step 5: niwa ends when bunki ends, and a make or retry that runs too long is stopped
+
+niwa runs in its own process group with Linux's parent-death signal on a locked thread, the 60-minute make and 30-minute retry limits end it with the "couldn't read niwa's answer" sentence, and quitting bunki ends a running make whose record then reads as cut off.
+
+### Step 6: Making a workspace still writes only bunki's own files, on Linux and macOS
+
+The sentinel and the strace test cover a scripted make and retry, the end-to-end test replays recorded v0.49.0 streams in both line orders on Linux and macOS, and the PRD's walks run against niwa v0.49.0 once tsukumogami/bunki#10 is fixed.
+
+## Implementation Sequence
+
+The steps run in order, each on the page and core the step before left working. None runs beside another. The plan's owner details step 3 once step 2 reaches its terminal, and each later step the same way, in a commit that touches only this plan.
