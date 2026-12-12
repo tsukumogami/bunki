@@ -48,7 +48,8 @@ bundled with esbuild; bunki-core embeds the built page when built with the
 `embedui` tag.
 
 bunki-core writes files only under its `--data-dir` and runs no program but niwa,
-found on the absolute entries of its PATH. That's enforced, not just stated.
+found on the absolute entries of its PATH that exist as directories (niwa
+refuses a search path holding any other). That's enforced, not just stated.
 `.golangci.yml` bans write calls, network clients and process starts (only
 `core/internal/fsread` may open files to read, only `core/internal/appdata` may
 write, and only under the data directory, and only `core/internal/niwarun` may
