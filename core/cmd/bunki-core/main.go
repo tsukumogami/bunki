@@ -40,12 +40,15 @@ const DefaultPort = 7471
 
 // ShutdownLimit is the longest bunki-core takes to stop once told to: the
 // HTTP server's drain and, alongside it, api.RunGrace for a task start or a
-// send in flight, then about a second for niwarun to kill what's left and
-// for the answer to be recorded. The desktop app waits longer than this for
-// bunki-core to exit before killing it (STOP_TIMEOUT_MS in
-// desktop/src/main/core.ts, copied as stopTimeout in e2e_test.go); change
-// them together.
-const ShutdownLimit = 5 * time.Second
+// send in flight, then niwarun.KillWait for niwarun to kill what's left and
+// half a second for the answer to be recorded. It's a budget: the context
+// below bounds only the server's drain, and the end-to-end test checks the
+// whole stop against it. The desktop app waits longer
+// than this for bunki-core to exit before killing it (STOP_TIMEOUT_MS in
+// desktop/src/main/core.ts, copied as stopTimeout in e2e_test.go), and all
+// of it fits inside the 5 seconds a quit has to end every bunki process;
+// change them together.
+const ShutdownLimit = 3 * time.Second
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -181,7 +184,8 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 
 	// The server drains while StopRuns gives a task start or a send in
 	// flight up to api.RunGrace to finish, then kills what's left, so no
-	// niwa run outlives bunki-core. Both end within ShutdownLimit.
+	// niwa run outlives bunki-core. The drain is bounded by ShutdownLimit;
+	// StopRuns by RunGrace and niwarun.KillWait, which fit inside it.
 	runsStopped := make(chan struct{})
 	go func() {
 		defer close(runsStopped)

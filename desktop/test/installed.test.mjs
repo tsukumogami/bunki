@@ -82,14 +82,40 @@ function walk(dir) {
   return out.sort();
 }
 
-/** The names of running processes called exactly name, as pgrep -x sees them. */
+/**
+ * A process's state letter from /proc/<pid>/stat (R, S, Z and so on), or ""
+ * when the process is already gone.
+ */
+function procState(pid) {
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    // The name, in parentheses, may hold spaces; the state follows its end.
+    return stat.slice(stat.lastIndexOf(")") + 2).split(" ")[0];
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * The running processes called exactly name, as pgrep -x -a lists them, one
+ * per line. Zombies are left out wherever this is used: a zombie has ended
+ * and holds nothing open, and a killed app's Chromium children, also called
+ * bunki, can stay defunct until something reaps them.
+ */
 function pgrep(name) {
   const r = spawnSync("pgrep", ["-a", "-x", name], { encoding: "utf8" });
   if (r.status === 1) {
     return "";
   }
   assert.equal(r.status, 0, `pgrep failed: ${r.stderr}`);
-  return r.stdout.trim();
+  return r.stdout
+    .split("\n")
+    .filter((l) => l !== "")
+    .filter((l) => {
+      const state = procState(Number(l.split(" ")[0]));
+      return state !== "" && state !== "Z";
+    })
+    .join("\n");
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -163,6 +189,9 @@ function setUp(t, { withNiwa, kotoVersion, items }) {
  * exit (the signal's name or the status), and its error output so far.
  */
 async function launch(t, env, args = []) {
+  // A case before this one that was killed can leave its children ending for
+  // a moment after its own exit; give them that, then require none.
+  await waitFor(() => pgrep("bunki") === "" && pgrep("bunki-core") === "", 5_000);
   assert.equal(pgrep("bunki"), "", "a bunki process is already running");
   assert.equal(pgrep("bunki-core"), "", "a bunki-core process is already running");
   const proc = spawn(appPath, [...extraArgs, ...args, "--remote-debugging-port=0"], {
@@ -230,9 +259,26 @@ function driver(browser) {
         await session.detach().catch(() => {});
       }
     },
-    /** Closes the window, which emits its close event as the window's close button does. */
+    /**
+     * Closes the window, which emits its close event as the window's close
+     * button does. It asks Chromium for the page targets rather than relying
+     * on the pages Playwright has seen, and fails if there's none to close or
+     * one won't close, so a close that never happened can't pass for a slow
+     * quit.
+     */
     async closeWindow() {
-      await Promise.all(pages().map((p) => p.close()));
+      const session = await browser.newBrowserCDPSession();
+      try {
+        const { targetInfos } = await session.send("Target.getTargets");
+        const windows = targetInfos.filter((info) => info.type === "page");
+        assert.ok(windows.length > 0, "the app has no window to close");
+        for (const { targetId, url } of windows) {
+          const { success } = await session.send("Target.closeTarget", { targetId });
+          assert.ok(success, `the window showing ${url} didn't close`);
+        }
+      } finally {
+        await session.detach().catch(() => {});
+      }
     },
   };
 }
@@ -345,17 +391,25 @@ async function stoppedPageText(win) {
   return win.locator("main").innerText();
 }
 
-/** Closes the window as a person would and checks the app quits and leaves nothing running. */
-async function closeAndCheckGone(app, exited) {
-  // The design promises every bunki process ends within 5 seconds of a quit
-  // with nothing in flight, so the clock starts as the window closes.
+/**
+ * Closes the window as a person would and checks the app quits and leaves
+ * nothing running, reporting how long the quit took.
+ */
+async function closeAndCheckGone(t, app, exited) {
+  // The PRD gives a quit 5 seconds to end every bunki process, so the clock
+  // starts as the window closes.
   const closedAt = Date.now();
-  await app.closeWindow().catch(() => {});
-  const timeout = sleep(5_000).then(() => "timeout");
-  assert.notEqual(await Promise.race([exited, timeout]), "timeout", "the app didn't quit within 5 seconds of its window closing");
+  await app.closeWindow();
+  const timeout = sleep(Math.max(0, closedAt + 5_000 - Date.now())).then(() => "timeout");
+  const how = await Promise.race([exited, timeout]);
+  t.diagnostic(`the app exited (${how}) ${Date.now() - closedAt} ms after its window closed`);
+  assert.notEqual(how, "timeout", "the app didn't quit within 5 seconds of its window closing");
 
   const gone = await waitFor(() => pgrep("bunki") === "" && pgrep("bunki-core") === "", Math.max(0, closedAt + 5_000 - Date.now()));
-  assert.ok(gone, "a bunki or bunki-core process was still running 5 seconds after the window closed");
+  if (gone) {
+    t.diagnostic(`every bunki process was gone ${Date.now() - closedAt} ms after the window closed`);
+  }
+  assert.ok(gone, `a bunki or bunki-core process was still running 5 seconds after the window closed: ${pgrep("bunki")} ${pgrep("bunki-core")}`);
 }
 
 /**
@@ -425,7 +479,7 @@ test("the installed app finds the toolkit, shows the task list and leaves nothin
   );
   assert.ok(path.includes(tools), `bunki-core's PATH lacks ${tools}: ${coreEnv.PATH}`);
 
-  await closeAndCheckGone(app, exited);
+  await closeAndCheckGone(t, app, exited);
   checkWrites(home, before);
 });
 
@@ -459,7 +513,7 @@ test("with niwa missing and koto too old, the installed app shows the tool check
   await sleep(1_000);
   assert.equal(pgrep("bunki-core"), "", "bunki-core is running while the tool-check page shows");
 
-  await closeAndCheckGone(app, exited);
+  await closeAndCheckGone(t, app, exited);
   checkWrites(home, before);
 });
 
@@ -515,7 +569,7 @@ test("a second launch over the task list brings the first window forward and sta
   );
   assert.match(win.url(), /^http:\/\/127\.0\.0\.1:7471\//, "the first window left the task list");
 
-  await closeAndCheckGone(app, exited);
+  await closeAndCheckGone(t, app, exited);
 });
 
 test("a second launch over the tool-check page exits and starts nothing", async (t) => {
@@ -530,7 +584,7 @@ test("a second launch over the tool-check page exits and starts nothing", async 
   assert.match(win.url(), /\/pages\/tool-check\.html\?/, "the first window left the tool-check page");
   assert.equal(await app.windowCount(), 1, "the app opened another window");
 
-  await closeAndCheckGone(app, exited);
+  await closeAndCheckGone(t, app, exited);
 });
 
 test("with port 7471 taken, the app says the port is busy and leaves nothing running", async (t) => {
@@ -550,7 +604,7 @@ test("with port 7471 taken, the app says the port is busy and leaves nothing run
   await sleep(1_000);
   assert.equal(pgrep("bunki-core"), "", "a bunki-core started after the busy-port page showed");
 
-  await closeAndCheckGone(app, exited);
+  await closeAndCheckGone(t, app, exited);
 });
 
 test("a bunki-core that exits 3 shows the stopped-core page with the status and its last error line as text", async (t) => {
@@ -566,7 +620,7 @@ test("a bunki-core that exits 3 shows the stopped-core page with the status and 
   assert.equal(await win.locator("main b").count(), 0, "the error line became markup");
   assert.equal(pgrep("bunki-core"), "", "a bunki-core is running");
 
-  await closeAndCheckGone(app, exited);
+  await closeAndCheckGone(t, app, exited);
 });
 
 test(`a bunki-core that prints nothing is killed after ${startLimit} and the stopped-core page shows`, async (t) => {
@@ -582,7 +636,7 @@ test(`a bunki-core that prints nothing is killed after ${startLimit} and the sto
   assert.ok(existsSync(pidFile), "the stand-in bunki-core never ran");
   assert.ok(!alive(Number(readFileSync(pidFile, "utf8").trim())), "the silent bunki-core is still running");
 
-  await closeAndCheckGone(app, exited);
+  await closeAndCheckGone(t, app, exited);
 });
 
 test("a bunki-core killed while the task list shows is replaced by the stopped-core page", async (t) => {
@@ -601,7 +655,7 @@ test("a bunki-core killed while the task list shows is replaced by the stopped-c
   await sleep(1_000);
   assert.equal(pgrep("bunki-core"), "", "a bunki-core started after the stopped-core page showed");
 
-  await closeAndCheckGone(app, exited);
+  await closeAndCheckGone(t, app, exited);
 });
 
 test("a healthy install whose niwa lists no tasks shows bunki-core's empty list", async (t) => {
@@ -616,7 +670,7 @@ test("a healthy install whose niwa lists no tasks shows bunki-core's empty list"
   await win.locator(".task-list .notice", { hasText: "No tasks yet." }).waitFor({ state: "visible", timeout: 10_000 });
   assert.match(win.url(), /^http:\/\/127\.0\.0\.1:7471\//, "the window isn't on bunki-core's page");
 
-  await closeAndCheckGone(app, exited);
+  await closeAndCheckGone(t, app, exited);
 });
 
 test("the window loads the exact address bunki-core prints, its start code and query included", async (t) => {
@@ -658,7 +712,7 @@ test("the window loads the exact address bunki-core prints, its start code and q
   await win.waitForURL("http://127.0.0.1:7471/?view=again", { timeout: 10_000 });
   await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
 
-  await closeAndCheckGone(app, exited);
+  await closeAndCheckGone(t, app, exited);
 });
 
 test("outside links open in the default browser and the window stays on bunki-core", async (t) => {
@@ -774,7 +828,7 @@ test("outside links open in the default browser and the window stays on bunki-co
   const notWeb = openedLines().filter((line) => !/^https?:\/\//.test(line));
   assert.deepEqual(notWeb, [], "a non-web address reached the default browser");
 
-  await closeAndCheckGone(app, exited);
+  await closeAndCheckGone(t, app, exited);
 });
 
 test("every permission the window asks for or checks is denied", async (t) => {
@@ -837,7 +891,7 @@ test("every permission the window asks for or checks is denied", async (t) => {
   };
   assert.deepEqual(results, want, "a permission wasn't denied");
 
-  await closeAndCheckGone(app, exited);
+  await closeAndCheckGone(t, app, exited);
 });
 
 test("with ELECTRON_RUN_AS_NODE set, the installed app still runs as bunki, not as Node", async (t) => {
@@ -856,7 +910,7 @@ test("with ELECTRON_RUN_AS_NODE set, the installed app still runs as bunki, not 
   await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
   assert.ok(!existsSync(marker), "the app ran its arguments as a Node script");
 
-  await closeAndCheckGone(app, exited);
+  await closeAndCheckGone(t, app, exited);
 });
 
 test("a 500-item conversation scrolls from its first item to its last with every item drawn", async (t) => {
@@ -914,5 +968,5 @@ test("a 500-item conversation scrolls from its first item to its last with every
   }, items);
   assert.deepEqual(problems, [], "the conversation didn't scroll through every item");
 
-  await closeAndCheckGone(app, exited);
+  await closeAndCheckGone(t, app, exited);
 });

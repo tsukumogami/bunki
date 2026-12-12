@@ -59,8 +59,8 @@ name at least one root.
 
 bunki-core stops on Ctrl-C. With `--exit-with-stdin` it also stops when its
 standard input closes, and a `niwa sessions --json` it's running at that moment
-is stopped too. A task start or a message already handed to niwa gets 3
-seconds to finish and is then stopped, so bunki-core is gone within 5 seconds
+is stopped too. A task start or a message already handed to niwa gets 2
+seconds to finish and is then stopped, so bunki-core is gone within 3 seconds
 and leaves no niwa running; a message cut off that way shows up as returned,
 with its text, the next time bunki-core starts. The desktop app starts it this way, holding the other end of a pipe, so
 bunki-core never outlives the app even when the app is killed, with its data

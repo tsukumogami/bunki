@@ -6,7 +6,22 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CoreStartError, START_TIMEOUT_MS, isBusyPort, startCore } from "../src/main/core.ts";
+import { CoreStartError, START_TIMEOUT_MS, STOP_TIMEOUT_MS, isBusyPort, startCore } from "../src/main/core.ts";
+
+// The PRD gives a quit 5 seconds to end every bunki process. The app waits
+// STOP_TIMEOUT_MS for bunki-core before killing it, and then needs time of
+// its own to exit; this much of the 5 seconds is kept for that. The margin
+// is a budget, not a measurement: this only checks the numbers add up, and
+// the installed-app test times real quits.
+const QUIT_LIMIT_MS = 5000;
+const APP_EXIT_MARGIN_MS = 1500;
+
+test("the stop limit leaves the app time to quit within 5 seconds", () => {
+  assert.ok(
+    STOP_TIMEOUT_MS + APP_EXIT_MARGIN_MS <= QUIT_LIMIT_MS,
+    `by its own limits the app's quit can't finish within 5 s every time: it waits ${STOP_TIMEOUT_MS} ms for bunki-core and keeps ${APP_EXIT_MARGIN_MS} ms to exit, over ${QUIT_LIMIT_MS} ms`,
+  );
+});
 
 function standIn(t, body) {
   const dir = mkdtempSync(join(tmpdir(), "bunki-core-test-"));

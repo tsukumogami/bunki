@@ -76,14 +76,17 @@ it starts `xdg-open` itself, detached, with the launcher's values put back
 (`browserEnv` in navigation.ts); macOS uses `shell.openExternal`. Electron's
 default menu, with Reload and Toggle Developer Tools, is replaced: Linux has
 none, macOS only the app, Edit and Window menus. When the app quits it closes
-bunki-core's standard input and kills it only after 6 seconds, longer than
-bunki-core's own shutdown of at most 5 seconds (`ShutdownLimit` in
+bunki-core's standard input and kills it only after 3.5 seconds
+(`STOP_TIMEOUT_MS` in `desktop/src/main/core.ts`), longer than bunki-core's
+own shutdown of at most 3 seconds (`ShutdownLimit` in
 `core/cmd/bunki-core/main.go`). In that shutdown a task start or a send still
-waiting on niwa gets 3 seconds (`RunGrace` in `core/internal/api/runs.go`)
-before bunki-core kills that niwa run's process group and waits up to a
+waiting on niwa gets 2 seconds (`RunGrace` in `core/internal/api/runs.go`)
+before bunki-core kills that niwa run's process group and waits up to half a
 second for it (`KillWait` in `core/internal/niwarun/niwarun.go`), so no niwa
 run outlives it; a send cut off that way is kept as a returned held message,
-shown after the next start. Change the four numbers together, and
+shown after the next start. All four fit inside the 5 seconds the PRD gives a
+quit to end every bunki process, with 1.5 seconds left for the app's own
+exit, which `npm test` checks. Change the four numbers together, and
 `stopTimeout` in `core/cmd/bunki-core/e2e_test.go` with them. The packaged
 runtime's fuses (`electronFuses` in `electron-builder.yml`) turn off
 `ELECTRON_RUN_AS_NODE`, `NODE_OPTIONS` and the `--inspect` arguments and load

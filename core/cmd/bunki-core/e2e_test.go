@@ -23,6 +23,7 @@ import (
 
 	"github.com/tsukumogami/bunki/core/internal/api"
 	"github.com/tsukumogami/bunki/core/internal/guard"
+	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/tools/fixture"
 )
@@ -485,15 +486,15 @@ func TestEndToEndExitWithStdin(t *testing.T) {
 		if err != nil {
 			t.Fatalf("bunki-core exited with %v after stdin closed, stderr %q", err, stderr.String())
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatalf("bunki-core still running 5 seconds after stdin closed, stderr %q", stderr.String())
+	case <-time.After(ShutdownLimit):
+		t.Fatalf("bunki-core still running %v after stdin closed, stderr %q", ShutdownLimit, stderr.String())
 	}
 	for {
 		if err := syscall.Kill(niwaPid, 0); errors.Is(err, syscall.ESRCH) {
 			break
 		}
-		if time.Since(closed) > 5*time.Second {
-			t.Fatalf("the fake niwa (pid %d) still running 5 seconds after stdin closed", niwaPid)
+		if time.Since(closed) > ShutdownLimit {
+			t.Fatalf("the fake niwa (pid %d) still running %v after stdin closed", niwaPid, ShutdownLimit)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -503,7 +504,39 @@ func TestEndToEndExitWithStdin(t *testing.T) {
 // stopTimeout is the desktop app's STOP_TIMEOUT_MS in
 // desktop/src/main/core.ts: how long it waits for bunki-core to exit before
 // killing it.
-const stopTimeout = 6 * time.Second
+const stopTimeout = 3500 * time.Millisecond
+
+// TestQuitLimitsNest checks the quit path's limits fit inside each other:
+// the runs' grace and kill wait inside bunki-core's shutdown limit, and that
+// inside the app's wait before it kills bunki-core.
+func TestQuitLimitsNest(t *testing.T) {
+	if api.RunGrace+niwarun.KillWait >= ShutdownLimit {
+		t.Errorf("RunGrace %v plus KillWait %v isn't below ShutdownLimit %v", api.RunGrace, niwarun.KillWait, ShutdownLimit)
+	}
+	if ShutdownLimit >= stopTimeout {
+		t.Errorf("ShutdownLimit %v isn't below the app's stop limit %v", ShutdownLimit, stopTimeout)
+	}
+}
+
+// TestStopTimeoutMatchesDesktop keeps stopTimeout the same as the desktop
+// app's STOP_TIMEOUT_MS, which it copies.
+func TestStopTimeoutMatchesDesktop(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join("..", "..", "..", "desktop", "src", "main", "core.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`export const STOP_TIMEOUT_MS = (\d+);`).FindSubmatch(src)
+	if m == nil {
+		t.Fatal("no STOP_TIMEOUT_MS in desktop/src/main/core.ts")
+	}
+	ms, err := strconv.Atoi(string(m[1]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := time.Duration(ms) * time.Millisecond; got != stopTimeout {
+		t.Errorf("STOP_TIMEOUT_MS is %v, stopTimeout %v; change them together", got, stopTimeout)
+	}
+}
 
 // startCore starts bin on l with --exit-with-stdin in a process group of its
 // own, which the test's cleanup kills, and returns its stdin, a client
@@ -615,8 +648,12 @@ func TestEndToEndExitWithStdinEndsRunsInFlight(t *testing.T) {
 		t.Fatalf("bunki-core still running %v after stdin closed, stderr %q", stopTimeout, stderr.String())
 	}
 	took := time.Since(closed)
+	t.Logf("bunki-core exited %s after stdin closed, with a dispatch and a retask in flight", took.Round(time.Millisecond))
 	if took < api.RunGrace {
 		t.Errorf("bunki-core exited %v after stdin closed, before the runs' grace of %v", took, api.RunGrace)
+	}
+	if took > ShutdownLimit {
+		t.Errorf("bunki-core exited %v after stdin closed, past its shutdown limit of %v", took, ShutdownLimit)
 	}
 	for sub, pid := range pids {
 		if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {

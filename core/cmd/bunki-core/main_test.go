@@ -197,8 +197,8 @@ func TestExitWithStdinStopsWhenStdinCloses(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("exit %d after stdin closed, want 0", code)
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("still running 5 seconds after stdin closed")
+	case <-time.After(ShutdownLimit):
+		t.Fatalf("still running %v after stdin closed", ShutdownLimit)
 	}
 }
 
