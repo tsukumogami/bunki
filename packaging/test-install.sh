@@ -169,6 +169,7 @@ else
   minimums=$(tar -xzOf "$serve/$artifact" "bunki-$version-linux-x64/resources/toolkit-minimums")
 fi
 minimum=$(printf '%s\n' "$minimums" | awk '$1 == "niwa" { print $2; exit }')
+[ -n "$minimum" ] || fail "the package's toolkit-minimums has no niwa line"
 IFS=. read -r major minor patch <<EOF
 $minimum
 EOF

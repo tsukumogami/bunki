@@ -10,6 +10,9 @@ project_name: bunki-core
 
 # bunki-core embeds ui/dist only when built with the embedui tag, so the page
 # is built first, from the committed lockfile, the same way CI builds it.
+# These hooks run only in the CI snapshot: release.yml passes --skip=before and
+# gives goreleaser the ui-dist the desktop packages use, so every release asset
+# embeds the same page build. Keep that skip.
 before:
   hooks:
     - npm --prefix ui ci --ignore-scripts

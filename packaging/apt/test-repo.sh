@@ -38,7 +38,9 @@ gpg --batch --quiet --passphrase '' --quick-gen-key 'someone else <other@example
 APT_GPG_KEY_ID=$(gpg --batch --with-colons --list-secret-keys apt-test@example.invalid | awk -F: '$1 == "fpr" { print $10; exit }')
 other=$(gpg --batch --with-colons --list-secret-keys other@example.invalid | awk -F: '$1 == "fpr" { print $10; exit }')
 export APT_GPG_KEY_ID
-[ -n "$APT_GPG_KEY_ID" ] && [ -n "$other" ] || fail "gpg made no test keys"
+if [ -z "$APT_GPG_KEY_ID" ] || [ -z "$other" ]; then
+  fail "gpg made no test keys"
+fi
 
 # A small bunki deb at the given version.
 stand_in() {

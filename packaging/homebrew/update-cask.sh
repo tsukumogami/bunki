@@ -19,7 +19,9 @@ fail() {
   exit 1
 }
 
-[ "$#" -ge 2 ] && [ "$#" -le 3 ] || usage
+if [ "$#" -lt 2 ] || [ "$#" -gt 3 ]; then
+  usage
+fi
 version=$1
 checksums=$2
 output=${3:-}
