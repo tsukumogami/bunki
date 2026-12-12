@@ -120,7 +120,26 @@ Steps 1 to 3 left `desktop/electron-builder.yml` with a Linux `deb` target only,
 
 ### Step 5: the window stays on bunki-core, outside links open in the browser, and a 500-item conversation scrolls end to end
 
-Navigation lock, outside links, permission denial, runtime fuses and a 500-item scroll test, each shown by the Electron tests.
+**Goal**: The window shows only bunki-core's own pages and the two bundled pages. A link to anywhere else opens in the person's default browser, the window never navigates away or opens a second window, every permission request (camera, microphone, notifications, geolocation and the rest) is denied, and the packaged app's Electron fuses are set so it can't be run as plain Node or load code from outside its asar. A conversation of 500 items scrolls from first to last in the window.
+
+Steps 1 to 4 left one sandboxed window (`sandbox: true`, `contextIsolation: true`, no Node) created in `desktop/src/main/window.ts`, loading bunki-core's `http://127.0.0.1:7471` address or a bundled `dist/pages/*.html` page, with no `will-navigate`, `setWindowOpenHandler` or permission handler yet. `desktop/electron-builder.yml` builds the Ubuntu deb and, since step 4, two ad-hoc signed macOS images (`mac.identity: "-"`, `hardenedRuntime: false`); `scripts/check-deb.sh` and `scripts/check-dmg.sh` check them in the `desktop` and `desktop-macos` CI jobs. This step adds the navigation, window-open and permission handlers in the main process, an `electronFuses` section in `electron-builder.yml` (RunAsNode off, NodeOptions and NodeCliInspect off, OnlyLoadAppFromAsar on, EmbeddedAsarIntegrityValidation on), and checks of the fuses in both check scripts. Fuses are written before signing, so the macOS signature still verifies after them; check-dmg.sh's codesign check shows it.
+
+**Acceptance Criteria**:
+
+- [ ] A link on bunki-core's page to an `https://` address outside 127.0.0.1:7471 opens in the default browser (in the test, a stand-in `xdg-open` records the URL) and the window's URL is unchanged; `window.open` and `target=_blank` open no second window.
+- [ ] A navigation to any address other than bunki-core's origin or a bundled page (another port, `file://` outside the app, `javascript:`) is refused and the window stays where it was; a non-`http(s)` outside link (for example `file:` or a custom scheme) is not handed to the browser.
+- [ ] Every permission request and permission check from the window is denied.
+- [ ] `npx @electron/fuses read --app` on the unpacked Linux app and on each macOS image's app shows RunAsNode, EnableNodeOptionsEnvironmentVariable and EnableNodeCliInspectArguments disabled and OnlyLoadAppFromAsar and EmbeddedAsarIntegrityValidation enabled; `check-deb.sh` and `check-dmg.sh` fail when they aren't, and `check-dmg.sh`'s codesign checks still pass on both images.
+- [ ] `ELECTRON_RUN_AS_NODE=1 /opt/bunki/bunki -e 'process.exit(7)'` doesn't run as Node in the installed deb.
+- [ ] With a fixture conversation of 500 items, the installed-app test scrolls the conversation from its first item to its last and sees every one of the 500 drawn: each item, brought into view in order, has its own text in the page and a non-empty box, and none is missing, blank or out of order.
+- [ ] The window loads the exact address bunki-core prints, fragment and query included, and the navigation lock treats an address on bunki-core's origin with a fragment or query as its own; a test where the stand-in core prints an address with a `#` fragment sees the window's URL keep it until the page itself changes it.
+- [ ] Steps 1 to 4's installed-app cases and the macOS image checks still pass.
+
+**Check**: In the CI `desktop` job, the installed-app test under `xvfb-run` loads an address with a fragment and sees it kept, clicks the outside link, sees the stand-in browser get the URL and the window stay on bunki-core, tries the refused navigations and the `window.open`, sees the permission requests denied, runs the app with `ELECTRON_RUN_AS_NODE=1` and sees no Node, and scrolls the 500-item fixture item by item to its last and sees every item drawn; `check-deb.sh` reports the fuses. In the `desktop-macos` job, `check-dmg.sh` reports the fuses and the signature on both images.
+
+**Dependencies**: Step 1
+
+**Files**: `desktop/src/main/window.ts`, `desktop/src/main/main.ts`, `desktop/electron-builder.yml`, `desktop/scripts/check-deb.sh`, `desktop/scripts/check-dmg.sh`, `desktop/test/installed.test.mjs`, `core/tools/fixture` (500-item conversation), `.github/workflows/ci.yml`, `CLAUDE.md`
 
 ### Step 6: a person installs bunki on macOS or Ubuntu 24.04 by written steps that name every prompt
 
