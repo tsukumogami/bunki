@@ -58,7 +58,7 @@ class FakeCore {
         schema: "bunki.task-list/v1",
         mode: "listing",
         problems: [],
-        tasks: [{ id: "t1", name: "fix-report-export", created: null, agent: "claude", workspace_root: "/ws" }],
+        tasks: [{ id: "t1", name: "fix-report-export", created: null, agent: "claude", workspace_root: "/ws", mark: "working" }],
       };
       return reply(200, doc);
     }

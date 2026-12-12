@@ -80,6 +80,7 @@ func main() {
 var overrides = map[string]map[string]any{
 	"TaskList.schema": {"const": pagedata.TaskListSchema, "type": "string"},
 	"TaskList.mode":   {"enum": []string{string(tasks.ModeListing), string(tasks.ModeRecords)}, "type": "string"},
+	"TaskEntry.mark":  {"enum": pagedata.Marks, "type": "string"},
 
 	"Conversation.schema": {"const": pagedata.ConversationSchema, "type": "string"},
 	"Conversation.status": {"enum": conversationStatuses, "type": "string"},

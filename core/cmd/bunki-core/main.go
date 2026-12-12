@@ -25,6 +25,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/appdata"
 	"github.com/tsukumogami/bunki/core/internal/appenv"
 	"github.com/tsukumogami/bunki/core/internal/guard"
+	"github.com/tsukumogami/bunki/core/internal/marks"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/tasks/listing"
 	"github.com/tsukumogami/bunki/core/internal/tasks/records"
@@ -134,13 +135,15 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 }
 
 // newServer wires the real sources: niwa's listing, falling back to niwa's
-// session records under the named roots when niwa has no listing, niwa
-// retask for messages, and niwa dispatch, with the harness's
-// installed-plugins record, for starting tasks.
+// session records under the named roots when niwa has no listing, the
+// harness's per-process status records for each task's mark, niwa retask
+// for messages, and niwa dispatch, with the harness's installed-plugins
+// record, for starting tasks.
 func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, version niwarun.Version) *api.Server {
 	src := listing.Source{Run: niwa.Sessions, Fallback: records.Source{}}
 	conv := transcript.NewSource()
 	srv := api.New(g, roots, src, conv, niwa, ui.Page())
+	srv.SetMarks(marks.New(conv))
 	srv.SetStarting(api.Starting{Niwa: niwa, Version: version, HarnessHome: conv.Home})
 	return srv
 }

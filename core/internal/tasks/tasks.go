@@ -22,6 +22,16 @@ type Session struct {
 	DispatchID, SessionID, SessionName, InstanceName string
 	InstancePath, WorkspaceRoot, Agent               string
 	Created                                          *time.Time
+
+	// Exists is niwa's answer to whether the session still exists: "yes",
+	// "no", or anything else, such as "unknown" or nothing at all, when niwa
+	// couldn't tell or a source doesn't say.
+	Exists string
+}
+
+// Answered reports whether niwa answered for the session, whichever way.
+func (s Session) Answered() bool {
+	return s.Exists == "yes" || s.Exists == "no"
 }
 
 // Problem is a command or a root, and what failed. Workspace is set when
@@ -198,6 +208,7 @@ func Shape(r SourceResult, roots Roots) ([]Task, pagedata.TaskList) {
 				Created:       s.Created,
 				Agent:         s.Agent,
 				WorkspaceRoot: s.WorkspaceRoot,
+				Mark:          pagedata.MarkUnknown,
 			},
 			Session: s,
 		})

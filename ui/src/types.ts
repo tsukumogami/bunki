@@ -5,12 +5,16 @@ export interface Problem {
   error: string;
 }
 
+// Mark is what a task is doing, as bunki-core worked it out.
+export type Mark = "working" | "your_turn" | "not_running" | "unknown";
+
 export interface TaskEntry {
   id: string;
   name: string;
   created: string | null;
   agent: string;
   workspace_root: string;
+  mark: Mark;
 }
 
 export interface TaskList {

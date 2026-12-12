@@ -33,7 +33,24 @@ type TaskEntry struct {
 	Created       *time.Time `json:"created"`
 	Agent         string     `json:"agent"`
 	WorkspaceRoot string     `json:"workspace_root"`
+
+	// Mark is what the task is doing: one of the Mark constants.
+	Mark string `json:"mark"`
 }
+
+// Task marks. Working covers a turn in progress, a permission request or a
+// question waiting on a person, and background work after a turn ended. Your
+// turn means the turn really ended. Unknown is what any read bunki can't
+// trust gives; it's never Working.
+const (
+	MarkWorking    = "working"
+	MarkYourTurn   = "your_turn"
+	MarkNotRunning = "not_running"
+	MarkUnknown    = "unknown"
+)
+
+// Marks are the marks a task entry may carry.
+var Marks = []string{MarkWorking, MarkYourTurn, MarkNotRunning, MarkUnknown}
 
 // Conversation statuses.
 const (

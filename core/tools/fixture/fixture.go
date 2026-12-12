@@ -1,8 +1,8 @@
 // Package fixture lays out the files the end-to-end test and the
 // sentinel-home check run bunki-core against: a home directory, a harness
-// home holding one session's record and an installed-plugins record listing
-// shirabe with a work-on skill, a workspace with one instance, and a
-// directory holding a fake niwa that reports that session and that workspace,
+// home holding one session's record, its live process's status record and
+// an installed-plugins record listing shirabe with a work-on skill, a
+// workspace with one instance, and a directory holding a fake niwa that reports that session and that workspace,
 // answers the version probe as niwa v0.49.0 does, and starts a task.
 //
 // It's test tooling. It writes files and runs the go command, so nothing in
@@ -33,6 +33,8 @@ const (
 	StartedID = "5b0e7f9c-1d2e-4f3a-8b4c-5d6e7f8a9b0c"
 	// ShirabeVersion is the installed shirabe the plugins record lists.
 	ShirabeVersion = "0.66.0"
+	// FixturePID is the process id of the session's live process record.
+	FixturePID = 4100
 )
 
 // Layout is where Create put things.
@@ -135,6 +137,11 @@ func Create(root string) (Layout, error) {
 		}
 	}
 	if err := installShirabe(l.ClaudeHome); err != nil {
+		return l, err
+	}
+	// The session's process is live and idle, so reading the task list reads
+	// a per-process record and the transcript's last turn-bearing line.
+	if err := ProcessRecord(l.ClaudeHome, FixturePID, SessionID, "idle", nil); err != nil {
 		return l, err
 	}
 
@@ -284,4 +291,64 @@ func sessionList(l Layout) any {
 			Created:     "2026-11-30T10:00:00Z",
 		}},
 	}
+}
+
+// ProcessRecord writes the harness's per-process status record for process
+// pid under claudeHome, as a live process keeps it in sessions/<pid>.json:
+// the session it runs, its status (busy, idle, waiting or shell), what it
+// waits for, and a few of the other fields the harness writes, which bunki
+// ignores.
+func ProcessRecord(claudeHome string, pid int, sessionID, status string, waitingFor any) error {
+	dir := filepath.Join(claudeHome, "sessions")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	rec, err := json.Marshal(map[string]any{
+		"pid":        pid,
+		"sessionId":  sessionID,
+		"status":     status,
+		"waitingFor": waitingFor,
+		"cwd":        "/somewhere",
+		"kind":       "interactive",
+		"startedAt":  1_800_000_000_000,
+		"version":    "2.1.0",
+	})
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, fmt.Sprintf("%d.json", pid)), rec, 0o600)
+}
+
+// Listed is one session a SessionListing reports.
+type Listed struct {
+	SessionID, Name, InstancePath string
+	// Exists is niwa's answer: yes, no or unknown.
+	Exists string
+}
+
+// SessionListing is the niwa.session.list/v1 document reporting sessions in
+// the fixture's workspace, each created a minute after the one before.
+func SessionListing(l Layout, sessions ...Listed) ([]byte, error) {
+	rows := []map[string]any{}
+	for i, s := range sessions {
+		rows = append(rows, map[string]any{
+			"session": map[string]any{
+				"session_id":     s.SessionID,
+				"short_id":       s.SessionID[:8],
+				"session_name":   s.Name,
+				"instance_name":  filepath.Base(s.InstancePath),
+				"instance_path":  s.InstancePath,
+				"workspace_root": l.Workspace,
+				"agent":          "claude",
+			},
+			"exists":       s.Exists,
+			"has_instance": true,
+			"created":      fmt.Sprintf("2026-11-30T10:%02d:00Z", i),
+		})
+	}
+	return json.Marshal(map[string]any{
+		"schema":     "niwa.session.list/v1",
+		"workspaces": []map[string]any{{"root": l.Workspace, "names": []string{WorkspaceName}, "state": "ok"}},
+		"sessions":   rows,
+	})
 }

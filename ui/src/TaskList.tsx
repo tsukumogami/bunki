@@ -1,4 +1,19 @@
-import type { TaskList as TaskListDoc } from "./types";
+import type { Mark, TaskList as TaskListDoc } from "./types";
+
+// markLabels are the words each mark shows as.
+export const markLabels: Record<Mark, string> = {
+  working: "Working",
+  your_turn: "Your turn",
+  not_running: "Not running",
+  unknown: "Unknown",
+};
+
+// MarkLabel shows a task's mark as text. Only Your turn gets a cue of its
+// own, so the tasks waiting on the person stand out; nothing else is raised.
+export function MarkLabel({ mark }: { mark: Mark | undefined }) {
+  const m: Mark = mark !== undefined && mark in markLabels ? mark : "unknown";
+  return <span className={m === "your_turn" ? "mark mark-your-turn" : "mark"}>{markLabels[m]}</span>;
+}
 
 // TaskListHeader is where later work puts controls above the list. It
 // renders nothing yet.
@@ -37,7 +52,7 @@ export function TaskList({ list, selected, failed, onSelect }: Props) {
               aria-current={t.id === selected ? "true" : undefined}
               onClick={() => onSelect(t.id)}
             >
-              {t.name}
+              <span className="task-name">{t.name}</span> <MarkLabel mark={t.mark} />
             </button>
           </li>
         ))}

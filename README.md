@@ -10,13 +10,14 @@ A desktop app for starting agent tasks and following each one through, built on
 ## Status
 
 There's no release yet. What exists is bunki-core, a small local server that shows
-a page of the tasks niwa knows about and, for a selected task, its
-conversation: every prompt, one line per burst of tool calls, and each turn's
-closing message. From the page you can start a task in one of niwa's
+a page of the tasks niwa knows about, each marked Working, Your turn, Not
+running or Unknown, and, for a selected task, its conversation: every prompt,
+one line per burst of tool calls, and each turn's closing message. From the page you can start a task in one of niwa's
 workspaces, as a plain request or as a shirabe skill, which bunki hands to
 `niwa dispatch`, and send a message to a task, which it hands to `niwa retask`.
 It reads niwa's session and workspace listings, the agent's own conversation
-record and the harness's list of installed plugins, writes files only under its
+record, the harness's per-process status records and its list of installed
+plugins, writes files only under its
 data directory, and runs no program but niwa. It needs niwa v0.49.0 or later;
 with an older niwa, or none on its `PATH`, the page says so and doesn't offer to
 start a task.

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import type { Conversation as ConversationDoc, Item } from "./types";
+import { MarkLabel } from "./TaskList";
+import type { Conversation as ConversationDoc, Item, Mark } from "./types";
 
 // A failed read isn't a state here: the page says "bunki isn't responding."
 // once, in the list region, and the conversation keeps what it shows.
@@ -7,17 +8,21 @@ export type ConversationState = "loading" | "shown" | "gone";
 
 interface Props {
   name: string;
+  // mark is the task's mark from the latest list; none before the list is
+  // read.
+  mark?: Mark | undefined;
   conversation: ConversationDoc | null;
   state: ConversationState;
   // footer holds the controls under the conversation.
   footer?: ReactNode;
 }
 
-export function Conversation({ name, conversation, state, footer }: Props) {
+export function Conversation({ name, mark, conversation, state, footer }: Props) {
   return (
     <section className="conversation" aria-label="Conversation">
       <header>
         <h2>{name}</h2>
+        {mark !== undefined && <MarkLabel mark={mark} />}
       </header>
       {state === "gone" && <p className="notice">This task is no longer listed.</p>}
       {conversation === null && state === "loading" && <p className="notice">Loading...</p>}

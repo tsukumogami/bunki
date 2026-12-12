@@ -53,6 +53,11 @@ type Messenger interface {
 	Retask(ctx context.Context, dir string, target niwarun.Target, prompt niwarun.Prompt) niwarun.Answer
 }
 
+// Marker marks each listed task. marks.Marker is the real one.
+type Marker interface {
+	Marks(ts []tasks.Task) []string
+}
+
 // Server answers the page's requests for one listening address.
 type Server struct {
 	guard         *guard.Guard
@@ -62,6 +67,9 @@ type Server struct {
 	conversations ConversationSource
 	page          fs.FS
 	convSlots     chan struct{}
+
+	// marker marks the listed tasks; without one, every task is Unknown.
+	marker Marker
 
 	// starting is how the server starts tasks; dispatching is held while
 	// one start runs, so a second is refused rather than queued.
@@ -100,6 +108,11 @@ func New(g *guard.Guard, roots []string, ts tasks.TaskSource, cs ConversationSou
 		page:          page,
 		convSlots:     make(chan struct{}, ConversationSlots),
 	}
+}
+
+// SetMarks has the server mark each listed task through m.
+func (s *Server) SetMarks(m Marker) {
+	s.marker = m
 }
 
 // HTTPServer wraps the handler with the timeouts the core runs with.
@@ -287,10 +300,21 @@ func (s *Server) assets() http.Handler {
 	})
 }
 
+// taskList answers the task list, each task with its mark. Marks are read
+// fresh for every request, never shared with another request's read, so a
+// read that fails marks that refresh Unknown.
 func (s *Server) taskList(w http.ResponseWriter, r *http.Request) {
-	_, list, ok := s.listTasks(r.Context())
+	found, list, ok := s.listTasks(r.Context())
 	if !ok {
 		return
+	}
+	if s.marker != nil {
+		marks := s.marker.Marks(found)
+		for i := range list.Tasks {
+			if i < len(marks) {
+				list.Tasks[i].Mark = marks[i]
+			}
+		}
 	}
 	writeJSON(w, list)
 }

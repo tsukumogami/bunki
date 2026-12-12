@@ -157,8 +157,13 @@ func TestEndToEnd(t *testing.T) {
 		if doc.Tasks[0].Name != fixture.TaskName {
 			t.Fatalf("task named %q, want %q", doc.Tasks[0].Name, fixture.TaskName)
 		}
+		// The fixture's process is idle and its transcript doesn't end
+		// with a turn's end, so the first read marks it working.
+		if doc.Tasks[0].Mark != pagedata.MarkWorking {
+			t.Fatalf("task marked %q, want %q", doc.Tasks[0].Mark, pagedata.MarkWorking)
+		}
 		taskID = doc.Tasks[0].ID
-		t.Logf("task name: %s", doc.Tasks[0].Name)
+		t.Logf("task name: %s, mark: %s", doc.Tasks[0].Name, doc.Tasks[0].Mark)
 	})
 	if taskID == "" {
 		t.FailNow()

@@ -25,7 +25,13 @@ offers no start, as it does when niwa isn't on the search path. With a niwa that
 session record files under each `--workspace-root` instead; that fallback lives in
 `core/internal/tasks/records` so it can be deleted on its own. The record reader in
 `core/internal/transcript` opens only that one file, and only when it's a regular
-file, not a symlink, under the harness's `projects/` directory. The task list and
+file, not a symlink, under the harness's `projects/` directory. Each listed
+task carries a mark (`working`, `your_turn`, `not_running` or `unknown`) from
+`core/internal/marks`, which reads the harness's per-process status records,
+`<harness home>/sessions/<pid>.json`, keeping only `sessionId`, `status` and
+`waitingFor`, together with niwa's `exists` answer and the kind of the
+transcript's last turn-bearing line; any read it can't trust gives `unknown`,
+never `working`. The task list and
 conversation documents' schemas, `schema/bunki.task-list.v1.json` and
 `schema/bunki.conversation.v1.json`, are generated from the Go types by
 `core/tools/schemagen`; rerun it after changing them. `ui/` is that page, written in TypeScript and React and

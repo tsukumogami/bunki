@@ -127,8 +127,8 @@ export function App({ fetchFn, onRefused }: Props) {
     void loadConversation(id, generation);
   };
 
-  const selectedName =
-    list?.tasks.find((t) => t.id === selected)?.name ?? conversation?.task.name ?? "";
+  const selectedTask = list?.tasks.find((t) => t.id === selected);
+  const selectedName = selectedTask?.name ?? conversation?.task.name ?? "";
 
   return (
     <div className="layout">
@@ -149,6 +149,7 @@ export function App({ fetchFn, onRefused }: Props) {
           <Conversation
             key={selected}
             name={selectedName}
+            mark={selectedTask?.mark}
             conversation={conversation}
             state={conversationState}
             footer={<MessageBox taskId={selected} fetchFn={fetchFn} onRefused={onRefused} />}

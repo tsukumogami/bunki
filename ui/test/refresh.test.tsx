@@ -125,7 +125,7 @@ class FakeCore {
 }
 
 function task(id: string, name: string, created = "2026-11-30T10:00:00Z"): TaskEntry {
-  return { id, name, created, agent: "claude", workspace_root: "/ws" };
+  return { id, name, created, agent: "claude", workspace_root: "/ws", mark: "working" };
 }
 
 function prompt(id: string, text: string, request = false): Item {
@@ -197,7 +197,11 @@ async function withPage(
     elements: () => elements(container),
     byClass: (name) => elements(container).filter((e) => e.hasClass(name)),
     button(name) {
-      const found = elements(container).filter((e) => e.localName === "button" && e.textContent === name);
+      // A task's button holds its name and its mark; it's named by the name.
+      const named = (e: FakeElement) =>
+        e.textContent === name ||
+        e.childNodes.some((c) => c instanceof FakeElement && c.hasClass("task-name") && c.textContent === name);
+      const found = elements(container).filter((e) => e.localName === "button" && named(e));
       assert.equal(found.length, 1, `one button named ${name}: ${container.textContent}`);
       return found[0] as FakeElement;
     },
@@ -458,11 +462,11 @@ test("a refresh keeps the selected task by its identity when the list reorders a
     const buttons = page.byClass("task");
     assert.deepEqual(
       buttons.map((b) => b.textContent),
-      ["beta resumed", "alpha"],
+      ["beta resumed Working", "alpha Working"],
     );
     const current = page.elements().filter((e) => e.getAttribute("aria-current") === "true");
     assert.equal(current.length, 1);
-    assert.equal(current[0]?.textContent, "beta resumed");
+    assert.equal(current[0]?.textContent, "beta resumed Working");
     assert.ok(page.text().includes("Beta's second prompt."), page.text());
     assert.ok(!page.text().includes("Alpha's first prompt."), page.text());
   });

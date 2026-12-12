@@ -75,8 +75,22 @@ body {
   border-color: color-mix(in srgb, currentColor 30%, transparent);
 }
 
+.mark {
+  font-size: 0.85em;
+  opacity: 0.75;
+}
+
+.mark-your-turn {
+  opacity: 1;
+  font-weight: bold;
+  padding: 0 0.3rem;
+  border-radius: 3px;
+  background: color-mix(in srgb, currentColor 15%, transparent);
+}
+
 .conversation h2 {
   margin-top: 0;
+  margin-bottom: 0.25rem;
 }
 
 .prompt {
