@@ -78,15 +78,13 @@ isn't notarized, macOS 15 shows these prompts, in this order:
 bunki then opens. macOS keeps it as an exception to your security settings,
 so from now on it opens from Launchpad like any other app.
 
-macOS 26 asks the same things in the same order. If a button there carries a
-different name, Apple's guide
-[Open a Mac app from an unknown developer](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac)
-for your version names it.
+These are macOS 15's prompts. Where macOS 26 names a button or a setting
+differently, Apple's guide
+[Open a Mac app from an unknown developer](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac),
+with macOS 26 picked as the version, has its names.
 
 bunki itself asks for no camera, microphone, notification or location
-permission. If your niwa workspaces live in Desktop, Documents or Downloads,
-macOS may ask once whether bunki can read that folder, as it does for any app;
-allow it, or bunki can't show those tasks.
+permission.
 
 ### If there's no "Open Anyway"
 
@@ -126,7 +124,9 @@ message is drawn as it scrolls into view; none is blank or cut off.
    If niwa lives elsewhere, `command -v niwa` prints where; move that file
    aside the same way. bunki looks on your login shell's PATH and in
    `~/.tsuku/bin`, `~/.tsuku/tools/current`, `~/.local/bin`, `~/.claude/local`,
-   `/opt/homebrew/bin` and `/usr/local/bin`, so niwa has to be in none of them.
+   `/opt/homebrew/bin` and `/usr/local/bin`, so niwa has to be in none of them. Open a new terminal and run
+   `command -v niwa`: it should print nothing. If it prints a path, move that
+   file aside too, and put it back in step 4.
 3. Open bunki from Launchpad. Instead of the task list it shows a page saying
    bunki needs one more tool before it can start, with niwa listed as not
    found and 0.49.0 as the version it needs. Nothing else starts.

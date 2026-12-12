@@ -98,7 +98,9 @@ message is drawn as it scrolls into view; none is blank or cut off.
    aside the same way. bunki looks on your login shell's PATH and in
    `~/.tsuku/bin`, `~/.tsuku/tools/current`, `~/.local/bin`, `~/.claude/local`,
    `/usr/local/bin`, `/home/linuxbrew/.linuxbrew/bin`, `/usr/bin` and `/bin`,
-   so niwa has to be in none of them.
+   so niwa has to be in none of them. Open a new terminal and run
+   `command -v niwa`: it should print nothing. If it prints a path, move that
+   file aside too, and put it back in step 4.
 3. Open bunki from the app grid. Instead of the task list it shows a page
    saying bunki needs one more tool before it can start, with niwa listed as
    not found and 0.49.0 as the version it needs. Nothing else starts.
