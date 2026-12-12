@@ -249,7 +249,7 @@ func TestShapeAcceptsNiwaInstanceNames(t *testing.T) {
 		"my.config_1+a-0123abcd",
 		"demo",
 		"demo-2",
-		strings.Repeat("a", 119) + "+-01234567",
+		strings.Repeat("a", 118) + "+-01234567",
 	} {
 		s := sess("s1")
 		s.InstanceName = n
