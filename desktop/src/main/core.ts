@@ -13,8 +13,12 @@ import type { CoreStopKind, CoreStoppedReport } from "../shared/corestopped.ts";
 /** The port bunki-core listens on in the app. */
 export const CORE_PORT = 7471;
 
-/** How long bunki-core has to print its address. */
-export const START_TIMEOUT_MS = 5000;
+/**
+ * How long bunki-core has to print its address. It probes niwa's version
+ * before printing, for up to niwarun.ProbeTimeout (10 s, in
+ * core/internal/niwarun/niwarun.go), so this has to be longer than that.
+ */
+export const START_TIMEOUT_MS = 15000;
 
 /**
  * How long a stop waits for bunki-core to exit before killing it. bunki-core

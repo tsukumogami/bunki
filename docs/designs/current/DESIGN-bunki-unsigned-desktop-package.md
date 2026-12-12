@@ -387,7 +387,7 @@ launcher
   dependency, so it's unit-tested under plain Node with a stand-in shell and
   stand-in tools.
 - **`desktop/src/main/core.ts`**: starts bunki-core from
-  `process.resourcesPath/bunki-core`, waits up to 5 seconds for its first
+  `process.resourcesPath/bunki-core`, waits up to 15 seconds (longer than bunki-core's 10-second niwa probe) for its first
   output line, recognizes the busy-port exit, keeps the last line of its error
   output, and stops it on quit, killing it if it's still running after 6
   seconds.

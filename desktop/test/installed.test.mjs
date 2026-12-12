@@ -332,7 +332,7 @@ function swapCore(t, body) {
 
 /** The window's main text once the stopped-core page shows in it. */
 async function stoppedPageText(win) {
-  await win.waitForURL(/^file:\/\/.*\/pages\/core-stopped\.html\?/, { timeout: 10_000 });
+  await win.waitForURL(/^file:\/\/.*\/pages\/core-stopped\.html\?/, { timeout: 25_000 });
   await win.locator("main h1").waitFor({ state: "attached", timeout: 10_000 });
   return win.locator("main").innerText();
 }
@@ -548,7 +548,7 @@ test("a bunki-core that exits 3 shows the stopped-core page with the status and 
   await closeAndCheckGone(app, exited);
 });
 
-test("a bunki-core that prints nothing is killed after 5 seconds and the stopped-core page shows", async (t) => {
+test("a bunki-core that prints nothing is killed after 15 seconds and the stopped-core page shows", async (t) => {
   const { work, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0" });
   const pidFile = join(work, "stand-in.pid");
   // exec keeps the shell's pid, so the pid written is the one that sleeps.
@@ -557,7 +557,7 @@ test("a bunki-core that prints nothing is killed after 5 seconds and the stopped
   const { app, exited } = await launch(t, env);
   const win = await app.firstWindow();
   const text = await stoppedPageText(win);
-  assert.ok(text.includes("within 5 seconds"), `the page doesn't say bunki-core printed nothing in time:\n${text}`);
+  assert.ok(text.includes("within 15 seconds"), `the page doesn't say bunki-core printed nothing in time:\n${text}`);
   assert.ok(existsSync(pidFile), "the stand-in bunki-core never ran");
   assert.ok(!alive(Number(readFileSync(pidFile, "utf8").trim())), "the silent bunki-core is still running");
 
