@@ -1,6 +1,6 @@
 ---
 schema: prd/v1
-status: Draft
+status: Accepted
 problem: |
   bunki's page shows a task's conversation but gives the person no way to act
   on it. Starting a task, finding which task has ended its turn and wants
@@ -23,7 +23,7 @@ upstream: docs/briefs/BRIEF-bunki-start-and-talk-to-task.md
 
 ## Status
 
-Draft
+Accepted
 
 ## Problem Statement
 
