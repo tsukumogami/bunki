@@ -14,7 +14,8 @@ goals: |
   prompt the system shows, opens bunki from the launcher, and reads their tasks in
   its own window. A missing or too-old tool is named with what's needed and nothing
   is started, and closing the window leaves no bunki process running.
-upstream: docs/briefs/BRIEF-bunki-unsigned-desktop-package.md
+absorbed:
+  - docs/briefs/BRIEF-bunki-unsigned-desktop-package.md
 ---
 
 # PRD: bunki unsigned desktop package
@@ -22,6 +23,29 @@ upstream: docs/briefs/BRIEF-bunki-unsigned-desktop-package.md
 ## Status
 
 Accepted
+
+Absorbed [BRIEF-bunki-unsigned-desktop-package](docs/briefs/BRIEF-bunki-unsigned-desktop-package.md); carried in Absorbed Brief.
+
+## Absorbed Brief
+
+The feature exists because bunki can only be reached by building it from source
+and opening a browser tab, which isn't how anyone tries desktop software. The
+people it's for already use niwa, koto, shirabe and Claude Code. They should get
+bunki as one download for macOS or Ubuntu 24.04, install it by written steps that
+name every prompt an unsigned app meets, and open it from their launcher into its
+own window showing the task list and conversation page that exists today.
+
+Four situations frame it: a first install on a Mac, where the system can't verify
+the developer; a first install on Ubuntu 24.04, whose prompts and sandbox rules
+differ; a toolkit that's missing a tool or has one too old, where bunki must name
+the problem and start nothing instead of showing an empty list; and closing the
+window at the end of the day, which must leave nothing of bunki running.
+
+The edges were drawn there too. Signing, notarization, updates, other systems,
+notifications, a release, starting tasks and installing the toolkit are out. Where
+the app keeps its files and how a launcher-opened app finds the tools are in, and
+are decided in a form the next bunki feature adopts unchanged, without ruling out
+a local address that survives a restart.
 
 ## Problem Statement
 
