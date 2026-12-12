@@ -24,10 +24,13 @@ export const CORE_PORT = 7471;
 export const START_TIMEOUT_MS = 25000;
 
 /**
- * How long a stop waits for bunki-core to exit before killing it. bunki-core
- * gives its HTTP server 5 seconds to shut down once its standard input
- * closes (the shutdown context in core/cmd/bunki-core/main.go), so this is
- * longer than that, with a second for the process to exit. Change both
+ * How long a stop waits for bunki-core to exit before killing it. Once its
+ * standard input closes, bunki-core takes at most 5 seconds to stop
+ * (ShutdownLimit in core/cmd/bunki-core/main.go): its HTTP server drains
+ * while a task start or a send still waiting on niwa gets 3 seconds
+ * (RunGrace in core/internal/api/runs.go), after which bunki-core kills that
+ * niwa run's process group and waits up to a second for it to end. This is
+ * longer than that, with a second for the process to exit. Change the three
  * together.
  */
 export const STOP_TIMEOUT_MS = 6000;

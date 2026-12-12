@@ -343,6 +343,12 @@ func (l Layout) Hang(secs int) error {
 	return os.WriteFile(filepath.Join(l.NiwaDir, "sleep.txt"), []byte(fmt.Sprintf("%d\n", secs)), 0o600)
 }
 
+// HangOn makes the fake niwa wait secs seconds before it answers a run of
+// subcommand sub, such as dispatch or retask, and no other.
+func (l Layout) HangOn(sub string, secs int) error {
+	return os.WriteFile(filepath.Join(l.NiwaDir, sub+".sleep.txt"), []byte(fmt.Sprintf("%d\n", secs)), 0o600)
+}
+
 // sessionList is the niwa.session.list/v1 document reporting the fixture's
 // one session.
 func sessionList(l Layout) any {

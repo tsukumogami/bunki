@@ -38,6 +38,14 @@ import (
 // DefaultPort is the port bunki-core listens on unless told otherwise.
 const DefaultPort = 7471
 
+// ShutdownLimit is the longest bunki-core takes to stop once told to: the
+// HTTP server's drain and, alongside it, api.RunGrace for a task start or a
+// send in flight, then about a second for niwarun to kill what's left and
+// for the answer to be recorded. The desktop app waits longer than this for
+// bunki-core to exit before killing it (STOP_TIMEOUT_MS in
+// desktop/src/main/core.ts); change the three together.
+const ShutdownLimit = 5 * time.Second
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
@@ -165,16 +173,24 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	select {
 	case err := <-served:
 		fmt.Fprintf(stderr, "bunki-core: %v\n", err)
+		server.StopRuns(api.RunGrace)
 		return 1
 	case <-ctx.Done():
 	}
 
-	// The desktop app waits longer than this for bunki-core to exit before
-	// killing it (STOP_TIMEOUT_MS in desktop/src/main/core.ts); change both
-	// together.
-	shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	// The server drains while StopRuns gives a task start or a send in
+	// flight up to api.RunGrace to finish, then kills what's left, so no
+	// niwa run outlives bunki-core. Both end within ShutdownLimit.
+	runsStopped := make(chan struct{})
+	go func() {
+		defer close(runsStopped)
+		server.StopRuns(api.RunGrace)
+	}()
+	shutdown, cancel := context.WithTimeout(context.Background(), ShutdownLimit)
 	defer cancel()
-	if err := srv.Shutdown(shutdown); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	err = srv.Shutdown(shutdown)
+	<-runsStopped
+	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		fmt.Fprintf(stderr, "bunki-core: shutting down: %v\n", err)
 		return 1
 	}

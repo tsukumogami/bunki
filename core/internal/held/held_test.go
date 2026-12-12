@@ -179,6 +179,92 @@ func TestPendingDuringAnAttempt(t *testing.T) {
 	}
 }
 
+// A message whose retask bunki-core cut short is kept as returned and
+// unreadable, after any text already waiting or returned for the task, and
+// in place of a delivered notice. It reads back after a restart.
+func TestHandBack(t *testing.T) {
+	cases := []struct {
+		name   string
+		before func(*Store) error
+		text   string
+	}{
+		{"nothing held", func(*Store) error { return nil }, "two"},
+		{"waiting", func(s *Store) error { _, err := s.Hold(task1, "one"); return err }, "one\n\ntwo"},
+		{"returned", func(s *Store) error {
+			if _, err := s.Hold(task1, "one"); err != nil {
+				return err
+			}
+			if _, _, err := s.begin("d1"); err != nil {
+				return err
+			}
+			return s.finish("d1", niwarun.Answer{Outcome: niwarun.Refused, Reason: "unknown-target", Detail: "gone"})
+		}, "one\n\ntwo"},
+		{"delivered", func(s *Store) error {
+			if _, err := s.Hold(task1, "one"); err != nil {
+				return err
+			}
+			if _, _, err := s.begin("d1"); err != nil {
+				return err
+			}
+			return s.finish("d1", niwarun.Answer{Outcome: niwarun.Delivered})
+		}, "two"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			d, path := openDir(t)
+			s := newStore(t, d, &clock{})
+			if err := c.before(s); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.HandBack(task1, "two"); err != nil {
+				t.Fatal(err)
+			}
+			got := fileOf(t, path, "d1")
+			if got.State != pagedata.HeldReturned || got.Reason != ReasonUnreadable || got.Detail != "" || got.Text != c.text || got.Pending != "" || got.Name != task1.Name {
+				t.Fatalf("handed back: %+v", got)
+			}
+			again := newStore(t, d, &clock{})
+			if m, ok := again.All()["d1"]; !ok || m.State != pagedata.HeldReturned || m.Text != c.text {
+				t.Fatalf("after a restart: %+v %v", m, ok)
+			}
+		})
+	}
+}
+
+// While bunki-core stops, holding text joins a returned message instead of
+// replacing it, and otherwise holds as Hold does.
+func TestHoldStopping(t *testing.T) {
+	d, path := openDir(t)
+	s := newStore(t, d, &clock{})
+	if _, err := s.HandBack(task1, "one"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.HoldStopping(task1, "two"); err != nil {
+		t.Fatal(err)
+	}
+	if got := fileOf(t, path, "d1"); got.State != pagedata.HeldReturned || got.Reason != ReasonUnreadable || got.Text != "one\n\ntwo" {
+		t.Fatalf("after holding onto a returned message: %+v", got)
+	}
+	other := task1
+	other.ID = "d2"
+	if _, err := s.HoldStopping(other, "three"); err != nil {
+		t.Fatal(err)
+	}
+	if got := fileOf(t, path, "d2"); got.State != pagedata.HeldWaiting || got.Text != "three" {
+		t.Fatalf("held with nothing before: %+v", got)
+	}
+}
+
+func TestHandBackRefusesBadTasks(t *testing.T) {
+	d, _ := openDir(t)
+	s := newStore(t, d, &clock{})
+	bad := task1
+	bad.ID = "../x"
+	if _, err := s.HandBack(bad, "x"); err == nil {
+		t.Fatal("a task id that isn't a token was handed back")
+	}
+}
+
 func TestWithdraw(t *testing.T) {
 	d, path := openDir(t)
 	s := newStore(t, d, &clock{})

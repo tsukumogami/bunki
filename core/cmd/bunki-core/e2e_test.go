@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tsukumogami/bunki/core/internal/api"
 	"github.com/tsukumogami/bunki/core/internal/guard"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/tools/fixture"
@@ -497,6 +498,153 @@ func TestEndToEndExitWithStdin(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Logf("bunki-core and the fake niwa it was running ended %s after stdin closed", time.Since(closed).Round(time.Millisecond))
+}
+
+// stopTimeout is the desktop app's STOP_TIMEOUT_MS in
+// desktop/src/main/core.ts: how long it waits for bunki-core to exit before
+// killing it.
+const stopTimeout = 6 * time.Second
+
+// startCore starts bin on l with --exit-with-stdin in a process group of its
+// own, which the test's cleanup kills, and returns its stdin, a client
+// holding its credential, the command and its standard error.
+func startCore(t *testing.T, bin string, l fixture.Layout) (io.WriteCloser, fixture.Client, *exec.Cmd, *bytes.Buffer) {
+	t.Helper()
+	cmd := exec.Command(bin, "--port", "0", "--data-dir", filepath.Join(l.Root, "data"), "--exit-with-stdin")
+	cmd.Env = []string{"HOME=" + l.Home, "CLAUDE_CONFIG_DIR=" + l.ClaudeHome, "PATH=" + l.NiwaDir}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stderr := &bytes.Buffer{}
+	cmd.Stderr = stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) })
+	c, err := fixture.Connect(readLines(t, stdout, 1)[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return stdin, c, cmd, stderr
+}
+
+// A task start and a send still waiting on niwa when stdin closes get
+// bunki-core's grace period and are then killed: bunki-core exits within the
+// desktop app's stop timeout, leaves no niwa running, and on its next start
+// shows the cut-off message as returned rather than losing it.
+func TestEndToEndExitWithStdinEndsRunsInFlight(t *testing.T) {
+	bin := os.Getenv("BUNKI_CORE_BIN")
+	if bin == "" {
+		t.Skip("set BUNKI_CORE_BIN to a built bunki-core to run the end-to-end test")
+	}
+	l, err := fixture.Create(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdin, c, cmd, stderr := startCore(t, bin, l)
+	var list pagedata.TaskList
+	if err := c.Do("GET", "api/tasks", "", &list); err != nil || len(list.Tasks) != 1 {
+		t.Fatalf("task list = %+v %v", list, err)
+	}
+	taskID := list.Tasks[0].ID
+
+	// Only dispatch and retask hang; the listings they need answer at once.
+	for _, sub := range []string{"dispatch", "retask"} {
+		if err := l.HangOn(sub, 60); err != nil {
+			t.Fatal(err)
+		}
+	}
+	logged := func() []fixture.Call {
+		data, _ := os.ReadFile(l.CallsLog())
+		var calls []fixture.Call
+		for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+			var call fixture.Call
+			if json.Unmarshal([]byte(line), &call) == nil && len(call.Args) > 0 {
+				calls = append(calls, call)
+			}
+		}
+		return calls
+	}
+	type answer struct {
+		Result string `json:"result"`
+		err    error
+	}
+	started, sent := make(chan answer, 1), make(chan answer, 1)
+	go func() {
+		body, _ := json.Marshal(map[string]string{"workspace": l.Workspace, "run_as": "plain", "text": "fix it"})
+		var a answer
+		a.err = c.Do("POST", "api/tasks", string(body), &a)
+		started <- a
+	}()
+	go func() {
+		var a answer
+		a.err = c.Do("POST", "api/tasks/"+taskID+"/messages", `{"text":"plover","mode":"now"}`, &a)
+		sent <- a
+	}()
+
+	pids := map[string]int{}
+	for deadline := time.Now().Add(10 * time.Second); len(pids) < 2 && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		for _, call := range logged() {
+			if call.Args[0] == "dispatch" || call.Args[0] == "retask" {
+				pids[call.Args[0]] = call.Pid
+			}
+		}
+	}
+	if len(pids) != 2 {
+		t.Fatalf("niwa runs seen: %v, want a dispatch and a retask", pids)
+	}
+
+	exited := make(chan error, 1)
+	go func() { exited <- cmd.Wait() }()
+	closed := time.Now()
+	if err := stdin.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-exited:
+		if err != nil {
+			t.Fatalf("bunki-core exited with %v after stdin closed, stderr %q", err, stderr.String())
+		}
+	case <-time.After(stopTimeout):
+		t.Fatalf("bunki-core still running %v after stdin closed, stderr %q", stopTimeout, stderr.String())
+	}
+	took := time.Since(closed)
+	if took < api.RunGrace {
+		t.Errorf("bunki-core exited %v after stdin closed, before the runs' grace of %v", took, api.RunGrace)
+	}
+	for sub, pid := range pids {
+		if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
+			t.Errorf("the fake niwa's %s (pid %d) is still running after bunki-core exited", sub, pid)
+		}
+	}
+	for what, ch := range map[string]chan answer{"start": started, "send": sent} {
+		if a := <-ch; a.err != nil || a.Result != "unreadable" {
+			t.Errorf("the %s cut off got %q %v, want unreadable", what, a.Result, a.err)
+		}
+	}
+	t.Logf("bunki-core and the niwa runs it held ended %s after stdin closed", took.Round(time.Millisecond))
+
+	// On the next start the message is shown as returned, not lost, and
+	// isn't sent again.
+	runs := len(logged())
+	_, c, _, _ = startCore(t, bin, l)
+	if err := c.Do("GET", "api/tasks", "", &list); err != nil || len(list.Tasks) != 1 {
+		t.Fatalf("task list after the restart = %+v %v", list, err)
+	}
+	if h := list.Tasks[0].Held; h == nil || h.State != pagedata.HeldReturned || h.Reason != "unreadable" || h.Text != "plover" {
+		t.Fatalf("held after the restart = %+v, want plover returned as unreadable", h)
+	}
+	for _, call := range logged()[runs:] {
+		if call.Args[0] == "retask" {
+			t.Errorf("the restarted core ran retask %q", call.Args)
+		}
+	}
 }
 
 // readLines reads n lines from r, failing after 20 seconds.

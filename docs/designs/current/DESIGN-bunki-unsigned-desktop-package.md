@@ -252,9 +252,12 @@ With `--exit-with-stdin`, bunki-core reads standard input until end of file,
 discarding what it reads, and treats end of file the way it treats an
 interrupt: it shuts the server down, which cancels any running
 `niwa sessions --json`, whose cancel already kills niwa's whole process group.
+A task start's dispatch or a send's retask runs apart from the request, so it
+gets 3 seconds to finish and is then cancelled the same way, which kills its
+process group too; the whole shutdown takes at most 5 seconds.
 The app starts bunki-core with a pipe on standard input and never writes to
 it. On quit it closes the pipe and waits up to 6 seconds for bunki-core to
-exit, longer than the 5 seconds bunki-core gives its own shutdown, then kills
+exit, longer than bunki-core's own shutdown, then kills
 it. If the main process dies, the pipe closes by itself. The
 change uses `io` and `os` only, so the lint bans and dependency allowlist
 don't move, and without the flag bunki-core behaves exactly as today.
@@ -426,7 +429,10 @@ launcher
   `core/cmd/bunki-core/main.go`, which also makes the server's request
   contexts children of the run context (`http.Server.BaseContext`), so a
   `niwa sessions --json` in flight is cancelled, with its process group, the
-  moment standard input closes.
+  moment standard input closes. A dispatch or retask in flight, which runs
+  apart from its request, gets 3 seconds (`RunGrace` in
+  `core/internal/api/runs.go`) and is then cancelled with its process group;
+  a retask cut off this way keeps its text as a returned held message.
 - **`docs/install/macos.md`** and **`docs/install/ubuntu.md`**: the install
   steps, linked from the README.
 - **CI `desktop` and `desktop-macos` jobs** in `.github/workflows/ci.yml`,
@@ -495,8 +501,10 @@ app changes its own. The options exist for tests; the app passes none.
    variables stay with bunki-core for a later feature.
 4. The page fetches `/api/...` from bunki-core as in a browser.
 5. Quit closes bunki-core's standard input. bunki-core cancels every request
-   context, which kills any running niwa's process group within niwarun's
-   1-second wait, then shuts the server down. If bunki-core is somehow still
+   context, which kills any running listing niwa's process group within
+   niwarun's 1-second wait, and shuts the server down. A dispatch or retask
+   still running gets 3 seconds, then is cancelled the same way, so
+   bunki-core exits within 5 seconds. If bunki-core is somehow still
    there after 6 seconds, the app kills it and exits; by then its niwa is
    already gone, so the kill can't leave one behind.
 
@@ -585,9 +593,12 @@ launch address carries.
 
 Add `--exit-with-stdin` to `core/cmd/bunki-core/main.go`: a goroutine reads
 `os.Stdin` to end of file and cancels the run context, and the server's
-`BaseContext` returns that context so in-flight niwa runs end with it. Unit test with a pipe;
-end-to-end test that closing stdin ends the process and a fake niwa it was
-running. The read-only checks, their self-tests and the sentinel run
+`BaseContext` returns that context so in-flight niwa runs end with it. A
+dispatch or retask, which runs apart from its request, gets a 3-second grace
+and is then cancelled. Unit test with a pipe;
+end-to-end tests that closing stdin ends the process and a fake niwa it was
+running, and that a hanging dispatch and retask end within the app's 6-second
+wait with the retask's text kept as a returned held message. The read-only checks, their self-tests and the sentinel run
 unchanged. This goes first because the app depends on it and it's the only
 change inside the guarded module.
 

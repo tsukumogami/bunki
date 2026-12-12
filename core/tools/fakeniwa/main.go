@@ -8,8 +8,8 @@
 // from beside it to standard output and standard error, and exits with the
 // code in exit.txt (0 when that file is missing). A missing stdout.txt or
 // stderr.txt prints nothing. For subcommand <sub>, the first argument,
-// <sub>.stdout.txt, <sub>.stderr.txt and <sub>.exit.txt are used instead
-// when present, and when the last argument is a plain lowercase word <last>,
+// <sub>.sleep.txt, <sub>.stdout.txt, <sub>.stderr.txt and <sub>.exit.txt
+// are used instead when present, and when the last argument is a plain lowercase word <last>,
 // <sub>.<last>.stdout.txt and the others come before those. Given
 // `--environment -`, it reads its standard input and logs it as stdin.
 package main
@@ -75,14 +75,6 @@ func main() {
 		fail(err)
 	}
 
-	if b, err := os.ReadFile(filepath.Join(dir, "sleep.txt")); err == nil {
-		secs, err := strconv.Atoi(strings.TrimSpace(string(b)))
-		if err != nil {
-			fail(err)
-		}
-		time.Sleep(time.Duration(secs) * time.Second)
-	}
-
 	sub := ""
 	if len(os.Args) > 1 {
 		sub = filepath.Base(os.Args[1])
@@ -105,6 +97,14 @@ func main() {
 			}
 		}
 		return filepath.Join(dir, name)
+	}
+
+	if b, err := os.ReadFile(file("sleep.txt")); err == nil {
+		secs, err := strconv.Atoi(strings.TrimSpace(string(b)))
+		if err != nil {
+			fail(err)
+		}
+		time.Sleep(time.Duration(secs) * time.Second)
 	}
 
 	out, err := os.ReadFile(file("stdout.txt"))

@@ -25,6 +25,7 @@ const (
 	WorkspacesUnreadable  = "bunki couldn't read niwa's list of workspaces."
 	AlreadyStarting       = "bunki is already starting a task."
 	WorkspaceGoneSentence = "niwa doesn't list this workspace any more."
+	StoppingSentence      = "bunki is stopping."
 )
 
 // The states of the workspaces document. Only StateReady offers starting a
@@ -40,6 +41,7 @@ const (
 	resultStarted     = "started"
 	reasonStarting    = "already-starting"
 	reasonNoWorkspace = "workspace-unknown"
+	reasonStopping    = "stopping"
 )
 
 // maxStartBody bounds a start request's body.
@@ -217,8 +219,15 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Once niwa is starting the task, it finishes whether or not the page
-	// waits.
-	answer := s.starting.Niwa.Dispatch(context.WithoutCancel(r.Context()), dir, req)
+	// waits, unless bunki-core stops first (see StopRuns). A dispatch cut
+	// short then reads as unreadable, as one killed at its time limit does.
+	ctx, done, ok := s.runs.begin()
+	if !ok {
+		writeJSON(w, refused(reasonStopping, StoppingSentence))
+		return
+	}
+	answer := s.starting.Niwa.Dispatch(ctx, dir, req)
+	done()
 	if answer.Outcome == niwarun.Started {
 		writeJSON(w, StartResult{ActResult: ActResult{Result: resultStarted, Declined: []niwarun.Declined{}}, ID: answer.ID})
 		return

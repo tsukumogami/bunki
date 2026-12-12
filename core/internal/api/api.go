@@ -73,9 +73,12 @@ type Server struct {
 
 	// life is the context the server runs under, set by HTTPServer. When it
 	// ends, every request and every task-list read in flight is cancelled,
-	// but for the niwa runs that start a task or send a message, which
-	// finish once niwa has them. nil means the server never stops them.
+	// but for the niwa runs that start a task or send a message, which runs
+	// tracks and StopRuns ends. nil means the server never stops the reads.
 	life context.Context
+
+	// runs tracks the niwa runs that start a task or send a message.
+	runs runs
 
 	// marker marks the listed tasks; without one, every task is Unknown.
 	marker Marker
@@ -139,7 +142,8 @@ func (s *Server) SetMarks(m Marker) {
 // request, and every task-list read with the niwa run it holds, is cancelled
 // when ctx ends, so a server told to stop leaves no listing niwa running. A
 // start's dispatch and a send's retask run apart from the request's
-// cancellation and finish once niwa has them.
+// cancellation, so a page that goes away doesn't cut them short; StopRuns
+// gives them a grace period when the server stops and then ends them.
 func (s *Server) HTTPServer(ctx context.Context) *http.Server {
 	s.life = ctx
 	return &http.Server{
@@ -286,14 +290,33 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		s.hold(w, task, body.Text, nil)
 		return
 	}
-	// Once niwa has the message, it finishes whether or not the page waits.
-	ctx := context.WithoutCancel(r.Context())
+	// Once niwa has the message, it finishes whether or not the page waits,
+	// unless bunki-core stops first (see StopRuns).
+	ctx, done, ok := s.runs.begin()
+	if !ok {
+		// bunki-core is stopping, so niwa isn't asked. The message waits
+		// for the next start instead, when there's somewhere to keep it.
+		if s.held != nil {
+			s.hold(w, task, body.Text, nil)
+			return
+		}
+		writeJSON(w, ActResult{Result: resultUnreadable, Sentence: UnreadableSentence, Declined: []niwarun.Declined{}})
+		return
+	}
 	var answer niwarun.Answer
 	if body.Mode == modeInterrupt {
 		answer = s.messenger.RetaskInterrupt(ctx, task.Session.WorkspaceRoot, target, prompt)
 	} else {
 		answer = s.messenger.Retask(ctx, task.Session.WorkspaceRoot, target, prompt)
 	}
+	if answer.Outcome == niwarun.Unreadable && ctx.Err() != nil {
+		// bunki-core cut the run short as it stopped, and niwa may or may
+		// not have the message. The page may be gone too, so the text is
+		// handed back as a held message the page shows after the next
+		// start, as a held delivery cut short is.
+		s.handBack(task, body.Text)
+	}
+	done()
 	if answer.Outcome == niwarun.Refused {
 		s.NoteRefusal(task.Entry.ID, answer.Reason)
 	}
