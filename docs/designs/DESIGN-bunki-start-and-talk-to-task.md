@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Current
+status: Planned
 problem: |
   bunki-core is built and checked to be read-only, and nothing it reads tells
   it whether a session is mid-turn. To let a person start tasks and talk to
@@ -39,7 +39,7 @@ decision_provenance: inline-resolved
 
 ## Status
 
-Current
+Planned
 
 ## Context and Problem Statement
 
