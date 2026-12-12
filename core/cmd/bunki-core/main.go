@@ -3,7 +3,8 @@
 // harness already record, starts tasks and sends them messages through niwa,
 // and makes a niwa workspace when the person asks. It writes files only
 // under the data directory it's given (core/internal/appdata) and never
-// starts any program but niwa, found on the absolute entries of its PATH.
+// starts any program but niwa, found on the absolute entries of its PATH that
+// exist as directories (core/internal/appenv).
 package main
 
 import (

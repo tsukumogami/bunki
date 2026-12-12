@@ -5,13 +5,16 @@
 //
 // The unsigned desktop package feature's design settles both questions. Until
 // it lands, the data directory comes from the required --data-dir flag and the
-// search path from the PATH bunki-core inherited. Adopting that design changes
-// only Resolve's body.
+// search path from the PATH bunki-core inherited, keeping only the entries
+// that are existing directories, since niwa refuses a search path holding any
+// other. Adopting that design changes only Resolve's body.
 package appenv
 
 import (
 	"errors"
 	"path/filepath"
+
+	"github.com/tsukumogami/bunki/core/internal/fsread"
 )
 
 // Options is what Resolve reads.
@@ -29,8 +32,10 @@ type Env struct {
 	// files in.
 	DataDir string
 
-	// SearchPath holds the absolute directories searched for niwa, in order.
-	// It's also the search path tasks get.
+	// SearchPath holds the absolute directories searched for niwa, in order,
+	// each of which existed as a directory (following symlinks) when Resolve
+	// ran. It's also the search path tasks get, and niwa refuses one holding
+	// an entry that isn't an existing directory.
 	SearchPath []string
 }
 
@@ -39,7 +44,11 @@ var ErrNoDataDir = errors.New("bunki-core needs --data-dir, the directory it kee
 
 // Resolve returns the data directory and the tool search path. The search
 // path keeps only absolute entries, cleaned and each once, so nothing ever
-// resolves against bunki-core's working directory.
+// resolves against bunki-core's working directory, and of those only the ones
+// that are directories now, symlinks followed: a stale PATH entry, missing or
+// a file, is dropped rather than handed to niwa, which would refuse the whole
+// path for it. A directory created after Resolve runs isn't searched until the
+// next start.
 func Resolve(o Options) (Env, error) {
 	if o.DataDir == "" {
 		return Env{}, ErrNoDataDir
@@ -59,6 +68,9 @@ func Resolve(o Options) (Env, error) {
 			continue
 		}
 		seen[entry] = true
+		if info, err := fsread.Stat(entry); err != nil || !info.IsDir() {
+			continue
+		}
 		env.SearchPath = append(env.SearchPath, entry)
 	}
 	return env, nil
