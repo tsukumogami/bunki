@@ -25,7 +25,10 @@ made, the new-task box comes back with the new workspace chosen. A repository
 that didn't clone shows why, with Retry, which hands it to
 `niwa workspace retry`; you can go on without it instead, and the workspace
 shows as "Not finished" until every repository is cloned or you dismiss
-bunki's record of it.
+bunki's record of it. bunki stops a make that runs past 60 minutes, or a
+retry past 30, and says it couldn't read niwa's answer; a make bunki was
+quitting during, or one it finds still running when it starts, shows as cut
+off.
 While a task is Working you choose between interrupting it and holding the
 message until its turn ends, the default; a send that finds the task still
 working is held too. bunki keeps one held message per task, survives its own
