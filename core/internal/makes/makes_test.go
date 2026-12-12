@@ -197,14 +197,14 @@ func TestEndings(t *testing.T) {
 		sentence string
 	}{
 		{"finished", []string{reposLine, bothCloned}, niwarun.StreamResult{}, Finished, false, RepoCloned, ""},
-		{"a repository not cloned", []string{reposLine, webFailed, webNotCloned}, niwarun.StreamResult{ExitCode: 1}, NotFinished, true, RepoFailed, ""},
-		{"refused", []string{refusedLine}, niwarun.StreamResult{ExitCode: 2}, Refused, false, "", ""},
+		{"a repository not cloned", []string{reposLine, webFailed, webNotCloned}, niwarun.StreamResult{ExitCode: 1}, NotFinished, true, RepoFailed, NotFinishedSentence},
+		{"refused", []string{refusedLine}, niwarun.StreamResult{ExitCode: 2}, Refused, false, "", "niwa's"},
 		{"no answer", []string{reposLine, apiStarted}, niwarun.StreamResult{ExitCode: 1}, Unreadable, true, RepoUnknown, UnreadableSentence},
 		{"answer not last", []string{bothCloned, stepStarted}, niwarun.StreamResult{}, Unreadable, true, "", UnreadableSentence},
 		{"a line that isn't JSON", []string{reposLine, "panic: oops", bothCloned}, niwarun.StreamResult{}, Unreadable, true, RepoUnknown, UnreadableSentence},
 		{"cut", []string{reposLine, bothCloned}, niwarun.StreamResult{Cut: true}, Unreadable, true, RepoUnknown, UnreadableSentence},
 		{"cancelled", []string{reposLine}, niwarun.StreamResult{Cancelled: true}, Unreadable, true, RepoUnknown, UnreadableSentence},
-		{"didn't start", nil, niwarun.StreamResult{Err: errors.New("no niwa")}, Unreadable, true, "", UnreadableSentence},
+		{"didn't start", nil, niwarun.StreamResult{Err: errors.New("no niwa")}, Refused, false, "", NotStartedSentence},
 	}
 	for _, c := range cases {
 		t.Run(c.what, func(t *testing.T) {
@@ -218,11 +218,22 @@ func TestEndings(t *testing.T) {
 			f.say(t, c.lines...)
 			f.finish(m, c.res)
 			last := m.State().Last
-			if last == nil || last.Result != c.result || last.Sentence != c.sentence && c.result != Refused {
-				t.Fatalf("last = %+v, want %s", last, c.result)
+			if last == nil || last.Result != c.result || last.Sentence != c.sentence && c.what != "refused" {
+				t.Fatalf("last = %+v, want %s with %q", last, c.result, c.sentence)
 			}
-			if c.result == Refused && (last.Reason != "destination-exists" || last.Sentence == "" || last.Detail != "/w/acme exists") {
+			if c.what == "refused" && (last.Reason != "destination-exists" || last.Sentence == "" || last.Detail != "/w/acme exists") {
 				t.Fatalf("refusal = %+v", last)
+			}
+			if last.Repos == nil {
+				t.Fatal("last.Repos is nil, want a list")
+			}
+			for _, r := range last.Repos {
+				if r.Name == "web" && r.State != c.web {
+					t.Fatalf("last says web is %s, want %s", r.State, c.web)
+				}
+				if r.Name == "web" && r.State == RepoFailed && (r.Reason != "clone-failed" || r.Detail != "no such repository") {
+					t.Fatalf("last's failed web = %+v", r)
+				}
 			}
 			rec, ok := readRecord(t, path, id)
 			if ok != c.kept {

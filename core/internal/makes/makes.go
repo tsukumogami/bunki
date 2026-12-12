@@ -24,9 +24,17 @@ const Dir = "makes"
 // The sentences the page shows for bunki's own refusals and for an answer it
 // couldn't read.
 const (
-	BusySentence       = "A workspace is already being made. Wait for it to finish."
-	RecordSentence     = "bunki can't keep a record of this make, so it won't start it."
-	UnreadableSentence = "bunki couldn't read niwa's answer. The workspace may be partly made."
+	BusySentence        = "A workspace is already being made. Wait for it to finish."
+	RecordSentence      = "bunki can't keep a record of this make, so it won't start it."
+	UnreadableSentence  = "bunki couldn't read niwa's answer. The workspace may be partly made."
+	NotFinishedSentence = "niwa made the workspace, but not every repository was cloned."
+	NotStartedSentence  = "bunki couldn't start niwa for this make, so nothing was made. Check that the folder's parent exists."
+)
+
+// The reason words bunki gives an ended run that niwa gave none for.
+const (
+	ReasonNotCloned  = "not-cloned"
+	ReasonNotStarted = "not-started"
 )
 
 // The results of an ended run.
@@ -106,7 +114,9 @@ type Run struct {
 
 // Last is the answer of the most recent run that ended. It's kept in memory
 // until the next run starts, so the page can show a refusal or go back to
-// the new-task box after the record is gone.
+// the new-task box after the record is gone. Repos is each repository's
+// state at the end, so the page can say which weren't cloned and why; it's
+// empty, never nil.
 type Last struct {
 	ID       string `json:"id"`
 	Result   string `json:"result"`
@@ -115,6 +125,7 @@ type Last struct {
 	Detail   string `json:"detail"`
 	Name     string `json:"name"`
 	Folder   string `json:"folder"`
+	Repos    []Repo `json:"repos"`
 }
 
 // State is what GET /api/makes serves: the run in progress and the last
@@ -237,6 +248,7 @@ func (m *Manager) State() State {
 	}
 	if m.last != nil {
 		last := *m.last
+		last.Repos = append([]Repo{}, last.Repos...)
 		st.Last = &last
 	}
 	return st

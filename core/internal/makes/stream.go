@@ -186,9 +186,24 @@ func (r *run) setRepo(name, state, reason, detail string) {
 // wasn't ended by its context: a make document listing every repository
 // cloned is finished, one with any not cloned is not finished, and a
 // refusal is refused. Anything else is unreadable, and every repository
-// still waiting or cloning becomes unknown.
+// still waiting or cloning becomes unknown. The answer carries each
+// repository's state at the end.
 func (r *run) end(a *answer, bad bool, res niwarun.StreamResult) Last {
-	last := Last{ID: r.ID, Name: r.Name, Folder: r.Folder}
+	last := r.decide(a, bad, res)
+	last.ID, last.Name, last.Folder = r.ID, r.Name, r.Folder
+	last.Repos = append([]Repo{}, r.Repos...)
+	return last
+}
+
+// decide is end's result, reason, sentence and detail. A niwa that never
+// started printed nothing and made nothing, so that run reads as refused,
+// like a refusal niwa gives before any work.
+func (r *run) decide(a *answer, bad bool, res niwarun.StreamResult) Last {
+	var last Last
+	if res.Err != nil && a == nil && !bad && !r.wroteLines {
+		last.Result, last.Reason, last.Sentence = Refused, ReasonNotStarted, NotStartedSentence
+		return last
+	}
 	if a == nil || bad || res.Cut || res.Cancelled || res.Err != nil {
 		r.unknown()
 		last.Result, last.Sentence = Unreadable, UnreadableSentence
@@ -214,6 +229,9 @@ func (r *run) end(a *answer, bad bool, res niwarun.StreamResult) Last {
 		}
 		if len(r.Repos) == 0 {
 			last.Result = NotFinished
+		}
+		if last.Result == NotFinished {
+			last.Reason, last.Sentence = ReasonNotCloned, NotFinishedSentence
 		}
 		return last
 	}

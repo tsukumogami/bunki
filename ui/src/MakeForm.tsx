@@ -1,5 +1,6 @@
 import { useCallback, useState, type FormEvent } from "react";
 import { startMake, type Fetch, type MakeStartResult } from "./api";
+import type { MakeRepo } from "./types";
 import { fallbackSentence } from "./NewTask";
 
 // MAKING is what the Make button says while the core is asked.
@@ -19,6 +20,7 @@ export const EMPTY_FIELDS: MakeFields = { name: "", repos: "", folder: "" };
 export type MakeNotice =
   | { kind: "refused"; sentence: string; detail: string }
   | { kind: "unreadable"; sentence: string }
+  | { kind: "not-finished"; sentence: string; repos: MakeRepo[] }
   | { kind: "not-sent" };
 
 // repoLines is the repository lines to pass to niwa, one per non-empty line,
@@ -192,6 +194,23 @@ export function MakeNoticeView({ notice }: { notice: MakeNotice }) {
         <p className="notice unreadable" role="alert">
           {notice.sentence}
         </p>
+      );
+    case "not-finished":
+      return (
+        <div className="notice unreadable" role="alert">
+          <p>{notice.sentence}</p>
+          {notice.repos.length > 0 && (
+            <ul className="make-repos" aria-label="Repositories not cloned">
+              {notice.repos.map((r, i) => (
+                <li key={`${i}-${r.name}`} className="make-repo">
+                  <span className="make-repo-name">{r.name}</span> <span className="make-state">{r.state}</span>
+                  {r.reason !== "" && <span className="make-reason"> ({r.reason})</span>}
+                  {r.detail !== "" && <p className="detail">{r.detail}</p>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       );
     case "not-sent":
       return (

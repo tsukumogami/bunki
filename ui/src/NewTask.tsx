@@ -94,10 +94,24 @@ export function afterMakeEnded(last: MakeLast | null): { mode: Mode; notice: Mak
         mode: "make-form",
         notice: { kind: "refused", sentence: last.sentence !== "" ? last.sentence : fallbackSentence(last.reason), detail: last.detail },
       };
+    case "not-finished":
+      return {
+        mode: "task",
+        notice: {
+          kind: "not-finished",
+          sentence: last.sentence !== "" ? last.sentence : NOT_FINISHED,
+          repos: last.repos.filter((r) => r.state !== "cloned"),
+        },
+      };
     default:
-      return { mode: "task", notice: { kind: "unreadable", sentence: last.sentence } };
+      return { mode: "task", notice: { kind: "unreadable", sentence: last.sentence !== "" ? last.sentence : UNREADABLE_END } };
   }
 }
+
+// NOT_FINISHED and UNREADABLE_END stand in when the core sent no sentence
+// for a make that ended without finishing.
+export const NOT_FINISHED = "niwa made the workspace, but not every repository was cloned.";
+export const UNREADABLE_END = "bunki couldn't read niwa's answer. The workspace may be partly made.";
 
 // runAsOptions puts Plain request first, whatever the core sent.
 export function runAsOptions(options: RunAs[]): RunAs[] {
@@ -150,10 +164,16 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false }: Props) 
         }
         if (r.ok) {
           setWorkspaces(r.value);
-          const made = madeWorkspace(r.value.workspaces, last) ?? r.value.workspaces[0];
-          if (made !== undefined) {
-            setForm((f) => ({ ...f, workspace: made.root }));
-          }
+          // A made workspace niwa doesn't list yet leaves the choice as it
+          // was rather than guess at another workspace.
+          const made = madeWorkspace(r.value.workspaces, last);
+          const first = r.value.workspaces[0];
+          setForm((f) => {
+            if (made !== undefined) {
+              return { ...f, workspace: made.root };
+            }
+            return f.workspace === "" && first !== undefined ? { ...f, workspace: first.root } : f;
+          });
         } else if (r.reason === "refused") {
           onRefused?.();
         }

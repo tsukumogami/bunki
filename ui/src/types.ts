@@ -147,6 +147,8 @@ export interface MakeLast {
   detail: string;
   name: string;
   folder: string;
+  // repos is each repository's state when the make ended.
+  repos: MakeRepo[];
 }
 
 export interface Makes {

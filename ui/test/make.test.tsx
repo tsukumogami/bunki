@@ -9,7 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { getMakes, MAKE_POLL_MS, startMake, UNREADABLE_MAKE, type Fetch } from "../src/api";
 import { afterMake, canMake, MakeFormView, MAKING, repoLines, type MakeFields } from "../src/MakeForm";
 import { MakeView, STARTING_SENTENCE, stepLabel } from "../src/MakeView";
-import { afterMakeEnded, madeWorkspace, NewTask } from "../src/NewTask";
+import { afterMakeEnded, madeWorkspace, NewTask, NOT_FINISHED, UNREADABLE_END } from "../src/NewTask";
 import type { MakeLast, MakeRun, Makes, Workspaces } from "../src/types";
 import { elements, FakeElement, FakeEvent, installDom, selectedValue } from "./dom";
 
@@ -31,7 +31,7 @@ function run(extra: Partial<MakeRun> = {}): MakeRun {
 }
 
 function last(extra: Partial<MakeLast> = {}): MakeLast {
-  return { id: "m1", result: "finished", reason: "", sentence: "", detail: "", name: "acme", folder: "/ws/acme", ...extra };
+  return { id: "m1", result: "finished", reason: "", sentence: "", detail: "", name: "acme", folder: "/ws/acme", repos: [], ...extra };
 }
 
 function makes(current: MakeRun | null, l: MakeLast | null = null): Makes {
@@ -126,12 +126,24 @@ test("a make's end chooses where the box goes", () => {
     mode: "make-form",
     notice: { kind: "refused", sentence: "S", detail: "D" },
   });
-  for (const result of ["unreadable", "not-finished"] as const) {
-    assert.deepEqual(afterMakeEnded(last({ result, sentence: "The workspace isn't finished." })), {
-      mode: "task",
-      notice: { kind: "unreadable", sentence: "The workspace isn't finished." },
-    });
-  }
+  assert.deepEqual(afterMakeEnded(last({ result: "unreadable", sentence: "S" })), {
+    mode: "task",
+    notice: { kind: "unreadable", sentence: "S" },
+  });
+  assert.deepEqual(afterMakeEnded(last({ result: "unreadable" })), {
+    mode: "task",
+    notice: { kind: "unreadable", sentence: UNREADABLE_END },
+  });
+  const web = { name: "web", state: "failed", reason: "clone-failed", detail: "no such repository" };
+  const repos = [{ name: "api", state: "cloned", reason: "", detail: "" }, web];
+  assert.deepEqual(afterMakeEnded(last({ result: "not-finished", reason: "not-cloned", sentence: "S", repos })), {
+    mode: "task",
+    notice: { kind: "not-finished", sentence: "S", repos: [web] },
+  });
+  assert.deepEqual(afterMakeEnded(last({ result: "not-finished", repos })), {
+    mode: "task",
+    notice: { kind: "not-finished", sentence: NOT_FINISHED, repos: [web] },
+  });
   const rows = [
     { name: "acme", root: "/private/ws/acme" },
     { name: "other", root: "/ws/acme" },
@@ -408,13 +420,20 @@ test("page: Make a workspace shows the form, Make posts once, and a refusal come
   });
 });
 
-test("page: a make that doesn't finish comes back to the box with its sentence", async (t) => {
+test("page: a make that doesn't finish comes back to the box with its sentence and the repositories not cloned", async (t) => {
   const core = new FakeCore();
-  core.makes = [makes(run()), makes(null, last({ result: "not-finished", sentence: "The workspace acme isn't finished." }))];
+  const repos = [
+    { name: "api", state: "cloned", reason: "", detail: "" },
+    { name: "web", state: "failed", reason: "clone-failed", detail: "no such repository" },
+  ];
+  core.makes = [makes(run()), makes(null, last({ result: "not-finished", reason: "not-cloned", sentence: NOT_FINISHED, repos }))];
   await withBox(t, core, async (root) => {
     assert.ok(root.textContent.includes(STARTING_SENTENCE), root.textContent);
     await tick(t, MAKE_POLL_MS);
-    assert.ok(root.textContent.includes("The workspace acme isn't finished."), root.textContent);
+    assert.ok(root.textContent.includes(NOT_FINISHED), root.textContent);
+    assert.ok(root.textContent.includes("web failed (clone-failed)"), root.textContent);
+    assert.ok(root.textContent.includes("no such repository"), root.textContent);
+    assert.ok(!root.textContent.includes("api cloned"), root.textContent);
     assert.ok(button(root, "Make a workspace"), root.textContent);
   });
 });
