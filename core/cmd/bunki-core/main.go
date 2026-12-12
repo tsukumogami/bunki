@@ -1,10 +1,9 @@
 // Command bunki-core serves the bunki page on loopback. It lists the tasks
 // niwa knows about, shows each one's conversation, reading what niwa and the
 // harness already record, and starts tasks and sends them messages through
-// niwa. It
-// writes files only under the data directory it's given (core/internal/appdata)
-// and never starts any program but niwa, found on the absolute entries of its
-// PATH.
+// niwa. It writes files only under the data directory it's given
+// (core/internal/appdata) and never starts any program but niwa, found on the
+// absolute entries of its PATH that exist as directories (core/internal/appenv).
 package main
 
 import (
