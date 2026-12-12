@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Draft
+status: Proposed
 problem: |
   bunki-core is a Go server a developer starts by hand in a terminal, and its
   page is read in a browser tab. Turning it into an installable desktop app
@@ -9,14 +9,36 @@ problem: |
   without the terminal's PATH, and producing unsigned macOS and Ubuntu 24.04
   packages from every change's build, all without widening what bunki-core may
   read, write or run.
+decision: |
+  An Electron app in a new desktop/ directory owns bunki-core's lifetime. On
+  each start it reads the person's login shell under a 5-second limit, builds
+  a PATH from it and a fixed list of install directories, checks niwa, koto,
+  shirabe and Claude Code against their minimums, and only then starts
+  bunki-core on 127.0.0.1 port 7471 with a new --exit-with-stdin flag, so
+  bunki-core and its niwa end whenever the app does, killed or not. One
+  sandboxed window stays on bunki-core's address. Files live in Electron's
+  per-user folders under the name bunki. electron-builder makes ad-hoc signed
+  DMGs per Mac architecture and a deb with the AppArmor profile Ubuntu 24.04
+  needs, and a new CI job checks and uploads each for 14 days.
+rationale: |
+  Electron keeps the page in the same Chromium it's tested in and adds no
+  language beyond Node and Go; electron-builder is the packager whose deb works
+  with 24.04's sandbox rules, and an ad-hoc signature is what lets macOS offer
+  its normal approval. Closing a pipe is the one exit signal the operating
+  system delivers even when the app is killed, and reading it needs no
+  package the read-only guards ban. Reading the login shell finds tools where
+  the person's terminal does, while the fixed list and the time limit keep a
+  broken shell from stopping bunki. The file locations and toolkit finder are
+  set out in their own section so the task-starting feature reuses them.
 upstream: docs/prds/PRD-bunki-unsigned-desktop-package.md
+decision_provenance: inline-resolved
 ---
 
 # DESIGN: bunki unsigned desktop package
 
 ## Status
 
-Draft
+Proposed
 
 ## Context and Problem Statement
 
