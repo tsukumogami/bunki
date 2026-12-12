@@ -15,7 +15,8 @@ goals: |
   procedure that names every prompt an unsigned app meets, and each ends with bunki
   opening from the launcher. Only the tsuku route on Ubuntu 24.04 runs without
   Chromium's sandbox, and it says so at the end of the install.
-upstream: docs/briefs/BRIEF-bunki-install-routes.md
+absorbed:
+  - docs/briefs/BRIEF-bunki-install-routes.md
 ---
 
 # PRD: bunki install routes
@@ -23,6 +24,42 @@ upstream: docs/briefs/BRIEF-bunki-install-routes.md
 ## Status
 
 Accepted
+
+Absorbed [BRIEF-bunki-install-routes](docs/briefs/BRIEF-bunki-install-routes.md); carried in Absorbed Brief.
+
+## Absorbed Brief
+
+The feature exists because nobody can install bunki Desktop from a release: no
+tag has been pushed, the install guides start from CI downloads that need a
+GitHub sign-in and expire, and the one route that exists on both systems, the
+install script, finishes cleanly on Ubuntu 24.04 and leaves an app that can't
+start. This document's Problem Statement states that in full.
+
+The outcome it asked for is a person on Ubuntu 24.04 or macOS who already has the
+toolkit, picks the route they use for other software, follows one written
+procedure that names every question the system asks, and opens bunki from the
+launcher; every route installs the same tagged release; the machine-wide routes
+keep Chromium's sandbox and the per-user tsuku route on Ubuntu 24.04 says when it
+finishes that it doesn't; and the maintainer makes a version available everywhere
+by pushing one tag, with the owner-only steps written down once. The Goals and
+User Stories carry that, along with the five paths it was framed around: a tsuku
+user on either system, an Ubuntu user taking the .deb or the apt source, a macOS
+user taking Homebrew or the .dmg, anyone running the install script, and the
+maintainer cutting the first release.
+
+Its boundary held in the six routes, one procedure per route replacing the
+CI-download guides, the owner steps, the tsuku changes as proposals referencing
+tsukumogami/tsuku#2857, #2856 and #2737, tsukumogami/bunki#31, and prerelease
+versions that sort below the final one. It held out signing and notarization,
+self-update, AppImage, Flatpak and Snap, the sandbox for a per-user install on
+Ubuntu 24.04, creating any owner resource, and installing the toolkit; Out of
+Scope carries those.
+
+It builds on the packaging work in
+[PRD-bunki-unsigned-desktop-package](docs/prds/PRD-bunki-unsigned-desktop-package.md)
+and
+[DESIGN-bunki-unsigned-desktop-package](docs/designs/current/DESIGN-bunki-unsigned-desktop-package.md),
+which describe how the package and its release files are built today.
 
 ## Problem Statement
 
