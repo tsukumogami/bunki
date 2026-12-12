@@ -89,8 +89,8 @@ none, macOS only the app, Edit and Window menus. When the app quits it closes
 bunki-core's standard input and kills it only after 3.5 seconds
 (`STOP_TIMEOUT_MS` in `desktop/src/main/core.ts`), longer than bunki-core's
 own shutdown of at most 3 seconds (`ShutdownLimit` in
-`core/cmd/bunki-core/main.go`). In that shutdown a task start or a send still
-waiting on niwa gets 2 seconds (`RunGrace` in `core/internal/api/runs.go`)
+`core/internal/api/runs.go`). In that shutdown a task start or a send still
+waiting on niwa gets 2 seconds (`RunGrace`, beside it)
 before bunki-core kills that niwa run's process group and waits up to half a
 second for it (`KillWait` in `core/internal/niwarun/niwarun.go`), so no niwa
 run outlives it; a send cut off that way is kept as a returned held message,
@@ -168,7 +168,11 @@ go run ./core/tools/sentinel -bin "$RUNNER_TEMP/bunki-core-writer" -expect-chang
 Set `RUNNER_TEMP` to any scratch directory when running these locally. The
 sentinel and the end-to-end test run the same scripted session
 (`core/tools/fixture/script.go`): a start, a message sent now, a held message
-withdrawn before delivery and another delivered once the fixture's turn ends.
+withdrawn before delivery and another delivered once the fixture's turn ends,
+then a make that fails one repository (niwa v0.49.0's recorded stream) and a
+retry that clones it. The sentinel then interrupts the core and fails unless it
+exits within `ShutdownLimit`; the end-to-end test also replays the recorded
+make in both orders niwa may report the repositories in.
 On Linux, CI also sets `BUNKI_E2E_STRACE=1` for the end-to-end test, which then
 runs the binary under `strace` and fails if it starts any program but niwa, or
 runs niwa with a shape other than the six on its allow-list

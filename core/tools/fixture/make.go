@@ -2,8 +2,10 @@ package fixture
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -18,21 +20,45 @@ func MakeStream() ([]byte, error) {
 	return readStream("make-api-web.jsonl")
 }
 
-// MakeFailedStream is the stream of the same make with web's clone failing
-// as unreachable: web's repo-finished line and its entry in the make
-// document say failed, the clone step still finishes ok, and niwa exits 7.
-// It's authored by hand from niwa v0.49.0's program-results guide, line for
-// line beside MakeStream, not recorded.
-func MakeFailedStream() ([]byte, error) {
-	return readStream("make-api-web-unreachable.jsonl")
+// MakeStreamAPIFirst is MakeStream with its two repo-finished lines
+// swapped, so api is reported cloned before web: the other order niwa may
+// print a make's repository lines in. Only the order of those two lines
+// differs from the recording.
+func MakeStreamAPIFirst() ([]byte, error) {
+	stream, err := MakeStream()
+	if err != nil {
+		return nil, err
+	}
+	lines := bytes.SplitAfter(stream, []byte("\n"))
+	var finished []int
+	for i, line := range lines {
+		if bytes.Contains(line, []byte(`"event":"repo-finished"`)) {
+			finished = append(finished, i)
+		}
+	}
+	if len(finished) != 2 || !bytes.Contains(lines[finished[0]], []byte(`"repo":"web"`)) {
+		return nil, fmt.Errorf("the recorded make stream doesn't finish web and then api")
+	}
+	lines[finished[0]], lines[finished[1]] = lines[finished[1]], lines[finished[0]]
+	return bytes.Join(lines, nil), nil
 }
 
-// RetryStream is the stream of `niwa workspace retry --json acme web` that
-// clones web into the workspace MakeFailedStream left: clone, content and
-// state, then the niwa.workspace.retry/v1 document listing both
-// repositories cloned. It's authored by hand from niwa v0.49.0's
-// program-results guide and niwa's functional test of a retry's stream, not
-// recorded.
+// MakeFailedStream is the stream niwa v0.49.0 printed for
+// `niwa workspace make --json` of two public repositories named api and web
+// whose web clone couldn't reach its host: api is reported cloned before
+// web, web's repo-finished line and its entry in the make document say
+// failed with reason network, the clone step still finishes ok, and niwa
+// exited 7. It was recorded under a throwaway home with the home rewritten
+// to /home/u.
+func MakeFailedStream() ([]byte, error) {
+	return readStream("make-api-web-network.jsonl")
+}
+
+// RetryStream is the stream niwa v0.49.0 printed for
+// `niwa workspace retry --json acme web` run in the workspace
+// MakeFailedStream left, once web's host could be reached: clone, content
+// and state, then the niwa.workspace.retry/v1 document listing both
+// repositories cloned. It was recorded the same way, and niwa exited 0.
 func RetryStream() ([]byte, error) {
 	return readStream("retry-web.jsonl")
 }

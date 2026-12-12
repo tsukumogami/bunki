@@ -4,13 +4,17 @@
 // against them with its data directory outside them, and has it serve an
 // open page's reads and then the scripted session (fixture.RunScript): a
 // start, a message sent now, a held message withdrawn and another delivered
-// once the turn ends. Then it lists the files again.
+// once the turn ends, then a make of two repositories that fails one and a
+// retry that clones it. It stops bunki-core with an interrupt, as a person
+// does, and fails unless it exits by itself within api.ShutdownLimit. Then
+// it lists the files again.
 //
 // During the script the fixture plays the harness and rewrites the
 // session's process record and transcript; those two files must end with
 // exactly the content the fixture wrote, and only their modification time
 // may differ. Every other file must be unchanged, and the data directory
-// must hold only bunki-core's lock and its held-message directory.
+// must hold only bunki-core's lock, its held-message directory and its
+// owner-only make-record directory, empty once the retry has finished.
 //
 // By default it fails when anything changed. With -expect-change it fails
 // when nothing changed, which is how CI shows the check catches a writing
@@ -33,6 +37,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tsukumogami/bunki/core/internal/api"
 	"github.com/tsukumogami/bunki/core/tools/fixture"
 )
 
@@ -122,7 +127,7 @@ func check(bin string, extraEnv []string) ([]string, error) {
 func exercise(bin string, l fixture.Layout, extraEnv []string) error {
 	// The data directory is outside every watched directory: writing there
 	// is the one write bunki-core is allowed.
-	cmd := exec.Command(bin, "--port", "0", "--data-dir", dataDir(l))
+	cmd := exec.Command(bin, "--port", "0", "--data-dir", l.DataDir())
 	cmd.Env = append([]string{
 		"HOME=" + l.Home,
 		"CLAUDE_CONFIG_DIR=" + l.ClaudeHome,
@@ -136,15 +141,11 @@ func exercise(bin string, l fixture.Layout, extraEnv []string) error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}
+	stopped := false
 	defer func() {
-		_ = cmd.Process.Signal(os.Interrupt)
-		done := make(chan error, 1)
-		go func() { done <- cmd.Wait() }()
-		select {
-		case <-done:
-		case <-time.After(10 * time.Second):
+		if !stopped {
 			_ = cmd.Process.Kill()
-			<-done
+			_ = cmd.Wait()
 		}
 	}()
 
@@ -180,18 +181,39 @@ func exercise(bin string, l fixture.Layout, extraEnv []string) error {
 			return fmt.Errorf("conversation status %q, want ok", conv.Status)
 		}
 	}
-	return fixture.RunScript(l, c, func(format string, args ...any) {
+	if err := fixture.RunScript(l, c, func(format string, args ...any) {
 		fmt.Printf("sentinel: "+format+"\n", args...)
-	})
+	}); err != nil {
+		return err
+	}
+
+	// bunki-core ends on its normal signal, within its shutdown limit.
+	stopped = true
+	began := time.Now()
+	if err := cmd.Process.Signal(os.Interrupt); err != nil {
+		return err
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case err := <-done:
+		if err != nil {
+			return fmt.Errorf("bunki-core exited with %v after an interrupt", err)
+		}
+		fmt.Printf("sentinel: bunki-core ended %s after an interrupt, within its %s limit\n", time.Since(began).Round(time.Millisecond), api.ShutdownLimit)
+		return nil
+	case <-time.After(api.ShutdownLimit):
+		_ = cmd.Process.Kill()
+		<-done
+		return fmt.Errorf("bunki-core was still running %s after an interrupt", api.ShutdownLimit)
+	}
 }
 
-// dataDir is the data directory the sentinel gives bunki-core.
-func dataDir(l fixture.Layout) string { return filepath.Join(l.Root, "data") }
-
-// checkDataDir fails unless the data directory holds only the lock and
-// the held-message directory.
+// checkDataDir fails unless the data directory holds only the lock, the
+// held-message directory and the make-record directory, that one owner-only
+// and empty.
 func checkDataDir(l fixture.Layout) error {
-	entries, err := os.ReadDir(dataDir(l))
+	entries, err := os.ReadDir(l.DataDir())
 	if err != nil {
 		return err
 	}
@@ -199,8 +221,23 @@ func checkDataDir(l fixture.Layout) error {
 	for _, e := range entries {
 		names = append(names, e.Name())
 	}
-	if strings.Join(names, ",") != "held,lock" {
-		return fmt.Errorf("the data directory holds %q, want only held and lock", names)
+	if strings.Join(names, ",") != "held,lock,makes" {
+		return fmt.Errorf("the data directory holds %q, want only held, lock and makes", names)
+	}
+	recs := filepath.Join(l.DataDir(), "makes")
+	info, err := os.Lstat(recs)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() || info.Mode().Perm() != 0o700 {
+		return fmt.Errorf("%s is %s, want a directory with mode 700", recs, info.Mode())
+	}
+	left, err := os.ReadDir(recs)
+	if err != nil {
+		return err
+	}
+	if len(left) != 0 {
+		return fmt.Errorf("%s still holds %d records after the retry finished", recs, len(left))
 	}
 	return nil
 }

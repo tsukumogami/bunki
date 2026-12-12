@@ -26,13 +26,13 @@ const stuckPauses = "0s 0s 0s 0s 0s 0s 0s 0s 0s 60s"
 // TestQuitEndsTheMake: quitting bunki-core, by an interrupt or by the
 // termination signal the desktop app sends, while niwa makes a workspace
 // and ignores SIGTERM, ends niwa and writes the record back as cut off, all
-// within ShutdownLimit; the next start shows the cut-off view.
+// within api.ShutdownLimit; the next start shows the cut-off view.
 func TestQuitEndsTheMake(t *testing.T) {
-	if ShutdownLimit != 3*time.Second {
-		t.Fatalf("ShutdownLimit = %s, want 3s", ShutdownLimit)
+	if api.ShutdownLimit != 3*time.Second {
+		t.Fatalf("api.ShutdownLimit = %s, want 3s", api.ShutdownLimit)
 	}
-	if api.RunGrace+niwarun.KillWait >= ShutdownLimit {
-		t.Fatalf("ending niwa takes up to %s, past ShutdownLimit %s", api.RunGrace+niwarun.KillWait, ShutdownLimit)
+	if api.RunGrace+niwarun.KillWait >= api.ShutdownLimit {
+		t.Fatalf("ending niwa takes up to %s, past api.ShutdownLimit %s", api.RunGrace+niwarun.KillWait, api.ShutdownLimit)
 	}
 	for _, sig := range []os.Signal{os.Interrupt, syscall.SIGTERM} {
 		t.Run(sig.String(), func(t *testing.T) { quitMidMake(t, sig) })
@@ -110,13 +110,13 @@ func quitMidMake(t *testing.T, sig os.Signal) {
 		if err != nil {
 			t.Fatalf("bunki-core exited with %v: %s", err, stderr.String())
 		}
-	case <-time.After(ShutdownLimit):
+	case <-time.After(api.ShutdownLimit):
 		select {
 		case err := <-exited:
 			exited <- err
 		case <-time.After(10 * time.Second):
 		}
-		t.Fatalf("bunki-core didn't exit within %s of %s; took %s: %s", ShutdownLimit, sig, time.Since(began), stderr.String())
+		t.Fatalf("bunki-core didn't exit within %s of %s; took %s: %s", api.ShutdownLimit, sig, time.Since(began), stderr.String())
 	}
 	took := time.Since(began)
 	if took < api.RunGrace-200*time.Millisecond {

@@ -15,6 +15,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/tsukumogami/bunki/core/internal/api"
 )
 
 // writerEnv turns a test build of this package into a deliberately writing
@@ -197,8 +199,8 @@ func TestExitWithStdinStopsWhenStdinCloses(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("exit %d after stdin closed, want 0", code)
 		}
-	case <-time.After(ShutdownLimit):
-		t.Fatalf("still running %v after stdin closed", ShutdownLimit)
+	case <-time.After(api.ShutdownLimit):
+		t.Fatalf("still running %v after stdin closed", api.ShutdownLimit)
 	}
 }
 

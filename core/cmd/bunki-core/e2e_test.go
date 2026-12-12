@@ -58,7 +58,7 @@ func TestEndToEnd(t *testing.T) {
 		"BUNKI_E2E_CANARY=must-not-reach-niwa",
 	}
 	// The data directory is outside every directory the fixture watches.
-	argv := []string{bin, "--port", "0", "--data-dir", filepath.Join(l.Root, "data")}
+	argv := []string{bin, "--port", "0", "--data-dir", l.DataDir()}
 	traceFile := filepath.Join(l.Root, "execve.trace")
 	tracing := os.Getenv("BUNKI_E2E_STRACE") == "1"
 	if tracing {
@@ -214,7 +214,9 @@ func TestEndToEnd(t *testing.T) {
 	})
 
 	// The scripted session the sentinel runs: a start, a message sent now,
-	// one held and withdrawn, one held and delivered when the turn ends.
+	// one held and withdrawn, one held and delivered when the turn ends, and
+	// a make that fails one repository and a retry that clones it, so the
+	// strace check sees both shapes.
 	t.Run("script", func(t *testing.T) {
 		c := fixture.Client{Base: base, Origin: origin, Credential: cred}
 		if err := fixture.RunScript(l, c, t.Logf); err != nil {
@@ -231,71 +233,81 @@ func TestEndToEnd(t *testing.T) {
 		}
 	})
 
-	// A workspace make, followed until niwa's answer, then a retry of the
-	// repository it didn't clone: the make stream, printed at once, fails
-	// web and niwa exits 7; the retry stream clones it. Both run here so
-	// the strace check sees both shapes.
-	madeFolder := filepath.Join(l.Root, "made")
-	t.Run("make", func(t *testing.T) {
-		failed, err := fixture.MakeFailedStream()
-		if err != nil {
-			t.Fatal(err)
-		}
-		retry, err := fixture.RetryStream()
-		if err != nil {
-			t.Fatal(err)
-		}
-		for name, data := range map[string][]byte{
-			"workspace.make.stdout.txt":  failed,
-			"workspace.make.exit.txt":    []byte("7\n"),
-			"workspace.retry.stdout.txt": retry,
-			"workspace.retry.exit.txt":   []byte("0\n"),
-		} {
-			if err := os.WriteFile(filepath.Join(l.NiwaDir, name), data, 0o600); err != nil {
+	// The recorded make stream, which reports web cloned before api, and the
+	// same stream with those two lines swapped: each ends with the workspace
+	// finished, and the new-task box's listing has it ready, with no "Not
+	// finished" mark, to be chosen.
+	orders := []struct {
+		name   string
+		stream func() ([]byte, error)
+	}{
+		{"web before api", fixture.MakeStream},
+		{"api before web", fixture.MakeStreamAPIFirst},
+	}
+	var orderFolders []string
+	for i, o := range orders {
+		folder := filepath.Join(l.Root, fmt.Sprintf("order-%d", i+1), fixture.MakeWorkspaceName)
+		orderFolders = append(orderFolders, folder)
+		t.Run("make "+o.name, func(t *testing.T) {
+			stream, err := o.stream()
+			if err != nil {
 				t.Fatal(err)
 			}
-		}
-		acting := map[string]string{guard.CredentialHeader: cred, "Origin": origin}
-		body := `{"name":"` + fixture.MakeWorkspaceName + `","folder":"` + madeFolder + `","repos":["https://example.test/api.git","https://example.test/web.git"]}`
-		status, data := do(t, "POST", base+"api/makes", body, acting)
-		var res api.MakeResult
-		if err := json.Unmarshal(data, &res); status != 200 || err != nil || res.Result != "started" {
-			t.Fatalf("make = %d %s, want started", status, data)
-		}
-		waitEnd := func(what, want string) {
-			t.Helper()
-			deadline := time.Now().Add(20 * time.Second)
-			for {
-				status, data := do(t, "GET", base+"api/makes", "", authed)
-				var doc api.Makes
-				if err := json.Unmarshal(data, &doc); status != 200 || err != nil {
-					t.Fatalf("makes = %d %s", status, data)
-				}
-				if doc.Current == nil && doc.Last != nil {
-					if doc.Last.Result != want {
-						t.Fatalf("the %s ended %+v, want %s", what, doc.Last, want)
-					}
-					return
-				}
-				if time.Now().After(deadline) {
-					t.Fatalf("the %s didn't end within 20 seconds: %s", what, data)
-				}
-				time.Sleep(200 * time.Millisecond)
+			if err := os.WriteFile(filepath.Join(l.NiwaDir, "workspace.make.stdout.txt"), stream, 0o600); err != nil {
+				t.Fatal(err)
 			}
-		}
-		waitEnd("make", "not-finished")
+			if err := os.WriteFile(filepath.Join(l.NiwaDir, "workspace.make.exit.txt"), []byte("0\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Dir(folder), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			acting := map[string]string{guard.CredentialHeader: cred, "Origin": origin}
+			body, _ := json.Marshal(map[string]any{"name": fixture.MakeWorkspaceName, "folder": folder, "repos": []string{fixture.MakeLineAPI, fixture.MakeLineWeb}})
+			status, data := do(t, "POST", base+"api/makes", string(body), acting)
+			var res api.MakeResult
+			if err := json.Unmarshal(data, &res); status != 200 || err != nil || res.Result != "started" {
+				t.Fatalf("make = %d %s, want started", status, data)
+			}
+			c := fixture.Client{Base: base, Origin: origin, Credential: cred}
+			doc, err := c.WaitMakeEnd()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if doc.Last.Result != "finished" || doc.Last.ID != res.ID || doc.Last.Folder != folder || len(doc.Records) != 0 {
+				t.Fatalf("the make ended %+v with records %+v, want finished at %s and no record", doc.Last, doc.Records, folder)
+			}
+			for _, r := range doc.Last.Repos {
+				if r.State != "cloned" {
+					t.Errorf("%s ended %s, want cloned", r.Name, r.State)
+				}
+			}
 
-		// niwa made the workspace's folder; standing in for it, the test
-		// does, so the retry has somewhere to run.
-		if err := os.MkdirAll(madeFolder, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		status, data = do(t, "POST", base+"api/makes/"+res.ID+"/retry", `{"repo":"web"}`, acting)
-		if status != 200 || !strings.Contains(string(data), `"result":"started"`) {
-			t.Fatalf("retry = %d %s, want started", status, data)
-		}
-		waitEnd("retry", "finished")
-	})
+			// niwa now lists the workspace it made; the page chooses the row
+			// at the make's folder, which carries no "Not finished" mark.
+			if err := os.WriteFile(filepath.Join(l.NiwaDir, "workspace.stdout.txt"), []byte(fixture.WorkspaceListOf(map[string]string{
+				fixture.WorkspaceName: l.Workspace, fixture.MakeWorkspaceName: folder,
+			})+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			status, data = do(t, "GET", base+"api/workspaces", "", authed)
+			type row struct {
+				Root        string `json:"root"`
+				NotFinished bool   `json:"not_finished"`
+			}
+			var ws struct {
+				Workspaces []row `json:"workspaces"`
+			}
+			if err := json.Unmarshal(data, &ws); status != 200 || err != nil {
+				t.Fatalf("workspaces = %d %s", status, data)
+			}
+			chosen := slices.IndexFunc(ws.Workspaces, func(w row) bool { return w.Root == folder })
+			if chosen < 0 || ws.Workspaces[chosen].NotFinished {
+				t.Fatalf("workspaces = %s, want %s listed without a Not finished mark", data, folder)
+			}
+			t.Logf("%s: the make finished and %s is listed to be chosen", o.name, folder)
+		})
+	}
 
 	t.Run("guard", func(t *testing.T) {
 		cases := []struct {
@@ -392,16 +404,18 @@ func TestEndToEnd(t *testing.T) {
 				if c.Stdin != `{"path":["`+l.NiwaDir+`"]}` {
 					t.Errorf("dispatch read %q, want the search path", c.Stdin)
 				}
-			} else if slices.Equal(c.Args, []string{"workspace", "make", "--json", "--repo", "https://example.test/api.git",
-				"--repo", "https://example.test/web.git", fixture.MakeWorkspaceName, madeFolder}) {
+			} else if i := slices.IndexFunc(append([]string{l.MadeFolder()}, orderFolders...), func(folder string) bool {
+				return slices.Equal(c.Args, []string{"workspace", "make", "--json", "--repo", fixture.MakeLineAPI,
+					"--repo", fixture.MakeLineWeb, fixture.MakeWorkspaceName, folder})
+			}); i >= 0 {
 				makes++
-				if !sameDir(t, c.Dir, l.Root) {
-					t.Errorf("the make ran in %s, want the folder's parent %s", c.Dir, l.Root)
+				if parent := filepath.Dir(c.Args[len(c.Args)-1]); !sameDir(t, c.Dir, parent) {
+					t.Errorf("make %d ran in %s, want the folder's parent %s", i, c.Dir, parent)
 				}
 			} else if slices.Equal(c.Args, []string{"workspace", "retry", "--json", fixture.MakeWorkspaceName, "web"}) {
 				retries++
-				if !sameDir(t, c.Dir, madeFolder) {
-					t.Errorf("the retry ran in %s, want the workspace's folder %s", c.Dir, madeFolder)
+				if !sameDir(t, c.Dir, l.MadeFolder()) {
+					t.Errorf("the retry ran in %s, want the workspace's folder %s", c.Dir, l.MadeFolder())
 				}
 			} else if slices.Equal(c.Args, []string{"sessions", "--json", "bunki-version-probe"}) {
 				if c.Dir != "/" {
@@ -424,11 +438,11 @@ func TestEndToEnd(t *testing.T) {
 				}
 			}
 		}
-		if calls < 4 || retasks != 2 || interrupts != 1 || dispatches != 1 || makes != 1 || retries != 1 {
-			t.Fatalf("niwa was called %d times with %d retasks, %d interrupts, %d dispatches, %d makes and %d retries, want at least 4, 2 retasks and 1 of the others", calls, retasks, interrupts, dispatches, makes, retries)
+		if calls < 4 || retasks != 2 || interrupts != 1 || dispatches != 1 || makes != 3 || retries != 1 {
+			t.Fatalf("niwa was called %d times with %d retasks, %d interrupts, %d dispatches, %d makes and %d retries, want at least 4, 2 retasks, 3 makes and 1 of the others", calls, retasks, interrupts, dispatches, makes, retries)
 		}
-		t.Logf("niwa was called %d times: the version probe, sessions --json, workspace list --json, retask twice (sent now and delivered when held), retask --interrupt once, dispatch once, workspace make once and workspace retry once", calls)
-		entries, err := os.ReadDir(filepath.Join(l.Root, "data"))
+		t.Logf("niwa was called %d times: the version probe, sessions --json, workspace list --json, retask twice (sent now and delivered when held), retask --interrupt once, dispatch once, workspace make three times (the script's and one per line order) and workspace retry once", calls)
+		entries, err := os.ReadDir(l.DataDir())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -565,15 +579,15 @@ func TestEndToEndExitWithStdin(t *testing.T) {
 		if err != nil {
 			t.Fatalf("bunki-core exited with %v after stdin closed, stderr %q", err, stderr.String())
 		}
-	case <-time.After(ShutdownLimit):
-		t.Fatalf("bunki-core still running %v after stdin closed, stderr %q", ShutdownLimit, stderr.String())
+	case <-time.After(api.ShutdownLimit):
+		t.Fatalf("bunki-core still running %v after stdin closed, stderr %q", api.ShutdownLimit, stderr.String())
 	}
 	for {
 		if err := syscall.Kill(niwaPid, 0); errors.Is(err, syscall.ESRCH) {
 			break
 		}
-		if time.Since(closed) > ShutdownLimit {
-			t.Fatalf("the fake niwa (pid %d) still running %v after stdin closed", niwaPid, ShutdownLimit)
+		if time.Since(closed) > api.ShutdownLimit {
+			t.Fatalf("the fake niwa (pid %d) still running %v after stdin closed", niwaPid, api.ShutdownLimit)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -589,11 +603,11 @@ const stopTimeout = 3500 * time.Millisecond
 // the runs' grace and kill wait inside bunki-core's shutdown limit, and that
 // inside the app's wait before it kills bunki-core.
 func TestQuitLimitsNest(t *testing.T) {
-	if api.RunGrace+niwarun.KillWait >= ShutdownLimit {
-		t.Errorf("RunGrace %v plus KillWait %v isn't below ShutdownLimit %v", api.RunGrace, niwarun.KillWait, ShutdownLimit)
+	if api.RunGrace+niwarun.KillWait >= api.ShutdownLimit {
+		t.Errorf("RunGrace %v plus KillWait %v isn't below api.ShutdownLimit %v", api.RunGrace, niwarun.KillWait, api.ShutdownLimit)
 	}
-	if ShutdownLimit >= stopTimeout {
-		t.Errorf("ShutdownLimit %v isn't below the app's stop limit %v", ShutdownLimit, stopTimeout)
+	if api.ShutdownLimit >= stopTimeout {
+		t.Errorf("api.ShutdownLimit %v isn't below the app's stop limit %v", api.ShutdownLimit, stopTimeout)
 	}
 }
 
@@ -731,8 +745,8 @@ func TestEndToEndExitWithStdinEndsRunsInFlight(t *testing.T) {
 	if took < api.RunGrace {
 		t.Errorf("bunki-core exited %v after stdin closed, before the runs' grace of %v", took, api.RunGrace)
 	}
-	if took > ShutdownLimit {
-		t.Errorf("bunki-core exited %v after stdin closed, past its shutdown limit of %v", took, ShutdownLimit)
+	if took > api.ShutdownLimit {
+		t.Errorf("bunki-core exited %v after stdin closed, past its shutdown limit of %v", took, api.ShutdownLimit)
 	}
 	for sub, pid := range pids {
 		if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {

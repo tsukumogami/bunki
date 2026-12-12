@@ -176,6 +176,14 @@ func BuildFakeNiwa(path string) error {
 	return nil
 }
 
+// DataDir is the data directory the sentinel and the end-to-end test give
+// bunki-core: under Root, outside every watched directory.
+func (l Layout) DataDir() string { return filepath.Join(l.Root, "data") }
+
+// MadeFolder is the folder the scripted make makes its workspace in: under
+// Root, outside every watched directory.
+func (l Layout) MadeFolder() string { return filepath.Join(l.Root, MakeWorkspaceName) }
+
 // CallsLog is where the fake niwa logs each call.
 func (l Layout) CallsLog() string { return filepath.Join(l.NiwaDir, "calls.log") }
 

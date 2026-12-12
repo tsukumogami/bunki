@@ -406,9 +406,10 @@ func repoOf(repos []makes.Repo, name string) makes.Repo {
 	return makes.Repo{}
 }
 
-// makeNotFinished starts bunki-core on a fixture whose make fails web as
-// unreachable with exit 7, makes acme in <temp>/acme and waits for the make
-// to end not finished. It returns the record id.
+// makeNotFinished starts bunki-core on a fixture whose make, the recorded
+// niwa v0.49.0 stream, fails web with reason network and exit 7, makes acme
+// in <temp>/acme and waits for the make to end not finished. It returns the
+// record id.
 func makeNotFinished(t *testing.T, l fixture.Layout, s started, cred, folder string) string {
 	t.Helper()
 	failed, err := fixture.MakeFailedStream()
@@ -457,8 +458,8 @@ func TestRetryRepository(t *testing.T) {
 			t.Fatalf("records = %+v, want the make's", doc.Records)
 		}
 		web, apiRepo := repoOf(doc.Records[0].Repos, "web"), repoOf(doc.Records[0].Repos, "api")
-		if web.State != makes.RepoFailed || web.Reason != "unreachable" || web.Sentence != refusal.CloneSentence("unreachable") || !strings.Contains(web.Detail, "not found") {
-			t.Fatalf("web = %+v, want failed, unreachable, with its sentence and niwa's detail", web)
+		if web.State != makes.RepoFailed || web.Reason != "network" || web.Sentence != refusal.CloneSentence("network") || !strings.Contains(web.Detail, "Could not resolve host") {
+			t.Fatalf("web = %+v, want failed, network, with its sentence and niwa's detail", web)
 		}
 		if apiRepo.State != makes.RepoCloned {
 			t.Fatalf("api = %+v, want cloned", apiRepo)

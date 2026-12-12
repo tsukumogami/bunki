@@ -18,7 +18,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
-	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/api"
 	"github.com/tsukumogami/bunki/core/internal/appdata"
@@ -37,22 +36,6 @@ import (
 
 // DefaultPort is the port bunki-core listens on unless told otherwise.
 const DefaultPort = 7471
-
-// ShutdownLimit is the longest bunki-core takes to stop once told to. The
-// HTTP server drains and, alongside it, StopRuns gives a task start or a send
-// in flight api.RunGrace to finish, then niwarun.KillWait for niwarun to kill
-// what's left and half a second for the answer to be recorded. A make or
-// retry in flight is told to end at the same moment: niwa gets SIGTERM, then
-// SIGKILL api.RunGrace later, then niwarun.KillWait for its process group to
-// end, and the make's record is written back as cut off before the data
-// directory is closed. It's a budget: the context below bounds only the
-// server's drain, and the end-to-end test and TestQuitEndsTheMake check the
-// whole stop against it. The desktop app waits longer than this for
-// bunki-core to exit before killing it (STOP_TIMEOUT_MS in
-// desktop/src/main/core.ts, copied as stopTimeout in e2e_test.go), and all
-// of it fits inside the 5 seconds a quit has to end every bunki process;
-// change them together.
-const ShutdownLimit = 3 * time.Second
 
 func main() {
 	os.Exit(serve(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
@@ -164,7 +147,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	// its record, as cut off, before the data directory is closed. The wait
 	// ends ctx first, so a return on a server failure doesn't wait out a
 	// make. Ending niwa takes at most api.RunGrace and niwarun.KillWait,
-	// inside ShutdownLimit.
+	// inside api.ShutdownLimit.
 	maker := makes.New(ctx, data, niwa, api.RunGrace)
 	defer func() {
 		cancelRun()
@@ -211,7 +194,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	// The server drains while StopRuns gives a task start or a send in
 	// flight up to api.RunGrace to finish, then kills what's left, so no
 	// niwa run outlives bunki-core. niwa's make was told to end when ctx
-	// ended, so it ends meanwhile. The drain is bounded by ShutdownLimit;
+	// ended, so it ends meanwhile. The drain is bounded by api.ShutdownLimit;
 	// StopRuns and the make by RunGrace and niwarun.KillWait, which fit
 	// inside it.
 	runsStopped := make(chan struct{})
@@ -219,7 +202,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		defer close(runsStopped)
 		server.StopRuns(api.RunGrace)
 	}()
-	shutdown, cancel := context.WithTimeout(context.Background(), ShutdownLimit)
+	shutdown, cancel := context.WithTimeout(context.Background(), api.ShutdownLimit)
 	defer cancel()
 	err = srv.Shutdown(shutdown)
 	<-runsStopped

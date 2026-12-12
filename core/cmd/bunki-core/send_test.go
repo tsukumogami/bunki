@@ -366,8 +366,10 @@ func TestStraceAllowList(t *testing.T) {
 		t.Fatal("a split start of /bin/sh went uncaught")
 	}
 	for name, planted := range map[string]string{
-		"an extra argument": `106   execve("/tmp/bin/niwa", ["niwa", "retask", "--json", "--", "s1", "heron", "--extra"], 0xc000 /* 5 vars */) = 0`,
-		"another program":   `106   execve("/bin/sh", ["sh", "-c", "niwa"], 0xc000 /* 5 vars */) = 0`,
+		"an extra argument":             `106   execve("/tmp/bin/niwa", ["niwa", "retask", "--json", "--", "s1", "heron", "--extra"], 0xc000 /* 5 vars */) = 0`,
+		"another program":               `106   execve("/bin/sh", ["sh", "-c", "niwa"], 0xc000 /* 5 vars */) = 0`,
+		"workspace destroy":             `108   execve("/tmp/bin/niwa", ["niwa", "workspace", "destroy", "--json", "acme"], 0xc000 /* 5 vars */) = 0`,
+		"a make with an extra argument": `108   execve("/tmp/bin/niwa", ["niwa", "workspace", "make", "--json", "--repo", "https://example.test/api.git", "acme", "/w/acme", "--force"], 0xc000 /* 5 vars */) = 0`,
 	} {
 		problems, _ := traceProblems(clean+"\n"+planted, bin, niwa)
 		if len(problems) != 1 {
