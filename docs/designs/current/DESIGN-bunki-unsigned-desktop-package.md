@@ -17,9 +17,14 @@ decision: |
   bunki-core on 127.0.0.1 port 7471 with a new --exit-with-stdin flag, so
   bunki-core and its niwa end whenever the app does, killed or not. One
   sandboxed window stays on bunki-core's address. Files live in Electron's
-  per-user folders under the name bunki. electron-builder makes ad-hoc signed
-  DMGs per Mac architecture and a deb with the AppArmor profile Ubuntu 24.04
-  needs, and two new CI jobs check and upload each for 14 days.
+  per-user folders under the name bunki. electron-builder makes an ad-hoc
+  signed zip per Mac architecture, a Linux tarball and a deb with the
+  AppArmor profile Ubuntu 24.04 needs, and two CI jobs check and upload each
+  for 14 days. A version tag publishes the same packages, built in read-only
+  jobs, to a GitHub release with one checksums.txt over every asset and a
+  build-provenance attestation for each; only the publishing job can write.
+  The release feeds four install routes: install.sh, a Homebrew cask, a
+  signed apt repository and tsuku.
 rationale: |
   Electron keeps the page in the same Chromium it's tested in and adds no
   language beyond Node and Go; electron-builder is the packager whose deb works
@@ -725,11 +730,13 @@ routes read: `install.sh`, a Homebrew cask, an apt repository and tsuku.
 
 `release.yml` builds and checks the deb, the tarball and both zips from the
 tagged commit in jobs with a read-only token, as CI does, with the tag's
-version set into the packages. The one job with write permissions has
-goreleaser build the bunki-core archives without publishing (its own
-checksums file is turned off), gathers them with the packages and
-`install.sh`, writes one `checksums.txt` over every file with
-`packaging/checksums.sh`, attests each file's build provenance, and creates
+version set into the packages. Another read-only job has goreleaser build
+the bunki-core archives without publishing (its own checksums file is
+turned off), embedding the same page build as the packages, and a third
+gathers them with the packages and `install.sh` and writes one
+`checksums.txt` over every file with `packaging/checksums.sh`. The one job
+with write permissions checks out and builds nothing: it checks the files
+against `checksums.txt`, attests each file's build provenance, and creates
 the release as a draft before publishing it, so no one sees half a release.
 The `snapshot` CI job runs the same checksum step over its archives.
 
@@ -748,9 +755,12 @@ each CI run builds, including a tampered package that must be refused.
 
 `packaging/homebrew/bunki.rb` is a cask template that
 `packaging/homebrew/update-cask.sh` fills from a release's `checksums.txt`;
-nothing publishes it. `packaging/apt/build-repo.sh` adds the deb to an apt
-repository signed with gpg, and a `release.yml` job uploads it to an
-S3-compatible bucket, since the deb is too large for GitHub Pages. That job
+nothing publishes it. `packaging/apt/build-repo.sh` builds an apt
+repository signed with gpg, and a `release.yml` job runs it on the
+release's deb alone, downloaded from the release and checked against its
+`checksums.txt`, then uploads the result to an S3-compatible bucket, since
+the deb is too large for GitHub Pages. It never reads the bucket back, so a
+file planted there is never signed; apt offers only the latest release. That job
 stays off until the owner sets `APT_PUBLISH` and the key and bucket settings
 `packaging/apt/README.md` lists. CI tests it with a signing key made for the
 run.
@@ -776,8 +786,24 @@ contributor's code. Each job writes the SHA-256 of every file it uploads to
 the job summary, so a person can check that the file they approved is the one
 CI built. The install documents send people only to this repository's own
 workflow runs and say that a file from anywhere else shouldn't be approved.
-Signing, notarization and build provenance attestations are deliberately out
-of scope; until they exist, this is the trust model, and the documents say so.
+
+**Released packages.** A version tag publishes the same packages, built from
+the tagged commit, to the tag's GitHub release; that and CI's run pages are
+the two places bunki comes from. The packages, the bunki-core archives and
+`install.sh` are built, and one `checksums.txt` is written over every asset,
+in jobs with the workflow's read-only token. Only the publishing job has
+write permissions (`contents`, `id-token` and `attestations`), and it checks
+out and builds nothing: it takes the gathered assets, checks them against
+`checksums.txt`, attests each asset's build provenance with GitHub's
+attestation action, and publishes the release from a draft so it never
+shows half its files. Each install route checks against that file:
+`install.sh` refuses a download whose SHA-256 doesn't match, and refuses to
+run when there's no SHA-256 tool, the Homebrew cask carries the SHA-256 from
+it, and the apt repository is signed with its own key and built new each time
+from the release's own deb, checked against that release's `checksums.txt`. A
+person can check a file's provenance with `gh attestation verify`. Signing
+with a developer certificate and notarization stay out of scope; until they
+exist, this is the trust model, and the documents say so.
 
 **Supply chain.** The app adds Electron, electron-builder, esbuild,
 `@electron/fuses` and playwright-core (the installed-app test's DevTools
@@ -789,7 +815,10 @@ packaging, and checked against the SHA-256 list Electron publishes with that
 release. That list comes from the same GitHub release as the runtime, so it
 catches a corrupted download, not a compromised Electron release; the pinned
 version is the control for that. New CI steps pin third-party actions by commit
-hash, as the existing jobs do, and run with the workflow's read-only token.
+hash, as the existing jobs do, and run with the workflow's read-only token;
+in the release workflow, only the publishing job described above can write,
+and the apt job has no GitHub write permission, only the bucket's
+credentials.
 
 **Running the person's shell.** The shell read runs the person's own startup
 files, which is what their terminal does every time they open it, so it runs
@@ -867,9 +896,9 @@ uninstall steps list cover everything bunki wrote.
 
 **Escalated to later features.**
 
-- Build provenance attestations, alongside signing, are the next step for
-  package trust. Until then the same-repository rule and the published
-  checksums are the control.
+- Signing with a developer certificate and notarization are the next step
+  for package trust. Until then the same-repository rule, the release's
+  `checksums.txt` and the build provenance attestations are the control.
 
 **Residual risk.** A person who approves a package from an untrusted source
 runs untrusted code; that's inherent to unsigned distribution and is named in
@@ -887,7 +916,8 @@ the install documents.
   or a kill leaves nothing behind.
 - The next feature inherits the file locations, the environment and the port as
   calls it can make, not decisions it has to repeat.
-- Every pull request gives a reviewer three installable files.
+- Every pull request gives a reviewer four installable files, and every
+  release offers the same four through install.sh, Homebrew, apt and tsuku.
 
 ### Negative
 
@@ -898,7 +928,8 @@ the install documents.
 - Unsigned packages ask the person to approve the app by hand, and macOS's
   approval flow can change between releases.
 - The macOS zips are only checked, never launched, in CI.
-- Downloads need a signed-in GitHub account and expire after 14 days.
+- CI-run downloads need a signed-in GitHub account and expire after 14 days;
+  released packages don't.
 
 ### Mitigations
 

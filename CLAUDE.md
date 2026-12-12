@@ -109,6 +109,12 @@ walk a person through installing a CI-built package, every prompt it shows,
 checking that it works and uninstalling it. They name the package file names,
 the toolkit minimums in `toolkit.ts`, the folders `toolkit.ts` searches and the
 folders the app keeps its files in, so change them when any of those change.
+`install.sh` repeats two of those lists: the folders it searches for niwa
+(in `check_niwa`) must stay the ones `toolkit.ts` searches, and the folders
+`--purge` removes must stay the ones the app keeps its files in, which the
+Homebrew cask's `zap` also lists. Change all of them together. The niwa
+minimum isn't repeated: `install.sh` reads it from the package's
+`toolkit-minimums`, which `npm run build` writes from `toolkit.ts`.
 
 bunki-core writes files only under its `--data-dir` and runs no program but niwa,
 found on the absolute entries of its PATH. That's enforced, not just stated.
@@ -311,12 +317,15 @@ test "$(find dist -mindepth 2 -type f -name bunki-core -exec go version -m {} \;
 Pushing a version tag (`v<major>.<minor>.<patch>`, optionally `-suffix`) runs
 `.github/workflows/release.yml`. Its `linux` and `macos` jobs build, check and
 install-test the deb, the Linux tarball and the two macOS zips from the
-tagged commit, as above, with a read-only token. The `release` job, the only
-one with write permissions, has goreleaser build bunki-core with
-`.goreleaser.yaml` (Linux and macOS, amd64 and arm64, always with
-`-tags embedui`) without publishing, puts those four archives, the packages
-and `install.sh` in one folder, writes one `checksums.txt` over them with
-`packaging/checksums.sh`, attests every file's build provenance, and
+tagged commit, as above, with a read-only token. So does the `core` job,
+where goreleaser builds bunki-core with `.goreleaser.yaml` (Linux and macOS,
+amd64 and arm64, always with `-tags embedui`) without publishing, skipping
+its own page build (`--skip=publish,before`) so the archives embed the same
+`ui-dist` as the packages. The read-only `assets` job puts those four
+archives, the packages and `install.sh` in one folder and writes one
+`checksums.txt` over them with `packaging/checksums.sh`. Only the `release`
+job can write, and it checks out and builds nothing: it checks the assets
+against `checksums.txt`, attests every file's build provenance, and
 publishes the release from a draft. Nothing is code-signed beyond the macOS
 apps' ad-hoc signature.
 
@@ -333,9 +342,10 @@ PATH and the folders `toolkit.ts` searches) without failing.
 `BUNKI_VERSION` and `BUNKI_DOWNLOAD_BASE` override the version and the
 download place, which `packaging/test-install.sh` uses. The Homebrew cask
 `packaging/homebrew/bunki.rb` is a template `update-cask.sh` fills from a
-release's `checksums.txt`; nothing publishes it. The `apt` job signs an apt
-repository with `packaging/apt/build-repo.sh` and uploads it to an
-S3-compatible bucket, and stays off until the owner sets it up as
+release's `checksums.txt`; nothing publishes it. The `apt` job builds an apt
+repository new from the release's deb, checked against the published
+`checksums.txt`, signs it with `packaging/apt/build-repo.sh` and uploads it
+to an S3-compatible bucket, never reading the bucket back; it stays off until the owner sets it up as
 `packaging/apt/README.md` says.
 
 ## Conventions
