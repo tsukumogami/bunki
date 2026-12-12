@@ -110,7 +110,21 @@ Walking skeleton. Step 1 makes a workspace from the page against a fake niwa tha
 
 ### Step 5: niwa ends when bunki ends, and a make or retry that runs too long is stopped
 
-niwa runs in its own process group with Linux's parent-death signal on a locked thread, the 60-minute make and 30-minute retry limits end it with the "couldn't read niwa's answer" sentence, and quitting bunki ends a running make whose record then reads as cut off.
+**Goal**: A make that runs past 60 minutes or a retry past 30 is ended by bunki and reads as "bunki couldn't read niwa's answer. The workspace may be partly made."; quitting bunki ends a running niwa, and on Linux a core killed outright takes niwa with it. It builds on what steps 1 to 4 left: `niwarun.Runner.stream` in `core/internal/niwarun/make.go` already starts `Make` and `Retry` with `Setpgid`, and its `cmd.Cancel` sends `SIGKILL` to the group at once (the design asks for `SIGTERM`, then `SIGKILL` after 5 seconds), with no parent-death signal and no `runtime.LockOSThread`. Both runs use the manager's context from `makes.New(ctx, ...)` with no time limit. `decide` in `core/internal/makes/stream.go` reads any ended context (`StreamResult.Cancelled`) as cut off (`CutOffSentence`), so a time limit added as a context deadline would read as cut off rather than unreadable unless the two are told apart. `core/cmd/bunki-core/main.go` ends its context only on `os.Interrupt`. Recovery of a record left running, the cut-off sentence and its no-retry rules (step 3's `TestMakeAfterRestart`) and the form and refusal sentences (step 4) stay as they are.
+
+**Acceptance Criteria**:
+
+- [ ] A make still running when its limit passes (60 minutes; a test shortens it) and a retry past its limit (30 minutes) are ended, the process group included, and the run ends `unreadable` with `UnreadableSentence`, not the cut-off sentence. Repositories niwa reported cloned or failed keep that state; the rest become unknown, and the workspace is not finished.
+- [ ] Ending a run, whether by its limit or by bunki ending, sends `SIGTERM` to niwa's process group and `SIGKILL` 5 seconds later if it is still running. A fake niwa that ignores `SIGTERM` is still gone within a few seconds after that; one child it leaves in the group (standing in for git) ends too.
+- [ ] On Linux, niwa is started with `SIGKILL` as its parent-death signal, from a goroutine that holds its operating-system thread (`runtime.LockOSThread`) until niwa exits. A test that kills the starting process outright finds the fake niwa ended. On macOS the build compiles without the signal and the record recovery from step 3 still marks the make cut off at the next start.
+- [ ] Quitting bunki (an interrupt, or the termination signal the desktop app sends) ends a running make: the record is written back as cut off before the data directory is closed, fake niwa was ended, and the next start shows the step 3 cut-off view.
+- [ ] The read-only guards stay green: `readonlycheck`, the sentinel and the end-to-end test under `strace` see no program started but niwa, and no new exception is added.
+
+**Check**: Run `go test ./core/internal/niwarun ./core/internal/makes ./core/cmd/bunki-core -run 'TestMakeTimeLimit|TestRetryTimeLimit|TestEndingNiwa|TestParentDeath|TestQuitEndsTheMake'`. The tests shorten the limits, check the run's result is `unreadable` with R8's sentence and that the fake niwa and its child are gone, check a fake niwa that ignores `SIGTERM` is killed after the grace period, kill a parent outright on Linux and check niwa ended, and stop bunki mid-make and check the record reads cut off on the next start.
+
+**Dependencies**: Step 4
+
+**Files**: `core/internal/niwarun/make.go` (stream: the SIGTERM-then-SIGKILL cancel, the locked thread), a Linux and an other-platform file in `core/internal/niwarun` for the parent-death signal, `core/internal/niwarun` tests, `core/internal/makes/makes.go` and `stream.go` (the 60 and 30 minute limits, a limit read as unreadable and bunki ending read as cut off), `core/internal/makes` tests, `core/cmd/bunki-core/main.go` (the termination signal), `core/cmd/bunki-core/make_test.go`
 
 ### Step 6: Making a workspace still writes only bunki's own files, on Linux and macOS
 
