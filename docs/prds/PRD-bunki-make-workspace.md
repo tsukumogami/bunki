@@ -1,6 +1,6 @@
 ---
 schema: prd/v1
-status: Accepted
+status: In Progress
 problem: |
   To start a task on repositories they haven't set up yet, a person has to
   leave bunki's page for a terminal, run niwa's workspace command with a
@@ -23,7 +23,7 @@ absorbed:
 
 ## Status
 
-Accepted
+In Progress
 
 Absorbed [BRIEF-bunki-make-workspace](docs/briefs/BRIEF-bunki-make-workspace.md); carried in Absorbed Brief.
 
