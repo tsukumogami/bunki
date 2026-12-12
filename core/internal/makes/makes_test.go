@@ -169,7 +169,13 @@ func TestStartWritesTheRecordBeforeNiwaAndRemovesItWhenFinished(t *testing.T) {
 	}
 
 	f.say(t, stepStarted)
+	// The write lands just after the line is applied; under load that can
+	// take longer than say's pause.
 	rec, ok := readRecord(t, path, id)
+	for deadline := time.Now().Add(5 * time.Second); len(rec.Lines) == 0 && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+		rec, ok = readRecord(t, path, id)
+	}
 	if !ok || strings.Join(rec.Lines, " ") != "https://example.test/api.git https://example.test/web.git" || rec.Running != KindMake {
 		t.Fatalf("record after the first line = %+v", rec)
 	}
@@ -213,7 +219,7 @@ func TestEndings(t *testing.T) {
 		{"answer not last", []string{bothCloned, stepStarted}, niwarun.StreamResult{}, Unreadable, true, "", UnreadableSentence},
 		{"a line that isn't JSON", []string{reposLine, "panic: oops", bothCloned}, niwarun.StreamResult{}, Unreadable, true, RepoUnknown, UnreadableSentence},
 		{"cut", []string{reposLine, bothCloned}, niwarun.StreamResult{Cut: true}, Unreadable, true, RepoUnknown, UnreadableSentence},
-		{"cancelled", []string{reposLine}, niwarun.StreamResult{Cancelled: true}, Unreadable, true, RepoUnknown, UnreadableSentence},
+		{"cancelled", []string{reposLine}, niwarun.StreamResult{Cancelled: true}, Unreadable, true, RepoUnknown, CutOffSentence},
 		{"didn't start", nil, niwarun.StreamResult{Err: errors.New("no niwa")}, Refused, false, "", NotStartedSentence},
 	}
 	for _, c := range cases {

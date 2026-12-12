@@ -30,7 +30,9 @@ workspace's folder (`core/internal/makes`: one make or retry at a time, niwa's
 progress lines read as they arrive into the state `GET /api/makes` serves, and
 an owner-only record under `<data dir>/makes/`, read back at start, kept until
 every repository is cloned or the person dismisses it, and removed at once when
-niwa refuses the make), and shows a task's conversation from the
+niwa refuses the make; a record found still running at start, or a run bunki
+ends itself, reads as cut off, and at most 100 records are read, any that
+doesn't parse shown by its file name with dismiss only), and shows a task's conversation from the
 agent's own record: every prompt, one line per burst of tool calls, and each turn's
 closing message. Once at start it runs `niwa sessions --json bunki-version-probe`
 from `/`: a `usage` refusal means niwa is older than v0.49.0, and the page then

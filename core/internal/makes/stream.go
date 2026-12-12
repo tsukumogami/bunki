@@ -219,7 +219,8 @@ func (r *run) end(a *answer, bad bool, res niwarun.StreamResult) Last {
 	return last
 }
 
-// decide is end's result, reason, sentence and detail. A niwa that never
+// decide is end's result, reason, sentence and detail. A run bunki's context
+// ended is cut off, whatever niwa printed. A niwa that never
 // started printed nothing and made nothing, so that run reads as refused,
 // like a refusal niwa gives before any work. A retry's refusal says
 // repo-cloned (the repository is marked cloned, and a workspace with every
@@ -234,7 +235,13 @@ func (r *run) decide(a *answer, bad bool, res niwarun.StreamResult) Last {
 		}
 		return last
 	}
-	if a == nil || bad || res.Cut || res.Cancelled || res.Err != nil {
+	if res.Cancelled {
+		// bunki ended the run: whatever niwa printed, it's cut off.
+		r.unknown()
+		last.Result, last.Reason, last.Sentence = Unreadable, ReasonCutOff, CutOffSentence
+		return last
+	}
+	if a == nil || bad || res.Cut || res.Err != nil {
 		r.unknown()
 		last.Result, last.Sentence = Unreadable, UnreadableSentence
 		return last

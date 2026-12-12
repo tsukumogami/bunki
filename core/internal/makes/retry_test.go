@@ -310,7 +310,8 @@ func TestLoad(t *testing.T) {
 	f.finish(m, niwarun.StreamResult{ExitCode: 1})
 	want := m.State().Records
 
-	// Records that don't read are skipped and left as they are.
+	// Records that don't read are listed as unreadable by their file name
+	// and left as they are; a file not named for an id isn't a record.
 	dir := filepath.Join(path, Dir)
 	bad := map[string]string{
 		"aaaaaaaaaaaaaaaa.json": `{"v":1,"id":"bbbbbbbbbbbbbbbb","name":"acme","folder":"/w/acme","repos":[]}`,
@@ -339,7 +340,21 @@ func TestLoad(t *testing.T) {
 	if err := m2.Load(); err != nil {
 		t.Fatal(err)
 	}
-	got := m2.State().Records
+	var got []Kept
+	unread := map[string]bool{}
+	for _, k := range m2.State().Records {
+		if k.Unreadable {
+			if k.File != k.ID+".json" || k.NoRetry != NoRetryUnreadable || k.NoRetrySentence != refusal.NoRetrySentence(NoRetryUnreadable) || k.Name != "" || len(k.Repos) != 0 {
+				t.Errorf("unreadable entry = %+v", k)
+			}
+			unread[k.File] = true
+			continue
+		}
+		got = append(got, k)
+	}
+	if len(unread) != len(bad)-1 || unread["NOTANID.json"] {
+		t.Fatalf("unreadable %v, want every bad file named for an id", unread)
+	}
 	if len(got) != 1 || got[0].ID != want[0].ID || got[0].NoRetry != NoRetryInstanceUnknown || got[0].Last.Reason != "instance-unknown" || repoState(got[0].Repos, "web").Sentence != refusal.CloneSentence("unreachable") {
 		t.Fatalf("loaded %+v, want %+v", got, want)
 	}

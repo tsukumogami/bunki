@@ -83,6 +83,31 @@ func RetrySentence(reason string) string {
 	return "niwa refused this request (reason: `" + reason + "`)."
 }
 
+// The words bunki itself gives a record no retry can work for, beside
+// niwa's instance-unknown.
+const (
+	// NoRetryNotListed is a make cut off before niwa listed its
+	// repositories: there is no repository name to retry.
+	NoRetryNotListed = "not-listed"
+	// NoRetryUnreadable is a record bunki couldn't read back.
+	NoRetryUnreadable = "unreadable"
+)
+
+// noRetrySentences maps bunki's own no-retry words to their sentences.
+var noRetrySentences = map[string]string{
+	NoRetryNotListed:  "bunki ended before niwa listed the repositories, so they can't be retried from here.",
+	NoRetryUnreadable: "bunki couldn't read its record of this workspace.",
+}
+
+// NoRetrySentence returns the sentence for why a record can't be retried:
+// bunki's own words first, then niwa's retry refusal words.
+func NoRetrySentence(word string) string {
+	if s, ok := noRetrySentences[word]; ok {
+		return s
+	}
+	return RetrySentence(word)
+}
+
 // cloneSentences maps each clone reason niwa gives a repository that didn't
 // clone to its sentence.
 var cloneSentences = map[string]string{

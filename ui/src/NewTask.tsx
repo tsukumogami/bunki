@@ -11,7 +11,7 @@ import {
   type StartTaskResult,
 } from "./api";
 import { EMPTY_FIELDS, MakeForm, MakeNoticeView, type MakeFields, type MakeNotice } from "./MakeForm";
-import { MakeView, RecordView, RETRY, type RecordNotice } from "./MakeView";
+import { MakeView, RecordView, RETRY, UNREADABLE_RECORD, type RecordNotice } from "./MakeView";
 import type { MakeLast, MakeRecord, MakeRun, Makes, RunAs, Workspace, Workspaces } from "./types";
 
 // PLAIN is the run-as choice for a plain request; the list always has it.
@@ -26,6 +26,12 @@ export const NOT_FINISHED_MARK = "Not finished";
 export const CANT_START = "A task can't start here until these clone.";
 export const RETRY_NOT_SENT = "bunki didn't start this retry.";
 export const DISMISS_NOT_SENT = "bunki didn't dismiss this record.";
+export const OPEN_RECORD = "Open";
+
+// unreadableRecords are the records in a make document bunki couldn't read.
+export function unreadableRecords(doc: Makes): MakeRecord[] {
+  return (doc.records ?? []).filter((r) => r.unreadable === true);
+}
 
 // workspaceLabel is a workspace's entry in the choice; a workspace bunki
 // still holds a make record for carries "Not finished".
@@ -192,6 +198,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false }: Props) 
   const [recordNotice, setRecordNotice] = useState<RecordNotice | null>(null);
   const [asking, setAsking] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [unread, setUnread] = useState<MakeRecord[]>([]);
   const live = useRef(true);
 
   useEffect(() => {
@@ -244,6 +251,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false }: Props) 
     async (doc: Makes) => {
       const last = doc.last;
       setRun(null);
+      setUnread(unreadableRecords(doc));
       const kept = keptRecord(doc);
       if (kept !== undefined) {
         setMakeNotice(null);
@@ -303,7 +311,11 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false }: Props) 
     });
     // A page opened while a make runs goes straight to following it.
     void getMakes(fetchFn).then((r) => {
-      if (live && r.ok && r.value.current !== null) {
+      if (!live || !r.ok) {
+        return;
+      }
+      setUnread(unreadableRecords(r.value));
+      if (r.value.current !== null) {
         setRun(r.value.current);
         setMode("making");
       }
@@ -376,6 +388,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false }: Props) 
         }
         return;
       }
+      setUnread(unreadableRecords(r.value));
       if (r.value.current !== null) {
         setRun(r.value.current);
         setMode("making");
@@ -451,6 +464,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false }: Props) 
     setConfirming(false);
     switch (r.result) {
       case "dismissed":
+        setUnread((u) => u.filter((k) => k.id !== kept.id));
         await reload((rows) => rows.find((w) => w.root === kept.folder) ?? rows.find((w) => w.name === kept.name));
         return;
       case "refused":
@@ -547,6 +561,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false }: Props) 
   return (
     <NewTaskView
       workspaces={workspaces}
+      unreadable={unread}
       onRetryRecord={(id) => void openRecord(id)}
       makeNotice={makeNotice}
       onMake={openMake}
@@ -575,6 +590,9 @@ interface ViewProps {
   onMake?: (() => void) | undefined;
   // onRetryRecord opens the view of a workspace that isn't finished.
   onRetryRecord?: ((id: string) => void) | undefined;
+  // unreadable are the records bunki couldn't read, each offered by its
+  // file name with a way to its view, where it can only be dismissed.
+  unreadable?: MakeRecord[] | undefined;
 }
 
 // NewTaskView draws the box. Starting is offered only when niwa is ready and
@@ -591,6 +609,7 @@ export function NewTaskView({
   onSubmit,
   onMake,
   onRetryRecord,
+  unreadable = [],
 }: ViewProps) {
   let body;
   if (workspaces === null) {
@@ -677,6 +696,19 @@ export function NewTaskView({
       {body}
       {notice !== null && <StartNoticeView notice={notice} />}
       {makeNotice !== null && <MakeNoticeView notice={makeNotice} />}
+      {unreadable.length > 0 && (
+        <ul className="unreadable-records" aria-label="Records bunki couldn't read">
+          {unreadable.map((r) => (
+            <li key={r.id} className="notice not-finished">
+              <span className="make-repo-name">{r.file ?? r.id}</span> - {NOT_FINISHED_MARK}
+              <p>{r.no_retry_sentence !== "" ? r.no_retry_sentence : UNREADABLE_RECORD}</p>
+              <button type="button" className="make-record-open" onClick={() => onRetryRecord?.(r.id)}>
+                {OPEN_RECORD}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       {canOfferMake(workspaces) && (
         <button type="button" className="make-open" disabled={starting} onClick={onMake}>
           Make a workspace

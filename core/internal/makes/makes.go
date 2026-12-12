@@ -40,12 +40,22 @@ const (
 	RetryRecordSentence     = "bunki couldn't save its record of this workspace, so nothing was started."
 	RetryNotStartedSentence = "bunki couldn't start niwa for this retry, so nothing was cloned. Check that the workspace's folder exists."
 	DismissRecordSentence   = "bunki couldn't remove its record of this workspace."
+
+	// CutOffSentence is a run that ended without niwa's answer because bunki
+	// ended: quit while it ran, or found its record still running at start.
+	CutOffSentence = "bunki ended before this run finished. The workspace may be partly made."
+	// FullSentence refuses a make while bunki keeps as many records as it
+	// reads.
+	FullSentence = "bunki already keeps 100 records of workspaces that aren't finished. Dismiss some before making another."
 )
 
 // The reason words bunki gives an ended run that niwa gave none for.
 const (
 	ReasonNotCloned  = "not-cloned"
 	ReasonNotStarted = "not-started"
+	// ReasonCutOff is an unreadable run bunki ended itself, or found still
+	// running at start.
+	ReasonCutOff = "cut-off"
 )
 
 // The results of an ended run.
@@ -62,9 +72,16 @@ const (
 	KindRetry = "retry"
 )
 
-// NoRetryInstanceUnknown is a record's no_retry word once niwa has refused a
-// retry because it has no instance record: no later retry can do better.
-const NoRetryInstanceUnknown = "instance-unknown"
+// A record's no_retry words. NoRetryInstanceUnknown is set once niwa has
+// refused a retry because it has no instance record: no later retry can do
+// better. NoRetryNotListed is a make cut off before niwa's repos line, so
+// there's no repository name to retry. NoRetryUnreadable is a record bunki
+// couldn't read back.
+const (
+	NoRetryInstanceUnknown = "instance-unknown"
+	NoRetryNotListed       = refusal.NoRetryNotListed
+	NoRetryUnreadable      = refusal.NoRetryUnreadable
+)
 
 // The states of a step and of a repository.
 const (
@@ -89,6 +106,10 @@ const maxDetail = 512
 // maxRecord is the most of one record file Load reads, in bytes.
 const maxRecord = 256 << 10
 
+// MaxRecords is the most record files Load reads; past it the rest are
+// listed as unreadable, and a new make is refused while this many exist.
+const MaxRecords = 100
+
 // Errors Start, Retry and Dismiss return.
 var (
 	ErrBusy    = errors.New("a workspace is already being made")
@@ -97,6 +118,7 @@ var (
 	ErrRepo    = errors.New("the record doesn't list that repository")
 	ErrNoRetry = errors.New("the record can't be retried")
 	ErrCloned  = errors.New("the repository is already cloned")
+	ErrFull    = errors.New("bunki keeps as many records as it reads")
 )
 
 // Niwa runs the make and the retry. niwarun.Runner is the real one.
@@ -174,10 +196,15 @@ type State struct {
 // Kept is one record as the page draws it: a make that hasn't finished,
 // with each repository's state, whether a run of it is live (running and
 // retry_repo), why it can't be retried, if it can't (no_retry and its
-// sentence), and the answer of its last ended run. The repository lines
-// aren't served.
+// sentence), and the answer of its last ended run. The repository lines are
+// served only for a make cut off before niwa named the repositories, so the
+// page can list them. A record bunki couldn't read is served by its file
+// name, unreadable, with no_retry unreadable and nothing else.
 type Kept struct {
 	ID              string   `json:"id"`
+	Unreadable      bool     `json:"unreadable,omitempty"`
+	File            string   `json:"file,omitempty"`
+	Lines           []string `json:"lines,omitempty"`
 	Name            string   `json:"name"`
 	Folder          string   `json:"folder"`
 	Listed          bool     `json:"listed"`
@@ -240,7 +267,10 @@ type Manager struct {
 	// records holds every record that has a file, by id, the live one
 	// included.
 	records map[string]*run
-	group   sync.WaitGroup
+	// unread holds the record files Load couldn't read, or didn't read past
+	// MaxRecords, by id: the file name.
+	unread map[string]string
+	group  sync.WaitGroup
 }
 
 // run is a record: the make, and the retries of it that follow.
@@ -269,17 +299,23 @@ type run struct {
 // New returns a manager whose runs write their records in dir and run niwa
 // under ctx: ending ctx ends a make in progress.
 func New(ctx context.Context, dir *appdata.Dir, niwa Niwa) *Manager {
-	return &Manager{ctx: ctx, dir: dir, niwa: niwa, now: time.Now, records: map[string]*run{}}
+	return &Manager{ctx: ctx, dir: dir, niwa: niwa, now: time.Now, records: map[string]*run{}, unread: map[string]string{}}
 }
 
 // idRe is a record id: 16 lowercase hex characters.
 var idRe = regexp.MustCompile(`^[0-9a-f]{16}$`)
 
-// Load reads the records under makes/ into the manager. Call it before
-// serving. A missing makes/ holds no records. A record that can't be read,
-// is over 256 KiB, doesn't decode, has an id other than its file name, or
-// whose name, folder, lines or repository names don't parse as the routes'
-// validated types is skipped and left as it is.
+// Load reads the records under makes/ into the manager and recovers the
+// ones bunki didn't see finish. Call it once, before serving. A missing
+// makes/ holds no records. Only files named <id>.json count, and at most
+// MaxRecords of them are read. A record that can't be read, is over 256 KiB,
+// doesn't decode, has an id other than its file name, or whose name,
+// folder, lines or repository names don't parse as the routes' validated
+// types is kept as unreadable and left as it is, as is every file past
+// MaxRecords. A record still saying a make or retry is running was cut off:
+// it gets the cut-off rule (see cutOff) and is written back before Load
+// returns. A write that fails is returned, and the record still reads as
+// cut off until bunki ends.
 func (m *Manager) Load() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -290,20 +326,47 @@ func (m *Manager) Load() error {
 	if err != nil {
 		return err
 	}
+	var errs []error
 	for _, name := range names {
 		id, ok := strings.CutSuffix(name, ".json")
 		if !ok || !idRe.MatchString(id) {
 			continue
 		}
-		data, err := m.dir.ReadFile(Dir+"/"+name, maxRecord)
-		if err != nil {
+		if len(m.records)+len(m.unread) >= MaxRecords {
+			m.unread[id] = name
 			continue
 		}
-		if r, ok := parseRecord(id, data); ok {
-			m.records[id] = r
+		data, err := m.dir.ReadFile(Dir+"/"+name, maxRecord)
+		if err != nil {
+			m.unread[id] = name
+			continue
+		}
+		r, ok := parseRecord(id, data)
+		if !ok {
+			m.unread[id] = name
+			continue
+		}
+		m.records[id] = r
+		if r.running != "" {
+			r.ended = &RecordLast{Result: Unreadable, Reason: ReasonCutOff, Repo: r.retryRepo}
+			r.cutOff()
+			if err := m.write(r); err != nil {
+				errs = append(errs, err)
+			}
 		}
 	}
-	return nil
+	return errors.Join(errs...)
+}
+
+// cutOff applies the rule for a run that ended without niwa's answer:
+// nothing runs, every repository still waiting or cloning is unknown, and a
+// record niwa never listed the repositories of can't be retried.
+func (r *run) cutOff() {
+	r.unknown()
+	r.running, r.retryRepo = "", ""
+	if !r.Listed && r.noRetry == "" {
+		r.noRetry = NoRetryNotListed
+	}
 }
 
 // parseRecord decodes a record file and checks every value that could reach
@@ -365,6 +428,9 @@ func (m *Manager) Start(req Request) (string, error) {
 	if m.run != nil {
 		return "", ErrBusy
 	}
+	if len(m.records)+len(m.unread) >= MaxRecords {
+		return "", ErrFull
+	}
 	id, err := newID()
 	if err != nil {
 		return "", ErrRecord
@@ -401,8 +467,8 @@ func (m *Manager) Start(req Request) (string, error) {
 // Retry claims the run slot for a retry of repo in the record id, writes
 // the record with running retry, starts niwa and returns nil. It returns
 // ErrBusy when a run holds the slot, ErrUnknown when no record has that id,
-// ErrRepo when the record doesn't list repo, ErrNoRetry when the record
-// can't be retried, ErrCloned when repo is cloned, and ErrRecord when the
+// ErrNoRetry when the record can't be retried or couldn't be read, ErrRepo
+// when the record doesn't list repo, ErrCloned when repo is cloned, and ErrRecord when the
 // record can't be written; in each case niwa isn't run and nothing changes.
 func (m *Manager) Retry(id, repo string) error {
 	m.mu.Lock()
@@ -410,9 +476,17 @@ func (m *Manager) Retry(id, repo string) error {
 	if m.run != nil {
 		return ErrBusy
 	}
+	if _, ok := m.unread[id]; ok {
+		return ErrNoRetry
+	}
 	r, ok := m.records[id]
 	if !ok {
 		return ErrUnknown
+	}
+	// A record no retry can work for refuses every repository, listed or
+	// not: a make cut off before niwa listed them has none.
+	if r.noRetry != "" {
+		return ErrNoRetry
 	}
 	state, ok := "", false
 	for _, rp := range r.Repos {
@@ -423,9 +497,6 @@ func (m *Manager) Retry(id, repo string) error {
 	}
 	if !ok {
 		return ErrRepo
-	}
-	if r.noRetry != "" {
-		return ErrNoRetry
 	}
 	if state == RepoCloned {
 		return ErrCloned
@@ -464,14 +535,21 @@ func (m *Manager) Retry(id, repo string) error {
 	return nil
 }
 
-// Dismiss removes the record id. It returns ErrBusy while any run is live,
-// ErrUnknown when no record has that id and ErrRecord when the file can't
-// be removed.
+// Dismiss removes the record id, a readable one or one bunki couldn't read.
+// It returns ErrBusy while any run is live, ErrUnknown when no record has
+// that id and ErrRecord when the file can't be removed.
 func (m *Manager) Dismiss(id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.run != nil {
 		return ErrBusy
+	}
+	if name, ok := m.unread[id]; ok {
+		if err := m.dir.Remove(Dir + "/" + name); err != nil {
+			return ErrRecord
+		}
+		delete(m.unread, id)
+		return nil
 	}
 	r, ok := m.records[id]
 	if !ok {
@@ -504,6 +582,12 @@ func (m *Manager) State() State {
 	for _, r := range m.records {
 		st.Records = append(st.Records, r.kept())
 	}
+	for id, name := range m.unread {
+		st.Records = append(st.Records, Kept{
+			ID: id, Unreadable: true, File: name, Repos: []Repo{},
+			NoRetry: NoRetryUnreadable, NoRetrySentence: refusal.NoRetrySentence(NoRetryUnreadable),
+		})
+	}
 	slices.SortFunc(st.Records, func(a, b Kept) int { return strings.Compare(a.ID, b.ID) })
 	return st
 }
@@ -516,7 +600,10 @@ func (r *run) kept() Kept {
 		NoRetry: r.noRetry,
 	}
 	if r.noRetry != "" {
-		k.NoRetrySentence = refusal.RetrySentence(r.noRetry)
+		k.NoRetrySentence = refusal.NoRetrySentence(r.noRetry)
+	}
+	if r.noRetry == NoRetryNotListed && len(r.Repos) == 0 && len(r.lines) > 0 {
+		k.Lines = append([]string{}, r.lines...)
 	}
 	if r.ended != nil {
 		e := r.ended
@@ -532,6 +619,9 @@ func lastSentence(e *RecordLast) string {
 	case NotFinished:
 		return NotFinishedSentence
 	case Unreadable:
+		if e.Reason == ReasonCutOff {
+			return CutOffSentence
+		}
 		return UnreadableSentence
 	case Refused:
 		if e.Reason == ReasonNotStarted {
@@ -597,9 +687,10 @@ func (m *Manager) watch(r *run, lines <-chan niwarun.Line, wait func() niwarun.S
 		_ = m.dir.Remove(r.file())
 		delete(m.records, r.ID)
 	} else {
-		r.wroteLines = true
+		// The lines stay off disk for a make niwa printed nothing for, as
+		// they were while it ran.
 		r.ended = &RecordLast{Result: last.Result, Reason: last.Reason, Detail: last.Detail, Repo: r.Repo}
-		r.running, r.retryRepo = "", ""
+		r.cutOff()
 		_ = m.write(r)
 	}
 	m.last = &last

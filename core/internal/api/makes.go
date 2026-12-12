@@ -21,6 +21,7 @@ const maxMakeBody = 64 << 10
 const (
 	reasonAlreadyMaking    = "already-making"
 	reasonRecordUnwritable = "record-unwritable"
+	reasonTooManyRecords   = "too-many-records"
 	reasonUnknownMake      = "unknown-make"
 	reasonRepoCloned       = "repo-cloned"
 	resultDismissed        = "dismissed"
@@ -114,6 +115,8 @@ func (s *Server) startMake(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, makes.ErrBusy):
 		writeJSON(w, MakeResult{Result: resultRefused, Reason: reasonAlreadyMaking, Sentence: makes.BusySentence})
+	case errors.Is(err, makes.ErrFull):
+		writeJSON(w, MakeResult{Result: resultRefused, Reason: reasonTooManyRecords, Sentence: makes.FullSentence})
 	case err != nil:
 		writeJSON(w, MakeResult{Result: resultRefused, Reason: reasonRecordUnwritable, Sentence: makes.RecordSentence})
 	default:
@@ -162,7 +165,7 @@ func (s *Server) retryMake(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, MakeResult{Result: resultRefused, Reason: reasonAlreadyMaking, Sentence: makes.BusySentence})
 	case errors.Is(err, makes.ErrNoRetry):
 		word := s.noRetry(id)
-		writeJSON(w, MakeResult{Result: resultRefused, Reason: word, Sentence: refusal.RetrySentence(word)})
+		writeJSON(w, MakeResult{Result: resultRefused, Reason: word, Sentence: refusal.NoRetrySentence(word)})
 	case errors.Is(err, makes.ErrCloned):
 		writeJSON(w, MakeResult{Result: resultRefused, Reason: reasonRepoCloned, Sentence: refusal.RetrySentence(reasonRepoCloned)})
 	default:

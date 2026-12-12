@@ -106,6 +106,19 @@ func TestEveryRetryWordHasItsSentence(t *testing.T) {
 	}
 }
 
+func TestNoRetrySentences(t *testing.T) {
+	for _, c := range []struct{ word, sentence string }{
+		{NoRetryNotListed, "bunki ended before niwa listed the repositories, so they can't be retried from here."},
+		{NoRetryUnreadable, "bunki couldn't read its record of this workspace."},
+		{"instance-unknown", RetrySentence("instance-unknown")},
+		{"something-new", "niwa refused this request (reason: `something-new`)."},
+	} {
+		if got := NoRetrySentence(c.word); got != c.sentence {
+			t.Errorf("NoRetrySentence(%q) = %q, want %q", c.word, got, c.sentence)
+		}
+	}
+}
+
 func TestCloneSentences(t *testing.T) {
 	for _, c := range []struct{ word, sentence string }{
 		{"unreachable", "This repository couldn't be reached. Check the address and that your account can read it."},

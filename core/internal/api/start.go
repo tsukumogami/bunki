@@ -147,7 +147,9 @@ func (s *Server) markNotFinished(rows []WorkspaceRow) []WorkspaceRow {
 		return rows
 	}
 	for _, k := range s.makes.State().Records {
-		if k.Running == makes.KindMake {
+		// A make still running isn't marked yet, and a record bunki
+		// couldn't read names no workspace.
+		if k.Running == makes.KindMake || k.Unreadable {
 			continue
 		}
 		missing := []string{}

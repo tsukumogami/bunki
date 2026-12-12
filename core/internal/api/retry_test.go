@@ -196,3 +196,30 @@ func TestWorkspacesMarkNotFinished(t *testing.T) {
 		t.Fatalf("unreadable with records = %s", rec.Body.String())
 	}
 }
+
+func TestCutOffAndUnreadableRecords(t *testing.T) {
+	// A retry of a not-listed or unreadable record is refused with bunki's
+	// own sentence for why.
+	for _, word := range []string{makes.NoRetryNotListed, makes.NoRetryUnreadable} {
+		m := &maker{retryErr: makes.ErrNoRetry, state: makes.State{Records: []makes.Kept{{ID: makeID, NoRetry: word}}}}
+		res := decodeMake(t, postRetry(t, makeServer(m, niwarun.VersionReady), makeID, `{"repo":"web"}`))
+		if res.Result != "refused" || res.Reason != word || res.Sentence != refusal.NoRetrySentence(word) {
+			t.Errorf("retry of a %s record = %+v", word, res)
+		}
+	}
+
+	// A make while bunki keeps its most records is refused.
+	m := &maker{err: makes.ErrFull}
+	if res := decodeMake(t, postMake(t, makeServer(m, niwarun.VersionReady), goodMake)); res.Result != "refused" || res.Reason != "too-many-records" || res.Sentence != makes.FullSentence {
+		t.Errorf("make with too many records = %+v", res)
+	}
+
+	// An unreadable record names no workspace in the box's choice.
+	srv := startServer(&starter{workspaces: []niwarun.Workspace{{Name: "w", Root: "/w"}}}, niwarun.VersionReady)
+	srv.SetMakes(&maker{state: makes.State{Records: []makes.Kept{{ID: makeID, Unreadable: true, File: makeID + ".json", NoRetry: makes.NoRetryUnreadable}}}})
+	rec := get(t, srv.Handler(), "GET", "/api/workspaces", nil)
+	var doc Workspaces
+	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil || len(doc.Workspaces) != 1 || doc.Workspaces[0].NotFinished {
+		t.Fatalf("workspaces with an unreadable record = %s", rec.Body.String())
+	}
+}

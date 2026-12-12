@@ -176,8 +176,14 @@ export interface MakeRecordLast {
 // MakeRecord is bunki's record of a workspace that isn't finished. running
 // is "make", "retry" or empty; no_retry is a word saying no retry can work
 // (such as "instance-unknown"), with bunki's sentence for it.
+// A record bunki couldn't read comes with unreadable set, its file name and
+// no_retry "unreadable", and nothing else. lines are the repository lines of
+// a make cut off before niwa listed the repositories.
 export interface MakeRecord {
   id: string;
+  unreadable?: boolean;
+  file?: string;
+  lines?: string[];
   name: string;
   folder: string;
   listed: boolean;

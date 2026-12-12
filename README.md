@@ -54,7 +54,8 @@ owner-only if missing, and bunki refuses one that's a symlink, someone else's,
 or readable by others. It holds a `lock` file, `held/`, one file per held
 message, and `makes/`, the record of a workspace make while niwa runs it, kept
 afterwards when the make didn't finish, until a retry clones every repository
-or you dismiss it. bunki-core prints one line, the address to open, on
+or you dismiss it. A make or retry bunki ended before niwa answered shows as
+not finished the next time bunki starts. bunki-core prints one line, the address to open, on
 127.0.0.1 (port 7471 unless you pass `--port`), ending in a one-time start code
 after `#`. Opening it lets that browser use the page; the page keeps the
 credential it gets for that start, so a reload or a second tab keeps working.

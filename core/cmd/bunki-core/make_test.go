@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net"
 	"os"
 	"path/filepath"
@@ -670,4 +671,246 @@ func TestRetryRepository(t *testing.T) {
 			t.Fatalf("acme's row after the dismiss = %+v, want unmarked", row)
 		}
 	})
+}
+
+// plantRecord writes a make record into data's makes/ directory as a bunki
+// that ended mid-run would have left it, and returns its file's path.
+func plantRecord(t *testing.T, data, name string, body []byte) string {
+	t.Helper()
+	dir := filepath.Join(data, makes.Dir)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func recordJSON(t *testing.T, rec makes.Record) []byte {
+	t.Helper()
+	b, err := json.Marshal(rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func keptOf(t *testing.T, doc api.Makes, id string) makes.Kept {
+	t.Helper()
+	for _, k := range doc.Records {
+		if k.ID == id {
+			return k
+		}
+	}
+	t.Fatalf("GET /api/makes lists no record %s: %+v", id, doc.Records)
+	return makes.Kept{}
+}
+
+// TestMakeAfterRestart is the step's check: records bunki left running when
+// it ended read, once it starts again, as not finished. A make or retry cut
+// off with the repositories listed has its waiting and cloning repositories
+// unknown and Retry offered for them; one cut off before niwa listed them
+// can't be retried; a record bunki can't read shows by its file name with
+// dismiss only. Nothing runs niwa, the recovered records are on disk before
+// the page is served, a second core on the same data directory stops before
+// it touches them, and a make with makes/ read-only is refused.
+func TestMakeAfterRestart(t *testing.T) {
+	l, err := fixture.Create(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmp := t.TempDir()
+	data := filepath.Join(t.TempDir(), "data")
+	if err := os.Mkdir(data, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	lines := []string{"https://example.test/api.git", "https://example.test/web.git"}
+	const (
+		idMake      = "a000000000000001"
+		idRetry     = "a000000000000002"
+		idNotListed = "a000000000000003"
+		idNoLines   = "a000000000000004"
+		idGarbage   = "b000000000000001"
+		idOversized = "b000000000000002"
+		idMismatch  = "b000000000000003"
+		idBadFolder = "b000000000000004"
+	)
+	acme := filepath.Join(tmp, fixture.MakeWorkspaceName)
+	plantRecord(t, data, idMake+".json", recordJSON(t, makes.Record{V: 1, ID: idMake, Name: fixture.MakeWorkspaceName, Folder: acme, Lines: lines, Listed: true, Running: makes.KindMake,
+		Repos: []makes.Repo{{Name: "api", State: makes.RepoCloned}, {Name: "web", State: makes.RepoCloning}}}))
+	plantRecord(t, data, idRetry+".json", recordJSON(t, makes.Record{V: 1, ID: idRetry, Name: "beta", Folder: filepath.Join(tmp, "beta"), Lines: lines, Listed: true, Running: makes.KindRetry, RetryRepo: "web",
+		Repos: []makes.Repo{{Name: "api", State: makes.RepoCloned}, {Name: "web", State: makes.RepoWaiting}, {Name: "docs", State: makes.RepoFailed, Reason: "network"}}}))
+	plantRecord(t, data, idNotListed+".json", recordJSON(t, makes.Record{V: 1, ID: idNotListed, Name: "gamma", Folder: filepath.Join(tmp, "gamma"), Lines: lines, Running: makes.KindMake}))
+	plantRecord(t, data, idNoLines+".json", recordJSON(t, makes.Record{V: 1, ID: idNoLines, Name: "delta", Folder: filepath.Join(tmp, "delta"), Running: makes.KindMake}))
+	unreadable := map[string]string{
+		idGarbage:   plantRecord(t, data, idGarbage+".json", []byte("\x00 not a record")),
+		idOversized: plantRecord(t, data, idOversized+".json", recordJSON(t, makes.Record{V: 1, ID: idOversized, Name: "big", Folder: filepath.Join(tmp, "big"), Running: makes.KindMake, Lines: []string{strings.Repeat("x", 300<<10)}})),
+		idMismatch:  plantRecord(t, data, idMismatch+".json", recordJSON(t, makes.Record{V: 1, ID: idGarbage, Name: "other", Folder: filepath.Join(tmp, "other"), Running: makes.KindMake})),
+		idBadFolder: plantRecord(t, data, idBadFolder+".json", recordJSON(t, makes.Record{V: 1, ID: idBadFolder, Name: "rel", Folder: "relative/folder", Running: makes.KindMake})),
+	}
+	unreadBytes := map[string][]byte{}
+	for id, path := range unreadable {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		unreadBytes[id] = b
+	}
+
+	s, stop := startIn(t, l, l.NiwaDir, data)
+	cred := s.exchange(t)
+	doc := s.makes(t, cred)
+
+	// Cut off with the repositories listed: waiting and cloning are
+	// unknown, nothing runs, and Retry is offered for the unknown ones.
+	k := keptOf(t, doc, idMake)
+	if k.Running != "" || repoOf(k.Repos, "web").State != makes.RepoUnknown || repoOf(k.Repos, "api").State != makes.RepoCloned || k.NoRetry != "" || k.Last.Sentence != makes.CutOffSentence {
+		t.Fatalf("the running make reads %+v, want cut off with web unknown and Retry offered", k)
+	}
+	k = keptOf(t, doc, idRetry)
+	if k.Running != "" || k.RetryRepo != "" || repoOf(k.Repos, "web").State != makes.RepoUnknown || repoOf(k.Repos, "api").State != makes.RepoCloned || repoOf(k.Repos, "docs").State != makes.RepoFailed || k.NoRetry != "" {
+		t.Fatalf("the running retry reads %+v, want web unknown and the others as they were", k)
+	}
+	// Cut off before niwa's repos line: not listed, no Retry.
+	notListed := refusal.NoRetrySentence(makes.NoRetryNotListed)
+	for _, id := range []string{idNotListed, idNoLines} {
+		k = keptOf(t, doc, id)
+		if k.Running != "" || k.NoRetry != makes.NoRetryNotListed || k.NoRetrySentence != notListed || len(k.Repos) != 0 {
+			t.Fatalf("%s reads %+v, want not-listed with its sentence", id, k)
+		}
+	}
+	if k := keptOf(t, doc, idNotListed); !slices.Equal(k.Lines, lines) {
+		t.Fatalf("the not-listed make serves lines %q, want %q", k.Lines, lines)
+	}
+	if k := keptOf(t, doc, idNoLines); len(k.Lines) != 0 {
+		t.Fatalf("the make cut off before any line serves lines %q, want none", k.Lines)
+	}
+	// Unreadable: by file name, dismiss only.
+	for id := range unreadable {
+		k = keptOf(t, doc, id)
+		if !k.Unreadable || k.File != id+".json" || k.NoRetry != makes.NoRetryUnreadable || k.NoRetrySentence != "bunki couldn't read its record of this workspace." || k.Name != "" || len(k.Repos) != 0 {
+			t.Fatalf("%s reads %+v, want unreadable by its file name", id, k)
+		}
+	}
+
+	// The recovered records were on disk before the page was served.
+	for _, id := range []string{idMake, idRetry, idNotListed, idNoLines} {
+		rec, ok := readMakeRecord(t, data, id)
+		if !ok || rec.Running != "" || rec.RetryRepo != "" || rec.Last.Reason != makes.ReasonCutOff {
+			t.Fatalf("record %s on disk = %+v, want recovered", id, rec)
+		}
+	}
+	if rec, _ := readMakeRecord(t, data, idNotListed); rec.NoRetry != makes.NoRetryNotListed {
+		t.Fatalf("the not-listed record on disk = %+v", rec)
+	}
+	for id, path := range unreadable {
+		if b, err := os.ReadFile(path); err != nil || string(b) != string(unreadBytes[id]) {
+			t.Fatalf("recovery changed the unreadable %s: %v", id, err)
+		}
+	}
+
+	// The box marks the cut-off make not finished, missing web.
+	ws := s.workspaces(t, cred)
+	row := slices.IndexFunc(ws.Workspaces, func(w api.WorkspaceRow) bool { return w.MakeID == idMake })
+	if row < 0 || !ws.Workspaces[row].NotFinished || !slices.Equal(ws.Workspaces[row].Missing, []string{"web"}) || ws.Workspaces[row].Root != acme {
+		t.Fatalf("workspaces = %+v, want acme not finished, missing web", ws.Workspaces)
+	}
+	for _, w := range ws.Workspaces {
+		if _, ok := unreadable[w.MakeID]; ok {
+			t.Fatalf("an unreadable record names a workspace: %+v", w)
+		}
+	}
+
+	// Retries of the not-listed and unreadable records are refused and run
+	// no niwa.
+	for _, id := range []string{idNotListed, idNoLines, idGarbage, idOversized, idMismatch, idBadFolder} {
+		status, res, raw := s.postRetry(t, cred, id, `{"repo":"web"}`)
+		if status != 200 || res.Result != "refused" || res.Sentence == "" {
+			t.Errorf("retry of %s = %d %s, want refused", id, status, raw)
+		}
+	}
+	if calls := retryCalls(t, l); len(calls) != 0 {
+		t.Fatalf("niwa ran retries %+v, want none", calls)
+	}
+
+	// Dismiss removes an unreadable file.
+	if status, res, raw := s.dismiss(t, cred, idGarbage); status != 200 || res.Result != "dismissed" {
+		t.Fatalf("dismiss of the garbage record = %d %s", status, raw)
+	}
+	if _, err := os.Stat(unreadable[idGarbage]); !os.IsNotExist(err) {
+		t.Fatalf("the dismissed file is still there: %v", err)
+	}
+
+	// A second core on the same data directory stops at the lock before it
+	// serves or recovers anything.
+	snapshot := func() map[string]string {
+		got := map[string]string{}
+		entries, err := os.ReadDir(filepath.Join(data, makes.Dir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			b, err := os.ReadFile(filepath.Join(data, makes.Dir, e.Name()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got[e.Name()] = string(b)
+		}
+		return got
+	}
+	// A record the live core holds still running stands in for a make in
+	// progress: the second core must not recover it.
+	plantRecord(t, data, "c000000000000001.json", recordJSON(t, makes.Record{V: 1, ID: "c000000000000001", Name: "live", Folder: filepath.Join(tmp, "live"), Running: makes.KindMake}))
+	before := snapshot()
+	var out2, err2 syncBuffer
+	done := make(chan int, 1)
+	go func() { done <- run(t.Context(), []string{"--port", "0", "--data-dir", data}, &out2, &err2) }()
+	select {
+	case code := <-done:
+		if code == 0 || !strings.Contains(err2.String(), appdata.ErrLocked.Error()) || out2.String() != "" {
+			t.Fatalf("a second core exited %d, printed %q and said %q; want it stopped at the lock", code, out2.String(), err2.String())
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("a second core on the same data directory didn't stop")
+	}
+	if after := snapshot(); !maps.Equal(before, after) {
+		t.Fatalf("the second core changed the records:\n%v\n%v", before, after)
+	}
+	if err := os.Remove(filepath.Join(data, makes.Dir, "c000000000000001.json")); err != nil {
+		t.Fatal(err)
+	}
+
+	// A restart: the not-listed record still offers no Retry.
+	stop()
+	s, _ = startIn(t, l, l.NiwaDir, data)
+	cred = s.exchange(t)
+	doc = s.makes(t, cred)
+	if k := keptOf(t, doc, idNotListed); k.NoRetry != makes.NoRetryNotListed || k.Running != "" {
+		t.Fatalf("the not-listed record after a second restart = %+v", k)
+	}
+	if status, res, raw := s.postRetry(t, cred, idNotListed, `{"repo":"web"}`); status != 200 || res.Result != "refused" || res.Reason != makes.NoRetryNotListed || res.Sentence != notListed {
+		t.Fatalf("retry of the not-listed record after a restart = %d %s", status, raw)
+	}
+
+	// With makes/ read-only, a make is refused before niwa runs.
+	if err := os.Chmod(filepath.Join(data, makes.Dir), 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(filepath.Join(data, makes.Dir), 0o700) })
+	body, err := json.Marshal(map[string]any{"name": "fresh", "folder": filepath.Join(tmp, "fresh"), "repos": lines})
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, res, raw := s.postMake(t, map[string]string{guard.CredentialHeader: cred, "Origin": s.origin}, string(body))
+	if err := os.Chmod(filepath.Join(data, makes.Dir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if status != 200 || res.Result != "refused" || res.Reason != "record-unwritable" || res.Sentence != makes.RecordSentence {
+		t.Fatalf("make with makes/ read-only = %d %s, want refused record-unwritable", status, raw)
+	}
+	if calls := makeCalls(t, l); len(calls) != 0 || len(retryCalls(t, l)) != 0 {
+		t.Fatalf("niwa ran makes %+v, want none", calls)
+	}
 }
