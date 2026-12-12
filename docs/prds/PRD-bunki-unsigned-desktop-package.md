@@ -1,6 +1,6 @@
 ---
 schema: prd/v1
-status: Accepted
+status: In Progress
 problem: |
   bunki only runs for someone who clones it, builds it, starts it in a terminal and
   opens a browser tab. People who already have niwa, koto, shirabe and Claude Code
@@ -22,7 +22,7 @@ absorbed:
 
 ## Status
 
-Accepted
+In Progress
 
 Absorbed [BRIEF-bunki-unsigned-desktop-package](docs/briefs/BRIEF-bunki-unsigned-desktop-package.md); carried in Absorbed Brief.
 
