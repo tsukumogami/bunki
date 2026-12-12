@@ -50,6 +50,8 @@ Walking skeleton. Step 1 crosses every new integration at once: bunki-core's `--
 
 **Goal**: Started with a launcher-like PATH, bunki reads the person's login shell (killed after 5 seconds), appends the fixed directory list, and checks niwa, koto, shirabe and Claude Code against their minimum versions. With all four in order it starts bunki-core with the environment it built; otherwise it shows the tool-check page and starts nothing.
 
+Step 1 left `main.ts` holding `launchEnv`, a copy of the environment taken before the app changes anything, and passing it to `startCore`; on Linux the main process then points its own `XDG_DATA_HOME` inside app data. The toolkit finder takes `launchEnv` as its input, and the login-shell read and the version commands run with `launchEnv` or the environment the finder built, never `process.env`. The finder lives in a module that doesn't import `electron`, so its tests run under plain Node through a new `npm test` script beside the existing `test:installed`. The tool-check page is a file shipped with the app (built into `dist/` and listed in the packaged files), its results passed as data and rendered as text. fakeniwa learns to answer `--version` with `niwa 0.49.0`. The installed test keeps step 1's allowance for `~/.cache/fontconfig`, which Chromium writes before any app code runs.
+
 **Acceptance Criteria**:
 
 - [ ] A stand-in bash login shell whose startup file adds a directory to PATH makes a tool that exists only in that directory resolve to that file, while a shell function of the same name that the startup file defines is not counted as the tool.
@@ -67,7 +69,7 @@ Walking skeleton. Step 1 crosses every new integration at once: bunki-core's `--
 
 **Dependencies**: Step 1
 
-**Files**: `desktop/src/main/toolkit.ts`, `desktop/src/main/main.ts`, `desktop/src/pages/tool-check.html`, `desktop/test/`
+**Files**: `desktop/src/main/toolkit.ts`, `desktop/src/main/main.ts`, `desktop/src/main/window.ts`, `desktop/src/pages/tool-check.html`, `desktop/test/`, `desktop/package.json`, `desktop/scripts/build.mjs`, `desktop/electron-builder.yml`, `core/tools/fakeniwa/main.go`, `.github/workflows/ci.yml`, `CLAUDE.md`
 
 ### Step 3: a killed app, a second launch, a busy port and a stopped core each end in the state the PRD names
 
