@@ -448,7 +448,7 @@ bunki-core --data-dir DIR [--port N] [--workspace-root DIR]... [--exit-with-stdi
 ```
 
 With the flag, end of file on standard input ends bunki-core as an interrupt
-does (exit 0 after a shutdown of at most 5 seconds). The task-starting
+does (exit 0 after a shutdown of at most 3 seconds). The task-starting
 feature later made `--data-dir DIR` required; the app passes the `core` folder
 inside its own folder. The app relies on two existing outputs: the first
 standard-output line, `http://127.0.0.1:7471/#<start code>`, and

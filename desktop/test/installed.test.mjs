@@ -98,9 +98,9 @@ function procState(pid) {
 
 /**
  * The running processes called exactly name, as pgrep -x -a lists them, one
- * per line. A zombie isn't running: a killed app's Chromium children, also
- * called bunki, can stay defunct until their parent is reaped, and they hold
- * nothing open, so they're left out.
+ * per line. Zombies are left out wherever this is used: a zombie has ended
+ * and holds nothing open, and a killed app's Chromium children, also called
+ * bunki, can stay defunct until something reaps them.
  */
 function pgrep(name) {
   const r = spawnSync("pgrep", ["-a", "-x", name], { encoding: "utf8" });
@@ -400,7 +400,7 @@ async function closeAndCheckGone(t, app, exited) {
   // starts as the window closes.
   const closedAt = Date.now();
   await app.closeWindow();
-  const timeout = sleep(5_000).then(() => "timeout");
+  const timeout = sleep(Math.max(0, closedAt + 5_000 - Date.now())).then(() => "timeout");
   const how = await Promise.race([exited, timeout]);
   t.diagnostic(`the app exited (${how}) ${Date.now() - closedAt} ms after its window closed`);
   assert.notEqual(how, "timeout", "the app didn't quit within 5 seconds of its window closing");

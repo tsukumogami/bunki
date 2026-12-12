@@ -10,7 +10,9 @@ import { CoreStartError, START_TIMEOUT_MS, STOP_TIMEOUT_MS, isBusyPort, startCor
 
 // The PRD gives a quit 5 seconds to end every bunki process. The app waits
 // STOP_TIMEOUT_MS for bunki-core before killing it, and then needs time of
-// its own to exit; this much of the 5 seconds is kept for that.
+// its own to exit; this much of the 5 seconds is kept for that. The margin
+// is a budget, not a measurement: this only checks the numbers add up, and
+// the installed-app test times real quits.
 const QUIT_LIMIT_MS = 5000;
 const APP_EXIT_MARGIN_MS = 1500;
 
