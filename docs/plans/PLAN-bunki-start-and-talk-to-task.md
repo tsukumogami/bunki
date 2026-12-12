@@ -78,7 +78,27 @@ Walking skeleton. Step 1 sends one message from the page to a task listed by a f
 
 ### Step 3: The list marks each task Working, Your turn, Not running or Unknown
 
-Marks from the harness per-process status, niwa's exists and the transcript's turn end, with the idle-since rule.
+**Goal**: Every task in the list, and the selected task's conversation header, carries one mark: Working, Your turn, Not running or Unknown. The mark is drawn from the harness's per-process status record, niwa's `exists` field and the kind of the transcript's last turn-bearing line. When bunki can't tell, the mark is Unknown, never Working.
+
+**Acceptance Criteria**:
+
+- [ ] A new `core/internal/marks` package reads, for each listed session, the live per-process record under `<harness home>/sessions/<pid>.json` whose `sessionId` matches. It takes the harness home main.go already resolves, reads through `fsread` only, keeps only `sessionId`, `status` and `waitingFor`, and skips symlinks and anything that isn't a regular file.
+- [ ] With no live record, the mark is Not running when niwa answered for the session (whether `exists` is true or false), and Unknown when niwa's answer for it couldn't be read.
+- [ ] A record with status `busy` or `shell` gives Working. A record with status `waiting` (a permission request or a question) gives Working and never Your turn.
+- [ ] A record with status `idle` gives Your turn when the transcript's last turn-bearing line is a `system` line of subtype `turn_duration`, or when marks has seen the same process `idle` for at least 3 seconds. Otherwise it gives Working.
+- [ ] An unreadable record, an unknown status, a record that doesn't match the known shape, or two live records for one session gives Unknown.
+- [ ] `transcript` gains a last-turn-line-kind reader that keeps only the line's kind and subtype, never its content. marks keeps one in-memory "idle since" table (session id plus process to the time it was first seen idle), shared by every caller, so the delivery loop in step 4 can use the same marks.
+- [ ] The sessions reading keeps niwa's `exists` field per session so marks can tell "niwa answered" from "niwa's answer couldn't be read".
+- [ ] `GET /api/tasks` carries a `mark` per task (`working`, `your_turn`, `not_running`, `unknown`), and the schema document is regenerated (`schemagen -check` passes).
+- [ ] When the latest reading of a task that was Working fails, that refresh marks it Unknown, not Working. When the session state source can't be read at all, every task is Unknown.
+- [ ] The page shows each mark as a text label ("Working", "Your turn", "Not running", "Unknown") in the list and in the selected task's conversation header. Only Your turn entries carry an extra cue (a class or icon). No desktop notification is raised.
+- [ ] Reading marks starts no program and writes no file. The sentinel still reports no change, readonlycheck passes, and the strace allow-list doesn't grow.
+
+**Check**: Run `go test ./core/cmd/bunki-core -run TestMarks` against the fake niwa, with harness fixtures for six sessions: one mid-turn (`busy`), one that ended its turn (`idle` plus a `turn_duration` line), one that ended its turn while a subagent still runs (`busy` after `turn_duration`), one waiting on a permission request (`waiting`), one waiting on a question dialog (`waiting`), and one stopped (no live record). `GET /api/tasks` must mark them working, your_turn, working, working, working and not_running. A seventh fixture with an unreadable record must be unknown. Making the sessions directory unreadable on a later refresh must turn a task that was working into unknown. In ui, `npm test` must show each of the four labels and the Your turn cue on that entry alone.
+
+**Dependencies**: Step 2
+
+**Files**: `core/internal/marks`, `core/internal/transcript`, `core/internal/niwarun`, `core/internal/tasks`, `core/internal/api`, `core/cmd/bunki-core`, `core/tools/fixture`, `ui/src`
 
 ### Step 4: Hold a message until the turn ends and deliver it, across a restart
 
