@@ -748,7 +748,58 @@ Deliverables:
 
 ## Security Considerations
 
-Not written yet: a later /design phase replaces this line.
+This is the first bunki feature that can change anything: it starts agent
+tasks as the person, sends messages into their sessions (and so declines any
+pending permission request or question), and writes files. Four areas apply.
+
+**Who can act.** Anything listening on 127.0.0.1 is reachable by every local
+user and by any web page the person's browser opens. The guard of Decision 4
+answers this: a per-start credential, reached through a single-use start
+code in the printed link's fragment, kept in `localStorage` scoped to
+bunki's exact origin and port, and sent as the non-safelisted
+`X-Bunki-Credential` header, compared in constant time. Acting routes also
+need an exact Origin, and `Sec-Fetch-Site` must be `same-origin` when sent,
+which shuts out a page on a sibling loopback port. Host stays checked on
+every request. The tests for this include a request from another loopback
+port with `Sec-Fetch-Site: same-site`, a forged-header curl request, an
+earlier start's credential and a spent code, because a curl-only test would
+pass a guard that leaks.
+
+Residual risk: a local user who reads the start code before the page uses
+it (on Linux, from a browser that a click on the printed link cold-started,
+whose arguments every user can read) can redeem it and act as the person
+until bunki restarts. The person's page then fails visibly with "someone
+else may have used the link", and a restart rotates both values. Any process
+running as the person can always act; that's outside what a loopback guard
+can stop. Whatever later starts bunki from a launcher must hand the code to
+the page without putting it in process arguments or a log other users can
+read.
+
+**What bunki may write and run.** Only `appdata` writes, only under the data
+directory it opened, refusing symlinks, with directories 0700 and files
+0600; a lock file stops a second core from sharing the directory. niwa runs
+only through typed functions with fixed argument shapes and `--` before any
+free text, so prompt text can't become a flag. The build keeps enforcing
+this (lint, the dependency-graph check, the sentinel, the strace test), each
+guard with a planted violation that must fail.
+
+**Inputs bunki parses.** niwa's documents, the harness's per-process status
+records, transcripts, the installed-plugins record, held files and request
+bodies are all size- and count-capped and parsed with the standard decoder.
+A task id or skill name is checked as a plain token before it names a file
+or appears in an argument. niwa's `detail` and all message text are rendered
+as text, never markup. A bad read yields Unknown or Plain only, never a
+guess. bunki downloads and runs nothing it fetched.
+
+**Data exposure.** Conversations and held messages are personal. The read
+API used to serve conversations to any local user who could reach the port;
+it now needs the credential, and held files are owner-only on disk. The
+fragment keeps the code out of servers, proxies and Referers. bunki logs no
+credential, code or message text, and never reads the harness's job state
+files, which carry a credential. The tool search path comes from the one seam
+and gives tasks the same trust a terminal-started dispatch already has; a
+writable directory early on that path is a risk the person's own terminal
+shares.
 
 ## Consequences
 
