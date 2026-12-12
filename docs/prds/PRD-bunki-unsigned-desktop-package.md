@@ -84,189 +84,284 @@ bunki feature reuses them instead of deciding them again.
 
 ## Requirements
 
+Terms used below. The **toolkit** is niwa, koto, shirabe and Claude Code. A
+**conversation item** is one row of the conversation list as bunki-core's
+conversation document defines it: a prompt, a line for a burst of tool calls, a
+closing message, or a "no closing message yet" line. A **bunki process** is the
+desktop app's own processes, bunki-core, and every process descended from
+either of them.
+
 ### Functional
 
 **R1. Packages per change.** The project's automated build produces, for every
 pull request and every push to the main branch, three installable files: a macOS
 disk image for Apple Silicon, a macOS disk image for Intel, and an Ubuntu 24.04
-package for amd64. Each is downloadable on its own from that build, its file name
-names its system, its architecture and the commit it was built from, and the
-build states how long it's kept. No versioned release is cut by this feature.
+deb package for amd64. Each is downloadable on its own from that build's page,
+not wrapped in a further archive. Its file name names its system, its
+architecture and the short commit hash it was built from. Each is kept for 14
+days, which the build page shows as its expiry. A build that fails to produce any
+of the three fails the pull request's checks. No versioned release is cut by this
+feature.
 
 **R2. What a package holds.** Each package holds the desktop app and a bunki-core
-built for the same system and architecture, with the page embedded, from the
-same commit. The installed app needs no network access to start and talks only to
-its own bunki-core on the loopback address.
+built from the same commit for the same system and architecture, with the page
+embedded. The installed app needs no network access to start and makes network
+connections only to its own bunki-core on 127.0.0.1.
 
 **R3. macOS install procedure.** The repository carries written install steps
-for macOS, linked from the README, that start from the download and end with
-bunki open from Launchpad. They name every prompt macOS shows an unsigned app on
-macOS 15 and later, including the "can't verify" dialog and the System Settings
-approval with the password it asks for, and give a fallback for when that approval
-isn't offered. They also say how to uninstall.
+for macOS, linked from the README. The steps start from the download and end
+with bunki open from Launchpad, and they list, in order, each prompt macOS 15
+and macOS 26 show for this ad-hoc signed app: the dialog saying Apple could not
+verify bunki, the "Open Anyway" button under System Settings > Privacy &
+Security, the password or Touch ID request it leads to, and the final "Open"
+confirmation. For a system that doesn't offer "Open Anyway", the steps give one
+terminal command that removes the download quarantine from the installed app.
+The steps end with how to uninstall: move bunki from Applications to the Trash
+and, to remove bunki's own files, delete the folders R16 names.
 
 **R4. Ubuntu install procedure.** The repository carries written install steps
 for Ubuntu 24.04, linked from the README, from the download to bunki open from
-the app grid. They name every prompt the install shows, including the password
-and confirmation. The installed app runs with its sandbox on under 24.04's
-default user-namespace restriction, with no step asking the person to change a
-system setting, pass a command-line flag or change file permissions. They also
-say how to uninstall.
+the app grid. They list each prompt a default 24.04 desktop install shows: the
+password for the package manager, its yes-or-no confirmation when it has to
+install other packages, and its notice that it downloads without its own sandbox,
+which they say is harmless for a local file. The installed app runs with the
+Chromium sandbox on under 24.04's default user-namespace restriction, with no
+step asking the person to change a system setting, pass a command-line flag or
+change file permissions. The steps end with how to uninstall with the package
+manager and, to remove bunki's own files, delete the folders R16 names.
 
-**R5. Download access stated.** Both procedures say up front that downloading a
-build needs a signed-in GitHub account with read access to the repository, and
-that builds expire after the stated retention.
+**R5. Download access stated.** Both procedures say, before the first step, that
+downloading a build needs a signed-in GitHub account with read access to the
+repository, and that each build's files are kept for 14 days.
 
 **R6. Launcher entry.** Once installed, bunki appears under the name "bunki" in
 the macOS Applications folder and Launchpad, and in the Ubuntu app grid, and opens
 from there without a terminal.
 
-**R7. Own window, same page.** bunki opens in a window of its own showing the
-page bunki-core serves (task list on the left, conversation in the middle),
-reading and showing exactly what it does in a browser. The window loads nothing
-but bunki-core's own address; a link to anywhere else is not opened inside it.
+**R7. Own window, same page.** bunki opens in a window of its own, with no
+browser address bar or tabs, showing the page bunki-core serves (task list on the
+left, conversation in the middle) with the same data bunki-core serves to a
+browser and no desktop-specific change to its content. The window only ever shows
+bunki-core's own address. A link to any other address opens in the person's
+default browser and the window stays where it was.
 
-**R8. Finding the toolkit from the launcher.** Opened from the launcher, bunki
-finds niwa, koto, shirabe and Claude Code where a login terminal of the same
-person would find them, including tool directories that are on the person's
-shell PATH but not on the launcher's (tsuku's tool directory, `~/.local/bin`, a
-Homebrew prefix). When the person's shell can't be read in time, bunki falls back
-to a fixed list of known install directories and says so in its tool check
-result.
+**R8. Finding the toolkit from the launcher.** On every start, bunki builds the
+PATH it searches in two parts, in this order:
 
-**R9. The person's environment for later tasks.** bunki keeps the environment the
-person's login shell sets up (including the SSH agent socket, HOME and the
-configuration git and GitHub's CLI read) available to the programs it runs, so a
-later feature that starts tasks can hand those tasks the person's git and GitHub
-credentials without a new mechanism. bunki-core's existing rule on what it passes
-to niwa when listing sessions doesn't widen in this feature.
+1. The PATH the person's login shell sets up, read by starting their login shell
+   (from the system's user record) as an interactive login shell with no
+   terminal and asking it for its environment. bash, zsh and sh are read this
+   way. A different login shell, a read that takes longer than 5 seconds, or a
+   read that fails gives no first part.
+2. A fixed list of known install directories, appended whether or not the first
+   part was read: on both systems `~/.tsuku/bin`, `~/.tsuku/tools/current`,
+   `~/.local/bin` and `~/.claude/local`; on macOS also `/opt/homebrew/bin` and
+   `/usr/local/bin`; on Ubuntu also `/usr/local/bin` and
+   `/home/linuxbrew/.linuxbrew/bin`; then the system's default PATH.
+
+Each tool is the first executable file of that name found on that PATH. When the
+first part couldn't be read, the tool check result says so and says why.
+
+**R9. The person's environment for later tasks.** bunki keeps the whole
+environment the person's login shell sets up, layered over the environment the
+launcher gave the app, and passes it to bunki-core, so a later feature that
+starts tasks can hand them the person's git and GitHub credentials without a new
+mechanism. That includes, when set, SSH_AUTH_SOCK, HOME, XDG_CONFIG_HOME,
+GH_CONFIG_DIR, GH_TOKEN and GITHUB_TOKEN, and the GIT_ variables. What bunki-core
+passes to niwa when listing sessions doesn't change in this feature: PATH, HOME,
+LANG, the LC_ variables and the three XDG directory variables, and nothing else.
 
 **R10. Minimum versions.** bunki states a minimum version for each tool: niwa
 0.49.0, koto 0.48.0, shirabe 0.66.0 and Claude Code 2.1.183. All four are released
-versions. The install procedures list them, and the app checks them on every
-start.
+versions. A tool passes when the version it reports is equal to or newer than its
+minimum. The install procedures list the four minimums, and the app checks them
+on every start.
 
-**R11. A failed tool check starts nothing.** When a tool is missing, older than
-its minimum, or reports a version bunki can't read, the window says so for each
-such tool: its name, the file bunki found (or that none was found), the version it
-reported, the version needed, and where that tool's install instructions are.
-bunki then starts no bunki-core and no other program, and stays on that message
-until the person closes it.
+**R11. A failed tool check starts nothing.** Each tool's version command gets 5
+seconds. A tool fails the check when no executable is found, when its version is
+older than the minimum, or when its version can't be read (the command fails,
+takes longer than 5 seconds, or prints no version bunki can parse). When any tool
+fails, the window lists every failing tool, each with its name, the file bunki
+found (or that none was found), the version it reported (or why none could be
+read), the version needed, and the web address of that tool's install
+instructions. When the first part of R8's PATH wasn't read, the list says so too.
+Beyond the shell read and the version commands, bunki then starts nothing: no
+bunki-core and no other program. It stays on that message until the person
+closes the window, which quits bunki.
 
-**R12. Closing quits.** Closing bunki's window, or quitting it from the menu or
-keyboard, quits bunki on both systems. Within five seconds no bunki process is
-left running: not the app, not bunki-core, and no program bunki-core started.
+**R12. Closing quits.** Closing bunki's window, choosing Quit from its menu, or
+pressing the system's quit shortcut quits bunki on both systems. Within five
+seconds no bunki process is left running.
 
-**R13. Nothing outlives a crash.** If the app process ends without a clean quit
-(killed or crashed), bunki-core and any program it started end within five
-seconds without anyone stopping them.
+**R13. Nothing outlives a crash.** If the app's main process ends without a
+clean quit (killed or crashed), bunki-core and every process it started end
+within five seconds without anyone stopping them.
 
-**R14. One copy at a time.** Opening bunki while it's already running brings the
-existing window forward and starts nothing new.
+**R14. One copy at a time.** Opening bunki while it's already running, whether it
+shows the task list or a tool-check message, brings the existing window forward
+and starts nothing new.
 
-**R15. A stable local address.** bunki-core listens on the same loopback address
-every time bunki starts, so a later feature can give a task an address that still
-reaches bunki after a restart. If that address is taken by another program,
-bunki says which port is busy and starts nothing else.
+**R15. A stable local address.** bunki-core listens on 127.0.0.1 port 7471 every
+time bunki starts, so a later feature can give a task an address that still
+reaches bunki after a restart. If that port is taken, bunki shows a message naming
+port 7471 as busy, starts nothing else, and quits when the window is closed.
 
 **R16. Where bunki keeps its files.** bunki keeps its own files (window and
-browser-engine state, logs) in the per-user location each system designates for
-applications, and nowhere else. It writes nothing in the toolkit's directories,
-in any workspace or repository, or in the harness's records. The location is
-documented for the person and for later bunki features.
+browser-engine state, logs) only in these per-user folders: on macOS
+`~/Library/Application Support/bunki` and `~/Library/Logs/bunki`; on Ubuntu
+`$XDG_CONFIG_HOME/bunki` (`~/.config/bunki` when the variable is unset). It
+writes nothing in the toolkit's directories, in any workspace or repository, or in
+the harness's records. Both install procedures name these folders.
 
-**R17. Long conversations.** A conversation of at least 500 items opens in the
-window, every item is drawn, and the person can scroll from the first item to the
-last.
+**R17. Long conversations.** A conversation of at least 500 conversation items
+opens in the window with all of its items in the page, and the person can scroll
+from the first item to the last.
 
 **R18. The core stays read-only.** bunki-core inside the package is the same
-read-only program: it writes no file and runs no program but niwa, and the checks
-that enforce that keep passing. Any change this feature makes to bunki-core (for
-example, ending when the app ends) stays inside those checks.
+read-only program: it writes no file and runs no program but niwa. Any change this
+feature makes to bunki-core (for example, ending when the app ends) stays within
+the repository's read-only checks.
+
+**R19. When the core fails.** If bunki-core can't start, doesn't print its
+address within 5 seconds, or exits while the window is open, the window replaces
+the page with a message saying bunki-core stopped, with its exit status and the
+last line it wrote to its error output, and bunki starts nothing else. Closing
+the window quits bunki. A healthy install with no tasks shows the page's own
+empty list, not this message.
 
 ### Non-functional
 
-**R19. Start time.** On a machine with the toolkit installed and a passing tool
-check, the window shows the task list within 10 seconds of opening bunki from the
-launcher, the shell read included. The shell read gives up after a bounded time
-and uses the fallback of R8.
+**R20. Start time.** On a machine with the toolkit installed and a passing tool
+check, the window shows the task list within 10 seconds of the person choosing
+bunki in the launcher, the shell read of R8 included.
 
-**R20. Reproducible, checked builds.** Packages build from committed lockfiles
-with pinned dependency versions and no install scripts run. The build checks each
-package before offering it: the macOS app carries a valid ad-hoc signature over
-the whole bundle, bunki-core included; the Ubuntu package carries the sandbox
-profile 24.04 needs; and each holds a bunki-core of the right architecture built
-with the page embedded.
+**R21. Reproducible, checked builds.** Packages build from committed lockfiles
+with exact dependency versions and no install scripts run. The build checks each
+package before offering it and fails when a check fails: the macOS app's ad-hoc
+signature verifies over the whole bundle, bunki-core included; the Ubuntu package
+carries an AppArmor profile for bunki; and each package's bunki-core is built for
+the package's architecture, with the page embedded, from the build's commit.
 
-**R21. Existing checks unchanged.** Every check the repository runs today on
-pull requests keeps running and passing; the desktop build adds checks and
-removes none.
+**R22. Existing checks unchanged.** Every check the repository runs on pull
+requests today keeps running and passing: the read-only lint bans, the
+dependency-graph check, the sentinel and their self-tests, and the unit,
+end-to-end and release-snapshot checks. The desktop build adds checks and removes
+none.
 
 ## Acceptance Criteria
 
-- [ ] A pull request's automated build offers three files to download, one
-      Apple Silicon macOS disk image, one Intel macOS disk image and one Ubuntu
-      amd64 package, each named with its system, architecture and commit, and the
-      build states their retention. (R1, R5)
-- [ ] On a Mac running macOS 15 or later that didn't build the package, a reviewer
-      with the four tools installed downloads the image for their Mac, follows the
-      macOS steps, and is asked for exactly what the steps say, no more and no
-      fewer prompts. (R3, R6)
-- [ ] On an Ubuntu 24.04 machine with default system settings that didn't build
-      the package, a reviewer with the four tools installed downloads the package,
-      follows the Ubuntu steps, and is asked for exactly what the steps say; no
-      step changes a system setting, passes a flag or changes permissions. (R4, R6)
-- [ ] On each system, the reviewer opens bunki from the launcher (Launchpad or the
-      app grid), not a terminal, and within 10 seconds sees their own tasks in a
-      bunki window that has no browser address bar. (R6, R7, R8, R19)
-- [ ] On each system, the reviewer opens a task whose conversation has at least
-      500 items, scrolls from the first item to the last, and every item is drawn.
-      An automated test also renders a 500-item conversation and finds all 500
-      items in the page. (R17)
-- [ ] On a machine where niwa is installed only in a directory the login shell
-      adds to PATH (not on the launcher's default PATH), bunki opened from the
-      launcher finds niwa and shows tasks. (R8)
-- [ ] With niwa removed from every directory bunki searches, opening bunki from
-      the launcher shows a message naming niwa, saying none was found, and naming
-      0.49.0 as needed; no bunki-core process is running while that message
-      shows. (R11)
-- [ ] With a niwa older than 0.49.0 first on the person's PATH, opening bunki
-      shows a message naming niwa, the file it found, the version it reported and
-      0.49.0 as needed; no bunki-core process is running while that message shows.
-      (R10, R11)
-- [ ] With a tool whose version output bunki can't parse, bunki names that tool
-      as unreadable and starts nothing. (R11)
-- [ ] The macOS and Ubuntu install steps list niwa 0.49.0, koto 0.48.0, shirabe
-      0.66.0 and Claude Code 2.1.183 as the minimums, and the app enforces the
-      same four values. (R10)
-- [ ] After the reviewer closes bunki's window on each system, no process whose
-      executable is bunki's app or bunki-core, and no niwa started by bunki-core,
-      is running five seconds later. (R12)
-- [ ] After the app process is killed with SIGKILL, bunki-core is gone within five
-      seconds. (R13)
-- [ ] Opening bunki from the launcher while it's already running brings the
-      existing window forward and the number of bunki-core processes stays at
-      one. (R14)
-- [ ] bunki-core listens on the same loopback address after bunki is quit and
-      opened again. With that port taken by another program, opening bunki shows
-      a message naming the port and no bunki-core is running. (R15)
-- [ ] After opening, using and closing bunki, the only files bunki created or
-      changed are under the documented per-user location; nothing changed under
-      the toolkit's directories, any workspace or the harness's record directory.
-      (R16)
-- [ ] The installed bunki window, pointed by a link in a conversation at an outside
-      address, doesn't load that address inside itself. (R7)
-- [ ] With the network disconnected, bunki opens and shows the task list. (R2)
-- [ ] The repository's existing read-only checks (lint bans, dependency-graph
-      check, sentinel) pass on the pull request that adds the desktop app, and
-      their self-tests still catch their planted violations. (R18, R21)
+Packages and builds:
+
+- [ ] A pull request's build page offers three separately downloadable files, an
+      Apple Silicon macOS disk image, an Intel macOS disk image and an Ubuntu
+      amd64 deb package, each named with its system, architecture and short
+      commit hash and each showing a 14-day expiry; a push to the main branch
+      produces the same three. (R1)
+- [ ] When one of the three package builds fails, the pull request's checks fail.
+      (R1)
 - [ ] The build fails when the macOS bundle's ad-hoc signature doesn't verify,
-      when the Ubuntu package lacks its sandbox profile, or when a package's
-      bunki-core is for the wrong architecture or lacks the embedded page. (R20)
-- [ ] The desktop app installs its dependencies from a committed lockfile with
-      install scripts disabled. (R20)
-- [ ] A program bunki starts can read SSH_AUTH_SOCK and HOME as the person's login
-      shell sets them, checked by a test of the environment bunki builds. (R9)
+      when the Ubuntu package has no AppArmor profile for bunki, or when a
+      package's bunki-core is for another architecture, lacks the embedded page, or
+      records a different commit than the build's. (R2, R21)
+- [ ] The desktop app's dependencies install from a committed lockfile with
+      install scripts disabled, and every dependency version in its package
+      manifest is exact. (R21)
+- [ ] On the pull request that adds the desktop app, the read-only lint bans,
+      the dependency-graph check, the sentinel, their self-tests, and the unit,
+      end-to-end and release-snapshot checks all run and pass. (R18, R22)
+
+Installing (each run on a machine that didn't build the package, with the
+toolkit installed):
+
+- [ ] On macOS 15 or later, a reviewer follows the macOS steps from the download,
+      and the prompts they meet are, in order, the ones the steps list; the steps
+      say before the first step that a signed-in GitHub account is needed and
+      that files expire after 14 days. (R3, R5)
+- [ ] On a Mac where "Open Anyway" isn't used, the reviewer runs the steps'
+      terminal command instead, and bunki then opens from Launchpad. (R3)
+- [ ] On a default Ubuntu 24.04 desktop install, a reviewer follows the Ubuntu
+      steps, and the prompts they meet are the ones the steps list; no step
+      changes a system setting, passes a flag or changes permissions; the steps
+      say the same about GitHub sign-in and expiry. (R4, R5)
+- [ ] On that Ubuntu machine, the running bunki's processes were started without
+      a flag that turns the sandbox off, and the system log shows no AppArmor
+      denial for bunki. (R4)
+- [ ] After install, "bunki" is listed in the macOS Applications folder and
+      Launchpad, and in the Ubuntu app grid. (R6)
+- [ ] Following each system's uninstall steps removes bunki from the launcher and
+      removes the folders R16 names. (R3, R4)
+- [ ] Both install procedures list niwa 0.49.0, koto 0.48.0, shirabe 0.66.0 and
+      Claude Code 2.1.183 as the minimums and name the folders R16 names. (R10,
+      R16)
+
+Opening and using:
+
+- [ ] On each system, the reviewer opens bunki from the launcher, and within 10
+      seconds of choosing it sees the first row of their task list in a bunki
+      window that has no address bar or tabs. (R6, R7, R20)
+- [ ] An automated test loads a 500-item conversation into the page and finds
+      all 500 items in the page, and after scrolling the conversation to its end
+      the 500th item is within the visible area. On each system the reviewer opens
+      a task of at least 500 items and scrolls from its first item to its last.
+      (R17)
+- [ ] Clicking a link to an outside address in bunki's window opens it in the
+      default browser, and bunki's window still shows its page. An automated test
+      checks the window refuses to navigate away from bunki-core's address. (R7)
+- [ ] With the network disconnected, bunki opens and shows the task list. (R2)
+- [ ] A healthy install whose niwa lists no sessions shows the page's empty task
+      list, not a failure message. (R19)
+
+Finding the toolkit:
+
+- [ ] On a machine where niwa is installed only in a directory the person's login
+      shell adds to PATH, and not in a directory of R8's fixed list, bunki opened
+      from the launcher finds niwa and shows tasks. (R8)
+- [ ] With a login shell whose startup takes longer than 5 seconds, bunki still
+      finds a niwa in `~/.tsuku/tools/current`, shows tasks, and its tool check
+      result says the shell couldn't be read in time. An automated test of the
+      PATH-building code covers the same case with a stand-in shell. (R8)
+- [ ] An automated test of the environment bunki builds shows SSH_AUTH_SOCK, HOME,
+      XDG_CONFIG_HOME, GH_CONFIG_DIR and a GIT_ variable set by a stand-in login
+      shell reaching bunki-core's environment, and bunki-core's existing test of
+      what it passes to niwa still passes unchanged. (R9)
+
+Failed tool checks (each opened from the launcher):
+
+- [ ] With niwa removed from every directory on R8's PATH, the window names niwa,
+      says none was found, names 0.49.0 as needed and gives niwa's install
+      address; no bunki-core process runs while it shows. (R11)
+- [ ] With a niwa reporting 0.48.0 first on the PATH, the window names niwa, the
+      file found, 0.48.0 and 0.49.0 as needed; no bunki-core runs. With a niwa
+      reporting exactly 0.49.0, the check passes. (R10, R11)
+- [ ] With koto, shirabe and Claude Code each in turn below its minimum, the window
+      names that tool, its file, its version and its minimum; no bunki-core runs.
+      (R10, R11)
+- [ ] With two tools failing at once, the window lists both. (R11)
+- [ ] With a stand-in tool whose version command never exits, and another that
+      prints no version, the window names each as unreadable after at most 5
+      seconds for each, and no bunki-core runs. (R11)
+- [ ] While a tool-check message shows, opening bunki again brings that window
+      forward; closing it quits bunki with no bunki process left. (R11, R14)
+
+Quitting and crashing:
+
+- [ ] On each system, after closing bunki's window, and separately after choosing
+      Quit from its menu and after pressing the quit shortcut, no bunki process is
+      running five seconds later. (R12)
+- [ ] On each system, after the app's main process is killed with SIGKILL while
+      bunki-core is running, bunki-core and every process it started are gone
+      within five seconds. (R13)
+- [ ] Opening bunki from the launcher while it's running brings the existing
+      window forward, and exactly one bunki-core process runs. (R14)
+- [ ] bunki-core listens on 127.0.0.1:7471 after bunki is quit and opened again.
+      With port 7471 taken by another program, opening bunki shows a message
+      naming port 7471 and no bunki-core runs. (R15)
+- [ ] When bunki-core is made to exit while the window is open, the window shows
+      the stopped-core message with its exit status and last error line; closing
+      it quits bunki with no bunki process left. (R19)
+- [ ] After opening, using and closing bunki, every file bunki created or changed
+      is under the folders R16 names; nothing changed under the toolkit's
+      directories, any workspace, or the harness's record directory. (R16)
 
 ## Out of Scope
 
@@ -274,8 +369,11 @@ removes none.
   updates.** They need certificates and release infrastructure this first package
   goes without; the ad-hoc signature on macOS is only what Apple Silicon needs to
   run the app at all.
-- **Ubuntu 22.04, other Linux distributions, Linux on arm64 and Windows.** One
-  version of each system proves the package; more come later.
+- **Ubuntu 22.04, other Linux distributions, Linux on arm64, macOS 14 and earlier,
+  and Windows.** One version of each system proves the package; more come later.
+  The macOS app declares macOS 15 as its minimum, so an older macOS refuses to
+  open it; the deb package makes no promise on any Ubuntu but 24.04.
+- **Crash reporting and usage telemetry.** The app sends nothing anywhere.
 - **An AppImage or other Ubuntu formats.** The deb package is the one format that
   keeps the sandbox on under 24.04's defaults and adds a launcher entry.
 - **Desktop notifications.** A later feature decides what deserves one.
