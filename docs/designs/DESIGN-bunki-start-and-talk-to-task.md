@@ -67,14 +67,14 @@ bunki holds the message, survives its own restart with it, retries no more
 than every 5 seconds and at least every 10 per task, treats `busy` as "not
 yet", and on any other refusal hands the text back to the person. This is
 the first time bunki writes files: the PRD requires one owner-only per-user
-directory (`~/Library/Application Support/bunki` on macOS,
-`$XDG_DATA_HOME/bunki` or `~/.local/share/bunki` on Linux) and nothing
-written anywhere else.
+directory and nothing written anywhere else. Where that directory sits is
+settled by the unsigned desktop package feature's design, not here.
 
 **Keeping "looking changes nothing".** Opening, reading and refreshing must
 still change nothing. bunki may run only `niwa sessions --json`, `niwa
 workspace list --json`, `niwa dispatch` and `niwa retask` (plus, once per
-start, whatever learns the login shell's search path), read only niwa's
+start, whatever the desktop package design names for finding tools), read
+only niwa's
 output, session records, the harness's state for the marks and the installed
 shirabe plugin's skill list, and write only its own directory. The build has
 to keep enforcing this, with each guard shown failing on purpose. And
@@ -83,11 +83,14 @@ credential bunki creates at start and gives only to the page it serves, so
 another web page or another local user can't act.
 
 **Starting from a launcher.** A packaged app is started by a desktop launcher
-with a minimal environment. bunki must still find niwa, and tasks it starts
-must get the search path the person's login shell sets up, so `claude`,
-`koto` and other tools resolve as they would from a terminal. bunki must
-also tell niwa older than v0.49.0 from a current one without parsing
-`niwa version`.
+with a minimal environment, and niwa, koto and shirabe live under
+`~/.tsuku/tools/current`, which isn't on that PATH. bunki must still find
+niwa, and tasks it starts must find `claude`, `koto` and the person's other
+tools as they would from a terminal. How bunki finds them is settled by the
+unsigned desktop package feature's design, being written alongside this
+one; this design only has to keep this feature's code behind one seam that can adopt
+that answer. Telling niwa older than v0.49.0 from a current one, without
+parsing `niwa version`, is this design's own question.
 
 The PRD also fixes requirements for two later features (making a workspace,
 the permission card); this design leaves room for them without building

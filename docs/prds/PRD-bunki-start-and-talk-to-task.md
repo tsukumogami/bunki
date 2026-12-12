@@ -52,7 +52,8 @@ something went wrong. Those are the first five User Stories. Its scope held
 starting through niwa as interactive sessions, live conversations, the
 waiting marks, replies and messages through niwa's follow-up, failure
 reporting, the requirements for making a workspace and for the permission
-card, and where the app keeps its files and finds the installed tools. It
+card, and the app's need for its own files and for finding the installed
+tools. It
 pushed out building those two later features, the workflow step, packaging,
 answering toolkit questions in the page, desktop notifications, mode
 buttons, starting a lead, allow always, the per-wait record, stopping and
@@ -82,9 +83,12 @@ niwa refuses a request, nothing tells the person, and nothing they typed is
 kept for them to try again.
 
 This is the first bunki feature that changes anything on the machine, so it
-also has to say where bunki keeps its own files, how it finds the installed
-tools when it's started from a desktop launcher rather than a terminal, and
-what the person can still count on now that bunki is no longer read-only.
+also needs a place for bunki's own files, needs to find the installed tools
+when it's started from a desktop launcher rather than a terminal, and has to
+say what the person can still count on now that bunki is no longer
+read-only. Where the files go and how the tools are found are settled by
+the unsigned desktop package feature's design, which is being written
+alongside this one; this feature states only what it needs from them.
 Two later features build on it, making a workspace from the page and
 answering a permission request in the page; their requirements are settled
 here so they need only a design.
@@ -320,15 +324,18 @@ throughout:
 **The app's files and the installed tools**
 
 - **R27.** bunki keeps the files it writes (such as held messages) in one
-  per-user directory, in the place the operating system sets aside for an
-  application's data: under `~/Library/Application Support/` on macOS and
-  under `$XDG_DATA_HOME` (default `~/.local/share/`) on Linux. The directory
-  and its files are readable and writable by their owner only.
+  per-user directory, and nowhere else. The directory and its files are
+  readable and writable by their owner only. Where that directory is
+  follows the unsigned desktop package feature's design; this feature reads
+  it from one place in bunki, so adopting that design's answer changes
+  nothing else. Tests can name the directory at start.
 - **R28.** When bunki itself was started from a desktop launcher with a
   minimal environment rather than from a terminal, it still finds niwa, and
-  the tasks it starts get the program search path the person's login shell
-  sets up, so they find `claude`, `koto` and any other tool on that path just
-  as a task started by `niwa dispatch` from the person's terminal would.
+  the tasks it starts find `claude`, `koto`, shirabe and the person's other
+  tools just as a task started by `niwa dispatch` from the person's terminal
+  would. How bunki finds them follows the unsigned desktop package feature's
+  design; this feature takes the resulting search path from one place in
+  bunki and passes it to the tasks it starts.
 
 ### Non-functional
 
@@ -338,8 +345,9 @@ throughout:
   withdraws or holds a message, or when it delivers a held message (R17).
   It runs `niwa` with only these commands: `sessions --json` (with or
   without a target), `workspace list --json`, `dispatch` and `retask`. The
-  only other program it may run is whatever the design names to learn the
-  login shell's search path for R28, at most once per bunki start. Besides
+  only other program it may run is whatever the desktop package feature's
+  design names for finding tools under R28, at most once per bunki start.
+  Besides
   niwa's output it reads only session records, the harness's state for the
   marks, and the installed shirabe plugin's skill list. The only files it
   writes are in its own directory (R27). It writes nothing under the
@@ -584,19 +592,21 @@ heron."), and the session's next closing message contains that word.
 
 **Files, tools, guarantees**
 
-- [ ] On Linux with `XDG_DATA_HOME` set, bunki's files are under
-      `$XDG_DATA_HOME/bunki`; unset, under `~/.local/share/bunki`; on macOS,
-      under `~/Library/Application Support/bunki`. The directory is mode
-      0700 and its files 0600. (R27)
-- [ ] With a fixture login shell whose startup file adds a directory holding
-      a stub `niwa`, `claude` and `koto`, bunki started with PATH set to the
-      system directories only finds that `niwa`, and the recorded dispatch
-      call's environment puts that directory on the task's search path.
-      (R28)
+- [ ] With bunki started on a named test directory, every file it writes
+      during a start, a send, a hold, a withdraw and a delivery is inside
+      that directory; the directory is mode 0700 and its files 0600. The
+      directory's default location is checked by the desktop package
+      feature's criteria. (R27)
+- [ ] With bunki's tool search path set (through its one lookup) to a
+      directory holding a stub `niwa`, `claude` and `koto`, and PATH set to
+      the system directories only, bunki runs that `niwa`, and the recorded
+      dispatch call puts that directory first on the task's search path.
+      How the path is found from a launcher is checked by the desktop
+      package feature's criteria. (R28)
 - [ ] With the sentinel's harness home and workspace fixtures, opening the
       page, selecting tasks and 10 refreshes change no file anywhere and run
       no program but `niwa sessions --json` and `niwa workspace list --json`
-      (and the R28 lookup once at start). Starting a task, sending, holding,
+      (and any R28 lookup once at start). Starting a task, sending, holding,
       withdrawing and delivering a held message change files only in
       bunki's directory and run only `niwa dispatch` and `niwa retask`. The
       guards fail on a planted write outside bunki's directory and on a
@@ -611,8 +621,7 @@ heron."), and the session's next closing message contains that word.
       measures each of R32's four intervals and each is within its bound.
       (R32)
 - [ ] CI runs every automated criterion above on a Linux runner and a macOS
-      runner, and they pass on both, including the R27 path check for each
-      platform. (R33)
+      runner, and they pass on both. (R33)
 
 **Later features**
 
@@ -624,8 +633,10 @@ this feature's acceptance doesn't include them.
 - **Building the workspace-making flow and the permission card.** Their
   requirements are R34 to R47; designs and code come later.
 - **Showing which workflow step a task is on.** A later feature.
-- **Packaging the app as an installable desktop program.** A later feature;
-  R27, R28 and R33 make sure this feature works when it's packaged.
+- **Packaging the app as an installable desktop program.** A later feature.
+  Its design also settles where bunki keeps its files and how it finds the
+  installed tools; R27 and R28 keep both behind one place in bunki so this
+  feature adopts that answer without other changes.
 - **Answering a toolkit question in the page.** A task waiting on one is
   handed off (R44).
 - **Desktop notifications.** A waiting task is marked in the list and
