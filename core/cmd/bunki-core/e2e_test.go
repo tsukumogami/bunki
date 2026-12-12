@@ -196,6 +196,20 @@ func TestEndToEnd(t *testing.T) {
 		}
 	})
 
+	// What the page offers before a start: niwa's workspaces and the ways
+	// to run a task.
+	t.Run("start choices", func(t *testing.T) {
+		auth := map[string]string{guard.CredentialHeader: cred}
+		status, body := do(t, "GET", base+"api/workspaces", "", auth)
+		if status != 200 || !strings.Contains(string(body), `"state":"ready"`) {
+			t.Fatalf("workspaces = %d %s", status, body)
+		}
+		status, body = do(t, "GET", base+"api/run-as", "", auth)
+		if status != 200 || !strings.Contains(string(body), `"`+fixture.ScriptRunAs+`"`) {
+			t.Fatalf("run-as = %d %s", status, body)
+		}
+	})
+
 	// The scripted session the sentinel runs: a start, a message sent now,
 	// one held and withdrawn, one held and delivered when the turn ends.
 	t.Run("script", func(t *testing.T) {
@@ -357,6 +371,10 @@ func TestEndToEnd(t *testing.T) {
 		problems, shapes := traceProblems(string(data), bin, niwa)
 		for _, p := range problems {
 			t.Error(p)
+		}
+		// The run exercises every shape, so each is seen under strace.
+		if len(shapes) != len(niwaShapes) {
+			t.Errorf("niwa ran shapes %q, want all %d", shapes, len(niwaShapes))
 		}
 		t.Logf("programs started: bunki-core and the fake niwa; niwa shapes run: %q", shapes)
 	})
