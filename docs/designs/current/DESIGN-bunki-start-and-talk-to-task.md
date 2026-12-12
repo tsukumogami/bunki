@@ -531,7 +531,8 @@ the desktop package design relies on. The per-start credential below is the
 secret that design says every state-changing route on that fixed port needs;
 it defines none of its own. Whatever its source, `Resolve` drops empty and relative
 entries from the search path, so nothing resolves against bunki's working
-directory. niwa is looked up on the search path, and dispatch passes
+directory, and entries that aren't directories when it runs (symlinks
+followed), since niwa refuses a search path holding any. niwa is looked up on the search path, and dispatch passes
 the path to the task through `--environment -` (`{"path": [...]}`), which
 niwa keeps first on the task's PATH across resume and retask.
 
@@ -913,7 +914,8 @@ accepts only lowercase plain names, and creates files 0600; an `flock` on
 `lock` stops a second core and dies with the process. niwa runs only through
 typed functions with fixed argument shapes and `--` before any free text,
 so prompt text can't become a flag. The search path drops empty and relative
-entries, so nothing resolves against bunki's working directory. The build
+entries, so nothing resolves against bunki's working directory, and entries
+that aren't existing directories, which niwa would refuse. The build
 keeps enforcing all of this (lint, the dependency-graph check, the sentinel,
 the strace test), each guard with a planted violation that must fail.
 
