@@ -373,6 +373,16 @@ cap, revoke-on-reuse or expiry, since each would let a local user who read
 the code lock the person out. The page keeps the credential in
 `localStorage`, which is scoped to `http://127.0.0.1:<port>` (so a sibling
 port can't read it) and lets reloads and new tabs work for the whole start.
+
+The port is fixed and the desktop app keeps its window's `localStorage`
+across launches, so a new start often finds a credential an earlier
+bunki-core start left behind while its address carries a fresh code. A code
+in the address always wins: the page exchanges it and replaces the stored
+credential, never trying the stale one first. When that exchange answers
+`link-used` (the same spent address loaded again) and the stored credential
+is accepted, the page uses it quietly; it shows `link-used` only when no
+stored credential works. The start code travels only in the printed
+address's fragment, and the desktop window loads exactly that address.
 It sends the credential as an `X-Bunki-Credential` header from the one fetch
 wrapper in `ui/src/api.ts`. The header isn't CORS-safelisted, so a
 cross-origin caller would need a preflight, which bunki never answers. The
@@ -492,15 +502,34 @@ Key assumptions:
 
 #### Chosen: one seam for both, and a contract probe for the version
 
-Both questions follow the desktop package design. This feature's code reads
-them through one seam: an `appenv` package whose single
-`Resolve(opts) (Env, error)` returns the data directory and the tool search
-path. It runs once at start, and its result is handed to everything that
-writes files or runs niwa; nothing else computes a path. Until the desktop
-package design lands, `Resolve` takes the directory from a required
-`--data-dir` flag and the search path from the inherited PATH, so bunki
-writes nowhere it wasn't told to. Adopting that design's answer changes only
-`Resolve`'s body. Whatever its source, `Resolve` drops empty and relative
+Both questions follow the desktop package design (tsukumogami/bunki#12, its
+section "Shared Decisions: App Files and Finding the Toolkit"). There, the
+desktop app fixes its name to `bunki`, keeps every file under its per-user
+app-data folder (`~/Library/Application Support/bunki` on macOS,
+`$XDG_CONFIG_HOME/bunki` or `~/.config/bunki` on Ubuntu), and finds the
+toolkit on every start: it reads the login shell's environment once, then
+puts `~/.tsuku/bin`, `~/.tsuku/tools/current`, `~/.local/bin`,
+`~/.claude/local`, the platform's Homebrew and `/usr/local/bin` directories
+and the system default PATH after the shell's PATH, and starts bunki-core
+with that environment. The minimum versions are the ones that design lists:
+niwa 0.49.0, koto 0.48.0, shirabe 0.66.0 and Claude Code 2.1.183.
+
+This feature's code reads both answers through one seam: an `appenv`
+package whose single `Resolve(opts) (Env, error)` returns the data directory
+and the tool search path. It runs once at start, and its result is handed to
+everything that writes files or runs niwa; nothing else computes a path.
+`Resolve` takes the directory from the required `--data-dir` flag, which the
+desktop app fills with a subfolder of its app-data folder, and the search
+path from the PATH bunki-core inherited, which the desktop app has already
+built. So bunki-core runs the same way from a terminal and from the app, and
+it writes nowhere it wasn't told to. The desktop app and bunki-core each
+decide nothing of this on their own: the app computes it in one place
+(`findToolkit()`), and the core reads it in one place (`Resolve`).
+
+bunki-core keeps listening on `127.0.0.1:7471` by default, the fixed port
+the desktop package design relies on. The per-start credential below is the
+secret that design says every state-changing route on that fixed port needs;
+it defines none of its own. Whatever its source, `Resolve` drops empty and relative
 entries from the search path, so nothing resolves against bunki's working
 directory. niwa is looked up on the search path, and dispatch passes
 the path to the task through `--environment -` (`{"path": [...]}`), which
