@@ -2,8 +2,13 @@
 // runs with --exit-with-stdin and a pipe on its standard input that the app
 // never writes to, so when the app quits, or is killed, the pipe closes and
 // bunki-core stops with whatever niwa run it had in flight.
+//
+// This module imports nothing from electron and uses only erasable
+// TypeScript syntax, so `npm test` runs it under plain Node against
+// stand-in bunki-core scripts.
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createInterface } from "node:readline";
+import type { CoreStopKind, CoreStoppedReport } from "../shared/corestopped.ts";
 
 /** The port bunki-core listens on in the app. */
 export const CORE_PORT = 7471;
@@ -14,22 +19,29 @@ export const START_TIMEOUT_MS = 5000;
 /** How long a stop waits for bunki-core to exit before killing it. */
 export const STOP_TIMEOUT_MS = 3000;
 
+/** How long to wait, once bunki-core has exited, for the rest of its error output. */
+const STDERR_DRAIN_MS = 500;
+
 export interface RunningCore {
   /** The address bunki-core printed, exactly as printed. */
   url: string;
   /** Closes bunki-core's standard input and waits for it to exit, killing it after STOP_TIMEOUT_MS. */
   stop(): Promise<void>;
+  /**
+   * Calls listener once if bunki-core exits without stop() having asked it
+   * to: it crashed, or something killed it. The report's kind is "exited".
+   */
+  onExit(listener: (report: CoreStoppedReport) => void): void;
 }
 
-/** Why bunki-core didn't start: its exit status when it exited, and the last line it wrote to its error output. */
+/** Why bunki-core didn't start. report is what the stopped-core page shows. */
 export class CoreStartError extends Error {
-  constructor(
-    message: string,
-    readonly exitCode: number | null,
-    readonly lastErrorLine: string,
-  ) {
+  readonly report: CoreStoppedReport;
+
+  constructor(message: string, report: CoreStoppedReport) {
     super(message);
     this.name = "CoreStartError";
+    this.report = report;
   }
 }
 
@@ -41,23 +53,43 @@ export interface StartOptions {
 }
 
 /**
+ * Whether bunki-core's exit means the port was taken: it exits with status 1
+ * after writing `bunki-core: can't listen on 127.0.0.1 port <port>: ...`
+ * naming an address already in use.
+ */
+export function isBusyPort(exitCode: number | null, lastErrorLine: string, port: number): boolean {
+  return (
+    exitCode === 1 &&
+    lastErrorLine.startsWith(`bunki-core: can't listen on 127.0.0.1 port ${port}: `) &&
+    /address already in use/i.test(lastErrorLine)
+  );
+}
+
+/**
  * Starts bunki-core and resolves once it has printed its address. It rejects
  * with a CoreStartError when bunki-core can't be started, exits first, or
  * prints nothing within the start limit (then it's killed).
  */
 export function startCore(opts: StartOptions): Promise<RunningCore> {
   const port = opts.port ?? CORE_PORT;
-  const child: ChildProcessWithoutNullStreams = spawn(
-    opts.binary,
-    ["--port", String(port), "--exit-with-stdin"],
-    { env: opts.env, stdio: ["pipe", "pipe", "pipe"] },
-  );
+  const startTimeoutMs = opts.startTimeoutMs ?? START_TIMEOUT_MS;
+  const child: ChildProcessWithoutNullStreams = spawn(opts.binary, ["--port", String(port), "--exit-with-stdin"], {
+    env: opts.env,
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+
   let lastErrorLine = "";
-  createInterface({ input: child.stderr }).on("line", (line) => {
+  const errLines = createInterface({ input: child.stderr });
+  errLines.on("line", (line) => {
     if (line.trim() !== "") {
       lastErrorLine = line;
     }
   });
+  const stderrClosed = new Promise<void>((resolve) => errLines.once("close", () => resolve()));
+  /** Resolves once the error output has ended, or after a short wait when something still holds it open. */
+  const drained = () =>
+    Promise.race([stderrClosed, new Promise<void>((resolve) => setTimeout(resolve, STDERR_DRAIN_MS))]);
+
   const exited = new Promise<void>((resolve) => {
     child.once("exit", () => resolve());
     child.once("error", () => resolve());
@@ -65,7 +97,11 @@ export function startCore(opts: StartOptions): Promise<RunningCore> {
   // A write never happens, but an EPIPE on the pipe must not crash the app.
   child.stdin.on("error", () => {});
 
+  let stopRequested = false;
+  const exitListeners: Array<(report: CoreStoppedReport) => void> = [];
+
   const stop = async (): Promise<void> => {
+    stopRequested = true;
     if (child.exitCode !== null || child.signalCode !== null) {
       return;
     }
@@ -77,39 +113,72 @@ export function startCore(opts: StartOptions): Promise<RunningCore> {
     }
   };
 
+  const report = (kind: CoreStopKind, exitCode: number | null, signal: string | null): CoreStoppedReport => ({
+    kind,
+    port,
+    exitCode,
+    signal,
+    lastErrorLine,
+  });
+
   return new Promise<RunningCore>((resolve, reject) => {
     let settled = false;
-    const fail = (message: string, code: number | null) => {
+    const fail = (message: string, kind: CoreStopKind, code: number | null, signal: string | null) => {
       if (settled) {
         return;
       }
       settled = true;
       clearTimeout(timer);
       // Let the error output's last line arrive before reporting it.
-      setImmediate(() => reject(new CoreStartError(message, code, lastErrorLine)));
+      void drained().then(() => {
+        const r = report(kind, code, signal);
+        if (kind === "start-failed" && isBusyPort(code, lastErrorLine, port)) {
+          r.kind = "busy-port";
+        }
+        reject(new CoreStartError(message, r));
+      });
     };
     const timer = setTimeout(() => {
-      fail(`bunki-core didn't print its address within ${opts.startTimeoutMs ?? START_TIMEOUT_MS} ms`, null);
+      fail(`bunki-core didn't print its address within ${startTimeoutMs} ms`, "start-timeout", null, "SIGKILL");
       child.kill("SIGKILL");
-    }, opts.startTimeoutMs ?? START_TIMEOUT_MS);
+    }, startTimeoutMs);
 
-    child.once("error", (err) => fail(`bunki-core couldn't be started: ${err.message}`, null));
-    child.once("exit", (code, signal) =>
-      fail(`bunki-core exited before printing its address (${signal ?? `status ${code}`})`, code),
-    );
+    child.once("error", (err) => fail(`bunki-core couldn't be started: ${err.message}`, "start-failed", null, null));
+    child.once("exit", (code, signal) => {
+      if (!settled) {
+        fail(`bunki-core exited before printing its address (${signal ?? `status ${code}`})`, "start-failed", code, signal);
+        return;
+      }
+      if (stopRequested) {
+        return;
+      }
+      void drained().then(() => {
+        const r = report("exited", code, signal);
+        for (const listener of exitListeners) {
+          listener(r);
+        }
+      });
+    });
+
     const lines = createInterface({ input: child.stdout });
     lines.once("line", (line) => {
       if (settled) {
         return;
       }
       if (!/^http:\/\/127\.0\.0\.1:\d+\/\S*$/.test(line)) {
-        fail(`bunki-core printed ${JSON.stringify(line)} instead of its address`, null);
+        fail(`bunki-core printed ${JSON.stringify(line)} instead of its address`, "start-failed", null, null);
         child.kill("SIGKILL");
         return;
       }
       settled = true;
       clearTimeout(timer);
-      resolve({ url: line, stop });
+      resolve({
+        url: line,
+        stop,
+        onExit: (listener) => {
+          exitListeners.push(listener);
+        },
+      });
     });
   });
 }

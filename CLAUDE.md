@@ -32,8 +32,16 @@ That module doesn't import `electron`, so its tests run under plain Node. With
 every tool in order the app starts bunki-core from its resources with that
 environment and `--exit-with-stdin`, holding the other end of that pipe so
 bunki-core never outlives the app, and shows the page in a sandboxed window of
-its own. Otherwise it shows its one bundled page, `desktop/src/pages/tool-check`,
-naming the failing tools, and starts nothing.
+its own. Otherwise it shows its bundled tool-check page,
+`desktop/src/pages/tool-check`, naming the failing tools, and starts nothing.
+`desktop/src/main/core.ts` watches bunki-core: when it can't start, prints
+nothing within 5 seconds, finds port 7471 taken, or exits while its page
+shows, the window shows the other bundled page, `desktop/src/pages/core-stopped`,
+with its exit status and last error line, and nothing else starts. Only one
+copy of the app runs: the single-instance lock is taken before the toolkit
+check, and a second launch brings the first window forward and exits. Each
+page's words come from a pure function in `desktop/src/shared/` that `npm test`
+covers.
 
 bunki-core is read-only: it writes no file and runs no program but niwa. That's
 enforced, not just stated. `.golangci.yml` bans write calls, network clients and
@@ -92,10 +100,14 @@ build). `npm ci --ignore-scripts` leaves out the Electron runtime, so the next
 line fetches it; it checks the download against the SHA-256 list the electron
 package ships. The installed-app test then runs `/opt/bunki/bunki` (or the app
 `BUNKI_APP` names) as a launcher would, with `PATH=/usr/bin:/bin` and the
-tools in `~/.tsuku/tools/current`, twice: with a fake niwa, where the window
-shows the task list, and with niwa missing and koto too old, where it shows the
-tool-check page and no bunki-core runs. It needs a display, `xvfb-run` in CI,
-and port 7471 free:
+tools in `~/.tsuku/tools/current`: with a fake niwa, where the window shows
+the task list; with niwa missing and koto too old, where it shows the
+tool-check page and no bunki-core runs; and through the failure cases (the
+main process killed, a second launch, port 7471 taken, bunki-core exiting,
+silent or killed, and an empty task list). The cases that need a failing
+bunki-core swap a stand-in into the app's resources and put the real one back,
+using `sudo -n` when the file isn't writable, as under `/opt/bunki`. It needs a
+display, `xvfb-run` in CI, and port 7471 free:
 
 ```bash
 npm run check-versions

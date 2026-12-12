@@ -15,7 +15,7 @@ directories:
   buildResources: build
 files:
   - dist/main.js
-  # The tool-check page: its HTML, style and bundled script.
+  # The tool-check and stopped-core pages: their HTML, style and bundled scripts.
   - dist/pages/**
   - package.json
 asar: true

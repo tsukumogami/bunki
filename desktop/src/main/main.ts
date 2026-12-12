@@ -2,17 +2,21 @@
 // Code), starts bunki-core with the environment the finder built, shows its
 // page in a window of its own, and quits, taking bunki-core with it, when
 // that window closes. When a tool is missing or too old it shows the
-// tool-check page instead and starts nothing.
+// tool-check page instead and starts nothing. When bunki-core can't start,
+// or stops while its page shows, the window shows the stopped-core page and
+// nothing else starts. Only one copy runs: a second launch brings the first
+// one's window forward and exits.
 import { join } from "node:path";
-import { app, dialog } from "electron";
+import { app, BrowserWindow, dialog } from "electron";
 import { startCore, CoreStartError, type RunningCore } from "./core.ts";
 import { findToolkit, type Toolkit } from "./toolkit.ts";
-import { openToolCheckWindow, openWindow } from "./window.ts";
+import { bringForward, openCoreStoppedWindow, openToolCheckWindow, openWindow, showCoreStopped } from "./window.ts";
 import type { ToolCheckReport } from "../shared/toolcheck.ts";
 
 // The name decides where Electron keeps its files: ~/.config/bunki (or
 // $XDG_CONFIG_HOME/bunki) on Linux, ~/Library/Application Support/bunki on
-// macOS. It has to be set before the app is ready.
+// macOS. It has to be set before the app is ready, and before the
+// single-instance lock, which lives in that folder.
 app.setName("bunki");
 app.setAppLogsPath();
 
@@ -20,18 +24,24 @@ app.setAppLogsPath();
 // its own. The toolkit finder builds bunki-core's environment from it.
 const launchEnv: NodeJS.ProcessEnv = { ...process.env };
 
-// Started now, so reading the login shell overlaps Electron's start-up.
-const toolkitPromise: Promise<Toolkit> = findToolkit(launchEnv);
-// start() handles a failure once the app is ready; this keeps a failure
-// before then from counting as an unhandled rejection.
-toolkitPromise.catch(() => {});
+function main(): void {
+  // Started now, so reading the login shell overlaps Electron's start-up.
+  const toolkitPromise: Promise<Toolkit> = findToolkit(launchEnv);
+  // start() handles a failure once the app is ready; this keeps a failure
+  // before then from counting as an unhandled rejection.
+  toolkitPromise.catch(() => {});
 
-// On Linux, Chromium's network process creates an NSS certificate store in
-// $XDG_DATA_HOME/pki. Point the app's own XDG data folder inside its app
-// folder so that store lands there; bunki-core and anything it starts keep
-// the one the toolkit finder built from launchEnv.
-if (process.platform === "linux") {
-  process.env.XDG_DATA_HOME = join(app.getPath("userData"), "data");
+  // On Linux, Chromium's network process creates an NSS certificate store in
+  // $XDG_DATA_HOME/pki. Point the app's own XDG data folder inside its app
+  // folder so that store lands there; bunki-core and anything it starts keep
+  // the one the toolkit finder built from launchEnv.
+  if (process.platform === "linux") {
+    process.env.XDG_DATA_HOME = join(app.getPath("userData"), "data");
+  }
+
+  app.on("window-all-closed", () => app.quit());
+  app.on("will-quit", onWillQuit);
+  void start(toolkitPromise);
 }
 
 let core: RunningCore | null = null;
@@ -45,9 +55,7 @@ function coreBinary(): string {
   return join(process.resourcesPath, "bunki-core");
 }
 
-app.on("window-all-closed", () => app.quit());
-
-app.on("will-quit", (event) => {
+function onWillQuit(event: Electron.Event): void {
   if (core === null || coreStopped) {
     return;
   }
@@ -58,14 +66,14 @@ app.on("will-quit", (event) => {
     coreStopped = true;
     app.quit();
   });
-});
+}
 
 /** What the tool-check page gets: the results without the environment, which can hold tokens. */
 function toReport(toolkit: Toolkit): ToolCheckReport {
   return { shellRead: toolkit.shellRead, shell: toolkit.shell, tools: toolkit.tools };
 }
 
-async function start(): Promise<void> {
+async function start(toolkitPromise: Promise<Toolkit>): Promise<void> {
   await app.whenReady();
   let toolkit: Toolkit;
   try {
@@ -81,16 +89,44 @@ async function start(): Promise<void> {
     openToolCheckWindow(toReport(toolkit));
     return;
   }
+  let running: RunningCore;
   try {
-    core = await startCore({ binary: coreBinary(), env: toolkit.env });
+    running = await startCore({ binary: coreBinary(), env: toolkit.env });
   } catch (err) {
-    const detail =
-      err instanceof CoreStartError && err.lastErrorLine !== "" ? `${err.message}\n\n${err.lastErrorLine}` : String(err);
-    dialog.showErrorBox("bunki couldn't start bunki-core", detail);
-    app.quit();
+    if (err instanceof CoreStartError) {
+      // Nothing is running and nothing else starts; closing this window
+      // quits the app.
+      openCoreStoppedWindow(err.report);
+    } else {
+      dialog.showErrorBox("bunki couldn't start bunki-core", String(err));
+      app.quit();
+    }
     return;
   }
-  openWindow(core.url);
+  core = running;
+  const win = openWindow(running.url);
+  running.onExit((report) => {
+    // bunki-core is gone, so there's nothing for will-quit to stop. The
+    // window stays, now saying why, and closing it quits the app.
+    core = null;
+    if (!win.isDestroyed()) {
+      showCoreStopped(win, report);
+    }
+  });
 }
 
-void start();
+// The single-instance lock is taken before the toolkit check starts, so a
+// second launch never reads the login shell or starts a bunki-core. It
+// brings the first copy's window forward, whichever page that window shows,
+// and quits.
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    const win = BrowserWindow.getAllWindows()[0];
+    if (win !== undefined) {
+      bringForward(win);
+    }
+  });
+  main();
+}

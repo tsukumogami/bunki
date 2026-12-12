@@ -238,8 +238,9 @@ jobs:
       - name: Type check
         run: npm run typecheck
 
-      # The toolkit finder's tests, under plain Node: stand-in login shells
-      # and stand-in tools in temporary home directories.
+      # The toolkit finder's and bunki-core starter's tests, under plain
+      # Node: stand-in login shells, tools and bunki-cores in temporary
+      # directories, and the tool-check and stopped-core pages' words.
       - name: Unit tests
         run: npm test
 
@@ -271,7 +272,7 @@ jobs:
           sudo apt-get install -y xvfb
           sudo apt install -y "./${{ steps.build.outputs.deb }}"
 
-      - name: The installed app shows the task list or the tool check and leaves nothing running
+      - name: The installed app shows the task list, the tool check or the stopped-core page and leaves nothing running
         run: xvfb-run -a npm run test:installed
 
       - name: Publish the deb's SHA-256

@@ -17,7 +17,7 @@
     "build": "node scripts/build.mjs",
     "check-versions": "node scripts/check-versions.mjs",
     "package:linux": "electron-builder --linux deb --x64 --publish never",
-    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test test/toolkit.test.mjs test/toolcheck.test.mjs",
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test test/toolkit.test.mjs test/toolcheck.test.mjs test/core.test.mjs test/corestopped.test.mjs",
     "test:installed": "node --test test/installed.test.mjs"
   },
   "devDependencies": {
