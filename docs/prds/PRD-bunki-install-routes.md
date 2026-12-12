@@ -1,6 +1,6 @@
 ---
 schema: prd/v1
-status: Draft
+status: Accepted
 problem: |
   People on Ubuntu 24.04 and macOS who already use niwa, koto, shirabe and Claude
   Code can't install bunki Desktop from a release. No version has been tagged, the
@@ -22,7 +22,7 @@ upstream: docs/briefs/BRIEF-bunki-install-routes.md
 
 ## Status
 
-Draft
+Accepted
 
 ## Problem Statement
 
