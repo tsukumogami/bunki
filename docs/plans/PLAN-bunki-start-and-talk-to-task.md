@@ -145,7 +145,21 @@ Walking skeleton. Step 1 sends one message from the page to a task listed by a f
 
 ### Step 6: Looking still changes nothing, promptly, on Linux and macOS
 
-Sentinel and strace over a scripted session, the promptness test with 20 tasks, and CI on both platforms.
+**Goal**: Close the feature with the end-to-end guards over everything steps 1-5 added. After step 5 the sentinel (`core/tools/sentinel`) already sends one "now" message and one held message and clears it, and the strace end-to-end test accepts the niwa command shapes in use; neither starts a task, withdraws a held message before delivery, or watches a delivery land. This step turns the sentinel into one scripted session (start, send, hold, withdraw, hold again and let it deliver), runs the strace test over that same script, adds the timed promptness test with 20 listed tasks, and makes the core job's checks run on both Ubuntu and macOS.
+
+**Acceptance Criteria**:
+
+- [ ] The sentinel runs a scripted session against a built bunki-core and the fake niwa: a start (`POST /api/tasks`) that the fake niwa answers as started, a "now" send answered delivered, a held message withdrawn before delivery (the DELETE returns its text), and a second held message delivered once the fixture's turn ends. It fails if any file under the fixture home, harness home or workspace changed, and the data directory holds only `lock` and `held/` afterwards. Its `-expect-change` run still catches a build that writes.
+- [ ] The strace end-to-end test (`BUNKI_E2E_STRACE=1`) runs the same script and accepts exactly the four niwa command shapes from the design (`sessions --json [target]`, `workspace list --json`, the fixed `dispatch` shape, `retask --json [--interrupt] -- <target> <prompt>`); a planted extra argument or another program fails it, shown by a self-test.
+- [ ] A promptness test with 20 listed tasks checks the four limits: a started task appears in `GET /api/tasks` within 5 seconds of the fake niwa reporting it; a new conversation item within 10 seconds of the transcript recording it; a mark change within 10 seconds of the session's state changing; a held message delivered within 15 seconds of the first moment the fake niwa accepts it. The test measures elapsed time against these limits; it does not shorten the core's intervals to pass.
+- [ ] CI's core job runs the unit tests, the sentinel and the promptness test on both `ubuntu-latest` and `macos-latest`; strace stays Linux-only. Any check that skips on macOS says why in the workflow, and the commands CLAUDE.md lists are changed with it.
+- [ ] The guards stay green: readonlycheck with both self-tests, golangci with the planted-violation fixture, schemagen -check, `go test -race ./...`, and the UI typecheck, lint, build and tests.
+
+**Check**: Run the sentinel over the scripted session and see it pass with no file changed outside the data directory, then run it with `-expect-change` against the writing build and see it fail as expected. Run the end-to-end test with `BUNKI_E2E_STRACE=1` over the same script and see only the four command shapes. Run the promptness test with 20 tasks and see each of the four timings inside its limit. The core job on both Linux and macOS is judged by the shared pull request's CI once the branch is pushed; the step itself pushes nothing.
+
+**Dependencies**: Step 5
+
+**Files**: `core/tools/sentinel`, `core/cmd/bunki-core/e2e_test.go`, `core/cmd/bunki-core` (promptness test), `core/tools/fakeniwa`, `core/tools/fixture`, `.github/workflows/ci.yml`, `CLAUDE.md`
 
 ## Implementation Sequence
 
