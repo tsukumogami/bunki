@@ -505,6 +505,26 @@ func TestEndToEndExitWithStdin(t *testing.T) {
 // killing it.
 const stopTimeout = 3500 * time.Millisecond
 
+// TestStopTimeoutMatchesDesktop keeps stopTimeout the same as the desktop
+// app's STOP_TIMEOUT_MS, which it copies.
+func TestStopTimeoutMatchesDesktop(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join("..", "..", "..", "desktop", "src", "main", "core.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`export const STOP_TIMEOUT_MS = (\d+);`).FindSubmatch(src)
+	if m == nil {
+		t.Fatal("no STOP_TIMEOUT_MS in desktop/src/main/core.ts")
+	}
+	ms, err := strconv.Atoi(string(m[1]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := time.Duration(ms) * time.Millisecond; got != stopTimeout {
+		t.Errorf("STOP_TIMEOUT_MS is %v, stopTimeout %v; change them together", got, stopTimeout)
+	}
+}
+
 // startCore starts bin on l with --exit-with-stdin in a process group of its
 // own, which the test's cleanup kills, and returns its stdin, a client
 // holding its credential, the command and its standard error.

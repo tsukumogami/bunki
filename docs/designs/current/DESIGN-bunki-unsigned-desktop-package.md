@@ -595,10 +595,10 @@ launch address carries.
 Add `--exit-with-stdin` to `core/cmd/bunki-core/main.go`: a goroutine reads
 `os.Stdin` to end of file and cancels the run context, and the server's
 `BaseContext` returns that context so in-flight niwa runs end with it. A
-dispatch or retask, which runs apart from its request, gets a 3-second grace
+dispatch or retask, which runs apart from its request, gets a 2-second grace
 and is then cancelled. Unit test with a pipe;
 end-to-end tests that closing stdin ends the process and a fake niwa it was
-running, and that a hanging dispatch and retask end within the app's 6-second
+running, and that a hanging dispatch and retask end within bunki-core's 3-second shutdown limit, under the app's 3.5-second
 wait with the retask's text kept as a returned held message. The read-only checks, their self-tests and the sentinel run
 unchanged. This goes first because the app depends on it and it's the only
 change inside the guarded module.

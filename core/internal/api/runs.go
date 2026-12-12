@@ -13,7 +13,10 @@ import (
 // STOP_TIMEOUT_MS in desktop/src/main/core.ts longer again, each counting on
 // niwarun.KillWait for the kill; change them together, with stopTimeout in
 // core/cmd/bunki-core/e2e_test.go. All of them together fit inside the 5
-// seconds a quit has to end every bunki process.
+// seconds a quit has to end every bunki process, which is what sets this
+// one: a dispatch with --detach or a retask normally answers well inside
+// it, and nothing is lost to a run it cuts off, since a send cut off is
+// kept as a returned held message and a start answers unreadable.
 const RunGrace = 2 * time.Second
 
 // runs tracks the niwa runs that start a task or send a message. They run
@@ -73,8 +76,8 @@ func (r *runs) end() {
 
 // stop refuses new runs, waits up to grace for the runs in flight to end,
 // then cancels those left and waits for them to end. A cancelled run ends
-// within niwarun's wait after the kill, so stop returns at most about a
-// second after grace.
+// within niwarun.KillWait after the kill, so stop returns at most about
+// KillWait after grace.
 func (r *runs) stop(grace time.Duration) {
 	r.mu.Lock()
 	r.init()
