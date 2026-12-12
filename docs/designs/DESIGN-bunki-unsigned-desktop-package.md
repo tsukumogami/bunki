@@ -524,11 +524,16 @@ start, and with `--exit-with-stdin` it never outlives the app, so the port is
 free again by the next start. A later feature can hand a task
 `http://127.0.0.1:7471/` and expect it to reach bunki after a restart. The
 port is predictable, which is safe only while bunki-core serves nothing that
-changes state. Any endpoint a later feature adds that starts a task, answers a
-permission card or changes anything else must require a secret a local process
-can't guess, for example one the app generates once and keeps in app data
-readable only by the person, so the address stays stable across restarts
-while the secret guards it.
+changes state. Guarding the routes that do is not this design's to define:
+the task-starting feature's design
+(`docs/designs/DESIGN-bunki-start-and-talk-to-task.md`) owns that credential,
+how it is made, where it lives and how the page gets it, and this design
+adds no second mechanism. The packaged app asks only two things of it. The
+window loads the exact address bunki-core prints, fragment included, so a
+credential handed over in that address reaches the page. And because
+bunki-core starts fresh with every launch on the same port, a page that finds
+a credential left from an earlier start must still accept the new one its
+launch address carries.
 
 ## Implementation Approach
 
@@ -719,10 +724,11 @@ decisions section, with the person's own permissions.
 
 **Escalated to later features.**
 
-- A fixed, predictable port is safe only while bunki-core is read-only. Before
-  any endpoint that starts a task, answers a permission card or otherwise
-  changes state exists, it must require a secret that a local process can't
-  guess. The shared decisions section records this as a condition on the port.
+- A fixed, predictable port is safe only while bunki-core is read-only. The
+  credential that guards state-changing routes belongs to the task-starting
+  feature's design (`docs/designs/DESIGN-bunki-start-and-talk-to-task.md`);
+  the shared decisions section names the two things the packaged app needs
+  from it.
 - Build provenance attestations, alongside signing, are the next step for
   package trust. Until then the same-repository rule and the published
   checksums are the control.
