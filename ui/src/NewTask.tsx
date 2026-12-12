@@ -10,7 +10,7 @@ import {
   type Fetch,
   type StartTaskResult,
 } from "./api";
-import { EMPTY_FIELDS, MakeForm, MakeNoticeView, type MakeFields, type MakeNotice } from "./MakeForm";
+import { EMPTY_FIELDS, MakeForm, MakeNoticeView, withParent, type MakeFields, type MakeNotice } from "./MakeForm";
 import { MakeView, RecordView, RETRY, UNREADABLE_RECORD, type RecordNotice } from "./MakeView";
 import type { MakeLast, MakeRecord, MakeRun, Makes, RunAs, Workspace, Workspaces } from "./types";
 
@@ -199,6 +199,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false }: Props) 
   const [asking, setAsking] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [unread, setUnread] = useState<MakeRecord[]>([]);
+  const [defaultParent, setDefaultParent] = useState("");
   const live = useRef(true);
 
   useEffect(() => {
@@ -315,6 +316,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false }: Props) 
         return;
       }
       setUnread(unreadableRecords(r.value));
+      setDefaultParent(r.value.default_parent ?? "");
       if (r.value.current !== null) {
         setRun(r.value.current);
         setMode("making");
@@ -361,11 +363,21 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false }: Props) 
     };
   }, [mode, fetchFn, ended, onRefused]);
 
+  // openMake shows the make form and asks the core afresh for the default
+  // folder, which an untouched folder takes.
   const openMake = useCallback(() => {
     setNotice(null);
     setMakeNotice(null);
     setMode("make-form");
-  }, []);
+    void getMakes(fetchFn).then((r) => {
+      if (!live.current || !r.ok) {
+        return;
+      }
+      const parent = r.value.default_parent ?? "";
+      setDefaultParent(parent);
+      setFields((f) => withParent(f, parent));
+    });
+  }, [fetchFn]);
 
   const backToTask = useCallback(() => {
     setMakeNotice(null);
@@ -518,6 +530,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false }: Props) 
         <MakeForm
           fetchFn={fetchFn}
           fields={fields}
+          defaultParent={defaultParent}
           notice={makeNotice}
           lost={lost}
           onChange={setFields}

@@ -197,6 +197,10 @@ export interface MakeRecord {
 
 export interface Makes {
   schema: "bunki.makes/v1";
+  // default_parent is the folder a new workspace's folder goes in by
+  // default: the parent most of niwa's workspaces share, else the home
+  // directory.
+  default_parent?: string;
   current: MakeRun | null;
   last: MakeLast | null;
   records?: MakeRecord[];

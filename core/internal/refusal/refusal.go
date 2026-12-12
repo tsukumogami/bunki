@@ -1,7 +1,8 @@
 // Package refusal holds the sentence bunki shows for each reason word niwa
-// v0.49.0 documents for `niwa dispatch`, `niwa retask` and
-// `niwa workspace retry` refusals, and for each clone reason niwa gives a
-// repository that didn't clone. A sentence
+// v0.49.0 documents for `niwa dispatch`, `niwa retask`, `niwa workspace make`
+// and `niwa workspace retry` refusals, for each clone reason niwa gives a
+// repository that didn't clone, and for each make form field bunki refuses
+// before niwa runs. A sentence
 // is chosen by the reason word alone, never by niwa's wording; niwa's detail
 // is shown beneath it as plain text.
 package refusal
@@ -55,6 +56,48 @@ func Sentence(reason string) string {
 	}
 	return "niwa refused this request (reason: `" + reason + "`)."
 }
+
+// makeSentences maps each reason word niwa v0.49.0 documents for a
+// `niwa workspace make` refusal to its sentence.
+var makeSentences = map[string]string{
+	"repos-empty":            "List at least one repository.",
+	"name-invalid":           "niwa can't use this workspace name.",
+	"repo-name-invalid":      "niwa can't use a repository name you gave.",
+	"derived-name-invalid":   "niwa can't make a name from one of these addresses. Give it one with `name=`.",
+	"group-name-invalid":     "niwa can't use a group name you gave.",
+	"repo-name-duplicate":    "Two repositories have the same name.",
+	"derived-name-duplicate": "Two repositories end up with the same name. Give one a name with `name=`.",
+	"url-empty":              "A repository line has no address.",
+	"url-credentials":        "A repository address carries a password or token. Remove it and sign in to the host instead.",
+	"url-invalid":            "niwa won't use one of these addresses.",
+	"folder-invalid":         "niwa can't use this folder.",
+	"folder-not-empty":       "This folder isn't empty. Choose an empty or new folder.",
+	"folder-in-workspace":    "This folder is inside another workspace.",
+	"folder-in-instance":     "This folder is inside a workspace's instance.",
+	"name-registered":        "A workspace with this name already exists elsewhere. Choose another name.",
+	"usage":                  "niwa didn't accept the make command bunki sent. This is a bug in bunki.",
+	"failed":                 "niwa stopped partway and took back what it had made.",
+}
+
+// MakeSentence returns the sentence for a make refusal's reason, or the
+// fallback naming the word when the table has none.
+func MakeSentence(reason string) string {
+	if s, ok := makeSentences[reason]; ok {
+		return s
+	}
+	return "niwa refused this request (reason: `" + reason + "`)."
+}
+
+// The sentences for a make form field bunki refuses before niwa runs, shown
+// next to the field at fault. The page holds the same text.
+const (
+	FieldNameEmpty      = "Give the workspace a name."
+	FieldNameRule       = "Use letters, digits, '.', '_' and '-', starting with a letter or digit."
+	FieldRepoCount      = "List between 1 and 20 repositories."
+	FieldRepoLine       = "This repository line can't be used."
+	FieldFolderAbs      = "Give the full path of the folder."
+	FieldFolderNoParent = "This folder's parent doesn't exist. Create it first or choose another folder."
+)
 
 // retrySentences maps each reason word niwa v0.49.0 documents for a
 // `niwa workspace retry` refusal to its sentence.

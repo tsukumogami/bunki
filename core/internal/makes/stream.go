@@ -249,7 +249,7 @@ func (r *run) decide(a *answer, bad bool, res niwarun.StreamResult) Last {
 	switch a.schema {
 	case refusalSchema:
 		if r.Kind != KindRetry {
-			last.Result, last.Reason, last.Sentence, last.Detail = Refused, a.reason, refusal.Sentence(a.reason), a.detail
+			last.Result, last.Reason, last.Sentence, last.Detail = Refused, a.reason, refusal.MakeSentence(a.reason), a.detail
 			return last
 		}
 		last.Result, last.Reason, last.Sentence, last.Detail = Refused, a.reason, refusal.RetrySentence(a.reason), a.detail

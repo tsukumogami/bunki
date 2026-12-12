@@ -3,8 +3,13 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
+	"path/filepath"
 	"regexp"
+	"slices"
+
+	"github.com/tsukumogami/bunki/core/internal/fsread"
 
 	"github.com/tsukumogami/bunki/core/internal/makes"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
@@ -45,15 +50,34 @@ func (s *Server) SetMakes(m Maker) {
 	s.makes = m
 }
 
-// Makes is the document behind the make view: the make or retry in
-// progress and the last ended run, either null, and every kept record of a
-// make that didn't finish, never null.
+// Makes is the document behind the make view: the folder a new workspace's
+// folder goes in by default, the make or retry in progress and the last
+// ended run, either null, and every kept record of a make that didn't
+// finish, never null.
 type Makes struct {
-	Schema  string       `json:"schema"`
-	Current *makes.Run   `json:"current"`
-	Last    *makes.Last  `json:"last"`
-	Records []makes.Kept `json:"records"`
+	Schema        string       `json:"schema"`
+	DefaultParent string       `json:"default_parent"`
+	Current       *makes.Run   `json:"current"`
+	Last          *makes.Last  `json:"last"`
+	Records       []makes.Kept `json:"records"`
 }
+
+// FieldRefusal is the answer to a make request with a field at fault: the
+// field, the line for a repository line, and the sentence shown next to it.
+// niwa isn't run.
+type FieldRefusal struct {
+	Reason   string `json:"reason"`
+	Field    string `json:"field"`
+	Line     *int   `json:"line,omitempty"`
+	Sentence string `json:"sentence"`
+}
+
+// The make form's fields, as a FieldRefusal names them.
+const (
+	FieldName   = "name"
+	FieldRepos  = "repos"
+	FieldFolder = "folder"
+)
 
 // MakeResult is the answer to a make request.
 type MakeResult struct {
@@ -72,11 +96,95 @@ func (s *Server) makesState(w http.ResponseWriter, r *http.Request) {
 			doc.Records = st.Records
 		}
 	}
+	doc.DefaultParent = s.defaultParent(r, doc.Current != nil)
 	writeJSON(w, doc)
 }
 
+// defaultParent is the folder a new workspace's folder goes in by default:
+// the parent shared by the most workspaces niwa lists as ok, ties broken by
+// byte order, else the home directory. While a run is live the page polls
+// every second, so the last answer is given again rather than run niwa.
+func (s *Server) defaultParent(r *http.Request, live bool) string {
+	s.parentMu.Lock()
+	defer s.parentMu.Unlock()
+	if live && s.parent != "" {
+		return s.parent
+	}
+	var found []niwarun.Workspace
+	if state, _ := s.notReady(); state == "" {
+		if ws, err := s.starting.Niwa.Workspaces(r.Context()); err == nil {
+			found = ws
+		}
+	}
+	s.parent = DefaultParent(found, s.starting.Home)
+	return s.parent
+}
+
+// DefaultParent is the parent shared by the most of found's roots, the
+// first in byte order on a tie, or home when found is empty. found holds
+// only ok workspaces: niwarun.Workspaces leaves the others out.
+func DefaultParent(found []niwarun.Workspace, home string) string {
+	counts := map[string]int{}
+	for _, ws := range found {
+		counts[filepath.Dir(ws.Root)]++
+	}
+	if len(counts) == 0 {
+		return home
+	}
+	best := ""
+	for _, p := range slices.Sorted(maps.Keys(counts)) {
+		if best == "" || counts[p] > counts[best] {
+			best = p
+		}
+	}
+	return best
+}
+
+// checkMake checks a make request's fields in the order the form shows
+// them, without running niwa, and returns the first one at fault. A folder
+// whose parent isn't a directory is refused here: bunki creates no
+// directory, and niwa would.
+func checkMake(name, folder string, lines []string) (niwarun.WorkspaceName, niwarun.Folder, niwarun.RepoLines, *FieldRefusal) {
+	var (
+		n niwarun.WorkspaceName
+		f niwarun.Folder
+		l niwarun.RepoLines
+	)
+	refuse := func(field, sentence string) *FieldRefusal {
+		return &FieldRefusal{Reason: "bad-request", Field: field, Sentence: sentence}
+	}
+	if name == "" {
+		return n, f, l, refuse(FieldName, refusal.FieldNameEmpty)
+	}
+	n, err := niwarun.NewWorkspaceName(name)
+	if err != nil {
+		return n, f, l, refuse(FieldName, refusal.FieldNameRule)
+	}
+	if len(lines) == 0 || len(lines) > niwarun.MaxRepoLines {
+		return n, f, l, refuse(FieldRepos, refusal.FieldRepoCount)
+	}
+	for i, line := range lines {
+		if _, err := niwarun.NewRepoLine(line); err != nil {
+			fr := refuse(FieldRepos, refusal.FieldRepoLine)
+			fr.Line = &i
+			return n, f, l, fr
+		}
+	}
+	if l, err = niwarun.NewRepoLines(lines); err != nil {
+		return n, f, l, refuse(FieldRepos, refusal.FieldRepoCount)
+	}
+	if f, err = niwarun.NewFolder(folder); err != nil {
+		return n, f, l, refuse(FieldFolder, refusal.FieldFolderAbs)
+	}
+	if info, err := fsread.Stat(f.Parent()); err != nil || !info.IsDir() {
+		return n, f, l, refuse(FieldFolder, refusal.FieldFolderNoParent)
+	}
+	return n, f, l, nil
+}
+
 // startMake checks a make request and starts the make. It answers at once;
-// the page follows the make through GET /api/makes.
+// the page follows the make through GET /api/makes. A field at fault is
+// answered 400 with its sentence (FieldRefusal), and niwa isn't run.
 func (s *Server) startMake(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Name   string   `json:"name"`
@@ -87,19 +195,9 @@ func (s *Server) startMake(w http.ResponseWriter, r *http.Request) {
 		writeStatus(w, http.StatusBadRequest, map[string]string{"reason": "bad-request"})
 		return
 	}
-	name, err := niwarun.NewWorkspaceName(body.Name)
-	if err != nil {
-		badField(w, "name", err)
-		return
-	}
-	folder, err := niwarun.NewFolder(body.Folder)
-	if err != nil {
-		badField(w, "folder", err)
-		return
-	}
-	repos, err := niwarun.NewRepoLines(body.Repos)
-	if err != nil {
-		badField(w, "repos", err)
+	name, folder, repos, fr := checkMake(body.Name, body.Folder, body.Repos)
+	if fr != nil {
+		writeStatus(w, http.StatusBadRequest, fr)
 		return
 	}
 

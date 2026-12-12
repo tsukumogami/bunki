@@ -80,6 +80,22 @@ test("startMake posts the exact body and reads every answer", async () => {
   assert.deepEqual(await startMake(async () => reply(400, { reason: "bad-request", field: "name", detail: "x" }), req), {
     result: "not-sent",
   });
+  assert.deepEqual(await startMake(async () => reply(400, { reason: "bad-request" }), req), { result: "not-sent" });
+  assert.deepEqual(await startMake(async () => reply(400, { reason: "bad-request", field: "folder", sentence: "F" }), req), {
+    result: "field",
+    field: "folder",
+    line: null,
+    sentence: "F",
+  });
+  assert.deepEqual(await startMake(async () => reply(400, { reason: "bad-request", field: "repos", line: 1, sentence: "L" }), req), {
+    result: "field",
+    field: "repos",
+    line: 1,
+    sentence: "L",
+  });
+  assert.deepEqual(await startMake(async () => reply(400, { reason: "bad-request", field: "other", sentence: "S" }), req), {
+    result: "not-sent",
+  });
   assert.deepEqual(
     await startMake(async () => {
       throw new TypeError("fetch failed");
@@ -89,16 +105,13 @@ test("startMake posts the exact body and reads every answer", async () => {
   assert.deepEqual(await startMake(async () => reply(200, { result: "odd" }), req), { result: "unreadable", sentence: UNREADABLE_MAKE });
 });
 
-test("repoLines trims lines and drops empty ones; canMake needs a name, a folder and a repository", () => {
+test("repoLines trims lines and drops empty ones; canMake is off only while asking or lost", () => {
   assert.deepEqual(repoLines(fields.repos), ["host/acme/api.git", "host/acme/web.git"]);
   assert.deepEqual(repoLines("\n \n"), []);
   assert.deepEqual(repoLines("  host/acme/api.git \r\n\thost/acme/web.git\n"), ["host/acme/api.git", "host/acme/web.git"]);
-  assert.equal(canMake(fields, false), true);
-  assert.equal(canMake(fields, true), false);
-  assert.equal(canMake(fields, false, true), false);
-  assert.equal(canMake({ ...fields, name: " " }, false), false);
-  assert.equal(canMake({ ...fields, folder: "" }, false), false);
-  assert.equal(canMake({ ...fields, repos: "\n" }, false), false);
+  assert.equal(canMake(false), true);
+  assert.equal(canMake(true), false);
+  assert.equal(canMake(false, true), false);
 });
 
 test("afterMake keeps the fields on every answer", () => {

@@ -231,6 +231,12 @@ body {
   margin-top: 0.5rem;
 }
 
+.make-form .field-error {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
 .make-buttons {
   display: flex;
   gap: 0.5rem;

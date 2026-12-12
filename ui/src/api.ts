@@ -390,6 +390,7 @@ export interface MakeRequest {
 // result.
 export type MakeStartResult =
   | { result: "started"; id: string }
+  | { result: "field"; field: string; line: number | null; sentence: string }
   | { result: "refused"; reason: string; sentence: string; detail: string }
   | { result: "unreadable"; sentence: string }
   | { result: "credential" }
@@ -412,6 +413,9 @@ export async function startMake(fetchFn: Fetch, req: MakeRequest): Promise<MakeS
     if (resp.status === 403) {
       return (await refusalReason(resp)) === "credential-refused" ? { result: "credential" } : { result: "not-sent" };
     }
+    if (resp.status === 400) {
+      return fieldAnswer(await resp.json().catch(() => null));
+    }
     if (resp.status >= 400 && resp.status < 500) {
       return { result: "not-sent" };
     }
@@ -432,6 +436,19 @@ export async function startMake(fetchFn: Fetch, req: MakeRequest): Promise<MakeS
   }
 }
 
+// fieldAnswer reads bunki-core's 400 answer to a make: the field at fault and
+// its sentence, and the line for a repository line. Any other 400 is a
+// request the core turned away.
+function fieldAnswer(doc: unknown): MakeStartResult {
+  const d = (typeof doc === "object" && doc !== null ? doc : {}) as Record<string, unknown>;
+  const field = d.field;
+  if ((field !== "name" && field !== "repos" && field !== "folder") || typeof d.sentence !== "string" || d.sentence === "") {
+    return { result: "not-sent" };
+  }
+  const line = typeof d.line === "number" && Number.isInteger(d.line) && d.line >= 0 ? d.line : null;
+  return { result: "field", field, line, sentence: d.sentence };
+}
+
 // UNREADABLE_MAKE is shown when the page can't tell whether the make started.
 export const UNREADABLE_MAKE = "bunki couldn't read the core's answer. Check the list of workspaces before trying again.";
 
@@ -441,7 +458,7 @@ export const UNREADABLE_RETRY = "bunki couldn't read the core's answer, so it ca
 export const UNREADABLE_DISMISS = "bunki couldn't read the core's answer, so it can't tell whether the record was dismissed.";
 
 // RetryResult is what came of asking for a retry, read like a make's start.
-export type RetryResult = MakeStartResult;
+export type RetryResult = Exclude<MakeStartResult, { result: "field" }>;
 
 // DismissResult is what came of asking to dismiss a record.
 export type DismissResult =

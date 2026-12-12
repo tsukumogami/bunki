@@ -54,12 +54,16 @@ type Starter interface {
 }
 
 // Starting is what the server needs to start tasks: niwa, what the version
-// probe found when bunki-core started, and the harness home whose
-// installed-plugins record lists the skills a task can run as.
+// probe found when bunki-core started, the harness home whose
+// installed-plugins record lists the skills a task can run as, and the
+// person's home directory.
 type Starting struct {
 	Niwa        Starter
 	Version     niwarun.Version
 	HarnessHome string
+	// Home is the person's home directory, the default parent of a new
+	// workspace's folder when niwa lists no workspace to take one from.
+	Home string
 }
 
 // SetStarting lets the server start tasks. Without it, the page is told

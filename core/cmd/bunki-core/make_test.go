@@ -914,3 +914,164 @@ func TestMakeAfterRestart(t *testing.T) {
 		t.Fatalf("niwa ran makes %+v, want none", calls)
 	}
 }
+
+// callCount is how many niwa runs the fake niwa has logged, reads included.
+func callCount(t *testing.T, l fixture.Layout) int {
+	t.Helper()
+	data, err := os.ReadFile(l.CallsLog())
+	if os.IsNotExist(err) {
+		return 0
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Count(string(data), "\n")
+}
+
+// TestMakeForm posts each case the form refuses and checks that the core
+// answers the field and its sentence, makes no directory, and runs no niwa
+// at all.
+func TestMakeForm(t *testing.T) {
+	l, err := fixture.Create(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmp := t.TempDir()
+	plain := filepath.Join(tmp, "plain")
+	if err := os.WriteFile(plain, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(tmp, fixture.MakeWorkspaceName)
+	s, _ := startIn(t, l, l.NiwaDir, filepath.Join(t.TempDir(), "data"))
+	cred := s.exchange(t)
+	acting := map[string]string{guard.CredentialHeader: cred, "Origin": s.origin}
+	repos := []string{"https://example.test/api.git"}
+	many := slices.Repeat([]string{"https://example.test/r.git"}, 21)
+	before := callCount(t, l)
+
+	for _, c := range []struct {
+		what, name, folder string
+		repos              []string
+		field              string
+		line               int
+		sentence           string
+	}{
+		{"empty name", "", folder, repos, api.FieldName, -1, refusal.FieldNameEmpty},
+		{"name breaking the rule", "my workspace", folder, repos, api.FieldName, -1, refusal.FieldNameRule},
+		{"name .git", ".git", folder, repos, api.FieldName, -1, refusal.FieldNameRule},
+		{"name .niwa", ".niwa", folder, repos, api.FieldName, -1, refusal.FieldNameRule},
+		{"no repositories", "acme", folder, []string{}, api.FieldRepos, -1, refusal.FieldRepoCount},
+		{"21 repositories", "acme", folder, many, api.FieldRepos, -1, refusal.FieldRepoCount},
+		{"an empty line", "acme", folder, []string{repos[0], ""}, api.FieldRepos, 1, refusal.FieldRepoLine},
+		{"a line starting with -", "acme", folder, []string{"-c", repos[0]}, api.FieldRepos, 0, refusal.FieldRepoLine},
+		{"a line with a control character", "acme", folder, []string{"https://example.test/a\tb.git"}, api.FieldRepos, 0, refusal.FieldRepoLine},
+		{"a relative folder", "acme", "acme", repos, api.FieldFolder, -1, refusal.FieldFolderAbs},
+		{"a missing parent", "acme", filepath.Join(tmp, "missing", "acme"), repos, api.FieldFolder, -1, refusal.FieldFolderNoParent},
+		{"a parent that's a file", "acme", filepath.Join(plain, "acme"), repos, api.FieldFolder, -1, refusal.FieldFolderNoParent},
+	} {
+		body, _ := json.Marshal(map[string]any{"name": c.name, "folder": c.folder, "repos": c.repos})
+		status, data := do(t, "POST", s.base+"api/makes", string(body), acting)
+		var got api.FieldRefusal
+		if err := json.Unmarshal(data, &got); status != 400 || err != nil || got.Field != c.field || got.Sentence != c.sentence {
+			t.Errorf("%s = %d %s, want 400 on %s with %q", c.what, status, data, c.field, c.sentence)
+			continue
+		}
+		if c.line >= 0 && (got.Line == nil || *got.Line != c.line) || c.line < 0 && got.Line != nil {
+			t.Errorf("%s = %s, want line %d", c.what, data, c.line)
+		}
+	}
+	if n := callCount(t, l); n != before {
+		t.Fatalf("niwa ran %d times for refused forms, want none", n-before)
+	}
+	if _, err := os.Stat(filepath.Join(tmp, "missing")); !os.IsNotExist(err) {
+		t.Fatalf("bunki made the missing parent: %v", err)
+	}
+	if _, err := os.Stat(folder); !os.IsNotExist(err) {
+		t.Fatalf("bunki made the folder: %v", err)
+	}
+}
+
+// TestDefaultParent serves fixture listings and checks the folder a new
+// workspace's folder goes in by default.
+func TestDefaultParent(t *testing.T) {
+	l, err := fixture.Create(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _ := startIn(t, l, l.NiwaDir, filepath.Join(t.TempDir(), "data"))
+	cred := s.exchange(t)
+	row := func(name, root, state string) map[string]any {
+		return map[string]any{"name": name, "root": root, "state": state, "instances": 1, "repos": 1}
+	}
+	list := func(rows ...map[string]any) string {
+		b, _ := json.Marshal(map[string]any{"schema": "niwa.workspace.list/v1", "workspaces": rows})
+		return string(b)
+	}
+	for _, c := range []struct {
+		what, listing, exit, want string
+	}{
+		{"a majority parent", list(row("a", "/src/a", "ok"), row("b", "/work/b", "ok"), row("c", "/work/c", "ok")), "0", "/work"},
+		{"a tie", list(row("a", "/zz/a", "ok"), row("b", "/aa/b", "ok")), "0", "/aa"},
+		{"only rows not ok", list(row("a", "/work/a", "missing"), row("b", "/work/b", "broken")), "0", l.Home},
+		{"not-ok rows don't count", list(row("a", "/src/a", "ok"), row("b", "/work/b", "missing"), row("c", "/work/c", "missing")), "0", "/src"},
+		{"a failing listing", "", "1", l.Home},
+		{"an unreadable listing", "not json", "0", l.Home},
+	} {
+		niwaFile(t, l, "workspace.stdout.txt", c.listing)
+		niwaFile(t, l, "workspace.exit.txt", c.exit)
+		if got := s.makes(t, cred).DefaultParent; got != c.want {
+			t.Errorf("%s: default_parent = %q, want %q", c.what, got, c.want)
+		}
+	}
+}
+
+// TestMakeRefusals replays a niwa refusal of the make for every reason word
+// niwa v0.49.0 lists, and one it doesn't, and checks the sentence chosen by
+// the word and niwa's detail, kept as text.
+func TestMakeRefusals(t *testing.T) {
+	l, err := fixture.Create(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(t.TempDir(), fixture.MakeWorkspaceName)
+	s, _ := startIn(t, l, l.NiwaDir, filepath.Join(t.TempDir(), "data"))
+	cred := s.exchange(t)
+	acting := map[string]string{guard.CredentialHeader: cred, "Origin": s.origin}
+	body, _ := json.Marshal(map[string]any{"name": fixture.MakeWorkspaceName, "folder": folder, "repos": []string{"https://example.test/api.git"}})
+	niwaStream(t, l, "workspace.make.exit.txt", []byte("1\n"))
+
+	words := map[string]string{
+		"repos-empty":            "List at least one repository.",
+		"name-invalid":           "niwa can't use this workspace name.",
+		"repo-name-invalid":      "niwa can't use a repository name you gave.",
+		"derived-name-invalid":   "niwa can't make a name from one of these addresses. Give it one with `name=`.",
+		"group-name-invalid":     "niwa can't use a group name you gave.",
+		"repo-name-duplicate":    "Two repositories have the same name.",
+		"derived-name-duplicate": "Two repositories end up with the same name. Give one a name with `name=`.",
+		"url-empty":              "A repository line has no address.",
+		"url-credentials":        "A repository address carries a password or token. Remove it and sign in to the host instead.",
+		"url-invalid":            "niwa won't use one of these addresses.",
+		"folder-invalid":         "niwa can't use this folder.",
+		"folder-not-empty":       "This folder isn't empty. Choose an empty or new folder.",
+		"folder-in-workspace":    "This folder is inside another workspace.",
+		"folder-in-instance":     "This folder is inside a workspace's instance.",
+		"name-registered":        "A workspace with this name already exists elsewhere. Choose another name.",
+		"usage":                  "niwa didn't accept the make command bunki sent. This is a bug in bunki.",
+		"failed":                 "niwa stopped partway and took back what it had made.",
+		"something-new":          "niwa refused this request (reason: `something-new`).",
+	}
+	for _, word := range slices.Sorted(maps.Keys(words)) {
+		detail := "<b>" + word + "</b> & more"
+		niwaStream(t, l, "workspace.make.stdout.txt", []byte(fixture.MakeRefusal(word, detail)))
+		if status, res, raw := s.postMake(t, acting, string(body)); status != 200 || res.Result != "started" {
+			t.Fatalf("make refused as %s = %d %s, want started", word, status, raw)
+		}
+		doc := s.waitMakeEnd(t, cred, nil)
+		if doc.Last.Result != makes.Refused || doc.Last.Reason != word || doc.Last.Sentence != words[word] || doc.Last.Detail != detail {
+			t.Errorf("%s: last = %+v, want refused with %q and the detail as niwa gave it", word, doc.Last, words[word])
+		}
+		if len(doc.Records) != 0 {
+			t.Errorf("%s: records = %+v, want none", word, doc.Records)
+		}
+	}
+}

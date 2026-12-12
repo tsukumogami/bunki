@@ -86,6 +86,11 @@ type Server struct {
 	// offered.
 	makes Maker
 
+	// parent is the default parent GET /api/makes worked out last, answered
+	// again while a run is live so the page's poll doesn't run niwa.
+	parentMu sync.Mutex
+	parent   string
+
 	// gone holds the tasks niwa said can't take messages any more, each
 	// with the reason word it gave (see NoteRefusal). It's kept in memory
 	// only, so the data directory holds nothing but the held messages; a

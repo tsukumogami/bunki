@@ -184,7 +184,10 @@ func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, version niwa
 	srv := api.New(g, roots, src, conv, niwa, ui.Page())
 	srv.SetMarks(marker)
 	srv.SetHeld(store)
-	srv.SetStarting(api.Starting{Niwa: niwa, Version: version, HarnessHome: conv.Home})
+	// Without a home directory, the page leaves a new workspace's folder
+	// for the person to fill.
+	home, _ := os.UserHomeDir()
+	srv.SetStarting(api.Starting{Niwa: niwa, Version: version, HarnessHome: conv.Home, Home: home})
 	d := &held.Deliverer{
 		Store: store,
 		Niwa:  niwa,

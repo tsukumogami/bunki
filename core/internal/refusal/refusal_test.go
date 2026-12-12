@@ -117,6 +117,9 @@ func TestNoRetrySentences(t *testing.T) {
 			t.Errorf("NoRetrySentence(%q) = %q, want %q", c.word, got, c.sentence)
 		}
 	}
+	if len(noRetrySentences) != 2 {
+		t.Errorf("the no-retry table has %d words, the test 2", len(noRetrySentences))
+	}
 }
 
 func TestCloneSentences(t *testing.T) {
@@ -128,6 +131,68 @@ func TestCloneSentences(t *testing.T) {
 	} {
 		if got := CloneSentence(c.word); got != c.sentence {
 			t.Errorf("CloneSentence(%q) = %q, want %q", c.word, got, c.sentence)
+		}
+	}
+	if len(cloneSentences) != 2 {
+		t.Errorf("the clone table has %d words, the test 2", len(cloneSentences))
+	}
+}
+
+// makeDocumented are the reason words niwa v0.49.0's program-results guide
+// lists for `niwa workspace make`, each with the design's sentence.
+var makeDocumented = []struct{ word, sentence string }{
+	{"repos-empty", "List at least one repository."},
+	{"name-invalid", "niwa can't use this workspace name."},
+	{"repo-name-invalid", "niwa can't use a repository name you gave."},
+	{"derived-name-invalid", "niwa can't make a name from one of these addresses. Give it one with `name=`."},
+	{"group-name-invalid", "niwa can't use a group name you gave."},
+	{"repo-name-duplicate", "Two repositories have the same name."},
+	{"derived-name-duplicate", "Two repositories end up with the same name. Give one a name with `name=`."},
+	{"url-empty", "A repository line has no address."},
+	{"url-credentials", "A repository address carries a password or token. Remove it and sign in to the host instead."},
+	{"url-invalid", "niwa won't use one of these addresses."},
+	{"folder-invalid", "niwa can't use this folder."},
+	{"folder-not-empty", "This folder isn't empty. Choose an empty or new folder."},
+	{"folder-in-workspace", "This folder is inside another workspace."},
+	{"folder-in-instance", "This folder is inside a workspace's instance."},
+	{"name-registered", "A workspace with this name already exists elsewhere. Choose another name."},
+	{"usage", "niwa didn't accept the make command bunki sent. This is a bug in bunki."},
+	{"failed", "niwa stopped partway and took back what it had made."},
+}
+
+func TestMakeRefusalsHaveTheirSentences(t *testing.T) {
+	seen := map[string]string{}
+	for _, c := range makeDocumented {
+		got := MakeSentence(c.word)
+		if got != c.sentence {
+			t.Errorf("MakeSentence(%q) = %q, want %q", c.word, got, c.sentence)
+		}
+		if other, ok := seen[got]; ok {
+			t.Errorf("%s and %s share a sentence", c.word, other)
+		}
+		seen[got] = c.word
+	}
+	if len(makeSentences) != len(makeDocumented) {
+		t.Errorf("the table has %d words, the test %d", len(makeSentences), len(makeDocumented))
+	}
+	for _, word := range []string{"something-new", "busy", "instance-unknown"} {
+		if got, want := MakeSentence(word), "niwa refused this request (reason: `"+word+"`)."; got != want {
+			t.Errorf("MakeSentence(%q) = %q, want %q", word, got, want)
+		}
+	}
+}
+
+func TestMakeFormSentences(t *testing.T) {
+	for _, c := range []struct{ got, want string }{
+		{FieldNameEmpty, "Give the workspace a name."},
+		{FieldNameRule, "Use letters, digits, '.', '_' and '-', starting with a letter or digit."},
+		{FieldRepoCount, "List between 1 and 20 repositories."},
+		{FieldRepoLine, "This repository line can't be used."},
+		{FieldFolderAbs, "Give the full path of the folder."},
+		{FieldFolderNoParent, "This folder's parent doesn't exist. Create it first or choose another folder."},
+	} {
+		if c.got != c.want {
+			t.Errorf("field sentence %q, want %q", c.got, c.want)
 		}
 	}
 }

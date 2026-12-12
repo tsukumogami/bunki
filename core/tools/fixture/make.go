@@ -50,6 +50,19 @@ func RetryRefusal(reason, detail string) string {
 	return string(doc) + "\n"
 }
 
+// MakeRefusal is the one-line niwa.refusal/v1 document niwa prints when it
+// refuses `niwa workspace make --json` of the workspace acme with reason.
+func MakeRefusal(reason, detail string) string {
+	doc, _ := json.Marshal(map[string]any{
+		"schema":  "niwa.refusal/v1",
+		"command": "workspace make",
+		"request": map[string]string{"name": MakeWorkspaceName},
+		"reason":  reason,
+		"detail":  detail,
+	})
+	return string(doc) + "\n"
+}
+
 func readStream(name string) ([]byte, error) {
 	repo, err := RepoRoot()
 	if err != nil {

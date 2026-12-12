@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"net/http/httptest"
+	"path/filepath"
 	"testing"
 
 	"github.com/tsukumogami/bunki/core/internal/guard"
@@ -64,25 +65,36 @@ func decodeMake(t *testing.T, rec *httptest.ResponseRecorder) MakeResult {
 	return res
 }
 
-const goodMake = `{"name":"acme","folder":"/w/acme","repos":["https://example.test/api.git","https://example.test/web.git"]}`
+// goodMakeIn is a make request of two repositories into <dir>/acme.
+func goodMakeIn(dir string) string {
+	b, _ := json.Marshal(map[string]any{"name": "acme", "folder": filepath.Join(dir, "acme"), "repos": []string{"https://example.test/api.git", "https://example.test/web.git"}})
+	return string(b)
+}
+
+// goodMake is a make request whose folder's parent exists.
+func goodMake(t *testing.T) string {
+	t.Helper()
+	return goodMakeIn(t.TempDir())
+}
 
 func TestStartMake(t *testing.T) {
 	m := &maker{}
-	res := decodeMake(t, postMake(t, makeServer(m, niwarun.VersionReady), goodMake))
+	dir := t.TempDir()
+	res := decodeMake(t, postMake(t, makeServer(m, niwarun.VersionReady), goodMakeIn(dir)))
 	if res.Result != "started" || res.ID != "id1" || len(m.reqs) != 1 {
 		t.Fatalf("make = %+v, %d starts", res, len(m.reqs))
 	}
 	req := m.reqs[0]
-	if req.Name.Arg() != "acme" || req.Folder.Arg() != "/w/acme" || len(req.Repos.Lines()) != 2 {
+	if req.Name.Arg() != "acme" || req.Folder.Arg() != filepath.Join(dir, "acme") || len(req.Repos.Lines()) != 2 {
 		t.Fatalf("request = %+v", req)
 	}
 
 	m.err = makes.ErrBusy
-	if res := decodeMake(t, postMake(t, makeServer(m, niwarun.VersionReady), goodMake)); res.Result != "refused" || res.Reason != "already-making" || res.Sentence != makes.BusySentence {
+	if res := decodeMake(t, postMake(t, makeServer(m, niwarun.VersionReady), goodMake(t))); res.Result != "refused" || res.Reason != "already-making" || res.Sentence != makes.BusySentence {
 		t.Fatalf("busy = %+v", res)
 	}
 	m.err = makes.ErrRecord
-	if res := decodeMake(t, postMake(t, makeServer(m, niwarun.VersionReady), goodMake)); res.Result != "refused" || res.Sentence != makes.RecordSentence {
+	if res := decodeMake(t, postMake(t, makeServer(m, niwarun.VersionReady), goodMake(t))); res.Result != "refused" || res.Sentence != makes.RecordSentence {
 		t.Fatalf("no record = %+v", res)
 	}
 }
@@ -92,6 +104,7 @@ func TestStartMakeRefusesWithoutStarting(t *testing.T) {
 	for _, c := range []struct{ body, field string }{
 		{`not json`, ""},
 		{`{"name":"-x","folder":"/w/acme","repos":["r"]}`, "name"},
+		{`{"name":"acme","folder":"/no/such/parent/acme","repos":["r"]}`, "folder"},
 		{`{"name":"acme","folder":"acme","repos":["r"]}`, "folder"},
 		{`{"name":"acme","folder":"/","repos":["r"]}`, "folder"},
 		{`{"name":"acme","folder":"/w/acme","repos":[]}`, "repos"},
@@ -104,13 +117,13 @@ func TestStartMakeRefusesWithoutStarting(t *testing.T) {
 			t.Errorf("%s = %d %s, want 400 naming %q", c.body, rec.Code, rec.Body.String(), c.field)
 		}
 	}
-	if res := decodeMake(t, postMake(t, makeServer(m, niwarun.VersionMissing), goodMake)); res.Result != "refused" || res.Reason != StateMissing {
+	if res := decodeMake(t, postMake(t, makeServer(m, niwarun.VersionMissing), goodMake(t))); res.Result != "refused" || res.Reason != StateMissing {
 		t.Errorf("no niwa = %+v", res)
 	}
-	if res := decodeMake(t, postMake(t, makeServer(m, niwarun.VersionTooOld), goodMake)); res.Result != "refused" || res.Reason != StateTooOld {
+	if res := decodeMake(t, postMake(t, makeServer(m, niwarun.VersionTooOld), goodMake(t))); res.Result != "refused" || res.Reason != StateTooOld {
 		t.Errorf("old niwa = %+v", res)
 	}
-	if res := decodeMake(t, postMake(t, makeServer(nil, niwarun.VersionReady), goodMake)); res.Result != "refused" || res.Reason != StateMissing {
+	if res := decodeMake(t, postMake(t, makeServer(nil, niwarun.VersionReady), goodMake(t))); res.Result != "refused" || res.Reason != StateMissing {
 		t.Errorf("no maker = %+v", res)
 	}
 	if len(m.reqs) != 0 {
@@ -126,7 +139,7 @@ func TestStartMakeIsGuarded(t *testing.T) {
 		"no Origin":      {},
 		"sibling Origin": {"Origin": "http://127.0.0.1:7472"},
 	} {
-		if rec := send(t, srv.Handler(), "POST", "/api/makes", goodMake, headers); rec.Code != 403 {
+		if rec := send(t, srv.Handler(), "POST", "/api/makes", goodMake(t), headers); rec.Code != 403 {
 			t.Errorf("%s = %d, want 403", what, rec.Code)
 		}
 	}
@@ -146,7 +159,7 @@ func TestMakesState(t *testing.T) {
 	}
 	m := &maker{state: makes.State{Current: &makes.Run{ID: "id1", Kind: "make", Name: "acme", Folder: "/w/acme", Steps: []makes.Step{}, Repos: []makes.Repo{}}}}
 	rec = get(t, makeServer(m, niwarun.VersionReady).Handler(), "GET", "/api/makes", nil)
-	want := `{"schema":"bunki.makes/v1","current":{"id":"id1","kind":"make","name":"acme","folder":"/w/acme","listed":false,"steps":[],"repos":[]},"last":null,"records":[]}`
+	want := `{"schema":"bunki.makes/v1","default_parent":"","current":{"id":"id1","kind":"make","name":"acme","folder":"/w/acme","listed":false,"steps":[],"repos":[]},"last":null,"records":[]}`
 	if got := rec.Body.String(); rec.Code != 200 || got != want+"\n" && got != want {
 		t.Fatalf("makes = %d %s, want %s", rec.Code, got, want)
 	}

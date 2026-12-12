@@ -16,7 +16,10 @@ one line per burst of tool calls, and each turn's closing message. From the page
 workspaces, as a plain request or as a shirabe skill, which bunki hands to
 `niwa dispatch`, and send a message to a task, which it hands to `niwa retask`.
 When the workspace you want doesn't exist yet, "Make a workspace" takes a name,
-the repositories to clone and a folder, hands them to `niwa workspace make`, and
+the repositories to clone and a folder, which starts out beside most of your
+existing workspaces and follows the name until you change it. The form checks
+the name, the repository lines and that the folder's parent exists before
+anything runs, and bunki creates no directory itself. It hands them to `niwa workspace make`, and
 shows niwa's steps and each repository's clone as niwa reports them; once it's
 made, the new-task box comes back with the new workspace chosen. A repository
 that didn't clone shows why, with Retry, which hands it to
