@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Proposed
+status: Accepted
 problem: |
   bunki-core runs niwa only for commands that answer within seconds and
   print one document. Making a workspace is a run of up to an hour whose
@@ -38,7 +38,7 @@ decision_provenance: inline-resolved
 
 ## Status
 
-Proposed
+Accepted
 
 ## Context and Problem Statement
 
