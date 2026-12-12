@@ -58,13 +58,14 @@ Walking skeleton. Step 1 makes a workspace from the page against a fake niwa tha
 - [ ] A retry answered `repo-cloned` marks the repository cloned.
 - [ ] Pressing "Go on without them" (offered only while nothing runs) returns to the new-task box with the workspace chosen, marked "Not finished", with the note "A task can't start here until these clone." and a Retry that opens the same view.
 - [ ] Dismissing the record asks "Forget bunki's record of this workspace? It will then show like any other workspace niwa lists, and nothing niwa made is changed or removed." and, once confirmed, removes the record; the workspace then shows like any other niwa lists. `DELETE /api/makes/{id}` while a run is live is refused.
+- [ ] When the record can't be rewritten with `running: retry` (the record file made read-only in the test), the retry answers "bunki couldn't save its record of this workspace, so nothing was started." and the fake niwa records no call, the same way `makes.Manager.Start` refuses a make with `ErrRecord`.
 - [ ] `POST /api/makes/{id}/retry` with an id that isn't 16 lowercase hex characters, or a repository the record doesn't list, answers 400 and the fake niwa records no call; the strace test accepts the `workspace retry --json` shape.
 
 **Check**: Run `go test ./core/cmd/bunki-core -run TestRetryRepository`. The test makes a workspace against a fake niwa stream that fails `web` with `unreachable` and exits 7, posts a retry for `web`, and replays a retry stream that clones it. It passes when the call log holds the make and then exactly `workspace retry --json acme web` with `<temp>/acme` as the working directory, the record shows `web` failed before the retry and is gone after it, and a second run with `instance-unknown` leaves the record with no retry offered across a restart of bunki-core. `npm test` in `ui` covers the failed row, Retry, "Go on without them", the "Not finished" mark and note, and the dismiss confirmation.
 
 **Dependencies**: Step 1
 
-**Files**: `core/internal/niwarun`, `core/internal/makes`, `core/internal/refusal`, `core/internal/api`, `core/cmd/bunki-core/e2e_test.go`, `ui/src/MakeView.tsx`, `ui/src/NewTaskBox.tsx`
+**Files**: `core/internal/niwarun/make.go` (a `Runner.Retry` beside `Runner.Make`), `core/internal/makes` (the retry, the kept record of an unfinished make, dismiss), `core/internal/refusal`, `core/internal/api/makes.go` (`POST /api/makes/{id}/retry`, `DELETE /api/makes/{id}`), `core/tools/fakeniwa`, `core/tools/readonlycheck`, `core/cmd/bunki-core/make_test.go`, `core/cmd/bunki-core/send_test.go` (the strace shape), `testdata/niwa/v0.49.0/`, `ui/src/MakeView.tsx`, `ui/src/NewTask.tsx`
 
 ### Step 3: A make bunki didn't see finish reads as not finished after a restart
 
