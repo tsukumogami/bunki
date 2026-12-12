@@ -306,7 +306,7 @@ Opening and using:
       (R17)
 - [ ] Clicking a link to an outside address in bunki's window opens it in the
       default browser, and bunki's window still shows its page. An automated test
-      checks the window refuses to navigate away from bunki-core's address. (R7)
+      checks the window never leaves bunki-core's address. (R7)
 - [ ] With the network disconnected, bunki opens and shows the task list. (R2)
 - [ ] A healthy install whose niwa lists no sessions shows the page's empty task
       list, not a failure message. (R19)
