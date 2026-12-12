@@ -146,8 +146,11 @@ Both print nothing.
    `Do you want to continue? [Y/n]`; press Enter:
 
    ```bash
-   sudo apt remove bunki
+   sudo apt purge bunki
    ```
+
+   `purge` rather than `remove`, so apt forgets the package entirely instead
+   of keeping a record of it.
 
 3. Delete the folder bunki keeps its files in:
 
