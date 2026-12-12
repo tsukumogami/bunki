@@ -84,6 +84,12 @@ export type WorkspacesState = "ready" | "none" | "missing" | "too-old" | "unread
 export interface Workspace {
   name: string;
   root: string;
+  // not_finished marks a workspace bunki still holds a make record for;
+  // missing names its repositories not cloned, and make_id is the record's
+  // id. A record niwa doesn't list yet is a row of its own.
+  not_finished?: boolean;
+  missing?: string[];
+  make_id?: string;
 }
 
 export interface Workspaces {
@@ -115,20 +121,24 @@ export interface MakeStep {
   state: MakeStepState | string;
 }
 
-export type MakeRepoState = "waiting" | "cloning" | "cloned" | "failed" | "unknown";
+export type MakeRepoState = "waiting" | "cloning" | "cloned" | "failed" | "not-tried" | "unknown";
 
+// MakeRepo is one repository. A failed one carries niwa's clone reason,
+// bunki's sentence for it and niwa's detail.
 export interface MakeRepo {
   name: string;
   state: MakeRepoState | string;
   reason: string;
   detail: string;
+  sentence?: string;
 }
 
-// MakeRun is the make running now. steps and repos are empty until niwa
-// prints its first line.
+// MakeRun is the make or retry running now. steps and repos are empty until
+// niwa prints its first line. A retry names its repository.
 export interface MakeRun {
   id: string;
-  kind: "make";
+  kind: "make" | "retry";
+  repo?: string;
   name: string;
   folder: string;
   listed: boolean;
@@ -138,9 +148,11 @@ export interface MakeRun {
 
 export type MakeResult = "finished" | "not-finished" | "refused" | "unreadable";
 
-// MakeLast is how the last make ended.
+// MakeLast is how the last make or retry ended.
 export interface MakeLast {
   id: string;
+  kind?: "make" | "retry";
+  repo?: string;
   result: MakeResult;
   reason: string;
   sentence: string;
@@ -151,8 +163,35 @@ export interface MakeLast {
   repos: MakeRepo[];
 }
 
+// MakeRecordLast is how the last run on a kept record ended; a refused
+// retry names its repository.
+export interface MakeRecordLast {
+  result: MakeResult | "";
+  reason: string;
+  sentence: string;
+  detail: string;
+  repo: string;
+}
+
+// MakeRecord is bunki's record of a workspace that isn't finished. running
+// is "make", "retry" or empty; no_retry is a word saying no retry can work
+// (such as "instance-unknown"), with bunki's sentence for it.
+export interface MakeRecord {
+  id: string;
+  name: string;
+  folder: string;
+  listed: boolean;
+  repos: MakeRepo[];
+  running: "make" | "retry" | "";
+  retry_repo: string;
+  no_retry: string;
+  no_retry_sentence: string;
+  last: MakeRecordLast | null;
+}
+
 export interface Makes {
   schema: "bunki.makes/v1";
   current: MakeRun | null;
   last: MakeLast | null;
+  records?: MakeRecord[];
 }

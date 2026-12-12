@@ -127,6 +127,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	// the run write its record before the data directory is closed.
 	maker := makes.New(ctx, data, niwa)
 	defer maker.Wait()
+	// The kept records of makes that didn't finish are read before the
+	// page is offered; one bunki can't read is left as it is.
+	if err := maker.Load(); err != nil {
+		fmt.Fprintf(stderr, "bunki-core: can't read the make records in %s: %v\n", env.DataDir, err)
+	}
 	server.SetMakes(maker)
 	srv := server.HTTPServer()
 

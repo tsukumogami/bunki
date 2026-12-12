@@ -24,10 +24,13 @@ every second and computes the task's mark through the same `marks.Marker` the
 task list uses; an attempt bunki can't read the answer to, or one a crash cut
 short, hands the text back rather than retrying), makes a workspace when the
 person asks, with `niwa workspace make --json --repo <line> [--repo <line> ...]
-<name> <folder>` run from the folder's parent (`core/internal/makes`: one make at
-a time, niwa's progress lines read as they arrive into the state `GET /api/makes`
-serves, and an owner-only record under `<data dir>/makes/` while niwa runs,
-removed once every repository is cloned or niwa refuses), and shows a task's conversation from the
+<name> <folder>` run from the folder's parent, and retries a repository a make
+didn't clone with `niwa workspace retry --json <name> <repo>` run from the
+workspace's folder (`core/internal/makes`: one make or retry at a time, niwa's
+progress lines read as they arrive into the state `GET /api/makes` serves, and
+an owner-only record under `<data dir>/makes/`, read back at start, kept until
+every repository is cloned or the person dismisses it, and removed at once when
+niwa refuses the make), and shows a task's conversation from the
 agent's own record: every prompt, one line per burst of tool calls, and each turn's
 closing message. Once at start it runs `niwa sessions --json bunki-version-probe`
 from `/`: a `usage` refusal means niwa is older than v0.49.0, and the page then
@@ -114,10 +117,11 @@ sentinel and the end-to-end test run the same scripted session
 withdrawn before delivery and another delivered once the fixture's turn ends.
 On Linux, CI also sets `BUNKI_E2E_STRACE=1` for the end-to-end test, which then
 runs the binary under `strace` and fails if it starts any program but niwa, or
-runs niwa with a shape other than the five on its allow-list
+runs niwa with a shape other than the six on its allow-list
 (`sessions --json [target]`, `workspace list --json`, the one `dispatch` shape,
-`retask --json [--interrupt] -- <target> <prompt>` and
-`workspace make --json --repo <line> [--repo <line> ...] <name> <folder>`);
+`retask --json [--interrupt] -- <target> <prompt>`,
+`workspace make --json --repo <line> [--repo <line> ...] <name> <folder>` and
+`workspace retry --json <name> <repo>`);
 `readonlycheck` holds the source to the same words, so a planted
 `workspace destroy` fails it; `TestStraceAllowList`
 is that check's self-test. `TestPromptness` lists 20 tasks and measures how

@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
 
 	"github.com/tsukumogami/bunki/core/internal/makes"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
+	"github.com/tsukumogami/bunki/core/internal/refusal"
 )
 
 // makesSchema is the document GET /api/makes answers.
@@ -19,11 +21,20 @@ const maxMakeBody = 64 << 10
 const (
 	reasonAlreadyMaking    = "already-making"
 	reasonRecordUnwritable = "record-unwritable"
+	reasonUnknownMake      = "unknown-make"
+	reasonRepoCloned       = "repo-cloned"
+	resultDismissed        = "dismissed"
 )
 
-// Maker runs makes. makes.Manager is the real one.
+// idRe is a make record's id: 16 lowercase hex characters.
+var idRe = regexp.MustCompile(`^[0-9a-f]{16}$`)
+
+// Maker runs makes and retries and keeps their records. makes.Manager is
+// the real one.
 type Maker interface {
 	Start(req makes.Request) (string, error)
+	Retry(id, repo string) error
+	Dismiss(id string) error
 	State() makes.State
 }
 
@@ -33,12 +44,14 @@ func (s *Server) SetMakes(m Maker) {
 	s.makes = m
 }
 
-// Makes is the document behind the make view: the make in progress and the
-// last ended make, either null.
+// Makes is the document behind the make view: the make or retry in
+// progress and the last ended run, either null, and every kept record of a
+// make that didn't finish, never null.
 type Makes struct {
-	Schema  string      `json:"schema"`
-	Current *makes.Run  `json:"current"`
-	Last    *makes.Last `json:"last"`
+	Schema  string       `json:"schema"`
+	Current *makes.Run   `json:"current"`
+	Last    *makes.Last  `json:"last"`
+	Records []makes.Kept `json:"records"`
 }
 
 // MakeResult is the answer to a make request.
@@ -50,10 +63,13 @@ type MakeResult struct {
 }
 
 func (s *Server) makesState(w http.ResponseWriter, r *http.Request) {
-	doc := Makes{Schema: makesSchema}
+	doc := Makes{Schema: makesSchema, Records: []makes.Kept{}}
 	if s.makes != nil {
 		st := s.makes.State()
 		doc.Current, doc.Last = st.Current, st.Last
+		if st.Records != nil {
+			doc.Records = st.Records
+		}
 	}
 	writeJSON(w, doc)
 }
@@ -102,6 +118,90 @@ func (s *Server) startMake(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, MakeResult{Result: resultRefused, Reason: reasonRecordUnwritable, Sentence: makes.RecordSentence})
 	default:
 		writeJSON(w, MakeResult{Result: resultStarted, ID: id})
+	}
+}
+
+// retryMake checks a retry request and starts the retry of one repository
+// of a kept record. It answers at once; the page follows the retry through
+// GET /api/makes. Every answer but started runs no niwa.
+func (s *Server) retryMake(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !idRe.MatchString(id) {
+		badField(w, "id", errors.New("a make's id is 16 lowercase hex characters"))
+		return
+	}
+	var body struct {
+		Repo string `json:"repo"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxMakeBody)).Decode(&body); err != nil {
+		badField(w, "repo", err)
+		return
+	}
+	if _, err := niwarun.NewRepoName(body.Repo); err != nil {
+		badField(w, "repo", err)
+		return
+	}
+
+	if state, sentence := s.notReady(); state != "" {
+		writeJSON(w, MakeResult{Result: resultRefused, Reason: state, Sentence: sentence})
+		return
+	}
+	if s.makes == nil {
+		writeJSON(w, MakeResult{Result: resultRefused, Reason: StateMissing, Sentence: NiwaMissingSentence})
+		return
+	}
+	err := s.makes.Retry(id, body.Repo)
+	switch {
+	case err == nil:
+		writeJSON(w, MakeResult{Result: resultStarted, ID: id})
+	case errors.Is(err, makes.ErrUnknown):
+		writeStatus(w, http.StatusNotFound, map[string]string{"reason": reasonUnknownMake})
+	case errors.Is(err, makes.ErrRepo):
+		badField(w, "repo", err)
+	case errors.Is(err, makes.ErrBusy):
+		writeJSON(w, MakeResult{Result: resultRefused, Reason: reasonAlreadyMaking, Sentence: makes.BusySentence})
+	case errors.Is(err, makes.ErrNoRetry):
+		word := s.noRetry(id)
+		writeJSON(w, MakeResult{Result: resultRefused, Reason: word, Sentence: refusal.RetrySentence(word)})
+	case errors.Is(err, makes.ErrCloned):
+		writeJSON(w, MakeResult{Result: resultRefused, Reason: reasonRepoCloned, Sentence: refusal.RetrySentence(reasonRepoCloned)})
+	default:
+		writeJSON(w, MakeResult{Result: resultRefused, Reason: reasonRecordUnwritable, Sentence: makes.RetryRecordSentence})
+	}
+}
+
+// noRetry is the no_retry word of the kept record id.
+func (s *Server) noRetry(id string) string {
+	for _, k := range s.makes.State().Records {
+		if k.ID == id && k.NoRetry != "" {
+			return k.NoRetry
+		}
+	}
+	return makes.NoRetryInstanceUnknown
+}
+
+// dismissMake removes a kept record. It's refused while a make or retry is
+// live.
+func (s *Server) dismissMake(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !idRe.MatchString(id) {
+		badField(w, "id", errors.New("a make's id is 16 lowercase hex characters"))
+		return
+	}
+	if s.makes == nil {
+		writeStatus(w, http.StatusNotFound, map[string]string{"reason": reasonUnknownMake})
+		return
+	}
+	err := s.makes.Dismiss(id)
+	switch {
+	case err == nil:
+		writeJSON(w, MakeResult{Result: resultDismissed})
+	case errors.Is(err, makes.ErrUnknown):
+		writeStatus(w, http.StatusNotFound, map[string]string{"reason": reasonUnknownMake})
+	case errors.Is(err, makes.ErrBusy):
+		writeJSON(w, MakeResult{Result: resultRefused, Reason: reasonAlreadyMaking, Sentence: makes.BusySentence})
+	default:
+		writeJSON(w, MakeResult{Result: resultRefused, Reason: reasonRecordUnwritable, Sentence: makes.DismissRecordSentence})
 	}
 }
 

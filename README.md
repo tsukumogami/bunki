@@ -18,7 +18,11 @@ workspaces, as a plain request or as a shirabe skill, which bunki hands to
 When the workspace you want doesn't exist yet, "Make a workspace" takes a name,
 the repositories to clone and a folder, hands them to `niwa workspace make`, and
 shows niwa's steps and each repository's clone as niwa reports them; once it's
-made, the new-task box comes back with the new workspace chosen.
+made, the new-task box comes back with the new workspace chosen. A repository
+that didn't clone shows why, with Retry, which hands it to
+`niwa workspace retry`; you can go on without it instead, and the workspace
+shows as "Not finished" until every repository is cloned or you dismiss
+bunki's record of it.
 While a task is Working you choose between interrupting it and holding the
 message until its turn ends, the default; a send that finds the task still
 working is held too. bunki keeps one held message per task, survives its own
@@ -48,8 +52,9 @@ go build -tags embedui -o bunki-core ./core/cmd/bunki-core
 `--data-dir` names the directory bunki keeps its own files in; it's created
 owner-only if missing, and bunki refuses one that's a symlink, someone else's,
 or readable by others. It holds a `lock` file, `held/`, one file per held
-message, and `makes/`, the record of a workspace make while niwa runs it (kept
-afterwards only when the make didn't finish). bunki-core prints one line, the address to open, on
+message, and `makes/`, the record of a workspace make while niwa runs it, kept
+afterwards when the make didn't finish, until a retry clones every repository
+or you dismiss it. bunki-core prints one line, the address to open, on
 127.0.0.1 (port 7471 unless you pass `--port`), ending in a one-time start code
 after `#`. Opening it lets that browser use the page; the page keeps the
 credential it gets for that start, so a reload or a second tab keeps working.

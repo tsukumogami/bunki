@@ -1,6 +1,15 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { FETCH_TIMEOUT_MS, getConversation, getTasks, type Fetch } from "../src/api";
+import {
+  dismissMake,
+  FETCH_TIMEOUT_MS,
+  getConversation,
+  getTasks,
+  retryRepo,
+  UNREADABLE_DISMISS,
+  UNREADABLE_RETRY,
+  type Fetch,
+} from "../src/api";
 
 function respond(status: number, body: unknown): Fetch {
   return async () => new Response(JSON.stringify(body), { status });
@@ -93,4 +102,56 @@ test("a read that gets an answer clears its timer, so its fetch is never aborted
   await nextTurn();
   assert.equal(signals.length, 1);
   assert.equal(signals[0]?.aborted, false);
+});
+
+test("retryRepo posts the repository to the record's path and reads every answer", async () => {
+  const asked: { path: string; method: string; body: string }[] = [];
+  const answer = (status: number, body: unknown): Fetch =>
+    async (input, init) => {
+      asked.push({ path: input, method: init?.method ?? "", body: String(init?.body) });
+      return new Response(JSON.stringify(body), { status });
+    };
+  assert.deepEqual(await retryRepo(answer(200, { result: "started", id: "0123456789abcdef" }), "0123456789abcdef", "web"), {
+    result: "started",
+    id: "0123456789abcdef",
+  });
+  assert.deepEqual(asked, [{ path: "/api/makes/0123456789abcdef/retry", method: "POST", body: '{"repo":"web"}' }]);
+  assert.deepEqual(
+    await retryRepo(answer(200, { result: "refused", reason: "already-making", sentence: "S", detail: "D" }), "m1", "web"),
+    { result: "refused", reason: "already-making", sentence: "S", detail: "D" },
+  );
+  assert.deepEqual(await retryRepo(answer(200, { result: "refused", reason: "x" }), "m1", "web"), {
+    result: "refused",
+    reason: "x",
+    sentence: "",
+    detail: "",
+  });
+  assert.deepEqual(await retryRepo(answer(403, { reason: "credential-refused" }), "m1", "web"), { result: "credential" });
+  assert.deepEqual(await retryRepo(answer(403, { reason: "origin-refused" }), "m1", "web"), { result: "not-sent" });
+  assert.deepEqual(await retryRepo(answer(400, { reason: "bad-request", field: "repo" }), "m1", "web"), { result: "not-sent" });
+  assert.deepEqual(await retryRepo(answer(404, { reason: "unknown-make" }), "m1", "web"), { result: "not-sent" });
+  assert.deepEqual(await retryRepo(answer(200, { result: "odd" }), "m1", "web"), { result: "unreadable", sentence: UNREADABLE_RETRY });
+  assert.deepEqual(await retryRepo(answer(500, "boom"), "m1", "web"), { result: "unreadable", sentence: UNREADABLE_RETRY });
+  const broken: Fetch = async () => {
+    throw new TypeError("network down");
+  };
+  assert.deepEqual(await retryRepo(broken, "m1", "web"), { result: "unreadable", sentence: UNREADABLE_RETRY });
+});
+
+test("dismissMake sends DELETE to the record's path with no body and reads every answer", async () => {
+  const asked: { path: string; method: string; body: unknown }[] = [];
+  const answer = (status: number, body: unknown): Fetch =>
+    async (input, init) => {
+      asked.push({ path: input, method: init?.method ?? "", body: init?.body });
+      return new Response(JSON.stringify(body), { status });
+    };
+  assert.deepEqual(await dismissMake(answer(200, { result: "dismissed" }), "0123456789abcdef"), { result: "dismissed" });
+  assert.deepEqual(asked, [{ path: "/api/makes/0123456789abcdef", method: "DELETE", body: undefined }]);
+  assert.deepEqual(
+    await dismissMake(answer(200, { result: "refused", reason: "already-making", sentence: "S", detail: "" }), "m1"),
+    { result: "refused", reason: "already-making", sentence: "S", detail: "" },
+  );
+  assert.deepEqual(await dismissMake(answer(403, { reason: "credential-refused" }), "m1"), { result: "credential" });
+  assert.deepEqual(await dismissMake(answer(404, { reason: "unknown-make" }), "m1"), { result: "not-sent" });
+  assert.deepEqual(await dismissMake(answer(200, {}), "m1"), { result: "unreadable", sentence: UNREADABLE_DISMISS });
 });

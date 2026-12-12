@@ -16,6 +16,7 @@ import (
 const (
 	progressSchema = "niwa.create.progress/v1"
 	makeSchema     = "niwa.workspace.make/v1"
+	retrySchema    = "niwa.workspace.retry/v1"
 	refusalSchema  = "niwa.refusal/v1"
 )
 
@@ -30,8 +31,17 @@ const (
 
 // niwa's words for a step's result and a repository's outcome.
 const (
-	resultOK      = "ok"
-	outcomeCloned = "cloned"
+	resultOK        = "ok"
+	outcomeCloned   = "cloned"
+	outcomeNotTried = "not-tried"
+)
+
+// The retry refusal words that change the record: repo-cloned says the
+// repository is cloned after all, and instance-unknown that no retry can
+// work.
+const (
+	reasonRepoCloned      = "repo-cloned"
+	reasonInstanceUnknown = NoRetryInstanceUnknown
 )
 
 // answerRepo is one repository in niwa's answer.
@@ -42,7 +52,7 @@ type answerRepo struct {
 	Detail  string `json:"detail"`
 }
 
-// answer is niwa's last line: a make document or a refusal.
+// answer is niwa's last line: a make or retry document, or a refusal.
 type answer struct {
 	schema string
 	repos  []answerRepo
@@ -65,7 +75,7 @@ type event struct {
 }
 
 func (e event) isAnswer() bool {
-	return e.schema == makeSchema || e.schema == refusalSchema
+	return e.schema == makeSchema || e.schema == retrySchema || e.schema == refusalSchema
 }
 
 // decode reads one line. A line that isn't a JSON object with a schema is
@@ -96,8 +106,8 @@ func decode(line niwarun.Line) (event, bool) {
 				return event{}, false
 			}
 		}
-	case makeSchema:
-		ev.answer.schema = makeSchema
+	case makeSchema, retrySchema:
+		ev.answer.schema = raw.Schema
 		if raw.Repos != nil {
 			if err := json.Unmarshal(raw.Repos, &ev.answer.repos); err != nil {
 				return event{}, false
@@ -120,6 +130,7 @@ func (r *run) apply(ev event) bool {
 		return false
 	}
 	write := false
+	r.progressed = true
 	if !r.wroteLines {
 		r.wroteLines = true
 		write = true
@@ -134,6 +145,19 @@ func (r *run) apply(ev event) bool {
 		}
 		r.setStep(ev.step, state)
 	case evRepos:
+		if r.Kind == KindRetry {
+			// A retry's list names only the repository it clones; the
+			// others keep their state.
+			for _, name := range ev.repos {
+				for i := range r.Repos {
+					if plain(name) && r.Repos[i].Name == name {
+						r.Repos[i] = Repo{Name: name, State: RepoWaiting}
+					}
+				}
+			}
+			write = true
+			break
+		}
 		r.Repos = r.Repos[:0]
 		for _, name := range ev.repos {
 			if plain(name) {
@@ -190,18 +214,24 @@ func (r *run) setRepo(name, state, reason, detail string) {
 // repository's state at the end.
 func (r *run) end(a *answer, bad bool, res niwarun.StreamResult) Last {
 	last := r.decide(a, bad, res)
-	last.ID, last.Name, last.Folder = r.ID, r.Name, r.Folder
+	last.ID, last.Kind, last.Repo, last.Name, last.Folder = r.ID, r.Kind, r.Repo, r.Name, r.Folder
 	last.Repos = append([]Repo{}, r.Repos...)
 	return last
 }
 
 // decide is end's result, reason, sentence and detail. A niwa that never
 // started printed nothing and made nothing, so that run reads as refused,
-// like a refusal niwa gives before any work.
+// like a refusal niwa gives before any work. A retry's refusal says
+// repo-cloned (the repository is marked cloned, and a workspace with every
+// repository cloned is finished) or instance-unknown (the record can't be
+// retried again).
 func (r *run) decide(a *answer, bad bool, res niwarun.StreamResult) Last {
 	var last Last
-	if res.Err != nil && a == nil && !bad && !r.wroteLines {
+	if res.Err != nil && a == nil && !bad && !r.progressed {
 		last.Result, last.Reason, last.Sentence = Refused, ReasonNotStarted, NotStartedSentence
+		if r.Kind == KindRetry {
+			last.Sentence = RetryNotStartedSentence
+		}
 		return last
 	}
 	if a == nil || bad || res.Cut || res.Cancelled || res.Err != nil {
@@ -211,33 +241,55 @@ func (r *run) decide(a *answer, bad bool, res niwarun.StreamResult) Last {
 	}
 	switch a.schema {
 	case refusalSchema:
-		last.Result, last.Reason, last.Sentence, last.Detail = Refused, a.reason, refusal.Sentence(a.reason), a.detail
+		if r.Kind != KindRetry {
+			last.Result, last.Reason, last.Sentence, last.Detail = Refused, a.reason, refusal.Sentence(a.reason), a.detail
+			return last
+		}
+		last.Result, last.Reason, last.Sentence, last.Detail = Refused, a.reason, refusal.RetrySentence(a.reason), a.detail
+		switch a.reason {
+		case reasonRepoCloned:
+			r.setRepo(r.Repo, RepoCloned, "", "")
+			if r.allCloned() {
+				last.Result, last.Sentence = Finished, ""
+			}
+		case reasonInstanceUnknown:
+			r.noRetry = NoRetryInstanceUnknown
+		}
 		return last
-	case makeSchema:
+	case makeSchema, retrySchema:
+		if (a.schema == retrySchema) != (r.Kind == KindRetry) {
+			break
+		}
 		for _, ar := range a.repos {
-			if ar.Outcome == outcomeCloned {
+			switch ar.Outcome {
+			case outcomeCloned:
 				r.setRepo(ar.Name, RepoCloned, "", "")
-			} else {
+			case outcomeNotTried:
+				r.setRepo(ar.Name, RepoNotTried, "", "")
+			default:
 				r.setRepo(ar.Name, RepoFailed, ar.Reason, ar.Detail)
 			}
 		}
 		last.Result = Finished
-		for _, repo := range r.Repos {
-			if repo.State != RepoCloned {
-				last.Result = NotFinished
-			}
-		}
-		if len(r.Repos) == 0 {
-			last.Result = NotFinished
-		}
-		if last.Result == NotFinished {
-			last.Reason, last.Sentence = ReasonNotCloned, NotFinishedSentence
+		if !r.allCloned() {
+			last.Result, last.Reason, last.Sentence = NotFinished, ReasonNotCloned, NotFinishedSentence
 		}
 		return last
 	}
 	r.unknown()
 	last.Result, last.Sentence = Unreadable, UnreadableSentence
 	return last
+}
+
+// allCloned reports whether the run lists repositories and every one is
+// cloned.
+func (r *run) allCloned() bool {
+	for _, repo := range r.Repos {
+		if repo.State != RepoCloned {
+			return false
+		}
+	}
+	return len(r.Repos) > 0
 }
 
 // unknown marks every repository still waiting or cloning as unknown.

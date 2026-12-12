@@ -15,11 +15,47 @@ import (
 // cloned, recorded under a throwaway home with the workspace's folder
 // rewritten to /home/u/acme.
 func MakeStream() ([]byte, error) {
+	return readStream("make-api-web.jsonl")
+}
+
+// MakeFailedStream is the stream of the same make with web's clone failing
+// as unreachable: web's repo-finished line and its entry in the make
+// document say failed, the clone step still finishes ok, and niwa exits 7.
+// It's authored by hand from niwa v0.49.0's program-results guide, line for
+// line beside MakeStream, not recorded.
+func MakeFailedStream() ([]byte, error) {
+	return readStream("make-api-web-unreachable.jsonl")
+}
+
+// RetryStream is the stream of `niwa workspace retry --json acme web` that
+// clones web into the workspace MakeFailedStream left: clone, content and
+// state, then the niwa.workspace.retry/v1 document listing both
+// repositories cloned. It's authored by hand from niwa v0.49.0's
+// program-results guide and niwa's functional test of a retry's stream, not
+// recorded.
+func RetryStream() ([]byte, error) {
+	return readStream("retry-web.jsonl")
+}
+
+// RetryRefusal is the one-line niwa.refusal/v1 document niwa prints when it
+// refuses `niwa workspace retry --json acme web` with reason.
+func RetryRefusal(reason, detail string) string {
+	doc, _ := json.Marshal(map[string]any{
+		"schema":  "niwa.refusal/v1",
+		"command": "workspace retry",
+		"request": map[string]string{"instance": MakeWorkspaceName, "repo": "web"},
+		"reason":  reason,
+		"detail":  detail,
+	})
+	return string(doc) + "\n"
+}
+
+func readStream(name string) ([]byte, error) {
 	repo, err := RepoRoot()
 	if err != nil {
 		return nil, err
 	}
-	return os.ReadFile(filepath.Join(repo, "testdata", "niwa", "v0.49.0", "make-api-web.jsonl"))
+	return os.ReadFile(filepath.Join(repo, "testdata", "niwa", "v0.49.0", name))
 }
 
 // MakeWorkspaceName is the workspace MakeStream makes.

@@ -24,6 +24,8 @@ type fakeNiwa struct {
 	res   chan niwarun.StreamResult
 	// onStart runs when a make starts, before it returns.
 	onStart func()
+	// retries are the retries started, one "folder instance repo" each.
+	retries []string
 }
 
 func newFake() *fakeNiwa {
@@ -37,6 +39,14 @@ func (f *fakeNiwa) Make(context.Context, niwarun.WorkspaceName, niwarun.Folder, 
 	if f.onStart != nil {
 		f.onStart()
 	}
+	return f.lines, func() niwarun.StreamResult { return <-f.res }
+}
+
+func (f *fakeNiwa) Retry(_ context.Context, folder niwarun.Folder, instance niwarun.WorkspaceName, repo niwarun.RepoName) (<-chan niwarun.Line, func() niwarun.StreamResult) {
+	f.mu.Lock()
+	f.calls++
+	f.retries = append(f.retries, folder.Arg()+" "+instance.Arg()+" "+repo.Arg())
+	f.mu.Unlock()
 	return f.lines, func() niwarun.StreamResult { return <-f.res }
 }
 

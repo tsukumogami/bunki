@@ -10,7 +10,7 @@ import { getMakes, MAKE_POLL_MS, startMake, UNREADABLE_MAKE, type Fetch } from "
 import { afterMake, canMake, MakeFormView, MAKING, repoLines, type MakeFields } from "../src/MakeForm";
 import { MakeView, STARTING_SENTENCE, stepLabel } from "../src/MakeView";
 import { afterMakeEnded, madeWorkspace, NewTask, NOT_FINISHED, UNREADABLE_END } from "../src/NewTask";
-import type { MakeLast, MakeRun, Makes, Workspaces } from "../src/types";
+import type { MakeLast, MakeRecord, MakeRun, Makes, Workspaces } from "../src/types";
 import { elements, FakeElement, FakeEvent, installDom, selectedValue } from "./dom";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -420,20 +420,37 @@ test("page: Make a workspace shows the form, Make posts once, and a refusal come
   });
 });
 
-test("page: a make that doesn't finish comes back to the box with its sentence and the repositories not cloned", async (t) => {
+test("page: a make that doesn't finish shows its record: the repositories, the sentence and Retry for the one not cloned", async (t) => {
   const core = new FakeCore();
   const repos = [
     { name: "api", state: "cloned", reason: "", detail: "" },
     { name: "web", state: "failed", reason: "clone-failed", detail: "no such repository" },
   ];
-  core.makes = [makes(run()), makes(null, last({ result: "not-finished", reason: "not-cloned", sentence: NOT_FINISHED, repos }))];
+  const record: MakeRecord = {
+    id: "m1",
+    name: "acme",
+    folder: "/ws/acme",
+    listed: true,
+    repos,
+    running: "",
+    retry_repo: "",
+    no_retry: "",
+    no_retry_sentence: "",
+    last: null,
+  };
+  core.makes = [
+    makes(run()),
+    { ...makes(null, last({ result: "not-finished", reason: "not-cloned", sentence: NOT_FINISHED, repos })), records: [record] },
+  ];
   await withBox(t, core, async (root) => {
     assert.ok(root.textContent.includes(STARTING_SENTENCE), root.textContent);
     await tick(t, MAKE_POLL_MS);
     assert.ok(root.textContent.includes(NOT_FINISHED), root.textContent);
-    assert.ok(root.textContent.includes("web failed (clone-failed)"), root.textContent);
+    assert.ok(root.textContent.includes("web failed"), root.textContent);
     assert.ok(root.textContent.includes("no such repository"), root.textContent);
-    assert.ok(!root.textContent.includes("api cloned"), root.textContent);
-    assert.ok(button(root, "Make a workspace"), root.textContent);
+    assert.ok(root.textContent.includes("api cloned"), root.textContent);
+    assert.equal(elements(root).filter((e) => e.localName === "button" && e.textContent === "Retry").length, 1, root.textContent);
+    assert.ok(button(root, "Go on without them"), root.textContent);
+    assert.equal(button(root, "Make a workspace"), undefined, root.textContent);
   });
 });

@@ -10,11 +10,26 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 )
 
-// maker is a fake make manager: Start answers err, or "id1".
+// maker is a fake make manager: Start answers err, or "id1"; Retry and
+// Dismiss answer retryErr and dismissErr.
 type maker struct {
-	err   error
-	reqs  []makes.Request
-	state makes.State
+	err        error
+	reqs       []makes.Request
+	state      makes.State
+	retryErr   error
+	retries    []string
+	dismissErr error
+	dismisses  []string
+}
+
+func (m *maker) Retry(id, repo string) error {
+	m.retries = append(m.retries, id+" "+repo)
+	return m.retryErr
+}
+
+func (m *maker) Dismiss(id string) error {
+	m.dismisses = append(m.dismisses, id)
+	return m.dismissErr
 }
 
 func (m *maker) Start(req makes.Request) (string, error) {
@@ -131,7 +146,7 @@ func TestMakesState(t *testing.T) {
 	}
 	m := &maker{state: makes.State{Current: &makes.Run{ID: "id1", Kind: "make", Name: "acme", Folder: "/w/acme", Steps: []makes.Step{}, Repos: []makes.Repo{}}}}
 	rec = get(t, makeServer(m, niwarun.VersionReady).Handler(), "GET", "/api/makes", nil)
-	want := `{"schema":"bunki.makes/v1","current":{"id":"id1","kind":"make","name":"acme","folder":"/w/acme","listed":false,"steps":[],"repos":[]},"last":null}`
+	want := `{"schema":"bunki.makes/v1","current":{"id":"id1","kind":"make","name":"acme","folder":"/w/acme","listed":false,"steps":[],"repos":[]},"last":null,"records":[]}`
 	if got := rec.Body.String(); rec.Code != 200 || got != want+"\n" && got != want {
 		t.Fatalf("makes = %d %s, want %s", rec.Code, got, want)
 	}

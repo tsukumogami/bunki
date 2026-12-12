@@ -153,6 +153,13 @@ const (subWorkspace = "workspace"; subDestroy = "destroy"; flagJSON = "--json")
 type invocation struct{ args []string }
 func f() invocation { return invocation{args: []string{subWorkspace, subDestroy, flagJSON}} }
 `)},
+	{"a niwarun function that builds `workspace retry` without --json from constants", RuleNiwaShape, source(runnerPkg, "retryplain.go", `package niwarun
+const (subWorkspace = "workspace"; subRetry = "retry")
+type invocation struct{ args []string }
+type Value struct{ s string }
+func (v Value) Arg() string { return v.s }
+func f(inst, repo Value) invocation { return invocation{args: []string{subWorkspace, subRetry, inst.Arg(), repo.Arg()}} }
+`)},
 	{"a literal niwa call outside the allowed shapes", RuleNiwaShape, source(runnerPkg, "literalshape.go", `package niwarun
 import ("context"; "os/exec")
 func f(ctx context.Context) { _ = exec.CommandContext(ctx, "niwa", "workspace", "destroy", "--json") }
@@ -218,6 +225,17 @@ type Lines struct{ v []Value }
 func (l Lines) Args() []string { return []string{flagRepo, l.v[0].Arg()} }
 func f(ctx context.Context, repos Lines, name, folder Value) {
 	inv := invocation{args: append(append([]string{subWorkspace, subMake, flagJSON}, repos.Args()...), name.Arg(), folder.Arg())}
+	_ = exec.CommandContext(ctx, "niwa", inv.args...)
+}
+`)},
+	{"the runner's validated retry (control)", "", source(runnerPkg, "okretry.go", `package niwarun
+import ("context"; "os/exec")
+const (subWorkspace = "workspace"; subRetry = "retry"; flagJSON = "--json")
+type invocation struct{ args []string }
+type Value struct{ s string }
+func (v Value) Arg() string { return v.s }
+func f(ctx context.Context, inst, repo Value) {
+	inv := invocation{args: []string{subWorkspace, subRetry, flagJSON, inst.Arg(), repo.Arg()}}
 	_ = exec.CommandContext(ctx, "niwa", inv.args...)
 }
 `)},

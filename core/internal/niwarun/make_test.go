@@ -159,3 +159,42 @@ func TestMakeCancelEndsTheProcessGroup(t *testing.T) {
 		t.Fatal("the make didn't end within 10 seconds of its cancel")
 	}
 }
+
+func TestRepoName(t *testing.T) {
+	for _, ok := range []string{"web", "a.b_c-1", strings.Repeat("a", 128)} {
+		if n, err := NewRepoName(ok); err != nil || n.Arg() != ok {
+			t.Errorf("repo name %q = %q %v", ok, n.Arg(), err)
+		}
+	}
+	for _, bad := range []string{"", "-x", "--json", ".git", ".niwa", "a/b", "a b", "a\nb", strings.Repeat("a", 129)} {
+		if _, err := NewRepoName(bad); err == nil {
+			t.Errorf("repo name %q accepted", bad)
+		}
+	}
+}
+
+func TestRetryRunsFromTheFolderWithTheFixedShape(t *testing.T) {
+	bin := recordingNiwa(t, "{\"a\":1}\n", 7)
+	folder := t.TempDir()
+	name, f, _ := mustMake(t, "acme", folder, "r")
+	repo, err := NewRepoName("web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, res := collect(Runner{SearchPath: []string{"/bin", "/usr/bin", bin}}.Retry(context.Background(), f, name, repo))
+	if !slices.Equal(got, []string{`{"a":1}`}) || res.ExitCode != 7 || res.Err != nil || res.Cut {
+		t.Fatalf("lines %q, result %+v", got, res)
+	}
+	want := []string{"workspace", "retry", "--json", "acme", "web"}
+	if args := strings.Split(strings.TrimSuffix(readBeside(t, bin, "args"), "\n"), "\n"); !slices.Equal(args, want) {
+		t.Fatalf("niwa saw %q, want %q", args, want)
+	}
+	if dir := strings.TrimSpace(readBeside(t, bin, "dir")); !sameDir(t, dir, folder) {
+		t.Fatalf("niwa ran in %s, want %s", dir, folder)
+	}
+
+	got, res = collect(Runner{SearchPath: []string{bin}}.Retry(context.Background(), f, name, RepoName{}))
+	if len(got) != 0 || res.Err == nil {
+		t.Fatalf("an empty repository gave %q %+v, want an error", got, res)
+	}
+}

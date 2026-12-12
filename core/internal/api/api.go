@@ -161,6 +161,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/tasks", s.start)
 	mux.HandleFunc("GET /api/makes", s.makesState)
 	mux.HandleFunc("POST /api/makes", s.startMake)
+	mux.HandleFunc("POST /api/makes/{id}/retry", s.retryMake)
+	mux.HandleFunc("DELETE /api/makes/{id}", s.dismissMake)
 	return s.guarded(mux)
 }
 

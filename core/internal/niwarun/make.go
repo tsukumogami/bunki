@@ -15,9 +15,11 @@ import (
 	"time"
 )
 
-// The argument words of niwa workspace make, beyond the shared ones.
+// The argument words of niwa workspace make and niwa workspace retry,
+// beyond the shared ones.
 const (
 	subMake  = "make"
+	subRetry = "retry"
 	flagRepo = "--repo"
 )
 
@@ -51,6 +53,22 @@ func NewWorkspaceName(s string) (WorkspaceName, error) {
 
 // Arg is the name as niwa's argument.
 func (n WorkspaceName) Arg() string { return n.s }
+
+// RepoName is the name of one repository of a workspace, as niwa names it:
+// the same rule as a workspace name. NewRepoName is the only way to make one
+// that isn't empty.
+type RepoName struct{ s string }
+
+// NewRepoName validates s as a repository name.
+func NewRepoName(s string) (RepoName, error) {
+	if !workspaceNameRe.MatchString(s) {
+		return RepoName{}, errors.New("a repository name holds letters, digits, '.', '_' and '-', starts with a letter or digit, and is at most 128 characters")
+	}
+	return RepoName{s}, nil
+}
+
+// Arg is the name as niwa's argument.
+func (n RepoName) Arg() string { return n.s }
 
 // Folder is the absolute folder a workspace is made in: cleaned, not the
 // file-system root, and holding no control character. NewFolder is the only
@@ -159,6 +177,19 @@ func (r Runner) Make(ctx context.Context, name WorkspaceName, folder Folder, rep
 	return r.stream(ctx, invocation{
 		dir:  folder.Parent(),
 		args: append(append([]string{subWorkspace, subMake, flagJSON}, repos.Args()...), name.Arg(), folder.Arg()),
+	})
+}
+
+// Retry runs `niwa workspace retry --json <instance> <repo>` from the
+// workspace's folder, where niwa finds the workspace; the instance is named
+// by the workspace's name. It streams like Make.
+func (r Runner) Retry(ctx context.Context, folder Folder, instance WorkspaceName, repo RepoName) (<-chan Line, func() StreamResult) {
+	if folder.s == "" || instance.s == "" || repo.s == "" {
+		return failedStream(errors.New("a retry needs a folder, a workspace name and a repository"))
+	}
+	return r.stream(ctx, invocation{
+		dir:  folder.Arg(),
+		args: []string{subWorkspace, subRetry, flagJSON, instance.Arg(), repo.Arg()},
 	})
 }
 

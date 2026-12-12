@@ -1,8 +1,10 @@
 // Package makes owns the one background run of `niwa workspace make --json`
-// bunki-core may have at a time. The run reads niwa's lines as they arrive,
-// keeps the state the page polls in memory, and keeps a record of the make in
-// the data directory (core/internal/appdata), so a make bunki didn't see
-// finish never reads as finished.
+// or `niwa workspace retry --json` bunki-core may have at a time. The run
+// reads niwa's lines as they arrive, keeps the state the page polls in
+// memory, and keeps a record of the make in the data directory
+// (core/internal/appdata), so a make bunki didn't see finish never reads as
+// finished. A make that ends with a repository not cloned keeps its record
+// until a retry clones every repository or the person dismisses it.
 package makes
 
 import (
@@ -11,11 +13,16 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io/fs"
+	"regexp"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/appdata"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
+	"github.com/tsukumogami/bunki/core/internal/refusal"
 )
 
 // Dir is the data directory's subdirectory that holds one record per make.
@@ -29,6 +36,10 @@ const (
 	UnreadableSentence  = "bunki couldn't read niwa's answer. The workspace may be partly made."
 	NotFinishedSentence = "niwa made the workspace, but not every repository was cloned."
 	NotStartedSentence  = "bunki couldn't start niwa for this make, so nothing was made. Check that the folder's parent exists."
+
+	RetryRecordSentence     = "bunki couldn't save its record of this workspace, so nothing was started."
+	RetryNotStartedSentence = "bunki couldn't start niwa for this retry, so nothing was cloned. Check that the workspace's folder exists."
+	DismissRecordSentence   = "bunki couldn't remove its record of this workspace."
 )
 
 // The reason words bunki gives an ended run that niwa gave none for.
@@ -47,8 +58,13 @@ const (
 
 // The run kinds a record's running field names.
 const (
-	KindMake = "make"
+	KindMake  = "make"
+	KindRetry = "retry"
 )
+
+// NoRetryInstanceUnknown is a record's no_retry word once niwa has refused a
+// retry because it has no instance record: no later retry can do better.
+const NoRetryInstanceUnknown = "instance-unknown"
 
 // The states of a step and of a repository.
 const (
@@ -61,21 +77,32 @@ const (
 	RepoCloned  = "cloned"
 	RepoFailed  = "failed"
 	RepoUnknown = "unknown"
+	// RepoNotTried is a repository a retry's answer says it didn't try and
+	// that still isn't cloned.
+	RepoNotTried = "not-tried"
 )
 
 // maxDetail is the most of one niwa detail kept, in bytes, so twenty
 // repositories' details can't push a record past what bunki reads back.
 const maxDetail = 512
 
-// Errors Start returns.
+// maxRecord is the most of one record file Load reads, in bytes.
+const maxRecord = 256 << 10
+
+// Errors Start, Retry and Dismiss return.
 var (
-	ErrBusy   = errors.New("a workspace is already being made")
-	ErrRecord = errors.New("can't write the make's record")
+	ErrBusy    = errors.New("a workspace is already being made")
+	ErrRecord  = errors.New("can't write the make's record")
+	ErrUnknown = errors.New("no record has that id")
+	ErrRepo    = errors.New("the record doesn't list that repository")
+	ErrNoRetry = errors.New("the record can't be retried")
+	ErrCloned  = errors.New("the repository is already cloned")
 )
 
-// Niwa runs the make. niwarun.Runner is the real one.
+// Niwa runs the make and the retry. niwarun.Runner is the real one.
 type Niwa interface {
 	Make(ctx context.Context, name niwarun.WorkspaceName, folder niwarun.Folder, repos niwarun.RepoLines) (<-chan niwarun.Line, func() niwarun.StreamResult)
+	Retry(ctx context.Context, folder niwarun.Folder, instance niwarun.WorkspaceName, repo niwarun.RepoName) (<-chan niwarun.Line, func() niwarun.StreamResult)
 }
 
 // Request is one make to start, every part validated.
@@ -92,22 +119,28 @@ type Step struct {
 }
 
 // Repo is one repository and its state; reason and detail are niwa's, for a
-// repository that failed.
+// repository that failed. Sentence is bunki's sentence for a failed
+// repository's clone reason; it's filled only on what State serves, never
+// written to a record.
 type Repo struct {
-	Name   string `json:"name"`
-	State  string `json:"state"`
-	Reason string `json:"reason"`
-	Detail string `json:"detail"`
+	Name     string `json:"name"`
+	State    string `json:"state"`
+	Reason   string `json:"reason"`
+	Detail   string `json:"detail"`
+	Sentence string `json:"sentence,omitempty"`
 }
 
-// Run is the make in progress, as the page draws it. Steps and Repos are
-// empty, never nil, before niwa's first line.
+// Run is the make or retry in progress, as the page draws it. Steps and
+// Repos are empty, never nil, before niwa's first line of a make; a retry
+// starts with the record's repositories. Repo is the repository a retry
+// clones.
 type Run struct {
 	ID     string `json:"id"`
 	Kind   string `json:"kind"`
 	Name   string `json:"name"`
 	Folder string `json:"folder"`
 	Listed bool   `json:"listed"`
+	Repo   string `json:"repo,omitempty"`
 	Steps  []Step `json:"steps"`
 	Repos  []Repo `json:"repos"`
 }
@@ -119,6 +152,8 @@ type Run struct {
 // empty, never nil.
 type Last struct {
 	ID       string `json:"id"`
+	Kind     string `json:"kind"`
+	Repo     string `json:"repo,omitempty"`
 	Result   string `json:"result"`
 	Reason   string `json:"reason"`
 	Sentence string `json:"sentence"`
@@ -129,10 +164,39 @@ type Last struct {
 }
 
 // State is what GET /api/makes serves: the run in progress and the last
-// ended run's answer, either nil.
+// ended run's answer, either nil, and every kept record, sorted by id.
 type State struct {
 	Current *Run
 	Last    *Last
+	Records []Kept
+}
+
+// Kept is one record as the page draws it: a make that hasn't finished,
+// with each repository's state, whether a run of it is live (running and
+// retry_repo), why it can't be retried, if it can't (no_retry and its
+// sentence), and the answer of its last ended run. The repository lines
+// aren't served.
+type Kept struct {
+	ID              string   `json:"id"`
+	Name            string   `json:"name"`
+	Folder          string   `json:"folder"`
+	Listed          bool     `json:"listed"`
+	Repos           []Repo   `json:"repos"`
+	Running         string   `json:"running"`
+	RetryRepo       string   `json:"retry_repo"`
+	NoRetry         string   `json:"no_retry"`
+	NoRetrySentence string   `json:"no_retry_sentence"`
+	Last            KeptLast `json:"last"`
+}
+
+// KeptLast is a kept record's last ended run: its result, reason, bunki's
+// sentence for them, niwa's detail and, for a retry, the repository.
+type KeptLast struct {
+	Result   string `json:"result"`
+	Reason   string `json:"reason"`
+	Sentence string `json:"sentence"`
+	Detail   string `json:"detail"`
+	Repo     string `json:"repo"`
 }
 
 // RecordLast is the ended run's answer as a record keeps it.
@@ -168,15 +232,18 @@ type Manager struct {
 	niwa Niwa
 	now  func() time.Time
 
-	// mu guards run, lines, last and every write of the record, so two
+	// mu guards run, records, last and every write of a record, so two
 	// requests can't both claim the slot.
-	mu    sync.Mutex
-	run   *run
-	last  *Last
-	group sync.WaitGroup
+	mu   sync.Mutex
+	run  *run
+	last *Last
+	// records holds every record that has a file, by id, the live one
+	// included.
+	records map[string]*run
+	group   sync.WaitGroup
 }
 
-// run is the make in progress.
+// run is a record: the make, and the retries of it that follow.
 type run struct {
 	Run
 	lines   []string
@@ -184,15 +251,109 @@ type run struct {
 	// wroteLines is set once the record holds the repository lines, at
 	// niwa's first progress line.
 	wroteLines bool
-	// ended is the run's answer once it has ended, for a record kept after
-	// the end.
+	// progressed is set at the run's first progress line; a run that ends
+	// without one and with niwa never started ran nothing.
+	progressed bool
+	// running is the record's running field: the kind of the live run, or
+	// "" between runs.
+	running string
+	// retryRepo is the repository a live retry clones.
+	retryRepo string
+	// noRetry is why the record can't be retried, or "".
+	noRetry string
+	// ended is the last run's answer once it has ended, for a record kept
+	// after the end.
 	ended *RecordLast
 }
 
 // New returns a manager whose runs write their records in dir and run niwa
 // under ctx: ending ctx ends a make in progress.
 func New(ctx context.Context, dir *appdata.Dir, niwa Niwa) *Manager {
-	return &Manager{ctx: ctx, dir: dir, niwa: niwa, now: time.Now}
+	return &Manager{ctx: ctx, dir: dir, niwa: niwa, now: time.Now, records: map[string]*run{}}
+}
+
+// idRe is a record id: 16 lowercase hex characters.
+var idRe = regexp.MustCompile(`^[0-9a-f]{16}$`)
+
+// Load reads the records under makes/ into the manager. Call it before
+// serving. A missing makes/ holds no records. A record that can't be read,
+// is over 256 KiB, doesn't decode, has an id other than its file name, or
+// whose name, folder, lines or repository names don't parse as the routes'
+// validated types is skipped and left as it is.
+func (m *Manager) Load() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	names, err := m.dir.List(Dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		id, ok := strings.CutSuffix(name, ".json")
+		if !ok || !idRe.MatchString(id) {
+			continue
+		}
+		data, err := m.dir.ReadFile(Dir+"/"+name, maxRecord)
+		if err != nil {
+			continue
+		}
+		if r, ok := parseRecord(id, data); ok {
+			m.records[id] = r
+		}
+	}
+	return nil
+}
+
+// parseRecord decodes a record file and checks every value that could reach
+// niwa again.
+func parseRecord(id string, data []byte) (*run, bool) {
+	var rec Record
+	if err := json.Unmarshal(data, &rec); err != nil || rec.ID != id {
+		return nil, false
+	}
+	if _, err := niwarun.NewWorkspaceName(rec.Name); err != nil {
+		return nil, false
+	}
+	if _, err := niwarun.NewFolder(rec.Folder); err != nil {
+		return nil, false
+	}
+	if len(rec.Lines) > 0 {
+		if _, err := niwarun.NewRepoLines(rec.Lines); err != nil {
+			return nil, false
+		}
+	}
+	repos := make([]Repo, 0, len(rec.Repos))
+	for _, repo := range rec.Repos {
+		if _, err := niwarun.NewRepoName(repo.Name); err != nil {
+			return nil, false
+		}
+		repo.Detail = cut(repo.Detail)
+		repo.Sentence = ""
+		repos = append(repos, repo)
+	}
+	steps := []Step{}
+	for _, st := range rec.Steps {
+		if plain(st.Name) {
+			steps = append(steps, st)
+		}
+	}
+	last := rec.Last
+	r := &run{
+		Run: Run{
+			ID: id, Kind: KindMake, Name: rec.Name, Folder: rec.Folder, Listed: rec.Listed,
+			Steps: steps, Repos: repos,
+		},
+		lines:      append([]string{}, rec.Lines...),
+		created:    rec.Created,
+		wroteLines: true,
+		running:    rec.Running,
+		retryRepo:  rec.RetryRepo,
+		noRetry:    rec.NoRetry,
+		ended:      &last,
+	}
+	return r, true
 }
 
 // Start claims the run slot, writes the make's record, starts niwa and
@@ -221,9 +382,11 @@ func (m *Manager) Start(req Request) (string, error) {
 	}
 	// The record is written before niwa starts, without the repository
 	// lines: a make niwa refuses before any work never puts them on disk.
-	if err := m.write(r, KindMake); err != nil {
+	r.running = KindMake
+	if err := m.write(r); err != nil {
 		return "", ErrRecord
 	}
+	m.records[id] = r
 	m.run = r
 	m.last = nil
 	lines, wait := m.niwa.Make(m.ctx, req.Name, req.Folder, req.Repos)
@@ -235,23 +398,162 @@ func (m *Manager) Start(req Request) (string, error) {
 	return id, nil
 }
 
-// State returns a copy of the run in progress and the last ended run.
+// Retry claims the run slot for a retry of repo in the record id, writes
+// the record with running retry, starts niwa and returns nil. It returns
+// ErrBusy when a run holds the slot, ErrUnknown when no record has that id,
+// ErrRepo when the record doesn't list repo, ErrNoRetry when the record
+// can't be retried, ErrCloned when repo is cloned, and ErrRecord when the
+// record can't be written; in each case niwa isn't run and nothing changes.
+func (m *Manager) Retry(id, repo string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.run != nil {
+		return ErrBusy
+	}
+	r, ok := m.records[id]
+	if !ok {
+		return ErrUnknown
+	}
+	state, ok := "", false
+	for _, rp := range r.Repos {
+		if rp.Name == repo {
+			state, ok = rp.State, true
+			break
+		}
+	}
+	if !ok {
+		return ErrRepo
+	}
+	if r.noRetry != "" {
+		return ErrNoRetry
+	}
+	if state == RepoCloned {
+		return ErrCloned
+	}
+	folder, err := niwarun.NewFolder(r.Folder)
+	if err != nil {
+		return ErrRecord
+	}
+	name, err := niwarun.NewWorkspaceName(r.Name)
+	if err != nil {
+		return ErrRecord
+	}
+	repoName, err := niwarun.NewRepoName(repo)
+	if err != nil {
+		return ErrRepo
+	}
+	// The record says running retry before niwa starts; when it can't, the
+	// record and the run stay as they were.
+	next := *r
+	next.running, next.retryRepo = KindRetry, repo
+	if err := m.write(&next); err != nil {
+		return ErrRecord
+	}
+	r.running, r.retryRepo = KindRetry, repo
+	r.Kind, r.Repo = KindRetry, repo
+	r.Steps = []Step{}
+	r.progressed = false
+	m.run = r
+	m.last = nil
+	lines, wait := m.niwa.Retry(m.ctx, folder, name, repoName)
+	m.group.Add(1)
+	go func() {
+		defer m.group.Done()
+		m.watch(r, lines, wait)
+	}()
+	return nil
+}
+
+// Dismiss removes the record id. It returns ErrBusy while any run is live,
+// ErrUnknown when no record has that id and ErrRecord when the file can't
+// be removed.
+func (m *Manager) Dismiss(id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.run != nil {
+		return ErrBusy
+	}
+	r, ok := m.records[id]
+	if !ok {
+		return ErrUnknown
+	}
+	if err := m.dir.Remove(r.file()); err != nil {
+		return ErrRecord
+	}
+	delete(m.records, id)
+	return nil
+}
+
+// State returns a copy of the run in progress, the last ended run and every
+// kept record, each failed repository with its clone sentence.
 func (m *Manager) State() State {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	var st State
+	st := State{Records: []Kept{}}
 	if m.run != nil {
 		cur := m.run.Run
 		cur.Steps = append([]Step{}, cur.Steps...)
-		cur.Repos = append([]Repo{}, cur.Repos...)
+		cur.Repos = withSentences(cur.Repos)
 		st.Current = &cur
 	}
 	if m.last != nil {
 		last := *m.last
-		last.Repos = append([]Repo{}, last.Repos...)
+		last.Repos = withSentences(last.Repos)
 		st.Last = &last
 	}
+	for _, r := range m.records {
+		st.Records = append(st.Records, r.kept())
+	}
+	slices.SortFunc(st.Records, func(a, b Kept) int { return strings.Compare(a.ID, b.ID) })
 	return st
+}
+
+// kept is r as State serves it.
+func (r *run) kept() Kept {
+	k := Kept{
+		ID: r.ID, Name: r.Name, Folder: r.Folder, Listed: r.Listed,
+		Repos: withSentences(r.Repos), Running: r.running, RetryRepo: r.retryRepo,
+		NoRetry: r.noRetry,
+	}
+	if r.noRetry != "" {
+		k.NoRetrySentence = refusal.RetrySentence(r.noRetry)
+	}
+	if r.ended != nil {
+		e := r.ended
+		k.Last = KeptLast{Result: e.Result, Reason: e.Reason, Detail: e.Detail, Repo: e.Repo, Sentence: lastSentence(e)}
+	}
+	return k
+}
+
+// lastSentence is the sentence for a kept record's last ended run. A make's
+// refusal deletes its record, so a refusal kept is a retry's.
+func lastSentence(e *RecordLast) string {
+	switch e.Result {
+	case NotFinished:
+		return NotFinishedSentence
+	case Unreadable:
+		return UnreadableSentence
+	case Refused:
+		if e.Reason == ReasonNotStarted {
+			return RetryNotStartedSentence
+		}
+		return refusal.RetrySentence(e.Reason)
+	}
+	return ""
+}
+
+// withSentences copies repos, giving each failed repository the sentence
+// for its clone reason.
+func withSentences(repos []Repo) []Repo {
+	out := make([]Repo, 0, len(repos))
+	for _, rp := range repos {
+		rp.Sentence = ""
+		if rp.State == RepoFailed {
+			rp.Sentence = refusal.CloneSentence(rp.Reason)
+		}
+		out = append(out, rp)
+	}
+	return out
 }
 
 // Wait blocks until a run in progress has ended and written its record.
@@ -280,7 +582,7 @@ func (m *Manager) watch(r *run, lines <-chan niwarun.Line, wait func() niwarun.S
 		if write := r.apply(ev); write {
 			// A failed write leaves the last record on disk; the run goes
 			// on, and its end tries again.
-			_ = m.write(r, KindMake)
+			_ = m.write(r)
 		}
 		m.mu.Unlock()
 	}
@@ -289,23 +591,27 @@ func (m *Manager) watch(r *run, lines <-chan niwarun.Line, wait func() niwarun.S
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	last := r.end(answer, bad, res)
-	switch last.Result {
-	case Finished, Refused:
+	// A finished run, and a make niwa refused, leave no record; anything
+	// else keeps it, with the run's answer, for a retry or a dismiss.
+	if last.Result == Finished || last.Result == Refused && r.Kind == KindMake {
 		_ = m.dir.Remove(r.file())
-	default:
+		delete(m.records, r.ID)
+	} else {
 		r.wroteLines = true
-		r.ended = &RecordLast{Result: last.Result, Reason: last.Reason, Detail: last.Detail}
-		_ = m.write(r, "")
+		r.ended = &RecordLast{Result: last.Result, Reason: last.Reason, Detail: last.Detail, Repo: r.Repo}
+		r.running, r.retryRepo = "", ""
+		_ = m.write(r)
 	}
 	m.last = &last
 	m.run = nil
 }
 
-// write writes r's record with running set to kind.
-func (m *Manager) write(r *run, kind string) error {
+// write writes r's record.
+func (m *Manager) write(r *run) error {
 	rec := Record{
 		V: 1, ID: r.ID, Name: r.Name, Folder: r.Folder, Lines: []string{},
-		Listed: r.Listed, Repos: r.Repos, Steps: r.Steps, Running: kind,
+		Listed: r.Listed, Repos: r.Repos, Steps: r.Steps, Running: r.running,
+		RetryRepo: r.retryRepo, NoRetry: r.noRetry,
 		Created: r.created, Updated: m.stamp(),
 	}
 	if r.wroteLines {

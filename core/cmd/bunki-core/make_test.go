@@ -16,6 +16,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/appdata"
 	"github.com/tsukumogami/bunki/core/internal/guard"
 	"github.com/tsukumogami/bunki/core/internal/makes"
+	"github.com/tsukumogami/bunki/core/internal/refusal"
 	"github.com/tsukumogami/bunki/core/tools/fixture"
 )
 
@@ -321,4 +322,352 @@ func TestMakeWorkspace(t *testing.T) {
 	if len(dispatches) != before+1 || !sameDir(t, dispatches[len(dispatches)-1].Dir, folder) {
 		t.Fatalf("dispatches %+v, want one more run from %s", dispatches, folder)
 	}
+}
+
+// retryCalls returns the logged niwa workspace retry runs.
+func retryCalls(t *testing.T, l fixture.Layout) []fixture.Call {
+	t.Helper()
+	var out []fixture.Call
+	for _, c := range retaskCalls(t, l) {
+		if len(c.Args) > 1 && c.Args[0] == "workspace" && c.Args[1] == "retry" {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// niwaStream writes one of the fake niwa's files byte for byte: a stream's
+// last newline is its own, with no blank line after it.
+func niwaStream(t *testing.T, l fixture.Layout, name string, data []byte) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(l.NiwaDir, name), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// waitMakeEnd polls GET /api/makes until no run is current and returns the
+// last ended run's answer. each, when set, sees every poll while a run is
+// current.
+func (s started) waitMakeEnd(t *testing.T, cred string, each func(api.Makes)) api.Makes {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		doc := s.makes(t, cred)
+		if doc.Current == nil && doc.Last != nil {
+			return doc
+		}
+		if each != nil && doc.Current != nil {
+			each(doc)
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the run didn't end within 30 seconds; last poll %+v", doc)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+func (s started) postRetry(t *testing.T, cred, id, body string) (int, api.MakeResult, []byte) {
+	t.Helper()
+	status, data := do(t, "POST", s.base+"api/makes/"+id+"/retry", body, map[string]string{guard.CredentialHeader: cred, "Origin": s.origin})
+	var res api.MakeResult
+	_ = json.Unmarshal(data, &res)
+	return status, res, data
+}
+
+func (s started) dismiss(t *testing.T, cred, id string) (int, api.MakeResult, []byte) {
+	t.Helper()
+	status, data := do(t, "DELETE", s.base+"api/makes/"+id, "", map[string]string{guard.CredentialHeader: cred, "Origin": s.origin})
+	var res api.MakeResult
+	_ = json.Unmarshal(data, &res)
+	return status, res, data
+}
+
+// readMakeRecord reads the record id in data's makes/ directory.
+func readMakeRecord(t *testing.T, data, id string) (makes.Record, bool) {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(data, makes.Dir, id+".json"))
+	if os.IsNotExist(err) {
+		return makes.Record{}, false
+	}
+	var rec makes.Record
+	if err != nil || json.Unmarshal(b, &rec) != nil {
+		t.Fatalf("record %s doesn't read: %v %s", id, err, b)
+	}
+	return rec, true
+}
+
+func repoOf(repos []makes.Repo, name string) makes.Repo {
+	for _, r := range repos {
+		if r.Name == name {
+			return r
+		}
+	}
+	return makes.Repo{}
+}
+
+// makeNotFinished starts bunki-core on a fixture whose make fails web as
+// unreachable with exit 7, makes acme in <temp>/acme and waits for the make
+// to end not finished. It returns the record id.
+func makeNotFinished(t *testing.T, l fixture.Layout, s started, cred, folder string) string {
+	t.Helper()
+	failed, err := fixture.MakeFailedStream()
+	if err != nil {
+		t.Fatal(err)
+	}
+	niwaStream(t, l, "workspace.make.stdout.txt", failed)
+	niwaStream(t, l, "workspace.make.exit.txt", []byte("7\n"))
+	body, err := json.Marshal(map[string]any{"name": fixture.MakeWorkspaceName, "folder": folder, "repos": []string{"https://example.test/api.git", "https://example.test/web.git"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, res, raw := s.postMake(t, map[string]string{guard.CredentialHeader: cred, "Origin": s.origin}, string(body))
+	if status != 200 || res.Result != "started" {
+		t.Fatalf("make = %d %s, want started", status, raw)
+	}
+	doc := s.waitMakeEnd(t, cred, nil)
+	if doc.Last.Result != makes.NotFinished || doc.Last.ID != res.ID {
+		t.Fatalf("the make ended %+v, want not-finished", doc.Last)
+	}
+	return res.ID
+}
+
+// TestRetryRepository is the step's check: a make that leaves web not
+// cloned keeps its record with web failed and its clone sentence; a retry
+// of web reaches niwa as exactly `workspace retry --json acme web` from the
+// workspace's folder and, once web is cloned, the record is gone. A second
+// run has niwa refuse the retry: repo-path-occupied keeps Retry, and
+// instance-unknown ends it, across a restart of bunki-core, until the record
+// is dismissed.
+func TestRetryRepository(t *testing.T) {
+	t.Run("retried and cloned", func(t *testing.T) {
+		l, err := fixture.Create(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		tmp := t.TempDir()
+		folder := filepath.Join(tmp, fixture.MakeWorkspaceName)
+		data := filepath.Join(t.TempDir(), "data")
+		s, _ := startIn(t, l, l.NiwaDir, data)
+		cred := s.exchange(t)
+		id := makeNotFinished(t, l, s, cred, folder)
+
+		doc := s.makes(t, cred)
+		if len(doc.Records) != 1 || doc.Records[0].ID != id || doc.Records[0].Running != "" || doc.Records[0].NoRetry != "" {
+			t.Fatalf("records = %+v, want the make's", doc.Records)
+		}
+		web, apiRepo := repoOf(doc.Records[0].Repos, "web"), repoOf(doc.Records[0].Repos, "api")
+		if web.State != makes.RepoFailed || web.Reason != "unreachable" || web.Sentence != refusal.CloneSentence("unreachable") || !strings.Contains(web.Detail, "not found") {
+			t.Fatalf("web = %+v, want failed, unreachable, with its sentence and niwa's detail", web)
+		}
+		if apiRepo.State != makes.RepoCloned {
+			t.Fatalf("api = %+v, want cloned", apiRepo)
+		}
+		rec, ok := readMakeRecord(t, data, id)
+		if !ok || rec.Running != "" || repoOf(rec.Repos, "web").State != makes.RepoFailed {
+			t.Fatalf("record on disk = %+v, want web failed and nothing running", rec)
+		}
+
+		// Bad requests answer 400 and run nothing.
+		for _, bad := range []string{"ABCDEF0123456789", "0123456789abcde", "0123456789abcdef0", "0123456789abcdeg"} {
+			if status, _, raw := s.postRetry(t, cred, bad, `{"repo":"web"}`); status != 400 {
+				t.Errorf("retry of %s = %d %s, want 400", bad, status, raw)
+			}
+			if status, _, raw := s.dismiss(t, cred, bad); status != 400 {
+				t.Errorf("dismiss of %s = %d %s, want 400", bad, status, raw)
+			}
+		}
+		if status, _, raw := s.postRetry(t, cred, id, `{"repo":"nope"}`); status != 400 {
+			t.Errorf("retry of a repository the record doesn't list = %d %s, want 400", status, raw)
+		}
+		if calls := retryCalls(t, l); len(calls) != 0 {
+			t.Fatalf("niwa ran retries %+v after bad requests, want none", calls)
+		}
+
+		// A record that can't be rewritten with running retry: the makes
+		// folder is made read-only, since WriteFile's atomic rename would
+		// replace a read-only file. Nothing is started.
+		before, err := os.ReadFile(filepath.Join(data, makes.Dir, id+".json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(filepath.Join(data, makes.Dir), 0o500); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(filepath.Join(data, makes.Dir), 0o700) })
+		status, res, raw := s.postRetry(t, cred, id, `{"repo":"web"}`)
+		if err := os.Chmod(filepath.Join(data, makes.Dir), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if status != 200 || res.Result != "refused" || res.Reason != "record-unwritable" || res.Sentence != "bunki couldn't save its record of this workspace, so nothing was started." {
+			t.Fatalf("retry with an unwritable record = %d %s", status, raw)
+		}
+		if after, err := os.ReadFile(filepath.Join(data, makes.Dir, id+".json")); err != nil || string(after) != string(before) {
+			t.Fatalf("the record changed: %v\n%s\n%s", err, before, after)
+		}
+		if calls := retryCalls(t, l); len(calls) != 0 {
+			t.Fatalf("niwa ran retries %+v with no record written, want none", calls)
+		}
+
+		// niwa made the workspace's folder; standing in for it, the test
+		// does. The retry clones web.
+		if err := os.MkdirAll(folder, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		retry, err := fixture.RetryStream()
+		if err != nil {
+			t.Fatal(err)
+		}
+		niwaStream(t, l, "workspace.retry.stdout.txt", retry)
+		niwaStream(t, l, "workspace.retry.exit.txt", []byte("0\n"))
+		niwaStream(t, l, "workspace.retry.pauses.txt", []byte("300ms\n"))
+		status, res, raw = s.postRetry(t, cred, id, `{"repo":"web"}`)
+		if status != 200 || res.Result != "started" || res.ID != id {
+			t.Fatalf("retry = %d %s, want started", status, raw)
+		}
+		sawRunning, checkedDismiss := false, false
+		end := s.waitMakeEnd(t, cred, func(doc api.Makes) {
+			if doc.Current.Kind != makes.KindRetry || doc.Current.Repo != "web" || doc.Current.ID != id {
+				t.Errorf("current = %+v, want the retry of web", doc.Current)
+			}
+			if rec, ok := readMakeRecord(t, data, id); ok && rec.Running == makes.KindRetry && rec.RetryRepo == "web" {
+				sawRunning = true
+			}
+			if !checkedDismiss {
+				checkedDismiss = true
+				if status, res, raw := s.dismiss(t, cred, id); status != 200 || res.Result != "refused" || res.Reason != "already-making" {
+					t.Errorf("dismiss during the retry = %d %s, want refused", status, raw)
+				}
+			}
+		})
+		if !sawRunning || !checkedDismiss {
+			t.Errorf("saw the record running the retry %v, tried a dismiss %v; want both", sawRunning, checkedDismiss)
+		}
+		if end.Last.Result != makes.Finished || end.Last.Kind != makes.KindRetry || len(end.Records) != 0 {
+			t.Fatalf("after the retry last = %+v, records %+v; want finished and none", end.Last, end.Records)
+		}
+		if _, ok := readMakeRecord(t, data, id); ok {
+			t.Fatal("the record is still there after web cloned")
+		}
+
+		makesRun, retries := makeCalls(t, l), retryCalls(t, l)
+		if len(makesRun) != 1 || len(retries) != 1 {
+			t.Fatalf("niwa ran makes %+v and retries %+v, want one each", makesRun, retries)
+		}
+		if want := []string{"workspace", "retry", "--json", fixture.MakeWorkspaceName, "web"}; !slices.Equal(retries[0].Args, want) {
+			t.Fatalf("the retry ran %q, want %q", retries[0].Args, want)
+		}
+		if !sameDir(t, retries[0].Dir, folder) {
+			t.Fatalf("the retry ran in %s, want the workspace's folder %s", retries[0].Dir, folder)
+		}
+		all := retaskCalls(t, l)
+		mi := slices.IndexFunc(all, func(c fixture.Call) bool { return len(c.Args) > 1 && c.Args[1] == "make" })
+		ri := slices.IndexFunc(all, func(c fixture.Call) bool { return len(c.Args) > 1 && c.Args[1] == "retry" })
+		if mi < 0 || ri < mi {
+			t.Fatalf("the call log holds the make at %d and the retry at %d, want the make first", mi, ri)
+		}
+		t.Logf("niwa ran: %q in %s", retries[0].Args, retries[0].Dir)
+	})
+
+	t.Run("refused, across a restart", func(t *testing.T) {
+		l, err := fixture.Create(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		tmp := t.TempDir()
+		folder := filepath.Join(tmp, fixture.MakeWorkspaceName)
+		data := filepath.Join(t.TempDir(), "data")
+		s, stop := startIn(t, l, l.NiwaDir, data)
+		cred := s.exchange(t)
+		id := makeNotFinished(t, l, s, cred, folder)
+		if err := os.MkdirAll(folder, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		// niwa lists the workspace it made.
+		niwaFile(t, l, "workspace.stdout.txt", fixture.WorkspaceListOf(map[string]string{
+			fixture.WorkspaceName: l.Workspace, fixture.MakeWorkspaceName: folder,
+		}))
+		niwaStream(t, l, "workspace.retry.exit.txt", []byte("1\n"))
+
+		// repo-path-occupied: kept, and Retry still offered.
+		niwaStream(t, l, "workspace.retry.stdout.txt", []byte(fixture.RetryRefusal("repo-path-occupied", "web exists and isn't empty")))
+		if status, res, raw := s.postRetry(t, cred, id, `{"repo":"web"}`); status != 200 || res.Result != "started" {
+			t.Fatalf("retry = %d %s, want started", status, raw)
+		}
+		doc := s.waitMakeEnd(t, cred, nil)
+		occupied := refusal.RetrySentence("repo-path-occupied")
+		if doc.Last.Result != makes.Refused || doc.Last.Reason != "repo-path-occupied" || doc.Last.Sentence != occupied || doc.Last.Detail != "web exists and isn't empty" {
+			t.Fatalf("last = %+v, want refused repo-path-occupied", doc.Last)
+		}
+		if len(doc.Records) != 1 || doc.Records[0].NoRetry != "" || doc.Records[0].Last.Reason != "repo-path-occupied" || doc.Records[0].Last.Sentence != occupied || doc.Records[0].Last.Repo != "web" {
+			t.Fatalf("records = %+v, want the record kept, retry still offered", doc.Records)
+		}
+
+		// instance-unknown: no retry from here on.
+		niwaStream(t, l, "workspace.retry.stdout.txt", []byte(fixture.RetryRefusal("instance-unknown", "no instance acme")))
+		if status, res, raw := s.postRetry(t, cred, id, `{"repo":"web"}`); status != 200 || res.Result != "started" {
+			t.Fatalf("retry = %d %s, want started", status, raw)
+		}
+		doc = s.waitMakeEnd(t, cred, nil)
+		unknown := refusal.RetrySentence("instance-unknown")
+		if doc.Last.Reason != "instance-unknown" || len(doc.Records) != 1 || doc.Records[0].NoRetry != "instance-unknown" || doc.Records[0].NoRetrySentence != unknown {
+			t.Fatalf("last = %+v, records = %+v; want no_retry instance-unknown", doc.Last, doc.Records)
+		}
+		if rec, ok := readMakeRecord(t, data, id); !ok || rec.NoRetry != "instance-unknown" {
+			t.Fatalf("record on disk = %+v, want no_retry instance-unknown", rec)
+		}
+		noRetry := func(s started, cred string) {
+			t.Helper()
+			before := len(retryCalls(t, l))
+			status, res, raw := s.postRetry(t, cred, id, `{"repo":"web"}`)
+			if status != 200 || res.Result != "refused" || res.Reason != "instance-unknown" || res.Sentence != unknown {
+				t.Fatalf("retry after instance-unknown = %d %s, want refused with its sentence", status, raw)
+			}
+			if after := len(retryCalls(t, l)); after != before {
+				t.Fatalf("niwa ran %d more retries, want none", after-before)
+			}
+		}
+		noRetry(s, cred)
+		if n := len(retryCalls(t, l)); n != 2 {
+			t.Fatalf("niwa ran %d retries, want 2", n)
+		}
+
+		marked := func(s started, cred string) api.WorkspaceRow {
+			t.Helper()
+			ws := s.workspaces(t, cred)
+			for _, row := range ws.Workspaces {
+				if row.Name == fixture.MakeWorkspaceName {
+					return row
+				}
+			}
+			t.Fatalf("workspaces %+v don't list acme", ws)
+			return api.WorkspaceRow{}
+		}
+		if row := marked(s, cred); !row.NotFinished || !slices.Equal(row.Missing, []string{"web"}) || row.MakeID != id || row.Root != folder {
+			t.Fatalf("acme's row = %+v, want not finished, missing web", row)
+		}
+
+		// A restart on the same data directory: still no retry.
+		stop()
+		s, _ = startIn(t, l, l.NiwaDir, data)
+		cred = s.exchange(t)
+		doc = s.makes(t, cred)
+		if len(doc.Records) != 1 || doc.Records[0].ID != id || doc.Records[0].NoRetry != "instance-unknown" {
+			t.Fatalf("records after the restart = %+v", doc.Records)
+		}
+		noRetry(s, cred)
+
+		// Dismissed, the record is gone and the row is like any other.
+		if status, res, raw := s.dismiss(t, cred, id); status != 200 || res.Result != "dismissed" {
+			t.Fatalf("dismiss = %d %s, want dismissed", status, raw)
+		}
+		if _, ok := readMakeRecord(t, data, id); ok {
+			t.Fatal("the record is still there after the dismiss")
+		}
+		if doc := s.makes(t, cred); len(doc.Records) != 0 {
+			t.Fatalf("records after the dismiss = %+v", doc.Records)
+		}
+		if row := marked(s, cred); row.NotFinished || row.Missing != nil || row.MakeID != "" {
+			t.Fatalf("acme's row after the dismiss = %+v, want unmarked", row)
+		}
+	})
 }

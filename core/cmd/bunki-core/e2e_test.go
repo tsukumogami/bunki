@@ -229,33 +229,70 @@ func TestEndToEnd(t *testing.T) {
 		}
 	})
 
-	// A workspace make, followed until niwa's answer: the recorded stream,
-	// printed at once, makes both repositories.
+	// A workspace make, followed until niwa's answer, then a retry of the
+	// repository it didn't clone: the make stream, printed at once, fails
+	// web and niwa exits 7; the retry stream clones it. Both run here so
+	// the strace check sees both shapes.
 	madeFolder := filepath.Join(l.Root, "made")
 	t.Run("make", func(t *testing.T) {
+		failed, err := fixture.MakeFailedStream()
+		if err != nil {
+			t.Fatal(err)
+		}
+		retry, err := fixture.RetryStream()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, data := range map[string][]byte{
+			"workspace.make.stdout.txt":  failed,
+			"workspace.make.exit.txt":    []byte("7\n"),
+			"workspace.retry.stdout.txt": retry,
+			"workspace.retry.exit.txt":   []byte("0\n"),
+		} {
+			if err := os.WriteFile(filepath.Join(l.NiwaDir, name), data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		acting := map[string]string{guard.CredentialHeader: cred, "Origin": origin}
 		body := `{"name":"` + fixture.MakeWorkspaceName + `","folder":"` + madeFolder + `","repos":["https://example.test/api.git","https://example.test/web.git"]}`
-		status, data := do(t, "POST", base+"api/makes", body, map[string]string{guard.CredentialHeader: cred, "Origin": origin})
-		if status != 200 || !strings.Contains(string(data), `"result":"started"`) {
+		status, data := do(t, "POST", base+"api/makes", body, acting)
+		var res api.MakeResult
+		if err := json.Unmarshal(data, &res); status != 200 || err != nil || res.Result != "started" {
 			t.Fatalf("make = %d %s, want started", status, data)
 		}
-		deadline := time.Now().Add(20 * time.Second)
-		for {
-			status, data := do(t, "GET", base+"api/makes", "", authed)
-			var doc api.Makes
-			if err := json.Unmarshal(data, &doc); status != 200 || err != nil {
-				t.Fatalf("makes = %d %s", status, data)
-			}
-			if doc.Current == nil && doc.Last != nil {
-				if doc.Last.Result != "finished" {
-					t.Fatalf("the make ended %+v, want finished", doc.Last)
+		waitEnd := func(what, want string) {
+			t.Helper()
+			deadline := time.Now().Add(20 * time.Second)
+			for {
+				status, data := do(t, "GET", base+"api/makes", "", authed)
+				var doc api.Makes
+				if err := json.Unmarshal(data, &doc); status != 200 || err != nil {
+					t.Fatalf("makes = %d %s", status, data)
 				}
-				break
+				if doc.Current == nil && doc.Last != nil {
+					if doc.Last.Result != want {
+						t.Fatalf("the %s ended %+v, want %s", what, doc.Last, want)
+					}
+					return
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("the %s didn't end within 20 seconds: %s", what, data)
+				}
+				time.Sleep(200 * time.Millisecond)
 			}
-			if time.Now().After(deadline) {
-				t.Fatalf("the make didn't end within 20 seconds: %s", data)
-			}
-			time.Sleep(200 * time.Millisecond)
 		}
+		waitEnd("make", "not-finished")
+
+		// niwa made the workspace's folder; standing in for it, the test
+		// does, so the retry has somewhere to run.
+		if err := os.MkdirAll(madeFolder, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		status, data = do(t, "POST", base+"api/makes/"+res.ID+"/retry", `{"repo":"web"}`, acting)
+		if status != 200 || !strings.Contains(string(data), `"result":"started"`) {
+			t.Fatalf("retry = %d %s, want started", status, data)
+		}
+		waitEnd("retry", "finished")
 	})
 
 	t.Run("guard", func(t *testing.T) {
@@ -330,7 +367,7 @@ func TestEndToEnd(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var calls, retasks, interrupts, dispatches, makes int
+		var calls, retasks, interrupts, dispatches, makes, retries int
 		for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
 			var c fixture.Call
 			if err := json.Unmarshal([]byte(line), &c); err != nil {
@@ -359,6 +396,11 @@ func TestEndToEnd(t *testing.T) {
 				if !sameDir(t, c.Dir, l.Root) {
 					t.Errorf("the make ran in %s, want the folder's parent %s", c.Dir, l.Root)
 				}
+			} else if slices.Equal(c.Args, []string{"workspace", "retry", "--json", fixture.MakeWorkspaceName, "web"}) {
+				retries++
+				if !sameDir(t, c.Dir, madeFolder) {
+					t.Errorf("the retry ran in %s, want the workspace's folder %s", c.Dir, madeFolder)
+				}
 			} else if slices.Equal(c.Args, []string{"sessions", "--json", "bunki-version-probe"}) {
 				if c.Dir != "/" {
 					t.Errorf("the version probe ran in %s, want /", c.Dir)
@@ -380,10 +422,10 @@ func TestEndToEnd(t *testing.T) {
 				}
 			}
 		}
-		if calls < 4 || retasks != 2 || interrupts != 1 || dispatches != 1 || makes != 1 {
-			t.Fatalf("niwa was called %d times with %d retasks, %d interrupts, %d dispatches and %d makes, want at least 4, 2 retasks and 1 of the others", calls, retasks, interrupts, dispatches, makes)
+		if calls < 4 || retasks != 2 || interrupts != 1 || dispatches != 1 || makes != 1 || retries != 1 {
+			t.Fatalf("niwa was called %d times with %d retasks, %d interrupts, %d dispatches, %d makes and %d retries, want at least 4, 2 retasks and 1 of the others", calls, retasks, interrupts, dispatches, makes, retries)
 		}
-		t.Logf("niwa was called %d times: the version probe, sessions --json, workspace list --json, retask twice (sent now and delivered when held), retask --interrupt once, dispatch once and workspace make once", calls)
+		t.Logf("niwa was called %d times: the version probe, sessions --json, workspace list --json, retask twice (sent now and delivered when held), retask --interrupt once, dispatch once, workspace make once and workspace retry once", calls)
 		entries, err := os.ReadDir(filepath.Join(l.Root, "data"))
 		if err != nil {
 			t.Fatal(err)
@@ -521,10 +563,11 @@ func parseExecve(line string) (string, []string, bool) {
 }
 
 // niwaShapes are the niwa command shapes bunki-core may run, the designs'
-// five: the session listing (with the version probe's one target), the
+// six: the session listing (with the version probe's one target), the
 // workspace list, the one dispatch shape with its optional name and skill,
-// retask with its optional --interrupt, and workspace make with one or more
-// repositories. "<target>", "<text>", "<name>"
+// retask with its optional --interrupt, workspace make with one or more
+// repositories, and workspace retry of one repository of one workspace.
+// "<target>", "<text>", "<name>", "<repo>"
 // and "<skill>" stand for one argument each, "[...]" words are optional
 // together, and every other word must match exactly.
 var niwaShapes = []struct {
@@ -536,6 +579,7 @@ var niwaShapes = []struct {
 	{"dispatch", []string{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "[--name]", "[<name>]", "[--skill]", "[<skill>]", "--", "<text>"}},
 	{"retask --json [--interrupt] -- <target> <prompt>", []string{"retask", "--json", "[--interrupt]", "--", "<target>", "<text>"}},
 	{"workspace make --json", []string{"workspace", "make", "--json", "{--repo <line>}+", "<name>", "<folder>"}},
+	{"workspace retry --json", []string{"workspace", "retry", "--json", "<name>", "<repo>"}},
 }
 
 // niwaShapeAllowed reports whether args have one of niwaShapes.

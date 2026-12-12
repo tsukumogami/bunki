@@ -1,0 +1,10 @@
+{"schema":"niwa.create.progress/v1","event":"step-started","step":"clone"}
+{"schema":"niwa.create.progress/v1","event":"repos","step":"clone","repos":["web"]}
+{"schema":"niwa.create.progress/v1","event":"repo-started","step":"clone","repo":"web"}
+{"schema":"niwa.create.progress/v1","event":"repo-finished","step":"clone","repo":"web","outcome":"cloned"}
+{"schema":"niwa.create.progress/v1","event":"step-finished","step":"clone","result":"ok"}
+{"schema":"niwa.create.progress/v1","event":"step-started","step":"content"}
+{"schema":"niwa.create.progress/v1","event":"step-finished","step":"content","result":"ok"}
+{"schema":"niwa.create.progress/v1","event":"step-started","step":"state"}
+{"schema":"niwa.create.progress/v1","event":"step-finished","step":"state","result":"ok"}
+{"schema":"niwa.workspace.retry/v1","workspace_root":"/home/u/acme","instance_name":"acme","instance_path":"/home/u/acme/acme","repo":"web","repos":[{"name":"api","group":"repos","outcome":"cloned"},{"name":"web","group":"repos","outcome":"cloned"}]}

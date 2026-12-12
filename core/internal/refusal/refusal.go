@@ -1,5 +1,7 @@
 // Package refusal holds the sentence bunki shows for each reason word niwa
-// v0.49.0 documents for `niwa dispatch` and `niwa retask` refusals. A sentence
+// v0.49.0 documents for `niwa dispatch`, `niwa retask` and
+// `niwa workspace retry` refusals, and for each clone reason niwa gives a
+// repository that didn't clone. A sentence
 // is chosen by the reason word alone, never by niwa's wording; niwa's detail
 // is shown beneath it as plain text.
 package refusal
@@ -52,4 +54,47 @@ func Sentence(reason string) string {
 		return s
 	}
 	return "niwa refused this request (reason: `" + reason + "`)."
+}
+
+// retrySentences maps each reason word niwa v0.49.0 documents for a
+// `niwa workspace retry` refusal to its sentence.
+var retrySentences = map[string]string{
+	"instance-unknown":   "niwa didn't record this workspace before it was cut off, so it can't be retried from here.",
+	"instance-locked":    "Something else is using this workspace right now. Try again shortly.",
+	"repo-unknown":       "niwa doesn't list this repository in the workspace.",
+	"repo-cloned":        "This repository is already cloned.",
+	"repo-path-occupied": "A leftover copy of this repository is in the workspace's folder, so niwa won't clone over it. Remove that folder and retry.",
+	"url-invalid":        "niwa won't use this repository's address.",
+	"url-credentials":    "This repository's address carries a password or token.",
+	"repo-name-invalid":  "niwa can't use this repository's name.",
+	"group-name-invalid": "niwa can't use this repository's group name.",
+	"workspace-unknown":  "niwa no longer knows this workspace.",
+	"not-in-workspace":   "This folder isn't a niwa workspace any more.",
+	"usage":              "niwa didn't accept the retry command bunki sent. This is a bug in bunki.",
+	"failed":             "niwa stopped partway through the retry.",
+}
+
+// RetrySentence returns the sentence for a retry refusal's reason, or the
+// fallback naming the word when the table has none.
+func RetrySentence(reason string) string {
+	if s, ok := retrySentences[reason]; ok {
+		return s
+	}
+	return "niwa refused this request (reason: `" + reason + "`)."
+}
+
+// cloneSentences maps each clone reason niwa gives a repository that didn't
+// clone to its sentence.
+var cloneSentences = map[string]string{
+	"unreachable": "This repository couldn't be reached. Check the address and that your account can read it.",
+	"network":     "A network problem stopped this clone. Check your connection and retry.",
+}
+
+// CloneSentence returns the sentence for a repository's clone reason; other
+// and any word the table doesn't hold get the sentence naming the word.
+func CloneSentence(reason string) string {
+	if s, ok := cloneSentences[reason]; ok {
+		return s
+	}
+	return "This repository didn't clone (reason: `" + reason + "`)."
 }

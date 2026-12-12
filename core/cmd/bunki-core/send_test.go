@@ -293,6 +293,7 @@ func TestStraceAllowList(t *testing.T) {
 		{"workspace", "make", "--json", "--repo", "https://example.test/api.git", "acme", "/w/acme"},
 		{"workspace", "make", "--json", "--repo", "https://example.test/api.git", "--repo", "https://example.test/web.git", "acme", "/w/acme"},
 		{"workspace", "make", "--json", "--repo", "name=api,group=g,url=https://example.test/api.git", "acme", "/w/acme"},
+		{"workspace", "retry", "--json", "acme", "web"},
 	} {
 		if !niwaShapeAllowed(args) {
 			t.Errorf("%q refused", args)
@@ -316,6 +317,10 @@ func TestStraceAllowList(t *testing.T) {
 		{"workspace", "make", "--json", "--repo", "r", "acme", "/w/acme", "extra"},
 		{"workspace", "make", "--repo", "r", "acme", "/w/acme"},
 		{"workspace", "destroy", "--json"},
+		{"workspace", "retry", "acme", "web"},
+		{"workspace", "retry", "--json", "acme"},
+		{"workspace", "retry", "--json", "acme", "web", "extra"},
+		{"workspace", "retry", "--json", "--workspace", "/w", "acme", "web"},
 		{},
 	} {
 		if niwaShapeAllowed(args) {
@@ -341,9 +346,10 @@ func TestStraceAllowList(t *testing.T) {
 		`104   execve("/tmp/bin/niwa", ["niwa", "dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "--", "fix it"], 0xc000 /* 5 vars */) = 0`,
 		`105   execve("/tmp/bin/niwa", ["niwa", "retask", "--json", "--interrupt", "--", "s1", "heron"], 0xc000 /* 5 vars */) = 0`,
 		`106   execve("/tmp/bin/niwa", ["niwa", "workspace", "make", "--json", "--repo", "https://example.test/api.git", "acme", "/w/acme"], 0xc000 /* 5 vars */) = 0`,
+		`107   execve("/tmp/bin/niwa", ["niwa", "workspace", "retry", "--json", "acme", "web"], 0xc000 /* 5 vars */) = 0`,
 	}, "\n")
-	if problems, shapes := traceProblems(clean, bin, niwa); len(problems) != 0 || len(shapes) != 5 {
-		t.Fatalf("a clean trace gave %q, shapes %q, want no problems and the five shapes", problems, shapes)
+	if problems, shapes := traceProblems(clean, bin, niwa); len(problems) != 0 || len(shapes) != 6 {
+		t.Fatalf("a clean trace gave %q, shapes %q, want no problems and the six shapes", problems, shapes)
 	}
 	// A call strace split around another thread's call is read whole: the
 	// make passes, and a split start of another program is still caught.
@@ -353,7 +359,7 @@ func TestStraceAllowList(t *testing.T) {
 		`108   execve("/tmp/bin/niwa", ["niwa", "sessions", "--json"], 0xc000 /* 5 vars */) = 0`,
 		`107   <... execve resumed>)            = 0`,
 	}, "\n")
-	if problems, shapes := traceProblems(split, bin, niwa); len(problems) != 0 || len(shapes) != 5 {
+	if problems, shapes := traceProblems(split, bin, niwa); len(problems) != 0 || len(shapes) != 6 {
 		t.Fatalf("a trace with a split execve gave %q, shapes %q", problems, shapes)
 	}
 	if problems, _ := traceProblems(clean+"\n"+`109   execve("/bin/sh", ["sh"], 0xc000 /* 5 vars */ <unfinished ...>`+"\n"+`109   <... execve resumed>) = 0`, bin, niwa); len(problems) == 0 {

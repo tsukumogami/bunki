@@ -70,3 +70,51 @@ func TestGoneWords(t *testing.T) {
 		t.Error("an unknown word is gone")
 	}
 }
+
+// retryDocumented are the reason words niwa v0.49.0 documents for
+// `niwa workspace retry` refusals, each with the page's sentence.
+var retryDocumented = []struct{ word, sentence string }{
+	{"instance-unknown", "niwa didn't record this workspace before it was cut off, so it can't be retried from here."},
+	{"instance-locked", "Something else is using this workspace right now. Try again shortly."},
+	{"repo-unknown", "niwa doesn't list this repository in the workspace."},
+	{"repo-cloned", "This repository is already cloned."},
+	{"repo-path-occupied", "A leftover copy of this repository is in the workspace's folder, so niwa won't clone over it. Remove that folder and retry."},
+	{"url-invalid", "niwa won't use this repository's address."},
+	{"url-credentials", "This repository's address carries a password or token."},
+	{"repo-name-invalid", "niwa can't use this repository's name."},
+	{"group-name-invalid", "niwa can't use this repository's group name."},
+	{"workspace-unknown", "niwa no longer knows this workspace."},
+	{"not-in-workspace", "This folder isn't a niwa workspace any more."},
+	{"usage", "niwa didn't accept the retry command bunki sent. This is a bug in bunki."},
+	{"failed", "niwa stopped partway through the retry."},
+}
+
+func TestEveryRetryWordHasItsSentence(t *testing.T) {
+	for _, c := range retryDocumented {
+		if got := RetrySentence(c.word); got != c.sentence {
+			t.Errorf("RetrySentence(%q) = %q, want %q", c.word, got, c.sentence)
+		}
+	}
+	if len(retrySentences) != len(retryDocumented) {
+		t.Errorf("the table has %d words, the test %d", len(retrySentences), len(retryDocumented))
+	}
+	if got, want := RetrySentence("something-new"), "niwa refused this request (reason: `something-new`)."; got != want {
+		t.Errorf("RetrySentence of an unknown word = %q, want %q", got, want)
+	}
+	if got, want := RetrySentence("busy"), "niwa refused this request (reason: `busy`)."; got != want {
+		t.Errorf("RetrySentence uses the dispatch table: %q, want %q", got, want)
+	}
+}
+
+func TestCloneSentences(t *testing.T) {
+	for _, c := range []struct{ word, sentence string }{
+		{"unreachable", "This repository couldn't be reached. Check the address and that your account can read it."},
+		{"network", "A network problem stopped this clone. Check your connection and retry."},
+		{"other", "This repository didn't clone (reason: `other`)."},
+		{"disk-full", "This repository didn't clone (reason: `disk-full`)."},
+	} {
+		if got := CloneSentence(c.word); got != c.sentence {
+			t.Errorf("CloneSentence(%q) = %q, want %q", c.word, got, c.sentence)
+		}
+	}
+}
