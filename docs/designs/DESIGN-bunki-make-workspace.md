@@ -370,7 +370,10 @@ return `(lines <-chan Line, wait func() Result)`. A `Line` is one complete,
 newline-terminated line of at most 64 KiB; a longer line or a missing final
 newline ends the run as unreadable. `Result` carries niwa's exit code,
 whether the run was ended by its context (limit or shutdown), and the error
-from starting niwa, if any; the answer itself is the last `Line`.
+from starting niwa, if any; the answer itself is the last `Line`. niwa's
+standard error, where git's own output goes, is drained as it arrives and
+only its last 4 KiB kept, so a chatty clone can't fill the pipe and stall
+niwa; bunki shows none of it.
 
 **Reading the stream.** Each line is decoded for `schema` and, for
 `niwa.create.progress/v1`, `event`. `step-started`/`step-finished` set a
@@ -432,14 +435,20 @@ so nothing read back from disk reaches `niwarun` unchecked. A record that
 doesn't decode, fails that parse, is over 256 KiB, or whose `id` doesn't
 match its file name, is shown by its file name with the dismiss action only
 (PRD R18), and recovery leaves it as it is. bunki reads at most 100 records;
-past that, the rest are listed as unreadable.
+past that, the rest are listed as unreadable, and a new make is refused
+while 100 records exist. A record file is created owner-only and exclusively
+(it must not exist yet), and a symlink under `makes/` is never followed,
+since `appdata` opens everything through its root. Each `detail` is cut to
+512 bytes before it is stored, so 20 repositories' details can't push a
+record past the read limit.
 
 **Sentences.** `refusal` gains three tables beside its dispatch and retask
 ones, each falling back to "niwa refused this request (reason: `<word>`)."
 or, for clone reasons, the PRD's R6 fallback. niwa prints nothing for a usage
-error on these two commands (exit 2 with an empty output), so `usage` has no
-row: that case is the R8 sentence, and since bunki builds the command itself
-it means a bug in bunki.
+error on these two commands (exit 2 with an empty output), so with niwa
+v0.49.0 that case shows the R8 sentence, and since bunki builds the command
+itself it means a bug in bunki. `usage` still has its row in both tables, as
+the PRD's R7 and R10 ask, for a refusal document that does carry it.
 
 | Make reason | Sentence |
 |---|---|
@@ -458,6 +467,7 @@ it means a bug in bunki.
 | `folder-in-workspace` | This folder is inside another workspace. |
 | `folder-in-instance` | This folder is inside a workspace's instance. |
 | `name-registered` | A workspace with this name already exists elsewhere. Choose another name. |
+| `usage` | niwa didn't accept the make command bunki sent. This is a bug in bunki. |
 | `failed` | niwa stopped partway and took back what it had made. |
 
 | Retry reason | Sentence |
@@ -473,6 +483,7 @@ it means a bug in bunki.
 | `group-name-invalid` | niwa can't use this repository's group name. |
 | `workspace-unknown` | niwa no longer knows this workspace. |
 | `not-in-workspace` | This folder isn't a niwa workspace any more. |
+| `usage` | niwa didn't accept the retry command bunki sent. This is a bug in bunki. |
 | `failed` | niwa stopped partway through the retry. |
 
 ### Data Flow
@@ -626,7 +637,9 @@ sessions and can outlive it on both platforms.
 ### Residual risks
 
 - A secret in a repository address that niwa accepts stays in the record
-  until the workspace finishes or the record is dismissed.
+  until the workspace finishes or the record is dismissed, and so can one in
+  niwa's failure `detail` text, which niwa doesn't promise is free of
+  addresses.
 - On macOS, a hard-killed core can leave niwa finishing a make nobody
   watches. Its result is lost; the record says cut off, and a retry asks
   niwa for the truth.
