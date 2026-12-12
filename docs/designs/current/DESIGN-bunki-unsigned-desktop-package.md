@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Planned
+status: Current
 problem: |
   bunki-core is a Go server a developer starts by hand in a terminal, and its
   page is read in a browser tab. Turning it into an installable desktop app
@@ -38,7 +38,7 @@ decision_provenance: inline-resolved
 
 ## Status
 
-Planned
+Current
 
 ## Context and Problem Statement
 
