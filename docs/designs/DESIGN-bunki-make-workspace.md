@@ -437,7 +437,10 @@ repository names are parsed into the same validated types the routes use,
 so nothing read back from disk reaches `niwarun` unchecked. A record that
 doesn't decode, fails that parse, is over 256 KiB, or whose `id` doesn't
 match its file name, is shown by its file name with the dismiss action only
-(PRD R18), and recovery leaves it as it is. bunki reads at most 100 records;
+(PRD R18), and recovery leaves it as it is. Only one bunki-core uses a data
+directory at a time: `appdata.Open` takes an advisory lock on the directory's
+`lock` file and a second core stops with `ErrLocked`, so recovery and the run
+slot never race another core over the same records. bunki reads at most 100 records;
 past that, the rest are listed as unreadable, and a new make is refused
 while 100 records exist. A record file is created owner-only and exclusively
 (it must not exist yet), and a symlink under `makes/` is never followed,
