@@ -253,12 +253,12 @@ discarding what it reads, and treats end of file the way it treats an
 interrupt: it shuts the server down, which cancels any running
 `niwa sessions --json`, whose cancel already kills niwa's whole process group.
 A task start's dispatch or a send's retask runs apart from the request, so it
-gets 3 seconds to finish and is then cancelled the same way, which kills its
-process group too; the whole shutdown takes at most 5 seconds.
+gets 2 seconds to finish and is then cancelled the same way, which kills its
+process group too; the whole shutdown takes at most 3 seconds.
 The app starts bunki-core with a pipe on standard input and never writes to
-it. On quit it closes the pipe and waits up to 6 seconds for bunki-core to
+it. On quit it closes the pipe and waits up to 3.5 seconds for bunki-core to
 exit, longer than bunki-core's own shutdown, then kills
-it. If the main process dies, the pipe closes by itself. The
+it, which leaves the app 1.5 of the PRD's 5 seconds for its own exit. If the main process dies, the pipe closes by itself. The
 change uses `io` and `os` only, so the lint bans and dependency allowlist
 don't move, and without the flag bunki-core behaves exactly as today.
 
@@ -430,7 +430,7 @@ launcher
   contexts children of the run context (`http.Server.BaseContext`), so a
   `niwa sessions --json` in flight is cancelled, with its process group, the
   moment standard input closes. A dispatch or retask in flight, which runs
-  apart from its request, gets 3 seconds (`RunGrace` in
+  apart from its request, gets 2 seconds (`RunGrace` in
   `core/internal/api/runs.go`) and is then cancelled with its process group;
   a retask cut off this way keeps its text as a returned held message.
 - **`docs/install/macos.md`** and **`docs/install/ubuntu.md`**: the install
@@ -502,10 +502,10 @@ app changes its own. The options exist for tests; the app passes none.
 4. The page fetches `/api/...` from bunki-core as in a browser.
 5. Quit closes bunki-core's standard input. bunki-core cancels every request
    context, which kills any running listing niwa's process group within
-   niwarun's 1-second wait, and shuts the server down. A dispatch or retask
-   still running gets 3 seconds, then is cancelled the same way, so
-   bunki-core exits within 5 seconds. If bunki-core is somehow still
-   there after 6 seconds, the app kills it and exits; by then its niwa is
+   niwarun's half-second wait, and shuts the server down. A dispatch or
+   retask still running gets 2 seconds, then is cancelled the same way, so
+   bunki-core exits within 3 seconds. If bunki-core is somehow still
+   there after 3.5 seconds, the app kills it and exits; by then its niwa is
    already gone, so the kill can't leave one behind.
 
 No state is written besides Chromium's own files, the app log and

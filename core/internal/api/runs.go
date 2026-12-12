@@ -12,8 +12,9 @@ import (
 // core/cmd/bunki-core/main.go is longer, and the desktop app's
 // STOP_TIMEOUT_MS in desktop/src/main/core.ts longer again, each counting on
 // niwarun.KillWait for the kill; change them together, with stopTimeout in
-// core/cmd/bunki-core/e2e_test.go.
-const RunGrace = 3 * time.Second
+// core/cmd/bunki-core/e2e_test.go. All of them together fit inside the 5
+// seconds a quit has to end every bunki process.
+const RunGrace = 2 * time.Second
 
 // runs tracks the niwa runs that start a task or send a message. They run
 // apart from the request that asked for them, so a page that goes away

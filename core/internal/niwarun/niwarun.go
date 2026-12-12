@@ -27,7 +27,7 @@ import (
 // it's killed; RunGrace in core/internal/api/runs.go, ShutdownLimit in
 // core/cmd/bunki-core/main.go and STOP_TIMEOUT_MS in desktop/src/main/core.ts
 // count on it.
-const KillWait = time.Second
+const KillWait = 500 * time.Millisecond
 
 // Time limits, per command. bunki-core runs the version probe, and the
 // workspace listing when held messages are left over, before it prints its

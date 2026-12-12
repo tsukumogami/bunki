@@ -790,9 +790,9 @@ described in Decision 2. A task that drops out of the list keeps its file.
 request that asked for them, so a page that goes away doesn't cut one short,
 and while the core is up each keeps its own time limit. They don't outlive
 the core, though. When it's told to stop, it refuses new ones, gives those
-running 3 seconds to finish, then cancels the rest, which kills each one's
-niwa process group, and its whole shutdown ends within 5 seconds, under the
-desktop app's 6-second wait. A dispatch cut off this way answers unreadable,
+running 2 seconds to finish, then cancels the rest, which kills each one's
+niwa process group, and its whole shutdown ends within 3 seconds, under the
+desktop app's 3.5-second wait. A dispatch cut off this way answers unreadable,
 as one at its time limit does. A send cut off this way can't tell whether niwa
 got the message, so its text becomes a `returned` held message with reason
 `unreadable`, shown after the next start and never sent again by bunki on its

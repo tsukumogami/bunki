@@ -485,15 +485,15 @@ func TestEndToEndExitWithStdin(t *testing.T) {
 		if err != nil {
 			t.Fatalf("bunki-core exited with %v after stdin closed, stderr %q", err, stderr.String())
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatalf("bunki-core still running 5 seconds after stdin closed, stderr %q", stderr.String())
+	case <-time.After(ShutdownLimit):
+		t.Fatalf("bunki-core still running %v after stdin closed, stderr %q", ShutdownLimit, stderr.String())
 	}
 	for {
 		if err := syscall.Kill(niwaPid, 0); errors.Is(err, syscall.ESRCH) {
 			break
 		}
-		if time.Since(closed) > 5*time.Second {
-			t.Fatalf("the fake niwa (pid %d) still running 5 seconds after stdin closed", niwaPid)
+		if time.Since(closed) > ShutdownLimit {
+			t.Fatalf("the fake niwa (pid %d) still running %v after stdin closed", niwaPid, ShutdownLimit)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -503,7 +503,7 @@ func TestEndToEndExitWithStdin(t *testing.T) {
 // stopTimeout is the desktop app's STOP_TIMEOUT_MS in
 // desktop/src/main/core.ts: how long it waits for bunki-core to exit before
 // killing it.
-const stopTimeout = 6 * time.Second
+const stopTimeout = 3500 * time.Millisecond
 
 // startCore starts bin on l with --exit-with-stdin in a process group of its
 // own, which the test's cleanup kills, and returns its stdin, a client
@@ -615,8 +615,15 @@ func TestEndToEndExitWithStdinEndsRunsInFlight(t *testing.T) {
 		t.Fatalf("bunki-core still running %v after stdin closed, stderr %q", stopTimeout, stderr.String())
 	}
 	took := time.Since(closed)
+	t.Logf("bunki-core exited %s after stdin closed, with a dispatch and a retask in flight", took.Round(time.Millisecond))
 	if took < api.RunGrace {
 		t.Errorf("bunki-core exited %v after stdin closed, before the runs' grace of %v", took, api.RunGrace)
+	}
+	if took > ShutdownLimit {
+		t.Errorf("bunki-core exited %v after stdin closed, past its shutdown limit of %v", took, ShutdownLimit)
+	}
+	if ShutdownLimit >= stopTimeout {
+		t.Errorf("ShutdownLimit %v isn't below the app's stop limit %v", ShutdownLimit, stopTimeout)
 	}
 	for sub, pid := range pids {
 		if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {

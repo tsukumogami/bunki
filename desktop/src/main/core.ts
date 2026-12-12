@@ -25,17 +25,18 @@ export const START_TIMEOUT_MS = 25000;
 
 /**
  * How long a stop waits for bunki-core to exit before killing it. Once its
- * standard input closes, bunki-core takes at most 5 seconds to stop
+ * standard input closes, bunki-core takes at most 3 seconds to stop
  * (ShutdownLimit in core/cmd/bunki-core/main.go): its HTTP server drains
- * while a task start or a send still waiting on niwa gets 3 seconds
+ * while a task start or a send still waiting on niwa gets 2 seconds
  * (RunGrace in core/internal/api/runs.go), after which bunki-core kills that
- * niwa run's process group and waits up to a second for it to end
- * (niwarun.KillWait). This is longer than that, with a second for the
- * process to exit. Change it with RunGrace, ShutdownLimit in
+ * niwa run's process group and waits up to half a second for it to end
+ * (niwarun.KillWait). This is longer than that, with half a second for the
+ * process to exit, and leaves the app 1.5 seconds of the 5 a quit has to
+ * end every bunki process. Change it with RunGrace, ShutdownLimit in
  * core/cmd/bunki-core/main.go and its copy, stopTimeout, in
  * core/cmd/bunki-core/e2e_test.go.
  */
-export const STOP_TIMEOUT_MS = 6000;
+export const STOP_TIMEOUT_MS = 3500;
 
 /** How long to wait, once bunki-core has exited, for the rest of its error output. */
 const STDERR_DRAIN_MS = 500;
