@@ -79,7 +79,9 @@ dmg:
 # depends is electron-builder's default list plus ALSA's library, which the
 # Electron runtime links against: a desktop install has it, a minimal 24.04
 # doesn't, and without it bunki fails to start. On 24.04 the package is
-# libasound2t64; libasound2 is its name before and after.
+# libasound2t64 (the 64-bit time_t rename); other releases call it
+# libasound2. Setting depends replaces the default list, so compare it with
+# electron-builder's default when upgrading electron-builder.
 deb:
   artifactName: bunki_${env.BUNKI_SHA}_ubuntu-24.04_amd64.${ext}
   depends:

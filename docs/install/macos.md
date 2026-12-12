@@ -126,7 +126,7 @@ message is drawn as it scrolls into view; none is blank or cut off.
    `~/.tsuku/bin`, `~/.tsuku/tools/current`, `~/.local/bin`, `~/.claude/local`,
    `/opt/homebrew/bin` and `/usr/local/bin`, so niwa has to be in none of them. Open a new terminal and run
    `command -v niwa`: it should print nothing. If it prints a path, move that
-   file aside too, and put it back in step 4.
+   file aside too, and put it back when you restore niwa below.
 3. Open bunki from Launchpad. Instead of the task list it shows a page saying
    bunki needs one more tool before it can start, with niwa listed as not
    found and 0.49.0 as the version it needs. Nothing else starts.

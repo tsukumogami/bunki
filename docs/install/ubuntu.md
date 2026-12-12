@@ -3,8 +3,10 @@
 These steps install a bunki package built by CI on Ubuntu 24.04 (amd64). The
 package isn't signed and comes from no apt repository: you install the file
 directly, and the package manager's own prompts are the only ones you'll see.
-Every prompt is listed below, in the order it appears. Nothing here changes a
-system setting, passes an extra flag or changes a file's permissions.
+Every prompt is listed below, in the order it appears. No step here asks you to
+change a system setting, pass an extra flag or change a file's permissions. The
+package itself installs an AppArmor profile, `/etc/apparmor.d/bunki`, which
+lets bunki's sandbox run on 24.04; uninstalling removes it.
 
 ## Before you start
 
@@ -97,10 +99,11 @@ message is drawn as it scrolls into view; none is blank or cut off.
    If niwa lives elsewhere, `command -v niwa` prints where; move that file
    aside the same way. bunki looks on your login shell's PATH and in
    `~/.tsuku/bin`, `~/.tsuku/tools/current`, `~/.local/bin`, `~/.claude/local`,
-   `/usr/local/bin`, `/home/linuxbrew/.linuxbrew/bin`, `/usr/bin` and `/bin`,
+   `/usr/local/bin`, `/home/linuxbrew/.linuxbrew/bin`, `/usr/local/sbin`,
+   `/usr/sbin`, `/usr/bin`, `/sbin` and `/bin`,
    so niwa has to be in none of them. Open a new terminal and run
    `command -v niwa`: it should print nothing. If it prints a path, move that
-   file aside too, and put it back in step 4.
+   file aside too, and put it back when you restore niwa below.
 3. Open bunki from the app grid. Instead of the task list it shows a page
    saying bunki needs one more tool before it can start, with niwa listed as
    not found and 0.49.0 as the version it needs. Nothing else starts.
@@ -151,8 +154,9 @@ Both print nothing.
    sudo apt purge bunki
    ```
 
-   `purge` rather than `remove`, so apt forgets the package entirely instead
-   of keeping a record of it.
+   `purge` rather than `remove`: `remove` leaves the package listed in
+   `dpkg -l` as removed but not purged (`rc`); `purge` clears that too. Both
+   remove the AppArmor profile.
 
 3. Delete the folder bunki keeps its files in:
 

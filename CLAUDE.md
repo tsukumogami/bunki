@@ -50,7 +50,7 @@ runtime's fuses (`electronFuses` in `electron-builder.yml`) turn off
 the app only from its checked `app.asar`; `scripts/check-fuses.mjs` reads them
 back for both package checks.
 
-`docs/install-macos.md` and `docs/install-ubuntu.md`, linked from the README,
+`docs/install/macos.md` and `docs/install/ubuntu.md`, linked from the README,
 walk a person through installing a CI-built package, every prompt it shows,
 checking that it works and uninstalling it. They name the package file names,
 the toolkit minimums in `toolkit.ts`, the folders `toolkit.ts` searches and the
