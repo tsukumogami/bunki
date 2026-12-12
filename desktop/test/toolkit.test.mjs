@@ -1,0 +1,318 @@
+// Unit tests for the toolkit finder, run under plain Node with `npm test`;
+// Node strips the types from the .ts module it imports.
+//
+// Each case gets a fresh temporary home. Stand-in shells are the real
+// /bin/bash or /bin/sh reading startup files in that home, or /bin/sh
+// scripts named after a shell; stand-in tools are /bin/sh scripts printing a
+// version. systemDirs is empty so tools installed on the machine running the
+// tests can't be found, which is also why the scripts name every program by
+// its absolute path. Linux and macOS only.
+import { describe, test } from "node:test";
+import assert from "node:assert/strict";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  buildPath,
+  compareVersions,
+  findToolkit,
+  INSTALL_URLS,
+  MINIMUMS,
+  parseVersion,
+} from "../src/main/toolkit.ts";
+
+const platform = process.platform;
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function newHome(t) {
+  const home = mkdtempSync(join(tmpdir(), "bunki-toolkit-test-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  return home;
+}
+
+function writeExec(path, body) {
+  mkdirSync(join(path, ".."), { recursive: true });
+  writeFileSync(path, `#!/bin/sh\n${body}\n`);
+  chmodSync(path, 0o755);
+}
+
+/** The launcher environment: a desktop session's short PATH and the test's home. */
+const launchEnv = (home, extra = {}) => ({ HOME: home, PATH: "/usr/bin:/bin", LANG: "C.UTF-8", ...extra });
+
+/** What each tool's version command prints for version v. */
+function versionOutput(name, v) {
+  switch (name) {
+    case "koto":
+      return `printf '{"version":"%s","commit":"abc"}\\n' '${v}'`;
+    case "claude":
+      return `echo '${v} (Claude Code)'`;
+    default:
+      return `echo '${name} ${v}'`;
+  }
+}
+
+/** Writes all four tools at their minimums into dir, with overrides by name. */
+function writeTools(dir, overrides = {}) {
+  for (const name of ["niwa", "koto", "shirabe", "claude"]) {
+    if (overrides[name] === null) {
+      continue;
+    }
+    writeExec(join(dir, name), overrides[name] ?? versionOutput(name, MINIMUMS[name]));
+  }
+}
+
+const current = (home) => join(home, ".tsuku", "tools", "current");
+const byName = (toolkit) => Object.fromEntries(toolkit.tools.map((t) => [t.name, t]));
+
+/** Whether a process with this pid is still there (a zombie counts until reaped). */
+function alive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err.code !== "ESRCH";
+  }
+}
+
+async function gone(pid) {
+  for (let i = 0; i < 20 && alive(pid); i++) {
+    await sleep(50);
+  }
+  return !alive(pid);
+}
+
+test("parseVersion finds the first dotted version, with a suffix", () => {
+  assert.equal(parseVersion("niwa 0.49.0\n"), "0.49.0");
+  assert.equal(parseVersion("2.1.183 (Claude Code)"), "2.1.183");
+  assert.equal(parseVersion("shirabe version 0.66.0-rc1 (abc)"), "0.66.0-rc1");
+  assert.equal(parseVersion("hello"), null);
+  assert.equal(parseVersion("v1.2"), null);
+});
+
+test("compareVersions compares numbers, not text, and ignores a suffix", () => {
+  assert.equal(compareVersions("0.49.0", "0.48.10"), 1);
+  assert.equal(compareVersions("0.10.0", "0.9.9"), 1);
+  assert.equal(compareVersions("2.1.182", "2.1.183"), -1);
+  assert.equal(compareVersions("0.49.0-rc1", "0.49.0"), 0);
+  assert.equal(compareVersions("1.0.0", "1.0.0"), 0);
+});
+
+test("buildPath puts the shell's PATH first, then the fixed list, and drops empty, relative and repeated entries", () => {
+  const p = buildPath("/a::rel/dir:/b:/a:.", "/h", "linux", ["/sys"]);
+  assert.equal(
+    p,
+    ["/a", "/b", "/h/.tsuku/bin", "/h/.tsuku/tools/current", "/h/.local/bin", "/h/.claude/local", "/sys"].join(":"),
+  );
+  assert.equal(buildPath(undefined, "/h", "linux", []), "/h/.tsuku/bin:/h/.tsuku/tools/current:/h/.local/bin:/h/.claude/local");
+  const linux = buildPath(undefined, "/h", "linux").split(":");
+  assert.deepEqual(linux.slice(4), [
+    "/usr/local/bin",
+    "/home/linuxbrew/.linuxbrew/bin",
+    "/usr/local/sbin",
+    "/usr/sbin",
+    "/usr/bin",
+    "/sbin",
+    "/bin",
+  ]);
+  assert.ok(buildPath(undefined, "/h", "darwin").split(":").includes("/opt/homebrew/bin"));
+});
+
+describe("findToolkit", { concurrency: true }, () => {
+  test("the shell's PATH finds a tool, and a shell function of its name doesn't count", async (t) => {
+    const home = newHome(t);
+    writeTools(join(home, "extra"), { koto: null, shirabe: null, claude: null });
+    writeFileSync(
+      join(home, ".bash_profile"),
+      'export PATH="$HOME/extra:$PATH"\nniwa() { echo niwa 0.49.0; }\nexport -f niwa\nkoto() { echo "{\\"version\\":\\"0.48.0\\"}"; }\nexport -f koto\n',
+    );
+    const kit = await findToolkit(launchEnv(home), { shell: "/bin/bash", home, platform, systemDirs: [] });
+    assert.equal(kit.shellRead, "ok");
+    const tools = byName(kit);
+    assert.equal(tools.niwa.path, join(home, "extra", "niwa"));
+    assert.equal(tools.niwa.problem, "ok");
+    // koto exists only as a function the startup file defines.
+    assert.equal(tools.koto.problem, "missing");
+    assert.equal(tools.koto.path, null);
+    assert.ok(!Object.keys(kit.env).some((k) => k.startsWith("BASH_FUNC_")), "an exported function leaked into the environment");
+    assert.ok(kit.env.PATH.startsWith(`${join(home, "extra")}:`));
+  });
+
+  test("sh as the login shell reads ~/.profile", async (t) => {
+    const home = newHome(t);
+    writeTools(join(home, "extra"));
+    writeFileSync(join(home, ".profile"), 'PATH="$HOME/extra:$PATH"; export PATH\n');
+    const kit = await findToolkit(launchEnv(home), { shell: "/bin/sh", home, platform, systemDirs: [] });
+    assert.equal(kit.shellRead, "ok");
+    assert.deepEqual(
+      kit.tools.map((r) => [r.name, r.problem, r.path]),
+      ["niwa", "koto", "shirabe", "claude"].map((n) => [n, "ok", join(home, "extra", n)]),
+    );
+  });
+
+  test("a login shell that takes 30 seconds is killed with its process group after 5", async (t) => {
+    const home = newHome(t);
+    const bin = join(home, "shells");
+    writeExec(
+      join(bin, "bash"),
+      '/bin/sleep 30 &\necho $! > "$HOME/bg.pid"\necho $$ > "$HOME/sh.pid"\n/bin/sleep 30\nexec /bin/sh -c "$4"',
+    );
+    writeTools(current(home));
+    const started = Date.now();
+    const kit = await findToolkit(launchEnv(home), { shell: join(bin, "bash"), home, platform, systemDirs: [] });
+    const elapsed = Date.now() - started;
+    assert.equal(kit.shellRead, "timeout");
+    assert.equal(kit.shellTimeoutMs, 5000, "the page wouldn't be told the limit");
+    assert.ok(elapsed >= 4500 && elapsed < 7000, `took ${elapsed} ms`);
+    assert.equal(byName(kit).niwa.path, join(current(home), "niwa"));
+    assert.equal(byName(kit).niwa.problem, "ok");
+    assert.equal(kit.env.PATH, buildPath(undefined, home, platform, []));
+    for (const f of ["sh.pid", "bg.pid"]) {
+      const pid = Number(readFileSync(join(home, f), "utf8").trim());
+      assert.ok(await gone(pid), `process ${pid} from ${f} is still running`);
+    }
+  });
+
+  test("a login shell that isn't bash, zsh or sh is never run", async (t) => {
+    const home = newHome(t);
+    const fish = join(home, "shells", "fish");
+    writeExec(fish, '/usr/bin/touch "$HOME/ran"\nexec /bin/sh -c "$4"');
+    writeTools(current(home));
+    const kit = await findToolkit(launchEnv(home), { shell: fish, home, platform, systemDirs: [] });
+    assert.equal(kit.shellRead, "unsupported-shell");
+    assert.equal(kit.shell, "fish");
+    assert.ok(!existsSync(join(home, "ran")), "the fish stand-in ran");
+    assert.equal(kit.env.PATH, buildPath(undefined, home, platform, []));
+    assert.ok(kit.tools.every((r) => r.problem === "ok" && r.path === join(current(home), r.name)));
+  });
+
+  test("text around the block and a forged block don't change the environment", async (t) => {
+    const home = newHome(t);
+    const fake = "0123456789abcdef0123456789abcdef";
+    writeFileSync(
+      join(home, ".bash_profile"),
+      [
+        "echo before",
+        "trap 'echo after' EXIT",
+        "export BUNKI_T=from-shell",
+        'export PATH="$HOME/fromprofile:$PATH"',
+        `printf '__BUNKI_ENV_BEGIN_${fake}__\\0PATH=/tmp/evil\\0BUNKI_T=forged\\0__BUNKI_ENV_END_${fake}__\\n'`,
+        'export BUNKI_SEEN_PATH="$PATH"',
+        "",
+      ].join("\n"),
+    );
+    const kit = await findToolkit(launchEnv(home), { shell: "/bin/bash", home, platform, systemDirs: [] });
+    assert.equal(kit.shellRead, "ok");
+    assert.equal(kit.env.BUNKI_T, "from-shell");
+    assert.ok(kit.env.BUNKI_SEEN_PATH.startsWith(join(home, "fromprofile")));
+    assert.equal(kit.env.PATH, buildPath(kit.env.BUNKI_SEEN_PATH, home, platform, []));
+    assert.ok(!kit.env.PATH.split(":").includes("/tmp/evil"));
+  });
+
+  test("a login shell that prints more than 1 MiB is a failed read", async (t) => {
+    const home = newHome(t);
+    const bash = join(home, "shells", "bash");
+    writeExec(bash, "/usr/bin/head -c 1100000 /dev/zero | /usr/bin/tr '\\0' x\nexec /bin/sh -c \"$4\"");
+    const kit = await findToolkit(launchEnv(home), { shell: bash, home, platform, systemDirs: [] });
+    assert.equal(kit.shellRead, "failed");
+    assert.equal(kit.env.PATH, buildPath(undefined, home, platform, []));
+  });
+
+  test("the shell's variables reach the environment, loader variables and bad PATH entries don't", async (t) => {
+    const home = newHome(t);
+    writeFileSync(
+      join(home, ".bash_profile"),
+      [
+        "export SSH_AUTH_SOCK=/tmp/agent.sock",
+        'export GH_CONFIG_DIR="$HOME/.config/gh"',
+        "export GIT_AUTHOR_NAME=someone",
+        'export XDG_CONFIG_HOME="$HOME/cfg"',
+        'export PATH="::relative/dir:$PATH:"',
+        "",
+      ].join("\n"),
+    );
+    const kit = await findToolkit(
+      launchEnv(home, {
+        LD_PRELOAD: "/nonexistent/libbunki.so",
+        NODE_OPTIONS: "--max-http-header-size=16384",
+        DYLD_INSERT_LIBRARIES: "/nonexistent/lib.dylib",
+        ELECTRON_RUN_AS_NODE: "1",
+        BUNKI_FROM_LAUNCHER: "yes",
+      }),
+      { shell: "/bin/bash", home, platform, systemDirs: [] },
+    );
+    assert.equal(kit.shellRead, "ok");
+    assert.equal(kit.env.SSH_AUTH_SOCK, "/tmp/agent.sock");
+    assert.equal(kit.env.GH_CONFIG_DIR, join(home, ".config", "gh"));
+    assert.equal(kit.env.GIT_AUTHOR_NAME, "someone");
+    assert.equal(kit.env.XDG_CONFIG_HOME, join(home, "cfg"));
+    assert.equal(kit.env.BUNKI_FROM_LAUNCHER, "yes");
+    for (const name of ["LD_PRELOAD", "NODE_OPTIONS", "DYLD_INSERT_LIBRARIES", "ELECTRON_RUN_AS_NODE"]) {
+      assert.equal(kit.env[name], undefined, `${name} reached the environment`);
+    }
+    for (const dir of kit.env.PATH.split(":")) {
+      assert.ok(dir.startsWith("/"), `PATH has an empty or relative entry: ${JSON.stringify(kit.env.PATH)}`);
+    }
+  });
+
+  const below = { niwa: "0.48.9", koto: "0.47.9", shirabe: "0.65.9", claude: "2.1.182" };
+  for (const [label, versionOf, problem] of [
+    ["one patch below the minimum is too old", (n) => below[n], "too-old"],
+    ["exactly the minimum is fine", (n) => MINIMUMS[n], "ok"],
+    ["the minimum with -rc1 is fine", (n) => `${MINIMUMS[n]}-rc1`, "ok"],
+  ]) {
+    test(`each tool at ${label}`, async (t) => {
+      const home = newHome(t);
+      const names = ["niwa", "koto", "shirabe", "claude"];
+      writeTools(current(home), Object.fromEntries(names.map((n) => [n, versionOutput(n, versionOf(n))])));
+      const kit = await findToolkit(launchEnv(home), { shell: "/nonexistent/fish", home, platform, systemDirs: [] });
+      for (const r of kit.tools) {
+        assert.equal(r.problem, problem, `${r.name}: ${JSON.stringify(r)}`);
+        assert.equal(r.version, versionOf(r.name));
+        assert.equal(r.minimum, MINIMUMS[r.name]);
+        assert.equal(r.installUrl, INSTALL_URLS[r.name]);
+        assert.equal(r.path, join(current(home), r.name));
+      }
+    });
+  }
+
+  test("a tool with no file on the PATH is missing", async (t) => {
+    const home = newHome(t);
+    // A directory, and a file that isn't executable, don't count either.
+    mkdirSync(join(current(home), "niwa"), { recursive: true });
+    writeFileSync(join(current(home), "koto"), "#!/bin/sh\necho 0.48.0\n");
+    const kit = await findToolkit(launchEnv(home), { shell: "/nonexistent/fish", home, platform, systemDirs: [] });
+    assert.deepEqual(
+      kit.tools.map((r) => [r.name, r.problem, r.path, r.version]),
+      ["niwa", "koto", "shirabe", "claude"].map((n) => [n, "missing", null, null]),
+    );
+  });
+
+  test("four hanging version commands time out together after about 5 seconds", async (t) => {
+    const home = newHome(t);
+    const hang = "exec /bin/sleep 30";
+    writeTools(current(home), { niwa: hang, koto: hang, shirabe: hang, claude: hang });
+    const started = Date.now();
+    const kit = await findToolkit(launchEnv(home), { shell: "/nonexistent/fish", home, platform, systemDirs: [] });
+    const elapsed = Date.now() - started;
+    assert.ok(elapsed >= 4500 && elapsed < 7000, `took ${elapsed} ms`);
+    for (const r of kit.tools) {
+      assert.equal(r.problem, "unreadable");
+      assert.equal(r.detail, "timeout");
+      assert.equal(r.version, null);
+    }
+  });
+
+  test("a version command that prints no version, or fails, is unreadable and says why", async (t) => {
+    const home = newHome(t);
+    writeTools(current(home), { niwa: "echo hello", koto: "echo '{\"version\":1}'", shirabe: "echo 0.66.0; exit 3" });
+    const kit = await findToolkit(launchEnv(home), { shell: "/nonexistent/fish", home, platform, systemDirs: [] });
+    const tools = byName(kit);
+    assert.equal(tools.niwa.problem, "unreadable");
+    assert.equal(tools.niwa.detail, "no version");
+    assert.equal(tools.koto.problem, "unreadable");
+    assert.equal(tools.koto.detail, "no version");
+    assert.equal(tools.shirabe.problem, "unreadable");
+    assert.equal(tools.shirabe.detail, "exit status 3");
+    assert.equal(tools.claude.problem, "ok");
+  });
+});

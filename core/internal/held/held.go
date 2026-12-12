@@ -280,6 +280,18 @@ func (s *Store) drop(id string) {
 // delivered or returned message is replaced, since the page has already
 // shown it or handed its text back.
 func (s *Store) Hold(t Task, text string) (Message, error) {
+	return s.hold(t, text, false)
+}
+
+// HoldStopping holds text for t as Hold does while bunki-core is stopping,
+// except that a returned message isn't replaced: the page may not have shown
+// it yet, since HandBack may have made it moments ago. text joins its text,
+// after a blank line, and it stays returned.
+func (s *Store) HoldStopping(t Task, text string) (Message, error) {
+	return s.hold(t, text, true)
+}
+
+func (s *Store) hold(t Task, text string, keepReturned bool) (Message, error) {
 	if !isToken(t.ID) || !isToken(t.SessionID) || !isToken(t.Target) || !filepath.IsAbs(t.Workspace) {
 		return Message{}, errors.New("the task can't hold a message")
 	}
@@ -298,6 +310,9 @@ func (s *Store) Hold(t Task, text string) (Message, error) {
 	case ok && cur.State == pagedata.HeldSending:
 		m = cur
 		m.Pending = join(m.Pending, text)
+	case keepReturned && ok && cur.State == pagedata.HeldReturned:
+		m = cur
+		m.Text = join(m.Text, text)
 	default:
 		m = Message{
 			V:         version,
@@ -312,12 +327,73 @@ func (s *Store) Hold(t Task, text string) (Message, error) {
 	}
 	m.Name = t.Name
 	// What niwa is sent is the text, then the pending text after a
-	// separator when there is any.
-	size := len(m.Text)
+	// separator when there is any. A returned message is never sent, but
+	// it has to stay small enough for Load to read back.
+	size, limit := len(m.Text), niwarun.MaxPrompt
 	if m.Pending != "" {
 		size += len(separator) + len(m.Pending)
 	}
-	if size > niwarun.MaxPrompt {
+	if m.State == pagedata.HeldReturned {
+		limit = 2 * niwarun.MaxPrompt
+	}
+	if size > limit {
+		return Message{}, ErrTooLong
+	}
+	if err := s.write(t.ID, m); err != nil {
+		return Message{}, err
+	}
+	s.set(t.ID, m)
+	return m, nil
+}
+
+// HandBack keeps text for t as a returned message with reason unreadable:
+// bunki sent it straight to niwa and can't tell whether niwa got it, because
+// bunki-core cut the retask short as it stopped. The page shows it after the
+// next start, and bunki never sends it again on its own. Text already
+// waiting or returned for t is handed back with it, before it after a blank
+// line, since sending that text later could put it after this one; a
+// delivered notice is replaced. While a held delivery is in flight, text
+// goes into pending, as Hold does. At shutdown none is: the delivery loop's
+// attempts are cancelled when bunki-core is told to stop, and end well
+// before a direct send's grace period does.
+func (s *Store) HandBack(t Task, text string) (Message, error) {
+	if !isToken(t.ID) || !isToken(t.SessionID) || !isToken(t.Target) || !filepath.IsAbs(t.Workspace) {
+		return Message{}, errors.New("the task can't hold a message")
+	}
+	unlock := s.lock(t.ID)
+	defer unlock()
+	cur, ok, bad := s.get(t.ID)
+	if bad {
+		return Message{}, ErrUnreadable
+	}
+
+	var m Message
+	switch {
+	case ok && cur.State == pagedata.HeldSending:
+		m = cur
+		m.Pending = join(m.Pending, text)
+	case ok && (cur.State == pagedata.HeldWaiting || cur.State == pagedata.HeldReturned):
+		m = cur
+		m.Text = join(m.Text, text)
+	default:
+		m = Message{
+			V:         version,
+			SessionID: t.SessionID,
+			Target:    t.Target,
+			Workspace: t.Workspace,
+			Text:      text,
+			Declined:  []niwarun.Declined{},
+			Created:   s.now().UTC().Format(time.RFC3339Nano),
+		}
+	}
+	if m.State != pagedata.HeldSending {
+		m.State = pagedata.HeldReturned
+		m.Reason, m.Detail = ReasonUnreadable, ""
+	}
+	m.Name = t.Name
+	// A returned message is never sent, but it has to stay small enough
+	// for Load to read back.
+	if len(m.Text) > 2*niwarun.MaxPrompt || len(m.Pending) > niwarun.MaxPrompt {
 		return Message{}, ErrTooLong
 	}
 	if err := s.write(t.ID, m); err != nil {

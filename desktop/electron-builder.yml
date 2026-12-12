@@ -1,0 +1,97 @@
+# electron-builder configuration for the bunki desktop app.
+#
+# The Electron runtime is the one node_modules/electron holds, fetched and
+# checked against Electron's published SHA-256 list by its install script in
+# a step of its own, so the packager downloads no runtime. That script fetches
+# only one architecture, so each macOS build fetches its runtime the same way,
+# moves it to build/electron/darwin-<arch> and names it with
+# -c.electronDist (the package:mac:* scripts).
+#
+# bunki-core is built before packaging, for each target's architecture, into
+# build/core/<os>-<arch>/bunki-core, and ships in the app's resources folder.
+# BUNKI_SHA, the short commit hash, names the files.
+appId: dev.tsukumogami.bunki
+productName: bunki
+electronDist: node_modules/electron/dist
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/main.js
+  # The tool-check and stopped-core pages: their HTML, style and bundled scripts.
+  - dist/pages/**
+  - package.json
+asar: true
+# Nothing updates itself; packages come from CI runs.
+publish: null
+
+# The runtime's fuses, written into the bunki binary before it's signed, so
+# the macOS signature covers them. The installed bunki can't be run as plain
+# Node (ELECTRON_RUN_AS_NODE), takes no NODE_OPTIONS and no --inspect
+# arguments, and loads its code only from its own app.asar, whose integrity
+# is checked where Electron supports that. scripts/check-deb.sh and
+# scripts/check-dmg.sh read them back.
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  onlyLoadAppFromAsar: true
+  enableEmbeddedAsarIntegrityValidation: true
+
+linux:
+  target:
+    - target: deb
+      arch: [x64]
+  executableName: bunki
+  category: Development
+  synopsis: Start agent tasks and follow each one through
+  maintainer: tsukumogami <https://github.com/tsukumogami/bunki>
+  extraResources:
+    - from: build/core/linux-x64/bunki-core
+      to: bunki-core
+
+# Two disk images, one per architecture, each holding a bunki-core built for
+# it. The signature is ad-hoc (identity "-"): there is no Apple certificate,
+# so Gatekeeper treats the app as unidentified, but every binary is sealed and
+# Apple Silicon runs it. The hardened runtime is off because its library
+# validation refuses ad-hoc signed frameworks; it matters only for
+# notarization, which needs a certificate.
+mac:
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+  identity: "-"
+  hardenedRuntime: false
+  minimumSystemVersion: "15.0"
+  category: public.app-category.developer-tools
+  extraResources:
+    - from: build/core/darwin-${arch}/bunki-core
+      to: bunki-core
+
+dmg:
+  artifactName: bunki-${env.BUNKI_SHA}-macos-${arch}.${ext}
+  writeUpdateInfo: false
+
+# The deb's after-install script copies the AppArmor profile it ships in
+# /opt/bunki/resources/apparmor-profile to /etc/apparmor.d/bunki, which lets
+# Chromium's sandbox create user namespaces on Ubuntu 24.04.
+#
+# depends is electron-builder's default list plus ALSA's library, which the
+# Electron runtime links against: a desktop install has it, a minimal 24.04
+# doesn't, and without it bunki fails to start. On 24.04 the package is
+# libasound2t64 (the 64-bit time_t rename); other releases call it
+# libasound2. Setting depends replaces the default list, so compare it with
+# electron-builder's default when upgrading electron-builder.
+deb:
+  artifactName: bunki_${env.BUNKI_SHA}_ubuntu-24.04_amd64.${ext}
+  depends:
+    - libgtk-3-0
+    - libnotify4
+    - libnss3
+    - libxss1
+    - libxtst6
+    - xdg-utils
+    - libatspi2.0-0
+    - libuuid1
+    - libsecret-1-0
+    - libasound2t64 | libasound2

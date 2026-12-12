@@ -45,7 +45,56 @@ conversation documents' schemas, `schema/bunki.task-list.v1.json` and
 `schema/bunki.conversation.v1.json`, are generated from the Go types by
 `core/tools/schemagen`; rerun it after changing them. `ui/` is that page, written in TypeScript and React and
 bundled with esbuild; bunki-core embeds the built page when built with the
-`embedui` tag.
+`embedui` tag. `desktop/` is the Electron app that packages both. Before anything else, its
+main process finds the toolkit (niwa, koto, shirabe and Claude Code) with
+`desktop/src/main/toolkit.ts`: it reads the login shell's environment (bash,
+zsh or sh only, killed after 5 seconds), builds PATH from it plus a fixed list
+of install folders, and checks each tool's version against bunki's minimum.
+That module doesn't import `electron`, so its tests run under plain Node. With
+every tool in order the app starts bunki-core from its resources with that
+environment, `--data-dir` set to the `core` folder inside the app's own
+folder (`app.getPath('userData')`), and `--exit-with-stdin`, holding the other
+end of that pipe so bunki-core never outlives the app, and shows the page in a
+sandboxed window of its own, loading the exact link bunki-core prints so the
+start code in its fragment reaches the page. Otherwise it shows its bundled tool-check page,
+`desktop/src/pages/tool-check`, naming the failing tools, and starts nothing.
+`desktop/src/main/core.ts` watches bunki-core: when it can't start, prints
+nothing within 25 seconds (longer than its niwa version probe and its
+`niwa workspace list`, 10 seconds each, which can run back to back before it
+prints), finds port 7471 taken, or exits while its page
+shows, the window shows the other bundled page, `desktop/src/pages/core-stopped`,
+with its exit status and last error line, and nothing else starts. Only one
+copy of the app runs: the single-instance lock is taken before the toolkit
+check, and a second launch brings the first window forward and exits. Each
+page's words come from a pure function in `desktop/src/shared/` that `npm test`
+covers. The window stays on bunki-core's origin (`desktop/src/main/navigation.ts`,
+also tested under plain Node): page content can't navigate it anywhere else or
+open a second window, an outside `http:` or `https:` link goes to the default
+browser, and every permission request and check is denied. On Linux the app
+points its own XDG_DATA_HOME and XDG_CACHE_HOME inside its config folder, so
+it starts `xdg-open` itself, detached, with the launcher's values put back
+(`browserEnv` in navigation.ts); macOS uses `shell.openExternal`. Electron's
+default menu, with Reload and Toggle Developer Tools, is replaced: Linux has
+none, macOS only the app, Edit and Window menus. When the app quits it closes
+bunki-core's standard input and kills it only after 6 seconds, longer than
+bunki-core's own shutdown of at most 5 seconds (`ShutdownLimit` in
+`core/cmd/bunki-core/main.go`). In that shutdown a task start or a send still
+waiting on niwa gets 3 seconds (`RunGrace` in `core/internal/api/runs.go`)
+before bunki-core kills that niwa run's process group and waits up to a
+second for it (`KillWait` in `core/internal/niwarun/niwarun.go`), so no niwa
+run outlives it; a send cut off that way is kept as a returned held message,
+shown after the next start. Change the four numbers together, and
+`stopTimeout` in `core/cmd/bunki-core/e2e_test.go` with them. The packaged
+runtime's fuses (`electronFuses` in `electron-builder.yml`) turn off
+`ELECTRON_RUN_AS_NODE`, `NODE_OPTIONS` and the `--inspect` arguments and load
+the app only from its checked `app.asar`; `scripts/check-fuses.mjs` reads them
+back for both package checks.
+
+`docs/install/macos.md` and `docs/install/ubuntu.md`, linked from the README,
+walk a person through installing a CI-built package, every prompt it shows,
+checking that it works and uninstalling it. They name the package file names,
+the toolkit minimums in `toolkit.ts`, the folders `toolkit.ts` searches and the
+folders the app keeps its files in, so change them when any of those change.
 
 bunki-core writes files only under its `--data-dir` and runs no program but niwa,
 found on the absolute entries of its PATH. That's enforced, not just stated.
@@ -116,6 +165,82 @@ is that check's self-test. `TestPromptness` lists 20 tasks and measures how
 soon a started task, a new conversation item, a mark change and a held
 message's delivery show, against limits of 5, 10, 10 and 15 seconds.
 
+The desktop app's Ubuntu package, from `desktop/` (Node 22.18 or later, whose
+type stripping `npm test` relies on, and Go as above, Linux, after the page's
+build). `npm ci --ignore-scripts` leaves out the Electron runtime, so the next
+line fetches it; it checks the download against the SHA-256 list the electron
+package ships. The installed-app test then runs `/opt/bunki/bunki` (or the app
+`BUNKI_APP` names) as a launcher would, with `PATH=/usr/bin:/bin` and the
+tools in `~/.tsuku/tools/current`: with a fake niwa, where the window shows
+the task list; with niwa missing and koto too old, where it shows the
+tool-check page and no bunki-core runs; and through the failure cases (the
+main process killed, a second launch, port 7471 taken, bunki-core exiting,
+silent or killed, and an empty task list), then the window itself (the exact
+link bunki-core prints, its start code and an added query included; outside links reaching a
+stand-in `xdg-open`, which must see the launcher's XDG data and cache
+folders, not bunki's, while refused navigations leave the window put; every
+permission denied; `ELECTRON_RUN_AS_NODE=1` not running Node; a 500-item
+conversation, from `go run ./core/tools/fixturedir -items 500`, scrolled item by
+item to its last). The fuses turn off Node's inspector, so the test starts the
+app with `--remote-debugging-port=0` and drives the window over the DevTools
+protocol; it can't reach the main process. The cases that need a failing or
+altered bunki-core swap a stand-in into the app's resources and put the real
+one back, using `sudo -n` when the file isn't writable, as under `/opt/bunki`.
+It needs a display with a window manager (`xvfb-run` with openbox in CI),
+`xdotool` and `xwininfo`, through which the second-launch case minimizes the
+window and reads it back, and port 7471 free. Without a display,
+`BUNKI_APP_ARGS="--ozone-platform=headless --ozone-override-screen-size=1600,1000"`
+runs every case but that one, with the windows at their real size:
+
+```bash
+npm run check-versions
+npm ci --ignore-scripts
+node node_modules/electron/install.js
+npm run typecheck
+npm test
+npm run build
+(cd .. && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags embedui -o desktop/build/core/linux-x64/bunki-core ./core/cmd/bunki-core)
+BUNKI_SHA="$(git rev-parse --short=7 HEAD)" npm run package:linux
+scripts/check-deb.sh "release/bunki_$(git rev-parse --short=7 HEAD)_ubuntu-24.04_amd64.deb" "$(git rev-parse HEAD)"
+sudo apt install "./release/bunki_$(git rev-parse --short=7 HEAD)_ubuntu-24.04_amd64.deb"
+xvfb-run -a -s "-screen 0 1600x1000x24" sh -c 'openbox & npm run test:installed'
+```
+
+The macOS disk images, from `desktop/` on a Mac (Node and Go as above), one
+for Apple Silicon and one for Intel. The electron package's script fetches
+only one architecture into `node_modules/electron/dist`, so it runs once per
+architecture and each runtime moves to `build/electron/darwin-<arch>`, which
+the `package:mac:*` scripts name. The images are ad-hoc signed; electron-builder
+skips signing on a pull request unless `CSC_FOR_PULL_REQUEST` is `true`, which
+CI sets. `scripts/check-dmg.sh` attaches an image read-only and checks the
+signature, each binary's architecture, bunki-core's build settings and commit,
+the minimum macOS version, the bundled pages and the fuses; CI also checks that
+it fails an Apple Silicon image holding the Intel bunki-core and a bunki that
+can run as Node:
+
+```bash
+npm run check-versions
+npm ci --ignore-scripts
+mkdir -p build/electron
+for arch in arm64 x64; do
+  rm -rf node_modules/electron/dist node_modules/electron/path.txt
+  npm_config_arch="$arch" node node_modules/electron/install.js
+  mv node_modules/electron/dist "build/electron/darwin-$arch"
+done
+npm run typecheck
+npm test
+npm run build
+(cd .. && CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -tags embedui -o desktop/build/core/darwin-arm64/bunki-core ./core/cmd/bunki-core)
+(cd .. && CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -tags embedui -o desktop/build/core/darwin-x64/bunki-core ./core/cmd/bunki-core)
+BUNKI_SHA="$(git rev-parse --short=7 HEAD)" CSC_FOR_PULL_REQUEST=true npm run package:mac:arm64
+BUNKI_SHA="$(git rev-parse --short=7 HEAD)" CSC_FOR_PULL_REQUEST=true npm run package:mac:x64
+scripts/check-dmg.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-arm64.dmg" arm64 "$(git rev-parse HEAD)"
+scripts/check-dmg.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-x64.dmg" x64 "$(git rev-parse HEAD)"
+```
+
+Afterwards `node_modules/electron/dist` is gone; `node node_modules/electron/install.js`
+puts the host's runtime back.
+
 The release configuration, from the repository root with goreleaser v2 (Node 22
 and Go as above). The snapshot build runs the page's install and build itself,
 then builds the four embedded binaries into `dist/`; the checks after it use
@@ -150,7 +275,7 @@ aren't code-signed yet.
 
 ## CI
 
-`.github/workflows/ci.yml` runs four jobs on every pull request and on pushes to
+`.github/workflows/ci.yml` runs six jobs on every pull request and on pushes to
 `main`:
 
 - `skeleton` checks that the required files exist and aren't empty, that
@@ -163,6 +288,17 @@ aren't code-signed yet.
   macOS. gofmt, golangci-lint, the lint-guard fixture and govulncheck run on Linux
   only, since what they check doesn't differ by OS; strace runs on Linux only,
   since macOS runners have no equivalent. The workflow says why at each step.
+- `desktop` downloads `ui-dist` and runs the desktop app's commands above on
+  `ubuntu-24.04`, checks that `check-deb.sh` fails a deb whose bunki can run as
+  Node, then uploads the deb as its own download kept 14 days, with
+  its SHA-256 in the job summary. A pull request from a fork runs the checks
+  and the test but uploads nothing.
+- `desktop-macos` downloads `ui-dist` and runs the macOS disk images' commands
+  above on `macos-latest`, then checks that `check-dmg.sh` fails an image
+  holding the other architecture's bunki-core and a bunki that can run as
+  Node, and uploads each image as its
+  own download kept 14 days, with their SHA-256 in the job summary. A pull
+  request from a fork runs the checks but uploads nothing.
 - `snapshot` runs the release configuration's commands above on Linux, with the
   workflow's read-only token, so a broken `.goreleaser.yaml` fails before a tag
   is pushed.

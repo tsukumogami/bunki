@@ -38,20 +38,32 @@ import (
 // DefaultPort is the port bunki-core listens on unless told otherwise.
 const DefaultPort = 7471
 
+// ShutdownLimit is the longest bunki-core takes to stop once told to: the
+// HTTP server's drain and, alongside it, api.RunGrace for a task start or a
+// send in flight, then about a second for niwarun to kill what's left and
+// for the answer to be recorded. The desktop app waits longer than this for
+// bunki-core to exit before killing it (STOP_TIMEOUT_MS in
+// desktop/src/main/core.ts, copied as stopTimeout in e2e_test.go); change
+// them together.
+const ShutdownLimit = 5 * time.Second
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	code := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
+	code := run(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
 	stop()
 	os.Exit(code)
 }
 
 // run starts the server and blocks until ctx is done or the server fails.
-// It returns the process exit code.
-func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+// With --exit-with-stdin it also stops, as on an interrupt, when stdin
+// reaches end of file. It returns the process exit code.
+func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("bunki-core", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	port := flags.Int("port", DefaultPort, "loopback port to listen on (0 picks a free one)")
+	exitWithStdin := flags.Bool("exit-with-stdin", false, "stop when standard input closes, as on an interrupt; "+
+		"the desktop app holds a pipe open so bunki-core never outlives it")
 	dataDir := flags.String("data-dir", "", "the `dir` bunki keeps its own files in, created owner-only if missing (required)")
 	var roots []string
 	flags.Func("workspace-root", "show only the tasks of the niwa workspace at `dir`; repeat for more than one. "+
@@ -76,6 +88,19 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if *port < 0 || *port > 65535 {
 		fmt.Fprintf(stderr, "bunki-core: port %d is out of range\n", *port)
 		return 2
+	}
+
+	// The watch starts before the version probe and the held messages are
+	// read, so a closed stdin cancels those too.
+	ctx, cancelRun := context.WithCancel(ctx)
+	defer cancelRun()
+	if *exitWithStdin {
+		go func() {
+			// Whatever arrives is discarded; end of file, or a read error,
+			// means whoever held the other end is gone.
+			_, _ = io.Copy(io.Discard, stdin)
+			cancelRun()
+		}()
 	}
 
 	env, err := appenv.Resolve(appenv.Options{DataDir: *dataDir, PATH: os.Getenv("PATH")})
@@ -123,7 +148,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	server, deliverer := newServer(g, roots, niwa, version, store)
-	srv := server.HTTPServer()
+	// Requests and task-list reads run under the run context, so a listing
+	// niwa run in flight is cancelled, with its process group, the moment
+	// the core is told to stop.
+	srv := server.HTTPServer(ctx)
 
 	// The delivery loop runs whether or not a page is open, and stops
 	// before the data directory is closed.
@@ -146,13 +174,24 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	select {
 	case err := <-served:
 		fmt.Fprintf(stderr, "bunki-core: %v\n", err)
+		server.StopRuns(api.RunGrace)
 		return 1
 	case <-ctx.Done():
 	}
 
-	shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	// The server drains while StopRuns gives a task start or a send in
+	// flight up to api.RunGrace to finish, then kills what's left, so no
+	// niwa run outlives bunki-core. Both end within ShutdownLimit.
+	runsStopped := make(chan struct{})
+	go func() {
+		defer close(runsStopped)
+		server.StopRuns(api.RunGrace)
+	}()
+	shutdown, cancel := context.WithTimeout(context.Background(), ShutdownLimit)
 	defer cancel()
-	if err := srv.Shutdown(shutdown); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	err = srv.Shutdown(shutdown)
+	<-runsStopped
+	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		fmt.Fprintf(stderr, "bunki-core: shutting down: %v\n", err)
 		return 1
 	}

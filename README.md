@@ -57,6 +57,23 @@ can't list tasks itself; bunki-core then reads niwa's session records under each
 `--workspace-root` directly, says so above the list, and shows nothing until you
 name at least one root.
 
+bunki-core stops on Ctrl-C. With `--exit-with-stdin` it also stops when its
+standard input closes, and a `niwa sessions --json` it's running at that moment
+is stopped too. A task start or a message already handed to niwa gets 3
+seconds to finish and is then stopped, so bunki-core is gone within 5 seconds
+and leaves no niwa running; a message cut off that way shows up as returned,
+with its text, the next time bunki-core starts. The desktop app starts it this way, holding the other end of a pipe, so
+bunki-core never outlives the app even when the app is killed, with its data
+directory in a `core` folder inside the app's own folder.
+
+The desktop app isn't released yet either. Each CI run builds it as an
+unsigned Ubuntu 24.04 package and as two ad-hoc signed macOS disk images, one
+for Apple Silicon and one for Intel, needing macOS 15 or later; a pull request
+from a branch in this repository offers them as downloads on its run page.
+To install one, follow [Install bunki on macOS](docs/install/macos.md) or
+[Install bunki on Ubuntu 24.04](docs/install/ubuntu.md); each lists the prompts
+you'll see and how to uninstall.
+
 To see that fallback without a real niwa, put a fake one that has no session
 listing first on `PATH`; `testdata/niwa/v0.45.0` holds what it prints and
 `testdata/niwa/workspaces/` holds fixture workspace roots:

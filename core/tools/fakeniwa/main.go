@@ -1,11 +1,15 @@
-// Command fakeniwa stands in for niwa in tests. Each run appends one JSON
-// line holding its arguments, environment and working directory to calls.log
-// beside its executable, prints stdout.txt and stderr.txt from beside it to
-// standard output and standard error, and exits with the code in exit.txt (0
-// when that file is missing). A missing stdout.txt or stderr.txt prints
-// nothing. For subcommand <sub>, the first argument, <sub>.stdout.txt,
-// <sub>.stderr.txt and <sub>.exit.txt are used instead when present, and
-// when the last argument is a plain lowercase word <last>,
+// Command fakeniwa stands in for niwa in tests. Run as `fakeniwa --version`
+// it prints "niwa 0.49.0", the lowest version the desktop app accepts, and
+// exits 0 without logging, so the app's toolkit check adds no line to
+// calls.log for tests that count niwa runs to see. Any other run appends one
+// JSON line holding its arguments, environment, working directory and
+// process id to calls.log beside its executable, waits the number of seconds
+// in sleep.txt when that file is there, prints stdout.txt and stderr.txt
+// from beside it to standard output and standard error, and exits with the
+// code in exit.txt (0 when that file is missing). A missing stdout.txt or
+// stderr.txt prints nothing. For subcommand <sub>, the first argument,
+// <sub>.sleep.txt, <sub>.stdout.txt, <sub>.stderr.txt and <sub>.exit.txt
+// are used instead when present, and when the last argument is a plain lowercase word <last>,
 // <sub>.<last>.stdout.txt and the others come before those. Given
 // `--environment -`, it reads its standard input and logs it as stdin.
 package main
@@ -20,12 +24,18 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // wordRe is the shape of a last argument that picks its own files.
 var wordRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--version" {
+		fmt.Println("niwa 0.49.0")
+		return
+	}
+
 	exe, err := os.Executable()
 	if err != nil {
 		fail(err)
@@ -49,7 +59,8 @@ func main() {
 		Env   []string `json:"env"`
 		Dir   string   `json:"dir"`
 		Stdin string   `json:"stdin,omitempty"`
-	}{os.Args[1:], os.Environ(), cwd, stdin})
+		Pid   int      `json:"pid"`
+	}{os.Args[1:], os.Environ(), cwd, stdin, os.Getpid()})
 	if err != nil {
 		fail(err)
 	}
@@ -86,6 +97,14 @@ func main() {
 			}
 		}
 		return filepath.Join(dir, name)
+	}
+
+	if b, err := os.ReadFile(file("sleep.txt")); err == nil {
+		secs, err := strconv.Atoi(strings.TrimSpace(string(b)))
+		if err != nil {
+			fail(err)
+		}
+		time.Sleep(time.Duration(secs) * time.Second)
 	}
 
 	out, err := os.ReadFile(file("stdout.txt"))
