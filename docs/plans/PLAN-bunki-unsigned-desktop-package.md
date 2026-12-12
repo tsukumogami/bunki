@@ -73,7 +73,27 @@ Step 1 left `main.ts` holding `launchEnv`, a copy of the environment taken befor
 
 ### Step 3: a killed app, a second launch, a busy port and a stopped core each end in the state the PRD names
 
-SIGKILL of the main process takes bunki-core and its niwa with it within 5 seconds, a second launch focuses the existing window, port 7471 taken shows the busy-port message, and a core that exits shows the stopped-core page.
+**Goal**: The installed app ends in the state the PRD names in four failure cases. Killing its main process with SIGKILL takes bunki-core and the niwa it was running with it within 5 seconds. A second launch, whether the first shows the task list or the tool-check page, brings the existing window forward and starts no second bunki-core. Port 7471 already taken shows a page saying port 7471 is busy and starts nothing else. bunki-core failing to start, not printing its address within 5 seconds, or exiting while the window is open replaces the page with a stopped-core page that gives its exit status and the last line of its error output.
+
+Step 2 left `main.ts` running `findToolkit(launchEnv)` before `whenReady`, then either `startCore({ binary, env: toolkit.env })` and `openWindow(core.url)`, or `openToolCheckWindow(report)` with nothing started. A `CoreStartError` today shows `dialog.showErrorBox` and quits; this step replaces that with the stopped-core page. `window.ts` has a shared `newWindow()` and loads bundled pages with `loadFile` and a JSON query (the tool-check page). `scripts/build.mjs` builds `src/pages/tool-check.ts` into `dist/pages/` and `electron-builder.yml` packages `dist/pages/**`. The new `core-stopped` page follows the same pattern: a static file, data passed in the query, rendered only with `textContent` under the same CSP, its strings built by a pure function in `src/shared/` that `npm test` covers under plain Node. The single-instance lock is taken before the toolkit check starts, so a second launch never reads the login shell. `core.ts` must tell the busy-port exit (status 1 with `bunki-core: can't listen on 127.0.0.1 port 7471: ...` on its error output) apart from other start failures, and keep watching the running core so an exit while the window is open is noticed. The installed test's helpers (`setUp`, `launch`, `closeAndCheckGone`, `checkWrites`, `pgrep`) take the new cases; each launch uses step 2's `PATH=/usr/bin:/bin` with the toolkit in `~/.tsuku/tools/current`.
+
+**Acceptance Criteria**:
+
+- [ ] SIGKILL of the installed app's main process while the task list shows leaves no `bunki-core` process (`pgrep -x bunki-core`) and no fakeniwa process within 5 seconds, including when fakeniwa was hanging on a read at that moment.
+- [ ] A second launch of `/opt/bunki/bunki` while the first shows the task list exits on its own within 5 seconds, the first window comes forward, and exactly one bunki-core process exists before and after.
+- [ ] A second launch while the first shows the tool-check page exits on its own, starts no bunki-core, and the first window still shows the tool-check page.
+- [ ] With another program listening on 127.0.0.1 port 7471, the window shows a page naming port 7471 as busy, no bunki-core process is left running, and closing the window quits bunki with no bunki process left.
+- [ ] A bunki-core that exits with a non-zero status before printing its address shows the stopped-core page with that exit status and the last line of its error output, rendered as text.
+- [ ] A bunki-core that prints nothing for 5 seconds is killed and the stopped-core page shows; one killed while the window shows the task list replaces the task list with the stopped-core page within 5 seconds.
+- [ ] While the stopped-core or busy-port page shows, bunki starts nothing else, and closing the window quits bunki with no bunki process left.
+- [ ] A healthy install whose fixture lists no tasks shows bunki-core's own empty list, not the stopped-core page.
+- [ ] The stopped-core page's strings (heading, exit status, last error line, busy-port wording) come from a pure function covered by `npm test`, and an error line holding HTML is shown as literal text.
+
+**Check**: Run `npm test` in `desktop/` and see the stopped-core and busy-port string cases pass beside step 2's toolkit tests. In the CI `desktop` job, the Electron tests against the installed deb under `xvfb-run` kill the main process with SIGKILL and find no `bunki-core` and no fakeniwa 5 seconds later; launch a second copy and see it exit with one bunki-core running; hold port 7471 with a listener and see the busy-port page with `pgrep -x bunki-core` empty; start bunki-core through a stand-in that exits 3 with an error line and see the stopped-core page show `3` and that line; and close each page's window and find no `bunki` process 5 seconds later.
+
+**Dependencies**: Step 1
+
+**Files**: `desktop/src/main/main.ts`, `desktop/src/main/core.ts`, `desktop/src/main/window.ts`, `desktop/src/shared/`, `desktop/src/pages/core-stopped.html`, `desktop/src/pages/core-stopped.ts`, `desktop/src/pages/core-stopped.css`, `desktop/scripts/build.mjs`, `desktop/test/`, `core/tools/fakeniwa/main.go`, `.github/workflows/ci.yml`, `CLAUDE.md`
 
 ### Step 4: macOS disk images for Apple Silicon and Intel build, verify and download from every change
 
