@@ -44,6 +44,9 @@ The desktop app isn't released yet either. Each CI run builds it as an
 unsigned Ubuntu 24.04 package and as two ad-hoc signed macOS disk images, one
 for Apple Silicon and one for Intel, needing macOS 15 or later; a pull request
 from a branch in this repository offers them as downloads on its run page.
+To install one, follow [Install bunki on macOS](docs/install-macos.md) or
+[Install bunki on Ubuntu 24.04](docs/install-ubuntu.md); each lists the prompts
+you'll see and how to uninstall.
 
 To see that fallback without a real niwa, put a fake one that has no session
 listing first on `PATH`; `testdata/niwa/v0.45.0` holds what it prints and
