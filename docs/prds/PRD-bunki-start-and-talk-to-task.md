@@ -129,9 +129,10 @@ so those features need only a design; this feature doesn't build them.
 The marks a task can carry in the list are named once here and used
 throughout:
 
-- **Working**: the session is in the middle of a turn.
-- **Your turn**: the session has ended its turn and is waiting for the
-  person's next message.
+- **Working**: the session is in the middle of a turn, or has ended its turn
+  while background work it started (such as subagents) still runs.
+- **Your turn**: the session has ended its turn, has no background work
+  running, and is waiting for the person's next message.
 - **Not running**: the session has no running process (it was stopped,
   ended or its process died) and isn't in the middle of a turn.
 - **Unknown**: bunki can't tell which of the above holds.
@@ -149,21 +150,27 @@ throughout:
   they show as one entry carrying all the names. Workspaces in any other
   state aren't offered. With no readable workspace, the box says "niwa has no
   workspace on this machine yet." and the start control is disabled.
-- **R3.** The run-as choice offers "Plain request" first, then the shirabe
-  skills installed for the person, each by its full name (for example
-  `shirabe:work-on`). "Plain request" is selected by default. When no shirabe
-  skill can be found, the choice offers only "Plain request".
+- **R3.** The run-as choice offers "Plain request" first, then the skills of
+  the shirabe plugin the harness has installed for the person (the user-level
+  install, at the version the harness would load), each by its full name (for
+  example `shirabe:work-on`), in alphabetical order. "Plain request" is
+  selected by default. When the shirabe plugin isn't installed or its skills
+  can't be read, the choice offers only "Plain request".
 - **R4.** Starting runs `niwa dispatch` for the chosen workspace as an
   interactive session, detached, with machine-readable output. A plain
-  request passes the person's text as the prompt unchanged. A skill run makes
-  the session invoke that skill on its first turn with the person's text as
-  its argument.
+  request passes the person's text as the prompt unchanged. A skill run
+  passes a prompt whose first line is `/<skill> <text>`, for example
+  `/shirabe:work-on fix the login redirect`, where `<text>` is the person's
+  first line and any further lines follow unchanged, and nothing niwa adds
+  comes before it, so the session invokes the skill on its first turn.
 - **R5.** While niwa is starting the task, the box shows "Starting…" and
-  keeps the request, workspace and run-as choice shown but not editable. When
+  keeps the request, workspace and run-as choice shown but not editable, and
+  the start control is disabled, so one click starts at most one task. When
   niwa reports the started session, the task appears in the list, is
   selected, and the box clears.
 - **R6.** When niwa refuses the start, the box shows the refusal (R25) and
-  keeps the request, the workspace and the run-as choice as they were, editable.
+  keeps the request, the workspace and the run-as choice as they were,
+  editable again.
 
 **Following a task**
 
@@ -188,8 +195,9 @@ throughout:
   that the session is mid-turn. When bunki can't read the session's state,
   or the reading is older than the latest refresh, the task is marked
   Unknown, never Working.
-- **R12.** Tasks marked Your turn stand out in the list from tasks with any
-  other mark, in a way that doesn't depend on colour alone.
+- **R12.** Each mark shows in the list as a text label ("Working", "Your
+  turn", "Not running", "Unknown"), so marks never depend on colour alone.
+  Tasks marked Your turn also carry a visual cue no other mark uses.
 
 **Replying and messaging**
 
@@ -198,6 +206,9 @@ throughout:
   whitespace.
 - **R14.** When the task is marked Your turn, Not running or Unknown, sending
   delivers the message through niwa's follow-up (`niwa retask`) at once.
+  If niwa answers that the session is busy, the message becomes a held
+  message (R16, R17) and the page says it's held because the task is still
+  working; this isn't shown as a failure.
 - **R15.** When the task is marked Working, the message box offers two send
   choices: "Interrupt and send", which stops the current turn and delivers the
   message (`niwa retask --interrupt`), and "Send when the turn ends", which
@@ -208,29 +219,38 @@ throughout:
   puts its text back in the message box and sends nothing. A task has at most
   one held message: sending another without interrupting while one is held
   adds the new text to the held message, after a blank line.
-- **R17.** bunki delivers a held message through niwa's follow-up once the
-  session's turn has ended, without the person doing anything. When niwa
-  answers that the session is still busy, bunki keeps holding the message and
-  tries again later; a busy answer is never shown to the person as a failure.
-  Once delivered, the message shows as a sent prompt (R8) and the held marker
-  goes away.
+- **R17.** bunki delivers a held message through niwa's follow-up without the
+  person doing anything. While a message is held, bunki asks niwa to deliver
+  it when the task's mark becomes Your turn or Not running, and otherwise at
+  least every 10 seconds whatever the mark, and never more than once every 5
+  seconds per task. When niwa answers that the session is busy, bunki keeps
+  holding the message; a busy answer is never shown to the person as a
+  failure. Once delivered, the message shows as a sent prompt (R8) and the
+  held marker goes away.
 - **R18.** A held message survives bunki stopping and starting again. After a
-  restart the page shows it held again, and bunki delivers it when the turn
-  ends, under R17.
-- **R19.** When niwa refuses a held message for any reason other than
-  busy, bunki stops holding it, and the page shows the refusal (R25) with the
-  message's text back in the message box.
+  restart the page shows it held again, and bunki delivers it under R17. If
+  bunki can't read its held messages at start, the page says "bunki couldn't
+  read its held messages." and bunki leaves the file as it found it.
+- **R19.** When niwa refuses a held message for any reason other than busy,
+  bunki stops holding it, and the page shows the refusal (R25) with the
+  message's text back in that task's message box. A held message whose task
+  is no longer listed stays held and shown under the task's last known name
+  until niwa delivers or refuses it.
 - **R20.** When a reply cancels something the session was waiting on or
   doing (niwa reports declined calls), the page says so after sending,
-  naming each cancelled tool and whether it was waiting for approval or was
-  cut off while running.
+  naming each cancelled tool (or "an unnamed tool" when niwa gives no name)
+  and whether it was waiting for approval or was cut off while running. A
+  reply that cancels nothing shows no such notice.
 - **R21.** Replies and messages work for every task that niwa started with
-  `niwa dispatch`, whether bunki started it or not and whichever mode it was
-  started in. A listed task niwa can't send a follow-up to shows its message
-  box disabled with the reason.
-- **R22.** The message box refuses, without sending, text that begins with
-  `/compact` or `/clear`, and says these commands can't be sent from the
-  page.
+  `niwa dispatch`, whether bunki started it or not, detached or not, and in
+  either of niwa's modes (interactive or auto). A listed task niwa can't send
+  a follow-up to (niwa refuses with `unknown-target`, `job-entry-gone`,
+  `instance-gone` or `transcript-gone`) shows its message box disabled with
+  the refusal's sentence (R25).
+- **R22.** The message box refuses, without sending, text whose first
+  non-whitespace characters are `/compact` or `/clear`, and says these
+  commands can't be sent from the page. Text that only contains them later
+  is sent.
 
 **When something goes wrong**
 
@@ -245,12 +265,22 @@ throughout:
   box the person used, a sentence bunki keeps for that refusal reason, and
   niwa's own explanation as plain text beneath it. The box keeps what the
   person typed and their choices. bunki chooses the sentence by niwa's
-  reason word alone and never by niwa's wording.
+  reason word alone and never by niwa's wording. Each reason word niwa
+  v0.49.0 documents for `niwa dispatch` and `niwa retask` refusals has its
+  own sentence; the design lists them. Any other reason word gets "niwa
+  refused this request (reason: `<word>`)." followed by niwa's explanation.
 - **R26.** When niwa isn't found, or the installed niwa is older than
-  v0.49.0, the page lists tasks as far as it can, disables starting and
-  sending, and says which: "bunki can't find niwa." or "bunki needs niwa
-  v0.49.0 or later." bunki decides niwa's version from niwa's
-  machine-readable output, never from the text of `niwa version`.
+  v0.49.0, the task list and conversations work as the read-only page's do,
+  starting and sending are disabled, and the page says which: "bunki can't
+  find niwa." or "bunki needs niwa v0.49.0 or later." bunki decides niwa's
+  version from niwa's machine-readable output, never from the text of `niwa
+  version`.
+- **R26a.** When niwa, asked to start a task or deliver a message, exits
+  without a document, prints one bunki can't read, or doesn't finish within
+  the time limit the design sets for that command, the page says "bunki
+  couldn't read niwa's answer. Check the task list before trying again." and
+  keeps the text. bunki doesn't retry a start on its own. A held message
+  stays held and is tried again under R17.
 
 **The app's files and the installed tools**
 
@@ -259,11 +289,11 @@ throughout:
   application's data: under `~/Library/Application Support/` on macOS and
   under `$XDG_DATA_HOME` (default `~/.local/share/`) on Linux. The directory
   and its files are readable and writable by their owner only.
-- **R28.** bunki finds niwa, and the tasks it starts find the same tools a
-  task started by `niwa dispatch` from the person's terminal would find
-  (`claude`, `koto`, and the person's other tools), when bunki itself was
-  started from a desktop launcher with a minimal environment rather than
-  from a terminal.
+- **R28.** When bunki itself was started from a desktop launcher with a
+  minimal environment rather than from a terminal, it still finds niwa, and
+  the tasks it starts get the program search path the person's login shell
+  sets up, so they find `claude`, `koto` and any other tool on that path just
+  as a task started by `niwa dispatch` from the person's terminal would.
 
 ### Non-functional
 
@@ -271,30 +301,38 @@ throughout:
   reading a conversation and every refresh change nothing on the machine.
   bunki changes something only when the person starts a task, sends,
   withdraws or holds a message, or when it delivers a held message (R17).
-  The only programs it runs are `niwa`, and only the niwa commands this
-  feature needs; the only files it writes are in its own directory (R27).
-  It writes nothing under the harness's home directory, its settings or
-  plugin registry, or any niwa workspace or instance, attaches no hook,
-  and holds no permission request. The build enforces these rules, as it
-  enforces the read-only page's today, with each guard self-tested.
+  It runs `niwa` with only these commands: `sessions --json` (with or
+  without a target), `workspace list --json`, `dispatch` and `retask`. The
+  only other program it may run is whatever the design names to learn the
+  login shell's search path for R28, at most once per bunki start. Besides
+  niwa's output it reads only session records, the harness's state for the
+  marks, and the installed shirabe plugin's skill list. The only files it
+  writes are in its own directory (R27). It writes nothing under the
+  harness's home directory, its settings or plugin registry, or any niwa
+  workspace or instance, attaches no hook, and holds no permission request.
+  The build enforces these rules, as it enforces the read-only page's today,
+  with each guard self-tested.
 - **R30. Only the person's page can act.** A request that starts a task or
-  sends, holds or withdraws a message is refused unless it comes from the
-  page bunki served to the person who started it. Another web page open in
-  the same browser, and another user on the same machine who can reach the
-  loopback port, can't start a task or send a message.
+  sends, holds or withdraws a message is refused unless it carries a
+  credential bunki creates when it starts and gives only to the page it
+  serves, and comes from that page's origin. The credential changes each
+  time bunki starts. Another web page open in the same browser, and another
+  user on the same machine who can reach the loopback port, can't start a
+  task or send a message. The read-only page's Host and Origin checks stay
+  on every request.
 - **R31. niwa's contract only.** Everything bunki learns from niwa it reads
   from niwa's machine-readable output: it branches on the document's schema
   and on reason words, ignores fields it doesn't know, and never matches on
   human-readable text.
-- **R32. Promptness.** On the person's machine, with up to 20 listed tasks:
-  a started task appears in the list within 5 seconds of niwa reporting it;
-  a new conversation item appears within 10 seconds of the session recording
-  it; a task's mark changes within 10 seconds of the session's state
-  changing; a held message is delivered within 15 seconds of the session
-  becoming able to take it.
+- **R32. Promptness.** With 20 listed tasks: a started task appears in the
+  list within 5 seconds of niwa reporting it; a new conversation item
+  appears within 10 seconds of the session recording it; a task's mark
+  changes within 10 seconds of the session's state changing; a held message
+  is delivered within 15 seconds of the first moment niwa would accept it.
 - **R33. Platforms.** Everything above works on macOS and on Ubuntu 24.04,
   with niwa v0.49.0 or later and the koto and shirabe the person has
-  installed.
+  installed. The automated tests pass on both; the walks are done on Linux
+  for this feature, and on macOS once the app is packaged.
 
 ### Later feature: making a workspace from the page
 
@@ -303,7 +341,9 @@ feature. This feature doesn't build them.
 
 - **R34.** The new-task box offers "Make a workspace". It asks for a
   workspace name and one or more repositories, each given as niwa accepts
-  one, and makes the workspace through `niwa workspace make`.
+  one, and makes the workspace through `niwa workspace make`. R29's list of
+  niwa commands grows by `workspace make --json` and
+  `workspace retry --json` for this feature, and by nothing else.
 - **R35.** While the workspace is being made, the page shows each step niwa
   reports and, once niwa lists the repositories, each repository with its
   own state: waiting, cloning, cloned or failed. A failed clone shows a
@@ -360,7 +400,10 @@ recorded niwa documents; "fixture record" is a harness record file the test
 creates. The walks marked **(walk)** are done by a person on a real machine
 with niwa v0.49.0 installed and two niwa workspaces, with the harness's own
 interface closed, on Linux; each is the check for one of the feature's
-evidence lines. They depend on tsukumogami/bunki#10 being fixed.
+evidence lines. They depend on tsukumogami/bunki#10 being fixed. "The
+session acts on a message" in a walk means: the message asks the session to
+answer with a word chosen for the walk (for example "Reply with the word
+heron."), and the session's next closing message contains that word.
 
 **Walks**
 
@@ -370,15 +413,15 @@ evidence lines. They depend on tsukumogami/bunki#10 being fixed.
       items appear within 10 seconds of being recorded, without reloading
       the page. (R1, R2, R4, R5, R7, R32)
 - [ ] **(walk)** Start a second task with the run-as choice set to a shirabe
-      skill. The session's first turn invokes that skill: the conversation's
-      first burst or closing message comes from the skill, as its own
-      transcript shows. (R3, R4)
+      skill. The session's record shows the skill invoked in its first turn,
+      before any other tool call, and the page shows the request as
+      `/<skill> <text>`. (R3, R4)
 - [ ] **(walk)** With one task open and another ending its turn, the other is
       marked Your turn in the list within 10 seconds, without being opened.
       Open it, reply, and see the reply in its conversation as a prompt and
-      the session's next turn respond to it. (R8, R9, R10, R12, R14)
+      the session act on it. (R8, R9, R10, R12, R14)
 - [ ] **(walk)** Mid-turn, send a message with "Interrupt and send": the turn
-      stops and the session's next turn acts on the message. Mid-turn again,
+      stops and the session acts on the message. Mid-turn again,
       send one with "Send when the turn ends": it shows as waiting to be sent;
       after the turn ends it is delivered within 15 seconds without any
       action, shows as a sent prompt, and the session acts on it. (R15, R16,
@@ -401,19 +444,25 @@ evidence lines. They depend on tsukumogami/bunki#10 being fixed.
       two entries, the first carrying both names. With only non-`ok` rows,
       the box says "niwa has no workspace on this machine yet." and start
       is disabled. (R2)
-- [ ] "Plain request" is listed first and selected by default; with no
-      shirabe skills found, it's the only entry. (R3)
+- [ ] With a fixture harness home holding an installed shirabe plugin with
+      skills `work-on` and `design`, the choice reads "Plain request",
+      `shirabe:design`, `shirabe:work-on`, with "Plain request" selected.
+      With no shirabe plugin in the fixture, "Plain request" is the only
+      entry. (R3)
 - [ ] Starting a plain request records a niwa call that dispatches
       interactively, detached, with machine-readable output, in the chosen
-      workspace, with the typed text as the prompt unchanged. Starting with
-      a skill records a prompt that begins with that skill's invocation
-      followed by the typed text. (R4)
+      workspace, with the typed text as the prompt unchanged. Starting
+      "fix the login redirect" as `shirabe:work-on` records a prompt whose
+      first line is `/shirabe:work-on fix the login redirect`. (R4)
 - [ ] With a fake niwa that takes 3 seconds to answer, the box shows
-      "Starting…" with the fields uneditable; when the dispatch document
-      arrives, the task is listed and selected and the box is empty. (R5)
+      "Starting…" with the fields uneditable and the start control disabled;
+      clicking it again records no second niwa call; when the dispatch
+      document arrives, the task is listed and selected and the box is
+      empty. (R5)
 - [ ] With a fake niwa that refuses with reason `not-in-workspace`, the box
       shows bunki's sentence for that reason and niwa's detail as plain
-      text, and keeps the text, the workspace and the run-as choice. (R6, R25)
+      text, and keeps the text, the workspace and the run-as choice, all
+      editable. (R6, R25)
 
 **Following, marks**
 
@@ -425,17 +474,22 @@ evidence lines. They depend on tsukumogami/bunki#10 being fixed.
       that ended its turn while a subagent still runs, one waiting on a
       permission request, one waiting on a question dialog, and one stopped,
       the marks are Working, Your turn, Working, not Your turn, not Your
-      turn, and Not running. (R9, R10)
+      turn, and Not running. Selecting each task shows the same mark in its
+      conversation header. (R9, R10)
 - [ ] When the session state source can't be read, the task is marked
-      Unknown. (R11)
-- [ ] A task marked Your turn is distinguished from the others by something
-      other than colour (a label or icon), checked in the page's tests. (R12)
+      Unknown. When the latest reading of a task that was Working fails, the
+      task is marked Unknown on that refresh, not Working. (R11)
+- [ ] Each of the four marks renders its text label; the Your turn entry
+      carries a cue (class or icon) that entries with the other three marks
+      don't. (R12)
 
 **Replying and messaging**
 
 - [ ] With an empty message the send control is disabled. (R13)
-- [ ] Sending to a Your turn task records one `niwa retask` call without
-      `--interrupt`. (R14)
+- [ ] Sending to a task marked Your turn, Not running or Unknown records one
+      `niwa retask` call without `--interrupt`. When the fake niwa answers
+      `busy` to that call, the message shows as held with the "still
+      working" note and no failure. (R14)
 - [ ] For a Working task the box offers "Interrupt and send" and "Send when
       the turn ends", the latter selected; "Interrupt and send" records a
       `niwa retask --interrupt` call. (R15)
@@ -443,34 +497,50 @@ evidence lines. They depend on tsukumogami/bunki#10 being fixed.
       puts its text back in the box and records no niwa call. Sending a
       second held message produces one held message holding both texts
       separated by a blank line. (R16)
-- [ ] With a fake niwa that answers `busy` twice and then accepts, a held
-      message is sent on the third attempt, no failure is shown, and the held
-      marker goes away. (R17)
+- [ ] With a fake niwa that answers `busy` twice and then accepts, for a
+      task whose mark stays Working, a held message is sent on the third
+      attempt, no failure is shown, and the held marker goes away. The
+      recorded attempts are at least 5 seconds apart and at most 10. (R17)
 - [ ] Holding a message, stopping bunki-core and starting it again shows the
       message still held, and it's delivered once the fake niwa accepts. The
-      held message is in a file inside bunki's own directory. (R18, R27)
+      held message is in a file inside bunki's own directory. With that file
+      made unreadable before the restart, the page says "bunki couldn't read
+      its held messages." and the file's bytes are unchanged. (R18, R27)
 - [ ] With a fake niwa that refuses a held message with `held-for-person`,
-      the hold ends, the refusal shows, and the text is back in the box.
+      the hold ends, the refusal shows, and the text is back in the box. A
+      held message whose task is removed from the fake niwa's listing stays
+      shown as held under the task's name until the fake niwa accepts it.
       (R19)
 - [ ] With a fake niwa whose retask document lists one declined call
       labelled `waiting` and one labelled `cut`, the page names both tools,
-      one as waiting for approval and one as cut off while running. (R20)
-- [ ] With a fake niwa that answers `unknown-target` for a listed task, the
-      message box is disabled with a reason. (R21)
-- [ ] Text starting with `/compact` or `/clear` isn't sent, and the page
-      says why. (R22)
+      one as waiting for approval and one as cut off while running. A
+      document with no declined calls shows no notice. (R20)
+- [ ] Messages to tasks the fake niwa lists as started interactive and as
+      started auto, from inside and outside bunki, each record one retask
+      call. With a fake niwa that answers `unknown-target` for a listed
+      task, the message box is disabled with that reason's sentence. (R21)
+- [ ] Text "/compact", "  /clear now" isn't sent, and the page says why;
+      "please don't /compact yet" is sent. (R22)
 
 **When something goes wrong**
 
 - [ ] With the core stopped, the page shows "Lost connection to bunki.", all
       marks read Unknown, and typed text stays. After the core comes back
-      the line goes away. (R23)
-- [ ] With the core stopped, sending a message shows that it wasn't sent and
-      keeps the text. (R24)
+      the line goes away and a task the fake source shows mid-turn reads
+      Working again. (R23)
+- [ ] With the core stopped, sending a message or starting a task shows that
+      it wasn't sent and keeps the text and choices. (R24)
 - [ ] Two fake niwa refusals with the same reason word and different detail
       text produce the same bunki sentence; a refusal whose detail text
       contains another reason's wording still gets its own reason's sentence.
-      (R25, R31)
+      A refusal with the reason word `made-up-reason` shows "niwa refused
+      this request (reason: `made-up-reason`)." and the detail. Every reason
+      word the design lists has a sentence test. (R25, R31)
+- [ ] A fake niwa that exits 0 with no output, one that prints a document
+      with an unknown schema, and one that never exits within the design's
+      time limit each leave the page saying "bunki couldn't read niwa's
+      answer. Check the task list before trying again." with the text kept,
+      and no second dispatch call is recorded. (R26a)
 - [ ] With no niwa on the path, the page says "bunki can't find niwa." With
       a fake niwa that behaves as v0.48.2, it says "bunki needs niwa v0.49.0
       or later." In both, start and send are disabled. A fake niwa whose
@@ -483,23 +553,31 @@ evidence lines. They depend on tsukumogami/bunki#10 being fixed.
       `$XDG_DATA_HOME/bunki`; unset, under `~/.local/share/bunki`; on macOS,
       under `~/Library/Application Support/bunki`. The directory is mode
       0700 and its files 0600. (R27)
-- [ ] Started with an environment whose PATH holds only the system
-      directories, bunki finds the person's niwa, and a task it starts can
-      run `claude` and `koto` from the places a terminal-started dispatch
-      finds them. (R28)
+- [ ] With a fixture login shell whose startup file adds a directory holding
+      a stub `niwa`, `claude` and `koto`, bunki started with PATH set to the
+      system directories only finds that `niwa`, and the recorded dispatch
+      call's environment puts that directory on the task's search path.
+      (R28)
 - [ ] With the sentinel's harness home and workspace fixtures, opening the
       page, selecting tasks and 10 refreshes change no file anywhere and run
-      no program but `niwa` with the listing commands. Starting a task and
-      sending a message change files only in bunki's directory and run only
-      `niwa dispatch` and `niwa retask`. The guards fail on a planted write
-      outside bunki's directory and on a planted program start. (R29)
-- [ ] A start or send request without the page's per-start credential, or
-      with a foreign Origin, is refused and starts nothing; the same request
-      from the served page succeeds. (R30)
+      no program but `niwa sessions --json` and `niwa workspace list --json`
+      (and the R28 lookup once at start). Starting a task, sending, holding,
+      withdrawing and delivering a held message change files only in
+      bunki's directory and run only `niwa dispatch` and `niwa retask`. The
+      guards fail on a planted write outside bunki's directory and on a
+      planted program start. (R29)
+- [ ] A start or send request without the credential, with a credential from
+      an earlier bunki start, with a foreign Origin, or with no Origin, is
+      refused and starts nothing; the same request from the served page
+      succeeds. (R30)
 - [ ] A fake niwa document with an extra unknown field is read as if the
       field weren't there. (R31)
-- [ ] CI builds and tests the core and the page on Linux and macOS
-      runners. (R33)
+- [ ] With a fake niwa listing 20 tasks and fixture records, a timed test
+      measures each of R32's four intervals and each is within its bound.
+      (R32)
+- [ ] CI runs every automated criterion above on a Linux runner and a macOS
+      runner, and they pass on both, including the R27 path check for each
+      platform. (R33)
 
 **Later features**
 
@@ -685,3 +763,6 @@ declined call after sending (R20).
   progress for it.
 - Sessions not started with `niwa dispatch` can be listed but can't take
   messages.
+- Two pages open on the same bunki at once see the same held messages,
+  since bunki holds them; when both change one, the later change wins. Two
+  pages can each start a task, and each start is its own task.
