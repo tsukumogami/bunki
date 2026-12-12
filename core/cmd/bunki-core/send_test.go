@@ -345,6 +345,20 @@ func TestStraceAllowList(t *testing.T) {
 	if problems, shapes := traceProblems(clean, bin, niwa); len(problems) != 0 || len(shapes) != 5 {
 		t.Fatalf("a clean trace gave %q, shapes %q, want no problems and the five shapes", problems, shapes)
 	}
+	// A call strace split around another thread's call is read whole: the
+	// make passes, and a split start of another program is still caught.
+	split := strings.Join([]string{
+		clean,
+		`107   execve("/tmp/bin/niwa", ["niwa", "workspace", "make", "--json", "--repo", "r", "acme", "/w/acme"], 0xc000 /* 5 vars */ <unfinished ...>`,
+		`108   execve("/tmp/bin/niwa", ["niwa", "sessions", "--json"], 0xc000 /* 5 vars */) = 0`,
+		`107   <... execve resumed>)            = 0`,
+	}, "\n")
+	if problems, shapes := traceProblems(split, bin, niwa); len(problems) != 0 || len(shapes) != 5 {
+		t.Fatalf("a trace with a split execve gave %q, shapes %q", problems, shapes)
+	}
+	if problems, _ := traceProblems(clean+"\n"+`109   execve("/bin/sh", ["sh"], 0xc000 /* 5 vars */ <unfinished ...>`+"\n"+`109   <... execve resumed>) = 0`, bin, niwa); len(problems) == 0 {
+		t.Fatal("a split start of /bin/sh went uncaught")
+	}
 	for name, planted := range map[string]string{
 		"an extra argument": `106   execve("/tmp/bin/niwa", ["niwa", "retask", "--json", "--", "s1", "heron", "--extra"], 0xc000 /* 5 vars */) = 0`,
 		"another program":   `106   execve("/bin/sh", ["sh", "-c", "niwa"], 0xc000 /* 5 vars */) = 0`,

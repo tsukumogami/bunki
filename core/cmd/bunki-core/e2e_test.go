@@ -494,7 +494,7 @@ func checkSecurityHeaders(t *testing.T, resp *http.Response, api bool) {
 
 // execveRe matches a successful execve line from strace -s 4096: the path,
 // then the argument array.
-var execveRe = regexp.MustCompile(`^(?:\d+\s+)?execve\("((?:[^"\\]|\\.)*)", \[(.*)\], .*\) = 0$`)
+var execveRe = regexp.MustCompile(`^(?:\d+\s+)?execve\("((?:[^"\\]|\\.)*)", \[(.*)\], .*\)\s+= 0$`)
 
 // stringRe matches one quoted strace string.
 var stringRe = regexp.MustCompile(`"((?:[^"\\]|\\.)*)"`)
@@ -520,10 +520,11 @@ func parseExecve(line string) (string, []string, bool) {
 	return filepath.Clean(m[1]), argv, true
 }
 
-// niwaShapes are the niwa command shapes bunki-core may run, the design's
-// four: the session listing (with the version probe's one target), the
+// niwaShapes are the niwa command shapes bunki-core may run, the designs'
+// five: the session listing (with the version probe's one target), the
 // workspace list, the one dispatch shape with its optional name and skill,
-// and retask with its optional --interrupt. "<target>", "<text>", "<name>"
+// retask with its optional --interrupt, and workspace make with one or more
+// repositories. "<target>", "<text>", "<name>"
 // and "<skill>" stand for one argument each, "[...]" words are optional
 // together, and every other word must match exactly.
 var niwaShapes = []struct {
@@ -597,10 +598,39 @@ func matchShape(words, args []string) bool {
 // a program other than bin and niwa started, either one never started, or
 // niwa run with arguments of no shape in niwaShapes. It also returns the
 // shapes niwa ran, sorted.
+// joinResumed splits an strace log into lines, putting back together each
+// call strace -f split because another thread made a call meanwhile:
+// "<pid> execve(... <unfinished ...>" and, later, "<pid> <... execve
+// resumed>) = 0". Without it a split execve, of niwa or of any other
+// program, would go unread.
+func joinResumed(trace string) []string {
+	const unfinished, resumed = " <unfinished ...>", "<... execve resumed>"
+	pending := map[string]string{}
+	var out []string
+	for _, line := range strings.Split(trace, "\n") {
+		pid, _, _ := strings.Cut(line, " ")
+		switch {
+		case strings.HasSuffix(line, unfinished) && strings.Contains(line, "execve("):
+			pending[pid] = strings.TrimSuffix(line, unfinished)
+		case strings.Contains(line, resumed):
+			head, ok := pending[pid]
+			if !ok {
+				continue
+			}
+			delete(pending, pid)
+			_, tail, _ := strings.Cut(line, resumed)
+			out = append(out, head+tail)
+		default:
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
 func traceProblems(trace, bin, niwa string) (problems, shapes []string) {
 	started := map[string]bool{}
 	seen := map[string]bool{}
-	for _, line := range strings.Split(trace, "\n") {
+	for _, line := range joinResumed(trace) {
 		path, args, ok := parseExecve(line)
 		if !ok {
 			continue
