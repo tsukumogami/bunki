@@ -15,7 +15,8 @@ goals: |
   cloned, retry one that failed without redoing the others, and land in the
   new-task box with the new workspace chosen. A make the app didn't see
   finish is never shown as ready.
-upstream: docs/briefs/BRIEF-bunki-make-workspace.md
+absorbed:
+  - docs/briefs/BRIEF-bunki-make-workspace.md
 ---
 
 # PRD: bunki make a workspace
@@ -23,6 +24,34 @@ upstream: docs/briefs/BRIEF-bunki-make-workspace.md
 ## Status
 
 Accepted
+
+Absorbed [BRIEF-bunki-make-workspace](docs/briefs/BRIEF-bunki-make-workspace.md); carried in Absorbed Brief.
+
+## Absorbed Brief
+
+The feature exists so the path from "I want to work on these repositories" to
+a running task stays in bunki's page. The brief framed the gap as a detour:
+the page can start a task in a workspace the person already has, but making
+one means a terminal, niwa's flags, reading which clone failed and retrying it
+by hand. It named two quieter gaps inside that: the person doesn't see where
+the files go, and a make cut off by closing the app leaves nothing that says
+what state it's in. The Problem Statement below states all of this, with the
+measured behaviour of a cut-off make.
+
+The outcome it set: the person names the workspace and lists its
+repositories, sees the folder before anything happens, watches each
+repository go from waiting to cloning to cloned, retries a failed one while
+the cloned ones are left alone, and lands in the new-task box with the
+workspace chosen, whether everything cloned or they went on without a
+repository. Reopening after a cut-off make says the workspace isn't finished
+rather than showing it ready. Goals carries this outcome.
+
+It drew five scenarios (a first workspace, a repository not yet reachable,
+going on without one, the app closing mid-make, and niwa refusing), which the
+User Stories carry one for one, and a boundary that ends where the
+start-and-talk feature's new-task box begins and leaves cleanup, setup
+scripts, notifications and niwa's own fixes out. Requirements and Out of
+Scope carry that boundary.
 
 ## Problem Statement
 
