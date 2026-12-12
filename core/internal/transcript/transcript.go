@@ -80,15 +80,8 @@ func RecordPath(home, instancePath, sessionID string) string {
 }
 
 // Conversation reads the record of the session t points at. It never fails:
-// whatever went wrong is in the returned document's status.
-//
-// The checks run cheapest and least trusting first. The parts the path is
-// built from are checked as text, then the unresolved record path is checked
-// with a no-follow stat, which opens nothing, and only then are symlinks in
-// its directories resolved and the result held to the projects directory.
-// fsread.Lines opens the resolved path without following a final symlink and
-// checks the open file is regular, so a record swapped after these checks is
-// still refused.
+// whatever went wrong is in the returned document's status. The record is
+// found and checked by locate.
 func (s Source) Conversation(_ context.Context, t tasks.Task) pagedata.Conversation {
 	doc := pagedata.Conversation{
 		Schema: pagedata.ConversationSchema,
@@ -104,42 +97,18 @@ func (s Source) Conversation(_ context.Context, t tasks.Task) pagedata.Conversat
 		return unreadable(doc, "couldn't find the harness home: "+s.HomeErr.Error())
 	}
 
+	real, status, problem := s.locate(t)
+	switch status {
+	case pagedata.StatusNothingRecorded:
+		doc.Status = status
+		return doc
+	case pagedata.StatusUnreadable:
+		return unreadable(doc, problem)
+	}
 	path := RecordPath(s.Home, t.Session.InstancePath, t.Session.SessionID)
-	if problem := pathProblem(s.Home, t.Session.InstancePath, t.Session.SessionID); problem != "" {
-		return unreadable(doc, path+": "+problem)
-	}
-
-	info, err := fsread.Lstat(path)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		doc.Status = pagedata.StatusNothingRecorded
-		return doc
-	case err != nil:
-		return unreadable(doc, path+": "+err.Error())
-	case info.Mode()&fs.ModeSymlink != 0:
-		return unreadable(doc, path+": the record is a symlink; bunki reads only a regular file")
-	case !info.Mode().IsRegular():
-		return unreadable(doc, path+": the record isn't a regular file")
-	}
-
-	real, err := fsread.Resolve(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		doc.Status = pagedata.StatusNothingRecorded
-		return doc
-	}
-	if err != nil {
-		return unreadable(doc, path+": "+err.Error())
-	}
-	projects, err := fsread.Resolve(filepath.Join(s.Home, "projects"))
-	if err != nil {
-		return unreadable(doc, path+": "+err.Error())
-	}
-	if !strings.HasPrefix(real, projects+string(filepath.Separator)) {
-		return unreadable(doc, path+": the record resolves outside the harness's projects directory")
-	}
 
 	r := reader{sessionID: t.Session.SessionID}
-	err = fsread.Lines(real, fsread.RecordCaps, r.line)
+	err := fsread.Lines(real, fsread.RecordCaps, r.line)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		doc.Status = pagedata.StatusNothingRecorded
@@ -153,6 +122,53 @@ func (s Source) Conversation(_ context.Context, t tasks.Task) pagedata.Conversat
 	r.closeTurn()
 	doc.Items = append(doc.Items, r.items...)
 	return doc
+}
+
+// locate finds the record of the session t points at and returns its real
+// path, with status ok. A record that isn't there gives nothing_recorded, and
+// one that can't be read safely gives unreadable and a problem naming the
+// path.
+//
+// The checks run cheapest and least trusting first. The parts the path is
+// built from are checked as text, then the unresolved record path is checked
+// with a no-follow stat, which opens nothing, and only then are symlinks in
+// its directories resolved and the result held to the projects directory.
+// fsread.Lines opens the resolved path without following a final symlink and
+// checks the open file is regular, so a record swapped after these checks is
+// still refused.
+func (s Source) locate(t tasks.Task) (real, status, problem string) {
+	path := RecordPath(s.Home, t.Session.InstancePath, t.Session.SessionID)
+	if problem := pathProblem(s.Home, t.Session.InstancePath, t.Session.SessionID); problem != "" {
+		return "", pagedata.StatusUnreadable, path + ": " + problem
+	}
+
+	info, err := fsread.Lstat(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return "", pagedata.StatusNothingRecorded, ""
+	case err != nil:
+		return "", pagedata.StatusUnreadable, path + ": " + err.Error()
+	case info.Mode()&fs.ModeSymlink != 0:
+		return "", pagedata.StatusUnreadable, path + ": the record is a symlink; bunki reads only a regular file"
+	case !info.Mode().IsRegular():
+		return "", pagedata.StatusUnreadable, path + ": the record isn't a regular file"
+	}
+
+	real, err = fsread.Resolve(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", pagedata.StatusNothingRecorded, ""
+	}
+	if err != nil {
+		return "", pagedata.StatusUnreadable, path + ": " + err.Error()
+	}
+	projects, err := fsread.Resolve(filepath.Join(s.Home, "projects"))
+	if err != nil {
+		return "", pagedata.StatusUnreadable, path + ": " + err.Error()
+	}
+	if !strings.HasPrefix(real, projects+string(filepath.Separator)) {
+		return "", pagedata.StatusUnreadable, path + ": the record resolves outside the harness's projects directory"
+	}
+	return real, pagedata.StatusOK, ""
 }
 
 // pathProblem says what's wrong with the parts a record path is built from,

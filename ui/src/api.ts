@@ -1,11 +1,15 @@
-import type { Conversation, TaskList } from "./types";
+import type { Conversation, RunAsList, TaskList, Workspaces } from "./types";
 
 // Fetch is the part of window.fetch the page uses, so tests can pass a fake.
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
-// A read either returns the document, finds the task gone (404), or fails;
-// a failed read leaves the last data on screen.
-export type Result<T> = { ok: true; value: T } | { ok: false; reason: "gone" | "failed" };
+// A read either returns the document, finds the task gone (404), is refused
+// because the core doesn't take the page's credential, or fails; a failed
+// read leaves the last data on screen.
+export type Result<T> = { ok: true; value: T } | { ok: false; reason: "gone" | "refused" | "failed" };
+
+// CREDENTIAL_HEADER carries the credential on every data request.
+export const CREDENTIAL_HEADER = "X-Bunki-Credential";
 
 // FETCH_TIMEOUT_MS is how long a read waits for the core before giving up.
 // It's shorter than the page's 5-second refresh, so a read the core accepted
@@ -31,6 +35,9 @@ async function read<T>(fetchFn: Fetch, path: string, schema: string): Promise<Re
     if (resp.status === 404) {
       return { ok: false, reason: "gone" };
     }
+    if (resp.status === 403 && (await refusalReason(resp, timedOut)) === "credential-refused") {
+      return { ok: false, reason: "refused" };
+    }
     if (!resp.ok) {
       return { ok: false, reason: "failed" };
     }
@@ -52,4 +59,310 @@ export function getTasks(fetchFn: Fetch): Promise<Result<TaskList>> {
 
 export function getConversation(fetchFn: Fetch, id: string): Promise<Result<Conversation>> {
   return read<Conversation>(fetchFn, `/api/tasks/${encodeURIComponent(id)}/conversation`, "bunki.conversation/v1");
+}
+
+export function getWorkspaces(fetchFn: Fetch): Promise<Result<Workspaces>> {
+  return read<Workspaces>(fetchFn, "/api/workspaces", "bunki.workspaces/v1");
+}
+
+export function getRunAs(fetchFn: Fetch): Promise<Result<RunAsList>> {
+  return read<RunAsList>(fetchFn, "/api/run-as", "bunki.run-as/v1");
+}
+
+// refusalReason reads the reason word of a 403 answer, or "" when there's none.
+async function refusalReason(resp: Response, timedOut?: Promise<never>): Promise<string> {
+  try {
+    const body = resp.json();
+    const doc: unknown = await (timedOut === undefined ? body : Promise.race([body, timedOut]));
+    const reason = typeof doc === "object" && doc !== null ? (doc as { reason?: unknown }).reason : undefined;
+    return typeof reason === "string" ? reason : "";
+  } catch {
+    return "";
+  }
+}
+
+// withCredential is fetchFn with the credential header added to every request.
+export function withCredential(fetchFn: Fetch, credential: string): Fetch {
+  return (input, init) => {
+    const headers = new Headers(init?.headers);
+    headers.set(CREDENTIAL_HEADER, credential);
+    return fetchFn(input, { ...init, headers });
+  };
+}
+
+// CredentialStore keeps the credential between loads of the page, so a reload
+// or a second tab on the bare address keeps working.
+export interface CredentialStore {
+  get(): string | null;
+  set(credential: string): void;
+  clear(): void;
+}
+
+export const CREDENTIAL_KEY = "bunki.credential";
+
+// storedCredentials keeps the credential in storage, such as localStorage.
+// Storage that throws (blocked, full) acts as empty.
+export function storedCredentials(storage: Pick<Storage, "getItem" | "setItem" | "removeItem">): CredentialStore {
+  return {
+    get() {
+      try {
+        return storage.getItem(CREDENTIAL_KEY);
+      } catch {
+        return null;
+      }
+    },
+    set(credential) {
+      try {
+        storage.setItem(CREDENTIAL_KEY, credential);
+      } catch {
+        // The page still works this load; a reload needs the link again.
+      }
+    },
+    clear() {
+      try {
+        storage.removeItem(CREDENTIAL_KEY);
+      } catch {
+        // Nothing to clear.
+      }
+    },
+  };
+}
+
+// takeCode returns the start code from the address's fragment, or null when
+// there's none. The caller strips the fragment from the address bar.
+export function takeCode(hash: string): string | null {
+  const code = hash.startsWith("#") ? hash.slice(1) : hash;
+  return /^[A-Za-z0-9_-]{1,128}$/.test(code) ? code : null;
+}
+
+// StartResult is how the page starts: with a credential, or with the reason
+// it has none. "no-link" means the page was opened without a start code and
+// holds no credential; "link-used" means the code was already spent and no
+// stored credential works; "failed" means the core didn't answer.
+export type StartResult = { ok: true; credential: string } | { ok: false; reason: "no-link" | "link-used" | "failed" };
+
+// startSession gets the page a credential. A start code in the address is
+// always exchanged first, and a credential it brings replaces any stored one,
+// which may be left from an earlier start of bunki on the same port. Only
+// when the code was already spent does a stored credential get used, and
+// only once the core accepts it. Without a code, a stored credential is used
+// as it is; the first read finds out whether the core still takes it.
+export async function startSession(fetchFn: Fetch, store: CredentialStore, code: string | null): Promise<StartResult> {
+  const stored = store.get();
+  if (code === null) {
+    return stored === null ? { ok: false, reason: "no-link" } : { ok: true, credential: stored };
+  }
+  const exchanged = await exchange(fetchFn, code);
+  if (exchanged.ok) {
+    store.set(exchanged.credential);
+    return exchanged;
+  }
+  if (stored !== null) {
+    const r = await getTasks(withCredential(fetchFn, stored));
+    if (r.ok) {
+      return { ok: true, credential: stored };
+    }
+    if (r.reason === "refused") {
+      store.clear();
+    }
+  }
+  return { ok: false, reason: exchanged.reason };
+}
+
+async function exchange(
+  fetchFn: Fetch,
+  code: string,
+): Promise<{ ok: true; credential: string } | { ok: false; reason: "link-used" | "failed" }> {
+  try {
+    const resp = await fetchFn("/api/session", {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify({ code }),
+      cache: "no-store",
+    });
+    if (resp.status === 403) {
+      return { ok: false, reason: (await refusalReason(resp)) === "link-used" ? "link-used" : "failed" };
+    }
+    const doc: unknown = resp.ok ? await resp.json() : null;
+    const credential = typeof doc === "object" && doc !== null ? (doc as { credential?: unknown }).credential : undefined;
+    if (typeof credential !== "string" || credential === "") {
+      return { ok: false, reason: "failed" };
+    }
+    return { ok: true, credential };
+  } catch {
+    return { ok: false, reason: "failed" };
+  }
+}
+
+// SEND_TIMEOUT_MS is how long a send waits for the core, which waits for
+// niwa's retask for up to two minutes.
+export const SEND_TIMEOUT_MS = 150_000;
+
+// Declined is one call niwa declined while delivering a message.
+export interface Declined {
+  tool: string;
+  label: string;
+}
+
+// SendMode is how a message goes: now, after stopping the task's turn, or
+// held until the turn ends.
+export type SendMode = "now" | "interrupt" | "hold";
+
+// SendResult is what came of a send. "delivered", "held", "refused" and
+// "unreadable" are the core's answers; "credential" means the core didn't
+// take the page's credential, and "not-sent" means the core turned the
+// request down before asking niwa.
+export type SendResult =
+  | { result: "delivered"; declined: Declined[] }
+  | { result: "held" }
+  | { result: "refused"; reason: string; sentence: string; detail: string }
+  | { result: "unreadable"; sentence: string }
+  | { result: "credential" }
+  | { result: "not-sent" };
+
+// UNREADABLE is shown when the page can't tell whether niwa got the message.
+export const UNREADABLE = "bunki couldn't read niwa's answer. Check the task list before trying again.";
+
+// sendMessage sends text to the task in mode, now unless told otherwise. A
+// busy task's answer comes back held. Anything that leaves the page unsure
+// whether niwa acted, a timeout or a network failure included, is
+// unreadable; the page never sends again on its own.
+export async function sendMessage(fetchFn: Fetch, id: string, text: string, mode: SendMode = "now"): Promise<SendResult> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), SEND_TIMEOUT_MS);
+  try {
+    const resp = await fetchFn(`/api/tasks/${encodeURIComponent(id)}/messages`, {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify({ text, mode }),
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    if (resp.status === 403) {
+      return (await refusalReason(resp)) === "credential-refused" ? { result: "credential" } : { result: "not-sent" };
+    }
+    if (resp.status >= 400 && resp.status < 500) {
+      return { result: "not-sent" };
+    }
+    const doc: unknown = resp.ok ? await resp.json() : null;
+    const d = (typeof doc === "object" && doc !== null ? doc : {}) as Record<string, unknown>;
+    const str = (v: unknown) => (typeof v === "string" ? v : "");
+    switch (d.result) {
+      case "delivered":
+        return { result: "delivered", declined: declinedList(d.declined) };
+      case "held":
+        return { result: "held" };
+      case "refused":
+        return { result: "refused", reason: str(d.reason), sentence: str(d.sentence), detail: str(d.detail) };
+    }
+    return { result: "unreadable", sentence: UNREADABLE };
+  } catch {
+    return { result: "unreadable", sentence: UNREADABLE };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// WithdrawResult is what came of withdrawing a held message: its text, or
+// why it stayed. "sending" means a delivery is in flight.
+export type WithdrawResult =
+  | { ok: true; text: string }
+  | { ok: false; reason: "sending" | "gone" | "credential" | "failed" };
+
+// withdrawHeld removes the task's held message and answers its text: a
+// waiting message is withdrawn, a returned one taken back, and a delivered
+// one's notice cleared, with no text.
+export async function withdrawHeld(fetchFn: Fetch, id: string): Promise<WithdrawResult> {
+  try {
+    const resp = await fetchFn(`/api/tasks/${encodeURIComponent(id)}/held`, {
+      method: "DELETE",
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+    });
+    if (resp.status === 403) {
+      return { ok: false, reason: (await refusalReason(resp)) === "credential-refused" ? "credential" : "failed" };
+    }
+    if (resp.status === 404) {
+      return { ok: false, reason: "gone" };
+    }
+    if (resp.status === 409) {
+      return { ok: false, reason: (await refusalReason(resp)) === "sending" ? "sending" : "failed" };
+    }
+    const doc: unknown = resp.ok ? await resp.json() : null;
+    const text = typeof doc === "object" && doc !== null ? (doc as { text?: unknown }).text : undefined;
+    return typeof text === "string" ? { ok: true, text } : { ok: false, reason: "failed" };
+  } catch {
+    return { ok: false, reason: "failed" };
+  }
+}
+
+function declinedList(v: unknown): Declined[] {
+  if (!Array.isArray(v)) {
+    return [];
+  }
+  return v
+    .filter((d): d is Record<string, unknown> => typeof d === "object" && d !== null)
+    .map((d) => ({ tool: typeof d.tool === "string" ? d.tool : "", label: typeof d.label === "string" ? d.label : "" }));
+}
+
+// START_TIMEOUT_MS is how long a start waits for the core, which waits for
+// niwa's dispatch for up to ten minutes.
+export const START_TIMEOUT_MS = 660_000;
+
+// StartRequest is one task to start. run_as is "plain" or a skill the run-as
+// list offered; name is empty when the person gave none.
+export interface StartRequest {
+  workspace: string;
+  run_as: string;
+  text: string;
+  name: string;
+}
+
+// StartTaskResult is what came of a start, read like a send's result.
+export type StartTaskResult =
+  | { result: "started"; id: string }
+  | { result: "refused"; reason: string; sentence: string; detail: string }
+  | { result: "unreadable"; sentence: string }
+  | { result: "credential" }
+  | { result: "not-sent" };
+
+// startTask asks the core to start a task. Anything that leaves the page
+// unsure whether niwa acted is unreadable; the page never starts again on its
+// own.
+export async function startTask(fetchFn: Fetch, req: StartRequest): Promise<StartTaskResult> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), START_TIMEOUT_MS);
+  try {
+    const body: Record<string, string> = { workspace: req.workspace, run_as: req.run_as, text: req.text };
+    if (req.name !== "") {
+      body.name = req.name;
+    }
+    const resp = await fetchFn("/api/tasks", {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    if (resp.status === 403) {
+      return (await refusalReason(resp)) === "credential-refused" ? { result: "credential" } : { result: "not-sent" };
+    }
+    if (resp.status >= 400 && resp.status < 500) {
+      return { result: "not-sent" };
+    }
+    const doc: unknown = resp.ok ? await resp.json() : null;
+    const d = (typeof doc === "object" && doc !== null ? doc : {}) as Record<string, unknown>;
+    const str = (v: unknown) => (typeof v === "string" ? v : "");
+    switch (d.result) {
+      case "started":
+        return { result: "started", id: str(d.id) };
+      case "refused":
+        return { result: "refused", reason: str(d.reason), sentence: str(d.sentence), detail: str(d.detail) };
+    }
+    return { result: "unreadable", sentence: UNREADABLE };
+  } catch {
+    return { result: "unreadable", sentence: UNREADABLE };
+  } finally {
+    clearTimeout(timer);
+  }
 }

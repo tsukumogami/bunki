@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tsukumogami/bunki/core/internal/guard"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/transcript"
 	"github.com/tsukumogami/bunki/core/tools/fixture"
@@ -276,10 +277,10 @@ func conversation(t *testing.T, fake string, e convEnv) pagedata.Conversation {
 // took.
 func fetchConversation(t *testing.T, fake string, e convEnv, limit time.Duration) (pagedata.Conversation, []byte, time.Duration) {
 	t.Helper()
-	t.Setenv("PATH", niwaDir(t, fake, sessionListing(t, e), nil, 0))
 	t.Setenv("CLAUDE_CONFIG_DIR", e.home)
-	h := newServer(fixtureAddr, nil).Handler()
+	h, cred := testHandler(t, niwaDir(t, fake, sessionListing(t, e), nil, 0), nil)
 	req := httptest.NewRequest("GET", "http://"+fixtureAddr+"/api/tasks/"+convTaskID+"/conversation", nil)
+	req.Header.Set(guard.CredentialHeader, cred)
 
 	rec := httptest.NewRecorder()
 	done := make(chan time.Duration, 1)

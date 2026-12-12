@@ -17,6 +17,7 @@ const list: TaskListDoc = {
       created: "2026-11-30T10:00:00Z",
       agent: "claude",
       workspace_root: "/ws",
+      mark: "working",
     },
   ],
 };
@@ -41,7 +42,7 @@ const noop = () => {};
 
 test("the task list shows each task as a button named by the task", () => {
   const html = renderToStaticMarkup(<TaskList list={list} selected={null} failed={false} onSelect={noop} />);
-  assert.match(html, /<button[^>]*class="task"[^>]*>fix-report-export<\/button>/);
+  assert.match(html, /<button[^>]*class="task"[^>]*><span class="task-name">fix-report-export<\/span>/);
 });
 
 test("the selected task is marked", () => {

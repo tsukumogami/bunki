@@ -124,6 +124,42 @@ var c = &http.Client{}
 import "net/http"
 func f(r *http.Request) { _, _ = http.DefaultClient.Do(r) }
 `)},
+	{"a niwa argument from a variable", RuleNiwaArgs, source(runnerPkg, "argvar.go", `package niwarun
+import ("context"; "os/exec")
+func f(ctx context.Context, sub string) { _ = exec.CommandContext(ctx, "niwa", sub, "--json") }
+`)},
+	{"niwa arguments spread from a slice built anywhere", RuleNiwaArgs, source(runnerPkg, "argspread.go", `package niwarun
+import ("context"; "os/exec")
+func f(ctx context.Context, args []string) { _ = exec.CommandContext(ctx, "niwa", args...) }
+`)},
+	{"an invocation's args from a string", RuleNiwaArgs, source(runnerPkg, "argstring.go", `package niwarun
+type invocation struct{ args []string }
+func f(text string) invocation { return invocation{args: []string{"retask", "--json", "--", text}} }
+`)},
+	{"an invocation's args not a literal", RuleNiwaArgs, source(runnerPkg, "argslice.go", `package niwarun
+type invocation struct{ args []string }
+func f(a []string) invocation { return invocation{args: a} }
+`)},
+	{"an invocation's args grown after the literal", RuleNiwaArgs, source(runnerPkg, "argappend.go", `package niwarun
+type invocation struct{ args []string }
+func f(inv invocation, s string) { inv.args = append(inv.args, s) }
+`)},
+	{"an exec.Cmd's Args set directly", RuleNiwaArgs, source(runnerPkg, "cmdargs.go", `package niwarun
+import ("context"; "os/exec")
+func f(ctx context.Context, s string) { cmd := exec.CommandContext(ctx, "niwa"); cmd.Args = []string{"niwa", s} }
+`)},
+	{"a writable root outside the data directory", RuleRootHandle, source(plantPkg, "root.go", `package planted
+import "os"
+func f() { _, _ = os.OpenRoot("/tmp") }
+`)},
+	{"a directory made outside the data directory", RuleWriteCall, source(plantPkg, "mkdir.go", `package planted
+import "os"
+func f() { _ = os.Mkdir("/tmp/x", 0o700) }
+`)},
+	{"a file removed in the data directory", RuleWriteCall, source(appdataPkg, "remove.go", `package appdata
+import "os"
+func f() { _ = os.Remove("/tmp/x") }
+`)},
 	{"a cgo file", RuleCgo, Package{ImportPath: plantPkg, Module: Module, CgoFiles: []string{"x.go"}, Sources: map[string][]byte{}}},
 	{"an assembly file", RuleAssembly, Package{ImportPath: plantPkg, Module: Module, SFiles: []string{"x.s"}, Sources: map[string][]byte{}}},
 
@@ -133,6 +169,29 @@ func f(ctx context.Context) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "niwa", "sessions", "--json")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	return cmd
+}
+`)},
+	{"the runner's validated retask (control)", "", source(runnerPkg, "okretask.go", `package niwarun
+import ("context"; "os/exec")
+const sub = "retask"
+type invocation struct{ args []string }
+type Target struct{ s string }
+func (t Target) Arg() string { return t.s }
+func f(ctx context.Context, t Target) {
+	inv := invocation{args: []string{sub, "--json", "--", t.Arg()}}
+	_ = exec.CommandContext(ctx, "niwa", inv.args...)
+}
+`)},
+	{"the data directory's own writes (control)", "", source(appdataPkg, "ok.go", `package appdata
+import ("os"; "syscall")
+func f(p string) error {
+	if err := os.Mkdir(p, 0o700); err != nil { return err }
+	if err := os.Chmod(p, 0o700); err != nil { return err }
+	r, err := os.OpenRoot(p)
+	if err != nil { return err }
+	f, err := r.OpenFile("lock", os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil { return err }
+	return syscall.Flock(int(f.Fd()), syscall.LOCK_EX)
 }
 `)},
 	{"the reader's read-only open (control)", "", source(readerPkg, "ok.go", `package fsread

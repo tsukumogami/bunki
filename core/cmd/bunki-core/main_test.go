@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -81,7 +82,7 @@ func TestTakenPortExitsNamingThePort(t *testing.T) {
 	port := ln.Addr().(*net.TCPAddr).Port
 
 	var stdout, stderr bytes.Buffer
-	code := run(context.Background(), []string{"--port", strconv.Itoa(port)}, &stdout, &stderr)
+	code := run(context.Background(), []string{"--port", strconv.Itoa(port), "--data-dir", filepath.Join(t.TempDir(), "data")}, &stdout, &stderr)
 	if code == 0 {
 		t.Fatal("run succeeded on a taken port")
 	}
@@ -94,29 +95,72 @@ func TestTakenPortExitsNamingThePort(t *testing.T) {
 }
 
 func TestBadArguments(t *testing.T) {
-	for _, args := range [][]string{{"--port", "70000"}, {"--port", "-1"}, {"extra"}, {"--nope"}, {"--workspace-root", ""}} {
+	data := filepath.Join(t.TempDir(), "data")
+	for _, args := range [][]string{
+		{"--port", "70000", "--data-dir", data}, {"--port", "-1", "--data-dir", data}, {"extra", "--data-dir", data},
+		{"--nope"}, {"--workspace-root", "", "--data-dir", data}, {"--port", "0"}, {"--port", "0", "--data-dir", ""},
+	} {
 		var stdout, stderr bytes.Buffer
 		if code := run(context.Background(), args, &stdout, &stderr); code != 2 {
 			t.Errorf("args %q: exit %d, want 2", args, code)
 		}
 	}
+	if _, err := os.Lstat(data); !os.IsNotExist(err) {
+		t.Fatal("a refused start created the data directory")
+	}
 }
 
-func TestPrintsAddressAndWarningThenStops(t *testing.T) {
+func TestRefusesToStartWithoutADataDir(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if code := run(context.Background(), []string{"--port", "0"}, &stdout, &stderr); code != 2 {
+		t.Fatalf("exit %d, want 2", code)
+	}
+	if !strings.Contains(stderr.String(), "--data-dir") || stdout.Len() != 0 {
+		t.Fatalf("stdout %q, stderr %q: want only a message naming --data-dir", stdout.String(), stderr.String())
+	}
+}
+
+func TestRefusesAnUnsafeDataDir(t *testing.T) {
+	loose := filepath.Join(t.TempDir(), "data")
+	if err := os.Mkdir(loose, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(loose, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := run(context.Background(), []string{"--port", "0", "--data-dir", loose}, &stdout, &stderr); code == 0 {
+		t.Fatal("started on a 0755 data directory")
+	}
+	if !strings.Contains(stderr.String(), loose) || stdout.Len() != 0 {
+		t.Fatalf("stdout %q, stderr %q: want only a message naming %s", stdout.String(), stderr.String(), loose)
+	}
+}
+
+func TestPrintsTheLinkOnlyThenStops(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	var stdout, stderr syncBuffer
+	data := filepath.Join(t.TempDir(), "data")
 	done := make(chan int, 1)
-	go func() { done <- run(ctx, []string{"--port", "0"}, &stdout, &stderr) }()
+	go func() { done <- run(ctx, []string{"--port", "0", "--data-dir", data}, &stdout, &stderr) }()
 
-	lines := stdout.waitLines(t, 2)
-	if !strings.HasPrefix(lines[0], "http://127.0.0.1:") || !strings.HasSuffix(lines[0], "/") {
-		t.Fatalf("first line %q isn't the address", lines[0])
+	line := stdout.waitLines(t, 1)[0]
+	if !linkRe.MatchString(line) {
+		t.Fatalf("printed %q, want http://127.0.0.1:<port>/#<code>", line)
 	}
-	if !strings.Contains(lines[1], "Any local user") || !strings.Contains(lines[1], "shared machine") {
-		t.Fatalf("second line %q isn't the warning", lines[1])
+	info, err := os.Lstat(data)
+	if err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 {
+		t.Fatalf("data directory %v, %v: want a 0700 directory", info, err)
 	}
 	cancel()
 	if code := <-done; code != 0 {
 		t.Fatalf("exit %d after cancel, stderr %q", code, stderr.String())
 	}
+	if out := stdout.String(); out != line+"\n" || strings.Contains(out, "Any local user") {
+		t.Fatalf("printed %q, want the link line alone", out)
+	}
 }
+
+// linkRe is the one line bunki-core prints: its address with the start code
+// as the fragment.
+var linkRe = regexp.MustCompile(`^http://127\.0\.0\.1:\d+/#[A-Za-z0-9_-]{43}$`)

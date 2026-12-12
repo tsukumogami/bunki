@@ -2,6 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { getConversation, getTasks, type Fetch } from "./api";
 import { ContextPanel } from "./ContextPanel";
 import { Conversation, type ConversationState } from "./Conversation";
+import { MessageBox } from "./MessageBox";
+import { NewTask } from "./NewTask";
 import { TaskList } from "./TaskList";
 import type { Conversation as ConversationDoc, TaskList as TaskListDoc } from "./types";
 
@@ -9,7 +11,10 @@ import type { Conversation as ConversationDoc, TaskList as TaskListDoc } from ".
 export const POLL_MS = 5000;
 
 interface Props {
+  // fetchFn sends the page's credential with every request.
   fetchFn: Fetch;
+  // onRefused is called when the core no longer takes the credential.
+  onRefused?: () => void;
 }
 
 // Selection is the selected task as the fetches see it. generation goes up on
@@ -21,14 +26,15 @@ interface Selection {
   generation: number;
 }
 
-export function App({ fetchFn }: Props) {
+export function App({ fetchFn, onRefused }: Props) {
   const [list, setList] = useState<TaskListDoc | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [conversation, setConversation] = useState<ConversationDoc | null>(null);
   const [conversationState, setConversationState] = useState<ConversationState>("loading");
   // Each flag says the last read of its resource got no answer from the core.
-  // They're kept apart so "bunki isn't responding." goes only once a refresh
-  // has an answer for both.
+  // A failed list read means the connection is lost: every mark shows as
+  // Unknown and nothing is started or sent until a list read answers. A
+  // failed conversation read alone says "bunki isn't responding.".
   const [listFailed, setListFailed] = useState(false);
   const [conversationFailed, setConversationFailed] = useState(false);
 
@@ -44,10 +50,12 @@ export function App({ fetchFn }: Props) {
     if (r.ok) {
       setList(r.value);
       setListFailed(false);
+    } else if (r.reason === "refused") {
+      onRefused?.();
     } else {
       setListFailed(true);
     }
-  }, [fetchFn]);
+  }, [fetchFn, onRefused]);
 
   const loadConversation = useCallback(
     async (id: string, generation: number) => {
@@ -59,6 +67,8 @@ export function App({ fetchFn }: Props) {
         setConversation(r.value);
         setConversationState("shown");
         setConversationFailed(false);
+      } else if (r.reason === "refused") {
+        onRefused?.();
       } else if (r.reason === "gone") {
         // The core answered: the task left the list. What's shown stays.
         setConversationState("gone");
@@ -67,7 +77,7 @@ export function App({ fetchFn }: Props) {
         setConversationFailed(true);
       }
     },
-    [fetchFn],
+    [fetchFn, onRefused],
   );
 
   const refresh = useCallback((): Promise<void> => {
@@ -83,6 +93,14 @@ export function App({ fetchFn }: Props) {
     inFlight.current = started;
     return started;
   }, [loadList, loadConversation]);
+
+  // started reads the list again once a task has started, so it shows
+  // without waiting for the timer. A refresh already in flight began before
+  // the start, so a fresh one follows it.
+  const started = useCallback(() => {
+    const running = inFlight.current ?? Promise.resolve();
+    void running.then(() => refresh());
+  }, [refresh]);
 
   useEffect(() => {
     void refresh();
@@ -110,8 +128,10 @@ export function App({ fetchFn }: Props) {
     void loadConversation(id, generation);
   };
 
-  const selectedName =
-    list?.tasks.find((t) => t.id === selected)?.name ?? conversation?.task.name ?? "";
+  const selectedTask = list?.tasks.find((t) => t.id === selected);
+  const lost = listFailed;
+  const selectedMark = lost ? "unknown" : selectedTask?.mark;
+  const selectedName = selectedTask?.name ?? conversation?.task.name ?? "";
 
   return (
     <div className="layout">
@@ -122,13 +142,41 @@ export function App({ fetchFn }: Props) {
             Refresh
           </button>
         </header>
-        <TaskList list={list} selected={selected} failed={listFailed || conversationFailed} onSelect={select} />
+        <NewTask fetchFn={fetchFn} onRefused={onRefused} onStarted={started} lost={lost} />
+        <TaskList
+          list={list}
+          selected={selected}
+          failed={conversationFailed}
+          lost={lost}
+          onSelect={select}
+          fetchFn={fetchFn}
+          onRefused={onRefused}
+          onChanged={started}
+        />
       </aside>
       <main className="column main" ref={region}>
         {selected === null ? (
           <p className="notice">Select a task to read its conversation.</p>
         ) : (
-          <Conversation key={selected} name={selectedName} conversation={conversation} state={conversationState} />
+          <Conversation
+            key={selected}
+            name={selectedName}
+            mark={selectedMark}
+            conversation={conversation}
+            state={conversationState}
+            footer={
+              <MessageBox
+                taskId={selected}
+                fetchFn={fetchFn}
+                onRefused={onRefused}
+                mark={selectedMark}
+                held={selectedTask?.held}
+                lost={lost}
+                blocked={selectedTask?.can_message === false ? (selectedTask.message_sentence ?? "") : null}
+                onChanged={started}
+              />
+            }
+          />
         )}
       </main>
       <aside className="column context">

@@ -1,0 +1,185 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http/httptest"
+	"sync"
+	"testing"
+
+	"github.com/tsukumogami/bunki/core/internal/niwarun"
+)
+
+// starter is a fake niwa for starting tasks. A dispatch waits on block when
+// it's set, after closing entered.
+type starter struct {
+	mu         sync.Mutex
+	workspaces []niwarun.Workspace
+	wsErr      error
+	answer     niwarun.Answer
+	dispatches []niwarun.DispatchRequest
+	dirs       []string
+	entered    chan struct{}
+	block      chan struct{}
+}
+
+func (s *starter) Workspaces(context.Context) ([]niwarun.Workspace, error) {
+	return s.workspaces, s.wsErr
+}
+
+func (s *starter) Dispatch(_ context.Context, dir string, req niwarun.DispatchRequest) niwarun.Answer {
+	s.mu.Lock()
+	s.dispatches = append(s.dispatches, req)
+	s.dirs = append(s.dirs, dir)
+	s.mu.Unlock()
+	if s.block != nil {
+		close(s.entered)
+		<-s.block
+	}
+	return s.answer
+}
+
+func startServer(st *starter, version niwarun.Version) *Server {
+	srv := testServer(nil, &source{}, &conversations{}, nil)
+	srv.SetStarting(Starting{Niwa: st, Version: version, HarnessHome: ""})
+	return srv
+}
+
+func postStart(t *testing.T, srv *Server, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	return send(t, srv.Handler(), "POST", "/api/tasks", body, map[string]string{"Origin": "http://" + addr})
+}
+
+func decodeStart(t *testing.T, rec *httptest.ResponseRecorder) StartResult {
+	t.Helper()
+	var res StartResult
+	if err := json.Unmarshal(rec.Body.Bytes(), &res); rec.Code != 200 || err != nil {
+		t.Fatalf("start = %d %s", rec.Code, rec.Body.String())
+	}
+	return res
+}
+
+func TestWorkspacesStates(t *testing.T) {
+	ok := []niwarun.Workspace{{Name: "w", Root: "/w"}}
+	for _, c := range []struct {
+		what     string
+		st       *starter
+		version  niwarun.Version
+		state    string
+		sentence string
+		rows     int
+	}{
+		{"ready", &starter{workspaces: ok}, niwarun.VersionReady, StateReady, "", 1},
+		{"none", &starter{workspaces: []niwarun.Workspace{}}, niwarun.VersionReady, StateNone, NoWorkspaceSentence, 0},
+		{"unreadable", &starter{wsErr: niwarun.ErrUnreadable}, niwarun.VersionReady, StateUnreadable, WorkspacesUnreadable, 0},
+		{"gone since start", &starter{wsErr: niwarun.ErrNotFound}, niwarun.VersionReady, StateMissing, NiwaMissingSentence, 0},
+		{"missing", &starter{workspaces: ok}, niwarun.VersionMissing, StateMissing, NiwaMissingSentence, 0},
+		{"too old", &starter{workspaces: ok}, niwarun.VersionTooOld, StateTooOld, NiwaTooOldSentence, 0},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			rec := get(t, startServer(c.st, c.version).Handler(), "GET", "/api/workspaces", nil)
+			var doc Workspaces
+			if err := json.Unmarshal(rec.Body.Bytes(), &doc); rec.Code != 200 || err != nil {
+				t.Fatalf("workspaces = %d %s", rec.Code, rec.Body.String())
+			}
+			if doc.Schema != "bunki.workspaces/v1" || doc.State != c.state || doc.Sentence != c.sentence || len(doc.Workspaces) != c.rows {
+				t.Fatalf("workspaces = %+v, want state %s, sentence %q, %d rows", doc, c.state, c.sentence, c.rows)
+			}
+		})
+	}
+}
+
+func TestRunAsWithoutARecordIsPlainOnly(t *testing.T) {
+	rec := get(t, startServer(&starter{}, niwarun.VersionReady).Handler(), "GET", "/api/run-as", nil)
+	var doc RunAsList
+	if err := json.Unmarshal(rec.Body.Bytes(), &doc); rec.Code != 200 || err != nil {
+		t.Fatalf("run-as = %d %s", rec.Code, rec.Body.String())
+	}
+	if len(doc.Options) != 1 || doc.Options[0] != (RunAs{ID: "plain", Label: "Plain request"}) {
+		t.Fatalf("run-as = %+v, want Plain request only", doc.Options)
+	}
+}
+
+func TestASecondStartIsRefusedWhileOneRuns(t *testing.T) {
+	st := &starter{
+		workspaces: []niwarun.Workspace{{Name: "w", Root: "/w"}},
+		answer:     niwarun.Answer{Outcome: niwarun.Started, ID: "d1"},
+		entered:    make(chan struct{}),
+		block:      make(chan struct{}),
+	}
+	srv := startServer(st, niwarun.VersionReady)
+	body := `{"workspace":"/w","run_as":"plain","text":"fix it"}`
+	first := make(chan *httptest.ResponseRecorder, 1)
+	go func() { first <- postStart(t, srv, body) }()
+	<-st.entered
+
+	res := decodeStart(t, postStart(t, srv, body))
+	if res.Result != "refused" || res.Sentence != "bunki is already starting a task." {
+		t.Fatalf("the second start got %+v", res)
+	}
+	close(st.block)
+	if res := decodeStart(t, <-first); res.Result != "started" || res.ID != "d1" {
+		t.Fatalf("the first start got %+v", res)
+	}
+	if len(st.dispatches) != 1 || st.dirs[0] != "/w" {
+		t.Fatalf("dispatches %d in %q, want one in /w", len(st.dispatches), st.dirs)
+	}
+	// Once the first is done, another may start.
+	st.block = nil
+	if res := decodeStart(t, postStart(t, srv, body)); res.Result != "started" {
+		t.Fatalf("a start after the first got %+v", res)
+	}
+}
+
+func TestStartRefusesBadRequestsWithoutDispatching(t *testing.T) {
+	st := &starter{workspaces: []niwarun.Workspace{{Name: "w", Root: "/w"}}, answer: niwarun.Answer{Outcome: niwarun.Started}}
+	srv := startServer(st, niwarun.VersionReady)
+	for _, body := range []string{
+		`not json`,
+		`{"workspace":"/w","run_as":"plain","text":"   "}`,
+		`{"workspace":"/w","run_as":"plain","text":"x","name":"-bad"}`,
+		`{"workspace":"/w","run_as":"shirabe:work-on","text":"x"}`,
+		`{"workspace":"/w","run_as":"","text":"x"}`,
+	} {
+		if rec := postStart(t, srv, body); rec.Code != 400 {
+			t.Errorf("%s got %d, want 400", body, rec.Code)
+		}
+	}
+	if res := decodeStart(t, postStart(t, srv, `{"workspace":"/other","run_as":"plain","text":"x"}`)); res.Result != "refused" || res.Sentence != WorkspaceGoneSentence {
+		t.Errorf("an unlisted workspace got %+v", res)
+	}
+	st.wsErr = errors.New("boom")
+	if res := decodeStart(t, postStart(t, srv, `{"workspace":"/w","run_as":"plain","text":"x"}`)); res.Result != "unreadable" {
+		t.Errorf("an unreadable workspace list got %+v", res)
+	}
+	if len(st.dispatches) != 0 {
+		t.Fatalf("%d dispatches ran", len(st.dispatches))
+	}
+}
+
+func TestStartAnswersNiwasRefusal(t *testing.T) {
+	st := &starter{
+		workspaces: []niwarun.Workspace{{Name: "w", Root: "/w"}},
+		answer:     niwarun.Answer{Outcome: niwarun.Refused, Reason: "made-up", Detail: "<b>x</b>"},
+	}
+	res := decodeStart(t, postStart(t, startServer(st, niwarun.VersionReady), `{"workspace":"/w","run_as":"plain","text":"x"}`))
+	if res.Result != "refused" || res.Sentence != "niwa refused this request (reason: `made-up`)." || res.Detail != "<b>x</b>" {
+		t.Fatalf("refusal = %+v", res)
+	}
+	st.answer = niwarun.Answer{Outcome: niwarun.Unreadable}
+	res = decodeStart(t, postStart(t, startServer(st, niwarun.VersionReady), `{"workspace":"/w","run_as":"plain","text":"x"}`))
+	if res.Result != "unreadable" || res.Sentence != UnreadableSentence {
+		t.Fatalf("unreadable = %+v", res)
+	}
+}
+
+func TestSkillPrompt(t *testing.T) {
+	skill, err := niwarun.NewSkill("shirabe", "work-on")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := SkillPrompt(skill, "fix it\nmore\n"); got != "/shirabe:work-on fix it\nmore\n" {
+		t.Fatalf("SkillPrompt = %q", got)
+	}
+}
