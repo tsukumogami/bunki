@@ -388,7 +388,7 @@ test("the installed app finds the toolkit, shows the task list and leaves nothin
   assert.match(win.url(), /^http:\/\/127\.0\.0\.1:7471\//, "the window isn't on bunki-core's address");
   const firstTask = win.locator(".task-list li button.task").first();
   await firstTask.waitFor({ state: "visible", timeout: 10_000 });
-  assert.equal((await firstTask.textContent())?.trim(), layout.TaskName);
+  assert.equal((await firstTask.locator(".task-name").textContent())?.trim(), layout.TaskName);
   assert.equal(await app.windowCount(), 1, "the app opened more than one window");
 
   // The launcher environment sets no XDG_CONFIG_HOME, so the app's folder is
@@ -862,7 +862,7 @@ test("a 500-item conversation scrolls from its first item to its last with every
   const win = await app.firstWindow();
   const task = win.locator(".task-list li button.task").first();
   await task.waitFor({ state: "visible", timeout: 10_000 });
-  assert.equal((await task.textContent())?.trim(), layout.TaskName);
+  assert.equal((await task.locator(".task-name").textContent())?.trim(), layout.TaskName);
   await task.click();
   const shown = win.locator(".conversation ol.items > li");
   await shown.nth(items - 1).waitFor({ state: "attached", timeout: 15_000 });
