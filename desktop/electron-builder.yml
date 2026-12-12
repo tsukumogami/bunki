@@ -15,6 +15,8 @@ directories:
   buildResources: build
 files:
   - dist/main.js
+  # The tool-check page: its HTML, style and bundled script.
+  - dist/pages/**
   - package.json
 asar: true
 # Nothing updates itself; packages come from CI runs.

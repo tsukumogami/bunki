@@ -23,10 +23,17 @@ conversation documents' schemas, `schema/bunki.task-list.v1.json` and
 `schema/bunki.conversation.v1.json`, are generated from the Go types by
 `core/tools/schemagen`; rerun it after changing them. `ui/` is that page, written in TypeScript and React and
 bundled with esbuild; bunki-core embeds the built page when built with the
-`embedui` tag. `desktop/` is the Electron app that packages both: its main
-process starts bunki-core from the app's resources with `--exit-with-stdin`,
-holding the other end of that pipe so bunki-core never outlives the app, and
-shows the page in a sandboxed window of its own. It has no page code.
+`embedui` tag. `desktop/` is the Electron app that packages both. Before anything else, its
+main process finds the toolkit (niwa, koto, shirabe and Claude Code) with
+`desktop/src/main/toolkit.ts`: it reads the login shell's environment (bash,
+zsh or sh only, killed after 5 seconds), builds PATH from it plus a fixed list
+of install folders, and checks each tool's version against bunki's minimum.
+That module doesn't import `electron`, so its tests run under plain Node. With
+every tool in order the app starts bunki-core from its resources with that
+environment and `--exit-with-stdin`, holding the other end of that pipe so
+bunki-core never outlives the app, and shows the page in a sandboxed window of
+its own. Otherwise it shows its one bundled page, `desktop/src/pages/tool-check`,
+naming the failing tools, and starts nothing.
 
 bunki-core is read-only: it writes no file and runs no program but niwa. That's
 enforced, not just stated. `.golangci.yml` bans write calls, network clients and
@@ -79,18 +86,23 @@ Set `RUNNER_TEMP` to any scratch directory when running these locally. On Linux,
 CI also sets `BUNKI_E2E_STRACE=1` for the end-to-end test, which then runs the
 binary under `strace` and fails if it starts any program but niwa.
 
-The desktop app's Ubuntu package, from `desktop/` (Node 22 and Go as above,
-Linux, after the page's build). `npm ci --ignore-scripts` leaves out the
-Electron runtime, so the next line fetches it; it checks the download against
-the SHA-256 list the electron package ships. The installed-app test then runs
-`/opt/bunki/bunki` (or the app `BUNKI_APP` names) with a fake niwa, and needs a
-display, `xvfb-run` in CI, and port 7471 free:
+The desktop app's Ubuntu package, from `desktop/` (Node 22.18 or later, whose
+type stripping `npm test` relies on, and Go as above, Linux, after the page's
+build). `npm ci --ignore-scripts` leaves out the Electron runtime, so the next
+line fetches it; it checks the download against the SHA-256 list the electron
+package ships. The installed-app test then runs `/opt/bunki/bunki` (or the app
+`BUNKI_APP` names) as a launcher would, with `PATH=/usr/bin:/bin` and the
+tools in `~/.tsuku/tools/current`, twice: with a fake niwa, where the window
+shows the task list, and with niwa missing and koto too old, where it shows the
+tool-check page and no bunki-core runs. It needs a display, `xvfb-run` in CI,
+and port 7471 free:
 
 ```bash
 npm run check-versions
 npm ci --ignore-scripts
 node node_modules/electron/install.js
 npm run typecheck
+npm test
 npm run build
 (cd .. && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags embedui -o desktop/build/core/linux-x64/bunki-core ./core/cmd/bunki-core)
 BUNKI_SHA="$(git rev-parse --short=7 HEAD)" npm run package:linux

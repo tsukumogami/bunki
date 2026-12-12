@@ -191,12 +191,12 @@ jobs:
           go test -c -o "$RUNNER_TEMP/bunki-core-writer" ./core/cmd/bunki-core
           go run ./core/tools/sentinel -bin "$RUNNER_TEMP/bunki-core-writer" -expect-change -env BUNKI_CORE_AS_WRITER=1
 
-  # The desktop app on Ubuntu 24.04: build bunki-core with the page embedded,
-  # package the app as a deb, check the deb, install it with apt and run the
-  # installed-app test under xvfb-run. The deb is offered as its own download
-  # for 14 days on pushes to main and pull requests from branches in this
-  # repository; a pull request from a fork runs the same checks and tests but
-  # uploads nothing.
+  # The desktop app on Ubuntu 24.04: run the toolkit finder's unit tests,
+  # build bunki-core with the page embedded, package the app as a deb, check
+  # the deb, install it with apt and run the installed-app test under
+  # xvfb-run. The deb is offered as its own download for 14 days on pushes to
+  # main and pull requests from branches in this repository; a pull request
+  # from a fork runs the same checks and tests but uploads nothing.
   desktop:
     needs: ui
     runs-on: ubuntu-24.04
@@ -238,6 +238,11 @@ jobs:
       - name: Type check
         run: npm run typecheck
 
+      # The toolkit finder's tests, under plain Node: stand-in login shells
+      # and stand-in tools in temporary home directories.
+      - name: Unit tests
+        run: npm test
+
       - name: Build
         run: npm run build
 
@@ -266,7 +271,7 @@ jobs:
           sudo apt-get install -y xvfb
           sudo apt install -y "./${{ steps.build.outputs.deb }}"
 
-      - name: The installed app shows the task list and leaves nothing running
+      - name: The installed app shows the task list or the tool check and leaves nothing running
         run: xvfb-run -a npm run test:installed
 
       - name: Publish the deb's SHA-256
