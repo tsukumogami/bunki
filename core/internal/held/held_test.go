@@ -99,6 +99,21 @@ func TestHoldAppendsAndWritesOwnerOnly(t *testing.T) {
 	}
 }
 
+// A single new message as long as niwa takes is held: there's no text to
+// join it to, so no separator counts against it.
+func TestHoldTakesOneMessageAtTheLimit(t *testing.T) {
+	d, _ := openDir(t)
+	s := newStore(t, d, &clock{})
+	if _, err := s.Hold(task1, strings.Repeat("a", niwarun.MaxPrompt)); err != nil {
+		t.Fatalf("a message of exactly %d bytes was refused with ErrTooLong: %v", niwarun.MaxPrompt, err)
+	}
+	other := task1
+	other.ID = "d2"
+	if _, err := s.Hold(other, strings.Repeat("a", niwarun.MaxPrompt+1)); !errors.Is(err, ErrTooLong) {
+		t.Fatalf("err = %v, want too long", err)
+	}
+}
+
 func TestHoldRefusesTooLongAndBadTasks(t *testing.T) {
 	d, _ := openDir(t)
 	s := newStore(t, d, &clock{})

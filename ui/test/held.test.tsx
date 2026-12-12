@@ -196,3 +196,71 @@ test("withdrawing puts the held text back in the box", async () => {
   assert.equal(Reflect.get(textarea(container), "value"), waiting.text);
   await act(() => root.unmount());
 });
+
+// clickButton clicks the button in container whose text is label.
+async function clickButton(container: FakeElement, label: string) {
+  const button = elements(container).find((e) => e.tagName.toLowerCase() === "button" && e.textContent === label);
+  assert.ok(button, `no ${label} button in ${container.textContent}`);
+  await act(async () => {
+    button.dispatchEvent(new FakeEvent("click"));
+  });
+  await settle();
+}
+
+test("an unlisted task's returned message shows its sentence and text, and is cleared", async () => {
+  const asked: string[] = [];
+  let changed = 0;
+  const fetchFn: Fetch = async (input, init) => {
+    asked.push(`${init?.method} ${input}`);
+    return reply(200, { text: "heron" });
+  };
+  const returned: Held = { ...waiting, state: "returned", text: "heron", reason: "unknown-target", sentence: "niwa no longer knows this task.", detail: "gone" };
+  const { container, root } = await render(
+    <TaskList
+      list={{ ...list, held_elsewhere: [{ id: "d9", name: "old task", held: returned }] }}
+      selected={null}
+      failed={false}
+      onSelect={() => {}}
+      fetchFn={fetchFn}
+      onChanged={() => changed++}
+    />,
+  );
+  assert.deepEqual(asked, []);
+  assert.ok(container.textContent.includes("old task"), container.textContent);
+  assert.ok(container.textContent.includes("niwa no longer knows this task."), container.textContent);
+  assert.ok(container.textContent.includes("gone"), container.textContent);
+  assert.ok(container.textContent.includes("heron"), container.textContent);
+  assert.ok(!container.textContent.includes("Waiting to be sent"), container.textContent);
+  await clickButton(container, "Withdraw");
+  assert.deepEqual(asked, ["DELETE /api/tasks/d9/held"]);
+  assert.equal(changed, 1);
+  await act(() => root.unmount());
+});
+
+test("an unlisted task's delivered message shows as sent with its declined calls, and its notice is cleared", async () => {
+  const asked: string[] = [];
+  let changed = 0;
+  const fetchFn: Fetch = async (input, init) => {
+    asked.push(`${init?.method} ${input}`);
+    return reply(200, { text: "" });
+  };
+  const delivered: Held = { ...waiting, state: "delivered", declined: [{ tool: "Bash", label: "run tests" }] };
+  const { container, root } = await render(
+    <TaskList
+      list={{ ...list, held_elsewhere: [{ id: "d9", name: "old task", held: delivered }] }}
+      selected={null}
+      failed={false}
+      onSelect={() => {}}
+      fetchFn={fetchFn}
+      onChanged={() => changed++}
+    />,
+  );
+  assert.deepEqual(asked, []);
+  assert.ok(container.textContent.includes("Sent: please continue"), container.textContent);
+  assert.ok(container.textContent.includes("niwa declined a call to Bash"), container.textContent);
+  assert.ok(!container.textContent.includes("Waiting to be sent"), container.textContent);
+  await clickButton(container, "Clear");
+  assert.deepEqual(asked, ["DELETE /api/tasks/d9/held"]);
+  assert.equal(changed, 1);
+  await act(() => root.unmount());
+});
