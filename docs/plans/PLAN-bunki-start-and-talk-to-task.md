@@ -1,0 +1,97 @@
+---
+schema: plan/v2
+status: Active
+execution_mode: single-pr
+split_mode_source: none
+tracking_level: none
+upstream: docs/designs/DESIGN-bunki-start-and-talk-to-task.md
+milestone: "bunki start and talk to a task"
+step_count: 6
+---
+
+# PLAN: bunki start and talk to a task
+
+## Status
+
+Active
+
+## Scope Summary
+
+Lets a person start niwa tasks and talk to them from bunki's page: typed dispatch and retask, marks from the harness's per-process status, held messages delivered by a loop, a per-start credential on every data request, and one seam for the data directory and the tool search path. The whole plan lands as one pull request. The evidence walks on Linux also need the task list to accept niwa instance names that contain `+`, tracked in tsukumogami/bunki#10, which this plan doesn't fix. Where bunki keeps its files and how an app opened from the launcher finds niwa follow the unsigned desktop package feature's design; until then the seam reads a required `--data-dir` flag and the inherited search path.
+
+## Decomposition Strategy
+
+Walking skeleton. Step 1 sends one message from the page to a task listed by a fake niwa: the page trades the start code for the credential, the core checks the credential and the exact Origin, runs `niwa retask` through a typed function found on the seam's search path, and the build guards accept their first named exception. That crosses every new integration on one real input. Step 2 adds starting a task on the same path, and the later steps thicken it: the marks, held messages, the refusal and failure surfaces, and the end-to-end guarantees on Linux and macOS.
+
+## Steps
+
+### Step 1: Send a message to a task from the page
+
+**Goal**: A person opens the link bunki printed, selects a task, types a message and sends it; the core checks the credential and origin, runs `niwa retask --json -- <target> <text>` from the task's workspace root, and the page shows the message as delivered. The step crosses page to core (code exchange, credential header, exact Origin), core to niwa (the first state-changing command, found through the tool search path seam), and the build guards' first named exception, and it runs on a fake niwa that lists one task.
+
+**Acceptance Criteria**:
+
+- [ ] bunki-core refuses to start without `--data-dir`, and with it creates the directory owner-only (mode 0700) and prints one line of the form `http://127.0.0.1:<port>/#<code>`; the old line warning that any local user can read the page is gone.
+- [ ] Opening the printed link shows the task list with no manual step: the page strips the `#<code>` from the address bar, exchanges it once, and lists the fake niwa's task. Reloading the page and opening a second tab on the bare address both still work in the same browser, using the stored credential.
+- [ ] Selecting the task, typing "heron" and pressing Send makes the fake niwa record exactly one call, `retask --json -- <target> heron`, run from the task's workspace root, and the page shows "heron" as sent with no error.
+- [ ] A second `POST /api/session` with the already-used code answers 403 with reason `link-used`, and a request with an unknown code gets the same answer.
+- [ ] A curl `GET /api/tasks` with no credential header, or with a wrong one, answers 403 with reason `credential-refused`; with the right header and no Origin it answers 200. This replaces the read-only page's "no Origin gets 200" expectation for unauthenticated reads.
+- [ ] A curl `POST /api/tasks/{id}/messages` with the right credential but no Origin, an Origin of a sibling port (`http://127.0.0.1:<other>`), or `Origin: null` answers 403, and the fake niwa records no call. The same request with `Sec-Fetch-Site: same-site` also answers 403.
+- [ ] Every answer from every route, including `GET /` and 403s, carries `Content-Security-Policy: default-src 'self'; frame-ancestors 'none'`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`.
+- [ ] When the fake niwa refuses the retask with reason `unknown-target`, the page keeps the typed text in the box and shows the fixed sentence for that reason with niwa's `detail` as plain text; a reason word the table doesn't know shows "niwa refused this request (reason: `<word>`)."
+- [ ] With the tool search path containing a relative entry (`bin`) and an empty entry, bunki-core still finds the fake niwa on an absolute entry and never runs a `niwa` found relative to its working directory; a planted `./niwa` in the working directory is not started.
+- [ ] The build's guards pass on the real code and each fails on its planted violation: lint rejects a file write outside the data-directory package, `readonlycheck` rejects a `niwarun` call whose arguments aren't built from constants and validated values, and the strace test accepts the `retask --json -- <target> <text>` shape and fails on any other niwa subcommand that was not added to its allow-list.
+
+**Check**: Run `go test ./core/cmd/bunki-core -run TestSendMessage`. The test builds the fake niwa with one listed task, starts `bunki-core --data-dir <temp dir>` with the fake niwa's directory first on an absolute PATH, reads the printed `http://127.0.0.1:<port>/#<code>` link, and makes the page's requests from it: the code exchange, the task list with the credential, and a send of "heron". It passes when the fake niwa's call log holds exactly `retask --json -- <target> heron` with the task's workspace root as the working directory, the conversation answer shows "heron" as sent, and the same start answers 403 with no credential, 403 with a sibling-port Origin, and 403 `link-used` when the code is replayed. Then run the repository's lint, `readonlycheck` and strace checks as CI runs them, and see all pass and each planted-violation self-test fail as intended; `npm test` in `ui` covers the page stripping the fragment and sending the header.
+
+**Dependencies**: None
+
+**Files**: `core/cmd/bunki-core/main.go`, `core/cmd/bunki-core/e2e_test.go`, `core/internal/appenv`, `core/internal/appdata`, `core/internal/niwarun`, `core/internal/guard`, `core/internal/refusal`, `core/internal/api`, `core/tools/fakeniwa`, `core/tools/readonlycheck`, `.golangci.yml`, `ui/src/api.ts`
+
+### Step 2: Start a task from the page
+
+**Goal**: The new-task box lists the workspaces niwa reports and the ways to run a task, and starting one dispatches it from the chosen workspace folder with the right prompt. bunki also checks niwa's version when it starts and says so plainly when niwa is missing or too old.
+
+**Acceptance Criteria**:
+
+- [ ] The new-task box lists each workspace niwa reports in state `ok`, one row per folder even when niwa reports the same folder twice. Workspaces in any other state don't appear.
+- [ ] When niwa reports no workspace in state `ok`, the box shows "niwa has no workspace on this machine yet." and offers nothing to start.
+- [ ] The run-as list shows "Plain request" first, then the shirabe skills as `shirabe:<name>` in alphabetical order, read from the harness's installed-plugins record. With a user-scope shirabe entry, its skills are listed. With only other scopes, the entry with the highest version is used.
+- [ ] With no installed-plugins record, no shirabe entry, or an unreadable skills directory, the run-as list shows "Plain request" only and the page still works.
+- [ ] Starting a task with a workspace, "Plain request" and the sentence "fix the login redirect" runs one `niwa dispatch --detach --json --interactive --keep-alive=false --environment -` from that workspace folder, and the prompt is exactly the sentence.
+- [ ] Starting with `shirabe:work-on` and the same sentence runs one dispatch whose prompt's first line is `/shirabe:work-on fix the login redirect`, with `--skill shirabe:work-on`. For a multi-line sentence, the first line follows the slash command and the remaining lines follow unchanged.
+- [ ] A name the person gives is passed as `--name`. With no name given, no `--name` is passed.
+- [ ] niwa's standard input for the dispatch is `{"path": [...]}` holding the same search path bunki resolved at start.
+- [ ] A workspace that isn't in niwa's latest answer is refused, and no dispatch runs.
+- [ ] While a dispatch is running, the box shows "Starting…" and its fields are locked. A second start during that time is refused with "bunki is already starting a task."
+- [ ] When niwa refuses the dispatch, or its answer can't be read, the fields unlock, the text stays in the box, and the page shows the one-sentence reason with niwa's detail as plain text beneath it. A reason word bunki has no sentence for shows "niwa refused this request (reason: `<word>`)."
+- [ ] A started task appears in the task list within 5 seconds, without the person doing anything.
+- [ ] When bunki starts, it runs `niwa sessions --json bunki-version-probe` from `/`. A refusal whose reason isn't `usage` means niwa is v0.49.0 or later and bunki starts normally.
+- [ ] When the probe's refusal reason is `usage`, the page says "bunki needs niwa v0.49.0 or later." and starting a task isn't offered.
+- [ ] When niwa isn't on the search path, the page says "bunki can't find niwa." and starting a task isn't offered.
+
+**Check**: Run the end-to-end test against the fake niwa and a fixture installed-plugins record that lists shirabe with a `work-on` skill. In the page, choose a workspace and `shirabe:work-on`, enter "fix the login redirect", and start. The fake niwa's call log must hold one dispatch call run from that workspace folder, whose prompt's first line is `/shirabe:work-on fix the login redirect` and whose standard input is `{"path": [...]}` with the search path, and the new task must show in the list within 5 seconds. Then set the fake niwa to answer `usage` to the version probe and start bunki again. The page must say "bunki needs niwa v0.49.0 or later." Last, start bunki with no niwa on the search path and see "bunki can't find niwa."
+
+**Dependencies**: Step 1
+
+**Files**: `core/internal/niwarun`, `core/internal/skills`, `core/internal/api`, `core/tools/fakeniwa`, `ui/src`
+
+### Step 3: The list marks each task Working, Your turn, Not running or Unknown
+
+Marks from the harness per-process status, niwa's exists and the transcript's turn end, with the idle-since rule.
+
+### Step 4: Hold a message until the turn ends and deliver it, across a restart
+
+The held store and delivery loop on the confined writer, with withdraw, append, take-back and restart recovery.
+
+### Step 5: Refusals, declined calls and lost connections read as sentences
+
+The refusal table, declined-calls notice, disabled message box, unreadable answers and connection loss.
+
+### Step 6: Looking still changes nothing, promptly, on Linux and macOS
+
+Sentinel and strace over a scripted session, the promptness test with 20 tasks, and CI on both platforms.
+
+## Implementation Sequence
+
+The steps run in order, each on the page and core the step before left working. None runs beside another. The plan's owner details step 3 once step 2 reaches its terminal, and each later step the same way, in a commit that touches only this plan.
