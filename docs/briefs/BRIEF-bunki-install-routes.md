@@ -69,7 +69,7 @@ Homebrew tap, are written down once and don't have to be rediscovered.
 A developer who manages their tools with tsuku runs `tsuku install
 tsukumogami/bunki` on Ubuntu 24.04 or macOS. No sudo, no second command. When it
 finishes, bunki is in the launcher; on Ubuntu the last lines say the app runs
-without Chromium's sandbox there and why. This journey validates that the
+without Chromium's sandbox there and why. This case shows that the
 toolkit's own installer is a complete route and that the one sandbox exception is
 stated, not hidden.
 
@@ -78,7 +78,7 @@ stated, not hidden.
 A developer on Ubuntu 24.04 downloads the release's .deb and installs it with apt,
 or adds bunki's signed apt source once and runs `sudo apt install bunki`. Either
 way bunki lands system-wide with its sandbox working, and on the apt route a later
-`apt upgrade` brings the next version. This journey validates the routes that
+`apt upgrade` brings the next version. This case shows the routes that
 trade one administrator password for the sandbox.
 
 ### A macOS user installs with Homebrew or a disk image
@@ -95,14 +95,14 @@ terminal.
 A developer copies the one-line command from the README. On macOS it installs into
 their own Applications folder without sudo, as it does today. On Ubuntu it fetches
 the release's .deb, checks it against the release checksums and installs it with
-sudo, so the app it leaves behind starts. This journey validates that the script no
+sudo, so the app it leaves behind starts. This case shows that the script no
 longer reports success for an app that can't open.
 
 ### The maintainer cuts the first release
 
 The maintainer, having done the owner-only setup the docs list, pushes a version
 tag. The release that results carries every file each route needs, and every
-route above installs that version. This journey validates that one tag feeds all
+route above installs that version. This case shows that one tag feeds all
 routes.
 
 ## Scope Boundary
