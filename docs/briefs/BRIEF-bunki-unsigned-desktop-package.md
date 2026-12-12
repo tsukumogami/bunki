@@ -1,6 +1,6 @@
 ---
 schema: brief/v1
-status: Draft
+status: Accepted
 problem: |
   bunki only runs today for someone who clones the repository, builds it, starts it
   in a terminal and opens a browser tab. A person who already has niwa, koto,
@@ -17,7 +17,7 @@ outcome: |
 
 ## Status
 
-Draft
+Accepted
 
 ## Problem Statement
 
