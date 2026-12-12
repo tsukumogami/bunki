@@ -604,7 +604,7 @@ allowlist with a test that this design doesn't change. The renderer never sees
 the environment, because it has no Node access and no preload script.
 
 **The window.** The renderer runs with Chromium's sandbox on, context isolation
-on and Node off. The window can't navigate away from
+on and Node off. The window can't leave
 `http://127.0.0.1:7471/` or open a second window; outside links go to the
 default browser only when they're `http:` or `https:`, so a `file:` or custom
 scheme link in a conversation does nothing. The two app pages take their data
