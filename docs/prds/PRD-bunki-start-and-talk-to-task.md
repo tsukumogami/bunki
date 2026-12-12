@@ -16,7 +16,8 @@ goals: |
   what they typed. The requirements for making a workspace from the page and
   for answering a permission request there are settled too, so those
   features need only a design.
-upstream: docs/briefs/BRIEF-bunki-start-and-talk-to-task.md
+absorbed:
+  - docs/briefs/BRIEF-bunki-start-and-talk-to-task.md
 ---
 
 # PRD: bunki start and talk to a task
@@ -24,6 +25,40 @@ upstream: docs/briefs/BRIEF-bunki-start-and-talk-to-task.md
 ## Status
 
 Accepted
+
+Absorbed [BRIEF-bunki-start-and-talk-to-task](docs/briefs/BRIEF-bunki-start-and-talk-to-task.md); carried in Absorbed Brief.
+
+## Absorbed Brief
+
+The feature exists because bunki's page can show a task's work but the person
+can't act on it: starting a task, seeing which task has stopped and wants
+them, and replying to or redirecting a running task all send them back to a
+terminal or the harness's own interface, and with several tasks that's why
+the page goes unused. The brief also named the quieter gap of the page
+saying nothing, and keeping nothing typed, when its process stops or niwa
+refuses. The Problem Statement below states this in full.
+
+The outcome the brief asked for: the person types a sentence, picks a
+workspace and a plain or shirabe-skill run, and the task starts; its
+conversation arrives as it happens; the list tells working tasks from ones
+that wait on them; they reply at a turn's end or message a working task,
+interrupting or holding the message for the turn's end; and when something
+fails the page says why and keeps their text. The Goals carry this outcome.
+
+The brief followed five journeys: starting a task from a sentence (and as a
+skill), seeing which task waits and answering it, redirecting a task that
+is still working, talking to a lead the app didn't start, and finding out
+something went wrong. Those are the first five User Stories. Its scope held
+starting through niwa as interactive sessions, live conversations, the
+waiting marks, replies and messages through niwa's follow-up, failure
+reporting, the requirements for making a workspace and for the permission
+card, and where the app keeps its files and finds the installed tools. It
+pushed out building those two later features, the workflow step, packaging,
+answering toolkit questions in the page, desktop notifications, mode
+buttons, starting a lead, allow always, the per-wait record, stopping and
+cleaning up tasks, other machines, and anything unreleased, with niwa
+v0.49.0 as the oldest supported niwa. The Requirements and Out of Scope
+sections carry that boundary.
 
 ## Problem Statement
 
