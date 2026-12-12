@@ -240,7 +240,7 @@ func checkScriptCalls(l Layout) error {
 		case len(c.Args) > 0 && c.Args[0] == "dispatch":
 			dispatches++
 		case len(c.Args) == 5 && slices.Equal(c.Args[:4], []string{"retask", "--json", "--", SessionID}):
-			if c.Dir != l.Workspace {
+			if !sameDir(c.Dir, l.Workspace) {
 				return fmt.Errorf("retask ran in %s, want %s", c.Dir, l.Workspace)
 			}
 			retasked = append(retasked, c.Args[4])
@@ -285,4 +285,16 @@ func (l Layout) ScriptWrites() (map[string][]byte, error) {
 		transcript.RecordPath(l.ClaudeHome, l.Instance, SessionID): append(record, []byte(TurnEnded+"\n")...),
 		l.processRecordPath(FixturePID):                            process,
 	}, nil
+}
+
+// sameDir reports whether a and b name the same folder once symlinks are
+// resolved: the fake niwa records its working folder resolved, and on macOS
+// the temporary folders sit under /var, a link to /private/var.
+func sameDir(a, b string) bool {
+	ra, errA := filepath.EvalSymlinks(a)
+	rb, errB := filepath.EvalSymlinks(b)
+	if errA != nil || errB != nil {
+		return a == b
+	}
+	return ra == rb
 }
