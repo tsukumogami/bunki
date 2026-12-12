@@ -39,3 +39,29 @@ export interface Conversation {
   error?: string;
   items: Item[];
 }
+
+// The documents behind the new-task box.
+
+export type WorkspacesState = "ready" | "none" | "missing" | "too-old" | "unreadable";
+
+export interface Workspace {
+  name: string;
+  root: string;
+}
+
+export interface Workspaces {
+  schema: "bunki.workspaces/v1";
+  state: WorkspacesState;
+  sentence?: string;
+  workspaces: Workspace[];
+}
+
+export interface RunAs {
+  id: string;
+  label: string;
+}
+
+export interface RunAsList {
+  schema: "bunki.run-as/v1";
+  options: RunAs[];
+}

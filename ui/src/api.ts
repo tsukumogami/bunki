@@ -1,4 +1,4 @@
-import type { Conversation, TaskList } from "./types";
+import type { Conversation, RunAsList, TaskList, Workspaces } from "./types";
 
 // Fetch is the part of window.fetch the page uses, so tests can pass a fake.
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
@@ -59,6 +59,14 @@ export function getTasks(fetchFn: Fetch): Promise<Result<TaskList>> {
 
 export function getConversation(fetchFn: Fetch, id: string): Promise<Result<Conversation>> {
   return read<Conversation>(fetchFn, `/api/tasks/${encodeURIComponent(id)}/conversation`, "bunki.conversation/v1");
+}
+
+export function getWorkspaces(fetchFn: Fetch): Promise<Result<Workspaces>> {
+  return read<Workspaces>(fetchFn, "/api/workspaces", "bunki.workspaces/v1");
+}
+
+export function getRunAs(fetchFn: Fetch): Promise<Result<RunAsList>> {
+  return read<RunAsList>(fetchFn, "/api/run-as", "bunki.run-as/v1");
 }
 
 // refusalReason reads the reason word of a 403 answer, or "" when there's none.
@@ -254,4 +262,66 @@ function declinedList(v: unknown): Declined[] {
   return v
     .filter((d): d is Record<string, unknown> => typeof d === "object" && d !== null)
     .map((d) => ({ tool: typeof d.tool === "string" ? d.tool : "", label: typeof d.label === "string" ? d.label : "" }));
+}
+
+// START_TIMEOUT_MS is how long a start waits for the core, which waits for
+// niwa's dispatch for up to ten minutes.
+export const START_TIMEOUT_MS = 660_000;
+
+// StartRequest is one task to start. run_as is "plain" or a skill the run-as
+// list offered; name is empty when the person gave none.
+export interface StartRequest {
+  workspace: string;
+  run_as: string;
+  text: string;
+  name: string;
+}
+
+// StartTaskResult is what came of a start, read like a send's result.
+export type StartTaskResult =
+  | { result: "started"; id: string }
+  | { result: "refused"; reason: string; sentence: string; detail: string }
+  | { result: "unreadable"; sentence: string }
+  | { result: "credential" }
+  | { result: "not-sent" };
+
+// startTask asks the core to start a task. Anything that leaves the page
+// unsure whether niwa acted is unreadable; the page never starts again on its
+// own.
+export async function startTask(fetchFn: Fetch, req: StartRequest): Promise<StartTaskResult> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), START_TIMEOUT_MS);
+  try {
+    const body: Record<string, string> = { workspace: req.workspace, run_as: req.run_as, text: req.text };
+    if (req.name !== "") {
+      body.name = req.name;
+    }
+    const resp = await fetchFn("/api/tasks", {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    if (resp.status === 403) {
+      return (await refusalReason(resp)) === "credential-refused" ? { result: "credential" } : { result: "not-sent" };
+    }
+    if (resp.status >= 400 && resp.status < 500) {
+      return { result: "not-sent" };
+    }
+    const doc: unknown = resp.ok ? await resp.json() : null;
+    const d = (typeof doc === "object" && doc !== null ? doc : {}) as Record<string, unknown>;
+    const str = (v: unknown) => (typeof v === "string" ? v : "");
+    switch (d.result) {
+      case "started":
+        return { result: "started", id: str(d.id) };
+      case "refused":
+        return { result: "refused", reason: str(d.reason), sentence: str(d.sentence), detail: str(d.detail) };
+    }
+    return { result: "unreadable", sentence: UNREADABLE };
+  } catch {
+    return { result: "unreadable", sentence: UNREADABLE };
+  } finally {
+    clearTimeout(timer);
+  }
 }

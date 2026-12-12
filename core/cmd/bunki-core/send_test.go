@@ -98,7 +98,8 @@ func (s started) taskID(t *testing.T, cred string) string {
 	return list.Tasks[0].ID
 }
 
-// retaskCalls returns the logged niwa calls other than the listing.
+// retaskCalls returns the logged niwa calls other than the reads: the
+// listing, the version probe and the workspace list.
 func retaskCalls(t *testing.T, l fixture.Layout) []fixture.Call {
 	t.Helper()
 	data, err := os.ReadFile(l.CallsLog())
@@ -111,11 +112,18 @@ func retaskCalls(t *testing.T, l fixture.Layout) []fixture.Call {
 		if err := json.Unmarshal([]byte(line), &c); err != nil {
 			t.Fatal(err)
 		}
-		if !slices.Equal(c.Args, []string{"sessions", "--json"}) {
+		if !isRead(c.Args) {
 			calls = append(calls, c)
 		}
 	}
 	return calls
+}
+
+// isRead reports whether args are one of the niwa reads bunki-core runs.
+func isRead(args []string) bool {
+	return slices.Equal(args, []string{"sessions", "--json"}) ||
+		slices.Equal(args, []string{"sessions", "--json", "bunki-version-probe"}) ||
+		slices.Equal(args, []string{"workspace", "list", "--json"})
 }
 
 func wantReason(t *testing.T, what string, status int, body []byte, reason string) {
@@ -252,14 +260,18 @@ func TestNiwaIsNeverRunFromTheWorkingDirectory(t *testing.T) {
 	}
 }
 
-// The strace check's allow-list accepts the two shapes bunki-core runs and
-// fails any other niwa subcommand or flag, and its parser reads argv as
-// strace prints it.
+// The strace check's allow-list accepts the shapes bunki-core runs and fails
+// any other niwa subcommand or flag, and its parser reads argv as strace
+// prints it.
 func TestStraceAllowList(t *testing.T) {
 	for _, args := range [][]string{
 		{"sessions", "--json"},
+		{"sessions", "--json", "bunki-version-probe"},
+		{"workspace", "list", "--json"},
 		{"retask", "--json", "--", "s1", "heron"},
 		{"retask", "--json", "--", "s1", "two words, \"quoted\""},
+		{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "--", "fix it"},
+		{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "--name", "n", "--skill", "shirabe:work-on", "--", "/shirabe:work-on fix it"},
 	} {
 		if !niwaShapeAllowed(args) {
 			t.Errorf("%q refused", args)
@@ -267,6 +279,10 @@ func TestStraceAllowList(t *testing.T) {
 	}
 	for _, args := range [][]string{
 		{"dispatch", "--json", "--", "x"},
+		{"dispatch", "--detach", "--json", "--interactive", "--environment", "-", "--", "x"},
+		{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "--skill", "s", "--name", "n", "--", "x"},
+		{"sessions", "--json", "some-session"},
+		{"workspace", "list"},
 		{"retask", "--interrupt", "--json", "--", "s1", "heron"},
 		{"retask", "--json", "s1", "heron"},
 		{"retask", "--json", "--", "s1"},

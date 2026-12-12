@@ -12,10 +12,16 @@ manager), all in the tsukumogami org.
 
 bunki has two parts. `core/` is bunki-core, a Go program (standard library only,
 module at the repository root) that serves a page on 127.0.0.1: it lists
-tasks by running `niwa sessions --json`, sends a message to a task with
+tasks by running `niwa sessions --json`, starts a task with `niwa dispatch --detach
+--json --interactive --keep-alive=false --environment - [--name n] [--skill s] --
+<prompt>` from the chosen workspace folder (the workspaces come from `niwa workspace
+list --json`, the run-as list from the harness's installed-plugins record, read in
+`core/internal/skills`), sends a message to a task with
 `niwa retask --json -- <target> <text>`, and shows a task's conversation from the
 agent's own record: every prompt, one line per burst of tool calls, and each turn's
-closing message. With a niwa that has no session listing, it reads niwa's
+closing message. Once at start it runs `niwa sessions --json bunki-version-probe`
+from `/`: a `usage` refusal means niwa is older than v0.49.0, and the page then
+offers no start, as it does when niwa isn't on the search path. With a niwa that has no session listing, it reads niwa's
 session record files under each `--workspace-root` instead; that fallback lives in
 `core/internal/tasks/records` so it can be deleted on its own. The record reader in
 `core/internal/transcript` opens only that one file, and only when it's a regular

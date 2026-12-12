@@ -1,0 +1,213 @@
+package niwarun
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// recordingNiwa writes a niwa that records its arguments one per line to
+// args, its working directory to dir and its standard input to stdin, all
+// beside it, then prints out and exits with code.
+func recordingNiwa(t *testing.T, out string, code int) string {
+	t.Helper()
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "out"), []byte(out), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	script := `here=$(dirname "$0")
+: > "$here/args"
+for a in "$@"; do printf '%s\n' "$a" >> "$here/args"; done
+pwd > "$here/dir"
+cat > "$here/stdin"
+cat "$here/out"
+exit ` + string(rune('0'+code)) + "\n"
+	if err := os.WriteFile(filepath.Join(bin, "niwa"), []byte("#!/bin/sh\n"+script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return bin
+}
+
+func readBeside(t *testing.T, bin, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(bin, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func mustPrompt(t *testing.T, s string) Prompt {
+	t.Helper()
+	p, err := NewPrompt(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+const started = `{"schema":"niwa.dispatch/v1","session":{"dispatch_id":"5b0e7f9c-1d2e-4f3a-8b4c-5d6e7f8a9b0c","session_id":"s-1"}}`
+
+func TestDispatchShapes(t *testing.T) {
+	name, err := NewName("login fix")
+	if err != nil {
+		t.Fatal(err)
+	}
+	skill, err := NewSkill("shirabe", "work-on")
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := []string{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-"}
+	for _, c := range []struct {
+		what string
+		req  DispatchRequest
+		want []string
+	}{
+		{"plain", DispatchRequest{}, append(slices.Clone(head), "--", "fix it")},
+		{"named", DispatchRequest{Name: name}, append(slices.Clone(head), "--name", "login fix", "--", "fix it")},
+		{"skill", DispatchRequest{Skill: skill}, append(slices.Clone(head), "--skill", "shirabe:work-on", "--", "fix it")},
+		{"both", DispatchRequest{Name: name, Skill: skill}, append(slices.Clone(head), "--name", "login fix", "--skill", "shirabe:work-on", "--", "fix it")},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			bin := recordingNiwa(t, started, 0)
+			ws := t.TempDir()
+			r := Runner{SearchPath: []string{bin, "/bin", "/usr/bin"}}
+			c.req.Prompt = mustPrompt(t, "fix it")
+			a := r.Dispatch(context.Background(), ws, c.req)
+			if a.Outcome != Started || a.ID != "5b0e7f9c-1d2e-4f3a-8b4c-5d6e7f8a9b0c" {
+				t.Fatalf("Dispatch = %+v, want started with the dispatch id", a)
+			}
+			args := strings.Split(strings.TrimSuffix(readBeside(t, bin, "args"), "\n"), "\n")
+			if !slices.Equal(args, c.want) {
+				t.Fatalf("niwa saw %q, want %q", args, c.want)
+			}
+			if dir := strings.TrimSpace(readBeside(t, bin, "dir")); dir != ws {
+				t.Fatalf("niwa ran in %s, want the workspace folder %s", dir, ws)
+			}
+			var env struct {
+				Path []string `json:"path"`
+			}
+			if err := json.Unmarshal([]byte(readBeside(t, bin, "stdin")), &env); err != nil || !slices.Equal(env.Path, r.SearchPath) {
+				t.Fatalf("niwa read %q from stdin, want the search path", readBeside(t, bin, "stdin"))
+			}
+		})
+	}
+}
+
+func TestDispatchAnswers(t *testing.T) {
+	for _, c := range []struct {
+		what string
+		out  string
+		code int
+		want Answer
+	}{
+		{"started without a dispatch id", `{"schema":"niwa.dispatch/v1","session":{"session_id":"abc"}}`, 0, Answer{Outcome: Started, ID: "abc"}},
+		{"refused", `{"schema":"niwa.refusal/v1","reason":"disk-floor","detail":"2 GB free"}`, 1, Answer{Outcome: Refused, Reason: "disk-floor", Detail: "2 GB free"}},
+		{"bad reason", `{"schema":"niwa.refusal/v1","reason":"Not A Word"}`, 1, Answer{Outcome: Unreadable}},
+		{"started but failed", started, 1, Answer{Outcome: Unreadable}},
+		{"not JSON", "Dispatched session x", 0, Answer{Outcome: Unreadable}},
+		{"other schema", `{"schema":"niwa.retask/v1"}`, 0, Answer{Outcome: Unreadable}},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			r := Runner{SearchPath: []string{recordingNiwa(t, c.out, c.code), "/bin", "/usr/bin"}}
+			a := r.Dispatch(context.Background(), t.TempDir(), DispatchRequest{Prompt: mustPrompt(t, "x")})
+			if a.Outcome != c.want.Outcome || a.ID != c.want.ID || a.Reason != c.want.Reason || a.Detail != c.want.Detail {
+				t.Fatalf("Dispatch = %+v, want %+v", a, c.want)
+			}
+		})
+	}
+	if a := (Runner{}).Dispatch(context.Background(), "relative", DispatchRequest{Prompt: mustPrompt(t, "x")}); a.Outcome != Unreadable {
+		t.Fatalf("a relative folder gave %+v, want unreadable", a)
+	}
+	if a := (Runner{}).Dispatch(context.Background(), "/", DispatchRequest{}); a.Outcome != Unreadable {
+		t.Fatalf("an empty prompt gave %+v, want unreadable", a)
+	}
+}
+
+func TestNewNameAndNewSkill(t *testing.T) {
+	for _, ok := range []string{"a", "fix login/redirect: v2", strings.Repeat("x", 128)} {
+		if _, err := NewName(ok); err != nil {
+			t.Errorf("NewName(%q) = %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"", "-x", " x", "x ", "a\nb", "a;b", strings.Repeat("x", 129)} {
+		if _, err := NewName(bad); err == nil {
+			t.Errorf("NewName(%q) was accepted", bad)
+		}
+	}
+	if _, err := NewSkill("shirabe", "work-on"); err != nil {
+		t.Error(err)
+	}
+	for _, bad := range [][2]string{{"shirabe", ""}, {"Shirabe", "x"}, {"shirabe", "-x"}, {"shirabe", "a:b"}, {"", "x"}} {
+		if _, err := NewSkill(bad[0], bad[1]); err == nil {
+			t.Errorf("NewSkill(%q, %q) was accepted", bad[0], bad[1])
+		}
+	}
+}
+
+func TestWorkspacesKeepsOKRowsOncePerFolder(t *testing.T) {
+	real := t.TempDir()
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	other := t.TempDir()
+	doc := `{"schema":"niwa.workspace.list/v1","workspaces":[
+		{"name":"a","root":"` + real + `","state":"ok"},
+		{"name":"b","root":"` + real + `/","state":"ok"},
+		{"name":"c","root":"` + link + `","state":"ok"},
+		{"name":"d","root":"` + other + `","state":"missing"},
+		{"name":"e","root":"relative","state":"ok"},
+		{"name":"f","root":"` + other + `","state":"ok"}]}`
+	r := Runner{SearchPath: []string{recordingNiwa(t, doc, 0), "/bin", "/usr/bin"}}
+	got, err := r.Workspaces(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Workspace{{Name: "a", Root: real}, {Name: "f", Root: other}}
+	if !slices.Equal(got, want) {
+		t.Fatalf("Workspaces = %+v, want %+v", got, want)
+	}
+}
+
+func TestWorkspacesErrors(t *testing.T) {
+	if _, err := (Runner{SearchPath: []string{t.TempDir()}}).Workspaces(context.Background()); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("no niwa gave %v, want ErrNotFound", err)
+	}
+	for _, out := range []string{"not json", `{"schema":"niwa.session.list/v1"}`} {
+		r := Runner{SearchPath: []string{recordingNiwa(t, out, 0), "/bin", "/usr/bin"}}
+		if _, err := r.Workspaces(context.Background()); !errors.Is(err, ErrUnreadable) {
+			t.Fatalf("%q gave %v, want ErrUnreadable", out, err)
+		}
+	}
+	empty := `{"schema":"niwa.workspace.list/v1","workspaces":[]}`
+	got, err := (Runner{SearchPath: []string{recordingNiwa(t, empty, 0), "/bin", "/usr/bin"}}).Workspaces(context.Background())
+	if err != nil || got == nil || len(got) != 0 {
+		t.Fatalf("an empty list gave %#v, %v", got, err)
+	}
+}
+
+func TestProbe(t *testing.T) {
+	bin := recordingNiwa(t, `{"schema":"niwa.refusal/v1","reason":"unknown-target"}`, 1)
+	if v := (Runner{SearchPath: []string{bin, "/bin", "/usr/bin"}}).Probe(context.Background()); v != VersionReady {
+		t.Fatalf("an unknown-target refusal gave %s, want ready", v)
+	}
+	if args := readBeside(t, bin, "args"); args != "sessions\n--json\nbunki-version-probe\n" {
+		t.Fatalf("the probe ran niwa with %q", args)
+	}
+	if dir := strings.TrimSpace(readBeside(t, bin, "dir")); dir != "/" {
+		t.Fatalf("the probe ran in %s, want /", dir)
+	}
+	old := recordingNiwa(t, `{"schema":"niwa.refusal/v1","reason":"usage","detail":"unknown argument"}`, 2)
+	if v := (Runner{SearchPath: []string{old, "/bin", "/usr/bin"}}).Probe(context.Background()); v != VersionTooOld {
+		t.Fatalf("a usage refusal gave %s, want too-old", v)
+	}
+	if v := (Runner{SearchPath: []string{t.TempDir()}}).Probe(context.Background()); v != VersionMissing {
+		t.Fatalf("no niwa gave %s, want missing", v)
+	}
+}

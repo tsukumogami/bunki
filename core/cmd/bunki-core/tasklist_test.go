@@ -327,7 +327,7 @@ func testHandler(t *testing.T, path string, roots []string) (http.Handler, strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	return newServer(g, roots, niwarun.Runner{SearchPath: env.SearchPath}).Handler(), cred
+	return newServer(g, roots, niwarun.Runner{SearchPath: env.SearchPath}, niwarun.VersionReady).Handler(), cred
 }
 
 // buildFake builds the fake niwa once for a test and returns its path.

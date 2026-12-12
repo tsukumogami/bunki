@@ -9,6 +9,7 @@
 package niwarun
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -24,8 +25,11 @@ import (
 
 // Time limits, per command.
 const (
-	SessionsTimeout = 10 * time.Second
-	RetaskTimeout   = 2 * time.Minute
+	SessionsTimeout   = 10 * time.Second
+	WorkspacesTimeout = 10 * time.Second
+	ProbeTimeout      = 10 * time.Second
+	RetaskTimeout     = 2 * time.Minute
+	DispatchTimeout   = 10 * time.Minute
 )
 
 // MaxOutput is the most niwa standard output the core keeps. A run that
@@ -42,6 +46,9 @@ var ErrNotFound = errors.New(`"niwa" not found in any absolute directory of PATH
 const (
 	subSessions  = "sessions"
 	subRetask    = "retask"
+	subWorkspace = "workspace"
+	subList      = "list"
+	subDispatch  = "dispatch"
 	flagJSON     = "--json"
 	endOfOptions = "--"
 )
@@ -64,6 +71,7 @@ type Runner struct {
 type invocation struct {
 	args    []string
 	dir     string
+	stdin   []byte
 	timeout time.Duration
 	max     int
 }
@@ -105,6 +113,9 @@ func (r Runner) run(ctx context.Context, inv invocation) (Result, error) {
 	out := &cappedBuffer{max: inv.max}
 	cmd.Stdout = out
 	cmd.Stderr = io.Discard
+	if inv.stdin != nil {
+		cmd.Stdin = bytes.NewReader(inv.stdin)
+	}
 
 	err = cmd.Run()
 	if ctx.Err() != nil {

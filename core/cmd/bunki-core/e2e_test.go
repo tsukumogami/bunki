@@ -198,6 +198,27 @@ func TestEndToEnd(t *testing.T) {
 		}
 	})
 
+	t.Run("start", func(t *testing.T) {
+		auth := map[string]string{guard.CredentialHeader: cred}
+		status, body := do(t, "GET", base+"api/workspaces", "", auth)
+		if status != 200 || !strings.Contains(string(body), `"state":"ready"`) {
+			t.Fatalf("workspaces = %d %s", status, body)
+		}
+		status, body = do(t, "GET", base+"api/run-as", "", auth)
+		if status != 200 || !strings.Contains(string(body), `"shirabe:work-on"`) {
+			t.Fatalf("run-as = %d %s", status, body)
+		}
+		req, err := json.Marshal(map[string]string{"workspace": l.Workspace, "run_as": "shirabe:work-on", "text": "fix the login redirect", "name": "login fix"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		status, body = do(t, "POST", base+"api/tasks", string(req), map[string]string{"Origin": origin, guard.CredentialHeader: cred})
+		var doc struct{ Result, ID string }
+		if err := json.Unmarshal(body, &doc); status != 200 || err != nil || doc.Result != "started" || doc.ID != fixture.StartedID {
+			t.Fatalf("start = %d %s, want started", status, body)
+		}
+	})
+
 	t.Run("guard", func(t *testing.T) {
 		cases := []struct {
 			name    string
@@ -213,7 +234,8 @@ func TestEndToEnd(t *testing.T) {
 			{"own origin", "GET", "api/tasks", map[string]string{guard.CredentialHeader: cred, "Origin": origin}, 200},
 			{"send with no origin", "POST", "api/tasks/" + taskID + "/messages", map[string]string{guard.CredentialHeader: cred}, 403},
 			{"post page", "POST", "", nil, 405},
-			{"post api list", "POST", "api/tasks", map[string]string{guard.CredentialHeader: cred, "Origin": origin}, 405},
+			{"delete api list", "DELETE", "api/tasks", map[string]string{guard.CredentialHeader: cred, "Origin": origin}, 405},
+			{"start without origin", "POST", "api/tasks", map[string]string{guard.CredentialHeader: cred}, 403},
 		}
 		for _, c := range cases {
 			resp, _ := fetch(t, c.method, base+c.path, c.headers)
@@ -267,7 +289,7 @@ func TestEndToEnd(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var calls, retasks int
+		var calls, retasks, dispatches int
 		for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
 			var c fixture.Call
 			if err := json.Unmarshal([]byte(line), &c); err != nil {
@@ -279,7 +301,19 @@ func TestEndToEnd(t *testing.T) {
 				if c.Dir != l.Workspace {
 					t.Errorf("retask ran in %s, want %s", c.Dir, l.Workspace)
 				}
-			} else if !slices.Equal(c.Args, []string{"sessions", "--json"}) {
+			} else if len(c.Args) > 0 && c.Args[0] == "dispatch" {
+				dispatches++
+				if c.Dir != l.Workspace {
+					t.Errorf("dispatch ran in %s, want %s", c.Dir, l.Workspace)
+				}
+				if c.Stdin != `{"path":["`+l.NiwaDir+`"]}` {
+					t.Errorf("dispatch read %q, want the search path", c.Stdin)
+				}
+			} else if slices.Equal(c.Args, []string{"sessions", "--json", "bunki-version-probe"}) {
+				if c.Dir != "/" {
+					t.Errorf("the version probe ran in %s, want /", c.Dir)
+				}
+			} else if !slices.Equal(c.Args, []string{"sessions", "--json"}) && !slices.Equal(c.Args, []string{"workspace", "list", "--json"}) {
 				t.Errorf("niwa called with %q", c.Args)
 			}
 			for _, kv := range c.Env {
@@ -296,10 +330,10 @@ func TestEndToEnd(t *testing.T) {
 				}
 			}
 		}
-		if calls < 2 || retasks != 1 {
-			t.Fatalf("niwa was called %d times with %d retasks, want at least 2 and exactly 1", calls, retasks)
+		if calls < 4 || retasks != 1 || dispatches != 1 {
+			t.Fatalf("niwa was called %d times with %d retasks and %d dispatches, want at least 4 and exactly 1 of each", calls, retasks, dispatches)
 		}
-		t.Logf("niwa was called %d times: sessions --json, and retask once", calls)
+		t.Logf("niwa was called %d times: the version probe, sessions --json, workspace list --json, retask once and dispatch once", calls)
 	})
 
 	t.Run("programs started", func(t *testing.T) {
@@ -439,11 +473,18 @@ func parseExecve(line string) (string, []string, bool) {
 	return filepath.Clean(m[1]), argv, true
 }
 
-// niwaShapes are the niwa command shapes bunki-core may run. "<target>" and
-// "<text>" stand for one argument each; every other word must match exactly.
+// niwaShapes are the niwa command shapes bunki-core may run. "<target>",
+// "<text>", "<name>" and "<skill>" stand for one argument each; every other
+// word must match exactly.
 var niwaShapes = [][]string{
 	{"sessions", "--json"},
+	{"sessions", "--json", "bunki-version-probe"},
+	{"workspace", "list", "--json"},
 	{"retask", "--json", "--", "<target>", "<text>"},
+	{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "--", "<text>"},
+	{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "--name", "<name>", "--", "<text>"},
+	{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "--skill", "<skill>", "--", "<text>"},
+	{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "--name", "<name>", "--skill", "<skill>", "--", "<text>"},
 }
 
 // niwaShapeAllowed reports whether args has one of niwaShapes.

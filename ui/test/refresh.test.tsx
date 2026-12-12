@@ -481,7 +481,8 @@ test("a selected task that drops out of the list keeps its conversation until an
 
     assert.ok(page.text().includes("Beta's first prompt."), "the conversation stays shown");
     assert.ok(page.text().includes("This task is no longer listed."), page.text());
-    const heading = page.elements().filter((e) => e.localName === "h2");
+    // The conversation's heading; the new-task box has its own.
+    const heading = page.elements().filter((e) => e.localName === "h2" && e.textContent !== "New task");
     assert.equal(heading[0]?.textContent, "beta");
     assert.equal(page.elements().filter((e) => e.getAttribute("aria-current") === "true").length, 0);
     assert.equal(page.count(NOT_RESPONDING), 0, "a task that's gone isn't a core that doesn't answer");

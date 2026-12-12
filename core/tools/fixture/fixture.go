@@ -1,7 +1,9 @@
 // Package fixture lays out the files the end-to-end test and the
 // sentinel-home check run bunki-core against: a home directory, a harness
-// home holding one session's record, a workspace with one instance, and a
-// directory holding a fake niwa that reports that session.
+// home holding one session's record and an installed-plugins record listing
+// shirabe with a work-on skill, a workspace with one instance, and a
+// directory holding a fake niwa that reports that session and that workspace,
+// answers the version probe as niwa v0.49.0 does, and starts a task.
 //
 // It's test tooling. It writes files and runs the go command, so nothing in
 // bunki-core may import it, which the dependency allowlist checks.
@@ -24,6 +26,13 @@ const (
 	DispatchID = "dispatch-fix-report"
 	TaskName   = "fix-report-export"
 	Request    = "Fix the flaky report export and add a test that covers <b>empty</b> reports."
+
+	// WorkspaceName is the workspace's registered name.
+	WorkspaceName = "fixture"
+	// StartedID is the dispatch id of the task the fake niwa starts.
+	StartedID = "5b0e7f9c-1d2e-4f3a-8b4c-5d6e7f8a9b0c"
+	// ShirabeVersion is the installed shirabe the plugins record lists.
+	ShirabeVersion = "0.66.0"
 )
 
 // Layout is where Create put things.
@@ -113,7 +122,19 @@ func Create(root string) (Layout, error) {
 		return l, err
 	}
 
-	if err := os.WriteFile(filepath.Join(l.NiwaDir, "retask.stdout.txt"), []byte(RetaskDelivered+"\n"), 0o600); err != nil {
+	answers := map[string]string{
+		"retask.stdout.txt":                       RetaskDelivered,
+		"workspace.stdout.txt":                    WorkspaceList(l.Workspace),
+		"sessions.bunki-version-probe.stdout.txt": ProbeRefusal,
+		"sessions.bunki-version-probe.exit.txt":   "1",
+		"dispatch.stdout.txt":                     DispatchStarted(l),
+	}
+	for name, body := range answers {
+		if err := os.WriteFile(filepath.Join(l.NiwaDir, name), []byte(body+"\n"), 0o600); err != nil {
+			return l, err
+		}
+	}
+	if err := installShirabe(l.ClaudeHome); err != nil {
 		return l, err
 	}
 
@@ -145,11 +166,75 @@ func (l Layout) CallsLog() string { return filepath.Join(l.NiwaDir, "calls.log")
 // delivery with nothing declined.
 const RetaskDelivered = `{"schema":"niwa.retask/v1","session":{"id":"` + SessionID + `"},"stopped_first":false,"open_ask":false,"declined":[],"names_lost":false}`
 
-// Call is one logged run of the fake niwa.
+// ProbeRefusal is niwa v0.49.0's answer to the version probe: the probe's
+// target isn't a session it knows.
+const ProbeRefusal = `{"schema":"niwa.refusal/v1","request":{},"reason":"unknown-target","detail":"no session matches bunki-version-probe"}`
+
+// ProbeUsage is an older niwa's answer to the version probe: its sessions
+// takes no argument.
+const ProbeUsage = `{"schema":"niwa.refusal/v1","request":{},"reason":"usage","detail":"unknown argument"}`
+
+// WorkspaceList is the niwa.workspace.list/v1 document listing root, in state
+// ok, under WorkspaceName.
+func WorkspaceList(root string) string {
+	doc, _ := json.Marshal(map[string]any{
+		"schema": "niwa.workspace.list/v1",
+		"workspaces": []map[string]any{
+			{"name": WorkspaceName, "root": root, "state": "ok", "instances": 1, "repos": 1},
+		},
+	})
+	return string(doc)
+}
+
+// DispatchStarted is the niwa.dispatch/v1 document for the task the fake
+// niwa starts.
+func DispatchStarted(l Layout) string {
+	doc, _ := json.Marshal(map[string]any{
+		"schema": "niwa.dispatch/v1",
+		"session": map[string]any{
+			"dispatch_id":    StartedID,
+			"session_id":     "c4d5e6f7-0a1b-4c2d-9e3f-4a5b6c7d8e9f",
+			"instance_name":  "inst-2",
+			"instance_path":  filepath.Join(l.Workspace, "inst-2"),
+			"workspace_root": l.Workspace,
+			"agent":          "claude",
+		},
+	})
+	return string(doc)
+}
+
+// installShirabe writes an installed-plugins record under the harness home
+// listing one user-scope shirabe whose install holds a work-on skill.
+func installShirabe(claudeHome string) error {
+	install := filepath.Join(claudeHome, "plugins", "cache", "shirabe", "shirabe", ShirabeVersion)
+	skill := filepath.Join(install, "skills", "work-on")
+	if err := os.MkdirAll(skill, 0o700); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(skill, "SKILL.md"), []byte("---\nname: work-on\n---\n"), 0o600); err != nil {
+		return err
+	}
+	record, err := json.Marshal(map[string]any{
+		"version": 2,
+		"plugins": map[string]any{
+			"shirabe@shirabe": []map[string]any{
+				{"scope": "user", "version": ShirabeVersion, "installPath": install},
+			},
+		},
+	})
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(claudeHome, "plugins", "installed_plugins.json"), record, 0o600)
+}
+
+// Call is one logged run of the fake niwa. Stdin is what it read from its
+// standard input, given `--environment -`.
 type Call struct {
-	Args []string `json:"args"`
-	Env  []string `json:"env"`
-	Dir  string   `json:"dir"`
+	Args  []string `json:"args"`
+	Env   []string `json:"env"`
+	Dir   string   `json:"dir"`
+	Stdin string   `json:"stdin"`
 }
 
 // sessionList is the niwa.session.list/v1 document reporting the fixture's

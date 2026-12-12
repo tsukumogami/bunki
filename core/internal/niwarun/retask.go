@@ -69,7 +69,7 @@ func (p Prompt) Arg() string { return p.s }
 // Outcome is what came of a state-changing niwa command.
 type Outcome string
 
-// The outcomes. Unreadable covers a run that couldn't start, timed out, or
+// The outcomes, with Started in dispatch.go. Unreadable covers a run that couldn't start, timed out, or
 // printed no document bunki-core can read: niwa may or may not have acted.
 const (
 	Delivered  Outcome = "delivered"
@@ -87,6 +87,7 @@ type Declined struct {
 // word only.
 type Answer struct {
 	Outcome  Outcome
+	ID       string // a started task's id: niwa's dispatch id, or its session id
 	Reason   string
 	Detail   string
 	Declined []Declined
@@ -139,17 +140,23 @@ func readRetask(res Result) Answer {
 		}
 		return Answer{Outcome: Delivered, Declined: doc.Declined}
 	case refusalSchema:
-		var doc struct {
-			Reason string `json:"reason"`
-			Detail string `json:"detail"`
-		}
-		if err := json.Unmarshal(res.Stdout, &doc); err != nil || !reasonRe.MatchString(doc.Reason) {
-			return Answer{Outcome: Unreadable}
-		}
-		return Answer{Outcome: Refused, Reason: doc.Reason, Detail: clip(doc.Detail, maxDetail)}
+		return readRefusal(res.Stdout)
 	default:
 		return Answer{Outcome: Unreadable}
 	}
+}
+
+// readRefusal reads a niwa.refusal/v1 document: its reason word and detail,
+// or unreadable when the reason isn't a reason word.
+func readRefusal(out []byte) Answer {
+	var doc struct {
+		Reason string `json:"reason"`
+		Detail string `json:"detail"`
+	}
+	if err := json.Unmarshal(out, &doc); err != nil || !reasonRe.MatchString(doc.Reason) {
+		return Answer{Outcome: Unreadable}
+	}
+	return Answer{Outcome: Refused, Reason: doc.Reason, Detail: clip(doc.Detail, maxDetail)}
 }
 
 // clip cuts s to at most n bytes, on a rune boundary.

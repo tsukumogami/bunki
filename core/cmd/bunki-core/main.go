@@ -1,6 +1,7 @@
 // Command bunki-core serves the bunki page on loopback. It lists the tasks
 // niwa knows about, shows each one's conversation, reading what niwa and the
-// harness already record, and sends a message to a task through niwa. It
+// harness already record, and starts tasks and sends them messages through
+// niwa. It
 // writes files only under the data directory it's given (core/internal/appdata)
 // and never starts any program but niwa, found on the absolute entries of its
 // PATH.
@@ -90,6 +91,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	defer data.Close()
 
+	niwa := niwarun.Runner{SearchPath: env.SearchPath}
+	// Whether niwa is there and new enough is checked once, before the
+	// page is offered. A missing or old niwa doesn't stop bunki-core; the
+	// page says what's wrong and doesn't offer to start a task.
+	version := niwa.Probe(ctx)
+
 	ln, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(*port)))
 	if err != nil {
 		fmt.Fprintf(stderr, "bunki-core: can't listen on 127.0.0.1 port %d: %v\n", *port, err)
@@ -103,7 +110,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "bunki-core: can't make the start code: %v\n", err)
 		return 1
 	}
-	srv := newServer(g, roots, niwarun.Runner{SearchPath: env.SearchPath}).HTTPServer()
+	srv := newServer(g, roots, niwa, version).HTTPServer()
 
 	fmt.Fprintln(stdout, g.Link())
 
@@ -127,9 +134,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 }
 
 // newServer wires the real sources: niwa's listing, falling back to niwa's
-// session records under the named roots when niwa has no listing, and niwa
-// retask for messages.
-func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner) *api.Server {
+// session records under the named roots when niwa has no listing, niwa
+// retask for messages, and niwa dispatch, with the harness's
+// installed-plugins record, for starting tasks.
+func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, version niwarun.Version) *api.Server {
 	src := listing.Source{Run: niwa.Sessions, Fallback: records.Source{}}
-	return api.New(g, roots, src, transcript.NewSource(), niwa, ui.Page())
+	conv := transcript.NewSource()
+	srv := api.New(g, roots, src, conv, niwa, ui.Page())
+	srv.SetStarting(api.Starting{Niwa: niwa, Version: version, HarnessHome: conv.Home})
+	return srv
 }

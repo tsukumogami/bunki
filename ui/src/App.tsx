@@ -3,6 +3,7 @@ import { getConversation, getTasks, type Fetch } from "./api";
 import { ContextPanel } from "./ContextPanel";
 import { Conversation, type ConversationState } from "./Conversation";
 import { MessageBox } from "./MessageBox";
+import { NewTask } from "./NewTask";
 import { TaskList } from "./TaskList";
 import type { Conversation as ConversationDoc, TaskList as TaskListDoc } from "./types";
 
@@ -92,6 +93,14 @@ export function App({ fetchFn, onRefused }: Props) {
     return started;
   }, [loadList, loadConversation]);
 
+  // started reads the list again once a task has started, so it shows
+  // without waiting for the timer. A refresh already in flight began before
+  // the start, so a fresh one follows it.
+  const started = useCallback(() => {
+    const running = inFlight.current ?? Promise.resolve();
+    void running.then(() => refresh());
+  }, [refresh]);
+
   useEffect(() => {
     void refresh();
     const timer = setInterval(() => void refresh(), POLL_MS);
@@ -130,6 +139,7 @@ export function App({ fetchFn, onRefused }: Props) {
             Refresh
           </button>
         </header>
+        <NewTask fetchFn={fetchFn} onRefused={onRefused} onStarted={started} />
         <TaskList list={list} selected={selected} failed={listFailed || conversationFailed} onSelect={select} />
       </aside>
       <main className="column main" ref={region}>

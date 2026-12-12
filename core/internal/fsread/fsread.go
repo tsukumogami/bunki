@@ -151,3 +151,20 @@ func List(dir, suffix string) ([]string, error) {
 	}
 	return names, nil
 }
+
+// Dirs returns the names of the directories in dir, sorted. Symlinks and
+// every other kind of entry are left out. A missing dir returns an error that
+// matches fs.ErrNotExist.
+func Dirs(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, e := range entries {
+		if e.Type().IsDir() {
+			names = append(names, e.Name())
+		}
+	}
+	return names, nil
+}

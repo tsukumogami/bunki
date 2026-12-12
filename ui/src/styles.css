@@ -156,3 +156,35 @@ body {
 .notice.start {
   padding: 2rem;
 }
+
+.new-task {
+  margin-bottom: 1.5rem;
+}
+
+.new-task h2 {
+  font-size: 1rem;
+  margin: 0 0 0.5rem;
+}
+
+.new-task-form {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.new-task-form select,
+.new-task-form input,
+.new-task-form textarea {
+  font: inherit;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.new-task-form button {
+  justify-self: start;
+  margin-top: 0.25rem;
+}
+
+.new-task .detail {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

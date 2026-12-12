@@ -63,6 +63,11 @@ type Server struct {
 	page          fs.FS
 	convSlots     chan struct{}
 
+	// starting is how the server starts tasks; dispatching is held while
+	// one start runs, so a second is refused rather than queued.
+	starting    Starting
+	dispatching sync.Mutex
+
 	// mu guards reading, the task-list read in flight or nil when there's
 	// none.
 	mu      sync.Mutex
@@ -103,8 +108,9 @@ func (s *Server) HTTPServer() *http.Server {
 		Handler:           s.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
-		// A send waits for niwa's retask, which may take its whole limit.
-		WriteTimeout:   niwarun.RetaskTimeout + 30*time.Second,
+		// A start waits for niwa's dispatch and a send for its retask, each
+		// of which may take its whole limit.
+		WriteTimeout:   niwarun.DispatchTimeout + 30*time.Second,
 		IdleTimeout:    60 * time.Second,
 		MaxHeaderBytes: 32 << 10,
 	}
@@ -119,6 +125,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tasks", s.taskList)
 	mux.HandleFunc("GET /api/tasks/{id}/conversation", s.conversation)
 	mux.HandleFunc("POST /api/tasks/{id}/messages", s.message)
+	mux.HandleFunc("GET /api/workspaces", s.workspaces)
+	mux.HandleFunc("GET /api/run-as", s.runAs)
+	mux.HandleFunc("POST /api/tasks", s.start)
 	return s.guarded(mux)
 }
 
