@@ -34,8 +34,8 @@ buried among tool calls.
 So a developer who wants to know "how far along is it?" leaves the page. They
 find which workspace folder the task runs in, open a terminal there, and ask
 koto, because koto answers from the workspace it's called in. With several
-skill-driven tasks running at once, that check repeats for each one, and it's
-the question people most often have about a long-running task.
+skill-driven tasks running at once, that check repeats for each one, every time
+the developer wants to know where a long-running task stands.
 
 ## User Outcome
 
