@@ -629,12 +629,19 @@ test("the window loads the exact address bunki-core prints and keeps its query a
 test("outside links open in the default browser and the window stays on bunki-core", async (t) => {
   const { work, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0" });
   // A stand-in xdg-open, the program Electron runs to open the default
-  // browser on Linux, records each address it's given.
+  // browser on Linux, records each address it's given and the XDG data and
+  // cache folders it was started with. The app points its own at
+  // ~/.config/bunki; the browser has to get the launcher's back.
   const browserDir = join(work, "browser");
   mkdirSync(browserDir);
   const opened = join(browserDir, "opened.log");
-  writeExec(join(browserDir, "xdg-open"), `printf '%s\\n' "$*" >> '${opened}'`);
-  const launchEnv = { ...env, PATH: `${browserDir}:${env.PATH}` };
+  const openedEnv = join(browserDir, "env.log");
+  writeExec(
+    join(browserDir, "xdg-open"),
+    `printf '%s\\n' "$*" >> '${opened}'\nprintf '%s|%s\\n' "\${XDG_DATA_HOME-unset}" "\${XDG_CACHE_HOME-unset}" >> '${openedEnv}'`,
+  );
+  const userXdg = { XDG_DATA_HOME: join(work, "user-data"), XDG_CACHE_HOME: join(work, "user-cache") };
+  const launchEnv = { ...env, ...userXdg, PATH: `${browserDir}:${env.PATH}` };
   const openedLines = () => (existsSync(opened) ? readFileSync(opened, "utf8").trim().split("\n") : []);
 
   const { app, exited } = await launch(t, launchEnv);
@@ -703,6 +710,12 @@ test("outside links open in the default browser and the window stays on bunki-co
   assert.ok(await waitFor(() => openedLines().includes(popup), 5_000), `the default browser didn't get window.open's address`);
   assert.equal(await app.windowCount(), 1, "window.open opened a second window");
   assert.equal(win.url(), home, "window.open moved the window");
+  const seenEnv = readFileSync(openedEnv, "utf8").trim().split("\n");
+  assert.deepEqual(
+    seenEnv,
+    seenEnv.map(() => `${userXdg.XDG_DATA_HOME}|${userXdg.XDG_CACHE_HOME}`),
+    "the default browser didn't get the launcher's XDG_DATA_HOME and XDG_CACHE_HOME",
+  );
 
   // Refused: another port, a file outside the app, a script address, a
   // custom scheme and mail. The window stays; only http: and https:

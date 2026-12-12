@@ -34,6 +34,8 @@ export interface ToolCheckReport {
   shellRead: ShellRead;
   /** The login shell's name, for the unsupported-shell note. */
   shell?: string;
+  /** How long the login shell had to print its environment, in milliseconds. */
+  shellTimeoutMs: number;
   tools: ToolResult[];
 }
 
@@ -66,12 +68,18 @@ const PROBLEMS: Record<Problem, string> = {
   unreadable: "version couldn't be read",
 };
 
+/** A limit in milliseconds as the page says it, e.g. "5 seconds". */
+function seconds(ms: number): string {
+  const n = ms / 1000;
+  return n === 1 ? "1 second" : `${n} seconds`;
+}
+
 function shellNote(report: ToolCheckReport): string | null {
   switch (report.shellRead) {
     case "ok":
       return null;
     case "timeout":
-      return "Your login shell wasn't read (it took longer than 5 seconds), so only the usual install folders were searched.";
+      return `Your login shell wasn't read (it took longer than ${seconds(report.shellTimeoutMs)}), so only the usual install folders were searched.`;
     case "unsupported-shell":
       return `Your login shell wasn't read (${report.shell ?? "it"} isn't bash, zsh or sh), so only the usual install folders were searched.`;
     case "failed":

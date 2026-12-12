@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { describeCoreStopped } from "../src/shared/corestopped.ts";
 
-const base = { port: 7471, exitCode: null, signal: null, lastErrorLine: "" };
+const base = { port: 7471, startTimeoutMs: 5000, exitCode: null, signal: null, lastErrorLine: "" };
 
 test("a bunki-core that exited before starting shows its exit status and last error line", () => {
   const text = describeCoreStopped({
@@ -30,11 +30,15 @@ test("no error output is said plainly", () => {
   assert.ok(text.lines.includes("It wrote nothing to its error output."), text.lines.join("\n"));
 });
 
-test("a bunki-core that printed nothing in time says it was stopped after 5 seconds", () => {
+test("a bunki-core that printed nothing in time says it was stopped after the start limit", () => {
   const text = describeCoreStopped({ ...base, kind: "start-timeout", signal: "SIGKILL" });
   assert.equal(text.heading, "bunki-core didn't start");
   assert.ok(text.lines.some((l) => l.includes("within 5 seconds")), text.lines.join("\n"));
   assert.ok(text.lines.includes("bunki-core was ended by SIGKILL."), text.lines.join("\n"));
+  const longer = describeCoreStopped({ ...base, kind: "start-timeout", startTimeoutMs: 8000, signal: "SIGKILL" });
+  assert.ok(longer.lines.some((l) => l.includes("within 8 seconds")), longer.lines.join("\n"));
+  const one = describeCoreStopped({ ...base, kind: "start-timeout", startTimeoutMs: 1000, signal: "SIGKILL" });
+  assert.ok(one.lines.some((l) => l.includes("within 1 second,")), one.lines.join("\n"));
 });
 
 test("a bunki-core that stopped while its page showed says so, with the signal", () => {

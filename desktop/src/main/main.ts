@@ -10,7 +10,15 @@ import { join } from "node:path";
 import { app, BrowserWindow, dialog, session } from "electron";
 import { startCore, CoreStartError, type RunningCore } from "./core.ts";
 import { findToolkit, type Toolkit } from "./toolkit.ts";
-import { bringForward, openCoreStoppedWindow, openToolCheckWindow, openWindow, showCoreStopped } from "./window.ts";
+import {
+  bringForward,
+  openCoreStoppedWindow,
+  openToolCheckWindow,
+  openWindow,
+  setAppMenu,
+  setLaunchEnv,
+  showCoreStopped,
+} from "./window.ts";
 import type { ToolCheckReport } from "../shared/toolcheck.ts";
 
 // The name decides where Electron keeps its files: ~/.config/bunki (or
@@ -36,7 +44,9 @@ function main(): void {
   // cache in $XDG_CACHE_HOME/mesa_shader_cache. Point the app's own XDG data
   // and cache folders inside its app folder so both land there; bunki-core
   // and anything it starts keep the environment the toolkit finder built
-  // from launchEnv.
+  // from launchEnv, and the default browser an outside link opens gets the
+  // user's own values back from launchEnv.
+  setLaunchEnv(launchEnv);
   if (process.platform === "linux") {
     process.env.XDG_DATA_HOME = join(app.getPath("userData"), "data");
     process.env.XDG_CACHE_HOME = join(app.getPath("userData"), "cache");
@@ -73,7 +83,12 @@ function onWillQuit(event: Electron.Event): void {
 
 /** What the tool-check page gets: the results without the environment, which can hold tokens. */
 function toReport(toolkit: Toolkit): ToolCheckReport {
-  return { shellRead: toolkit.shellRead, shell: toolkit.shell, tools: toolkit.tools };
+  return {
+    shellRead: toolkit.shellRead,
+    shell: toolkit.shell,
+    shellTimeoutMs: toolkit.shellTimeoutMs,
+    tools: toolkit.tools,
+  };
 }
 
 /**
@@ -90,6 +105,7 @@ function denyPermissions(): void {
 
 async function start(toolkitPromise: Promise<Toolkit>): Promise<void> {
   await app.whenReady();
+  setAppMenu();
   denyPermissions();
   let toolkit: Toolkit;
   try {

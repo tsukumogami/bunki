@@ -44,7 +44,14 @@ page's words come from a pure function in `desktop/src/shared/` that `npm test`
 covers. The window stays on bunki-core's origin (`desktop/src/main/navigation.ts`,
 also tested under plain Node): page content can't navigate it anywhere else or
 open a second window, an outside `http:` or `https:` link goes to the default
-browser, and every permission request and check is denied. The packaged
+browser, and every permission request and check is denied. On Linux the app
+points its own XDG_DATA_HOME and XDG_CACHE_HOME inside its config folder, so
+it starts `xdg-open` itself, detached, with the launcher's values put back
+(`browserEnv` in navigation.ts); macOS uses `shell.openExternal`. Electron's
+default menu, with Reload and Toggle Developer Tools, is replaced: Linux has
+none, macOS only the app, Edit and Window menus. When the app quits it closes
+bunki-core's standard input and kills it only after 6 seconds, longer than
+bunki-core's own 5-second shutdown; change the two together. The packaged
 runtime's fuses (`electronFuses` in `electron-builder.yml`) turn off
 `ELECTRON_RUN_AS_NODE`, `NODE_OPTIONS` and the `--inspect` arguments and load
 the app only from its checked `app.asar`; `scripts/check-fuses.mjs` reads them
@@ -119,7 +126,8 @@ tool-check page and no bunki-core runs; and through the failure cases (the
 main process killed, a second launch, port 7471 taken, bunki-core exiting,
 silent or killed, and an empty task list), then the window itself (the exact
 address bunki-core prints, fragment and query kept; outside links reaching a
-stand-in `xdg-open` while refused navigations leave the window put; every
+stand-in `xdg-open`, which must see the launcher's XDG data and cache
+folders, not bunki's, while refused navigations leave the window put; every
 permission denied; `ELECTRON_RUN_AS_NODE=1` not running Node; a 500-item
 conversation, from `go run ./core/tools/fixturedir -items 500`, scrolled item by
 item to its last). The fuses turn off Node's inspector, so the test starts the

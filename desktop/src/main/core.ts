@@ -16,8 +16,14 @@ export const CORE_PORT = 7471;
 /** How long bunki-core has to print its address. */
 export const START_TIMEOUT_MS = 5000;
 
-/** How long a stop waits for bunki-core to exit before killing it. */
-export const STOP_TIMEOUT_MS = 3000;
+/**
+ * How long a stop waits for bunki-core to exit before killing it. bunki-core
+ * gives its HTTP server 5 seconds to shut down once its standard input
+ * closes (the shutdown context in core/cmd/bunki-core/main.go), so this is
+ * longer than that, with a second for the process to exit. Change both
+ * together.
+ */
+export const STOP_TIMEOUT_MS = 6000;
 
 /** How long to wait, once bunki-core has exited, for the rest of its error output. */
 const STDERR_DRAIN_MS = 500;
@@ -116,6 +122,7 @@ export function startCore(opts: StartOptions): Promise<RunningCore> {
   const report = (kind: CoreStopKind, exitCode: number | null, signal: string | null): CoreStoppedReport => ({
     kind,
     port,
+    startTimeoutMs,
     exitCode,
     signal,
     lastErrorLine,

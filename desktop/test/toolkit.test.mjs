@@ -105,7 +105,15 @@ test("buildPath puts the shell's PATH first, then the fixed list, and drops empt
   );
   assert.equal(buildPath(undefined, "/h", "linux", []), "/h/.tsuku/bin:/h/.tsuku/tools/current:/h/.local/bin:/h/.claude/local");
   const linux = buildPath(undefined, "/h", "linux").split(":");
-  assert.ok(linux.includes("/usr/local/bin") && linux.includes("/home/linuxbrew/.linuxbrew/bin") && linux.includes("/bin"));
+  assert.deepEqual(linux.slice(4), [
+    "/usr/local/bin",
+    "/home/linuxbrew/.linuxbrew/bin",
+    "/usr/local/sbin",
+    "/usr/sbin",
+    "/usr/bin",
+    "/sbin",
+    "/bin",
+  ]);
   assert.ok(buildPath(undefined, "/h", "darwin").split(":").includes("/opt/homebrew/bin"));
 });
 
@@ -153,6 +161,7 @@ describe("findToolkit", { concurrency: true }, () => {
     const kit = await findToolkit(launchEnv(home), { shell: join(bin, "bash"), home, platform, systemDirs: [] });
     const elapsed = Date.now() - started;
     assert.equal(kit.shellRead, "timeout");
+    assert.equal(kit.shellTimeoutMs, 5000, "the page wouldn't be told the limit");
     assert.ok(elapsed >= 4500 && elapsed < 7000, `took ${elapsed} ms`);
     assert.equal(byName(kit).niwa.path, join(current(home), "niwa"));
     assert.equal(byName(kit).niwa.problem, "ok");

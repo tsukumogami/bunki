@@ -71,11 +71,23 @@ test("an unreadable version says why", () => {
 
 test("the page says when the login shell wasn't read, and why", () => {
   const tools = [{ ...ok("niwa", "0.49.0"), path: null, version: null, problem: "missing" }];
-  assert.match(describeToolCheck({ shellRead: "timeout", tools }).shellNote, /login shell wasn't read.*5 seconds/);
+  const shellTimeoutMs = 5000;
   assert.match(
-    describeToolCheck({ shellRead: "unsupported-shell", shell: "fish", tools }).shellNote,
+    describeToolCheck({ shellRead: "timeout", shellTimeoutMs, tools }).shellNote,
+    /login shell wasn't read \(it took longer than 5 seconds\)/,
+  );
+  assert.match(
+    describeToolCheck({ shellRead: "timeout", shellTimeoutMs: 12000, tools }).shellNote,
+    /it took longer than 12 seconds/,
+  );
+  assert.match(
+    describeToolCheck({ shellRead: "timeout", shellTimeoutMs: 1000, tools }).shellNote,
+    /it took longer than 1 second\)/,
+  );
+  assert.match(
+    describeToolCheck({ shellRead: "unsupported-shell", shell: "fish", shellTimeoutMs, tools }).shellNote,
     /login shell wasn't read \(fish isn't bash, zsh or sh\)/,
   );
-  assert.match(describeToolCheck({ shellRead: "failed", tools }).shellNote, /login shell wasn't read/);
-  assert.equal(describeToolCheck({ shellRead: "ok", tools }).shellNote, null);
+  assert.match(describeToolCheck({ shellRead: "failed", shellTimeoutMs, tools }).shellNote, /login shell wasn't read/);
+  assert.equal(describeToolCheck({ shellRead: "ok", shellTimeoutMs, tools }).shellNote, null);
 });

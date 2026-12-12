@@ -8,8 +8,7 @@
 // This module doesn't import electron, and imports only types from other
 // local files, so its tests load it under plain Node with the types stripped.
 // That also means it uses only erasable TypeScript syntax: no enums,
-// namespaces or constructor parameter properties (core.ts has one, so this
-// file doesn't import it).
+// namespaces or constructor parameter properties.
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { accessSync, constants, statSync } from "node:fs";
@@ -59,6 +58,8 @@ export interface Toolkit {
   shellRead: ShellRead;
   /** The login shell's name, e.g. "fish", for the page's note. */
   shell: string;
+  /** How long the login shell had to print its environment, in milliseconds. */
+  shellTimeoutMs: number;
   /** niwa, koto, shirabe and claude, in that order. */
   tools: ToolResult[];
 }
@@ -130,7 +131,6 @@ export function buildPath(
       "/usr/local/bin",
       "/home/linuxbrew/.linuxbrew/bin",
       "/usr/local/sbin",
-      "/usr/local/bin",
       "/usr/sbin",
       "/usr/bin",
       "/sbin",
@@ -420,7 +420,8 @@ export async function findToolkit(launchEnv: NodeJS.ProcessEnv, opts: FindOption
   const home = opts.home ?? launchEnv.HOME ?? homedir();
   const platform = opts.platform ?? process.platform;
 
-  const read = await readLoginShell(shell, launchEnv, opts.shellTimeoutMs ?? SHELL_TIMEOUT_MS);
+  const shellTimeoutMs = opts.shellTimeoutMs ?? SHELL_TIMEOUT_MS;
+  const read = await readLoginShell(shell, launchEnv, shellTimeoutMs);
   const env = sanitize({ ...sanitize(launchEnv), ...(read.env ?? {}) });
   env.PATH = buildPath(read.status === "ok" ? read.env?.PATH : undefined, home, platform, opts.systemDirs);
 
@@ -442,5 +443,5 @@ export async function findToolkit(launchEnv: NodeJS.ProcessEnv, opts: FindOption
       return checkTool(name, path, env, versionTimeout);
     }),
   );
-  return { env, shellRead: read.status, shell: basename(shell), tools };
+  return { env, shellRead: read.status, shell: basename(shell), shellTimeoutMs, tools };
 }

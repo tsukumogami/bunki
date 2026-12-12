@@ -36,6 +36,7 @@ test("a bunki-core that exits 3 reports the status and its last error line", asy
   assert.deepEqual(report, {
     kind: "start-failed",
     port: 7471,
+    startTimeoutMs: 5000,
     exitCode: 3,
     signal: null,
     lastErrorLine: "bunki-core: <b>broken</b>",

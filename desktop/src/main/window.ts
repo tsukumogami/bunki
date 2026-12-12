@@ -8,18 +8,65 @@
 // outside http: or https: link goes to the default browser instead. The
 // bundled pages are loaded only by the main process, whose loadFile doesn't
 // pass through the navigation events.
+//
+// The app has no developer tools or reload in its menus: on Linux it has no
+// menu at all, and on macOS only the app, Edit and Window menus.
+import { spawn } from "node:child_process";
 import { join } from "node:path";
-import { BrowserWindow, shell, type WebContents } from "electron";
+import { BrowserWindow, Menu, shell, type WebContents } from "electron";
 import type { CoreStoppedReport } from "../shared/corestopped.ts";
 import type { ToolCheckReport } from "../shared/toolcheck.ts";
-import { browserAddress, staysInWindow } from "./navigation.ts";
+import { browserAddress, browserEnv, staysInWindow } from "./navigation.ts";
 
-/** Hands address to the default browser when it's an outside http: or https: address. */
+/** The environment the app was started with, before it changed its own; see setLaunchEnv. */
+let launchEnv: NodeJS.ProcessEnv = process.env;
+
+/**
+ * Records the environment the app was started with. On Linux the default
+ * browser gets the user's own XDG_DATA_HOME and XDG_CACHE_HOME from it, not
+ * the folders the app set for itself.
+ */
+export function setLaunchEnv(env: NodeJS.ProcessEnv): void {
+  launchEnv = env;
+}
+
+/**
+ * Hands address to the default browser when it's an outside http: or https:
+ * address. On Linux the app runs xdg-open itself, detached, since
+ * shell.openExternal would pass on the app's own XDG folders and a browser
+ * it started would keep its files there. macOS opens it through the system.
+ */
 function openOutside(address: string, coreOrigin: string | null): void {
   const target = browserAddress(address, coreOrigin);
-  if (target !== null) {
-    void shell.openExternal(target);
+  if (target === null) {
+    return;
   }
+  if (process.platform !== "linux") {
+    void shell.openExternal(target);
+    return;
+  }
+  const child = spawn("xdg-open", [target], {
+    env: browserEnv(process.env, launchEnv),
+    detached: true,
+    stdio: "ignore",
+  });
+  // A missing xdg-open opens nothing; it mustn't take the app down.
+  child.on("error", () => {});
+  child.unref();
+}
+
+/**
+ * Replaces Electron's default menu, which has Reload, Force Reload and
+ * Toggle Developer Tools. Linux gets no menu; macOS gets the app menu, Edit
+ * (so copy and paste keep their shortcuts) and Window. Call it once the app
+ * is ready, before any window opens.
+ */
+export function setAppMenu(): void {
+  if (process.platform !== "darwin") {
+    Menu.setApplicationMenu(null);
+    return;
+  }
+  Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: "appMenu" }, { role: "editMenu" }, { role: "windowMenu" }]));
 }
 
 /**

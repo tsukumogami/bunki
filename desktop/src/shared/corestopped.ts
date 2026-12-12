@@ -19,6 +19,8 @@ export interface CoreStoppedReport {
   kind: CoreStopKind;
   /** The port bunki-core was told to listen on. */
   port: number;
+  /** How long bunki-core had to print its address, in milliseconds. */
+  startTimeoutMs: number;
   /** Its exit status, or null when it didn't exit with one. */
   exitCode: number | null;
   /** The signal that ended it, e.g. "SIGKILL", or null. */
@@ -35,6 +37,12 @@ export interface CoreStoppedText {
   errorLine: string | null;
   /** What to do next, shown last. */
   footer: string;
+}
+
+/** A limit in milliseconds as the page says it, e.g. "5 seconds". */
+function seconds(ms: number): string {
+  const n = ms / 1000;
+  return n === 1 ? "1 second" : `${n} seconds`;
 }
 
 function howItEnded(report: CoreStoppedReport): string | null {
@@ -64,7 +72,7 @@ export function describeCoreStopped(report: CoreStoppedReport): CoreStoppedText 
       break;
     case "start-timeout":
       heading = "bunki-core didn't start";
-      lines.push("It printed nothing within 5 seconds, so bunki stopped it.");
+      lines.push(`It printed nothing within ${seconds(report.startTimeoutMs)}, so bunki stopped it.`);
       break;
     case "exited":
       heading = "bunki-core stopped";
