@@ -100,7 +100,8 @@ The requirements set by the PRD, restated in the terms this design answers:
   `~/Library/Logs/bunki` on macOS and `$XDG_CONFIG_HOME/bunki` (or
   `~/.config/bunki`) on Ubuntu.
 - **Limits held.** A conversation of 500 items opens with every item in the
-  page. bunki-core stays read-only and every existing check keeps passing. The
+  page. bunki-core writes only under its data folder, which the app puts
+  inside its own folder, and every existing check keeps passing. The
   window shows tasks within 10 seconds of the launcher click.
 
 The technical problem is therefore four problems that meet in one process: a
@@ -111,8 +112,10 @@ checks three packages on two kinds of runner.
 
 ## Decision Drivers
 
-- **bunki-core stays read-only and guarded.** Any change to it has to pass the
-  lint bans, the dependency allowlist and the sentinel unchanged. That rules
+- **bunki-core stays guarded.** Any change this feature makes to it has to pass
+  the lint bans, the dependency allowlist and the sentinel unchanged. Its only
+  writes are the ones the task-starting feature added, confined to
+  `core/internal/appdata` and the data folder it's given. That rules
   out, for example, importing `syscall` into `main.go` to watch more signals.
 - **Nothing outlives the app.** The lifetime guarantee has to hold when the
   main process is killed, not only on a clean quit, so it can't depend on the
@@ -358,9 +361,10 @@ launcher
        1. single-instance lock
        2. read login shell (5 s) ──> environment E, PATH P
        3. version checks on P (5 s each) ──fail──> tool-check page, start nothing
-       4. bunki-core --port 7471 --exit-with-stdin   (env E with PATH P, stdin pipe)
+       4. bunki-core --port 7471 --data-dir <userData>/core --exit-with-stdin
+             (env E with PATH P, stdin pipe)
              └─ niwa sessions --json  (own process group, env cut down as today)
-       5. BrowserWindow on http://127.0.0.1:7471/   (sandboxed renderer)
+       5. BrowserWindow on http://127.0.0.1:7471/#<start code>   (sandboxed renderer)
 ```
 
 ### Components
@@ -387,8 +391,13 @@ launcher
   dependency, so it's unit-tested under plain Node with a stand-in shell and
   stand-in tools.
 - **`desktop/src/main/core.ts`**: starts bunki-core from
-  `process.resourcesPath/bunki-core`, waits up to 15 seconds (longer than bunki-core's 10-second niwa probe) for its first
-  output line, recognizes the busy-port exit, keeps the last line of its error
+  `process.resourcesPath/bunki-core` with `--data-dir` set to the `core`
+  folder inside the app's own folder (Electron's `userData`, so
+  `~/.config/bunki/core` on Ubuntu), waits up to 25 seconds for its first
+  output line (longer than the two niwa calls bunki-core makes before
+  printing: the 10-second version probe and, when held messages are left
+  over, the 10-second workspace list, both limits in
+  `core/internal/niwarun/niwarun.go`), recognizes the busy-port exit, keeps the last line of its error
   output, and stops it on quit, killing it if it's still running after 6
   seconds.
 - **`desktop/src/main/window.ts`**: the `BrowserWindow` with
@@ -433,8 +442,10 @@ bunki-core [--port N] [--workspace-root DIR]... [--exit-with-stdin]
 ```
 
 With the flag, end of file on standard input ends bunki-core as an interrupt
-does (exit 0 after a shutdown of at most 5 seconds). The app relies on two
-existing outputs: the first standard-output line, `http://127.0.0.1:7471/`, and
+does (exit 0 after a shutdown of at most 5 seconds). The task-starting
+feature later made `--data-dir DIR` required; the app passes the `core` folder
+inside its own folder. The app relies on two existing outputs: the first
+standard-output line, `http://127.0.0.1:7471/#<start code>`, and
 the error line `bunki-core: can't listen on 127.0.0.1 port 7471: ...` with exit
 status 1 when the port is taken, which the app shows as "port 7471 is busy".
 
@@ -509,7 +520,9 @@ paths:
 
 Nothing is written anywhere else: not in the toolkit's directories, not in
 any workspace or repository, not in the harness's records. A later feature
-adds its own files as subfolders of app data, and both install documents name
+adds its own files as subfolders of app data, as bunki-core now does: the app
+starts it with `--data-dir` set to `core` inside app data, which bunki-core
+makes owner-only (mode 0700) and is the only place it writes. Both install documents name
 these folders as the ones to delete for a full uninstall.
 
 **How a launcher-opened app finds the toolkit.** A launcher doesn't start apps
@@ -553,14 +566,15 @@ and anything `~/.bashrc` adds is missing. `findToolkit()` in
 start, and with `--exit-with-stdin` it never outlives the app, so the port is
 free again by the next start. A later feature can hand a task
 `http://127.0.0.1:7471/` and expect it to reach bunki after a restart. The
-port is predictable, which is safe only while bunki-core serves nothing that
-changes state. Guarding the routes that do is not this design's to define:
-the task-starting feature's design
-(`docs/designs/DESIGN-bunki-start-and-talk-to-task.md`) owns that credential,
-how it is made, where it lives and how the page gets it, and this design
-adds no second mechanism. The packaged app asks only two things of it. The
-window loads the exact address bunki-core prints, fragment included, so a
-credential handed over in that address reaches the page. And because
+port is predictable, so what guards the routes that change state is the
+start code: bunki-core prints a single-use code in its address's fragment,
+the window loads that address, and the page exchanges the code for a
+credential that only lasts for that start. The task-starting feature's design
+([DESIGN-bunki-start-and-talk-to-task.md](DESIGN-bunki-start-and-talk-to-task.md))
+owns that code and credential, how they're made, where they live and how the
+page gets them, and this design adds no second mechanism. The packaged app
+asks only two things of it. The window loads the exact address bunki-core
+prints, fragment included, so the start code reaches the page. And because
 bunki-core starts fresh with every launch on the same port, a page that finds
 a credential left from an earlier start must still accept the new one its
 launch address carries.
@@ -764,7 +778,12 @@ sandbox, used only when namespaces aren't available. CI fails a deb without the
 profile, and the install documents name both.
 
 **Local exposure.** bunki-core keeps its loopback-only listener and its Host
-and Origin checks, and it serves no write endpoint. What changes is that it now
+and Origin checks, and its routes that change state accept only the
+credential the page got for the start code in the printed address's
+fragment, as the task-starting feature's design
+([DESIGN-bunki-start-and-talk-to-task.md](DESIGN-bunki-start-and-talk-to-task.md))
+describes. That code, not a secret port, is what guards the fixed port
+7471. What changes is that it now
 runs for a whole session at a known port and holds the person's tokens in its
 environment. Any local process, including another user's on a shared machine,
 can read the page, as with today's bunki-core; the install documents repeat
@@ -773,15 +792,13 @@ first, bunki shows the busy-port message and starts nothing, and the window
 never loads an address its own bunki-core didn't print.
 
 **Files.** The app writes only under the per-user folders in the shared
-decisions section, with the person's own permissions.
+decisions section, with the person's own permissions. That includes
+bunki-core, which writes only under the data folder the app gives it, the
+owner-only `core` folder inside the app's own folder, so the folders the
+uninstall steps list cover everything bunki wrote.
 
 **Escalated to later features.**
 
-- A fixed, predictable port is safe only while bunki-core is read-only. The
-  credential that guards state-changing routes belongs to the task-starting
-  feature's design (`docs/designs/DESIGN-bunki-start-and-talk-to-task.md`);
-  the shared decisions section names the two things the packaged app needs
-  from it.
 - Build provenance attestations, alongside signing, are the next step for
   package trust. Until then the same-repository rule and the published
   checksums are the control.

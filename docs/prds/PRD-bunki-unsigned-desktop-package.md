@@ -241,13 +241,21 @@ the harness's records. Both install procedures name these folders.
 opens in the window with all of its items in the page, and the person can scroll
 from the first item to the last.
 
-**R18. The core stays read-only.** bunki-core inside the package is the same
-read-only program: it writes no file and runs no program but niwa. Any change this
-feature makes to bunki-core (for example, ending when the app ends) stays within
-the repository's read-only checks.
+**R18. The core stays confined.** bunki-core inside the package runs no program
+but niwa and writes only under its data folder, which bunki puts inside its own
+folder from R16 (`core` within it), so the folders the uninstall steps list
+cover everything bunki-core writes. Its routes that change state are guarded by
+the start code it prints in its address's fragment, which the window loads, as
+the task-starting design
+([DESIGN-bunki-start-and-talk-to-task.md](../designs/current/DESIGN-bunki-start-and-talk-to-task.md))
+describes; that code, not a hidden port, is what makes the fixed port of R15
+safe. Any change this feature makes to bunki-core (for example, ending when the
+app ends) stays within the repository's checks on what bunki-core may write and
+run.
 
 **R19. When the core fails.** If bunki-core can't start, doesn't print its
-address within 5 seconds, or exits while the window is open, the window replaces
+address within 25 seconds (longer than the two niwa calls it may make before
+printing, each limited to 10 seconds), or exits while the window is open, the window replaces
 the page with a message saying bunki-core stopped, with its exit status and the
 last line it wrote to its error output, and bunki starts nothing else. Closing
 the window quits bunki. A healthy install with no tasks shows the page's own
