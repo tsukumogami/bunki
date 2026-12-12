@@ -1,9 +1,12 @@
-// Command fakeniwa stands in for niwa in tests. Each run appends one JSON
-// line holding its arguments, environment and process id to calls.log beside
-// its executable, waits the number of seconds in sleep.txt when that file is
-// there, prints stdout.txt and stderr.txt from beside it to standard output
-// and standard error, and exits with the code in exit.txt (0 when that file
-// is missing). A missing stdout.txt or stderr.txt prints nothing.
+// Command fakeniwa stands in for niwa in tests. Run as `fakeniwa --version`
+// it prints "niwa 0.49.0", the lowest version the desktop app accepts, and
+// exits 0 without logging, so the app's toolkit check adds no line to
+// calls.log for tests that count niwa runs to see. Any other run appends one
+// JSON line holding its arguments, environment and process id to calls.log
+// beside its executable, waits the number of seconds in sleep.txt when that
+// file is there, prints stdout.txt and stderr.txt from beside it to standard
+// output and standard error, and exits with the code in exit.txt (0 when
+// that file is missing). A missing stdout.txt or stderr.txt prints nothing.
 package main
 
 import (
@@ -17,6 +20,11 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--version" {
+		fmt.Println("niwa 0.49.0")
+		return
+	}
+
 	exe, err := os.Executable()
 	if err != nil {
 		fail(err)
