@@ -60,7 +60,8 @@ is what every route reads from.
 
 A person on Ubuntu 24.04 or macOS who already has the toolkit picks the install
 route they use for other software, follows the procedure written for that route,
-and opens bunki from their launcher afterwards. The procedure lists each question
+and opens bunki from their launcher afterwards (on the macOS tsuku route, from
+`~/Applications` until tsukumogami/tsuku#2737 ships; see R5). The procedure lists each question
 the system asks on the way, in the order it asks them.
 
 Every route installs the same tagged release, so a version number identifies what
@@ -202,10 +203,10 @@ holds, so that `brew install --cask tsukumogami/tap/bunki` installs bunki and
 `brew upgrade --cask bunki` moves it to a later release. When the owner has
 supplied the tap and its token (R12), the release workflow updates the cask to
 each non-prerelease release's version and SHA-256 values, taken from that
-release's `checksums.txt`, with no hand edit. The procedure states what the first
-open shows for a Homebrew install (either nothing, if the cask clears the
-quarantine attribute, or the Open Anyway steps), and the cask's behaviour matches
-it.
+release's `checksums.txt`, with no hand edit. Whether the cask clears the quarantine
+attribute is the design's choice; the Homebrew procedure states the first-open
+behaviour that choice produces (nothing, or the Open Anyway steps of the .dmg
+route), and the cask and the procedure never disagree.
 
 **R9. Disk image route.** Each .dmg holds `bunki.app` for its architecture and a
 link to `/Applications`. Dragging bunki onto the link installs it, and it opens
@@ -222,13 +223,21 @@ release's `install.sh` and runs it.
   before downloading, saying the .deb needs one.
 - When it finds a per-user copy an earlier script left (the unpacked versions,
   launcher entry and icon under `${XDG_DATA_HOME:-~/.local/share}`), it removes
-  them after the .deb installs, keeps bunki's data folder, and prints what it
+  them after the .deb installs, keeps bunki's data folders, and prints what it
   removed.
 - On macOS it installs `bunki.app` into `~/Applications` without sudo, after
-  checking the zip against `checksums.txt` and its signature, as it does today.
+  checking the zip against `checksums.txt` and checking the unpacked app with
+  `codesign --verify --deep --strict`.
+- The README's one-line command fetches `install.sh` from the latest
+  non-prerelease release (`releases/latest/download/install.sh`), and the script
+  installs that release.
 - `--uninstall` removes what that system's branch installs: on Ubuntu, the package
   through apt with sudo; on macOS, `~/Applications/bunki.app`. `--uninstall
-  --purge` also removes bunki's data folders.
+  --purge` also removes bunki's data folders, exactly these: on Ubuntu
+  `${XDG_CONFIG_HOME:-~/.config}/bunki`; on macOS
+  `~/Library/Application Support/bunki`, `~/Library/Logs/bunki`,
+  `~/Library/Preferences/dev.tsukumogami.bunki.plist` and
+  `~/Library/Saved Application State/dev.tsukumogami.bunki.savedState`.
 - On any other system or architecture (Linux without apt, Linux not on x86-64,
   macOS before 15) it stops with a message naming the supported systems and
   installs nothing.
@@ -245,6 +254,18 @@ and starting from the release. Each one:
 
 The tsuku procedure states the sandbox exception of R4 and the tsuku release it
 needs (R13). The CI-download guides are removed.
+
+Upgrade and removal per route, which each procedure states and which leave no
+bunki file behind outside the data folders R10 lists:
+
+| Route | Upgrade | Removal |
+|---|---|---|
+| tsuku | `tsuku update bunki` | `tsuku remove bunki`, which also removes the launcher entry and, on Linux, the icon |
+| .deb | install the newer .deb the same way | `sudo apt remove bunki` |
+| apt | `sudo apt upgrade` | `sudo apt remove bunki` |
+| Homebrew | `brew upgrade --cask bunki` | `brew uninstall --cask bunki` |
+| .dmg | drag the newer app over the old one | move `/Applications/bunki.app` to the Bin |
+| install script | run the one-line command again | the one-line command with `--uninstall` |
 
 | Route | Questions the procedure lists |
 |---|---|
@@ -263,7 +284,8 @@ checklist, each step only the owner can take:
   `APT_S3_BUCKET`, then `APT_PUBLISH=true`;
 - Homebrew: create `tsukumogami/homebrew-tap`; create the token the release
   workflow uses to write to it, with write access to that one repository's
-  contents only; set it as the secret and set the variable that turns the step on;
+  contents only; set it as the secret `HOMEBREW_TAP_TOKEN`, then set the variable
+  `HOMEBREW_PUBLISH=true`;
 - the first tag: the command that pushes it and what to check afterwards.
 
 The apt and Homebrew publishing steps are the only parts of the release that read
@@ -285,7 +307,11 @@ ships:
 
 Until a tsuku release carries the launcher entry and the notice, the tsuku
 procedure says the Ubuntu route needs that release and offers the .deb meanwhile.
-bunki's recipe is never edited by hand to pin one release's checksum.
+Until tsuku can check the macOS zip against `checksums.txt`, the macOS tsuku route
+either checks it some other way a released tsuku supports, or is withheld with the
+procedure pointing to Homebrew or the install script; the design picks which. It
+never installs an unchecked zip. bunki's recipe is never edited by hand to pin one
+release's checksum.
 
 **R14. bunki#31 resolved.** tsukumogami/bunki#31 is closed by this work, with a
 comment naming what resolved it, or updated to say exactly what remains and where
@@ -299,13 +325,16 @@ release's `checksums.txt` (on macOS, tsuku against a checksum taken from
 `checksums.txt`, R13), Homebrew against the SHA-256 in the cask, apt against the
 repository's signature. No procedure asks the person to turn a check off.
 
-**R16. Checked before the tag.** CI exercises every route it can on the files it
+**R16. Checked before the tag.** The CI criteria below run on the files CI
 builds, on every pull request and push to main, before any tag. A person runs the
 checks CI can't (a desktop session on Ubuntu 24.04 with the namespace restriction
 on, and a Mac) from CI-built files before the first tag, and records each result,
-pass or fail, in the pull request that lands that route's procedure. A failed
-manual check on Ubuntu blocks the first tag; one on macOS that depends on a
-tsuku change listed in R13 does not.
+pass, fail or not run, in the pull request that lands that route's procedure.
+The first tag waits on the manual Ubuntu check of the .deb, which the install
+script also installs, and a failure there blocks it. It doesn't wait on a tsuku release: the
+manual tsuku checks are recorded as "not run: tsuku release absent" until that
+release exists, and are run then. A failed manual check on macOS doesn't block
+the tag; it is recorded and tracked as an issue.
 
 **R17. No sudo outside the system-wide routes.** The tsuku route on both systems
 and the install script on macOS never run sudo, and write nothing outside the
@@ -327,8 +356,9 @@ Criteria marked (manual) are run by a person under R16; the rest run in CI.
       `0.1.0-rc.1` for the first tag. (R2)
 - [ ] (manual) On an Ubuntu 24.04 desktop with the namespace restriction on, with
       sudo unavailable to the user, `tsuku install -y tsukumogami/bunki` succeeds;
-      the app grid shows "bunki" with its icon; opening it leaves bunki started.
-      (R3, R17)
+      the app grid shows "bunki" with its icon; opening it leaves bunki started;
+      `tsuku remove bunki` then leaves no "bunki" entry in the app grid. Recorded
+      as not run until a tsuku release carries the R13 changes. (R3, R11, R17)
 - [ ] (manual) The last block that install prints contains the three statements
       of R4. (R4)
 - [ ] The Linux launcher the tsuku route's entry runs, started in CI with the
@@ -339,10 +369,14 @@ Criteria marked (manual) are run by a person under R16; the rest run in CI.
 - [ ] On a macOS CI runner, `tsuku install -y tsukumogami/bunki` with the recipe
       from the branch, pointed at CI-built files, leaves `~/Applications/bunki.app`
       that passes `codesign --verify --deep --strict` and carries no
-      `com.apple.quarantine` attribute; no sudo was run. (R5, R17)
+      `com.apple.quarantine` attribute; no sudo was run, and no file outside
+      `$HOME` and `$TMPDIR` is newer than the install's start. Runs once the
+      macOS tsuku route is not withheld (R13). (R5, R17)
 - [ ] (manual) On a Mac, the result of opening bunki from Launchpad and finding it
       with Spotlight after the tsuku install is recorded, with the tsuku release
       used. (R5)
+- [ ] (manual) On a Mac, what the first open of a Homebrew-installed bunki shows
+      is recorded and matches the Homebrew procedure. (R8)
 - [ ] On an Ubuntu 24.04 CI runner, `sudo apt install ./bunki_<v>_amd64.deb`
       installs `/opt/bunki` and `/etc/apparmor.d/bunki`, and bunki is started and
       sandboxed with the namespace restriction on and with it off; `sudo apt
@@ -350,7 +384,8 @@ Criteria marked (manual) are run by a person under R16; the rest run in CI.
 - [ ] (manual) On an Ubuntu 24.04 desktop, bunki opened from the app grid after the
       .deb install is started and sandboxed. (R6)
 - [ ] In CI, an apt repository built from the .deb with a key made for the run is
-      added as the apt procedure says; `apt install bunki` installs a package
+      served over HTTP and added as the apt procedure says, with the key fetched
+      from `<address>/bunki-archive-keyring.gpg`; `apt install bunki` installs a package
       whose .deb SHA-256 equals the one in `checksums.txt`; a repository built
       from a newer version upgrades it; a repository signed with a different key
       is refused. (R7, R15)
@@ -362,7 +397,8 @@ Criteria marked (manual) are run by a person under R16; the rest run in CI.
       architecture's zip from that file; `brew style` and `brew audit --cask` with
       the Homebrew on the CI macOS runner report no error or deprecation for it;
       installing it from a local tap on that runner puts `bunki.app` in
-      `/Applications`, and a cask whose SHA-256 is wrong fails to install. (R8, R15)
+      `/Applications`, `brew uninstall --cask bunki` removes it, and a cask whose
+      SHA-256 is wrong fails to install. (R8, R11, R15)
 - [ ] The release workflow's Homebrew step, given a scratch tap repository and a
       token for it, commits a cask for the release's version whose SHA-256 values
       match `checksums.txt`, and does nothing for a prerelease tag. (R8)
@@ -373,25 +409,29 @@ Criteria marked (manual) are run by a person under R16; the rest run in CI.
       Applications and opening it from Launchpad, with each prompt seen, is
       recorded. (R9)
 - [ ] On an Ubuntu 24.04 CI runner, `install.sh` against local release files
-      installs the .deb through apt and bunki is started; given a tampered .deb it
+      prints a line saying it will ask for an administrator password before its
+      first sudo call, installs the .deb through apt and bunki is started; given a
+      tampered .deb it
       exits non-zero and installs nothing; with `sudo` unavailable it exits
       non-zero before downloading. (R10, R15)
 - [ ] On that runner, with an earlier script's per-user copy present, `install.sh`
       removes the copy's unpacked versions, launcher entry and icon, keeps the
       data folder and prints each path it removed. (R10)
 - [ ] On that runner, `install.sh --uninstall` removes the package, and
-      `--uninstall --purge` also removes the data folders. (R10)
+      `--uninstall --purge` also removes `~/.config/bunki`. (R10)
 - [ ] On a macOS CI runner, `install.sh` against local release files installs into
-      `~/Applications` of a scratch home without sudo; given a tampered zip it
+      `~/Applications` of a scratch home without sudo, and no file outside that
+      home and `$TMPDIR` is newer than the run's start; given a tampered zip it
       exits non-zero and installs nothing; `--uninstall` removes the app. (R10,
       R15, R17)
 - [ ] Run on a Linux without apt and with `uname -m` reporting `aarch64`,
       `install.sh` exits non-zero with a message naming the supported systems and
-      installs nothing. (R10)
+      installs nothing; the same holds on macOS with `sw_vers -productVersion`
+      stubbed to report 14.7. (R10)
 - [ ] `docs/install/` has one procedure per route, each linked from the README,
       each stating the supported systems and toolkit minimums, listing at least
-      the questions the R11 table names for it, and ending with upgrade,
-      uninstall and data folders; no file under `docs/install/` contains
+      the questions the R11 table names for it in that order, and ending with
+      the upgrade and removal the R11 table names and the data folders; no file under `docs/install/` contains
       "Actions", "artifact" or "workflow run". (R11)
 - [ ] The tsuku procedure contains the R4 statements and names the tsuku release
       it needs. (R4, R11, R13)
@@ -408,8 +448,9 @@ Criteria marked (manual) are run by a person under R16; the rest run in CI.
       match fails and installs nothing. (R15)
 - [ ] tsukumogami/bunki#31 is closed with a comment naming what resolved it, or
       updated with what remains. (R14)
-- [ ] Every manual criterion above has a recorded result in the pull request that
-      lands its route's procedure, and none of the Ubuntu ones failed. (R16)
+- [ ] Every manual criterion above has a recorded result (pass, fail, or not run
+      with its reason) in the pull request that lands its route's procedure, and
+      the manual .deb check passed. (R16)
 
 ## Out of Scope
 
@@ -435,6 +476,8 @@ Criteria marked (manual) are run by a person under R16; the rest run in CI.
   otherwise. Whether Launchpad and Spotlight list an app tsuku puts in
   `~/Applications` depends on tsukumogami/tsuku#2737 and needs a person on a Mac.
 - The apt repository offers only the latest release.
+- When the apt signing key is rotated or expires, people who added the old key
+  must fetch the new one; the apt procedure says how.
 - Ubuntu on arm64 has no route: the release has no arm64 .deb or tarball, and the
   install script refuses it (R10).
 - Until a tsuku release carries the changes R13 names, the tsuku route on Ubuntu
