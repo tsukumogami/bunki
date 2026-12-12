@@ -107,24 +107,468 @@ make --json` and `workspace retry --json` (R19).
 
 ## Considered Options
 
-Not written yet: a later /design phase replaces this line.
+### Decision 1: How a make runs and reaches the page
+
+Resolved inline.
+
+A make lasts from seconds to the PRD's 60-minute limit and prints a line per
+change. The page has to show each change within 2 seconds (PRD R5), keep
+showing it after being closed and reopened (R15), and allow one make or retry
+at a time while tasks keep starting and talking (R4). The start-and-talk
+design chose to keep the page's 5-second poll and add no push channel.
+
+Key assumptions:
+
+- niwa's lines are small and few (a handful per repository).
+- One run at a time is enough; the PRD asks for nothing more.
+
+#### Chosen: a background run in the core, polled at 1 second while it runs
+
+A new package, `core/internal/makes`, owns at most one run: a make or a
+retry. `POST /api/makes` (or a retry route) starts it and answers at once;
+the run reads niwa's lines in a goroutine and applies each to the current
+state. `GET /api/makes` answers that state. The page polls it every second
+while a run is live and on its usual 5-second poll otherwise. Closing the
+page leaves the run alone, and reopening simply polls again. A 1-second poll
+keeps each change within 2 seconds of niwa printing it, with a second to
+spare for the request itself.
+
+#### Alternatives Considered
+
+- **Server-Sent Events for progress.** Rejected: a second transport beside
+  the poll, reversing the start-and-talk design's Decision 7 for one view, with
+  its own reconnection and guard handling.
+- **One request held open for the whole make.** Rejected: closing the page
+  would end it (R15 says it mustn't), and the server would need hour-long
+  request timeouts.
+- **Polling at the usual 5 seconds.** Rejected: misses R5's 2-second bound.
+
+### Decision 2: Where the make's record lives and how a cut-off make is recognised
+
+Resolved inline.
+
+The PRD needs bunki to know, after its own restart, that a make didn't finish
+(R13), to keep each repository's last state and whether retry is still
+possible, and to forget the record when the workspace is finished (R16), on
+dismiss (R17), or at once when niwa refuses the make. niwa's listing shows a
+cut-off make as `ok`, so it can't be the source.
+
+Key assumptions:
+
+- `appdata` can replace a file atomically (write a temporary name, then
+  rename, both inside its root). If the start-and-talk build doesn't already,
+  this feature adds it inside `appdata`, not beside it.
+
+#### Chosen: one file per make under `appdata`, with a running flag
+
+Each make has `makes/<id>.json` in the data directory, written through
+`appdata`. The record holds what R13 lists and a `running` field naming the
+run in progress (`make`, `retry` or empty). It is written when the run
+starts, on each `repos` and `repo-finished` line, at most once a second for
+other lines, and when the run ends. When bunki starts, any record whose
+`running` isn't empty was cut off: bunki clears `running`, turns waiting and
+cloning repositories into unknown, and writes it back, before serving any
+request. A finished workspace's record is removed; so is a refused make's.
+
+#### Alternatives Considered
+
+- **Reading niwa's instance record.** Rejected: outside niwa's contract (R21),
+  and a cut-off make has none.
+- **An append-only log of niwa's lines per make.** Rejected: more writes and a
+  replay at start for no extra information.
+- **Keeping the state in memory only.** Rejected: lost on restart, which is
+  the case R13 is about.
+
+### Decision 3: How `niwarun` and the guards grow
+
+Resolved inline.
+
+The two commands print a stream and run for minutes, unlike the four
+`niwarun` already has. R19 keeps the build's guards and needs each new
+exception self-tested; `readonlycheck` must still tell an allowed call from
+any other. The form's check that the folder's parent exists (R3) is a read
+outside the data directory.
+
+Key assumptions:
+
+- Validated values never start with `-` or hold control characters, so niwa
+  can't read one as a flag.
+
+#### Chosen: two typed streaming functions and one read helper
+
+`niwarun` gains `Make(ctx, name, folder, repos)` and `Retry(ctx, root,
+instance, repo)`. Each builds a fixed argument list from constants and
+values of validated types, starts niwa, and returns a line reader and a wait
+function. `readonlycheck`'s existing rule (arguments from constants plus
+validated values) covers them unchanged; the strace allow-list gains the two
+command shapes; the sentinel gains a scripted make against fake niwa. Each
+gets a planted-violation self-test: a call to `workspace destroy` built the
+same way fails `readonlycheck`, and an unexpected shape fails the strace
+test. `fsread` gains `IsDir(path)`, a stat with no open, for the parent
+check.
+
+#### Alternatives Considered
+
+- **A generic "run niwa and stream" function.** Rejected: `readonlycheck`
+  couldn't tell `workspace make` from any other subcommand.
+- **A separate helper binary for long runs.** Rejected: a second program to
+  guard, ship and allow under strace.
+
+### Decision 4: What ends niwa when bunki ends
+
+Resolved inline.
+
+The PRD says niwa ends with bunki (R15), so the next start can call the make
+cut off. The desktop package design ends bunki-core when the app quits, but a
+child process survives its parent unless something ends it.
+
+Key assumptions:
+
+- niwa's own git children run in their own sessions (measured on v0.49.0)
+  and can finish after niwa ends. The PRD lists this as a known limitation.
+
+#### Chosen: a process group, ended on cancel, with a Linux parent-death signal
+
+`niwarun` starts `Make` and `Retry` in their own process group. Cancelling the
+run's context (time limit, core shutdown) sends `SIGTERM` to the group, then
+`SIGKILL` after 5 seconds. On Linux the child also gets `SIGKILL` as its
+parent-death signal, so a core that is killed outright still takes niwa with
+it. On macOS, where that signal doesn't exist, a core killed outright can
+leave niwa running; the next start still treats the record as cut off, so
+the page stays truthful, and a later retry gets niwa's answer for whatever
+niwa left.
+
+#### Alternatives Considered
+
+- **Letting niwa run on so the make can finish.** Rejected: nobody reads its
+  answer, and R15 says niwa ends with bunki.
+- **A supervisor process.** Rejected: a new program for a gap the record
+  already covers.
+
+### Decision 5: Where the default folder is worked out
+
+Resolved inline.
+
+R2 sets the default folder from niwa's workspace listing, with the home
+directory as the fallback. Either the core or the page could compute it.
+
+#### Chosen: the core works out the parent; the page adds the name
+
+`GET /api/makes` answers `default_parent`, computed from the same
+`niwarun.Workspaces` answer `GET /api/workspaces` uses (parents of `ok`
+rows, most rows first, then byte order), else the home directory from the
+environment. The page shows `<default_parent>/<name>` and follows the name
+until the person edits the folder.
+
+#### Alternatives Considered
+
+- **The page computes it from `/api/workspaces`.** Rejected: that route
+  deduplicates rows and drops the counts, and the home directory isn't known
+  to the page.
 
 ## Decision Outcome
 
-Not written yet: a later /design phase replaces this line.
+bunki-core gains one package, `makes`, that owns a single background run of
+`niwa workspace make --json` or `niwa workspace retry --json`. The run reads
+niwa's lines as they arrive, keeps a record per make in the data directory
+through `appdata`, and serves the current state to a page that polls it
+every second while something runs. niwa is started by two new typed
+`niwarun` functions in its own process group, so cancelling the run or
+ending bunki ends niwa. At start, a record left running is marked cut off
+before any request is served, which is what keeps a half-made workspace from
+ever showing as ready.
+
+Everything else is the start-and-talk design's: routes go through `guard`,
+files through `appdata`, the search path and data directory come from
+`appenv.Resolve`, refusal sentences live in `refusal`, and the form, the
+not-finished marking and the return to the new-task box are parts of the
+existing new-task box. The guards keep their shape, with one self-tested
+exception each for the two command shapes.
 
 ## Solution Architecture
 
-Not written yet: a later /design phase replaces this line.
+### Overview
+
+The page's new-task box gains "Make a workspace". The form asks the core for
+the default parent, checks its fields, and posts the make. The core checks
+the same rules again, checks that the folder's parent is a directory, writes
+the record, and starts niwa. While niwa runs, each line updates the run's
+state and, at the points Decision 2 names, the record. The page polls
+`GET /api/makes` every second and draws steps and repositories. When niwa's
+last line arrives, the run ends: a refused make drops its record and the
+page shows the refusal on the form; a finished workspace drops its record
+and the page goes back to the new-task box with it chosen; anything else
+leaves a not-finished workspace whose view offers Retry, "Go on without
+them" and dismiss.
+
+### Components
+
+```
+core/internal/niwarun   + Make, Retry: streaming, process group, 60/30 min
+core/internal/makes     new: run slot, line handling, records, start-up recovery
+core/internal/refusal   + make and retry reason tables, clone-reason table
+core/internal/fsread    + IsDir (stat only)
+core/internal/api       + /api/makes routes; /api/workspaces gains not-finished
+core/internal/appdata   + atomic replace, if the start-and-talk build lacks it
+core/cmd/bunki-core     wires makes; runs recovery before serving
+core/tools/readonlycheck, sentinel, e2e strace   + the two shapes, self-tests
+ui/src                  MakeForm, MakeView; workspace choice marks; 1 s poll
+```
+
+### Key Interfaces
+
+**niwa commands.**
+
+| Function | Command | cwd | Limit |
+|---|---|---|---|
+| `Make` | `niwa workspace make --json --repo <r1> [--repo <r2> ...] <name> <folder>` | the folder's parent | 60 min |
+| `Retry` | `niwa workspace retry --json <instance> <repo>` | the workspace's folder | 30 min |
+
+Both take validated types: `Name` (niwa's name rule), `Folder` (absolute,
+cleaned, no control character), `RepoLine` (non-empty, not starting with
+`-`, no control character, at most 2048 bytes), `RepoName` (niwa's name
+rule). Both run with the start-and-talk design's minimal environment and
+return `(lines <-chan Line, wait func() Result)`. A `Line` is one complete,
+newline-terminated line of at most 64 KiB; a longer line or a missing final
+newline ends the run as unreadable.
+
+**Reading the stream.** Each line is decoded for `schema` and, for
+`niwa.create.progress/v1`, `event`. `step-started`/`step-finished` set a
+step's state; `repos` lists names and sets them waiting; `repo-started` sets
+cloning; `repo-finished` sets cloned or failed with `reason` and `detail`.
+Unknown events and fields are ignored. The run's answer is the last line
+when its schema is `niwa.workspace.make/v1`, `niwa.workspace.retry/v1` or
+`niwa.refusal/v1`; its `repos` list overrides the per-line states. Anything
+else at the end, a non-JSON line, or the limit passing gives the PRD's R8
+sentence.
+
+**Routes.** All need the credential; the three that change something also
+need the exact Origin and same-origin fetch metadata, as `POST /api/tasks`
+does.
+
+| Route | Purpose |
+|---|---|
+| `GET /api/makes` | `{default_parent, current, records}`: the run in progress (or null) and every record |
+| `POST /api/makes` | `{name, folder, repos}`: check, write record, start the make; answers the record id, a field error, or "already being made" |
+| `POST /api/makes/{id}/retry` | `{repo}`: start a retry of one repository of that record |
+| `DELETE /api/makes/{id}` | dismiss a record; refused while a run is live |
+
+`GET /api/workspaces` gains, on a row whose root equals a record's folder,
+`not_finished: true` and `missing: [names]`; a record with no listed row is
+added as a not-finished row of its own, so the choice lists it (PRD R14).
+
+**Record.** `<data dir>/makes/<id>.json`, `<id>` 16 random lowercase hex
+characters:
+
+```json
+{"v":1,"id":"...","name":"...","folder":"/abs/path","lines":["..."],
+ "listed":true,"repos":[{"name":"...","state":"waiting|cloning|cloned|failed|not-tried|unknown","reason":"","detail":""}],
+ "steps":[{"name":"clone","state":"running|done|failed"}],
+ "running":"make|retry|","retry_repo":"","no_retry":"instance-unknown|not-listed|",
+ "last":{"result":"","reason":"","detail":"","repo":""},
+ "created":"<RFC 3339>","updated":"<RFC 3339>"}
+```
+
+`listed` is false until niwa's `repos` line; with `listed` false after a
+cut-off, `no_retry` is `not-listed` and the view says so (PRD R13).
+`instance-unknown` from a retry sets `no_retry` too, so it holds after a
+restart (PRD R10). A record that doesn't decode, or whose `id` doesn't match
+its file name, is shown by its file name with the dismiss action only (PRD
+R18).
+
+**Sentences.** `refusal` gains three tables beside its dispatch and retask
+ones, each falling back to "niwa refused this request (reason: `<word>`)."
+or, for clone reasons, the PRD's R6 fallback. niwa prints nothing for a usage
+error on these two commands (exit 2 with an empty output), so `usage` has no
+row: that case is the R8 sentence, and since bunki builds the command itself
+it means a bug in bunki.
+
+| Make reason | Sentence |
+|---|---|
+| `repos-empty` | List at least one repository. |
+| `name-invalid` | niwa can't use this workspace name. |
+| `repo-name-invalid` | niwa can't use a repository name you gave. |
+| `derived-name-invalid` | niwa can't make a name from one of these addresses. Give it one with `name=`. |
+| `group-name-invalid` | niwa can't use a group name you gave. |
+| `repo-name-duplicate` | Two repositories have the same name. |
+| `derived-name-duplicate` | Two repositories end up with the same name. Give one a name with `name=`. |
+| `url-empty` | A repository line has no address. |
+| `url-credentials` | A repository address carries a password or token. Remove it and sign in to the host instead. |
+| `url-invalid` | niwa won't use one of these addresses. |
+| `folder-invalid` | niwa can't use this folder. |
+| `folder-not-empty` | This folder isn't empty. Choose an empty or new folder. |
+| `folder-in-workspace` | This folder is inside another workspace. |
+| `folder-in-instance` | This folder is inside a workspace's instance. |
+| `name-registered` | A workspace with this name already exists elsewhere. Choose another name. |
+| `failed` | niwa stopped partway and took back what it had made. |
+
+| Retry reason | Sentence |
+|---|---|
+| `instance-unknown` | niwa didn't record this workspace before it was cut off, so it can't be retried from here. |
+| `instance-locked` | Something else is using this workspace right now. Try again shortly. |
+| `repo-unknown` | niwa doesn't list this repository in the workspace. |
+| `repo-cloned` | This repository is already cloned. |
+| `repo-path-occupied` | A leftover copy of this repository is in the workspace's folder, so niwa won't clone over it. Remove that folder and retry. |
+| `url-invalid` | niwa won't use this repository's address. |
+| `url-credentials` | This repository's address carries a password or token. |
+| `repo-name-invalid` | niwa can't use this repository's name. |
+| `group-name-invalid` | niwa can't use this repository's group name. |
+| `workspace-unknown` | niwa no longer knows this workspace. |
+| `not-in-workspace` | This folder isn't a niwa workspace any more. |
+| `failed` | niwa stopped partway through the retry. |
+
+### Data Flow
+
+**Start of bunki.** After `appdata.Open`, `makes.Recover` lists `makes/`,
+marks every record with `running` set as cut off (clear `running`, waiting
+and cloning become unknown, `not-listed` when `listed` is false), and writes
+each back. Then the server starts.
+
+**Making.** The page posts the form. The core re-checks R3's rules, checks
+`fsread.IsDir(parent)`, refuses if a run is live, writes the record with
+`running: make`, and starts `niwarun.Make` from the parent. Lines update the
+run; the record is written as Decision 2 says. At the end: a refusal deletes
+the record and the answer holds the reason and detail; a result whose
+repositories are all cloned deletes the record; anything else clears
+`running` and keeps the record.
+
+**Retrying.** The page posts the repository. The core refuses if a run is
+live, the record has `no_retry`, or the repository is cloned; otherwise it
+sets `running: retry` and runs `niwarun.Retry` from the record's folder with
+the workspace name as the instance. `repo-cloned` marks it cloned;
+`instance-unknown` sets `no_retry`. When every repository is cloned, the
+record is deleted.
+
+**The page.** The form is part of the new-task box. While `current` is
+non-null, the page polls `GET /api/makes` every second and draws
+`MakeView`; otherwise it polls with the task list. When a run ends with
+every repository cloned, the page returns to the new-task box and chooses
+the workspace by its folder in `GET /api/workspaces`. "Go on without them"
+does the same with a record still present, so the choice shows "Not
+finished" and the note from the row's `missing` list.
+
+**Ending bunki.** The root context is cancelled; the run's niwa group gets
+`SIGTERM`, then `SIGKILL`; the record keeps `running` set, and the next start
+marks it cut off.
 
 ## Implementation Approach
 
-Not written yet: a later /design phase replaces this line.
+These steps start once the start-and-talk feature has merged, on top of its
+packages.
+
+### Phase 1: niwa's two commands
+
+- `core/internal/niwarun`: validated types, `Make`, `Retry`, line reader,
+  process group and Linux parent-death signal, limits.
+- `core/internal/refusal`: make, retry and clone-reason tables.
+- `core/internal/fsread`: `IsDir`.
+- Tests with fake niwa: argument lists, cwd, a cut stream, a long line, a
+  limit passing, the group ended on cancel.
+
+### Phase 2: the run and its records
+
+- `core/internal/makes`: run slot, line handling, record writes, recovery,
+  retry rules, dismiss.
+- `core/internal/appdata`: atomic replace, if missing.
+- Tests: every record transition, recovery of a running record, an
+  unreadable record, a read-only data directory.
+
+### Phase 3: routes
+
+- `core/internal/api`: the four `/api/makes` routes, the not-finished fields
+  on `/api/workspaces`, the default parent.
+- `core/cmd/bunki-core`: wiring, recovery before serving, schema generation
+  for the new documents.
+- Tests: guard checks on each route, the one-run rule, tasks still starting
+  during a make.
+
+### Phase 4: guards
+
+- `readonlycheck`, the sentinel and the strace test learn the two shapes,
+  each with a planted-violation self-test.
+
+### Phase 5: the page
+
+- `ui/src`: `MakeForm` (fields, checks, default folder), `MakeView` (steps,
+  repositories, Retry, "Go on without them", dismiss with confirmation), the
+  workspace choice's "Not finished" mark and note, the 1-second poll.
+- Tests for each PRD criterion the page decides.
+
+### Phase 6: end to end
+
+- The end-to-end test drives a make, a retry and a restart against fake
+  niwa, with recorded v0.49.0 streams and a stream in the niwa#805 order.
+- The walks in the PRD, with niwa v0.49.0, once tsukumogami/bunki#10 is
+  fixed.
 
 ## Security Considerations
 
-Not written yet: a later /design phase replaces this line.
+**Who can start a make.** Starting a make clones repositories onto the
+person's disk, so it is an acting route like starting a task. All three
+changing routes need the start-and-talk credential, the exact Origin and
+same-origin fetch metadata, and the read route needs the credential. Another
+page in the browser, a DNS-rebinding page and another local user are kept
+out by the same checks that guard starting a task; nothing new is added.
+
+**What reaches niwa.** The name, folder and repository lines come from the
+person's own page, but they become arguments to a program. Each is a
+validated type: no value starts with `-`, none holds a control character, the
+folder is absolute, and the name follows niwa's rule, so none can be read as
+a flag. niwa itself refuses addresses that could make git run a command
+(helper transports, leading dashes) and addresses carrying credentials,
+before any clone. Repository setup scripts stay off, as niwa's make sets
+them.
+
+**What bunki keeps.** The record holds the repository lines as typed. A line
+can carry a token if the person pastes one into an address; niwa refuses such
+a make with `url-credentials` before cloning, and bunki deletes a refused
+make's record at once. Records are owner-only files in the owner-only data
+directory, never logged, and the page shows them only behind the credential.
+
+**What bunki shows.** niwa's `detail` fields are shown as text, never as
+HTML; the page's CSP from the start-and-talk design stays.
+
+**What bunki runs.** Two more niwa command shapes, each fixed, each enforced
+by `readonlycheck` and the strace test with a self-test. The process group
+means a cancelled make can't leave niwa behind on Linux; on macOS a core
+killed outright can, and the record still reads as cut off.
+
+### Residual risks
+
+- A token typed into a repository line sits in the record for the
+  milliseconds before niwa refuses it, and in the page's form state until the
+  person edits it.
+- On macOS, a hard-killed core can leave niwa finishing a make nobody
+  watches. Its result is lost; the record says cut off, and a retry asks
+  niwa for the truth.
+- Clones niwa started can finish after niwa ends, on both platforms; the
+  record still says not finished, and Retry gets niwa's answer.
 
 ## Consequences
 
-Not written yet: a later /design phase replaces this line.
+### Positive
+
+- The page shows a make as it happens without a new transport.
+- A make bunki didn't see finish can't be shown as ready, because the record
+  is written before niwa starts and cleared only on niwa's own result.
+- No second mechanism: one new package, three tables in an existing one, and
+  one helper in another.
+
+### Negative
+
+- A 1-second poll while a make runs is five times the usual rate.
+- A cut-off make can't be continued from the page on niwa v0.49.0; the page
+  can only say so.
+- The record and niwa's registry can disagree: a dismissed record makes a
+  half-made workspace look like any other.
+- bunki can't make a workspace until the start-and-talk feature lands.
+
+### Mitigations
+
+- The fast poll runs only while a run is live and answers a small document.
+- The not-finished view names the folder and says it has to be removed with
+  niwa; the PRD lists a niwa change that would let a retry continue a
+  cut-off make as follow-up work for niwa, not bunki.
+- Dismiss asks first and says what it does.
+- The implementation phases are written against the start-and-talk
+  packages' interfaces, so they start the day that feature merges.
