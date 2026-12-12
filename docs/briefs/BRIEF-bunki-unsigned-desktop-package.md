@@ -87,8 +87,8 @@ A developer on Ubuntu 24.04 with the toolkit installed downloads the Ubuntu
 package and follows the steps for their system. Whatever the system asks, whether
 an install prompt, a permission, or a step to let the app's sandbox run under
 24.04's restrictions, is a step the procedure named. bunki then shows up in the app
-grid, and opening it from there brings up their tasks in its own window. This
-path shows the same promise holds on the second system, with its own prompts.
+grid, and opening it from there brings up their tasks in its own window. The
+second system keeps the same promise with its own prompts.
 
 ### A developer whose toolkit is incomplete opens bunki
 
@@ -96,15 +96,14 @@ A developer installed bunki before installing niwa, or has a niwa older than the
 version bunki needs. They open bunki from the launcher. Instead of an empty task
 list, the window tells them niwa is missing (or which version they have and which
 they need) and what to do about it, and bunki starts nothing else. After they fix
-it and reopen bunki, their tasks are there. This path shows the failure is named,
-not hidden.
+it and reopen bunki, their tasks are there.
 
 ### A developer closes bunki at the end of the day
 
 A developer who had bunki open all day closes its window. bunki quits, and nothing
 of it is left running: no background server, no stray helper. The next morning
-they open it from the launcher and it comes up the same way. This path shows that
-the window is the app, and that reopening it after a close works.
+they open it from the launcher and it comes up the same way: the window is the
+app.
 
 ## Scope Boundary
 
