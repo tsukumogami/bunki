@@ -102,7 +102,27 @@ Walking skeleton. Step 1 sends one message from the page to a task listed by a f
 
 ### Step 4: Hold a message until the turn ends and deliver it, across a restart
 
-The held store and delivery loop on the confined writer, with withdraw, append, take-back and restart recovery.
+**Goal**: A message sent to a Working task can wait for the turn to end. The message box offers "Interrupt and send" and "Send when the turn ends" (the default) while the task is marked Working. A busy answer to a plain send becomes a held message rather than a failure. bunki keeps one held message per task as an owner-only file under `<data dir>/held/`, written through `appdata`, and a delivery loop in bunki-core retasks it when the task's mark allows. A held message survives a bunki restart, can be withdrawn or appended to, and comes back to the message box when niwa refuses it.
+
+**Acceptance Criteria**:
+
+- [ ] `POST /api/tasks/{id}/messages` accepts `mode` `now`, `interrupt` and `hold`; any other mode is refused as a bad request. `interrupt` runs one `niwa retask --json --interrupt` for the task; `hold` runs no niwa command and answers `held`.
+- [ ] A `now` send that niwa answers `busy` stores a held message and answers `held`; the page says the message is held because the task is still working, and doesn't show it as a failure.
+- [ ] A held message is one file `<data dir>/held/<task id>.json` (mode 0600, directory 0700) with the fields of the design's held-file layout, written atomically (temporary file, fsync, rename). Every read-modify-write of a task's file holds that task's mutex for the file write only, never across a niwa call.
+- [ ] Holding a second message while one is held appends the new text after a blank line; text added while an attempt is in flight goes into `pending` and is kept: it becomes the held text after a delivery, and is appended after any other answer.
+- [ ] `DELETE /api/tasks/{id}/held` on a waiting message removes the file and answers its text; on a returned message it does the same; on a delivered notice it clears the notice. No niwa command runs.
+- [ ] `GET /api/tasks` carries each task's `held` (state `waiting`, `sending`, `delivered` with declined calls, or `returned` with reason, sentence and detail), absent when none. A held message whose task is no longer listed keeps its file and stays shown under the task's last known name.
+- [ ] Every second, for each held file in `waiting`, the loop computes the task's mark through the same `marks.Marker` the task list uses (built once in `newServer` and shared, not built a second time), with the task's niwa `exists` set. It writes `sending` and runs one retask when the mark is Your turn or Not running and at least 5 seconds have passed since the last attempt, or when 10 seconds have passed whatever the mark; never more than once every 5 seconds per task.
+- [ ] Delivered sets `delivered` with niwa's declined calls; `busy` sets `waiting`; any other refusal sets `returned` with the reason and detail; an unreadable answer or a timeout sets `returned` with reason `unreadable` and is not retried.
+- [ ] At start, a file left in `sending` becomes `returned` with reason `unreadable`. A file bunki can't read, or whose `session_id` or `target` isn't a plain token or whose `workspace` isn't a root niwa lists, is left byte-for-byte as it was, and the page says "bunki couldn't read its held messages."
+- [ ] The page shows a held message below the conversation's last item, marked as waiting to be sent, with a withdraw control that puts the text back in the message box; a returned message shows its refusal sentence with the text back in the box.
+- [ ] Writes stay confined: everything bunki writes goes through `appdata`, and readonlycheck, golangci and the sentinel stay green; the data directory holds `lock` and `held/` and nothing else.
+
+**Check**: Run the end-to-end test against the fake niwa with one fixture task whose process record is `busy`. Send "please continue" with "Send when the turn ends": the answer is `held`, `GET /api/tasks` shows the task's held state `waiting`, and the fake niwa logged no retask. Hold "and add tests" too: the held file's text is both lines separated by a blank line. Stop bunki-core and start it again on the same data directory: the held message is still `waiting`. Flip the process record to `idle` with a last transcript line of `system`/`turn_duration`: within 15 seconds the fake niwa logs exactly one retask whose prompt is the combined text, and the task's held state is `delivered`. Then plant a held file in `sending` and restart: it reads `returned` with reason `unreadable`, and no retask runs for it. Last, plant an unreadable held file and restart: its bytes are unchanged and the page shows "bunki couldn't read its held messages."
+
+**Dependencies**: Step 3
+
+**Files**: `core/internal/held`, `core/internal/api`, `core/internal/marks`, `core/cmd/bunki-core`, `core/tools/fixture`, `core/tools/fakeniwa`, `ui/src`
 
 ### Step 5: Refusals, declined calls and lost connections read as sentences
 
