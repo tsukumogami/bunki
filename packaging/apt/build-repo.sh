@@ -3,9 +3,11 @@
 #
 #   build-repo.sh <repo dir> <deb>...
 #
-# <repo dir> may already hold the repository as published, so earlier
-# versions stay installable: each deb is added to pool/main/b/bunki/, and the
-# indexes are written again over everything in pool/. The result is
+# Each deb is added to pool/main/b/bunki/ and the indexes are written and
+# signed over everything in pool/, so whatever <repo dir> already holds gets
+# signed too. Only give it a folder whose every deb you trust: the release
+# workflow starts from an empty one holding just the release's deb. The
+# result is
 #
 #   pool/main/b/bunki/bunki_<version>_amd64.deb
 #   dists/stable/main/binary-amd64/Packages and Packages.gz

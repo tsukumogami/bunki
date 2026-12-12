@@ -14,10 +14,11 @@ name: Release
 # - install.sh, the per-user installer;
 # - checksums.txt, one SHA-256 line for every file above.
 #
-# <version> is the tag without its leading v. The packaging jobs run with a
-# read-only token; only the release job can write, and it attests the build
-# provenance of every asset before the release is published. Nothing else
-# starts this workflow.
+# <version> is the tag without its leading v. Every build, the page, the
+# core archives, the packages and checksums.txt, runs in jobs with a
+# read-only token. Only the release job can write; it checks out and builds
+# nothing, and it attests the build provenance of every asset before the
+# release is published. Nothing else starts this workflow.
 on:
   push:
     tags:
@@ -232,52 +233,68 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # The one job that writes. goreleaser builds the bunki-core archives
-  # without publishing them; the packages from the jobs above join them and
-  # install.sh in one folder, packaging/checksums.sh writes one checksums.txt
-  # covering all of it, every file's provenance is attested, and the release
-  # is created as a draft, given every file, and only then published, so
-  # nobody sees a release with half its files.
-  release:
-    needs: [version, linux, macos]
+  # The bunki-core archives. goreleaser builds them without publishing,
+  # embedding the same ui-dist build the desktop packages carry: its own
+  # hooks that install and build the page are skipped (--skip=before), and
+  # ui-dist is put where they'd have written it.
+  core:
+    needs: [version, ui]
     runs-on: ubuntu-latest
-    # Only what publishing and the attestation need: contents to create the
-    # release and upload to it, id-token and attestations to sign and store
-    # the provenance.
     permissions:
-      contents: write
-      id-token: write
-      attestations: write
-    env:
-      BUNKI_VERSION: ${{ needs.version.outputs.version }}
+      contents: read
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
-        with:
-          node-version: "22.20.0"
-
       - uses: actions/setup-go@7a3fe6cf4cb3a834922a1244abfce67bcef6a0c5 # v6.2.0
         with:
           go-version-file: go.mod
           cache: false
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: ui-dist
+          path: ui/dist
 
       - name: Build bunki-core
         uses: goreleaser/goreleaser-action@ec59f474b9834571250b370d4735c50f8e2d1e29 # v7.0.0
         with:
           distribution: goreleaser
           version: "~> v2"
-          args: release --clean --skip=publish
-        # goreleaser publishes nothing here, but may still look for a token
-        # when it loads its environment.
+          args: release --clean --skip=publish,before
+        # goreleaser publishes nothing here; the read-only token is there in
+        # case it looks for one when it loads its environment.
         env:
           GITHUB_TOKEN: ${{ github.token }}
 
-      # The packages land outside the checkout; goreleaser above needed a
-      # clean tree.
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: core-archives
+          path: dist/bunki-core_*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  # Every asset in one folder, with one checksums.txt over all of it, still
+  # with a read-only token: the core archives, the packages and install.sh.
+  assets:
+    needs: [version, core, linux, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      BUNKI_VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: core-archives
+          path: ${{ runner.temp }}/assets
+
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           pattern: "*-packages"
@@ -288,7 +305,7 @@ jobs:
         env:
           ASSETS: ${{ runner.temp }}/assets
         run: |
-          cp dist/bunki-core_*.tar.gz install.sh "$ASSETS/"
+          cp install.sh "$ASSETS/"
           packaging/checksums.sh "$ASSETS"
           (cd "$ASSETS" && sha256sum --check --strict checksums.txt)
           for name in \
@@ -304,6 +321,40 @@ jobs:
             grep -q "  ${name}\$" "$ASSETS/checksums.txt" || { echo "::error::checksums.txt has no line for $name"; exit 1; }
           done
           test "$(wc -l < "$ASSETS/checksums.txt")" -eq 9 || { echo "::error::expected 9 lines in checksums.txt"; cat "$ASSETS/checksums.txt"; exit 1; }
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-assets
+          path: ${{ runner.temp }}/assets/*
+          if-no-files-found: error
+          retention-days: 7
+
+  # The one job that writes, and it runs nothing from the repository: no
+  # checkout, no build. It takes the gathered assets, checks them against
+  # their checksums.txt, attests every file's provenance, and creates the
+  # release as a draft, given every file, and only then published, so nobody
+  # sees a release with half its files.
+  release:
+    needs: [version, assets]
+    runs-on: ubuntu-latest
+    # Only what publishing and the attestation need: contents to create the
+    # release and upload to it, id-token and attestations to sign and store
+    # the provenance.
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: release-assets
+          path: ${{ runner.temp }}/assets
+
+      - name: The assets match checksums.txt
+        working-directory: ${{ runner.temp }}/assets
+        run: |
+          sha256sum --check --strict checksums.txt
+          test "$(find . -maxdepth 1 -type f ! -name checksums.txt | wc -l)" -eq "$(wc -l < checksums.txt)" || { echo "::error::a file isn't listed in checksums.txt"; exit 1; }
 
       - name: Attest build provenance
         uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3.0.0
@@ -323,7 +374,7 @@ jobs:
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "$TAG" --notes "" "${prerelease[@]}" "$ASSETS"/*
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
 
-  # The signed apt repository, updated with the release's deb. It stays off
+  # The signed apt repository, built new from the release's deb. It stays off
   # until the repository's owner sets the variable APT_PUBLISH to true and
   # adds the key and the bucket's credentials (packaging/apt/README.md lists
   # them); until then, and for a prerelease tag, it does nothing. It runs
@@ -367,11 +418,20 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      # The deb as published, checked against the release's checksums.txt.
+      # Nothing is read back from the bucket: the repository is built new
+      # from this one deb, so a file planted in the bucket is never signed.
+      - name: Fetch the release's deb
         if: steps.ready.outputs.ready == 'true'
-        with:
-          name: linux-packages
-          path: ${{ runner.temp }}/packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          mkdir "$RUNNER_TEMP/packages"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/packages" --pattern checksums.txt --pattern "bunki_${BUNKI_VERSION}_amd64.deb"
+          cd "$RUNNER_TEMP/packages"
+          grep "  bunki_${BUNKI_VERSION}_amd64.deb\$" checksums.txt > deb.sha256 || { echo "::error::checksums.txt has no line for the deb"; exit 1; }
+          sha256sum --check --strict deb.sha256
 
       - name: Install apt-ftparchive
         if: steps.ready.outputs.ready == 'true'
@@ -391,18 +451,7 @@ jobs:
           [ -n "$fingerprint" ] || { echo "::error::APT_GPG_PRIVATE_KEY holds no secret key"; exit 1; }
           echo "APT_GPG_KEY_ID=$fingerprint" >> "$GITHUB_ENV"
 
-      # The repository as published, so earlier versions stay in it.
-      - name: Fetch the published repository
-        if: steps.ready.outputs.ready == 'true'
-        env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.APT_S3_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.APT_S3_SECRET_ACCESS_KEY }}
-          AWS_DEFAULT_REGION: auto
-          ENDPOINT: ${{ vars.APT_S3_ENDPOINT }}
-          BUCKET: ${{ vars.APT_S3_BUCKET }}
-        run: aws s3 sync --no-progress --endpoint-url "$ENDPOINT" "s3://$BUCKET/" "$RUNNER_TEMP/repo/"
-
-      - name: Add the deb and sign the repository
+      - name: Build and sign the repository
         if: steps.ready.outputs.ready == 'true'
         env:
           GNUPGHOME: ${{ runner.temp }}/gnupg
@@ -410,8 +459,10 @@ jobs:
           packaging/apt/build-repo.sh "$RUNNER_TEMP/repo" "$RUNNER_TEMP/packages/bunki_${BUNKI_VERSION}_amd64.deb"
           gpgv --keyring "$RUNNER_TEMP/repo/bunki-archive-keyring.gpg" "$RUNNER_TEMP/repo/dists/stable/InRelease"
 
-      # The debs go up before the indexes that name them, so a reader never
-      # sees an index pointing at a file that isn't there yet.
+      # The deb goes up before the indexes that name it, so a reader never
+      # sees an index pointing at a file that isn't there yet. Earlier debs
+      # stay in the bucket but no index names them, so apt offers only this
+      # release.
       - name: Publish the repository
         if: steps.ready.outputs.ready == 'true'
         env:

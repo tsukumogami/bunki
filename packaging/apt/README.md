@@ -15,8 +15,12 @@ dists/stable/main/binary-amd64/Packages, Packages.gz
 bunki-archive-keyring.gpg
 ```
 
-Each release adds its deb to what's already published and signs the
-indexes again, so earlier versions stay installable.
+Each release builds the repository new from its own deb, downloaded from
+the GitHub release and checked against that release's `checksums.txt`, and
+signs it. Nothing is read back from the bucket, so a file someone puts there
+never gets signed. Earlier debs stay in the bucket, but no index names them:
+apt offers only the latest release. (`build-repo.sh` can add to an existing
+repository; the workflow doesn't use that.)
 
 ## Where it's hosted
 
