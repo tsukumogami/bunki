@@ -1,4 +1,4 @@
-import type { Conversation, RunAsList, TaskList, Workspaces } from "./types";
+import type { Conversation, Makes, RunAsList, TaskList, Workspaces } from "./types";
 
 // Fetch is the part of window.fetch the page uses, so tests can pass a fake.
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
@@ -365,4 +365,177 @@ export async function startTask(fetchFn: Fetch, req: StartRequest): Promise<Star
   } finally {
     clearTimeout(timer);
   }
+}
+
+// MAKE_POLL_MS is how often the page reads the make while one runs.
+export const MAKE_POLL_MS = 1000;
+
+export function getMakes(fetchFn: Fetch): Promise<Result<Makes>> {
+  return read<Makes>(fetchFn, "/api/makes", "bunki.makes/v1");
+}
+
+// MAKE_TIMEOUT_MS is how long a make's start waits for the core, which
+// answers as soon as niwa is running, before niwa prints anything.
+export const MAKE_TIMEOUT_MS = 15_000;
+
+// MakeRequest is one workspace to make: its name, its folder, and one
+// repository line per --repo, as the person wrote them.
+export interface MakeRequest {
+  name: string;
+  folder: string;
+  repos: string[];
+}
+
+// MakeStartResult is what came of asking for a make, read like a start's
+// result.
+export type MakeStartResult =
+  | { result: "started"; id: string }
+  | { result: "field"; field: string; line: number | null; sentence: string }
+  | { result: "refused"; reason: string; sentence: string; detail: string }
+  | { result: "unreadable"; sentence: string }
+  | { result: "credential" }
+  | { result: "not-sent" };
+
+// startMake asks the core to make a workspace. Anything that leaves the page
+// unsure whether the make started is unreadable; the page never asks again
+// on its own.
+export async function startMake(fetchFn: Fetch, req: MakeRequest): Promise<MakeStartResult> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), MAKE_TIMEOUT_MS);
+  try {
+    const resp = await fetchFn("/api/makes", {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify({ name: req.name, folder: req.folder, repos: req.repos }),
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    if (resp.status === 403) {
+      return (await refusalReason(resp)) === "credential-refused" ? { result: "credential" } : { result: "not-sent" };
+    }
+    if (resp.status === 400) {
+      return fieldAnswer(await resp.json().catch(() => null));
+    }
+    if (resp.status >= 400 && resp.status < 500) {
+      return { result: "not-sent" };
+    }
+    const doc: unknown = resp.ok ? await resp.json() : null;
+    const d = (typeof doc === "object" && doc !== null ? doc : {}) as Record<string, unknown>;
+    const str = (v: unknown) => (typeof v === "string" ? v : "");
+    switch (d.result) {
+      case "started":
+        return { result: "started", id: str(d.id) };
+      case "refused":
+        return { result: "refused", reason: str(d.reason), sentence: str(d.sentence), detail: str(d.detail) };
+    }
+    return { result: "unreadable", sentence: UNREADABLE_MAKE };
+  } catch {
+    return { result: "unreadable", sentence: UNREADABLE_MAKE };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// fieldAnswer reads bunki-core's 400 answer to a make: the field at fault and
+// its sentence, and the line for a repository line. Any other 400 is a
+// request the core turned away.
+function fieldAnswer(doc: unknown): MakeStartResult {
+  const d = (typeof doc === "object" && doc !== null ? doc : {}) as Record<string, unknown>;
+  const field = d.field;
+  if ((field !== "name" && field !== "repos" && field !== "folder") || typeof d.sentence !== "string" || d.sentence === "") {
+    return { result: "not-sent" };
+  }
+  const line = typeof d.line === "number" && Number.isInteger(d.line) && d.line >= 0 ? d.line : null;
+  return { result: "field", field, line, sentence: d.sentence };
+}
+
+// UNREADABLE_MAKE is shown when the page can't tell whether the make started.
+export const UNREADABLE_MAKE = "bunki couldn't read the core's answer. Check the list of workspaces before trying again.";
+
+// UNREADABLE_RETRY and UNREADABLE_DISMISS are shown when the page can't tell
+// whether a retry started or a record was dismissed.
+export const UNREADABLE_RETRY = "bunki couldn't read the core's answer, so it can't tell whether the retry started.";
+export const UNREADABLE_DISMISS = "bunki couldn't read the core's answer, so it can't tell whether the record was dismissed.";
+
+// RetryResult is what came of asking for a retry, read like a make's start.
+export type RetryResult = Exclude<MakeStartResult, { result: "field" }>;
+
+// DismissResult is what came of asking to dismiss a record.
+export type DismissResult =
+  | { result: "dismissed" }
+  | { result: "refused"; reason: string; sentence: string; detail: string }
+  | { result: "unreadable"; sentence: string }
+  | { result: "credential" }
+  | { result: "not-sent" };
+
+// ask sends one request that changes something and reads the core's answer
+// document, or says why there's none: a refused credential, a request the
+// core turned away (any other 4xx), or an answer that can't be read.
+async function ask(
+  fetchFn: Fetch,
+  path: string,
+  method: string,
+  body: string | undefined,
+): Promise<Record<string, unknown> | "credential" | "not-sent" | "unreadable"> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), MAKE_TIMEOUT_MS);
+  try {
+    const init: RequestInit = { method, headers: { Accept: "application/json" }, cache: "no-store", signal: controller.signal };
+    if (body !== undefined) {
+      init.headers = { Accept: "application/json", "Content-Type": "application/json" };
+      init.body = body;
+    }
+    const resp = await fetchFn(path, init);
+    if (resp.status === 403) {
+      return (await refusalReason(resp)) === "credential-refused" ? "credential" : "not-sent";
+    }
+    if (resp.status >= 400 && resp.status < 500) {
+      return "not-sent";
+    }
+    const doc: unknown = resp.ok ? await resp.json() : null;
+    return typeof doc === "object" && doc !== null ? (doc as Record<string, unknown>) : {};
+  } catch {
+    return "unreadable";
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function text(v: unknown): string {
+  return typeof v === "string" ? v : "";
+}
+
+// retryRepo asks the core to retry one repository of a kept record. Like a
+// make, the page never asks again on its own.
+export async function retryRepo(fetchFn: Fetch, id: string, repo: string): Promise<RetryResult> {
+  const d = await ask(fetchFn, `/api/makes/${encodeURIComponent(id)}/retry`, "POST", JSON.stringify({ repo }));
+  if (d === "credential" || d === "not-sent") {
+    return { result: d };
+  }
+  if (d !== "unreadable") {
+    switch (d.result) {
+      case "started":
+        return { result: "started", id: text(d.id) };
+      case "refused":
+        return { result: "refused", reason: text(d.reason), sentence: text(d.sentence), detail: text(d.detail) };
+    }
+  }
+  return { result: "unreadable", sentence: UNREADABLE_RETRY };
+}
+
+// dismissMake asks the core to forget its record of a workspace.
+export async function dismissMake(fetchFn: Fetch, id: string): Promise<DismissResult> {
+  const d = await ask(fetchFn, `/api/makes/${encodeURIComponent(id)}`, "DELETE", undefined);
+  if (d === "credential" || d === "not-sent") {
+    return { result: d };
+  }
+  if (d !== "unreadable") {
+    switch (d.result) {
+      case "dismissed":
+        return { result: "dismissed" };
+      case "refused":
+        return { result: "refused", reason: text(d.reason), sentence: text(d.sentence), detail: text(d.detail) };
+    }
+  }
+  return { result: "unreadable", sentence: UNREADABLE_DISMISS };
 }

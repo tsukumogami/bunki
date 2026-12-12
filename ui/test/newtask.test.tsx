@@ -161,17 +161,26 @@ test("while starting, the box says Starting… and locks every field", () => {
 });
 
 test("without a ready niwa or a workspace, the box says why and offers nothing to start", () => {
-  const cases: [Workspaces | "failed", string][] = [
-    [{ schema: "bunki.workspaces/v1", state: "none", sentence: "niwa has no workspace on this machine yet.", workspaces: [] }, "niwa has no workspace on this machine yet."],
-    [{ schema: "bunki.workspaces/v1", state: "missing", sentence: "bunki can't find niwa.", workspaces: [] }, "bunki can&#x27;t find niwa."],
-    [{ schema: "bunki.workspaces/v1", state: "too-old", sentence: "bunki needs niwa v0.49.0 or later.", workspaces: [] }, "bunki needs niwa v0.49.0 or later."],
-    ["failed", NOT_READ.replaceAll("'", "&#x27;")],
+  // Only niwa with no workspace yet still offers to make one.
+  const cases: [Workspaces | "failed", string, boolean][] = [
+    [{ schema: "bunki.workspaces/v1", state: "none", sentence: "niwa has no workspace on this machine yet.", workspaces: [] }, "niwa has no workspace on this machine yet.", true],
+    [{ schema: "bunki.workspaces/v1", state: "missing", sentence: "bunki can't find niwa.", workspaces: [] }, "bunki can&#x27;t find niwa.", false],
+    [{ schema: "bunki.workspaces/v1", state: "too-old", sentence: "bunki needs niwa v0.49.0 or later.", workspaces: [] }, "bunki needs niwa v0.49.0 or later.", false],
+    [{ schema: "bunki.workspaces/v1", state: "unreadable", sentence: "bunki couldn't read niwa's answer.", workspaces: [] }, "bunki couldn&#x27;t read niwa&#x27;s answer.", false],
+    ["failed", NOT_READ.replaceAll("'", "&#x27;"), false],
   ];
-  for (const [workspaces, sentence] of cases) {
+  for (const [workspaces, sentence, make] of cases) {
     const html = view({ workspaces });
     assert.ok(html.includes(sentence), html);
-    assert.ok(!html.includes("<form") && !html.includes("<button"), html);
+    assert.ok(!html.includes("<form") && !html.includes('type="submit"'), html);
+    const buttons = [...html.matchAll(/<button[^>]*>([^<]*)</g)].map((m) => m[1]);
+    assert.deepEqual(buttons, make ? ["Make a workspace"] : [], html);
   }
+});
+
+test("a ready niwa offers Make a workspace beside Start", () => {
+  const html = view({});
+  assert.ok(html.includes(">Make a workspace</button>"), html);
 });
 
 test("a refusal shows the sentence with niwa's detail as text", () => {
@@ -183,12 +192,15 @@ test("a refusal shows the sentence with niwa's detail as text", () => {
   assert.ok(kept.includes("fix the login redirect"), "the request stays in the box");
 });
 
-test("page: the box reads the workspaces once and shows niwa's sentence", async () => {
+test("page: the box reads the workspaces and the make once and shows niwa's sentence", async () => {
   const paths: string[] = [];
   const fetchFn: Fetch = async (input) => {
     paths.push(input);
     if (input === "/api/workspaces") {
       return reply(200, { schema: "bunki.workspaces/v1", state: "too-old", sentence: "bunki needs niwa v0.49.0 or later.", workspaces: [] });
+    }
+    if (input === "/api/makes") {
+      return reply(200, { schema: "bunki.makes/v1", current: null, last: null });
     }
     return reply(200, { schema: "bunki.run-as/v1", options: [PLAIN] });
   };
@@ -204,6 +216,7 @@ test("page: the box reads the workspaces once and shows niwa's sentence", async 
     }
   });
   assert.ok(container.textContent.includes("bunki needs niwa v0.49.0 or later."), container.textContent);
-  assert.deepEqual(paths.sort(), ["/api/run-as", "/api/workspaces"]);
+  assert.deepEqual(paths.sort(), ["/api/makes", "/api/run-as", "/api/workspaces"]);
+  assert.ok(!container.textContent.includes("Make a workspace"), "too old a niwa offers no make");
   await act(() => root.unmount());
 });

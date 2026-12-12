@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
+	"github.com/tsukumogami/bunki/core/internal/makes"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/skills"
 )
@@ -54,12 +56,16 @@ type Starter interface {
 }
 
 // Starting is what the server needs to start tasks: niwa, what the version
-// probe found when bunki-core started, and the harness home whose
-// installed-plugins record lists the skills a task can run as.
+// probe found when bunki-core started, the harness home whose
+// installed-plugins record lists the skills a task can run as, and the
+// person's home directory.
 type Starting struct {
 	Niwa        Starter
 	Version     niwarun.Version
 	HarnessHome string
+	// Home is the person's home directory, the default parent of a new
+	// workspace's folder when niwa lists no workspace to take one from.
+	Home string
 }
 
 // SetStarting lets the server start tasks. Without it, the page is told
@@ -70,10 +76,21 @@ func (s *Server) SetStarting(st Starting) {
 
 // Workspaces is the document behind the new-task box's workspace list.
 type Workspaces struct {
-	Schema     string              `json:"schema"`
-	State      string              `json:"state"`
-	Sentence   string              `json:"sentence,omitempty"`
-	Workspaces []niwarun.Workspace `json:"workspaces"`
+	Schema     string         `json:"schema"`
+	State      string         `json:"state"`
+	Sentence   string         `json:"sentence,omitempty"`
+	Workspaces []WorkspaceRow `json:"workspaces"`
+}
+
+// WorkspaceRow is one workspace the new-task box offers. A workspace bunki
+// keeps a record of, made with some repository not cloned, is marked
+// not_finished, with the repositories still missing and the record's id.
+type WorkspaceRow struct {
+	Name        string   `json:"name"`
+	Root        string   `json:"root"`
+	NotFinished bool     `json:"not_finished,omitempty"`
+	Missing     []string `json:"missing,omitempty"`
+	MakeID      string   `json:"make_id,omitempty"`
 }
 
 // RunAs is one way to run a new task.
@@ -101,7 +118,7 @@ func (s *Server) notReady() (string, string) {
 }
 
 func (s *Server) workspaces(w http.ResponseWriter, r *http.Request) {
-	doc := Workspaces{Schema: workspacesSchema, Workspaces: []niwarun.Workspace{}}
+	doc := Workspaces{Schema: workspacesSchema, Workspaces: []WorkspaceRow{}}
 	if state, sentence := s.notReady(); state != "" {
 		doc.State, doc.Sentence = state, sentence
 		writeJSON(w, doc)
@@ -113,12 +130,51 @@ func (s *Server) workspaces(w http.ResponseWriter, r *http.Request) {
 		doc.State, doc.Sentence = StateMissing, NiwaMissingSentence
 	case err != nil:
 		doc.State, doc.Sentence = StateUnreadable, WorkspacesUnreadable
-	case len(found) == 0:
-		doc.State, doc.Sentence = StateNone, NoWorkspaceSentence
 	default:
-		doc.State, doc.Workspaces = StateReady, found
+		for _, ws := range found {
+			doc.Workspaces = append(doc.Workspaces, WorkspaceRow{Name: ws.Name, Root: ws.Root})
+		}
+		doc.Workspaces = s.markNotFinished(doc.Workspaces)
+		if len(doc.Workspaces) == 0 {
+			doc.State, doc.Sentence = StateNone, NoWorkspaceSentence
+		} else {
+			doc.State = StateReady
+		}
 	}
 	writeJSON(w, doc)
+}
+
+// markNotFinished marks each row bunki keeps a make record for: the row
+// whose root is the record's folder, or else whose name is its name. A
+// record niwa doesn't list gets a row of its own, so the box still offers
+// it. A make still running isn't a workspace yet and is left out.
+func (s *Server) markNotFinished(rows []WorkspaceRow) []WorkspaceRow {
+	if s.makes == nil {
+		return rows
+	}
+	for _, k := range s.makes.State().Records {
+		// A make still running isn't marked yet, and a record bunki
+		// couldn't read names no workspace.
+		if k.Running == makes.KindMake || k.Unreadable {
+			continue
+		}
+		missing := []string{}
+		for _, r := range k.Repos {
+			if r.State != makes.RepoCloned {
+				missing = append(missing, r.Name)
+			}
+		}
+		i := slices.IndexFunc(rows, func(row WorkspaceRow) bool { return row.Root == k.Folder })
+		if i < 0 {
+			i = slices.IndexFunc(rows, func(row WorkspaceRow) bool { return row.Name == k.Name })
+		}
+		if i < 0 {
+			rows = append(rows, WorkspaceRow{Name: k.Name, Root: k.Folder})
+			i = len(rows) - 1
+		}
+		rows[i].NotFinished, rows[i].Missing, rows[i].MakeID = true, missing, k.ID
+	}
+	return rows
 }
 
 func (s *Server) runAs(w http.ResponseWriter, r *http.Request) {

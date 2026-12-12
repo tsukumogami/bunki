@@ -92,6 +92,15 @@ type Server struct {
 	starting    Starting
 	dispatching sync.Mutex
 
+	// makes runs the one workspace make at a time; without it, no make is
+	// offered.
+	makes Maker
+
+	// parent is the default parent GET /api/makes worked out last, answered
+	// again while a run is live so the page's poll doesn't run niwa.
+	parentMu sync.Mutex
+	parent   string
+
 	// gone holds the tasks niwa said can't take messages any more, each
 	// with the reason word it gave (see NoteRefusal). It's kept in memory
 	// only, so the data directory holds nothing but the held messages; a
@@ -172,6 +181,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/workspaces", s.workspaces)
 	mux.HandleFunc("GET /api/run-as", s.runAs)
 	mux.HandleFunc("POST /api/tasks", s.start)
+	mux.HandleFunc("GET /api/makes", s.makesState)
+	mux.HandleFunc("POST /api/makes", s.startMake)
+	mux.HandleFunc("POST /api/makes/{id}/retry", s.retryMake)
+	mux.HandleFunc("DELETE /api/makes/{id}", s.dismissMake)
 	return s.guarded(mux)
 }
 

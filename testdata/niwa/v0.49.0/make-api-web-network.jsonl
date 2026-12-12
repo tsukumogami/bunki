@@ -1,0 +1,14 @@
+{"schema":"niwa.create.progress/v1","event":"step-started","step":"config"}
+{"schema":"niwa.create.progress/v1","event":"step-finished","step":"config","result":"ok"}
+{"schema":"niwa.create.progress/v1","event":"step-started","step":"register"}
+{"schema":"niwa.create.progress/v1","event":"step-finished","step":"register","result":"ok"}
+{"schema":"niwa.create.progress/v1","event":"step-started","step":"clone"}
+{"schema":"niwa.create.progress/v1","event":"repos","step":"clone","repos":["api","web"]}
+{"schema":"niwa.create.progress/v1","event":"repo-started","step":"clone","repo":"api"}
+{"schema":"niwa.create.progress/v1","event":"repo-started","step":"clone","repo":"web"}
+{"schema":"niwa.create.progress/v1","event":"repo-finished","step":"clone","repo":"api","outcome":"cloned"}
+{"schema":"niwa.create.progress/v1","event":"repo-finished","step":"clone","repo":"web","outcome":"failed","reason":"network","detail":"fatal: unable to access 'https://github.invalid/tsukumogami/': Could not resolve host: github.invalid"}
+{"schema":"niwa.create.progress/v1","event":"step-finished","step":"clone","result":"ok"}
+{"schema":"niwa.create.progress/v1","event":"step-started","step":"content"}
+{"schema":"niwa.create.progress/v1","event":"step-finished","step":"content","result":"ok"}
+{"schema":"niwa.workspace.make/v1","workspace":"acme","workspace_root":"/home/u/acme","instance_name":"acme","instance_path":"/home/u/acme/acme","repos":[{"name":"api","group":"repos","outcome":"cloned"},{"name":"web","group":"repos","outcome":"failed","reason":"network","detail":"fatal: unable to access 'https://github.invalid/tsukumogami/': Could not resolve host: github.invalid"}]}

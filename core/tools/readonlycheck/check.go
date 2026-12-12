@@ -6,6 +6,7 @@ import (
 	"go/parser"
 	"go/token"
 	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -29,6 +30,7 @@ const (
 	RuleOpenFlags      = "open-flags"
 	RuleProgramName    = "program-name"
 	RuleNiwaArgs       = "niwa-args"
+	RuleNiwaShape      = "niwa-shape"
 	RuleRootHandle     = "root-handle"
 	RuleExecImport     = "exec-import"
 	RuleSyscallImport  = "syscall-import"
@@ -157,10 +159,24 @@ func CheckSources(pkgs []Package) []Violation {
 	return out
 }
 
-// packageConsts returns the names of the package-level constants declared
-// in p's files.
-func packageConsts(p Package, names []string) map[string]bool {
-	consts := map[string]bool{}
+// allowedShapes are the niwa commands bunki-core may run, as the leading
+// constant words of an argument list. Every args value in the runner, and
+// every literal argument list an exec call passes niwa, must start with one
+// of them. The validated values that follow are held to their shape at run
+// time by the strace test.
+var allowedShapes = [][]string{
+	{"sessions", "--json"},
+	{"workspace", "list", "--json"},
+	{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-"},
+	{"retask", "--json"},
+	{"workspace", "make", "--json"},
+	{"workspace", "retry", "--json"},
+}
+
+// packageConsts returns the package-level constants declared in p's files,
+// each with its value when that's a string literal and "" otherwise.
+func packageConsts(p Package, names []string) map[string]string {
+	consts := map[string]string{}
 	for _, name := range names {
 		file, err := parser.ParseFile(token.NewFileSet(), name, p.Sources[name], 0)
 		if err != nil {
@@ -172,8 +188,16 @@ func packageConsts(p Package, names []string) map[string]bool {
 				continue
 			}
 			for _, spec := range gen.Specs {
-				for _, id := range spec.(*ast.ValueSpec).Names {
-					consts[id.Name] = true
+				vs := spec.(*ast.ValueSpec)
+				for i, id := range vs.Names {
+					consts[id.Name] = ""
+					if i < len(vs.Values) {
+						if lit, ok := vs.Values[i].(*ast.BasicLit); ok && lit.Kind == token.STRING {
+							if v, err := strconv.Unquote(lit.Value); err == nil {
+								consts[id.Name] = v
+							}
+						}
+					}
 				}
 			}
 		}
@@ -181,7 +205,7 @@ func packageConsts(p Package, names []string) map[string]bool {
 	return consts
 }
 
-func checkFile(pkgPath, name string, src []byte, consts map[string]bool) []Violation {
+func checkFile(pkgPath, name string, src []byte, consts map[string]string) []Violation {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, path.Join(pkgPath, name), src, parser.ParseComments)
 	if err != nil {
@@ -243,7 +267,7 @@ type fileChecker struct {
 	fset    *token.FileSet
 	imports map[string]string // local name -> import path
 	pkg     string            // the file's import path
-	consts  map[string]bool   // the package's package-level constants
+	consts  map[string]string // the package's package-level constants and their string values
 	out     []Violation
 }
 
@@ -325,11 +349,13 @@ func (c *fileChecker) niwaArgs(call *ast.CallExpr, i int) {
 			c.add(RuleNiwaArgs, a.Pos(), "niwa's arguments must be string literals or an invocation's args spread alone")
 		}
 	}
+	c.shape(call.Pos(), call.Args[i:])
 }
 
-// argsField checks an args: field in the runner: it must be a []string
-// literal whose elements are string literals, the package's constants, or
-// a validated value's Arg().
+// argsField checks an args: field in the runner. Its value must be a
+// []string literal whose elements are fixed arguments (see fixedArg), or an
+// append to such a value of more fixed arguments or of one validated value's
+// Args() spread. Its leading constant words must be an allowed shape.
 func (c *fileChecker) argsField(kv *ast.KeyValueExpr) {
 	if c.pkg != runnerPkg {
 		return
@@ -337,16 +363,102 @@ func (c *fileChecker) argsField(kv *ast.KeyValueExpr) {
 	if key, ok := kv.Key.(*ast.Ident); !ok || key.Name != "args" {
 		return
 	}
-	lit, ok := kv.Value.(*ast.CompositeLit)
-	if !ok || !isStringSlice(lit.Type) {
-		c.add(RuleNiwaArgs, kv.Pos(), "an invocation's args must be a []string literal")
+	lit, ok := c.argsValue(kv.Value)
+	if !ok {
 		return
 	}
-	for _, e := range lit.Elts {
-		if !c.fixedArg(e) {
-			c.add(RuleNiwaArgs, e.Pos(), "an argument to niwa must be a string literal, a package constant or a validated value's Arg()")
+	c.shape(lit.Pos(), lit.Elts)
+}
+
+// argsValue checks one args value and returns its innermost []string
+// literal, the one that holds the command's leading words.
+func (c *fileChecker) argsValue(e ast.Expr) (*ast.CompositeLit, bool) {
+	switch e := e.(type) {
+	case *ast.CompositeLit:
+		if !isStringSlice(e.Type) {
+			break
+		}
+		ok := true
+		for _, el := range e.Elts {
+			if !c.fixedArg(el) {
+				c.add(RuleNiwaArgs, el.Pos(), "an argument to niwa must be a string literal, a package constant or a validated value's Arg()")
+				ok = false
+			}
+		}
+		return e, ok
+	case *ast.CallExpr:
+		if id, isIdent := e.Fun.(*ast.Ident); !isIdent || id.Name != "append" || len(e.Args) < 2 {
+			break
+		}
+		lit, ok := c.argsValue(e.Args[0])
+		if lit == nil {
+			return nil, false
+		}
+		rest := e.Args[1:]
+		if e.Ellipsis.IsValid() {
+			if len(rest) != 1 || !isArgsCall(rest[0]) {
+				c.add(RuleNiwaArgs, e.Pos(), "only a validated value's Args() may be spread into niwa's arguments")
+				return lit, false
+			}
+			return lit, ok
+		}
+		for _, el := range rest {
+			if !c.fixedArg(el) {
+				c.add(RuleNiwaArgs, el.Pos(), "an argument to niwa must be a string literal, a package constant or a validated value's Arg()")
+				ok = false
+			}
+		}
+		return lit, ok
+	}
+	c.add(RuleNiwaArgs, e.Pos(), "an invocation's args must be a []string literal, or an append to one of fixed arguments or a validated value's Args()")
+	return nil, false
+}
+
+// isArgsCall reports whether e calls a no-argument Args method.
+func isArgsCall(e ast.Expr) bool {
+	call, ok := e.(*ast.CallExpr)
+	if !ok || len(call.Args) != 0 {
+		return false
+	}
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	return ok && sel.Sel.Name == "Args"
+}
+
+// shape checks that the leading constant words of an argument list, the
+// literals and package constants before the first other element, start with
+// one of allowedShapes.
+func (c *fileChecker) shape(pos token.Pos, elts []ast.Expr) {
+	var words []string
+	for _, e := range elts {
+		w, ok := c.constWord(e)
+		if !ok {
+			break
+		}
+		words = append(words, w)
+	}
+	for _, s := range allowedShapes {
+		if len(words) >= len(s) && slices.Equal(words[:len(s)], s) {
+			return
 		}
 	}
+	c.add(RuleNiwaShape, pos, fmt.Sprintf("niwa command %q isn't one of the allowed command shapes", strings.Join(words, " ")))
+}
+
+// constWord returns the value of a string literal or a string package
+// constant.
+func (c *fileChecker) constWord(e ast.Expr) (string, bool) {
+	switch e := e.(type) {
+	case *ast.BasicLit:
+		if e.Kind != token.STRING {
+			return "", false
+		}
+		v, err := strconv.Unquote(e.Value)
+		return v, err == nil
+	case *ast.Ident:
+		v, ok := c.consts[e.Name]
+		return v, ok && v != ""
+	}
+	return "", false
 }
 
 // fixedArg reports whether e is a string literal, a package constant or a
@@ -356,7 +468,8 @@ func (c *fileChecker) fixedArg(e ast.Expr) bool {
 	case *ast.BasicLit:
 		return e.Kind == token.STRING
 	case *ast.Ident:
-		return c.consts[e.Name]
+		_, ok := c.consts[e.Name]
+		return ok
 	case *ast.CallExpr:
 		sel, ok := e.Fun.(*ast.SelectorExpr)
 		return ok && sel.Sel.Name == "Arg" && len(e.Args) == 0

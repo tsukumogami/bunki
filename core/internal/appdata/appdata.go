@@ -127,14 +127,17 @@ var ErrTooLarge = errors.New("the file is larger than bunki reads")
 // one left by a crash from a real file.
 const TmpSuffix = ".tmp"
 
-// MakeDir makes the subdirectory name, owner-only, when it's missing. When
-// it's there it must be a real directory, not a symlink; its mode is set to
-// 0700 either way.
+// MakeDir makes the subdirectory name, owner-only (0700), when it's missing.
+// When it's there it must be a real directory, not a symlink; its group and
+// other permissions are taken away, and none is added, so a directory the
+// person made read-only stays read-only and a write in it fails.
 func (d *Dir) MakeDir(name string) error {
+	mode := DirMode
 	err := d.root.Mkdir(name, DirMode)
 	if err != nil && !errors.Is(err, fs.ErrExist) {
 		return fmt.Errorf("can't create %s in %s: %w", name, d.path, err)
 	}
+	existed := err != nil
 	info, err := d.root.Lstat(name)
 	if err != nil {
 		return fmt.Errorf("can't read %s in %s: %w", name, d.path, err)
@@ -142,7 +145,10 @@ func (d *Dir) MakeDir(name string) error {
 	if !info.IsDir() || info.Mode()&fs.ModeSymlink != 0 {
 		return fmt.Errorf("%s in %s isn't a directory", name, d.path)
 	}
-	if err := d.root.Chmod(name, DirMode); err != nil {
+	if existed {
+		mode = info.Mode().Perm() & DirMode
+	}
+	if err := d.root.Chmod(name, mode); err != nil {
 		return fmt.Errorf("can't make %s in %s owner-only: %w", name, d.path, err)
 	}
 	return nil

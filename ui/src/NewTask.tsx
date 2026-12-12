@@ -1,6 +1,18 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { getRunAs, getWorkspaces, startTask, type Fetch, type StartTaskResult } from "./api";
-import type { RunAs, Workspaces } from "./types";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  dismissMake,
+  getMakes,
+  getRunAs,
+  getWorkspaces,
+  MAKE_POLL_MS,
+  retryRepo,
+  startTask,
+  type Fetch,
+  type StartTaskResult,
+} from "./api";
+import { EMPTY_FIELDS, MakeForm, MakeNoticeView, withParent, type MakeFields, type MakeNotice } from "./MakeForm";
+import { MakeView, RecordView, RETRY, UNREADABLE_RECORD, type RecordNotice } from "./MakeView";
+import type { MakeLast, MakeRecord, MakeRun, Makes, RunAs, Workspace, Workspaces } from "./types";
 
 // PLAIN is the run-as choice for a plain request; the list always has it.
 export const PLAIN: RunAs = { id: "plain", label: "Plain request" };
@@ -10,6 +22,32 @@ export const STARTING = "Starting…";
 
 // The box's own sentences.
 export const NOT_READ = "bunki couldn't read niwa's list of workspaces.";
+export const NOT_FINISHED_MARK = "Not finished";
+export const CANT_START = "A task can't start here until these clone.";
+export const RETRY_NOT_SENT = "bunki didn't start this retry.";
+export const DISMISS_NOT_SENT = "bunki didn't dismiss this record.";
+export const OPEN_RECORD = "Open";
+
+// unreadableRecords are the records in a make document bunki couldn't read.
+export function unreadableRecords(doc: Makes): MakeRecord[] {
+  return (doc.records ?? []).filter((r) => r.unreadable === true);
+}
+
+// workspaceLabel is a workspace's entry in the choice; a workspace bunki
+// still holds a make record for carries "Not finished".
+export function workspaceLabel(w: Workspace): string {
+  const label = `${w.name} (${w.root})`;
+  return w.not_finished === true ? `${label} - ${NOT_FINISHED_MARK}` : label;
+}
+
+// notFinished says whether the chosen workspace is one a task can't start
+// in yet.
+export function notFinished(workspaces: Workspaces | "failed" | null, root: string): boolean {
+  if (workspaces === null || workspaces === "failed") {
+    return false;
+  }
+  return workspaces.workspaces.some((w) => w.root === root && w.not_finished === true);
+}
 
 // Form is what the person has entered.
 export interface Form {
@@ -27,10 +65,11 @@ export type StartNotice =
   | { kind: "not-sent" };
 
 // canStart says whether Start is enabled: not while a start runs, not
-// while the connection to bunki is lost, not without a workspace, and not
-// for a request that's empty or only whitespace.
-export function canStart(form: Form, starting: boolean, lost = false): boolean {
-  return !starting && !lost && form.workspace !== "" && form.text.trim() !== "";
+// while the connection to bunki is lost, not without a workspace, not for a
+// workspace that isn't finished, and not for a request that's empty or only
+// whitespace.
+export function canStart(form: Form, starting: boolean, lost = false, unfinished = false): boolean {
+  return !starting && !lost && !unfinished && form.workspace !== "" && form.text.trim() !== "";
 }
 
 // fallbackSentence names the reason word when the core sent no sentence.
@@ -60,6 +99,73 @@ export function afterStart(form: Form, r: StartTaskResult): { form: Form; notice
   }
 }
 
+// Mode is what the box shows: the new-task form, the make form, the make or
+// retry running now, or a workspace that isn't finished.
+export type Mode = "task" | "make-form" | "making" | "record";
+
+// keptRecord is the record a run that didn't finish left behind, if the
+// core kept one: the box then shows it rather than a notice.
+export function keptRecord(doc: Makes): MakeRecord | undefined {
+  const last = doc.last;
+  if (last === null || last.result === "finished") {
+    return undefined;
+  }
+  return (doc.records ?? []).find((r) => r.id === last.id);
+}
+
+// recordWorkspace is the row of the listing for a record: the one carrying
+// its id, then the one at its folder, then the one with its name.
+export function recordWorkspace(rows: Workspace[], record: { id: string; name: string; folder: string }): Workspace | undefined {
+  return rows.find((w) => w.make_id === record.id) ?? rows.find((w) => w.root === record.folder) ?? rows.find((w) => w.name === record.name);
+}
+
+// canOfferMake says whether the box offers "Make a workspace": only when
+// niwa answered its list of workspaces, with or without one in it.
+export function canOfferMake(workspaces: Workspaces | "failed" | null): boolean {
+  return workspaces !== null && workspaces !== "failed" && (workspaces.state === "ready" || workspaces.state === "none");
+}
+
+// madeWorkspace is the row of the listing that a finished make made: the
+// one at its folder, or, since niwa reports the folder's real path, the one
+// with its name.
+export function madeWorkspace(rows: Workspace[], last: MakeLast): Workspace | undefined {
+  return rows.find((w) => w.root === last.folder) ?? rows.find((w) => w.name === last.name);
+}
+
+// afterMakeEnded is where the box goes once a make has ended: back to the
+// form with a refusal, or back to the new-task box, with a notice unless the
+// make finished.
+export function afterMakeEnded(last: MakeLast | null): { mode: Mode; notice: MakeNotice | null } {
+  if (last === null) {
+    return { mode: "task", notice: null };
+  }
+  switch (last.result) {
+    case "finished":
+      return { mode: "task", notice: null };
+    case "refused":
+      return {
+        mode: "make-form",
+        notice: { kind: "refused", sentence: last.sentence !== "" ? last.sentence : fallbackSentence(last.reason), detail: last.detail },
+      };
+    case "not-finished":
+      return {
+        mode: "task",
+        notice: {
+          kind: "not-finished",
+          sentence: last.sentence !== "" ? last.sentence : NOT_FINISHED,
+          repos: last.repos.filter((r) => r.state !== "cloned"),
+        },
+      };
+    default:
+      return { mode: "task", notice: { kind: "unreadable", sentence: last.sentence !== "" ? last.sentence : UNREADABLE_END } };
+  }
+}
+
+// NOT_FINISHED and UNREADABLE_END stand in when the core sent no sentence
+// for a make that ended without finishing.
+export const NOT_FINISHED = "niwa made the workspace, but not every repository was cloned.";
+export const UNREADABLE_END = "bunki couldn't read niwa's answer. The workspace may be partly made.";
+
 // runAsOptions puts Plain request first, whatever the core sent.
 export function runAsOptions(options: RunAs[]): RunAs[] {
   return [PLAIN, ...options.filter((o) => o.id !== PLAIN.id)];
@@ -84,6 +190,102 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false }: Props) 
   const [form, setForm] = useState<Form>({ workspace: "", runAs: PLAIN.id, name: "", text: "" });
   const [starting, setStarting] = useState(false);
   const [notice, setNotice] = useState<StartNotice | null>(null);
+  const [mode, setMode] = useState<Mode>("task");
+  const [fields, setFields] = useState<MakeFields>(EMPTY_FIELDS);
+  const [makeNotice, setMakeNotice] = useState<MakeNotice | null>(null);
+  const [run, setRun] = useState<MakeRun | null>(null);
+  const [record, setRecord] = useState<MakeRecord | null>(null);
+  const [recordNotice, setRecordNotice] = useState<RecordNotice | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [unread, setUnread] = useState<MakeRecord[]>([]);
+  const [defaultParent, setDefaultParent] = useState("");
+  const live = useRef(true);
+
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
+
+  // showRecord shows a workspace that isn't finished.
+  const showRecord = useCallback((r: MakeRecord) => {
+    setRecord(r);
+    setConfirming(false);
+    setMode("record");
+  }, []);
+
+  // reload reads the workspaces again and chooses the row pick finds, if any,
+  // then shows the new-task form.
+  const reload = useCallback(
+    async (pick: (rows: Workspace[]) => Workspace | undefined) => {
+      const r = await getWorkspaces(fetchFn);
+      if (!live.current) {
+        return;
+      }
+      if (r.ok) {
+        setWorkspaces(r.value);
+        const chosen = pick(r.value.workspaces);
+        const first = r.value.workspaces[0];
+        setForm((f) => {
+          if (chosen !== undefined) {
+            return { ...f, workspace: chosen.root };
+          }
+          return f.workspace === "" && first !== undefined ? { ...f, workspace: first.root } : f;
+        });
+      } else if (r.reason === "refused") {
+        onRefused?.();
+      }
+      setRecord(null);
+      setRecordNotice(null);
+      setConfirming(false);
+      setMode("task");
+    },
+    [fetchFn, onRefused],
+  );
+
+  // ended handles a make or retry that's no longer running. One that left a
+  // record shows it; a finished one reads the workspaces again and chooses
+  // the new one.
+  const ended = useCallback(
+    async (doc: Makes) => {
+      const last = doc.last;
+      setRun(null);
+      setUnread(unreadableRecords(doc));
+      const kept = keptRecord(doc);
+      if (kept !== undefined) {
+        setMakeNotice(null);
+        showRecord(kept);
+        return;
+      }
+      const next = afterMakeEnded(last);
+      setMakeNotice(next.notice);
+      if (last !== null && last.result === "finished") {
+        const r = await getWorkspaces(fetchFn);
+        if (!live.current) {
+          return;
+        }
+        if (r.ok) {
+          setWorkspaces(r.value);
+          // A made workspace niwa doesn't list yet leaves the choice as it
+          // was rather than guess at another workspace.
+          const made = madeWorkspace(r.value.workspaces, last);
+          const first = r.value.workspaces[0];
+          setForm((f) => {
+            if (made !== undefined) {
+              return { ...f, workspace: made.root };
+            }
+            return f.workspace === "" && first !== undefined ? { ...f, workspace: first.root } : f;
+          });
+        } else if (r.reason === "refused") {
+          onRefused?.();
+        }
+      }
+      setMode(next.mode);
+    },
+    [fetchFn, onRefused, showRecord],
+  );
 
   useEffect(() => {
     let live = true;
@@ -108,15 +310,198 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false }: Props) 
         setRunAs(runAsOptions(r.value.options));
       }
     });
+    // A page opened while a make runs goes straight to following it.
+    void getMakes(fetchFn).then((r) => {
+      if (!live || !r.ok) {
+        return;
+      }
+      setUnread(unreadableRecords(r.value));
+      setDefaultParent(r.value.default_parent ?? "");
+      if (r.value.current !== null) {
+        setRun(r.value.current);
+        setMode("making");
+      }
+    });
     return () => {
       live = false;
     };
   }, [fetchFn, onRefused]);
 
+  // While a make runs, the box reads it every second until it ends.
+  useEffect(() => {
+    if (mode !== "making") {
+      return;
+    }
+    let stopped = false;
+    let inFlight = false;
+    const timer = setInterval(() => {
+      if (inFlight) {
+        return;
+      }
+      inFlight = true;
+      void getMakes(fetchFn).then((r) => {
+        inFlight = false;
+        if (stopped) {
+          return;
+        }
+        if (r.ok) {
+          if (r.value.current !== null) {
+            setRun(r.value.current);
+          } else {
+            stopped = true;
+            clearInterval(timer);
+            void ended(r.value);
+          }
+        } else if (r.reason === "refused") {
+          onRefused?.();
+        }
+      });
+    }, MAKE_POLL_MS);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, [mode, fetchFn, ended, onRefused]);
+
+  // openMake shows the make form and asks the core afresh for the default
+  // folder, which an untouched folder takes.
+  const openMake = useCallback(() => {
+    setNotice(null);
+    setMakeNotice(null);
+    setMode("make-form");
+    void getMakes(fetchFn).then((r) => {
+      if (!live.current || !r.ok) {
+        return;
+      }
+      const parent = r.value.default_parent ?? "";
+      setDefaultParent(parent);
+      setFields((f) => withParent(f, parent));
+    });
+  }, [fetchFn]);
+
+  const backToTask = useCallback(() => {
+    setMakeNotice(null);
+    setMode("task");
+  }, []);
+
+  // openRecord shows a kept record by its id, read afresh: the run instead if
+  // one is live, or the new-task box if the record is gone.
+  const openRecord = useCallback(
+    async (id: string) => {
+      setNotice(null);
+      setRecordNotice(null);
+      const r = await getMakes(fetchFn);
+      if (!live.current) {
+        return;
+      }
+      if (!r.ok) {
+        if (r.reason === "refused") {
+          onRefused?.();
+        }
+        return;
+      }
+      setUnread(unreadableRecords(r.value));
+      if (r.value.current !== null) {
+        setRun(r.value.current);
+        setMode("making");
+        return;
+      }
+      const found = (r.value.records ?? []).find((k) => k.id === id);
+      if (found !== undefined) {
+        showRecord(found);
+      } else {
+        await reload(() => undefined);
+      }
+    },
+    [fetchFn, onRefused, reload, showRecord],
+  );
+
+  const retry = useCallback(
+    async (repo: string) => {
+      if (record === null || asking) {
+        return;
+      }
+      const kept = record;
+      setAsking(true);
+      setRecordNotice(null);
+      const r = await retryRepo(fetchFn, kept.id, repo);
+      setAsking(false);
+      switch (r.result) {
+        case "started":
+          setRun({
+            id: kept.id,
+            kind: "retry",
+            repo,
+            name: kept.name,
+            folder: kept.folder,
+            listed: kept.listed,
+            steps: [],
+            repos: kept.repos,
+          });
+          setMode("making");
+          return;
+        case "refused":
+          setRecordNotice({ repo, sentence: r.sentence !== "" ? r.sentence : fallbackSentence(r.reason), detail: r.detail });
+          return;
+        case "unreadable":
+          setRecordNotice({ repo, sentence: r.sentence, detail: "" });
+          return;
+        case "not-sent":
+          setRecordNotice({ repo, sentence: RETRY_NOT_SENT, detail: "" });
+          return;
+        case "credential":
+          onRefused?.();
+      }
+    },
+    [fetchFn, record, asking, onRefused],
+  );
+
+  const goOn = useCallback(() => {
+    if (record === null) {
+      return;
+    }
+    const kept = record;
+    void reload((rows) => recordWorkspace(rows, kept));
+  }, [record, reload]);
+
+  const confirmDismiss = useCallback(async () => {
+    if (record === null || asking) {
+      return;
+    }
+    const kept = record;
+    setAsking(true);
+    setRecordNotice(null);
+    const r = await dismissMake(fetchFn, kept.id);
+    setAsking(false);
+    setConfirming(false);
+    switch (r.result) {
+      case "dismissed":
+        setUnread((u) => u.filter((k) => k.id !== kept.id));
+        await reload((rows) => rows.find((w) => w.root === kept.folder) ?? rows.find((w) => w.name === kept.name));
+        return;
+      case "refused":
+        setRecordNotice({ repo: "", sentence: r.sentence !== "" ? r.sentence : fallbackSentence(r.reason), detail: r.detail });
+        return;
+      case "unreadable":
+        setRecordNotice({ repo: "", sentence: r.sentence, detail: "" });
+        return;
+      case "not-sent":
+        setRecordNotice({ repo: "", sentence: DISMISS_NOT_SENT, detail: "" });
+        return;
+      case "credential":
+        onRefused?.();
+    }
+  }, [fetchFn, record, asking, reload, onRefused]);
+
+  const makeStarted = useCallback((id: string, sent: MakeFields) => {
+    setRun({ id, kind: "make", name: sent.name.trim(), folder: sent.folder.trim(), listed: false, steps: [], repos: [] });
+    setMode("making");
+  }, []);
+
   const submit = useCallback(
     async (e: FormEvent) => {
       e.preventDefault();
-      if (!canStart(form, starting, lost)) {
+      if (!canStart(form, starting, lost, notFinished(workspaces, form.workspace))) {
         return;
       }
       const sent = form;
@@ -135,12 +520,64 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false }: Props) 
         onStarted?.();
       }
     },
-    [fetchFn, form, starting, lost, onRefused, onStarted],
+    [fetchFn, form, starting, lost, workspaces, onRefused, onStarted],
   );
+
+  if (mode === "make-form") {
+    return (
+      <section className="new-task" aria-label="New task">
+        <h2>Make a workspace</h2>
+        <MakeForm
+          fetchFn={fetchFn}
+          fields={fields}
+          defaultParent={defaultParent}
+          notice={makeNotice}
+          lost={lost}
+          onChange={setFields}
+          onNotice={setMakeNotice}
+          onBack={backToTask}
+          onStarted={makeStarted}
+          onRefused={onRefused}
+        />
+      </section>
+    );
+  }
+  if (mode === "making" && run !== null) {
+    return (
+      <section className="new-task" aria-label="New task">
+        <h2>Make a workspace</h2>
+        <MakeView run={run} />
+      </section>
+    );
+  }
+
+  if (mode === "record" && record !== null) {
+    return (
+      <section className="new-task" aria-label="New task">
+        <h2>Workspace not finished</h2>
+        <RecordView
+          record={record}
+          running={false}
+          asking={asking || lost}
+          confirming={confirming}
+          notice={recordNotice}
+          onRetry={(repo) => void retry(repo)}
+          onGoOn={goOn}
+          onDismiss={() => setConfirming(true)}
+          onConfirm={() => void confirmDismiss()}
+          onCancel={() => setConfirming(false)}
+        />
+      </section>
+    );
+  }
 
   return (
     <NewTaskView
       workspaces={workspaces}
+      unreadable={unread}
+      onRetryRecord={(id) => void openRecord(id)}
+      makeNotice={makeNotice}
+      onMake={openMake}
       runAs={runAs}
       form={form}
       starting={starting}
@@ -159,13 +596,34 @@ interface ViewProps {
   starting: boolean;
   lost?: boolean | undefined;
   notice: StartNotice | null;
+  // makeNotice is how the last make ended, when it didn't finish.
+  makeNotice?: MakeNotice | null | undefined;
   onChange: (f: Form) => void;
   onSubmit: (e: FormEvent) => void;
+  onMake?: (() => void) | undefined;
+  // onRetryRecord opens the view of a workspace that isn't finished.
+  onRetryRecord?: ((id: string) => void) | undefined;
+  // unreadable are the records bunki couldn't read, each offered by its
+  // file name with a way to its view, where it can only be dismissed.
+  unreadable?: MakeRecord[] | undefined;
 }
 
 // NewTaskView draws the box. Starting is offered only when niwa is ready and
 // lists a workspace; otherwise the box says why not.
-export function NewTaskView({ workspaces, runAs, form, starting, lost = false, notice, onChange, onSubmit }: ViewProps) {
+export function NewTaskView({
+  workspaces,
+  runAs,
+  form,
+  starting,
+  lost = false,
+  notice,
+  makeNotice = null,
+  onChange,
+  onSubmit,
+  onMake,
+  onRetryRecord,
+  unreadable = [],
+}: ViewProps) {
   let body;
   if (workspaces === null) {
     body = null;
@@ -174,6 +632,8 @@ export function NewTaskView({ workspaces, runAs, form, starting, lost = false, n
   } else if (workspaces.state !== "ready" || workspaces.workspaces.length === 0) {
     body = <p className="notice">{workspaces.sentence ?? NOT_READ}</p>;
   } else {
+    const chosen = workspaces.workspaces.find((w) => w.root === form.workspace);
+    const unfinished = chosen?.not_finished === true;
     body = (
       <form className="new-task-form" onSubmit={onSubmit}>
         <label className="label" htmlFor="new-task-workspace">
@@ -187,10 +647,21 @@ export function NewTaskView({ workspaces, runAs, form, starting, lost = false, n
         >
           {workspaces.workspaces.map((w) => (
             <option key={w.root} value={w.root}>
-              {w.name} ({w.root})
+              {workspaceLabel(w)}
             </option>
           ))}
         </select>
+        {chosen !== undefined && unfinished && (
+          <div className="notice not-finished" role="status">
+            <p>Not cloned: {(chosen.missing ?? []).join(", ")}</p>
+            <p>{CANT_START}</p>
+            {chosen.make_id !== undefined && chosen.make_id !== "" && (
+              <button type="button" className="make-retry" onClick={() => onRetryRecord?.(chosen.make_id ?? "")}>
+                {RETRY}
+              </button>
+            )}
+          </div>
+        )}
         <label className="label" htmlFor="new-task-run-as">
           Run as
         </label>
@@ -226,7 +697,7 @@ export function NewTaskView({ workspaces, runAs, form, starting, lost = false, n
           rows={3}
           onChange={(e) => onChange({ ...form, text: e.target.value })}
         />
-        <button type="submit" disabled={!canStart(form, starting, lost)}>
+        <button type="submit" disabled={!canStart(form, starting, lost, unfinished)}>
           {starting ? STARTING : "Start"}
         </button>
       </form>
@@ -237,6 +708,25 @@ export function NewTaskView({ workspaces, runAs, form, starting, lost = false, n
       <h2>New task</h2>
       {body}
       {notice !== null && <StartNoticeView notice={notice} />}
+      {makeNotice !== null && <MakeNoticeView notice={makeNotice} />}
+      {unreadable.length > 0 && (
+        <ul className="unreadable-records" aria-label="Records bunki couldn't read">
+          {unreadable.map((r) => (
+            <li key={r.id} className="notice not-finished">
+              <span className="make-repo-name">{r.file ?? r.id}</span> - {NOT_FINISHED_MARK}
+              <p>{r.no_retry_sentence !== "" ? r.no_retry_sentence : UNREADABLE_RECORD}</p>
+              <button type="button" className="make-record-open" onClick={() => onRetryRecord?.(r.id)}>
+                {OPEN_RECORD}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {canOfferMake(workspaces) && (
+        <button type="button" className="make-open" disabled={starting} onClick={onMake}>
+          Make a workspace
+        </button>
+      )}
     </section>
   );
 }

@@ -22,9 +22,13 @@ type starter struct {
 	dirs       []string
 	entered    chan struct{}
 	block      chan struct{}
+	listings   int
 }
 
 func (s *starter) Workspaces(context.Context) ([]niwarun.Workspace, error) {
+	s.mu.Lock()
+	s.listings++
+	s.mu.Unlock()
 	return s.workspaces, s.wsErr
 }
 

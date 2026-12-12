@@ -8,10 +8,23 @@
 // from beside it to standard output and standard error, and exits with the
 // code in exit.txt (0 when that file is missing). A missing stdout.txt or
 // stderr.txt prints nothing. For subcommand <sub>, the first argument,
-// <sub>.sleep.txt, <sub>.stdout.txt, <sub>.stderr.txt and <sub>.exit.txt
-// are used instead when present, and when the last argument is a plain lowercase word <last>,
-// <sub>.<last>.stdout.txt and the others come before those. Given
+// <sub>.sleep.txt, <sub>.stdout.txt, <sub>.stderr.txt and <sub>.exit.txt are
+// used instead when present, and when the last argument is a plain lowercase
+// word <last>, <sub>.<last>.stdout.txt and the others come before those;
+// after those, when the second argument is a plain lowercase word <second>,
+// <sub>.<second>.stdout.txt and the others come next. Given
 // `--environment -`, it reads its standard input and logs it as stdin.
+//
+// When a pauses.txt is found the same way (workspace.make.pauses.txt for
+// `workspace make ...`), standard output is replayed one line at a time: it
+// waits the i-th Go duration listed there before the i-th line, the last
+// duration repeating, and after each line appends {"line":i,"at":<time>} to
+// stream.log beside the executable, so a test knows when each line was
+// printed.
+//
+// When an ignore-term.txt is found the same way, it ignores SIGTERM, as a
+// niwa stuck in a clone might, so only a SIGKILL ends it; it does so before
+// any sleep.txt wait.
 package main
 
 import (
@@ -19,11 +32,13 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -83,9 +98,19 @@ func main() {
 	if len(os.Args) > 2 && wordRe.MatchString(os.Args[len(os.Args)-1]) {
 		last = os.Args[len(os.Args)-1]
 	}
+	second := ""
+	if len(os.Args) > 2 && wordRe.MatchString(os.Args[2]) {
+		second = os.Args[2]
+	}
 	file := func(name string) string {
 		if sub != "" && last != "" {
 			own := filepath.Join(dir, sub+"."+last+"."+name)
+			if _, err := os.Stat(own); err == nil {
+				return own
+			}
+		}
+		if sub != "" && second != "" {
+			own := filepath.Join(dir, sub+"."+second+"."+name)
 			if _, err := os.Stat(own); err == nil {
 				return own
 			}
@@ -99,6 +124,9 @@ func main() {
 		return filepath.Join(dir, name)
 	}
 
+	if _, err := os.Stat(file("ignore-term.txt")); err == nil {
+		signal.Ignore(syscall.SIGTERM)
+	}
 	if b, err := os.ReadFile(file("sleep.txt")); err == nil {
 		secs, err := strconv.Atoi(strings.TrimSpace(string(b)))
 		if err != nil {
@@ -111,7 +139,9 @@ func main() {
 	if err != nil && !os.IsNotExist(err) {
 		fail(err)
 	}
-	if _, err := os.Stdout.Write(out); err != nil {
+	if pauses, err := os.ReadFile(file("pauses.txt")); err == nil {
+		replay(out, pauses, filepath.Join(dir, "stream.log"))
+	} else if _, err := os.Stdout.Write(out); err != nil {
 		fail(err)
 	}
 	errOut, err := os.ReadFile(file("stderr.txt"))
@@ -129,6 +159,48 @@ func main() {
 		}
 	}
 	os.Exit(code)
+}
+
+// replay prints out line by line, waiting the listed pause before each, and
+// logs when each line was printed.
+func replay(out, pauses []byte, logPath string) {
+	var waits []time.Duration
+	for _, f := range strings.Fields(string(pauses)) {
+		d, err := time.ParseDuration(f)
+		if err != nil {
+			fail(err)
+		}
+		waits = append(waits, d)
+	}
+	lines := strings.SplitAfter(string(out), "\n")
+	if len(lines) > 0 && lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
+	}
+	for i, line := range lines {
+		if len(waits) > 0 {
+			time.Sleep(waits[min(i, len(waits)-1)])
+		}
+		if _, err := os.Stdout.WriteString(line); err != nil {
+			fail(err)
+		}
+		entry, err := json.Marshal(struct {
+			Line int       `json:"line"`
+			At   time.Time `json:"at"`
+		}{i, time.Now()})
+		if err != nil {
+			fail(err)
+		}
+		log, err := os.OpenFile(logPath, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+		if err != nil {
+			fail(err)
+		}
+		if _, err := log.Write(append(entry, '\n')); err != nil {
+			fail(err)
+		}
+		if err := log.Close(); err != nil {
+			fail(err)
+		}
+	}
 }
 
 func fail(err error) {

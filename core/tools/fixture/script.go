@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tsukumogami/bunki/core/internal/api"
+	"github.com/tsukumogami/bunki/core/internal/makes"
 	"github.com/tsukumogami/bunki/core/internal/transcript"
 )
 
@@ -34,6 +36,15 @@ const (
 	// ScriptRunAs is how the script's task is run.
 	ScriptRunAs = "shirabe:work-on"
 )
+
+// The repository lines the script's make asks for, in this order.
+const (
+	MakeLineAPI = "https://example.test/api.git"
+	MakeLineWeb = "https://example.test/web.git"
+)
+
+// MakeLimit is how long the script waits for a make or a retry to end.
+const MakeLimit = 20 * time.Second
 
 // DeliveryLimit is how long the script waits for the held message to be
 // delivered after the fixture's turn ends.
@@ -128,12 +139,15 @@ func (c Client) send(id, text, mode string) (string, error) {
 // RunScript runs the scripted session against a bunki-core started on l,
 // through c: it starts a task, sends a message now, holds one while the
 // task works and withdraws it, holds another and lets it be delivered once
-// the turn ends, then clears the delivered notice as the page does. The
-// fixture plays the harness: it marks the session busy after the first
-// send and ends the turn after the second hold, writing only the files
-// ScriptWrites names. Last it checks the fake niwa ran exactly one
-// dispatch and the two retasks the script expects. logf, when set, is told
-// each step.
+// the turn ends, then clears the delivered notice as the page does. Then it
+// makes the workspace acme of two repositories at MadeFolder, with the fake
+// niwa replaying the recorded make that fails web, retries web with the
+// recorded retry that clones it, and polls GET /api/makes as the page does
+// until bunki's record of the make is gone. The fixture plays the harness:
+// it marks the session busy after the first send and ends the turn after
+// the second hold, writing only the files ScriptWrites names. Last it
+// checks the fake niwa ran exactly one dispatch, the two retasks, the make
+// and the retry the script expects. logf, when set, is told each step.
 func RunScript(l Layout, c Client, logf func(format string, args ...any)) error {
 	if logf == nil {
 		logf = func(string, ...any) {}
@@ -215,20 +229,162 @@ func RunScript(l Layout, c Client, logf func(format string, args ...any)) error 
 		return err
 	}
 
+	if err := makeAndRetry(l, c, logf); err != nil {
+		return err
+	}
 	return checkScriptCalls(l)
 }
 
+// makeAndRetry is the script's make: acme of api and web, which the fake
+// niwa answers with the recorded stream failing web and exit 7, then a
+// retry of web, answered with the recorded retry that clones it. While the
+// make's record is kept it must sit in the data directory's makes/, owner
+// only, and once the retry has cloned web it must be gone.
+func makeAndRetry(l Layout, c Client, logf func(format string, args ...any)) error {
+	failed, err := MakeFailedStream()
+	if err != nil {
+		return err
+	}
+	retry, err := RetryStream()
+	if err != nil {
+		return err
+	}
+	for name, data := range map[string][]byte{
+		"workspace.make.stdout.txt":  failed,
+		"workspace.make.exit.txt":    []byte("7\n"),
+		"workspace.retry.stdout.txt": retry,
+		"workspace.retry.exit.txt":   []byte("0\n"),
+	} {
+		if err := os.WriteFile(filepath.Join(l.NiwaDir, name), data, 0o600); err != nil {
+			return err
+		}
+	}
+
+	body, err := json.Marshal(map[string]any{"name": MakeWorkspaceName, "folder": l.MadeFolder(), "repos": []string{MakeLineAPI, MakeLineWeb}})
+	if err != nil {
+		return err
+	}
+	var made api.MakeResult
+	if err := c.Do("POST", "api/makes", string(body), &made); err != nil {
+		return err
+	}
+	if made.Result != "started" {
+		return fmt.Errorf("make answered %+v, want started", made)
+	}
+	doc, err := c.WaitMakeEnd()
+	if err != nil {
+		return err
+	}
+	if doc.Last.Result != makes.NotFinished || doc.Last.ID != made.ID {
+		return fmt.Errorf("the make ended %+v, want %s not finished", doc.Last, made.ID)
+	}
+	if len(doc.Records) != 1 || doc.Records[0].ID != made.ID || repoState(doc.Records[0].Repos, "web") != makes.RepoFailed || repoState(doc.Records[0].Repos, "api") != makes.RepoCloned {
+		return fmt.Errorf("after the make the records are %+v, want one with web failed and api cloned", doc.Records)
+	}
+	if err := checkMakeRecords(l, 1); err != nil {
+		return err
+	}
+	logf("made %s: api cloned, web failed (%s), bunki's record kept under its data directory", MakeWorkspaceName, doc.Records[0].Repos[repoIndex(doc.Records[0].Repos, "web")].Reason)
+
+	// niwa made the workspace's folder; standing in for it, the script
+	// does, so the retry has somewhere to run.
+	if err := os.MkdirAll(l.MadeFolder(), 0o700); err != nil {
+		return err
+	}
+	var retried api.MakeResult
+	if err := c.Do("POST", "api/makes/"+made.ID+"/retry", `{"repo":"web"}`, &retried); err != nil {
+		return err
+	}
+	if retried.Result != "started" {
+		return fmt.Errorf("retry answered %+v, want started", retried)
+	}
+	if doc, err = c.WaitMakeEnd(); err != nil {
+		return err
+	}
+	if doc.Last.Result != makes.Finished || len(doc.Records) != 0 {
+		return fmt.Errorf("the retry ended %+v with records %+v, want finished and no record", doc.Last, doc.Records)
+	}
+	if err := checkMakeRecords(l, 0); err != nil {
+		return err
+	}
+	logf("retried web in %s: cloned, and bunki's record of the make is gone", MakeWorkspaceName)
+	return nil
+}
+
+// WaitMakeEnd polls GET /api/makes every second, as the page does, until
+// no make or retry runs and the last one has ended, and returns that
+// answer.
+func (c Client) WaitMakeEnd() (api.Makes, error) {
+	deadline := time.Now().Add(MakeLimit)
+	for {
+		var doc api.Makes
+		if err := c.Do("GET", "api/makes", "", &doc); err != nil {
+			return doc, err
+		}
+		if doc.Current == nil && doc.Last != nil {
+			return doc, nil
+		}
+		if time.Now().After(deadline) {
+			return doc, fmt.Errorf("the make or retry didn't end within %s: %+v", MakeLimit, doc.Current)
+		}
+		time.Sleep(time.Second)
+	}
+}
+
+// checkMakeRecords fails unless the data directory's makes/ is owner-only
+// and holds want records, each a regular file only its owner can read.
+func checkMakeRecords(l Layout, want int) error {
+	dir := filepath.Join(l.DataDir(), makes.Dir)
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() || info.Mode().Perm() != 0o700 {
+		return fmt.Errorf("%s is %s, want a directory with mode 700", dir, info.Mode())
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	if len(entries) != want {
+		return fmt.Errorf("%s holds %d entries, want %d", dir, len(entries), want)
+	}
+	for _, e := range entries {
+		info, err := e.Info()
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 {
+			return fmt.Errorf("record %s is %s, want a file with mode 600", e.Name(), info.Mode())
+		}
+	}
+	return nil
+}
+
+func repoIndex(repos []makes.Repo, name string) int {
+	return slices.IndexFunc(repos, func(r makes.Repo) bool { return r.Name == name })
+}
+
+func repoState(repos []makes.Repo, name string) string {
+	if i := repoIndex(repos, name); i >= 0 {
+		return repos[i].State
+	}
+	return ""
+}
+
 // checkScriptCalls reads the fake niwa's log: one dispatch, a retask of
-// ScriptNow and one of ScriptHeld, each from the workspace, and no other
-// run but the reads.
+// ScriptNow and one of ScriptHeld, each from the workspace, one make of
+// acme from MadeFolder's parent and one retry of web from MadeFolder.
 func checkScriptCalls(l Layout) error {
 	f, err := os.Open(l.CallsLog())
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	var dispatches int
+	var dispatches, made, retried int
 	var retasked []string
+	makeArgs := []string{"workspace", "make", "--json", "--repo", MakeLineAPI, "--repo", MakeLineWeb, MakeWorkspaceName, l.MadeFolder()}
+	retryArgs := []string{"workspace", "retry", "--json", MakeWorkspaceName, "web"}
 	s := bufio.NewScanner(f)
 	s.Buffer(nil, 1<<20)
 	for s.Scan() {
@@ -246,6 +402,18 @@ func checkScriptCalls(l Layout) error {
 			retasked = append(retasked, c.Args[4])
 		case len(c.Args) > 0 && c.Args[0] == "retask":
 			retasked = append(retasked, strings.Join(c.Args, " "))
+		case slices.Equal(c.Args, makeArgs):
+			if !sameDir(c.Dir, filepath.Dir(l.MadeFolder())) {
+				return fmt.Errorf("the make ran in %s, want %s", c.Dir, filepath.Dir(l.MadeFolder()))
+			}
+			made++
+		case slices.Equal(c.Args, retryArgs):
+			if !sameDir(c.Dir, l.MadeFolder()) {
+				return fmt.Errorf("the retry ran in %s, want %s", c.Dir, l.MadeFolder())
+			}
+			retried++
+		case len(c.Args) > 1 && c.Args[0] == "workspace" && (c.Args[1] == "make" || c.Args[1] == "retry"):
+			return fmt.Errorf("niwa ran %q, which the script doesn't ask for", c.Args)
 		}
 	}
 	if err := s.Err(); err != nil {
@@ -253,6 +421,9 @@ func checkScriptCalls(l Layout) error {
 	}
 	if dispatches != 1 || !slices.Equal(retasked, []string{ScriptNow, ScriptHeld}) {
 		return fmt.Errorf("niwa ran %d dispatches and retasks %q, want 1 dispatch and retasks %q", dispatches, retasked, []string{ScriptNow, ScriptHeld})
+	}
+	if made != 1 || retried != 1 {
+		return fmt.Errorf("niwa ran %d makes and %d retries, want 1 of each", made, retried)
 	}
 	return nil
 }

@@ -1,5 +1,8 @@
 // Package refusal holds the sentence bunki shows for each reason word niwa
-// v0.49.0 documents for `niwa dispatch` and `niwa retask` refusals. A sentence
+// v0.49.0 documents for `niwa dispatch`, `niwa retask`, `niwa workspace make`
+// and `niwa workspace retry` refusals, for each clone reason niwa gives a
+// repository that didn't clone, and for each make form field bunki refuses
+// before niwa runs. A sentence
 // is chosen by the reason word alone, never by niwa's wording; niwa's detail
 // is shown beneath it as plain text.
 package refusal
@@ -52,4 +55,114 @@ func Sentence(reason string) string {
 		return s
 	}
 	return "niwa refused this request (reason: `" + reason + "`)."
+}
+
+// makeSentences maps each reason word niwa v0.49.0 documents for a
+// `niwa workspace make` refusal to its sentence.
+var makeSentences = map[string]string{
+	"repos-empty":            "List at least one repository.",
+	"name-invalid":           "niwa can't use this workspace name.",
+	"repo-name-invalid":      "niwa can't use a repository name you gave.",
+	"derived-name-invalid":   "niwa can't make a name from one of these addresses. Give it one with `name=`.",
+	"group-name-invalid":     "niwa can't use a group name you gave.",
+	"repo-name-duplicate":    "Two repositories have the same name.",
+	"derived-name-duplicate": "Two repositories end up with the same name. Give one a name with `name=`.",
+	"url-empty":              "A repository line has no address.",
+	"url-credentials":        "A repository address carries a password or token. Remove it and sign in to the host instead.",
+	"url-invalid":            "niwa won't use one of these addresses.",
+	"folder-invalid":         "niwa can't use this folder.",
+	"folder-not-empty":       "This folder isn't empty. Choose an empty or new folder.",
+	"folder-in-workspace":    "This folder is inside another workspace.",
+	"folder-in-instance":     "This folder is inside a workspace's instance.",
+	"name-registered":        "A workspace with this name already exists elsewhere. Choose another name.",
+	"usage":                  "niwa didn't accept the make command bunki sent. This is a bug in bunki.",
+	"failed":                 "niwa stopped partway and took back what it had made.",
+}
+
+// MakeSentence returns the sentence for a make refusal's reason, or the
+// fallback naming the word when the table has none.
+func MakeSentence(reason string) string {
+	if s, ok := makeSentences[reason]; ok {
+		return s
+	}
+	return "niwa refused this request (reason: `" + reason + "`)."
+}
+
+// The sentences for a make form field bunki refuses before niwa runs, shown
+// next to the field at fault. The page holds the same text.
+const (
+	FieldNameEmpty      = "Give the workspace a name."
+	FieldNameRule       = "Use letters, digits, '.', '_' and '-', starting with a letter or digit."
+	FieldRepoCount      = "List between 1 and 20 repositories."
+	FieldRepoLine       = "This repository line can't be used."
+	FieldFolderAbs      = "Give the full path of the folder."
+	FieldFolderNoParent = "This folder's parent doesn't exist. Create it first or choose another folder."
+)
+
+// retrySentences maps each reason word niwa v0.49.0 documents for a
+// `niwa workspace retry` refusal to its sentence.
+var retrySentences = map[string]string{
+	"instance-unknown":   "niwa didn't record this workspace before it was cut off, so it can't be retried from here.",
+	"instance-locked":    "Something else is using this workspace right now. Try again shortly.",
+	"repo-unknown":       "niwa doesn't list this repository in the workspace.",
+	"repo-cloned":        "This repository is already cloned.",
+	"repo-path-occupied": "A leftover copy of this repository is in the workspace's folder, so niwa won't clone over it. Remove that folder and retry.",
+	"url-invalid":        "niwa won't use this repository's address.",
+	"url-credentials":    "This repository's address carries a password or token.",
+	"repo-name-invalid":  "niwa can't use this repository's name.",
+	"group-name-invalid": "niwa can't use this repository's group name.",
+	"workspace-unknown":  "niwa no longer knows this workspace.",
+	"not-in-workspace":   "This folder isn't a niwa workspace any more.",
+	"usage":              "niwa didn't accept the retry command bunki sent. This is a bug in bunki.",
+	"failed":             "niwa stopped partway through the retry.",
+}
+
+// RetrySentence returns the sentence for a retry refusal's reason, or the
+// fallback naming the word when the table has none.
+func RetrySentence(reason string) string {
+	if s, ok := retrySentences[reason]; ok {
+		return s
+	}
+	return "niwa refused this request (reason: `" + reason + "`)."
+}
+
+// The words bunki itself gives a record no retry can work for, beside
+// niwa's instance-unknown.
+const (
+	// NoRetryNotListed is a make cut off before niwa listed its
+	// repositories: there is no repository name to retry.
+	NoRetryNotListed = "not-listed"
+	// NoRetryUnreadable is a record bunki couldn't read back.
+	NoRetryUnreadable = "unreadable"
+)
+
+// noRetrySentences maps bunki's own no-retry words to their sentences.
+var noRetrySentences = map[string]string{
+	NoRetryNotListed:  "bunki ended before niwa listed the repositories, so they can't be retried from here.",
+	NoRetryUnreadable: "bunki couldn't read its record of this workspace.",
+}
+
+// NoRetrySentence returns the sentence for why a record can't be retried:
+// bunki's own words first, then niwa's retry refusal words.
+func NoRetrySentence(word string) string {
+	if s, ok := noRetrySentences[word]; ok {
+		return s
+	}
+	return RetrySentence(word)
+}
+
+// cloneSentences maps each clone reason niwa gives a repository that didn't
+// clone to its sentence.
+var cloneSentences = map[string]string{
+	"unreachable": "This repository couldn't be reached. Check the address and that your account can read it.",
+	"network":     "A network problem stopped this clone. Check your connection and retry.",
+}
+
+// CloneSentence returns the sentence for a repository's clone reason; other
+// and any word the table doesn't hold get the sentence naming the word.
+func CloneSentence(reason string) string {
+	if s, ok := cloneSentences[reason]; ok {
+		return s
+	}
+	return "This repository didn't clone (reason: `" + reason + "`)."
 }

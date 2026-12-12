@@ -148,6 +148,39 @@ func f(inv invocation, s string) { inv.args = append(inv.args, s) }
 import ("context"; "os/exec")
 func f(ctx context.Context, s string) { cmd := exec.CommandContext(ctx, "niwa"); cmd.Args = []string{"niwa", s} }
 `)},
+	{"a niwarun function that builds `workspace destroy` from constants", RuleNiwaShape, source(runnerPkg, "destroy.go", `package niwarun
+const (subWorkspace = "workspace"; subDestroy = "destroy"; flagJSON = "--json")
+type invocation struct{ args []string }
+func f() invocation { return invocation{args: []string{subWorkspace, subDestroy, flagJSON}} }
+`)},
+	{"a niwarun function that builds `workspace retry` without --json from constants", RuleNiwaShape, source(runnerPkg, "retryplain.go", `package niwarun
+const (subWorkspace = "workspace"; subRetry = "retry")
+type invocation struct{ args []string }
+type Value struct{ s string }
+func (v Value) Arg() string { return v.s }
+func f(inst, repo Value) invocation { return invocation{args: []string{subWorkspace, subRetry, inst.Arg(), repo.Arg()}} }
+`)},
+	{"a literal niwa call outside the allowed shapes", RuleNiwaShape, source(runnerPkg, "literalshape.go", `package niwarun
+import ("context"; "os/exec")
+func f(ctx context.Context) { _ = exec.CommandContext(ctx, "niwa", "workspace", "destroy", "--json") }
+`)},
+	{"an allowed command spread with a plain slice", RuleNiwaArgs, source(runnerPkg, "appendplain.go", `package niwarun
+const (subWorkspace = "workspace"; subMake = "make"; flagJSON = "--json")
+type invocation struct{ args []string }
+func f(plain []string) invocation { return invocation{args: append([]string{subWorkspace, subMake, flagJSON}, plain...)} }
+`)},
+	{"an allowed command appended a variable", RuleNiwaArgs, source(runnerPkg, "appendvar.go", `package niwarun
+const (subWorkspace = "workspace"; subMake = "make"; flagJSON = "--json")
+type invocation struct{ args []string }
+func f(s string) invocation { return invocation{args: append([]string{subWorkspace, subMake, flagJSON}, s)} }
+`)},
+	{"an allowed shape's words led by a validated value", RuleNiwaShape, source(runnerPkg, "ledbyvalue.go", `package niwarun
+const (subMake = "make"; flagJSON = "--json")
+type invocation struct{ args []string }
+type Sub struct{ s string }
+func (v Sub) Arg() string { return v.s }
+func f(v Sub) invocation { return invocation{args: []string{v.Arg(), subMake, flagJSON}} }
+`)},
 	{"a writable root outside the data directory", RuleRootHandle, source(plantPkg, "root.go", `package planted
 import "os"
 func f() { _, _ = os.OpenRoot("/tmp") }
@@ -179,6 +212,30 @@ type Target struct{ s string }
 func (t Target) Arg() string { return t.s }
 func f(ctx context.Context, t Target) {
 	inv := invocation{args: []string{sub, "--json", "--", t.Arg()}}
+	_ = exec.CommandContext(ctx, "niwa", inv.args...)
+}
+`)},
+	{"the runner's validated make (control)", "", source(runnerPkg, "okmake.go", `package niwarun
+import ("context"; "os/exec")
+const (subWorkspace = "workspace"; subMake = "make"; flagJSON = "--json"; flagRepo = "--repo")
+type invocation struct{ args []string }
+type Value struct{ s string }
+func (v Value) Arg() string { return v.s }
+type Lines struct{ v []Value }
+func (l Lines) Args() []string { return []string{flagRepo, l.v[0].Arg()} }
+func f(ctx context.Context, repos Lines, name, folder Value) {
+	inv := invocation{args: append(append([]string{subWorkspace, subMake, flagJSON}, repos.Args()...), name.Arg(), folder.Arg())}
+	_ = exec.CommandContext(ctx, "niwa", inv.args...)
+}
+`)},
+	{"the runner's validated retry (control)", "", source(runnerPkg, "okretry.go", `package niwarun
+import ("context"; "os/exec")
+const (subWorkspace = "workspace"; subRetry = "retry"; flagJSON = "--json")
+type invocation struct{ args []string }
+type Value struct{ s string }
+func (v Value) Arg() string { return v.s }
+func f(ctx context.Context, inst, repo Value) {
+	inv := invocation{args: []string{subWorkspace, subRetry, flagJSON, inst.Arg(), repo.Arg()}}
 	_ = exec.CommandContext(ctx, "niwa", inv.args...)
 }
 `)},

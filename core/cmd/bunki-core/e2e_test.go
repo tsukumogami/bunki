@@ -58,7 +58,7 @@ func TestEndToEnd(t *testing.T) {
 		"BUNKI_E2E_CANARY=must-not-reach-niwa",
 	}
 	// The data directory is outside every directory the fixture watches.
-	argv := []string{bin, "--port", "0", "--data-dir", filepath.Join(l.Root, "data")}
+	argv := []string{bin, "--port", "0", "--data-dir", l.DataDir()}
 	traceFile := filepath.Join(l.Root, "execve.trace")
 	tracing := os.Getenv("BUNKI_E2E_STRACE") == "1"
 	if tracing {
@@ -214,7 +214,9 @@ func TestEndToEnd(t *testing.T) {
 	})
 
 	// The scripted session the sentinel runs: a start, a message sent now,
-	// one held and withdrawn, one held and delivered when the turn ends.
+	// one held and withdrawn, one held and delivered when the turn ends, and
+	// a make that fails one repository and a retry that clones it, so the
+	// strace check sees both shapes.
 	t.Run("script", func(t *testing.T) {
 		c := fixture.Client{Base: base, Origin: origin, Credential: cred}
 		if err := fixture.RunScript(l, c, t.Logf); err != nil {
@@ -230,6 +232,82 @@ func TestEndToEnd(t *testing.T) {
 			t.Fatalf("interrupt = %d %s, want delivered", status, body)
 		}
 	})
+
+	// The recorded make stream, which reports web cloned before api, and the
+	// same stream with those two lines swapped: each ends with the workspace
+	// finished, and the new-task box's listing has it ready, with no "Not
+	// finished" mark, to be chosen.
+	orders := []struct {
+		name   string
+		stream func() ([]byte, error)
+	}{
+		{"web before api", fixture.MakeStream},
+		{"api before web", fixture.MakeStreamAPIFirst},
+	}
+	var orderFolders []string
+	for i, o := range orders {
+		folder := filepath.Join(l.Root, fmt.Sprintf("order-%d", i+1), fixture.MakeWorkspaceName)
+		orderFolders = append(orderFolders, folder)
+		t.Run("make "+o.name, func(t *testing.T) {
+			stream, err := o.stream()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(l.NiwaDir, "workspace.make.stdout.txt"), stream, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(l.NiwaDir, "workspace.make.exit.txt"), []byte("0\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Dir(folder), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			acting := map[string]string{guard.CredentialHeader: cred, "Origin": origin}
+			body, _ := json.Marshal(map[string]any{"name": fixture.MakeWorkspaceName, "folder": folder, "repos": []string{fixture.MakeLineAPI, fixture.MakeLineWeb}})
+			status, data := do(t, "POST", base+"api/makes", string(body), acting)
+			var res api.MakeResult
+			if err := json.Unmarshal(data, &res); status != 200 || err != nil || res.Result != "started" {
+				t.Fatalf("make = %d %s, want started", status, data)
+			}
+			c := fixture.Client{Base: base, Origin: origin, Credential: cred}
+			doc, err := c.WaitMakeEnd()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if doc.Last.Result != "finished" || doc.Last.ID != res.ID || doc.Last.Folder != folder || len(doc.Records) != 0 {
+				t.Fatalf("the make ended %+v with records %+v, want finished at %s and no record", doc.Last, doc.Records, folder)
+			}
+			for _, r := range doc.Last.Repos {
+				if r.State != "cloned" {
+					t.Errorf("%s ended %s, want cloned", r.Name, r.State)
+				}
+			}
+
+			// niwa now lists the workspace it made; the page chooses the row
+			// at the make's folder, which carries no "Not finished" mark.
+			if err := os.WriteFile(filepath.Join(l.NiwaDir, "workspace.stdout.txt"), []byte(fixture.WorkspaceListOf(map[string]string{
+				fixture.WorkspaceName: l.Workspace, fixture.MakeWorkspaceName: folder,
+			})+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			status, data = do(t, "GET", base+"api/workspaces", "", authed)
+			type row struct {
+				Root        string `json:"root"`
+				NotFinished bool   `json:"not_finished"`
+			}
+			var ws struct {
+				Workspaces []row `json:"workspaces"`
+			}
+			if err := json.Unmarshal(data, &ws); status != 200 || err != nil {
+				t.Fatalf("workspaces = %d %s", status, data)
+			}
+			chosen := slices.IndexFunc(ws.Workspaces, func(w row) bool { return w.Root == folder })
+			if chosen < 0 || ws.Workspaces[chosen].NotFinished {
+				t.Fatalf("workspaces = %s, want %s listed without a Not finished mark", data, folder)
+			}
+			t.Logf("%s: the make finished and %s is listed to be chosen", o.name, folder)
+		})
+	}
 
 	t.Run("guard", func(t *testing.T) {
 		cases := []struct {
@@ -248,6 +326,8 @@ func TestEndToEnd(t *testing.T) {
 			{"post page", "POST", "", nil, 405},
 			{"delete api list", "DELETE", "api/tasks", map[string]string{guard.CredentialHeader: cred, "Origin": origin}, 405},
 			{"start without origin", "POST", "api/tasks", map[string]string{guard.CredentialHeader: cred}, 403},
+			{"make without origin", "POST", "api/makes", map[string]string{guard.CredentialHeader: cred}, 403},
+			{"make without credential", "POST", "api/makes", map[string]string{"Origin": origin}, 403},
 		}
 		for _, c := range cases {
 			resp, _ := fetch(t, c.method, base+c.path, c.headers)
@@ -301,7 +381,7 @@ func TestEndToEnd(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var calls, retasks, interrupts, dispatches int
+		var calls, retasks, interrupts, dispatches, makes, retries int
 		for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
 			var c fixture.Call
 			if err := json.Unmarshal([]byte(line), &c); err != nil {
@@ -324,6 +404,19 @@ func TestEndToEnd(t *testing.T) {
 				if c.Stdin != `{"path":["`+l.NiwaDir+`"]}` {
 					t.Errorf("dispatch read %q, want the search path", c.Stdin)
 				}
+			} else if i := slices.IndexFunc(append([]string{l.MadeFolder()}, orderFolders...), func(folder string) bool {
+				return slices.Equal(c.Args, []string{"workspace", "make", "--json", "--repo", fixture.MakeLineAPI,
+					"--repo", fixture.MakeLineWeb, fixture.MakeWorkspaceName, folder})
+			}); i >= 0 {
+				makes++
+				if parent := filepath.Dir(c.Args[len(c.Args)-1]); !sameDir(t, c.Dir, parent) {
+					t.Errorf("make %d ran in %s, want the folder's parent %s", i, c.Dir, parent)
+				}
+			} else if slices.Equal(c.Args, []string{"workspace", "retry", "--json", fixture.MakeWorkspaceName, "web"}) {
+				retries++
+				if !sameDir(t, c.Dir, l.MadeFolder()) {
+					t.Errorf("the retry ran in %s, want the workspace's folder %s", c.Dir, l.MadeFolder())
+				}
 			} else if slices.Equal(c.Args, []string{"sessions", "--json", "bunki-version-probe"}) {
 				if c.Dir != "/" {
 					t.Errorf("the version probe ran in %s, want /", c.Dir)
@@ -345,11 +438,11 @@ func TestEndToEnd(t *testing.T) {
 				}
 			}
 		}
-		if calls < 4 || retasks != 2 || interrupts != 1 || dispatches != 1 {
-			t.Fatalf("niwa was called %d times with %d retasks, %d interrupts and %d dispatches, want at least 4, 2 retasks and 1 of the others", calls, retasks, interrupts, dispatches)
+		if calls < 4 || retasks != 2 || interrupts != 1 || dispatches != 1 || makes != 3 || retries != 1 {
+			t.Fatalf("niwa was called %d times with %d retasks, %d interrupts, %d dispatches, %d makes and %d retries, want at least 4, 2 retasks, 3 makes and 1 of the others", calls, retasks, interrupts, dispatches, makes, retries)
 		}
-		t.Logf("niwa was called %d times: the version probe, sessions --json, workspace list --json, retask twice (sent now and delivered when held), retask --interrupt once and dispatch once", calls)
-		entries, err := os.ReadDir(filepath.Join(l.Root, "data"))
+		t.Logf("niwa was called %d times: the version probe, sessions --json, workspace list --json, retask twice (sent now and delivered when held), retask --interrupt once, dispatch once, workspace make three times (the script's and one per line order) and workspace retry once", calls)
+		entries, err := os.ReadDir(l.DataDir())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -357,8 +450,8 @@ func TestEndToEnd(t *testing.T) {
 		for _, e := range entries {
 			names = append(names, e.Name())
 		}
-		if strings.Join(names, ",") != "held,lock" {
-			t.Fatalf("the data directory holds %q, want only held and lock", names)
+		if strings.Join(names, ",") != "held,lock,makes" {
+			t.Fatalf("the data directory holds %q, want only held, lock and makes", names)
 		}
 	})
 
@@ -486,15 +579,15 @@ func TestEndToEndExitWithStdin(t *testing.T) {
 		if err != nil {
 			t.Fatalf("bunki-core exited with %v after stdin closed, stderr %q", err, stderr.String())
 		}
-	case <-time.After(ShutdownLimit):
-		t.Fatalf("bunki-core still running %v after stdin closed, stderr %q", ShutdownLimit, stderr.String())
+	case <-time.After(api.ShutdownLimit):
+		t.Fatalf("bunki-core still running %v after stdin closed, stderr %q", api.ShutdownLimit, stderr.String())
 	}
 	for {
 		if err := syscall.Kill(niwaPid, 0); errors.Is(err, syscall.ESRCH) {
 			break
 		}
-		if time.Since(closed) > ShutdownLimit {
-			t.Fatalf("the fake niwa (pid %d) still running %v after stdin closed", niwaPid, ShutdownLimit)
+		if time.Since(closed) > api.ShutdownLimit {
+			t.Fatalf("the fake niwa (pid %d) still running %v after stdin closed", niwaPid, api.ShutdownLimit)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -510,11 +603,11 @@ const stopTimeout = 3500 * time.Millisecond
 // the runs' grace and kill wait inside bunki-core's shutdown limit, and that
 // inside the app's wait before it kills bunki-core.
 func TestQuitLimitsNest(t *testing.T) {
-	if api.RunGrace+niwarun.KillWait >= ShutdownLimit {
-		t.Errorf("RunGrace %v plus KillWait %v isn't below ShutdownLimit %v", api.RunGrace, niwarun.KillWait, ShutdownLimit)
+	if api.RunGrace+niwarun.KillWait >= api.ShutdownLimit {
+		t.Errorf("RunGrace %v plus KillWait %v isn't below api.ShutdownLimit %v", api.RunGrace, niwarun.KillWait, api.ShutdownLimit)
 	}
-	if ShutdownLimit >= stopTimeout {
-		t.Errorf("ShutdownLimit %v isn't below the app's stop limit %v", ShutdownLimit, stopTimeout)
+	if api.ShutdownLimit >= stopTimeout {
+		t.Errorf("api.ShutdownLimit %v isn't below the app's stop limit %v", api.ShutdownLimit, stopTimeout)
 	}
 }
 
@@ -652,8 +745,8 @@ func TestEndToEndExitWithStdinEndsRunsInFlight(t *testing.T) {
 	if took < api.RunGrace {
 		t.Errorf("bunki-core exited %v after stdin closed, before the runs' grace of %v", took, api.RunGrace)
 	}
-	if took > ShutdownLimit {
-		t.Errorf("bunki-core exited %v after stdin closed, past its shutdown limit of %v", took, ShutdownLimit)
+	if took > api.ShutdownLimit {
+		t.Errorf("bunki-core exited %v after stdin closed, past its shutdown limit of %v", took, api.ShutdownLimit)
 	}
 	for sub, pid := range pids {
 		if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
@@ -760,7 +853,7 @@ func checkSecurityHeaders(t *testing.T, resp *http.Response, api bool) {
 
 // execveRe matches a successful execve line from strace -s 4096: the path,
 // then the argument array.
-var execveRe = regexp.MustCompile(`^(?:\d+\s+)?execve\("((?:[^"\\]|\\.)*)", \[(.*)\], .*\) = 0$`)
+var execveRe = regexp.MustCompile(`^(?:\d+\s+)?execve\("((?:[^"\\]|\\.)*)", \[(.*)\], .*\)\s+= 0$`)
 
 // stringRe matches one quoted strace string.
 var stringRe = regexp.MustCompile(`"((?:[^"\\]|\\.)*)"`)
@@ -786,10 +879,12 @@ func parseExecve(line string) (string, []string, bool) {
 	return filepath.Clean(m[1]), argv, true
 }
 
-// niwaShapes are the niwa command shapes bunki-core may run, the design's
-// four: the session listing (with the version probe's one target), the
+// niwaShapes are the niwa command shapes bunki-core may run, the designs'
+// six: the session listing (with the version probe's one target), the
 // workspace list, the one dispatch shape with its optional name and skill,
-// and retask with its optional --interrupt. "<target>", "<text>", "<name>"
+// retask with its optional --interrupt, workspace make with one or more
+// repositories, and workspace retry of one repository of one workspace.
+// "<target>", "<text>", "<name>", "<repo>"
 // and "<skill>" stand for one argument each, "[...]" words are optional
 // together, and every other word must match exactly.
 var niwaShapes = []struct {
@@ -800,6 +895,8 @@ var niwaShapes = []struct {
 	{"workspace list --json", []string{"workspace", "list", "--json"}},
 	{"dispatch", []string{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "[--name]", "[<name>]", "[--skill]", "[<skill>]", "--", "<text>"}},
 	{"retask --json [--interrupt] -- <target> <prompt>", []string{"retask", "--json", "[--interrupt]", "--", "<target>", "<text>"}},
+	{"workspace make --json", []string{"workspace", "make", "--json", "{--repo <line>}+", "<name>", "<folder>"}},
+	{"workspace retry --json", []string{"workspace", "retry", "--json", "<name>", "<repo>"}},
 }
 
 // niwaShapeAllowed reports whether args have one of niwaShapes.
@@ -817,12 +914,23 @@ func niwaShape(args []string) string {
 
 // matchShape reports whether args match words. An optional word, in
 // brackets, may be left out; "--name <name>" and "--skill <skill>" are
-// each left out or given as a pair.
+// each left out or given as a pair. A group in braces followed by "+",
+// "{--repo <line>}+", is its words given one or more times. A word in angle
+// brackets is any one argument.
 func matchShape(words, args []string) bool {
 	if len(words) == 0 {
 		return len(args) == 0
 	}
 	w := words[0]
+	if strings.HasPrefix(w, "{") && strings.HasSuffix(w, "}+") {
+		inner := strings.Fields(strings.TrimSuffix(strings.TrimPrefix(w, "{"), "}+"))
+		if len(args) < len(inner) || !matchShape(inner, args[:len(inner)]) {
+			return false
+		}
+		rest := args[len(inner):]
+		// One more repetition, or the group ends here.
+		return matchShape(words, rest) || matchShape(words[1:], rest)
+	}
 	if strings.HasPrefix(w, "[") {
 		inner := strings.Trim(w, "[]")
 		// A flag that takes a value is optional with its value.
@@ -851,10 +959,39 @@ func matchShape(words, args []string) bool {
 // a program other than bin and niwa started, either one never started, or
 // niwa run with arguments of no shape in niwaShapes. It also returns the
 // shapes niwa ran, sorted.
+// joinResumed splits an strace log into lines, putting back together each
+// call strace -f split because another thread made a call meanwhile:
+// "<pid> execve(... <unfinished ...>" and, later, "<pid> <... execve
+// resumed>) = 0". Without it a split execve, of niwa or of any other
+// program, would go unread.
+func joinResumed(trace string) []string {
+	const unfinished, resumed = " <unfinished ...>", "<... execve resumed>"
+	pending := map[string]string{}
+	var out []string
+	for _, line := range strings.Split(trace, "\n") {
+		pid, _, _ := strings.Cut(line, " ")
+		switch {
+		case strings.HasSuffix(line, unfinished) && strings.Contains(line, "execve("):
+			pending[pid] = strings.TrimSuffix(line, unfinished)
+		case strings.Contains(line, resumed):
+			head, ok := pending[pid]
+			if !ok {
+				continue
+			}
+			delete(pending, pid)
+			_, tail, _ := strings.Cut(line, resumed)
+			out = append(out, head+tail)
+		default:
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
 func traceProblems(trace, bin, niwa string) (problems, shapes []string) {
 	started := map[string]bool{}
 	seen := map[string]bool{}
-	for _, line := range strings.Split(trace, "\n") {
+	for _, line := range joinResumed(trace) {
 		path, args, ok := parseExecve(line)
 		if !ok {
 			continue

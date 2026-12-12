@@ -185,3 +185,37 @@ func TestFileOperationsStayInTheDirectory(t *testing.T) {
 		t.Fatalf("something was written outside: %v", entries)
 	}
 }
+
+func TestMakeDirTakesPermissionsAwayAndAddsNone(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "bunki")
+	d, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	for _, c := range []struct {
+		name       string
+		have, want os.FileMode
+	}{
+		{"open", 0o755, 0o700},
+		{"read-only", 0o555, 0o500},
+	} {
+		dir := filepath.Join(path, c.name)
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(dir, c.have); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+		if err := d.MakeDir(c.name); err != nil {
+			t.Fatalf("MakeDir(%s) = %v", c.name, err)
+		}
+		if info, err := os.Lstat(dir); err != nil || info.Mode().Perm() != c.want {
+			t.Fatalf("%s mode %v %v, want %o", c.name, info.Mode(), err, c.want)
+		}
+	}
+	if err := d.WriteFile(filepath.Join("read-only", "a.json"), []byte("x")); err == nil && os.Getuid() != 0 {
+		t.Fatal("a write into the read-only directory worked")
+	}
+}

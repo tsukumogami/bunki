@@ -22,7 +22,18 @@ task's turn end in `core/internal/held` (one owner-only file per task under
 `<data dir>/held/`, written through `appdata`, delivered by a loop that ticks
 every second and computes the task's mark through the same `marks.Marker` the
 task list uses; an attempt bunki can't read the answer to, or one a crash cut
-short, hands the text back rather than retrying), and shows a task's conversation from the
+short, hands the text back rather than retrying), makes a workspace when the
+person asks, with `niwa workspace make --json --repo <line> [--repo <line> ...]
+<name> <folder>` run from the folder's parent, and retries a repository a make
+didn't clone with `niwa workspace retry --json <name> <repo>` run from the
+workspace's folder (`core/internal/makes`: one make or retry at a time, niwa's
+progress lines read as they arrive into the state `GET /api/makes` serves, and
+an owner-only record under `<data dir>/makes/`, read back at start, kept until
+every repository is cloned or the person dismisses it, and removed at once when
+niwa refuses the make; a make is ended after 60 minutes and a retry after 30,
+and reads as unreadable; a record found still running at start, or a run bunki
+ends because it is quitting, reads as cut off; at most 100 records are read, any that
+doesn't parse shown by its file name with dismiss only), and shows a task's conversation from the
 agent's own record: every prompt, one line per burst of tool calls, and each turn's
 closing message. Once at start it runs `niwa sessions --json bunki-version-probe`
 from `/`: a `usage` refusal means niwa is older than v0.49.0, and the page then
@@ -39,8 +50,8 @@ transcript's last turn-bearing line; any read it can't trust gives `unknown`,
 never `working`. A task niwa refused a message to with `unknown-target`,
 `job-entry-gone`, `instance-gone` or `transcript-gone` (a send or a held
 delivery) is listed with `can_message: false` and the reason's sentence; that
-is kept in memory only, so the data directory still holds just `lock` and
-`held/`. The task list and
+is kept in memory only, so the data directory still holds just `lock`,
+`held/` and `makes/`. The task list and
 conversation documents' schemas, `schema/bunki.task-list.v1.json` and
 `schema/bunki.conversation.v1.json`, are generated from the Go types by
 `core/tools/schemagen`; rerun it after changing them. `ui/` is that page, written in TypeScript and React and
@@ -79,8 +90,8 @@ none, macOS only the app, Edit and Window menus. When the app quits it closes
 bunki-core's standard input and kills it only after 3.5 seconds
 (`STOP_TIMEOUT_MS` in `desktop/src/main/core.ts`), longer than bunki-core's
 own shutdown of at most 3 seconds (`ShutdownLimit` in
-`core/cmd/bunki-core/main.go`). In that shutdown a task start or a send still
-waiting on niwa gets 2 seconds (`RunGrace` in `core/internal/api/runs.go`)
+`core/internal/api/runs.go`). In that shutdown a task start or a send still
+waiting on niwa gets 2 seconds (`RunGrace`, beside it)
 before bunki-core kills that niwa run's process group and waits up to half a
 second for it (`KillWait` in `core/internal/niwarun/niwarun.go`), so no niwa
 run outlives it; a send cut off that way is kept as a returned held message,
@@ -158,12 +169,20 @@ go run ./core/tools/sentinel -bin "$RUNNER_TEMP/bunki-core-writer" -expect-chang
 Set `RUNNER_TEMP` to any scratch directory when running these locally. The
 sentinel and the end-to-end test run the same scripted session
 (`core/tools/fixture/script.go`): a start, a message sent now, a held message
-withdrawn before delivery and another delivered once the fixture's turn ends.
+withdrawn before delivery and another delivered once the fixture's turn ends,
+then a make that fails one repository (niwa v0.49.0's recorded stream) and a
+retry that clones it. The sentinel then interrupts the core and fails unless it
+exits within `ShutdownLimit`; the end-to-end test also replays the recorded
+make in both orders niwa may report the repositories in.
 On Linux, CI also sets `BUNKI_E2E_STRACE=1` for the end-to-end test, which then
 runs the binary under `strace` and fails if it starts any program but niwa, or
-runs niwa with a shape other than the four on its allow-list
-(`sessions --json [target]`, `workspace list --json`, the one `dispatch` shape
-and `retask --json [--interrupt] -- <target> <prompt>`); `TestStraceAllowList`
+runs niwa with a shape other than the six on its allow-list
+(`sessions --json [target]`, `workspace list --json`, the one `dispatch` shape,
+`retask --json [--interrupt] -- <target> <prompt>`,
+`workspace make --json --repo <line> [--repo <line> ...] <name> <folder>` and
+`workspace retry --json <name> <repo>`);
+`readonlycheck` holds the source to the same words, so a planted
+`workspace destroy` fails it; `TestStraceAllowList`
 is that check's self-test. `TestPromptness` lists 20 tasks and measures how
 soon a started task, a new conversation item, a mark change and a held
 message's delivery show, against limits of 5, 10, 10 and 15 seconds.

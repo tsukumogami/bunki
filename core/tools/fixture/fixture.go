@@ -132,6 +132,15 @@ func Create(root string) (Layout, error) {
 		"sessions.bunki-version-probe.exit.txt":   "1",
 		"dispatch.stdout.txt":                     DispatchStarted(l),
 	}
+	stream, err := MakeStream()
+	if err != nil {
+		return l, err
+	}
+	// A make prints the recorded stream at once; a test that needs pauses
+	// writes workspace.make.pauses.txt.
+	if err := os.WriteFile(filepath.Join(l.NiwaDir, "workspace.make.stdout.txt"), stream, 0o600); err != nil {
+		return l, err
+	}
 	for name, body := range answers {
 		if err := os.WriteFile(filepath.Join(l.NiwaDir, name), []byte(body+"\n"), 0o600); err != nil {
 			return l, err
@@ -166,6 +175,14 @@ func BuildFakeNiwa(path string) error {
 	}
 	return nil
 }
+
+// DataDir is the data directory the sentinel and the end-to-end test give
+// bunki-core: under Root, outside every watched directory.
+func (l Layout) DataDir() string { return filepath.Join(l.Root, "data") }
+
+// MadeFolder is the folder the scripted make makes its workspace in: under
+// Root, outside every watched directory.
+func (l Layout) MadeFolder() string { return filepath.Join(l.Root, MakeWorkspaceName) }
 
 // CallsLog is where the fake niwa logs each call.
 func (l Layout) CallsLog() string { return filepath.Join(l.NiwaDir, "calls.log") }

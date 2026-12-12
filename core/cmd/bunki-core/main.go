@@ -1,10 +1,9 @@
 // Command bunki-core serves the bunki page on loopback. It lists the tasks
 // niwa knows about, shows each one's conversation, reading what niwa and the
-// harness already record, and starts tasks and sends them messages through
-// niwa. It
-// writes files only under the data directory it's given (core/internal/appdata)
-// and never starts any program but niwa, found on the absolute entries of its
-// PATH.
+// harness already record, starts tasks and sends them messages through niwa,
+// and makes a niwa workspace when the person asks. It writes files only
+// under the data directory it's given (core/internal/appdata) and never
+// starts any program but niwa, found on the absolute entries of its PATH.
 package main
 
 import (
@@ -19,13 +18,13 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
-	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/api"
 	"github.com/tsukumogami/bunki/core/internal/appdata"
 	"github.com/tsukumogami/bunki/core/internal/appenv"
 	"github.com/tsukumogami/bunki/core/internal/guard"
 	"github.com/tsukumogami/bunki/core/internal/held"
+	"github.com/tsukumogami/bunki/core/internal/makes"
 	"github.com/tsukumogami/bunki/core/internal/marks"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
@@ -38,24 +37,16 @@ import (
 // DefaultPort is the port bunki-core listens on unless told otherwise.
 const DefaultPort = 7471
 
-// ShutdownLimit is the longest bunki-core takes to stop once told to: the
-// HTTP server's drain and, alongside it, api.RunGrace for a task start or a
-// send in flight, then niwarun.KillWait for niwarun to kill what's left and
-// half a second for the answer to be recorded. It's a budget: the context
-// below bounds only the server's drain, and the end-to-end test checks the
-// whole stop against it. The desktop app waits longer
-// than this for bunki-core to exit before killing it (STOP_TIMEOUT_MS in
-// desktop/src/main/core.ts, copied as stopTimeout in e2e_test.go), and all
-// of it fits inside the 5 seconds a quit has to end every bunki process;
-// change them together.
-const ShutdownLimit = 3 * time.Second
-
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	os.Exit(serve(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+}
+
+// serve runs bunki-core until an interrupt or the termination signal the
+// desktop app sends, and returns the exit code.
+func serve(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	ctx, stop := signal.NotifyContext(context.Background(), niwarun.EndSignals...)
 	defer stop()
-	code := run(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
-	stop()
-	os.Exit(code)
+	return run(ctx, args, stdin, stdout, stderr)
 }
 
 // run starts the server and blocks until ctx is done or the server fails.
@@ -151,6 +142,24 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		return 1
 	}
 	server, deliverer := newServer(g, roots, niwa, version, store)
+	// A make runs under ctx, so bunki ending ends niwa's make, which gets
+	// SIGTERM and then SIGKILL api.RunGrace later; Wait lets the run write
+	// its record, as cut off, before the data directory is closed. The wait
+	// ends ctx first, so a return on a server failure doesn't wait out a
+	// make. Ending niwa takes at most api.RunGrace and niwarun.KillWait,
+	// inside api.ShutdownLimit.
+	maker := makes.New(ctx, data, niwa, api.RunGrace)
+	defer func() {
+		cancelRun()
+		maker.Wait()
+	}()
+	// The kept records of makes that didn't finish are read before the
+	// page is offered, and one still running when bunki ended is written
+	// back as cut off; one bunki can't read is left as it is.
+	if err := maker.Load(); err != nil {
+		fmt.Fprintf(stderr, "bunki-core: can't read or recover the make records in %s: %v\n", env.DataDir, err)
+	}
+	server.SetMakes(maker)
 	// Requests and task-list reads run under the run context, so a listing
 	// niwa run in flight is cancelled, with its process group, the moment
 	// the core is told to stop.
@@ -184,14 +193,16 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 
 	// The server drains while StopRuns gives a task start or a send in
 	// flight up to api.RunGrace to finish, then kills what's left, so no
-	// niwa run outlives bunki-core. The drain is bounded by ShutdownLimit;
-	// StopRuns by RunGrace and niwarun.KillWait, which fit inside it.
+	// niwa run outlives bunki-core. niwa's make was told to end when ctx
+	// ended, so it ends meanwhile. The drain is bounded by api.ShutdownLimit;
+	// StopRuns and the make by RunGrace and niwarun.KillWait, which fit
+	// inside it.
 	runsStopped := make(chan struct{})
 	go func() {
 		defer close(runsStopped)
 		server.StopRuns(api.RunGrace)
 	}()
-	shutdown, cancel := context.WithTimeout(context.Background(), ShutdownLimit)
+	shutdown, cancel := context.WithTimeout(context.Background(), api.ShutdownLimit)
 	defer cancel()
 	err = srv.Shutdown(shutdown)
 	<-runsStopped
@@ -216,7 +227,10 @@ func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, version niwa
 	srv := api.New(g, roots, src, conv, niwa, ui.Page())
 	srv.SetMarks(marker)
 	srv.SetHeld(store)
-	srv.SetStarting(api.Starting{Niwa: niwa, Version: version, HarnessHome: conv.Home})
+	// Without a home directory, the page leaves a new workspace's folder
+	// for the person to fill.
+	home, _ := os.UserHomeDir()
+	srv.SetStarting(api.Starting{Niwa: niwa, Version: version, HarnessHome: conv.Home, Home: home})
 	d := &held.Deliverer{
 		Store: store,
 		Niwa:  niwa,
