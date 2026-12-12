@@ -209,11 +209,12 @@ jobs:
           go run ./core/tools/sentinel -bin "$RUNNER_TEMP/bunki-core-writer" -expect-change -env BUNKI_CORE_AS_WRITER=1
 
   # The desktop app on Ubuntu 24.04: run the toolkit finder's unit tests,
-  # build bunki-core with the page embedded, package the app as a deb, check
-  # the deb, install it with apt and run the installed-app test under
-  # xvfb-run. The deb is offered as its own download for 14 days on pushes to
-  # main and pull requests from branches in this repository; a pull request
-  # from a fork runs the same checks and tests but uploads nothing.
+  # build bunki-core with the page embedded, package the app as a deb and a
+  # tarball, check both, install the deb with apt and run the installed-app
+  # test under xvfb-run. The deb and the tarball are each offered as their own
+  # download for 14 days on pushes to main and pull requests from branches in
+  # this repository; a pull request from a fork runs the same checks and tests
+  # but uploads nothing.
   desktop:
     needs: ui
     runs-on: ubuntu-24.04
@@ -268,19 +269,29 @@ jobs:
         working-directory: .
         run: CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags embedui -o desktop/build/core/linux-x64/bunki-core ./core/cmd/bunki-core
 
+      # BUNKI_VERSION names every file: the short commit hash here, the tag
+      # without its leading v in release.yml.
       - name: Name the build
         id: build
         run: |
           commit=$(git rev-parse HEAD)
-          echo "commit=$commit" >> "$GITHUB_OUTPUT"
-          echo "deb=bunki_${commit::7}_ubuntu-24.04_amd64.deb" >> "$GITHUB_OUTPUT"
-          echo "BUNKI_SHA=${commit::7}" >> "$GITHUB_ENV"
+          version=${commit::7}
+          {
+            echo "commit=$commit"
+            echo "version=$version"
+            echo "deb=bunki_${version}_amd64.deb"
+            echo "tar=bunki-${version}-linux-x64.tar.gz"
+          } >> "$GITHUB_OUTPUT"
+          echo "BUNKI_VERSION=$version" >> "$GITHUB_ENV"
 
-      - name: Package the deb
+      - name: Package the deb and the tarball
         run: npm run package:linux
 
       - name: Check the deb
         run: scripts/check-deb.sh "release/${{ steps.build.outputs.deb }}" "${{ steps.build.outputs.commit }}"
+
+      - name: Check the tarball
+        run: scripts/check-tar.sh "release/${{ steps.build.outputs.tar }}" "${{ steps.build.outputs.commit }}"
 
       - name: check-deb.sh fails a deb whose bunki can run as Node
         run: |
@@ -296,6 +307,21 @@ jobs:
           # The line scripts/check-fuses.mjs prints for the flipped fuse.
           grep -q 'RunAsNode is enabled, not disabled' "$work/err"
 
+      - name: check-tar.sh fails a tarball whose bunki can run as Node
+        run: |
+          work=$(mktemp -d)
+          name="bunki-${{ steps.build.outputs.version }}-linux-x64"
+          mkdir "$work/broken"
+          tar -xzf "release/${{ steps.build.outputs.tar }}" -C "$work"
+          node -e 'require("@electron/fuses").flipFuses(process.argv[1], { version: "1", 0: true })' "$work/$name/bunki"
+          tar -czf "$work/broken/$name.tar.gz" -C "$work" "$name"
+          if scripts/check-tar.sh "$work/broken/$name.tar.gz" "${{ steps.build.outputs.commit }}" 2> "$work/err"; then
+            echo "::error::check-tar.sh passed a tarball whose bunki can run as Node"
+            exit 1
+          fi
+          cat "$work/err"
+          grep -q 'RunAsNode is enabled, not disabled' "$work/err"
+
       - name: Install the deb
         working-directory: desktop/release
         run: |
@@ -308,15 +334,15 @@ jobs:
       - name: The installed app shows the task list, the tool check or the stopped-core page, keeps its window on bunki-core and leaves nothing running
         run: xvfb-run -a -s "-screen 0 1600x1000x24" sh -c 'openbox & npm run test:installed'
 
-      - name: Publish the deb's SHA-256
+      - name: Publish the deb's and the tarball's SHA-256
         if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
         working-directory: desktop/release
         run: |
           {
-            echo '### Ubuntu 24.04 package'
+            echo '### Ubuntu 24.04 package and Linux tarball'
             echo
             echo '```'
-            sha256sum "${{ steps.build.outputs.deb }}"
+            sha256sum "${{ steps.build.outputs.deb }}" "${{ steps.build.outputs.tar }}"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -329,15 +355,23 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
-  # The desktop app's macOS disk images, one for Apple Silicon and one for
-  # Intel, built on an Apple Silicon runner: run the same unit tests, build
-  # bunki-core for each architecture, package each image with its own
-  # architecture's Electron runtime, ad-hoc signed, and check both images
-  # with check-dmg.sh, which must also fail an image whose bunki-core is the
-  # other architecture's. Each image is offered as its own download for 14
-  # days on pushes to main and pull requests from branches in this
-  # repository; a pull request from a fork runs the same checks but uploads
-  # nothing.
+      - name: Upload the tarball
+        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          path: desktop/release/${{ steps.build.outputs.tar }}
+          archive: false
+          retention-days: 14
+          if-no-files-found: error
+
+  # The desktop app's macOS zips of bunki.app, one for Apple Silicon and one
+  # for Intel, built on an Apple Silicon runner: run the same unit tests,
+  # build bunki-core for each architecture, package each zip with its own
+  # architecture's Electron runtime, ad-hoc signed, and check both zips with
+  # check-zip.sh, which must also fail a zip whose bunki-core is the other
+  # architecture's. Each zip is offered as its own download for 14 days on
+  # pushes to main and pull requests from branches in this repository; a pull
+  # request from a fork runs the same checks but uploads nothing.
   desktop-macos:
     needs: ui
     runs-on: macos-latest
@@ -372,8 +406,8 @@ jobs:
       # The electron package's own script fetches one architecture's runtime
       # into node_modules/electron/dist and checks it against the SHA-256 list
       # the package ships. It runs once per architecture, and each runtime is
-      # moved to build/electron/darwin-<arch>, where that image's package
-      # script points electron-builder, so the Intel image doesn't ship the
+      # moved to build/electron/darwin-<arch>, where that zip's package
+      # script points electron-builder, so the Intel zip doesn't ship the
       # Apple Silicon runtime.
       - name: Fetch the Electron runtimes
         run: |
@@ -399,69 +433,71 @@ jobs:
           CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -tags embedui -o desktop/build/core/darwin-arm64/bunki-core ./core/cmd/bunki-core
           CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -tags embedui -o desktop/build/core/darwin-x64/bunki-core ./core/cmd/bunki-core
 
+      # BUNKI_VERSION names every file: the short commit hash here, the tag
+      # without its leading v in release.yml.
       - name: Name the build
         id: build
         run: |
           commit=$(git rev-parse HEAD)
+          version=${commit::7}
           {
             echo "commit=$commit"
-            echo "arm64=bunki-${commit::7}-macos-arm64.dmg"
-            echo "x64=bunki-${commit::7}-macos-x64.dmg"
+            echo "version=$version"
+            echo "arm64=bunki-${version}-macos-arm64.zip"
+            echo "x64=bunki-${version}-macos-x64.zip"
           } >> "$GITHUB_OUTPUT"
-          echo "BUNKI_SHA=${commit::7}" >> "$GITHUB_ENV"
+          echo "BUNKI_VERSION=$version" >> "$GITHUB_ENV"
 
       # electron-builder skips signing on pull requests unless told otherwise,
       # to keep a fork's code away from signing certificates. The signature
       # here is ad-hoc: no certificate or secret is involved.
-      - name: Package the Apple Silicon image
+      - name: Package the Apple Silicon zip
         env:
           CSC_FOR_PULL_REQUEST: "true"
         run: npm run package:mac:arm64
 
-      - name: Package the Intel image
+      - name: Package the Intel zip
         env:
           CSC_FOR_PULL_REQUEST: "true"
         run: npm run package:mac:x64
 
-      - name: Check the Apple Silicon image
-        run: scripts/check-dmg.sh "release/${{ steps.build.outputs.arm64 }}" arm64 "${{ steps.build.outputs.commit }}"
+      - name: Check the Apple Silicon zip
+        run: scripts/check-zip.sh "release/${{ steps.build.outputs.arm64 }}" arm64 "${{ steps.build.outputs.commit }}"
 
-      - name: Check the Intel image
-        run: scripts/check-dmg.sh "release/${{ steps.build.outputs.x64 }}" x64 "${{ steps.build.outputs.commit }}"
+      - name: Check the Intel zip
+        run: scripts/check-zip.sh "release/${{ steps.build.outputs.x64 }}" x64 "${{ steps.build.outputs.commit }}"
 
-      - name: check-dmg.sh fails an image whose bunki-core is the other architecture's and whose bunki can run as Node
+      - name: check-zip.sh fails a zip whose bunki-core is the other architecture's and whose bunki can run as Node
         run: |
           work=$(mktemp -d)
-          mkdir "$work/mnt" "$work/src"
-          hdiutil attach -readonly -nobrowse -noautoopen -quiet -mountpoint "$work/mnt" "release/${{ steps.build.outputs.arm64 }}"
-          ditto "$work/mnt/bunki.app" "$work/src/bunki.app"
-          hdiutil detach -quiet "$work/mnt" || hdiutil detach -quiet -force "$work/mnt"
+          mkdir "$work/src"
+          ditto -x -k "release/${{ steps.build.outputs.arm64 }}" "$work/src"
           cp build/core/darwin-x64/bunki-core "$work/src/bunki.app/Contents/Resources/bunki-core"
           node -e 'require("@electron/fuses").flipFuses(process.argv[1], { version: "1", 0: true })' "$work/src/bunki.app"
-          hdiutil create -quiet -srcfolder "$work/src" -volname bunki -format UDZO "$work/broken.dmg"
-          if scripts/check-dmg.sh "$work/broken.dmg" arm64 "${{ steps.build.outputs.commit }}" 2> "$work/err"; then
-            echo "::error::check-dmg.sh passed an Apple Silicon image holding the Intel bunki-core and a bunki that can run as Node"
+          ditto -c -k --keepParent "$work/src/bunki.app" "$work/broken.zip"
+          if scripts/check-zip.sh "$work/broken.zip" arm64 "${{ steps.build.outputs.commit }}" 2> "$work/err"; then
+            echo "::error::check-zip.sh passed an Apple Silicon zip holding the Intel bunki-core and a bunki that can run as Node"
             exit 1
           fi
           cat "$work/err"
-          # The lines check-dmg.sh and scripts/check-fuses.mjs print for the
+          # The lines check-zip.sh and scripts/check-fuses.mjs print for the
           # two faults.
           grep -q 'Contents/Resources/bunki-core is x86_64, not arm64' "$work/err"
           grep -q 'RunAsNode is enabled, not disabled' "$work/err"
 
-      - name: Publish the images' SHA-256
+      - name: Publish the zips' SHA-256
         if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
         working-directory: desktop/release
         run: |
           {
-            echo '### macOS disk images'
+            echo '### macOS zips'
             echo
             echo '```'
             shasum -a 256 "${{ steps.build.outputs.arm64 }}" "${{ steps.build.outputs.x64 }}"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload the Apple Silicon image
+      - name: Upload the Apple Silicon zip
         if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -470,7 +506,7 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
-      - name: Upload the Intel image
+      - name: Upload the Intel zip
         if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

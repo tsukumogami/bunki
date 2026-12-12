@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Checks a built bunki deb before anyone downloads it: it must hold the
-# AppArmor profile for /opt/bunki/bunki and the chrome-sandbox helper, the
-# bunki binary's fuses must be set as electron-builder.yml sets them
+# AppArmor profile for /opt/bunki/bunki, the chrome-sandbox helper and the
+# toolkit-minimums file, the bunki binary's fuses must be set as electron-builder.yml sets them
 # (scripts/check-fuses.mjs), and the bunki-core inside it must be an amd64
 # build with the page embedded, made from the given commit.
 #
@@ -31,7 +31,7 @@ if [ ! -s "$deb" ]; then
 fi
 
 contents=$(dpkg-deb -c "$deb")
-for path in ./opt/bunki/bunki ./opt/bunki/chrome-sandbox ./opt/bunki/resources/apparmor-profile ./opt/bunki/resources/bunki-core; do
+for path in ./opt/bunki/bunki ./opt/bunki/chrome-sandbox ./opt/bunki/resources/apparmor-profile ./opt/bunki/resources/bunki-core ./opt/bunki/resources/toolkit-minimums; do
   if ! grep -q " ${path}\$" <<<"$contents"; then
     fail "$deb doesn't hold $path"
   fi

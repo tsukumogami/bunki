@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=bunki
+Comment=Start agent tasks and follow each one through
+Exec="@EXEC@"
+Icon=bunki
+Terminal=false
+Categories=Development;
+StartupWMClass=bunki
