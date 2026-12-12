@@ -331,7 +331,15 @@ jobs:
             echo "::error::shellcheck is not on this runner image; install a pinned shellcheck in this step"
             exit 1
           fi
-          shellcheck install.sh packaging/*.sh packaging/homebrew/*.sh desktop/scripts/*.sh
+          shellcheck install.sh packaging/*.sh packaging/homebrew/*.sh packaging/apt/*.sh desktop/scripts/*.sh
+
+      # The apt repository script, with a signing key made for the test and
+      # the deb just built, read back by apt as the runner's user.
+      - name: build-repo.sh makes a signed apt repository apt accepts
+        working-directory: .
+        run: |
+          command -v apt-ftparchive > /dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends apt-utils; }
+          packaging/apt/test-repo.sh "desktop/release/${{ steps.build.outputs.deb }}"
 
       # The cask template filled from a made-up checksums.txt; ruby on the
       # runner image checks the result's syntax.
