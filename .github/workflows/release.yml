@@ -561,7 +561,8 @@ jobs:
           persist-credentials: false
 
       # The SHA-256 come only from the published checksums.txt; nothing is
-      # built or summed here.
+      # built or summed here. The tag is v<version>, as the version job
+      # checked.
       - name: Fill the cask from the release's checksums.txt
         if: steps.ready.outputs.ready == 'true'
         env:

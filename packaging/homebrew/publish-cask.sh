@@ -7,7 +7,8 @@
 # <filled-cask> is update-cask.sh's output for the release <version> (without
 # the v). The token comes from HOMEBREW_TAP_TOKEN, a fine-grained token with
 # contents read and write on tsukumogami/homebrew-tap alone. It reaches git
-# only as an http.extraheader given with -c on the clone and the push, so it
+# only as an http.extraheader given with -c on the clone and the push, scoped
+# to https://github.com/ so no other host is ever sent it, so it
 # is never written to the clone's .git/config or put in a URL; the script
 # checks both before it pushes. When the tap's Casks/bunki.rb already equals
 # the filled cask, it says nothing changed and pushes nothing.
@@ -64,6 +65,7 @@ basic=$(printf 'x-access-token:%s' "$token" | base64 | tr -d '\n')
 header="AUTHORIZATION: basic $basic"
 
 if [ -n "$test_root" ]; then
+  # Kept, with no cleanup trap, for the test to read.
   clone="$test_root/clone"
   [ ! -e "$clone" ] || fail "$clone is already there"
 else
@@ -78,7 +80,7 @@ else
   clone="$work/tap"
 fi
 
-git -c http.extraheader="$header" clone --quiet "$remote" "$clone"
+git -c "http.https://github.com/.extraheader=$header" clone --quiet "$remote" "$clone"
 
 # An empty tap has no branch yet; its first commit goes to main.
 if ! git -C "$clone" rev-parse --verify --quiet HEAD > /dev/null; then
@@ -112,5 +114,5 @@ for url in "$(git -C "$clone" remote get-url origin)" "$(git -C "$clone" remote 
 done
 
 branch=$(git -C "$clone" symbolic-ref --short HEAD)
-git -C "$clone" -c http.extraheader="$header" push --quiet origin "HEAD:refs/heads/$branch"
+git -C "$clone" -c "http.https://github.com/.extraheader=$header" push --quiet origin "HEAD:refs/heads/$branch"
 echo "publish-cask: pushed $CASK_PATH for $version to $branch"
