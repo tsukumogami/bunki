@@ -65,7 +65,21 @@ shows Waiting on you with an icon only that mark carries, heads the list
 with "N waiting on you", shows the notice with a Copy control for the
 command, and warns in the message box that sending now declines the wait,
 offering "Send when the turn ends" (held, the default) or "Decline and
-send" (interrupt). The held loop never delivers to a Waiting task. Nothing
+send" (the send mode `decline`), card or notice. "Decline and send" runs
+`niwa retask --json -- <target> <text>` without `--interrupt`, which ends
+the prompt the session is stopped on; so does an `interrupt` send to a task
+bunki-core itself marks Waiting, and only "Interrupt and send" for a
+Working task adds `--interrupt`. When a send answers delivered and bunki
+held a request for the task as it began, `permreq.Table.Decline` ends that
+request as declined: its hook's connection is closed unanswered (the hook
+exits 0 with no output), the card goes, its line reads `declined` (or, when
+the harness ended the hook first, its `ended_in_session` line becomes
+`declined`), and the answer carries `request_declined`, which the message
+box's notice says. A refused (`busy` included, which still holds the
+message) or unreadable send leaves the request and its card. The held loop
+never delivers to a Waiting task, and a held request marks its task
+Waiting, so a message held behind a card waits until the card is answered
+and the mark leaves Waiting, then goes under the usual rules. Nothing
 notifies outside the window: `ui/scripts/lint.mjs` and
 `desktop/test/notifications.test.mjs` fail on a desktop notification, a
 sound or a badge (`Notification`, `new Audio`, `setBadgeCount`,
@@ -121,7 +135,7 @@ connection unanswered. A second connection for a held session is closed
 unanswered unless the held request is marked ended; then it replaces it,
 closing the old connection unanswered. A request that ends leaves one line
 in its task's conversation (item kind `permission`: tool, shortened text,
-`outcome` `allowed`, `denied` or `ended_in_session`, and time), merged
+`outcome` `allowed`, `denied`, `declined` or `ended_in_session`, and time), merged
 after the item it follows; the lines are kept per task in memory only and
 go when bunki-core stops. A request bunki holds 45 minutes is dropped
 unanswered with no line, and so is every one when bunki-core stops; one
@@ -280,8 +294,11 @@ two Bash permission requests, raised by running the exact command from
 answer under another listed task's id and two the guard refuses apply
 nothing) and one allowed, one answered in the session whose card two
 task-list readings close, a second request refused while one is held and a
-third replacing it after one reading out of `waiting`, each ending in its
-line in the conversation, then a make that fails one repository (niwa v0.49.0's recorded stream) and a
+third replacing it after one reading out of `waiting`, one declined by a
+message sent with "Decline and send" (a plain retask, the hook exiting 0 with
+no output) and one allowed while a message held behind its card waits past
+the held loop's 10-second fallback, delivered once the card is answered and
+the turn has ended, each ending in its line in the conversation, then a make that fails one repository (niwa v0.49.0's recorded stream) and a
 retry that clones it. The sentinel then interrupts the core and fails unless it
 exits within `ShutdownLimit`; the end-to-end test also replays the recorded
 make in both orders niwa may report the repositories in.
@@ -301,9 +318,10 @@ is that check's self-test, planting among its cases a connect, a bind and
 a listen the core's own process mustn't make. `TestPromptness` lists 20 tasks and measures how
 soon a started task, a new conversation item, a mark change, a task
 turning Waiting, its leaving Waiting, a permission request's card, that
-card's going once its request is answered in the session (two readings)
-and a held message's delivery show, against limits of 5, 10, 10, 5, 10, 5,
-10 and 15 seconds.
+card's going once its request is answered in the session (two readings),
+a card's going once a "Decline and send" on it answers delivered and a held
+message's delivery show, against limits of 5, 10, 10, 5, 10, 5, 10, 5 and
+15 seconds.
 
 The desktop app's Ubuntu package, from `desktop/` (Node 22.18 or later, whose
 type stripping `npm test` relies on, and Go as above, Linux, after the page's
