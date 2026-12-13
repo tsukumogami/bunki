@@ -63,6 +63,7 @@ func (Source) Sessions(ctx context.Context, roots tasks.Roots) tasks.SourceResul
 		// caller that passes a cancellable context.
 		if ctx.Err() != nil {
 			out.Problems = append(out.Problems, tasks.Problem{Subject: "bunki-core", Error: "the request ended before every root was read"})
+			out.Unread = true
 			return out
 		}
 		sessions, err := readRoot(root.Path)

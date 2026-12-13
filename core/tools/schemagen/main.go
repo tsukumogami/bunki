@@ -1,6 +1,7 @@
-// Command schemagen writes the JSON Schemas of the two documents bunki-core
-// serves, schema/bunki.task-list.v1.json and
-// schema/bunki.conversation.v1.json, from the Go types bunki-core encodes
+// Command schemagen writes the JSON Schemas of three documents bunki-core
+// serves, schema/bunki.task-list.v1.json,
+// schema/bunki.conversation.v1.json and
+// schema/bunki.lineage.v1.json, from the Go types bunki-core encodes
 // them with, so the committed schemas can't drift from what the core serves.
 //
 // Run it from the repository root. With -check it writes nothing: it exits 1
@@ -39,6 +40,7 @@ type Document struct {
 var Documents = []Document{
 	{Path: "schema/bunki.task-list.v1.json", Title: pagedata.TaskListSchema, Type: reflect.TypeOf(pagedata.TaskList{})},
 	{Path: "schema/bunki.conversation.v1.json", Title: pagedata.ConversationSchema, Type: reflect.TypeOf(pagedata.Conversation{})},
+	{Path: "schema/bunki.lineage.v1.json", Title: pagedata.LineageSchema, Type: reflect.TypeOf(pagedata.Lineage{})},
 }
 
 func main() {
@@ -89,6 +91,9 @@ var overrides = map[string]map[string]any{
 	"Conversation.status": {"enum": conversationStatuses, "type": "string"},
 	"Item.kind":           {"enum": itemKinds, "type": "string"},
 	"Item.time":           {"format": "date-time", "type": "string"},
+
+	"Lineage.schema": {"const": pagedata.LineageSchema, "type": "string"},
+	"Lineage.status": {"enum": pagedata.LineageStatuses, "type": "string"},
 }
 
 // conversationStatuses are the statuses a conversation document may have.

@@ -227,6 +227,7 @@ func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, version niwa
 	marker := marks.New(conv)
 	srv := api.New(g, roots, src, conv, niwa, ui.Page())
 	srv.SetMarks(marker)
+	srv.SetLineage(niwa)
 	srv.SetHeld(store)
 	// Without a home directory, the page leaves a new workspace's folder
 	// for the person to fill.

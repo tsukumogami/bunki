@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +23,14 @@ const (
 	conversationLimit = 10 * time.Second
 	markLimit         = 10 * time.Second
 	deliveryLimit     = 15 * time.Second
+	lineageLimit      = 10 * time.Second
+)
+
+// The lineage the promptness test reads while it measures: this many
+// workspaces, each with a record of this many entries.
+const (
+	lineageWorkspaces = 4
+	lineageEntries    = 200
 )
 
 // promptTasks is how many tasks the promptness test lists.
@@ -73,14 +82,79 @@ func TestPromptness(t *testing.T) {
 		sessions = append(sessions, s)
 		listed = append(listed, writeMarkSession(t, l, s))
 	}
+	// Four workspaces, each with a lineage record of 200 entries: the
+	// fixture's, holding the 20 tasks, and three more of two sessions each.
+	roots := []string{l.Workspace}
+	lineage := map[string][]fixture.LineageEntry{
+		l.Workspace: {{Session: sessions[1].id, Parent: sessions[0].id}},
+	}
+	for w := 1; w < lineageWorkspaces; w++ {
+		root := filepath.Join(l.Root, fmt.Sprintf("prompt-ws-%d", w))
+		parent := markSession{id: fmt.Sprintf("%08x-5555-4666-8777-%012x", w, 1), name: fmt.Sprintf("prompt-ws-%d-parent", w)}
+		child := markSession{id: fmt.Sprintf("%08x-5555-4666-8777-%012x", w, 2), name: fmt.Sprintf("prompt-ws-%d-child", w)}
+		listed = append(listed, sessionIn(t, l, root, parent), sessionIn(t, l, root, child))
+		roots = append(roots, root)
+		lineage[root] = []fixture.LineageEntry{{Session: child.id, Parent: parent.id}}
+	}
+	writeLineage := func(root string) {
+		t.Helper()
+		entries := append([]fixture.LineageEntry{}, lineage[root]...)
+		for i := len(entries); i < lineageEntries; i++ {
+			// Sessions niwa no longer lists, which make up most of a record.
+			entries = append(entries, fixture.LineageEntry{
+				Session: fmt.Sprintf("%08x-9999-4aaa-8bbb-%012x", i, i),
+				Parent:  fmt.Sprintf("%08x-9999-4aaa-8bbb-%012x", i-1, i-1),
+			})
+		}
+		setLineage(t, l, root, fixture.LineageAnswer{Stdout: fixture.LineageList(entries...)})
+	}
+	for _, root := range roots {
+		writeLineage(root)
+	}
 	listSessions(t, l, listed)
+	listedTasks := promptTasks + 2*(lineageWorkspaces-1)
 
 	s, _ := startIn(t, l, l.NiwaDir, filepath.Join(t.TempDir(), "data"))
 	cred := s.exchange(t)
 	list := s.list(t, cred)
-	if len(list.Tasks) != promptTasks {
-		t.Fatalf("%d tasks listed, want %d", len(list.Tasks), promptTasks)
+	if len(list.Tasks) != listedTasks {
+		t.Fatalf("%d tasks listed, want %d", len(list.Tasks), listedTasks)
 	}
+
+	// While the limits below are measured, every workspace's lineage is read
+	// again and again, as the page does on its 5 second tick, only sooner.
+	stopReads := make(chan struct{})
+	readsDone := make(chan int, 1)
+	go func() {
+		reads := 0
+		for {
+			for _, root := range roots {
+				select {
+				case <-stopReads:
+					readsDone <- reads
+					return
+				default:
+				}
+				if code, status, err := s.askLineage(cred, root); err == nil && code == 200 && status == pagedata.StatusOK {
+					reads++
+				}
+			}
+			select {
+			case <-stopReads:
+				readsDone <- reads
+				return
+			case <-time.After(time.Second):
+			}
+		}
+	}()
+	t.Cleanup(func() {
+		close(stopReads)
+		reads := <-readsDone
+		if reads < len(roots) {
+			t.Errorf("only %d lineage reads answered ok while the limits were measured, want each of the %d workspaces read", reads, len(roots))
+		}
+		t.Logf("%d lineage reads of %d entries each answered ok while the limits were measured", reads, lineageEntries)
+	})
 	ids := map[string]string{}
 	for _, e := range list.Tasks {
 		ids[e.Name] = e.ID
@@ -187,5 +261,32 @@ func TestPromptness(t *testing.T) {
 			}
 			return false
 		})
+	})
+
+	t.Run("lineage link", func(t *testing.T) {
+		// A session one of the listed tasks started: niwa lists it and its
+		// workspace's lineage record names its parent from now on.
+		parent := sessions[2]
+		child := markSession{id: "e5f6a7b8-1c2d-4e3f-8a4b-5c6d7e8f9a0b", name: "prompt-child"}
+		want := pagedata.LineageLink{ID: child.id, Parent: parent.id}
+		has := func() bool {
+			code, body := s.lineage(t, cred, l.Workspace)
+			var doc pagedata.Lineage
+			if code != 200 || json.Unmarshal(body, &doc) != nil {
+				t.Fatalf("lineage = %d %s", code, body)
+			}
+			return slices.Contains(doc.Links, want)
+		}
+		if has() {
+			t.Fatal("the link is reported before niwa lists the session")
+		}
+		lineage[l.Workspace] = append(lineage[l.Workspace], fixture.LineageEntry{Session: child.id, Parent: parent.id})
+		writeLineage(l.Workspace)
+		if has() {
+			t.Fatal("the link is reported for a session niwa doesn't list")
+		}
+		listSessions(t, l, append(append([]fixture.Listed{}, listed...), writeMarkSession(t, l, child)))
+		recorded := time.Now()
+		waitFor(t, "session reported under its parent", recorded, lineageLimit, has)
 	})
 }

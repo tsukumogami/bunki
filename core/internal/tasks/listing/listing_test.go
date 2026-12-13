@@ -91,6 +91,35 @@ func TestOtherOutputWithoutFallbackFails(t *testing.T) {
 	}
 }
 
+// TestUnreadMarksOnlyAListingNiwaDidNotGive shows Unread is set for every way
+// the listing can fail, and not for a listing niwa printed, whatever it
+// holds: a caller tells "not listed" from "not read" by it.
+func TestUnreadMarksOnlyAListingNiwaDidNotGive(t *testing.T) {
+	notStarted := Source{Run: func(context.Context) (niwarun.Result, error) {
+		return niwarun.Result{}, errors.New("no niwa")
+	}}
+	unread := map[string]Source{
+		"niwa didn't start":          notStarted,
+		"a refusal":                  printing(`{"schema":"niwa.refusal/v1","reason":"failed"}`, 1),
+		"a listing that won't parse": printing(`{"schema":"niwa.session.list/v1","sessions":3}`, 0),
+		"no listing, no fallback":    printing(v045Output, 1),
+	}
+	for name, src := range unread {
+		if r := src.Sessions(context.Background(), tasks.Roots{}); !r.Unread {
+			t.Errorf("%s: Unread is false, want true (%+v)", name, r)
+		}
+	}
+	read := map[string]string{
+		"a listing with a session and an unreadable workspace": oneSession,
+		"a listing with nothing in it":                         `{"schema":"niwa.session.list/v1","workspaces":[],"sessions":[]}`,
+	}
+	for name, out := range read {
+		if r := printing(out, 0).Sessions(context.Background(), tasks.Roots{}); r.Unread {
+			t.Errorf("%s: Unread is true, want false (%+v)", name, r)
+		}
+	}
+}
+
 // recorder is a fallback that notes it was asked and what roots it got.
 type recorder struct {
 	called bool

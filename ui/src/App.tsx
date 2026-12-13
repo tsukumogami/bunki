@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { getConversation, getTasks, type Fetch } from "./api";
 import { ContextPanel } from "./ContextPanel";
 import { Conversation, type ConversationState } from "./Conversation";
+import { lineageRoots, useLineage } from "./lineage";
 import { MessageBox } from "./MessageBox";
 import { NewTask } from "./NewTask";
 import { goneReason, TaskList } from "./TaskList";
@@ -37,6 +38,13 @@ export function App({ fetchFn, onRefused }: Props) {
   // failed conversation read alone says "bunki isn't responding.".
   const [listFailed, setListFailed] = useState(false);
   const [conversationFailed, setConversationFailed] = useState(false);
+
+  // tick counts the timer's refreshes. Lineage is read once per tick and
+  // apart from refresh(), so a lineage read that's slow or never answers
+  // holds back neither the list nor the conversation; the Refresh control
+  // and a first load ask for none.
+  const [tick, setTick] = useState(0);
+  const lineage = useLineage(fetchFn, lineageRoots(list), tick);
 
   const selection = useRef<Selection>({ id: null, generation: 0 });
   // The refresh in flight, if any. The timer and the Refresh control both go
@@ -104,7 +112,10 @@ export function App({ fetchFn, onRefused }: Props) {
 
   useEffect(() => {
     void refresh();
-    const timer = setInterval(() => void refresh(), POLL_MS);
+    const timer = setInterval(() => {
+      void refresh();
+      setTick((n) => n + 1);
+    }, POLL_MS);
     return () => clearInterval(timer);
   }, [refresh]);
 
@@ -153,6 +164,7 @@ export function App({ fetchFn, onRefused }: Props) {
           fetchFn={fetchFn}
           onRefused={onRefused}
           onChanged={started}
+          lineage={lineage}
         />
       </aside>
       <main className="column main" ref={region}>
