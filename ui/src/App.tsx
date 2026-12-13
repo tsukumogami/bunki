@@ -4,7 +4,7 @@ import { ContextPanel } from "./ContextPanel";
 import { Conversation, type ConversationState } from "./Conversation";
 import { MessageBox } from "./MessageBox";
 import { NewTask } from "./NewTask";
-import { stepLineState, type StepLineState } from "./StepLine";
+import { lostLine, stepLineState, type StepLineState } from "./StepLine";
 import { goneReason, TaskList } from "./TaskList";
 import type { Conversation as ConversationDoc, TaskList as TaskListDoc } from "./types";
 
@@ -40,6 +40,9 @@ export function App({ fetchFn, onRefused }: Props) {
   const [conversationFailed, setConversationFailed] = useState(false);
   // steps is the selected task's workflow step; none until a read answers.
   const [steps, setSteps] = useState<StepLineState>({ status: "none" });
+  // listFailedNow is listFailed as the step read sees it when its answer
+  // arrives, which may be before React has rendered the list's answer.
+  const listFailedNow = useRef(false);
 
   const selection = useRef<Selection>({ id: null, generation: 0 });
   // The refresh in flight, if any. The timer and the Refresh control both go
@@ -56,12 +59,15 @@ export function App({ fetchFn, onRefused }: Props) {
   const loadList = useCallback(async () => {
     const r = await getTasks(fetchFn);
     if (r.ok) {
+      listFailedNow.current = false;
       setList(r.value);
       setListFailed(false);
     } else if (r.reason === "refused") {
       onRefused?.();
     } else {
+      listFailedNow.current = true;
       setListFailed(true);
+      setSteps(lostLine);
     }
   }, [fetchFn, onRefused]);
 
@@ -88,14 +94,23 @@ export function App({ fetchFn, onRefused }: Props) {
     [fetchFn, onRefused],
   );
 
+  // loadSteps reads the selected task's step. listRead, when given, is the
+  // list read of the same poll: a step read that fails waits for it before
+  // it's shown, so a failure that comes first can't show the sentence on a
+  // line that was empty when the page is about to show it lost its
+  // connection. Only the step line waits; the list and the conversation
+  // never wait on the step read.
   const loadSteps = useCallback(
-    async (id: string, generation: number) => {
+    async (id: string, generation: number, listRead?: Promise<unknown>) => {
       if (stepsInFlight.current === generation) {
         return;
       }
       stepsInFlight.current = generation;
       try {
         const r = await getSteps(fetchFn, id);
+        if (!r.ok && r.reason === "failed" && listRead !== undefined) {
+          await listRead;
+        }
         if (selection.current.generation !== generation) {
           return;
         }
@@ -105,6 +120,10 @@ export function App({ fetchFn, onRefused }: Props) {
           onRefused?.();
         } else if (r.reason === "gone") {
           setSteps({ status: "none" });
+        } else if (listFailedNow.current) {
+          // With the connection lost, a failed read says no more than the
+          // list's does: runs give way to the sentence, nothing stays nothing.
+          setSteps(lostLine);
         } else {
           setSteps({ status: "unreadable" });
         }
@@ -117,19 +136,27 @@ export function App({ fetchFn, onRefused }: Props) {
     [fetchFn, onRefused],
   );
 
+  // refresh starts a step read for the selected task on every call, beside
+  // the list and conversation reads rather than inside them, so a refresh
+  // that joins one in flight still reads the step, unless a step read for
+  // this selection is still running.
   const refresh = useCallback((): Promise<void> => {
+    const { id, generation } = selection.current;
     const running = inFlight.current;
     if (running !== null) {
+      if (id !== null) {
+        void loadSteps(id, generation, running);
+      }
       return running;
     }
-    const { id, generation } = selection.current;
+    const listRead = loadList();
     if (id !== null) {
-      void loadSteps(id, generation);
+      void loadSteps(id, generation, listRead);
     }
     const done = () => {
       inFlight.current = null;
     };
-    const started = Promise.all([loadList(), id === null ? null : loadConversation(id, generation)]).then(done, done);
+    const started = Promise.all([listRead, id === null ? null : loadConversation(id, generation)]).then(done, done);
     inFlight.current = started;
     return started;
   }, [loadList, loadConversation, loadSteps]);

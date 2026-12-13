@@ -20,6 +20,13 @@ export function stepLineState(status: StepsStatus, runs: StepRun[] | undefined):
   return { status: "none" };
 }
 
+// lostLine is what the line shows once the page has lost its connection to
+// the core: runs it showed give way to the sentence, since they may no longer
+// be true, while the sentence stays and an empty line stays empty.
+export function lostLine(state: StepLineState): StepLineState {
+  return state.status === "running" ? { status: "unreadable" } : state;
+}
+
 // StepLine shows the selected task's running workflows, one line each: its
 // id, its state's raw name and "last activity" with the time as koto gave
 // it. Everything goes in as text children, which React escapes.
