@@ -59,7 +59,7 @@ permission request bunki holds is `waiting` with kind `permission` and
 hand-off notice in its conversation (`notice`: the kind, for a permission
 request `not_held` when bunki doesn't hold it, `stood_too_long` when bunki
 held it until the standing time ran out or `not_delivered` when the page's
-answer couldn't be written to the hook, and `claude attach <id>`, the
+answer didn't reach the hook, and `claude attach <id>`, the
 niwa listing's `short_id` or else the session id, only when that id is 1 to
 64 letters, digits and dashes starting with a letter or digit). The page
 shows Waiting on you with an icon only that mark carries, heads the list
@@ -123,8 +123,10 @@ names the data directory as given, symlinks resolved, or under `~/` or
 "(shortened)" with "Show all", keeps Allow once off until the whole text
 has been shown (Deny never waits), warns when the request touches bunki's
 own files, and posts to `POST /api/tasks/{id}/requests/{request}`,
-which answers 200 `{"applied":true}` or 409 `{"applied":false,"reason":"ended"}`,
-or `"reason":"not_delivered"` when the write to the hook failed: the
+which answers 200 `{"applied":true}` or 409 `{"applied":false,"reason":...}`
+with reason `ended` or `not_delivered`: `ended` when the request isn't the
+task's current one or a reading has marked it ended in the session,
+`not_delivered` when the write to the hook failed. The
 `allowed` or `denied` line is recorded only once that write succeeds, so a
 failed one records nothing and leaves the request standing in the session.
 The harness doesn't end a hook whose request was answered in the session,
@@ -133,7 +135,8 @@ per session, to `permreq.Table.Observe` through a function (the record's
 own state, before a held request marks the task Waiting, so a held session
 reading `busy` counts as out of `waiting`). Only readings started after
 `Card` first handed the request out count. One reading out of `waiting`
-marks the request ended in the session; two in a row with no permission
+marks the request ended in the session, and an answer to it is then
+refused as ended, with nothing written to the hook and no line; two in a row with no permission
 wait, an unreadable reading counting, close the card and the hook's
 connection unanswered. A second connection for a held session is closed
 unanswered unless the held request is marked ended; then it replaces it,
