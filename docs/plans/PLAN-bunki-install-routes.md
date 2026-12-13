@@ -174,7 +174,7 @@ Downstream
 - [ ] `ci.yml`'s `desktop-macos` job runs `check-dmg.sh` on both dmgs and passes on a pull request.
 - [ ] `ci.yml`'s `desktop-macos` job has a negative step proving `check-dmg.sh` fails on a bad image (for example an image built from the arm64 app with the x64 bunki-core swapped in, or with no `Applications` link) and greps the expected error line, in the style of the existing "check-zip.sh fails a zip whose bunki-core is the other architecture's" step.
 - [ ] `release.yml`'s `macos` job builds and checks both dmgs, and its `macos-packages` artifact includes `bunki-${BUNKI_VERSION}-macos-arm64.dmg` and `bunki-${BUNKI_VERSION}-macos-x64.dmg`.
-- [ ] `release.yml`'s `assets` job requires a `checksums.txt` line for each dmg and asserts 11 lines instead of 9; the header comment at the top of `release.yml` lists the dmgs.
+- [ ] `release.yml`'s `assets` job requires a `checksums.txt` line for each dmg and asserts 11 lines instead of 9; its expected-file loop keeps naming the .deb by `DEB_VERSION`, as the deb-version change left it, and adds the two dmgs by `BUNKI_VERSION`; the header comment at the top of `release.yml` lists the dmgs.
 - [ ] The comment above `mac:` in `electron-builder.yml` describes the dmg target alongside the zips.
 - [ ] Must deliver: the final dmg file names `bunki-<version>-macos-arm64.dmg` and `bunki-<version>-macos-x64.dmg`, published on every tagged release and listed in `checksums.txt`, and a description of what the mounted image shows (`bunki.app` beside an `Applications` link) so the dmg procedure can describe the drag-to-Applications step and the Open Anyway prompt for an ad-hoc signed app (required by <<ISSUE:7>>).
 
