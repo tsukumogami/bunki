@@ -166,9 +166,15 @@ jobs:
           fi
           test "$(dpkg-deb -f "release/bunki_${DEB_VERSION}_amd64.deb" Version)" = "$DEB_VERSION" || { echo "::error::the deb's Version isn't $DEB_VERSION"; exit 1; }
 
-      - name: install.sh installs the tarball, uninstalls it and refuses a tampered one
+      # BUNKI_TEST_APT=real: the install and uninstall cases run the real
+      # sudo apt-get on the runner, as in ci.yml.
+      - name: install.sh installs the deb through apt, uninstalls it and refuses a tampered one
         working-directory: .
-        run: packaging/test-install.sh desktop/release "$BUNKI_VERSION"
+        env:
+          BUNKI_TEST_APT: real
+        run: |
+          sudo apt-get update
+          packaging/test-install.sh desktop/release "$BUNKI_VERSION"
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

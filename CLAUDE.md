@@ -366,17 +366,29 @@ publishes the release from a draft. Nothing is code-signed beyond the macOS
 apps' ad-hoc signature.
 
 The release feeds four install routes. `install.sh`, fetched from
-`releases/latest/download/install.sh`, installs per user without sudo:
-`~/Applications/bunki.app` on macOS (copied with `ditto`, signature kept);
-on Linux a version folder under `${XDG_DATA_HOME:-~/.local/share}/bunki`
-with a `current` link, a launcher entry and the icon. It checks the download
-against `checksums.txt` and fails when neither `sha256sum` nor `shasum` is
-there, never edits shell startup files, and reports a missing or too-old niwa
-(read from the package's `toolkit-minimums`, found from the login shell's
-PATH and the folders `toolkit.ts` searches) without failing.
-`--uninstall` removes what it installed and `--purge` the app's data too;
-`BUNKI_VERSION` and `BUNKI_DOWNLOAD_BASE` override the version and the
-download place, which `packaging/test-install.sh` uses. The Homebrew cask
+`releases/latest/download/install.sh`, installs the release's .deb with
+`sudo apt-get install` on Ubuntu x86-64 (the one `_amd64.deb` line in
+`checksums.txt`, downloaded into an owner-only `mktemp -d` folder), saying
+first that it's about to ask for an administrator password; sudo runs only
+`apt-get install` and `apt-get remove`, after a `sudo -v` check. Once the deb
+is in, it removes the per-user copy earlier versions of the script unpacked
+under `${XDG_DATA_HOME:-~/.local/share}` (version folders, `current` link,
+launcher entry, icon), printing each path. On macOS 15 or later it stays per
+user without sudo: `~/Applications/bunki.app` (copied with `ditto`,
+signature kept). Another architecture, Linux without `apt-get`, a failing
+sudo and macOS before 15 are refused before anything is downloaded. It
+checks the download against `checksums.txt` and fails when neither
+`sha256sum` nor `shasum` is there, never edits shell startup files, and
+reports a missing or too-old niwa (read from the package's
+`toolkit-minimums`, found from the login shell's PATH and the folders
+`toolkit.ts` searches) without failing. `--uninstall` removes what it
+installed (on Ubuntu with `sudo apt-get remove -y bunki`) and `--purge` the
+app's data too; `BUNKI_VERSION` and `BUNKI_DOWNLOAD_BASE` (`https://` or
+`file://`, printed when set) override the version and the download place,
+which `packaging/test-install.sh` uses. That test stands in for sudo,
+apt-get and dpkg-query on Linux unless `BUNKI_TEST_APT=real`, which the
+`desktop` job and the release's `linux` job set so the deb is really
+installed and removed on the runner. The Homebrew cask
 `packaging/homebrew/bunki.rb` is a template `update-cask.sh` fills from a
 release's `checksums.txt`; nothing publishes it. The `apt` job builds an apt
 repository new from the release's deb, checked against the published
