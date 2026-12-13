@@ -1,6 +1,6 @@
 ---
 schema: brief/v1
-status: Draft
+status: Accepted
 problem: |
   Each piece of bunki Desktop's first version is judged on its own, mostly in
   CI or a development build. Nobody has run the four journeys end to end in
@@ -23,7 +23,7 @@ motivating_context: |
 
 ## Status
 
-Draft
+Accepted
 
 ## Problem Statement
 
@@ -134,13 +134,3 @@ each naming the piece to fix.
 - The owner's ordinary use of the app after the verdict, which feeds later
   work and closes nothing here.
 - Ubuntu releases other than 24.04, and Windows.
-
-## Open Questions
-
-- How many tasks the walk runs. The reviewers are settled above (an agent on
-  Ubuntu, the owner on macOS); the task count is left to the PRD.
-- How an agent drives the window while bunki is still opened from the
-  launcher. It doesn't block the outcome: if no way holds up, a person walks
-  the Ubuntu steps the agent can't, and the agent runs the checks that need
-  no person.
-- Where the walk's record lives, and what it holds.
