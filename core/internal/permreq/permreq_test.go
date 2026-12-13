@@ -28,6 +28,27 @@ func table(t *testing.T) (*Table, string) {
 // StandingTime.
 func tableStanding(t *testing.T, standing time.Duration) (*Table, string) {
 	t.Helper()
+	return tableWrapped(t, standing, nil)
+}
+
+// wrapListener hands each accepted connection through wrap.
+type wrapListener struct {
+	net.Listener
+	wrap func(net.Conn) net.Conn
+}
+
+func (l wrapListener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	return l.wrap(c), nil
+}
+
+// tableWrapped is tableStanding with each connection the table accepts
+// handed through wrap, when it isn't nil.
+func tableWrapped(t *testing.T, standing time.Duration, wrap func(net.Conn) net.Conn) (*Table, string) {
+	t.Helper()
 	dir, err := os.MkdirTemp("", "permreq")
 	if err != nil {
 		t.Fatal(err)
@@ -38,6 +59,10 @@ func tableStanding(t *testing.T, standing time.Duration) (*Table, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	served := ln
+	if wrap != nil {
+		served = wrapListener{ln, wrap}
+	}
 	tasks := map[string]string{"s1": "d1", "s2": "d2"}
 	tb := New(func(_ context.Context, session string) (string, bool) {
 		id, ok := tasks[session]
@@ -47,7 +72,7 @@ func tableStanding(t *testing.T, standing time.Duration) (*Table, string) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		tb.Serve(ctx, ln)
+		tb.Serve(ctx, served)
 	}()
 	t.Cleanup(func() {
 		cancel()
@@ -119,19 +144,19 @@ func TestDenyAndAllow(t *testing.T) {
 	if card.Tool != "Bash" || card.Text != "rm -rf build" || card.RaisedAt == "" || len(card.ID) != 32 {
 		t.Fatalf("card = %+v", card)
 	}
-	if tb.ApplyAnswer("d2", id, false) {
+	if tb.ApplyAnswer("d2", id, false) == "" {
 		t.Fatal("an answer under another task applied")
 	}
-	if tb.ApplyAnswer("d1", "other", false) {
+	if tb.ApplyAnswer("d1", "other", false) == "" {
 		t.Fatal("an answer to another id applied")
 	}
-	if !tb.ApplyAnswer("d1", id, false) {
+	if tb.ApplyAnswer("d1", id, false) != "" {
 		t.Fatal("deny didn't apply")
 	}
 	if got := readAnswer(t, conn); got != `{"v":1,"decision":"deny","message":"The person denied this in bunki."}`+"\n" {
 		t.Fatalf("deny wrote %q", got)
 	}
-	if tb.ApplyAnswer("d1", id, true) {
+	if tb.ApplyAnswer("d1", id, true) == "" {
 		t.Fatal("a second answer applied")
 	}
 	if tb.Card("d1") != nil {
@@ -143,11 +168,117 @@ func TestDenyAndAllow(t *testing.T) {
 	if second == id {
 		t.Fatal("the second request has the first one's id")
 	}
-	if !tb.ApplyAnswer("d1", second, true) {
+	if tb.ApplyAnswer("d1", second, true) != "" {
 		t.Fatal("allow didn't apply")
 	}
 	if got := readAnswer(t, conn); got != `{"v":1,"decision":"allow"}`+"\n" {
 		t.Fatalf("allow wrote %q", got)
+	}
+}
+
+// failingConn fails every write, as a write past its deadline does.
+type failingConn struct{ net.Conn }
+
+func (failingConn) Write([]byte) (int, error) { return 0, os.ErrDeadlineExceeded }
+
+// gatedConn holds each write until gate closes.
+type gatedConn struct {
+	net.Conn
+	gate <-chan struct{}
+}
+
+func (c gatedConn) Write(b []byte) (int, error) {
+	<-c.gate
+	return c.Conn.Write(b)
+}
+
+// An answer whose write to the hook fails records no line and answers
+// not_delivered: the card goes, the connection closes with nothing on it,
+// and the session is remembered as handed an answer that didn't reach it
+// until its record leaves waiting. A write that succeeds records its line.
+func TestAnswerNotDelivered(t *testing.T) {
+	for _, allow := range []bool{true, false} {
+		tb, path := tableWrapped(t, 0, func(c net.Conn) net.Conn { return failingConn{c} })
+		conn := raise(t, path, "s1", "Bash", `{"command":"make deploy"}`)
+		id := waitCard(t, tb, "d1")
+		if got := tb.ApplyAnswer("d1", id, allow); got != AnswerNotDelivered {
+			t.Fatalf("allow=%v: ApplyAnswer = %q, want %q", allow, got, AnswerNotDelivered)
+		}
+		if got := readAnswer(t, conn); got != "" {
+			t.Fatalf("allow=%v: the hook read %q, want nothing", allow, got)
+		}
+		if tb.Card("d1") != nil {
+			t.Fatalf("allow=%v: the card stayed", allow)
+		}
+		if ls := tb.Lines("d1"); len(ls) != 0 {
+			t.Fatalf("allow=%v: lines %+v, want none", allow, ls)
+		}
+		if got := tb.HandOff("s1"); got != HandOffNotDelivered {
+			t.Fatalf("allow=%v: hand-off %q, want %q", allow, got, HandOffNotDelivered)
+		}
+		if tb.HandOff("s2") != "" || tb.StoodTooLong("s1") {
+			t.Fatalf("allow=%v: another session remembered, or s1 as stood too long", allow)
+		}
+		if got := tb.ApplyAnswer("d1", id, allow); got != AnswerEnded {
+			t.Fatalf("allow=%v: a second answer gave %q, want %q", allow, got, AnswerEnded)
+		}
+		// Still waiting, or unread, keeps it; out of waiting forgets it.
+		tb.Observe("s1", time.Now(), true, false)
+		tb.Observe("s1", time.Now(), false, false)
+		if tb.HandOff("s1") != HandOffNotDelivered {
+			t.Fatalf("allow=%v: a reading still waiting forgot s1", allow)
+		}
+		tb.Observe("s1", time.Now(), false, true)
+		if tb.HandOff("s1") != "" {
+			t.Fatalf("allow=%v: a reading out of waiting kept s1", allow)
+		}
+	}
+
+	// A new request held for the session forgets it too.
+	tb, path := tableWrapped(t, 0, func(c net.Conn) net.Conn { return failingConn{c} })
+	raise(t, path, "s1", "Bash", `{"command":"ls"}`)
+	id := waitCard(t, tb, "d1")
+	_ = tb.ApplyAnswer("d1", id, true)
+	waitNoCard(t, tb, "d1")
+	raise(t, path, "s1", "Bash", `{"command":"pwd"}`)
+	waitCard(t, tb, "d1")
+	if tb.HandOff("s1") != "" {
+		t.Fatal("a new held request didn't forget s1")
+	}
+}
+
+// The answered line is recorded only once the write has succeeded: while
+// the write is held, the card is gone and there's no line yet.
+func TestAnswerLineAfterWrite(t *testing.T) {
+	gate := make(chan struct{})
+	tb, path := tableWrapped(t, 0, func(c net.Conn) net.Conn { return gatedConn{c, gate} })
+	conn := raise(t, path, "s1", "Bash", `{"command":"go test ./..."}`)
+	id := waitCard(t, tb, "d1")
+	done := make(chan string, 1)
+	go func() { done <- tb.ApplyAnswer("d1", id, true) }()
+	waitNoCard(t, tb, "d1")
+	time.Sleep(50 * time.Millisecond)
+	if ls := tb.Lines("d1"); len(ls) != 0 {
+		t.Fatalf("lines %+v before the write, want none", ls)
+	}
+	select {
+	case got := <-done:
+		t.Fatalf("ApplyAnswer returned %q before its write", got)
+	default:
+	}
+	close(gate)
+	if got := <-done; got != "" {
+		t.Fatalf("ApplyAnswer = %q, want applied", got)
+	}
+	if got := readAnswer(t, conn); got != `{"v":1,"decision":"allow"}`+"\n" {
+		t.Fatalf("allow wrote %q", got)
+	}
+	ls := tb.Lines("d1")
+	if len(ls) != 1 || ls[0].Outcome != "allowed" {
+		t.Fatalf("lines %+v, want one allowed line", ls)
+	}
+	if tb.HandOff("s1") != "" {
+		t.Fatal("a delivered answer is remembered as handed off")
 	}
 }
 
@@ -201,7 +332,7 @@ func TestHookGoneDropsCard(t *testing.T) {
 	id := waitCard(t, tb, "d1")
 	conn.Close()
 	waitNoCard(t, tb, "d1")
-	if tb.ApplyAnswer("d1", id, true) {
+	if tb.ApplyAnswer("d1", id, true) == "" {
 		t.Fatal("an answer to a gone hook applied")
 	}
 }
@@ -497,7 +628,7 @@ func TestStandingTimeDrop(t *testing.T) {
 	if tb.StoodTooLong("s2") {
 		t.Fatal("another session is remembered")
 	}
-	if tb.ApplyAnswer("d1", id, true) {
+	if tb.ApplyAnswer("d1", id, true) == "" {
 		t.Fatal("an answer to a dropped request applied")
 	}
 }
@@ -580,7 +711,7 @@ func TestOnlyStandingTimeRemembers(t *testing.T) {
 	}
 	conn = raise(t, path, "s2", "Bash", `{"command":"ls"}`)
 	id := waitCard(t, tb, "d2")
-	if !tb.ApplyAnswer("d2", id, true) {
+	if tb.ApplyAnswer("d2", id, true) != "" {
 		t.Fatal("allow didn't apply")
 	}
 	_ = readAnswer(t, conn)
@@ -609,10 +740,10 @@ func TestStoodBounded(t *testing.T) {
 	tb := New(nil, time.Minute)
 	tb.mu.Lock()
 	for i := 0; i <= maxStood; i++ {
-		tb.remember(fmt.Sprintf("s%d", i))
+		tb.remember(fmt.Sprintf("s%d", i), HandOffStoodTooLong)
 		time.Sleep(time.Microsecond)
 	}
-	n := len(tb.stood)
+	n := len(tb.handedOff)
 	tb.mu.Unlock()
 	if n != maxStood {
 		t.Fatalf("remembers %d sessions, want %d", n, maxStood)
@@ -675,7 +806,7 @@ func TestDecline(t *testing.T) {
 	if tb.Decline("d1", id) {
 		t.Fatal("a second decline applied")
 	}
-	if tb.ApplyAnswer("d1", id, true) {
+	if tb.ApplyAnswer("d1", id, true) == "" {
 		t.Fatal("an answer to a declined request applied")
 	}
 	lines := tb.Lines("d1")

@@ -12,6 +12,7 @@ export const waitSentences: Record<HandOff["kind"], string> = {
 export const reasonSentences: Record<NonNullable<HandOff["reason"]>, string> = {
   not_held: "bunki didn't receive this request, so the page can't answer it.",
   stood_too_long: "bunki held this request as long as it can and left it to the session, so the page can't answer it now.",
+  not_delivered: "Your answer didn't reach the session, so the request still stands there and the page can't answer it now.",
 };
 
 // CANT_ANSWER says the page can't answer a question or another dialog.

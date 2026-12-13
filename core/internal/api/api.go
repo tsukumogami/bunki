@@ -512,7 +512,7 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 			// hand-off notice saying where to answer it.
 			if doc.Card == nil && s.marker != nil {
 				if read := s.marker.Read([]tasks.Task{t}); len(read) == 1 {
-					doc.Notice = marks.NoticeFor(t, read[0], s.stood())
+					doc.Notice = marks.NoticeFor(t, read[0], s.handOff())
 				}
 			}
 			writeJSON(w, doc)

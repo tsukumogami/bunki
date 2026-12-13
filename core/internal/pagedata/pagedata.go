@@ -152,15 +152,17 @@ type Notice struct {
 
 // Why a permission notice stands in place of a card: bunki-core never held
 // the request (it was raised while bunki-core wasn't running, or by a task
-// bunki didn't start), or it held it past the standing time and left it to
-// the session.
+// bunki didn't start), it held it past the standing time and left it to
+// the session, or the person answered it but the answer didn't reach the
+// session.
 const (
 	NoticeNotHeld      = "not_held"
 	NoticeStoodTooLong = "stood_too_long"
+	NoticeNotDelivered = "not_delivered"
 )
 
 // NoticeReasons are the reasons a permission notice may carry.
-var NoticeReasons = []string{NoticeNotHeld, NoticeStoodTooLong}
+var NoticeReasons = []string{NoticeNotHeld, NoticeStoodTooLong, NoticeNotDelivered}
 
 // Conversation statuses.
 const (

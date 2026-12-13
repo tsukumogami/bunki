@@ -14,13 +14,14 @@
 //
 // A Waiting task with no card gets a hand-off notice (NoticeFor). A
 // permission notice says why bunki holds no card: it held the request until
-// the standing time ran out, which it learns through a StoodTooLong function,
-// or it never held it.
+// the standing time ran out, or the person answered it and the answer didn't
+// reach the session, which it learns through a HandOff function, or it never
+// held it.
 //
 // Each reading hands an Observe function one Reading per listed session:
 // whether its record showed a permission wait, or the session out of
-// waiting. bunki-core's permission table ends the memory of a request that
-// stood too long there, and ends a held request answered in the session,
+// waiting. bunki-core's permission table ends the memory of a request it
+// handed back to the session there, and ends a held request answered in the session,
 // whose hook the harness leaves running. The reading is the record's,
 // before a held request marks the task Waiting, so a held session whose
 // record reads busy counts as out of waiting.
@@ -93,10 +94,12 @@ var attachID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,63}$`)
 // takes the function rather than importing permreq.
 type HeldCard func(taskID string) *pagedata.Card
 
-// StoodTooLong reports whether bunki held the session's last permission
-// request until the standing time ran out and left it to the session.
-// permreq.Table.StoodTooLong is the real one.
-type StoodTooLong func(sessionID string) bool
+// HandOff is why bunki left the session's last permission request to the
+// session: pagedata.NoticeStoodTooLong when it held it until the standing
+// time ran out, pagedata.NoticeNotDelivered when the person's answer didn't
+// reach the session, and "" when it remembers neither.
+// permreq.Table.HandOff is the real one.
+type HandOff func(sessionID string) string
 
 // Reading is what one read of the status records showed for one session:
 // a permission wait (Permission), a state other than waiting (Out: Working,
@@ -330,20 +333,23 @@ func (m *Marker) mark(t tasks.Task, r reading, now time.Time, seen map[process]b
 
 // NoticeFor is the hand-off notice for task t marked m, or nil when m isn't
 // Waiting or bunki holds the task's request, which shows as a card instead.
-// A permission notice's reason is stood_too_long when stood reports bunki
-// held the session's request until the standing time ran out, and not_held
-// otherwise, a nil stood included. Its command attaches a terminal to the
+// A permission notice's reason is the one handOff gives for the session,
+// stood_too_long or not_delivered, and not_held otherwise, a nil handOff
+// included. Its command attaches a terminal to the
 // session by niwa's short id, or the session id when there's none, and is
 // left out when that id isn't one a command can safely carry.
-func NoticeFor(t tasks.Task, m Mark, stood StoodTooLong) *pagedata.Notice {
+func NoticeFor(t tasks.Task, m Mark, handOff HandOff) *pagedata.Notice {
 	if m.Mark != pagedata.MarkWaiting || m.Wait == nil || m.Wait.Card {
 		return nil
 	}
 	n := &pagedata.Notice{Kind: m.Wait.Kind}
 	if n.Kind == pagedata.WaitPermission {
 		n.Reason = pagedata.NoticeNotHeld
-		if stood != nil && t.Session.SessionID != "" && stood(t.Session.SessionID) {
-			n.Reason = pagedata.NoticeStoodTooLong
+		if handOff != nil && t.Session.SessionID != "" {
+			switch r := handOff(t.Session.SessionID); r {
+			case pagedata.NoticeStoodTooLong, pagedata.NoticeNotDelivered:
+				n.Reason = r
+			}
 		}
 	}
 	id := t.Session.ShortID

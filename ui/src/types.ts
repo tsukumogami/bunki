@@ -26,7 +26,7 @@ export interface Wait {
 // bunki couldn't build one safely.
 export interface HandOff {
   kind: WaitKind;
-  reason?: "not_held" | "stood_too_long";
+  reason?: "not_held" | "stood_too_long" | "not_delivered";
   attach?: string;
 }
 

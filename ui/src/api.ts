@@ -69,7 +69,8 @@ export function getRunAs(fetchFn: Fetch): Promise<Result<RunAsList>> {
   return read<RunAsList>(fetchFn, "/api/run-as", "bunki.run-as/v1");
 }
 
-// refusalReason reads the reason word of a 403 answer, or "" when there's none.
+// refusalReason reads the reason word of a 403 or 409 answer, or "" when
+// there's none.
 async function refusalReason(resp: Response, timedOut?: Promise<never>): Promise<string> {
   try {
     const body = resp.json();
@@ -550,8 +551,12 @@ export async function dismissMake(fetchFn: Fetch, id: string): Promise<DismissRe
 export type Answer = "allow" | "deny";
 
 // AnswerResult is what came of answering a request: applied, or why not.
-// "ended" means the request was already answered, withdrawn or timed out.
-export type AnswerResult = { ok: true } | { ok: false; reason: "ended" | "gone" | "credential" | "failed" };
+// "ended" means the request was already answered, withdrawn or timed out;
+// "not_delivered" means the answer didn't reach the session, where the
+// request still stands.
+export type AnswerResult =
+  | { ok: true }
+  | { ok: false; reason: "ended" | "not_delivered" | "gone" | "credential" | "failed" };
 
 // answerRequest posts the person's answer to the task's permission request.
 export async function answerRequest(fetchFn: Fetch, taskId: string, requestId: string, answer: Answer): Promise<AnswerResult> {
@@ -569,7 +574,7 @@ export async function answerRequest(fetchFn: Fetch, taskId: string, requestId: s
       return { ok: false, reason: "gone" };
     }
     if (resp.status === 409) {
-      return { ok: false, reason: "ended" };
+      return { ok: false, reason: (await refusalReason(resp)) === "not_delivered" ? "not_delivered" : "ended" };
     }
     const doc: unknown = resp.ok ? await resp.json() : null;
     const applied = typeof doc === "object" && doc !== null ? (doc as { applied?: unknown }).applied : undefined;

@@ -2,6 +2,13 @@ import { useState } from "react";
 import { answerRequest, type Answer, type Fetch } from "./api";
 import type { Card } from "./types";
 
+// ENDED says an answer came too late: the request had already ended.
+export const ENDED = "This request has already ended.";
+
+// NOT_DELIVERED says the answer didn't reach the session, where the request
+// still stands.
+export const NOT_DELIVERED = "Your answer didn't reach the session. Answer it in a terminal attached to the session.";
+
 interface Props {
   taskId: string;
   card: Card;
@@ -42,7 +49,11 @@ export function PermissionCard({ taskId, card, fetchFn, onRefused, onAnswered }:
         onRefused?.();
         return;
       case "ended":
-        setNote("This request has already ended.");
+        setNote(ENDED);
+        onAnswered();
+        return;
+      case "not_delivered":
+        setNote(NOT_DELIVERED);
         onAnswered();
         return;
       case "gone":

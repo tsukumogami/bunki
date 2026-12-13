@@ -115,7 +115,8 @@
         "reason": {
           "enum": [
             "not_held",
-            "stood_too_long"
+            "stood_too_long",
+            "not_delivered"
           ],
           "type": "string"
         }

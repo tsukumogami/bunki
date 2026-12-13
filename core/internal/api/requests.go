@@ -13,12 +13,14 @@ import (
 type Requests interface {
 	// Card is the request held for task taskID, or nil.
 	Card(taskID string) *pagedata.Card
-	// ApplyAnswer answers request id of task taskID and reports whether
-	// the answer reached the request's hook.
-	ApplyAnswer(taskID, id string, allow bool) bool
-	// StoodTooLong reports whether the session's last request was held
-	// until the standing time ran out and left to the session.
-	StoodTooLong(sessionID string) bool
+	// ApplyAnswer answers request id of task taskID and gives "" when the
+	// answer reached the request's hook, or why it didn't: "ended" when
+	// the request isn't the task's current one, "not_delivered" when the
+	// write to the hook failed.
+	ApplyAnswer(taskID, id string, allow bool) string
+	// HandOff is why the session's last request was left to the session,
+	// "stood_too_long" or "not_delivered", or "".
+	HandOff(sessionID string) string
 	// Lines are the lines of task taskID's ended requests, oldest first,
 	// as conversation items of kind permission.
 	Lines(taskID string) []pagedata.Item
@@ -44,12 +46,12 @@ func (s *Server) SetRequestsInTerminal() {
 	s.requestsInTerminal = true
 }
 
-// stood is the requests' StoodTooLong, or nil without requests.
-func (s *Server) stood() func(sessionID string) bool {
+// handOff is the requests' HandOff, or nil without requests.
+func (s *Server) handOff() func(sessionID string) string {
 	if s.requests == nil {
 		return nil
 	}
-	return s.requests.StoodTooLong
+	return s.requests.HandOff
 }
 
 // mergeLines puts each permission line among items after the item it
@@ -96,9 +98,13 @@ const (
 	answerDeny  = "deny"
 )
 
-// reasonEnded is why an answer wasn't applied: the request isn't the
-// task's current one any more, or never was.
-const reasonEnded = "ended"
+// Why an answer wasn't applied: the request isn't the task's current one
+// any more, or never was; or the answer's write to the hook failed, so the
+// request stands in the session.
+const (
+	reasonEnded        = "ended"
+	reasonNotDelivered = "not_delivered"
+)
 
 // maxAnswerBody bounds an answer's body.
 const maxAnswerBody = 1 << 10
@@ -114,7 +120,9 @@ type AnswerResult struct {
 // bunki-core that answers a request, which readonlycheck holds to. The
 // answer is applied only when the request is the listed task's current one
 // and its hook is still waiting; otherwise nothing is applied and the
-// answer is 409, the request having ended.
+// answer is 409, the request having ended. An answer whose write to the
+// hook failed is 409 too, with reason not_delivered: the request stands in
+// the session and the task gets a hand-off notice.
 func (s *Server) answerRequest(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Answer string `json:"answer"`
@@ -128,7 +136,16 @@ func (s *Server) answerRequest(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if s.requests == nil || !s.requests.ApplyAnswer(task.Entry.ID, r.PathValue("request"), body.Answer == answerAllow) {
+	if s.requests == nil {
+		writeStatus(w, http.StatusConflict, AnswerResult{Applied: false, Reason: reasonEnded})
+		return
+	}
+	switch why := s.requests.ApplyAnswer(task.Entry.ID, r.PathValue("request"), body.Answer == answerAllow); why {
+	case "":
+	case reasonNotDelivered:
+		writeStatus(w, http.StatusConflict, AnswerResult{Applied: false, Reason: reasonNotDelivered})
+		return
+	default:
 		writeStatus(w, http.StatusConflict, AnswerResult{Applied: false, Reason: reasonEnded})
 		return
 	}

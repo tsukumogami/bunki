@@ -178,20 +178,35 @@ func TestNoticeFor(t *testing.T) {
 	}
 
 	// The reason is stood_too_long only for a permission notice whose
-	// session's request bunki held until the standing time ran out.
-	stood := func(session string) bool { return session == "s-stood" }
+	// session's request bunki held until the standing time ran out, and
+	// not_delivered only for one whose answer didn't reach the session.
+	stood := func(session string) string {
+		switch session {
+		case "s-stood":
+			return pagedata.NoticeStoodTooLong
+		case "s-lost":
+			return pagedata.NoticeNotDelivered
+		case "s-odd":
+			return "something else"
+		}
+		return ""
+	}
 	for _, c := range []struct {
 		name    string
 		session string
 		m       Mark
-		stood   StoodTooLong
+		stood   HandOff
 		want    *pagedata.Notice
 	}{
 		{"stood too long", "s-stood", waiting(pagedata.WaitPermission, false), stood,
 			&pagedata.Notice{Kind: pagedata.WaitPermission, Reason: pagedata.NoticeStoodTooLong, Attach: "claude attach 1a2b3c"}},
+		{"an answer not delivered", "s-lost", waiting(pagedata.WaitPermission, false), stood,
+			&pagedata.Notice{Kind: pagedata.WaitPermission, Reason: pagedata.NoticeNotDelivered, Attach: "claude attach 1a2b3c"}},
+		{"a reason not among the notice's", "s-odd", waiting(pagedata.WaitPermission, false), stood,
+			&pagedata.Notice{Kind: pagedata.WaitPermission, Reason: pagedata.NoticeNotHeld, Attach: "claude attach 1a2b3c"}},
 		{"another session", "s-other", waiting(pagedata.WaitPermission, false), stood,
 			&pagedata.Notice{Kind: pagedata.WaitPermission, Reason: pagedata.NoticeNotHeld, Attach: "claude attach 1a2b3c"}},
-		{"no stood function", "s-stood", waiting(pagedata.WaitPermission, false), nil,
+		{"no hand-off function", "s-stood", waiting(pagedata.WaitPermission, false), nil,
 			&pagedata.Notice{Kind: pagedata.WaitPermission, Reason: pagedata.NoticeNotHeld, Attach: "claude attach 1a2b3c"}},
 		{"a question carries no reason", "s-stood", waiting(pagedata.WaitQuestion, false), stood,
 			&pagedata.Notice{Kind: pagedata.WaitQuestion, Attach: "claude attach 1a2b3c"}},

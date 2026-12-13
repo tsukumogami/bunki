@@ -92,6 +92,7 @@ test("a hand-off notice names the wait, says the page can't answer it and shows 
   for (const [notice, sentence, reason] of [
     [{ kind: "permission", reason: "not_held", attach: "claude attach 1a2b3c4d" }, waitSentences.permission, reasonSentences.not_held],
     [{ kind: "permission", reason: "stood_too_long", attach: "claude attach 1a2b3c4d" }, waitSentences.permission, reasonSentences.stood_too_long],
+    [{ kind: "permission", reason: "not_delivered", attach: "claude attach 1a2b3c4d" }, waitSentences.permission, reasonSentences.not_delivered],
     [{ kind: "question", attach: "claude attach 1a2b3c4d" }, waitSentences.question, CANT_ANSWER],
     [{ kind: "dialog", attach: "claude attach 1a2b3c4d" }, waitSentences.dialog, CANT_ANSWER],
   ] as [HandOff, string, string][]) {

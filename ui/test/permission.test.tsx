@@ -6,7 +6,7 @@ import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { answerRequest, type Fetch } from "../src/api";
 import { Conversation } from "../src/Conversation";
-import { PermissionCard } from "../src/PermissionCard";
+import { ENDED, NOT_DELIVERED, PermissionCard } from "../src/PermissionCard";
 import type { Card, Conversation as ConversationDoc, PermissionOutcome } from "../src/types";
 import { elements, FakeEvent, installDom, type FakeElement } from "./dom";
 
@@ -71,6 +71,11 @@ test("answerRequest posts the answer and reads applied, ended and refusals", asy
     ok: false,
     reason: "ended",
   });
+  assert.deepEqual(await answerRequest(async () => reply(409, { applied: false, reason: "not_delivered" }), "d1", "r1", "allow"), {
+    ok: false,
+    reason: "not_delivered",
+  });
+  assert.deepEqual(await answerRequest(async () => reply(409, {}), "d1", "r1", "allow"), { ok: false, reason: "ended" });
   assert.deepEqual(await answerRequest(async () => reply(404, {}), "d1", "r1", "allow"), { ok: false, reason: "gone" });
   assert.deepEqual(await answerRequest(async () => reply(403, { reason: "credential-refused" }), "d1", "r1", "allow"), {
     ok: false,
@@ -128,6 +133,25 @@ test("Deny on a request that has ended says so and reads the conversation again"
   assert.ok(container.textContent.includes("This request has already ended."), container.textContent);
   assert.equal(answered, 1);
   await act(() => root.unmount());
+});
+
+test("an answer that didn't reach the session says so and reads the conversation again", async () => {
+  for (const label of ["Allow once", "Deny"]) {
+    let answered = 0;
+    const { container, root } = await render(
+      <PermissionCard
+        taskId="d1"
+        card={card}
+        fetchFn={async () => reply(409, { applied: false, reason: "not_delivered" })}
+        onAnswered={() => answered++}
+      />,
+    );
+    await clickButton(container, label);
+    assert.ok(container.textContent.includes(NOT_DELIVERED), container.textContent);
+    assert.ok(!container.textContent.includes(ENDED), container.textContent);
+    assert.equal(answered, 1);
+    await act(() => root.unmount());
+  }
 });
 
 function button(container: FakeElement, label: string): FakeElement | undefined {

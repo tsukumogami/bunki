@@ -15,11 +15,13 @@ import (
 )
 
 // requests holds at most one card, for task d1, and records the answers it
-// applies. stood names the sessions whose request stood too long.
+// applies. handOff names each session whose request was left to it, with
+// why; lost makes every answer fail its write to the hook.
 type requests struct {
 	card     *pagedata.Card
 	applied  []string
-	stood    map[string]bool
+	handOff  map[string]string
+	lost     bool
 	lines    []pagedata.Item
 	declined []string
 }
@@ -40,7 +42,7 @@ func (r *requests) Decline(taskID, id string) bool {
 	return true
 }
 
-func (r *requests) StoodTooLong(sessionID string) bool { return r.stood[sessionID] }
+func (r *requests) HandOff(sessionID string) string { return r.handOff[sessionID] }
 
 func (r *requests) Lines(taskID string) []pagedata.Item {
 	if taskID != "d1" {
@@ -97,7 +99,8 @@ func (waitingMarker) Read(ts []tasks.Task) []marks.Mark {
 }
 
 // A Waiting task's notice says stood_too_long when its session's request
-// stood too long, and not_held otherwise or with no request table.
+// stood too long, not_delivered when the answer to it didn't reach the
+// session, and not_held otherwise or with no request table.
 func TestConversationNoticeReason(t *testing.T) {
 	notice := func(srv *Server) *pagedata.Notice {
 		t.Helper()
@@ -113,14 +116,19 @@ func TestConversationNoticeReason(t *testing.T) {
 		return doc.Notice
 	}
 	srv := testServer(nil, &source{}, &conversations{}, nil)
-	srv.SetRequests(&requests{stood: map[string]bool{"s1": true}})
+	srv.SetRequests(&requests{handOff: map[string]string{"s1": pagedata.NoticeStoodTooLong}})
 	if n := notice(srv); n.Reason != pagedata.NoticeStoodTooLong {
 		t.Errorf("stood too long: reason %q", n.Reason)
 	}
 	srv = testServer(nil, &source{}, &conversations{}, nil)
-	srv.SetRequests(&requests{stood: map[string]bool{"s2": true}})
+	srv.SetRequests(&requests{handOff: map[string]string{"s2": pagedata.NoticeStoodTooLong}})
 	if n := notice(srv); n.Reason != pagedata.NoticeNotHeld {
 		t.Errorf("another session stood too long: reason %q", n.Reason)
+	}
+	srv = testServer(nil, &source{}, &conversations{}, nil)
+	srv.SetRequests(&requests{handOff: map[string]string{"s1": pagedata.NoticeNotDelivered}})
+	if n := notice(srv); n.Reason != pagedata.NoticeNotDelivered {
+		t.Errorf("an answer not delivered: reason %q", n.Reason)
 	}
 	if n := notice(testServer(nil, &source{}, &conversations{}, nil)); n.Reason != pagedata.NoticeNotHeld {
 		t.Errorf("no request table: reason %q", n.Reason)
@@ -155,17 +163,20 @@ func (r *requests) Card(taskID string) *pagedata.Card {
 	return nil
 }
 
-func (r *requests) ApplyAnswer(taskID, id string, allow bool) bool {
+func (r *requests) ApplyAnswer(taskID, id string, allow bool) string {
 	if r.card == nil || taskID != "d1" || id != r.card.ID {
-		return false
+		return "ended"
 	}
 	r.card = nil
+	if r.lost {
+		return "not_delivered"
+	}
 	answer := "deny"
 	if allow {
 		answer = "allow"
 	}
 	r.applied = append(r.applied, id+" "+answer)
-	return true
+	return ""
 }
 
 func TestConversationCarriesCard(t *testing.T) {
@@ -210,6 +221,28 @@ func TestAnswerRequest(t *testing.T) {
 	}
 	if len(reqs.applied) != 1 || reqs.applied[0] != "r1 allow" {
 		t.Fatalf("applied %q, want only r1 allow", reqs.applied)
+	}
+}
+
+// An answer whose write to the hook failed is 409 not_delivered, and the
+// card is gone.
+func TestAnswerNotDelivered(t *testing.T) {
+	srv := testServer(nil, &source{}, &conversations{}, nil)
+	reqs := &requests{card: &pagedata.Card{ID: "r1", Tool: "Bash", Text: "ls"}, lost: true}
+	srv.SetRequests(reqs)
+	h := srv.Handler()
+	for _, answer := range []string{"allow", "deny"} {
+		reqs.card = &pagedata.Card{ID: "r1", Tool: "Bash", Text: "ls"}
+		rec := send(t, h, "POST", "/api/tasks/d1/requests/r1", `{"answer":"`+answer+`"}`, acting)
+		if rec.Code != 409 || rec.Body.String() != `{"applied":false,"reason":"not_delivered"}`+"\n" {
+			t.Errorf("%s: %d %s, want 409 not_delivered", answer, rec.Code, rec.Body.String())
+		}
+		if reqs.card != nil {
+			t.Errorf("%s: the card stayed", answer)
+		}
+	}
+	if len(reqs.applied) != 0 {
+		t.Fatalf("applied %q, want nothing", reqs.applied)
 	}
 }
 
