@@ -476,8 +476,9 @@ Key assumptions:
 
 - Retask on a session whose request a bunki hook holds behaves as measured
   for an unheld dialog: the hook is ended with the session (SIGTERM about
-  0.16 seconds after retask began), so the card closes through decision 4's
-  connection check.
+  0.16 seconds after retask began). bunki-core doesn't wait for that: it
+  closes the card and the hook's connection when the send returns
+  delivered, and a refused or unreadable send leaves the card as it was.
 - Unknown tasks are still tried every 10 seconds; if a wait hides behind an
   unreadable record, delivery declines it, as it does today.
 
@@ -840,12 +841,13 @@ stdin: {"path": [...], "plugin_dirs": ["<data dir>/plugin"]}
    the request id. `permreq` checks the id and the connection, writes the
    decision, records the line and drops the request. The hook prints the
    decision and exits; the session goes on.
-7. If instead the request ends in the session (answered in a terminal or by
-   Decline and send, which two readings out of `waiting` show, or a new
-   request after one such reading; or the session stopped, which closes the
-   connection), `permreq` closes the connection unanswered if it's still
-   open, drops the request and records the line "answered or ended in the
-   session". If the standing time runs out,
+7. If instead the request ends in the session (answered in a terminal,
+   which two readings out of `waiting` show, or a new request after one
+   such reading; or the session stopped, which closes the connection),
+   `permreq` closes the connection unanswered if it's still open, drops the
+   request and records the line "answered or ended in the session". A
+   Decline and send that returns delivered ends it the same way at once,
+   with the line saying it was declined by the message. If the standing time runs out,
    or bunki quits, `permreq` closes the connection without answering; the
    hook exits 0 and the request stands, shown after the next refresh or
    start as a hand-off notice.
