@@ -47,7 +47,7 @@ fi
 # reaches the image through it.
 mount=$(mktemp -d)
 attached=0
-# shellcheck disable=SC2329 # the EXIT trap below runs it
+# shellcheck disable=SC2317,SC2329 # the EXIT trap below runs it (older shellcheck says SC2317, newer SC2329)
 detach() {
   if [ "$attached" -eq 1 ]; then
     if ! hdiutil detach -quiet "$mount" && ! hdiutil detach -quiet -force "$mount"; then
