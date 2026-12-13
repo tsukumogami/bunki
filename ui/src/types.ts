@@ -87,7 +87,6 @@ export interface Card {
   id: string;
   tool: string;
   text: string;
-  shortened: boolean;
   raised_at: string;
 }
 

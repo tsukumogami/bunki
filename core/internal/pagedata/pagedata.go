@@ -140,14 +140,13 @@ type Conversation struct {
 
 // Card is a permission request the task's session raised and bunki holds:
 // its id, which an answer carries, the tool it asks to use, the text to show
-// (a command's text for Bash, the call's input otherwise), whether that text
-// was shortened, and when bunki received it.
+// (a command's text for Bash, the call's input otherwise), and when bunki
+// received it.
 type Card struct {
-	ID        string `json:"id"`
-	Tool      string `json:"tool"`
-	Text      string `json:"text"`
-	Shortened bool   `json:"shortened"`
-	RaisedAt  string `json:"raised_at"`
+	ID       string `json:"id"`
+	Tool     string `json:"tool"`
+	Text     string `json:"text"`
+	RaisedAt string `json:"raised_at"`
 }
 
 // ConversationTask names the task a conversation belongs to.

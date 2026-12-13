@@ -217,6 +217,9 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		server.SetRequests(requests)
 		serving, stopServing := context.WithCancel(ctx)
 		requestsDone := make(chan struct{})
+		// Serve owns the listener from here and closes it when it ends;
+		// clearing hookLn keeps the deferred close above, which covers a
+		// return before this point, from closing it a second time.
 		ln := hookLn
 		hookLn = nil
 		go func() {

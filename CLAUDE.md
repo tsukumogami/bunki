@@ -80,7 +80,12 @@ which answers 200 `{"applied":true}` or 409 `{"applied":false,"reason":"ended"}`
 A request bunki holds 45 minutes, or whose hook goes away, is dropped
 unanswered, and so is every one when bunki-core stops. When the plugin or
 the socket can't be made, bunki-core says so once and runs on, starting
-tasks without the plugin. `ui/` is that page, written in TypeScript and React and
+tasks without the plugin. The hook's three times are ordered: bunki-core
+holds a request 45 minutes (`StandingTime` in `core/internal/permreq`), the
+hook waits 45 minutes 30 seconds (`StandingTime` in
+`core/internal/hookclient`) and the harness gives it 2,760 seconds
+(`HookTimeout` in `core/internal/appdata`, which `core/tools/fixture`
+checks); change them together. `ui/` is that page, written in TypeScript and React and
 bundled with esbuild; bunki-core embeds the built page when built with the
 `embedui` tag. `desktop/` is the Electron app that packages both. Before anything else, its
 main process finds the toolkit (niwa, koto, shirabe and Claude Code) with

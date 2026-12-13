@@ -18,7 +18,7 @@ function reply(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
 
-const card: Card = { id: "r1", tool: "Bash", text: "rm -rf build && <make> release", shortened: false, raised_at: "2026-12-01T10:00:00Z" };
+const card: Card = { id: "r1", tool: "Bash", text: "rm -rf build && <make> release", raised_at: "2026-12-01T10:00:00Z" };
 
 const doc: ConversationDoc = {
   schema: "bunki.conversation/v1",

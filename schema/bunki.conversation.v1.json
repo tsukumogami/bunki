@@ -12,9 +12,6 @@
         "raised_at": {
           "type": "string"
         },
-        "shortened": {
-          "type": "boolean"
-        },
         "text": {
           "type": "string"
         },
@@ -25,7 +22,6 @@
       "required": [
         "id",
         "raised_at",
-        "shortened",
         "text",
         "tool"
       ],
