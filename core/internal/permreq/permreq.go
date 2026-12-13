@@ -104,7 +104,8 @@ const (
 
 // The outcomes ApplyAnswer gives besides applied.
 const (
-	// AnswerEnded: the request isn't the task's current one any more.
+	// AnswerEnded: the request isn't the task's current one any more, or
+	// a reading has marked it ended in the session.
 	AnswerEnded = "ended"
 	// AnswerNotDelivered: the write to the hook failed, so the request
 	// stands in the session.
@@ -585,8 +586,8 @@ func (t *Table) Decline(taskID, id string) bool {
 
 // ApplyAnswer answers request id of task taskID, allowing it or denying it,
 // and gives "" when the answer reached the hook, AnswerEnded when id isn't
-// the task's current request, or AnswerNotDelivered when the write to the
-// hook failed. The request stops being held before the write, so no second
+// the task's current request or a reading has marked it ended in the
+// session, or AnswerNotDelivered when the write to the hook failed. The request stops being held before the write, so no second
 // answer races it, and its allowed or denied line is recorded only once the
 // write has succeeded; a failed write records no line, leaves the request
 // standing in the session and remembers that the answer didn't reach it.
@@ -601,7 +602,10 @@ func (t *Table) ApplyAnswer(taskID, id string, allow bool) string {
 			break
 		}
 	}
-	if r == nil {
+	if r == nil || r.ended {
+		// A request a reading saw end in the session is no longer
+		// standing, so it isn't answered; the next reading or the
+		// session's next request closes it.
 		t.mu.Unlock()
 		return AnswerEnded
 	}

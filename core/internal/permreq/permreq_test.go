@@ -247,6 +247,38 @@ func TestAnswerNotDelivered(t *testing.T) {
 	}
 }
 
+// A request one reading saw end in the session isn't answered: the answer
+// is ended, nothing reaches the hook and no allowed or denied line is
+// recorded.
+func TestAnswerAfterEndedInSession(t *testing.T) {
+	for _, allow := range []bool{true, false} {
+		tb, path := table(t)
+		conn := raise(t, path, "s1", "Bash", `{"command":"make deploy"}`)
+		id := waitCard(t, tb, "d1")
+		tb.Observe("s1", time.Now(), false, true)
+		if got := tb.ApplyAnswer("d1", id, allow); got != AnswerEnded {
+			t.Fatalf("allow=%v: ApplyAnswer = %q, want %q", allow, got, AnswerEnded)
+		}
+		if ls := tb.Lines("d1"); len(ls) != 0 {
+			t.Fatalf("allow=%v: lines %+v, want none", allow, ls)
+		}
+		if tb.HandOff("s1") != "" {
+			t.Fatalf("allow=%v: s1 remembered as handed off", allow)
+		}
+		// A second reading out of waiting closes the connection; nothing
+		// was written to it before.
+		tb.Observe("s1", time.Now(), false, true)
+		if got := readAnswer(t, conn); got != "" {
+			t.Fatalf("allow=%v: the hook read %q, want nothing", allow, got)
+		}
+		for _, l := range tb.Lines("d1") {
+			if l.Outcome == "allowed" || l.Outcome == "denied" {
+				t.Fatalf("allow=%v: line %+v, want no allowed or denied line", allow, l)
+			}
+		}
+	}
+}
+
 // The answered line is recorded only once the write has succeeded: while
 // the write is held, the card is gone and there's no line yet.
 func TestAnswerLineAfterWrite(t *testing.T) {
