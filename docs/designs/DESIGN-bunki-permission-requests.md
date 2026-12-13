@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Draft
+status: Proposed
 problem: |
   bunki-core reads a session's status but throws away what it waits on,
   holds no channel a session can ask it through, and starts tasks in
@@ -10,14 +10,37 @@ problem: |
   wait apart, and a start that makes requests happen, all without breaking
   its rule that it writes only under its own directory and runs no program
   but niwa.
+decision: |
+  Each task bunki starts is dispatched with `--permission-mode default` and
+  a plugin directory at a fixed path in bunki's data directory, whose
+  `PermissionRequest` hook runs bunki-core in a `hook` mode found through a
+  pointer file bunki-core rewrites at each start. The hook connects to a
+  unix socket in the 0700 data directory and holds the request until the
+  person answers on the page's card, the request ends elsewhere, or 45
+  minutes pass; every failure exits 0 with no output, leaving the request
+  standing in the session. The Waiting mark and the kind of wait come from
+  the harness status record's `waitingFor`; any wait bunki doesn't hold gets
+  a hand-off notice with the attach command, and held messages wait out
+  every wait.
+rationale: |
+  A unix socket in the owner-only data directory authenticates both ends to
+  the person's account and tells each side at once when the other is gone,
+  so the request falls back to the session on every failure, which no TCP
+  or file-spool channel gave as cheaply. Running bunki-core itself as the
+  hook ships no new binary, and a fixed plugin path with a rewritten pointer
+  keeps every task's address valid across restarts and updates while niwa
+  re-checks it. An explicit `default` mode raises requests whatever the
+  machine's default, and niwa's existing retask declines a wait when the
+  person chooses to send now, so no new niwa shape is needed.
 upstream: docs/prds/PRD-bunki-permission-requests.md
+decision_provenance: inline-resolved
 ---
 
 # DESIGN: bunki permission requests
 
 ## Status
 
-Draft
+Proposed
 
 ## Context and Problem Statement
 
@@ -261,7 +284,7 @@ launches with the stricter of the recorded and current modes.
 
 Key assumptions:
 
-- The FV1 probe ran its hook in mode `default` and the request was raised.
+- The permission-route probe ran its hook in mode `default` and the request was raised.
   If it later turns out another prompting mode is needed, the constant
   changes; nothing else in this design depends on which one.
 - A host whose `dispatch_permission_mode` is `plan` makes retask refuse with
@@ -336,7 +359,7 @@ falls to another dialog or to Unknown, never to Working.
 #### Alternatives Considered
 
 - **A `PreToolUse` hook on the question tool reporting questions to
-  bunki.** The FV1 probe showed such a hook can answer a question from
+  bunki.** The permission-route probe showed such a hook can answer a question from
   outside. Rejected: a second hook path in every session, only to mark a
   wait the record already shows; the PRD keeps question answers out of the
   page.
@@ -523,7 +546,7 @@ mark, `waitingFor` names the kind, and bunki's own table says whether a
 permission wait has a card. Held messages wait out every wait, and sending
 now while a task waits is a choice the page names as declining.
 
-The five questions the roadmap left open are settled like this:
+The five questions left open before this design are settled like this:
 
 - **How the card reaches the held request, and at what address:** a
   `PermissionRequest` hook in a plugin directory bunki gives each task,
@@ -544,7 +567,7 @@ The five questions the roadmap left open are settled like this:
   hand-off notice says the request waits in the session and how to attach
   to it (decision 4).
 
-What rests on the FV1 probe, and what changes if it finds otherwise:
+What rests on the permission-route probe, and what changes if it finds otherwise:
 
 - **Allow from outside.** Measured for this route: a `PermissionRequest`
   hook's allow made the call run, recorded with source `hook`. Were it to
@@ -947,7 +970,7 @@ the owner's review of this design:
   those tasks (`environment-unusable`) until they are started again.
 
 Two harness behaviours the safety of every failure path rests on are
-assumptions for the FV1 probe's record to confirm before this design is
+assumptions for the permission-route probe's record to confirm before this design is
 accepted: that a `PermissionRequest` hook exiting 0 with no output leaves
 the dialog standing (seen in the earlier deny measurements, where a hook
 that gave no decision left the dialog for the session), and that the hook
