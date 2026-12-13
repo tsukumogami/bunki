@@ -39,10 +39,60 @@ runs only niwa. Everything lands in one pull request, so no merged commit says
 
 ## Steps
 
+### Step 1: the selected task shows its running workflow's step under the conversation header
 
+**Goal**: Selecting a task whose instance folder has one running root workflow shows that workflow's id, raw state name and last-activity time directly under the conversation header. This crosses the whole path once: the page's `StepLine` under the header, the route `GET /api/tasks/{id}/steps` answering a `bunki.steps/v1` document, the step read in `core/internal/steps`, and the new runner `core/internal/kotorun`, which runs `koto session list --execution-dir <folder>` with that folder as its working folder. The input is the test fixture's task whose instance folder the fake koto (`core/tools/fakekoto`) answers with one running root row. Since bunki-core now starts koto, every read-only guard admits koto in exactly that one shape in this same step, and nothing else.
 
+**Acceptance Criteria**:
 
+- [ ] With the built `embedui` binary serving the fixture, selecting the fixture task shows, directly under its conversation header (its name and mark) and above the first conversation item, one line reading `<id> <state> last activity <finished_at>` with the fake koto's row values unchanged (for example `scope-x hop_prd last activity 2026-12-13T14:27:37.960Z`); the task list rows, the mark and the message box are unchanged.
+- [ ] `GET /api/tasks/<fixture task id>/steps` with the page's credential answers 200 with `schema` `bunki.steps/v1`, the requested `task_id`, `status` `running`, and `runs` holding exactly one entry whose `id`, `state` and `last_activity` equal the fake row's `id`, `state` and `finished_at`; the same request without the credential is refused as other `/api/` reads are.
+- [ ] After the end-to-end run, the fake koto's `koto-calls.log` holds only calls whose argument list is exactly `session list --execution-dir <folder>` and whose working folder is that same `<folder>`, the fixture task's instance path from niwa's listing; one step read produces exactly one such call.
+- [ ] The end-to-end test's koto calls subtest shows koto receiving niwa's environment plus `KOTO_SESSION_*`: `KOTO_SESSION_E2E_CANARY` reaches koto and not niwa, and `BUNKI_E2E_CANARY` reaches neither.
+- [ ] On Linux with `BUNKI_E2E_STRACE=1`, the end-to-end test passes with koto started in that one shape, and `TestStraceAllowList` fails its planted traces: `koto next`, an extra argument after the folder, and koto's shape run under niwa's name.
+- [ ] `go run ./core/tools/readonlycheck` exits 0 on the tree, and `go run ./core/tools/readonlycheck -self-test` exits 0 only because each planted violation is reported: koto started from `core/internal/niwarun`, niwa started from `core/internal/kotorun`, `koto session delete` and `koto next` built from constants, an extra argument after the folder, `--execution-dir` given a plain string, a working folder taken from a different value than the argument, and `cmd.Path` set from anything but the package's own lookup; the controls for the real call are not reported.
+- [ ] `golangci-lint run ./...` reports nothing on the tree, and `go run ./core/tools/lintfixture golangci-lint` still shows a process start or `os/exec` import planted outside both runner packages reported with the message `runner-only: only core/internal/niwarun starts niwa and only core/internal/kotorun starts koto`.
+- [ ] `go run ./core/tools/sentinel -bin <built binary>` exits 0 and reports no file changed under the fixture's home while its scripted session reads the selected task's steps, so the koto path is covered; the writer build with `-expect-change` still reports a change.
+- [ ] `go run ./core/tools/schemagen -check` exits 0 with `schema/bunki.steps.v1.json` among the documents it checks, and exits nonzero if that file is edited by hand; the fixture test validates the route's answer against it.
 
+**Check**: From the repository root with `RUNNER_TEMP` set to a scratch directory, build the page (`cd ui && npm ci --ignore-scripts && npm run build`), then run `CGO_ENABLED=0 go build -tags embedui -o "$RUNNER_TEMP/bunki-core" ./core/cmd/bunki-core` and `BUNKI_CORE_BIN="$RUNNER_TEMP/bunki-core" BUNKI_E2E_STRACE=1 go test -run TestEndToEnd -v ./core/cmd/bunki-core`; look for the steps subtest showing `status` `running` with the fixture row, the page check finding the `<id> <state> last activity <finished_at>` line under the header, and the koto calls subtest passing with the single shape and matching working folder. Then run `go run ./core/tools/readonlycheck`, `go run ./core/tools/readonlycheck -self-test`, `go run ./core/tools/readonlycheck -self-test-deps`, `golangci-lint run ./...`, `go run ./core/tools/lintfixture golangci-lint`, `go run ./core/tools/schemagen -check`, `go run ./core/tools/sentinel -bin "$RUNNER_TEMP/bunki-core"`, and the writer sentinel from CLAUDE.md; every one exits 0, the sentinel reporting no changed file and the self-tests reporting each planted koto violation as caught. Finally `go test -race ./...` passes.
+
+**Dependencies**: None
+
+**Files**: `core/internal/kotorun/`, `core/internal/steps/`, `core/internal/api/`, `core/internal/pagedata/`, `core/tools/fakekoto/`, `core/tools/fixture/`, `core/tools/readonlycheck/`, `core/tools/sentinel/`, `core/tools/schemagen/`, `schema/bunki.steps.v1.json`, `core/cmd/bunki-core/`, `.golangci.yml`, `ui/src/StepLine.tsx`, `ui/src/Conversation.tsx`, `ui/src/App.tsx`, `ui/src/api.ts`, `ui/src/types.ts`
+
+### Step 2: a task with no running workflow shows nothing, and a read that fails shows the fixed sentence
+
+**Goal**: The step line shows only a task's running root workflows, latest first, and stays out of the way otherwise. A task whose folder holds no running workflow, or has no folder to read, shows no step line at all, and every way the koto read can fail shows "The workflow step can't be read." with no id, state or time, so nothing on the page is a step bunki didn't just read.
+
+**Acceptance Criteria**:
+
+- [ ] With a fake koto listing that holds `scope-x` (running, `parent_workflow` null, kind not `anchor`, state `hop_prd`) beside an anchor row, a row with a parent workflow, a terminal row, a cancelled row and a running root row in state `open`, `GET /api/tasks/{id}/steps` answers `status: running` with exactly one run, `scope-x`, and the page shows only `scope-x`, `hop_prd` and `last activity` with its time.
+- [ ] With two kept rows, the route's `runs` and the page's lines put the later `finished_at` first, one line per row; with equal `finished_at` times, `a-run` comes before `b-run`.
+- [ ] A listing that keeps no row (empty `sessions`, or only anchor, child, terminal and `open` rows) answers `status: none` with no `runs`, and the page renders no step-line element and no text about a workflow under the conversation header.
+- [ ] For a task niwa lists without an instance path, and for one whose instance path is clean but names a folder that doesn't exist, the route answers `status: none`, the page shows no step-line element, and the fake koto's call log holds no call for that task.
+- [ ] A task whose instance path is `/a/../b` answers `status: unreadable` whether or not that path exists, and the fake koto's call log holds no call for it.
+- [ ] Each of these answers `status: unreadable` with no `runs`, and the page shows exactly "The workflow step can't be read." with no `id`, state or time: no `koto` on bunki-core's search path; a fake koto exiting 3; a fake koto exiting 2; a fake koto printing `not json`; one printing a JSON object without a `sessions` array; one printing 2 MiB; one printing a row R2 would keep but without `id`, without `state`, or without `finished_at`; and a listing holding `scope-x` beside a root, non-anchor row with `status: unreadable`.
+- [ ] A listing holding `scope-x` beside an `unreadable` row that has a parent workflow, and beside an `unreadable` anchor row, answers `running` with `scope-x` and the page doesn't show the sentence.
+- [ ] A fake koto that sleeps 10 seconds makes the route answer `status: unreadable` within 4 seconds of the request; a fake koto that ignores SIGTERM and sleeps leaves no process of its group running 4 seconds after the read started.
+
+**Check**: From the repository root, run `go test -run 'TestStepsFixtures' -v ./core/cmd/bunki-core` and see a passing subtest for each filter, order, `none` and `unreadable` case above, including the call-log checks that koto wasn't run for the missing-path, missing-folder and `/a/../b` cases, and the timeout case answering within 4 seconds with no process left behind. Then, from `ui/`, run `npx vitest run test/steps.test.tsx` and see passing tests that render nothing for `none`, exactly the sentence for `unreadable`, and lines in the route's order for `running`.
+
+**Dependencies**: Step 1
+
+**Files**: `core/internal/steps/`, `core/internal/kotorun/`, `core/tools/fakekoto/`, `core/tools/fixture/`, `core/cmd/bunki-core/`, `ui/src/StepLine.tsx`, `ui/test/steps.test.tsx`
+
+### Step 3: the step line stays true to the selected task
+
+The step line follows only the latest read for the selected task: it clears on reselect, drops answers for other tasks, shows the sentence on a lost connection, refreshes while the task stays selected, and never delays or empties the task list or conversation.
+
+### Step 4: koto reads stay bounded when many are asked for
+
+One koto run per folder is in flight at a time, at most two reads start koto at once, and a read refused for that limit shows the sentence rather than waiting.
+
+### Step 5: the docs say bunki-core runs niwa and koto in one shape
+
+CLAUDE.md, README.md, the package comments, the CI skeleton list and the three current designs name koto and its one command wherever they said bunki-core runs only niwa.
 
 ## Implementation Sequence
 
