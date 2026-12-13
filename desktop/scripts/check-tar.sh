@@ -6,7 +6,18 @@
 # stopped-core pages, the toolkit-minimums file, an amd64 Linux bunki-core
 # with the page embedded built from the given commit, bunki.png as a
 # 512x512 PNG, and bunki.desktop.in, the launcher entry install.sh fills in,
-# with its @EXEC@ placeholder. Every failure is reported, not only the first.
+# with its @EXEC@ placeholder, and bunki-launcher, which
+# scripts/add-launcher.sh adds after the build: mode 0755 and byte for byte
+# desktop/linux/bunki-launcher. Every failure is reported, not only the first.
+#
+# The repack must leave what electron-builder wrote as it was, so the check
+# also pins the layout: every entry is owned by uid 0 and gid 0 (as
+# electron-builder writes them and add-launcher.sh repacks them); every
+# entry is a file, a folder or a symlink, with no setuid, setgid or sticky
+# bit; bunki, chrome-sandbox and resources/bunki-core are mode 0755, since
+# a lost execute bit stops the app and an added setuid bit on chrome-sandbox
+# would change how it sandboxes; any other file is 0644 or 0755 and every
+# folder 0755; and every symlink resolves inside the top folder.
 #
 # Runs from any directory, with Go and the desktop app's node_modules
 # installed.
@@ -48,6 +59,68 @@ if grep -qv "^$name/" <<<"$listing"; then
   fail "$tarball holds entries outside $name/"
 fi
 
+# Owner, type and mode of every entry, from the archive itself rather than
+# from an extracted copy, which would carry this user's ownership and umask.
+# electron-builder's tar.gz target already writes every entry as 0/0 with
+# the modes pinned in the header (seen in its output when this check was
+# written); a failure here after an electron-builder upgrade may be that
+# upgrade, not add-launcher.sh.
+if ! entries=$(tar -tvzf "$tarball" --numeric-owner); then
+  echo "check-tar: $tarball can't be listed" >&2
+  exit 1
+fi
+while read -r perms owner _ _ _ path; do
+  link=
+  case "$path" in
+    *" -> "*)
+      link=${path#* -> }
+      path=${path%% -> *}
+      ;;
+  esac
+  path=${path%/}
+  [ "$owner" = 0/0 ] || fail "$path is owned by $owner, not 0/0"
+  case "$perms" in
+    -*) kind='file' ;;
+    d*) kind='folder' ;;
+    l*) kind='symlink' ;;
+    *)
+      fail "$path is neither a file, a folder nor a symlink ($perms)"
+      continue
+      ;;
+  esac
+  case "$perms" in
+    *[sStT]*) fail "$path has a setuid, setgid or sticky bit ($perms)" ;;
+  esac
+  case "$kind:$path" in
+    "file:$name/bunki" | "file:$name/chrome-sandbox" | "file:$name/resources/bunki-core" | "file:$name/bunki-launcher")
+      [ "$perms" = -rwxr-xr-x ] || fail "$path is $perms, not mode 0755"
+      ;;
+    file:*)
+      case "$perms" in
+        -rw-r--r-- | -rwxr-xr-x) ;;
+        *) fail "$path is $perms, not mode 0644 or 0755" ;;
+      esac
+      ;;
+    folder:*)
+      [ "$perms" = drwxr-xr-x ] || fail "$path is $perms, not mode 0755"
+      ;;
+    symlink:*)
+      # Resolved lexically against the link's folder; it must stay under
+      # the top folder.
+      case "$link" in
+        /*) fail "$path points at the absolute path $link" ;;
+        *)
+          resolved=$(realpath -m --relative-to=/ "/$(dirname "$path")/$link")
+          case "$resolved" in
+            "$name"/*) ;;
+            *) fail "$path points at $link, outside $name/" ;;
+          esac
+          ;;
+      esac
+      ;;
+  esac
+done <<<"$entries"
+
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 tar -xzf "$tarball" -C "$work"
@@ -57,6 +130,13 @@ for path in bunki chrome-sandbox resources/app.asar resources/bunki-core resourc
   [ -f "$top/$path" ] || fail "$tarball doesn't hold $name/$path"
 done
 [ -x "$top/bunki" ] || fail "$name/bunki isn't executable"
+
+launcher="$top/bunki-launcher"
+if [ ! -f "$launcher" ]; then
+  fail "$tarball doesn't hold $name/bunki-launcher (scripts/add-launcher.sh adds it)"
+elif ! cmp -s "$launcher" "$desktop/linux/bunki-launcher"; then
+  fail "$name/bunki-launcher differs from desktop/linux/bunki-launcher"
+fi
 
 if [ -f "$top/bunki" ]; then
   if ! (cd "$desktop" && node scripts/check-fuses.mjs "$top/bunki") >&2; then
@@ -109,6 +189,6 @@ if [ -f "$entry" ]; then
 fi
 
 if [ "$status" -eq 0 ]; then
-  echo "check-tar: $tarball holds $name/ with a bunki with its fuses set, the pages, the toolkit minimums, a 512x512 icon, the launcher entry and an amd64 embedded bunki-core from $commit"
+  echo "check-tar: $tarball holds $name/, owned by root with its modes and links as electron-builder wrote them, with a bunki with its fuses set, bunki-launcher at mode 0755, the pages, the toolkit minimums, a 512x512 icon, the launcher entry and an amd64 embedded bunki-core from $commit"
 fi
 exit "$status"

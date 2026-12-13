@@ -10,8 +10,8 @@ name: Release
 #   ad-hoc signed app;
 # - bunki-<version>-macos-arm64.dmg and bunki-<version>-macos-x64.dmg, disk
 #   images of the same app, showing bunki.app beside an Applications link;
-# - bunki-<version>-linux-x64.tar.gz, the app folder with its icon and
-#   launcher entry template;
+# - bunki-<version>-linux-x64.tar.gz, the app folder with its icon, its
+#   launcher entry template and bunki-launcher (scripts/add-launcher.sh);
 # - bunki_<deb-version>_amd64.deb, where <deb-version> is <version> with its
 #   first - replaced by ~ (packaging/deb-version.sh), so dpkg sorts a
 #   prerelease below its release;
@@ -145,11 +145,25 @@ jobs:
       - name: Package the deb and the tarball
         run: npm run package:linux -- -c.extraMetadata.version="$BUNKI_VERSION"
 
+      # Into the tarball only; the upload below takes the repacked file.
+      - name: Add bunki-launcher to the tarball
+        run: scripts/add-launcher.sh "release/bunki-${BUNKI_VERSION}-linux-x64.tar.gz"
+
+      - name: Check bunki-launcher
+        run: scripts/check-launcher.sh
+
       - name: Check the deb and the tarball
         run: |
           commit=$(git rev-parse HEAD)
           scripts/check-deb.sh "release/bunki_${DEB_VERSION}_amd64.deb" "$commit"
           scripts/check-tar.sh "release/bunki-${BUNKI_VERSION}-linux-x64.tar.gz" "$commit"
+          # Read whole first: grep -q stopping early would kill dpkg-deb with
+          # a broken pipe and, under pipefail, read a match as no match.
+          listing=$(dpkg-deb -c "release/bunki_${DEB_VERSION}_amd64.deb")
+          if grep -q 'bunki-launcher' <<<"$listing"; then
+            echo "::error::the deb holds bunki-launcher, which only the tarball may carry"
+            exit 1
+          fi
           test "$(dpkg-deb -f "release/bunki_${DEB_VERSION}_amd64.deb" Version)" = "$DEB_VERSION" || { echo "::error::the deb's Version isn't $DEB_VERSION"; exit 1; }
 
       - name: install.sh installs the tarball, uninstalls it and refuses a tampered one

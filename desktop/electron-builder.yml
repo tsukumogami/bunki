@@ -47,7 +47,11 @@ electronFuses:
 # 512-pixel icon scripts/make-icon.mjs draws, and bunki.desktop.in, the
 # launcher entry install.sh fills in. Both extra files land in the deb's
 # /opt/bunki too, where nothing reads them; the deb's own launcher entry and
-# icons come from electron-builder.
+# icons come from electron-builder. bunki-launcher, which starts bunki with
+# --no-sandbox only while Ubuntu's AppArmor restricts unprivileged user
+# namespaces, isn't listed here: scripts/add-launcher.sh adds it to the
+# tarball after the build, so it's absent from the deb, which installs an
+# AppArmor profile and keeps the sandbox on.
 linux:
   target:
     - target: deb
