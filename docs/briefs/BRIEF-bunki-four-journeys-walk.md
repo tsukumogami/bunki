@@ -137,7 +137,10 @@ each naming the piece to fix.
 
 ## Open Questions
 
-- Who the reviewer is on each system, and how many tasks the walk runs.
+- How many tasks the walk runs. The reviewers are settled above (an agent on
+  Ubuntu, the owner on macOS); the task count is left to the PRD.
 - How an agent drives the window while bunki is still opened from the
-  launcher.
+  launcher. It doesn't block the outcome: if no way holds up, a person walks
+  the Ubuntu steps the agent can't, and the agent runs the checks that need
+  no person.
 - Where the walk's record lives, and what it holds.
