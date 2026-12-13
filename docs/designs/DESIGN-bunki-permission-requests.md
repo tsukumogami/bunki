@@ -390,8 +390,9 @@ Key assumptions:
   frees the session's slot for its next request.
 - With the hook lingering, the harness still starts a hook for the
   session's next request, and closing the lingering hook's connection
-  (it exits 0 with no output) changes nothing in the session. Step 3
-  measures both before anything builds on them.
+  (it exits 0 with no output) changes nothing in the session. Both
+  measured true on Claude Code 2.1.346 (see the list of harness
+  behaviours under Decision Outcome).
 - A held request is not retired by the harness before 45 minutes; a 3-hour
   hold was measured alive. If the probe's final record finds otherwise, the
   standing time shortens to stay under it.
@@ -636,15 +637,23 @@ What rests on the permission-route probe, and what changes if it finds otherwise
   card. Decision 4 was revised for it: the status record's readings now
   end a request answered in the session, and one reading out of `waiting`
   lets the session's next request replace it.
-- **A hook starts for the next request while the last one lingers.** Not
-  yet measured; step 3 measures it before its failure paths land. If it's
-  false, the session's next request can't reach bunki until the session
-  ends, and the design is revised again.
-- **Closing a lingering hook changes nothing in the session.** Not yet
-  measured; step 3 measures it (bunki-core closes the connection after an
-  answer in the session, the hook exits 0 with no output, and the session
-  shows no change). If it's false, bunki leaves a lingering hook's
-  connection open until the session ends and only the card closes.
+- **A hook starts for the next request while the last one lingers.**
+  Measured true on Claude Code 2.1.346 (step 3 of the plan, the same setup
+  as above: an interactive session under a pseudo-terminal in a throwaway
+  folder, `--permission-mode default`, the plugin bunki-core writes loaded
+  through `--plugin-dir`, `bunki-core hook` holding against a socket the
+  test held and never answered). After the first Bash request was answered
+  Yes in the session and its hook lingered, the session's next Bash
+  request started a second `bunki-core hook`, which connected about 0.3
+  seconds after the request was raised while the first connection stayed
+  open, three times out of three.
+- **Closing a lingering hook changes nothing in the session.** Measured
+  true on Claude Code 2.1.346 (same setup). With the second dialog
+  standing, the socket's holder closed the first, lingering hook's
+  connection; that hook exited 0 with no output, the second hook stayed
+  connected, the second dialog still stood 5 seconds later with its
+  command not run, answering Yes then ran it, and the session went on to
+  answer a further prompt. Three times out of three.
 
 ## Solution Architecture
 
@@ -1074,7 +1083,8 @@ measured: the first holds and the second doesn't, so decision 4 now ends
 a request answered in the session from the status record's readings. Two
 behaviours that revision rests on, a hook starting for the next request
 while the last lingers and closing a lingering hook changing nothing, are
-in the same list and measured in step 3 before any failure path lands.
+in the same list, both measured true in step 3 before any failure path
+landed.
 
 ## Consequences
 
