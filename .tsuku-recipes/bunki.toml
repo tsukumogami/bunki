@@ -11,7 +11,7 @@
 #
 # docs/install/tsuku.md describes this route. The notice's first line must
 # stay a whole line of that file under "## The sandbox exception on Ubuntu";
-# packaging/tsuku/check-notice.sh checks it, and packaging/tsuku/test-recipe.sh
+# packaging/tsuku/check-recipe.sh checks it, and packaging/tsuku/test-recipe.sh
 # installs this recipe in CI.
 
 [metadata]
@@ -30,6 +30,9 @@ Why: https://github.com/tsukumogami/bunki/blob/main/docs/install/tsuku.md#the-sa
 """
 when = { os = ["linux"] }
 
+# Stated outright, though `tsuku validate --strict` calls it redundant: the
+# github_archive step it would be inferred from runs on Linux only, and
+# macOS resolves its version from the same releases.
 [version]
 source = "github_releases"
 github_repo = "tsukumogami/bunki"
@@ -55,6 +58,7 @@ categories = ["Development"]
 startup_wm_class = "bunki"
 when = { os = ["linux"] }
 
+# {arch} is tsuku's arm64 or amd64; the release names the Intel zip x64.
 [[steps]]
 action = "app_bundle"
 url = "https://github.com/tsukumogami/bunki/releases/download/v{version}/bunki-{version}-macos-{arch}.zip"

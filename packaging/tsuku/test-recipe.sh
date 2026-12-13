@@ -155,6 +155,10 @@ else
 fi
 tsuku_says=$("$work/bin/tsuku" --version)
 echo "test-recipe: $tsuku_says"
+case "$tsuku_says" in
+  *" $TSUKU_VERSION") ;;
+  *) echo "test-recipe: this isn't tsuku $TSUKU_VERSION" >&2; exit 2 ;;
+esac
 
 (cd "$repo" && go build -o "$work/bin/fakegithub" ./core/tools/fakegithub)
 
@@ -185,6 +189,9 @@ if [ "$platform" = macos ]; then
   fingerprint=$(openssl x509 -noout -fingerprint -sha1 -in "$work/ca.pem")
   fingerprint=${fingerprint#*=}
   fingerprint=${fingerprint//:/}
+  # Changing admin trust settings asks for a password in a dialog even under
+  # sudo unless this rule allows it; the rule is saved first and put back on
+  # exit.
   security authorizationdb read com.apple.trust-settings.admin > "$work/authdb.plist" 2>/dev/null
   authdb_saved=1
   sudo security authorizationdb write com.apple.trust-settings.admin allow > /dev/null 2>&1
@@ -264,6 +271,20 @@ downloaded() {
     pass "$1 was downloaded from releases/download/v$version/"
   else
     fail "$1 wasn't downloaded from releases/download/v$version/"
+  fi
+}
+
+# tamper_failed: the tampered run in home c failed, and for a checksum
+# mismatch, not some other error.
+tamper_failed() {
+  if [ "$status" = 0 ]; then
+    fail "a tampered checksums.txt didn't fail the install"
+    show c tampered
+  elif grep -iq 'checksum mismatch' "$work/c/tampered.out"; then
+    pass "a tampered checksums.txt fails the install on a checksum mismatch"
+  else
+    fail "the tampered install failed, but not on a checksum mismatch"
+    show c tampered
   fi
 }
 
@@ -388,6 +409,9 @@ if [ "$platform" = linux ]; then
     exec_lines=$(grep '^Exec=' "$entry" || true)
     [ "$exec_lines" = "Exec=\"$current\"" ] && pass "the launcher entry runs tools/current/bunki-launcher" || fail "the launcher entry's Exec is $exec_lines"
     grep -Eiq 'no-sandbox|ELECTRON_DISABLE_SANDBOX' "$entry" && fail "the launcher entry turns the sandbox off" || pass "the launcher entry doesn't turn the sandbox off"
+    # tsuku writes the icon as a theme name and copies the file into the
+    # hicolor theme, so "points at bunki.png" means that copy is the
+    # package's bunki.png, byte for byte.
     icon_lines=$(grep '^Icon=' "$entry" || true)
     [ "$icon_lines" = "Icon=tsuku-bunki" ] && cmp -s "$icon" "$dir/bunki.png" && pass "the launcher entry's icon is the package's bunki.png" || fail "the launcher entry's icon ($icon_lines) isn't the package's bunki.png"
     grep -Fxq 'StartupWMClass=bunki' "$entry" && pass "the launcher entry matches bunki's windows" || fail "the launcher entry has no StartupWMClass=bunki"
@@ -435,7 +459,7 @@ if [ "$platform" = linux ]; then
   # A tampered checksums.txt.
   tamper
   tsk c tampered install tsukumogami/bunki
-  [ "$status" != 0 ] && pass "a tampered checksums.txt fails the install" || { fail "a tampered checksums.txt didn't fail the install"; show c tampered; }
+  tamper_failed
   left=$(find "$work/c/tsuku/tools" -mindepth 1 -maxdepth 1 -name 'bunki*' 2>/dev/null || true)
   [ -z "$left" ] && pass "no tool folder is left" || fail "left behind: $left"
   [ ! -e "$work/c/home/.local/share/applications/tsuku-bunki.desktop" ] && pass "no launcher entry is left" || fail "a launcher entry is left"
@@ -477,7 +501,7 @@ else
 
   tamper
   tsk c tampered install tsukumogami/bunki
-  [ "$status" != 0 ] && pass "a tampered checksums.txt fails the install" || { fail "a tampered checksums.txt didn't fail the install"; show c tampered; }
+  tamper_failed
   left=$(find "$work/c/tsuku/apps" "$work/c/home/Applications" -mindepth 1 2>/dev/null || true)
   [ -z "$left" ] && pass "nothing is left under \$TSUKU_HOME/apps or ~/Applications" || fail "left behind: $left"
   cp "$work/checksums.good" "$work/release/checksums.txt"
