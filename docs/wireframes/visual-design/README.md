@@ -83,11 +83,16 @@ wordmark clears the selection and returns there, and bunki opens on it.
 
 ## What the design assumes that bunki doesn't have yet
 
-- **Lineage.** bunki-core lists sessions with `niwa sessions --json`, which
-  has no parent field. The tree, the path above a session's title, a
-  manager's roster and the home view's per-manager counts need niwa's
-  lineage read by a program. Until then the rail shows the flat list and
-  says why.
+- **Code that reads lineage.** niwa already gives each session's parent:
+  `niwa lineage list --json` (`niwa.lineage.list/v1`) lists every dispatch
+  in a workspace with its worker session id and parent session id, and
+  entries outlive the instance. bunki-core doesn't call it yet. The tree,
+  the path above a session's title, a manager's roster and the home view's
+  per-manager counts come from joining it to `niwa sessions --json` by
+  session id, run from each workspace's folder since the read is per
+  workspace. It's a new niwa command for bunki-core, so it joins the
+  allow-list the strace check and `readonlycheck` hold. Where the read
+  fails, the rail shows the flat list and says why.
 - **Who owes the next message.** "Waiting on its manager" splits
   `your_turn`: a session with no parent is always the person's, so is any
   session bunki has sent a message to, and any other session's turn belongs
