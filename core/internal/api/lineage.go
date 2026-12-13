@@ -71,9 +71,13 @@ func (s *Server) SetLineage(r LineageReader) {
 // anything runs, so the folder niwa is started in is always one niwa itself
 // reported, never one a request made up. A root that only looks like a
 // listed one (a trailing slash, a `..`, a second layer of percent-encoding)
-// is not a listed one, and gets 404. So does every root while the session
-// list itself can't be read: the list route has no error status of its own
-// (it answers 200 with its problems), so with no list no root is listed.
+// is not a listed one, and gets 404.
+//
+// That 404 is only for a session list that was read and doesn't hold the
+// root. While the list itself can't be read, no root is known to be listed
+// or not, so an absolute root gets the same 200 saying unreadable that a
+// failed lineage read gives, and still nothing runs: a 404 there would tell
+// the page the root is gone when the read only failed for now.
 //
 // Whatever goes wrong with niwa's side, a non-zero exit, output that isn't
 // the document, no answer in time, is a 200 saying unreadable with no links,
@@ -85,9 +89,17 @@ func (s *Server) lineageDoc(w http.ResponseWriter, r *http.Request) {
 		writeStatus(w, http.StatusBadRequest, map[string]string{"reason": "bad-request"})
 		return
 	}
-	found, _, ok := s.listTasks(r.Context())
+	found, _, unread, ok := s.listTasksRead(r.Context())
 	if !ok {
+		// The request ended before the list was read; nobody is there to
+		// answer.
 		return
+	}
+	doc := pagedata.Lineage{
+		Schema:        pagedata.LineageSchema,
+		WorkspaceRoot: root,
+		Status:        pagedata.StatusUnreadable,
+		Links:         []pagedata.LineageLink{},
 	}
 	listed := false
 	for _, t := range found {
@@ -97,6 +109,10 @@ func (s *Server) lineageDoc(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !listed {
+		if unread {
+			writeJSON(w, doc)
+			return
+		}
 		http.Error(w, "no listed session has that workspace root", http.StatusNotFound)
 		return
 	}
@@ -106,12 +122,6 @@ func (s *Server) lineageDoc(w http.ResponseWriter, r *http.Request) {
 	case <-read.done:
 	case <-r.Context().Done():
 		return
-	}
-	doc := pagedata.Lineage{
-		Schema:        pagedata.LineageSchema,
-		WorkspaceRoot: root,
-		Status:        pagedata.StatusUnreadable,
-		Links:         []pagedata.LineageLink{},
 	}
 	if read.ok {
 		// Each request joins niwa's entries to the list it read itself, so

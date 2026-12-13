@@ -337,6 +337,44 @@ func TestLineageEndToEnd(t *testing.T) {
 			t.Errorf("niwa listed a lineage %d times for roots that aren't listed", after-before)
 		}
 	})
+
+	t.Run("a session list niwa refuses to give", func(t *testing.T) {
+		// With no list read, bunki-core can't say a root isn't listed: it
+		// answers unreadable, not 404, and runs no lineage listing.
+		stdout := filepath.Join(l.NiwaDir, "sessions.stdout.txt")
+		exit := filepath.Join(l.NiwaDir, "sessions.exit.txt")
+		listing, err := os.ReadFile(stdout)
+		if err != nil {
+			t.Fatal(err)
+		}
+		refusal := `{"schema":"niwa.refusal/v1","command":"sessions","request":{},"reason":"failed","detail":"registry unreadable"}` + "\n"
+		if err := os.WriteFile(stdout, []byte(refusal), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(exit, []byte("1\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if list := s.list(t, cred); len(list.Tasks) != 0 || len(list.Problems) == 0 {
+			t.Fatalf("the list holds %d tasks and %d problems while niwa refuses it, want none and a problem", len(list.Tasks), len(list.Problems))
+		}
+		before := len(lineageCalls(t, l))
+		s.wantLineage(t, cred, l.Workspace, pagedata.StatusUnreadable)
+		s.wantLineage(t, cred, second, pagedata.StatusUnreadable)
+		if code, body := s.lineage(t, cred, "second"); code != 400 {
+			t.Errorf("a relative root = %d %s while niwa refuses the list, want 400", code, body)
+		}
+		if after := len(lineageCalls(t, l)); after != before {
+			t.Errorf("niwa listed a lineage %d times with no session list read", after-before)
+		}
+
+		if err := os.WriteFile(stdout, listing, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(exit); err != nil {
+			t.Fatal(err)
+		}
+		s.wantLineage(t, cred, l.Workspace, pagedata.StatusOK, bUnderA)
+	})
 }
 
 // TestLineageHangingReadAtShutdown interrupts bunki-core while a lineage

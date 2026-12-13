@@ -20,7 +20,8 @@ import (
 )
 
 // listing is a task source that reports the sessions it holds. failing makes
-// it report none and a problem, as a niwa run that failed does.
+// it report none, a problem and an unread list, as a niwa run that failed
+// does.
 type listing struct {
 	mu       sync.Mutex
 	sessions []tasks.Session
@@ -31,9 +32,20 @@ func (l *listing) Sessions(context.Context, tasks.Roots) tasks.SourceResult {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.failing {
-		return tasks.SourceResult{Mode: tasks.ModeListing, Problems: []tasks.Problem{{Subject: "niwa", Error: "couldn't run niwa"}}}
+		return tasks.SourceResult{
+			Mode:     tasks.ModeListing,
+			Problems: []tasks.Problem{{Subject: "niwa", Error: "couldn't run niwa"}},
+			Unread:   true,
+		}
 	}
 	return tasks.SourceResult{Mode: tasks.ModeListing, Sessions: append([]tasks.Session{}, l.sessions...)}
+}
+
+// fail switches the source between failing and answering.
+func (l *listing) fail(failing bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.failing = failing
 }
 
 // session is a listed session in root. With a dispatch id the list shows it
@@ -201,7 +213,7 @@ func TestLineageLinks(t *testing.T) {
 func TestLineageRefusals(t *testing.T) {
 	n := &lineageNiwa{}
 	n.set("/ws/alpha", lineageOut("s-b", "s-a"))
-	srv, src := lineageServer(n, session("/ws/alpha", "", "s-a"), session("/ws/alpha", "", "s-b"))
+	srv, _ := lineageServer(n, session("/ws/alpha", "", "s-a"), session("/ws/alpha", "", "s-b"))
 	h := srv.Handler()
 
 	cases := []struct {
@@ -236,19 +248,12 @@ func TestLineageRefusals(t *testing.T) {
 		}
 	})
 
-	t.Run("a session list niwa couldn't give", func(t *testing.T) {
-		// The list route answers a list with no sessions and a problem, so
-		// no root is a listed one.
-		src.mu.Lock()
-		src.failing = true
-		src.mu.Unlock()
-		defer func() {
-			src.mu.Lock()
-			src.failing = false
-			src.mu.Unlock()
-		}()
-		if rec := get(t, h, "GET", lineagePath("/ws/alpha"), nil); rec.Code != http.StatusNotFound {
-			t.Fatalf("got %d, want 404", rec.Code)
+	t.Run("a session list that was read and holds no session", func(t *testing.T) {
+		// A read that worked and found nothing is still a read list, so the
+		// root isn't a listed one: 404, not the unread list's answer.
+		empty, _ := lineageServer(n)
+		if rec := get(t, empty.Handler(), "GET", lineagePath("/ws/alpha"), nil); rec.Code != http.StatusNotFound {
+			t.Fatalf("got %d (%s), want 404", rec.Code, rec.Body.String())
 		}
 	})
 
@@ -268,6 +273,53 @@ func TestLineageRefusals(t *testing.T) {
 		close(held.hold)
 		if rec.Body.Len() != 0 {
 			t.Fatalf("the route wrote %q for a request that had ended", rec.Body.String())
+		}
+	})
+}
+
+// TestLineageWhileTheListIsUnread shows what the route answers while the
+// session list itself can't be read: 200 saying unreadable with no links for
+// any absolute root, the answer a failed lineage read gives, and never 404,
+// which would tell the page the root is gone. No niwa lineage run starts, a
+// missing or relative root is still 400, and the links are back once the
+// list reads again.
+func TestLineageWhileTheListIsUnread(t *testing.T) {
+	n := &lineageNiwa{}
+	n.set("/ws/alpha", lineageOut("s-b", "s-a"))
+	srv, src := lineageServer(n, session("/ws/alpha", "", "s-a"), session("/ws/alpha", "", "s-b"))
+	h := srv.Handler()
+
+	src.fail(true)
+	for _, root := range []string{"/ws/alpha", "/ws/never-listed"} {
+		rec := get(t, h, "GET", lineagePath(root), nil)
+		if rec.Code == http.StatusNotFound {
+			t.Fatalf("%s got 404 while the session list couldn't be read; want 200 saying unreadable", root)
+		}
+		wantLineage(t, readLineage(t, rec), root, pagedata.StatusUnreadable)
+	}
+	for _, path := range []string{"/api/lineage", "/api/lineage?root=ws/alpha"} {
+		if rec := get(t, h, "GET", path, nil); rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s got %d while the session list couldn't be read, want 400", path, rec.Code)
+		}
+	}
+	if dirs, _ := n.runs(); len(dirs) != 0 {
+		t.Fatalf("niwa's lineage ran in %q with no session list read", dirs)
+	}
+
+	src.fail(false)
+	wantLineage(t, readLineage(t, get(t, h, "GET", lineagePath("/ws/alpha"), nil)), "/ws/alpha", pagedata.StatusOK, link("s-b", "s-a"))
+	if rec := get(t, h, "GET", lineagePath("/ws/never-listed"), nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("an unlisted root got %d once the list read again, want 404", rec.Code)
+	}
+
+	t.Run("a source that panics", func(t *testing.T) {
+		broken := &source{panics: true}
+		srv := testServer(nil, broken, &conversations{}, nil)
+		srv.SetLineage(n)
+		before, _ := n.runs()
+		wantLineage(t, readLineage(t, get(t, srv.Handler(), "GET", lineagePath("/ws"), nil)), "/ws", pagedata.StatusUnreadable)
+		if after, _ := n.runs(); len(after) != len(before) {
+			t.Fatalf("niwa's lineage ran in %q after the list read failed", after[len(before):])
 		}
 	})
 }

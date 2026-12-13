@@ -59,9 +59,12 @@ runs `niwa lineage list --json` from that root and answers which listed task
 dispatched which (`core/internal/lineage` joins niwa's entries to the listed
 tasks: the latest entry per session, no link to or from a task that isn't
 listed under the root, none for a session on a loop). Only a root some listed
-task has is read, compared as the exact string. A read niwa fails, a niwa
-without the command or no answer in 10 seconds (`LineageTimeout`) gives
-`status: unreadable` with no links, never an error. Requests for one root
+task has is read, compared as the exact string; any other root gets 404. A
+read niwa fails, a niwa without the command or no answer in 10 seconds
+(`LineageTimeout`) gives `status: unreadable` with no links, never an error.
+So does any absolute root while the session list itself can't be read
+(`Unread` on `tasks.SourceResult`), without running niwa's lineage: a 404
+there would say the root is gone when the read only failed. Requests for one root
 share one niwa run, and at most 8 run at once (`LineageSlots` in
 `core/internal/api/lineage.go`). The page (`ui/src/lineage.ts`) asks on its
 5-second timer, once for each listed task's workspace root, and draws a

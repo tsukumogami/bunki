@@ -478,14 +478,22 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 // false without writing anything when ctx ends first; the read goes on for
 // the others waiting on it.
 func (s *Server) listTasks(ctx context.Context) ([]tasks.Task, pagedata.TaskList, bool) {
+	found, list, _, ok := s.listTasksRead(ctx)
+	return found, list, ok
+}
+
+// listTasksRead is listTasks for a caller that must tell a list that doesn't
+// hold something from a list that wasn't read: unread is the read's
+// SourceResult.Unread.
+func (s *Server) listTasksRead(ctx context.Context) (found []tasks.Task, list pagedata.TaskList, unread, ok bool) {
 	read := s.sharedRead(ctx)
 	select {
 	case <-read.done:
 	case <-ctx.Done():
-		return nil, pagedata.TaskList{}, false
+		return nil, pagedata.TaskList{}, false, false
 	}
-	found, list := tasks.Shape(read.result, read.roots)
-	return found, list, true
+	found, list = tasks.Shape(read.result, read.roots)
+	return found, list, read.result.Unread, true
 }
 
 // sharedRead returns the task-list read in flight, starting one when there's
@@ -537,6 +545,7 @@ func readFailed() tasks.SourceResult {
 	return tasks.SourceResult{
 		Mode:     tasks.ModeListing,
 		Problems: []tasks.Problem{{Subject: "bunki-core", Error: "reading the task list failed unexpectedly"}},
+		Unread:   true,
 	}
 }
 
