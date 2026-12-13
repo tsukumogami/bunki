@@ -250,7 +250,7 @@ every entry's mode and symlink target; CI checks that both fail a package
 whose bunki can run as Node, and that `check-tar.sh` fails a tarball without
 `bunki-launcher` or with it not executable. The packaging scripts at the
 repository root then run against these packages (`apt-ftparchive` from
-apt-utils, `gpg` and `shellcheck` needed):
+apt-utils, `gpg`, `python3`, `curl` and `shellcheck` needed):
 
 ```bash
 npm run check-versions
@@ -271,7 +271,7 @@ if grep -q 'bunki-launcher' <<<"$listing"; then echo "the deb holds bunki-launch
 scripts/check-tar.sh "release/bunki-$(git rev-parse --short=7 HEAD)-linux-x64.tar.gz" "$(git rev-parse HEAD)"
 (cd .. && shellcheck install.sh packaging/*.sh packaging/homebrew/*.sh packaging/apt/*.sh desktop/scripts/*.sh desktop/linux/bunki-launcher)
 (cd .. && packaging/test-deb-version.sh)
-(cd .. && packaging/apt/test-repo.sh "desktop/release/bunki_${DEB_VERSION}_amd64.deb")
+(cd .. && BUNKI_TEST_APT=real packaging/apt/test-repo.sh "desktop/release/bunki_${DEB_VERSION}_amd64.deb")
 (cd .. && packaging/homebrew/test-update-cask.sh)
 (cd .. && packaging/homebrew/test-publish-cask.sh)
 (cd .. && packaging/test-install.sh desktop/release "$(git rev-parse --short=7 HEAD)")
@@ -411,7 +411,12 @@ nothing when the token is missing. The cask keeps quarantine. The `apt` job buil
 repository new from the release's deb, checked against the published
 `checksums.txt`, signs it with `packaging/apt/build-repo.sh` and uploads it
 to an S3-compatible bucket, never reading the bucket back; it stays off until the owner sets it up as
-`packaging/apt/README.md` says.
+`packaging/apt/README.md` says. `packaging/apt/test-repo.sh` serves a
+repository it builds over HTTP on 127.0.0.1, fetches the keyring from there
+and reads it with apt through the README's source line; with
+`BUNKI_TEST_APT=real`, which the `desktop` job sets, it also installs and
+upgrades bunki through the system's apt, checks another key is refused, and
+removes bunki, the source and the keyring on exit.
 
 ## Conventions
 

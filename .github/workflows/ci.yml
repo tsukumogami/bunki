@@ -421,9 +421,16 @@ jobs:
           shellcheck install.sh packaging/*.sh packaging/homebrew/*.sh packaging/apt/*.sh desktop/scripts/*.sh desktop/linux/bunki-launcher
 
       # The apt repository script, with a signing key made for the test and
-      # the deb just built, read back by apt as the runner's user.
-      - name: build-repo.sh makes a signed apt repository apt accepts
+      # the deb just built, served over HTTP on 127.0.0.1 and read back by apt
+      # as the runner's user. BUNKI_TEST_APT=real also has it add the source
+      # and keyring as a user would, install the deb and a later stand-in
+      # through the system's apt and check that another key is refused; it
+      # removes bunki, the source and the keyring on exit, so the next steps
+      # start from a system without them.
+      - name: build-repo.sh makes a signed apt repository apt installs from over HTTP
         working-directory: .
+        env:
+          BUNKI_TEST_APT: real
         run: |
           command -v apt-ftparchive > /dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends apt-utils; }
           packaging/apt/test-repo.sh "desktop/release/${{ steps.build.outputs.deb }}"
