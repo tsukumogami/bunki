@@ -55,6 +55,8 @@ esac
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 release="$(cd "$release" && pwd)"
 
+shopt -u patsub_replacement 2> /dev/null || true
+
 export HOMEBREW_NO_AUTO_UPDATE=1
 export HOMEBREW_NO_ANALYTICS=1
 export HOMEBREW_NO_ENV_HINTS=1
@@ -115,7 +117,11 @@ case $cask in
   *"$release_base"*) ;;
   *) fail "the filled cask has no url under $release_base" ;;
 esac
-local_cask=${cask//"$release_base"/"file://$assets/"}
+# The replacement is an unquoted variable: macOS's bash 3.2 keeps quotes
+# written around it as literal text, and patsub_replacement is off (above),
+# so bash 5.2 doesn't read an & in it as the matched text.
+local_base="file://$assets/"
+local_cask=${cask//"$release_base"/$local_base}
 case $local_cask in
   *github.com*/download/*) fail "a url still points at the release" ;;
 esac
@@ -135,7 +141,7 @@ right=$(awk -v block="$block" '$1 == block { inside = 1 } inside && $1 == "sha25
 [[ "$right" =~ ^[0-9a-f]{64}$ ]] || fail "no SHA-256 under $block in the cask"
 wrong=0000000000000000000000000000000000000000000000000000000000000000
 [ "$right" != "$wrong" ] || fail "the zip's SHA-256 is the wrong value used here"
-printf '%s\n' "${local_cask//"$right"/"$wrong"}" > "$cask_file"
+printf '%s\n' "${local_cask//"$right"/$wrong}" > "$cask_file"
 grep -q "sha256 \"$wrong\"" "$cask_file" || fail "the wrong SHA-256 didn't go in"
 if brew install --cask --appdir="$appdir" "$cask_name" > "$work/wrong.log" 2>&1; then
   cat "$work/wrong.log"
