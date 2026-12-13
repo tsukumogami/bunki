@@ -234,10 +234,20 @@ environment. `npm run build` writes the 512-pixel icon
 resources for `install.sh`. `package:linux` makes both the deb and
 `bunki-<version>-linux-x64.tar.gz`, the app folder with `bunki.png` and the
 launcher entry template `bunki.desktop.in` (from `linux/`) at its top.
-`scripts/check-tar.sh` checks the tarball as `check-deb.sh` checks the deb,
-fuses included, and CI checks that both fail a package whose bunki can run as
-Node. The packaging scripts at the repository root then run against these
-packages (`apt-ftparchive` from apt-utils, `gpg` and `shellcheck` needed):
+`scripts/add-launcher.sh` then repacks the tarball, owned by root, with
+`bunki-launcher` (from `linux/`) beside `bunki`: a `sh` script that starts
+`bunki` with `--no-sandbox` only while
+`/proc/sys/kernel/apparmor_restrict_unprivileged_userns` reads `1`, as on
+Ubuntu 24.04, where a per-user copy has no AppArmor profile. It's added after
+the build so the deb, made from the same app folder, never holds it.
+`scripts/check-launcher.sh` runs it against a stub `bunki` and a stand-in
+sysctl file. `scripts/check-tar.sh` checks the tarball as `check-deb.sh`
+checks the deb, fuses included, and also `bunki-launcher`, root ownership and
+every entry's mode and symlink target; CI checks that both fail a package
+whose bunki can run as Node, and that `check-tar.sh` fails a tarball without
+`bunki-launcher` or with it not executable. The packaging scripts at the
+repository root then run against these packages (`apt-ftparchive` from
+apt-utils, `gpg` and `shellcheck` needed):
 
 ```bash
 npm run check-versions
@@ -250,9 +260,13 @@ npm run build
 export BUNKI_VERSION="$(git rev-parse --short=7 HEAD)"
 export DEB_VERSION="$(../packaging/deb-version.sh "0.0.0-ci.$BUNKI_VERSION")"
 npm run package:linux
+scripts/add-launcher.sh "release/bunki-$(git rev-parse --short=7 HEAD)-linux-x64.tar.gz"
+scripts/check-launcher.sh
 scripts/check-deb.sh "release/bunki_${DEB_VERSION}_amd64.deb" "$(git rev-parse HEAD)"
+listing=$(dpkg-deb -c "release/bunki_${DEB_VERSION}_amd64.deb")
+if grep -q 'bunki-launcher' <<<"$listing"; then echo "the deb holds bunki-launcher, which only the tarball may carry"; exit 1; fi
 scripts/check-tar.sh "release/bunki-$(git rev-parse --short=7 HEAD)-linux-x64.tar.gz" "$(git rev-parse HEAD)"
-(cd .. && shellcheck install.sh packaging/*.sh packaging/homebrew/*.sh packaging/apt/*.sh desktop/scripts/*.sh)
+(cd .. && shellcheck install.sh packaging/*.sh packaging/homebrew/*.sh packaging/apt/*.sh desktop/scripts/*.sh desktop/linux/bunki-launcher)
 (cd .. && packaging/test-deb-version.sh)
 (cd .. && packaging/apt/test-repo.sh "desktop/release/bunki_${DEB_VERSION}_amd64.deb")
 (cd .. && packaging/homebrew/test-update-cask.sh)
@@ -380,10 +394,13 @@ to an S3-compatible bucket, never reading the bucket back; it stays off until th
   only, since what they check doesn't differ by OS; strace runs on Linux only,
   since macOS runners have no equivalent. The workflow says why at each step.
 - `desktop` downloads `ui-dist` and runs the desktop app's commands above on
-  `ubuntu-24.04`, checks that `check-deb.sh` and `check-tar.sh` fail a package
-  whose bunki can run as Node, then uploads the deb and the tarball as their
-  own downloads kept 14 days, with their SHA-256 in the job summary. A pull
-  request from a fork runs the checks and the tests but uploads nothing.
+  `ubuntu-24.04` (adding `bunki-launcher` to the tarball, running
+  `check-launcher.sh` and checking the deb holds no `bunki-launcher`),
+  checks that `check-deb.sh` and `check-tar.sh` fail a package
+  whose bunki can run as Node and `check-tar.sh` a tarball whose
+  `bunki-launcher` is missing or not executable, then uploads the deb and
+  the tarball as their own downloads kept 14 days, with their SHA-256 in
+  the job summary. A pull request from a fork runs the checks and the tests but uploads nothing.
 - `desktop-macos` downloads `ui-dist` and runs the macOS zips' commands
   above on `macos-latest`, then checks that `check-zip.sh` fails a zip
   holding the other architecture's bunki-core and a bunki that can run as

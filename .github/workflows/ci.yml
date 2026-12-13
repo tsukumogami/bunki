@@ -304,6 +304,15 @@ jobs:
       - name: Package the deb and the tarball
         run: npm run package:linux
 
+      # bunki-launcher goes into the tarball only, after the build: the deb
+      # is made from the same app folder and must keep the sandbox on.
+      - name: Add bunki-launcher to the tarball
+        run: scripts/add-launcher.sh "release/${{ steps.build.outputs.tar }}"
+
+      # The launcher against a stub bunki and a stand-in sysctl file.
+      - name: Check bunki-launcher
+        run: scripts/check-launcher.sh
+
       # The deb fpm wrote carries DEB_VERSION, ~ included, and is named by
       # it.
       - name: The deb is named and versioned by DEB_VERSION
@@ -315,6 +324,16 @@ jobs:
 
       - name: Check the deb
         run: scripts/check-deb.sh "release/${{ steps.build.outputs.deb }}" "${{ steps.build.outputs.commit }}"
+
+      - name: The deb holds no bunki-launcher
+        run: |
+          # Read whole first: grep -q stopping early would kill dpkg-deb with
+          # a broken pipe and, under pipefail, read a match as no match.
+          listing=$(dpkg-deb -c "release/${{ steps.build.outputs.deb }}")
+          if grep -q 'bunki-launcher' <<<"$listing"; then
+            echo "::error::the deb holds bunki-launcher, which only the tarball may carry"
+            exit 1
+          fi
 
       - name: Check the tarball
         run: scripts/check-tar.sh "release/${{ steps.build.outputs.tar }}" "${{ steps.build.outputs.commit }}"
@@ -350,20 +369,44 @@ jobs:
           cat "$work/err"
           grep -q '/opt/bunki/bunki-launcher turns the sandbox off' "$work/err"
 
+      # The broken tarballs below are unpacked keeping modes (-p) and
+      # repacked owned by root, as add-launcher.sh does, so check-tar.sh
+      # fails on the planted defect alone, not on the runner's ownership.
       - name: check-tar.sh fails a tarball whose bunki can run as Node
         run: |
           work=$(mktemp -d)
           name="bunki-${{ steps.build.outputs.version }}-linux-x64"
           mkdir "$work/broken"
-          tar -xzf "release/${{ steps.build.outputs.tar }}" -C "$work"
+          tar -xzpf "release/${{ steps.build.outputs.tar }}" -C "$work"
           node -e 'require("@electron/fuses").flipFuses(process.argv[1], { version: "1", 0: true })' "$work/$name/bunki"
-          tar -czf "$work/broken/$name.tar.gz" -C "$work" "$name"
+          tar -czf "$work/broken/$name.tar.gz" --numeric-owner --owner=0 --group=0 -C "$work" "$name"
           if scripts/check-tar.sh "$work/broken/$name.tar.gz" "${{ steps.build.outputs.commit }}" 2> "$work/err"; then
             echo "::error::check-tar.sh passed a tarball whose bunki can run as Node"
             exit 1
           fi
           cat "$work/err"
           grep -q 'RunAsNode is enabled, not disabled' "$work/err"
+
+      - name: check-tar.sh fails a tarball without bunki-launcher or with it not executable
+        run: |
+          name="bunki-${{ steps.build.outputs.version }}-linux-x64"
+          for broken in missing 0644; do
+            work=$(mktemp -d)
+            mkdir "$work/broken"
+            tar -xzpf "release/${{ steps.build.outputs.tar }}" -C "$work"
+            if [ "$broken" = missing ]; then
+              rm "$work/$name/bunki-launcher"
+            else
+              chmod 0644 "$work/$name/bunki-launcher"
+            fi
+            tar -czf "$work/broken/$name.tar.gz" --numeric-owner --owner=0 --group=0 -C "$work" "$name"
+            if scripts/check-tar.sh "$work/broken/$name.tar.gz" "${{ steps.build.outputs.commit }}" 2> "$work/err"; then
+              echo "::error::check-tar.sh passed a tarball whose bunki-launcher is $broken"
+              exit 1
+            fi
+            cat "$work/err"
+            grep -q 'bunki-launcher' "$work/err"
+          done
 
       # shellcheck ships on the runner image; the step fails loudly if it's
       # gone.
@@ -374,7 +417,7 @@ jobs:
             echo "::error::shellcheck is not on this runner image; install a pinned shellcheck in this step"
             exit 1
           fi
-          shellcheck install.sh packaging/*.sh packaging/homebrew/*.sh packaging/apt/*.sh desktop/scripts/*.sh
+          shellcheck install.sh packaging/*.sh packaging/homebrew/*.sh packaging/apt/*.sh desktop/scripts/*.sh desktop/linux/bunki-launcher
 
       # The apt repository script, with a signing key made for the test and
       # the deb just built, read back by apt as the runner's user.
