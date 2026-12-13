@@ -272,23 +272,46 @@ jobs:
         working-directory: .
         run: CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags embedui -o desktop/build/core/linux-x64/bunki-core ./core/cmd/bunki-core
 
-      # BUNKI_VERSION names every file: the short commit hash here, the tag
-      # without its leading v in release.yml.
+      # BUNKI_VERSION names every file but the deb: the short commit hash
+      # here, the tag without its leading v in release.yml. DEB_VERSION
+      # names the deb and is its Version: packaging/deb-version.sh's mapping
+      # of 0.0.0-ci.<hash> here, so the build always carries a ~ and sorts
+      # below any release, and of the release's version in release.yml.
       - name: Name the build
         id: build
         run: |
           commit=$(git rev-parse HEAD)
           version=${commit::7}
+          deb_version=$(../packaging/deb-version.sh "0.0.0-ci.${version}")
           {
             echo "commit=$commit"
             echo "version=$version"
-            echo "deb=bunki_${version}_amd64.deb"
+            echo "deb_version=$deb_version"
+            echo "deb=bunki_${deb_version}_amd64.deb"
             echo "tar=bunki-${version}-linux-x64.tar.gz"
           } >> "$GITHUB_OUTPUT"
-          echo "BUNKI_VERSION=$version" >> "$GITHUB_ENV"
+          {
+            echo "BUNKI_VERSION=$version"
+            echo "DEB_VERSION=$deb_version"
+          } >> "$GITHUB_ENV"
+
+      # deb-version.sh's mapping, and dpkg's order over the versions it
+      # makes: 0.1.0~rc.1 < 0.1.0~rc.2 < 0.1.0.
+      - name: The deb's version sorts a prerelease below its release
+        working-directory: .
+        run: packaging/test-deb-version.sh
 
       - name: Package the deb and the tarball
         run: npm run package:linux
+
+      # The deb fpm wrote carries DEB_VERSION, ~ included, and is named by
+      # it.
+      - name: The deb is named and versioned by DEB_VERSION
+        run: |
+          case "$DEB_VERSION" in *"~"*) ;; *) echo "::error::DEB_VERSION $DEB_VERSION has no ~"; exit 1 ;; esac
+          deb="release/bunki_${DEB_VERSION}_amd64.deb"
+          test -s "$deb" || { echo "::error::$deb wasn't built"; ls release; exit 1; }
+          test "$(dpkg-deb -f "$deb" Version)" = "$DEB_VERSION" || { echo "::error::the deb's Version isn't $DEB_VERSION"; exit 1; }
 
       - name: Check the deb
         run: scripts/check-deb.sh "release/${{ steps.build.outputs.deb }}" "${{ steps.build.outputs.commit }}"
@@ -309,6 +332,23 @@ jobs:
           cat "$work/err"
           # The line scripts/check-fuses.mjs prints for the flipped fuse.
           grep -q 'RunAsNode is enabled, not disabled' "$work/err"
+
+      # A launcher script under /opt/bunki that starts bunki without the
+      # sandbox, as the tarball's bunki-launcher can, must fail the check.
+      - name: check-deb.sh fails a deb with a file that turns the sandbox off
+        run: |
+          work=$(mktemp -d)
+          dpkg-deb -R "release/${{ steps.build.outputs.deb }}" "$work/pkg"
+          # shellcheck disable=SC2016 # the planted script is written unexpanded
+          printf '#!/bin/sh\nexec "$(dirname "$0")/bunki" --no-sandbox "$@"\n' > "$work/pkg/opt/bunki/bunki-launcher"
+          chmod 0755 "$work/pkg/opt/bunki/bunki-launcher"
+          dpkg-deb --root-owner-group -b "$work/pkg" "$work/unsandboxed.deb"
+          if scripts/check-deb.sh "$work/unsandboxed.deb" "${{ steps.build.outputs.commit }}" 2> "$work/err"; then
+            echo "::error::check-deb.sh passed a deb with a file that turns the sandbox off"
+            exit 1
+          fi
+          cat "$work/err"
+          grep -q '/opt/bunki/bunki-launcher turns the sandbox off' "$work/err"
 
       - name: check-tar.sh fails a tarball whose bunki can run as Node
         run: |

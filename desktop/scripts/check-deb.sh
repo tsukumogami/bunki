@@ -1,18 +1,24 @@
 #!/usr/bin/env bash
-# Checks a built bunki deb before anyone downloads it: it must hold the
-# AppArmor profile for /opt/bunki/bunki, the chrome-sandbox helper and the
-# toolkit-minimums file, the bunki binary's fuses must be set as electron-builder.yml sets them
-# (scripts/check-fuses.mjs), and the bunki-core inside it must be an amd64
-# build with the page embedded, made from the given commit.
+# Checks a built bunki deb before anyone downloads it: its control Version
+# must be DEB_VERSION, it must hold the AppArmor profile for /opt/bunki/bunki,
+# the chrome-sandbox helper and the toolkit-minimums file, the bunki binary's
+# fuses must be set as electron-builder.yml sets them
+# (scripts/check-fuses.mjs), the bunki-core inside it must be an amd64 build
+# with the page embedded, made from the given commit, and no file under
+# /opt/bunki may turn Chromium's sandbox off (no-sandbox or
+# ELECTRON_DISABLE_SANDBOX).
 #
 # Runs from any directory, with Go and the desktop app's node_modules
 # installed.
 #
-# Usage: check-deb.sh <deb> <commit>
+# Usage: DEB_VERSION=<deb-version> check-deb.sh <deb> <commit>
+#
+# DEB_VERSION is read from the environment: the version the deb must carry,
+# as packaging/deb-version.sh prints it (release.yml and ci.yml set it).
 set -euo pipefail
 
-if [ "$#" -ne 2 ]; then
-  echo "usage: check-deb.sh <deb> <commit>" >&2
+if [ "$#" -ne 2 ] || [ -z "${DEB_VERSION:-}" ]; then
+  echo "usage: DEB_VERSION=<deb-version> check-deb.sh <deb> <commit>" >&2
   exit 2
 fi
 deb=$1
@@ -28,6 +34,11 @@ fail() {
 if [ ! -s "$deb" ]; then
   echo "check-deb: $deb is missing or empty" >&2
   exit 1
+fi
+
+version=$(dpkg-deb -f "$deb" Version)
+if [ "$version" != "$DEB_VERSION" ]; then
+  fail "$deb carries Version $version, not $DEB_VERSION"
 fi
 
 contents=$(dpkg-deb -c "$deb")
@@ -64,7 +75,20 @@ if [ -f "$core" ]; then
   grep -qx $'\tbuild\tvcs.revision='"$commit" <<<"$info" || fail "bunki-core wasn't built from commit $commit"
 fi
 
+# Nothing installed may start bunki without Chromium's sandbox. Compiled
+# files are skipped: Chromium's own code names the no-sandbox switch and
+# ELECTRON_DISABLE_SANDBOX, so the bunki binary always holds both strings,
+# and what turns the sandbox off is a script, a launcher entry or app code
+# passing them, which are scanned here, app.asar and the deb's own launcher
+# entry included.
+while IFS= read -r -d '' file; do
+  [ "$(head -c 4 "$file" | od -An -c | tr -d ' ')" = '177ELF' ] && continue
+  if grep -q -a -e 'no-sandbox' -e 'ELECTRON_DISABLE_SANDBOX' "$file"; then
+    fail "${file#"$work"} turns the sandbox off (it holds no-sandbox or ELECTRON_DISABLE_SANDBOX)"
+  fi
+done < <(find "$work/opt/bunki" "$work/usr/share/applications" -type f -print0 2> /dev/null)
+
 if [ "$status" -eq 0 ]; then
-  echo "check-deb: $deb holds the AppArmor profile, chrome-sandbox, a bunki with its fuses set and an amd64 embedded bunki-core from $commit"
+  echo "check-deb: $deb carries Version $DEB_VERSION and holds the AppArmor profile, chrome-sandbox, a bunki with its fuses set and an amd64 embedded bunki-core from $commit, and nothing under /opt/bunki or in its launcher entry turns the sandbox off"
 fi
 exit "$status"

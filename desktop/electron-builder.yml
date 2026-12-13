@@ -11,7 +11,8 @@
 # build/core/<os>-<arch>/bunki-core, and ships in the app's resources folder,
 # next to toolkit-minimums, the tool minimums npm run build writes from
 # src/main/toolkit.ts. BUNKI_VERSION names the files: the short commit hash in
-# CI, the tag without its leading v in a release.
+# CI, the tag without its leading v in a release. The deb alone is named by
+# DEB_VERSION (see the deb section).
 appId: dev.tsukumogami.bunki
 productName: bunki
 electronDist: node_modules/electron/dist
@@ -104,8 +105,16 @@ mac:
 # libasound2t64 (the 64-bit time_t rename); other releases call it
 # libasound2. Setting depends replaces the default list, so compare it with
 # electron-builder's default when upgrading electron-builder.
+#
+# DEB_VERSION is the deb's version and names it: the release's version with
+# its first - replaced by ~ (packaging/deb-version.sh), so dpkg sorts
+# 0.1.0~rc.1 below 0.1.0. package:linux hands it to fpm as
+# -c.deb.fpm=--version -c.deb.fpm="$DEB_VERSION", after electron-builder's own
+# --version, and fpm keeps the last one. It's set there rather than as
+# deb.fpm here because electron-builder doesn't expand ${env.*} inside fpm's
+# arguments; it does in artifactName.
 deb:
-  artifactName: bunki_${env.BUNKI_VERSION}_amd64.${ext}
+  artifactName: bunki_${env.DEB_VERSION}_amd64.${ext}
   depends:
     - libgtk-3-0
     - libnotify4
