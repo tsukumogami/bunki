@@ -112,7 +112,10 @@ git -C "$clone" \
 
 # The token must be nowhere in the clone's configuration, and neither URL
 # may carry credentials.
-if grep -qF "$token" "$clone/.git/config" || grep -qF "$basic" "$clone/.git/config"; then
+# Builtins only: an argument to grep would put the token where any process on
+# the runner can read it.
+config=$(<"$clone/.git/config")
+if [[ $config == *"$token"* || $config == *"$basic"* ]]; then
   fail "the clone's .git/config holds the token"
 fi
 for url in "$(git -C "$clone" remote get-url origin)" "$(git -C "$clone" remote get-url --push origin)"; do

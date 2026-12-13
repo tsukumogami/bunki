@@ -55,6 +55,8 @@ esac
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 release="$(cd "$release" && pwd)"
 
+# bash 5.2 reads & in a ${var//x/y} replacement as the match; the cask rewrites
+# below rely on it being literal. Older bash has no such option.
 shopt -u patsub_replacement 2> /dev/null || true
 
 export HOMEBREW_NO_AUTO_UPDATE=1

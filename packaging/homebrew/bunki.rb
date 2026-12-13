@@ -28,6 +28,7 @@ cask "bunki" do
     strategy :github_latest
   end
 
+  # macOS 15, the minimum in desktop/electron-builder.yml and check-zip.sh.
   depends_on macos: :sequoia
 
   app "bunki.app"
