@@ -4,7 +4,7 @@ import { ContextPanel } from "./ContextPanel";
 import { Conversation, type ConversationState } from "./Conversation";
 import { MessageBox } from "./MessageBox";
 import { NewTask } from "./NewTask";
-import { TaskList } from "./TaskList";
+import { goneReason, TaskList } from "./TaskList";
 import type { Conversation as ConversationDoc, TaskList as TaskListDoc } from "./types";
 
 // The page refreshes the list and the selected conversation this often.
@@ -131,6 +131,7 @@ export function App({ fetchFn, onRefused }: Props) {
   const selectedTask = list?.tasks.find((t) => t.id === selected);
   const lost = listFailed;
   const selectedMark = lost ? "unknown" : selectedTask?.mark;
+  const selectedGone = lost ? undefined : goneReason(selectedTask);
   const selectedName = selectedTask?.name ?? conversation?.task.name ?? "";
 
   return (
@@ -162,6 +163,7 @@ export function App({ fetchFn, onRefused }: Props) {
             key={selected}
             name={selectedName}
             mark={selectedMark}
+            gone={selectedGone}
             conversation={conversation}
             state={conversationState}
             footer={
