@@ -152,18 +152,30 @@ fi
 
 # Nothing in the app may start bunki without Chromium's sandbox. Mach-O
 # files are skipped: Chromium's own code names the no-sandbox switch and
-# ELECTRON_DISABLE_SANDBOX, so the framework always holds both strings, and
-# what turns the sandbox off is a script, a property list or app code passing
-# them, which are scanned here, app.asar included. scripts/check-deb.sh does
-# the same for the deb, skipping ELF files.
+# ELECTRON_DISABLE_SANDBOX, so Electron's binaries always hold both strings
+# and scanning them would fail every app. That leaves a string compiled into
+# a binary unseen, the same trade-off scripts/check-deb.sh makes by skipping
+# ELF files. What turns the sandbox off in practice is a script, a property
+# list or app code passing them, which are scanned here, app.asar included.
+# The scan fails closed: the file list is written first and find's own
+# failure stops the check, and a scan that reached no file fails too.
+files=$(mktemp)
+trap 'rm -rf "${work:-}" "$files"' EXIT
+if ! find "$app" -type f -print0 > "$files"; then
+  echo "check-zip: can't list the files of bunki.app to scan for the sandbox switches" >&2
+  exit 1
+fi
+scanned=0
 while IFS= read -r -d '' file; do
   case "$(head -c 4 "$file" | od -An -tx1 | tr -d ' \n')" in
     feedface | feedfacf | cefaedfe | cffaedfe | cafebabe | bebafeca) continue ;;
   esac
+  scanned=$((scanned + 1))
   if grep -q -a -e 'no-sandbox' -e 'ELECTRON_DISABLE_SANDBOX' "$file"; then
     fail "${file#"$app"/} turns the sandbox off (it holds no-sandbox or ELECTRON_DISABLE_SANDBOX)"
   fi
-done < <(find "$app" -type f -print0)
+done < "$files"
+[ "$scanned" -gt 0 ] || fail "no file in bunki.app but Mach-O binaries was scanned for the sandbox switches"
 
 if [ "$status" -eq 0 ]; then
   echo "check-zip: $target holds an ad-hoc signed $mach bunki.app for macOS 15.0 with its fuses set, the pages, the toolkit minimums and an embedded bunki-core from $commit, and nothing in it turns the sandbox off"

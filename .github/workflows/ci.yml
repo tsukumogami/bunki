@@ -576,6 +576,8 @@ jobs:
       # the Intel bunki-core swapped in and a script that turns the sandbox
       # off added, then put in a new image with no Applications link.
       # check-dmg.sh must fail it on all three and leave nothing attached.
+      # The grep that shows nothing is attached is first shown to see the
+      # image while it is attached.
       - name: check-dmg.sh fails an image with no Applications link, the other architecture's bunki-core and a file that turns the sandbox off
         run: |
           work=$(mktemp -d)
@@ -586,6 +588,19 @@ jobs:
           cp build/core/darwin-x64/bunki-core "$work/src/bunki.app/Contents/Resources/bunki-core"
           printf '#!/bin/sh\nexec /Applications/bunki.app/Contents/MacOS/bunki --no-sandbox\n' > "$work/src/bunki.app/Contents/Resources/start.sh"
           hdiutil create -quiet -volname bunki -srcfolder "$work/src" -format UDZO "$work/broken.dmg"
+          # hdiutil info names an image by its resolved path (/private/var
+          # for a mktemp folder), so the grep matches on the file name alone.
+          mkdir "$work/probe"
+          hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$work/probe" "$work/broken.dmg" > /dev/null
+          if ! hdiutil info | grep -qF /broken.dmg; then
+            echo "::error::hdiutil info doesn't name the attached broken image, so the detach check below can't see one"
+            exit 1
+          fi
+          hdiutil detach -quiet "$work/probe"
+          if hdiutil info | grep -qF /broken.dmg; then
+            echo "::error::the broken image is still attached before check-dmg.sh runs"
+            exit 1
+          fi
           if scripts/check-dmg.sh "$work/broken.dmg" arm64 "${{ steps.build.outputs.commit }}" 2> "$work/err"; then
             echo "::error::check-dmg.sh passed an Apple Silicon image with no Applications link, the Intel bunki-core and a file that turns the sandbox off"
             exit 1
@@ -596,8 +611,6 @@ jobs:
           grep -q "doesn't hold an Applications link" "$work/err"
           grep -q 'Contents/Resources/bunki-core is x86_64, not arm64' "$work/err"
           grep -q 'Contents/Resources/start.sh turns the sandbox off' "$work/err"
-          # hdiutil info names the image by its resolved path (/private/var
-          # for a mktemp folder), so match on the file name alone.
           if hdiutil info | grep -qF /broken.dmg; then
             echo "::error::check-dmg.sh left the broken image attached"
             exit 1
