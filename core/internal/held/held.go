@@ -52,14 +52,14 @@ const ReasonUnreadable = "unreadable"
 var (
 	// ErrUnreadable is returned for a task whose held file bunki couldn't
 	// read; the file is left as it is, so nothing replaces it.
-	ErrUnreadable = errors.New("bunki couldn't read this task's held message")
+	ErrUnreadable = errors.New("bunki couldn't read this session's held message")
 	// ErrSending is returned when a withdraw meets a delivery in flight.
 	ErrSending = errors.New("the held message is being sent")
 	// ErrTooLong is returned when appending would make the held text longer
 	// than niwa takes.
 	ErrTooLong = errors.New("the held text would be longer than 64 KiB")
 	// ErrNone is returned by Withdraw when the task holds no message.
-	ErrNone = errors.New("no message is held for this task")
+	ErrNone = errors.New("no message is held for this session")
 )
 
 // token is a task id, session id or target: letters, digits, '.', '_' and
@@ -293,7 +293,7 @@ func (s *Store) HoldStopping(t Task, text string) (Message, error) {
 
 func (s *Store) hold(t Task, text string, keepReturned bool) (Message, error) {
 	if !isToken(t.ID) || !isToken(t.SessionID) || !isToken(t.Target) || !filepath.IsAbs(t.Workspace) {
-		return Message{}, errors.New("the task can't hold a message")
+		return Message{}, errors.New("the session can't hold a message")
 	}
 	unlock := s.lock(t.ID)
 	defer unlock()
@@ -358,7 +358,7 @@ func (s *Store) hold(t Task, text string, keepReturned bool) (Message, error) {
 // before a direct send's grace period does.
 func (s *Store) HandBack(t Task, text string) (Message, error) {
 	if !isToken(t.ID) || !isToken(t.SessionID) || !isToken(t.Target) || !filepath.IsAbs(t.Workspace) {
-		return Message{}, errors.New("the task can't hold a message")
+		return Message{}, errors.New("the session can't hold a message")
 	}
 	unlock := s.lock(t.ID)
 	defer unlock()

@@ -119,7 +119,7 @@ func TestASecondStartIsRefusedWhileOneRuns(t *testing.T) {
 	<-st.entered
 
 	res := decodeStart(t, postStart(t, srv, body))
-	if res.Result != "refused" || res.Sentence != "bunki is already starting a task." {
+	if res.Result != "refused" || res.Sentence != "bunki is already starting a session." {
 		t.Fatalf("the second start got %+v", res)
 	}
 	close(st.block)

@@ -109,7 +109,7 @@ Homebrew routes show.
 ## Open bunki
 
 On Ubuntu, open bunki from the app grid (Show Apps, then search for
-`bunki`). A bunki window opens showing your task list.
+`bunki`). A bunki window opens showing your session list.
 
 On macOS, open Finder, choose Go > Home, open Applications and double-click
 bunki. Launchpad and Spotlight don't list an app tsuku links into

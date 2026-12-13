@@ -34,6 +34,7 @@ jobs:
             packaging/homebrew/bunki.rb packaging/homebrew/update-cask.sh packaging/homebrew/test-update-cask.sh \
             packaging/homebrew/publish-cask.sh packaging/homebrew/test-publish-cask.sh packaging/homebrew/test-cask-install.sh \
             packaging/apt/build-repo.sh packaging/apt/test-repo.sh packaging/apt/README.md \
+            core/tools/wordcheck/check.go core/tools/wordcheck/check_test.go ui/test/words.test.tsx \
             schema/bunki.lineage.v1.json; do
             if [ ! -s "$f" ]; then
               echo "::error file=$f::$f is missing or empty"

@@ -169,7 +169,7 @@ export function App({ fetchFn, onRefused }: Props) {
       </aside>
       <main className="column main" ref={region}>
         {selected === null ? (
-          <p className="notice">Select a task to read its conversation.</p>
+          <p className="notice">Select a session to read its conversation.</p>
         ) : (
           <Conversation
             key={selected}

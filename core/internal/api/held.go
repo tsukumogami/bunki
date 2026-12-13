@@ -98,7 +98,7 @@ func (s *Server) handBack(t tasks.Task, text string) {
 // cleared. The task needn't be listed. No niwa command runs.
 func (s *Server) withdraw(w http.ResponseWriter, r *http.Request) {
 	if s.held == nil {
-		http.Error(w, "no message is held for this task", http.StatusNotFound)
+		http.Error(w, "no message is held for this session", http.StatusNotFound)
 		return
 	}
 	text, err := s.held.Withdraw(r.PathValue("id"))
@@ -106,7 +106,7 @@ func (s *Server) withdraw(w http.ResponseWriter, r *http.Request) {
 	case err == nil:
 		writeJSON(w, map[string]string{"text": text})
 	case errors.Is(err, held.ErrNone):
-		http.Error(w, "no message is held for this task", http.StatusNotFound)
+		http.Error(w, "no message is held for this session", http.StatusNotFound)
 	case errors.Is(err, held.ErrSending):
 		writeStatus(w, http.StatusConflict, map[string]string{"reason": "sending"})
 	case errors.Is(err, held.ErrUnreadable):

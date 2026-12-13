@@ -155,6 +155,16 @@ values, and the sentinel runs the built binary and fails if any file under its
 home, harness home or workspace changes. Each guard has a self-test with planted
 violations, so a guard that stops catching things fails CI too.
 
+Every word a person reads on the page or hears from a screen reader, and every
+sentence bunki-core sends for the page, says "session". The names nobody reads
+keep "task": file, package and component names, the `/api/tasks` routes, the
+`bunki.task-list/v1` schema, the `tasks` and `task` fields, and the class names
+the tests select by. Two tests hold that, each with planted violations:
+`core/tools/wordcheck` (run by `go test ./...`) reads every string in
+bunki-core's source and allows only the wire names it lists, and
+`ui/test/words.test.tsx` renders every view from fixtures and reads every string
+in `ui/src`. A new wire name that holds "task" goes on `wordcheck`'s list.
+
 Every `/api/` request but the start-code exchange needs the per-start credential
 in `X-Bunki-Credential`, and requests that change something need the page's
 exact Origin; `core/internal/guard` holds those rules.

@@ -12,8 +12,8 @@ export type Notice =
   | { kind: "withdraw-failed" };
 
 // The sentences about holding a message.
-export const HELD_BUSY = "The task is still working, so bunki is holding this message and sends it when the turn ends.";
-export const HELD_CHOSEN = "bunki sends this message when the task's turn ends.";
+export const HELD_BUSY = "The session is still working, so bunki is holding this message and sends it when the turn ends.";
+export const HELD_CHOSEN = "bunki sends this message when the session's turn ends.";
 export const WITHDRAW_FAILED = "bunki couldn't withdraw the held message.";
 
 // canSend says whether Send is enabled: not while a send is running, not
@@ -189,7 +189,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
         />
         {mark === "working" && !isBlocked && (
           <fieldset className="send-mode" disabled={lost}>
-            <legend>The task is working</legend>
+            <legend>The session is working</legend>
             <label>
               <input
                 type="radio"
