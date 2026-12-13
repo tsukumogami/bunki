@@ -581,7 +581,59 @@ change gets its own plan.
 
 ## Security Considerations
 
-Not written yet: a later /design phase replaces this line.
+**Inputs bunki-core acts on.** Two values come from outside bunki-core: the
+instance path in niwa's listing and koto's output.
+
+- The instance path becomes both an argument and a working folder. A path
+  like `-x` could read as a flag, and `/a/../b` could point somewhere other
+  than it says. `kotorun.NewDir` accepts only clean absolute paths: they
+  start with `/`, so they can't read as a flag, and they contain no `..`
+  and no control characters. readonlycheck requires the argument and
+  `cmd.Dir` to come from the same validated `Arg()` call.
+- koto's output is capped at 1 MiB and parsed into typed fields. Only the
+  `id`, `state` and `finished_at` strings reach the page, which renders
+  them as text, never as markup. The schema refuses extra fields. koto's
+  stderr is discarded, so backend error text never reaches the page or a
+  log.
+- A hanging koto is ended after 3 seconds with its whole process group.
+  The per-folder single flight and the route's slot limit keep many pages
+  from starting many processes.
+
+**A binary planted in the instance folder.** koto runs with the task's
+instance folder as its working folder, and the task's agent can write
+there. bunki-core looks koto up only in the absolute directories of its
+search path, through `fsread.Stat`, never in the working folder or a
+relative entry. A test puts a `koto` only in the instance folder and checks
+it never runs.
+
+**Permission scope.** bunki-core can now start two programs, so the new
+runner mustn't become a general way to start processes. Only
+`core/internal/kotorun` may start koto, through one function, in one exact
+shape. The lint rules, readonlycheck's per-runner table, the strace
+allow-list and the sentinel all hold it there, each with planted
+violations that must fail: koto started from `niwarun`, niwa started from
+`kotorun`, other koto verbs, an extra argument, and `cmd.Path` set from
+anything but `find`. koto runs with the person's own privileges, as niwa
+does. bunki-core opens no network connection. koto's cloud backend may,
+just as it does when the developer runs koto by hand.
+
+**Credentials in the environment.** `KOTO_SESSION_*` variables may carry
+cloud-backend credentials. They go to koto only, never to niwa, and a
+canary checks both directions. bunki-core never logs any environment
+variable. The test canaries are dummy values, and only the fake koto
+records its environment, only in tests.
+
+**What the page sees.** The step document holds workflow ids, raw state
+names and times. It's served on 127.0.0.1 behind the same per-start
+credential as every other `/api/` read. The same person can already see
+all of it by running koto.
+
+**Residual risk.** bunki trusts the first `koto` on its search path, as it
+trusts niwa. The desktop app checks its version at start. bunki's guards
+run a fake koto, so they can't prove the real koto's listing writes
+nothing. koto documents the listing as a read, and a measured run added
+nothing to its run journal. If a later koto writes on a listing, that's
+reported to koto.
 
 ## Consequences
 
