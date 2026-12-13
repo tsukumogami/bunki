@@ -339,8 +339,8 @@ reading, where the record is unreadable and the mark `unknown`. Whether a permis
 read from the record but from bunki-core's table of requests it holds
 (decision 1): a request bunki holds shows its card; any other permission
 wait gets a hand-off notice. The notice's command is built from the task's
-niwa row as `claude attach <session id>`, niwa's own wording for answering
-a held session (niwa v0.49.0's row carries no shorter id), and only
+niwa row as `claude attach <short id>`, niwa's own wording for answering
+a held session, from the row's `short_id` (which bunki's listing decoder gains), the `session_id` when `short_id` is empty, and only
 when the id matches `^[A-Za-z0-9][A-Za-z0-9-]{0,63}$`; otherwise the notice gives no
 command.
 
@@ -409,7 +409,9 @@ A card ends when:
    session, the session stopped, or the harness ended the hook;
 3. two readings in a row, taken after the card was shown, don't show a
    permission wait for the session (this also drops, within 10 seconds, a
-   card for a session that was never waiting);
+   card for a session that was never waiting); an unreadable reading counts
+   as no permission wait here, so a forged request can't hold a card up
+   while the record is unreadable;
 4. its standing time, 45 minutes, is reached; or
 5. bunki quits.
 
@@ -642,7 +644,7 @@ request bunki holds and a hand-off notice for any other wait.
   lock removes a stale `hook.sock` and binds it, through a path it builds
   from the data directory it has already checked, with `readonlycheck`
   recognizing that one `net.Listen("unix", ...)` call in `appdata` as its
-  only listen; closing the listener at shutdown removes the socket again. A data directory whose
+  only listen. The bind is safe outside the `os.Root` handle because the directory it names is the one `appdata` already checked as owner-only and not a link, and the socket's own name is fixed; `appdata` gains a remove, held to `plugin/` the same way, for clearing stray files. Closing the listener at shutdown removes the socket again. A data directory whose
   socket path would exceed the platform's limit returns a named error.
 - **`core/internal/permreq`** (new). The table of held requests: one per
   session, each with its id, task, tool, the text to show, whether it was
@@ -752,7 +754,7 @@ stdin: {"path": [...], "plugin_dirs": ["<data dir>/plugin"]}
 1. At start, bunki-core opens its data directory, calls `WritePlugin` with
    `os.Executable()`, and `ListenHook`. A failure of either is logged once
    and the page says requests stay in each task's terminal; the core runs
-   on, and tasks it starts then are dispatched without `plugin_dirs`, so niwa never sees a missing plugin folder.
+   on. When `WritePlugin` failed, tasks it starts are dispatched without `plugin_dirs`, so niwa never sees a missing plugin folder; when only `ListenHook` failed they still name the plugin, whose hook exits 0 with no output until a later start listens again.
 2. A task is started with the dispatch shape above. niwa records the mode
    and the plugin directory.
 3. The session reaches a call its rules don't allow. The harness shows its
@@ -794,6 +796,12 @@ Deliverables:
   box's warning and two choices for Waiting tasks.
 - Fixtures and tests: status records for each `waitingFor` value, an
   unreadable one, and a stale one.
+- Guard: the page's lint (`ui/scripts/lint.mjs`) and a new desktop test
+  fail on any use of a desktop notification, sound or badge interface
+  (`Notification`, `new Audio`, `setBadgeCount`, `dock.setBadge`,
+  `dock.bounce`, `flashFrame`, `setOverlayIcon`, `shell.beep`) in `ui/src`
+  or `desktop/src`, each with a self-test that plants one, so a wait is
+  only ever shown in the page.
 
 ### Phase 2: Starting tasks with the mode and the plugin
 
@@ -947,7 +955,7 @@ touches bunki's own files, a hint only, since a path built from `$HOME`, a varia
 files at every start and removes anything else under `plugin/`, so a
 changed or added file lasts at most until then. The
 socket is the same kind of point: a process that can write into the data
-directory could unlink `hook.sock`, or bind it while bunki is closed, and
+directory could unlink `hook.sock` and bind its own, while bunki runs or while it is closed, and
 answer every request itself until bunki next starts; it needs the
 same write into bunki's directory, and is named as residual risk with
 it. And the
@@ -965,7 +973,7 @@ stays disabled until the whole text has been shown, so the person can't
 allow what the page didn't show them.
 
 **The hand-off notice's command.** The command the notice offers to copy
-is built from the session id in the task's niwa row, only when it matches
+is built from the row's `short_id`, or its `session_id` when that is empty, only when it matches
 `^[A-Za-z0-9][A-Za-z0-9-]{0,63}$`; otherwise the notice names the task without a
 command, so nothing pasted from it can carry shell syntax.
 
@@ -988,7 +996,9 @@ the owner's review of this design:
   request gets in first: the real request is refused and stands in the
   session, and an answer on the decoy reaches nothing. Such a process can
   also hold all 64 connections, so requests stand in their sessions.
-  Neither yields an allow; both are the same-user boundary.
+  Neither yields an allow; both are the same-user boundary. An answer on a
+  decoy still reads as applied in the page while the real request stands
+  in the session.
 - A request bunki holds also stands as the harness's own dialog, so a
   person can answer it in two places; the first answer wins and the card
   closes saying so.
