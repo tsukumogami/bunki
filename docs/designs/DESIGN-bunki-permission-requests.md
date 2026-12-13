@@ -333,8 +333,9 @@ Key assumptions:
 #### Chosen: read the kind from `waitingFor`, and card eligibility from bunki's own table
 
 With `status` `waiting`: `permission prompt` is a permission wait, `input
-needed` is a question, and any other value, an absent one or one that isn't
-a string is another dialog. Whether a permission wait gets a card is not
+needed` is a question, and any other string, an absent or null one, or an
+object is another dialog; any other type (a number, say) keeps today's
+reading, where the record is unreadable and the mark `unknown`. Whether a permission wait gets a card is not
 read from the record but from bunki-core's table of requests it holds
 (decision 1): a request bunki holds shows its card; any other permission
 wait gets a hand-off notice. The notice's command is built from the task's
@@ -751,7 +752,7 @@ stdin: {"path": [...], "plugin_dirs": ["<data dir>/plugin"]}
 1. At start, bunki-core opens its data directory, calls `WritePlugin` with
    `os.Executable()`, and `ListenHook`. A failure of either is logged once
    and the page says requests stay in each task's terminal; the core runs
-   on.
+   on, and tasks it starts then are dispatched without `plugin_dirs`, so niwa never sees a missing plugin folder.
 2. A task is started with the dispatch shape above. niwa records the mode
    and the plugin directory.
 3. The session reaches a call its rules don't allow. The harness shows its
@@ -940,9 +941,9 @@ the plugin's files would make whatever it names run at the next request.
 Three things guard it. A direct write there is itself a permission
 request in `default` mode, unless the person's own rules allow writes
 there (a program the person already allowed, such as a test command,
-writes without one); a card
+writes without one), and a card
 for a request whose text names bunki's data directory warns that it
-touches bunki's own files. bunki-core rewrites `hook-path` and both plugin
+touches bunki's own files, a hint only, since a path built from `$HOME`, a variable or a link gets past its text match. bunki-core rewrites `hook-path` and both plugin
 files at every start and removes anything else under `plugin/`, so a
 changed or added file lasts at most until then. The
 socket is the same kind of point: a process that can write into the data
