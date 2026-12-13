@@ -34,7 +34,7 @@ jobs:
             packaging/homebrew/bunki.rb packaging/homebrew/update-cask.sh packaging/homebrew/test-update-cask.sh \
             packaging/homebrew/publish-cask.sh packaging/homebrew/test-publish-cask.sh packaging/homebrew/test-cask-install.sh \
             packaging/apt/build-repo.sh packaging/apt/test-repo.sh packaging/apt/README.md \
-            .tsuku-recipes/bunki.toml packaging/tsuku/check-recipe.sh packaging/tsuku/test-recipe.sh core/tools/fakegithub/main.go; do
+            .tsuku-recipes/bunki.toml packaging/tsuku/check-recipe.sh packaging/tsuku/test-recipe.sh packaging/tsuku/keychain-failure_test.sh core/tools/fakegithub/main.go; do
             if [ ! -s "$f" ]; then
               echo "::error file=$f::$f is missing or empty"
               status=1
@@ -469,6 +469,12 @@ jobs:
         run: |
           packaging/tsuku/check-recipe.sh
           packaging/tsuku/check-recipe.sh --self-test
+
+      # test-recipe.sh's macOS keychain steps, run here with stand-ins, say
+      # what failed and undo what they did when a step is refused.
+      - name: The tsuku recipe test names a refused macOS keychain step and undoes it
+        working-directory: .
+        run: packaging/tsuku/keychain-failure_test.sh
 
       # tsuku v0.16.0, built from the commit its tag names, installs the
       # recipe against the tarball just built, served as release

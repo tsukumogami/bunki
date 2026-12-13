@@ -285,6 +285,7 @@ scripts/check-tar.sh "release/bunki-$(git rev-parse --short=7 HEAD)-linux-x64.ta
 (cd .. && packaging/test-install.sh desktop/release "$(git rev-parse --short=7 HEAD)")
 (cd .. && packaging/tsuku/check-recipe.sh)
 (cd .. && packaging/tsuku/check-recipe.sh --self-test)
+(cd .. && packaging/tsuku/keychain-failure_test.sh)
 (cd .. && packaging/tsuku/test-recipe.sh desktop/release "$(git rev-parse --short=7 HEAD)")
 sudo apt install "./release/bunki_${DEB_VERSION}_amd64.deb"
 xvfb-run -a -s "-screen 0 1600x1000x24" sh -c 'openbox & npm run test:installed'
@@ -459,6 +460,10 @@ fails on any write outside its scratch folder or any sudo; on macOS the
 authority goes into the System keychain with sudo for the run, so the test
 runs there only on a CI runner, with `BUNKI_TEST_TRUST_CA=1` and
 `CI=true`; its macOS command above is CI's, not one to run on your own Mac.
+Every keychain step there prints what failed and what `security` said, and
+the exit trap undoes each step, printing any undo that fails.
+`packaging/tsuku/keychain-failure_test.sh` checks that on any system, running
+the macOS path with stand-ins for `uname`, `sudo`, `security` and tsuku.
 
 ## Conventions
 

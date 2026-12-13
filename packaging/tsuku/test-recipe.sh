@@ -65,7 +65,10 @@
 # - tsuku remove takes the app away from both.
 #
 # Usage: test-recipe.sh <folder holding the package for this system> <version>
-set -euo pipefail
+set -Eeuo pipefail
+# Any command that stops the script names itself, so a failure never ends
+# the run silently.
+trap 'echo "test-recipe: line $LINENO: \"$BASH_COMMAND\" failed with exit status $?" >&2' ERR
 
 # tsuku v0.16.0, the first release whose recipes can carry a notice, a
 # launcher entry, an app bundle and a checksum from a release asset.
@@ -126,21 +129,47 @@ fakepid=
 ca_trusted=
 authdb_saved=
 
+# keychain_step_failed <what> <exit status>: says which macOS keychain step
+# failed and prints what the command said, which it wrote to $work/step.err.
+keychain_step_failed() {
+  echo "test-recipe: $1 failed with exit status $2" >&2
+  if [ -s "$work/step.err" ]; then
+    sed 's/^/test-recipe:   /' "$work/step.err" >&2
+  fi
+}
+
+# as_root <command>: runs <command> with sudo, never waiting for a password.
+# Redirects around a call stay this user's, so the files they read and write
+# are this user's files under $work.
+as_root() {
+  sudo -n "$@"
+}
+
 # shellcheck disable=SC2317,SC2329 # called only by the trap
 cleanup() {
   if [ -n "$fakepid" ]; then
     kill "$fakepid" 2>/dev/null || true
     wait "$fakepid" 2>/dev/null || true
   fi
+  # Each undo is tried even when one before it fails, and each failure is
+  # printed, since a runner left trusting the test authority or allowing
+  # admin trust changes should show in the log.
   if [ -n "$ca_trusted" ]; then
-    sudo security remove-trusted-cert -d "$work/ca.pem" 2>/dev/null || true
-    sudo security delete-certificate -Z "$ca_trusted" /Library/Keychains/System.keychain > /dev/null 2>&1 || true
+    as_root security remove-trusted-cert -d "$work/ca.pem" > "$work/step.err" 2>&1 ||
+      keychain_step_failed "removing the test authority's trust settings (sudo security remove-trusted-cert)" "$?"
+    as_root security delete-certificate -Z "$ca_trusted" /Library/Keychains/System.keychain > "$work/step.err" 2>&1 ||
+      keychain_step_failed "deleting the test authority from the System keychain (sudo security delete-certificate)" "$?"
   fi
-  if [ -n "$authdb_saved" ]; then
-    # The saved rule is this user's file; only security needs sudo.
-    # shellcheck disable=SC2024
-    sudo security authorizationdb write com.apple.trust-settings.admin < "$work/authdb.plist" > /dev/null 2>&1 || true
-  fi
+  case "$authdb_saved" in
+    saved)
+      as_root security authorizationdb write com.apple.trust-settings.admin < "$work/authdb.plist" > "$work/step.err" 2>&1 ||
+        keychain_step_failed "putting back the com.apple.trust-settings.admin rule (sudo security authorizationdb write)" "$?"
+      ;;
+    absent)
+      as_root security authorizationdb remove com.apple.trust-settings.admin > "$work/step.err" 2>&1 ||
+        keychain_step_failed "removing the com.apple.trust-settings.admin rule (sudo security authorizationdb remove)" "$?"
+      ;;
+  esac
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -197,14 +226,32 @@ if [ "$platform" = macos ]; then
   fingerprint=$(openssl x509 -noout -fingerprint -sha1 -in "$work/ca.pem")
   fingerprint=${fingerprint#*=}
   fingerprint=${fingerprint//:/}
+  case "$fingerprint" in
+    *[!0-9A-Fa-f]* | "")
+      echo "test-recipe: openssl gave no SHA-1 fingerprint for the test certificate authority" >&2
+      exit 1
+      ;;
+  esac
   # Changing admin trust settings asks for a password in a dialog even under
   # sudo unless this rule allows it; the rule is saved first and put back on
-  # exit.
-  security authorizationdb read com.apple.trust-settings.admin > "$work/authdb.plist" 2>/dev/null
-  authdb_saved=1
-  sudo security authorizationdb write com.apple.trust-settings.admin allow > /dev/null 2>&1
+  # exit, or removed again when there was none to save.
+  if security authorizationdb read com.apple.trust-settings.admin > "$work/authdb.plist" 2> "$work/step.err"; then
+    authdb_saved=saved
+  else
+    keychain_step_failed "reading the com.apple.trust-settings.admin rule (security authorizationdb read)" "$?"
+    echo "test-recipe: going on as if the rule wasn't there; it is removed again on exit" >&2
+    authdb_saved=absent
+  fi
+  as_root security authorizationdb write com.apple.trust-settings.admin allow > "$work/step.err" 2>&1 || {
+    keychain_step_failed "allowing admin trust changes (sudo security authorizationdb write)" "$?"
+    exit 1
+  }
   ca_trusted=$fingerprint
-  sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain "$work/ca.pem"
+  as_root security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain "$work/ca.pem" > "$work/step.err" 2>&1 || {
+    keychain_step_failed "trusting the test certificate authority in the System keychain (sudo security add-trusted-cert)" "$?"
+    exit 1
+  }
+  echo "test-recipe: the test certificate authority is trusted in the System keychain until the test ends"
 fi
 
 # The system calls strace records: every one that writes, creates, renames
