@@ -133,8 +133,9 @@ them.
   runs, the task is marked Waiting and its conversation shows a card below
   the last item. The card names the tool and what it asks to do: for a
   command, the command text; for a file edit or write, the file path; for
-  any other tool, the tool's name and its input. Any of these longer than
-  2,000 characters is cut there and followed by "(shortened)".
+  any other tool, the tool's name and its input. The command text, path or
+  input shown (not the tool's name) is cut at 2,000 characters when longer,
+  and followed by "(shortened)".
 - **R5.** The card offers two answers, "Allow once" and "Deny". Allow once
   lets that one call run and changes none of the person's permission rules.
   Deny tells the session the person said no; the session carries on without
@@ -174,6 +175,8 @@ them.
   start-and-talk PRD's held-message rules, and the card stays open. When
   the request has already ended by the time "Decline and send" is chosen,
   the message is sent as an ordinary message and the card closes under R9.
+  The same warning and the same two choices apply to a task marked Waiting
+  with a hand-off notice, since sending at once would decline its wait too.
 - **R12.** A held message is never delivered while its task is waiting on a
   person, whatever the kind of wait, because delivering it would decline
   the request. It is delivered under the held-message rules once the wait
@@ -206,7 +209,8 @@ them.
 
 - **R19.** bunki starts each task so that a call the person's rules don't
   already allow raises a permission request, whatever default permission
-  mode the person's machine or workspace sets, and so that the request
+  mode the person's machine or workspace sets (calls the person's own rules
+  allow still run without a request), and so that the request
   reaches bunki while it runs. A task started this way keeps that through
   every message bunki sends it and through bunki's restarts and updates;
   starting a task never changes the person's settings.
@@ -242,7 +246,9 @@ them.
   start-and-talk PRD requires.
 - **R25. Promptness.** With 20 listed tasks: a raised permission request
   shows as a card, and a wait shows as the Waiting mark with its notice,
-  within 5 seconds of the session stopping; an answer from the card reaches
+  within 5 seconds of the session stopping, or, for a wait already standing
+  when bunki starts, within 5 seconds of the page first loading; an answer
+  from the card reaches
   the session within 2 seconds of the click; a closed or answered-elsewhere
   request's card closes, and a cleared wait's notice clears, within 10
   seconds.
@@ -254,7 +260,8 @@ them.
 ## Acceptance Criteria
 
 Each criterion names the requirements it checks. "Within N seconds" is
-measured from the session's own record of the event.
+measured from the session's own record of the event, or from the page's
+first load after a restart (R25).
 
 **Requests answered in the page**
 
@@ -270,8 +277,10 @@ measured from the session's own record of the event.
       same turn; the command never ran; the task is never marked Not
       running. (R5, R7)
 - [ ] When the same task next asks, choosing Allow once runs the command
-      (its output appears in the conversation), and the same command asked
-      again later raises a new card, showing no rule was added. (R5)
+      (its output appears in the conversation), the task leaves Waiting
+      within 10 seconds and the list's waiting count is gone, and the same
+      command asked again later raises a new card, showing no rule was
+      added. (R3, R5, R7)
 - [ ] A task that asks three permission requests one after another shows
       exactly one card at a time, each naming the request standing at that
       moment, in the order they were raised. (R8)
@@ -287,8 +296,10 @@ measured from the session's own record of the event.
       and the page says the request had already ended; an answer sent for
       request A after request B replaced it is not applied to B, and B's
       card stays open. (R6)
-- [ ] A request left unanswered for 45 minutes (or the design's shorter
-      standing time): the card closes, a hand-off notice says the request
+- [ ] A request left unanswered for the standing time (45 minutes, or the
+      design's shorter figure; an automated test may set a shorter one
+      through a test-only setting, and one walk uses the real figure): the
+      card closes, a hand-off notice says the request
       waits in the session, the request is still standing there, and
       nothing was allowed or denied. (R10, R13)
 
@@ -301,6 +312,8 @@ measured from the session's own record of the event.
       the command never ran, and the session acts on the message. (R11)
 - [ ] "Decline and send" chosen after the request ended elsewhere sends the
       message as an ordinary one. (R11)
+- [ ] A task marked Waiting with a hand-off notice shows the same warning
+      and the same two choices in its message box. (R11)
 - [ ] "Send when the turn ends": the card stays open; 60 seconds later the
       message is still held and the request still standing; answering the
       card with Deny, and in a second run with Allow once, lets the message
