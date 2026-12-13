@@ -182,24 +182,28 @@ untouched.
 
 bunki-core writes a plugin directory, `<data dir>/plugin`, through `appdata`
 at every start: `.claude-plugin/plugin.json` (name `bunki`) and
-`hooks/hooks.json`. Its content is a constant in code and is rewritten only
-when it differs, so the path bunki gives niwa stays valid for every task's
-life, across restarts, app updates and bunki-core run on its own. The hook
-command reads a pointer file, `<data dir>/hook-path`, which bunki-core
-rewrites at each start with its own absolute executable path; if the
-pointer names an executable, the command changes to the data directory and
-`exec`s it as `bunki-core hook`, otherwise it exits 0. After an update, the
-next start points every older task at the new binary; between the update
-and that start a dangling pointer only means the request stands in the
-session.
+`hooks/hooks.json`. Its content depends only on the data directory's
+absolute path, which it names quoted, and is rewritten at every start when
+it differs, so the path bunki gives niwa stays valid for every task's life,
+across restarts, app updates and bunki-core run on its own, and a changed
+copy is put back at the next start. The hook command reads a pointer file,
+`<data dir>/hook-path`, which bunki-core rewrites at each start with its
+own absolute executable path; if the pointer names an executable, the
+command changes to the data directory and runs it as `bunki-core hook`,
+then exits 0 whatever the program's status, otherwise it exits 0. The
+command never takes its exit status from the program, because the harness
+reads exit status 2 from a hook as a deny, and a Go program exits 2 on a
+fatal runtime error. After an update, the next start points every older
+task at the new binary; between the update and that start a dangling
+pointer only means the request stands in the session.
 
 `bunki-core hook` branches first in `main`, before flag parsing and before
 `appdata.Open`, so it never takes the data directory's lock. It reads the
 hook's input from standard input (size-capped), dials `hook.sock` relative
 to its working directory with a short timeout, sends the request and waits.
 On an answer it prints the decision and exits 0; on a refused or missing
-socket, a closed connection, a timeout, SIGTERM or any error it prints
-nothing and exits 0.
+socket, a closed connection, a timeout, SIGTERM, its parent process going
+away, a recovered panic or any error it prints nothing and exits 0.
 
 bunki-core listens on `<data dir>/hook.sock` through a new `appdata`
 method that removes a stale socket under the lock and binds. The data
@@ -235,6 +239,12 @@ package already builds, signs and checks.
   needs a second writer in the data directory outside the lock, a change to
   how `appdata` keeps a second bunki-core out, and polling, and it leaves
   tool input, file contents included, on disk after a crash.
+- **A symbolic link in the data directory to the bunki-core executable,
+  named directly in `hooks.json`.** It would drop the pointer file and the
+  shell line. Rejected because `appdata` writes only regular files, so it
+  would need a new kind of write, and a dangling link fails as an exec
+  error whose exit status the harness reads, where the shell line always
+  exits 0.
 
 ### Decision 2: The permission mode tasks start in
 
@@ -262,8 +272,9 @@ Key assumptions:
 Every `niwa dispatch` bunki runs carries `--permission-mode default` as
 constant words in its one dispatch shape. `default` prompts for every call
 the person's allow rules don't cover and runs those they do, which is what
-R19 asks for, and nothing short of `plan` is stricter, so a later policy
-change can't loosen it. A constant keeps `readonlycheck`'s word rules and
+R19 asks for. No mode that asks is stricter (`plan` and `dontAsk` refuse
+calls rather than ask), and resume takes the stricter of the recorded and
+current modes, so a later policy change can't loosen it. A constant keeps `readonlycheck`'s word rules and
 the strace allow-list exact.
 
 #### Alternatives Considered
@@ -305,7 +316,18 @@ read from the record but from bunki-core's table of requests it holds
 (decision 1): a request bunki holds shows its card; any other permission
 wait gets a hand-off notice. The notice's command is built from the task's
 niwa row as `claude attach <short id>`, niwa's own wording for answering a
-held session, with the session id when niwa gives no short id.
+held session, with the session id when niwa gives no short id, and only
+when the id matches `^[A-Za-z0-9-]{1,64}$`; otherwise the notice gives no
+command.
+
+A request bunki holds is a second current reading of the same wait: the
+hook's connection is open only while the harness's dialog stands, so a
+live connection is direct evidence the session is stopped on a permission
+request. The mark is therefore Waiting, kind permission, when either the
+status record's current reading says `waiting` or bunki holds a live
+request for the session; the held request wins when the record is
+unreadable, since it is the fresher of the two. With no held request, an
+unreadable record gives Unknown, as R2 asks.
 
 It costs one field in a record bunki already reads, so it fits the
 5-second refresh with no new source, and every reading bunki can't place
@@ -345,8 +367,13 @@ Key assumptions:
 #### Chosen: an id bunki-core mints, tied to the live connection
 
 bunki-core gives each request it accepts a random 128-bit id, and the card
-and every answer carry it. It holds at most one open request per session:
-a newer request from the same session ends the older one. An answer is
+and every answer carry it. It holds at most one open request per session.
+The harness asks one request at a time, so a real next request arrives
+only after the previous one's connection has closed; a second connection
+for a session whose request is still live is closed unanswered, and that
+request stands in the session. A process that forges requests (decision
+1's socket is reachable by anything running as the person, a steered agent
+included) therefore can't push a real card out. An answer is
 applied only when its id is the session's current request and the hook's
 connection is still open; otherwise nothing is applied and the page says
 the request had already ended.
@@ -356,7 +383,9 @@ A card ends when:
 1. the person answers it in the page;
 2. the hook's connection closes, because the request was answered in the
    session, the session stopped, or the harness ended the hook;
-3. two readings in a row stop showing a permission wait for the session;
+3. two readings in a row, taken after the card was shown, don't show a
+   permission wait for the session (this also drops, within 10 seconds, a
+   card for a session that was never waiting);
 4. its standing time, 45 minutes, is reached; or
 5. bunki quits.
 
@@ -575,8 +604,11 @@ request bunki holds and a hand-off notice for any other wait.
   `tool_input`, dials `unix` `hook.sock` with a 1-second timeout, writes one
   JSON request line, reads one JSON answer line, prints the
   `hookSpecificOutput` decision for an answer and nothing otherwise, and
-  always returns 0. It gives up after 45 minutes 30 seconds and on SIGTERM.
-  It imports only standard-library packages on a fixed list.
+  always returns 0: a deferred `recover` turns a panic into no output. It
+  gives up after 45 minutes 30 seconds, on SIGTERM, and when its parent
+  process goes away (checked every second), so a hook the harness forgot
+  doesn't keep a card open. It imports only standard-library packages on a
+  fixed list.
 - **`core/cmd/bunki-core/main.go`**. When the first argument is exactly
   `hook`, it calls `hookclient.Run` and exits before anything else runs.
 - **`core/internal/appdata`**. Two new methods: `WritePlugin(executable
@@ -588,16 +620,31 @@ request bunki holds and a hand-off notice for any other wait.
 - **`core/internal/permreq`** (new). The table of held requests: one per
   session, each with its id, task, tool, the text to show, whether it was
   shortened, when it was raised, and its connection. It accepts
-  connections, refuses a request whose `session_id` matches no listed task
-  (closing it unanswered), applies answers, closes requests at 45 minutes
-  and on shutdown, and keeps the answered lines (decision 7). It builds the
-  card's text: a command's text for `Bash`, the file path for `Edit`,
-  `Write` and `NotebookEdit`, and the tool's input as indented JSON for
-  anything else, cut at 2,000 characters with control and bidirectional
-  characters shown as escapes.
+  connections (at most 64 open at once, one more closed unanswered; the
+  request line must arrive within 5 seconds and fit in 1 MiB, so held
+  input never passes 64 MiB), matches the hook's `session_id` to the `session_id` field of niwa's
+  session rows, refuses a request that matches no listed task (closing it
+  unanswered), applies answers, closes requests at 45 minutes and on
+  shutdown, and keeps the answered lines (decision 7). A request it stopped
+  holding at 45 minutes is remembered for its session until the record
+  stops showing the wait, so the notice can say why (`stood_too_long`). A
+  connection that closes before an answer gives one line, "answered or
+  ended in the session": the hook can't tell bunki which it was. It builds the
+  card's text: a command's text for `Bash`, with a line saying so when the
+  call asks to run outside the sandbox; the file path for `Edit`, `Write`
+  and `NotebookEdit`, followed by the new content; and the tool's input as
+  indented JSON for anything else. The text is cut at 2,000 characters, and
+  control, bidirectional and other invisible format characters are shown
+  as escapes. A shortened card offers "Show all", and Allow once is enabled
+  only once the whole text has been shown. A request whose text names
+  bunki's data directory carries a warning that it touches bunki's own
+  files, since a write there could change what bunki's hook runs. An answer
+  is applied only when the request belongs to the task in the URL.
 - **`core/internal/marks`**. Keeps `waitingFor`. `status` `waiting` from a
-  current reading, or a request `permreq` holds, gives `waiting` with a kind:
-  `permission`, `question` or `dialog`.
+  current reading gives `waiting` with a kind: `permission`, `question` or
+  `dialog`. A live request `permreq` holds is the second current reading
+  decision 3 names: it gives `waiting`, kind `permission`, even when the
+  record is unreadable.
 - **`core/internal/pagedata`**. `MarkWaiting = "waiting"` joins `Marks`;
   task entries gain `wait` and the conversation document gains `card`,
   `notice` and request lines. `core/tools/schemagen` regenerates
@@ -627,8 +674,12 @@ The plugin bunki-core writes:
 ```json
 {"hooks": {"PermissionRequest": [{"matcher": "*", "hooks": [{"type": "command",
   "timeout": 2760,
-  "command": "p=$(cat \"${CLAUDE_PLUGIN_ROOT}/../hook-path\" 2>/dev/null) && [ -x \"$p\" ] && cd \"${CLAUDE_PLUGIN_ROOT}/..\" && exec \"$p\" hook; exit 0"}]}]}}
+  "command": "d='<data dir>'; p=$(cat \"$d/hook-path\" 2>/dev/null) && [ -x \"$p\" ] && cd \"$d\" && \"$p\" hook; exit 0"}]}]}}
 ```
+
+`<data dir>` is the data directory's absolute path, written by bunki-core in
+single quotes with any single quote in it escaped, so the command never
+depends on where the harness says the plugin lives.
 
 The socket carries one JSON line each way:
 
@@ -674,7 +725,7 @@ stdin: {"path": [...], "plugin_dirs": ["<data dir>/plugin"]}
 2. A task is started with the dispatch shape above. niwa records the mode
    and the plugin directory.
 3. The session reaches a call its rules don't allow. The harness shows its
-   dialog and runs the hook command, which execs `bunki-core hook`.
+   dialog and runs the hook command, which runs `bunki-core hook`.
 4. The hook connects and sends the request. `permreq` matches the session
    to a listed task, mints an id and holds the connection. If bunki-core
    isn't listening, the connect fails and the hook exits 0 at once: the
@@ -715,9 +766,13 @@ Deliverables:
 
 ### Phase 2: Starting tasks with the mode and the plugin
 
-Give every new task the permission mode and the plugin directory, with the
-plugin's hook pointing at a binary that, for now, exits 0. Tasks started
-from here on carry the address the later phases use.
+Give every new task the permission mode and the plugin directory. Here
+`bunki-core hook` only reads its input and exits 0 with no output, so every
+request stands in the session and Phase 1's hand-off notice shows it.
+Tasks started from here on carry the address the later phases use. Phases
+2 to 4 land in the same release, so no released bunki starts tasks in
+`default` mode without cards; a build between them still hands every
+request off correctly.
 
 Deliverables:
 
@@ -759,15 +814,18 @@ Deliverables:
 - `core/internal/permreq`: ids, answers, answered lines, card text.
 - `core/internal/api`: the answer endpoint behind the guard, the card in
   the conversation document.
-- `ui/`: `PermissionCard`; the line that replaces it.
+- `ui/`: `PermissionCard`, with "Show all" gating Allow once on a
+  shortened text and the warning for requests naming bunki's data
+  directory; the line that replaces it.
 - The fixture's scripted session gains a permission round trip (a deny, an
   allow, a request ended elsewhere and a stale answer); `TestPromptness`
   gains the card's 5 seconds and the answer's 2 seconds.
 
 ### Phase 5: Sending while a task waits
 
-Wire "Decline and send" and "Send when the turn ends" for tasks with a card
-or a notice.
+Extend Phase 1's message box, which already offers the two choices for a
+task with a notice, to tasks with a card, and close the card when "Decline
+and send" returns.
 
 Deliverables:
 
@@ -800,15 +858,29 @@ which `appdata` makes 0700 and checks is owned by the person, so another
 local account can neither connect to it nor bind it, and a web page can't
 reach a unix socket at all. Answering goes through bunki-core's existing
 HTTP API, where `core/internal/guard` requires the per-start credential and
-the page's exact Origin, as starting a task does. A program running as the
-person can reach both, as it can already reach the harness, its settings
-and the person's files; the design adds nothing such a program couldn't do
-directly.
+the page's exact Origin, as starting a task does, and an answer applies
+only to a request that belongs to the task named in its URL. Anything
+running as the person can connect to the socket, and that includes an
+agent steered by what it reads: its tools run as the person too.
+
+**Forged requests.** A process running as the person can send a request
+naming any listed task's session. It can't get an allow out of that: the
+answer goes back down its own connection, and the harness holds no
+request for it. What it could do is show a decoy card. Three rules bound
+that. A session whose request bunki holds refuses a second connection, so
+a real card can't be pushed out (decision 4). A card that two readings
+taken after it appeared don't confirm as a permission wait is dropped,
+within 10 seconds. And a decoy that lands while the session really waits
+on a request bunki doesn't hold applies, if answered, to nothing. The cost
+left is a decoy card shown for up to 10 seconds, or for as long as such an
+unheld request stands, which also keeps that task's held messages waiting
+as the wait itself already does.
 
 **What crosses the socket.** The hook reads at most 1 MiB of input and
-keeps three fields; bunki-core reads at most one 1 MiB line per connection
-and decodes it strictly, refusing anything else by closing the connection
-unanswered. The page renders the card's text as text, never as markup.
+keeps three fields. bunki-core accepts at most 64 connections at once,
+needs the request line within 5 seconds and within 1 MiB, and decodes it
+strictly, closing anything else unanswered; held input stays under 64 MiB.
+The page renders the card's text as text, never as markup.
 
 **What a request carries.** Tool input can hold secrets (a command with a
 token, the content of a file being written). It stays in bunki-core's
@@ -816,40 +888,70 @@ memory: it isn't written to the data directory, logged, or kept after the
 request ends beyond the shortened text of the answered line, which also
 goes when bunki quits. The page receives it only with the credential.
 
-**What the hook runs.** The harness runs the hook command as the person.
-The command runs only the program the pointer file names, and both live in
-the 0700 data directory, so only the person's own account can change what
-runs. A missing, unreadable or non-executable pointer exits 0 and leaves
-the request standing; the hook never decides by default.
+**What the hook runs, and the exit status.** The harness runs the hook
+command as the person, outside the agent's sandbox, at every permission
+request. The command runs only the program the pointer file names, and
+always exits 0: the harness reads a hook's exit status 2 as a deny, and a
+Go program exits 2 on a fatal runtime error, so the command never passes
+the program's status on, and the program recovers panics into no output.
+A missing, unreadable or non-executable pointer exits 0 too. The hook never
+decides by default.
+
+**A new place for code to run.** This adds something that wasn't there
+before: a command the harness runs, unprompted and unsandboxed, whose
+target lives in bunki's data directory. A call that writes `hook-path` or
+the plugin's files would make whatever it names run at the next request.
+Three things guard it. Such a call is itself a permission request in
+`default` mode, unless the person's own rules allow writes there; a card
+for a request whose text names bunki's data directory warns that it
+touches bunki's own files. bunki-core rewrites `hook-path` and both plugin
+files at every start, so a changed copy lasts at most until then. And the
+pointer must name an executable file. A person who allows such a write
+from a card, or whose rules allow it without asking, has let the agent
+change what bunki's hook runs; that is named as residual risk below.
 
 **A request designed to mislead.** The agent writing a request can be
-steered by what it reads, so a command could be built to look harmless on
-the card. Control and bidirectional characters are shown as escapes, and a
-cut text says "(shortened)" and keeps its first 2,000 characters, so the
-person sees that more exists. A person who allows a shortened request
-allows what they didn't see; that remains, and the card's text says how to
-see all of it in the session.
+steered, so a command could be built to look harmless on the card.
+Control, bidirectional and other invisible format characters are shown as
+escapes. A command asking to run outside the sandbox says so on its own
+line. An edit or write shows the content as well as the path. A text past
+2,000 characters says "(shortened)" and offers "Show all", and Allow once
+stays disabled until the whole text has been shown, so the person can't
+allow what the page didn't show them.
 
-**Fake requests.** Only the person's account can connect, so a fake request
-means a program already running as the person; it could at worst show a
-card for a real task that, answered, applies to nothing, since the harness
-holds no matching request.
+**The hand-off notice's command.** The command the notice offers to copy
+is built from niwa's short id, or the session id, only when it matches
+`^[A-Za-z0-9-]{1,64}$`; otherwise the notice names the task without a
+command, so nothing pasted from it can carry shell syntax.
 
 **Guarantees.** bunki-core still runs only niwa and writes only under its
 data directory. The server process never connects anywhere, now checked at
 run time by strace as well as in source. Its hook mode dials one constant
 name, `hook.sock`, relative to the data directory, fenced in
-`readonlycheck` with self-tests. Tasks start in `default` mode, which
-prompts more than any looser mode, never less. No new dependency is added:
-the hook is the standard-library bunki-core every package already builds
-and checks.
+`readonlycheck` with self-tests. Tasks start in `default` mode: no mode
+that asks is stricter. No new dependency is added; the hook is the
+standard-library bunki-core every package already builds and checks.
 
-**Residual risk.** A request bunki holds also stands as the harness's own
-dialog, so a person can answer it in two places; the first answer wins and
-the card closes saying so. bunki's plugin directory stays named in every
-task it started: if the person deletes bunki's data directory, niwa refuses
-further messages to those tasks (`environment-unusable`) until they are
-started again.
+**Residual risk.** Four things remain, each accepted here and named for
+the owner's review of this design:
+
+- A person who allows, or whose rules allow, a write into bunki's data
+  directory lets an agent change what bunki's hook runs until bunki's next
+  start. The card warns; bunki can't refuse the person's own rules.
+- A process running as the person can show a decoy card briefly, as above.
+- A request bunki holds also stands as the harness's own dialog, so a
+  person can answer it in two places; the first answer wins and the card
+  closes saying so.
+- bunki's plugin directory stays named in every task it started: if the
+  person deletes bunki's data directory, niwa refuses further messages to
+  those tasks (`environment-unusable`) until they are started again.
+
+Two harness behaviours the safety of every failure path rests on are
+assumptions for the FV1 probe's record to confirm before this design is
+accepted: that a `PermissionRequest` hook exiting 0 with no output leaves
+the dialog standing (seen in the earlier deny measurements, where a hook
+that gave no decision left the dialog for the session), and that the hook
+is ended when its request is answered in the session.
 
 ## Consequences
 
@@ -875,6 +977,8 @@ started again.
 - The wait's kind depends on `waitingFor`, which the harness doesn't
   document.
 - A request may stand as a card and a terminal dialog at once.
+- The harness now runs, unprompted and outside the sandbox, a program named
+  by a file in bunki's data directory at every permission request.
 - Answered lines are lost when bunki quits.
 
 ### Mitigations
@@ -893,3 +997,6 @@ started again.
   request was answered elsewhere.
 - The session's own record keeps every denial's message and every allowed
   call's output.
+- bunki-core rewrites the pointer and the plugin files at every start, and a
+  card for a request naming bunki's data directory warns that it touches
+  bunki's own files.
