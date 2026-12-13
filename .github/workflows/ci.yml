@@ -34,6 +34,7 @@ jobs:
             packaging/homebrew/bunki.rb packaging/homebrew/update-cask.sh packaging/homebrew/test-update-cask.sh \
             packaging/homebrew/publish-cask.sh packaging/homebrew/test-publish-cask.sh packaging/homebrew/test-cask-install.sh \
             packaging/apt/build-repo.sh packaging/apt/test-repo.sh packaging/apt/README.md \
+            .tsuku-recipes/bunki.toml packaging/tsuku/check-recipe.sh packaging/tsuku/test-recipe.sh packaging/tsuku/macos-path_test.sh core/tools/fakegithub/main.go \
             schema/bunki.lineage.v1.json; do
             if [ ! -s "$f" ]; then
               echo "::error file=$f::$f is missing or empty"
@@ -419,7 +420,7 @@ jobs:
             echo "::error::shellcheck is not on this runner image; install a pinned shellcheck in this step"
             exit 1
           fi
-          shellcheck install.sh packaging/*.sh packaging/homebrew/*.sh packaging/apt/*.sh desktop/scripts/*.sh desktop/linux/bunki-launcher
+          shellcheck install.sh packaging/*.sh packaging/homebrew/*.sh packaging/apt/*.sh packaging/tsuku/*.sh desktop/scripts/*.sh desktop/linux/bunki-launcher
 
       # The apt repository script, with a signing key made for the test and
       # the deb just built, served over HTTP on 127.0.0.1 and read back by apt
@@ -461,6 +462,32 @@ jobs:
         run: |
           sudo apt-get update
           packaging/test-install.sh desktop/release "${{ steps.build.outputs.version }}"
+
+      # The tsuku recipe against the docs that quote its notice, and the
+      # zips its app_bundle step resolves to on arm64 and amd64, with its own
+      # planted-violation self-test.
+      - name: The tsuku recipe's notice matches docs/install/tsuku.md, its macOS zips are the release's and it pins nothing
+        working-directory: .
+        run: |
+          packaging/tsuku/check-recipe.sh
+          packaging/tsuku/check-recipe.sh --self-test
+
+      # test-recipe.sh's macOS path, run here with stand-ins, needs neither
+      # root nor the network, and fails when a check there fails.
+      - name: The tsuku recipe test's macOS path runs no sudo or security and needs no network
+        working-directory: .
+        run: packaging/tsuku/macos-path_test.sh
+
+      # tsuku v0.16.0, built from the commit its tag names, installs the
+      # recipe against the tarball just built, served as release
+      # v<version> by core/tools/fakegithub, a proxy standing in for GitHub,
+      # in a scratch HOME and TSUKU_HOME, every tsuku run under strace. The
+      # app isn't launched; the launcher runs with a stand-in bunki.
+      - name: tsuku installs the recipe from the tarball, refuses a tampered checksums.txt and removes it
+        working-directory: .
+        run: |
+          command -v strace > /dev/null || { sudo apt-get update && sudo apt-get install -y strace; }
+          packaging/tsuku/test-recipe.sh desktop/release "${{ steps.build.outputs.version }}"
 
       - name: Install the deb
         working-directory: desktop/release
@@ -694,6 +721,18 @@ jobs:
       - name: install.sh installs the zip, uninstalls it and refuses a tampered one
         working-directory: .
         run: packaging/test-install.sh desktop/release "${{ steps.build.outputs.version }}"
+
+      # No install here: Go on macOS trusts only the system's certificates,
+      # and this runner refuses to let a job trust the fake GitHub's
+      # authority ("NO (-60005)"), so the install from a real release is
+      # checked by hand on a Mac. tsuku v0.16.0, built from the commit its
+      # tag names, validates the recipe with no network, and the zip for
+      # this runner's architecture unpacks to bunki.app, whose signature
+      # verifies. check-recipe.sh, in the desktop job, checks the zip names
+      # the app_bundle step resolves to on both architectures.
+      - name: tsuku accepts the recipe and the zip unpacks to a signed bunki.app
+        working-directory: .
+        run: packaging/tsuku/test-recipe.sh desktop/release "${{ steps.build.outputs.version }}"
 
       # The cask filled from a checksums.txt over the zips and images just
       # built, in a local tap: brew style and brew audit --cask (offline; the
