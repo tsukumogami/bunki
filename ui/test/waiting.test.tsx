@@ -183,6 +183,9 @@ test("for a Waiting task the box warns that sending now declines the wait, holdi
   }
 
   assert.equal(sendMode("waiting", "hold"), "hold");
-  assert.equal(sendMode("waiting", "interrupt"), "interrupt");
+  // "Decline and send" declines the wait with a plain retask, never an
+  // interrupt.
+  assert.equal(sendMode("waiting", "interrupt"), "decline");
+  assert.equal(sendMode("working", "interrupt"), "interrupt");
   assert.equal(sendMode("your_turn", "interrupt"), "now");
 });

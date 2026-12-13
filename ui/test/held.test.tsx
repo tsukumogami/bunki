@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { sendMessage, withdrawHeld, type Fetch } from "../src/api";
-import { afterSend, HELD_BUSY, HELD_CHOSEN, HeldView, MessageBox, NoticeView, sendMode, withText } from "../src/MessageBox";
+import { afterSend, HELD_BUSY, HELD_CHOSEN, HeldView, MessageBox, NoticeView, REQUEST_DECLINED, sendMode, withText } from "../src/MessageBox";
 import { HELD_UNREADABLE, TaskList } from "../src/TaskList";
 import type { Held, TaskList as TaskListDoc } from "../src/types";
 import { elements, FakeEvent, installDom, type FakeElement } from "./dom";
@@ -334,4 +334,31 @@ test("an unlisted task's delivered message shows as sent with its declined calls
   assert.deepEqual(asked, ["DELETE /api/tasks/d9/held"]);
   assert.equal(changed, 1);
   await act(() => root.unmount());
+});
+
+// "Decline and send" on a Waiting task posts the decline mode, never the
+// interrupt, and a delivered answer that declined the task's permission
+// request says so in the box's notice.
+test("Decline and send on a Waiting task sends without interrupting and says the request was declined", async () => {
+  const modes: string[] = [];
+  const fetchFn: Fetch = async (_input, init) => {
+    modes.push((JSON.parse(String(init?.body)) as { mode: string }).mode);
+    return reply(200, { result: "delivered", declined: [], request_declined: true });
+  };
+  const { container, root } = await render(<MessageBox taskId="d1" fetchFn={fetchFn} mark="waiting" />);
+  await pickMode(container, "Decline and send");
+  await sendFrom(container, "skip the deploy");
+  assert.deepEqual(modes, ["decline"]);
+  assert.ok(container.textContent.includes("Sent: skip the deploy"), container.textContent);
+  assert.ok(container.textContent.includes(REQUEST_DECLINED), container.textContent);
+  await act(() => root.unmount());
+});
+
+test("sendMessage reads whether a delivered message declined the request", async () => {
+  const declined = await sendMessage(async () => reply(200, { result: "delivered", declined: [], request_declined: true }), "d1", "x", "decline");
+  assert.deepEqual(declined, { result: "delivered", declined: [], requestDeclined: true });
+  const plain = await sendMessage(async () => reply(200, { result: "delivered", declined: [] }), "d1", "x", "decline");
+  assert.deepEqual(plain, { result: "delivered", declined: [] });
+  const sent = renderToStaticMarkup(<NoticeView notice={{ kind: "sent", text: "x", declined: [] }} />);
+  assert.ok(!sent.includes(REQUEST_DECLINED), sent);
 });

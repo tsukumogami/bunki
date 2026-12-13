@@ -208,6 +208,7 @@ test("an ended permission request is one line saying how it ended", () => {
     ["allowed", "Allowed Bash: make &lt;all&gt;"],
     ["denied", "Denied Bash: make &lt;all&gt;"],
     ["ended_in_session", "Bash request answered or ended in the session: make &lt;all&gt;"],
+    ["declined", "Bash request declined by your message: make &lt;all&gt;"],
   ];
   for (const [outcome, sentence] of cases) {
     const html = renderToStaticMarkup(

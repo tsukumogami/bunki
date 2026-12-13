@@ -4,7 +4,7 @@ import type { Held, Mark } from "./types";
 
 // Notice is what the box shows about the last send.
 export type Notice =
-  | { kind: "sent"; text: string; declined: Declined[] }
+  | { kind: "sent"; text: string; declined: Declined[]; requestDeclined?: boolean }
   | { kind: "held"; busy: boolean }
   | { kind: "refused"; sentence: string; detail: string }
   | { kind: "unreadable"; sentence: string }
@@ -15,6 +15,10 @@ export type Notice =
 export const HELD_BUSY = "The task is still working, so bunki is holding this message and sends it when the turn ends.";
 export const HELD_CHOSEN = "bunki sends this message when the task's turn ends.";
 export const WITHDRAW_FAILED = "bunki couldn't withdraw the held message.";
+
+// REQUEST_DECLINED is the sent notice's sentence when the message declined
+// the permission request bunki held for the task.
+export const REQUEST_DECLINED = "The permission request was declined by this message.";
 
 // canSend says whether Send is enabled: not while a send is running, not
 // for a box that's empty or holds only whitespace, not while the connection
@@ -30,10 +34,13 @@ export const WAITING_WARNING = "The task is waiting on you. Sending now would de
 
 // sendMode is how the box sends: while the task is marked Working or
 // Waiting the person chooses between holding the message for the turn's end
-// and interrupting, which for a Waiting task declines the wait; otherwise it
-// goes now.
+// and sending it at once, which interrupts a Working task and declines what
+// a Waiting task waits on, without interrupting; otherwise it goes now.
 export function sendMode(mark: Mark | undefined, choice: "hold" | "interrupt"): SendMode {
-  return mark === "working" || mark === "waiting" ? choice : "now";
+  if (mark === "waiting") {
+    return choice === "interrupt" ? "decline" : "hold";
+  }
+  return mark === "working" ? choice : "now";
 }
 
 // choiceAfterSend is the send choice once a send has answered. Interrupting
@@ -51,7 +58,12 @@ export function choiceAfterSend(choice: "hold" | "interrupt", r: SendResult): "h
 export function afterSend(text: string, r: SendResult, mode: SendMode = "now"): { text: string; notice: Notice } | null {
   switch (r.result) {
     case "delivered":
-      return { text: "", notice: { kind: "sent", text, declined: r.declined } };
+      return {
+        text: "",
+        notice: r.requestDeclined
+          ? { kind: "sent", text, declined: r.declined, requestDeclined: true }
+          : { kind: "sent", text, declined: r.declined },
+      };
     case "held":
       return { text: "", notice: { kind: "held", busy: mode !== "hold" } };
     case "refused":
@@ -293,6 +305,7 @@ export function NoticeView({ notice }: { notice: Notice }) {
       return (
         <div className="notice sent" role="status">
           <p>Sent: {notice.text}</p>
+          {notice.requestDeclined === true && <p className="request-declined">{REQUEST_DECLINED}</p>}
           {notice.declined.length > 0 && (
             <ul className="declined">
               {notice.declined.map((d, i) => (

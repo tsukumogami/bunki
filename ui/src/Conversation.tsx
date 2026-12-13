@@ -107,6 +107,8 @@ export function permissionLine(item: Item): string {
       return `Allowed ${tool}: ${text}`;
     case "denied":
       return `Denied ${tool}: ${text}`;
+    case "declined":
+      return `${tool} request declined by your message: ${text}`;
     default:
       return `${tool} request answered or ended in the session: ${text}`;
   }

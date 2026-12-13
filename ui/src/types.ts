@@ -88,8 +88,9 @@ export interface TaskList {
 export type ConversationStatus = "ok" | "nothing_recorded" | "other_agent" | "unreadable";
 
 // PermissionOutcome is how a permission request bunki held ended: answered
-// on the page, or answered or ended in the task's own session.
-export type PermissionOutcome = "allowed" | "denied" | "ended_in_session";
+// on the page, declined by a message sent with "Decline and send", or
+// answered or ended in the task's own session.
+export type PermissionOutcome = "allowed" | "denied" | "ended_in_session" | "declined";
 
 // Item is one line of a conversation. A permission item is a request bunki
 // held that has ended: its tool, the card's shortened text and how it ended.

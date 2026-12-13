@@ -204,16 +204,20 @@ export interface Declined {
   label: string;
 }
 
-// SendMode is how a message goes: now, after stopping the task's turn, or
-// held until the turn ends.
-export type SendMode = "now" | "interrupt" | "hold";
+// SendMode is how a message goes: now, after stopping a Working task's
+// turn, declining what a Waiting task waits on, or held until the turn
+// ends. "decline" is a plain retask, which ends the prompt the session is
+// stopped on without cutting a running tool.
+export type SendMode = "now" | "interrupt" | "decline" | "hold";
 
 // SendResult is what came of a send. "delivered", "held", "refused" and
 // "unreadable" are the core's answers; "credential" means the core didn't
 // take the page's credential, and "not-sent" means the core turned the
 // request down before asking niwa.
+// A delivered result's requestDeclined is set when the message ended the
+// permission request bunki held for the task, as declined.
 export type SendResult =
-  | { result: "delivered"; declined: Declined[] }
+  | { result: "delivered"; declined: Declined[]; requestDeclined?: boolean }
   | { result: "held" }
   | { result: "refused"; reason: string; sentence: string; detail: string }
   | { result: "unreadable"; sentence: string }
@@ -249,7 +253,9 @@ export async function sendMessage(fetchFn: Fetch, id: string, text: string, mode
     const str = (v: unknown) => (typeof v === "string" ? v : "");
     switch (d.result) {
       case "delivered":
-        return { result: "delivered", declined: declinedList(d.declined) };
+        return d.request_declined === true
+          ? { result: "delivered", declined: declinedList(d.declined), requestDeclined: true }
+          : { result: "delivered", declined: declinedList(d.declined) };
       case "held":
         return { result: "held" };
       case "refused":
