@@ -85,7 +85,22 @@ runs only niwa. Everything lands in one pull request, so no merged commit says
 
 ### Step 3: the step line stays true to the selected task
 
-The step line follows only the latest read for the selected task: it clears on reselect, drops answers for other tasks, shows the sentence on a lost connection, refreshes while the task stays selected, and never delays or empties the task list or conversation.
+**Goal**: The step line shows only the latest read for the task that's selected now. Selecting a task clears the line at once and starts a read for it; an answer for an earlier selection is dropped; while the page has lost its connection (the task list read fails), a line that showed runs or the sentence shows the sentence and an empty line stays empty; a 404 clears it; the line refreshes on every 5-second poll while the task stays selected; and a slow or failing step read never delays or empties the task list or the conversation. Steps 1 and 2 already put the selection generation check, the per-generation in-flight guard and the 404 rule in `loadSteps` in `ui/src/App.tsx`; the lost-connection rule is not built yet (`lost` currently changes only the mark), and the page test harness (`selected()` in `ui/test/steps.test.tsx`) answers every fetch at once, so it needs a fake core whose step answers can be held and released out of order.
+
+**Acceptance Criteria**:
+
+- [ ] Selecting task A, then task B before A's step read answers, then letting A's answer arrive with `running` runs: the page never shows A's runs under B's header, and shows B's answer once it arrives.
+- [ ] Switching from a task whose line shows runs to another task removes the line from the page before the new task's step read answers (no element while it's pending).
+- [ ] With the task list read failing, a line that showed runs now shows exactly "The workflow step can't be read.", a line that showed the sentence keeps it, and a task that showed no line still shows none; the next successful step read replaces it.
+- [ ] A step read answering 404 removes the line; a non-2xx other than 404, a timeout or a body that isn't a `bunki.steps/v1` document shows the sentence.
+- [ ] While a task stays selected, each poll makes one step read for it (none while one is still in flight), and a change in the fake core's step answer shows on the page by the next poll.
+- [ ] A step read held for longer than a poll doesn't delay the task list's or the conversation's update on that poll, and their content is unchanged by any step answer.
+
+**Check**: From `ui/`, run `npm test` (the page's node:test suite; there is no vitest) and see passing tests in `ui/test/steps.test.tsx` for the out-of-order answer, the clear on reselect, the lost-connection cases, 404 and failures, the per-poll refresh with its in-flight guard, and the held step read leaving list and conversation updates on time. Then `npm run typecheck` and `npm run lint` pass.
+
+**Dependencies**: Step 2
+
+**Files**: `ui/src/App.tsx`, `ui/src/StepLine.tsx`, `ui/src/api.ts`, `ui/test/steps.test.tsx`, `ui/test/dom.ts`
 
 ### Step 4: koto reads stay bounded when many are asked for
 
