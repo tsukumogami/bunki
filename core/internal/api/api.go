@@ -89,6 +89,11 @@ type Server struct {
 	// bunki-core; without it, no card is shown and no answer applies.
 	requests Requests
 
+	// requestsInTerminal is set when bunki-core couldn't make its plugin or
+	// its hook socket, so the task list says requests stay in each task's
+	// terminal.
+	requestsInTerminal bool
+
 	// held keeps the messages held for a turn's end; without it, a busy
 	// task's answer is a refusal and nothing can be held.
 	held *held.Store
@@ -422,6 +427,7 @@ func (s *Server) taskList(w http.ResponseWriter, r *http.Request) {
 	}
 	s.addGone(&list)
 	s.addHeld(&list)
+	list.RequestsInTerminal = s.requestsInTerminal
 	writeJSON(w, list)
 }
 
@@ -476,7 +482,7 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 			// hand-off notice saying where to answer it.
 			if doc.Card == nil && s.marker != nil {
 				if read := s.marker.Read([]tasks.Task{t}); len(read) == 1 {
-					doc.Notice = marks.NoticeFor(t, read[0])
+					doc.Notice = marks.NoticeFor(t, read[0], s.stood())
 				}
 			}
 			writeJSON(w, doc)

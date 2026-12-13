@@ -25,6 +25,12 @@ type TaskList struct {
 	// HeldUnreadable is set when bunki found held-message files it couldn't
 	// read. It leaves them as they are.
 	HeldUnreadable bool `json:"held_unreadable"`
+
+	// RequestsInTerminal is set when bunki-core couldn't make the plugin its
+	// tasks carry or the socket their hook dials, so it starts tasks without
+	// the plugin and each task's permission requests stay in its own
+	// terminal.
+	RequestsInTerminal bool `json:"requests_in_terminal"`
 }
 
 // HeldTask is a held message whose task isn't listed.

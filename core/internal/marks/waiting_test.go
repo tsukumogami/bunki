@@ -3,7 +3,9 @@ package marks
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
@@ -166,7 +168,7 @@ func TestNoticeFor(t *testing.T) {
 			&pagedata.Notice{Kind: pagedata.WaitPermission, Reason: pagedata.NoticeNotHeld}},
 	}
 	for _, c := range cases {
-		got := NoticeFor(c.t, c.m)
+		got := NoticeFor(c.t, c.m, nil)
 		switch {
 		case c.want == nil && got != nil:
 			t.Errorf("%s: notice %+v, want none", c.name, *got)
@@ -174,4 +176,114 @@ func TestNoticeFor(t *testing.T) {
 			t.Errorf("%s: notice %+v, want %+v", c.name, got, *c.want)
 		}
 	}
+
+	// The reason is stood_too_long only for a permission notice whose
+	// session's request bunki held until the standing time ran out.
+	stood := func(session string) bool { return session == "s-stood" }
+	for _, c := range []struct {
+		name    string
+		session string
+		m       Mark
+		stood   StoodTooLong
+		want    *pagedata.Notice
+	}{
+		{"stood too long", "s-stood", waiting(pagedata.WaitPermission, false), stood,
+			&pagedata.Notice{Kind: pagedata.WaitPermission, Reason: pagedata.NoticeStoodTooLong, Attach: "claude attach 1a2b3c"}},
+		{"another session", "s-other", waiting(pagedata.WaitPermission, false), stood,
+			&pagedata.Notice{Kind: pagedata.WaitPermission, Reason: pagedata.NoticeNotHeld, Attach: "claude attach 1a2b3c"}},
+		{"no stood function", "s-stood", waiting(pagedata.WaitPermission, false), nil,
+			&pagedata.Notice{Kind: pagedata.WaitPermission, Reason: pagedata.NoticeNotHeld, Attach: "claude attach 1a2b3c"}},
+		{"a question carries no reason", "s-stood", waiting(pagedata.WaitQuestion, false), stood,
+			&pagedata.Notice{Kind: pagedata.WaitQuestion, Attach: "claude attach 1a2b3c"}},
+		{"a dialog carries no reason", "s-stood", waiting(pagedata.WaitDialog, false), stood,
+			&pagedata.Notice{Kind: pagedata.WaitDialog, Attach: "claude attach 1a2b3c"}},
+		{"a card shows no notice", "s-stood", waiting(pagedata.WaitPermission, true), stood, nil},
+	} {
+		got := NoticeFor(withIDs("1a2b3c", c.session), c.m, c.stood)
+		switch {
+		case c.want == nil && got != nil:
+			t.Errorf("%s: notice %+v, want none", c.name, *got)
+		case c.want != nil && (got == nil || *got != *c.want):
+			t.Errorf("%s: notice %+v, want %+v", c.name, got, *c.want)
+		}
+	}
+}
+
+// Read tells LeftWaiting each session whose record reads a state other than
+// waiting, and no session whose record waits, can't be read or reads
+// Unknown, nor any when the directory can't be read.
+func TestLeftWaiting(t *testing.T) {
+	h := newHarness(t)
+	h.write(t, "901.json", `{"sessionId":"idle","status":"idle"}`)
+	h.lines["idle"] = turnEnd
+	h.write(t, "902.json", `{"sessionId":"busy","status":"busy"}`)
+	h.write(t, "903.json", `{"sessionId":"shell","status":"shell"}`)
+	h.write(t, "904.json", `{"sessionId":"waiting","status":"waiting","waitingFor":"permission prompt"}`)
+	h.write(t, "905.json", `{"sessionId":"strange","status":"dreaming"}`)
+	h.write(t, "906.json", `{"sessionId":"number","status":"waiting","waitingFor":7}`)
+	h.write(t, "907.json", `{"sessionId":"held","status":"busy"}`)
+	m := h.marker()
+	m.SetHeld(held("t-held"))
+	var told []string
+	m.SetLeftWaiting(func(s string) { told = append(told, s) })
+	gone := task("gone", "no")
+	gone.Entry.ID = "t-gone"
+	unanswered := task("unanswered", "")
+	unanswered.Entry.ID = "t-unanswered"
+	m.Read([]tasks.Task{
+		listed("t-idle", "idle"), listed("t-busy", "busy"), listed("t-shell", "shell"), listed("t-waiting", "waiting"),
+		listed("t-strange", "strange"), listed("t-number", "number"), gone, unanswered, listed("t-held", "held"),
+	})
+	want := []string{"idle", "busy", "shell", "gone", "held"}
+	if strings.Join(told, ",") != strings.Join(want, ",") {
+		t.Fatalf("told %q, want %q", told, want)
+	}
+
+	t.Run("an unreadable record", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root reads a file with no permissions")
+		}
+		h := newHarness(t)
+		h.write(t, "911.json", `{"sessionId":"a","status":"busy"}`)
+		if err := os.Chmod(filepath.Join(h.home, "sessions", "911.json"), 0); err != nil {
+			t.Fatal(err)
+		}
+		m := h.marker()
+		var told []string
+		m.SetLeftWaiting(func(s string) { told = append(told, s) })
+		m.Read([]tasks.Task{listed("ta", "a")})
+		if len(told) != 0 {
+			t.Fatalf("an unreadable record told %q", told)
+		}
+	})
+
+	t.Run("a reading that fails", func(t *testing.T) {
+		m := newMarker("", os.ErrNotExist, nil, h.clock.now)
+		var told []string
+		m.SetLeftWaiting(func(s string) { told = append(told, s) })
+		m.Read([]tasks.Task{listed("t-idle", "idle"), listed("t-busy", "busy")})
+		if len(told) != 0 {
+			t.Fatalf("a failed reading told %q", told)
+		}
+	})
+
+	t.Run("told outside the marker's lock", func(t *testing.T) {
+		m := h.marker()
+		m.SetLeftWaiting(func(string) {
+			// Reading again from the receiver would deadlock if the
+			// marker still held its lock.
+			m.mu.Lock()
+			defer m.mu.Unlock()
+		})
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			m.Read([]tasks.Task{listed("t-busy", "busy")})
+		}()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatal("LeftWaiting was called under the marker's lock")
+		}
+	})
 }

@@ -2,16 +2,86 @@ package api
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
+	"github.com/tsukumogami/bunki/core/internal/marks"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/tasks"
 )
 
 // requests holds at most one card, for task d1, and records the answers it
-// applies.
+// applies. stood names the sessions whose request stood too long.
 type requests struct {
 	card    *pagedata.Card
 	applied []string
+	stood   map[string]bool
+}
+
+func (r *requests) StoodTooLong(sessionID string) bool { return r.stood[sessionID] }
+
+// waitingMarker marks every task Waiting on a permission request it holds
+// no card for.
+type waitingMarker struct{}
+
+func (waitingMarker) Read(ts []tasks.Task) []marks.Mark {
+	out := make([]marks.Mark, len(ts))
+	for i := range ts {
+		out[i] = marks.Mark{Mark: pagedata.MarkWaiting, Wait: &pagedata.Wait{Kind: pagedata.WaitPermission}}
+	}
+	return out
+}
+
+// A Waiting task's notice says stood_too_long when its session's request
+// stood too long, and not_held otherwise or with no request table.
+func TestConversationNoticeReason(t *testing.T) {
+	notice := func(srv *Server) *pagedata.Notice {
+		t.Helper()
+		srv.SetMarks(waitingMarker{})
+		rec := get(t, srv.Handler(), "GET", "/api/tasks/d1/conversation", nil)
+		var doc pagedata.Conversation
+		if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
+			t.Fatal(err)
+		}
+		if doc.Card != nil || doc.Notice == nil {
+			t.Fatalf("card %+v notice %+v, want a notice alone", doc.Card, doc.Notice)
+		}
+		return doc.Notice
+	}
+	srv := testServer(nil, &source{}, &conversations{}, nil)
+	srv.SetRequests(&requests{stood: map[string]bool{"s1": true}})
+	if n := notice(srv); n.Reason != pagedata.NoticeStoodTooLong {
+		t.Errorf("stood too long: reason %q", n.Reason)
+	}
+	srv = testServer(nil, &source{}, &conversations{}, nil)
+	srv.SetRequests(&requests{stood: map[string]bool{"s2": true}})
+	if n := notice(srv); n.Reason != pagedata.NoticeNotHeld {
+		t.Errorf("another session stood too long: reason %q", n.Reason)
+	}
+	if n := notice(testServer(nil, &source{}, &conversations{}, nil)); n.Reason != pagedata.NoticeNotHeld {
+		t.Errorf("no request table: reason %q", n.Reason)
+	}
+}
+
+// The task list says requests stay in each terminal only once told so.
+func TestTaskListRequestsInTerminal(t *testing.T) {
+	read := func(srv *Server) (bool, string) {
+		t.Helper()
+		rec := get(t, srv.Handler(), "GET", "/api/tasks", nil)
+		var list pagedata.TaskList
+		if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+			t.Fatal(err)
+		}
+		return list.RequestsInTerminal, rec.Body.String()
+	}
+	srv := testServer(nil, &source{}, &conversations{}, nil)
+	if on, body := read(srv); on || !strings.Contains(body, `"requests_in_terminal":false`) {
+		t.Fatalf("before: %s", body)
+	}
+	srv.SetRequestsInTerminal()
+	if on, body := read(srv); !on {
+		t.Fatalf("after: %s", body)
+	}
 }
 
 func (r *requests) Card(taskID string) *pagedata.Card {

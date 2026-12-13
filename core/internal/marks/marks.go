@@ -12,6 +12,12 @@
 // dialog stands, so a held request is a current reading of its own and wins
 // over a record that can't be read.
 //
+// A Waiting task with no card gets a hand-off notice (NoticeFor). A
+// permission notice says why bunki holds no card: it held the request until
+// the standing time ran out, which it learns through a StoodTooLong function,
+// or it never held it. Each reading tells a LeftWaiting function the sessions
+// whose record left waiting, so that memory ends there.
+//
 // The records aren't a documented contract, so every read bunki can't trust
 // gives Unknown, never Working. Marks starts no program and writes no file.
 //
@@ -80,6 +86,16 @@ var attachID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,63}$`)
 // takes the function rather than importing permreq.
 type HeldCard func(taskID string) *pagedata.Card
 
+// StoodTooLong reports whether bunki held the session's last permission
+// request until the standing time ran out and left it to the session.
+// permreq.Table.StoodTooLong is the real one.
+type StoodTooLong func(sessionID string) bool
+
+// LeftWaiting is told each session whose record was read in a state other
+// than waiting: Working, Your turn or Not running. permreq.Table.LeftWaiting
+// is the real one, which forgets that the session's request stood too long.
+type LeftWaiting func(sessionID string)
+
 // Mark is one task's mark, with what it waits on when it's Waiting.
 type Mark struct {
 	Mark string
@@ -97,6 +113,7 @@ type Marker struct {
 	lastLine LastLine
 	now      func() time.Time
 	held     HeldCard
+	left     LeftWaiting
 
 	mu        sync.Mutex
 	idleSince map[process]time.Time
@@ -128,6 +145,13 @@ func newMarker(home string, homeErr error, lastLine LastLine, now func() time.Ti
 // request for a task. Set it before the marker is shared.
 func (m *Marker) SetHeld(held HeldCard) {
 	m.held = held
+}
+
+// SetLeftWaiting has the marker tell left each session a reading saw in a
+// state other than waiting. A record that can't be read, or reads Unknown,
+// tells it nothing. Set it before the marker is shared.
+func (m *Marker) SetLeftWaiting(left LeftWaiting) {
+	m.left = left
 }
 
 // record is the part of a per-process record marks keeps. Each field is
@@ -181,11 +205,26 @@ func (m *Marker) Read(ts []tasks.Task) []Mark {
 		}
 	}
 
+	var left []string
+	defer func() {
+		// Told outside m.mu, so the receiver may take locks of its own.
+		for _, s := range left {
+			m.left(s)
+		}
+	}()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	seen := map[process]bool{}
 	for i, t := range ts {
 		out[i] = m.mark(t, r, now, seen)
+		if m.left != nil && t.Session.SessionID != "" {
+			switch out[i].Mark {
+			case pagedata.MarkWorking, pagedata.MarkYourTurn, pagedata.MarkNotRunning:
+				// The record reads a state other than waiting, so whatever
+				// stood in the session isn't standing now.
+				left = append(left, t.Session.SessionID)
+			}
+		}
 		if held[i] {
 			// A held request is the session's permission dialog standing
 			// now, whatever the record says or whether it reads at all.
@@ -269,16 +308,21 @@ func (m *Marker) mark(t tasks.Task, r reading, now time.Time, seen map[process]b
 
 // NoticeFor is the hand-off notice for task t marked m, or nil when m isn't
 // Waiting or bunki holds the task's request, which shows as a card instead.
-// Its command attaches a terminal to the session by niwa's short id, or the
-// session id when there's none, and is left out when that id isn't one a
-// command can safely carry.
-func NoticeFor(t tasks.Task, m Mark) *pagedata.Notice {
+// A permission notice's reason is stood_too_long when stood reports bunki
+// held the session's request until the standing time ran out, and not_held
+// otherwise, a nil stood included. Its command attaches a terminal to the
+// session by niwa's short id, or the session id when there's none, and is
+// left out when that id isn't one a command can safely carry.
+func NoticeFor(t tasks.Task, m Mark, stood StoodTooLong) *pagedata.Notice {
 	if m.Mark != pagedata.MarkWaiting || m.Wait == nil || m.Wait.Card {
 		return nil
 	}
 	n := &pagedata.Notice{Kind: m.Wait.Kind}
 	if n.Kind == pagedata.WaitPermission {
 		n.Reason = pagedata.NoticeNotHeld
+		if stood != nil && t.Session.SessionID != "" && stood(t.Session.SessionID) {
+			n.Reason = pagedata.NoticeStoodTooLong
+		}
 	}
 	id := t.Session.ShortID
 	if id == "" {

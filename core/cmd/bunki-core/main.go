@@ -213,11 +213,14 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 				}
 			}
 			return "", false
-		})
+		}, permreq.StandingTime)
 		server.SetRequests(requests)
 		// A held request marks its task Waiting, in the list and for the
 		// delivery loop alike, so no held message is sent over it.
 		marker.SetHeld(requests.Card)
+		// A reading that sees a session's record leave waiting ends the
+		// memory that its request stood too long.
+		marker.SetLeftWaiting(requests.LeftWaiting)
 		serving, stopServing := context.WithCancel(ctx)
 		requestsDone := make(chan struct{})
 		// Serve owns the listener from here and closes it when it ends;

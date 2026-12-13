@@ -112,6 +112,9 @@
       },
       "type": "array"
     },
+    "requests_in_terminal": {
+      "type": "boolean"
+    },
     "schema": {
       "const": "bunki.task-list/v1",
       "type": "string"
@@ -259,6 +262,7 @@
     "held_unreadable",
     "mode",
     "problems",
+    "requests_in_terminal",
     "schema",
     "tasks"
   ],

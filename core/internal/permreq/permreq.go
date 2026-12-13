@@ -10,6 +10,12 @@
 // An answer is written back down the same connection, and only when its id
 // is the task's current request and the connection is still open; nothing
 // else in bunki-core answers a request, which readonlycheck holds to.
+//
+// A request held for the standing time is dropped unanswered, so it stands
+// in the session, and the table remembers that session: StoodTooLong
+// reports it until LeftWaiting says the session's record left waiting or a
+// new request for the session is held. That memory is kept in memory only;
+// nothing about a request is written to the data directory.
 package permreq
 
 import (
@@ -41,6 +47,10 @@ const (
 	// StandingTime is how long a request is held before bunki stops
 	// holding it and leaves it to the session.
 	StandingTime = 45 * time.Minute
+	// maxStood bounds how many sessions the table remembers a request
+	// stood too long for; past it, the oldest is forgotten, so sessions
+	// that leave the listing can't grow the memory.
+	maxStood = MaxOpen * 4
 	// lookupLimit bounds matching a request to a listed task.
 	lookupLimit = 30 * time.Second
 	// answerWait bounds writing an answer to the hook.
@@ -68,24 +78,35 @@ type request struct {
 
 // Table is the set of held requests.
 type Table struct {
-	lookup Lookup
-	slots  chan struct{}
+	lookup   Lookup
+	standing time.Duration
+	slots    chan struct{}
 
 	mu        sync.Mutex
 	bySession map[string]*request
 	conns     map[net.Conn]struct{}
 	closed    bool
+	// stood holds the sessions whose request was dropped at the standing
+	// time, each with when, until they're forgotten.
+	stood map[string]time.Time
 
 	wg sync.WaitGroup
 }
 
-// New returns an empty table that matches requests to tasks through lookup.
-func New(lookup Lookup) *Table {
+// New returns an empty table that matches requests to tasks through lookup
+// and holds each request for standing, StandingTime when standing isn't
+// positive.
+func New(lookup Lookup, standing time.Duration) *Table {
+	if standing <= 0 {
+		standing = StandingTime
+	}
 	return &Table{
 		lookup:    lookup,
+		standing:  standing,
 		slots:     make(chan struct{}, MaxOpen),
 		bySession: map[string]*request{},
 		conns:     map[net.Conn]struct{}{},
+		stood:     map[string]time.Time{},
 	}
 }
 
@@ -155,7 +176,8 @@ func (t *Table) untrack(conn net.Conn) {
 	_ = conn.Close()
 }
 
-// closeAll closes every connection and drops every request, unanswered.
+// closeAll closes every connection and drops every request, unanswered,
+// and forgets every request that stood too long.
 func (t *Table) closeAll() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -167,6 +189,7 @@ func (t *Table) closeAll() {
 		r.timer.Stop()
 		delete(t.bySession, s)
 	}
+	clear(t.stood)
 }
 
 // handle reads one request, holds it while it's the session's only one, and
@@ -213,8 +236,11 @@ func (t *Table) handle(ctx context.Context, conn net.Conn) {
 		t.mu.Unlock()
 		return
 	}
-	r.timer = time.AfterFunc(StandingTime, func() { t.drop(r) })
+	r.timer = time.AfterFunc(t.standing, func() { t.expire(r) })
 	t.bySession[in.SessionID] = r
+	// A new request held for the session is what the page shows now, so
+	// the one that stood too long is forgotten.
+	delete(t.stood, in.SessionID)
 	t.mu.Unlock()
 
 	// The hook sends nothing more; a read ends when it closes the
@@ -223,8 +249,61 @@ func (t *Table) handle(ctx context.Context, conn net.Conn) {
 	t.drop(r)
 }
 
+// expire stops holding r at the standing time, when it's still held, and
+// closes its connection unanswered, remembering that r's session's request
+// stood too long. The hook then prints nothing, so the request stands in
+// the session.
+func (t *Table) expire(r *request) {
+	t.mu.Lock()
+	if t.bySession[r.session] == r {
+		delete(t.bySession, r.session)
+		r.timer.Stop()
+		t.remember(r.session)
+	}
+	t.mu.Unlock()
+	_ = r.conn.Close()
+}
+
+// remember records that session's request stood too long, forgetting the
+// oldest such session when the table already remembers maxStood. Call it
+// with t.mu held.
+func (t *Table) remember(session string) {
+	if t.closed {
+		return
+	}
+	if _, ok := t.stood[session]; !ok && len(t.stood) >= maxStood {
+		oldest, first := "", time.Time{}
+		for s, at := range t.stood {
+			if oldest == "" || at.Before(first) {
+				oldest, first = s, at
+			}
+		}
+		delete(t.stood, oldest)
+	}
+	t.stood[session] = time.Now()
+}
+
+// StoodTooLong reports whether the last request bunki held for sessionID
+// was dropped at the standing time and is still remembered.
+func (t *Table) StoodTooLong(sessionID string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	_, ok := t.stood[sessionID]
+	return ok
+}
+
+// LeftWaiting forgets that sessionID's request stood too long: its status
+// record read a state other than waiting, so the request is no longer
+// standing.
+func (t *Table) LeftWaiting(sessionID string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	delete(t.stood, sessionID)
+}
+
 // drop stops holding r, when it's still held, and closes its connection
-// unanswered.
+// unanswered. Unlike expire it remembers nothing: the hook went away, or
+// bunki-core is stopping.
 func (t *Table) drop(r *request) {
 	t.mu.Lock()
 	if t.bySession[r.session] == r {

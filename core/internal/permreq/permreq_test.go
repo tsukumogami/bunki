@@ -2,8 +2,10 @@ package permreq
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -11,11 +13,20 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/tsukumogami/bunki/core/internal/hookclient"
 )
 
 // table serves a table on a fresh socket whose lookup knows session s1 as
 // task d1 and s2 as task d2, and returns it and the socket's path.
 func table(t *testing.T) (*Table, string) {
+	t.Helper()
+	return tableStanding(t, 0)
+}
+
+// tableStanding is table with a standing time of its own; zero is
+// StandingTime.
+func tableStanding(t *testing.T, standing time.Duration) (*Table, string) {
 	t.Helper()
 	dir, err := os.MkdirTemp("", "permreq")
 	if err != nil {
@@ -31,7 +42,7 @@ func table(t *testing.T) (*Table, string) {
 	tb := New(func(_ context.Context, session string) (string, bool) {
 		id, ok := tasks[session]
 		return id, ok
-	})
+	}, standing)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
@@ -206,7 +217,7 @@ func TestServeEndCloses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tb := New(func(context.Context, string) (string, bool) { return "d1", true })
+	tb := New(func(context.Context, string) (string, bool) { return "d1", true }, 0)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
@@ -236,5 +247,175 @@ func TestCardText(t *testing.T) {
 	got := cardText("Write", json.RawMessage(`{"file_path":"/a","content":"x"}`))
 	if !strings.Contains(got, "\n  \"file_path\": \"/a\"") {
 		t.Errorf("Write = %q, want indented JSON", got)
+	}
+}
+
+// A request held for the standing time is dropped: its card goes, its
+// connection closes with nothing written, and the table remembers its
+// session stood too long.
+func TestStandingTimeDrop(t *testing.T) {
+	tb, path := tableStanding(t, 150*time.Millisecond)
+	if tb.standing != 150*time.Millisecond {
+		t.Fatalf("standing = %v", tb.standing)
+	}
+	conn := raise(t, path, "s1", "Bash", `{"command":"ls"}`)
+	id := waitCard(t, tb, "d1")
+	if tb.StoodTooLong("s1") {
+		t.Fatal("stood too long while still held")
+	}
+	if got := readAnswer(t, conn); got != "" {
+		t.Fatalf("the standing time wrote %q, want the connection closed unanswered", got)
+	}
+	waitNoCard(t, tb, "d1")
+	if !tb.StoodTooLong("s1") {
+		t.Fatal("the dropped request isn't remembered as stood too long")
+	}
+	if tb.StoodTooLong("s2") {
+		t.Fatal("another session is remembered")
+	}
+	if tb.ApplyAnswer("d1", id, true) {
+		t.Fatal("an answer to a dropped request applied")
+	}
+}
+
+// New with no standing time holds a request for StandingTime.
+func TestDefaultStandingTime(t *testing.T) {
+	if got := New(nil, 0).standing; got != StandingTime {
+		t.Fatalf("standing = %v, want %v", got, StandingTime)
+	}
+	if got := New(nil, -time.Second).standing; got != StandingTime {
+		t.Fatalf("a negative standing time gave %v, want %v", got, StandingTime)
+	}
+}
+
+// The memory goes when the session's record leaves waiting, or when a new
+// request for the session is held; a request that isn't held keeps it.
+func TestStoodTooLongForgotten(t *testing.T) {
+	tb, path := tableStanding(t, 150*time.Millisecond)
+	stand := func(session, task string) {
+		t.Helper()
+		conn := raise(t, path, session, "Bash", `{"command":"ls"}`)
+		waitCard(t, tb, task)
+		_ = readAnswer(t, conn)
+		waitNoCard(t, tb, task)
+		if !tb.StoodTooLong(session) {
+			t.Fatalf("%s isn't remembered", session)
+		}
+	}
+	stand("s1", "d1")
+	tb.LeftWaiting("s2")
+	if !tb.StoodTooLong("s1") {
+		t.Fatal("another session leaving waiting forgot s1")
+	}
+	tb.LeftWaiting("s1")
+	if tb.StoodTooLong("s1") {
+		t.Fatal("LeftWaiting didn't forget s1")
+	}
+
+	stand("s1", "d1")
+	// A request that matches no task, a bad line, and one from another
+	// session aren't held for s1, so s1 is still remembered.
+	unmatched := raise(t, path, "s9", "Bash", `{"command":"ls"}`)
+	_ = readAnswer(t, unmatched)
+	bad, err := net.Dial("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = bad.Write([]byte(`{"v":1,"session_id":"s1"}` + "\n"))
+	_ = readAnswer(t, bad)
+	bad.Close()
+	other := raise(t, path, "s2", "Bash", `{"command":"ls"}`)
+	waitCard(t, tb, "d2")
+	if !tb.StoodTooLong("s1") {
+		t.Fatal("requests not held for s1 forgot it")
+	}
+	other.Close()
+	waitNoCard(t, tb, "d2")
+
+	// A new request held for s1 forgets it while it's held.
+	held := raise(t, path, "s1", "Bash", `{"command":"pwd"}`)
+	waitCard(t, tb, "d1")
+	if tb.StoodTooLong("s1") {
+		t.Fatal("a new held request didn't forget s1")
+	}
+	_ = readAnswer(t, held)
+}
+
+// Only the standing time is remembered: a hook that goes away, an answer
+// and Serve's end leave nothing.
+func TestOnlyStandingTimeRemembers(t *testing.T) {
+	tb, path := table(t)
+	conn := raise(t, path, "s1", "Bash", `{"command":"ls"}`)
+	waitCard(t, tb, "d1")
+	conn.Close()
+	waitNoCard(t, tb, "d1")
+	if tb.StoodTooLong("s1") {
+		t.Fatal("a hook that went away is remembered as stood too long")
+	}
+	conn = raise(t, path, "s2", "Bash", `{"command":"ls"}`)
+	id := waitCard(t, tb, "d2")
+	if !tb.ApplyAnswer("d2", id, true) {
+		t.Fatal("allow didn't apply")
+	}
+	_ = readAnswer(t, conn)
+	if tb.StoodTooLong("s2") {
+		t.Fatal("an answered request is remembered as stood too long")
+	}
+
+	// Serve's end forgets what stood too long, and remembers no request
+	// it closes.
+	tb, path = tableStanding(t, 150*time.Millisecond)
+	conn = raise(t, path, "s1", "Bash", `{"command":"ls"}`)
+	waitCard(t, tb, "d1")
+	_ = readAnswer(t, conn)
+	waitNoCard(t, tb, "d1")
+	if !tb.StoodTooLong("s1") {
+		t.Fatal("s1 isn't remembered")
+	}
+	tb.closeAll()
+	if tb.StoodTooLong("s1") {
+		t.Fatal("closing the table kept s1")
+	}
+}
+
+// The memory is bounded: past maxStood sessions, the oldest is forgotten.
+func TestStoodBounded(t *testing.T) {
+	tb := New(nil, time.Minute)
+	tb.mu.Lock()
+	for i := 0; i <= maxStood; i++ {
+		tb.remember(fmt.Sprintf("s%d", i))
+		time.Sleep(time.Microsecond)
+	}
+	n := len(tb.stood)
+	tb.mu.Unlock()
+	if n != maxStood {
+		t.Fatalf("remembers %d sessions, want %d", n, maxStood)
+	}
+	if tb.StoodTooLong("s0") || !tb.StoodTooLong(fmt.Sprintf("s%d", maxStood)) || !tb.StoodTooLong("s1") {
+		t.Fatal("the oldest session wasn't the one forgotten")
+	}
+}
+
+// The hook, run against a real table, exits 0 with no output when its
+// request is dropped at the standing time.
+func TestHookExitsQuietlyOnStandingTime(t *testing.T) {
+	tb, path := tableStanding(t, 300*time.Millisecond)
+	t.Chdir(filepath.Dir(path))
+	in := `{"session_id":"s1","hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"ls"}}`
+	var out bytes.Buffer
+	done := make(chan int, 1)
+	go func() { done <- hookclient.Run(strings.NewReader(in), &out) }()
+	waitCard(t, tb, "d1")
+	select {
+	case code := <-done:
+		if code != 0 || out.Len() != 0 {
+			t.Fatalf("the hook returned %d printing %q, want 0 and nothing", code, out.String())
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the hook was still waiting 5s after the standing time")
+	}
+	waitNoCard(t, tb, "d1")
+	if !tb.StoodTooLong("s1") {
+		t.Fatal("the request isn't remembered as stood too long")
 	}
 }

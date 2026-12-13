@@ -15,12 +15,31 @@ type Requests interface {
 	// ApplyAnswer answers request id of task taskID and reports whether
 	// the answer reached the request's hook.
 	ApplyAnswer(taskID, id string, allow bool) bool
+	// StoodTooLong reports whether the session's last request was held
+	// until the standing time ran out and left to the session.
+	StoodTooLong(sessionID string) bool
 }
 
 // SetRequests has the server show the requests r holds as cards and apply
 // the page's answers to them.
 func (s *Server) SetRequests(r Requests) {
 	s.requests = r
+}
+
+// SetRequestsInTerminal has the task list say that bunki-core can't receive
+// permission requests, its plugin or its hook socket not made, so each
+// task's requests stay in its own terminal. Set it before the server is
+// shared.
+func (s *Server) SetRequestsInTerminal() {
+	s.requestsInTerminal = true
+}
+
+// stood is the requests' StoodTooLong, or nil without requests.
+func (s *Server) stood() func(sessionID string) bool {
+	if s.requests == nil {
+		return nil
+	}
+	return s.requests.StoodTooLong
 }
 
 // The answers the page may post.
