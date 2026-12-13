@@ -56,8 +56,9 @@ other string, an object or none is `dialog` (a number or a list is
 `unknown`); `waitingFor` beside any other status is ignored. A task whose
 permission request bunki holds is `waiting` with kind `permission` and
 `card: true` whatever its record says. A Waiting task with no card has a
-hand-off notice in its conversation (`notice`: the kind, `not_held` for a
-permission request bunki didn't receive, and `claude attach <id>`, the
+hand-off notice in its conversation (`notice`: the kind, for a permission
+request `not_held` when bunki doesn't hold it or `stood_too_long` when bunki
+held it until the standing time ran out, and `claude attach <id>`, the
 niwa listing's `short_id` or else the session id, only when that id is 1 to
 64 letters, digits and dashes starting with a letter or digit). The page
 shows Waiting on you with an icon only that mark carries, heads the list
@@ -98,9 +99,25 @@ it as the conversation document's `card`; the page's `PermissionCard` offers
 Allow once and Deny, posting to `POST /api/tasks/{id}/requests/{request}`,
 which answers 200 `{"applied":true}` or 409 `{"applied":false,"reason":"ended"}`.
 A request bunki holds 45 minutes, or whose hook goes away, is dropped
-unanswered, and so is every one when bunki-core stops. When the plugin or
-the socket can't be made, bunki-core says so once and runs on, starting
-tasks without the plugin. The hook's three times are ordered: bunki-core
+unanswered, and so is every one when bunki-core stops. In each of those
+cases, and with no bunki-core running or another holding the data
+directory's lock, the hook exits 0 with no output, so the request stands
+in the session and the page shows the hand-off notice. `permreq.Table`
+remembers, in memory only, the sessions whose request it dropped at the
+standing time, until the session's record reads anything but `waiting` or
+a new request for it is held; `marks.NoticeFor` asks it through a function,
+so `marks` doesn't import `permreq`, and gives `stood_too_long` for those.
+When `WritePlugin` or `ListenHook` fails, bunki-core says so once and runs
+on, starting tasks without `plugin_dirs`; the task list's
+`requests_in_terminal` is then true and the page says each task's
+permission requests stay in its own terminal. A test build of bunki-core
+(`go test -c`, run with `BUNKI_CORE_AS_CORE=1` or `BUNKI_CORE_AS_WRITER=1`)
+reads `BUNKI_TEST_STANDING_SECONDS` to shorten the standing time;
+`readonlycheck` fails any non-test file of the binary that names a
+`BUNKI_TEST_` variable, so the release binary ignores it.
+`TestEndToEndHandOff` runs that test build through a request standing too
+long, a hook killed mid-hold, a quit mid-hold and no bunki-core running.
+The hook's three times are ordered: bunki-core
 holds a request 45 minutes (`StandingTime` in `core/internal/permreq`), the
 hook waits 45 minutes 30 seconds (`StandingTime` in
 `core/internal/hookclient`) and the harness gives it 2,760 seconds
@@ -240,7 +257,10 @@ retry that clones it. The sentinel then interrupts the core and fails unless it
 exits within `ShutdownLimit`; the end-to-end test also replays the recorded
 make in both orders niwa may report the repositories in.
 On Linux, CI also sets `BUNKI_E2E_STRACE=1` for the end-to-end test, which then
-runs the binary under `strace` and fails if it starts any program but niwa, or
+runs the binary under `strace` and fails if it starts any program but niwa,
+if its own process makes any connect, or a bind or listen on anything but
+`hook.sock` and its own 127.0.0.1 port (Go's loopback IPv6 probes aside),
+or if it
 runs niwa with a shape other than the six on its allow-list
 (`sessions --json [target]`, `workspace list --json`, the one `dispatch` shape,
 `retask --json [--interrupt] -- <target> <prompt>`,
@@ -248,7 +268,8 @@ runs niwa with a shape other than the six on its allow-list
 `workspace retry --json <name> <repo>`);
 `readonlycheck` holds the source to the same words, so a planted
 `workspace destroy` fails it; `TestStraceAllowList`
-is that check's self-test. `TestPromptness` lists 20 tasks and measures how
+is that check's self-test, planting among its cases a connect, a bind and
+a listen the core's own process mustn't make. `TestPromptness` lists 20 tasks and measures how
 soon a started task, a new conversation item, a mark change, a task
 turning Waiting, its leaving Waiting and a held message's delivery show,
 against limits of 5, 10, 10, 5, 10 and 15 seconds.
