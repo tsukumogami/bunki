@@ -56,6 +56,11 @@ body {
   padding: 0;
 }
 
+/* A task dispatched by another sits one step in, under it. */
+.task-list .task-children {
+  padding-left: 1rem;
+}
+
 .task {
   display: block;
   width: 100%;

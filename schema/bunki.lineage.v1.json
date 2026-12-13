@@ -1,0 +1,48 @@
+{
+  "$id": "https://github.com/tsukumogami/bunki/schema/bunki.lineage.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "links": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "parent": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "parent"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "schema": {
+      "const": "bunki.lineage/v1",
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "ok",
+        "unreadable"
+      ],
+      "type": "string"
+    },
+    "workspace_root": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "links",
+    "schema",
+    "status",
+    "workspace_root"
+  ],
+  "title": "bunki.lineage/v1",
+  "type": "object"
+}

@@ -25,9 +25,19 @@
 // When an ignore-term.txt is found the same way, it ignores SIGTERM, as a
 // niwa stuck in a clone might, so only a SIGKILL ends it; it does so before
 // any sleep.txt wait.
+//
+// `lineage` is answered by the folder it's run in, as niwa's is. Any form
+// but exactly `lineage list --json` exits 2 and prints nothing. Otherwise
+// sleep.txt, stdout.txt, stderr.txt, exit.txt and ignore-term.txt are read
+// from lineage/<key> beside the executable and from nowhere else, <key>
+// being the first 16 hex characters of the SHA-256 of the working directory
+// with its symlinks resolved. With no such folder it exits 2 and prints
+// nothing, as a niwa without the command does.
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -123,6 +133,18 @@ func main() {
 		}
 		return filepath.Join(dir, name)
 	}
+	if sub == "lineage" {
+		// niwa's lineage listing answers for the workspace it's run in, so
+		// its files are picked by the working directory and by nothing else.
+		if !slices.Equal(os.Args[2:], []string{"list", "--json"}) {
+			os.Exit(2)
+		}
+		own := lineageDir(dir, cwd)
+		if _, err := os.Stat(own); err != nil {
+			os.Exit(2)
+		}
+		file = func(name string) string { return filepath.Join(own, name) }
+	}
 
 	if _, err := os.Stat(file("ignore-term.txt")); err == nil {
 		signal.Ignore(syscall.SIGTERM)
@@ -159,6 +181,18 @@ func main() {
 		}
 	}
 	os.Exit(code)
+}
+
+// lineageDir is the folder holding the lineage answer for a run in cwd:
+// lineage/<key> beside the executable, the key being the first 16 hex
+// characters of the SHA-256 of cwd with its symlinks resolved. The fixture
+// package's LineageDir computes the same path.
+func lineageDir(dir, cwd string) string {
+	if resolved, err := filepath.EvalSymlinks(cwd); err == nil {
+		cwd = resolved
+	}
+	sum := sha256.Sum256([]byte(cwd))
+	return filepath.Join(dir, "lineage", hex.EncodeToString(sum[:8]))
 }
 
 // replay prints out line by line, waiting the listed pause before each, and

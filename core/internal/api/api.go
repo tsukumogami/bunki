@@ -116,6 +116,10 @@ type Server struct {
 	// joined, when set, is called each time a request joins a read already
 	// in flight. Only tests set it, to know a request is waiting.
 	joined func()
+
+	// lineageReads reads which session dispatched which, per workspace root
+	// (lineage.go).
+	lineageReads lineageReads
 }
 
 // taskRead is one shared read of the task list: the roots are checked and the
@@ -175,6 +179,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /assets/", s.assets())
 	mux.HandleFunc("POST /api/session", s.exchange)
 	mux.HandleFunc("GET /api/tasks", s.taskList)
+	mux.HandleFunc("GET /api/lineage", s.lineageDoc)
 	mux.HandleFunc("GET /api/tasks/{id}/conversation", s.conversation)
 	mux.HandleFunc("POST /api/tasks/{id}/messages", s.message)
 	mux.HandleFunc("DELETE /api/tasks/{id}/held", s.withdraw)

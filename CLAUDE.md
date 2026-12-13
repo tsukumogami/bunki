@@ -54,9 +54,22 @@ is kept in memory only, so the data directory still holds just `lock`,
 `held/` and `makes/`. The page then shows that reason in place of the task's
 mark (Instance gone, say), in the list and the conversation header, since
 the harness process may still read idle and the mark alone would say Your
-turn. The task list and
-conversation documents' schemas, `schema/bunki.task-list.v1.json` and
-`schema/bunki.conversation.v1.json`, are generated from the Go types by
+turn. For each workspace root the page asks about, `GET /api/lineage?root=`
+runs `niwa lineage list --json` from that root and answers which listed task
+dispatched which (`core/internal/lineage` joins niwa's entries to the listed
+tasks: the latest entry per session, no link to or from a task that isn't
+listed under the root, none for a session on a loop). Only a root some listed
+task has is read, compared as the exact string. A read niwa fails, a niwa
+without the command or no answer in 10 seconds (`LineageTimeout`) gives
+`status: unreadable` with no links, never an error. Requests for one root
+share one niwa run, and at most 8 run at once (`LineageSlots` in
+`core/internal/api/lineage.go`). The page (`ui/src/lineage.ts`) asks on its
+5-second timer, only for a root with two or more listed tasks, and draws a
+task one level under the task that dispatched it; with no ok answer every
+task is a top-level row. The task list,
+conversation and lineage documents' schemas, `schema/bunki.task-list.v1.json`,
+`schema/bunki.conversation.v1.json` and `schema/bunki.lineage.v1.json`, are
+generated from the Go types by
 `core/tools/schemagen`; rerun it after changing them. `ui/` is that page, written in TypeScript and React and
 bundled with esbuild; bunki-core embeds the built page when built with the
 `embedui` tag. `desktop/` is the Electron app that packages both. Before anything else, its
@@ -178,7 +191,7 @@ go run ./core/tools/sentinel -bin "$RUNNER_TEMP/bunki-core-writer" -expect-chang
 
 Set `RUNNER_TEMP` to any scratch directory when running these locally. The
 sentinel and the end-to-end test run the same scripted session
-(`core/tools/fixture/script.go`): a start, a message sent now, a held message
+(`core/tools/fixture/script.go`): a lineage read, a start, a message sent now, a held message
 withdrawn before delivery and another delivered once the fixture's turn ends,
 then a make that fails one repository (niwa v0.49.0's recorded stream) and a
 retry that clones it. The sentinel then interrupts the core and fails unless it
@@ -186,16 +199,19 @@ exits within `ShutdownLimit`; the end-to-end test also replays the recorded
 make in both orders niwa may report the repositories in.
 On Linux, CI also sets `BUNKI_E2E_STRACE=1` for the end-to-end test, which then
 runs the binary under `strace` and fails if it starts any program but niwa, or
-runs niwa with a shape other than the six on its allow-list
+runs niwa with a shape other than the seven on its allow-list
 (`sessions --json [target]`, `workspace list --json`, the one `dispatch` shape,
 `retask --json [--interrupt] -- <target> <prompt>`,
-`workspace make --json --repo <line> [--repo <line> ...] <name> <folder>` and
-`workspace retry --json <name> <repo>`);
+`workspace make --json --repo <line> [--repo <line> ...] <name> <folder>`,
+`workspace retry --json <name> <repo>` and `lineage list --json`);
 `readonlycheck` holds the source to the same words, so a planted
-`workspace destroy` fails it; `TestStraceAllowList`
-is that check's self-test. `TestPromptness` lists 20 tasks and measures how
-soon a started task, a new conversation item, a mark change and a held
-message's delivery show, against limits of 5, 10, 10 and 15 seconds.
+`workspace destroy`, `lineage show` or `lineage list` without `--json` fails
+it; `TestStraceAllowList`
+is that check's self-test. `TestPromptness` lists 26 tasks in four workspaces,
+reads each one's 200-entry lineage every second, and measures how
+soon a started task, a new conversation item, a mark change, a held
+message's delivery and a new lineage link show, against limits of 5, 10, 10,
+15 and 10 seconds.
 
 The desktop app's Ubuntu package, from `desktop/` (Node 22.18 or later, whose
 type stripping `npm test` relies on, and Go as above, Linux, after the page's
