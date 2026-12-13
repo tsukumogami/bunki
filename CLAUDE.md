@@ -107,12 +107,20 @@ runtime's fuses (`electronFuses` in `electron-builder.yml`) turn off
 the app only from its checked `app.asar`; `scripts/check-fuses.mjs` reads them
 back for both package checks.
 
-`docs/install/macos.md` and `docs/install/ubuntu.md`, linked from the README,
-walk a person through installing a CI-built package, every prompt it shows,
-checking that it works and uninstalling it. They name the package file names,
-the toolkit minimums in `toolkit.ts`, the folders `toolkit.ts` searches and the
-folders the app keeps its files in, so change them when any of those change.
-`install.sh` repeats two of those lists: the folders it searches for niwa
+`docs/install/` holds one procedure per install route, each linked from the
+README: `tsuku.md`, `deb.md`, `apt.md`, `homebrew.md`, `dmg.md` and
+`install-script.md`. Each starts from the release, states the supported
+systems and the toolkit minimums, lists every prompt in order and ends with
+the upgrade, the removal and the folders the app keeps its files in. They
+name the release file names, the toolkit minimums in `toolkit.ts`, the
+messages `install.sh` prints, the apt commands in `packaging/apt/README.md`
+and the folders the app keeps its files in, so change them when any of those
+change. `tsuku.md`'s heading "The sandbox exception on Ubuntu" is linked from
+the tsuku recipe's notice, so keep its wording. `docs/release/owner-setup.md`
+is the owner's checklist for the apt repository, the Homebrew tap and the
+first tag; it names every secret and variable the release workflow's `apt`
+and `homebrew` jobs read, so add a name there when a job reads a new one.
+`install.sh` repeats two lists from elsewhere: the folders it searches for niwa
 (in `check_niwa`) must stay the ones `toolkit.ts` searches, and the folders
 `--purge` removes must stay the ones the app keeps its files in, which the
 Homebrew cask's `zap` also lists. Change all of them together. The niwa
