@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Draft
+status: Proposed
 problem: |
   The first version's last check is a person walking four journeys in the
   installed app on macOS and Ubuntu 24.04, and it has to be ready to run the
@@ -8,14 +8,35 @@ problem: |
   reviewers can follow to the same results, a record they fill in the same
   shape, and checks an agent can run on Ubuntu without a person, against an
   app whose packaged runtime turns off most ways an agent could watch it.
+decision: |
+  A committed guide, docs/walk/four-journeys.md, holds 22 numbered steps from
+  six precondition gates to a posted record, each with what's recorded, its
+  pass value and the piece a failure points to, plus fixed inputs (a
+  shirabe:scope skill task answered Bail, one four-part plain prompt, the
+  public .github repository) and a record template with a four-value
+  verdict. On Ubuntu an agent walks the .deb: one launcher start judged from
+  a window capture, then a systemd-run --user launch with a loopback
+  debugging port, driven by short Node scripts, every pass read from koto's,
+  the harness's and niwa's own records by scripts in walk/ubuntu/. The owner
+  walks the macOS zip from an issue.
+rationale: |
+  Nothing in bunki may change for the walk, so the agent uses the one way in
+  the shipped runtime still honours, and the inputs are chosen so every pass
+  is a record value two reviewers read the same way. The guide outlives the
+  PLAN and stays beside the install guides it depends on. The alternatives
+  either read page text from images, passed the agent's environment to the
+  app, or spent the one allowed argument on less access. The cost is a
+  debugging port open for the walk, bounded by a loopback check, one login
+  user and an abort trap.
 upstream: docs/prds/PRD-bunki-four-journeys-walk.md
+decision_provenance: inline-resolved
 ---
 
 # DESIGN: bunki four journeys walk
 
 ## Status
 
-Draft
+Proposed
 
 ## Context and Problem Statement
 
