@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -444,4 +445,134 @@ func listingWithOther(l Layout) ([]byte, error) {
 		return nil, err
 	}
 	return append(out, '\n'), nil
+}
+
+// ScriptNotice is the part of the conversation document's hand-off notice
+// the tests read.
+type ScriptNotice struct {
+	Kind   string `json:"kind"`
+	Reason string `json:"reason"`
+	Attach string `json:"attach"`
+}
+
+// ScriptWait is a listed task's mark and what it waits on.
+type ScriptWait struct {
+	Mark string `json:"mark"`
+	Wait *struct {
+		Kind string `json:"kind"`
+		Card bool   `json:"card"`
+	} `json:"wait"`
+}
+
+// Notice reads task id's conversation and returns its card and its
+// hand-off notice, each nil when it has none.
+func (c Client) Notice(id string) (*ScriptCard, *ScriptNotice, error) {
+	var doc struct {
+		Card   *ScriptCard   `json:"card"`
+		Notice *ScriptNotice `json:"notice"`
+	}
+	err := c.Do("GET", "api/tasks/"+id+"/conversation", "", &doc)
+	return doc.Card, doc.Notice, err
+}
+
+// Wait reads the task list and returns task id's mark and wait.
+func (c Client) Wait(id string) (ScriptWait, error) {
+	var list struct {
+		Tasks []struct {
+			ID string `json:"id"`
+			ScriptWait
+		} `json:"tasks"`
+	}
+	if err := c.Do("GET", "api/tasks", "", &list); err != nil {
+		return ScriptWait{}, err
+	}
+	for _, t := range list.Tasks {
+		if t.ID == id {
+			return t.ScriptWait, nil
+		}
+	}
+	return ScriptWait{}, fmt.Errorf("task %s isn't listed", id)
+}
+
+// WaitNoCard polls task id's conversation until it holds no card, for up
+// to limit.
+func (c Client) WaitNoCard(id string, limit time.Duration) error {
+	deadline := time.Now().Add(limit)
+	for {
+		card, err := c.Card(id)
+		if err != nil {
+			return err
+		}
+		if card == nil {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("the card %s was still shown after %s", card.ID, limit)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// WaitNotice polls task id's conversation until it holds no card and a
+// hand-off notice with reason, for up to CardLimit, and returns the notice.
+func (c Client) WaitNotice(id, reason string) (*ScriptNotice, error) {
+	deadline := time.Now().Add(CardLimit)
+	for {
+		card, notice, err := c.Notice(id)
+		if err != nil {
+			return nil, err
+		}
+		if card == nil && notice != nil && notice.Reason == reason {
+			return notice, nil
+		}
+		if time.Now().After(deadline) {
+			return nil, fmt.Errorf("task %s shows card %+v and notice %+v after %s, want no card and a %s notice", id, card, notice, CardLimit, reason)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// SetPermissionPrompt marks the fixture session's process waiting on a
+// permission prompt, as the harness does while its dialog stands.
+func SetPermissionPrompt(l Layout) error {
+	return ProcessRecord(l.ClaudeHome, FixturePID, SessionID, "waiting", "permission prompt")
+}
+
+// SetIdle marks the fixture session's process idle again, as Create left
+// it.
+func SetIdle(l Layout) error {
+	return ProcessRecord(l.ClaudeHome, FixturePID, SessionID, "idle", nil)
+}
+
+// KillHook kills, with SIGKILL, the program the hook command started, the
+// `bunki-core hook` that holds the connection, leaving the command's shell
+// to end as it does. It finds that program as the shell's child.
+func (h *Hook) KillHook() error {
+	out, err := exec.Command("ps", "-A", "-o", "pid=", "-o", "ppid=").Output()
+	if err != nil {
+		return err
+	}
+	killed := 0
+	for _, line := range strings.Split(string(out), "\n") {
+		f := strings.Fields(line)
+		if len(f) != 2 || f[1] != strconv.Itoa(h.cmd.Process.Pid) {
+			continue
+		}
+		pid, err := strconv.Atoi(f[0])
+		if err != nil {
+			continue
+		}
+		p, err := os.FindProcess(pid)
+		if err != nil {
+			return err
+		}
+		if err := p.Kill(); err != nil {
+			return err
+		}
+		killed++
+	}
+	if killed == 0 {
+		return errors.New("the hook command has no child to kill")
+	}
+	return nil
 }
