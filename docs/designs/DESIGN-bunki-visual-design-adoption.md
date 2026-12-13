@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Draft
+status: Proposed
 problem: |
   bunki's page is one stylesheet of system fonts and default colours over a
   flat list, and bunki-core hands it a session list with no notion of who
@@ -9,14 +9,33 @@ problem: |
   origin under a strict content policy, and dispatch lineage read through one
   more niwa command without slowing the list or loosening the guards that
   hold bunki-core to read-only commands.
+decision: |
+  bunki-core runs `niwa lineage list --json` on request, per workspace,
+  joins it to the listed sessions and serves parent links as a document of
+  its own, which the page polls beside the session list and combines only
+  when it draws. Tokens live in one CSS file switched by a media query and
+  read by a contrast check and a CSS lint; seven subset font files are
+  committed and emitted by the existing build; marks are inline SVG with
+  their word. The work lands in seven additive steps that keep wire, file
+  and class names.
+rationale: |
+  Keeping lineage out of the session list means the list never waits on
+  it, a failure costs one workspace, and the core still holds nothing
+  between requests, so there is no tree to go stale. The session-list
+  document stays untouched, which also keeps this clear of the
+  permission-requests work on the same page. Plain CSS tokens make the
+  file the browser loads the file the check reads, and committed fonts
+  with hand-written readers keep the build one esbuild call with no new
+  dependency.
 upstream: docs/prds/PRD-bunki-visual-design-adoption.md
+decision_provenance: inline-resolved
 ---
 
 # DESIGN: bunki visual design adoption
 
 ## Status
 
-Draft
+Proposed
 
 ## Context and Problem Statement
 
