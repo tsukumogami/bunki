@@ -149,8 +149,9 @@ fell under the contrast the design requires. They pick a value that passes.
   request.
 - An automated check that the page's colour pairs meet the design's
   contrast floors.
-- Reading dispatch lineage from niwa as one more read-only command bunki
-  is allowed to run, with the same guards as the commands it runs today.
+- bunki learns who dispatched whom from niwa's own record of dispatches,
+  and only reads it: the feature gives bunki no new way to change
+  anything.
 - When lineage can't be read, the flat list with a line saying so, and no
   tree from an earlier read.
 
