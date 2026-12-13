@@ -176,7 +176,22 @@ const (
 	KindBurst     = "burst"
 	KindClosing   = "closing"
 	KindNoClosing = "no_closing"
+	// KindPermission is the line a permission request bunki held leaves
+	// once it ends: allowed or denied from the page, or answered or ended
+	// in the session.
+	KindPermission = "permission"
 )
+
+// How a permission request bunki held ended, as its line in the
+// conversation says.
+const (
+	OutcomeAllowed        = "allowed"
+	OutcomeDenied         = "denied"
+	OutcomeEndedInSession = "ended_in_session"
+)
+
+// Outcomes are the outcomes a permission line may carry.
+var Outcomes = []string{OutcomeAllowed, OutcomeDenied, OutcomeEndedInSession}
 
 // Conversation is the bunki.conversation/v1 document.
 type Conversation struct {
@@ -197,13 +212,20 @@ type Conversation struct {
 
 // Card is a permission request the task's session raised and bunki holds:
 // its id, which an answer carries, the tool it asks to use, the text to show
-// (a command's text for Bash, the call's input otherwise), and when bunki
-// received it.
+// (a command for Bash, the file path and new content for Edit, Write and
+// NotebookEdit, the call's input as indented JSON otherwise, with invisible
+// characters shown as escapes), and when bunki received it. A text past
+// 2,000 characters is cut there: Shortened is set and FullText holds the
+// whole escaped text. TouchesBunki is set when the text names bunki's own
+// data directory.
 type Card struct {
-	ID       string `json:"id"`
-	Tool     string `json:"tool"`
-	Text     string `json:"text"`
-	RaisedAt string `json:"raised_at"`
+	ID           string `json:"id"`
+	Tool         string `json:"tool"`
+	Text         string `json:"text"`
+	Shortened    bool   `json:"shortened"`
+	FullText     string `json:"full_text,omitempty"`
+	TouchesBunki bool   `json:"touches_bunki"`
+	RaisedAt     string `json:"raised_at"`
 }
 
 // ConversationTask names the task a conversation belongs to.
@@ -215,7 +237,9 @@ type ConversationTask struct {
 // Item is one entry in a conversation. A prompt carries Time, Text and
 // Request, which is true for the first prompt only. A burst carries Calls and
 // Tools, the tool names in order of first use. A closing message carries Time
-// and Text. A no_closing item carries only its id and kind.
+// and Text. A no_closing item carries only its id and kind. A permission
+// line carries Time, Tool, Text (the card's text, shortened as it was) and
+// Outcome, one of the Outcome constants.
 type Item struct {
 	ID      string   `json:"id"`
 	Kind    string   `json:"kind"`
@@ -224,4 +248,6 @@ type Item struct {
 	Request *bool    `json:"request,omitempty"`
 	Calls   int      `json:"calls,omitempty"`
 	Tools   []string `json:"tools,omitempty"`
+	Tool    string   `json:"tool,omitempty"`
+	Outcome string   `json:"outcome,omitempty"`
 }

@@ -91,6 +91,7 @@ var overrides = map[string]map[string]any{
 	"Item.kind":           {"enum": itemKinds, "type": "string"},
 	"Notice.kind":         {"enum": pagedata.WaitKinds, "type": "string"},
 	"Notice.reason":       {"enum": pagedata.NoticeReasons, "type": "string"},
+	"Item.outcome":        {"enum": pagedata.Outcomes, "type": "string"},
 	"Item.time":           {"format": "date-time", "type": "string"},
 }
 
@@ -98,7 +99,7 @@ var overrides = map[string]map[string]any{
 var conversationStatuses = []string{pagedata.StatusOK, pagedata.StatusNothingRecorded, pagedata.StatusOtherAgent, pagedata.StatusUnreadable}
 
 // itemKinds are the kinds a conversation item may have.
-var itemKinds = []string{pagedata.KindPrompt, pagedata.KindBurst, pagedata.KindClosing, pagedata.KindNoClosing}
+var itemKinds = []string{pagedata.KindPrompt, pagedata.KindBurst, pagedata.KindClosing, pagedata.KindNoClosing, pagedata.KindPermission}
 
 var timePtr = reflect.TypeOf((*time.Time)(nil))
 

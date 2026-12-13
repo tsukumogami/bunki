@@ -477,6 +477,7 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 			doc := s.conversations.Conversation(r.Context(), t)
 			if s.requests != nil {
 				doc.Card = s.requests.Card(t.Entry.ID)
+				doc.Items = mergeLines(doc.Items, s.requests.Lines(t.Entry.ID))
 			}
 			// A task waiting on something bunki holds no card for gets a
 			// hand-off notice saying where to answer it.

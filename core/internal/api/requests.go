@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 )
@@ -18,6 +19,9 @@ type Requests interface {
 	// StoodTooLong reports whether the session's last request was held
 	// until the standing time ran out and left to the session.
 	StoodTooLong(sessionID string) bool
+	// Lines are the lines of task taskID's ended requests, oldest first,
+	// as conversation items of kind permission.
+	Lines(taskID string) []pagedata.Item
 }
 
 // SetRequests has the server show the requests r holds as cards and apply
@@ -40,6 +44,44 @@ func (s *Server) stood() func(sessionID string) bool {
 		return nil
 	}
 	return s.requests.StoodTooLong
+}
+
+// mergeLines puts each permission line among items after the item it
+// follows: before the first item with a later time, and otherwise before a
+// closing "no closing message yet" item, or at the end.
+func mergeLines(items, lines []pagedata.Item) []pagedata.Item {
+	if len(lines) == 0 {
+		return items
+	}
+	out := make([]pagedata.Item, 0, len(items)+len(lines))
+	li := 0
+	for _, it := range items {
+		if at, ok := itemTime(it); ok {
+			for li < len(lines) {
+				lt, _ := itemTime(lines[li])
+				if !lt.Before(at) {
+					break
+				}
+				out = append(out, lines[li])
+				li++
+			}
+		}
+		if it.Kind == pagedata.KindNoClosing {
+			out = append(out, lines[li:]...)
+			li = len(lines)
+		}
+		out = append(out, it)
+	}
+	return append(out, lines[li:]...)
+}
+
+// itemTime is an item's time, when it has one that parses.
+func itemTime(it pagedata.Item) (time.Time, bool) {
+	if it.Time == "" {
+		return time.Time{}, false
+	}
+	t, err := time.Parse(time.RFC3339Nano, it.Time)
+	return t, err == nil
 }
 
 // The answers the page may post.

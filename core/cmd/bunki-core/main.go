@@ -24,10 +24,12 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/tsukumogami/bunki/core/internal/api"
 	"github.com/tsukumogami/bunki/core/internal/appdata"
 	"github.com/tsukumogami/bunki/core/internal/appenv"
+	"github.com/tsukumogami/bunki/core/internal/fsread"
 	"github.com/tsukumogami/bunki/core/internal/guard"
 	"github.com/tsukumogami/bunki/core/internal/held"
 	"github.com/tsukumogami/bunki/core/internal/hookclient"
@@ -224,13 +226,20 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 			}
 			return "", false
 		}, standingTime)
+		// A card whose text names the data directory, in any spelling,
+		// warns that it touches bunki's own files.
+		requests.SetDataDir(dataDirSpellings(env.DataDir)...)
 		server.SetRequests(requests)
 		// A held request marks its task Waiting, in the list and for the
 		// delivery loop alike, so no held message is sent over it.
 		marker.SetHeld(requests.Card)
-		// A reading that sees a session's record leave waiting ends the
-		// memory that its request stood too long.
-		marker.SetLeftWaiting(requests.LeftWaiting)
+		// Each reading of a session's status record goes to the table: one
+		// out of waiting ends the memory that its request stood too long and
+		// marks a held request ended in the session, and two in a row with no
+		// permission wait close its card.
+		marker.SetObserve(func(rd marks.Reading) {
+			requests.Observe(rd.Session, rd.At, rd.Permission, rd.Out)
+		})
 		serving, stopServing := context.WithCancel(ctx)
 		requestsDone := make(chan struct{})
 		// Serve owns the listener from here and closes it when it ends;
@@ -329,6 +338,26 @@ func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, version niwa
 		Refused: srv.NoteRefusal,
 	}
 	return srv, d, marker
+}
+
+// dataDirSpellings are the ways a request might name the data directory
+// dir: as given, with symlinks resolved, and under the home directory as
+// ~/ or $HOME/.
+func dataDirSpellings(dir string) []string {
+	out := []string{dir}
+	if real, err := fsread.Resolve(dir); err == nil && real != dir {
+		out = append(out, real)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return out
+	}
+	for _, d := range append([]string(nil), out...) {
+		if rel, err := filepath.Rel(home, d); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
+			out = append(out, "~/"+rel, "$HOME/"+rel, "${HOME}/"+rel)
+		}
+	}
+	return out
 }
 
 // standingTime is how long bunki-core holds a permission request before it

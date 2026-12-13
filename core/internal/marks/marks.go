@@ -15,8 +15,15 @@
 // A Waiting task with no card gets a hand-off notice (NoticeFor). A
 // permission notice says why bunki holds no card: it held the request until
 // the standing time ran out, which it learns through a StoodTooLong function,
-// or it never held it. Each reading tells a LeftWaiting function the sessions
-// whose record left waiting, so that memory ends there.
+// or it never held it.
+//
+// Each reading hands an Observe function one Reading per listed session:
+// whether its record showed a permission wait, or the session out of
+// waiting. bunki-core's permission table ends the memory of a request that
+// stood too long there, and ends a held request answered in the session,
+// whose hook the harness leaves running. The reading is the record's,
+// before a held request marks the task Waiting, so a held session whose
+// record reads busy counts as out of waiting.
 //
 // The records aren't a documented contract, so every read bunki can't trust
 // gives Unknown, never Working. Marks starts no program and writes no file.
@@ -91,10 +98,20 @@ type HeldCard func(taskID string) *pagedata.Card
 // permreq.Table.StoodTooLong is the real one.
 type StoodTooLong func(sessionID string) bool
 
-// LeftWaiting is told each session whose record was read in a state other
-// than waiting: Working, Your turn or Not running. permreq.Table.LeftWaiting
-// is the real one, which forgets that the session's request stood too long.
-type LeftWaiting func(sessionID string)
+// Reading is what one read of the status records showed for one session:
+// a permission wait (Permission), a state other than waiting (Out: Working,
+// Your turn or Not running), or neither, which is another wait or a record
+// that couldn't be read. At is when the read started.
+type Reading struct {
+	At         time.Time
+	Session    string
+	Permission bool
+	Out        bool
+}
+
+// Observe is handed every Reading. A function around permreq.Table.Observe
+// is the real one; marks takes the function rather than importing permreq.
+type Observe func(Reading)
 
 // Mark is one task's mark, with what it waits on when it's Waiting.
 type Mark struct {
@@ -113,7 +130,7 @@ type Marker struct {
 	lastLine LastLine
 	now      func() time.Time
 	held     HeldCard
-	left     LeftWaiting
+	observe  Observe
 
 	mu        sync.Mutex
 	idleSince map[process]time.Time
@@ -147,11 +164,10 @@ func (m *Marker) SetHeld(held HeldCard) {
 	m.held = held
 }
 
-// SetLeftWaiting has the marker tell left each session a reading saw in a
-// state other than waiting. A record that can't be read, or reads Unknown,
-// tells it nothing. Set it before the marker is shared.
-func (m *Marker) SetLeftWaiting(left LeftWaiting) {
-	m.left = left
+// SetObserve has the marker hand observe each listed session's Reading,
+// once per read. Set it before the marker is shared.
+func (m *Marker) SetObserve(observe Observe) {
+	m.observe = observe
 }
 
 // record is the part of a per-process record marks keeps. Each field is
@@ -196,6 +212,7 @@ func (m *Marker) Marks(ts []tasks.Task) []string {
 // waits on. It reads the sessions directory once.
 func (m *Marker) Read(ts []tasks.Task) []Mark {
 	out := make([]Mark, len(ts))
+	at := m.now()
 	r := m.read()
 	now := m.now()
 	held := make([]bool, len(ts))
@@ -205,11 +222,12 @@ func (m *Marker) Read(ts []tasks.Task) []Mark {
 		}
 	}
 
-	var left []string
+	var readings []Reading
 	defer func() {
-		// Told outside m.mu, so the receiver may take locks of its own.
-		for _, s := range left {
-			m.left(s)
+		// Handed over outside m.mu, so the receiver may take locks of its
+		// own.
+		for _, rd := range readings {
+			m.observe(rd)
 		}
 	}()
 	m.mu.Lock()
@@ -217,13 +235,17 @@ func (m *Marker) Read(ts []tasks.Task) []Mark {
 	seen := map[process]bool{}
 	for i, t := range ts {
 		out[i] = m.mark(t, r, now, seen)
-		if m.left != nil && t.Session.SessionID != "" {
+		if m.observe != nil && t.Session.SessionID != "" {
+			rd := Reading{At: at, Session: t.Session.SessionID}
 			switch out[i].Mark {
 			case pagedata.MarkWorking, pagedata.MarkYourTurn, pagedata.MarkNotRunning:
 				// The record reads a state other than waiting, so whatever
 				// stood in the session isn't standing now.
-				left = append(left, t.Session.SessionID)
+				rd.Out = true
+			case pagedata.MarkWaiting:
+				rd.Permission = out[i].Wait != nil && out[i].Wait.Kind == pagedata.WaitPermission
 			}
+			readings = append(readings, rd)
 		}
 		if held[i] {
 			// A held request is the session's permission dialog standing

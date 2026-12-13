@@ -240,14 +240,238 @@ func TestServeEndCloses(t *testing.T) {
 	}
 }
 
+// The card's text per tool: a Bash command, with its own line when the
+// call runs outside the sandbox; an Edit, Write or NotebookEdit call's path
+// then its new content; any other call, or one missing its fields, as
+// indented JSON.
 func TestCardText(t *testing.T) {
-	if got := cardText("Bash", json.RawMessage(`{"command":"make"}`)); got != "make" {
-		t.Errorf("Bash = %q", got)
+	cases := []struct {
+		name, tool, input, want string
+	}{
+		{"Bash", "Bash", `{"command":"make","description":"build"}`, "make"},
+		{"Bash outside the sandbox", "Bash", `{"command":"make","dangerouslyDisableSandbox":true}`, OutsideSandbox + "\nmake"},
+		{"Bash in the sandbox", "Bash", `{"command":"make","dangerouslyDisableSandbox":false}`, "make"},
+		{"Edit", "Edit", `{"file_path":"/w/a.go","old_string":"x","new_string":"y := 1"}`, "/w/a.go\n\ny := 1"},
+		{"Write", "Write", `{"file_path":"/w/b.txt","content":"hello"}`, "/w/b.txt\n\nhello"},
+		{"NotebookEdit", "NotebookEdit", `{"notebook_path":"/w/n.ipynb","new_source":"print(1)"}`, "/w/n.ipynb\n\nprint(1)"},
+		{"another tool", "WebFetch", `{"url":"https://example.com","prompt":"read"}`, "{\n  \"url\": \"https://example.com\",\n  \"prompt\": \"read\"\n}"},
+		{"Write missing its content", "Write", `{"file_path":"/w/b.txt"}`, "{\n  \"file_path\": \"/w/b.txt\"\n}"},
 	}
-	got := cardText("Write", json.RawMessage(`{"file_path":"/a","content":"x"}`))
-	if !strings.Contains(got, "\n  \"file_path\": \"/a\"") {
-		t.Errorf("Write = %q, want indented JSON", got)
+	for _, c := range cases {
+		want := c.want
+		if got := cardText(c.tool, json.RawMessage(c.input)); got != want {
+			t.Errorf("%s: %q, want %q", c.name, got, want)
+		} else {
+			t.Logf("%s: %q", c.name, got)
+		}
 	}
+}
+
+// Control, bidirectional and invisible format characters show as escapes;
+// newlines and tabs stay.
+func TestTextEscapes(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"rm -rf /\u202e/gnp.txt", `rm -rf /\u202e/gnp.txt`},
+		{"ls\u200bx", `ls\u200bx`},
+		{"a\u2066b\u2069c", `a\u2066b\u2069c`},
+		{"x\x1b[2Jy", `x\u001b[2Jy`},
+		{"cr\rhidden", `cr\u000dhidden`},
+		{"bom\ufeff", `bom\ufeff`},
+		{"tag\U000e0041", `tag\U000e0041`},
+		{"line\u2028sep", `line\u2028sep`},
+		{"keep\n\tlayout", "keep\n\tlayout"},
+		{"plain é ü 日本", "plain é ü 日本"},
+	}
+	for _, c := range cases {
+		got := showText(c.in)
+		if got.text != c.want || got.shortened {
+			t.Errorf("%q shown as %+v, want %q", c.in, got, c.want)
+		} else {
+			t.Logf("%q shown as %q", c.in, got.text)
+		}
+	}
+}
+
+// A text past MaxCardText characters is cut there and marked shortened,
+// with the whole escaped text kept; a cut never splits an escape.
+func TestTextCut(t *testing.T) {
+	long := "echo " + strings.Repeat("x", 2995)
+	got := showText(long)
+	if !got.shortened || len([]rune(got.text)) != MaxCardText || got.full != long || !strings.HasPrefix(long, got.text) {
+		t.Fatalf("a 3,000-character command: shortened %v, %d characters shown, full kept %v", got.shortened, len([]rune(got.text)), got.full == long)
+	}
+	t.Logf("a 3,000-character command was cut at %d characters and marked shortened", len([]rune(got.text)))
+	if s := showText(strings.Repeat("y", MaxCardText)); s.shortened || s.full != "" {
+		t.Fatalf("a text of exactly %d characters was shortened", MaxCardText)
+	}
+	edge := strings.Repeat("y", MaxCardText-3) + "\u202e" + "tail"
+	s := showText(edge)
+	if !s.shortened || strings.Contains(s.text, `\u`) || len([]rune(s.text)) != MaxCardText-3 {
+		t.Fatalf("an escape across the cut: %q (%d characters)", s.text[len(s.text)-10:], len([]rune(s.text)))
+	}
+	if !strings.HasSuffix(s.full, `\u202etail`) {
+		t.Fatalf("the full text lost the escape: %q", s.full[len(s.full)-12:])
+	}
+}
+
+// A card whose text names bunki's data directory, in any spelling the
+// table was given, is flagged; one that doesn't isn't.
+func TestTouchesBunki(t *testing.T) {
+	tb, path := table(t)
+	tb.SetDataDir("/home/p/.config/bunki/core", "/data/real/core", "", "~/.config/bunki/core")
+	for _, c := range []struct {
+		input string
+		want  bool
+	}{
+		{`{"command":"cat /home/p/.config/bunki/core/hook-path"}`, true},
+		{`{"command":"rm -rf /data/real/core/plugin"}`, true},
+		{`{"command":"ls ~/.config/bunki/core"}`, true},
+		{`{"command":"ls /home/p/project"}`, false},
+	} {
+		conn := raise(t, path, "s1", "Bash", c.input)
+		waitCard(t, tb, "d1")
+		if got := tb.Card("d1").TouchesBunki; got != c.want {
+			t.Errorf("%s: touches_bunki %v, want %v", c.input, got, c.want)
+		} else {
+			t.Logf("%s: touches_bunki %v", c.input, got)
+		}
+		conn.Close()
+		waitNoCard(t, tb, "d1")
+	}
+}
+
+// The card carries the shortened text, the mark and the whole text.
+func TestCardShortened(t *testing.T) {
+	tb, path := table(t)
+	raise(t, path, "s1", "Bash", `{"command":"`+strings.Repeat("z", 3000)+`"}`)
+	waitCard(t, tb, "d1")
+	c := tb.Card("d1")
+	if !c.Shortened || len(c.Text) != MaxCardText || len(c.FullText) != 3000 {
+		t.Fatalf("card shortened %v, text %d, full %d", c.Shortened, len(c.Text), len(c.FullText))
+	}
+}
+
+// waitConnClosed waits for the table to close conn with nothing written.
+func waitConnClosed(t *testing.T, conn net.Conn) {
+	t.Helper()
+	if got := readAnswer(t, conn); got != "" {
+		t.Fatalf("the connection got %q, want closed unanswered", got)
+	}
+}
+
+// A second request for a held session is closed unanswered until a reading
+// taken after the card was shown sees the record out of waiting; then the
+// next one replaces the held one, whose connection closes unanswered and
+// whose card becomes an ended-in-the-session line.
+func TestReplacementAfterOneReading(t *testing.T) {
+	tb, path := table(t)
+	first := raise(t, path, "s1", "Bash", `{"command":"ls"}`)
+	id := waitCard(t, tb, "d1")
+	second := raise(t, path, "s1", "Bash", `{"command":"pwd"}`)
+	waitConnClosed(t, second)
+	t.Log("a second request before any reading was closed unanswered")
+
+	// A reading started before the card was shown, a permission wait, an
+	// unreadable reading and another session's reading mark nothing ended.
+	tb.Observe("s1", time.Now().Add(-time.Hour), false, true)
+	tb.Observe("s1", time.Now(), true, false)
+	tb.Observe("s1", time.Now(), false, false)
+	tb.Observe("s1", time.Now(), true, false)
+	tb.Observe("s2", time.Now(), false, true)
+	third := raise(t, path, "s1", "Bash", `{"command":"date"}`)
+	waitConnClosed(t, third)
+	if c := tb.Card("d1"); c == nil || c.ID != id {
+		t.Fatalf("card %+v, want the first still", c)
+	}
+	t.Log("an early, a waiting, an unreadable and another session's reading marked nothing ended")
+
+	tb.Observe("s1", time.Now(), false, true)
+	if c := tb.Card("d1"); c == nil || c.ID != id {
+		t.Fatalf("one reading out of waiting closed the card: %+v", c)
+	}
+	fourth := raise(t, path, "s1", "Bash", `{"command":"whoami"}`)
+	waitConnClosed(t, first)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if c := tb.Card("d1"); c != nil && c.ID != id && c.Text == "whoami" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the new request's card didn't show: %+v", tb.Card("d1"))
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	lines := tb.Lines("d1")
+	if len(lines) != 1 || lines[0].Outcome != "ended_in_session" || lines[0].Text != "ls" || lines[0].Tool != "Bash" || lines[0].Kind != "permission" {
+		t.Fatalf("lines %+v, want the first ended in the session", lines)
+	}
+	t.Log("after one reading out of waiting, the next request replaced the held one; the old hook's connection closed unanswered and its card became an ended-in-the-session line")
+	_ = fourth
+}
+
+// Two readings in a row after the card was shown with no permission wait
+// close the card and the hook's connection unanswered; a permission wait
+// between them starts the count again, and an unreadable reading counts.
+func TestTwoReadingsClose(t *testing.T) {
+	tb, path := table(t)
+	conn := raise(t, path, "s1", "Bash", `{"command":"ls"}`)
+	waitCard(t, tb, "d1")
+	tb.Observe("s1", time.Now(), false, true)
+	tb.Observe("s1", time.Now(), true, false)
+	tb.Observe("s1", time.Now(), false, false)
+	if tb.Card("d1") == nil {
+		t.Fatal("readings broken by a permission wait closed the card")
+	}
+	tb.Observe("s1", time.Now(), false, true)
+	waitConnClosed(t, conn)
+	waitNoCard(t, tb, "d1")
+	lines := tb.Lines("d1")
+	if len(lines) != 1 || lines[0].Outcome != "ended_in_session" {
+		t.Fatalf("lines %+v", lines)
+	}
+	t.Log("an unreadable reading then one out of waiting closed the card and its hook's connection unanswered")
+
+	conn = raise(t, path, "s1", "Bash", `{"command":"pwd"}`)
+	waitCard(t, tb, "d1")
+	tb.Observe("s1", time.Now(), false, false)
+	tb.Observe("s1", time.Now(), false, false)
+	waitConnClosed(t, conn)
+	waitNoCard(t, tb, "d1")
+	t.Log("two unreadable readings closed a card too")
+}
+
+// An answered card leaves an allowed or denied line, a hook that went away
+// an ended one, and the standing time none; the lines go when Serve ends.
+func TestLines(t *testing.T) {
+	tb, path := tableStanding(t, 300*time.Millisecond)
+	raise(t, path, "s1", "Bash", `{"command":"make"}`)
+	id := waitCard(t, tb, "d1")
+	tb.ApplyAnswer("d1", id, true)
+	raise(t, path, "s1", "Write", `{"file_path":"/w/a","content":"x"}`)
+	id = waitCard(t, tb, "d1")
+	tb.ApplyAnswer("d1", id, false)
+	gone := raise(t, path, "s1", "Bash", `{"command":"pwd"}`)
+	waitCard(t, tb, "d1")
+	gone.Close()
+	waitNoCard(t, tb, "d1")
+	stood := raise(t, path, "s1", "Bash", `{"command":"sleep"}`)
+	waitCard(t, tb, "d1")
+	waitConnClosed(t, stood)
+	var got []string
+	for _, l := range tb.Lines("d1") {
+		if l.Time == "" || !strings.HasPrefix(l.ID, "request-") {
+			t.Errorf("line %+v", l)
+		}
+		got = append(got, l.Outcome+":"+l.Tool+":"+strings.ReplaceAll(l.Text, "\n", " "))
+	}
+	want := "allowed:Bash:make,denied:Write:/w/a  x,ended_in_session:Bash:pwd"
+	if strings.Join(got, ",") != want {
+		t.Fatalf("lines %q, want %q", strings.Join(got, ","), want)
+	}
+	if len(tb.Lines("d2")) != 0 {
+		t.Fatal("another task has lines")
+	}
+	t.Logf("lines: %s", want)
 }
 
 // A request held for the standing time is dropped: its card goes, its
@@ -303,13 +527,15 @@ func TestStoodTooLongForgotten(t *testing.T) {
 		}
 	}
 	stand("s1", "d1")
-	tb.LeftWaiting("s2")
+	tb.Observe("s2", time.Now(), false, true)
+	tb.Observe("s1", time.Now(), true, false)
+	tb.Observe("s1", time.Now(), false, false)
 	if !tb.StoodTooLong("s1") {
-		t.Fatal("another session leaving waiting forgot s1")
+		t.Fatal("another session leaving waiting, or s1 waiting or unread, forgot s1")
 	}
-	tb.LeftWaiting("s1")
+	tb.Observe("s1", time.Now(), false, true)
 	if tb.StoodTooLong("s1") {
-		t.Fatal("LeftWaiting didn't forget s1")
+		t.Fatal("a reading out of waiting didn't forget s1")
 	}
 
 	stand("s1", "d1")

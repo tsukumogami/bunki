@@ -209,10 +209,12 @@ func TestNoticeFor(t *testing.T) {
 	}
 }
 
-// Read tells LeftWaiting each session whose record reads a state other than
-// waiting, and no session whose record waits, can't be read or reads
-// Unknown, nor any when the directory can't be read.
-func TestLeftWaiting(t *testing.T) {
+// Read hands Observe one Reading per listed session with an id: Out for a
+// record reading a state other than waiting, Permission for a permission
+// wait, and neither for another wait, a record that can't be read or reads
+// Unknown, or a directory that can't be read. A held session's reading is
+// its record's, so one reading busy is Out though its mark is Waiting.
+func TestReadings(t *testing.T) {
 	h := newHarness(t)
 	h.write(t, "901.json", `{"sessionId":"idle","status":"idle"}`)
 	h.lines["idle"] = turnEnd
@@ -222,22 +224,44 @@ func TestLeftWaiting(t *testing.T) {
 	h.write(t, "905.json", `{"sessionId":"strange","status":"dreaming"}`)
 	h.write(t, "906.json", `{"sessionId":"number","status":"waiting","waitingFor":7}`)
 	h.write(t, "907.json", `{"sessionId":"held","status":"busy"}`)
+	h.write(t, "908.json", `{"sessionId":"question","status":"waiting","waitingFor":"input needed"}`)
 	m := h.marker()
 	m.SetHeld(held("t-held"))
-	var told []string
-	m.SetLeftWaiting(func(s string) { told = append(told, s) })
+	var got []string
+	start := h.clock.now()
+	m.SetObserve(func(rd Reading) {
+		if rd.At.Before(start) {
+			t.Errorf("%s: reading at %v, before the read started at %v", rd.Session, rd.At, start)
+		}
+		state := "neither"
+		switch {
+		case rd.Permission && rd.Out:
+			state = "both"
+		case rd.Permission:
+			state = "permission"
+		case rd.Out:
+			state = "out"
+		}
+		got = append(got, rd.Session+"="+state)
+	})
 	gone := task("gone", "no")
 	gone.Entry.ID = "t-gone"
 	unanswered := task("unanswered", "")
 	unanswered.Entry.ID = "t-unanswered"
-	m.Read([]tasks.Task{
+	read := m.Read([]tasks.Task{
 		listed("t-idle", "idle"), listed("t-busy", "busy"), listed("t-shell", "shell"), listed("t-waiting", "waiting"),
 		listed("t-strange", "strange"), listed("t-number", "number"), gone, unanswered, listed("t-held", "held"),
+		listed("t-question", "question"),
 	})
-	want := []string{"idle", "busy", "shell", "gone", "held"}
-	if strings.Join(told, ",") != strings.Join(want, ",") {
-		t.Fatalf("told %q, want %q", told, want)
+	want := []string{"idle=out", "busy=out", "shell=out", "waiting=permission", "strange=neither", "number=neither",
+		"gone=out", "unanswered=neither", "held=out", "question=neither"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("readings %q, want %q", got, want)
 	}
+	if read[8].Mark != pagedata.MarkWaiting || read[8].Wait == nil || !read[8].Wait.Card {
+		t.Fatalf("the held session marked %+v, want Waiting with its card", read[8])
+	}
+	t.Log("a held session whose record reads busy is marked Waiting with its card and read as out of waiting")
 
 	t.Run("an unreadable record", func(t *testing.T) {
 		if os.Geteuid() == 0 {
@@ -249,27 +273,27 @@ func TestLeftWaiting(t *testing.T) {
 			t.Fatal(err)
 		}
 		m := h.marker()
-		var told []string
-		m.SetLeftWaiting(func(s string) { told = append(told, s) })
+		var got []Reading
+		m.SetObserve(func(rd Reading) { got = append(got, rd) })
 		m.Read([]tasks.Task{listed("ta", "a")})
-		if len(told) != 0 {
-			t.Fatalf("an unreadable record told %q", told)
+		if len(got) != 1 || got[0].Out || got[0].Permission {
+			t.Fatalf("an unreadable record gave %+v, want one reading of neither", got)
 		}
 	})
 
 	t.Run("a reading that fails", func(t *testing.T) {
 		m := newMarker("", os.ErrNotExist, nil, h.clock.now)
-		var told []string
-		m.SetLeftWaiting(func(s string) { told = append(told, s) })
+		var got []Reading
+		m.SetObserve(func(rd Reading) { got = append(got, rd) })
 		m.Read([]tasks.Task{listed("t-idle", "idle"), listed("t-busy", "busy")})
-		if len(told) != 0 {
-			t.Fatalf("a failed reading told %q", told)
+		if len(got) != 2 || got[0].Out || got[0].Permission || got[1].Out || got[1].Permission {
+			t.Fatalf("a failed reading gave %+v, want two readings of neither", got)
 		}
 	})
 
-	t.Run("told outside the marker's lock", func(t *testing.T) {
+	t.Run("handed over outside the marker's lock", func(t *testing.T) {
 		m := h.marker()
-		m.SetLeftWaiting(func(string) {
+		m.SetObserve(func(Reading) {
 			// Reading again from the receiver would deadlock if the
 			// marker still held its lock.
 			m.mu.Lock()
@@ -283,7 +307,7 @@ func TestLeftWaiting(t *testing.T) {
 		select {
 		case <-done:
 		case <-time.After(5 * time.Second):
-			t.Fatal("LeftWaiting was called under the marker's lock")
+			t.Fatal("Observe was called under the marker's lock")
 		}
 	})
 }

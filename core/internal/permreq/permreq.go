@@ -5,22 +5,37 @@
 // Each request arrives on its own connection to the hook socket, as one JSON
 // line (hookclient.Request). It's matched to a listed task by its session id
 // and given an id bunki mints, which the card and every answer carry. A
-// request that matches no listed task, or that arrives while its session
-// already has one held, is closed unanswered, so it stands in the session.
-// An answer is written back down the same connection, and only when its id
-// is the task's current request and the connection is still open; nothing
-// else in bunki-core answers a request, which readonlycheck holds to.
+// request that matches no listed task is closed unanswered, so it stands in
+// the session. An answer is written back down the same connection, and only
+// when its id is the task's current request and the connection is still
+// open; nothing else in bunki-core answers a request, which readonlycheck
+// holds to.
+//
+// The harness doesn't end a hook whose request was answered in the session,
+// so the session's status record says when a held request ended there. Each
+// reading of the record taken after the card was first handed out
+// (Observe) counts: one reading out of waiting marks the request ended in
+// the session, and two in a row with no permission wait close the card and
+// its connection unanswered. An unreadable reading counts toward the two
+// but marks nothing ended. A second request for a session replaces a held
+// one marked ended, closing the old connection unanswered; one arriving
+// while the held request isn't marked ended is closed unanswered, so a
+// forged request can't push a real card out.
+//
+// A request that ends leaves a line in its task's conversation: allowed or
+// denied from the page, or answered or ended in the session when its card
+// closed any other way but the standing time. The lines are kept in memory
+// only, per task, and go when bunki-core stops.
 //
 // A request held for the standing time is dropped unanswered, so it stands
 // in the session, and the table remembers that session: StoodTooLong
-// reports it until LeftWaiting says the session's record left waiting or a
+// reports it until a reading (Observe) sees the session's record out of waiting or a
 // new request for the session is held. That memory is kept in memory only;
 // nothing about a request is written to the data directory.
 package permreq
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -55,6 +70,13 @@ const (
 	lookupLimit = 30 * time.Second
 	// answerWait bounds writing an answer to the hook.
 	answerWait = 2 * time.Second
+	// maxLines bounds the lines kept per task, and maxLineTasks the tasks
+	// lines are kept for; past either, the oldest go.
+	maxLines     = 200
+	maxLineTasks = MaxOpen * 4
+	// closeMisses is how many readings in a row with no permission wait
+	// close a held request's card.
+	closeMisses = 2
 )
 
 // DenyMessage is what the session is told when the person denies a request.
@@ -70,10 +92,29 @@ type request struct {
 	session string
 	task    string
 	tool    string
-	text    string
+	shown   shown
+	touches bool
 	raised  time.Time
 	conn    net.Conn
 	timer   *time.Timer
+
+	// handed is when Card first handed the request out; readings started
+	// before it don't count.
+	handed time.Time
+	// ended is set once a reading saw the session's record out of
+	// waiting, so a new request for the session may replace this one.
+	ended bool
+	// misses counts the readings in a row with no permission wait.
+	misses int
+}
+
+// line is one ended request's line in its task's conversation.
+type line struct {
+	id      string
+	tool    string
+	text    string
+	outcome string
+	at      time.Time
 }
 
 // Table is the set of held requests.
@@ -89,6 +130,11 @@ type Table struct {
 	// stood holds the sessions whose request was dropped at the standing
 	// time, each with when, until they're forgotten.
 	stood map[string]time.Time
+	// lines holds each task's lines, oldest first.
+	lines map[string][]line
+	// dirs are the spellings of bunki's data directory a card's text is
+	// checked for.
+	dirs []string
 
 	wg sync.WaitGroup
 }
@@ -107,6 +153,19 @@ func New(lookup Lookup, standing time.Duration) *Table {
 		bySession: map[string]*request{},
 		conns:     map[net.Conn]struct{}{},
 		stood:     map[string]time.Time{},
+		lines:     map[string][]line{},
+	}
+}
+
+// SetDataDir names bunki's data directory, in each spelling a request might
+// use (its absolute path, the path with symlinks resolved, and so on), so a
+// card whose text names it is flagged. Set it before serving.
+func (t *Table) SetDataDir(spellings ...string) {
+	t.dirs = nil
+	for _, d := range spellings {
+		if d != "" {
+			t.dirs = append(t.dirs, d)
+		}
 	}
 }
 
@@ -190,6 +249,7 @@ func (t *Table) closeAll() {
 		delete(t.bySession, s)
 	}
 	clear(t.stood)
+	clear(t.lines)
 }
 
 // handle reads one request, holds it while it's the session's only one, and
@@ -220,21 +280,34 @@ func (t *Table) handle(ctx context.Context, conn net.Conn) {
 	if err := conn.SetReadDeadline(time.Time{}); err != nil {
 		return
 	}
+	raw := cardText(in.ToolName, in.ToolInput)
 	r := &request{
 		id:      id,
 		session: in.SessionID,
 		task:    task,
 		tool:    in.ToolName,
-		text:    cardText(in.ToolName, in.ToolInput),
+		shown:   showText(raw),
+		touches: touchesBunki(raw, t.dirs),
 		raised:  time.Now().UTC(),
 		conn:    conn,
 	}
 	t.mu.Lock()
-	if t.closed || t.bySession[in.SessionID] != nil {
-		// The harness asks one request at a time, so a second while one is
-		// live isn't a real one; the live one keeps its card.
+	if t.closed {
 		t.mu.Unlock()
 		return
+	}
+	old := t.bySession[in.SessionID]
+	if old != nil && !old.ended {
+		// The harness asks one request at a time, and no reading has seen
+		// the held one end, so this one isn't the session's real next
+		// request; the held one keeps its card.
+		t.mu.Unlock()
+		return
+	}
+	if old != nil {
+		// The held request was answered or ended in the session and its
+		// hook lingers; this is the session's next request.
+		t.end(old, pagedata.OutcomeEndedInSession)
 	}
 	r.timer = time.AfterFunc(t.standing, func() { t.expire(r) })
 	t.bySession[in.SessionID] = r
@@ -242,11 +315,103 @@ func (t *Table) handle(ctx context.Context, conn net.Conn) {
 	// the one that stood too long is forgotten.
 	delete(t.stood, in.SessionID)
 	t.mu.Unlock()
+	if old != nil {
+		_ = old.conn.Close()
+	}
 
 	// The hook sends nothing more; a read ends when it closes the
-	// connection, or when an answer or shutdown closes it here.
+	// connection, or when an answer, a reading, a replacement or shutdown
+	// closes it here.
 	_, _ = io.Copy(io.Discard, conn)
 	t.drop(r)
+}
+
+// end stops holding r, which must be held, and leaves its line with
+// outcome. Call it with t.mu held; the caller closes r's connection.
+func (t *Table) end(r *request, outcome string) {
+	delete(t.bySession, r.session)
+	r.timer.Stop()
+	t.addLine(r, outcome)
+}
+
+// addLine adds r's line to its task's lines, keeping at most maxLines per
+// task and lines for at most maxLineTasks tasks. Call it with t.mu held.
+func (t *Table) addLine(r *request, outcome string) {
+	if t.closed {
+		return
+	}
+	if _, ok := t.lines[r.task]; !ok && len(t.lines) >= maxLineTasks {
+		oldest, first := "", time.Time{}
+		for task, ls := range t.lines {
+			at := ls[len(ls)-1].at
+			if oldest == "" || at.Before(first) {
+				oldest, first = task, at
+			}
+		}
+		delete(t.lines, oldest)
+	}
+	ls := append(t.lines[r.task], line{id: r.id, tool: r.tool, text: r.shown.text, outcome: outcome, at: time.Now().UTC()})
+	if len(ls) > maxLines {
+		ls = ls[len(ls)-maxLines:]
+	}
+	t.lines[r.task] = ls
+}
+
+// Lines are the lines of task taskID's ended requests, oldest first, as
+// conversation items of kind permission.
+func (t *Table) Lines(taskID string) []pagedata.Item {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	ls := t.lines[taskID]
+	out := make([]pagedata.Item, 0, len(ls))
+	for _, l := range ls {
+		out = append(out, pagedata.Item{
+			ID:      "request-" + l.id,
+			Kind:    pagedata.KindPermission,
+			Time:    l.at.Format(time.RFC3339),
+			Tool:    l.tool,
+			Text:    l.text,
+			Outcome: l.outcome,
+		})
+	}
+	return out
+}
+
+// Observe takes one reading of sessionID's status record, started at at:
+// whether it showed a permission wait, and whether it showed the session
+// out of waiting (working, idle or not running). A reading that shows
+// neither is another wait or one bunki couldn't read. A reading out of
+// waiting forgets that the session's request stood too long. For a request
+// held for the session, only a reading started after its card was first
+// handed out counts: out of waiting marks it ended in the session, and the
+// second reading in a row without a permission wait closes its card and
+// its connection unanswered.
+func (t *Table) Observe(sessionID string, at time.Time, permission, out bool) {
+	t.mu.Lock()
+	if out {
+		delete(t.stood, sessionID)
+	}
+	r := t.bySession[sessionID]
+	if r == nil || r.handed.IsZero() || !at.After(r.handed) {
+		t.mu.Unlock()
+		return
+	}
+	if permission {
+		r.misses = 0
+		t.mu.Unlock()
+		return
+	}
+	if out {
+		r.ended = true
+	}
+	r.misses++
+	if r.misses < closeMisses {
+		t.mu.Unlock()
+		return
+	}
+	t.end(r, pagedata.OutcomeEndedInSession)
+	t.mu.Unlock()
+	_ = r.conn.Close()
 }
 
 // expire stops holding r at the standing time, when it's still held, and
@@ -292,40 +457,39 @@ func (t *Table) StoodTooLong(sessionID string) bool {
 	return ok
 }
 
-// LeftWaiting forgets that sessionID's request stood too long: its status
-// record read a state other than waiting, so the request is no longer
-// standing.
-func (t *Table) LeftWaiting(sessionID string) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	delete(t.stood, sessionID)
-}
-
 // drop stops holding r, when it's still held, and closes its connection
-// unanswered. Unlike expire it remembers nothing: the hook went away, or
-// bunki-core is stopping.
+// unanswered. The hook went away, so the request was answered or ended in
+// the session, and r leaves that line; when bunki-core is stopping, nothing
+// is kept.
 func (t *Table) drop(r *request) {
 	t.mu.Lock()
 	if t.bySession[r.session] == r {
-		delete(t.bySession, r.session)
-		r.timer.Stop()
+		t.end(r, pagedata.OutcomeEndedInSession)
 	}
 	t.mu.Unlock()
 	_ = r.conn.Close()
 }
 
 // Card is the request task taskID's session holds, as the page shows it, or
-// nil when there's none.
+// nil when there's none. The first time it hands a request out is when the
+// request's card counts as shown: readings of the session's record count
+// from then on.
 func (t *Table) Card(taskID string) *pagedata.Card {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for _, r := range t.bySession {
 		if r.task == taskID {
+			if r.handed.IsZero() {
+				r.handed = time.Now()
+			}
 			return &pagedata.Card{
-				ID:       r.id,
-				Tool:     r.tool,
-				Text:     r.text,
-				RaisedAt: r.raised.Format(time.RFC3339),
+				ID:           r.id,
+				Tool:         r.tool,
+				Text:         r.shown.text,
+				Shortened:    r.shown.shortened,
+				FullText:     r.shown.full,
+				TouchesBunki: r.touches,
+				RaisedAt:     r.raised.Format(time.RFC3339),
 			}
 		}
 	}
@@ -350,8 +514,11 @@ func (t *Table) ApplyAnswer(taskID, id string, allow bool) bool {
 		t.mu.Unlock()
 		return false
 	}
-	delete(t.bySession, r.session)
-	r.timer.Stop()
+	outcome := pagedata.OutcomeDenied
+	if allow {
+		outcome = pagedata.OutcomeAllowed
+	}
+	t.end(r, outcome)
 	t.mu.Unlock()
 	defer r.conn.Close()
 
@@ -368,24 +535,6 @@ func (t *Table) ApplyAnswer(taskID, id string, allow bool) bool {
 	}
 	_, err = r.conn.Write(append(line, '\n'))
 	return err == nil
-}
-
-// cardText is what the card shows for a call of tool with input: a Bash
-// call's command, and any other call's input as indented JSON.
-func cardText(tool string, input json.RawMessage) string {
-	if tool == "Bash" {
-		var bash struct {
-			Command string `json:"command"`
-		}
-		if err := json.Unmarshal(input, &bash); err == nil && bash.Command != "" {
-			return bash.Command
-		}
-	}
-	var out bytes.Buffer
-	if err := json.Indent(&out, input, "", "  "); err != nil {
-		return string(input)
-	}
-	return out.String()
 }
 
 // newID mints a request id: 128 random bits, in hex.

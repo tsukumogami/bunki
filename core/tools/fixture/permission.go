@@ -19,10 +19,18 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/appdata"
 )
 
-// The commands the scripted session's two Bash requests ask to run.
+// The commands the scripted session's Bash requests ask to run: one denied
+// and one allowed from their cards, one answered in the session, whose card
+// the readings of its status record close, and three raised while one is
+// held, the second refused and the third replacing the first after one
+// reading out of waiting.
 const (
-	DeniedCommand  = "rm -rf build && make release"
-	AllowedCommand = "go test ./..."
+	DeniedCommand    = "rm -rf build && make release"
+	AllowedCommand   = "go test ./..."
+	InSessionCommand = "git status"
+	HeldCommand      = "make lint"
+	RefusedCommand   = "make vet"
+	ReplacingCommand = "make docs"
 )
 
 // The exact lines the hook prints for the person's answers.
@@ -273,6 +281,11 @@ func permissionRoundTrip(l Layout, c Client, id string, logf func(format string,
 	}
 	defer func() { _ = os.WriteFile(filepath.Join(l.NiwaDir, "stdout.txt"), original, 0o600) }()
 
+	// The harness marks the session waiting on a permission prompt while
+	// its dialog stands, and idle again once it's answered.
+	if err := SetPermissionPrompt(l); err != nil {
+		return err
+	}
 	hook, err := RunHook(l.DataDir(), l.Root, HookInput(SessionID, DeniedCommand))
 	if err != nil {
 		return err
@@ -331,6 +344,9 @@ func permissionRoundTrip(l Layout, c Client, id string, logf func(format string,
 		return fmt.Errorf("after Deny the hook printed %q, want exactly %q", out, DenyLine)
 	}
 	logf("Deny: the hook printed %s and exited 0", strings.TrimSpace(out))
+	if err := SetIdle(l); err != nil {
+		return err
+	}
 	status, body, err = c.Answer(id, card.ID, "deny")
 	if err != nil {
 		return err
@@ -340,6 +356,9 @@ func permissionRoundTrip(l Layout, c Client, id string, logf func(format string,
 	}
 	logf("answering the denied request again answered 409 ended")
 
+	if err := SetPermissionPrompt(l); err != nil {
+		return err
+	}
 	hook, err = RunHook(l.DataDir(), l.Root, HookInput(SessionID, AllowedCommand))
 	if err != nil {
 		return err
@@ -365,6 +384,26 @@ func permissionRoundTrip(l Layout, c Client, id string, logf func(format string,
 		return fmt.Errorf("after Allow once the hook printed %q, want exactly %q", out, AllowLine)
 	}
 	logf("Allow once on the second request (%q): the hook printed %s and exited 0", AllowedCommand, strings.TrimSpace(out))
+	if err := SetIdle(l); err != nil {
+		return err
+	}
+
+	if err := answeredInSession(l, c, id, logf); err != nil {
+		return err
+	}
+	if err := replacedAfterOneReading(l, c, id, logf); err != nil {
+		return err
+	}
+	if err := checkLines(c, id, []ScriptLine{
+		{Tool: "Bash", Text: DeniedCommand, Outcome: "denied"},
+		{Tool: "Bash", Text: AllowedCommand, Outcome: "allowed"},
+		{Tool: "Bash", Text: InSessionCommand, Outcome: "ended_in_session"},
+		{Tool: "Bash", Text: HeldCommand, Outcome: "ended_in_session"},
+		{Tool: "Bash", Text: ReplacingCommand, Outcome: "denied"},
+	}); err != nil {
+		return err
+	}
+	logf("the conversation holds a line for each ended request: denied, allowed, two answered or ended in the session, and the replacing one denied")
 
 	hook, err = RunHook(l.DataDir(), l.Root, HookInput("no-such-session-0000", DeniedCommand))
 	if err != nil {
@@ -380,6 +419,176 @@ func permissionRoundTrip(l Layout, c Client, id string, logf func(format string,
 		return fmt.Errorf("after the requests ended the card is %+v (%v), want none", left, err)
 	}
 	logf("a request from a session no task is listed for got no card, and the hook printed nothing")
+	return nil
+}
+
+// ReadingsCloseLimit is how long the card of a request answered in the
+// session may stay once its record leaves the wait: two readings of the
+// record, at the page's 5-second refresh.
+const ReadingsCloseLimit = 10 * time.Second
+
+// answeredInSession raises a request, shows its card, then answers it in
+// the session: the record leaves the wait, and the hook, as the harness
+// leaves it, keeps running. Readings of the task list close the card and
+// the hook's connection, the hook exiting 0 with no output, within
+// ReadingsCloseLimit.
+func answeredInSession(l Layout, c Client, id string, logf func(format string, args ...any)) error {
+	if err := SetPermissionPrompt(l); err != nil {
+		return err
+	}
+	hook, err := RunHook(l.DataDir(), l.Root, HookInput(SessionID, InSessionCommand))
+	if err != nil {
+		return err
+	}
+	card, err := c.WaitCard(id, "")
+	if err != nil {
+		return err
+	}
+	if card.Text != InSessionCommand {
+		return fmt.Errorf("the card reads %+v, want %q", card, InSessionCommand)
+	}
+	// A reading while the dialog stands keeps the card.
+	if _, err := c.Wait(id); err != nil {
+		return err
+	}
+	if err := SetIdle(l); err != nil {
+		return err
+	}
+	left := time.Now()
+	for {
+		// The page's refresh reads the task list, and each read is a reading.
+		if _, err := c.Wait(id); err != nil {
+			return err
+		}
+		card, err := c.Card(id)
+		if err != nil {
+			return err
+		}
+		if card == nil {
+			break
+		}
+		if time.Since(left) > ReadingsCloseLimit {
+			return fmt.Errorf("the card of a request answered in the session stayed %s after its record left the wait", ReadingsCloseLimit)
+		}
+		time.Sleep(time.Second)
+	}
+	gone := time.Since(left)
+	out, err := hook.Wait(CardLimit)
+	if err != nil {
+		return err
+	}
+	if out != "" {
+		return fmt.Errorf("the hook of a request answered in the session printed %q, want nothing", out)
+	}
+	logf("a request answered in the session (%q): the card closed %s after its record left the wait, after two readings, and the lingering hook exited 0 with no output", InSessionCommand, gone.Round(100*time.Millisecond))
+	return nil
+}
+
+// replacedAfterOneReading holds a request, has a second one for the session
+// refused, then lets one reading see the record out of waiting: the next
+// request replaces the held one, whose hook exits 0 with no output. The
+// replacing request is denied from its card.
+func replacedAfterOneReading(l Layout, c Client, id string, logf func(format string, args ...any)) error {
+	if err := SetPermissionPrompt(l); err != nil {
+		return err
+	}
+	held, err := RunHook(l.DataDir(), l.Root, HookInput(SessionID, HeldCommand))
+	if err != nil {
+		return err
+	}
+	card, err := c.WaitCard(id, "")
+	if err != nil {
+		return err
+	}
+	refused, err := RunHook(l.DataDir(), l.Root, HookInput(SessionID, RefusedCommand))
+	if err != nil {
+		return err
+	}
+	if out, err := refused.Wait(CardLimit); err != nil || out != "" {
+		return fmt.Errorf("a second request while one is held printed %q (%v), want nothing", out, err)
+	}
+	if still, err := c.Card(id); err != nil || still == nil || still.ID != card.ID {
+		return fmt.Errorf("after a refused second request the card is %+v (%v), want %s", still, err, card.ID)
+	}
+	logf("a second request (%q) while %q was held, before any reading out of waiting, was closed unanswered and the held card stayed", RefusedCommand, HeldCommand)
+
+	// The held request is answered in the session; one reading sees it.
+	if err := SetIdle(l); err != nil {
+		return err
+	}
+	if _, err := c.Wait(id); err != nil {
+		return err
+	}
+	if err := SetPermissionPrompt(l); err != nil {
+		return err
+	}
+	replacing, err := RunHook(l.DataDir(), l.Root, HookInput(SessionID, ReplacingCommand))
+	if err != nil {
+		return err
+	}
+	next, err := c.WaitCard(id, card.ID)
+	if err != nil {
+		return err
+	}
+	if next.Text != ReplacingCommand {
+		return fmt.Errorf("the replacing card reads %+v, want %q", next, ReplacingCommand)
+	}
+	if out, err := held.Wait(CardLimit); err != nil || out != "" {
+		return fmt.Errorf("the replaced request's hook printed %q (%v), want nothing", out, err)
+	}
+	logf("after one reading out of waiting, %q replaced the held %q, whose hook exited 0 with no output", ReplacingCommand, HeldCommand)
+
+	status, body, err := c.Answer(id, next.ID, "deny")
+	if err != nil {
+		return err
+	}
+	if status != http.StatusOK || body != appliedBody {
+		return fmt.Errorf("deny of the replacing request answered %d %s", status, body)
+	}
+	if out, err := replacing.Wait(CardLimit); err != nil || out != DenyLine+"\n" {
+		return fmt.Errorf("after Deny the replacing hook printed %q (%v)", out, err)
+	}
+	return SetIdle(l)
+}
+
+// ScriptLine is the part of a permission line in the conversation the
+// script reads.
+type ScriptLine struct {
+	Tool    string `json:"tool"`
+	Text    string `json:"text"`
+	Outcome string `json:"outcome"`
+}
+
+// Lines reads task id's conversation and returns its permission lines.
+func (c Client) Lines(id string) ([]ScriptLine, error) {
+	var doc struct {
+		Items []struct {
+			Kind string `json:"kind"`
+			ScriptLine
+		} `json:"items"`
+	}
+	if err := c.Do("GET", "api/tasks/"+id+"/conversation", "", &doc); err != nil {
+		return nil, err
+	}
+	var out []ScriptLine
+	for _, it := range doc.Items {
+		if it.Kind == "permission" {
+			out = append(out, it.ScriptLine)
+		}
+	}
+	return out, nil
+}
+
+// checkLines checks task id's conversation holds exactly want's lines, in
+// order.
+func checkLines(c Client, id string, want []ScriptLine) error {
+	got, err := c.Lines(id)
+	if err != nil {
+		return err
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		return fmt.Errorf("the conversation's permission lines are %+v, want %+v", got, want)
+	}
 	return nil
 }
 

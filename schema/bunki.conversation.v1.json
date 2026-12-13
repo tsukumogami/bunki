@@ -6,24 +6,35 @@
     "card": {
       "additionalProperties": false,
       "properties": {
+        "full_text": {
+          "type": "string"
+        },
         "id": {
           "type": "string"
         },
         "raised_at": {
           "type": "string"
         },
+        "shortened": {
+          "type": "boolean"
+        },
         "text": {
           "type": "string"
         },
         "tool": {
           "type": "string"
+        },
+        "touches_bunki": {
+          "type": "boolean"
         }
       },
       "required": [
         "id",
         "raised_at",
+        "shortened",
         "text",
-        "tool"
+        "tool",
+        "touches_bunki"
       ],
       "type": "object"
     },
@@ -45,7 +56,16 @@
               "prompt",
               "burst",
               "closing",
-              "no_closing"
+              "no_closing",
+              "permission"
+            ],
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "allowed",
+              "denied",
+              "ended_in_session"
             ],
             "type": "string"
           },
@@ -57,6 +77,9 @@
           },
           "time": {
             "format": "date-time",
+            "type": "string"
+          },
+          "tool": {
             "type": "string"
           },
           "tools": {

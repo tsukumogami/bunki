@@ -25,6 +25,11 @@ const (
 	// waitingLimit is how soon a task shows as Waiting once its record
 	// reads waiting; leaving Waiting has markLimit.
 	waitingLimit = 5 * time.Second
+	// cardLimit is how soon a permission request's card shows once its
+	// hook asks, and cardGoneLimit how soon the card of a request answered
+	// in the session goes once its record leaves the wait: two readings.
+	cardLimit     = 5 * time.Second
+	cardGoneLimit = 10 * time.Second
 )
 
 // promptTasks is how many tasks the promptness test lists.
@@ -79,7 +84,8 @@ func TestPromptness(t *testing.T) {
 	}
 	listSessions(t, l, listed)
 
-	s, _ := startIn(t, l, l.NiwaDir, filepath.Join(t.TempDir(), "data"))
+	data := filepath.Join(t.TempDir(), "data")
+	s, _ := startIn(t, l, l.NiwaDir, data)
 	cred := s.exchange(t)
 	list := s.list(t, cred)
 	if len(list.Tasks) != promptTasks {
@@ -185,6 +191,48 @@ func TestPromptness(t *testing.T) {
 		waitFor(t, "task left waiting", left, markLimit, func() bool {
 			return s.marksByName(t, cred)[p.name] == pagedata.MarkWorking
 		})
+	})
+
+	t.Run("permission card", func(t *testing.T) {
+		p := sessions[12]
+		id := ids[p.name]
+		card := func() *pagedata.Card {
+			var conv pagedata.Conversation
+			status, body := do(t, "GET", s.base+"api/tasks/"+id+"/conversation", "", map[string]string{guard.CredentialHeader: cred})
+			if status != 200 || json.Unmarshal(body, &conv) != nil {
+				t.Fatalf("conversation = %d %s", status, body)
+			}
+			return conv.Card
+		}
+		if err := fixture.ProcessRecord(l.ClaudeHome, p.pid, p.id, "waiting", "permission prompt"); err != nil {
+			t.Fatal(err)
+		}
+		// The harness runs the hook through sh with its own search path;
+		// bunki-core read its own when it started.
+		t.Setenv("PATH", l.NiwaDir+string(os.PathListSeparator)+"/usr/bin"+string(os.PathListSeparator)+"/bin")
+		hook, err := fixture.RunHook(data, l.Root, fixture.HookInput(p.id, "make release"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		asked := time.Now()
+		waitFor(t, "card shown", asked, cardLimit, func() bool {
+			c := card()
+			return c != nil && c.Text == "make release"
+		})
+		// Answered in the session: the record leaves the wait and the
+		// hook lingers. The page's refreshes read the task list, and each
+		// read is a reading.
+		if err := fixture.ProcessRecord(l.ClaudeHome, p.pid, p.id, "busy", nil); err != nil {
+			t.Fatal(err)
+		}
+		left := time.Now()
+		waitFor(t, "card gone after an answer in the session (two readings)", left, cardGoneLimit, func() bool {
+			s.list(t, cred)
+			return card() == nil
+		})
+		if out, err := hook.Wait(fixture.CardLimit); err != nil || out != "" {
+			t.Fatalf("the lingering hook printed %q (%v), want nothing", out, err)
+		}
 	})
 
 	t.Run("held delivery", func(t *testing.T) {
