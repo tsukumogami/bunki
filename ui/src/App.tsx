@@ -115,6 +115,9 @@ export function App({ fetchFn, onRefused }: Props) {
           return;
         }
         if (r.ok) {
+          // An answer is newer than any list failure: the core answered for
+          // this task, so the line follows it even while the list read
+          // fails, until a later list failure turns runs into the sentence.
           setSteps(stepLineState(r.value.status, r.value.runs));
         } else if (r.reason === "refused") {
           onRefused?.();
