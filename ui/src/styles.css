@@ -88,6 +88,26 @@ body {
   background: color-mix(in srgb, currentColor 15%, transparent);
 }
 
+.mark-waiting {
+  opacity: 1;
+  font-weight: bold;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0 0.3rem;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+}
+
+.mark-icon {
+  flex: none;
+}
+
+.waiting-count {
+  font-size: 0.95rem;
+  margin: 0 0 0.5rem;
+}
+
 .conversation h2 {
   margin-top: 0;
   margin-bottom: 0.25rem;
@@ -286,4 +306,30 @@ body {
 .permission-card .actions {
   display: flex;
   gap: 0.5rem;
+}
+
+.hand-off {
+  margin-bottom: 1rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px dashed currentColor;
+  border-radius: 4px;
+}
+
+.hand-off p {
+  margin: 0 0 0.25rem;
+}
+
+.hand-off .label {
+  font-weight: bold;
+}
+
+.hand-off .attach {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.25rem 0;
+}
+
+.hand-off code {
+  overflow-wrap: anywhere;
 }

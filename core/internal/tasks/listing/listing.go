@@ -51,6 +51,7 @@ type row struct {
 	Session struct {
 		DispatchID    string `json:"dispatch_id"`
 		SessionID     string `json:"session_id"`
+		ShortID       string `json:"short_id"`
 		SessionName   string `json:"session_name"`
 		InstanceName  string `json:"instance_name"`
 		InstancePath  string `json:"instance_path"`
@@ -120,6 +121,7 @@ func fromListing(doc sessionList) tasks.SourceResult {
 		s := tasks.Session{
 			DispatchID:    r.Session.DispatchID,
 			SessionID:     r.Session.SessionID,
+			ShortID:       r.Session.ShortID,
 			SessionName:   r.Session.SessionName,
 			InstanceName:  r.Session.InstanceName,
 			InstancePath:  r.Session.InstancePath,

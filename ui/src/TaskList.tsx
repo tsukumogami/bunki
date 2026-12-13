@@ -19,6 +19,7 @@ export const NOT_RESPONDING = "bunki isn't responding.";
 // markLabels are the words each mark shows as.
 export const markLabels: Record<Mark, string> = {
   working: "Working",
+  waiting: "Waiting on you",
   your_turn: "Your turn",
   not_running: "Not running",
   unknown: "Unknown",
@@ -44,8 +45,9 @@ export function goneReason(t: TaskEntry | undefined): string | undefined {
   return t?.can_message === false ? (t.message_reason ?? "") : undefined;
 }
 
-// MarkLabel shows a task's mark as text. Only Your turn gets a cue of its
-// own, so the tasks waiting on the person stand out; nothing else is raised.
+// MarkLabel shows a task's mark as text. Your turn and Waiting get a cue of
+// their own, so the tasks waiting on the person stand out, and Waiting also
+// carries an icon no other mark shows, so it never rests on colour alone.
 // gone, when set, is the reason the task can't take messages, and its label
 // replaces the mark.
 export function MarkLabel({ mark, gone }: { mark: Mark | undefined; gone?: string | undefined }) {
@@ -53,13 +55,46 @@ export function MarkLabel({ mark, gone }: { mark: Mark | undefined; gone?: strin
     return <span className="mark">{goneLabels[gone] ?? GONE_FALLBACK}</span>;
   }
   const m: Mark = mark !== undefined && mark in markLabels ? mark : "unknown";
+  if (m === "waiting") {
+    return (
+      <span className="mark mark-waiting">
+        <WaitingIcon />
+        {markLabels[m]}
+      </span>
+    );
+  }
   return <span className={m === "your_turn" ? "mark mark-your-turn" : "mark"}>{markLabels[m]}</span>;
 }
 
-// TaskListHeader is where later work puts controls above the list. It
-// renders nothing yet.
-export function TaskListHeader() {
-  return null;
+// WaitingIcon is the Waiting mark's icon, a raised hand drawn as a circle
+// holding an exclamation mark. Only Waiting shows it; the label beside it
+// carries the meaning, so it's hidden from assistive technology.
+export function WaitingIcon() {
+  return (
+    <svg className="mark-icon" data-icon="waiting" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" focusable="false">
+      <circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M8 4v5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
+      <circle cx="8" cy="11.75" r="1" fill="currentColor" />
+    </svg>
+  );
+}
+
+// waitingCount is how many listed tasks are marked Waiting. While the
+// connection is lost every mark reads Unknown, so none are.
+export function waitingCount(list: TaskListDoc | null, lost = false): number {
+  if (lost || list === null) {
+    return 0;
+  }
+  return list.tasks.filter((t) => t.mark === "waiting" && goneReason(t) === undefined).length;
+}
+
+// TaskListHeader is the list's heading: while any task is marked Waiting it
+// says how many, as "N waiting on you", and it's gone when none are.
+export function TaskListHeader({ waiting }: { waiting: number }) {
+  if (waiting <= 0) {
+    return null;
+  }
+  return <h2 className="waiting-count">{`${waiting} waiting on you`}</h2>;
 }
 
 interface Props {
@@ -82,7 +117,7 @@ interface Props {
 export function TaskList({ list, selected, failed, lost = false, onSelect, fetchFn, onRefused, onChanged }: Props) {
   return (
     <nav className="task-list" aria-label="Tasks">
-      <TaskListHeader />
+      <TaskListHeader waiting={waitingCount(list, lost)} />
       {lost && (
         <p className="notice lost" role="alert">
           {LOST}

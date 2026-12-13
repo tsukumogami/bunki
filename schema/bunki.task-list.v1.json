@@ -199,6 +199,7 @@
           "mark": {
             "enum": [
               "working",
+              "waiting",
               "your_turn",
               "not_running",
               "unknown"
@@ -213,6 +214,27 @@
           },
           "name": {
             "type": "string"
+          },
+          "wait": {
+            "additionalProperties": false,
+            "properties": {
+              "card": {
+                "type": "boolean"
+              },
+              "kind": {
+                "enum": [
+                  "permission",
+                  "question",
+                  "dialog"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "card",
+              "kind"
+            ],
+            "type": "object"
           },
           "workspace_root": {
             "type": "string"

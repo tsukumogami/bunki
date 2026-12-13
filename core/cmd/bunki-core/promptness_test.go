@@ -22,6 +22,9 @@ const (
 	conversationLimit = 10 * time.Second
 	markLimit         = 10 * time.Second
 	deliveryLimit     = 15 * time.Second
+	// waitingLimit is how soon a task shows as Waiting once its record
+	// reads waiting; leaving Waiting has markLimit.
+	waitingLimit = 5 * time.Second
 )
 
 // promptTasks is how many tasks the promptness test lists.
@@ -58,8 +61,9 @@ func waitFor(t *testing.T, what string, from time.Time, limit time.Duration, con
 }
 
 // TestPromptness lists 20 tasks and measures, against fixed limits, how
-// long the page's reads take to show four changes: a started task, a new
-// conversation item, a mark change and a held message's delivery. It uses
+// long the page's reads take to show five changes: a started task, a new
+// conversation item, a mark change, a task starting and stopping to wait,
+// and a held message's delivery. It uses
 // bunki-core's own intervals; nothing is shortened for the test.
 func TestPromptness(t *testing.T) {
 	l, err := fixture.Create(t.TempDir())
@@ -159,6 +163,27 @@ func TestPromptness(t *testing.T) {
 		changed := time.Now()
 		waitFor(t, "mark changed to your_turn", changed, markLimit, func() bool {
 			return s.marksByName(t, cred)[p.name] == pagedata.MarkYourTurn
+		})
+	})
+
+	t.Run("waiting and back", func(t *testing.T) {
+		p := sessions[10]
+		if got := s.marksByName(t, cred)[p.name]; got != pagedata.MarkWorking {
+			t.Fatalf("%s is marked %q before it waits, want working", p.name, got)
+		}
+		if err := fixture.ProcessRecord(l.ClaudeHome, p.pid, p.id, "waiting", "permission prompt"); err != nil {
+			t.Fatal(err)
+		}
+		recorded := time.Now()
+		waitFor(t, "task shown as waiting", recorded, waitingLimit, func() bool {
+			return s.marksByName(t, cred)[p.name] == pagedata.MarkWaiting
+		})
+		if err := fixture.ProcessRecord(l.ClaudeHome, p.pid, p.id, "busy", nil); err != nil {
+			t.Fatal(err)
+		}
+		left := time.Now()
+		waitFor(t, "task left waiting", left, markLimit, func() bool {
+			return s.marksByName(t, cred)[p.name] == pagedata.MarkWorking
 		})
 	})
 

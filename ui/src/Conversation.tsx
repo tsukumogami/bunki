@@ -16,8 +16,9 @@ interface Props {
   gone?: string | undefined;
   conversation: ConversationDoc | null;
   state: ConversationState;
-  // card is the permission request the task waits on, shown between the
-  // conversation and the controls.
+  // card is the permission request the task waits on, or the hand-off
+  // notice of a wait the page can't answer, shown between the conversation
+  // and the controls.
   card?: ReactNode;
   // footer holds the controls under the conversation.
   footer?: ReactNode;

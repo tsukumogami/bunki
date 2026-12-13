@@ -44,12 +44,32 @@ session record files under each `--workspace-root` instead; that fallback lives 
 `core/internal/tasks/records` so it can be deleted on its own. The record reader in
 `core/internal/transcript` opens only that one file, and only when it's a regular
 file, not a symlink, under the harness's `projects/` directory. Each listed
-task carries a mark (`working`, `your_turn`, `not_running` or `unknown`) from
-`core/internal/marks`, which reads the harness's per-process status records,
-`<harness home>/sessions/<pid>.json`, keeping only `sessionId`, `status` and
-`waitingFor`, together with niwa's `exists` answer and the kind of the
-transcript's last turn-bearing line; any read it can't trust gives `unknown`,
-never `working`. A task niwa refused a message to with `unknown-target`,
+task carries a mark (`working`, `waiting`, `your_turn`, `not_running` or
+`unknown`) from `core/internal/marks`, which reads the harness's per-process
+status records, `<harness home>/sessions/<pid>.json`, keeping only
+`sessionId`, `status` and `waitingFor`, together with niwa's `exists` answer
+and the kind of the transcript's last turn-bearing line; any read it can't
+trust gives `unknown`, never `working`. A record whose `status` is `waiting`
+gives `waiting`, and the entry's `wait` names its kind from `waitingFor`:
+`permission prompt` is `permission`, `input needed` is `question`, and any
+other string, an object or none is `dialog` (a number or a list is
+`unknown`); `waitingFor` beside any other status is ignored. A task whose
+permission request bunki holds is `waiting` with kind `permission` and
+`card: true` whatever its record says. A Waiting task with no card has a
+hand-off notice in its conversation (`notice`: the kind, `not_held` for a
+permission request bunki didn't receive, and `claude attach <id>`, the
+niwa listing's `short_id` or else the session id, only when that id is 1 to
+64 letters, digits and dashes starting with a letter or digit). The page
+shows Waiting on you with an icon only that mark carries, heads the list
+with "N waiting on you", shows the notice with a Copy control for the
+command, and warns in the message box that sending now declines the wait,
+offering "Send when the turn ends" (held, the default) or "Decline and
+send" (interrupt). The held loop never delivers to a Waiting task. Nothing
+notifies outside the window: `ui/scripts/lint.mjs` and
+`desktop/test/notifications.test.mjs` fail on a desktop notification, a
+sound or a badge (`Notification`, `new Audio`, `setBadgeCount`,
+`setAppBadge`, `dock.setBadge`, `dock.bounce`, `flashFrame`,
+`setOverlayIcon`, `beep`), each with planted cases. A task niwa refused a message to with `unknown-target`,
 `job-entry-gone`, `instance-gone` or `transcript-gone` (a send or a held
 delivery) is listed with `can_message: false` and the reason's sentence; that
 is kept in memory only, so the data directory still holds just `lock`,
@@ -229,8 +249,9 @@ runs niwa with a shape other than the six on its allow-list
 `readonlycheck` holds the source to the same words, so a planted
 `workspace destroy` fails it; `TestStraceAllowList`
 is that check's self-test. `TestPromptness` lists 20 tasks and measures how
-soon a started task, a new conversation item, a mark change and a held
-message's delivery show, against limits of 5, 10, 10 and 15 seconds.
+soon a started task, a new conversation item, a mark change, a task
+turning Waiting, its leaving Waiting and a held message's delivery show,
+against limits of 5, 10, 10, 5, 10 and 15 seconds.
 
 The desktop app's Ubuntu package, from `desktop/` (Node 22.18 or later, whose
 type stripping `npm test` relies on, and Go as above, Linux, after the page's

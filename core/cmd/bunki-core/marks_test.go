@@ -30,6 +30,8 @@ type markSession struct {
 	waitingFor any
 	lines      []string
 	want       string
+	// kind is the wait a Waiting session's entry and notice name.
+	kind string
 }
 
 // writeMarkSession lays out s's instance, transcript and process record in
@@ -74,8 +76,8 @@ func listSessions(t *testing.T, l fixture.Layout, listed []fixture.Listed) {
 	}
 }
 
-// marksByName reads the task list and returns each task's mark by name.
-func (s started) marksByName(t *testing.T, cred string) map[string]string {
+// entriesByName reads the task list and returns each task's entry by name.
+func (s started) entriesByName(t *testing.T, cred string) map[string]pagedata.TaskEntry {
 	t.Helper()
 	status, body := do(t, "GET", s.base+"api/tasks", "", map[string]string{guard.CredentialHeader: cred})
 	if status != 200 {
@@ -86,12 +88,68 @@ func (s started) marksByName(t *testing.T, cred string) map[string]string {
 	if err := json.Unmarshal(body, &list); err != nil {
 		t.Fatal(err)
 	}
-	out := map[string]string{}
+	out := map[string]pagedata.TaskEntry{}
 	for _, e := range list.Tasks {
-		out[e.Name] = e.Mark
+		out[e.Name] = e
+	}
+	return out
+}
+
+// marksByName reads the task list and returns each task's mark by name.
+func (s started) marksByName(t *testing.T, cred string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	for name, e := range s.entriesByName(t, cred) {
+		out[name] = e.Mark
 	}
 	t.Logf("marks: %v", out)
 	return out
+}
+
+// wantWaits checks that each Waiting session is listed with its kind and no
+// card, and that its conversation carries a notice of that kind with the
+// command that attaches to it; every other session has neither.
+func (s started) wantWaits(t *testing.T, cred string, sessions []markSession) {
+	t.Helper()
+	entries := s.entriesByName(t, cred)
+	for _, m := range sessions {
+		e := entries[m.name]
+		conv := s.conversationDoc(t, cred, e.ID)
+		if m.kind == "" {
+			if e.Wait != nil || conv.Notice != nil {
+				t.Errorf("%s: wait %+v, notice %+v, want neither", m.name, e.Wait, conv.Notice)
+			}
+			continue
+		}
+		if e.Wait == nil || e.Wait.Kind != m.kind || e.Wait.Card {
+			t.Errorf("%s: wait %+v, want kind %q and no card", m.name, e.Wait, m.kind)
+		}
+		attach := "claude attach " + m.id[:8]
+		if conv.Card != nil || conv.Notice == nil || conv.Notice.Kind != m.kind || conv.Notice.Attach != attach {
+			t.Errorf("%s: card %+v, notice %+v, want a %s notice with %q", m.name, conv.Card, conv.Notice, m.kind, attach)
+			continue
+		}
+		if m.kind == pagedata.WaitPermission && conv.Notice.Reason != pagedata.NoticeNotHeld {
+			t.Errorf("%s: notice reason %q, want %q", m.name, conv.Notice.Reason, pagedata.NoticeNotHeld)
+		}
+		t.Logf("%s: listed waiting on a %s, its conversation's notice says %q", m.name, e.Wait.Kind, conv.Notice.Attach)
+	}
+}
+
+// conversationDoc reads task id's conversation and checks it against its
+// schema.
+func (s started) conversationDoc(t *testing.T, cred, id string) pagedata.Conversation {
+	t.Helper()
+	status, body := do(t, "GET", s.base+"api/tasks/"+id+"/conversation", "", map[string]string{guard.CredentialHeader: cred})
+	if status != 200 {
+		t.Fatalf("conversation = %d %s", status, body)
+	}
+	checkConversationSchema(t, body)
+	var conv pagedata.Conversation
+	if err := json.Unmarshal(body, &conv); err != nil {
+		t.Fatal(err)
+	}
+	return conv
 }
 
 func wantMarks(t *testing.T, got map[string]string, sessions []markSession) {
@@ -106,15 +164,16 @@ func wantMarks(t *testing.T, got map[string]string, sessions []markSession) {
 	}
 }
 
-// TestMarks is the step's check: six sessions in the states the harness
-// records, marked through GET /api/tasks against the fake niwa. Each read
-// starts no program but the niwa listing.
+// TestMarks is the step's check: sessions in the states the harness
+// records, marked through GET /api/tasks against the fake niwa, each Waiting
+// one listed with its kind and its conversation carrying a hand-off notice.
+// Each read starts no program but the niwa listing.
 func TestMarks(t *testing.T) {
 	l, err := fixture.Create(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	six := []markSession{
+	sessions := []markSession{
 		{id: "a1000000-0000-4000-8000-000000000001", name: "mid-turn", pid: 4101, status: "busy",
 			lines: []string{markPrompt, markReply}, want: pagedata.MarkWorking},
 		{id: "a1000000-0000-4000-8000-000000000002", name: "turn-ended", pid: 4102, status: "idle",
@@ -122,21 +181,26 @@ func TestMarks(t *testing.T) {
 		{id: "a1000000-0000-4000-8000-000000000003", name: "subagent-running", pid: 4103, status: "busy",
 			lines: []string{markPrompt, markReply, markTurnEnd}, want: pagedata.MarkWorking},
 		{id: "a1000000-0000-4000-8000-000000000004", name: "permission", pid: 4104, status: "waiting",
-			waitingFor: "permission", lines: []string{markPrompt, markReply}, want: pagedata.MarkWorking},
+			waitingFor: "permission prompt", lines: []string{markPrompt, markReply}, want: pagedata.MarkWaiting, kind: pagedata.WaitPermission},
 		{id: "a1000000-0000-4000-8000-000000000005", name: "question", pid: 4105, status: "waiting",
-			waitingFor: "question", lines: []string{markPrompt, markReply}, want: pagedata.MarkWorking},
+			waitingFor: "input needed", lines: []string{markPrompt, markReply}, want: pagedata.MarkWaiting, kind: pagedata.WaitQuestion},
 		{id: "a1000000-0000-4000-8000-000000000006", name: "stopped",
 			lines: []string{markPrompt, markReply, markTurnEnd}, want: pagedata.MarkNotRunning},
+		{id: "a1000000-0000-4000-8000-000000000008", name: "other-dialog", pid: 4108, status: "waiting",
+			waitingFor: "worktree exit dialog", lines: []string{markPrompt, markReply}, want: pagedata.MarkWaiting, kind: pagedata.WaitDialog},
+		{id: "a1000000-0000-4000-8000-000000000009", name: "stale-wait", pid: 4109, status: "busy",
+			waitingFor: "permission prompt", lines: []string{markPrompt, markReply}, want: pagedata.MarkWorking},
 	}
 	var listed []fixture.Listed
-	for _, s := range six {
+	for _, s := range sessions {
 		listed = append(listed, writeMarkSession(t, l, s))
 	}
 	listSessions(t, l, listed)
 
 	s := start(t, l, l.NiwaDir)
 	cred := s.exchange(t)
-	wantMarks(t, s.marksByName(t, cred), six)
+	wantMarks(t, s.marksByName(t, cred), sessions)
+	s.wantWaits(t, cred, sessions)
 
 	t.Run("an unreadable record", func(t *testing.T) {
 		if os.Geteuid() == 0 {
@@ -152,7 +216,7 @@ func TestMarks(t *testing.T) {
 		got := s.marksByName(t, cred)
 		// The unreadable record might be any session's, so the one with
 		// no record of its own can't be called not running either.
-		all := append([]markSession{}, six...)
+		all := append([]markSession{}, sessions...)
 		all[5].want = pagedata.MarkUnknown
 		wantMarks(t, got, append(all, seventh))
 
@@ -160,7 +224,7 @@ func TestMarks(t *testing.T) {
 			t.Fatal(err)
 		}
 		listSessions(t, l, listed)
-		wantMarks(t, s.marksByName(t, cred), six)
+		wantMarks(t, s.marksByName(t, cred), sessions)
 	})
 
 	t.Run("the sessions directory turns unreadable", func(t *testing.T) {
@@ -173,7 +237,7 @@ func TestMarks(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
 		got := s.marksByName(t, cred)
-		for _, x := range six {
+		for _, x := range sessions {
 			if got[x.name] != pagedata.MarkUnknown {
 				t.Errorf("%s is marked %q once the records are unreadable, want unknown", x.name, got[x.name])
 			}

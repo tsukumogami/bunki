@@ -21,6 +21,7 @@ import (
 
 	"github.com/tsukumogami/bunki/core/internal/guard"
 	"github.com/tsukumogami/bunki/core/internal/held"
+	"github.com/tsukumogami/bunki/core/internal/marks"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/refusal"
@@ -56,9 +57,10 @@ type Messenger interface {
 	RetaskInterrupt(ctx context.Context, dir string, target niwarun.Target, prompt niwarun.Prompt) niwarun.Answer
 }
 
-// Marker marks each listed task. marks.Marker is the real one.
+// Marker marks each listed task, saying what a Waiting one waits on.
+// marks.Marker is the real one.
 type Marker interface {
-	Marks(ts []tasks.Task) []string
+	Read(ts []tasks.Task) []marks.Mark
 }
 
 // Server answers the page's requests for one listening address.
@@ -410,10 +412,11 @@ func (s *Server) taskList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.marker != nil {
-		marks := s.marker.Marks(found)
+		read := s.marker.Read(found)
 		for i := range list.Tasks {
-			if i < len(marks) {
-				list.Tasks[i].Mark = marks[i]
+			if i < len(read) {
+				list.Tasks[i].Mark = read[i].Mark
+				list.Tasks[i].Wait = read[i].Wait
 			}
 		}
 	}
@@ -468,6 +471,13 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 			doc := s.conversations.Conversation(r.Context(), t)
 			if s.requests != nil {
 				doc.Card = s.requests.Card(t.Entry.ID)
+			}
+			// A task waiting on something bunki holds no card for gets a
+			// hand-off notice saying where to answer it.
+			if doc.Card == nil && s.marker != nil {
+				if read := s.marker.Read([]tasks.Task{t}); len(read) == 1 {
+					doc.Notice = marks.NoticeFor(t, read[0])
+				}
 			}
 			writeJSON(w, doc)
 			return

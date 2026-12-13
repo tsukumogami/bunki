@@ -395,6 +395,10 @@ func TestDue(t *testing.T) {
 		{"your turn, tried 5s ago", Message{Created: at(0), LastAttempt: at(0)}, pagedata.MarkYourTurn, 5 * time.Second, true},
 		{"unknown, tried 9s ago", Message{Created: at(0), LastAttempt: at(0)}, pagedata.MarkUnknown, 9 * time.Second, false},
 		{"unknown, tried 10s ago", Message{Created: at(0), LastAttempt: at(0)}, pagedata.MarkUnknown, 10 * time.Second, true},
+		{"waiting, never tried", Message{Created: at(0)}, pagedata.MarkWaiting, 0, false},
+		{"waiting, held 10s ago", Message{Created: at(0)}, pagedata.MarkWaiting, 10 * time.Second, false},
+		{"waiting, tried an hour ago", Message{Created: at(0), LastAttempt: at(0)}, pagedata.MarkWaiting, time.Hour, false},
+		{"waiting, held unparseably", Message{Created: "not a time"}, pagedata.MarkWaiting, 0, false},
 	}
 	for _, c := range cases {
 		if got := due(c.m, c.mark, t0.Add(c.now)); got != c.want {

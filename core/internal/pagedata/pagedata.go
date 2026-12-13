@@ -84,6 +84,9 @@ type TaskEntry struct {
 	// Mark is what the task is doing: one of the Mark constants.
 	Mark string `json:"mark"`
 
+	// Wait says what a Waiting task waits on; absent for any other mark.
+	Wait *Wait `json:"wait,omitempty"`
+
 	// Held is the task's held message; absent when it has none.
 	Held *Held `json:"held,omitempty"`
 
@@ -95,19 +98,63 @@ type TaskEntry struct {
 	MessageSentence string `json:"message_sentence,omitempty"`
 }
 
-// Task marks. Working covers a turn in progress, a permission request or a
-// question waiting on a person, and background work after a turn ended. Your
-// turn means the turn really ended. Unknown is what any read bunki can't
-// trust gives; it's never Working.
+// Task marks. Working covers a turn in progress and background work after a
+// turn ended. Waiting means the session is stopped on a person: a permission
+// request, a question or another dialog. Your turn means the turn really
+// ended. Unknown is what any read bunki can't trust gives; it's never
+// Working.
 const (
 	MarkWorking    = "working"
+	MarkWaiting    = "waiting"
 	MarkYourTurn   = "your_turn"
 	MarkNotRunning = "not_running"
 	MarkUnknown    = "unknown"
 )
 
 // Marks are the marks a task entry may carry.
-var Marks = []string{MarkWorking, MarkYourTurn, MarkNotRunning, MarkUnknown}
+var Marks = []string{MarkWorking, MarkWaiting, MarkYourTurn, MarkNotRunning, MarkUnknown}
+
+// Wait is what a Waiting task waits on: the kind of wait, and whether
+// bunki-core holds the session's permission request, so the page shows its
+// card rather than a hand-off notice.
+type Wait struct {
+	Kind string `json:"kind"`
+	Card bool   `json:"card"`
+}
+
+// The kinds of wait. A permission request reads "permission prompt" in the
+// harness's status record and a toolkit question "input needed"; any other
+// dialog is a dialog.
+const (
+	WaitPermission = "permission"
+	WaitQuestion   = "question"
+	WaitDialog     = "dialog"
+)
+
+// WaitKinds are the kinds a wait or a notice may have.
+var WaitKinds = []string{WaitPermission, WaitQuestion, WaitDialog}
+
+// Notice is the hand-off notice of a Waiting task with no card: the kind of
+// wait, why bunki doesn't hold a permission request (only a permission
+// notice carries one), and the command that attaches a terminal to the
+// session, absent when bunki can't build one safely.
+type Notice struct {
+	Kind   string `json:"kind"`
+	Reason string `json:"reason,omitempty"`
+	Attach string `json:"attach,omitempty"`
+}
+
+// Why a permission notice stands in place of a card: bunki-core never held
+// the request (it was raised while bunki-core wasn't running, or by a task
+// bunki didn't start), or it held it past the standing time and left it to
+// the session.
+const (
+	NoticeNotHeld      = "not_held"
+	NoticeStoodTooLong = "stood_too_long"
+)
+
+// NoticeReasons are the reasons a permission notice may carry.
+var NoticeReasons = []string{NoticeNotHeld, NoticeStoodTooLong}
 
 // Conversation statuses.
 const (
@@ -136,6 +183,10 @@ type Conversation struct {
 	// Card is the permission request bunki holds for the task, which the
 	// person answers from the page; absent when it holds none.
 	Card *Card `json:"card,omitempty"`
+
+	// Notice is the hand-off notice of a task marked Waiting that has no
+	// card; absent otherwise.
+	Notice *Notice `json:"notice,omitempty"`
 }
 
 // Card is a permission request the task's session raised and bunki holds:

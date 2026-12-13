@@ -23,11 +23,17 @@ export function canSend(text: string, sending: boolean, lost = false, blocked = 
   return !sending && !lost && !blocked && text.trim() !== "";
 }
 
-// sendMode is how the box sends: while the task is marked Working the
-// person chooses between holding the message for the turn's end and
-// interrupting; otherwise it goes now.
+// WAITING_WARNING is the message box's warning for a task marked Waiting:
+// delivering a message now would decline the request, question or dialog
+// the session is stopped on.
+export const WAITING_WARNING = "The task is waiting on you. Sending now would decline what it's waiting on.";
+
+// sendMode is how the box sends: while the task is marked Working or
+// Waiting the person chooses between holding the message for the turn's end
+// and interrupting, which for a Waiting task declines the wait; otherwise it
+// goes now.
 export function sendMode(mark: Mark | undefined, choice: "hold" | "interrupt"): SendMode {
-  return mark === "working" ? choice : "now";
+  return mark === "working" || mark === "waiting" ? choice : "now";
 }
 
 // choiceAfterSend is the send choice once a send has answered. Interrupting
@@ -187,6 +193,31 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
           onChange={(e) => setText(e.target.value)}
           rows={3}
         />
+        {mark === "waiting" && !isBlocked && (
+          <fieldset className="send-mode waiting" disabled={lost}>
+            <legend>{WAITING_WARNING}</legend>
+            <label>
+              <input
+                type="radio"
+                name="send-mode"
+                value="hold"
+                checked={choice === "hold"}
+                onChange={() => setChoice("hold")}
+              />{" "}
+              Send when the turn ends
+            </label>
+            <label>
+              <input
+                type="radio"
+                name="send-mode"
+                value="interrupt"
+                checked={choice === "interrupt"}
+                onChange={() => setChoice("interrupt")}
+              />{" "}
+              Decline and send
+            </label>
+          </fieldset>
+        )}
         {mark === "working" && !isBlocked && (
           <fieldset className="send-mode" disabled={lost}>
             <legend>The task is working</legend>

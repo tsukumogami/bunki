@@ -178,7 +178,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		fmt.Fprintf(stderr, "bunki-core: can't make the start code: %v\n", err)
 		return 1
 	}
-	server, deliverer := newServer(g, roots, niwa, version, store)
+	server, deliverer, marker := newServer(g, roots, niwa, version, store)
 	// A make runs under ctx, so bunki ending ends niwa's make, which gets
 	// SIGTERM and then SIGKILL api.RunGrace later; Wait lets the run write
 	// its record, as cut off, before the data directory is closed. The wait
@@ -215,6 +215,9 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 			return "", false
 		})
 		server.SetRequests(requests)
+		// A held request marks its task Waiting, in the list and for the
+		// delivery loop alike, so no held message is sent over it.
+		marker.SetHeld(requests.Card)
 		serving, stopServing := context.WithCancel(ctx)
 		requestsDone := make(chan struct{})
 		// Serve owns the listener from here and closes it when it ends;
@@ -289,9 +292,10 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 // harness's per-process status records for each task's mark, niwa retask
 // for messages, held messages kept in store, and niwa dispatch, with the
 // harness's installed-plugins record, for starting tasks. It also returns
-// the loop that delivers held messages; the task list and the loop share
-// one Marker, so a mark is worked out the same way for both.
-func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, version niwarun.Version, store *held.Store) (*api.Server, *held.Deliverer) {
+// the loop that delivers held messages and the Marker; the task list and
+// the loop share that one Marker, so a mark is worked out the same way for
+// both.
+func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, version niwarun.Version, store *held.Store) (*api.Server, *held.Deliverer, *marks.Marker) {
 	src := listing.Source{Run: niwa.Sessions, Fallback: records.Source{}}
 	conv := transcript.NewSource()
 	marker := marks.New(conv)
@@ -311,7 +315,7 @@ func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, version niwa
 		// takes the message box away, as a refused send does.
 		Refused: srv.NoteRefusal,
 	}
-	return srv, d
+	return srv, d, marker
 }
 
 // writePlugin writes the hook's plugin, pointing it at this executable.

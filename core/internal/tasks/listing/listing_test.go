@@ -18,7 +18,7 @@ func printing(stdout string, code int) Source {
 
 const oneSession = `{"schema":"niwa.session.list/v1",
 "workspaces":[{"root":"/ws","names":["ws"],"state":"ok"},{"root":"/broken","names":["b"],"state":"sessions-unreadable"}],
-"sessions":[{"session":{"dispatch_id":"d1","session_id":"s1","short_id":"s1","session_name":"fix the report",
+"sessions":[{"session":{"dispatch_id":"d1","session_id":"s1","short_id":"s1a2","session_name":"fix the report",
 "instance_name":"inst","instance_path":"/ws/inst","workspace_root":"/ws","agent":"claude"},
 "exists":"yes","has_instance":true,"created":"2026-11-30T10:00:00Z"}]}`
 
@@ -35,7 +35,7 @@ func TestListingDocument(t *testing.T) {
 		t.Fatalf("got %d sessions, want 1", len(r.Sessions))
 	}
 	s := r.Sessions[0]
-	if s.DispatchID != "d1" || s.SessionID != "s1" || s.SessionName != "fix the report" ||
+	if s.DispatchID != "d1" || s.SessionID != "s1" || s.ShortID != "s1a2" || s.SessionName != "fix the report" ||
 		s.InstancePath != "/ws/inst" || s.WorkspaceRoot != "/ws" || s.Agent != "claude" || s.Created == nil {
 		t.Fatalf("session = %+v", s)
 	}

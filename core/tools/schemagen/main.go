@@ -81,6 +81,7 @@ var overrides = map[string]map[string]any{
 	"TaskList.schema":   {"const": pagedata.TaskListSchema, "type": "string"},
 	"TaskList.mode":     {"enum": []string{string(tasks.ModeListing), string(tasks.ModeRecords)}, "type": "string"},
 	"TaskEntry.mark":    {"enum": pagedata.Marks, "type": "string"},
+	"Wait.kind":         {"enum": pagedata.WaitKinds, "type": "string"},
 	"Held.state":        {"enum": pagedata.HeldStates, "type": "string"},
 	"Held.created":      {"format": "date-time", "type": "string"},
 	"Held.last_attempt": {"format": "date-time", "type": "string"},
@@ -88,6 +89,8 @@ var overrides = map[string]map[string]any{
 	"Conversation.schema": {"const": pagedata.ConversationSchema, "type": "string"},
 	"Conversation.status": {"enum": conversationStatuses, "type": "string"},
 	"Item.kind":           {"enum": itemKinds, "type": "string"},
+	"Notice.kind":         {"enum": pagedata.WaitKinds, "type": "string"},
+	"Notice.reason":       {"enum": pagedata.NoticeReasons, "type": "string"},
 	"Item.time":           {"format": "date-time", "type": "string"},
 }
 

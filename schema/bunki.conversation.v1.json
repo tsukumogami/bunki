@@ -74,6 +74,33 @@
       },
       "type": "array"
     },
+    "notice": {
+      "additionalProperties": false,
+      "properties": {
+        "attach": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "permission",
+            "question",
+            "dialog"
+          ],
+          "type": "string"
+        },
+        "reason": {
+          "enum": [
+            "not_held",
+            "stood_too_long"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
     "schema": {
       "const": "bunki.conversation/v1",
       "type": "string"

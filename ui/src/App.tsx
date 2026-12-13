@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { getConversation, getTasks, type Fetch } from "./api";
 import { ContextPanel } from "./ContextPanel";
 import { Conversation, type ConversationState } from "./Conversation";
+import { HandOffNotice } from "./HandOffNotice";
 import { PermissionCard } from "./PermissionCard";
 import { MessageBox } from "./MessageBox";
 import { NewTask } from "./NewTask";
@@ -168,7 +169,7 @@ export function App({ fetchFn, onRefused }: Props) {
             conversation={conversation}
             state={conversationState}
             card={
-              conversation?.card !== undefined && (
+              conversation?.card !== undefined ? (
                 <PermissionCard
                   key={conversation.card.id}
                   taskId={selected}
@@ -177,6 +178,8 @@ export function App({ fetchFn, onRefused }: Props) {
                   onRefused={onRefused}
                   onAnswered={started}
                 />
+              ) : (
+                conversation?.notice !== undefined && !lost && <HandOffNotice notice={conversation.notice} />
               )
             }
             footer={
