@@ -59,6 +59,22 @@ export class FakeNode {
     public ownerDocument: FakeDocument | null,
   ) {}
 
+  // querySelectorAll knows one shape of selector, a tag name followed by
+  // [attribute="value"] tests, which is what React asks for when a radio
+  // button is clicked and it looks up the others in its group. Anything else
+  // throws, so a test doesn't pass on a selector this doesn't read.
+  querySelectorAll(selector: string): FakeElement[] {
+    const m = /^([a-z]+)((?:\[[a-z-]+="[^"\\]*"\])*)$/.exec(selector);
+    if (m === null) {
+      throw new Error(`the fake DOM can't read the selector ${selector}`);
+    }
+    const tag = m[1];
+    const tests = [...(m[2] ?? "").matchAll(/\[([a-z-]+)="([^"]*)"\]/g)].map((t) => [t[1] ?? "", t[2] ?? ""] as const);
+    return elements(this).filter(
+      (e) => (e as FakeNode) !== this && e.localName === tag && tests.every(([name, value]) => e.getAttribute(name) === value),
+    );
+  }
+
   get firstChild(): FakeNode | null {
     return this.childNodes[0] ?? null;
   }
