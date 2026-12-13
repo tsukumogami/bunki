@@ -119,6 +119,7 @@ func TestEndToEnd(t *testing.T) {
 			t.Fatalf("GET / = %d, body %q", resp.StatusCode, body)
 		}
 		checkSecurityHeaders(t, resp, false)
+		fonts := 0
 		for _, m := range regexp.MustCompile(`(?:src|href)="(/assets/[^"]+)"`).FindAllStringSubmatch(body, -1) {
 			asset, _ := fetch(t, "GET", strings.TrimSuffix(base, "/")+m[1], nil)
 			if asset.StatusCode != 200 {
@@ -132,7 +133,13 @@ func TestEndToEnd(t *testing.T) {
 					t.Errorf("GET /assets/%s = %d with Content-Type %q, want 200 and font/woff2", f[1], font.StatusCode, ct)
 				}
 				checkSecurityHeaders(t, font, false)
+				fonts++
 			}
+		}
+		// Seven, so a stylesheet that names its fonts another way fails here
+		// instead of leaving the loop above with nothing to check.
+		if fonts != 7 {
+			t.Errorf("the page's stylesheet names %d font files, want 7", fonts)
 		}
 	})
 

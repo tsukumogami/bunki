@@ -186,10 +186,12 @@ is an error naming the line), and two checks use it. `npm run lint` also runs
 no spacing or radius length that isn't a token, zero or listed in
 `ui/css-exceptions.json`, the gold tokens only on the Your turn mark, the
 band and the permission request, and the danger tokens only on error and
-refusal selectors. `npm run contrast` checks every pair in `ui/contrast.json`
+refusal selectors (the class lists are `GOLD_CLASSES` and `DANGER_CLASSES` in
+`css.mjs`; add a class there when a new selector needs one of those colours).
+`npm run contrast` checks every pair in `ui/contrast.json`
 in both modes (4.5:1 for text, 3:1 for a mark or the focus outline) and fails
 on a colour token that is in no pair and not listed as decorative, so a new
-colour token needs a pair. The seven `.woff2` files under `ui/src/fonts/` are
+colour token needs a pair, and the design page has to hold it too. The seven `.woff2` files under `ui/src/fonts/` are
 committed subsets; `ui/src/fonts/README.md` records each one's source,
 command, SHA-256 and characters, and a page test fails when the page's words
 or bunki-core's sentences use a character a file lacks, so rebuild the
