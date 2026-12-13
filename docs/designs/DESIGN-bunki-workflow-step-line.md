@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Draft
+status: Proposed
 problem: |
   bunki-core starts no program but niwa, and the page has no way to say which
   koto workflow step a task is on. Showing that step means running a second
@@ -9,14 +9,33 @@ problem: |
   environment its session backend needs while keeping it from niwa, and
   carrying a never-stale step document to a page whose other reads must not
   slow down or fail because of it.
+decision: |
+  A new package, core/internal/kotorun, is the only place koto starts, in
+  one exact shape, `koto session list --execution-dir <folder>`, run from
+  that folder with niwa's environment plus KOTO_SESSION_*. Every guard
+  learns a table of runners, each with its own program and shapes, and the
+  cmd.Path gap closes for both. The step travels on its own route and
+  document, GET /api/tasks/{id}/steps and bunki.steps/v1, with the core
+  doing all filtering and turning every failure into `unreadable`. The page
+  fetches it for the selected task only, apart from its other reads, and
+  shows it directly under the conversation header. `--steps` waits for a
+  koto release that carries it.
+rationale: |
+  Separate runner packages map onto guards that already work per package,
+  where a two-program niwarun would let a shape run as the wrong program
+  unseen. A separate route keeps a slow or missing koto away from the task
+  list and conversation, which the page treats as its connection. Waiting
+  for --steps avoids building against an unreleased output, doubling every
+  read on koto 0.48, and reading an ambiguous exit 2 as "no history".
 upstream: docs/prds/PRD-bunki-workflow-step-line.md
+decision_provenance: inline-resolved
 ---
 
 # DESIGN: bunki workflow step line
 
 ## Status
 
-Draft
+Proposed
 
 ## Context and Problem Statement
 
