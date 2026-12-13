@@ -62,6 +62,14 @@ fi
 # The header GitHub reads for a token over HTTPS. The test's local remote
 # ignores it.
 basic=$(printf 'x-access-token:%s' "$token" | base64 | tr -d '\n')
+# Actions masks the raw secret but not this base64 form, which is as good as
+# the token. Registering it as a mask before git ever sees it keeps it out of
+# the log, git's own trace output included. The runner consumes the
+# ::add-mask:: line itself and doesn't print it; nothing here runs under
+# set -x.
+if [ "${GITHUB_ACTIONS:-}" = true ]; then
+  echo "::add-mask::$basic"
+fi
 header="AUTHORIZATION: basic $basic"
 
 if [ -n "$test_root" ]; then
