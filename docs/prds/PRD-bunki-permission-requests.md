@@ -444,17 +444,17 @@ first load after a restart (R25).
 
 ## Known Limitations
 
-- **Allow from outside is not yet measured.** A deny returned from outside
-  the session was measured to reach it and let it carry on; an allow
-  returned the same way was not run. If the recorded probe finds an allow
-  doesn't make the action happen on the route bunki uses, R5's Allow once
-  can't be met as written: the owner then decides whether the card offers
-  Deny only and hands allowing off to the session, which is a change to the
-  feature, not to this PRD's other requirements.
-- **How long a request can stand is not yet measured.** One held request
-  stood three hours unretired, while a held turn end was retired after an
-  hour. R10 caps the card at 45 minutes to stay under the shorter figure;
-  if the probe finds a held request is retired sooner, the design shortens it.
+- **Allow from outside rests on one measured harness version.** On the
+  route bunki uses, an allow returned from outside the session made the
+  action happen and a deny let the session carry on, both measured on one
+  Claude Code release. A later release that stops honouring an outside
+  allow would leave R5's Allow once unmet; the owner would then decide
+  whether the card offers Deny only and hands allowing off to the session.
+- **How long a request can stand rests on one measurement.** One held
+  request stood three hours unretired, while a held turn end was retired
+  after an hour. R10 caps the card at 45 minutes to stay under the shorter
+  figure; if a later harness retires a held request sooner, the cap
+  shortens with it.
 - **The kind of wait comes from the harness's per-session status record,**
   which isn't a documented contract. When it can't be read, R2's Unknown
   applies, and a notice may say "another dialog" where it could have said

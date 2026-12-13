@@ -338,9 +338,9 @@ a string is another dialog. Whether a permission wait gets a card is not
 read from the record but from bunki-core's table of requests it holds
 (decision 1): a request bunki holds shows its card; any other permission
 wait gets a hand-off notice. The notice's command is built from the task's
-niwa row as `claude attach <short id>`, niwa's own wording for answering a
-held session, with the session id when niwa gives no short id, and only
-when the id matches `^[A-Za-z0-9-]{1,64}$`; otherwise the notice gives no
+niwa row as `claude attach <session id>`, niwa's own wording for answering
+a held session (niwa v0.49.0's row carries no shorter id), and only
+when the id matches `^[A-Za-z0-9][A-Za-z0-9-]{0,63}$`; otherwise the notice gives no
 command.
 
 A request bunki holds is a second current reading of the same wait: the
@@ -638,7 +638,8 @@ request bunki holds and a hand-off notice for any other wait.
   string)`, which writes `plugin/.claude-plugin/plugin.json`,
   `plugin/hooks/hooks.json` (each only when its content differs) and
   `hook-path`; and `ListenHook() (net.Listener, error)`, which under the
-  lock removes a stale `hook.sock` and binds it. A data directory whose
+  lock removes a stale `hook.sock` and binds it; closing the listener at
+  shutdown removes the socket again. A data directory whose
   socket path would exceed the platform's limit returns a named error.
 - **`core/internal/permreq`** (new). The table of held requests: one per
   session, each with its id, task, tool, the text to show, whether it was
@@ -667,7 +668,10 @@ request bunki holds and a hand-off notice for any other wait.
   current reading gives `waiting` with a kind: `permission`, `question` or
   `dialog`. A live request `permreq` holds is the second current reading
   decision 3 names: it gives `waiting`, kind `permission`, even when the
-  record is unreadable.
+  record is unreadable. `marks` doesn't import `permreq`: the `Marker` takes
+  a function reporting whether a session has a held request, which
+  bunki-core passes in, so the task list and the held loop, which share the
+  `Marker`, both see a held card as a wait.
 - **`core/internal/pagedata`**. `MarkWaiting = "waiting"` joins `Marks`;
   task entries gain `wait` and the conversation document gains `card`,
   `notice` and request lines. `core/tools/schemagen` regenerates
@@ -726,7 +730,7 @@ The page's documents:
 ```
 task entry:  "mark": "waiting", "wait": {"kind": "permission|question|dialog", "card": true}
 conversation: "card": {"id": "...", "tool": "Bash", "text": "...", "shortened": false, "raised_at": "..."}
-              "notice": {"kind": "...", "reason": "not_held|stood_too_long|other_task", "attach": "claude attach 1a2b3c"}
+              "notice": {"kind": "...", "reason": "not_held|stood_too_long", "attach": "claude attach 1a2b3c"}
 answer:      POST /api/tasks/{id}/requests/{request}  {"answer": "allow|deny"}
              200 {"applied": true} | 409 {"applied": false, "reason": "ended"}
 ```
@@ -820,9 +824,11 @@ Deliverables:
 - `core/internal/permreq`: accepting, matching, holding, the standing time,
   shutdown.
 - Guards: `readonlycheck`'s fenced exception for `hookclient`'s one dial and
-  for `appdata`'s one listen, with planted violations in its self-tests; the
-  golangci exclusion for that dial; the strace check widened to `connect`,
-  failing on any connect by the server, with `TestStraceAllowList` planting
+  for `appdata`'s one unix-socket listen (a new rule bans `unix` listens
+  anywhere else; the existing TCP listener in `main.go` is untouched), with
+  planted violations in its self-tests; the golangci exclusion for that
+  dial; the strace check widened to `connect`, failing on any connect by
+  the server's own process (niwa's children are not counted), with `TestStraceAllowList` planting
   one; the guarantee wording in `.golangci.yml`, `readonlycheck`'s doc and
   CLAUDE.md.
 - End-to-end cases: the hook with no server, against the scripted server,
@@ -928,7 +934,12 @@ Three things guard it. Such a call is itself a permission request in
 `default` mode, unless the person's own rules allow writes there; a card
 for a request whose text names bunki's data directory warns that it
 touches bunki's own files. bunki-core rewrites `hook-path` and both plugin
-files at every start, so a changed copy lasts at most until then. And the
+files at every start, so a changed copy lasts at most until then. The
+socket is the same kind of point: a process that can write into the data
+directory could unlink `hook.sock` while bunki-core runs and bind its own,
+which would then answer every request until the next start; it needs the
+same write into bunki's directory, and is named as residual risk with
+it. And the
 pointer must name an executable file. A person who allows such a write
 from a card, or whose rules allow it without asking, has let the agent
 change what bunki's hook runs; that is named as residual risk below.
@@ -943,8 +954,8 @@ stays disabled until the whole text has been shown, so the person can't
 allow what the page didn't show them.
 
 **The hand-off notice's command.** The command the notice offers to copy
-is built from niwa's short id, or the session id, only when it matches
-`^[A-Za-z0-9-]{1,64}$`; otherwise the notice names the task without a
+is built from the session id in the task's niwa row, only when it matches
+`^[A-Za-z0-9][A-Za-z0-9-]{0,63}$`; otherwise the notice names the task without a
 command, so nothing pasted from it can carry shell syntax.
 
 **Guarantees.** bunki-core still runs only niwa and writes only under its
