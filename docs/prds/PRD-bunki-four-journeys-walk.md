@@ -288,8 +288,9 @@ desktop notifications, and every task it starts is dispatched as interactive.
 - **R20. Leaves the machine as it was.** The walk publishes nothing to GitHub
   from a task, and puts back any setting it changed with the owner's
   agreement. It keeps the install and the workspace until the last run that
-  needs them, then uninstalls bunki and removes the workspace by the written
-  steps, and records that it did.
+  needs them, then removes the workspace and the tasks' sessions and records
+  that it did. bunki stays installed: removing it takes a second sudo
+  password, which the owner's one-password rule leaves to the owner.
 - **R21. Short.** The walk's steps, with every piece landed, are sized to take
   a reviewer an hour or less, install included; the record notes the time
   taken, and a walk over an hour is reported, not failed.
@@ -340,7 +341,7 @@ desktop notifications, and every task it starts is dispatched as interactive.
 - [ ] The macOS walk is the owner's, from an issue filed when it's ready, and
       both records are posted on their issues.
 - [ ] The walk fixes the prompts, skill, repository and answers (R19).
-- [ ] The walk ends by uninstalling bunki and removing the workspace, records
+- [ ] The walk ends by removing the workspace and the tasks' sessions, records
       each setting changed with the owner's agreement and that it was put
       back, and no step publishes to GitHub (R20).
 - [ ] The record has a field for the time taken, and the walk's steps carry
