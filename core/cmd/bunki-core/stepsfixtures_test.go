@@ -1,0 +1,329 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/tsukumogami/bunki/core/internal/guard"
+	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/tools/fixture"
+)
+
+// stepsEnv is one bunki-core serving the fixture with both fakes on PATH,
+// and the fake niwa listing the fixture's task beside the tasks whose
+// instance path is missing, gone or not clean.
+type stepsEnv struct {
+	l    fixture.Layout
+	s    started
+	cred string
+	ids  map[string]string // task id by session name
+}
+
+// The sessions the steps fixtures list besides the fixture's own.
+const (
+	stepsGone      = "steps-gone"       // a clean path naming no folder
+	stepsDotDot    = "steps-dotdot"     // /a/../b
+	stepsDotDotDir = "steps-dotdot-dir" // an unclean path naming a folder that exists
+	stepsNoPath    = "steps-no-path"    // no instance path at all
+)
+
+func newStepsEnv(t *testing.T) stepsEnv {
+	t.Helper()
+	l, err := fixture.Create(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	unclean := filepath.Join(l.Workspace, "x") + "/../" + filepath.Base(l.Instance)
+	if err := os.MkdirAll(filepath.Join(l.Workspace, "x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(unclean); err != nil {
+		t.Fatalf("the unclean path %s should name a folder: %v", unclean, err)
+	}
+	listSessions(t, l, []fixture.Listed{
+		{SessionID: fixture.SessionID, Name: fixture.TaskName, InstancePath: l.Instance, Exists: "yes"},
+		{SessionID: "steps-0001-gone", Name: stepsGone, InstancePath: filepath.Join(l.Workspace, "gone"), Exists: "yes"},
+		{SessionID: "steps-0002-dotdot", Name: stepsDotDot, InstancePath: "/a/../b", Exists: "yes"},
+		{SessionID: "steps-0003-dotdot-dir", Name: stepsDotDotDir, InstancePath: unclean, Exists: "yes"},
+		{SessionID: "steps-0004-no-path", Name: stepsNoPath, InstancePath: "", Exists: "yes"},
+	})
+	s := start(t, l, l.Path())
+	cred := s.exchange(t)
+
+	status, body := do(t, "GET", s.base+"api/tasks", "", map[string]string{guard.CredentialHeader: cred})
+	var list pagedata.TaskList
+	if err := json.Unmarshal(body, &list); status != 200 || err != nil {
+		t.Fatalf("task list = %d %s", status, body)
+	}
+	ids := map[string]string{}
+	for _, e := range list.Tasks {
+		ids[e.Name] = e.ID
+	}
+	for _, name := range []string{fixture.TaskName, stepsGone, stepsDotDot, stepsDotDotDir} {
+		if ids[name] == "" {
+			t.Fatalf("%s isn't listed: %s", name, body)
+		}
+	}
+	if ids[stepsNoPath] != "" {
+		t.Fatalf("a session with no instance path is listed as a task: %s", body)
+	}
+	refused := false
+	for _, p := range list.Problems {
+		refused = refused || (strings.Contains(p.Subject, "steps-0004-no-path") && strings.Contains(p.Error, "instance path"))
+	}
+	if !refused {
+		t.Fatalf("the session with no instance path isn't reported as a problem: %s", body)
+	}
+	return stepsEnv{l: l, s: s, cred: cred, ids: ids}
+}
+
+// koto has the fake koto answer every listing with stdout and exit code,
+// and, when set, wait sleep seconds first and ignore SIGTERM. The files go
+// when the subtest ends, leaving the fixture's own answer.
+func (e stepsEnv) koto(t *testing.T, stdout string, exit, sleep int, ignoreTerm bool) {
+	t.Helper()
+	write := func(name, data string) {
+		path := filepath.Join(e.l.KotoDir, name)
+		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Remove(path) })
+	}
+	stdoutPath := filepath.Join(e.l.KotoDir, "stdout.txt")
+	if err := os.WriteFile(stdoutPath, []byte(stdout), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.WriteFile(stdoutPath, []byte(fixture.KotoList+"\n"), 0o600) })
+	if exit != 0 {
+		write("exit.txt", jsonInt(exit))
+	}
+	if sleep != 0 {
+		write("sleep.txt", jsonInt(sleep))
+	}
+	if ignoreTerm {
+		write("ignore-term.txt", "")
+	}
+}
+
+func jsonInt(n int) string {
+	b, _ := json.Marshal(n)
+	return string(b) + "\n"
+}
+
+// steps reads the task's steps, checks the answer against the schema and
+// returns it with the koto calls the read made.
+func (e stepsEnv) steps(t *testing.T, name string) (pagedata.Steps, []fixture.Call) {
+	t.Helper()
+	before := e.kotoCalls(t)
+	status, body := do(t, "GET", e.s.base+"api/tasks/"+e.ids[name]+"/steps", "", map[string]string{guard.CredentialHeader: e.cred})
+	if status != 200 {
+		t.Fatalf("steps = %d: %s", status, body)
+	}
+	checkStepsSchema(t, body)
+	var doc pagedata.Steps
+	if err := json.Unmarshal(body, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.Schema != pagedata.StepsSchema || doc.TaskID != e.ids[name] {
+		t.Fatalf("steps = %s, want the %s document of task %s", body, pagedata.StepsSchema, e.ids[name])
+	}
+	return doc, e.kotoCalls(t)[len(before):]
+}
+
+func (e stepsEnv) kotoCalls(t *testing.T) []fixture.Call {
+	t.Helper()
+	calls, err := fixture.ReadCalls(e.l.KotoLog())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return calls
+}
+
+// root is a koto listing row with no parent workflow.
+func root(id, state, status, kind, finished string) string {
+	return `{"id":"` + id + `","state":"` + state + `","status":"` + status + `","kind":"` + kind + `","parent_workflow":null,"finished_at":"` + finished + `"}`
+}
+
+func sessions(rows ...string) string {
+	return `{"sessions":[` + strings.Join(rows, ",") + `],"excluded_remote_only":0}` + "\n"
+}
+
+// Rows the fixtures combine. scopeX is the one running root workflow the
+// filter keeps; the others are each a reason a row is left out.
+var (
+	scopeX    = root("scope-x", "hop_prd", "running", "workflow", "2026-12-13T14:27:37.960Z")
+	anchorRow = root("anchor-1", "held", "running", "anchor", "2026-12-13T14:29:00Z")
+	childRow  = `{"id":"scope-x.prd","state":"draft","status":"running","kind":"workflow","parent_workflow":"scope-x","finished_at":"2026-12-13T14:28:00Z"}`
+	doneRow   = root("older-run", "done", "terminal", "workflow", "2026-12-13T14:30:00Z")
+	cancelRow = root("dropped-run", "hop_design", "cancelled", "workflow", "2026-12-13T14:31:00Z")
+	openRow   = root("skill-store", "open", "running", "workflow", "2026-12-13T14:32:00Z")
+)
+
+var scopeXRun = pagedata.StepRun{ID: "scope-x", State: "hop_prd", LastActivity: "2026-12-13T14:27:37.960Z"}
+
+// TestStepsFixtures is step 2's check: each way the koto read can go, read
+// through the route against the fake koto. Only running root workflows are
+// shown, latest first; no running workflow or no folder is none, and every
+// way the read can fail is unreadable, with no run in the answer.
+func TestStepsFixtures(t *testing.T) {
+	e := newStepsEnv(t)
+	task := fixture.TaskName
+
+	running := func(t *testing.T, stdout string, want ...pagedata.StepRun) {
+		t.Helper()
+		e.koto(t, stdout, 0, 0, false)
+		doc, calls := e.steps(t, task)
+		if doc.Status != pagedata.StepsRunning || !reflect.DeepEqual(doc.Runs, want) {
+			t.Fatalf("steps = %+v, want running with %+v", doc, want)
+		}
+		if len(calls) != 1 || !reflect.DeepEqual(calls[0].Args, []string{"session", "list", "--execution-dir", e.l.Instance}) {
+			t.Fatalf("koto calls = %+v, want one listing of %s", calls, e.l.Instance)
+		}
+	}
+	unreadable := func(t *testing.T, doc pagedata.Steps) {
+		t.Helper()
+		if doc.Status != pagedata.StepsUnreadable || doc.Runs != nil {
+			t.Fatalf("steps = %+v, want unreadable with no runs", doc)
+		}
+	}
+
+	t.Run("filter keeps only the running root workflow", func(t *testing.T) {
+		running(t, sessions(anchorRow, childRow, doneRow, cancelRow, scopeX, openRow), scopeXRun)
+	})
+	t.Run("order puts the later activity first", func(t *testing.T) {
+		running(t, sessions(
+			root("earlier", "hop_brief", "running", "workflow", "2026-12-13T09:00:00Z"),
+			root("later", "hop_plan", "running", "workflow", "2026-12-13T11:00:00.5Z"),
+		),
+			pagedata.StepRun{ID: "later", State: "hop_plan", LastActivity: "2026-12-13T11:00:00.5Z"},
+			pagedata.StepRun{ID: "earlier", State: "hop_brief", LastActivity: "2026-12-13T09:00:00Z"})
+	})
+	t.Run("order breaks a tie by id", func(t *testing.T) {
+		running(t, sessions(
+			root("b-run", "s2", "running", "workflow", "2026-12-13T10:00:00Z"),
+			root("a-run", "s1", "running", "workflow", "2026-12-13T10:00:00Z"),
+		),
+			pagedata.StepRun{ID: "a-run", State: "s1", LastActivity: "2026-12-13T10:00:00Z"},
+			pagedata.StepRun{ID: "b-run", State: "s2", LastActivity: "2026-12-13T10:00:00Z"})
+	})
+	t.Run("an unreadable child row doesn't stop the read", func(t *testing.T) {
+		running(t, sessions(scopeX, `{"id":"scope-x.bad","status":"unreadable","parent_workflow":"scope-x"}`), scopeXRun)
+	})
+	t.Run("an unreadable anchor row doesn't stop the read", func(t *testing.T) {
+		running(t, sessions(scopeX, `{"id":"anchor-bad","status":"unreadable","kind":"anchor","parent_workflow":null}`), scopeXRun)
+	})
+
+	for _, c := range []struct{ name, stdout string }{
+		{"none when koto lists no session", sessions()},
+		{"none when every row is left out", sessions(anchorRow, childRow, doneRow, cancelRow, openRow)},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e.koto(t, c.stdout, 0, 0, false)
+			doc, calls := e.steps(t, task)
+			if doc.Status != pagedata.StepsNone || doc.Runs != nil || len(calls) != 1 {
+				t.Fatalf("steps = %+v after %d koto calls, want none with no runs after one", doc, len(calls))
+			}
+		})
+	}
+
+	for _, c := range []struct{ name, task, status string }{
+		{"none for a folder that doesn't exist", stepsGone, pagedata.StepsNone},
+		{"unreadable for /a/../b", stepsDotDot, pagedata.StepsUnreadable},
+		{"unreadable for an unclean path to a folder that exists", stepsDotDotDir, pagedata.StepsUnreadable},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			doc, calls := e.steps(t, c.task)
+			if doc.Status != c.status || doc.Runs != nil {
+				t.Fatalf("steps = %+v, want %s with no runs", doc, c.status)
+			}
+			if len(calls) != 0 {
+				t.Fatalf("koto ran for %s: %+v", c.task, calls)
+			}
+		})
+	}
+	t.Run("no step read for a session with no instance path", func(t *testing.T) {
+		before := len(e.kotoCalls(t))
+		status, body := do(t, "GET", e.s.base+"api/tasks/steps-0004-no-path/steps", "", map[string]string{guard.CredentialHeader: e.cred})
+		if status != 404 {
+			t.Fatalf("steps of a session the task list refuses = %d %s, want 404", status, body)
+		}
+		if n := len(e.kotoCalls(t)); n != before {
+			t.Fatalf("koto ran %d times for a session with no instance path", n-before)
+		}
+	})
+
+	t.Run("unreadable with no koto on the search path", func(t *testing.T) {
+		bin := filepath.Join(e.l.KotoDir, "koto")
+		aside := filepath.Join(e.l.Root, "koto-aside")
+		if err := os.Rename(bin, aside); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := os.Rename(aside, bin); err != nil {
+				t.Fatal(err)
+			}
+		})
+		doc, calls := e.steps(t, task)
+		unreadable(t, doc)
+		if len(calls) != 0 {
+			t.Fatalf("koto calls = %+v with no koto", calls)
+		}
+	})
+	big := strings.TrimSuffix(sessions(scopeX), "\n")
+	big += strings.Repeat(" ", 2<<20-len(big)) + "\n"
+	for _, c := range []struct {
+		name, stdout string
+		exit         int
+	}{
+		{"exit 3", sessions(scopeX), 3},
+		{"exit 2", sessions(scopeX), 2},
+		{"not json", "not json\n", 0},
+		{"an object without a sessions array", `{"excluded_remote_only":0}` + "\n", 0},
+		{"2 MiB", big, 0},
+		{"a kept row without id", sessions(`{"state":"hop_prd","status":"running","kind":"workflow","parent_workflow":null,"finished_at":"2026-12-13T14:27:37.960Z"}`), 0},
+		{"a kept row without state", sessions(`{"id":"scope-y","status":"running","kind":"workflow","parent_workflow":null,"finished_at":"2026-12-13T14:27:37.960Z"}`), 0},
+		{"a kept row without finished_at", sessions(`{"id":"scope-y","state":"hop_prd","status":"running","kind":"workflow","parent_workflow":null}`), 0},
+		{"an unreadable root row", sessions(scopeX, `{"id":"scope-bad","status":"unreadable","kind":"workflow","parent_workflow":null}`), 0},
+	} {
+		t.Run("unreadable for "+c.name, func(t *testing.T) {
+			e.koto(t, c.stdout, c.exit, 0, false)
+			doc, calls := e.steps(t, task)
+			unreadable(t, doc)
+			if len(calls) != 1 {
+				t.Fatalf("koto calls = %d, want 1", len(calls))
+			}
+		})
+	}
+
+	t.Run("unreadable within 4 seconds for a koto that sleeps 10", func(t *testing.T) {
+		e.koto(t, sessions(scopeX), 0, 10, false)
+		began := time.Now()
+		doc, _ := e.steps(t, task)
+		took := time.Since(began)
+		unreadable(t, doc)
+		if took > 4*time.Second {
+			t.Fatalf("the read took %s, want at most 4s", took)
+		}
+		t.Logf("answered unreadable after %s", took.Round(time.Millisecond))
+	})
+	t.Run("no process left of a koto that ignores SIGTERM", func(t *testing.T) {
+		e.koto(t, sessions(scopeX), 0, 10, true)
+		began := time.Now()
+		doc, calls := e.steps(t, task)
+		unreadable(t, doc)
+		if len(calls) != 1 || calls[0].Pid <= 0 {
+			t.Fatalf("koto calls = %+v, want one with its pid", calls)
+		}
+		time.Sleep(time.Until(began.Add(4 * time.Second)))
+		if err := syscall.Kill(-calls[0].Pid, 0); !errors.Is(err, syscall.ESRCH) {
+			t.Fatalf("koto's process group %d is still there 4s after the read began (kill -0: %v)", calls[0].Pid, err)
+		}
+	})
+}

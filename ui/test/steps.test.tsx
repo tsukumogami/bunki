@@ -141,6 +141,44 @@ test("an unreadable answer says the step can't be read", async () => {
   });
 });
 
+test("an unreadable answer shows only the sentence, never a run it carries", async () => {
+  const doc: Steps = { ...running, status: "unreadable" };
+  await selected(core(doc), (children, text) => {
+    const lines = children.filter((c) => c.hasClass("step-line"));
+    assert.equal(lines.length, 1);
+    assert.equal(lines[0]?.textContent, UNREADABLE_STEP);
+    for (const shown of ["scope-report-export", "hop_prd", "last activity", "2026-12-13"]) {
+      assert.ok(!text.includes(shown), `${shown} in ${text}`);
+    }
+  });
+});
+
+test("running workflows show one line each, in the order the route gives", async () => {
+  const doc: Steps = {
+    schema: "bunki.steps/v1",
+    task_id: TASK,
+    status: "running",
+    runs: [
+      { id: "later", state: "hop_plan", last_activity: "2026-12-13T11:00:00.5Z" },
+      { id: "a-run", state: "s1", last_activity: "2026-12-13T10:00:00Z" },
+      { id: "b-run", state: "s2", last_activity: "2026-12-13T10:00:00Z" },
+    ],
+  };
+  await selected(core(doc), (children) => {
+    const lines = children.filter((c) => c.hasClass("step-line"));
+    assert.equal(lines.length, 1);
+    const items = elements(lines[0] as FakeElement).filter((e) => e.localName === "li");
+    assert.deepEqual(
+      items.map((li) => li.textContent),
+      [
+        "later hop_plan last activity 2026-12-13T11:00:00.5Z",
+        "a-run s1 last activity 2026-12-13T10:00:00Z",
+        "b-run s2 last activity 2026-12-13T10:00:00Z",
+      ],
+    );
+  });
+});
+
 test("a task with no running workflow shows no step line", async () => {
   await selected(core({ schema: "bunki.steps/v1", task_id: TASK, status: "none" }), (children, text) => {
     assert.equal(children.filter((c) => c.hasClass("step-line")).length, 0);
