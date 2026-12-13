@@ -385,7 +385,13 @@ Key assumptions:
   or closed input). If it doesn't, the second check below still closes the
   card within two refreshes, inside R25's 10 seconds. Measured false on
   Claude Code 2.1.346 (see the list of harness behaviours under Decision
-  Outcome): the hook stays alive after an answer in the session.
+  Outcome): the hook stays alive after an answer in the session. The
+  readings below therefore carry it, and one reading out of `waiting` also
+  frees the session's slot for its next request.
+- With the hook lingering, the harness still starts a hook for the
+  session's next request, and closing the lingering hook's connection
+  (it exits 0 with no output) changes nothing in the session. Step 3
+  measures both before anything builds on them.
 - A held request is not retired by the harness before 45 minutes; a 3-hour
   hold was measured alive. If the probe's final record finds otherwise, the
   standing time shortens to stay under it.
@@ -394,9 +400,16 @@ Key assumptions:
 
 bunki-core gives each request it accepts a random 128-bit id, and the card
 and every answer carry it. It holds at most one open request per session.
-The harness asks one request at a time, so a real next request arrives
-only after the previous one's connection has closed; a second connection
-for a session whose request is still live is closed unanswered, and that
+The harness asks one request at a time, but it doesn't end a hook whose
+request was answered in the session, so the old connection may still be
+open when the real next request arrives. Each held request is therefore
+checked against the session's status record at every reading taken after
+its card was shown, and once one reading sees the record out of `waiting`
+the request is marked ended in the session. A second connection for a
+session replaces a request marked that way: the old connection is closed
+unanswered, so the lingering hook exits 0 with no output, and its card
+closes saying the request ended elsewhere. A second connection for a
+session whose request is not marked ended is closed unanswered, and that
 request stands in the session. A process that forges requests (decision
 1's socket is reachable by anything running as the person, a steered agent
 included) therefore can't push a real card out. An answer is
@@ -407,17 +420,21 @@ the request had already ended.
 A card ends when:
 
 1. the person answers it in the page;
-2. the hook's connection closes, because the request was answered in the
-   session, the session stopped, or the harness ended the hook;
+2. the hook's connection closes, because the session stopped or the
+   harness ended the hook;
 3. two readings in a row, taken after the card was shown, don't show a
-   permission wait for the session (this also drops, within 10 seconds, a
-   card for a session that was never waiting); an unreadable reading counts
-   as no permission wait here, so a forged request can't hold a card up
-   while the record is unreadable;
+   permission wait for the session (this is how a request answered in the
+   session ends, and it also drops, within 10 seconds, a card for a session
+   that was never waiting); an unreadable reading counts as no permission
+   wait here, so a forged request can't hold a card up while the record is
+   unreadable, but it doesn't mark the request ended for a newcomer, so a
+   forged request can't free the slot either;
+3a. a new request for the session arrives after one reading has marked the
+   held one ended (above), and replaces it;
 4. its standing time, 45 minutes, is reached; or
 5. bunki quits.
 
-In cases 2 to 5 nothing is answered and the request is left to the session.
+In cases 2 to 5, 3a included, nothing is answered and the request is left to the session.
 In cases 4 and 5 the record still shows a permission wait bunki no longer
 holds, so the page shows the hand-off notice instead, saying bunki stopped
 holding the request and where to answer it. The standing time is enforced
@@ -435,6 +452,14 @@ timeout is 2,760 seconds (46 minutes) so the harness never cuts it first.
   up on its own.
 - **Several cards per session.** Rejected: the harness asks one request at
   a time per session, and R8 asks for one card at a time.
+- **Two readings alone free the slot** (once the hook was measured to
+  linger). Rejected: a next request arriving within those two readings
+  would stand in the session with no card, against R8.
+- **The newest connection always replaces the held one.** Rejected: a
+  forged request could push a real card out.
+- **Reading the transcript for the held request's result.** Rejected: it
+  adds a read and ties the socket's holder to the transcript's format, for
+  nothing the status record doesn't already show.
 
 ### Decision 5: Sending and held delivery while a task waits
 
@@ -608,8 +633,18 @@ What rests on the permission-route probe, and what changes if it finds otherwise
   request was answered in the session (decision 4's case 2), and while the
   connection stays open its session holds bunki's one slot, so the
   session's next request would be refused and stand in the session with no
-  card. This needs a design revision before the failure paths land; step 3
-  stopped here.
+  card. Decision 4 was revised for it: the status record's readings now
+  end a request answered in the session, and one reading out of `waiting`
+  lets the session's next request replace it.
+- **A hook starts for the next request while the last one lingers.** Not
+  yet measured; step 3 measures it before its failure paths land. If it's
+  false, the session's next request can't reach bunki until the session
+  ends, and the design is revised again.
+- **Closing a lingering hook changes nothing in the session.** Not yet
+  measured; step 3 measures it (bunki-core closes the connection after an
+  answer in the session, the hook exits 0 with no output, and the session
+  shows no change). If it's false, bunki leaves a lingering hook's
+  connection open until the session ends and only the card closes.
 
 ## Solution Architecture
 
@@ -790,9 +825,12 @@ stdin: {"path": [...], "plugin_dirs": ["<data dir>/plugin"]}
    the request id. `permreq` checks the id and the connection, writes the
    decision, records the line and drops the request. The hook prints the
    decision and exits; the session goes on.
-7. If instead the connection closes first (answered in a terminal, session
-   stopped, Decline and send), `permreq` drops the request and records the
-   line "answered or ended in the session". If the standing time runs out,
+7. If instead the request ends in the session (answered in a terminal or by
+   Decline and send, which two readings out of `waiting` show, or a new
+   request after one such reading; or the session stopped, which closes the
+   connection), `permreq` closes the connection unanswered if it's still
+   open, drops the request and records the line "answered or ended in the
+   session". If the standing time runs out,
    or bunki quits, `permreq` closes the connection without answering; the
    hook exits 0 and the request stands, shown after the next refresh or
    start as a hand-off notice.
@@ -1032,8 +1070,11 @@ accepted here as assumptions: that a `PermissionRequest` hook exiting 0
 with no output leaves the dialog standing, and that the hook is ended when
 its request is answered in the session. Both are now in the one list of
 harness behaviours under Decision Outcome, with what the plan's step 3
-measured: the first holds, the second doesn't, and this design is revised
-before any release carries the hook.
+measured: the first holds and the second doesn't, so decision 4 now ends
+a request answered in the session from the status record's readings. Two
+behaviours that revision rests on, a hook starting for the next request
+while the last lingers and closing a lingering hook changing nothing, are
+in the same list and measured in step 3 before any failure path lands.
 
 ## Consequences
 
