@@ -273,6 +273,7 @@ scripts/check-tar.sh "release/bunki-$(git rev-parse --short=7 HEAD)-linux-x64.ta
 (cd .. && packaging/test-deb-version.sh)
 (cd .. && packaging/apt/test-repo.sh "desktop/release/bunki_${DEB_VERSION}_amd64.deb")
 (cd .. && packaging/homebrew/test-update-cask.sh)
+(cd .. && packaging/homebrew/test-publish-cask.sh)
 (cd .. && packaging/test-install.sh desktop/release "$(git rev-parse --short=7 HEAD)")
 sudo apt install "./release/bunki_${DEB_VERSION}_amd64.deb"
 xvfb-run -a -s "-screen 0 1600x1000x24" sh -c 'openbox & npm run test:installed'
@@ -324,7 +325,14 @@ scripts/check-zip.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-x64.zi
 scripts/check-dmg.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-arm64.dmg" arm64 "$(git rev-parse HEAD)"
 scripts/check-dmg.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-x64.dmg" x64 "$(git rev-parse HEAD)"
 (cd .. && packaging/test-install.sh desktop/release "$(git rev-parse --short=7 HEAD)")
+(cd .. && packaging/homebrew/test-cask-install.sh desktop/release "$(git rev-parse --short=7 HEAD)")
 ```
+
+`test-cask-install.sh` needs Homebrew: it fills the cask from a
+`checksums.txt` over those four files, runs `brew style` and `brew audit
+--cask` on it in a local tap, installs it from the local zips into a
+scratch Applications folder, uninstalls it, and checks a wrong SHA-256
+fails the install.
 
 Afterwards `node_modules/electron/dist` is gone; `node node_modules/electron/install.js`
 puts the host's runtime back.
@@ -393,7 +401,13 @@ apt-get and dpkg-query on Linux unless `BUNKI_TEST_APT=real`, which the
 `desktop` job and the release's `linux` job set so the deb is really
 installed and removed on the runner. The Homebrew cask
 `packaging/homebrew/bunki.rb` is a template `update-cask.sh` fills from a
-release's `checksums.txt`; nothing publishes it. The `apt` job builds an apt
+release's `checksums.txt`. The `homebrew` job fills it from the published
+`checksums.txt` and pushes it to `tsukumogami/homebrew-tap` as
+`Casks/bunki.rb` with `packaging/homebrew/publish-cask.sh`, whose tap
+address is a constant and whose token (`HOMEBREW_TAP_TOKEN`) reaches git
+only as a `-c http.extraheader`; it stays off until the owner sets
+`HOMEBREW_PUBLISH` to `true`, skips prerelease tags, and warns and does
+nothing when the token is missing. The cask keeps quarantine. The `apt` job builds an apt
 repository new from the release's deb, checked against the published
 `checksums.txt`, signs it with `packaging/apt/build-repo.sh` and uploads it
 to an S3-compatible bucket, never reading the bucket back; it stays off until the owner sets it up as
@@ -436,7 +450,7 @@ to an S3-compatible bucket, never reading the bucket back; it stays off until th
   as Node and a file that turns the sandbox off, and that `check-dmg.sh`
   fails an image with no `Applications` link, the other architecture's
   bunki-core and a file that turns the sandbox off, leaving it detached,
-  and uploads each zip and image as its
+  runs the Homebrew cask checks, and uploads each zip and image as its
   own download kept 14 days, with their SHA-256 in the job summary. A pull
   request from a fork runs the checks but uploads nothing.
 - `snapshot` runs the release configuration's commands above on Linux, with the

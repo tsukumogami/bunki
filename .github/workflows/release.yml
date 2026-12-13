@@ -521,3 +521,58 @@ jobs:
           aws s3 sync --no-progress --endpoint-url "$ENDPOINT" "$RUNNER_TEMP/repo/pool/" "s3://$BUCKET/pool/"
           aws s3 cp --no-progress --endpoint-url "$ENDPOINT" "$RUNNER_TEMP/repo/bunki-archive-keyring.gpg" "s3://$BUCKET/bunki-archive-keyring.gpg"
           aws s3 sync --no-progress --endpoint-url "$ENDPOINT" "$RUNNER_TEMP/repo/dists/" "s3://$BUCKET/dists/"
+
+  # The Homebrew cask, filled from the published release's checksums.txt and
+  # pushed to tsukumogami/homebrew-tap as Casks/bunki.rb, so
+  # `brew install --cask tsukumogami/tap/bunki` installs this release. It
+  # stays off until the repository's owner sets the variable
+  # HOMEBREW_PUBLISH to true and the secret HOMEBREW_TAP_TOKEN: a
+  # fine-grained token with contents read and write on
+  # tsukumogami/homebrew-tap only. Like the apt job, it relies on skipping
+  # every prerelease tag (one containing a -), so a prerelease never reaches
+  # the tap. It runs after the release is out and has no GitHub write
+  # permission of its own: it writes only to the tap, with that token.
+  homebrew:
+    needs: [version, release]
+    if: vars.HOMEBREW_PUBLISH == 'true' && !contains(github.ref_name, '-')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      BUNKI_VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      # Secrets can't gate a job, so this step does: every later step runs
+      # only when the token is there.
+      - name: The tap token is set
+        id: ready
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [ -z "$TAP_TOKEN" ]; then
+            echo "::warning::HOMEBREW_PUBLISH is true but the secret HOMEBREW_TAP_TOKEN isn't set, so the Homebrew cask wasn't published"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        if: steps.ready.outputs.ready == 'true'
+        with:
+          persist-credentials: false
+
+      # The SHA-256 come only from the published checksums.txt; nothing is
+      # built or summed here.
+      - name: Fill the cask from the release's checksums.txt
+        if: steps.ready.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir "$RUNNER_TEMP/release"
+          gh release download "v${BUNKI_VERSION}" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/release" --pattern checksums.txt
+          packaging/homebrew/update-cask.sh "$BUNKI_VERSION" "$RUNNER_TEMP/release/checksums.txt" "$RUNNER_TEMP/bunki.rb"
+
+      - name: Publish the cask to the tap
+        if: steps.ready.outputs.ready == 'true'
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: packaging/homebrew/publish-cask.sh "$RUNNER_TEMP/bunki.rb" "$BUNKI_VERSION"
