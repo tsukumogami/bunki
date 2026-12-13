@@ -1,6 +1,6 @@
 ---
 schema: prd/v1
-status: Draft
+status: Accepted
 problem: |
   bunki Desktop's first version is built as separate pieces, each judged on its
   own evidence, mostly in CI or a development build. Nobody has walked the four
@@ -21,7 +21,7 @@ upstream: docs/briefs/BRIEF-bunki-four-journeys-walk.md
 
 ## Status
 
-Draft
+Accepted
 
 ## Problem Statement
 
