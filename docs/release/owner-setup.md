@@ -38,8 +38,11 @@ each step.
 - [ ] **Rotating the key.** Before the expiry, either extend the key
       (`gpg --quick-set-expire <fingerprint> 2y` in the same `GNUPGHOME`,
       then export it again) or make a new one as above. Either way, store the
-      new export as `APT_GPG_PRIVATE_KEY` and run the `apt` job again on the
-      latest release, which uploads the new `bunki-archive-keyring.gpg`.
+      new export as `APT_GPG_PRIVATE_KEY`, then open the latest release's
+      run of the release workflow under the repository's Actions tab and
+      re-run its `apt` job, which uploads the new `bunki-archive-keyring.gpg`.
+      The workflow starts only on a tag push, so there's no separate button
+      to run it; a new release tag publishes the new key too.
       People who added the old key fetch the new one as
       [`docs/install/apt.md`](../install/apt.md#when-the-key-changes) says.
 - [ ] **Secret `APT_GPG_PRIVATE_KEY`:** the contents of
