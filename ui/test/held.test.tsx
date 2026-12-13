@@ -13,6 +13,9 @@ import { elements, FakeEvent, installDom, type FakeElement } from "./dom";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 const dom = installDom();
+// React handles typing through input events only when the document has
+// oninput; this file types into the message box, so it gives it one.
+Reflect.set(dom.document, "oninput", null);
 const { createRoot } = await import("react-dom/client");
 
 function reply(status: number, body: unknown): Response {
@@ -194,6 +197,74 @@ test("withdrawing puts the held text back in the box", async () => {
   await settle();
   assert.deepEqual(asked, ["DELETE /api/tasks/d1/held"]);
   assert.equal(Reflect.get(textarea(container), "value"), waiting.text);
+  await act(() => root.unmount());
+});
+
+// sendFrom types text into the box and submits its form, the way a person
+// sending a message does.
+async function sendFrom(container: FakeElement, text: string) {
+  const box = textarea(container);
+  Reflect.set(box, "value", text);
+  await act(async () => {
+    box.dispatchEvent(new FakeEvent("input"));
+  });
+  const form = elements(container).find((e) => e.tagName.toLowerCase() === "form");
+  assert.ok(form);
+  await act(async () => {
+    form.dispatchEvent(new FakeEvent("submit"));
+  });
+  await settle();
+}
+
+// pickMode clicks the send-mode radio whose label is label.
+async function pickMode(container: FakeElement, label: string) {
+  const radio = elements(container)
+    .filter((e) => e.tagName.toLowerCase() === "label" && e.textContent.includes(label))
+    .flatMap((e) => elements(e))
+    .find((e) => e.tagName.toLowerCase() === "input");
+  assert.ok(radio, `no ${label} choice in ${container.textContent}`);
+  Reflect.set(radio, "checked", true);
+  await act(async () => {
+    radio.dispatchEvent(new FakeEvent("click"));
+  });
+  await settle();
+}
+
+for (const answer of [
+  { result: "delivered", declined: [] },
+  { result: "held", declined: [] },
+]) {
+  test(`once an interrupting send is ${answer.result}, the next one goes back to waiting for the turn's end`, async () => {
+    const modes: string[] = [];
+    const fetchFn: Fetch = async (_input, init) => {
+      modes.push((JSON.parse(String(init?.body)) as { mode: string }).mode);
+      return reply(200, answer);
+    };
+    const { container, root } = await render(<MessageBox taskId="d1" fetchFn={fetchFn} mark="working" />);
+    await pickMode(container, "Interrupt and send");
+    await sendFrom(container, "stop and look at the logs");
+    await sendFrom(container, "then carry on");
+    assert.deepEqual(
+      modes,
+      ["interrupt", "hold"],
+      "the send-mode radio stays on Interrupt for the next message",
+    );
+    await act(() => root.unmount());
+  });
+}
+
+test("a send that didn't go keeps the Interrupt choice with the text, for a retry", async () => {
+  const modes: string[] = [];
+  const fetchFn: Fetch = async (_input, init) => {
+    modes.push((JSON.parse(String(init?.body)) as { mode: string }).mode);
+    return reply(502, {});
+  };
+  const { container, root } = await render(<MessageBox taskId="d1" fetchFn={fetchFn} mark="working" />);
+  await pickMode(container, "Interrupt and send");
+  await sendFrom(container, "stop and look at the logs");
+  assert.equal(Reflect.get(textarea(container), "value"), "stop and look at the logs");
+  await sendFrom(container, "stop and look at the logs");
+  assert.deepEqual(modes, ["interrupt", "interrupt"]);
   await act(() => root.unmount());
 });
 
