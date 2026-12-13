@@ -224,6 +224,69 @@ func TestEndToEnd(t *testing.T) {
 		}
 	})
 
+	// The harness ends a hook it no longer waits on with SIGTERM: the hook
+	// ends at once, exit 0, printing nothing, so the request stands in the
+	// session, and bunki drops its card.
+	t.Run("hook on SIGTERM", func(t *testing.T) {
+		c := fixture.Client{Base: base, Origin: origin, Credential: cred}
+		pointer, err := os.ReadFile(filepath.Join(l.DataDir(), "hook-path"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := filepath.EvalSymlinks(bin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want, err = filepath.Abs(want); err != nil {
+			t.Fatal(err)
+		}
+		if string(pointer) != want {
+			t.Fatalf("hook-path names %q, want the running bunki-core %q", pointer, want)
+		}
+		hook := exec.Command(bin, "hook")
+		hook.Dir = l.DataDir()
+		hook.Stdin = bytes.NewReader(fixture.HookInput(fixture.SessionID, fixture.AllowedCommand))
+		var out bytes.Buffer
+		hook.Stdout = &out
+		if err := hook.Start(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.WaitCard(taskID, ""); err != nil {
+			_ = hook.Process.Kill()
+			_ = hook.Wait()
+			t.Fatal(err)
+		}
+		if err := hook.Process.Signal(syscall.SIGTERM); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() { done <- hook.Wait() }()
+		select {
+		case err := <-done:
+			if err != nil || out.Len() != 0 {
+				t.Fatalf("after SIGTERM the hook ended with %v, printing %q; want exit 0 and nothing", err, out.String())
+			}
+		case <-time.After(5 * time.Second):
+			_ = hook.Process.Kill()
+			t.Fatal("the hook was still running 5s after SIGTERM")
+		}
+		deadline := time.Now().Add(fixture.CardLimit)
+		for {
+			card, err := c.Card(taskID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if card == nil {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("the card %s was still shown %s after its hook ended", card.ID, fixture.CardLimit)
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		t.Log("hook-path names the running bunki-core; a hook sent SIGTERM ended with exit 0 and no output, and its card went")
+	})
+
 	t.Run("interrupt", func(t *testing.T) {
 		status, body := do(t, "POST", base+"api/tasks/"+taskID+"/messages", `{"text":"kestrel","mode":"interrupt"}`,
 			map[string]string{"Origin": origin, guard.CredentialHeader: cred})
@@ -401,8 +464,8 @@ func TestEndToEnd(t *testing.T) {
 				if !sameDir(t, c.Dir, l.Workspace) {
 					t.Errorf("dispatch ran in %s, want %s", c.Dir, l.Workspace)
 				}
-				if c.Stdin != `{"path":["`+l.NiwaDir+`"]}` {
-					t.Errorf("dispatch read %q, want the search path", c.Stdin)
+				if want, err := fixture.DispatchStdin(l); err != nil || c.Stdin != want {
+					t.Errorf("dispatch read %q, want %q, the search path and the plugin", c.Stdin, want)
 				}
 			} else if i := slices.IndexFunc(append([]string{l.MadeFolder()}, orderFolders...), func(folder string) bool {
 				return slices.Equal(c.Args, []string{"workspace", "make", "--json", "--repo", fixture.MakeLineAPI,
@@ -450,8 +513,8 @@ func TestEndToEnd(t *testing.T) {
 		for _, e := range entries {
 			names = append(names, e.Name())
 		}
-		if strings.Join(names, ",") != "held,lock,makes" {
-			t.Fatalf("the data directory holds %q, want only held, lock and makes", names)
+		if strings.Join(names, ",") != "held,hook-path,lock,makes,plugin" {
+			t.Fatalf("the data directory holds %q, want only held, hook-path, lock, makes and plugin", names)
 		}
 	})
 
@@ -893,7 +956,7 @@ var niwaShapes = []struct {
 }{
 	{"sessions --json [target]", []string{"sessions", "--json", "[bunki-version-probe]"}},
 	{"workspace list --json", []string{"workspace", "list", "--json"}},
-	{"dispatch", []string{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "[--name]", "[<name>]", "[--skill]", "[<skill>]", "--", "<text>"}},
+	{"dispatch", []string{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--permission-mode", "default", "--environment", "-", "[--name]", "[<name>]", "[--skill]", "[<skill>]", "--", "<text>"}},
 	{"retask --json [--interrupt] -- <target> <prompt>", []string{"retask", "--json", "[--interrupt]", "--", "<target>", "<text>"}},
 	{"workspace make --json", []string{"workspace", "make", "--json", "{--repo <line>}+", "<name>", "<folder>"}},
 	{"workspace retry --json", []string{"workspace", "retry", "--json", "<name>", "<repo>"}},

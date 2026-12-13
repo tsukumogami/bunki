@@ -75,6 +75,12 @@ type Runner struct {
 	// SearchPath holds the absolute directories niwa is looked up in, in
 	// order. It's also the PATH niwa runs with.
 	SearchPath []string
+
+	// PluginDir is the absolute path of the plugin directory bunki-core
+	// wrote, which every task it starts carries so its permission requests
+	// reach bunki. Empty when the plugin couldn't be written; tasks are then
+	// started without it.
+	PluginDir string
 }
 
 // invocation is one niwa run. args is always a []string literal of

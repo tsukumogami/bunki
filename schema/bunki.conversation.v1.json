@@ -3,6 +3,34 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "card": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "raised_at": {
+          "type": "string"
+        },
+        "shortened": {
+          "type": "boolean"
+        },
+        "text": {
+          "type": "string"
+        },
+        "tool": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "raised_at",
+        "shortened",
+        "text",
+        "tool"
+      ],
+      "type": "object"
+    },
     "error": {
       "type": "string"
     },

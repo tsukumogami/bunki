@@ -83,6 +83,10 @@ type Server struct {
 	// marker marks the listed tasks; without one, every task is Unknown.
 	marker Marker
 
+	// requests holds the permission requests the tasks' hooks handed to
+	// bunki-core; without it, no card is shown and no answer applies.
+	requests Requests
+
 	// held keeps the messages held for a turn's end; without it, a busy
 	// task's answer is a refusal and nothing can be held.
 	held *held.Store
@@ -178,6 +182,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tasks/{id}/conversation", s.conversation)
 	mux.HandleFunc("POST /api/tasks/{id}/messages", s.message)
 	mux.HandleFunc("DELETE /api/tasks/{id}/held", s.withdraw)
+	mux.HandleFunc("POST /api/tasks/{id}/requests/{request}", s.answerRequest)
 	mux.HandleFunc("GET /api/workspaces", s.workspaces)
 	mux.HandleFunc("GET /api/run-as", s.runAs)
 	mux.HandleFunc("POST /api/tasks", s.start)
@@ -460,7 +465,11 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	for _, t := range found {
 		if t.Entry.ID == id {
-			writeJSON(w, s.conversations.Conversation(r.Context(), t))
+			doc := s.conversations.Conversation(r.Context(), t)
+			if s.requests != nil {
+				doc.Card = s.requests.Card(t.Entry.ID)
+			}
+			writeJSON(w, doc)
 			return
 		}
 	}

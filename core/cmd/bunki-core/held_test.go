@@ -256,8 +256,8 @@ func TestHeldMessages(t *testing.T) {
 	if n := len(retasks(t, l)) - before; n != 0 {
 		t.Fatalf("an unreadable file was sent %d times", n)
 	}
-	if got := dataEntries(t, data); !slices.Equal(got, []string{"held", "lock"}) {
-		t.Fatalf("the data directory holds %q, want only held and lock", got)
+	if got := dataEntries(t, data); !slices.Equal(got, []string{"held", "hook-path", "lock", "plugin"}) {
+		t.Fatalf("the data directory holds %q, want only held, hook-path, lock and plugin", got)
 	}
 	t.Log("an unreadable held file is left byte for byte and reported")
 }

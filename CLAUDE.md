@@ -13,8 +13,10 @@ manager), all in the tsukumogami org.
 bunki has two parts. `core/` is bunki-core, a Go program (standard library only,
 module at the repository root) that serves a page on 127.0.0.1: it lists
 tasks by running `niwa sessions --json`, starts a task with `niwa dispatch --detach
---json --interactive --keep-alive=false --environment - [--name n] [--skill s] --
-<prompt>` from the chosen workspace folder (the workspaces come from `niwa workspace
+--json --interactive --keep-alive=false --permission-mode default --environment -
+[--name n] [--skill s] -- <prompt>` from the chosen workspace folder, its
+environment document on stdin naming the search path and, in `plugin_dirs`,
+`<data dir>/plugin` (the workspaces come from `niwa workspace
 list --json`, the run-as list from the harness's installed-plugins record, read in
 `core/internal/skills`), sends a message to a task with
 `niwa retask --json [--interrupt] -- <target> <text>`, holds a message for a
@@ -51,13 +53,34 @@ never `working`. A task niwa refused a message to with `unknown-target`,
 `job-entry-gone`, `instance-gone` or `transcript-gone` (a send or a held
 delivery) is listed with `can_message: false` and the reason's sentence; that
 is kept in memory only, so the data directory still holds just `lock`,
-`held/` and `makes/`. The page then shows that reason in place of the task's
+`held/`, `makes/`, `plugin/` and `hook-path`, and `hook.sock` while
+bunki-core runs. The page then shows that reason in place of the task's
 mark (Instance gone, say), in the list and the conversation header, since
 the harness process may still read idle and the mark alone would say Your
 turn. The task list and
 conversation documents' schemas, `schema/bunki.task-list.v1.json` and
 `schema/bunki.conversation.v1.json`, are generated from the Go types by
-`core/tools/schemagen`; rerun it after changing them. `ui/` is that page, written in TypeScript and React and
+`core/tools/schemagen`; rerun it after changing them.
+
+A task's permission requests come to the page. At start bunki-core writes,
+through `appdata`, the plugin every task it starts carries
+(`<data dir>/plugin`: `.claude-plugin/plugin.json` and `hooks/hooks.json`, a
+PermissionRequest hook for every tool with a 2,760-second timeout) and
+`hook-path`, the path of the running executable, and listens on the unix
+socket `<data dir>/hook.sock`. The hook's command reads `hook-path`, changes
+to the data directory and runs `bunki-core hook`, always exiting 0.
+`bunki-core hook` (`core/internal/hookclient`) dials `hook.sock`, sends the
+session, tool and input, and prints the harness's allow or deny line once the
+person answers; anything else, SIGTERM included, ends it with no output, so
+the request stands in the task's own terminal. `core/internal/permreq` holds
+one request per session, matched to a listed task by session id, and shows
+it as the conversation document's `card`; the page's `PermissionCard` offers
+Allow once and Deny, posting to `POST /api/tasks/{id}/requests/{request}`,
+which answers 200 `{"applied":true}` or 409 `{"applied":false,"reason":"ended"}`.
+A request bunki holds 45 minutes, or whose hook goes away, is dropped
+unanswered, and so is every one when bunki-core stops. When the plugin or
+the socket can't be made, bunki-core says so once and runs on, starting
+tasks without the plugin. `ui/` is that page, written in TypeScript and React and
 bundled with esbuild; bunki-core embeds the built page when built with the
 `embedui` tag. `desktop/` is the Electron app that packages both. Before anything else, its
 main process finds the toolkit (niwa, koto, shirabe and Claude Code) with
@@ -119,15 +142,19 @@ Homebrew cask's `zap` also lists. Change all of them together. The niwa
 minimum isn't repeated: `install.sh` reads it from the package's
 `toolkit-minimums`, which `npm run build` writes from `toolkit.ts`.
 
-bunki-core writes files only under its `--data-dir` and runs no program but niwa,
+bunki-core writes files only under its `--data-dir`, opens no outbound
+connection but the hook's dial of `hook.sock`, and runs no program but niwa,
 found on the absolute entries of its PATH that exist as directories (niwa
 refuses a search path holding any other). That's enforced, not just stated.
 `.golangci.yml` bans write calls, network clients and process starts (only
 `core/internal/fsread` may open files to read, only `core/internal/appdata` may
-write, and only under the data directory, and only `core/internal/niwarun` may
+write, and only under the data directory, only `core/internal/hookclient` may
+dial, and only `core/internal/niwarun` may
 run niwa), `core/tools/readonlycheck` checks the whole dependency graph of the
 binary the same way and holds niwa's arguments to constants and validated
-values, and the sentinel runs the built binary and fails if any file under its
+values, the hook to one `net.DialTimeout("unix", "hook.sock", ...)`, a unix
+listen to `appdata`, and `ApplyAnswer`, which answers a permission request,
+to the answer endpoint's handler in `core/internal/api`, and the sentinel runs the built binary and fails if any file under its
 home, harness home or workspace changes. Each guard has a self-test with planted
 violations, so a guard that stops catching things fails CI too.
 
@@ -180,7 +207,10 @@ Set `RUNNER_TEMP` to any scratch directory when running these locally. The
 sentinel and the end-to-end test run the same scripted session
 (`core/tools/fixture/script.go`): a start, a message sent now, a held message
 withdrawn before delivery and another delivered once the fixture's turn ends,
-then a make that fails one repository (niwa v0.49.0's recorded stream) and a
+two Bash permission requests, raised by running the exact command from
+`hooks.json` through `sh -c` from the test process, one denied (after an
+answer under another listed task's id and two the guard refuses apply
+nothing) and one allowed, then a make that fails one repository (niwa v0.49.0's recorded stream) and a
 retry that clones it. The sentinel then interrupts the core and fails unless it
 exits within `ShutdownLimit`; the end-to-end test also replays the recorded
 make in both orders niwa may report the repositories in.

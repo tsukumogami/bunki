@@ -62,7 +62,7 @@ func TestDispatchShapes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	head := []string{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-"}
+	head := []string{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--permission-mode", "default", "--environment", "-"}
 	for _, c := range []struct {
 		what string
 		req  DispatchRequest
@@ -76,7 +76,7 @@ func TestDispatchShapes(t *testing.T) {
 		t.Run(c.what, func(t *testing.T) {
 			bin := recordingNiwa(t, started, 0)
 			ws := t.TempDir()
-			r := Runner{SearchPath: []string{bin, "/bin", "/usr/bin"}}
+			r := Runner{SearchPath: []string{bin, "/bin", "/usr/bin"}, PluginDir: "/data/plugin"}
 			c.req.Prompt = mustPrompt(t, "fix it")
 			a := r.Dispatch(context.Background(), ws, c.req)
 			if a.Outcome != Started || a.ID != "5b0e7f9c-1d2e-4f3a-8b4c-5d6e7f8a9b0c" {
@@ -90,12 +90,28 @@ func TestDispatchShapes(t *testing.T) {
 				t.Fatalf("niwa ran in %s, want the workspace folder %s", dir, ws)
 			}
 			var env struct {
-				Path []string `json:"path"`
+				Path       []string `json:"path"`
+				PluginDirs []string `json:"plugin_dirs"`
 			}
-			if err := json.Unmarshal([]byte(readBeside(t, bin, "stdin")), &env); err != nil || !slices.Equal(env.Path, r.SearchPath) {
-				t.Fatalf("niwa read %q from stdin, want the search path", readBeside(t, bin, "stdin"))
+			if err := json.Unmarshal([]byte(readBeside(t, bin, "stdin")), &env); err != nil || !slices.Equal(env.Path, r.SearchPath) ||
+				!slices.Equal(env.PluginDirs, []string{"/data/plugin"}) {
+				t.Fatalf("niwa read %q from stdin, want the search path and the plugin directory", readBeside(t, bin, "stdin"))
 			}
 		})
+	}
+}
+
+// Without a plugin directory, as when bunki-core couldn't write it, the
+// environment document names none, so niwa never sees a missing folder.
+func TestDispatchWithoutPlugin(t *testing.T) {
+	bin := recordingNiwa(t, started, 0)
+	r := Runner{SearchPath: []string{bin, "/bin", "/usr/bin"}}
+	if a := r.Dispatch(context.Background(), t.TempDir(), DispatchRequest{Prompt: mustPrompt(t, "fix it")}); a.Outcome != Started {
+		t.Fatalf("Dispatch = %+v, want started", a)
+	}
+	want := `{"path":["` + bin + `","/bin","/usr/bin"]}`
+	if got := readBeside(t, bin, "stdin"); got != want {
+		t.Fatalf("niwa read %q from stdin, want %q", got, want)
 	}
 }
 

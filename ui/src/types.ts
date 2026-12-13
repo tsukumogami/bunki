@@ -75,6 +75,20 @@ export interface Conversation {
   status: ConversationStatus;
   error?: string;
   items: Item[];
+  // card is the permission request bunki holds for the task, absent when
+  // it holds none.
+  card?: Card;
+}
+
+// Card is a permission request the task's session raised: the tool it asks
+// to use and the text to show (a command for Bash, the call's input
+// otherwise). Its id goes with the answer.
+export interface Card {
+  id: string;
+  tool: string;
+  text: string;
+  shortened: boolean;
+  raised_at: string;
 }
 
 // The documents behind the new-task box.

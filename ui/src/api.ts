@@ -539,3 +539,36 @@ export async function dismissMake(fetchFn: Fetch, id: string): Promise<DismissRe
   }
   return { result: "unreadable", sentence: UNREADABLE_DISMISS };
 }
+
+// Answer is the person's answer to a permission request.
+export type Answer = "allow" | "deny";
+
+// AnswerResult is what came of answering a request: applied, or why not.
+// "ended" means the request was already answered, withdrawn or timed out.
+export type AnswerResult = { ok: true } | { ok: false; reason: "ended" | "gone" | "credential" | "failed" };
+
+// answerRequest posts the person's answer to the task's permission request.
+export async function answerRequest(fetchFn: Fetch, taskId: string, requestId: string, answer: Answer): Promise<AnswerResult> {
+  try {
+    const resp = await fetchFn(`/api/tasks/${encodeURIComponent(taskId)}/requests/${encodeURIComponent(requestId)}`, {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      cache: "no-store",
+      body: JSON.stringify({ answer }),
+    });
+    if (resp.status === 403) {
+      return { ok: false, reason: (await refusalReason(resp)) === "credential-refused" ? "credential" : "failed" };
+    }
+    if (resp.status === 404) {
+      return { ok: false, reason: "gone" };
+    }
+    if (resp.status === 409) {
+      return { ok: false, reason: "ended" };
+    }
+    const doc: unknown = resp.ok ? await resp.json() : null;
+    const applied = typeof doc === "object" && doc !== null ? (doc as { applied?: unknown }).applied : undefined;
+    return applied === true ? { ok: true } : { ok: false, reason: "failed" };
+  } catch {
+    return { ok: false, reason: "failed" };
+  }
+}

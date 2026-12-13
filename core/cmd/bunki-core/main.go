@@ -5,6 +5,11 @@
 // under the data directory it's given (core/internal/appdata) and never
 // starts any program but niwa, found on the absolute entries of its PATH that
 // exist as directories (core/internal/appenv).
+//
+// Run as `bunki-core hook`, it's instead the permission hook of a task it
+// started (core/internal/hookclient): it hands the harness's request to the
+// running bunki-core over the hook socket in the data directory and prints
+// the person's answer.
 package main
 
 import (
@@ -25,9 +30,11 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/appenv"
 	"github.com/tsukumogami/bunki/core/internal/guard"
 	"github.com/tsukumogami/bunki/core/internal/held"
+	"github.com/tsukumogami/bunki/core/internal/hookclient"
 	"github.com/tsukumogami/bunki/core/internal/makes"
 	"github.com/tsukumogami/bunki/core/internal/marks"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
+	"github.com/tsukumogami/bunki/core/internal/permreq"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
 	"github.com/tsukumogami/bunki/core/internal/tasks/listing"
 	"github.com/tsukumogami/bunki/core/internal/tasks/records"
@@ -39,7 +46,17 @@ import (
 const DefaultPort = 7471
 
 func main() {
-	os.Exit(serve(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+	os.Exit(entry(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+}
+
+// entry runs the hook when the one argument is exactly `hook`, before any
+// flag is parsed or the data directory is opened, so a hook never takes the
+// directory's lock; otherwise it serves.
+func entry(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(args) == 1 && args[0] == "hook" {
+		return hookclient.Run(stdin, stdout)
+	}
+	return serve(args, stdin, stdout, stderr)
 }
 
 // serve runs bunki-core until an interrupt or the termination signal the
@@ -115,6 +132,25 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	defer data.Close()
 
 	niwa := niwarun.Runner{SearchPath: env.SearchPath}
+	// The plugin every task bunki starts carries, and the socket its hook
+	// dials. Either failing leaves requests standing in each task's own
+	// terminal; bunki-core runs on. Without the plugin, tasks are started
+	// without it, so niwa never sees a missing folder.
+	if err := writePlugin(data); err != nil {
+		fmt.Fprintf(stderr, "bunki-core: can't write the permission hook's plugin, so requests stay in each task's terminal: %v\n", err)
+	} else {
+		niwa.PluginDir = filepath.Join(env.DataDir, appdata.PluginDir)
+	}
+	hookLn, err := data.ListenHook()
+	if err != nil {
+		fmt.Fprintf(stderr, "bunki-core: can't listen for permission requests, so they stay in each task's terminal: %v\n", err)
+		hookLn = nil
+	}
+	defer func() {
+		if hookLn != nil {
+			hookLn.Close()
+		}
+	}()
 	// Whether niwa is there and new enough is checked once, before the
 	// page is offered. A missing or old niwa doesn't stop bunki-core; the
 	// page says what's wrong and doesn't offer to start a task.
@@ -161,6 +197,37 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		fmt.Fprintf(stderr, "bunki-core: can't read or recover the make records in %s: %v\n", env.DataDir, err)
 	}
 	server.SetMakes(maker)
+
+	// Permission requests are held until the person answers, the hook goes
+	// away, or bunki-core stops, which closes every one unanswered before
+	// the data directory is closed.
+	if hookLn != nil {
+		requests := permreq.New(func(ctx context.Context, sessionID string) (string, bool) {
+			found, ok := server.Tasks(ctx)
+			if !ok {
+				return "", false
+			}
+			for _, t := range found {
+				if t.Session.SessionID == sessionID {
+					return t.Entry.ID, true
+				}
+			}
+			return "", false
+		})
+		server.SetRequests(requests)
+		serving, stopServing := context.WithCancel(ctx)
+		requestsDone := make(chan struct{})
+		ln := hookLn
+		hookLn = nil
+		go func() {
+			defer close(requestsDone)
+			requests.Serve(serving, ln)
+		}()
+		defer func() {
+			stopServing()
+			<-requestsDone
+		}()
+	}
 	// Requests and task-list reads run under the run context, so a listing
 	// niwa run in flight is cancelled, with its process group, the moment
 	// the core is told to stop.
@@ -242,6 +309,15 @@ func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, version niwa
 		Refused: srv.NoteRefusal,
 	}
 	return srv, d
+}
+
+// writePlugin writes the hook's plugin, pointing it at this executable.
+func writePlugin(data *appdata.Dir) error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	return data.WritePlugin(exe)
 }
 
 // workspaceRoots are the roots of the workspaces niwa lists now.

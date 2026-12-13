@@ -16,11 +16,14 @@ interface Props {
   gone?: string | undefined;
   conversation: ConversationDoc | null;
   state: ConversationState;
+  // card is the permission request the task waits on, shown between the
+  // conversation and the controls.
+  card?: ReactNode;
   // footer holds the controls under the conversation.
   footer?: ReactNode;
 }
 
-export function Conversation({ name, mark, gone, conversation, state, footer }: Props) {
+export function Conversation({ name, mark, gone, conversation, state, card, footer }: Props) {
   return (
     <section className="conversation" aria-label="Conversation">
       <header>
@@ -30,6 +33,7 @@ export function Conversation({ name, mark, gone, conversation, state, footer }: 
       {state === "gone" && <p className="notice">This task is no longer listed.</p>}
       {conversation === null && state === "loading" && <p className="notice">Loading...</p>}
       {conversation !== null && <Body conversation={conversation} />}
+      {card}
       {footer}
     </section>
   );

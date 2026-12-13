@@ -28,6 +28,11 @@ const writerEnv = "BUNKI_CORE_AS_WRITER"
 const writtenFile = "written-by-writer-build"
 
 func TestMain(m *testing.M) {
+	// A test build is what hook-path names when bunki-core runs in a test,
+	// so it runs the hook as the real binary does.
+	if len(os.Args) == 2 && os.Args[1] == "hook" {
+		os.Exit(entry(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+	}
 	if os.Getenv(writerEnv) == "1" {
 		if err := os.WriteFile(filepath.Join(os.Getenv("HOME"), writtenFile), []byte("written\n"), 0o600); err != nil {
 			fmt.Fprintf(os.Stderr, "writer build: %v\n", err)

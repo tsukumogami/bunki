@@ -16,7 +16,7 @@ import (
 )
 
 // dispatchHead is the fixed start of every dispatch bunki-core runs.
-var dispatchHead = []string{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-"}
+var dispatchHead = []string{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--permission-mode", "default", "--environment", "-"}
 
 func (s started) workspaces(t *testing.T, cred string) api.Workspaces {
 	t.Helper()
@@ -116,10 +116,12 @@ func TestStartTask(t *testing.T) {
 		t.Fatalf("dispatch ran in %s, want the workspace folder %s", calls[0].Dir, l.Workspace)
 	}
 	var stdin struct {
-		Path []string `json:"path"`
+		Path       []string `json:"path"`
+		PluginDirs []string `json:"plugin_dirs"`
 	}
-	if err := json.Unmarshal([]byte(calls[0].Stdin), &stdin); err != nil || !slices.Equal(stdin.Path, []string{l.NiwaDir}) {
-		t.Fatalf("dispatch read %q on standard input, want the search path", calls[0].Stdin)
+	if err := json.Unmarshal([]byte(calls[0].Stdin), &stdin); err != nil || !slices.Equal(stdin.Path, []string{l.NiwaDir}) ||
+		len(stdin.PluginDirs) != 1 || filepath.Base(stdin.PluginDirs[0]) != "plugin" {
+		t.Fatalf("dispatch read %q on standard input, want the search path and the plugin", calls[0].Stdin)
 	}
 	t.Logf("niwa ran: %q in %s, stdin %s", calls[0].Args, calls[0].Dir, calls[0].Stdin)
 

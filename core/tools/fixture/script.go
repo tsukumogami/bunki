@@ -139,7 +139,9 @@ func (c Client) send(id, text, mode string) (string, error) {
 // RunScript runs the scripted session against a bunki-core started on l,
 // through c: it starts a task, sends a message now, holds one while the
 // task works and withdraws it, holds another and lets it be delivered once
-// the turn ends, then clears the delivered notice as the page does. Then it
+// the turn ends, then clears the delivered notice as the page does. Then the
+// session raises two Bash permission requests through the plugin's hook,
+// one denied and one allowed from their cards (permissionRoundTrip). Then it
 // makes the workspace acme of two repositories at MadeFolder, with the fake
 // niwa replaying the recorded make that fails web, retries web with the
 // recorded retry that clones it, and polls GET /api/makes as the page does
@@ -229,6 +231,9 @@ func RunScript(l Layout, c Client, logf func(format string, args ...any)) error 
 		return err
 	}
 
+	if err := permissionRoundTrip(l, c, id, logf); err != nil {
+		return err
+	}
 	if err := makeAndRetry(l, c, logf); err != nil {
 		return err
 	}
@@ -372,7 +377,15 @@ func repoState(repos []makes.Repo, name string) string {
 	return ""
 }
 
-// checkScriptCalls reads the fake niwa's log: one dispatch, a retask of
+// DispatchStdin is the environment document every dispatch bunki-core runs
+// against the fixture reads: the search path and the plugin directory.
+func DispatchStdin(l Layout) (string, error) {
+	doc, err := json.Marshal(map[string][]string{"path": {l.NiwaDir}, "plugin_dirs": {filepath.Join(l.DataDir(), "plugin")}})
+	return string(doc), err
+}
+
+// checkScriptCalls reads the fake niwa's log: one dispatch, of the one
+// shape with its mode and the plugin on its standard input, a retask of
 // ScriptNow and one of ScriptHeld, each from the workspace, one make of
 // acme from MadeFolder's parent and one retry of web from MadeFolder.
 func checkScriptCalls(l Layout) error {
@@ -385,6 +398,12 @@ func checkScriptCalls(l Layout) error {
 	var retasked []string
 	makeArgs := []string{"workspace", "make", "--json", "--repo", MakeLineAPI, "--repo", MakeLineWeb, MakeWorkspaceName, l.MadeFolder()}
 	retryArgs := []string{"workspace", "retry", "--json", MakeWorkspaceName, "web"}
+	dispatchArgs := []string{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--permission-mode", "default",
+		"--environment", "-", "--name", ScriptStartName, "--skill", ScriptRunAs, "--", "/" + ScriptRunAs + " " + ScriptStartText}
+	wantStdin, err := DispatchStdin(l)
+	if err != nil {
+		return err
+	}
 	s := bufio.NewScanner(f)
 	s.Buffer(nil, 1<<20)
 	for s.Scan() {
@@ -395,6 +414,12 @@ func checkScriptCalls(l Layout) error {
 		switch {
 		case len(c.Args) > 0 && c.Args[0] == "dispatch":
 			dispatches++
+			if !slices.Equal(c.Args, dispatchArgs) {
+				return fmt.Errorf("niwa ran %q, want the dispatch %q", c.Args, dispatchArgs)
+			}
+			if c.Stdin != wantStdin {
+				return fmt.Errorf("dispatch read %q on standard input, want %q", c.Stdin, wantStdin)
+			}
 		case len(c.Args) == 5 && slices.Equal(c.Args[:4], []string{"retask", "--json", "--", SessionID}):
 			if !sameDir(c.Dir, l.Workspace) {
 				return fmt.Errorf("retask ran in %s, want %s", c.Dir, l.Workspace)

@@ -210,8 +210,9 @@ func exercise(bin string, l fixture.Layout, extraEnv []string) error {
 }
 
 // checkDataDir fails unless the data directory holds only the lock, the
-// held-message directory and the make-record directory, that one owner-only
-// and empty.
+// held-message directory, the make-record directory, that one owner-only
+// and empty, and the permission hook's plugin and hook-path; the hook socket
+// is gone once bunki-core has exited.
 func checkDataDir(l fixture.Layout) error {
 	entries, err := os.ReadDir(l.DataDir())
 	if err != nil {
@@ -221,8 +222,8 @@ func checkDataDir(l fixture.Layout) error {
 	for _, e := range entries {
 		names = append(names, e.Name())
 	}
-	if strings.Join(names, ",") != "held,lock,makes" {
-		return fmt.Errorf("the data directory holds %q, want only held, lock and makes", names)
+	if strings.Join(names, ",") != "held,hook-path,lock,makes,plugin" {
+		return fmt.Errorf("the data directory holds %q, want only held, hook-path, lock, makes and plugin", names)
 	}
 	recs := filepath.Join(l.DataDir(), "makes")
 	info, err := os.Lstat(recs)
