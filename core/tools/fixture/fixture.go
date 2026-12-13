@@ -184,7 +184,7 @@ func Create(root string) (Layout, error) {
 		return l, err
 	}
 	// The fake koto is the fake niwa under koto's name, in its own folder
-	// with its own answer and its own calls.log.
+	// with its own answer, logging to koto-calls.log.
 	if err := os.WriteFile(filepath.Join(l.KotoDir, "stdout.txt"), []byte(KotoList+"\n"), 0o600); err != nil {
 		return l, err
 	}
@@ -221,7 +221,7 @@ func (l Layout) MadeFolder() string { return filepath.Join(l.Root, MakeWorkspace
 func (l Layout) CallsLog() string { return filepath.Join(l.NiwaDir, "calls.log") }
 
 // KotoLog is where the fake koto logs each call.
-func (l Layout) KotoLog() string { return filepath.Join(l.KotoDir, "calls.log") }
+func (l Layout) KotoLog() string { return filepath.Join(l.KotoDir, "koto-calls.log") }
 
 // RetaskDelivered is what the fixture's fake niwa prints for retask: a
 // delivery with nothing declined.

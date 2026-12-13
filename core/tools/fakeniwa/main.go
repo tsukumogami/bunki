@@ -15,6 +15,9 @@
 // <sub>.<second>.stdout.txt and the others come next. Given
 // `--environment -`, it reads its standard input and logs it as stdin.
 //
+// Built under the name koto, it stands in for koto: it logs to
+// koto-calls.log instead of calls.log, and answers from the same files.
+//
 // When a pauses.txt is found the same way (workspace.make.pauses.txt for
 // `workspace make ...`), standard output is replayed one line at a time: it
 // waits the i-th Go duration listed there before the i-th line, the last
@@ -79,7 +82,11 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
-	log, err := os.OpenFile(filepath.Join(dir, "calls.log"), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	logName := "calls.log"
+	if filepath.Base(exe) == "koto" {
+		logName = "koto-calls.log"
+	}
+	log, err := os.OpenFile(filepath.Join(dir, logName), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {
 		fail(err)
 	}
