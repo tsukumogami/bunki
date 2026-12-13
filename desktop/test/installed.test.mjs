@@ -525,13 +525,19 @@ test("killing the app's main process takes bunki-core and a hanging niwa with it
   assert.equal(pids("bunki-core").length, 1, "one bunki-core should be running");
 
   // The page reads the list every 5 seconds; make the next read's niwa hang
-  // and wait for it to start.
+  // and wait for it to start. Only the list's runs are counted: the same
+  // tick also reads lineage, and that run answers at once and exits.
   const callsLog = join(layout.NiwaDir, "calls.log");
-  const calls = () => readFileSync(callsLog, "utf8").trim().split("\n");
+  const calls = () =>
+    readFileSync(callsLog, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line))
+      .filter((call) => call.args[0] === "sessions");
   const before = calls().length;
   writeFileSync(join(layout.NiwaDir, "sleep.txt"), "60\n");
   assert.ok(await waitFor(() => calls().length > before, 15_000), "niwa wasn't run again");
-  const niwaPid = JSON.parse(calls().at(-1)).pid;
+  const niwaPid = calls().at(-1).pid;
   assert.ok(alive(niwaPid), "the hanging niwa isn't running");
 
   proc.kill("SIGKILL");

@@ -34,7 +34,8 @@ jobs:
             packaging/homebrew/bunki.rb packaging/homebrew/update-cask.sh packaging/homebrew/test-update-cask.sh \
             packaging/homebrew/publish-cask.sh packaging/homebrew/test-publish-cask.sh packaging/homebrew/test-cask-install.sh \
             packaging/apt/build-repo.sh packaging/apt/test-repo.sh packaging/apt/README.md \
-            .tsuku-recipes/bunki.toml packaging/tsuku/check-recipe.sh packaging/tsuku/test-recipe.sh packaging/tsuku/macos-path_test.sh core/tools/fakegithub/main.go; do
+            .tsuku-recipes/bunki.toml packaging/tsuku/check-recipe.sh packaging/tsuku/test-recipe.sh packaging/tsuku/macos-path_test.sh core/tools/fakegithub/main.go \
+            schema/bunki.lineage.v1.json; do
             if [ ! -s "$f" ]; then
               echo "::error file=$f::$f is missing or empty"
               status=1

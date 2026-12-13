@@ -41,6 +41,7 @@ const (
 	ProbeTimeout      = 10 * time.Second
 	RetaskTimeout     = 2 * time.Minute
 	DispatchTimeout   = 10 * time.Minute
+	LineageTimeout    = 10 * time.Second
 )
 
 // MaxOutput is the most niwa standard output the core keeps. A run that
@@ -60,6 +61,7 @@ const (
 	subWorkspace = "workspace"
 	subList      = "list"
 	subDispatch  = "dispatch"
+	subLineage   = "lineage"
 	flagJSON     = "--json"
 	endOfOptions = "--"
 )

@@ -1,4 +1,4 @@
-import type { Conversation, Makes, RunAsList, TaskList, Workspaces } from "./types";
+import type { Conversation, Lineage, Makes, RunAsList, TaskList, Workspaces } from "./types";
 
 // Fetch is the part of window.fetch the page uses, so tests can pass a fake.
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
@@ -17,7 +17,7 @@ export const CREDENTIAL_HEADER = "X-Bunki-Credential";
 // without it the refresh would stay in flight and every later one would join it.
 export const FETCH_TIMEOUT_MS = 4000;
 
-async function read<T>(fetchFn: Fetch, path: string, schema: string): Promise<Result<T>> {
+async function read<T>(fetchFn: Fetch, path: string, schema: string, timeoutMs = FETCH_TIMEOUT_MS): Promise<Result<T>> {
   const controller = new AbortController();
   // The read races the fetch, and then the body, against this promise rather
   // than waiting for the fetch to notice the abort, so it ends on time even if
@@ -26,7 +26,7 @@ async function read<T>(fetchFn: Fetch, path: string, schema: string): Promise<Re
   const timedOut = new Promise<never>((_, reject) => {
     controller.signal.addEventListener("abort", () => reject(new Error("the core didn't answer in time")), { once: true });
   });
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const resp = await Promise.race([
       fetchFn(path, { headers: { Accept: "application/json" }, cache: "no-store", signal: controller.signal }),
@@ -59,6 +59,21 @@ export function getTasks(fetchFn: Fetch): Promise<Result<TaskList>> {
 
 export function getConversation(fetchFn: Fetch, id: string): Promise<Result<Conversation>> {
   return read<Conversation>(fetchFn, `/api/tasks/${encodeURIComponent(id)}/conversation`, "bunki.conversation/v1");
+}
+
+// LINEAGE_TIMEOUT_MS is how long a lineage read waits for the core, which may
+// wait 10 seconds for one of its lineage slots and then 10 more for niwa. The
+// read runs apart from the page's refresh, so waiting this long holds nothing
+// else back.
+export const LINEAGE_TIMEOUT_MS = 25_000;
+
+// lineagePath is the address of one workspace root's lineage.
+export function lineagePath(root: string): string {
+  return `/api/lineage?root=${encodeURIComponent(root)}`;
+}
+
+export function getLineage(fetchFn: Fetch, root: string): Promise<Result<Lineage>> {
+  return read<Lineage>(fetchFn, lineagePath(root), "bunki.lineage/v1", LINEAGE_TIMEOUT_MS);
 }
 
 export function getWorkspaces(fetchFn: Fetch): Promise<Result<Workspaces>> {

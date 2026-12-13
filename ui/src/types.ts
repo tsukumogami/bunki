@@ -1,4 +1,4 @@
-// The two documents bunki-core serves, as the page reads them.
+// The documents bunki-core serves, as the page reads them.
 
 export interface Problem {
   subject: string;
@@ -75,6 +75,22 @@ export interface Conversation {
   status: ConversationStatus;
   error?: string;
   items: Item[];
+}
+
+// LineageLink says the listed task id was dispatched by the listed task
+// parent. Both are ids from the task list.
+export interface LineageLink {
+  id: string;
+  parent: string;
+}
+
+// Lineage is one workspace root's links. links is empty when status is
+// "unreadable".
+export interface Lineage {
+  schema: "bunki.lineage/v1";
+  workspace_root: string;
+  status: "ok" | "unreadable";
+  links: LineageLink[];
 }
 
 // The documents behind the new-task box.

@@ -51,6 +51,11 @@ function conversationPath(id: string): string {
   return `/api/tasks/${encodeURIComponent(id)}/conversation`;
 }
 
+// LINEAGE is the read a timer tick adds for the one workspace root these
+// tests list, /ws. The fake core answers it 404, which the page takes as no
+// links; lineage.test.tsx covers what the page does with an answer.
+const LINEAGE = "/api/lineage?root=%2Fws";
+
 // FakeCore answers the page's two reads from its fields as they are when the
 // answer is made. A held path waits until it's released, which keeps a fetch
 // in flight for as long as a test needs. A hung path never answers a fetch
@@ -310,7 +315,7 @@ test("a refresh asked for while one is in flight joins it instead of fetching ag
     await page.refresh();
     await page.refresh();
     await page.tick(POLL_MS);
-    assert.deepEqual(core.callsSince(before), ["/api/tasks", conversationPath("t-a")], "one pair of fetches");
+    assert.deepEqual(core.callsSince(before), [LINEAGE, "/api/tasks", conversationPath("t-a")], "one pair of fetches, and the tick's lineage read");
 
     core.release("/api/tasks");
     core.release(conversationPath("t-a"));
@@ -331,7 +336,7 @@ test("a refresh shows the list and the conversation when the core answers both w
     core.hold(conversationPath("t-a"));
     const before = core.calls.length;
     await page.tick(POLL_MS);
-    assert.deepEqual(core.callsSince(before), ["/api/tasks", conversationPath("t-a")], "both reads are in flight at once");
+    assert.deepEqual(core.callsSince(before), [LINEAGE, "/api/tasks", conversationPath("t-a")], "both reads are in flight at once");
     assert.ok(!page.text().includes("beta"), "the list hasn't answered yet");
     assert.ok(!page.text().includes("Alpha's second prompt."), "the conversation hasn't answered yet");
 
@@ -412,7 +417,7 @@ test("a read the core never answers times out, says bunki isn't responding once,
     await t.test(`hung ${target}`, async (st) => {
       const core = seeded();
       const hungPath = target === "list" ? "/api/tasks" : conversationPath("t-a");
-      const both = ["/api/tasks", conversationPath("t-a")];
+      const both = [LINEAGE, "/api/tasks", conversationPath("t-a")];
       await withPage(
         st,
         core,

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -137,7 +138,7 @@ func (c Client) send(id, text, mode string) (string, error) {
 }
 
 // RunScript runs the scripted session against a bunki-core started on l,
-// through c: it starts a task, sends a message now, holds one while the
+// through c: it reads the workspace's lineage, starts a task, sends a message now, holds one while the
 // task works and withdraws it, holds another and lets it be delivered once
 // the turn ends, then clears the delivered notice as the page does. Then it
 // makes the workspace acme of two repositories at MadeFolder, with the fake
@@ -160,6 +161,24 @@ func RunScript(l Layout, c Client, logf func(format string, args ...any)) error 
 		return fmt.Errorf("the task list holds %+v, want only %s", ts, TaskName)
 	}
 	id := ts[0].ID
+
+	// The page asks who started what in each listed workspace. The fixture's
+	// record names a parent niwa doesn't list, so the read is ok with no link.
+	var lin struct {
+		Root   string `json:"workspace_root"`
+		Status string `json:"status"`
+		Links  []struct {
+			ID     string `json:"id"`
+			Parent string `json:"parent"`
+		} `json:"links"`
+	}
+	if err := c.Do("GET", "api/lineage?root="+url.QueryEscape(l.Workspace), "", &lin); err != nil {
+		return err
+	}
+	if lin.Root != l.Workspace || lin.Status != "ok" || lin.Links == nil || len(lin.Links) != 0 {
+		return fmt.Errorf("the lineage of %s answered %+v, want ok with no links", l.Workspace, lin)
+	}
+	logf("read the lineage of %s: ok, no links", l.Workspace)
 
 	start, err := json.Marshal(map[string]string{"workspace": l.Workspace, "run_as": ScriptRunAs, "text": ScriptStartText, "name": ScriptStartName})
 	if err != nil {
@@ -372,16 +391,17 @@ func repoState(repos []makes.Repo, name string) string {
 	return ""
 }
 
-// checkScriptCalls reads the fake niwa's log: one dispatch, a retask of
-// ScriptNow and one of ScriptHeld, each from the workspace, one make of
-// acme from MadeFolder's parent and one retry of web from MadeFolder.
+// checkScriptCalls reads the fake niwa's log: one lineage listing from the
+// workspace, one dispatch, a retask of ScriptNow and one of ScriptHeld, each
+// from the workspace, one make of acme from MadeFolder's parent and one
+// retry of web from MadeFolder.
 func checkScriptCalls(l Layout) error {
 	f, err := os.Open(l.CallsLog())
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	var dispatches, made, retried int
+	var dispatches, made, retried, lineages int
 	var retasked []string
 	makeArgs := []string{"workspace", "make", "--json", "--repo", MakeLineAPI, "--repo", MakeLineWeb, MakeWorkspaceName, l.MadeFolder()}
 	retryArgs := []string{"workspace", "retry", "--json", MakeWorkspaceName, "web"}
@@ -393,6 +413,13 @@ func checkScriptCalls(l Layout) error {
 			return err
 		}
 		switch {
+		case slices.Equal(c.Args, []string{"lineage", "list", "--json"}):
+			if !sameDir(c.Dir, l.Workspace) {
+				return fmt.Errorf("the lineage listing ran in %s, want %s", c.Dir, l.Workspace)
+			}
+			lineages++
+		case len(c.Args) > 0 && c.Args[0] == "lineage":
+			return fmt.Errorf("niwa ran %q, which the script doesn't ask for", c.Args)
 		case len(c.Args) > 0 && c.Args[0] == "dispatch":
 			dispatches++
 		case len(c.Args) == 5 && slices.Equal(c.Args[:4], []string{"retask", "--json", "--", SessionID}):
@@ -424,6 +451,9 @@ func checkScriptCalls(l Layout) error {
 	}
 	if made != 1 || retried != 1 {
 		return fmt.Errorf("niwa ran %d makes and %d retries, want 1 of each", made, retried)
+	}
+	if lineages != 1 {
+		return fmt.Errorf("niwa listed the workspace's lineage %d times, want once", lineages)
 	}
 	return nil
 }
