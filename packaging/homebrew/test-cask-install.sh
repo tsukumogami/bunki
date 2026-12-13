@@ -94,6 +94,11 @@ if grep -qx "$tap" <<< "$taps"; then
 fi
 brew tap-new --no-git "$tap" > /dev/null
 tapped=1
+# Newer Homebrew refuses to load a cask from a tap nobody trusted ("Refusing
+# to load cask ... from untrusted tap"); older Homebrew has no trust command.
+if brew trust --help > /dev/null 2>&1; then
+  brew trust "$tap"
+fi
 tap_dir=$(brew --repository "$tap")
 mkdir -p "$tap_dir/Casks"
 cask_file="$tap_dir/Casks/bunki.rb"
