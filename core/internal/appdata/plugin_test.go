@@ -86,7 +86,7 @@ func TestHookCommand(t *testing.T) {
 		t.Fatalf("with no hook-path: %q %v, want nothing and exit 0", out, err)
 	}
 	prog := filepath.Join(root, "prog")
-	if err := os.WriteFile(prog, []byte("#!/bin/sh\necho \"$(pwd) $1\"\nexit 2\n"), 0o700); err != nil {
+	if err := os.WriteFile(prog, []byte("#!/bin/sh\necho \"$(pwd -P) $1\"\nexit 2\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, HookPath), []byte(prog), 0o600); err != nil {
