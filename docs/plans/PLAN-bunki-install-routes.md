@@ -220,7 +220,8 @@ macOS:
 
 Tests and docs:
 - [ ] `packaging/test-install.sh` covers, on Linux: a clean .deb install; a tampered .deb (no `apt-get` call, nothing installed); a `checksums.txt` with no `_amd64.deb` line; failing sudo (a stub `sudo` on `PATH` that exits 1); a non-x86_64 `uname` stub; an old per-user copy that is removed with each path printed and `~/.config/bunki` kept; `--uninstall`; `--uninstall --purge`. On macOS: a `sw_vers` stub reporting 14.x refused and 15.x accepted, and the existing per-user install checks.
-- [ ] The test runs in the Ubuntu and macOS jobs of `ci.yml` and `release.yml` that already call it (`ci.yml:358`, `ci.yml:528`, `release.yml:142`, `release.yml:225`), against locally built release files through `BUNKI_DOWNLOAD_BASE`, and passes.
+- [ ] The test runs in the Ubuntu and macOS jobs of `ci.yml` and `release.yml` that already call `packaging/test-install.sh` (the `desktop` and `desktop-macos` jobs in `ci.yml`, the `linux` and `macos` jobs in `release.yml`), against locally built release files through `BUNKI_DOWNLOAD_BASE`, and passes. The .deb those jobs build is named by `DEB_VERSION` (`bunki_0.0.0~ci.<commit>_amd64.deb` on a pull request), so the test finds it by the `_amd64.deb` suffix, not by `BUNKI_VERSION`.
+- [ ] `CLAUDE.md`'s paragraph on the release's install routes says `install.sh` installs the .deb with `sudo apt-get` on Ubuntu (no longer a per-user version folder) and stays per user on macOS, and its note that the folders `--purge` removes match the Homebrew cask's `zap` still holds.
 - [ ] `install.sh`'s header comment and `usage` text describe the Ubuntu .deb install and the macOS per-user install, not "no sudo" on both.
 - [ ] The README's no-sudo line (`README.md:99`) is narrowed to macOS and says the script installs the .deb with sudo on Ubuntu.
 - [ ] `install.sh` builds download URLs only under `https://github.com/tsukumogami/bunki/releases/` (or the override).
