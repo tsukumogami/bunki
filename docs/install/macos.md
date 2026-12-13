@@ -184,6 +184,14 @@ Both print nothing.
    rm -rf ~/Library/Application\ Support/bunki ~/Library/Logs/bunki
    ```
 
+   The `core` folder inside the first is bunki-core's: `lock`, `held/`
+   (messages waiting for a task's turn to end), `makes/` (workspace makes),
+   `plugin/` (the permission hook every task bunki starts carries),
+   `hook-path` (the program that hook runs) and, while bunki runs, the
+   socket `hook.sock`. A task still running after you remove bunki asks for
+   permission in its own terminal again, since the hook finds nothing to
+   run.
+
 4. macOS itself may also have left two files of its own for bunki: its
    preferences, `~/Library/Preferences/dev.tsukumogami.bunki.plist`, and the
    saved window state, `~/Library/Saved Application State/dev.tsukumogami.bunki.savedState`.

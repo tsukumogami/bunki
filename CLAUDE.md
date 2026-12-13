@@ -57,8 +57,9 @@ other string, an object or none is `dialog` (a number or a list is
 permission request bunki holds is `waiting` with kind `permission` and
 `card: true` whatever its record says. A Waiting task with no card has a
 hand-off notice in its conversation (`notice`: the kind, for a permission
-request `not_held` when bunki doesn't hold it or `stood_too_long` when bunki
-held it until the standing time ran out, and `claude attach <id>`, the
+request `not_held` when bunki doesn't hold it, `stood_too_long` when bunki
+held it until the standing time ran out or `not_delivered` when the page's
+answer couldn't be written to the hook, and `claude attach <id>`, the
 niwa listing's `short_id` or else the session id, only when that id is 1 to
 64 letters, digits and dashes starting with a letter or digit). The page
 shows Waiting on you with an icon only that mark carries, heads the list
@@ -122,7 +123,10 @@ names the data directory as given, symlinks resolved, or under `~/` or
 "(shortened)" with "Show all", keeps Allow once off until the whole text
 has been shown (Deny never waits), warns when the request touches bunki's
 own files, and posts to `POST /api/tasks/{id}/requests/{request}`,
-which answers 200 `{"applied":true}` or 409 `{"applied":false,"reason":"ended"}`.
+which answers 200 `{"applied":true}` or 409 `{"applied":false,"reason":"ended"}`,
+or `"reason":"not_delivered"` when the write to the hook failed: the
+`allowed` or `denied` line is recorded only once that write succeeds, so a
+failed one records nothing and leaves the request standing in the session.
 The harness doesn't end a hook whose request was answered in the session,
 so the session's status record ends it: `marks.Marker` hands each reading,
 per session, to `permreq.Table.Observe` through a function (the record's
@@ -189,7 +193,10 @@ page's words come from a pure function in `desktop/src/shared/` that `npm test`
 covers. The window stays on bunki-core's origin (`desktop/src/main/navigation.ts`,
 also tested under plain Node): page content can't navigate it anywhere else or
 open a second window, an outside `http:` or `https:` link goes to the default
-browser, and every permission request and check is denied. On Linux the app
+browser, and every permission request and check is denied but one:
+bunki-core's own page may write text to the clipboard
+(`clipboard-sanitized-write`, `permissionGranted` in navigation.ts), which
+the hand-off notice's Copy needs. On Linux the app
 points its own XDG_DATA_HOME and XDG_CACHE_HOME inside its config folder, so
 it starts `xdg-open` itself, detached, with the launcher's values put back
 (`browserEnv` in navigation.ts); macOS uses `shell.openExternal`. Electron's
@@ -337,9 +344,21 @@ silent or killed, and an empty task list), then the window itself (the exact
 link bunki-core prints, its start code and an added query included; outside links reaching a
 stand-in `xdg-open`, which must see the launcher's XDG data and cache
 folders, not bunki's, while refused navigations leave the window put; every
-permission denied; `ELECTRON_RUN_AS_NODE=1` not running Node; a 500-item
-conversation, from `go run ./core/tools/fixturedir -items 500`, scrolled item by
-item to its last). The fuses turn off Node's inspector, so the test starts the
+permission denied but the clipboard write; `ELECTRON_RUN_AS_NODE=1` not
+running Node; a 500-item conversation, from `go run ./core/tools/fixturedir
+-items 500`, scrolled item by item to its last), then a task's permission
+requests, raised by running the exact command from the data folder's
+`plugin/hooks/hooks.json` through `sh -c`: the task marked Waiting on you
+and its card naming the tool and command, Allow once and Deny printing the
+allow and deny lines from the hook and leaving `allowed` and `denied`
+lines, Decline and send running a `retask` without `--interrupt`, closing
+the card within 5 seconds and leaving the hook exiting 0 with no output,
+and a hook still held when the window closes ending the same way; and a
+hand-off notice for an `input needed` record, whose Copy puts exactly
+`claude attach <id>` on the clipboard, read back by pasting into the
+message box. Every process check leaves out `bunki-core hook` processes,
+which belong to a task's session, and a case of its own checks that a
+leftover `bunki-core` is still caught. The fuses turn off Node's inspector, so the test starts the
 app with `--remote-debugging-port=0` and drives the window over the DevTools
 protocol; it can't reach the main process. The cases that need a failing or
 altered bunki-core swap a stand-in into the app's resources and put the real

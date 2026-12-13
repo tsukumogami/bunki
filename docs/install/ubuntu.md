@@ -181,7 +181,13 @@ Both print nothing.
    rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/bunki"
    ```
 
-   That's `~/.config/bunki` unless you've set `XDG_CONFIG_HOME`.
+   That's `~/.config/bunki` unless you've set `XDG_CONFIG_HOME`. Its `core`
+   folder is bunki-core's: `lock`, `held/` (messages waiting for a task's
+   turn to end), `makes/` (workspace makes), `plugin/` (the permission hook
+   every task bunki starts carries), `hook-path` (the program that hook
+   runs) and, while bunki runs, the socket `hook.sock`. A task still running
+   after you remove bunki asks for permission in its own terminal again,
+   since the hook finds nothing to run.
 
 4. If you want nothing from bunki left, delete the font cache too:
 
