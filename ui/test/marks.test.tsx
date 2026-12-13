@@ -71,3 +71,38 @@ test("the conversation header shows the selected task's mark", () => {
   const none = renderToStaticMarkup(<Conversation name="t" conversation={null} state="loading" />);
   assert.ok(!none.includes('class="mark'), none);
 });
+
+test("a task niwa said can't take messages shows why in place of its mark, without the Your turn cue", () => {
+  for (const [reason, label] of [
+    ["instance-gone", "Instance gone"],
+    ["job-entry-gone", "Session gone"],
+    ["transcript-gone", "Record gone"],
+    ["unknown-target", "Unknown to niwa"],
+    ["", "Can't take messages"],
+  ] as const) {
+    const gone: TaskEntry = { ...entry("gone-task", "your_turn"), can_message: false, message_reason: reason };
+    const html = renderToStaticMarkup(<TaskList list={{ ...list, tasks: [gone] }} selected={null} failed={false} onSelect={noop} />);
+    const b = buttons(html).get("gone-task") ?? "";
+    assert.ok(!b.includes("Your turn"), `${reason}: ${b}`);
+    assert.ok(b.includes(`>${label.replace("'", "&#x27;")}</span>`), `${reason}: ${b}`);
+    assert.ok(!b.includes("mark-your-turn"), `${reason}: ${b}`);
+
+    const header = /<header>.*<\/header>/.exec(
+      renderToStaticMarkup(<Conversation name="t" mark="your_turn" gone={reason} conversation={null} state="loading" />),
+    )?.[0] ?? "";
+    assert.ok(!header.includes("Your turn"), `${reason}: ${header}`);
+    assert.ok(!header.includes("mark-your-turn"), `${reason}: ${header}`);
+  }
+});
+
+test("a task that can still take messages keeps its mark", () => {
+  const ok: TaskEntry = { ...entry("done-task", "your_turn"), can_message: true };
+  const html = renderToStaticMarkup(<TaskList list={{ ...list, tasks: [ok] }} selected={null} failed={false} onSelect={noop} />);
+  assert.match(buttons(html).get("done-task") ?? "", />Your turn<\/span>/);
+});
+
+test("a lost connection still reads Unknown for a task that can't take messages", () => {
+  const gone: TaskEntry = { ...entry("gone-task", "your_turn"), can_message: false, message_reason: "instance-gone" };
+  const html = renderToStaticMarkup(<TaskList list={{ ...list, tasks: [gone] }} selected={null} failed={false} lost onSelect={noop} />);
+  assert.match(buttons(html).get("gone-task") ?? "", />Unknown<\/span>/);
+});

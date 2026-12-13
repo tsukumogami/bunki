@@ -214,6 +214,26 @@ test("a task that can't take messages shows the sentence in place of Send, and i
   });
 });
 
+test("a task whose instance is gone reads Instance gone in the list and the header, never Your turn", async (t) => {
+  const core = new FakeCore();
+  const sentence = "This task's niwa instance is gone, so it can't take messages.";
+  // The harness process is still idle, so the core's mark stays your_turn;
+  // niwa's refusal is what says the task is gone.
+  core.tasks = [
+    task("t-a", "alpha", { can_message: false, message_reason: "instance-gone", message_sentence: sentence }),
+  ];
+  await withPage(t, core, async (root) => {
+    const alpha = elements(root).find((e) => e.localName === "button" && e.textContent.startsWith("alpha"));
+    assert.ok(alpha);
+    assert.ok(!alpha.textContent.includes("Your turn"), `the list entry reads: ${alpha.textContent}`);
+    assert.ok(alpha.textContent.includes("Instance gone"), `the list entry reads: ${alpha.textContent}`);
+    await dispatch(alpha, "click");
+    assert.ok(!root.textContent.includes("Your turn"), `the page reads: ${root.textContent}`);
+    assert.equal(count(root, "Instance gone"), 2, root.textContent);
+    assert.ok(!elements(root).some((e) => e.getAttribute("class")?.includes("mark-your-turn") === true), "no Your turn cue");
+  });
+});
+
 test("while the connection is lost Start is disabled and a start is refused before it's asked for", () => {
   const form = { workspace: "/ws", runAs: "plain", name: "", text: "fix the export" };
   assert.equal(canStart(form, false), true);
