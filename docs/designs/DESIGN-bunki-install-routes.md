@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Draft
+status: Proposed
 problem: |
   bunki's release workflow builds a .deb, a Linux tarball and two macOS zips, but
   nothing turns one tag into six working install routes. The per-user Linux
@@ -9,14 +9,34 @@ problem: |
   Homebrew publishing, and the tsuku route needs tsuku features that haven't
   shipped. This design settles what bunki builds, what tsuku must add and what
   only the owner can do, per route.
+decision: |
+  The release gains a dpkg-ordered .deb version (first '-' becomes '~'), a .dmg
+  per macOS architecture from electron-builder's dmg target, and a
+  `bunki-launcher` script added to the Linux tarball only, which starts bunki
+  with --no-sandbox only while Ubuntu's namespace restriction is on. The install
+  script installs the release .deb through apt with sudo on Ubuntu and stays per
+  user on macOS. A gated `homebrew` job pushes the cask to
+  tsukumogami/homebrew-tap, keeping quarantine. bunki's tsuku recipe is Linux-only
+  and merges once tsuku ships its launcher entry (tsuku#2857) and a proposed
+  notice field; macOS waits on tsuku#2856, with tsuku#2737 referenced. One
+  procedure per route and an owner checklist close tsukumogami/bunki#31.
+rationale: |
+  The .deb is the only per-machine install that keeps Chromium's sandbox on
+  Ubuntu 24.04, so every route that can use it does, and the one per-user route
+  decides at launch rather than at install. Using electron-builder's own targets
+  and options keeps the build single, with one repack that a check pins.
+  Publishing jobs stay behind owner switches, every route checks what it
+  downloads, and tsuku gaps become tsuku pull requests rather than bunki
+  workarounds, so nothing here needs undoing when tsuku catches up.
 upstream: docs/prds/PRD-bunki-install-routes.md
+decision_provenance: inline-resolved
 ---
 
 # DESIGN: bunki install routes
 
 ## Status
 
-Draft
+Proposed
 
 ## Context and Problem Statement
 
