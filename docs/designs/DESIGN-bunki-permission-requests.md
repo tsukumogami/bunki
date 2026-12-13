@@ -383,7 +383,9 @@ Key assumptions:
 
 - When the person answers in the session, the harness ends the hook (signal
   or closed input). If it doesn't, the second check below still closes the
-  card within two refreshes, inside R25's 10 seconds.
+  card within two refreshes, inside R25's 10 seconds. Measured false on
+  Claude Code 2.1.346 (see the list of harness behaviours under Decision
+  Outcome): the hook stays alive after an answer in the session.
 - A held request is not retired by the harness before 45 minutes; a 3-hour
   hold was measured alive. If the probe's final record finds otherwise, the
   standing time shortens to stay under it.
@@ -589,6 +591,25 @@ What rests on the permission-route probe, and what changes if it finds otherwise
 - **First answer wins.** Measured: a person's answer in an attached terminal
   beats the outside one. The design treats "answered elsewhere first" as a
   normal outcome: the card closes saying so.
+- **A hook that exits 0 with no output leaves the dialog standing.**
+  Measured true on Claude Code 2.1.346 (step 3 of the plan, an interactive
+  session under a pseudo-terminal, `--permission-mode default`, a
+  plugin-directory hook that read its input and exited 0 with no output, a
+  Bash request): the hook ran, the dialog stayed, the command didn't run
+  for 8 seconds, and answering Yes in the session then ran it. Every
+  failure path in this design rests on this.
+- **The hook is ended when its request is answered in the session.**
+  Measured false on Claude Code 2.1.346 (same setup, with `bunki-core hook`
+  holding the request against a socket that never answered): answering Yes
+  in the session ran the command at once, but the `bunki-core hook` process
+  stayed alive and its connection stayed open for the full 60 seconds
+  watched, three times out of three; it ended only when the session's
+  process was ended. So the hook's connection closing doesn't tell bunki a
+  request was answered in the session (decision 4's case 2), and while the
+  connection stays open its session holds bunki's one slot, so the
+  session's next request would be refused and stand in the session with no
+  card. This needs a design revision before the failure paths land; step 3
+  stopped here.
 
 ## Solution Architecture
 
@@ -1006,15 +1027,13 @@ the owner's review of this design:
   person deletes bunki's data directory, niwa refuses further messages to
   those tasks (`environment-unusable`) until they are started again.
 
-Two harness behaviours the safety of every failure path rests on were
-accepted with this design as assumptions, not yet confirmed by the
-permission-route probe's record: that a `PermissionRequest` hook exiting 0 with no output leaves
-the dialog standing (seen in the earlier deny measurements, where a hook
-that gave no decision left the dialog for the session), and that the hook
-is ended when its request is answered in the session. The plan's step 3
-checks both on the route bunki uses before its failure paths land; if
-either is found false, step 3 stops and this design is revised before any
-release carries the hook.
+The safety of every failure path rests on two harness behaviours first
+accepted here as assumptions: that a `PermissionRequest` hook exiting 0
+with no output leaves the dialog standing, and that the hook is ended when
+its request is answered in the session. Both are now in the one list of
+harness behaviours under Decision Outcome, with what the plan's step 3
+measured: the first holds, the second doesn't, and this design is revised
+before any release carries the hook.
 
 ## Consequences
 
