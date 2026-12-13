@@ -1,0 +1,124 @@
+# Install bunki from the .dmg
+
+Each bunki release carries a disk image per Mac architecture. You open it,
+drag bunki into Applications, and open it from Launchpad. No terminal is
+needed except to check the download.
+
+The app is ad-hoc signed, not notarized: it carries no Apple developer
+certificate, so macOS asks you to confirm it once, the first time you open
+it. Every prompt is listed below, in the order it appears.
+
+## Supported systems
+
+macOS 15 (Sequoia) or later, on Apple Silicon or Intel.
+
+## What bunki needs
+
+bunki starts nothing until it finds each of these tools, at this version or
+later. These are the minimums the app's `toolkit-minimums` file records:
+
+| Tool | Minimum |
+|------|---------|
+| niwa | 0.49.0 |
+| koto | 0.48.0 |
+| shirabe | 0.66.0 |
+| Claude Code (`claude`) | 2.1.183 |
+
+If one is missing or older, bunki opens a page naming it and the version it
+needs.
+
+## 1. Download
+
+Open the [latest release](https://github.com/tsukumogami/bunki/releases/latest)
+and, under **Assets**, download `checksums.txt` and the image for your Mac.
+Apple menu > About This Mac shows which one you have:
+
+| Mac | Image |
+|-----|-------|
+| Apple Silicon (chip: Apple M1 or later) | `bunki-<version>-macos-arm64.dmg` |
+| Intel (processor: Intel) | `bunki-<version>-macos-x64.dmg` |
+
+`<version>` is the release's version, such as `0.1.0`.
+
+## 2. Check the download
+
+In Terminal:
+
+```bash
+cd ~/Downloads
+shasum -a 256 --check --ignore-missing checksums.txt
+```
+
+It must print `bunki-<version>-macos-arm64.dmg: OK` (or the `x64` name). If
+it prints `FAILED`, or nothing about the image, delete the image and download
+it again; don't open it.
+
+## 3. Install
+
+1. Double-click the image in Downloads. A window opens showing `bunki`
+   beside a link to your Applications folder.
+2. Drag `bunki` onto the Applications link.
+3. Eject the image (the eject button beside it in Finder's sidebar). You can
+   delete the `.dmg` afterwards.
+
+## 4. Open bunki the first time
+
+Open bunki from Launchpad (or double-click it in Applications). Because it
+isn't notarized, macOS 15 shows these prompts, in this order:
+
+1. **A dialog saying Apple could not verify bunki.** It reads
+   "Apple could not verify "bunki" is free of malware that may harm your Mac or
+   compromise your privacy." Click **Done**. Don't click **Move to Trash**.
+2. **"Open Anyway" in System Settings.** Open Apple menu > System Settings >
+   Privacy & Security and scroll down to **Security**. It says bunki was
+   blocked. Click **Open Anyway**. The button stays there for about an hour
+   after step 1; if it's gone, open bunki from Launchpad again and come back.
+3. **Your password or Touch ID.** macOS asks you to confirm the change. Enter
+   your login password or use Touch ID.
+4. **The final "Open" confirmation.** A last dialog asks whether to open
+   bunki. Click **Open**.
+
+bunki then opens and shows your task list. macOS keeps it as an exception to
+your security settings, so from then on it opens from Launchpad like any
+other app.
+
+These are macOS 15's prompts. Where macOS 26 names a button or a setting
+differently, Apple's guide
+[Open a Mac app from an unknown developer](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac),
+with macOS 26 picked as the version, has its names.
+
+bunki itself asks for no camera, microphone, notification or location
+permission.
+
+## Upgrade
+
+Quit bunki, download and check the newer release's image as in steps 1 and
+2, open it, and drag the newer `bunki` onto the Applications link. Finder
+says an item named bunki already exists; click **Replace**. The first open
+of the new version may show the prompts in step 4 again.
+
+## Uninstall
+
+1. Quit bunki (bunki > Quit bunki).
+2. In Finder, open Applications and move `bunki` (`/Applications/bunki.app`)
+   to the Bin, then empty the Bin.
+
+## Where bunki keeps its files
+
+Moving the app to the Bin leaves bunki's own data in place:
+
+- `~/Library/Application Support/bunki`
+- `~/Library/Logs/bunki`
+- `~/Library/Preferences/dev.tsukumogami.bunki.plist`, which macOS keeps for
+  the app
+- `~/Library/Saved Application State/dev.tsukumogami.bunki.savedState`, also
+  macOS's
+
+Delete them if you want nothing from bunki left (`rm -rf` says nothing for
+one that isn't there):
+
+```bash
+rm -rf ~/Library/Application\ Support/bunki ~/Library/Logs/bunki \
+  ~/Library/Preferences/dev.tsukumogami.bunki.plist \
+  ~/Library/Saved\ Application\ State/dev.tsukumogami.bunki.savedState
+```

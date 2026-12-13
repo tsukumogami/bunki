@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Checks packaging/homebrew/update-cask.sh against a made-up checksums.txt:
 # a filled cask carries the version and both SHA-256 and no placeholder, and
-# a missing line, a bad version or a malformed SHA-256 is refused. Runs
+# a missing line, a bad version or a malformed SHA-256 is refused. The filled
+# cask has no preflight, postflight or xattr call and nothing that turns the
+# sandbox off, and every url is under this repository's releases. Runs
 # `ruby -c` on the result when ruby is there.
 set -euo pipefail
 
@@ -50,6 +52,25 @@ for pair in on_arm:arm64 on_intel:x64; do
   got=$(cask_url "$block")
   [ "$got" = "$want" ] || fail "the $block url is '$got', but electron-builder makes $want"
 done
+
+# The cask keeps quarantine and the sandbox: nothing runs around the install
+# and nothing turns the sandbox off.
+for word in postflight preflight xattr no-sandbox ELECTRON_DISABLE_SANDBOX; do
+  if grep -q -- "$word" "$work/bunki.rb"; then
+    fail "the filled cask contains $word"
+  fi
+done
+
+# Every download comes from this repository's releases. livecheck's
+# `url :url` names the cask's own url and is the one url line skipped.
+urls=$(awk '$1 == "url" && $2 != ":url" { gsub(/"/, "", $2); print $2 }' "$work/bunki.rb")
+[ -n "$urls" ] || fail "the filled cask has no url"
+while IFS= read -r url; do
+  case $url in
+    https://github.com/tsukumogami/bunki/releases/*) ;;
+    *) fail "the url '$url' isn't under https://github.com/tsukumogami/bunki/releases/" ;;
+  esac
+done <<< "$urls"
 
 "$here/update-cask.sh" 1.2.3 "$work/checksums.txt" > "$work/stdout.rb"
 cmp -s "$work/bunki.rb" "$work/stdout.rb" || fail "standard output differs from the written file"

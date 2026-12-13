@@ -1,0 +1,178 @@
+# Install bunki with tsuku
+
+[tsuku](https://tsuku.dev) installs bunki for your user alone, with no sudo
+and nothing written outside your home folder and the system's temporary
+folder. It reads bunki's recipe from this repository and downloads the files
+of the latest release from
+[bunki's releases](https://github.com/tsukumogami/bunki/releases/), checking
+each against the release's `checksums.txt` before it installs anything.
+
+On Ubuntu this is the one route that runs bunki without Chromium's sandbox;
+[The sandbox exception on Ubuntu](#the-sandbox-exception-on-ubuntu) below says
+when and why. If you want the sandbox, install
+[the .deb](deb.md) instead.
+
+The route isn't open yet: bunki's recipe, `.tsuku-recipes/bunki.toml`, isn't
+on this repository's main branch, so `tsuku install tsukumogami/bunki` finds
+nothing to install. Until it is, install [the .deb](deb.md) or use
+[the install script](install-script.md) on Ubuntu, and
+[Homebrew](homebrew.md), [the .dmg](dmg.md) or the install script on macOS.
+
+## Supported systems
+
+- Ubuntu 24.04 desktop on x86-64.
+- macOS 15 (Sequoia) or later, on Apple Silicon or Intel.
+
+## What bunki needs
+
+bunki starts nothing until it finds each of these tools, at this version or
+later. These are the minimums the app's `toolkit-minimums` file records:
+
+| Tool | Minimum |
+|------|---------|
+| niwa | 0.49.0 |
+| koto | 0.48.0 |
+| shirabe | 0.66.0 |
+| Claude Code (`claude`) | 2.1.183 |
+
+If one is missing or older, bunki opens a page naming it and the version it
+needs.
+
+## The tsuku this route needs
+
+The route needs tsuku v0.16.0 or later. That's the release that carries what
+bunki's recipe uses:
+
+- the launcher entry on Linux, the `desktop_entry` action
+  ([tsukumogami/tsuku#2857](https://github.com/tsukumogami/tsuku/pull/2857)),
+  with `StartupWMClass` so the dock groups bunki's window under its entry
+  ([#2858](https://github.com/tsukumogami/tsuku/pull/2858));
+- the recipe notice, which prints the sandbox notice at the end of an install
+  ([#2859](https://github.com/tsukumogami/tsuku/pull/2859));
+- `checksum_asset` on `app_bundle`, which checks the macOS zip against the
+  release's `checksums.txt`
+  ([#2860](https://github.com/tsukumogami/tsuku/pull/2860), answering
+  [#2856](https://github.com/tsukumogami/tsuku/issues/2856)).
+
+An older tsuku can't read the recipe. Check yours:
+
+```bash
+tsuku --version
+```
+
+If it prints a version below 0.16.0, update tsuku itself, then check again:
+
+```bash
+tsuku self-update
+```
+
+If you don't have tsuku yet, [tsuku.dev](https://tsuku.dev) shows how to
+install it.
+
+## Install
+
+```bash
+tsuku install tsukumogami/bunki
+```
+
+You'll see one question, and only the first time you install anything from
+this repository:
+
+1. **tsuku's question about an unregistered source.** tsuku asks
+   `Install from unregistered source "tsukumogami/bunki"? (y/N)`. Type `y`
+   and press Enter. tsuku then registers the source and doesn't ask again.
+   To skip the question, run `tsuku install -y tsukumogami/bunki`.
+
+The system asks nothing: there's no password, no sudo and no confirmation.
+
+On Ubuntu, tsuku installs the release's `bunki-<version>-linux-x64.tar.gz`
+under `~/.tsuku/tools/` and writes a launcher entry,
+`~/.local/share/applications/tsuku-bunki.desktop`, with bunki's icon beside
+it under `~/.local/share/icons/` (inside `$XDG_DATA_HOME` when you've set
+it). The entry runs `bunki-launcher`, which starts bunki. The last thing the
+install prints is bunki's notice:
+
+```text
+Notice from bunki:
+bunki installed with tsuku runs without Chromium's sandbox on Ubuntu 24.04 and later, because the system restricts unprivileged user namespaces.
+The .deb keeps the sandbox: https://github.com/tsukumogami/bunki/blob/main/docs/install/deb.md
+Why: https://github.com/tsukumogami/bunki/blob/main/docs/install/tsuku.md#the-sandbox-exception-on-ubuntu
+```
+
+On macOS, tsuku installs the release's zip for your Mac's architecture,
+`bunki-<version>-macos-arm64.zip` or `bunki-<version>-macos-x64.zip`, under
+`~/.tsuku/apps/`, and links it into `~/Applications` as `bunki.app`. It
+prints no notice there. tsuku doesn't mark the app as downloaded from the
+internet, so macOS opens it without the Gatekeeper prompts the .dmg and
+Homebrew routes show.
+
+## Open bunki
+
+On Ubuntu, open bunki from the app grid (Show Apps, then search for
+`bunki`). A bunki window opens showing your task list.
+
+On macOS, open Finder, choose Go > Home, open Applications and double-click
+bunki. Launchpad and Spotlight don't list an app tsuku links into
+`~/Applications` yet: they will once
+[tsukumogami/tsuku#2737](https://github.com/tsukumogami/tsuku/issues/2737),
+which is still open, ships and tsuku puts a real copy of the app there.
+
+## The sandbox exception on Ubuntu
+
+bunki installed with tsuku runs without Chromium's sandbox on Ubuntu 24.04 and later, because the system restricts unprivileged user namespaces.
+
+The cause is Ubuntu's restriction on unprivileged user namespaces, the
+setting `kernel.apparmor_restrict_unprivileged_userns`, which is on by
+default from 24.04. Chromium's sandbox needs those namespaces. A program is
+let through only by an AppArmor profile, and only root can install one, so a
+per-user install like tsuku's has none, and bunki couldn't start at all with
+the sandbox on.
+
+The decision is made at every launch, not at install. `bunki-launcher` reads
+`/proc/sys/kernel/apparmor_restrict_unprivileged_userns`: when it holds `1`,
+it starts bunki with `--no-sandbox`; when it holds anything else or can't be
+read, it starts bunki with the sandbox. To see which applies on your system:
+
+```bash
+sysctl kernel.apparmor_restrict_unprivileged_userns
+```
+
+The .deb route keeps the sandbox: it installs bunki under `/opt/bunki` with
+an AppArmor profile, and bunki runs sandboxed whether the restriction is on
+or off. To switch, remove the tsuku copy (below) and follow
+[Install bunki from the .deb](deb.md). The install script on Ubuntu installs
+the same .deb.
+
+Without the sandbox, bunki's window still loads only bunki's own page, served
+by bunki-core on 127.0.0.1, which limits what it's exposed to; it's still
+weaker than the other routes. On macOS, tsuku's copy runs with the sandbox,
+like every other route.
+
+## Upgrade
+
+```bash
+tsuku update bunki
+```
+
+## Uninstall
+
+1. Close bunki's window (on macOS, quit bunki).
+2. Remove it:
+
+   ```bash
+   tsuku remove bunki
+   ```
+
+   This also removes the launcher entry and, on Linux, the icon; on macOS it
+   removes the link in `~/Applications`.
+
+## Where bunki keeps its files
+
+`tsuku remove` leaves bunki's own data in place. Delete these folders if you
+want nothing from bunki left:
+
+- Ubuntu: `~/.config/bunki` (inside `$XDG_CONFIG_HOME` when you've set it).
+- macOS: `~/Library/Application Support/bunki` and `~/Library/Logs/bunki`,
+  and the two files macOS keeps for the app,
+  `~/Library/Preferences/dev.tsukumogami.bunki.plist` and
+  `~/Library/Saved Application State/dev.tsukumogami.bunki.savedState`.

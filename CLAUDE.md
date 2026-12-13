@@ -107,12 +107,20 @@ runtime's fuses (`electronFuses` in `electron-builder.yml`) turn off
 the app only from its checked `app.asar`; `scripts/check-fuses.mjs` reads them
 back for both package checks.
 
-`docs/install/macos.md` and `docs/install/ubuntu.md`, linked from the README,
-walk a person through installing a CI-built package, every prompt it shows,
-checking that it works and uninstalling it. They name the package file names,
-the toolkit minimums in `toolkit.ts`, the folders `toolkit.ts` searches and the
-folders the app keeps its files in, so change them when any of those change.
-`install.sh` repeats two of those lists: the folders it searches for niwa
+`docs/install/` holds one procedure per install route, each linked from the
+README: `tsuku.md`, `deb.md`, `apt.md`, `homebrew.md`, `dmg.md` and
+`install-script.md`. Each starts from the release, states the supported
+systems and the toolkit minimums, lists every prompt in order and ends with
+the upgrade, the removal and the folders the app keeps its files in. They
+name the release file names, the toolkit minimums in `toolkit.ts`, the
+messages `install.sh` prints, the apt commands in `packaging/apt/README.md`
+and the folders the app keeps its files in, so change them when any of those
+change. `tsuku.md`'s heading "The sandbox exception on Ubuntu" is linked from
+the tsuku recipe's notice, so keep its wording. `docs/release/owner-setup.md`
+is the owner's checklist for the apt repository, the Homebrew tap and the
+first tag; it names every secret and variable the release workflow's `apt`
+and `homebrew` jobs read, so add a name there when a job reads a new one.
+`install.sh` repeats two lists from elsewhere: the folders it searches for niwa
 (in `check_niwa`) must stay the ones `toolkit.ts` searches, and the folders
 `--purge` removes must stay the ones the app keeps its files in, which the
 Homebrew cask's `zap` also lists. Change all of them together. The niwa
@@ -250,7 +258,7 @@ every entry's mode and symlink target; CI checks that both fail a package
 whose bunki can run as Node, and that `check-tar.sh` fails a tarball without
 `bunki-launcher` or with it not executable. The packaging scripts at the
 repository root then run against these packages (`apt-ftparchive` from
-apt-utils, `gpg` and `shellcheck` needed):
+apt-utils, `gpg`, `python3`, `curl` and `shellcheck` needed):
 
 ```bash
 npm run check-versions
@@ -271,8 +279,9 @@ if grep -q 'bunki-launcher' <<<"$listing"; then echo "the deb holds bunki-launch
 scripts/check-tar.sh "release/bunki-$(git rev-parse --short=7 HEAD)-linux-x64.tar.gz" "$(git rev-parse HEAD)"
 (cd .. && shellcheck install.sh packaging/*.sh packaging/homebrew/*.sh packaging/apt/*.sh desktop/scripts/*.sh desktop/linux/bunki-launcher)
 (cd .. && packaging/test-deb-version.sh)
-(cd .. && packaging/apt/test-repo.sh "desktop/release/bunki_${DEB_VERSION}_amd64.deb")
+(cd .. && BUNKI_TEST_APT=real packaging/apt/test-repo.sh "desktop/release/bunki_${DEB_VERSION}_amd64.deb")
 (cd .. && packaging/homebrew/test-update-cask.sh)
+(cd .. && packaging/homebrew/test-publish-cask.sh)
 (cd .. && packaging/test-install.sh desktop/release "$(git rev-parse --short=7 HEAD)")
 sudo apt install "./release/bunki_${DEB_VERSION}_amd64.deb"
 xvfb-run -a -s "-screen 0 1600x1000x24" sh -c 'openbox & npm run test:installed'
@@ -324,7 +333,14 @@ scripts/check-zip.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-x64.zi
 scripts/check-dmg.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-arm64.dmg" arm64 "$(git rev-parse HEAD)"
 scripts/check-dmg.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-x64.dmg" x64 "$(git rev-parse HEAD)"
 (cd .. && packaging/test-install.sh desktop/release "$(git rev-parse --short=7 HEAD)")
+(cd .. && packaging/homebrew/test-cask-install.sh desktop/release "$(git rev-parse --short=7 HEAD)")
 ```
+
+`test-cask-install.sh` needs Homebrew: it fills the cask from a
+`checksums.txt` over those four files, runs `brew style` and `brew audit
+--cask` on it in a local tap, installs it from the local zips into a
+scratch Applications folder, uninstalls it, and checks a wrong SHA-256
+fails the install.
 
 Afterwards `node_modules/electron/dist` is gone; `node node_modules/electron/install.js`
 puts the host's runtime back.
@@ -393,11 +409,22 @@ apt-get and dpkg-query on Linux unless `BUNKI_TEST_APT=real`, which the
 `desktop` job and the release's `linux` job set so the deb is really
 installed and removed on the runner. The Homebrew cask
 `packaging/homebrew/bunki.rb` is a template `update-cask.sh` fills from a
-release's `checksums.txt`; nothing publishes it. The `apt` job builds an apt
+release's `checksums.txt`. The `homebrew` job fills it from the published
+`checksums.txt` and pushes it to `tsukumogami/homebrew-tap` as
+`Casks/bunki.rb` with `packaging/homebrew/publish-cask.sh`, whose tap
+address is a constant and whose token (`HOMEBREW_TAP_TOKEN`) reaches git
+only as a `-c http.extraheader`; it stays off until the owner sets
+`HOMEBREW_PUBLISH` to `true`, skips prerelease tags, and warns and does
+nothing when the token is missing. The cask keeps quarantine. The `apt` job builds an apt
 repository new from the release's deb, checked against the published
 `checksums.txt`, signs it with `packaging/apt/build-repo.sh` and uploads it
 to an S3-compatible bucket, never reading the bucket back; it stays off until the owner sets it up as
-`packaging/apt/README.md` says.
+`packaging/apt/README.md` says. `packaging/apt/test-repo.sh` serves a
+repository it builds over HTTP on 127.0.0.1, fetches the keyring from there
+and reads it with apt through the README's source line; with
+`BUNKI_TEST_APT=real`, which the `desktop` job sets, it also installs and
+upgrades bunki through the system's apt, checks another key is refused, and
+removes bunki, the source and the keyring on exit.
 
 ## Conventions
 
@@ -436,7 +463,7 @@ to an S3-compatible bucket, never reading the bucket back; it stays off until th
   as Node and a file that turns the sandbox off, and that `check-dmg.sh`
   fails an image with no `Applications` link, the other architecture's
   bunki-core and a file that turns the sandbox off, leaving it detached,
-  and uploads each zip and image as its
+  runs the Homebrew cask checks, and uploads each zip and image as its
   own download kept 14 days, with their SHA-256 in the job summary. A pull
   request from a fork runs the checks but uploads nothing.
 - `snapshot` runs the release configuration's commands above on Linux, with the
