@@ -87,14 +87,22 @@ export interface TaskList {
 
 export type ConversationStatus = "ok" | "nothing_recorded" | "other_agent" | "unreadable";
 
+// PermissionOutcome is how a permission request bunki held ended: answered
+// on the page, or answered or ended in the task's own session.
+export type PermissionOutcome = "allowed" | "denied" | "ended_in_session";
+
+// Item is one line of a conversation. A permission item is a request bunki
+// held that has ended: its tool, the card's shortened text and how it ended.
 export interface Item {
   id: string;
-  kind: "prompt" | "burst" | "closing" | "no_closing";
+  kind: "prompt" | "burst" | "closing" | "no_closing" | "permission";
   time?: string;
   text?: string;
   request?: boolean;
   calls?: number;
   tools?: string[];
+  tool?: string;
+  outcome?: PermissionOutcome;
 }
 
 export interface Conversation {
@@ -112,12 +120,18 @@ export interface Conversation {
 
 // Card is a permission request the task's session raised: the tool it asks
 // to use and the text to show (a command for Bash, the call's input
-// otherwise). Its id goes with the answer.
+// otherwise). Its id goes with the answer. The text has invisible
+// characters escaped; shortened says it was cut at 2,000 characters, and
+// full_text, present only then, is the whole escaped text. touches_bunki
+// says the text names bunki's own data directory.
 export interface Card {
   id: string;
   tool: string;
   text: string;
   raised_at: string;
+  shortened: boolean;
+  full_text?: string;
+  touches_bunki: boolean;
 }
 
 // The documents behind the new-task box.

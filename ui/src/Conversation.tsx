@@ -87,6 +87,28 @@ function ItemView({ item }: { item: Item }) {
       );
     case "no_closing":
       return <li className="no-closing">No closing message yet.</li>;
+    case "permission":
+      return (
+        <li className="permission-line">
+          {permissionLine(item)}
+          <Time time={item.time} />
+        </li>
+      );
+  }
+}
+
+// permissionLine says how a permission request bunki held ended, with its
+// tool and the card's text.
+export function permissionLine(item: Item): string {
+  const tool = item.tool ?? "";
+  const text = item.text ?? "";
+  switch (item.outcome) {
+    case "allowed":
+      return `Allowed ${tool}: ${text}`;
+    case "denied":
+      return `Denied ${tool}: ${text}`;
+    default:
+      return `${tool} request answered or ended in the session: ${text}`;
   }
 }
 

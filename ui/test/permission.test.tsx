@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { answerRequest, type Fetch } from "../src/api";
 import { Conversation } from "../src/Conversation";
 import { PermissionCard } from "../src/PermissionCard";
-import type { Card, Conversation as ConversationDoc } from "../src/types";
+import type { Card, Conversation as ConversationDoc, PermissionOutcome } from "../src/types";
 import { elements, FakeEvent, installDom, type FakeElement } from "./dom";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -18,7 +18,14 @@ function reply(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
 
-const card: Card = { id: "r1", tool: "Bash", text: "rm -rf build && <make> release", raised_at: "2026-12-01T10:00:00Z" };
+const card: Card = {
+  id: "r1",
+  tool: "Bash",
+  text: "rm -rf build && <make> release",
+  raised_at: "2026-12-01T10:00:00Z",
+  shortened: false,
+  touches_bunki: false,
+};
 
 const doc: ConversationDoc = {
   schema: "bunki.conversation/v1",
@@ -121,4 +128,100 @@ test("Deny on a request that has ended says so and reads the conversation again"
   assert.ok(container.textContent.includes("This request has already ended."), container.textContent);
   assert.equal(answered, 1);
   await act(() => root.unmount());
+});
+
+function button(container: FakeElement, label: string): FakeElement | undefined {
+  return elements(container).find((e) => e.tagName.toLowerCase() === "button" && e.textContent === label);
+}
+
+const long: Card = {
+  ...card,
+  id: "r2",
+  text: "echo start",
+  shortened: true,
+  full_text: "echo start && echo the rest of it",
+};
+
+test("a shortened card keeps Allow once off until Show all, and Deny on throughout", async () => {
+  const asked: string[] = [];
+  const fetchFn: Fetch = async (input, init) => {
+    asked.push(`${init?.method} ${input} ${String(init?.body)}`);
+    return reply(200, { applied: true });
+  };
+  const { container, root } = await render(<PermissionCard taskId="d1" card={long} fetchFn={fetchFn} onAnswered={() => {}} />);
+  assert.ok(container.textContent.includes("(shortened)"), container.textContent);
+  assert.ok(!container.textContent.includes("the rest of it"), container.textContent);
+  assert.equal(button(container, "Allow once")?.hasAttribute("disabled"), true, "Allow once is off while shortened");
+  assert.equal(button(container, "Deny")?.hasAttribute("disabled"), false, "Deny is on while shortened");
+
+  await clickButton(container, "Allow once");
+  assert.deepEqual(asked, [], "a disabled Allow once posts nothing");
+
+  await clickButton(container, "Show all");
+  assert.ok(container.textContent.includes("echo start && echo the rest of it"), container.textContent);
+  assert.ok(!container.textContent.includes("(shortened)"), container.textContent);
+  assert.equal(button(container, "Show all"), undefined);
+  assert.equal(button(container, "Allow once")?.hasAttribute("disabled"), false, "Allow once is on once all is shown");
+  assert.equal(button(container, "Deny")?.hasAttribute("disabled"), false);
+
+  // A new request starts shortened again.
+  await act(async () => {
+    root.render(<PermissionCard taskId="d1" card={{ ...long, id: "r3" }} fetchFn={fetchFn} onAnswered={() => {}} />);
+  });
+  assert.equal(button(container, "Allow once")?.hasAttribute("disabled"), true, "a new request resets Show all");
+  assert.ok(container.textContent.includes("(shortened)"), container.textContent);
+  await act(() => root.unmount());
+});
+
+test("Deny on a shortened card posts deny without Show all", async () => {
+  const asked: string[] = [];
+  const fetchFn: Fetch = async (input, init) => {
+    asked.push(`${init?.method} ${input} ${String(init?.body)}`);
+    return reply(200, { applied: true });
+  };
+  const { container, root } = await render(<PermissionCard taskId="d1" card={long} fetchFn={fetchFn} onAnswered={() => {}} />);
+  await clickButton(container, "Deny");
+  assert.deepEqual(asked, ['POST /api/tasks/d1/requests/r2 {"answer":"deny"}']);
+  await act(() => root.unmount());
+});
+
+test("the data-directory warning shows only when the text touches bunki's files", () => {
+  const plain = renderToStaticMarkup(<PermissionCard taskId="d1" card={card} fetchFn={async () => reply(200, {})} onAnswered={() => {}} />);
+  assert.ok(!plain.includes("bunki&#x27;s own files"), plain);
+  assert.ok(!plain.includes("class=\"warning\""), plain);
+  const touching = renderToStaticMarkup(
+    <PermissionCard taskId="d1" card={{ ...card, touches_bunki: true }} fetchFn={async () => reply(200, {})} onAnswered={() => {}} />,
+  );
+  assert.ok(touching.includes('<p class="warning">This touches bunki&#x27;s own files.</p>'), touching);
+});
+
+test("the card's text renders as text, never HTML", () => {
+  const html = renderToStaticMarkup(
+    <PermissionCard taskId="d1" card={{ ...card, text: "<b>x</b>" }} fetchFn={async () => reply(200, {})} onAnswered={() => {}} />,
+  );
+  assert.ok(html.includes("&lt;b&gt;x&lt;/b&gt;"), html);
+  assert.ok(!html.includes("<b>"), html);
+});
+
+test("an ended permission request is one line saying how it ended", () => {
+  const cases: [PermissionOutcome, string][] = [
+    ["allowed", "Allowed Bash: make &lt;all&gt;"],
+    ["denied", "Denied Bash: make &lt;all&gt;"],
+    ["ended_in_session", "Bash request answered or ended in the session: make &lt;all&gt;"],
+  ];
+  for (const [outcome, sentence] of cases) {
+    const html = renderToStaticMarkup(
+      <Conversation
+        name="fix-report"
+        conversation={{
+          schema: "bunki.conversation/v1",
+          task: { id: "d1", name: "fix-report" },
+          status: "ok",
+          items: [{ id: "p1", kind: "permission", time: "2026-12-01T10:05:00Z", tool: "Bash", text: "make <all>", outcome }],
+        }}
+        state="shown"
+      />,
+    );
+    assert.ok(html.includes(`<li class="permission-line">${sentence} <time dateTime="2026-12-01T10:05:00Z">`), html);
+  }
 });
