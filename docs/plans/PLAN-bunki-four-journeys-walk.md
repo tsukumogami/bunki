@@ -21,10 +21,13 @@ The walk guide, `docs/walk/four-journeys.md`, and the Ubuntu scripts in
 `walk/ubuntu/` that let an agent walk the four journeys in the installed app
 on Ubuntu 24.04 and record a verdict, then the two walks themselves: the
 agent's on Ubuntu and the owner's on macOS, each ending in a record and
-verdict on its walk issue. The walks wait on every piece being confirmed. Walk
-steps 13 to 16 and step 17's hand-off entry wait on the permission card, and
-the step part of walk step 11 waits on the workflow step line; until those
-land, a rehearsal records those steps as waiting, never as failed.
+verdict on its walk issue. The walks wait on every piece being confirmed and
+install bunki 0.1.0, which stays installed afterwards. Gate 4 (the permission
+mode bunki passes when it dispatches), walk steps 13 to 16 and step 17's
+hand-off entry wait on the permission card, and the step part of walk step 11
+waits on the workflow step line; until those land, a rehearsal records them as
+waiting, never as failed. The preparation step, which installs shirabe at user
+scope, comes before the gates and has no step number.
 
 ## Decomposition Strategy
 
@@ -47,7 +50,7 @@ walks.
 
 **Acceptance Criteria**:
 
-- [ ] `walk/ubuntu/preconditions.sh` prints exactly six lines, one per gate (system, toolkit, no bunki, permission mode, skills at user scope, credentials), each `name value pass|fail`, and prints no settings file, plugin record or environment block whole: gate 5's value is shirabe's scope read by name and gate 6's is whether `SSH_AUTH_SOCK` is set plus the `git ls-remote` exit status, never the socket path's contents or a key. Gate 4 prints `permission-mode pending-first-task -`, since it's read from the mode bunki passes when the first task starts (step 2), with niwa's `dispatch_permission_mode` value beside it for information only.
+- [ ] `walk/ubuntu/preconditions.sh` prints exactly six lines, one per gate (system, toolkit, no bunki, permission mode, skills at user scope, credentials), each `name value pass|fail`, except gate 4, which prints `pending` as shown below, and prints no settings file, plugin record or environment block whole: gate 5's value is shirabe's scope read by name and gate 6's is whether `SSH_AUTH_SOCK` is set plus the `git ls-remote` exit status, never the socket path's contents or a key. Gate 4 prints `permission-mode - pending`, since it's read from the mode bunki passes when the first task starts (step 2), with niwa's `dispatch_permission_mode` value beside it for information only.
 - [ ] The guide's preparation step, `claude plugin install shirabe@shirabe --scope user`, comes before the gates, and after it gate 5 prints `pass`. A gate that fails (shown by running the script with a stand-in `PATH` whose `niwa` reports 0.48.0) prints `fail` with the value it read; the script still prints all six lines rather than stopping at the first fail, then exits non-zero. Run as a rehearsal, the guide's instructions record that value and go on to the driven launch, and that launch starts and reads the page anyway.
 - [ ] With a single login user, Ubuntu 24.04, the toolkit at or above `toolkit.ts`'s minimums, no `bunki` package and no running bunki, gates 1 to 3 print `pass`. With a `bunki` process running, gate 3 prints `fail` and names it.
 - [ ] `walk/ubuntu/launch.sh driven [app]` starts `app`, `/opt/bunki/bunki` when none is given; given the unpacked folder's `bunki-launcher` as its argument, it deletes any stale `~/.config/bunki/DevToolsActivePort` first. It then starts a `bunki-walk-<n>` user unit (`systemctl --user status bunki-walk-<n>` shows it active, with `--remote-debugging-port=0` on bunki's command line), waits for the port file and exits 0 within 30 seconds. No step asks for a password.
@@ -61,7 +64,7 @@ walks.
 - [ ] `docs/walk/four-journeys.md` gives the preconditions and steps 0 to 6, each with what's recorded, its pass value and the piece a failure points to. Step 0 names the build as a `main` commit and its tarball's file name, with the SHA-256 checked against the CI job summary before unpacking. The guide also says how to rehearse: unpack the tarball in the private folder, record each gate's value and go on, then run the driven launch, the page read and the close as this step's Check does.
 - [ ] `shellcheck` reports nothing for `walk/ubuntu/*.sh` and is run on them from both the CI shellcheck step in `.github/workflows/ci.yml` and the matching command in `CLAUDE.md`. A planted unquoted `$1` in a copy under `walk/ubuntu/` makes that same command fail.
 
-**Check**: From a fresh login session on the owner's Ubuntu 24.04 machine, with no bunki installed or running, take the Linux tarball from the latest green `ci.yml` run on `main` and check its SHA-256 against that job's summary. Unpack it into `$XDG_RUNTIME_DIR/bunki-walk` (mode 0700), then run `walk/ubuntu/preconditions.sh`, `walk/ubuntu/launch.sh driven` against the unpacked folder's `bunki-launcher`, `node walk/ubuntu/page.mjs text`, `walk/ubuntu/launch.sh close` and `walk/ubuntu/launch.sh clean` in turn. Expect six `name value pass|fail` lines (gate 4 pending the first task, any failing gate recorded and passed over), the driven launch returning within 30 seconds, page text holding the `bunki` heading and the task list, and after the close no bunki or bunki-core process, nothing listening on the port, no `~/.config/bunki/DevToolsActivePort` and no `$XDG_RUNTIME_DIR/bunki-walk`. Then repeat the driven launch, kill `launch.sh` midway with SIGTERM, and check that the same four things are absent.
+**Check**: From a fresh login session on the owner's Ubuntu 24.04 machine, with no bunki installed or running, take the Linux tarball from the latest green `ci.yml` run on `main` and check its SHA-256 against that job's summary. Unpack it into `$XDG_RUNTIME_DIR/bunki-walk` (mode 0700), run the preparation step, then run `walk/ubuntu/preconditions.sh`, `walk/ubuntu/launch.sh driven` against the unpacked folder's `bunki-launcher`, `node walk/ubuntu/page.mjs text`, `walk/ubuntu/launch.sh close` and `walk/ubuntu/launch.sh clean` in turn. Expect six `name value pass|fail|pending` lines (gate 4 `pending` until the first task, any failing gate recorded and passed over), the driven launch returning within 30 seconds, page text holding the `bunki` heading and the task list, and after the close no bunki or bunki-core process, nothing listening on the port, no `~/.config/bunki/DevToolsActivePort`, the private folder still there, and after the clean no `$XDG_RUNTIME_DIR/bunki-walk`. Then repeat the driven launch, kill `launch.sh` midway with SIGTERM, and check that the abort trap leaves no bunki or bunki-core process, nothing listening on the port, no port file and no private folder.
 
 **Dependencies**: None
 

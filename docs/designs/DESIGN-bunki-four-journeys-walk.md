@@ -88,9 +88,14 @@ raises no permission request; a workspace niwa makes may not load the
 person's shirabe plugins, which are installed only at local scope; and
 tasks get git and GitHub credentials from the harness's background service,
 which was started from a terminal. The PRD makes each a precondition gate
-that stops the walk with verdict stopped (R1), checked before the install,
-and forbids the reviewer from changing the owner's settings to pass one
-without agreement.
+that stops the walk with verdict stopped (R1), checked before the install
+except the permission mode, and forbids the reviewer from changing the
+owner's settings to pass one without agreement. The permission mode is
+bunki's to set: the permission card makes bunki pass its own mode when it
+dispatches, so gate 4 reads the mode the walk's first task was dispatched
+with, at step 11, and niwa's default no longer decides it. Installing
+shirabe at user scope is a preparation step the guide gives, before the
+gates.
 
 **Repeatable inputs.** Two reviewers must reach the same results apart from
 times and identifiers (R19), so the skill, the prompts, the reply, the
@@ -293,9 +298,9 @@ Key assumptions:
 
 Ubuntu walks the `.deb` by `docs/install/ubuntu.md` (one `sudo apt install`
 line); macOS walks the zip for the Mac's chip by `docs/install/macos.md`.
-Both use the same build: the latest published release that holds every
-piece, otherwise the CI packages of the `main` commit where the last piece
-landed. bunki stays installed afterwards, since `apt purge` would be a
+Both use the same build: bunki 0.1.0, the release cut once every piece has
+merged; a rehearsal before it uses the CI tarball of a merged `main`
+commit. bunki stays installed afterwards, since `apt purge` would be a
 second sudo password.
 
 #### Alternatives Considered
@@ -325,10 +330,10 @@ The decisions fit together around one constraint: nothing in bunki changes
 for the walk. The driven launch uses the one argument the shipped runtime
 still honours; the inputs were picked so each pass condition is a record an
 agent can read; and the precondition gates catch the owner's own settings
-before they're mistaken for bunki failures. Two such settings fail on the
-owner's machine today (the permission mode niwa starts tasks in, and
-shirabe being enabled only at local scope), and the walk reports them
-rather than changing them.
+before they're mistaken for bunki failures. The permission mode is read
+from what bunki passes on dispatch rather than from niwa's default, and
+shirabe's user-scope install is a stated preparation step, so neither
+setting on the owner's machine decides the walk.
 
 ## Solution Architecture
 
@@ -345,7 +350,8 @@ does the same reads by hand on macOS.
   the record template, the verdict rule, the step-to-piece table and the
   re-walk rule.
 - `walk/ubuntu/preconditions.sh`: the six gates, printing one
-  `name value pass|fail` line each.
+  `name value pass|fail` line each, except gate 4, which prints
+  `permission-mode - pending` and is filled in at step 11.
 - `walk/ubuntu/launch.sh`: `launcher` (opens bunki through the GNOME
   launcher with `xdotool`, after checking the launcher has focus, and at 30
   seconds captures only bunki's window as PNG into the walk's private folder,
@@ -392,9 +398,11 @@ first-version decisions to step 18.
 
 Each step names the PRD requirement it meets, what is recorded and its pass
 value. A failed step names the piece in the last column unless the record
-shows another piece caused it. Steps 13 to 16 and the leaving list's
-hand-off entry wait on the permission card, so a walk before the card lands
-starts no plain task; the step-line part of step 11 waits on the step line.
+shows another piece caused it. Gate 4, steps 13 to 16 and the leaving
+list's hand-off entry wait on the permission card, so a walk before the card
+lands starts no plain task and records gate 4 as waiting; the step-line part
+of step 11 waits on the step line. The preparation row has no number: it
+comes before step 1 and is not one of the 22 numbered steps.
 A re-walk reruns a whole task: any of steps 13 to 16 means a new plain task,
 any part of steps 11 and 12 a new skill task, and steps 18 and 19 are
 checked again every time.
@@ -464,7 +472,7 @@ The record template, in the guide and filled per walk:
 Walk: <system> <date> <first run | re-walk of <date>>
 Build: <tag or commit>  Route: <deb | zip>  Package: <file name>
 Reviewer: <agent | owner>  Time taken: <minutes>
-Preconditions: <#> <value> <pass | fail>, one per gate
+Preconditions: <#> <value> <pass | fail | waiting permission card>, one per gate (gate 4 filled in at step 11)
 Install prompts: <prompt> <listed | not listed>, one per prompt
 Steps: <#> <pass | fail <piece> | waiting <piece> | blocked> <recorded>
 Left the app: <step> <where> <why>, one per point
@@ -481,9 +489,11 @@ The agent's scripts read, and never write, five sources: niwa's session
 listing and dispatch record for the mode, koto's session record for step
 times and the scope session's terminal, the harness's transcript of each
 task for turns and permission decisions, the process table and session bus,
-and the page over the DevTools protocol. Only two writes happen outside the
-workspace: the DevTools port file bunki owns, deleted before and after the
-driven launch, and the record, posted on the walk issue. A re-walk reads the
+and the page over the DevTools protocol. Only three writes happen outside
+the workspace: the preparation step's user-scope shirabe install, agreed for
+the walk and left in place; the DevTools port file bunki owns, deleted
+before and after the driven launch; and the record, posted on the walk
+issue. A re-walk reads the
 earlier record from the issue and adds its lines.
 
 ## Implementation Approach

@@ -149,8 +149,9 @@ desktop notifications, and every task it starts is dispatched as interactive.
 
 ### Functional
 
-- **R1. Preconditions.** Before step one the reviewer checks each of these and
-  records the observed value:
+- **R1. Preconditions.** Before step one the reviewer checks each of these but
+  item 4, which is read when the first task starts, and records the observed
+  value:
   1. the system and its version are macOS, or Ubuntu 24.04;
   2. niwa, koto, shirabe and Claude Code are each at or above the minimum that
      bunki's install guide for that system states for the build being walked;
@@ -163,12 +164,14 @@ desktop notifications, and every task it starts is dispatched as interactive.
   5. the person's shirabe skills are available to a session started in a
      newly made workspace: before the gates, the reviewer installs shirabe at
      user scope with `claude plugin install shirabe@shirabe --scope user`,
-     a preparation step the guide states, and the gate then checks it took;
+     a preparation step the guide states, agreed for the walk and left in
+     place afterwards, and the gate then checks it took;
   6. a command that needs the person's GitHub credentials succeeds when run by
      the harness's background service on the machine, read from that service
      without starting a task.
   Every item is a gate. A failed gate stops the walk with verdict stopped
-  (R14) and the reason, and is recorded against the machine; a failed item 5
+  (R14) and the reason, and is recorded against the machine, except item 4,
+  which is recorded against the permission card; a failed item 5
   also names Make a workspace, and a failed item 6 Start and talk, as the
   pieces to look at, so the owner can tell which it is. The reviewer doesn't
   change the owner's settings to pass a gate without the owner's agreement.
@@ -258,7 +261,7 @@ desktop notifications, and every task it starts is dispatched as interactive.
   reviewer records evidence that another piece caused it.
 - **R15. Steps that wait on a piece.** The plain task can't get past its first
   permission request without the card, so the whole plain task (R7, R8, R9 and
-  the R10 hand-off entry) depends on the permission card, and the step part of
+  the R10 hand-off entry) and R1's item 4 depend on the permission card, and the step part of
   R5 depends on the step line. A walk run before either has landed walks every
   other step and marks those as waiting on that piece, starting no plain task
   when the card hasn't landed. A re-walk walks only the steps marked waiting,
