@@ -878,25 +878,6 @@ func (c Client) Wait(id string) (ScriptWait, error) {
 	return ScriptWait{}, fmt.Errorf("task %s isn't listed", id)
 }
 
-// WaitNoCard polls task id's conversation until it holds no card, for up
-// to limit.
-func (c Client) WaitNoCard(id string, limit time.Duration) error {
-	deadline := time.Now().Add(limit)
-	for {
-		card, err := c.Card(id)
-		if err != nil {
-			return err
-		}
-		if card == nil {
-			return nil
-		}
-		if time.Now().After(deadline) {
-			return fmt.Errorf("the card %s was still shown after %s", card.ID, limit)
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-}
-
 // WaitNotice polls task id's conversation until it holds no card and a
 // hand-off notice with reason, for up to CardLimit, and returns the notice.
 func (c Client) WaitNotice(id, reason string) (*ScriptNotice, error) {
