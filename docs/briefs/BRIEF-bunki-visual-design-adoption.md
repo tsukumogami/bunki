@@ -1,6 +1,6 @@
 ---
 schema: brief/v1
-status: Draft
+status: Accepted
 problem: |
   bunki's page still looks and reads like a first working draft: system
   fonts, no palette, marks that are words alone, and "task" everywhere. A
@@ -17,7 +17,7 @@ outcome: |
 
 ## Status
 
-Draft
+Accepted
 
 ## Problem Statement
 
@@ -171,11 +171,3 @@ fell under the contrast the design requires. They pick a value that passes.
 - Any change to what bunki can do to a session: starting, messaging,
   holding a message and making a workspace keep their behaviour and gain
   only the new look and the word "session".
-
-## Open Questions
-
-- Should the tree show one workspace at a time, or every workspace bunki
-  lists, given that lineage is recorded per workspace?
-- Does the home view list anything beyond what waits on the person in this
-  first pass, given the step line and counts are out?
-- Is the tree-or-flat choice remembered between launches?
