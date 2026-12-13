@@ -79,8 +79,8 @@ signal.
   its conversation naming the tool and the command, so that I can deny it
   and see the session carry on without it, and later allow its next
   request once and see the command run.
-- **A message sent while a request waits.** As a person with a permission
-  card showing who decides to redirect the task instead, I want the page
+- **A message sent while a request waits.** As a person looking at a
+  permission card who decides to redirect the task instead, I want the page
   to tell me that sending now turns the request down, so that I can either
   send anyway (the card closes as declined and the session acts on my
   message) or hold the message for the turn's end (the card stays open and
@@ -101,7 +101,9 @@ signal.
 
 A **wait** is a task's session stopped on something only a person can
 answer: a permission request, a toolkit question, or another dialog the
-harness raises. A **card** is the page's answer control for one permission
+harness raises. "Another dialog" is any wait the harness reports that is
+neither a permission request nor a question, or whose kind bunki can't
+read. A **card** is the page's answer control for one permission
 request. A **hand-off notice** is the page's text for a wait it can't
 answer, saying where to answer it. "Tasks bunki started" are those started
 from bunki's new-task box; the requirements that offer a card apply only to
@@ -114,15 +116,16 @@ them.
 - **R1.** A task whose session is stopped on a wait is marked Waiting, a
   fifth mark beside Working, Your turn, Not running and Unknown. It shows in
   the list and the conversation header as the text label "Waiting on you",
-  with a visual cue no other mark uses, so it never depends on colour alone.
+  with an icon no other mark shows, so it never depends on colour alone.
 - **R2.** A task is marked Waiting only while bunki has a current reading
-  that its session is stopped on a wait. A task that isn't waiting reads as
-  the start-and-talk PRD's marks define. When bunki can't tell whether a
-  stopped session is waiting, the task is marked Unknown, never Working and
-  never Your turn.
-- **R3.** The task list shows Waiting tasks so the person can find them
-  without reading every row: the list's order or a count says how many
-  tasks are waiting.
+  that its session is stopped on a wait; a reading is current when it was
+  taken at the latest refresh, as the start-and-talk PRD defines for
+  Working. A task that isn't waiting reads as the start-and-talk PRD's marks
+  define. When bunki can't read whether a stopped session is waiting, the
+  task is marked Unknown, never Working and never Your turn.
+- **R3.** While at least one task is marked Waiting, the task list's
+  heading shows how many are, as "N waiting on you". The count is gone when
+  none are.
 
 **The permission card**
 
@@ -130,12 +133,13 @@ them.
   runs, the task is marked Waiting and its conversation shows a card below
   the last item. The card names the tool and what it asks to do: for a
   command, the command text; for a file edit or write, the file path; for
-  any other tool, the tool's name and its input, shortened to a readable
-  length with the shortening shown.
+  any other tool, the tool's name and its input. Any of these longer than
+  2,000 characters is cut there and followed by "(shortened)".
 - **R5.** The card offers two answers, "Allow once" and "Deny". Allow once
   lets that one call run and changes none of the person's permission rules.
   Deny tells the session the person said no; the session carries on without
-  the action, in the same turn, and isn't stopped.
+  the action in the same turn: a new conversation item follows the denial
+  and the task isn't marked Not running.
 - **R6.** An answer reaches only the request its card was shown for. When
   the request has been answered elsewhere, withdrawn, or replaced by a later
   one before the answer arrives, the answer is not applied to anything, and
@@ -151,8 +155,9 @@ them.
   closes within the promptness limit (R25) and the conversation says the
   request was answered or ended elsewhere. The page never answers a request
   that is no longer standing.
-- **R10.** A card has a longest standing time, set by the design to stay
-  inside what the harness tolerates. When a request reaches it unanswered,
+- **R10.** A card stands for at most 45 minutes, under the hour after which
+  the harness's supervisor was measured to stop an idle session; the design
+  may shorten it, never lengthen it. When a request reaches it unanswered,
   the page stops holding it: the card closes, the request is left to the
   session, and a hand-off notice (R13) replaces it saying the request now
   waits in the session. The page never answers a request on the person's
@@ -166,7 +171,9 @@ them.
   "Decline and send" delivers the message at once: the request is declined
   without running, the card closes saying so, and the session acts on the
   message. "Send when the turn ends" holds the message under the
-  start-and-talk PRD's held-message rules, and the card stays open.
+  start-and-talk PRD's held-message rules, and the card stays open. When
+  the request has already ended by the time "Decline and send" is chosen,
+  the message is sent as an ordinary message and the card closes under R9.
 - **R12.** A held message is never delivered while its task is waiting on a
   person, whatever the kind of wait, because delivering it would decline
   the request. It is delivered under the held-message rules once the wait
@@ -179,8 +186,8 @@ them.
   its conversation. The notice says what kind of wait it is (a permission
   request, a question, or another dialog), that the page can't answer it,
   and where to answer it: the command that attaches a terminal to the
-  session, with the session's identifier filled in, which the person can
-  copy.
+  session, with the session's identifier filled in, and a control that
+  copies that command.
 - **R14.** A toolkit question always gets a hand-off notice, never a card,
   including for tasks bunki started.
 - **R15.** A permission request raised while bunki wasn't running gets a
@@ -227,7 +234,8 @@ them.
   refused unless they carry the page's per-start credential and come from
   the page's origin, as starting a task and sending a message are. Nothing
   else on the machine that can reach bunki, including another user, can
-  answer a request or see one's content.
+  answer a request or read what one asks: whatever carries requests to
+  bunki is reachable only by the person's own user account.
 - **R24. Released surfaces only.** Everything bunki reads or uses for this
   feature comes from released niwa (v0.49.0 or later) and released harness
   behaviour; bunki reads niwa's machine-readable output only, as the
@@ -239,38 +247,50 @@ them.
   request's card closes, and a cleared wait's notice clears, within 10
   seconds.
 - **R26. Platforms.** Everything above works on macOS and on Ubuntu 24.04,
-  in the packaged desktop app and from bunki-core run on its own.
+  in the packaged desktop app and from bunki-core run on its own. The
+  automated tests for it run in CI on both; the walks in the acceptance
+  criteria are done on Linux, and on macOS for the packaged app.
 
 ## Acceptance Criteria
 
-Each criterion names the requirements it checks.
+Each criterion names the requirements it checks. "Within N seconds" is
+measured from the session's own record of the event.
 
 **Requests answered in the page**
 
 - [ ] With two tasks started from the page and the first open, the second
       reaches a command its rules don't allow: within 5 seconds it is marked
-      "Waiting on you" in the list and the first stays Working or Your turn;
-      opening it shows a card naming the tool and the command text. (R1, R4,
-      R19, R25)
-- [ ] Choosing Deny on that card: the card is replaced by a line saying the
-      command was denied, the transcript shows the session told no, and the
-      session continues its turn without running the command and isn't
-      stopped. (R5, R7)
+      "Waiting on you" with the Waiting icon in the list, the list's heading
+      reads "1 waiting on you", and the first task keeps its own mark;
+      opening the second shows a card naming the tool and the command text.
+      (R1, R3, R4, R19)
+- [ ] Choosing Deny on that card: within 2 seconds the session's record
+      shows the denial with the person's no; the card is replaced by a line
+      saying the command was denied; a new conversation item follows in the
+      same turn; the command never ran; the task is never marked Not
+      running. (R5, R7)
 - [ ] When the same task next asks, choosing Allow once runs the command
-      (its output appears in the conversation) and the person's permission
-      rules are unchanged afterwards (the same command asked again raises a
-      new card). (R5, R8)
-- [ ] A card for a file edit names the file path; a card for an unfamiliar
-      tool names the tool and shows its input shortened, with the
-      shortening marked. (R4)
+      (its output appears in the conversation), and the same command asked
+      again later raises a new card, showing no rule was added. (R5)
+- [ ] A task that asks three permission requests one after another shows
+      exactly one card at a time, each naming the request standing at that
+      moment, in the order they were raised. (R8)
+- [ ] A card for a file edit names the file path; a card for another tool
+      whose input is 5,000 characters shows its first 2,000 followed by
+      "(shortened)". (R4)
 - [ ] With a card open, the request is answered in an attached terminal:
-      within 10 seconds the card closes and the conversation says it was
-      answered elsewhere; choosing an answer on a card whose request already
-      ended applies nothing and says so. (R6, R9)
-- [ ] A request left unanswered past the card's standing time: the card
-      closes, a hand-off notice says the request waits in the session, the
-      request is still standing there, and nothing was allowed or denied.
-      (R10, R13)
+      within 10 seconds the card closes and the conversation says the
+      request was answered elsewhere. (R9)
+- [ ] With a card open, the session is stopped (niwa stop): within 10
+      seconds the card closes saying the request ended. (R9)
+- [ ] An answer sent for a request that has already ended applies nothing
+      and the page says the request had already ended; an answer sent for
+      request A after request B replaced it is not applied to B, and B's
+      card stays open. (R6)
+- [ ] A request left unanswered for 45 minutes (or the design's shorter
+      standing time): the card closes, a hand-off notice says the request
+      waits in the session, the request is still standing there, and
+      nothing was allowed or denied. (R10, R13)
 
 **A message while a card is open**
 
@@ -279,57 +299,87 @@ Each criterion names the requirements it checks.
       the latter selected by default. (R11)
 - [ ] "Decline and send": the card closes saying the request was declined,
       the command never ran, and the session acts on the message. (R11)
-- [ ] "Send when the turn ends": the card stays open; after 60 seconds the
+- [ ] "Decline and send" chosen after the request ended elsewhere sends the
+      message as an ordinary one. (R11)
+- [ ] "Send when the turn ends": the card stays open; 60 seconds later the
       message is still held and the request still standing; answering the
-      card then lets the message deliver once the turn ends. (R11, R12)
-- [ ] A held message for a task waiting on a toolkit question isn't
-      delivered while the question stands. (R12)
+      card with Deny, and in a second run with Allow once, lets the message
+      deliver once the turn ends. (R11, R12)
+- [ ] A held message for a task waiting on a toolkit question, and one for
+      a task waiting on a request handed off because bunki was closed, is
+      not delivered while the wait stands and is delivered after it ends.
+      (R12)
 
 **Waits the page can't answer**
 
 - [ ] bunki quits while a task started from it works; the task raises a
       permission request; bunki restarts: within 5 seconds the task is
       marked Waiting with a notice saying a permission request waits in the
-      session and giving the attach command with the session's identifier.
-      (R1, R13, R15, R25)
+      session, the attach command with the session's identifier, and a copy
+      control that puts exactly that command on the clipboard. (R13, R15,
+      R25)
 - [ ] Answering it in the attached terminal clears the notice and the mark
       within 10 seconds; the same task's next request, with bunki running,
       arrives as a card. (R15, R17)
+- [ ] A request raised while bunki was closed and answered in a terminal
+      before bunki restarts shows no notice after the restart. (R15)
 - [ ] Quitting bunki with a card open leaves the request standing in the
       session unanswered, and the next start shows it as a hand-off notice.
       (R18)
 - [ ] A task run as a shirabe skill that asks a question as a dialog is
-      marked Waiting with a notice (no card) saying a question waits and
-      where to answer it; answering it there clears the notice within 10
-      seconds. (R13, R14, R17)
+      marked Waiting with a notice, and no card, saying a question waits,
+      with the attach command; answering it there clears the notice within
+      10 seconds. (R13, R14, R17)
+- [ ] A session whose status record reports a wait of a kind that is
+      neither a permission request nor a question is marked Waiting with a
+      notice saying another dialog waits. (R13)
 - [ ] A session started through niwa outside bunki that stops on a
       permission request is marked Waiting with a hand-off notice and no
       card. (R16)
-- [ ] With what bunki adds to its tasks for requests removed, a task's
-      request stands in the session with a hand-off notice; nothing is
-      allowed or denied. (R20)
-- [ ] A stopped session whose wait bunki can't read is marked Unknown,
-      never Working or Your turn. (R2)
+- [ ] With what bunki adds to its tasks for requests removed, and in a
+      second run made to fail (exiting with an error), a task's request
+      stands in the session with a hand-off notice; the transcript shows it
+      neither allowed nor denied. (R20)
+- [ ] A stopped session whose status record is made unreadable (replaced
+      with text that isn't JSON) is marked Unknown, never Working or Your
+      turn, and returns to its true mark once the record is readable again.
+      (R2)
+
+**Tasks keep raising requests to the page**
+
+- [ ] A task started from the page still raises a card after it has been
+      sent a message, after bunki has been quit and started again, and after
+      the app has been replaced by a newer build of itself. (R19)
+- [ ] A task started on a machine whose settings make the harness's default
+      permission mode skip prompts still raises a card for a command its
+      rules don't allow, and the settings files are byte-for-byte unchanged
+      after the start. (R19, R22)
 
 **Guarantees**
 
-- [ ] During every walk above, no desktop notification, sound or badge
-      appears. (R21)
+- [ ] A guard with a self-test fails the build when the app's source calls
+      a desktop notification, sound or badge interface; and during the walks
+      above the system's notification list gains no entry from bunki. (R21)
 - [ ] The build's guards cover every part this feature adds, each with a
       self-test, and fail when a planted change writes outside bunki's
       directory, runs a program other than niwa from bunki-core, or answers
       a request without a person's click. (R22)
+- [ ] After a scripted session that shows, answers and hands off cards, no
+      file under the harness's home directory, its settings or plugin
+      registry, or the workspace has changed, as the existing sentinel
+      checks. (R22)
 - [ ] An Allow once or Deny request without the credential, or with another
-      origin, is refused and the request stays standing; a second user on
-      the machine can't connect to whatever carries requests to bunki.
-      (R23)
-- [ ] A task started on a machine whose default permission mode skips
-      prompts still raises a card for a command its rules don't allow, and
-      the machine's settings files are unchanged after the start. (R19,
-      R22)
-- [ ] The list shows how many tasks are waiting, or puts waiting tasks
-      first. (R3)
-- [ ] The automated tests pass on macOS and Ubuntu 24.04. (R24, R26)
+      origin, is refused and the request stays standing; a connection to
+      whatever carries requests to bunki, attempted as another user account
+      on the same machine, is refused. (R23)
+- [ ] The end-to-end test runs against niwa v0.49.0's recorded output and a
+      guard rejects reading any niwa output but its JSON documents. (R24)
+- [ ] With 20 listed tasks, an automated promptness test measures the card
+      appearing within 5 seconds, an answer reaching the session within 2
+      seconds, and a closed card and a cleared notice going within 10
+      seconds. (R25)
+- [ ] The automated tests for this feature pass in CI on macOS and Ubuntu
+      24.04. (R26)
 
 ## Out of Scope
 
@@ -360,8 +410,8 @@ Each criterion names the requirements it checks.
   feature, not to this PRD's other requirements.
 - **How long a request can stand is not yet measured.** One held request
   stood three hours unretired, while a held turn end was retired after an
-  hour. The card's standing time (R10) rests on the design's reading of
-  this and changes if the probe finds otherwise.
+  hour. R10 caps the card at 45 minutes to stay under the shorter figure;
+  if the probe finds a held request is retired sooner, the design shortens it.
 - **The kind of wait comes from the harness's per-session status record,**
   which isn't a documented contract. When it can't be read, R2's Unknown
   applies, and a notice may say "another dialog" where it could have said
