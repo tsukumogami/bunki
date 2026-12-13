@@ -14,7 +14,8 @@ goals: |
   work and the only exit from the app is the toolkit-question hand-off, or a
   list of failures each tied to the piece that caused it. On Ubuntu 24.04 an
   agent runs it on the owner's machine; on macOS the owner does.
-upstream: docs/briefs/BRIEF-bunki-four-journeys-walk.md
+absorbed:
+  - docs/briefs/BRIEF-bunki-four-journeys-walk.md
 ---
 
 # PRD: bunki four journeys walk
@@ -22,6 +23,34 @@ upstream: docs/briefs/BRIEF-bunki-four-journeys-walk.md
 ## Status
 
 Accepted
+
+Absorbed [BRIEF-bunki-four-journeys-walk](docs/briefs/BRIEF-bunki-four-journeys-walk.md); carried in Absorbed Brief.
+
+## Absorbed Brief
+
+The walk exists because each piece of the first version is judged on its own,
+mostly in CI, against stand-in tools or in a development build, and none of
+that shows what a person meets in the installed app opened from the launcher:
+a different environment for finding the toolkit, a task that has to reach the
+person's own credentials, and a card, a step line and a notice that can fail
+together though each passes alone. The brief added a timing problem: the walk
+can only run once every piece is confirmed, so its steps, records and
+reviewers have to be written first. The Problem Statement below carries both.
+
+The outcome it set: on the day the last piece is confirmed, the owner gets a
+verdict they can act on, either that a person can make a workspace, start a
+task, watch it, unblock it and talk to it without leaving the app except at
+the toolkit-question hand-off, or a list of failures each tied to the piece
+that caused it, with early pieces walkable early. Goals carries this outcome.
+
+It drew four scenarios (an agent walking Ubuntu on the owner's machine with
+only the sudo password asked of the owner, the owner walking macOS from an
+issue, a walk run before every piece has landed, and the coordinator reading
+the verdict), which the User Stories carry, and a boundary that holds the
+four journeys on macOS and Ubuntu 24.04 from one install route per system and
+leaves out building or fixing pieces, other routes, journeys outside the first
+version, notifications beyond checking none appear, daily use, and other
+systems. Requirements and Out of Scope carry that boundary.
 
 ## Problem Statement
 
