@@ -255,7 +255,8 @@ func TestAnswerAfterEndedInSession(t *testing.T) {
 		tb, path := table(t)
 		conn := raise(t, path, "s1", "Bash", `{"command":"make deploy"}`)
 		id := waitCard(t, tb, "d1")
-		tb.Observe("s1", time.Now(), false, true)
+		at := gaps(time.Now())
+		tb.Observe("s1", at(1), false, true)
 		if got := tb.ApplyAnswer("d1", id, allow); got != AnswerEnded {
 			t.Fatalf("allow=%v: ApplyAnswer = %q, want %q", allow, got, AnswerEnded)
 		}
@@ -267,7 +268,7 @@ func TestAnswerAfterEndedInSession(t *testing.T) {
 		}
 		// A second reading out of waiting closes the connection; nothing
 		// was written to it before.
-		tb.Observe("s1", time.Now(), false, true)
+		tb.Observe("s1", at(2), false, true)
 		if got := readAnswer(t, conn); got != "" {
 			t.Fatalf("allow=%v: the hook read %q, want nothing", allow, got)
 		}
@@ -534,21 +535,24 @@ func TestReplacementAfterOneReading(t *testing.T) {
 	waitConnClosed(t, second)
 	t.Log("a second request before any reading was closed unanswered")
 
-	// A reading started before the card was shown, a permission wait, an
-	// unreadable reading and another session's reading mark nothing ended.
+	// A reading started before the card was shown, one out of waiting
+	// inside the gap, a permission wait, an unreadable reading and another
+	// session's reading mark nothing ended.
+	at := gaps(time.Now())
 	tb.Observe("s1", time.Now().Add(-time.Hour), false, true)
-	tb.Observe("s1", time.Now(), true, false)
-	tb.Observe("s1", time.Now(), false, false)
-	tb.Observe("s1", time.Now(), true, false)
-	tb.Observe("s2", time.Now(), false, true)
+	tb.Observe("s1", time.Now(), false, true)
+	tb.Observe("s1", at(1), true, false)
+	tb.Observe("s1", at(1), false, false)
+	tb.Observe("s1", at(1), true, false)
+	tb.Observe("s2", at(1), false, true)
 	third := raise(t, path, "s1", "Bash", `{"command":"date"}`)
 	waitConnClosed(t, third)
 	if c := tb.Card("d1"); c == nil || c.ID != id {
 		t.Fatalf("card %+v, want the first still", c)
 	}
-	t.Log("an early, a waiting, an unreadable and another session's reading marked nothing ended")
+	t.Log("an early, an in-gap, a waiting, an unreadable and another session's reading marked nothing ended")
 
-	tb.Observe("s1", time.Now(), false, true)
+	tb.Observe("s1", at(2), false, true)
 	if c := tb.Card("d1"); c == nil || c.ID != id {
 		t.Fatalf("one reading out of waiting closed the card: %+v", c)
 	}
@@ -579,13 +583,14 @@ func TestTwoReadingsClose(t *testing.T) {
 	tb, path := table(t)
 	conn := raise(t, path, "s1", "Bash", `{"command":"ls"}`)
 	waitCard(t, tb, "d1")
-	tb.Observe("s1", time.Now(), false, true)
-	tb.Observe("s1", time.Now(), true, false)
-	tb.Observe("s1", time.Now(), false, false)
+	at := gaps(time.Now())
+	tb.Observe("s1", at(1), false, true)
+	tb.Observe("s1", at(1), true, false)
+	tb.Observe("s1", at(2), false, false)
 	if tb.Card("d1") == nil {
 		t.Fatal("readings broken by a permission wait closed the card")
 	}
-	tb.Observe("s1", time.Now(), false, true)
+	tb.Observe("s1", at(3), false, true)
 	waitConnClosed(t, conn)
 	waitNoCard(t, tb, "d1")
 	lines := tb.Lines("d1")
@@ -596,11 +601,91 @@ func TestTwoReadingsClose(t *testing.T) {
 
 	conn = raise(t, path, "s1", "Bash", `{"command":"pwd"}`)
 	waitCard(t, tb, "d1")
-	tb.Observe("s1", time.Now(), false, false)
-	tb.Observe("s1", time.Now(), false, false)
+	at = gaps(time.Now())
+	tb.Observe("s1", at(1), false, false)
+	tb.Observe("s1", at(2), false, false)
 	waitConnClosed(t, conn)
 	waitNoCard(t, tb, "d1")
 	t.Log("two unreadable readings closed a card too")
+}
+
+// gaps gives the times k ReadingGaps after from, plus a millisecond so
+// the card's handout, taken just before from, falls a full gap behind.
+func gaps(from time.Time) func(k int) time.Time {
+	return func(k int) time.Time {
+		return from.Add(time.Duration(k)*ReadingGap + time.Millisecond)
+	}
+}
+
+// Two readings out of waiting 10 milliseconds apart, just after the card
+// was handed out, end nothing and close nothing: the status record may
+// trail the hook.
+func TestReadingsInsideGap(t *testing.T) {
+	tb, path := table(t)
+	conn := raise(t, path, "s1", "Bash", `{"command":"ls"}`)
+	id := waitCard(t, tb, "d1")
+	now := time.Now()
+	tb.Observe("s1", now, false, true)
+	tb.Observe("s1", now.Add(10*time.Millisecond), false, true)
+	if c := tb.Card("d1"); c == nil || c.ID != id {
+		t.Fatalf("card %+v after two readings inside the gap, want it kept", c)
+	}
+	tb.mu.Lock()
+	r := tb.bySession["s1"]
+	ended, misses := r.ended, r.misses
+	tb.mu.Unlock()
+	if ended || misses != 0 {
+		t.Fatalf("ended %v, misses %d after readings inside the gap, want neither", ended, misses)
+	}
+	// The request is still answerable from the page.
+	if got := tb.ApplyAnswer("d1", id, true); got != "" {
+		t.Fatalf("ApplyAnswer = %q, want applied", got)
+	}
+	if got := readAnswer(t, conn); got != `{"v":1,"decision":"allow"}`+"\n" {
+		t.Fatalf("allow wrote %q", got)
+	}
+}
+
+// The same readings spaced by the gap count: the first marks the request
+// ended in the session, and one 10 milliseconds later is inside the gap
+// after it, so only one a gap later closes the card.
+func TestReadingsSpacedByGap(t *testing.T) {
+	tb, path := table(t)
+	conn := raise(t, path, "s1", "Bash", `{"command":"ls"}`)
+	id := waitCard(t, tb, "d1")
+	at := gaps(time.Now())
+	tb.Observe("s1", at(1), false, true)
+	tb.Observe("s1", at(1).Add(10*time.Millisecond), false, true)
+	if c := tb.Card("d1"); c == nil || c.ID != id {
+		t.Fatalf("card %+v after one counted reading, want it kept", c)
+	}
+	if got := tb.ApplyAnswer("d1", id, true); got != AnswerEnded {
+		t.Fatalf("ApplyAnswer = %q, want %q", got, AnswerEnded)
+	}
+	tb.Observe("s1", at(2), false, true)
+	waitConnClosed(t, conn)
+	waitNoCard(t, tb, "d1")
+	if ls := tb.Lines("d1"); len(ls) != 1 || ls[0].Outcome != "ended_in_session" {
+		t.Fatalf("lines %+v, want one ended in the session", ls)
+	}
+}
+
+// A permission wait inside the gap still sets the misses back to none, so
+// the next counted reading is the first of two again.
+func TestPermissionWaitInsideGapResets(t *testing.T) {
+	tb, path := table(t)
+	conn := raise(t, path, "s1", "Bash", `{"command":"ls"}`)
+	id := waitCard(t, tb, "d1")
+	at := gaps(time.Now())
+	tb.Observe("s1", at(1), false, false)
+	tb.Observe("s1", at(1).Add(10*time.Millisecond), true, false)
+	tb.Observe("s1", at(2), false, false)
+	if c := tb.Card("d1"); c == nil || c.ID != id {
+		t.Fatalf("card %+v, want a permission wait inside the gap to have reset the misses", c)
+	}
+	tb.Observe("s1", at(3), false, false)
+	waitConnClosed(t, conn)
+	waitNoCard(t, tb, "d1")
 }
 
 // An answered card leaves an allowed or denied line, a hook that went away

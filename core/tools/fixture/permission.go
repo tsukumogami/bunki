@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/appdata"
+	"github.com/tsukumogami/bunki/core/internal/permreq"
 )
 
 // The commands the scripted session's Bash requests ask to run: one denied
@@ -536,10 +537,12 @@ func replacedAfterOneReading(l Layout, c Client, id string, logf func(format str
 	}
 	logf("a second request (%q) while %q was held, before any reading out of waiting, was closed unanswered and the held card stayed", RefusedCommand, HeldCommand)
 
-	// The held request is answered in the session; one reading sees it.
+	// The held request is answered in the session; one reading sees it,
+	// started a full gap after the card was handed out so it counts.
 	if err := SetIdle(l); err != nil {
 		return err
 	}
+	time.Sleep(permreq.ReadingGap)
 	if _, err := c.Wait(id); err != nil {
 		return err
 	}

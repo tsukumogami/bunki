@@ -12,11 +12,13 @@
 // holds to.
 //
 // The harness doesn't end a hook whose request was answered in the session,
-// so the session's status record says when a held request ended there. Each
-// reading of the record taken after the card was first handed out
-// (Observe) counts: one reading out of waiting marks the request ended in
-// the session, and two in a row with no permission wait close the card and
-// its connection unanswered. An unreadable reading counts toward the two
+// so the session's status record says when a held request ended there. A
+// reading of the record (Observe) counts when it started at least
+// ReadingGap after the card was first handed out and after the last
+// reading that counted: one reading out of waiting marks the request ended
+// in the session, and two in a row with no permission wait close the card
+// and its connection unanswered. A reading with a permission wait sets the
+// count back to none whenever it comes. An unreadable reading counts toward the two
 // but marks nothing ended. A second request for a session replaces a held
 // one marked ended, closing the old connection unanswered; one arriving
 // while the held request isn't marked ended is closed unanswered, so a
@@ -88,6 +90,16 @@ const (
 	// closeMisses is how many readings in a row with no permission wait
 	// close a held request's card.
 	closeMisses = 2
+	// ReadingGap is how far apart the readings that count for a held
+	// request must start: the first at least this long after its card was
+	// first handed out, each later one at least this long after the last
+	// that counted. Every read of the marks is a reading (the task list,
+	// the conversation, a send's check for a wait), so two can land
+	// milliseconds apart just after the card shows. The harness's status
+	// record can trail the hook by a moment, and without the gap two such
+	// readings would end a request still waiting in the session and close
+	// a card the person could still answer.
+	ReadingGap = time.Second
 )
 
 // DenyMessage is what the session is told when the person denies a request.
@@ -136,6 +148,9 @@ type request struct {
 	ended bool
 	// misses counts the readings in a row with no permission wait.
 	misses int
+	// counted is when the last reading that counted toward an end started;
+	// the next counts only ReadingGap after it.
+	counted time.Time
 }
 
 // handOff is why and when a session's request was left to it.
@@ -419,10 +434,13 @@ func (t *Table) Lines(taskID string) []pagedata.Item {
 // out of waiting (working, idle or not running). A reading that shows
 // neither is another wait or one bunki couldn't read. A reading out of
 // waiting forgets why the session's request was handed back. For a request
-// held for the session, only a reading started after its card was first
-// handed out counts: out of waiting marks it ended in the session, and the
-// second reading in a row without a permission wait closes its card and
-// its connection unanswered.
+// held for the session, a reading with a permission wait sets its misses
+// back to none whenever it comes. Any other reading counts only when it
+// started at least ReadingGap after the card was first handed out and
+// after the last reading that counted; one inside the gap changes nothing.
+// A counted reading out of waiting marks the request ended in the session,
+// and the second counted reading in a row without a permission wait closes
+// its card and its connection unanswered.
 func (t *Table) Observe(sessionID string, at time.Time, permission, out bool) {
 	t.mu.Lock()
 	if out {
@@ -438,6 +456,11 @@ func (t *Table) Observe(sessionID string, at time.Time, permission, out bool) {
 		t.mu.Unlock()
 		return
 	}
+	if at.Before(r.handed.Add(ReadingGap)) || (!r.counted.IsZero() && at.Before(r.counted.Add(ReadingGap))) {
+		t.mu.Unlock()
+		return
+	}
+	r.counted = at
 	if out {
 		r.ended = true
 	}
