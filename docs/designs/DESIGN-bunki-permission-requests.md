@@ -805,6 +805,11 @@ person can reach both, as it can already reach the harness, its settings
 and the person's files; the design adds nothing such a program couldn't do
 directly.
 
+**What crosses the socket.** The hook reads at most 1 MiB of input and
+keeps three fields; bunki-core reads at most one 1 MiB line per connection
+and decodes it strictly, refusing anything else by closing the connection
+unanswered. The page renders the card's text as text, never as markup.
+
 **What a request carries.** Tool input can hold secrets (a command with a
 token, the content of a file being written). It stays in bunki-core's
 memory: it isn't written to the data directory, logged, or kept after the
