@@ -61,6 +61,11 @@ fi
 
 # Owner, type and mode of every entry, from the archive itself rather than
 # from an extracted copy, which would carry this user's ownership and umask.
+# electron-builder's tar.gz target already writes every entry as 0/0.
+if ! entries=$(tar -tvzf "$tarball" --numeric-owner); then
+  echo "check-tar: $tarball can't be listed" >&2
+  exit 1
+fi
 while read -r perms owner _ _ _ path; do
   link=
   case "$path" in
@@ -111,7 +116,7 @@ while read -r perms owner _ _ _ path; do
       esac
       ;;
   esac
-done < <(tar -tvzf "$tarball" --numeric-owner)
+done <<<"$entries"
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

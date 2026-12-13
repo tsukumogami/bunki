@@ -325,6 +325,13 @@ jobs:
       - name: Check the deb
         run: scripts/check-deb.sh "release/${{ steps.build.outputs.deb }}" "${{ steps.build.outputs.commit }}"
 
+      - name: The deb holds no bunki-launcher
+        run: |
+          if dpkg-deb -c "release/${{ steps.build.outputs.deb }}" | grep -q 'bunki-launcher'; then
+            echo "::error::the deb holds bunki-launcher, which only the tarball may carry"
+            exit 1
+          fi
+
       - name: Check the tarball
         run: scripts/check-tar.sh "release/${{ steps.build.outputs.tar }}" "${{ steps.build.outputs.commit }}"
 
@@ -359,6 +366,9 @@ jobs:
           cat "$work/err"
           grep -q '/opt/bunki/bunki-launcher turns the sandbox off' "$work/err"
 
+      # The broken tarballs below are unpacked keeping modes (-p) and
+      # repacked owned by root, as add-launcher.sh does, so check-tar.sh
+      # fails on the planted defect alone, not on the runner's ownership.
       - name: check-tar.sh fails a tarball whose bunki can run as Node
         run: |
           work=$(mktemp -d)

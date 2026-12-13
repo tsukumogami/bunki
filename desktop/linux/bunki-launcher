@@ -10,6 +10,8 @@
 # sandbox. Only the Linux tarball carries this script; the .deb installs an
 # AppArmor profile and starts bunki sandboxed.
 set -eu
+# read is a shell builtin, so the decision doesn't depend on PATH; it keeps
+# the first line, which is all a sysctl file holds.
 dir=$(dirname "$(readlink -f "$0")")
 restrict=
 { IFS= read -r restrict < /proc/sys/kernel/apparmor_restrict_unprivileged_userns; } 2>/dev/null || :
