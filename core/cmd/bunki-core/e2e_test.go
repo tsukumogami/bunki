@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"syscall"
@@ -32,7 +31,9 @@ import (
 // fixture: a fake niwa first on PATH and a fixture harness home. With
 // BUNKI_E2E_STRACE=1 (Linux) it records every program the core starts, with
 // its arguments, and allows only niwa runs whose arguments have a shape in
-// niwaShapes.
+// niwaShapes; it also records every connect, bind and listen, and fails any
+// connect by the core's own threads and any bind or listen but the hook
+// socket's and the page's on 127.0.0.1.
 func TestEndToEnd(t *testing.T) {
 	bin := os.Getenv("BUNKI_CORE_BIN")
 	if bin == "" {
@@ -66,7 +67,7 @@ func TestEndToEnd(t *testing.T) {
 		if err != nil {
 			t.Fatalf("BUNKI_E2E_STRACE=1 but strace isn't on PATH: %v", err)
 		}
-		argv = append([]string{strace, "-f", "-qq", "-s", "4096", "-e", "trace=execve", "-o", traceFile}, argv...)
+		argv = append([]string{strace, "-f", "-qq", "-s", "4096", "-e", traceCalls, "-o", traceFile}, argv...)
 	}
 
 	cmd := exec.Command(argv[0], argv[1:]...)
@@ -527,7 +528,7 @@ func TestEndToEnd(t *testing.T) {
 			t.Fatal(err)
 		}
 		niwa := filepath.Join(l.NiwaDir, "niwa")
-		problems, shapes := traceProblems(string(data), bin, niwa)
+		problems, shapes := traceProblems(string(data), traceRule{bin: bin, niwa: niwa, hookSock: filepath.Join(l.DataDir(), "hook.sock"), port: "0"})
 		for _, p := range problems {
 			t.Error(p)
 		}
@@ -535,7 +536,7 @@ func TestEndToEnd(t *testing.T) {
 		if len(shapes) != len(niwaShapes) {
 			t.Errorf("niwa ran shapes %q, want all %d", shapes, len(niwaShapes))
 		}
-		t.Logf("programs started: bunki-core and the fake niwa; niwa shapes run: %q", shapes)
+		t.Logf("programs started: bunki-core and the fake niwa; niwa shapes run: %q; the core connected nowhere and bound and listened only on the hook socket and 127.0.0.1", shapes)
 	})
 }
 
@@ -1016,75 +1017,4 @@ func matchShape(words, args []string) bool {
 		return false
 	}
 	return matchShape(words[1:], args[1:])
-}
-
-// traceProblems reads an strace execve log and lists what breaks the rule:
-// a program other than bin and niwa started, either one never started, or
-// niwa run with arguments of no shape in niwaShapes. It also returns the
-// shapes niwa ran, sorted.
-// joinResumed splits an strace log into lines, putting back together each
-// call strace -f split because another thread made a call meanwhile:
-// "<pid> execve(... <unfinished ...>" and, later, "<pid> <... execve
-// resumed>) = 0". Without it a split execve, of niwa or of any other
-// program, would go unread.
-func joinResumed(trace string) []string {
-	const unfinished, resumed = " <unfinished ...>", "<... execve resumed>"
-	pending := map[string]string{}
-	var out []string
-	for _, line := range strings.Split(trace, "\n") {
-		pid, _, _ := strings.Cut(line, " ")
-		switch {
-		case strings.HasSuffix(line, unfinished) && strings.Contains(line, "execve("):
-			pending[pid] = strings.TrimSuffix(line, unfinished)
-		case strings.Contains(line, resumed):
-			head, ok := pending[pid]
-			if !ok {
-				continue
-			}
-			delete(pending, pid)
-			_, tail, _ := strings.Cut(line, resumed)
-			out = append(out, head+tail)
-		default:
-			out = append(out, line)
-		}
-	}
-	return out
-}
-
-func traceProblems(trace, bin, niwa string) (problems, shapes []string) {
-	started := map[string]bool{}
-	seen := map[string]bool{}
-	for _, line := range joinResumed(trace) {
-		path, args, ok := parseExecve(line)
-		if !ok {
-			continue
-		}
-		started[path] = true
-		if path != niwa {
-			continue
-		}
-		shape := niwaShape(args)
-		if shape == "" {
-			problems = append(problems, fmt.Sprintf("niwa was started with %q, a shape not on the allow-list", args))
-			continue
-		}
-		seen[shape] = true
-	}
-	want := map[string]bool{bin: true, niwa: true}
-	for path := range started {
-		if !want[path] {
-			problems = append(problems, "the core started "+path)
-		}
-	}
-	for path := range want {
-		if !started[path] {
-			problems = append(problems, path+" never started")
-		}
-	}
-	for s := range seen {
-		shapes = append(shapes, s)
-	}
-	sort.Strings(problems)
-	sort.Strings(shapes)
-	return problems, shapes
 }
