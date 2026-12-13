@@ -95,8 +95,10 @@ you'll see and how to uninstall.
 
 Once a version is released, its release page carries those packages named by
 the version instead of the commit, with one `checksums.txt` covering them and
-bunki-core's archives, and `install.sh`, which installs the app for the current
-user without sudo on macOS (Apple Silicon or Intel) and on x86-64 Linux:
+bunki-core's archives, and `install.sh`. On macOS 15 or later (Apple Silicon or
+Intel) it installs the app for the current user without sudo; on Ubuntu x86-64
+it installs the release's .deb with `sudo apt-get`, telling you first that it's
+about to ask for your password:
 
 ```bash
 curl -fsSL https://github.com/tsukumogami/bunki/releases/latest/download/install.sh | bash
