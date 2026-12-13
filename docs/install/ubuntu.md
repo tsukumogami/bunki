@@ -1,6 +1,6 @@
 # Install bunki on Ubuntu 24.04
 
-These steps install a bunki package built by CI on Ubuntu 24.04 (amd64). The
+These steps install a released bunki package on Ubuntu 24.04 (amd64). The
 package isn't signed and comes from no apt repository: you install the file
 directly, and the package manager's own prompts are the only ones you'll see.
 Every prompt is listed below, in the order it appears. No step here asks you to
@@ -13,10 +13,6 @@ removes the profile.
 
 ## Before you start
 
-- **A GitHub account.** CI builds are downloads on a run's page, and GitHub
-  only offers them to a signed-in account that can read this repository.
-- **14 days.** Each run keeps its files for 14 days, then GitHub deletes them.
-  Take the newest green run you can find.
 - **The toolkit.** bunki starts nothing until it finds each of these, at this
   version or later:
 
@@ -31,35 +27,42 @@ removes the profile.
 
 ## 1. Download the package
 
-1. Sign in to GitHub and open the repository's
-   [CI runs](https://github.com/tsukumogami/bunki/actions/workflows/ci.yml).
-   Pick a green run, either a push to `main` or a pull request from a branch
-   of this repository; a pull request from a fork builds no package.
-2. On the run's summary page, under **Artifacts**, download
-   `bunki_<commit>_amd64.deb` into your Downloads folder.
-   `<commit>` is the first seven characters of the commit the run built.
-   Download it from the page in your browser: `gh run download` can't fetch
-   this artifact and fails with `zip: not a valid zip file`.
+1. Open the repository's
+   [releases](https://github.com/tsukumogami/bunki/releases) and pick the
+   release you want, the newest unless you were told otherwise.
+2. Under **Assets**, download `bunki_<version>_amd64.deb` and
+   `checksums.txt` into your Downloads folder. `<version>` is the release's
+   tag without its `v`, with its first `-` turned into `~`: release `v0.1.0`
+   gives `bunki_0.1.0_amd64.deb`, and `v0.1.0-rc.1` gives
+   `bunki_0.1.0~rc.1_amd64.deb`.
+
+A package CI built from a commit is named `bunki_0.0.0~ci.<commit>_amd64.deb`,
+where `<commit>` is the first seven characters of the commit the run built.
+It's under **Artifacts** on a green run's summary page, which shows its
+SHA-256 in an **Ubuntu 24.04 package and Linux tarball** section; GitHub
+keeps it 14 days. Download it from the page in your browser: `gh run download`
+can't fetch it and fails with `zip: not a valid zip file`. Use that name in
+place of `bunki_<version>_amd64.deb` below, and the summary page's SHA-256 in
+place of `checksums.txt`.
 
 ## 2. Check the download
 
-The same summary page has an **Ubuntu 24.04 package and Linux tarball** section with the
-package's SHA-256. In a terminal, print your copy's:
+In a terminal, check your copy against the release's `checksums.txt`:
 
 ```bash
 cd ~/Downloads
-sha256sum bunki_<commit>_amd64.deb
+sha256sum --check --ignore-missing checksums.txt
 ```
 
-The long hex string it prints must be exactly the one on the summary page. If
-it isn't, delete the file and download it again; don't install it.
+It must print `bunki_<version>_amd64.deb: OK`. If it prints anything else for
+that file, delete it and download it again; don't install it.
 
 ## 3. Install
 
 In the same terminal:
 
 ```bash
-sudo apt install ./bunki_<commit>_amd64.deb
+sudo apt install ./bunki_<version>_amd64.deb
 ```
 
 Keep the `./`: it tells apt this is a file, not a package name. You'll see, in

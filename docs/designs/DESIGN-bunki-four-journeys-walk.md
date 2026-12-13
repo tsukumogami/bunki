@@ -350,11 +350,15 @@ does the same reads by hand on macOS.
   launcher with `xdotool`, after checking the launcher has focus, and at 30
   seconds captures only bunki's window as PNG into the walk's private folder,
   `$XDG_RUNTIME_DIR/bunki-walk`, mode 0700, never posted),
-  `driven` (the systemd unit above, waiting for `DevToolsActivePort`) and
+  `driven [app]` (the systemd unit above, waiting for `DevToolsActivePort`;
+  `app` is the executable it starts, `/opt/bunki/bunki` by default, and a
+  rehearsal passes the unpacked tarball's `bunki-launcher`),
   `close` (sends the window manager's close request to bunki's window, as its
   close button does, waits five seconds, checks processes and that nothing
-  listens on the port, removes the port file). Before acting, `driven`
-  checks that the port listens on 127.0.0.1 only.
+  listens on the port, removes the port file, and leaves the private folder,
+  whose captures and watch log later steps still need) and `clean` (deletes
+  the private folder, at step 20 or a rehearsal's end). Before acting,
+  `driven` checks that the port listens on 127.0.0.1 only.
 - `walk/ubuntu/page.mjs`: `text`, `click <label>`, `type <field> <text>`,
   `wait <text> <seconds>` over the DevTools protocol; refuses if another
   client is attached; never prints a target URL, since it holds bunki-core's
@@ -397,11 +401,12 @@ checked again every time.
 
 | # | Step | Recorded | Pass | Piece |
 |---|------|----------|------|-------|
-| 0 | Build and route (R2) | release tag or commit; package file name | one build for both systems | - |
+| 0 | Build and route (R2) | release tag; package file name | bunki 0.1.0 on both systems (`bunki_0.1.0_amd64.deb`, `bunki-0.1.0-macos-<arch>.zip`), checked against the release's `checksums.txt` | - |
+| - | Preparation (R1.5) | `claude plugin install shirabe@shirabe --scope user`, its exit status | exit 0 | Machine |
 | 1 | System (R1.1) | `lsb_release -ds` / `sw_vers -productVersion`; on Ubuntu the login users | Ubuntu 24.04.x with one login user / macOS at or above the install guide's minimum | Machine |
 | 2 | Toolkit (R1.2) | `niwa`, `koto`, `shirabe`, `claude` `--version` from a login shell | each at or above the minimum in the system's install guide | Machine |
 | 3 | No bunki (R1.3) | `dpkg-query -W bunki` or `/Applications/bunki.app`; `pgrep -x bunki` | none on a first run; on a re-walk only the recorded version, not running | Machine |
-| 4 | Permission mode (R1.4) | niwa's `dispatch_permission_mode` key and the harness's `permissions.defaultMode`, each read by name | absent or `default` | Machine |
+| 4 | Permission mode (R1.4) | the mode bunki passed when it dispatched the walk's first task and who set it (`records.sh mode`), read when that task starts at step 11; niwa's `dispatch_permission_mode` beside it, for information only | a mode that asks before acting, set by bunki, whatever niwa's default is; a fail stops the walk | Permission card |
 | 5 | Skills in a new workspace (R1.5) | whether shirabe is enabled at user scope, read by name from the harness's plugin record and settings | enabled at user scope | Machine; Make a workspace |
 | 6 | Credentials (R1.6) | the background service's `SSH_AUTH_SOCK`, read by name; `git ls-remote git@github.com:tsukumogami/.github.git HEAD` run with it | exit 0 | Machine; Start and talk |
 | 7 | Install (R2) | each prompt, listed or not; `dpkg-query -W -f '${Version}' bunki`; the launcher entry and its Exec line; then the notification watch starts | installed at the file's version; every prompt listed in the guide; the entry starts `/opt/bunki/bunki` | Package |
@@ -507,15 +512,15 @@ private folder and started through its `bunki-launcher`, so it needs no sudo
 and leaves no install for gate 3 to find; it's removed afterwards. It
 confirms the skill task's turn end, the debugging port on the fused runtime
 and the record reads. A rehearsal isn't a walk: it records each gate's value,
-including the two that fail on the owner's machine today, and goes on. Record what it
+including any that fails, and goes on. Record what it
 finds against the pieces and the machine; change the guide's words where the
 rehearsal shows they're wrong.
 
 ### Phase 4: The Ubuntu walk
 
-When every piece is confirmed, on a release or a merged `main` build only,
-the agent walks the guide on the owner's
-machine and posts the record and verdict on the Ubuntu walk issue.
+When every piece is confirmed and bunki 0.1.0 is released, the agent walks
+the guide on the owner's machine with that release's deb and posts the record
+and verdict on the Ubuntu walk issue. bunki 0.1.0 stays installed afterwards.
 
 ### Phase 5: The macOS walk
 
@@ -563,9 +568,10 @@ environment block.
 the walk's private folder, never posted, and deleted at clean-up or by the
 abort trap. Input goes to the launcher only after a focus check.
 
-**The package and the clone.** The walk installs only a release or a merged
-`main` build, never a fork's or an open pull request's. The install guides check the download's
-SHA-256 against the published value before installing; the walk records the
+**The package and the clone.** The walk installs only the bunki 0.1.0
+release, and a rehearsal only a merged `main` build, never a fork's or an
+open pull request's. The install guides check the download's SHA-256 against
+the release's `checksums.txt` before installing; the walk records the
 file and version. The cloned repository is public and only read. The scripts
 use only tools already on the host (bash, jq, xdotool, xwd, dbus-monitor,
 systemd-run and Node 22's built-ins), so the walk installs nothing else.
@@ -595,8 +601,9 @@ reads a public repository; the walk doesn't widen or inspect the key.
 - A debugging port is open on the owner's machine for the driven launch,
   public posting rests on a scripted scan plus a read, and the agent reads
   untrusted text while it can post; the owner is asked to accept these.
-- Two gates fail on the owner's machine today, so the walk stops there until
-  the owner decides on those settings.
+- Gate 4 depends on bunki passing its own permission mode when it
+  dispatches, which the permission card adds; until then the machine's niwa
+  default decides, and a rehearsal records gate 4 as waiting on that piece.
 - The skill task depends on `shirabe:scope`'s words; a shirabe release that
   changes its first turn changes the walk.
 

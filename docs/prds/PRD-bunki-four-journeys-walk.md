@@ -156,10 +156,14 @@ desktop notifications, and every task it starts is dispatched as interactive.
      bunki's install guide for that system states for the build being walked;
   3. on a first run, no copy of bunki is installed or running; on a re-walk,
      only the copy the first run installed is, and it isn't running;
-  4. no setting on the machine forces tasks that niwa dispatches into a
-     permission mode that never asks, unless bunki sets the mode itself;
+  4. the permission mode bunki itself passes when it dispatches a task is
+     one that asks before acting, whatever the machine's niwa default is;
+     it's read when the walk's first task starts, and a fail there stops the
+     walk as a failed gate does;
   5. the person's shirabe skills are available to a session started in a
-     newly made workspace;
+     newly made workspace: before the gates, the reviewer installs shirabe at
+     user scope with `claude plugin install shirabe@shirabe --scope user`,
+     a preparation step the guide states, and the gate then checks it took;
   6. a command that needs the person's GitHub credentials succeeds when run by
      the harness's background service on the machine, read from that service
      without starting a task.
@@ -170,7 +174,8 @@ desktop notifications, and every task it starts is dispatched as interactive.
   change the owner's settings to pass a gate without the owner's agreement.
 - **R2. Install.** The reviewer installs bunki by the written procedure for one
   named route per system: on Ubuntu the .deb route, on macOS the route the walk
-  names. They record the package's file name and version, each prompt the
+  names. The walk installs bunki 0.1.0, the release cut once every piece is
+  confirmed, on both systems. They record the package's file name and version, each prompt the
   install showed, and whether each prompt was one the procedure lists. On
   Ubuntu the only person's step is the sudo password for the install line. An
   install that fails stops the walk and is recorded against the package.
