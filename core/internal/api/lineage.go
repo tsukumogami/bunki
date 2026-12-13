@@ -71,7 +71,9 @@ func (s *Server) SetLineage(r LineageReader) {
 // anything runs, so the folder niwa is started in is always one niwa itself
 // reported, never one a request made up. A root that only looks like a
 // listed one (a trailing slash, a `..`, a second layer of percent-encoding)
-// is not a listed one.
+// is not a listed one, and gets 404. So does every root while the session
+// list itself can't be read: the list route has no error status of its own
+// (it answers 200 with its problems), so with no list no root is listed.
 //
 // Whatever goes wrong with niwa's side, a non-zero exit, output that isn't
 // the document, no answer in time, is a 200 saying unreadable with no links,

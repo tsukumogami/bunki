@@ -249,7 +249,7 @@ test("nest draws a task one level under the task that dispatched it", () => {
   }
 });
 
-test("lineageRoots are the workspace roots with two or more listed tasks", () => {
+test("lineageRoots are the listed tasks' workspace roots, each once, a root with one task included", () => {
   assert.deepEqual(lineageRoots(null), []);
   const list: TaskListDoc = {
     schema: "bunki.task-list/v1",
@@ -257,7 +257,7 @@ test("lineageRoots are the workspace roots with two or more listed tasks", () =>
     problems: [],
     tasks: [task("a", "a", OTHER), task("b", "b"), task("c", "c", "/work/solo"), task("d", "d"), task("e", "e", OTHER)],
   };
-  assert.deepEqual(lineageRoots(list), [OTHER, WS]);
+  assert.deepEqual(lineageRoots(list), [OTHER, WS, "/work/solo"]);
 });
 
 test("a dispatched task is drawn one level inside the item of the task that dispatched it", async (t) => {
@@ -281,7 +281,7 @@ test("a dispatched task is drawn one level inside the item of the task that disp
   });
 });
 
-test("each tick asks for lineage once per workspace root with two or more tasks, never twice at once for one root", async (t) => {
+test("each tick asks for lineage once per listed workspace root, never twice at once for one root", async (t) => {
   const core = family();
   core.tasks = [...core.tasks, task("t-x", "xi", OTHER), task("t-y", "psi", OTHER), task("t-s", "solo", "/work/solo")];
   core.lineage.set(OTHER, ok(OTHER));
@@ -291,7 +291,8 @@ test("each tick asks for lineage once per workspace root with two or more tasks,
     await page.refresh();
     assert.deepEqual(core.callsSince(before), ["/api/tasks"], "the Refresh control reads only the list");
 
-    const everyRoot = ["/api/tasks", lineagePath(OTHER), lineagePath(WS)].sort();
+    // The root with a single task is asked like the others.
+    const everyRoot = ["/api/tasks", lineagePath(OTHER), lineagePath(WS), lineagePath("/work/solo")].sort();
     for (let i = 0; i < 3; i++) {
       before = core.calls.length;
       await page.tick(POLL_MS);

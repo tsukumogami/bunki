@@ -64,7 +64,7 @@ without the command or no answer in 10 seconds (`LineageTimeout`) gives
 `status: unreadable` with no links, never an error. Requests for one root
 share one niwa run, and at most 8 run at once (`LineageSlots` in
 `core/internal/api/lineage.go`). The page (`ui/src/lineage.ts`) asks on its
-5-second timer, only for a root with two or more listed tasks, and draws a
+5-second timer, once for each listed task's workspace root, and draws a
 task one level under the task that dispatched it; with no ok answer every
 task is a top-level row. The task list,
 conversation and lineage documents' schemas, `schema/bunki.task-list.v1.json`,

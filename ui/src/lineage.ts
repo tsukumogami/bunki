@@ -17,15 +17,12 @@ export function rootLineage(lineage: LineageByRoot | undefined, root: string): R
   return lineage?.get(root) ?? PENDING;
 }
 
-// lineageRoots are the workspace roots worth asking about: those with two or
-// more listed tasks, in list order. A root with one task can hold no link
-// between listed tasks, so it's never asked.
+// lineageRoots are the listed tasks' workspace roots, each once, in list
+// order. Every one is asked about, a root with a single task too: it can
+// hold no link, but the page keeps each listed root's state, unreadable
+// included.
 export function lineageRoots(list: TaskList | null): string[] {
-  const counts = new Map<string, number>();
-  for (const t of list?.tasks ?? []) {
-    counts.set(t.workspace_root, (counts.get(t.workspace_root) ?? 0) + 1);
-  }
-  return [...counts].filter(([, n]) => n >= 2).map(([root]) => root);
+  return [...new Set((list?.tasks ?? []).map((t) => t.workspace_root))];
 }
 
 // useLineage reads each root's lineage once every time tick changes, and
