@@ -95,17 +95,43 @@ session, tool and input, and prints the harness's allow or deny line once the
 person answers; anything else, SIGTERM included, ends it with no output, so
 the request stands in the task's own terminal. `core/internal/permreq` holds
 one request per session, matched to a listed task by session id, and shows
-it as the conversation document's `card`; the page's `PermissionCard` offers
-Allow once and Deny, posting to `POST /api/tasks/{id}/requests/{request}`,
+it as the conversation document's `card`. The card's text is a Bash call's
+command, after a "Runs outside the sandbox." line when the call sets
+`dangerouslyDisableSandbox`; an `Edit`, `Write` or `NotebookEdit` call's file
+path, then its new content; and any other call's input as indented JSON.
+Control, bidirectional, zero-width and other invisible format characters
+show as escapes (`\u202e`), newlines and tabs excepted; a text past 2,000
+characters is cut there, never inside an escape, with `shortened` set and
+the whole escaped text in `full_text`; `touches_bunki` is set when the text
+names the data directory as given, symlinks resolved, or under `~/` or
+`$HOME/`. The page's `PermissionCard` renders the text as text, says
+"(shortened)" with "Show all", keeps Allow once off until the whole text
+has been shown (Deny never waits), warns when the request touches bunki's
+own files, and posts to `POST /api/tasks/{id}/requests/{request}`,
 which answers 200 `{"applied":true}` or 409 `{"applied":false,"reason":"ended"}`.
-A request bunki holds 45 minutes, or whose hook goes away, is dropped
-unanswered, and so is every one when bunki-core stops. In each of those
+The harness doesn't end a hook whose request was answered in the session,
+so the session's status record ends it: `marks.Marker` hands each reading,
+per session, to `permreq.Table.Observe` through a function (the record's
+own state, before a held request marks the task Waiting, so a held session
+reading `busy` counts as out of `waiting`). Only readings started after
+`Card` first handed the request out count. One reading out of `waiting`
+marks the request ended in the session; two in a row with no permission
+wait, an unreadable reading counting, close the card and the hook's
+connection unanswered. A second connection for a held session is closed
+unanswered unless the held request is marked ended; then it replaces it,
+closing the old connection unanswered. A request that ends leaves one line
+in its task's conversation (item kind `permission`: tool, shortened text,
+`outcome` `allowed`, `denied` or `ended_in_session`, and time), merged
+after the item it follows; the lines are kept per task in memory only and
+go when bunki-core stops. A request bunki holds 45 minutes is dropped
+unanswered with no line, and so is every one when bunki-core stops; one
+whose hook goes away is dropped with its line. In each of those
 cases, and with no bunki-core running or another holding the data
 directory's lock, the hook exits 0 with no output, so the request stands
 in the session and the page shows the hand-off notice. `permreq.Table`
 remembers, in memory only, the sessions whose request it dropped at the
-standing time, until the session's record reads anything but `waiting` or
-a new request for it is held; `marks.NoticeFor` asks it through a function,
+standing time, until a reading sees the session's record out of `waiting`
+or a new request for it is held; `marks.NoticeFor` asks it through a function,
 so `marks` doesn't import `permreq`, and gives `stood_too_long` for those.
 When `WritePlugin` or `ListenHook` fails, bunki-core says so once and runs
 on, starting tasks without `plugin_dirs`; the task list's
@@ -252,7 +278,10 @@ withdrawn before delivery and another delivered once the fixture's turn ends,
 two Bash permission requests, raised by running the exact command from
 `hooks.json` through `sh -c` from the test process, one denied (after an
 answer under another listed task's id and two the guard refuses apply
-nothing) and one allowed, then a make that fails one repository (niwa v0.49.0's recorded stream) and a
+nothing) and one allowed, one answered in the session whose card two
+task-list readings close, a second request refused while one is held and a
+third replacing it after one reading out of `waiting`, each ending in its
+line in the conversation, then a make that fails one repository (niwa v0.49.0's recorded stream) and a
 retry that clones it. The sentinel then interrupts the core and fails unless it
 exits within `ShutdownLimit`; the end-to-end test also replays the recorded
 make in both orders niwa may report the repositories in.
@@ -271,8 +300,10 @@ runs niwa with a shape other than the six on its allow-list
 is that check's self-test, planting among its cases a connect, a bind and
 a listen the core's own process mustn't make. `TestPromptness` lists 20 tasks and measures how
 soon a started task, a new conversation item, a mark change, a task
-turning Waiting, its leaving Waiting and a held message's delivery show,
-against limits of 5, 10, 10, 5, 10 and 15 seconds.
+turning Waiting, its leaving Waiting, a permission request's card, that
+card's going once its request is answered in the session (two readings)
+and a held message's delivery show, against limits of 5, 10, 10, 5, 10, 5,
+10 and 15 seconds.
 
 The desktop app's Ubuntu package, from `desktop/` (Node 22.18 or later, whose
 type stripping `npm test` relies on, and Go as above, Linux, after the page's
