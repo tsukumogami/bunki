@@ -819,7 +819,13 @@ stdin: {"path": [...], "plugin_dirs": ["<data dir>/plugin"]}
 1. At start, bunki-core opens its data directory, calls `WritePlugin` with
    `os.Executable()`, and `ListenHook`. A failure of either is logged once
    and the page says requests stay in each task's terminal; the core runs
-   on. When `WritePlugin` failed, tasks it starts are dispatched without `plugin_dirs`, so niwa never sees a missing plugin folder; when only `ListenHook` failed they still name the plugin, whose hook exits 0 with no output until a later start listens again.
+   on. When either failed, tasks it starts are dispatched without
+   `plugin_dirs`: niwa never sees a missing plugin folder, and no task
+   carries a hook that has nothing to reach while this bunki-core runs.
+   The task list's `requests_in_terminal` is set, and the page says each
+   task's requests stay in its own terminal. A listener that did open is
+   still served when only `WritePlugin` failed, so tasks started earlier,
+   which carry the plugin, keep their cards.
 2. A task is started with the dispatch shape above. niwa records the mode
    and the plugin directory.
 3. The session reaches a call its rules don't allow. The harness shows its
