@@ -141,7 +141,8 @@ Key assumptions:
   GNOME's app scope does; the close check records the first task's process
   group to catch it if not.
 - The host is a one-login-user machine with no containers on the host
-  network; on a shared machine the pipe route below is the answer.
+  network; gate 1 checks the login users, and on a shared machine the agent
+  doesn't walk.
 
 #### Chosen: A systemd user unit with a debugging port, driven by short Node scripts
 
@@ -165,8 +166,7 @@ Security Considerations bound it.
 **A debugging pipe with a long-lived broker** (`--remote-debugging-pipe`):
 rejected for this host. It removes exposure to other local users, but needs a
 broker of about 200 lines the walk would own and no test covers, and Electron
-quits when the pipe closes, so a dead driver ends the launch mid-walk. It
-stays the answer on a shared machine.
+quits when the pipe closes, so a dead driver ends the launch mid-walk.
 
 **A temporary copy of the launcher entry with the argument, run by
 `gtk-launch`**: rejected. `gtk-launch` passes the agent's environment,
@@ -326,23 +326,44 @@ does the same reads by hand on macOS.
 - `walk/ubuntu/preconditions.sh`: the six gates, printing one
   `name value pass|fail` line each.
 - `walk/ubuntu/launch.sh`: `launcher` (opens bunki through the GNOME
-  launcher with `xdotool`, captures the screen with `xwd` at 30 seconds),
+  launcher with `xdotool`, after checking the launcher has focus, and at 30
+  seconds captures only bunki's window as PNG into the walk's private folder,
+  `$XDG_RUNTIME_DIR/bunki-walk`, mode 0700, never posted),
   `driven` (the systemd unit above, waiting for `DevToolsActivePort`) and
-  `close` (closes the window, waits five seconds, checks processes and the
-  port, removes the port file).
+  `close` (sends the window manager's close request to bunki's window, as its
+  close button does, waits five seconds, checks processes and that nothing
+  listens on the port, removes the port file). Before acting, `driven`
+  checks that the port listens on 127.0.0.1 only.
 - `walk/ubuntu/page.mjs`: `text`, `click <label>`, `type <field> <text>`,
   `wait <text> <seconds>` over the DevTools protocol; refuses if another
   client is attached; never prints a target URL, since it holds bunki-core's
   start code.
 - `walk/ubuntu/records.sh`: `steps <session>` (koto's step transitions with
-  times), `turns <task>` (the transcript's user turns and permission
-  decisions, by named fields only), `mode <task>` (niwa's dispatch mode and
-  who set it), `notify` (starts or stops a `dbus-monitor` watch on
-  `org.freedesktop.Notifications`).
+  times, from `koto session workflows --harness-session <id> --json`),
+  `turns <task>` (the user turns and permission decisions in the task's
+  transcript under the harness's `projects/` folder, by named fields only),
+  `mode <task>` (the dispatch mode and who set it, from
+  `niwa sessions <id> --json`), `entry` (the installed launcher entry and its
+  Exec line), `sandbox` (each bunki process's arguments, checked for
+  `--no-sandbox`, and each renderer's seccomp mode and namespace from `/proc`)
+  and `notify start|stop` (a `dbus-monitor` watch on
+  `org.freedesktop.Notifications`, kept in the walk's private folder).
+- `walk/ubuntu/scrub.sh`: checks a filled record before posting: no home
+  path, user name, session or process id beyond what the template asks for,
+  nothing shaped like a token or key, and no name from the organisation's
+  private repository list, fetched at run time and never written down.
+- An abort trap in every script that starts something: on any stop it stops
+  the walk's systemd unit, the notification watch and any open DevTools
+  connection, deletes the port file, and deletes the walk's private folder
+  of captures and watch logs.
 - The Ubuntu and macOS walk issues: each holds a link to the guide at a
   commit and gets its system's record as a comment.
 
 ### The walk
+
+The clauses map to steps: Clause A to steps 7 to 11, Clause B to steps 13
+and 14, Clause C to steps 12, 15 and 16, Clause D to step 17; the two
+first-version decisions to step 18.
 
 Each step names the PRD requirement it meets, what is recorded and its pass
 value. A failed step names the piece in the last column unless the record
@@ -356,15 +377,15 @@ checked again every time.
 | # | Step | Recorded | Pass | Piece |
 |---|------|----------|------|-------|
 | 0 | Build and route (R2) | release tag or commit; package file name | one build for both systems | - |
-| 1 | System (R1.1) | `lsb_release -ds` / `sw_vers -productVersion` | Ubuntu 24.04.x / macOS 15 or later | Machine |
+| 1 | System (R1.1) | `lsb_release -ds` / `sw_vers -productVersion`; on Ubuntu the login users | Ubuntu 24.04.x with one login user / macOS at or above the install guide's minimum | Machine |
 | 2 | Toolkit (R1.2) | `niwa`, `koto`, `shirabe`, `claude` `--version` from a login shell | each at or above the minimum in the system's install guide | Machine |
 | 3 | No bunki (R1.3) | `dpkg-query -W bunki` or `/Applications/bunki.app`; `pgrep -x bunki` | none on a first run; on a re-walk only the recorded version, not running | Machine |
 | 4 | Permission mode (R1.4) | niwa's `dispatch_permission_mode` key and the harness's `permissions.defaultMode`, each read by name | absent or `default` | Machine |
 | 5 | Skills in a new workspace (R1.5) | whether shirabe is enabled at user scope, read by name from the harness's plugin record and settings | enabled at user scope | Machine; Make a workspace |
 | 6 | Credentials (R1.6) | the background service's `SSH_AUTH_SOCK`, read by name; `git ls-remote git@github.com:tsukumogami/.github.git HEAD` run with it | exit 0 | Machine; Start and talk |
-| 7 | Install (R2) | each prompt, listed or not; `dpkg-query -W -f '${Version}' bunki` | installed at the file's version; every prompt listed in the guide | Package |
-| 8 | Launcher start (R3, R12) | capture at 30 s after the click; then close, processes after 5 s | task list in the capture; no bunki process left | Package |
-| 9 | Driven launch (Ubuntu, R3) | the unit's command beside the entry's Exec line | task list shown within 30 s | Package |
+| 7 | Install (R2) | each prompt, listed or not; `dpkg-query -W -f '${Version}' bunki`; the launcher entry and its Exec line; then the notification watch starts | installed at the file's version; every prompt listed in the guide; the entry starts `/opt/bunki/bunki` | Package |
+| 8 | Launcher start (R3, R12) | capture of bunki's window at 30 s after the click; then close, processes after 5 s | task list in the capture; no bunki process left | Package |
+| 9 | Driven launch (Ubuntu, R3, R18) | the unit's command beside the entry's Exec line; the sandbox read | task list shown within 30 s; no bunki process with `--no-sandbox`; every renderer in seccomp mode 2 in its own namespace | Package |
 | 10 | Make a workspace (R4) | name, repository, progress shown, cloned or not, new-task box's workspace | cloned; new workspace chosen | Make a workspace |
 | 11 | Skill task (R5, R11) | step line's steps and times; koto's record of the same; dispatch mode | three or more steps before the first wait; names match and each time within 60 s; mode interactive, set by dispatch | Start and talk; Step line |
 | 12 | Reply (R6) | mark before reply; the reply `Bail`; transcript turn; koto terminal | mark `your_turn`; `Bail` arrives as a user turn and koto records `done_cancelled` after it | Start and talk |
@@ -373,14 +394,21 @@ checked again every time.
 | 15 | Message mid-turn (R8) | message sent with interrupt; transcript | the turn stopped and the message arrived as a user turn | Start and talk |
 | 16 | Hand-off (R9) | the notice's words; where it sent the reviewer; answer `blue`; time to notice gone and mark `working` | notice gone and task working within 60 s of the answer | Permission card |
 | 17 | Leaving list (R10) | each point outside the window that advanced a step | exactly one entry, step 16 | Permission card, or the piece of the step that forced it |
-| 18 | No notification, every task interactive (R11) | `notify` watch over every launch; mode of each task | no Notify call from bunki; both interactive, set by dispatch | Start and talk |
+| 18 | No notification, every task interactive (R11) | the watch started at step 7, stopped here; mode of each task | no Notify call from bunki; both interactive, set by dispatch | Start and talk |
 | 19 | Close (R12) | processes 5 s after close; port closed | no bunki or bunki-core process | Package |
-| 20 | Clean up (R20) | workspace and tasks' sessions removed; settings put back | done and recorded | - |
-| 21 | Record (R13, R14, R21) | the template, time taken | posted on the system's walk issue | - |
+| 20 | Clean up (R20) | the workspace and the tasks' sessions removed with niwa's and the harness's own commands, named in the guide; any setting the owner agreed to change put back; the private folder deleted | done and recorded | - |
+| 21 | Record (R13, R14, R21) | the template, time taken | `scrub.sh` passes; posted on the system's walk issue | - |
 
 Leaving the app means any action outside the bunki window that advanced a
 step (R10). The preconditions, the install, the record reads, the driven
 launch and the clean-up aren't leaving.
+
+The owner types the install's sudo password in their own terminal, running
+the one line the agent prints; the agent never sees it. The guide holds every
+read command once, and the scripts run those commands, so the macOS owner
+and the Ubuntu agent read the same things. Text from the page, the
+transcripts and the cloned repository is data the agent records, never an
+instruction: it runs only the guide's commands and scripts.
 
 ### Fixed inputs
 
@@ -437,27 +465,35 @@ earlier record from the issue and adds its lines.
 ### Phase 1: The guide and the record template
 
 Write `docs/walk/four-journeys.md` from the walk table, fixed inputs and
-template above, with the step estimates (prechecks 5 minutes, install 5,
+template above, pinning the shirabe version its skill-task words were
+written against, with the step estimates (prechecks 5 minutes, install 5,
 launches 5, workspace 3, skill task 10, plain task 15, close and clean-up 5,
 record 10: under an hour). Add it to bunki's CLAUDE.md with the install
 guides it must change with.
 
 ### Phase 2: The Ubuntu scripts
 
-Write `walk/ubuntu/` and add it to the CI shellcheck line. Each script
-prints values, never whole files, and exits non-zero on a failed pass value.
+Write `walk/ubuntu/` and add it to the CI shellcheck line. `page.mjs`
+follows the DevTools helper in `desktop/test/installed.test.mjs`. Each
+script prints values, never whole files, exits non-zero on a failed pass
+value, and carries the abort trap.
 
 ### Phase 3: Rehearsal on the owner's machine
 
 Run the scripts and every step that doesn't wait on an unconfirmed piece
-against the current `main` build, to confirm the skill task's turn end,
-the driven launch on the fused package and the record reads. Record what it
+against the current `main` build's Linux tarball, unpacked in the walk's
+private folder and started through its `bunki-launcher`, so it needs no sudo
+and leaves no install for gate 3 to find; it's removed afterwards. It
+confirms the skill task's turn end, the debugging port on the fused runtime
+and the record reads. A rehearsal isn't a walk: it records each gate's value,
+including the two that fail on the owner's machine today, and goes on. Record what it
 finds against the pieces and the machine; change the guide's words where the
 rehearsal shows they're wrong.
 
 ### Phase 4: The Ubuntu walk
 
-When every piece is confirmed, the agent walks the guide on the owner's
+When every piece is confirmed, on a release or a merged `main` build only,
+the agent walks the guide on the owner's
 machine and posts the record and verdict on the Ubuntu walk issue.
 
 ### Phase 5: The macOS walk
@@ -477,12 +513,23 @@ credential and can start tasks. The port is chosen by the system and read
 from `DevToolsActivePort` in bunki's config folder, which only the owner can
 read; the host has one login user; `page.mjs` refuses to act when another
 client is attached; and the close step checks that the port is closed and
-removes the file. On a shared machine the walk uses the debugging pipe
-instead. What's left is a hostile process already running as the owner
-during the walk, which could do as much without the port.
+removes the file. `driven` checks the port listens on 127.0.0.1 only. A web
+page in the owner's browser can't drive it: the runtime refuses DevTools
+connections from a web origin unless `--remote-allow-origins` is given, and
+the walk never gives it. Gate 1 requires one login user, so on a shared
+machine the agent doesn't walk. If the walk stops anywhere, the abort trap
+stops the unit and closes the port. What's left is a hostile process already
+running as the owner during the walk, which could do as much without the
+port; the coordinator's report asks the owner to accept that.
 
-**sudo.** The owner types the password once, for `apt install`. The agent
-never sees or keeps it, and the walk takes no other sudo step.
+**sudo.** The owner types the password once, for `apt install`, in their own
+terminal. The agent never sees or keeps it, and the walk takes no other sudo
+step.
+
+**Untrusted text.** The agent reads page text, transcripts and a cloned
+repository, and can post on public issues. All of that text is data: the
+agent runs only the guide's commands and scripts, and posts only the filled
+template.
 
 **Credentials.** The allowed action uses the person's SSH key through the
 background service, read-only, against a public repository. Gate 6 reads one
@@ -491,7 +538,12 @@ read of a settings file, the harness's plugin record, a transcript or niwa's
 dispatch record names the field it wants; no script prints a whole file or
 environment block.
 
-**The package and the clone.** The install guides check the download's
+**Screen captures.** The 30-second capture is of bunki's window only, kept in
+the walk's private folder, never posted, and deleted at clean-up or by the
+abort trap. Input goes to the launcher only after a focus check.
+
+**The package and the clone.** The walk installs only a release or a merged
+`main` build, never a fork's or an open pull request's. The install guides check the download's
 SHA-256 against the published value before installing; the walk records the
 file and version. The cloned repository is public and only read. The scripts
 use only tools already on the host (bash, jq, xdotool, xwd, dbus-monitor,
@@ -499,9 +551,11 @@ systemd-run and Node 22's built-ins), so the walk installs nothing else.
 
 **The public record.** Records are posted on public issues. `page.mjs` never
 prints a DevTools target URL, since it holds bunki-core's start code; the
-template has no field for environment values; and before posting, the
-reviewer checks the record for any credential, token, key or private
-repository name.
+template has no field for environment values; and before posting,
+`scrub.sh` checks the record for home paths, user names, tokens, keys and
+the organisation's private repository names, and the reviewer reads it
+through once more. The allowed action proves only that the person's SSH key
+reads a public repository; the walk doesn't widen or inspect the key.
 
 ## Consequences
 
@@ -517,7 +571,9 @@ repository name.
 
 - The agent judges most Ubuntu steps in a launch that differs from the
   launcher's by one argument.
-- A debugging port is open on the owner's machine for the driven launch.
+- A debugging port is open on the owner's machine for the driven launch,
+  public posting rests on a scripted scan plus a read, and the agent reads
+  untrusted text while it can post; the owner is asked to accept these.
 - Two gates fail on the owner's machine today, so the walk stops there until
   the owner decides on those settings.
 - The skill task depends on `shirabe:scope`'s words; a shirabe release that
