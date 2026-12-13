@@ -123,9 +123,10 @@ desktop notifications, and every task it starts is dispatched as interactive.
 - **R1. Preconditions.** Before step one the reviewer checks each of these and
   records the observed value:
   1. the system and its version are macOS, or Ubuntu 24.04;
-  2. niwa, koto, shirabe and Claude Code are each at or above the minimum the
-     installed bunki states in its install procedure;
-  3. no copy of bunki is installed or running;
+  2. niwa, koto, shirabe and Claude Code are each at or above the minimum that
+     bunki's install guide for that system states for the build being walked;
+  3. on a first run, no copy of bunki is installed or running; on a re-walk,
+     only the copy the first run installed is, and it isn't running;
   4. no setting on the machine forces tasks that niwa dispatches into a
      permission mode that never asks, unless bunki sets the mode itself;
   5. the person's shirabe skills are available to a session started in a
@@ -133,11 +134,11 @@ desktop notifications, and every task it starts is dispatched as interactive.
   6. a command that needs the person's GitHub credentials succeeds when run by
      the harness's background service on the machine, read from that service
      without starting a task.
-  Items 1 to 4 are gates. Items 5 and 6 are gates too, but a failure there is
-  recorded against the piece the walk would have blamed and the machine, so the
-  owner can tell which it is. A failed gate stops the walk with the reason. The
-  reviewer doesn't change the owner's settings to pass a gate without the
-  owner's agreement.
+  Every item is a gate. A failed gate stops the walk with verdict stopped
+  (R14) and the reason, and is recorded against the machine; a failed item 5
+  also names Make a workspace, and a failed item 6 Start and talk, as the
+  pieces to look at, so the owner can tell which it is. The reviewer doesn't
+  change the owner's settings to pass a gate without the owner's agreement.
 - **R2. Install.** The reviewer installs bunki by the written procedure for one
   named route per system: on Ubuntu the .deb route, on macOS the route the walk
   names. They record the package's file name and version, each prompt the
@@ -146,7 +147,8 @@ desktop notifications, and every task it starts is dispatched as interactive.
   install that fails stops the walk and is recorded against the package.
 - **R3. Opened from the launcher.** On each system bunki is first opened from
   the launcher, and the reviewer records whether the window showed the task
-  list within 30 seconds. On Ubuntu the agent may then quit and reopen bunki
+  list within 30 seconds of the launcher click; a window that doesn't fails
+  against the package. On Ubuntu the agent may then quit and reopen bunki
   in a launch with the launcher's environment plus one argument that lets it
   read and drive the page; the walk names that argument, and the record names
   each step taken in that launch. Every other step on macOS runs in the
@@ -163,9 +165,10 @@ desktop notifications, and every task it starts is dispatched as interactive.
   the same session. It passes when the step names match and each time is
   within 60 seconds of koto's.
 - **R6. Reply at a turn's end.** When the skill task ends its turn, the
-  reviewer sees it marked as waiting on them, replies in the page, and records
-  the reply text. It passes when the harness's record shows that text arrive as
-  a new turn and the session then does something it hadn't before the reply.
+  reviewer sees it marked as waiting on them, replies in the page with the
+  reply the walk gives, which asks for one named, observable result, and
+  records the reply text. It passes when the harness's record shows that text
+  arrive as a new turn and the named result appear after it.
 - **R7. The plain task: deny, then allow.** The reviewer starts the second task
   in the same workspace from the prompt the walk gives, which asks for two
   actions in order: one that writes a named file in the workspace, and one
@@ -177,8 +180,9 @@ desktop notifications, and every task it starts is dispatched as interactive.
 - **R8. The plain task: message while it works.** The prompt then sets the
   plain task a turn long enough to message mid-turn. The reviewer sends a
   message during that turn, choosing to interrupt, and records whether the
-  turn stopped and the harness's record shows the message arrive as a new
-  turn, which is the pass.
+  turn stopped and whether the harness's record shows the message arrive as a
+  new turn. It passes only when both hold; otherwise it fails against Start
+  and talk.
 - **R9. The plain task: the hand-off.** The prompt then has the plain task ask
   the person a question through its question tool. The reviewer records the
   notice the page shows, follows it, answers where it says, returns to the
@@ -189,47 +193,61 @@ desktop notifications, and every task it starts is dispatched as interactive.
 - **R10. Leaving the app.** Leaving the app means any action the reviewer had
   to take outside the bunki window to make a walk step pass: a terminal, the
   harness's own interface, a browser, a file manager. The preconditions, the
-  install, and the checks the walk runs to read records aren't leaving the
-  app; they judge the walk, they don't advance it. The reviewer lists each
+  install, the checks the walk runs to read records, and the agent's driven
+  Ubuntu launch (R3) aren't leaving the app; they judge or set up the walk,
+  they don't advance it. The reviewer lists each
   point of leaving with its step and reason. Clause D passes only when the
   list holds exactly one entry, the R9 hand-off.
 - **R11. No notifications, every task interactive.** The reviewer records
   whether any desktop notification appeared from bunki between the first
-  launch and the close, and, for each task bunki started, the dispatch mode in
+  launch and the last close, across every launch, and, for each task bunki started, the dispatch mode in
   niwa's own record of it. Both pass only with no notification and every mode
   recorded by the dispatch as interactive.
-- **R12. Closing.** The reviewer closes the window and records whether any
-  bunki process is left five seconds later, not counting the tasks' own
-  sessions. None left is the pass.
+- **R12. Closing.** Each time the reviewer closes bunki, after every launch,
+  they record whether any bunki process is left five seconds later, not
+  counting the tasks' own sessions. None left after every close is the pass;
+  any left fails against the package.
 - **R13. The record.** Each walk produces one record in the template the walk
-  gives: the build and route, then each precondition with its value, then one
-  line per numbered step with its result (pass, fail, or waiting on a named
-  piece), what was recorded, and for a fail the piece from the table above,
+  gives: the build and route, then each precondition with its value, then the
+  install's prompts, each marked listed or not listed, then one line per
+  numbered step with its result (pass; fail; waiting on a named piece; or
+  blocked, when an earlier failed step left it nothing to run on), what was
+  recorded, and for a fail the piece from the table above,
   then the list of points of leaving the app, then the verdict. The record
   quotes no credential, token or key, and names no private repository.
-- **R14. The verdict.** A walk's verdict is pass when every step passed and the
-  leaving list holds only the hand-off; fail when any step failed; incomplete
-  when no step failed but some wait on a piece. A failed step names the piece
+- **R14. The verdict.** A walk's verdict is one of four. Stopped, when a
+  precondition gate failed. Otherwise fail, when any step failed, the leaving
+  list holding anything but the hand-off counting as R10 failing. Otherwise
+  incomplete, when some steps wait on a piece. Otherwise pass. A blocked step
+  never decides the verdict; the failure that blocked it does. A failed step names the piece
   the step exercises, from the walk's own step-to-piece mapping, unless the
   reviewer records evidence that another piece caused it.
-- **R15. Steps that wait on a piece.** The walk marks each step that depends on
-  the permission card (R7, R9, and the hand-off entry of R10) and each that
-  depends on the step line (the step part of R5). A walk run before either has
-  landed walks every other step and marks those as waiting on that piece. A
-  later run walks only the steps marked waiting or failed, on the same install
-  when it's still there, and adds its lines to the same record.
+- **R15. Steps that wait on a piece.** The plain task can't get past its first
+  permission request without the card, so the whole plain task (R7, R8, R9 and
+  the R10 hand-off entry) depends on the permission card, and the step part of
+  R5 depends on the step line. A walk run before either has landed walks every
+  other step and marks those as waiting on that piece, starting no plain task
+  when the card hasn't landed. A re-walk walks only the steps marked waiting,
+  failed or blocked, on the same install and workspace when they're still
+  there, and adds its lines to the same record. The unit of a re-walk is a
+  task: any plain-task step reruns the whole plain task in a new plain task,
+  and any skill-task step the whole skill task in a new skill task. R11 and
+  R12 are checked again in every re-walk.
 - **R16. Who walks.** On Ubuntu 24.04 an agent walks it on the owner's machine.
   On macOS the owner walks it, from an issue filed when every piece the walk
   depends on is confirmed, with the record posted on that issue. The Ubuntu
   record is posted on an issue of its own.
-- **R17. Two tasks.** The walk runs exactly two tasks, both in the workspace it
-  makes: the skill task (R5, R6) and the plain task (R7, R8, R9).
+- **R17. Two tasks.** A full walk runs exactly two tasks, both in the
+  workspace it makes: the skill task (R5, R6) and the plain task (R7, R8, R9).
+  A re-walk starts only the tasks R15 says it reruns.
 - **R18. Agent checks.** On Ubuntu the walk gives a check an agent runs with no
-  person present for each of: the package's install state and version, the
-  launcher entry, the renderer's sandbox, each task's dispatch mode, the step
-  times against koto's record, the harness's record of each permission answer
-  and each delivered message, the absence of desktop notifications, and no
-  process left after closing. On macOS the owner records the same facts from
+  person present, each with its pass value: the package is installed at the
+  version of the file installed; the launcher entry exists and starts the
+  installed app; no bunki process runs with the sandbox turned off and every
+  renderer runs sandboxed; each task's dispatch mode is interactive; the step
+  names and times match koto's record within 60 seconds; the harness's record
+  holds each permission answer and each delivered message; no desktop
+  notification came from bunki; and no bunki process is left after closing. On macOS the owner records the same facts from
   the window and the steps the walk gives, without those checks.
 
 ### Non-functional
@@ -254,43 +272,50 @@ desktop notifications, and every task it starts is dispatched as interactive.
 - [ ] Each numbered step states what the reviewer records and its pass
       condition.
 - [ ] The preconditions section lists the six R1 checks, each with how to
-      observe it and its pass value, and says a failed gate stops the walk.
+      observe it and its pass value, and says a failed gate stops the walk
+      with verdict stopped.
 - [ ] The Ubuntu install step names the .deb route and needs the owner only for
       the sudo password; the macOS install step names one route.
 - [ ] The first launch on each system is from the launcher with a 30-second
       task-list check; the Ubuntu driven launch names its one extra argument.
 - [ ] The workspace step names one public repository and a unique-name rule.
-- [ ] The skill-task step names the skill, and its pass compares the step names
-      and times with koto's record within 60 seconds.
-- [ ] The reply step's pass reads the harness record for the reply text.
+- [ ] The skill-task step names the skill, says which three or more steps it
+      passes before it first waits, and its pass compares the step names and
+      times with koto's record within 60 seconds.
+- [ ] The reply step gives the reply text and its named result, and its pass
+      reads the harness record for both.
 - [ ] The plain task's prompt is given in full, asking for the file write, the
       credentialed read-only action, the long turn and the question, in that
       order.
 - [ ] The permission step's pass is: file absent, credentialed action
       succeeded, harness record shows deny then allow once.
-- [ ] The message step fixes the choice to interrupt and its pass reads the
-      harness record.
+- [ ] The message step fixes the choice to interrupt, and passes only when the
+      turn stopped and the harness record shows the message as a new turn.
 - [ ] The hand-off step fails when the notice doesn't appear or doesn't clear
       within 60 seconds of the answer.
 - [ ] The walk defines leaving the app as in R10, and Clause D passes only with
       exactly the hand-off in the list.
 - [ ] The walk checks for no desktop notification and reads each task's
       dispatch mode from niwa's record.
-- [ ] The closing step checks for no bunki process five seconds after closing.
-- [ ] The walk gives the record template with the R13 sections, and the
-      verdict rule of R14.
-- [ ] R7, R9 and the hand-off entry of R10 are marked as depending on the
-      permission card, and the step part of R5 on the step line; the rerun rule
-      of R15 is stated.
-- [ ] The walk runs exactly two tasks, assigned as R17 says.
+- [ ] The closing step checks for no bunki process five seconds after every
+      close, including the Ubuntu launcher launch.
+- [ ] The walk gives the record template with the R13 sections, including the
+      install prompts and the blocked result, and the four verdicts of R14.
+- [ ] The plain task (R7, R8, R9 and the hand-off entry of R10) is marked as
+      depending on the permission card, and the step part of R5 on the step
+      line; the re-walk rule of R15, a task as its unit, is stated.
+- [ ] A full walk runs exactly two tasks, assigned as R17 says.
 - [ ] Each Ubuntu agent check listed in R18 is a command or script an agent can
-      run without a person; the macOS steps say what the owner records instead.
+      run without a person, with the pass value R18 gives; the macOS steps say
+      what the owner records instead.
 - [ ] The macOS walk is the owner's, from an issue filed when it's ready, and
       both records are posted on their issues.
 - [ ] The walk fixes the prompts, skill, repository and answers (R19).
-- [ ] The walk ends by uninstalling bunki and removing the workspace, and no
-      step publishes to GitHub (R20).
-- [ ] The record has a field for the time taken (R21).
+- [ ] The walk ends by uninstalling bunki and removing the workspace, records
+      each setting changed with the owner's agreement and that it was put
+      back, and no step publishes to GitHub (R20).
+- [ ] The record has a field for the time taken, and the walk's steps carry
+      an estimate that sums to an hour or less (R21).
 - [ ] The walk's documents and records name no private repository and quote no
       credential.
 
