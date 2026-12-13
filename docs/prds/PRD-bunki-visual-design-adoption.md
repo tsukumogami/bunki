@@ -13,7 +13,8 @@ goals: |
   session that dispatched it, or in a plain list when the person prefers.
   Each state reads from a shape and a word, the typefaces come with the
   app, and a check in CI keeps the colours readable.
-upstream: docs/briefs/BRIEF-bunki-visual-design-adoption.md
+absorbed:
+  - docs/briefs/BRIEF-bunki-visual-design-adoption.md
 ---
 
 # PRD: bunki visual design adoption
@@ -21,6 +22,42 @@ upstream: docs/briefs/BRIEF-bunki-visual-design-adoption.md
 ## Status
 
 Accepted
+
+Absorbed [BRIEF-bunki-visual-design-adoption](docs/briefs/BRIEF-bunki-visual-design-adoption.md); carried in Absorbed Brief.
+
+## Absorbed Brief
+
+The feature exists because bunki has a visual design and the page a person
+opens doesn't follow it. The brief framed the gap as four costs to someone
+running many sessions: they can't find what waits on them, they can't see
+who dispatched whom, a session's state depends on reading a word, and the
+page says "task" and has nowhere to rest. Beside those it named a page with
+no identity of its own and no check on contrast. The Problem Statement
+below states all of it.
+
+The outcome it set: a person reads the window top to bottom in the order
+that matters to them, first what waits on them, flat and on top, then every
+session under the one that dispatched it, or the plain list if they prefer.
+Each state is a shape followed by its word and survives greyscale; gold
+means "waiting on you" and nothing else; the window follows the system's
+light or dark setting, says "session", rests on a home view, and needs no
+network. When lineage can't be read the person sees the flat list and a
+line saying so, never an older tree. Goals carries this outcome.
+
+It drew seven scenarios (checking what needs them, following work down its
+dispatches, preferring the plain list, not relying on colour, working
+offline in dark mode, lineage that can't be read, and a contributor
+changing a colour), which the User Stories carry, with one added for
+keyboard and screen-reader use. Its boundary took in the look, the marks,
+the word, the band, the tree and flat list, the home view with three ways
+back, bundled typefaces, the contrast check and a read-only lineage read,
+and left out role tags, a "Waiting on its manager" mark, the permission
+request's behaviour, the home view's step line and counts, the top bar's
+command and live lines, packaging and any new power over a session.
+Requirements and Out of Scope carry that boundary. The brief left three
+questions open (one workspace in the tree or all, what else the home view
+lists, whether the tree-or-flat choice is remembered); Decisions and
+Trade-offs settles each.
 
 ## Problem Statement
 
@@ -678,12 +715,12 @@ Staying in step:
   folder to what it holds today. Not remembering was the alternative and
   was rejected as a daily annoyance for a small saving.
 - **Every row shows the mark's word.** The design's tree rows draw the
-  shape alone and leave the word to headers. The upstream brief settles
+  shape alone and leave the word to headers. This feature's framing settled
   that each mark is a shape with its word, and the word is what makes a
   state readable to someone meeting a shape for the first time, so the
   word stays visible in every row.
 - **The flat list stays newest first.** The design groups its flat view by
-  state. Newest first is today's order and what the brief describes for a
+  state. Newest first is today's order and what the plain-list story describes for a
   person who prefers the plain list; the band already lifts what waits on
   the person.
 - **Gold is held to waiting on you, with no brand exception.** The design
