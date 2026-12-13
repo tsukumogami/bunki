@@ -327,7 +327,10 @@ jobs:
 
       - name: The deb holds no bunki-launcher
         run: |
-          if dpkg-deb -c "release/${{ steps.build.outputs.deb }}" | grep -q 'bunki-launcher'; then
+          # Read whole first: grep -q stopping early would kill dpkg-deb with
+          # a broken pipe and, under pipefail, read a match as no match.
+          listing=$(dpkg-deb -c "release/${{ steps.build.outputs.deb }}")
+          if grep -q 'bunki-launcher' <<<"$listing"; then
             echo "::error::the deb holds bunki-launcher, which only the tarball may carry"
             exit 1
           fi

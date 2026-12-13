@@ -155,7 +155,10 @@ jobs:
           commit=$(git rev-parse HEAD)
           scripts/check-deb.sh "release/bunki_${DEB_VERSION}_amd64.deb" "$commit"
           scripts/check-tar.sh "release/bunki-${BUNKI_VERSION}-linux-x64.tar.gz" "$commit"
-          if dpkg-deb -c "release/bunki_${DEB_VERSION}_amd64.deb" | grep -q 'bunki-launcher'; then
+          # Read whole first: grep -q stopping early would kill dpkg-deb with
+          # a broken pipe and, under pipefail, read a match as no match.
+          listing=$(dpkg-deb -c "release/bunki_${DEB_VERSION}_amd64.deb")
+          if grep -q 'bunki-launcher' <<<"$listing"; then
             echo "::error::the deb holds bunki-launcher, which only the tarball may carry"
             exit 1
           fi
