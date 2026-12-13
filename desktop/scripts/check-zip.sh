@@ -6,22 +6,37 @@
 # for the given architecture, bunki-core has the page embedded and was built
 # from the given commit, Info.plist names the bundle id and macOS 15.0 as the
 # minimum, the app archive holds the tool-check and stopped-core pages, the
-# toolkit-minimums file is there, and the runtime's fuses are set as
-# electron-builder.yml sets them (scripts/check-fuses.mjs). The fuses are
-# written before signing, so the signature check covers them. Every failure
-# is reported, not only the first.
+# toolkit-minimums file is there, the runtime's fuses are set as
+# electron-builder.yml sets them (scripts/check-fuses.mjs), and no file in
+# the app turns Chromium's sandbox off. The fuses are written before
+# signing, so the signature check covers them. Every failure is reported,
+# not only the first.
+#
+# With --app it checks a bunki.app folder in place instead, with every check
+# above but the zip's own: scripts/check-dmg.sh runs it on the app inside a
+# mounted disk image.
 #
 # Runs on macOS (ditto, codesign, lipo, PlistBuddy), from any directory, with
 # Go and the desktop app's node_modules installed.
 #
 # Usage: check-zip.sh <zip> <arm64|x64> <commit>
+#        check-zip.sh --app <bunki.app> <arm64|x64> <commit>
 set -euo pipefail
 
-if [ "$#" -ne 3 ]; then
+usage() {
   echo "usage: check-zip.sh <zip> <arm64|x64> <commit>" >&2
+  echo "       check-zip.sh --app <bunki.app> <arm64|x64> <commit>" >&2
   exit 2
+}
+
+mode=zip
+if [ "$#" -gt 0 ] && [ "$1" = "--app" ]; then
+  mode=app
+  shift
 fi
-zip=$1
+[ "$#" -eq 3 ] || usage
+# What the messages name: the zip, or the app folder.
+target=$1
 arch=$2
 commit=$3
 case "$arch" in
@@ -40,27 +55,36 @@ fail() {
   status=1
 }
 
-if [ ! -s "$zip" ]; then
-  echo "check-zip: $zip is missing or empty" >&2
-  exit 1
-fi
+if [ "$mode" = zip ]; then
+  zip=$target
+  if [ ! -s "$zip" ]; then
+    echo "check-zip: $zip is missing or empty" >&2
+    exit 1
+  fi
 
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
-if ! ditto -x -k "$zip" "$work"; then
-  echo "check-zip: $zip doesn't unpack with ditto" >&2
-  exit 1
-fi
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  if ! ditto -x -k "$zip" "$work"; then
+    echo "check-zip: $zip doesn't unpack with ditto" >&2
+    exit 1
+  fi
 
-app="$work/bunki.app"
-if [ ! -d "$app" ]; then
-  echo "check-zip: $zip doesn't hold bunki.app" >&2
-  exit 1
+  app="$work/bunki.app"
+  if [ ! -d "$app" ]; then
+    echo "check-zip: $zip doesn't hold bunki.app" >&2
+    exit 1
+  fi
+  for entry in "$work"/* "$work"/.[!.]*; do
+    [ -e "$entry" ] || continue
+    [ "$entry" = "$app" ] || fail "$zip holds ${entry#"$work"/} beside bunki.app"
+  done
+else
+  app=$target
+  if [ -L "$app" ] || [ ! -d "$app" ]; then
+    echo "check-zip: $app isn't an app folder" >&2
+    exit 1
+  fi
 fi
-for entry in "$work"/* "$work"/.[!.]*; do
-  [ -e "$entry" ] || continue
-  [ "$entry" = "$app" ] || fail "$zip holds ${entry#"$work"/} beside bunki.app"
-done
 
 exe="$app/Contents/MacOS/bunki"
 framework="$app/Contents/Frameworks/Electron Framework.framework/Electron Framework"
@@ -126,7 +150,34 @@ if [ -f "$minimums" ]; then
   grep -Eq '^niwa [0-9]+\.[0-9]+\.[0-9]+ https://' "$minimums" || fail "toolkit-minimums has no niwa line"
 fi
 
+# Nothing in the app may start bunki without Chromium's sandbox. Mach-O
+# files are skipped: Chromium's own code names the no-sandbox switch and
+# ELECTRON_DISABLE_SANDBOX, so Electron's binaries always hold both strings
+# and scanning them would fail every app. That leaves a string compiled into
+# a binary unseen, the same trade-off scripts/check-deb.sh makes by skipping
+# ELF files. What turns the sandbox off in practice is a script, a property
+# list or app code passing them, which are scanned here, app.asar included.
+# The scan fails closed: the file list is written first and find's own
+# failure stops the check, and a scan that reached no file fails too.
+files=$(mktemp)
+trap 'rm -rf "${work:-}" "$files"' EXIT
+if ! find "$app" -type f -print0 > "$files"; then
+  echo "check-zip: can't list the files of bunki.app to scan for the sandbox switches" >&2
+  exit 1
+fi
+scanned=0
+while IFS= read -r -d '' file; do
+  case "$(head -c 4 "$file" | od -An -tx1 | tr -d ' \n')" in
+    feedface | feedfacf | cefaedfe | cffaedfe | cafebabe | bebafeca) continue ;;
+  esac
+  scanned=$((scanned + 1))
+  if grep -q -a -e 'no-sandbox' -e 'ELECTRON_DISABLE_SANDBOX' "$file"; then
+    fail "${file#"$app"/} turns the sandbox off (it holds no-sandbox or ELECTRON_DISABLE_SANDBOX)"
+  fi
+done < "$files"
+[ "$scanned" -gt 0 ] || fail "no file in bunki.app but Mach-O binaries was scanned for the sandbox switches"
+
 if [ "$status" -eq 0 ]; then
-  echo "check-zip: $zip holds an ad-hoc signed $mach bunki.app for macOS 15.0 with its fuses set, the pages, the toolkit minimums and an embedded bunki-core from $commit"
+  echo "check-zip: $target holds an ad-hoc signed $mach bunki.app for macOS 15.0 with its fuses set, the pages, the toolkit minimums and an embedded bunki-core from $commit, and nothing in it turns the sandbox off"
 fi
 exit "$status"

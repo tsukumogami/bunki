@@ -275,8 +275,10 @@ sudo apt install "./release/bunki_${DEB_VERSION}_amd64.deb"
 xvfb-run -a -s "-screen 0 1600x1000x24" sh -c 'openbox & npm run test:installed'
 ```
 
-The macOS zips, from `desktop/` on a Mac (Node and Go as above), one for
-Apple Silicon and one for Intel, each holding `bunki.app` alone. The electron
+The macOS zips and disk images, from `desktop/` on a Mac (Node and Go as
+above), a zip and a .dmg for Apple Silicon and the same for Intel: each zip
+holds `bunki.app` alone, and each image, mounted, shows `bunki.app` beside an
+`Applications` link. The electron
 package's script fetches only one architecture into
 `node_modules/electron/dist`, so it runs once per architecture and each
 runtime moves to `build/electron/darwin-<arch>`, which the `package:mac:*`
@@ -284,10 +286,19 @@ scripts name. The apps are ad-hoc signed; electron-builder skips signing on a
 pull request unless `CSC_FOR_PULL_REQUEST` is `true`, which CI sets.
 `scripts/check-zip.sh` unpacks a zip with `ditto` and checks the signature,
 each binary's architecture, bunki-core's build settings and commit, the
-minimum macOS version, the bundled pages, `toolkit-minimums` and the fuses;
-CI also checks that it fails an Apple Silicon zip holding the Intel
-bunki-core and a bunki that can run as Node, then installs the runner's zip
-with `install.sh` as on Linux, checking the installed app's signature:
+minimum macOS version, the bundled pages, `toolkit-minimums`, the fuses and
+that no file but a Mach-O binary holds `no-sandbox` or
+`ELECTRON_DISABLE_SANDBOX`; with `--app <bunki.app>` it checks an app folder
+in place. `scripts/check-dmg.sh` attaches an image read-only at a private
+mount point, checks for `bunki.app` and the `Applications` link, runs
+`check-zip.sh --app` on the mounted app and detaches the image however it
+ends. CI also checks that `check-zip.sh` fails an Apple Silicon zip holding
+the Intel bunki-core, a bunki that can run as Node and a script setting
+`ELECTRON_DISABLE_SANDBOX`, and that
+`check-dmg.sh` fails an Apple Silicon image with no `Applications` link, the
+Intel bunki-core and a script passing `--no-sandbox`, then installs the
+runner's zip with `install.sh` as on Linux, checking the installed app's
+signature:
 
 ```bash
 npm run check-versions
@@ -307,6 +318,8 @@ BUNKI_VERSION="$(git rev-parse --short=7 HEAD)" CSC_FOR_PULL_REQUEST=true npm ru
 BUNKI_VERSION="$(git rev-parse --short=7 HEAD)" CSC_FOR_PULL_REQUEST=true npm run package:mac:x64
 scripts/check-zip.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-arm64.zip" arm64 "$(git rev-parse HEAD)"
 scripts/check-zip.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-x64.zip" x64 "$(git rev-parse HEAD)"
+scripts/check-dmg.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-arm64.dmg" arm64 "$(git rev-parse HEAD)"
+scripts/check-dmg.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-x64.dmg" x64 "$(git rev-parse HEAD)"
 (cd .. && packaging/test-install.sh desktop/release "$(git rev-parse --short=7 HEAD)")
 ```
 
@@ -338,8 +351,9 @@ test "$(find dist -mindepth 2 -type f -name bunki-core -exec go version -m {} \;
 
 Pushing a version tag (`v<major>.<minor>.<patch>`, optionally `-suffix`) runs
 `.github/workflows/release.yml`. Its `linux` and `macos` jobs build, check and
-install-test the deb, the Linux tarball and the two macOS zips from the
-tagged commit, as above, with a read-only token. So does the `core` job,
+install-test the deb, the Linux tarball and the two macOS zips, and build
+and check the two macOS disk images, from the tagged commit, as above, with
+a read-only token. So does the `core` job,
 where goreleaser builds bunki-core with `.goreleaser.yaml` (Linux and macOS,
 amd64 and arm64, always with `-tags embedui`) without publishing, skipping
 its own page build (`--skip=publish,before`) so the archives embed the same
@@ -401,10 +415,13 @@ to an S3-compatible bucket, never reading the bucket back; it stays off until th
   `bunki-launcher` is missing or not executable, then uploads the deb and
   the tarball as their own downloads kept 14 days, with their SHA-256 in
   the job summary. A pull request from a fork runs the checks and the tests but uploads nothing.
-- `desktop-macos` downloads `ui-dist` and runs the macOS zips' commands
-  above on `macos-latest`, then checks that `check-zip.sh` fails a zip
-  holding the other architecture's bunki-core and a bunki that can run as
-  Node, and uploads each zip as its
+- `desktop-macos` downloads `ui-dist` and runs the macOS zips' and images'
+  commands above on `macos-latest`, then checks that `check-zip.sh` fails a
+  zip holding the other architecture's bunki-core, a bunki that can run
+  as Node and a file that turns the sandbox off, and that `check-dmg.sh`
+  fails an image with no `Applications` link, the other architecture's
+  bunki-core and a file that turns the sandbox off, leaving it detached,
+  and uploads each zip and image as its
   own download kept 14 days, with their SHA-256 in the job summary. A pull
   request from a fork runs the checks but uploads nothing.
 - `snapshot` runs the release configuration's commands above on Linux, with the

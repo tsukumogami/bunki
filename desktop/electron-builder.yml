@@ -76,17 +76,26 @@ linux:
   # The tarball's name; the deb section below names the deb.
   artifactName: bunki-${env.BUNKI_VERSION}-linux-x64.${ext}
 
-# Two zip archives of bunki.app, one per architecture, each holding a
-# bunki-core built for it. The signature is ad-hoc (identity "-"): there is
-# no Apple certificate, so Gatekeeper treats the app as unidentified, but
-# every binary is sealed and Apple Silicon runs it. The hardened runtime is
-# off because its library validation refuses ad-hoc signed frameworks; it
-# matters only for notarization, which needs a certificate. The zip keeps the
-# bundle's symbolic links, so ditto -x -k unpacks an app whose signature still
-# verifies.
+# Per architecture, a zip archive of bunki.app and a .dmg disk image of it,
+# each holding a bunki-core built for that architecture. The zips feed
+# install.sh and the Homebrew cask; the image is for a person installing by
+# hand: mounted, it shows bunki.app beside an Applications link to drag it
+# onto (electron-builder's default contents; the dmg section names the
+# image). The signature is ad-hoc (identity "-"):
+# there is no Apple certificate, so Gatekeeper treats the app as
+# unidentified and the first open needs Open Anyway, but every binary is
+# sealed and Apple Silicon runs it. The image itself isn't signed. The
+# hardened runtime is off because its library validation refuses ad-hoc
+# signed frameworks; it matters only for notarization, which needs a
+# certificate. The zip keeps the bundle's symbolic links, so ditto -x -k
+# unpacks an app whose signature still verifies, and the image holds the
+# same signed app. scripts/check-zip.sh checks a zip and scripts/check-dmg.sh
+# an image.
 mac:
   target:
     - target: zip
+      arch: [arm64, x64]
+    - target: dmg
       arch: [arm64, x64]
   identity: "-"
   hardenedRuntime: false
@@ -98,6 +107,15 @@ mac:
     - from: dist/toolkit-minimums
       to: toolkit-minimums
   artifactName: bunki-${env.BUNKI_VERSION}-macos-${arch}.${ext}
+
+# The image's name, the zip's with .dmg, and its contents left at
+# electron-builder's default: bunki.app and an Applications link. No
+# blockmap beside it, since nothing updates itself, and the image itself
+# isn't signed; the app inside it is.
+dmg:
+  artifactName: bunki-${env.BUNKI_VERSION}-macos-${arch}.dmg
+  writeUpdateInfo: false
+  sign: false
 
 # The deb's after-install script copies the AppArmor profile it ships in
 # /opt/bunki/resources/apparmor-profile to /etc/apparmor.d/bunki, which lets
