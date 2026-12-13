@@ -76,7 +76,8 @@ linux:
 # each holding a bunki-core built for that architecture. The zips feed
 # install.sh and the Homebrew cask; the image is for a person installing by
 # hand: mounted, it shows bunki.app beside an Applications link to drag it
-# onto (the dmg section names it). The signature is ad-hoc (identity "-"):
+# onto (electron-builder's default contents; the dmg section names the
+# image). The signature is ad-hoc (identity "-"):
 # there is no Apple certificate, so Gatekeeper treats the app as
 # unidentified and the first open needs Open Anyway, but every binary is
 # sealed and Apple Silicon runs it. The image itself isn't signed. The

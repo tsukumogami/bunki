@@ -337,8 +337,9 @@ test "$(find dist -mindepth 2 -type f -name bunki-core -exec go version -m {} \;
 
 Pushing a version tag (`v<major>.<minor>.<patch>`, optionally `-suffix`) runs
 `.github/workflows/release.yml`. Its `linux` and `macos` jobs build, check and
-install-test the deb, the Linux tarball, the two macOS zips and the two
-macOS disk images from the tagged commit, as above, with a read-only token. So does the `core` job,
+install-test the deb, the Linux tarball and the two macOS zips, and build
+and check the two macOS disk images, from the tagged commit, as above, with
+a read-only token. So does the `core` job,
 where goreleaser builds bunki-core with `.goreleaser.yaml` (Linux and macOS,
 amd64 and arm64, always with `-tags embedui`) without publishing, skipping
 its own page build (`--skip=publish,before`) so the archives embed the same
