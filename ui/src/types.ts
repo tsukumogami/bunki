@@ -79,6 +79,10 @@ export interface TaskList {
   tasks: TaskEntry[];
   held_elsewhere?: HeldTask[];
   held_unreadable?: boolean;
+  // requests_in_terminal is true when bunki-core couldn't set up the hook
+  // its tasks carry, so each task's permission requests stay in its own
+  // terminal.
+  requests_in_terminal?: boolean;
 }
 
 export type ConversationStatus = "ok" | "nothing_recorded" | "other_agent" | "unreadable";

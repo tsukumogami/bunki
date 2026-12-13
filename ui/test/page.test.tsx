@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/App";
 import { Conversation } from "../src/Conversation";
-import { TaskList } from "../src/TaskList";
+import { REQUESTS_IN_TERMINAL, TaskList } from "../src/TaskList";
 import type { Conversation as ConversationDoc, TaskList as TaskListDoc } from "../src/types";
 
 const list: TaskListDoc = {
@@ -83,6 +83,20 @@ test("the records fallback says so above the list", () => {
   const records: TaskListDoc = { ...list, mode: "records" };
   const html = renderToStaticMarkup(<TaskList list={records} selected={null} failed={false} onSelect={noop} />);
   assert.ok(html.includes("Reading niwa&#x27;s session records directly."), html);
+  assert.ok(html.includes("fix-report-export"), html);
+});
+
+test("a core that can't receive permission requests says they stay in each terminal", () => {
+  const without = renderToStaticMarkup(<TaskList list={list} selected={null} failed={false} onSelect={noop} />);
+  assert.ok(!without.includes("own terminal"), without);
+  const html = renderToStaticMarkup(
+    <TaskList list={{ ...list, requests_in_terminal: true }} selected={null} failed={false} onSelect={noop} />,
+  );
+  assert.equal(
+    REQUESTS_IN_TERMINAL,
+    "bunki can't receive permission requests right now, so each task's requests stay in its own terminal.",
+  );
+  assert.ok(html.includes("each task&#x27;s requests stay in its own terminal."), html);
   assert.ok(html.includes("fix-report-export"), html);
 });
 

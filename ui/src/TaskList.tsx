@@ -7,6 +7,12 @@ import type { HeldTask, Mark, TaskEntry, TaskList as TaskListDoc } from "./types
 // read; it leaves them as they are.
 export const HELD_UNREADABLE = "bunki couldn't read its held messages.";
 
+// REQUESTS_IN_TERMINAL is shown when bunki-core couldn't set up the hook
+// its tasks carry: it starts tasks without it, so the page can't answer
+// their permission requests.
+export const REQUESTS_IN_TERMINAL =
+  "bunki can't receive permission requests right now, so each task's requests stay in its own terminal.";
+
 // LOST is shown once while the last task-list read got no answer from the
 // core. Every mark then reads Unknown, and the page starts and sends nothing
 // until a read answers again.
@@ -132,6 +138,7 @@ export function TaskList({ list, selected, failed, lost = false, onSelect, fetch
         </p>
       ))}
       {list?.held_unreadable === true && <p className="problem">{HELD_UNREADABLE}</p>}
+      {list?.requests_in_terminal === true && <p className="problem">{REQUESTS_IN_TERMINAL}</p>}
       {list !== null && list.tasks.length === 0 && list.problems.length === 0 && (
         <p className="notice">No tasks yet.</p>
       )}
