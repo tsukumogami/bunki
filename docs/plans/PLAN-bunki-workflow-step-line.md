@@ -104,7 +104,23 @@ runs only niwa. Everything lands in one pull request, so no merged commit says
 
 ### Step 4: koto reads stay bounded when many are asked for
 
-One koto run per folder is in flight at a time, at most two reads start koto at once, and a read refused for that limit shows the sentence rather than waiting.
+**Goal**: However many pages ask, bunki-core runs at most one koto read per instance folder at a time and at most two reads that start koto at once; a read refused for that limit answers 503 at once, which the page already shows as the sentence until its next poll (step 3 made the page read the step on every poll with one read in flight per selection, and a failed read shows the sentence). Today `taskSteps` in `core/internal/api/steps.go` takes a `StepSlots` slot for every request, before `steps.Read` even decides whether koto runs, and runs `steps.Read(r.Context(), ...)` per request, so two pages on one task start two overlapping koto runs, a read that runs no koto (no path, missing folder, unclean path) still uses a slot, and a request cancelled at quit cuts its own run. This step adds a per-folder single flight: a request for a folder whose read is in flight waits for that read's answer, the shared read runs under the server's life context (`s.life`) bounded by `kotorun.Timeout`, so one waiter giving up doesn't end it for the others and a read at quit stays inside `ShutdownLimit`, and each waiter's document carries its own `task_id`. `steps.Read` splits so the path checks that start no koto (no path, unclean path, not a folder) answer before any slot or flight is taken, and only a read that will start koto takes a slot.
+
+**Acceptance Criteria**:
+
+- [ ] Two requests for one task's steps made while its koto read is in flight (fake koto sleeping 1 second) produce one koto call in `koto-calls.log`, and both get the same `running` runs.
+- [ ] Two tasks sharing one instance folder, read at once, produce one koto call, and each answer carries its own `task_id`.
+- [ ] With two reads for two different folders holding both slots, a read for a third folder answers 503 at once (well under a second), and the page shows the sentence for it; once a slot frees, the next read for that folder starts koto.
+- [ ] A read that starts no koto (no instance path, missing folder, unclean path) answers while both slots are held, and takes no slot.
+- [ ] A waiter whose request is cancelled leaves the shared read running: the other waiter still gets its answer, and koto isn't started again.
+- [ ] A read in flight when bunki-core is told to stop ends within `ShutdownLimit`, its koto process group gone.
+- [ ] Over one minute with 20 listed tasks, one selected and two pages polling, the fake koto's call log holds calls only for the selected task's folder, never two overlapping, and at most one per 5-second poll per page plus one per selection.
+
+**Check**: `go test -race ./...` passes, including new tests in `core/internal/api` (or `core/internal/steps`) for the single flight, the per-waiter `task_id`, the slot limit counting only reads that start koto, the 503, and the cancelled waiter; `go test -run 'TestStepsFixtures|TestStepsRoute' -v ./core/cmd/bunki-core` passes with the overlap and 503 cases reading `koto-calls.log`; the e2e test and the sentinel (which interrupts the core and checks it exits within `ShutdownLimit`) pass; `golangci-lint run ./...`, `go run ./core/tools/readonlycheck` and its self-tests pass.
+
+**Dependencies**: Step 3
+
+**Files**: `core/internal/api/steps.go`, `core/internal/api/api.go`, `core/internal/steps/steps.go`, `core/internal/steps/steps_test.go`, `core/internal/api/steps_test.go`, `core/cmd/bunki-core/steps_test.go`, `core/cmd/bunki-core/stepsfixtures_test.go`, `core/tools/fixture/`
 
 ### Step 5: the docs say bunki-core runs niwa and koto in one shape
 
