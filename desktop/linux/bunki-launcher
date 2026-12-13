@@ -1,0 +1,19 @@
+#!/bin/sh
+# Starts the bunki beside this script, following symlinks to find it, with
+# every argument passed through unchanged; the exit status is bunki's.
+#
+# Chromium's sandbox is turned off (--no-sandbox) only when
+# /proc/sys/kernel/apparmor_restrict_unprivileged_userns reads exactly 1 at
+# launch: Ubuntu 24.04 then refuses the user namespaces the sandbox needs to
+# any program without an AppArmor profile, and a per-user copy has none. Any
+# other content, or a missing or unreadable file, starts bunki with its
+# sandbox. Only the Linux tarball carries this script; the .deb installs an
+# AppArmor profile and starts bunki sandboxed.
+set -eu
+dir=$(dirname "$(readlink -f "$0")")
+restrict=
+{ IFS= read -r restrict < /proc/sys/kernel/apparmor_restrict_unprivileged_userns; } 2>/dev/null || :
+if [ "$restrict" = 1 ]; then
+  exec "$dir/bunki" --no-sandbox "$@"
+fi
+exec "$dir/bunki" "$@"

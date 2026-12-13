@@ -8,8 +8,8 @@ name: Release
 #   (.goreleaser.yaml);
 # - bunki-<version>-macos-arm64.zip and bunki-<version>-macos-x64.zip, the
 #   ad-hoc signed app;
-# - bunki-<version>-linux-x64.tar.gz, the app folder with its icon and
-#   launcher entry template;
+# - bunki-<version>-linux-x64.tar.gz, the app folder with its icon, its
+#   launcher entry template and bunki-launcher (scripts/add-launcher.sh);
 # - bunki_<deb-version>_amd64.deb, where <deb-version> is <version> with its
 #   first - replaced by ~ (packaging/deb-version.sh), so dpkg sorts a
 #   prerelease below its release;
@@ -142,6 +142,13 @@ jobs:
 
       - name: Package the deb and the tarball
         run: npm run package:linux -- -c.extraMetadata.version="$BUNKI_VERSION"
+
+      # Into the tarball only; the upload below takes the repacked file.
+      - name: Add bunki-launcher to the tarball
+        run: scripts/add-launcher.sh "release/bunki-${BUNKI_VERSION}-linux-x64.tar.gz"
+
+      - name: Check bunki-launcher
+        run: scripts/check-launcher.sh
 
       - name: Check the deb and the tarball
         run: |
