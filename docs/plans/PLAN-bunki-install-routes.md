@@ -257,7 +257,7 @@ Tests and docs:
 - [ ] The token is read from an environment variable and passed with `git -c http.extraheader=...`; after a run, `.git/config` in the clone contains no token, and the clone and push URLs contain no credentials (checked by a test that greps both).
 - [ ] When the filled cask is identical to the tap's current `Casks/bunki.rb`, the script prints that nothing changed and exits 0 without pushing.
 - [ ] The tap's address is a constant in the script; no environment variable or argument redirects the push to another repository.
-- [ ] `shellcheck` passes on the script (the existing `ci.yml:337` glob `packaging/homebrew/*.sh` covers it).
+- [ ] `shellcheck` passes on the script under both the runner's shellcheck and 0.11 (the `desktop` job's "shellcheck install.sh and the packaging scripts" step globs `packaging/homebrew/*.sh`, so it covers it); a trap-only function disables both SC2317 and SC2329, as `desktop/scripts/check-dmg.sh` does.
 - [ ] A CI test runs `publish-cask.sh` against a local bare repository standing in for the tap (through a test-only seam that the shipped constant does not read in release runs), and checks the pushed `Casks/bunki.rb` equals the filled cask and that a second identical run pushes nothing.
 
 **The cask**
@@ -268,7 +268,7 @@ Tests and docs:
 
 **CI checks on macOS**
 
-- [ ] The `desktop-macos` job in `ci.yml` (starting at line 410), after building both zips, writes a `checksums.txt` for them, fills the cask with `update-cask.sh`, points its URLs at the locally built zips, and puts it in a local tap.
+- [ ] The `desktop-macos` job in `ci.yml`, after building both zips and both dmgs (the cask installs the zip, not the dmg), writes a `checksums.txt` for them, fills the cask with `update-cask.sh`, points its URLs at the locally built zips, and puts it in a local tap.
 - [ ] `brew style` on the filled cask passes in that job.
 - [ ] `brew audit --cask` on the filled cask passes in that job (online-only checks may be skipped; the skipped ones are named in a comment).
 - [ ] `brew install --cask` from the local tap installs `bunki.app` into the job's Applications folder, and `brew uninstall --cask bunki` removes it; the step checks the app is present after install and absent after uninstall.
