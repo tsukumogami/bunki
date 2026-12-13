@@ -33,6 +33,12 @@ func TestMain(m *testing.M) {
 	if len(os.Args) == 2 && os.Args[1] == "hook" {
 		os.Exit(entry(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 	}
+	if os.Getenv(writerEnv) == "1" || os.Getenv(coreEnv) == "1" {
+		if err := setStandingTime(os.Getenv(standingEnv)); err != nil {
+			fmt.Fprintf(os.Stderr, "test build: %v\n", err)
+			os.Exit(2)
+		}
+	}
 	if os.Getenv(writerEnv) == "1" {
 		if err := os.WriteFile(filepath.Join(os.Getenv("HOME"), writtenFile), []byte("written\n"), 0o600); err != nil {
 			fmt.Fprintf(os.Stderr, "writer build: %v\n", err)
@@ -49,6 +55,27 @@ func TestMain(m *testing.M) {
 // coreEnv turns a test build of this package into bunki-core as main runs
 // it, signals included, so a test can stop it the way the desktop app does.
 const coreEnv = "BUNKI_CORE_AS_CORE"
+
+// standingEnv, read only here, in a test build running as bunki-core,
+// shortens the time a permission request is held to that many seconds, so
+// the end-to-end tests can see a request stand too long. The release
+// binary holds no code that reads it, which readonlycheck's test-env rule
+// holds to.
+const standingEnv = "BUNKI_TEST_STANDING_SECONDS"
+
+// setStandingTime sets standingTime from v, a positive number of seconds;
+// an empty v leaves it as it is.
+func setStandingTime(v string) error {
+	if v == "" {
+		return nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n <= 0 {
+		return fmt.Errorf("%s=%q isn't a positive number of seconds", standingEnv, v)
+	}
+	standingTime = time.Duration(n) * time.Second
+	return nil
+}
 
 // syncBuffer is a bytes.Buffer that run's goroutine and the test can share.
 type syncBuffer struct {

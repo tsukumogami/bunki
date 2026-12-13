@@ -12,7 +12,9 @@
 // --json, workspace list --json, dispatch, retask --json and workspace make
 // --json), on an outbound network client, on os/exec, syscall, unsafe,
 // plugin or cgo imports where they aren't allowed, on assembly, and on
-// //nolint and //go:linkname comments. The data-directory package
+// //nolint and //go:linkname comments, and on a string literal naming a
+// test-only environment variable (BUNKI_TEST_...), which only a test build
+// may read. The data-directory package
 // (core/internal/appdata) is the one named exception: it may create its
 // directory and set its mode, and import syscall for its lock.
 //

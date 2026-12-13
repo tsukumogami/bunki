@@ -384,6 +384,14 @@ func DispatchStdin(l Layout) (string, error) {
 	return string(doc), err
 }
 
+// DispatchStdinWithoutPlugin is the environment document a dispatch reads
+// when bunki-core couldn't make its plugin or its hook socket: the search
+// path alone.
+func DispatchStdinWithoutPlugin(l Layout) (string, error) {
+	doc, err := json.Marshal(map[string][]string{"path": {l.NiwaDir}})
+	return string(doc), err
+}
+
 // checkScriptCalls reads the fake niwa's log: one dispatch, of the one
 // shape with its mode and the plugin on its standard input, a retask of
 // ScriptNow and one of ScriptHeld, each from the workspace, one make of

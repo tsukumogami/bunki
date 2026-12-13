@@ -134,17 +134,24 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	niwa := niwarun.Runner{SearchPath: env.SearchPath}
 	// The plugin every task bunki starts carries, and the socket its hook
 	// dials. Either failing leaves requests standing in each task's own
-	// terminal; bunki-core runs on. Without the plugin, tasks are started
-	// without it, so niwa never sees a missing folder.
-	if err := writePlugin(data); err != nil {
-		fmt.Fprintf(stderr, "bunki-core: can't write the permission hook's plugin, so requests stay in each task's terminal: %v\n", err)
-	} else {
-		niwa.PluginDir = filepath.Join(env.DataDir, appdata.PluginDir)
+	// terminal, which the task list says; bunki-core runs on, and starts
+	// tasks without the plugin, so niwa never sees a missing folder and no
+	// task carries a hook with nothing to reach. A listener that did open
+	// is still served, so tasks started earlier keep their cards.
+	requestsInTerminal := false
+	pluginErr := writePlugin(data)
+	if pluginErr != nil {
+		fmt.Fprintf(stderr, "bunki-core: can't write the permission hook's plugin, so requests stay in each task's terminal: %v\n", pluginErr)
+		requestsInTerminal = true
 	}
 	hookLn, err := data.ListenHook()
 	if err != nil {
 		fmt.Fprintf(stderr, "bunki-core: can't listen for permission requests, so they stay in each task's terminal: %v\n", err)
 		hookLn = nil
+		requestsInTerminal = true
+	}
+	if !requestsInTerminal {
+		niwa.PluginDir = filepath.Join(env.DataDir, appdata.PluginDir)
 	}
 	defer func() {
 		if hookLn != nil {
@@ -179,6 +186,9 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		return 1
 	}
 	server, deliverer, marker := newServer(g, roots, niwa, version, store)
+	if requestsInTerminal {
+		server.SetRequestsInTerminal()
+	}
 	// A make runs under ctx, so bunki ending ends niwa's make, which gets
 	// SIGTERM and then SIGKILL api.RunGrace later; Wait lets the run write
 	// its record, as cut off, before the data directory is closed. The wait
@@ -199,8 +209,8 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	server.SetMakes(maker)
 
 	// Permission requests are held until the person answers, the hook goes
-	// away, or bunki-core stops, which closes every one unanswered before
-	// the data directory is closed.
+	// away, the standing time runs out, or bunki-core stops, which closes
+	// every one unanswered before the data directory is closed.
 	if hookLn != nil {
 		requests := permreq.New(func(ctx context.Context, sessionID string) (string, bool) {
 			found, ok := server.Tasks(ctx)
@@ -213,7 +223,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 				}
 			}
 			return "", false
-		}, permreq.StandingTime)
+		}, standingTime)
 		server.SetRequests(requests)
 		// A held request marks its task Waiting, in the list and for the
 		// delivery loop alike, so no held message is sent over it.
@@ -321,8 +331,15 @@ func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, version niwa
 	return srv, d, marker
 }
 
-// writePlugin writes the hook's plugin, pointing it at this executable.
-func writePlugin(data *appdata.Dir) error {
+// standingTime is how long bunki-core holds a permission request before it
+// leaves it to the session. A test build's TestMain may shorten it before
+// serving; nothing in the binary reads an environment variable for it,
+// which readonlycheck holds to.
+var standingTime = permreq.StandingTime
+
+// writePlugin writes the hook's plugin, pointing it at this executable. A
+// test may swap it for one that fails.
+var writePlugin = func(data *appdata.Dir) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err

@@ -1,8 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -10,6 +13,7 @@ import (
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/api"
+	"github.com/tsukumogami/bunki/core/internal/appdata"
 	"github.com/tsukumogami/bunki/core/internal/guard"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/tools/fixture"
@@ -276,4 +280,100 @@ func sameDir(t *testing.T, a, b string) bool {
 		t.Fatal(err)
 	}
 	return ra == rb
+}
+
+// When the plugin can't be written or the hook socket can't be made,
+// bunki-core still starts, the task list says requests stay in each task's
+// terminal, and a task is dispatched without plugin_dirs. A listener that
+// did open is still served, so a hook of a task started earlier still gets
+// its card answered.
+func TestHookUnavailableDispatchesWithoutPlugin(t *testing.T) {
+	cases := []struct {
+		name  string
+		setup func(t *testing.T, data string)
+		// listening is whether the hook socket still opens.
+		listening bool
+	}{
+		{"the plugin can't be written", func(t *testing.T, _ string) {
+			saved := writePlugin
+			writePlugin = func(*appdata.Dir) error { return errors.New("planted plugin failure") }
+			t.Cleanup(func() { writePlugin = saved })
+		}, true},
+		{"the hook socket can't be made", func(t *testing.T, data string) {
+			if err := os.Mkdir(data, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(data, appdata.HookSocket), []byte("not a socket\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			l, err := fixture.Create(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir, err := os.MkdirTemp("", "bunki")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.RemoveAll(dir) })
+			data := filepath.Join(dir, "data")
+			c.setup(t, data)
+			s, _ := startIn(t, l, l.NiwaDir, data)
+			cred := s.exchange(t)
+
+			status, body := do(t, "GET", s.base+"api/tasks", "", map[string]string{guard.CredentialHeader: cred})
+			var list pagedata.TaskList
+			if err := json.Unmarshal(body, &list); status != 200 || err != nil || !list.RequestsInTerminal {
+				t.Fatalf("task list = %d %s, want requests_in_terminal true", status, body)
+			}
+			res := s.start(t, cred, startBody(t, l.Workspace, "plain", "fix it", ""))
+			if res.Result != "started" {
+				t.Fatalf("start = %+v, want started", res)
+			}
+			calls := dispatchCalls(t, l)
+			want, err := fixture.DispatchStdinWithoutPlugin(l)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(calls) != 1 || calls[0].Stdin != want {
+				t.Fatalf("dispatches %+v, want one reading %s", calls, want)
+			}
+			t.Logf("%s: requests_in_terminal is true and the dispatch read %s", c.name, calls[0].Stdin)
+
+			// A hook still reaches a listener that opened.
+			hook := exec.Command(os.Args[0], "hook")
+			hook.Dir = data
+			hook.Stdin = bytes.NewReader(fixture.HookInput(fixture.SessionID, fixture.AllowedCommand))
+			var out bytes.Buffer
+			hook.Stdout = &out
+			if err := hook.Start(); err != nil {
+				t.Fatal(err)
+			}
+			client := fixture.Client{Base: s.base, Origin: s.origin, Credential: cred}
+			taskID := s.taskID(t, cred)
+			if c.listening {
+				card, err := client.WaitCard(taskID, "")
+				if err != nil {
+					_ = hook.Process.Kill()
+					_ = hook.Wait()
+					t.Fatal(err)
+				}
+				if status, body, err := client.Answer(taskID, card.ID, "allow"); err != nil || status != 200 {
+					t.Fatalf("allow = %d %s %v", status, body, err)
+				}
+			}
+			if err := hook.Wait(); err != nil {
+				t.Fatalf("the hook ended with %v", err)
+			}
+			switch {
+			case c.listening && out.String() != fixture.AllowLine+"\n":
+				t.Fatalf("the hook printed %q, want the allow line", out.String())
+			case !c.listening && out.Len() != 0:
+				t.Fatalf("with no socket the hook printed %q, want nothing", out.String())
+			}
+		})
+	}
 }

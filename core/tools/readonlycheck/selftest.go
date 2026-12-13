@@ -239,6 +239,16 @@ func message(a answerer) { _ = a.ApplyAnswer("t", "r", false) }
 type invocation struct{ args []string }
 func f() invocation { return invocation{args: []string{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "--", "x"}} }
 `)},
+	{"a read of a test-only environment variable", RuleTestEnv, source(plantPkg, "testenv.go", `package planted
+import "os"
+func f() string { return os.Getenv("BUNKI_TEST_STANDING_SECONDS") }
+`)},
+	{"a test-only environment variable named by a constant in main", RuleTestEnv, source(Module+"/core/cmd/bunki-core", "testenvmain.go", `package main
+import "os"
+const standingEnv = "BUNKI_TEST_STANDING_SECONDS"
+func f() string { return os.Getenv(standingEnv) }
+`)},
+	{"a test-only environment variable in a raw string", RuleTestEnv, source(plantPkg, "testenvraw.go", "package planted\nimport \"os\"\nfunc f() (string, bool) { return os.LookupEnv(`BUNKI_TEST_ANYTHING`) }\n")},
 	{"a cgo file", RuleCgo, Package{ImportPath: plantPkg, Module: Module, CgoFiles: []string{"x.go"}, Sources: map[string][]byte{}}},
 	{"an assembly file", RuleAssembly, Package{ImportPath: plantPkg, Module: Module, SFiles: []string{"x.s"}, Sources: map[string][]byte{}}},
 
@@ -318,6 +328,9 @@ func (s *Server) answerRequest() { _ = s.requests.ApplyAnswer("t", "r", true) }
 	{"the runner's dispatch (control)", "", source(runnerPkg, "okdispatch.go", `package niwarun
 type invocation struct{ args []string }
 func f() invocation { return invocation{args: []string{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--permission-mode", "default", "--environment", "-", "--", "x"}} }
+`)},
+	{"another of bunki's environment variables (control)", "", source(Module+"/core/cmd/bunki-core", "okenv.go", `package main
+const writerEnv = "BUNKI_CORE_AS_WRITER"
 `)},
 	{"the reader's read-only open (control)", "", source(readerPkg, "ok.go", `package fsread
 import ("os"; "syscall")

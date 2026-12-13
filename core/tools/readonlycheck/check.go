@@ -47,6 +47,7 @@ const (
 	RuleHookDial       = "hook-dial"
 	RuleUnixListen     = "unix-listen"
 	RulePermAnswer     = "perm-answer"
+	RuleTestEnv        = "test-env"
 )
 
 // The one outbound connection bunki-core's binary makes: the permission
@@ -306,6 +307,8 @@ func checkFile(pkgPath, name string, src []byte, consts map[string]string) ([]Vi
 				c.argsField(n)
 			case *ast.AssignStmt:
 				c.assign(n)
+			case *ast.BasicLit:
+				c.testEnv(n)
 			}
 			return true
 		})
@@ -322,6 +325,24 @@ type fileChecker struct {
 	allowed map[token.Pos]bool // selectors of the allowed hook dial, which the banned list doesn't report
 	dials   int                // allowed hook dials in the file
 	out     []Violation
+}
+
+// testEnvPrefix starts the names of the environment variables only a test
+// build of bunki-core reads, such as BUNKI_TEST_STANDING_SECONDS.
+const testEnvPrefix = "BUNKI_TEST_"
+
+// testEnv reports a string literal naming a test-only environment variable:
+// only a test file, which the binary isn't built from, may read one, so the
+// release binary can't be told to behave as a test build does.
+func (c *fileChecker) testEnv(lit *ast.BasicLit) {
+	if lit.Kind != token.STRING {
+		return
+	}
+	v, err := strconv.Unquote(lit.Value)
+	if err != nil || !strings.HasPrefix(v, testEnvPrefix) {
+		return
+	}
+	c.add(RuleTestEnv, lit.Pos(), fmt.Sprintf("%q names a test-only environment variable; only a test file may read one", v))
 }
 
 func (c *fileChecker) add(rule string, pos token.Pos, msg string) {
