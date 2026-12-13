@@ -1,6 +1,6 @@
 ---
 schema: prd/v1
-status: Draft
+status: Accepted
 problem: |
   A developer following a task in bunki's page can read what the task said and
   did, but when the task runs a koto workflow they can't see which step it's on.
@@ -21,7 +21,7 @@ upstream: docs/briefs/BRIEF-bunki-workflow-step-line.md
 
 ## Status
 
-Draft
+Accepted
 
 ## Problem Statement
 
@@ -122,7 +122,7 @@ them (requested from koto as tsukumogami/koto#943).
   and the words `last activity` followed by the row's `finished_at` as koto's
   time string. Nothing on the page calls that time the start of the step.
 - **R4. Several rows.** Each kept row has its own line, the latest
-  `finished_at` first; rows with equal times are ordered by `id`.
+  `finished_at` first (also when R11 shows `began` instead); rows with equal times are ordered by `id`.
 - **R5. Where it's shown.** The step line sits in the middle column, directly
   under the selected task's conversation header (its name and mark) and above
   the conversation's items. The task's mark and the message box keep their
@@ -131,7 +131,8 @@ them (requested from koto as tsukumogami/koto#943).
   page shows no step line: no element, no placeholder text, nothing taking
   space. The same holds, without running koto, for a task whose instance
   folder niwa doesn't report or that isn't an existing folder when the read is
-  due. A kept row that stops being kept (its workflow finished) disappears at
+  due; R7's clean-path test comes first, so a path that isn't clean shows R7's
+  sentence whether or not it exists. A kept row that stops being kept (its workflow finished) disappears at
   the next read. Until the first read for a newly selected task answers, the
   page shows no step line.
 - **R7. Can't be read.** When bunki can't read the step, the step line is the
@@ -156,7 +157,8 @@ them (requested from koto as tsukumogami/koto#943).
   sentence; a task that showed no step line keeps showing none. When a read
   succeeds again, the step line follows that read.
 - **R9. No counts.** The step line's text is made only of row `id`s, state
-  names, koto's time strings and the fixed words this PRD names. No element
+  names, koto's time strings and the fixed words `last activity`, `began`,
+  "The workflow step can't be read." and "Earlier steps couldn't be read." No element
   on the page shows a count, fraction, percentage or progress bar of steps.
 - **R10. The rest of the page carries on.** A failed or slow koto read never
   delays, fails or empties the task list, the conversation or the marks, and
@@ -210,7 +212,8 @@ status 2.
 - **R17. Cost.** bunki runs the koto read only for the selected task, at most
   once per poll of the page (every 5 seconds) plus once when a task is
   selected, with at most one koto run in flight per instance folder however
-  many pages are open. A run that hasn't finished within 3 seconds, under the
+  many pages are open. R12's second run belongs to the same read and starts
+  only after the first has ended. A run that hasn't finished within 3 seconds, under the
   page's 4-second read limit, is ended with its whole process group.
 - **R18. The page's documents.** Whatever document carries the step line is
   generated from Go types by the schema generator, committed under `schema/`
@@ -252,6 +255,11 @@ koto on its search path, unless it says otherwise.
       koto's call log holds no call for it. (R6)
 - [ ] A shown row whose next answer lists it as terminal disappears on that
       read, leaving no step line. (R6)
+- [ ] With the fake koto's answer delayed 2 seconds, a newly selected task
+      shows no step-line element during the delay. (R6)
+- [ ] A listing holding `scope-x` beside an `unreadable` row that has a
+      parent workflow, and beside an `unreadable` anchor row, shows `scope-x`
+      and not the sentence. (R2, R7)
 - [ ] Each of these shows exactly "The workflow step can't be read." and no
       `id`, state or time: koto missing from the search path; a fake koto
       exiting 3; one sleeping 10 seconds; one printing 2 MiB; one printing
