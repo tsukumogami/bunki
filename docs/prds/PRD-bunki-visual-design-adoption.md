@@ -591,8 +591,9 @@ Staying in step:
   state readable to someone meeting a shape for the first time, so the
   word stays visible in every row.
 - **The flat list stays newest first.** The design groups its flat view by
-  state. Newest first is today's order and what the brief's plain-list
-  journey describes; the band already lifts what waits on the person.
+  state. Newest first is today's order and what the brief describes for a
+  person who prefers the plain list; the band already lifts what waits on
+  the person.
 - **Gold is held to waiting on you, with no brand exception.** The design
   draws the wordmark's characters and the person's own message edge in
   gold while saying gold means one thing. The rule won: the wordmark and
