@@ -1,6 +1,6 @@
 ---
 schema: prd/v1
-status: Accepted
+status: In Progress
 problem: |
   bunki's page still looks and reads like a first working draft: system
   fonts, no palette, marks that are words alone, and "task" everywhere. A
@@ -21,7 +21,7 @@ absorbed:
 
 ## Status
 
-Accepted
+In Progress
 
 Absorbed [BRIEF-bunki-visual-design-adoption](docs/briefs/BRIEF-bunki-visual-design-adoption.md); carried in Absorbed Brief.
 
