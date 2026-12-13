@@ -125,7 +125,7 @@ func TestListenHookRefusesAnotherAccount(t *testing.T) {
 	if err := os.Chmod(path, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	defer os.Chmod(path, DirMode)
+	defer func() { _ = os.Chmod(path, DirMode) }()
 	if err := os.Chmod(sock, 0o777); err != nil {
 		t.Fatal(err)
 	}
