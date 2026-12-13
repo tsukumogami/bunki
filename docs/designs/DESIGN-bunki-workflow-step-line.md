@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Proposed
+status: Accepted
 problem: |
   bunki-core starts no program but niwa, and the page has no way to say which
   koto workflow step a task is on. Showing that step means running a second
@@ -35,7 +35,7 @@ decision_provenance: inline-resolved
 
 ## Status
 
-Proposed
+Accepted
 
 ## Context and Problem Statement
 
