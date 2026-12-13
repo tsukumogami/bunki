@@ -67,7 +67,9 @@
 # Usage: test-recipe.sh <folder holding the package for this system> <version>
 set -Eeuo pipefail
 # Any command that stops the script names itself, so a failure never ends
-# the run silently.
+# the run silently, as it once did on a macOS runner. -E carries the trap
+# into functions and subshells, so a failure inside one is named there and
+# again where the call stopped the script.
 trap 'echo "test-recipe: line $LINENO: \"$BASH_COMMAND\" failed with exit status $?" >&2' ERR
 
 # tsuku v0.16.0, the first release whose recipes can carry a notice, a
@@ -160,16 +162,10 @@ cleanup() {
     as_root security delete-certificate -Z "$ca_trusted" /Library/Keychains/System.keychain > "$work/step.err" 2>&1 ||
       keychain_step_failed "deleting the test authority from the System keychain (sudo security delete-certificate)" "$?"
   fi
-  case "$authdb_saved" in
-    saved)
-      as_root security authorizationdb write com.apple.trust-settings.admin < "$work/authdb.plist" > "$work/step.err" 2>&1 ||
-        keychain_step_failed "putting back the com.apple.trust-settings.admin rule (sudo security authorizationdb write)" "$?"
-      ;;
-    absent)
-      as_root security authorizationdb remove com.apple.trust-settings.admin > "$work/step.err" 2>&1 ||
-        keychain_step_failed "removing the com.apple.trust-settings.admin rule (sudo security authorizationdb remove)" "$?"
-      ;;
-  esac
+  if [ -n "$authdb_saved" ]; then
+    as_root security authorizationdb write com.apple.trust-settings.admin < "$work/authdb.plist" > "$work/step.err" 2>&1 ||
+      keychain_step_failed "putting back the com.apple.trust-settings.admin rule (sudo security authorizationdb write)" "$?"
+  fi
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -222,7 +218,8 @@ if [ -z "$proxy" ]; then
 fi
 
 if [ "$platform" = macos ]; then
-  # The fingerprint the certificate is deleted by on exit.
+  # The fingerprint the certificate is deleted by on exit; without one the
+  # exit trap couldn't delete it, so the run stops before adding it.
   fingerprint=$(openssl x509 -noout -fingerprint -sha1 -in "$work/ca.pem")
   fingerprint=${fingerprint#*=}
   fingerprint=${fingerprint//:/}
@@ -234,18 +231,21 @@ if [ "$platform" = macos ]; then
   esac
   # Changing admin trust settings asks for a password in a dialog even under
   # sudo unless this rule allows it; the rule is saved first and put back on
-  # exit, or removed again when there was none to save.
-  if security authorizationdb read com.apple.trust-settings.admin > "$work/authdb.plist" 2> "$work/step.err"; then
-    authdb_saved=saved
-  else
-    keychain_step_failed "reading the com.apple.trust-settings.admin rule (security authorizationdb read)" "$?"
-    echo "test-recipe: going on as if the rule wasn't there; it is removed again on exit" >&2
-    authdb_saved=absent
+  # exit. The read is tried again with sudo if it's refused; without a saved
+  # copy the rule couldn't be put back, so the run stops before changing it.
+  if ! security authorizationdb read com.apple.trust-settings.admin > "$work/authdb.plist" 2> "$work/step.err"; then
+    as_root security authorizationdb read com.apple.trust-settings.admin > "$work/authdb.plist" 2> "$work/step.err" || {
+      keychain_step_failed "reading the com.apple.trust-settings.admin rule (security authorizationdb read, also with sudo)" "$?"
+      exit 1
+    }
   fi
+  authdb_saved=1
   as_root security authorizationdb write com.apple.trust-settings.admin allow > "$work/step.err" 2>&1 || {
     keychain_step_failed "allowing admin trust changes (sudo security authorizationdb write)" "$?"
     exit 1
   }
+  # Set before the trust step, since a refused add-trusted-cert may still
+  # have added the certificate; the undos for one never added fail and say so.
   ca_trusted=$fingerprint
   as_root security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain "$work/ca.pem" > "$work/step.err" 2>&1 || {
     keychain_step_failed "trusting the test certificate authority in the System keychain (sudo security add-trusted-cert)" "$?"

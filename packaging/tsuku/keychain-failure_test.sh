@@ -14,8 +14,11 @@
 # - trust: `security add-trusted-cert` is refused with exit 1 and a message.
 #   The output must name the trust step and carry the message, and the
 #   authority must be removed and the rule put back.
-# - read: `security authorizationdb read` is refused. The run goes on, and
-#   the rule it set must be removed on exit.
+# - readuser: `security authorizationdb read` is refused without sudo only.
+#   The read with sudo must save the rule, the run must get past the
+#   keychain, and the rule must be put back.
+# - read: the read is refused with and without sudo. The run must stop
+#   naming the read and change nothing, since the rule couldn't be put back.
 #
 # Usage: keychain-failure_test.sh
 set -euo pipefail
@@ -28,20 +31,20 @@ version=0.0.1
 mkdir -p "$work/stubs" "$work/packages"
 printf 'not a real zip\n' > "$work/packages/bunki-$version-macos-arm64.zip"
 
-# The stand-ins. Each security call is logged to $work/security.log, and
-# FAIL_STEP picks the one refused.
+# The stand-ins. Each security call is logged to $STUB_LOG, and FAIL_STEP
+# picks the one refused. sudo marks what it runs with STUB_ROOT=1.
 printf '%s\n' '#!/bin/sh' \
   'case "$1" in -s) echo Darwin ;; -m) echo arm64 ;; *) echo Darwin ;; esac' > "$work/stubs/uname"
 printf '%s\n' '#!/bin/sh' 'echo 0' > "$work/stubs/sysctl"
 printf '%s\n' '#!/bin/sh' \
   'case "$1" in --version) echo "tsuku version v0.16.0" ;; *) exit 1 ;; esac' > "$work/stubs/tsuku"
-printf '%s\n' '#!/bin/sh' '[ "$1" = -n ] && shift' 'exec "$@"' > "$work/stubs/sudo"
+printf '%s\n' '#!/bin/sh' '[ "$1" = -n ] && shift' 'STUB_ROOT=1 exec "$@"' > "$work/stubs/sudo"
 printf '%s\n' '#!/bin/sh' \
   'echo "$*" >> "$STUB_LOG"' \
-  'case "$FAIL_STEP:$1 $2 ${4:-}" in' \
-  '  "read:authorizationdb read "*) echo "NO (-60005)" >&2; exit 255 ;;' \
-  '  "write:authorizationdb write allow") exit 255 ;;' \
-  '  "trust:add-trusted-cert -d "*) echo "SecTrustSettingsSetTrustSettings: The authorization was denied since no user interaction was possible." >&2; exit 1 ;;' \
+  'case "$FAIL_STEP:${STUB_ROOT:-0}:$1 $2 ${4:-}" in' \
+  '  "read:"*":authorizationdb read "* | "readuser:0:authorizationdb read "*) echo "NO (-60005)" >&2; exit 255 ;;' \
+  '  "write:"*":authorizationdb write allow") exit 255 ;;' \
+  '  "trust:"*":add-trusted-cert -d "*) echo "SecTrustSettingsSetTrustSettings: The authorization was denied since no user interaction was possible." >&2; exit 1 ;;' \
   'esac' \
   'case "$1 $2" in' \
   '  "authorizationdb read") echo "<plist>saved rule</plist>"; echo "YES (0)" >&2 ;;' \
@@ -106,17 +109,26 @@ called trust "delete-certificate" || fail "the authority wasn't deleted (case tr
 [ "$(grep -c '^authorizationdb write com.apple.trust-settings.admin$' "$work/trust.log")" = 1 ] ||
   fail "the saved rule wasn't put back (case trust)"
 
-# With the read refused, the run gets past the keychain and stops later,
-# at the stand-in tsuku; what matters is that it said so and cleaned up.
+# With only the unprivileged read refused, the run gets past the keychain
+# and stops later, at the stand-in tsuku.
+run_case readuser
+[ "$(grep -c '^authorizationdb read com.apple.trust-settings.admin$' "$work/readuser.log")" = 2 ] ||
+  fail "the refused read wasn't tried again with sudo (case readuser)"
+says readuser "trusted in the System keychain" || fail "the run didn't get past the keychain (case readuser)"
+[ "$(grep -c '^authorizationdb write com.apple.trust-settings.admin$' "$work/readuser.log")" = 1 ] ||
+  fail "the saved rule wasn't put back (case readuser)"
+
 run_case read
-if ! silent read; then
+if [ "$status" = 0 ]; then
+  fail "a refused rule read didn't stop test-recipe.sh (case read)"
+elif ! silent read; then
   says read "authorizationdb read" || fail "the output doesn't name the refused rule read (case read)"
 fi
-called read "authorizationdb remove com.apple.trust-settings.admin" ||
-  fail "the rule set without a saved copy wasn't removed (case read)"
+called read "authorizationdb write" && fail "the rule was changed after it couldn't be saved (case read)"
+called read "add-trusted-cert" && fail "the authority was trusted after the rule couldn't be saved (case read)"
 
 if [ "$failures" -ne 0 ]; then
-  for c in write trust read; do
+  for c in write trust readuser read; do
     echo "--- case $c, test-recipe.sh's output:"
     cat "$work/$c.out"
     echo "--- case $c, its calls to security:"
