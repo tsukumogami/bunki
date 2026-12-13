@@ -178,7 +178,10 @@ The guards learn a table of runners instead of one runner:
   ending its `args:`. The `cmd.Path` gap closes in both packages: `cmd.Path`
   may be assigned only from the package's `find`, and `find` must build its
   path from a literal equal to the package's program. The `exec-import` and
-  `syscall-import` rules allow `kotorun`. New planted violations: koto
+  `syscall-import` rules allow `kotorun`. The `cmd.Path` rule follows a
+  local variable: the value assigned to `cmd.Path` must be a variable whose
+  only assignment in that function is the result of the package's `find()`,
+  as `path, err := r.find()` is in niwarun today. New planted violations: koto
   started from `niwarun`, niwa started from `kotorun`, `koto session
   delete` and `koto next` built from constants, an extra argument after the
   folder, `--execution-dir` given a plain string, a `dir:` from a different
@@ -381,6 +384,8 @@ Conversation.tsx                         |                                  |
 
 - **`core/internal/kotorun`** (new): `Runner`, `Dir`, `NewDir`, `List`,
   `Env`, `ErrNotFound`, `Timeout = 3 * time.Second`, `MaxAnswer = 1 << 20`.
+  Its `run` reads `syscall.Environ()` and passes it through `Env`, as
+  niwarun's does, and gives koto an empty stdin.
   `List` returns stdout and the exit code, or an error for not found,
   timeout, start failure or an answer over the cap. Package comment: the
   only package that starts koto, and only in this shape.
@@ -395,7 +400,11 @@ Conversation.tsx                         |                                  |
   `parent_workflow` and a `kind` other than `anchor`. Otherwise it keeps
   rows with `status: running`, `parent_workflow` null, `kind` not `anchor`
   and `state` not `open`, orders them by `finished_at` descending then `id`,
-  and answers `running`, or `none` if none was kept. The filter's reliance
+  and answers `running`, or `none` if none was kept. Each run's
+  `last_activity` is the row's `finished_at`, unchanged. `id` and `state`
+  longer than 200 characters, or holding a control or bidirectional-format
+  character, make the answer `unreadable`, since koto never writes such
+  names. The filter's reliance
   on shirabe naming its store rows' state `open` is written in the code's
   comment and in this design's Consequences.
 - **`core/internal/api`**: a `steps` handler for the route. It runs
@@ -403,9 +412,12 @@ Conversation.tsx                         |                                  |
   conversation route does, and calls `steps.Read` through a per-folder
   single flight: a request for a folder whose read is in flight waits for
   that read's answer instead of starting koto again, so several pages never
-  overlap runs for one folder. The read runs under the request's context
-  bounded by `kotorun.Timeout`; a slot limit like the conversation's
-  (`StepSlots = 2`) answers 503 to a third concurrent request.
+  overlap runs for one folder. The shared read runs under the server's life
+  context bounded by `kotorun.Timeout`, so one waiter giving up doesn't end
+  it for the others, and each waiter's answer carries its own `task_id`. A
+  slot limit (`StepSlots = 2`) counts reads that start koto, not waiters;
+  a third read that would start koto is answered 503, which the page shows
+  as unreadable until the next poll.
 - **`core/internal/pagedata`**: `Steps`, `StepRun`, `StepStatuses`
   (`none`, `running`, `unreadable`), and the schema name `bunki.steps/v1`.
 - **`core/tools/schemagen`**: a third entry in `Documents`, generating
@@ -420,7 +432,8 @@ Conversation.tsx                         |                                  |
   `version --json` with `{"version":"0.48.0"}`, exiting 2 with a usage
   message on any `--steps`, and answering `session list` from files with
   optional exit, sleep and ignore-term controls, as the fake niwa does.
-  `fixture.Layout` gains `KotoDir()` and `KotoLog()`.
+  `fixture.Layout` gains `KotoDir()` and `KotoLog()`. bunki-core never
+  asks koto for its version, so the fake needs no version answer.
 
 ### Key Interfaces
 
@@ -513,6 +526,14 @@ is shown.
 bunki-core keeps nothing between reads except the in-flight entry for a
 folder, removed when the read ends.
 
+**Time budget.** The route first reads niwa's listing, through the shared
+read the task list also uses, which normally answers well under a second
+but may take up to 10. koto then gets at most 3 seconds. The page gives the
+whole request 4 seconds. When niwa is slow enough that the total passes 4
+seconds, the page shows the sentence; at that point the task list is about
+to show that it lost its connection too, so the sentence agrees with the
+rest of the page rather than hiding a healthy koto.
+
 ## Implementation Approach
 
 ### Phase 1: The runner and its guards
@@ -558,6 +579,10 @@ Deliverables:
 
 ### Phase 4: The words that say "only niwa"
 
+This phase lands in the same pull request as the first three, so no merged
+commit says "only niwa" while koto runs, and the CI `skeleton` job lists the
+new schema file in the commit that adds it.
+
 Every statement that bunki-core starts no program but niwa now names koto
 and its one shape: `CLAUDE.md`, `README.md`, the `.golangci.yml` header, the
 `main.go` and `niwarun` package comments, readonlycheck's doc, the
@@ -599,6 +624,13 @@ instance path in niwa's listing and koto's output.
   The per-folder single flight and the route's slot limit keep many pages
   from starting many processes.
 
+**Files in the instance folder.** The agent can write there, so the folder
+mustn't change what koto does. koto keeps its configuration in its home
+directory (`~/.koto`), not the working folder, and the listing uses the
+working folder only to name the folder it lists. A symlinked instance path
+is accepted as niwa reports it: koto resolves it to name the folder, and
+bunki-core reads nothing through it.
+
 **A binary planted in the instance folder.** koto runs with the task's
 instance folder as its working folder, and the task's agent can write
 there. bunki-core looks koto up only in the absolute directories of its
@@ -618,7 +650,8 @@ does. bunki-core opens no network connection. koto's cloud backend may,
 just as it does when the developer runs koto by hand.
 
 **Credentials in the environment.** `KOTO_SESSION_*` variables may carry
-cloud-backend credentials. They go to koto only, never to niwa, and a
+cloud-backend credentials. The rule is a prefix match, so every variable
+with that prefix goes to koto and nothing else does. They go to koto only, never to niwa, and a
 canary checks both directions. bunki-core never logs any environment
 variable. The test canaries are dummy values, and only the fake koto
 records its environment, only in tests.
