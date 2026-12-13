@@ -64,7 +64,8 @@ func (s *Server) taskSteps(w http.ResponseWriter, r *http.Request) {
 }
 
 // sharedSteps returns the koto read of dir in flight, starting one when
-// there's none and a slot is free; false means every slot is taken. The
+// there's none and a slot is free; false means every slot is taken, or
+// bunki-core is stopping. The
 // read runs apart from the request that starts it, under the server's own
 // context, so a starter whose client goes away doesn't end it for the
 // others, and the server stopping cancels it, which kills koto's process
@@ -81,10 +82,11 @@ func (s *Server) sharedSteps(dir kotorun.Dir) (*stepRead, bool) {
 		}
 		return read, true
 	}
-	if !take(s.stepSlots) {
+	if s.stepsStopping || !take(s.stepSlots) {
 		s.stepsMu.Unlock()
 		return nil, false
 	}
+	s.stepsRunning.Add(1)
 	read := &stepRead{done: make(chan struct{})}
 	if s.stepReads == nil {
 		s.stepReads = map[string]*stepRead{}
@@ -108,10 +110,23 @@ func (s *Server) sharedSteps(dir kotorun.Dir) (*stepRead, bool) {
 			release(s.stepSlots)
 			s.stepsMu.Unlock()
 			close(read.done)
+			s.stepsRunning.Done()
 		}()
 		ctx, cancel := context.WithTimeout(ctx, kotorun.Timeout)
 		defer cancel()
 		read.answer = steps.List(ctx, s.koto, dir)
 	}()
 	return read, true
+}
+
+// stopSteps refuses new steps reads and waits for those in flight to end.
+// The server's context has ended by then, which kills each one's koto
+// process group, so it returns within niwarun.KillWait. Without that wait
+// a waiter's request, cancelled by the same context, would return at once
+// and bunki-core could exit with koto still being killed.
+func (s *Server) stopSteps() {
+	s.stepsMu.Lock()
+	s.stepsStopping = true
+	s.stepsMu.Unlock()
+	s.stepsRunning.Wait()
 }

@@ -95,6 +95,10 @@ type Server struct {
 	stepsMu    sync.Mutex
 	stepReads  map[string]*stepRead
 	stepJoined func()
+	// stepsRunning counts the steps reads in flight; stepsStopping, under
+	// stepsMu, refuses new ones once StopRuns has begun waiting for them.
+	stepsRunning  sync.WaitGroup
+	stepsStopping bool
 
 	// held keeps the messages held for a turn's end; without it, a busy
 	// task's answer is a refusal and nothing can be held.
