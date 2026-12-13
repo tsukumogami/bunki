@@ -34,7 +34,7 @@ jobs:
             packaging/homebrew/bunki.rb packaging/homebrew/update-cask.sh packaging/homebrew/test-update-cask.sh \
             packaging/homebrew/publish-cask.sh packaging/homebrew/test-publish-cask.sh packaging/homebrew/test-cask-install.sh \
             packaging/apt/build-repo.sh packaging/apt/test-repo.sh packaging/apt/README.md \
-            .tsuku-recipes/bunki.toml packaging/tsuku/check-recipe.sh packaging/tsuku/test-recipe.sh packaging/tsuku/keychain-failure_test.sh core/tools/fakegithub/main.go; do
+            .tsuku-recipes/bunki.toml packaging/tsuku/check-recipe.sh packaging/tsuku/test-recipe.sh packaging/tsuku/macos-path_test.sh core/tools/fakegithub/main.go; do
             if [ ! -s "$f" ]; then
               echo "::error file=$f::$f is missing or empty"
               status=1
@@ -462,19 +462,20 @@ jobs:
           sudo apt-get update
           packaging/test-install.sh desktop/release "${{ steps.build.outputs.version }}"
 
-      # The tsuku recipe against the docs that quote its notice, with its own
+      # The tsuku recipe against the docs that quote its notice, and the
+      # zips its app_bundle step resolves to on arm64 and amd64, with its own
       # planted-violation self-test.
-      - name: The tsuku recipe's notice matches docs/install/tsuku.md and the recipe pins nothing
+      - name: The tsuku recipe's notice matches docs/install/tsuku.md, its macOS zips are the release's and it pins nothing
         working-directory: .
         run: |
           packaging/tsuku/check-recipe.sh
           packaging/tsuku/check-recipe.sh --self-test
 
-      # test-recipe.sh's macOS keychain steps, run here with stand-ins, say
-      # what failed and undo what they did when a step is refused.
-      - name: The tsuku recipe test names a refused macOS keychain step and undoes it
+      # test-recipe.sh's macOS path, run here with stand-ins, needs neither
+      # root nor the network, and fails when a check there fails.
+      - name: The tsuku recipe test's macOS path runs no sudo or security and needs no network
         working-directory: .
-        run: packaging/tsuku/keychain-failure_test.sh
+        run: packaging/tsuku/macos-path_test.sh
 
       # tsuku v0.16.0, built from the commit its tag names, installs the
       # recipe against the tarball just built, served as release
@@ -720,16 +721,16 @@ jobs:
         working-directory: .
         run: packaging/test-install.sh desktop/release "${{ steps.build.outputs.version }}"
 
-      # tsuku v0.16.0, built from the commit its tag names, installs the
-      # recipe against the zip for this runner's architecture, served as
-      # release v<version> by core/tools/fakegithub, in a scratch HOME and
-      # TSUKU_HOME. Go on macOS trusts only the system's certificates, so
-      # BUNKI_TEST_TRUST_CA=1 lets the test add the proxy's authority to the
-      # System keychain for its run. The app isn't launched.
-      - name: tsuku installs the recipe from the zip, refuses a tampered checksums.txt and removes it
+      # No install here: Go on macOS trusts only the system's certificates,
+      # and this runner refuses to let a job trust the fake GitHub's
+      # authority ("NO (-60005)"), so the install from a real release is
+      # checked by hand on a Mac. tsuku v0.16.0, built from the commit its
+      # tag names, validates the recipe with no network, and the zip for
+      # this runner's architecture unpacks to bunki.app, whose signature
+      # verifies. check-recipe.sh, in the desktop job, checks the zip names
+      # the app_bundle step resolves to on both architectures.
+      - name: tsuku accepts the recipe and the zip unpacks to a signed bunki.app
         working-directory: .
-        env:
-          BUNKI_TEST_TRUST_CA: "1"
         run: packaging/tsuku/test-recipe.sh desktop/release "${{ steps.build.outputs.version }}"
 
       # The cask filled from a checksums.txt over the zips and images just

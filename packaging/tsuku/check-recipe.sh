@@ -12,7 +12,16 @@
 # - every address in the recipe is the repository's home, a page of
 #   docs/install on main, or a file under releases/download/v{version}/;
 # - the recipe never turns the sandbox off itself (no no-sandbox,
-#   no ELECTRON_DISABLE_SANDBOX): only bunki-launcher decides that.
+#   no ELECTRON_DISABLE_SANDBOX): only bunki-launcher decides that;
+# - there is one app_bundle step, for macOS only, installing bunki.app
+#   checked against checksums.txt, and its url, filled in as tsuku v0.16.0
+#   fills it (arch_mapping applied to tsuku's arch, then {version} and
+#   {arch} replaced), is
+#   https://github.com/tsukumogami/bunki/releases/download/v<version>/bunki-<version>-macos-arm64.zip
+#   on arm64 and the same with macos-x64.zip on amd64. tsuku fetches the
+#   checksums.txt beside that url. tsuku v0.16.0 can't show this without a
+#   download (`tsuku eval --os darwin` fetches checksums.txt while it builds
+#   the plan), so it's checked here, from the recipe's text.
 #
 # --self-test runs the same checks on copies with one violation planted in
 # each and fails unless every copy is refused, so a check that stops catching
@@ -55,6 +64,56 @@ doc_notice() {
     inside && /^```/ { exit }
     inside { print }
   ' "$1"
+}
+
+# app_bundle_steps <recipe>: the lines of every [[steps]] table whose
+# action is app_bundle, comments and blank lines left out, one table after
+# another.
+app_bundle_steps() {
+  awk '
+    function flush() { if (keep) for (i = 1; i <= n; i++) print lines[i]; keep = 0; n = 0 }
+    /^\[/ { flush(); block = ($0 == "[[steps]]"); next }
+    !block || /^[[:space:]]*(#|$)/ { next }
+    { lines[++n] = $0; if ($0 == "action = \"app_bundle\"") keep = 1 }
+    END { flush() }
+  ' "$1"
+}
+
+# check_app_bundle <recipe>: prints each problem with the app_bundle step
+# and returns 1 if there was one.
+check_app_bundle() {
+  local step bad=0 field want got url mapping arch mapped resolved expected
+  step=$(app_bundle_steps "$1")
+  if [ "$(grep -c '^action = "app_bundle"$' <<< "$step" || true)" != 1 ]; then
+    echo "check-recipe: $1 doesn't have exactly one app_bundle step"
+    return 1
+  fi
+  for field in 'checksum_asset = "checksums.txt"' 'app_name = "bunki.app"' 'when = { os = ["darwin"] }'; do
+    want=${field%% = *}
+    got=$(grep "^$want = " <<< "$step" || true)
+    if [ "$got" != "$field" ]; then
+      echo "check-recipe: the app_bundle step's ${want} isn't ${field#* = } (it is: ${got:-missing})"
+      bad=1
+    fi
+  done
+  url=$(sed -n 's/^url = "\(.*\)"$/\1/p' <<< "$step")
+  mapping=$(sed -n 's/^arch_mapping = //p' <<< "$step")
+  for arch in arm64 amd64; do
+    # tsuku replaces {arch} with arch_mapping's value for its arch, if any.
+    mapped=$(grep -Eo "(^|[{ ,])$arch = \"[^\"]*\"" <<< "$mapping" | sed -E 's/.*"(.*)"$/\1/' || true)
+    mapped=${mapped:-$arch}
+    resolved=${url//'{version}'/1.2.3}
+    resolved=${resolved//'{arch}'/$mapped}
+    case "$arch" in
+      arm64) expected=https://github.com/tsukumogami/bunki/releases/download/v1.2.3/bunki-1.2.3-macos-arm64.zip ;;
+      amd64) expected=https://github.com/tsukumogami/bunki/releases/download/v1.2.3/bunki-1.2.3-macos-x64.zip ;;
+    esac
+    if [ "$resolved" != "$expected" ]; then
+      echo "check-recipe: on $arch, version 1.2.3, the app_bundle step's url is ${resolved:-missing}, not $expected"
+      bad=1
+    fi
+  done
+  return "$bad"
 }
 
 # check <recipe> <doc>: prints each problem and returns 1 if there was one.
@@ -117,6 +176,7 @@ check() {
     echo "check-recipe: $recipe turns Chromium's sandbox off; only bunki-launcher may"
     bad=1
   fi
+  check_app_bundle "$recipe" || bad=1
   return "$bad"
 }
 
@@ -165,6 +225,13 @@ case "${1:-}" in
     plant outside-url recipe 's|https://github.com/tsukumogami/bunki/releases/download/|https://example.com/bunki/releases/download/|'
     plant no-sandbox recipe 's/^exec = "bunki-launcher"$/exec = "bunki --no-sandbox"/'
     plant disable-sandbox recipe 's/^startup_wm_class = "bunki"$/startup_wm_class = "bunki"\nenv = ["ELECTRON_DISABLE_SANDBOX=1"]/'
+    plant arch-mapping-dropped recipe '/^arch_mapping = /d'
+    plant arm64-remapped recipe 's/^arch_mapping = { amd64 = "x64" }$/arch_mapping = { amd64 = "x64", arm64 = "aarch64" }/'
+    plant zip-renamed recipe 's/bunki-{version}-macos-{arch}\.zip/bunki-{version}-mac-{arch}.zip/'
+    plant app-checksum-renamed recipe '/^url = .*macos/{n;s/^checksum_asset = "checksums.txt"$/checksum_asset = "SHA256SUMS"/}'
+    plant app-name-changed recipe 's/^app_name = "bunki.app"$/app_name = "Bunki.app"/'
+    plant app-step-on-linux recipe 's/^when = { os = \["darwin"\] }$/when = { os = ["darwin", "linux"] }/'
+    plant second-app-step recipe 's/^action = "desktop_entry"$/action = "app_bundle"/'
     exit "$status"
     ;;
   *)

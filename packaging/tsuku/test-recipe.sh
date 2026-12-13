@@ -2,8 +2,8 @@
 # pass and fail below always return 0, so `test && pass || fail` is safe.
 # shellcheck disable=SC2015
 #
-# Installs bunki's tsuku recipe, .tsuku-recipes/bunki.toml, with tsuku
-# v0.16.0 against a package built on this machine, as
+# On Linux, installs bunki's tsuku recipe, .tsuku-recipes/bunki.toml, with
+# tsuku v0.16.0 against a package built on this machine, as
 # `tsuku install tsukumogami/bunki` would once a release carries it, in a
 # scratch HOME and TSUKU_HOME. It never launches the app.
 #
@@ -14,13 +14,18 @@
 # api.github.com and raw.githubusercontent.com with this repository's recipe
 # and a release v<version> holding the package and a checksums.txt written
 # by packaging/checksums.sh, and refuses every other host. tsuku trusts the
-# proxy's certificate authority, made for the run, through SSL_CERT_FILE on
-# Linux. On macOS Go reads only the system's trust settings, so the test adds
-# it to the System keychain with sudo, and allows changing admin trust
-# settings for the run, putting both back on exit. A run killed before its
-# exit trap leaves them, so it does this only on a CI runner, which is thrown
-# away after the job: it needs BUNKI_TEST_TRUST_CA=1 and CI=true, as GitHub
-# Actions sets them. The authority is good for a day.
+# proxy's certificate authority, made for the run and good for a day,
+# through SSL_CERT_FILE.
+#
+# On macOS it installs nothing. Go there trusts only the system's trust
+# settings, and a hosted macOS runner refuses to let a job change them
+# (`security authorizationdb write` answers "NO (-60005)"), so tsuku can't
+# be shown the proxy's authority. The macOS path needs neither the network
+# nor root, and an install from a real release is checked by hand on a Mac.
+# What tsuku resolves for the app_bundle step can't be shown without a
+# download either: `tsuku eval --os darwin` fetches checksums.txt to fill in
+# the checksum while it builds the plan. packaging/tsuku/check-recipe.sh
+# checks that address for both architectures instead.
 #
 # Requests the proxy refuses are printed, not failed: tsuku may reach for
 # other hosts (telemetry is off, but its registry isn't GitHub), and the
@@ -57,12 +62,14 @@
 # and on macOS (the package is bunki-<version>-macos-<arm64|x64>.zip, for
 # this Mac):
 #
-# - installs without -y and with -y work and print no notice;
-# - ~/Applications/bunki.app leads to $TSUKU_HOME/apps/bunki-<version>.app,
-#   whose signature verifies and which carries no quarantine attribute;
-# - a tampered checksums.txt fails with nothing under $TSUKU_HOME/apps or
-#   ~/Applications;
-# - tsuku remove takes the app away from both.
+# - `tsuku validate --json` accepts the recipe, run with HTTPS_PROXY and
+#   HTTP_PROXY at a port nothing listens on, so a request would fail it;
+# - the zip unpacks, with ditto, to bunki.app alone, whose
+#   Contents/MacOS/bunki is executable (what the recipe's verify command
+#   checks after an install);
+# - `codesign --verify --deep --strict` passes on that bunki.app.
+#
+# packaging/tsuku/macos-path_test.sh runs the macOS path with stand-ins.
 #
 # Usage: test-recipe.sh <folder holding the package for this system> <version>
 set -Eeuo pipefail
@@ -102,10 +109,6 @@ case "$(uname -s)" in
       arch=arm64
     fi
     artifact="bunki-$version-macos-$arch.zip"
-    if [ "${BUNKI_TEST_TRUST_CA:-}" != 1 ] || [ "${CI:-}" != true ]; then
-      echo "test-recipe: on macOS this test adds a certificate authority to the System keychain for its run, so it runs only on a CI runner, with BUNKI_TEST_TRUST_CA=1 and CI=true" >&2
-      exit 2
-    fi
     ;;
   Linux)
     platform=linux
@@ -122,49 +125,27 @@ esac
 failures=0
 pass() { echo "ok: $*"; }
 fail() { echo "FAIL: $*"; failures=$((failures + 1)); }
+# finish: ends the run, failing it if any check failed.
+finish() {
+  if [ "$failures" -ne 0 ]; then
+    echo "test-recipe: $failures check(s) failed"
+    exit 1
+  fi
+  echo "test-recipe: every check passed"
+  exit 0
+}
 
 # One scratch folder holds everything a tsuku run may write. Its physical
 # path, since macOS's temporary folder is reached through a link.
 work=$(mktemp -d)
 work=$(cd "$work" && pwd -P)
 fakepid=
-ca_trusted=
-authdb_saved=
-
-# keychain_step_failed <what> <exit status>: says which macOS keychain step
-# failed and prints what the command said, which it wrote to $work/step.err.
-keychain_step_failed() {
-  echo "test-recipe: $1 failed with exit status $2" >&2
-  if [ -s "$work/step.err" ]; then
-    sed 's/^/test-recipe:   /' "$work/step.err" >&2
-  fi
-}
-
-# as_root <command>: runs <command> with sudo, never waiting for a password.
-# Redirects around a call stay this user's, so the files they read and write
-# are this user's files under $work.
-as_root() {
-  sudo -n "$@"
-}
 
 # shellcheck disable=SC2317,SC2329 # called only by the trap
 cleanup() {
   if [ -n "$fakepid" ]; then
     kill "$fakepid" 2>/dev/null || true
     wait "$fakepid" 2>/dev/null || true
-  fi
-  # Each undo is tried even when one before it fails, and each failure is
-  # printed, since a runner left trusting the test authority or allowing
-  # admin trust changes should show in the log.
-  if [ -n "$ca_trusted" ]; then
-    as_root security remove-trusted-cert -d "$work/ca.pem" > "$work/step.err" 2>&1 ||
-      keychain_step_failed "removing the test authority's trust settings (sudo security remove-trusted-cert)" "$?"
-    as_root security delete-certificate -Z "$ca_trusted" /Library/Keychains/System.keychain > "$work/step.err" 2>&1 ||
-      keychain_step_failed "deleting the test authority from the System keychain (sudo security delete-certificate)" "$?"
-  fi
-  if [ -n "$authdb_saved" ]; then
-    as_root security authorizationdb write com.apple.trust-settings.admin < "$work/authdb.plist" > "$work/step.err" 2>&1 ||
-      keychain_step_failed "putting back the com.apple.trust-settings.admin rule (sudo security authorizationdb write)" "$?"
   fi
   rm -rf "$work"
 }
@@ -193,6 +174,50 @@ case "$tsuku_says" in
   *) echo "test-recipe: this isn't tsuku $TSUKU_VERSION" >&2; exit 2 ;;
 esac
 
+if [ "$platform" = macos ]; then
+  # tsuku validate, in a scratch home, with both proxies at a port nothing
+  # listens on, so any request it made would fail the check.
+  mkdir -p "$work/m/home" "$work/m/tmp"
+  status=0
+  (cd "$work" && env -i \
+    HOME="$work/m/home" \
+    TSUKU_HOME="$work/m/tsuku" \
+    TMPDIR="$work/m/tmp" \
+    PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+    LANG=C \
+    HTTPS_PROXY=http://127.0.0.1:9 \
+    HTTP_PROXY=http://127.0.0.1:9 \
+    TSUKU_NO_TELEMETRY=1 \
+    TSUKU_NO_UPDATE_CHECK=1 \
+    TSUKU_NO_SELF_UPDATE=1 \
+    "$work/bin/tsuku" validate --json "$repo/.tsuku-recipes/bunki.toml" < /dev/null > "$work/m/validate.out" 2>&1) || status=$?
+  if [ "$status" = 0 ] && grep -Eq '^  "valid": true,?$' "$work/m/validate.out"; then
+    pass "tsuku validate accepts the recipe"
+  else
+    fail "tsuku validate didn't accept the recipe (exit $status)"
+    sed 's/^/    | /' "$work/m/validate.out"
+  fi
+
+  # The zip, as tsuku's app_bundle step would unpack it.
+  status=0
+  ditto -x -k "$packages/$artifact" "$work/m/unzipped" || status=$?
+  held=$(ls -A "$work/m/unzipped" 2>/dev/null || true)
+  if [ "$status" = 0 ] && [ "$held" = bunki.app ]; then
+    pass "$artifact unpacks to bunki.app alone"
+  else
+    fail "$artifact doesn't unpack to bunki.app alone (ditto exit $status; it holds: ${held:-nothing})"
+  fi
+  app="$work/m/unzipped/bunki.app"
+  [ -f "$app/Contents/MacOS/bunki" ] && [ -x "$app/Contents/MacOS/bunki" ] && pass "bunki.app/Contents/MacOS/bunki is executable" || fail "bunki.app/Contents/MacOS/bunki isn't there or isn't executable"
+  if [ -d "$app" ] && codesign --verify --deep --strict "$app"; then
+    pass "bunki.app's signature verifies"
+  else
+    fail "bunki.app's signature doesn't verify"
+  fi
+  finish
+fi
+
+# From here on the run is Linux's.
 (cd "$repo" && go build -o "$work/bin/fakegithub" ./core/tools/fakegithub)
 
 # The release: the package and its checksums.txt. The recipe is served from
@@ -215,43 +240,6 @@ if [ -z "$proxy" ]; then
   cat "$work/fakegithub.err" >&2
   echo "test-recipe: fakegithub didn't start" >&2
   exit 1
-fi
-
-if [ "$platform" = macos ]; then
-  # The fingerprint the certificate is deleted by on exit; without one the
-  # exit trap couldn't delete it, so the run stops before adding it.
-  fingerprint=$(openssl x509 -noout -fingerprint -sha1 -in "$work/ca.pem")
-  fingerprint=${fingerprint#*=}
-  fingerprint=${fingerprint//:/}
-  case "$fingerprint" in
-    *[!0-9A-Fa-f]* | "")
-      echo "test-recipe: openssl gave no SHA-1 fingerprint for the test certificate authority" >&2
-      exit 1
-      ;;
-  esac
-  # Changing admin trust settings asks for a password in a dialog even under
-  # sudo unless this rule allows it; the rule is saved first and put back on
-  # exit. The read is tried again with sudo if it's refused; without a saved
-  # copy the rule couldn't be put back, so the run stops before changing it.
-  if ! security authorizationdb read com.apple.trust-settings.admin > "$work/authdb.plist" 2> "$work/step.err"; then
-    as_root security authorizationdb read com.apple.trust-settings.admin > "$work/authdb.plist" 2> "$work/step.err" || {
-      keychain_step_failed "reading the com.apple.trust-settings.admin rule (security authorizationdb read, also with sudo)" "$?"
-      exit 1
-    }
-  fi
-  authdb_saved=1
-  as_root security authorizationdb write com.apple.trust-settings.admin allow > "$work/step.err" 2>&1 || {
-    keychain_step_failed "allowing admin trust changes (sudo security authorizationdb write)" "$?"
-    exit 1
-  }
-  # Set before the trust step, since a refused add-trusted-cert may still
-  # have added the certificate; the undos for one never added fail and say so.
-  ca_trusted=$fingerprint
-  as_root security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain "$work/ca.pem" > "$work/step.err" 2>&1 || {
-    keychain_step_failed "trusting the test certificate authority in the System keychain (sudo security add-trusted-cert)" "$?"
-    exit 1
-  }
-  echo "test-recipe: the test certificate authority is trusted in the System keychain until the test ends"
 fi
 
 # The system calls strace records: every one that writes, creates, renames
@@ -528,43 +516,6 @@ if [ "$platform" = linux ]; then
   [ ! -e "$entry" ] && pass "the launcher entry is gone" || fail "$entry is still there"
   [ ! -e "$icon" ] && pass "the icon is gone" || fail "$icon is still there"
   check_strace a remove
-else
-  home="$work/a/home"
-  th="$work/a/tsuku"
-  app="$th/apps/bunki-$version.app"
-  linked="$home/Applications/bunki.app"
-
-  tsk a install install tsukumogami/bunki
-  if [ "$status" = 0 ]; then pass "install without -y"; else fail "install without -y exited $status"; show a install; fi
-  grep -q 'Notice from' "$work/a/install.out" && fail "a notice was printed on macOS" || pass "no notice on macOS"
-  downloaded "$artifact"
-  downloaded checksums.txt
-
-  [ -d "$app" ] && pass "$app is there" || fail "$app isn't there"
-  if [ -d "$linked" ] && [ "$(cd "$linked" && pwd -P)" = "$app" ]; then
-    pass "\$HOME/Applications/bunki.app leads to it"
-  else
-    fail "\$HOME/Applications/bunki.app doesn't lead to $app"
-  fi
-  codesign --verify --deep --strict "$app" && pass "its signature verifies" || fail "its signature doesn't verify"
-  quarantined=$(xattr -r -l "$app" 2>/dev/null || true)
-  grep -q 'com.apple.quarantine' <<< "$quarantined" && fail "it carries a quarantine attribute" || pass "it carries no quarantine attribute"
-
-  tsk b install-y install -y tsukumogami/bunki
-  if [ "$status" = 0 ]; then pass "install with -y"; else fail "install with -y exited $status"; show b install-y; fi
-  grep -q 'Notice from' "$work/b/install-y.out" && fail "a notice was printed on macOS with -y" || pass "no notice on macOS with -y"
-
-  tamper
-  tsk c tampered install tsukumogami/bunki
-  tamper_failed
-  left=$(find "$work/c/tsuku/apps" "$work/c/home/Applications" -mindepth 1 2>/dev/null || true)
-  [ -z "$left" ] && pass "nothing is left under \$TSUKU_HOME/apps or ~/Applications" || fail "left behind: $left"
-  cp "$work/checksums.good" "$work/release/checksums.txt"
-
-  tsk a remove remove bunki
-  if [ "$status" = 0 ]; then pass "tsuku remove"; else fail "tsuku remove exited $status"; show a remove; fi
-  [ ! -e "$app" ] && pass "the app is gone from \$TSUKU_HOME/apps" || fail "$app is still there"
-  [ ! -e "$linked" ] && [ ! -L "$linked" ] && pass "the app is gone from ~/Applications" || fail "$linked is still there"
 fi
 
 blocked=$(grep ' 403$' "$work/requests.log" || true)
@@ -573,8 +524,4 @@ if [ -n "$blocked" ]; then
   printf '    %s\n' "$blocked"
 fi
 
-if [ "$failures" -ne 0 ]; then
-  echo "test-recipe: $failures check(s) failed"
-  exit 1
-fi
-echo "test-recipe: every check passed"
+finish

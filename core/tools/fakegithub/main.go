@@ -10,8 +10,8 @@
 // It makes a certificate authority for the run, writes its certificate to
 // -ca, and prints the proxy's address (127.0.0.1:<port>) on a line of its own
 // once it is listening. A client given HTTPS_PROXY=http://<address> and the
-// certificate as a trusted root (SSL_CERT_FILE on Linux, the system keychain
-// on macOS) then reaches this program for github.com, api.github.com and
+// certificate as a trusted root (SSL_CERT_FILE, which Go reads on Linux)
+// then reaches this program for github.com, api.github.com and
 // raw.githubusercontent.com. A CONNECT to any other host is refused with 403,
 // and so is a plain HTTP request, so nothing the client sends leaves the
 // machine.
@@ -159,7 +159,7 @@ func makeCerts() ([]byte, tls.Certificate, error) {
 		IsCA:                  true,
 		MaxPathLenZero:        true,
 		// The authority can vouch for GitHub's names alone, so trusting it
-		// (on macOS, in the System keychain) opens nothing else.
+		// opens nothing else.
 		PermittedDNSDomainsCritical: true,
 		PermittedDNSDomains:         hosts,
 	}

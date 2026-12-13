@@ -11,8 +11,9 @@
 #
 # docs/install/tsuku.md describes this route. The notice's first line must
 # stay a whole line of that file under "## The sandbox exception on Ubuntu";
-# packaging/tsuku/check-recipe.sh checks it, and packaging/tsuku/test-recipe.sh
-# installs this recipe in CI.
+# packaging/tsuku/check-recipe.sh checks it and the macOS zips the app_bundle
+# step names, and packaging/tsuku/test-recipe.sh installs this recipe on Linux
+# in CI and validates it on macOS.
 
 [metadata]
 name = "bunki"

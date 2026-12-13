@@ -37,15 +37,23 @@ printf 'not a real zip\n' > "$work/packages/bunki-$version-macos-arm64.zip"
 printf '%s\n' '#!/bin/sh' \
   'case "$1" in -s) echo Darwin ;; -m) echo arm64 ;; *) echo Darwin ;; esac' > "$work/stubs/uname"
 printf '%s\n' '#!/bin/sh' 'echo 0' > "$work/stubs/sysctl"
-printf '%s\n' '#!/bin/sh' \
-  'echo "tsuku $* proxy=${HTTPS_PROXY:-}:${HTTP_PROXY:-}" >> "$STUB_LOG"' \
-  'case "$1" in' \
-  '  --version) echo "tsuku version v0.16.0" ;;' \
-  '  validate)' \
-  '    if [ "$CASE" = invalid ]; then echo "{\"valid\": false}"; exit 1; fi' \
-  '    echo "{"; echo "  \"valid\": true,"; echo "  \"warnings\": []"; echo "}" ;;' \
-  '  *) exit 1 ;;' \
-  'esac' > "$work/stubs/tsuku"
+# tsuku_stub <case>: writes the tsuku stand-in for case <case>. test-recipe.sh
+# runs tsuku with a cleared environment, so the log and the case are written
+# into it rather than read from the environment.
+tsuku_stub() {
+  printf '%s\n' '#!/bin/sh' \
+    "STUB_LOG='$work/$1.log'" \
+    "CASE='$1'" \
+    'echo "tsuku $* https=${HTTPS_PROXY:-} http=${HTTP_PROXY:-}" >> "$STUB_LOG"' \
+    'case "$1" in' \
+    '  --version) echo "tsuku version v0.16.0" ;;' \
+    '  validate)' \
+    '    if [ "$CASE" = invalid ]; then echo "{\"valid\": false}"; exit 1; fi' \
+    '    echo "{"; echo "  \"valid\": true,"; echo "  \"warnings\": []"; echo "}" ;;' \
+    '  *) exit 1 ;;' \
+    'esac' > "$work/stubs/tsuku"
+  chmod +x "$work/stubs/tsuku"
+}
 # ditto -x -k <zip> <folder>: makes the app the zip would hold.
 printf '%s\n' '#!/bin/sh' \
   'echo "ditto $*" >> "$STUB_LOG"' \
@@ -81,6 +89,7 @@ fail() {
 # keychain meets that refusal here.
 run_case() {
   status=0
+  tsuku_stub "$1"
   env CI=true BUNKI_TEST_TRUST_CA=1 TSUKU_BIN="$work/stubs/tsuku" \
     CASE="$1" STUB_LOG="$work/$1.log" PATH="$work/stubs:$PATH" \
     bash "$repo/packaging/tsuku/test-recipe.sh" "$work/packages" "$version" \
@@ -101,7 +110,7 @@ run_case pass
 [ "$status" = 0 ] || fail "the macOS path didn't pass with every stand-in behaving (exit $status)"
 says pass "every check passed" || fail "the macOS path didn't say every check passed"
 called pass '^(sudo|security) ' && fail "the macOS path ran sudo or security"
-called pass '^tsuku validate --json [^ ]*/\.tsuku-recipes/bunki\.toml proxy=[^:]+:[^:]+' ||
+called pass '^tsuku validate --json [^ ]*/\.tsuku-recipes/bunki\.toml https=[^ ]+ http=[^ ]+$' ||
   fail "the macOS path didn't run tsuku validate --json on the recipe with both proxies set"
 called pass '^tsuku (install|eval|plan|update|remove)( |$)' && fail "the macOS path ran a tsuku command that downloads or installs"
 called pass "^ditto -x -k [^ ]*/bunki-$version-macos-arm64\.zip " || fail "the macOS path didn't unpack the zip with ditto"

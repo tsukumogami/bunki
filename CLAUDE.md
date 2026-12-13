@@ -285,7 +285,7 @@ scripts/check-tar.sh "release/bunki-$(git rev-parse --short=7 HEAD)-linux-x64.ta
 (cd .. && packaging/test-install.sh desktop/release "$(git rev-parse --short=7 HEAD)")
 (cd .. && packaging/tsuku/check-recipe.sh)
 (cd .. && packaging/tsuku/check-recipe.sh --self-test)
-(cd .. && packaging/tsuku/keychain-failure_test.sh)
+(cd .. && packaging/tsuku/macos-path_test.sh)
 (cd .. && packaging/tsuku/test-recipe.sh desktop/release "$(git rev-parse --short=7 HEAD)")
 sudo apt install "./release/bunki_${DEB_VERSION}_amd64.deb"
 xvfb-run -a -s "-screen 0 1600x1000x24" sh -c 'openbox & npm run test:installed'
@@ -337,7 +337,7 @@ scripts/check-zip.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-x64.zi
 scripts/check-dmg.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-arm64.dmg" arm64 "$(git rev-parse HEAD)"
 scripts/check-dmg.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-x64.dmg" x64 "$(git rev-parse HEAD)"
 (cd .. && packaging/test-install.sh desktop/release "$(git rev-parse --short=7 HEAD)")
-(cd .. && BUNKI_TEST_TRUST_CA=1 packaging/tsuku/test-recipe.sh desktop/release "$(git rev-parse --short=7 HEAD)")
+(cd .. && packaging/tsuku/test-recipe.sh desktop/release "$(git rev-parse --short=7 HEAD)")
 (cd .. && packaging/homebrew/test-cask-install.sh desktop/release "$(git rev-parse --short=7 HEAD)")
 ```
 
@@ -446,24 +446,31 @@ release's `checksums.txt`; the recipe pins no checksum. The notice's lines
 are the ones `docs/install/tsuku.md` shows, its first a whole line under
 that doc's heading "The sandbox exception on Ubuntu";
 `packaging/tsuku/check-recipe.sh` checks that, that every address in the
-recipe is under the release's download folder or the docs, and that the
-recipe never turns the sandbox off, with a planted-violation `--self-test`.
-`packaging/tsuku/test-recipe.sh` installs the recipe with tsuku v0.16.0,
-built from the commit that tag names (the commit is a constant in the
-script), against a package built on the machine. tsuku can't be pointed at
-local files, so the test runs `core/tools/fakegithub`, an HTTPS proxy with a
-certificate authority made for the run, which answers for github.com,
-api.github.com and raw.githubusercontent.com with the recipe and a release
-`v<version>` holding the package, and refuses every other host. On Linux
+recipe is under the release's download folder or the docs, that the recipe
+never turns the sandbox off, and that its one app_bundle step, filled in as
+tsuku fills it, names `bunki-<version>-macos-arm64.zip` on arm64 and
+`bunki-<version>-macos-x64.zip` on amd64 under the release's download folder,
+with `checksums.txt` and `bunki.app`, with a planted-violation `--self-test`.
+That last check is static because tsuku v0.16.0 can't show the address
+without a download: `tsuku eval --os darwin` fetches `checksums.txt` while it
+builds the plan. `packaging/tsuku/test-recipe.sh` uses tsuku v0.16.0, built
+from the commit that tag names (the commit is a constant in the script). On
+Linux it installs the recipe against a package built on the machine. tsuku
+can't be pointed at local files, so the test runs `core/tools/fakegithub`, an
+HTTPS proxy with a certificate authority made for the run, which answers for
+github.com, api.github.com and raw.githubusercontent.com with the recipe and
+a release `v<version>` holding the package, and refuses every other host;
 tsuku trusts it through `SSL_CERT_FILE` and runs under strace, and the test
-fails on any write outside its scratch folder or any sudo; on macOS the
-authority goes into the System keychain with sudo for the run, so the test
-runs there only on a CI runner, with `BUNKI_TEST_TRUST_CA=1` and
-`CI=true`; its macOS command above is CI's, not one to run on your own Mac.
-Every keychain step there prints what failed and what `security` said, and
-the exit trap undoes each step, printing any undo that fails.
-`packaging/tsuku/keychain-failure_test.sh` checks that on any system, running
-the macOS path with stand-ins for `uname`, `sudo`, `security` and tsuku.
+fails on any write outside its scratch folder or any sudo. On macOS it
+installs nothing: Go there trusts only the system's trust settings, and a
+hosted runner refuses to let a job change them (`security authorizationdb
+write` answers `NO (-60005)`), so the install from a real release is checked
+by hand on a Mac. It runs `tsuku validate --json` on the recipe with both
+proxies at a closed port, unpacks the zip with `ditto` to `bunki.app` alone
+and runs `codesign --verify --deep --strict` on it, needing neither root nor
+the network. `packaging/tsuku/macos-path_test.sh` runs that path on any
+system with stand-ins for `uname`, tsuku, `ditto`, `codesign`, and `sudo`
+and `security` answering as the runner did, and fails if it runs either.
 
 ## Conventions
 
@@ -503,7 +510,8 @@ the macOS path with stand-ins for `uname`, `sudo`, `security` and tsuku.
   as Node and a file that turns the sandbox off, and that `check-dmg.sh`
   fails an image with no `Applications` link, the other architecture's
   bunki-core and a file that turns the sandbox off, leaving it detached,
-  installs the tsuku recipe from the runner's zip, runs the Homebrew cask
+  validates the tsuku recipe and checks the runner's zip unpacks to a signed
+  `bunki.app`, runs the Homebrew cask
   checks, and uploads each zip and image as its
   own download kept 14 days, with their SHA-256 in the job summary. A pull
   request from a fork runs the checks but uploads nothing.
