@@ -16,7 +16,8 @@
 #
 # --self-test runs the same checks on copies with one violation planted in
 # each and fails unless every copy is refused, so a check that stops catching
-# things fails too.
+# things fails too. The self-test plants with GNU sed (a \n in a
+# replacement), so it runs on Linux, as CI runs it.
 #
 # Usage: check-recipe.sh [--self-test]
 set -euo pipefail

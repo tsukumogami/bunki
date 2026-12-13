@@ -16,8 +16,17 @@
 # by packaging/checksums.sh, and refuses every other host. tsuku trusts the
 # proxy's certificate authority, made for the run, through SSL_CERT_FILE on
 # Linux. On macOS Go reads only the system's trust settings, so the test adds
-# it to the System keychain with sudo, and removes it again on exit; it does
-# that only with BUNKI_TEST_TRUST_CA=1, as CI sets it.
+# it to the System keychain with sudo, and allows changing admin trust
+# settings for the run, putting both back on exit. A run killed before its
+# exit trap leaves them, so it does this only on a CI runner, which is thrown
+# away after the job: it needs BUNKI_TEST_TRUST_CA=1 and CI=true, as GitHub
+# Actions sets them. The authority is good for a day.
+#
+# Requests the proxy refuses are printed, not failed: tsuku may reach for
+# other hosts (telemetry is off, but its registry isn't GitHub), and the
+# checks below already say whether the install worked without them.
+#
+# The strace system call list is x86-64's; the Linux package is x86-64 only.
 #
 # tsuku is built from its source at the commit v0.16.0 tags, fetched by that
 # commit, unless TSUKU_BIN names a tsuku v0.16.0 already built.
@@ -57,7 +66,6 @@
 #
 # Usage: test-recipe.sh <folder holding the package for this system> <version>
 set -euo pipefail
-shopt -u patsub_replacement 2>/dev/null || true
 
 # tsuku v0.16.0, the first release whose recipes can carry a notice, a
 # launcher entry, an app bundle and a checksum from a release asset.
@@ -89,8 +97,8 @@ case "$(uname -s)" in
       arch=arm64
     fi
     artifact="bunki-$version-macos-$arch.zip"
-    if [ "${BUNKI_TEST_TRUST_CA:-}" != 1 ]; then
-      echo "test-recipe: on macOS this test adds a certificate authority to the System keychain for its run; set BUNKI_TEST_TRUST_CA=1 to allow it" >&2
+    if [ "${BUNKI_TEST_TRUST_CA:-}" != 1 ] || [ "${CI:-}" != true ]; then
+      echo "test-recipe: on macOS this test adds a certificate authority to the System keychain for its run, so it runs only on a CI runner, with BUNKI_TEST_TRUST_CA=1 and CI=true" >&2
       exit 2
     fi
     ;;
@@ -316,7 +324,7 @@ writes_outside() {
     case "$line" in
       *'symlink('* | *'symlinkat('*)
         # The first string is the link's target, not a place written to.
-        paths=$(grep -Eo '"[^"]*"' <<< "$line" | tail -n 1)
+        paths=$(grep -Eo '"[^"]*"' <<< "$line" | tail -n 1 || true)
         ;;
       *) paths=$(grep -Eo '"[^"]*"' <<< "$line" || true) ;;
     esac

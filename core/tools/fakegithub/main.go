@@ -158,6 +158,10 @@ func makeCerts() ([]byte, tls.Certificate, error) {
 		BasicConstraintsValid: true,
 		IsCA:                  true,
 		MaxPathLenZero:        true,
+		// The authority can vouch for GitHub's names alone, so trusting it
+		// (on macOS, in the System keychain) opens nothing else.
+		PermittedDNSDomainsCritical: true,
+		PermittedDNSDomains:         hosts,
 	}
 	caDER, err := x509.CreateCertificate(rand.Reader, caTmpl, caTmpl, &caKey.PublicKey, caKey)
 	if err != nil {

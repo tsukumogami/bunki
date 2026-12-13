@@ -439,7 +439,7 @@ version and the files from the latest release, so it works only once a
 release exists. On Linux it installs the tarball under `~/.tsuku/tools/`
 with a launcher entry running `bunki-launcher`, and prints a notice that
 bunki runs without Chromium's sandbox on Ubuntu 24.04 and later; on macOS it
-installs the runner's zip under `~/.tsuku/apps/`, linked into
+installs the zip for the Mac's architecture under `~/.tsuku/apps/`, linked into
 `~/Applications`, and prints nothing. Both check the download against the
 release's `checksums.txt`; the recipe pins no checksum. The notice's lines
 are the ones `docs/install/tsuku.md` shows, its first a whole line under
@@ -456,8 +456,9 @@ api.github.com and raw.githubusercontent.com with the recipe and a release
 `v<version>` holding the package, and refuses every other host. On Linux
 tsuku trusts it through `SSL_CERT_FILE` and runs under strace, and the test
 fails on any write outside its scratch folder or any sudo; on macOS the
-authority goes into the System keychain with sudo for the run, only with
-`BUNKI_TEST_TRUST_CA=1`.
+authority goes into the System keychain with sudo for the run, so the test
+runs there only on a CI runner, with `BUNKI_TEST_TRUST_CA=1` and
+`CI=true`; its macOS command above is CI's, not one to run on your own Mac.
 
 ## Conventions
 
