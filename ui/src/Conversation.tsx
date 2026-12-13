@@ -11,18 +11,21 @@ interface Props {
   // mark is the task's mark from the latest list; none before the list is
   // read.
   mark?: Mark | undefined;
+  // gone is the reason the task can't take messages, shown in place of the
+  // mark; undefined while it can.
+  gone?: string | undefined;
   conversation: ConversationDoc | null;
   state: ConversationState;
   // footer holds the controls under the conversation.
   footer?: ReactNode;
 }
 
-export function Conversation({ name, mark, conversation, state, footer }: Props) {
+export function Conversation({ name, mark, gone, conversation, state, footer }: Props) {
   return (
     <section className="conversation" aria-label="Conversation">
       <header>
         <h2>{name}</h2>
-        {mark !== undefined && <MarkLabel mark={mark} />}
+        {mark !== undefined && <MarkLabel mark={mark} gone={gone} />}
       </header>
       {state === "gone" && <p className="notice">This task is no longer listed.</p>}
       {conversation === null && state === "loading" && <p className="notice">Loading...</p>}

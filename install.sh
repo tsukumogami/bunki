@@ -1,14 +1,22 @@
 #!/usr/bin/env bash
-# bunki installer. Installs bunki Desktop for the current user from a GitHub
-# release of tsukumogami/bunki, with no sudo and no change to any shell
-# startup file:
+# bunki installer. Installs bunki Desktop from a GitHub release of
+# tsukumogami/bunki, with no change to any shell startup file:
 #
 #   curl -fsSL https://github.com/tsukumogami/bunki/releases/latest/download/install.sh | bash
 #
-# On macOS it puts bunki.app in ~/Applications. On Linux it unpacks the app
-# into $XDG_DATA_HOME/bunki/<version> (~/.local/share/bunki/<version>),
-# points $XDG_DATA_HOME/bunki/current at it, and adds a launcher entry and an
-# icon under $XDG_DATA_HOME. Every download is checked against the release's
+# On Ubuntu (x86-64) it installs the release's .deb through apt, with
+# `sudo apt-get install`, after saying it's about to ask for an administrator
+# password. sudo runs apt-get alone: to install the .deb, and with
+# --uninstall to remove it. Once the .deb is in, it removes the per-user copy
+# an earlier version of this script unpacked under $XDG_DATA_HOME
+# (~/.local/share), printing each path it removes.
+#
+# On macOS 15 or later it installs per user, with no sudo: bunki.app goes in
+# ~/Applications.
+#
+# It refuses a system it can't install on (another architecture, Linux
+# without apt-get, a sudo that fails, macOS older than 15) before it
+# downloads anything. Every download is checked against the release's
 # checksums.txt before anything is installed.
 #
 # Usage: install.sh [--uninstall [--purge]]
@@ -21,10 +29,14 @@
 #   BUNKI_VERSION        the version to install, e.g. 0.3.0; the latest
 #                        release when unset
 #   BUNKI_DOWNLOAD_BASE  where to fetch the package and checksums.txt from,
-#                        instead of the release's download folder; for tests
+#                        instead of the release's download folder; an
+#                        https:// or file:// address, for tests
 set -euo pipefail
 
 REPO="tsukumogami/bunki"
+# Every download the script makes is under this address, unless
+# BUNKI_DOWNLOAD_BASE replaces it.
+RELEASES="https://github.com/$REPO/releases"
 
 say() {
   printf 'bunki: %s\n' "$*"
@@ -39,14 +51,18 @@ usage() {
   cat <<'EOF'
 Usage: install.sh [--uninstall [--purge]]
 
-Installs bunki Desktop for the current user from the latest GitHub release.
+Installs bunki Desktop from the latest GitHub release. On Ubuntu (x86-64) it
+installs the release's .deb with sudo apt-get and asks for an administrator
+password; on macOS 15 or later it installs bunki.app in ~/Applications for
+the current user, without sudo.
 
-  --uninstall  remove what this script installed
+  --uninstall  remove what this script installed (on Ubuntu, with
+               sudo apt-get remove)
   --purge      with --uninstall, also remove bunki's own data folders
   --help       show this help
 
 Environment: BUNKI_VERSION picks a version; BUNKI_DOWNLOAD_BASE fetches the
-package and checksums.txt from another place.
+package and checksums.txt from another https:// or file:// address.
 EOF
 }
 
@@ -71,7 +87,7 @@ detect_platform() {
       platform=linux arch=x64
       ;;
     *)
-      die "there's no bunki build for $os on $machine. bunki runs on macOS (Apple Silicon or Intel) and on Linux x86_64."
+      die "there's no bunki build for $os on $machine. bunki runs on macOS 15 or later (Apple Silicon or Intel) and on Ubuntu x86-64. Nothing was downloaded."
       ;;
   esac
 }
@@ -256,17 +272,6 @@ check_niwa() {
   say "found niwa $found at $niwa; bunki needs $minimum or later."
 }
 
-# Prints the latest release's version, without its leading v.
-latest_version() {
-  local answer tag
-  if ! answer=$(curl -fsSL --proto '=https' --proto-redir '=https' -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$REPO/releases/latest"); then
-    die "couldn't ask GitHub for the latest bunki release. Set BUNKI_VERSION to pick a version."
-  fi
-  tag=$(printf '%s\n' "$answer" | sed -n 's/^[[:space:]]*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
-  [ -n "$tag" ] || die "GitHub's answer for the latest bunki release names no tag."
-  printf '%s\n' "${tag#v}"
-}
-
 install_macos() {
   local unpacked="$tmp/unpacked" staging
   mkdir "$unpacked"
@@ -296,56 +301,105 @@ install_macos() {
   mv "$staging/bunki.app" "$app"
   rmdir "$staging"
   minimums="$app/Contents/Resources/toolkit-minimums"
-  say "installed bunki $version in $app. Open it from Launchpad or from Applications in your home folder."
+  say "installed bunki from $artifact in $app. Open it from Launchpad or from Applications in your home folder."
+}
+
+# Stops unless this Mac runs macOS 15 or later. Runs before any download.
+check_macos_version() {
+  local found major
+  command -v sw_vers >/dev/null 2>&1 || die "sw_vers isn't on PATH, so the macOS version can't be checked. bunki needs macOS 15 or later. Nothing was downloaded."
+  found=$(sw_vers -productVersion 2>/dev/null || true)
+  major=${found%%.*}
+  [[ "$major" =~ ^[0-9]+$ ]] || die "couldn't read the macOS version (sw_vers -productVersion said '$found'). bunki needs macOS 15 or later. Nothing was downloaded."
+  if [ "$((10#$major))" -lt 15 ]; then
+    die "bunki needs macOS 15 or later; this Mac runs macOS $found. Nothing was downloaded."
+  fi
+}
+
+# Stops unless the .deb can be installed here: apt-get and dpkg present, and
+# sudo working. It says it's about to ask for a password before sudo can
+# ask. Runs before any download.
+check_apt() {
+  command -v apt-get >/dev/null 2>&1 || die "this script installs bunki through apt, and apt-get isn't on PATH. Without apt, install the release's .deb with your own package tools, or install bunki with tsuku. Nothing was downloaded."
+  command -v dpkg-deb >/dev/null 2>&1 || die "dpkg-deb is needed to read the .deb, and it isn't on PATH. Nothing was downloaded."
+  command -v dpkg-query >/dev/null 2>&1 || die "dpkg-query is needed to check the install, and it isn't on PATH. Nothing was downloaded."
+  command -v sudo >/dev/null 2>&1 || die "this script needs sudo to install the .deb with apt-get, and sudo isn't on PATH. Nothing was downloaded."
+  say "about to ask for an administrator password (sudo) to install the .deb with apt-get."
+  # A credential check only: it runs nothing as root. sudo asks on the
+  # terminal, never on stdin, which holds the rest of this script.
+  if ! sudo -v </dev/null; then
+    die "this script needs sudo to install the .deb with apt-get, and sudo -v failed. Nothing was downloaded."
+  fi
+}
+
+# Prints "installed" when dpkg reports the bunki package installed.
+deb_state() {
+  local status
+  command -v dpkg-query >/dev/null 2>&1 || return 0
+  # shellcheck disable=SC2016 # ${Status} is dpkg-query's field, not a variable
+  status=$(dpkg-query -W -f='${Status}' bunki 2>/dev/null || true)
+  if [ "$status" = "install ok installed" ]; then
+    printf 'installed\n'
+  fi
+}
+
+# Removes the per-user copy an earlier version of this script unpacked: the
+# version folders and current link under $XDG_DATA_HOME/bunki, the launcher
+# entry and the icon. Prints each path it removes and sets user_copy_removed
+# to 1 when it removed anything. The app's data under ~/.config stays.
+remove_user_copy() {
+  local path
+  user_copy_removed=0
+  if [ -L "$install_root/current" ]; then
+    rm -f "$install_root/current"
+    say "removed $install_root/current"
+    user_copy_removed=1
+  fi
+  for path in "$install_root"/* "$install_root"/.installing.*; do
+    if [ -d "$path" ] && [ ! -L "$path" ]; then
+      rm -rf "$path"
+      say "removed $path"
+      user_copy_removed=1
+    fi
+  done
+  for path in "$desktop_file" "$icon_file"; do
+    if [ -e "$path" ] || [ -L "$path" ]; then
+      rm -f "$path"
+      say "removed $path"
+      user_copy_removed=1
+    fi
+  done
+  if [ -d "$install_root" ] && [ ! -L "$install_root" ] && rmdir "$install_root" 2>/dev/null; then
+    say "removed $install_root"
+    user_copy_removed=1
+  fi
+  if [ "$user_copy_removed" -eq 1 ] && command -v update-desktop-database >/dev/null 2>&1 && [ -d "$applications_dir" ]; then
+    update-desktop-database "$applications_dir" >/dev/null 2>&1 || true
+  fi
 }
 
 install_linux() {
-  local staging top dest exec_path entry old name
-  mkdir -p "$install_root"
-  staging="$install_root/.installing.$$"
-  rm -rf "$staging"
-  mkdir "$staging"
-  tar -xzf "$tmp/$artifact" -C "$staging" || die "$artifact doesn't unpack."
-  top="$staging/bunki-$version-linux-x64"
-  [ -x "$top/bunki" ] || die "$artifact doesn't hold bunki-$version-linux-x64/bunki."
-  dest="$install_root/$version"
-  rm -rf "$dest"
-  mv "$top" "$dest"
-  rm -rf "$staging"
-  ln -sfn "$version" "$install_root/current"
-
-  # Older versions this script unpacked go; the one just installed stays.
-  for old in "$install_root"/*; do
-    name=${old##*/}
-    if [ -d "$old" ] && [ ! -L "$old" ] && [ "$name" != "$version" ]; then
-      rm -rf "$old"
-    fi
-  done
-
-  exec_path="$install_root/current/bunki"
-  case "$exec_path" in
-    *'"'* | *'`'* | *'$'* | *\\* | *'
-'*)
-      die "can't write a launcher entry for $exec_path: the path holds a quote, backquote, dollar sign, backslash or newline."
-      ;;
-  esac
-  [ -f "$dest/bunki.desktop.in" ] || die "$artifact doesn't hold the launcher entry template."
-  [ -f "$dest/bunki.png" ] || die "$artifact doesn't hold the icon."
-  entry=$(cat "$dest/bunki.desktop.in")
-  mkdir -p "$applications_dir" "$icon_dir"
-  printf '%s\n' "${entry//@EXEC@/"$exec_path"}" >"$desktop_file.new"
-  mv "$desktop_file.new" "$desktop_file"
-  cp "$dest/bunki.png" "$icon_file.new"
-  mv "$icon_file.new" "$icon_file"
-  if command -v update-desktop-database >/dev/null 2>&1; then
-    update-desktop-database "$applications_dir" >/dev/null 2>&1 || true
+  local state
+  # The minimums file inside the checked .deb, for check_niwa. A .deb that
+  # doesn't hold one leaves the file absent, and check_niwa says so.
+  if ! dpkg-deb --fsys-tarfile "$tmp/$artifact" 2>/dev/null | tar -xOf - ./opt/bunki/resources/toolkit-minimums >"$tmp/toolkit-minimums" 2>/dev/null; then
+    rm -f "$tmp/toolkit-minimums"
   fi
-  minimums="$dest/resources/toolkit-minimums"
-  say "installed bunki $version in $dest. Open it from your app launcher, or run $exec_path."
+  say "installing $artifact with sudo apt-get"
+  # apt-get runs with stdin from /dev/null so neither it nor a package
+  # script reads the rest of this script from the pipe.
+  if ! (cd "$tmp" && sudo apt-get install -y "./$artifact" </dev/null); then
+    die "apt-get couldn't install $artifact. Any per-user copy from an earlier install was left in place."
+  fi
+  state=$(deb_state)
+  [ "$state" = installed ] || die "apt-get finished, but dpkg doesn't report bunki as installed."
+  remove_user_copy
+  minimums="$tmp/toolkit-minimums"
+  say "installed bunki from $artifact. Open it from your app launcher."
 }
 
 do_install() {
-  local base expected actual proto
+  local base expected actual proto suffix name_re count
   command -v curl >/dev/null 2>&1 || die "curl is needed to download bunki."
   if ! command -v sha256sum >/dev/null 2>&1 && ! command -v shasum >/dev/null 2>&1; then
     die "neither sha256sum nor shasum is installed, so the download can't be checked. Install one and run this again."
@@ -353,42 +407,69 @@ do_install() {
   if [ "$platform" = macos ]; then
     command -v ditto >/dev/null 2>&1 || die "ditto is needed to unpack bunki."
   else
-    command -v tar >/dev/null 2>&1 || die "tar is needed to unpack bunki."
+    command -v tar >/dev/null 2>&1 || die "tar is needed to read the .deb."
   fi
 
   version=${BUNKI_VERSION:-}
-  if [ -z "$version" ]; then
-    say "asking GitHub for the latest release"
-    version=$(latest_version)
-  fi
   version=${version#v}
-  # A release version, as release.yml accepts from a tag, or the short commit
-  # CI names its packages by, which is the one difference from release.yml.
-  # Anything else, `current` included, is refused: the version also names a
-  # folder next to the `current` link.
-  local release_re='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' commit_re='^[0-9a-f]{7,40}$'
-  if ! [[ "$version" =~ $release_re ]] && ! [[ "$version" =~ $commit_re ]]; then
-    die "'$version' isn't a bunki version: give a release's version, like 1.2.3, or a CI build's commit."
+  if [ -n "$version" ]; then
+    # A release version, as release.yml accepts from a tag, or the short
+    # commit CI names its packages by, which is the one difference from
+    # release.yml. Anything else is refused.
+    local release_re='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' commit_re='^[0-9a-f]{7,40}$'
+    if ! [[ "$version" =~ $release_re ]] && ! [[ "$version" =~ $commit_re ]]; then
+      die "'$version' isn't a bunki version: give a release's version, like 1.2.3, or a CI build's commit."
+    fi
   fi
 
-  if [ "$platform" = macos ]; then
-    artifact="bunki-$version-macos-$arch.zip"
+  # Downloads go over HTTPS only, redirects included, and only from the
+  # release's download folder. The one exception is for tests: a
+  # BUNKI_DOWNLOAD_BASE that is itself a file:// address may be read as
+  # files.
+  if [ -n "${BUNKI_DOWNLOAD_BASE:-}" ]; then
+    base=${BUNKI_DOWNLOAD_BASE%/}
+    case "$base" in
+      https://*) proto='=https' ;;
+      file://*) proto='=file' ;;
+      *) die "BUNKI_DOWNLOAD_BASE must be an https:// or file:// address, and '$base' isn't. Nothing was downloaded." ;;
+    esac
+    say "downloading from BUNKI_DOWNLOAD_BASE: $base"
+  elif [ -n "$version" ]; then
+    base="$RELEASES/download/v$version"
+    proto='=https'
   else
-    artifact="bunki-$version-linux-x64.tar.gz"
+    base="$RELEASES/latest/download"
+    proto='=https'
   fi
-  base=${BUNKI_DOWNLOAD_BASE:-https://github.com/$REPO/releases/download/v$version}
-  base=${base%/}
-  # Downloads go over HTTPS only, redirects included. The one exception is
-  # for tests: a BUNKI_DOWNLOAD_BASE that is itself a file:// address may be
-  # read as files.
-  proto='=https'
-  case "$base" in
-    file://*) proto='=file' ;;
-  esac
+
+  # Both refusals come before the first download.
+  if [ "$platform" = macos ]; then
+    check_macos_version
+  else
+    check_apt
+  fi
+
+  # The package is the one checksums.txt lists for this system, picked by
+  # the end of its name: the release's .deb carries the deb version, not
+  # the release's.
+  curl -fsSL --proto "$proto" --proto-redir '=https' --retry 3 -o "$tmp/checksums.txt" "$base/checksums.txt" || die "couldn't download $base/checksums.txt."
+  if [ "$platform" = macos ]; then
+    suffix="-macos-$arch.zip"
+    name_re="^bunki-[0-9A-Za-z.+-]+-macos-$arch\\.zip\$"
+  else
+    suffix="_amd64.deb"
+    name_re='^bunki_[0-9A-Za-z.+~-]+_amd64\.deb$'
+  fi
+  awk '{ n = $2; sub(/^\*/, "", n); print n }' "$tmp/checksums.txt" >"$tmp/names"
+  count=$(awk -v s="$suffix" 'length($0) >= length(s) && substr($0, length($0) - length(s) + 1) == s' "$tmp/names" | wc -l | tr -d ' ')
+  if [ "$count" -ne 1 ]; then
+    die "checksums.txt should list exactly one file ending in $suffix, and it lists $count; nothing was installed."
+  fi
+  artifact=$(awk -v s="$suffix" 'length($0) >= length(s) && substr($0, length($0) - length(s) + 1) == s' "$tmp/names")
+  [[ "$artifact" =~ $name_re ]] || die "checksums.txt names the package '$artifact', which isn't a bunki package name; nothing was installed."
 
   say "downloading $artifact"
   curl -fsSL --proto "$proto" --proto-redir '=https' --retry 3 -o "$tmp/$artifact" "$base/$artifact" || die "couldn't download $base/$artifact."
-  curl -fsSL --proto "$proto" --proto-redir '=https' --retry 3 -o "$tmp/checksums.txt" "$base/checksums.txt" || die "couldn't download $base/checksums.txt."
 
   expected=$(awk -v f="$artifact" '$2 == f || $2 == "*" f { print $1; exit }' "$tmp/checksums.txt")
   [ -n "$expected" ] || die "checksums.txt has no line for $artifact; nothing was installed."
@@ -417,20 +498,15 @@ do_uninstall() {
       removed=1
     fi
   else
-    for path in "$desktop_file" "$icon_file"; do
-      if [ -e "$path" ] || [ -L "$path" ]; then
-        rm -f "$path"
-        say "removed $path"
-        removed=1
-      fi
-    done
-    if [ -e "$install_root" ] || [ -L "$install_root" ]; then
-      rm -rf "$install_root"
-      say "removed $install_root"
+    remove_user_copy
+    removed=$user_copy_removed
+    if [ "$(deb_state)" = installed ]; then
+      command -v apt-get >/dev/null 2>&1 || die "the bunki package is installed, but apt-get isn't on PATH to remove it."
+      command -v sudo >/dev/null 2>&1 || die "the bunki package is installed, but sudo isn't on PATH to remove it with apt-get."
+      say "about to ask for an administrator password (sudo) to remove bunki with apt-get."
+      sudo apt-get remove -y bunki </dev/null || die "apt-get couldn't remove the bunki package."
+      say "removed the bunki package with apt-get"
       removed=1
-    fi
-    if [ "$removed" -eq 1 ] && command -v update-desktop-database >/dev/null 2>&1 && [ -d "$applications_dir" ]; then
-      update-desktop-database "$applications_dir" >/dev/null 2>&1 || true
     fi
   fi
   if [ "$removed" -eq 0 ]; then
@@ -479,8 +555,11 @@ main() {
     return 0
   fi
 
+  # Owner-only, so nothing else on the machine can swap the checked .deb
+  # before apt-get reads it. mktemp -d makes it 0700; chmod says so.
   tmp=$(mktemp -d "${TMPDIR:-/tmp}/bunki-install.XXXXXX")
   trap 'rm -rf "$tmp"' EXIT
+  chmod 700 "$tmp"
   do_install
 }
 

@@ -8,6 +8,8 @@ name: Release
 #   (.goreleaser.yaml);
 # - bunki-<version>-macos-arm64.zip and bunki-<version>-macos-x64.zip, the
 #   ad-hoc signed app;
+# - bunki-<version>-macos-arm64.dmg and bunki-<version>-macos-x64.dmg, disk
+#   images of the same app, showing bunki.app beside an Applications link;
 # - bunki-<version>-linux-x64.tar.gz, the app folder with its icon, its
 #   launcher entry template and bunki-launcher (scripts/add-launcher.sh);
 # - bunki_<deb-version>_amd64.deb, where <deb-version> is <version> with its
@@ -164,9 +166,15 @@ jobs:
           fi
           test "$(dpkg-deb -f "release/bunki_${DEB_VERSION}_amd64.deb" Version)" = "$DEB_VERSION" || { echo "::error::the deb's Version isn't $DEB_VERSION"; exit 1; }
 
-      - name: install.sh installs the tarball, uninstalls it and refuses a tampered one
+      # BUNKI_TEST_APT=real: the install and uninstall cases run the real
+      # sudo apt-get on the runner, as in ci.yml.
+      - name: install.sh installs the deb through apt, uninstalls it and refuses a tampered one
         working-directory: .
-        run: packaging/test-install.sh desktop/release "$BUNKI_VERSION"
+        env:
+          BUNKI_TEST_APT: real
+        run: |
+          sudo apt-get update
+          packaging/test-install.sh desktop/release "$BUNKI_VERSION"
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -236,16 +244,18 @@ jobs:
           CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -tags embedui -o desktop/build/core/darwin-arm64/bunki-core ./core/cmd/bunki-core
           CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -tags embedui -o desktop/build/core/darwin-x64/bunki-core ./core/cmd/bunki-core
 
-      - name: Package the zips
+      - name: Package the zips and images
         run: |
           npm run package:mac:arm64 -- -c.extraMetadata.version="$BUNKI_VERSION"
           npm run package:mac:x64 -- -c.extraMetadata.version="$BUNKI_VERSION"
 
-      - name: Check the zips
+      - name: Check the zips and images
         run: |
           commit=$(git rev-parse HEAD)
           scripts/check-zip.sh "release/bunki-${BUNKI_VERSION}-macos-arm64.zip" arm64 "$commit"
           scripts/check-zip.sh "release/bunki-${BUNKI_VERSION}-macos-x64.zip" x64 "$commit"
+          scripts/check-dmg.sh "release/bunki-${BUNKI_VERSION}-macos-arm64.dmg" arm64 "$commit"
+          scripts/check-dmg.sh "release/bunki-${BUNKI_VERSION}-macos-x64.dmg" x64 "$commit"
 
       - name: install.sh installs the zip, uninstalls it and refuses a tampered one
         working-directory: .
@@ -257,6 +267,8 @@ jobs:
           path: |
             desktop/release/bunki-${{ env.BUNKI_VERSION }}-macos-arm64.zip
             desktop/release/bunki-${{ env.BUNKI_VERSION }}-macos-x64.zip
+            desktop/release/bunki-${{ env.BUNKI_VERSION }}-macos-arm64.dmg
+            desktop/release/bunki-${{ env.BUNKI_VERSION }}-macos-x64.dmg
           if-no-files-found: error
           retention-days: 7
 
@@ -343,12 +355,14 @@ jobs:
             "bunki-core_${BUNKI_VERSION}_darwin_arm64.tar.gz" \
             "bunki-${BUNKI_VERSION}-macos-arm64.zip" \
             "bunki-${BUNKI_VERSION}-macos-x64.zip" \
+            "bunki-${BUNKI_VERSION}-macos-arm64.dmg" \
+            "bunki-${BUNKI_VERSION}-macos-x64.dmg" \
             "bunki-${BUNKI_VERSION}-linux-x64.tar.gz" \
             "bunki_${DEB_VERSION}_amd64.deb" \
             install.sh; do
             grep -q "  ${name}\$" "$ASSETS/checksums.txt" || { echo "::error::checksums.txt has no line for $name"; exit 1; }
           done
-          test "$(wc -l < "$ASSETS/checksums.txt")" -eq 9 || { echo "::error::expected 9 lines in checksums.txt"; cat "$ASSETS/checksums.txt"; exit 1; }
+          test "$(wc -l < "$ASSETS/checksums.txt")" -eq 11 || { echo "::error::expected 11 lines in checksums.txt"; cat "$ASSETS/checksums.txt"; exit 1; }
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

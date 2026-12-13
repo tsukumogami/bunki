@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Checks a built bunki macOS disk image before anyone downloads it. It
+# attaches the image read-only at a mount point of its own, kept out of
+# Finder, and checks what a person sees when they open it: bunki.app beside
+# an Applications link to /Applications, to drag the app onto. Then it runs
+# every check scripts/check-zip.sh makes of an app (signature, architecture,
+# bunki-core's build and commit, Info.plist, pages, toolkit minimums, fuses,
+# nothing turning the sandbox off) on the mounted bunki.app, through its
+# --app mode. The image is detached however the script ends, so a failed
+# check leaves nothing attached. Every failure is reported, not only the
+# first.
+#
+# Runs on macOS (hdiutil, and what check-zip.sh needs), from any directory,
+# with Go and the desktop app's node_modules installed.
+#
+# Usage: check-dmg.sh <dmg> <arm64|x64> <commit>
+set -euo pipefail
+
+if [ "$#" -ne 3 ]; then
+  echo "usage: check-dmg.sh <dmg> <arm64|x64> <commit>" >&2
+  exit 2
+fi
+dmg=$1
+arch=$2
+commit=$3
+case "$arch" in
+  arm64 | x64) ;;
+  *)
+    echo "check-dmg: architecture must be arm64 or x64, not $arch" >&2
+    exit 2
+    ;;
+esac
+scripts=$(cd "$(dirname "$0")" && pwd)
+status=0
+
+fail() {
+  echo "check-dmg: $*" >&2
+  status=1
+}
+
+if [ ! -f "$dmg" ] || [ ! -s "$dmg" ]; then
+  echo "check-dmg: $dmg is missing or empty" >&2
+  exit 1
+fi
+
+# mktemp -d makes the folder readable by its owner alone, so nothing else
+# reaches the image through it.
+mount=$(mktemp -d)
+attached=0
+# shellcheck disable=SC2317,SC2329 # the EXIT trap below runs it (older shellcheck says SC2317, newer SC2329)
+detach() {
+  if [ "$attached" -eq 1 ]; then
+    if ! hdiutil detach -quiet "$mount" && ! hdiutil detach -quiet -force "$mount"; then
+      echo "check-dmg: $dmg is still attached at $mount" >&2
+      exit 1
+    fi
+  fi
+  rmdir "$mount" 2> /dev/null || true
+}
+trap 'detach' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+if ! hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$mount" "$dmg" > /dev/null; then
+  echo "check-dmg: $dmg doesn't attach with hdiutil" >&2
+  exit 1
+fi
+attached=1
+
+app="$mount/bunki.app"
+if [ -L "$app" ] || [ ! -d "$app" ]; then
+  fail "$dmg doesn't hold bunki.app"
+fi
+link="$mount/Applications"
+if [ ! -L "$link" ]; then
+  fail "$dmg doesn't hold an Applications link"
+elif [ "$(readlink "$link")" != /Applications ]; then
+  fail "$dmg's Applications link points to $(readlink "$link"), not /Applications"
+fi
+
+if [ -d "$app" ] && [ ! -L "$app" ]; then
+  "$scripts/check-zip.sh" --app "$app" "$arch" "$commit" || status=1
+fi
+
+if [ "$status" -eq 0 ]; then
+  echo "check-dmg: $dmg holds bunki.app beside an Applications link, and the app passes check-zip.sh"
+fi
+exit "$status"

@@ -51,7 +51,10 @@ never `working`. A task niwa refused a message to with `unknown-target`,
 `job-entry-gone`, `instance-gone` or `transcript-gone` (a send or a held
 delivery) is listed with `can_message: false` and the reason's sentence; that
 is kept in memory only, so the data directory still holds just `lock`,
-`held/` and `makes/`. The task list and
+`held/` and `makes/`. The page then shows that reason in place of the task's
+mark (Instance gone, say), in the list and the conversation header, since
+the harness process may still read idle and the mark alone would say Your
+turn. The task list and
 conversation documents' schemas, `schema/bunki.task-list.v1.json` and
 `schema/bunki.conversation.v1.json`, are generated from the Go types by
 `core/tools/schemagen`; rerun it after changing them. `ui/` is that page, written in TypeScript and React and
@@ -275,8 +278,10 @@ sudo apt install "./release/bunki_${DEB_VERSION}_amd64.deb"
 xvfb-run -a -s "-screen 0 1600x1000x24" sh -c 'openbox & npm run test:installed'
 ```
 
-The macOS zips, from `desktop/` on a Mac (Node and Go as above), one for
-Apple Silicon and one for Intel, each holding `bunki.app` alone. The electron
+The macOS zips and disk images, from `desktop/` on a Mac (Node and Go as
+above), a zip and a .dmg for Apple Silicon and the same for Intel: each zip
+holds `bunki.app` alone, and each image, mounted, shows `bunki.app` beside an
+`Applications` link. The electron
 package's script fetches only one architecture into
 `node_modules/electron/dist`, so it runs once per architecture and each
 runtime moves to `build/electron/darwin-<arch>`, which the `package:mac:*`
@@ -284,10 +289,19 @@ scripts name. The apps are ad-hoc signed; electron-builder skips signing on a
 pull request unless `CSC_FOR_PULL_REQUEST` is `true`, which CI sets.
 `scripts/check-zip.sh` unpacks a zip with `ditto` and checks the signature,
 each binary's architecture, bunki-core's build settings and commit, the
-minimum macOS version, the bundled pages, `toolkit-minimums` and the fuses;
-CI also checks that it fails an Apple Silicon zip holding the Intel
-bunki-core and a bunki that can run as Node, then installs the runner's zip
-with `install.sh` as on Linux, checking the installed app's signature:
+minimum macOS version, the bundled pages, `toolkit-minimums`, the fuses and
+that no file but a Mach-O binary holds `no-sandbox` or
+`ELECTRON_DISABLE_SANDBOX`; with `--app <bunki.app>` it checks an app folder
+in place. `scripts/check-dmg.sh` attaches an image read-only at a private
+mount point, checks for `bunki.app` and the `Applications` link, runs
+`check-zip.sh --app` on the mounted app and detaches the image however it
+ends. CI also checks that `check-zip.sh` fails an Apple Silicon zip holding
+the Intel bunki-core, a bunki that can run as Node and a script setting
+`ELECTRON_DISABLE_SANDBOX`, and that
+`check-dmg.sh` fails an Apple Silicon image with no `Applications` link, the
+Intel bunki-core and a script passing `--no-sandbox`, then installs the
+runner's zip with `install.sh` as on Linux, checking the installed app's
+signature:
 
 ```bash
 npm run check-versions
@@ -307,6 +321,8 @@ BUNKI_VERSION="$(git rev-parse --short=7 HEAD)" CSC_FOR_PULL_REQUEST=true npm ru
 BUNKI_VERSION="$(git rev-parse --short=7 HEAD)" CSC_FOR_PULL_REQUEST=true npm run package:mac:x64
 scripts/check-zip.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-arm64.zip" arm64 "$(git rev-parse HEAD)"
 scripts/check-zip.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-x64.zip" x64 "$(git rev-parse HEAD)"
+scripts/check-dmg.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-arm64.dmg" arm64 "$(git rev-parse HEAD)"
+scripts/check-dmg.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-x64.dmg" x64 "$(git rev-parse HEAD)"
 (cd .. && packaging/test-install.sh desktop/release "$(git rev-parse --short=7 HEAD)")
 ```
 
@@ -338,8 +354,9 @@ test "$(find dist -mindepth 2 -type f -name bunki-core -exec go version -m {} \;
 
 Pushing a version tag (`v<major>.<minor>.<patch>`, optionally `-suffix`) runs
 `.github/workflows/release.yml`. Its `linux` and `macos` jobs build, check and
-install-test the deb, the Linux tarball and the two macOS zips from the
-tagged commit, as above, with a read-only token. So does the `core` job,
+install-test the deb, the Linux tarball and the two macOS zips, and build
+and check the two macOS disk images, from the tagged commit, as above, with
+a read-only token. So does the `core` job,
 where goreleaser builds bunki-core with `.goreleaser.yaml` (Linux and macOS,
 amd64 and arm64, always with `-tags embedui`) without publishing, skipping
 its own page build (`--skip=publish,before`) so the archives embed the same
@@ -352,17 +369,29 @@ publishes the release from a draft. Nothing is code-signed beyond the macOS
 apps' ad-hoc signature.
 
 The release feeds four install routes. `install.sh`, fetched from
-`releases/latest/download/install.sh`, installs per user without sudo:
-`~/Applications/bunki.app` on macOS (copied with `ditto`, signature kept);
-on Linux a version folder under `${XDG_DATA_HOME:-~/.local/share}/bunki`
-with a `current` link, a launcher entry and the icon. It checks the download
-against `checksums.txt` and fails when neither `sha256sum` nor `shasum` is
-there, never edits shell startup files, and reports a missing or too-old niwa
-(read from the package's `toolkit-minimums`, found from the login shell's
-PATH and the folders `toolkit.ts` searches) without failing.
-`--uninstall` removes what it installed and `--purge` the app's data too;
-`BUNKI_VERSION` and `BUNKI_DOWNLOAD_BASE` override the version and the
-download place, which `packaging/test-install.sh` uses. The Homebrew cask
+`releases/latest/download/install.sh`, installs the release's .deb with
+`sudo apt-get install` on Ubuntu x86-64 (the one `_amd64.deb` line in
+`checksums.txt`, downloaded into an owner-only `mktemp -d` folder), saying
+first that it's about to ask for an administrator password; sudo runs only
+`apt-get install` and `apt-get remove`, after a `sudo -v` check. Once the deb
+is in, it removes the per-user copy earlier versions of the script unpacked
+under `${XDG_DATA_HOME:-~/.local/share}` (version folders, `current` link,
+launcher entry, icon), printing each path. On macOS 15 or later it stays per
+user without sudo: `~/Applications/bunki.app` (copied with `ditto`,
+signature kept). Another architecture, Linux without `apt-get`, a failing
+sudo and macOS before 15 are refused before anything is downloaded. It
+checks the download against `checksums.txt` and fails when neither
+`sha256sum` nor `shasum` is there, never edits shell startup files, and
+reports a missing or too-old niwa (read from the package's
+`toolkit-minimums`, found from the login shell's PATH and the folders
+`toolkit.ts` searches) without failing. `--uninstall` removes what it
+installed (on Ubuntu with `sudo apt-get remove -y bunki`) and `--purge` the
+app's data too; `BUNKI_VERSION` and `BUNKI_DOWNLOAD_BASE` (`https://` or
+`file://`, printed when set) override the version and the download place,
+which `packaging/test-install.sh` uses. That test stands in for sudo,
+apt-get and dpkg-query on Linux unless `BUNKI_TEST_APT=real`, which the
+`desktop` job and the release's `linux` job set so the deb is really
+installed and removed on the runner. The Homebrew cask
 `packaging/homebrew/bunki.rb` is a template `update-cask.sh` fills from a
 release's `checksums.txt`; nothing publishes it. The `apt` job builds an apt
 repository new from the release's deb, checked against the published
@@ -401,10 +430,13 @@ to an S3-compatible bucket, never reading the bucket back; it stays off until th
   `bunki-launcher` is missing or not executable, then uploads the deb and
   the tarball as their own downloads kept 14 days, with their SHA-256 in
   the job summary. A pull request from a fork runs the checks and the tests but uploads nothing.
-- `desktop-macos` downloads `ui-dist` and runs the macOS zips' commands
-  above on `macos-latest`, then checks that `check-zip.sh` fails a zip
-  holding the other architecture's bunki-core and a bunki that can run as
-  Node, and uploads each zip as its
+- `desktop-macos` downloads `ui-dist` and runs the macOS zips' and images'
+  commands above on `macos-latest`, then checks that `check-zip.sh` fails a
+  zip holding the other architecture's bunki-core, a bunki that can run
+  as Node and a file that turns the sandbox off, and that `check-dmg.sh`
+  fails an image with no `Applications` link, the other architecture's
+  bunki-core and a file that turns the sandbox off, leaving it detached,
+  and uploads each zip and image as its
   own download kept 14 days, with their SHA-256 in the job summary. A pull
   request from a fork runs the checks but uploads nothing.
 - `snapshot` runs the release configuration's commands above on Linux, with the

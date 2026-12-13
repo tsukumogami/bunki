@@ -30,6 +30,14 @@ export function sendMode(mark: Mark | undefined, choice: "hold" | "interrupt"): 
   return mark === "working" ? choice : "now";
 }
 
+// choiceAfterSend is the send choice once a send has answered. Interrupting
+// is the exception, so a message that left the box, delivered or held, puts
+// the choice back on holding; an answer that keeps the text keeps the choice
+// with it, so a retry goes the way the person chose.
+export function choiceAfterSend(choice: "hold" | "interrupt", r: SendResult): "hold" | "interrupt" {
+  return r.result === "delivered" || r.result === "held" ? "hold" : choice;
+}
+
 // afterSend is the box's text and notice once a send of text in mode has
 // answered. A delivery or a held message clears the box; every other answer
 // keeps the text, so nothing typed is lost. A refused credential returns
@@ -143,6 +151,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     // A delivery clears only what was sent; text typed while it ran stays.
     setText((current) => (current === sent ? next.text : current));
     setNotice(next.notice);
+    setChoice((current) => choiceAfterSend(current, r));
     if (r.result === "held") {
       onChanged?.();
     }
