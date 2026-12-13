@@ -16,9 +16,10 @@ decision: |
   with --no-sandbox only while Ubuntu's namespace restriction is on. The install
   script installs the release .deb through apt with sudo on Ubuntu and stays per
   user on macOS. A gated `homebrew` job pushes the cask to
-  tsukumogami/homebrew-tap, keeping quarantine. bunki's tsuku recipe is Linux-only
-  and merges once tsuku ships its launcher entry (tsuku#2857) and a proposed
-  notice field; macOS waits on tsuku#2856, with tsuku#2737 referenced. One
+  tsukumogami/homebrew-tap, keeping quarantine. bunki's tsuku recipe covers Linux
+  and macOS and merges once a tsuku release carries its launcher entry
+  (tsuku#2857), a proposed notice field and checksum_asset on app_bundle
+  (tsuku#2856), with tsuku#2737 referenced. One
   procedure per route and an owner checklist close tsukumogami/bunki#31.
 rationale: |
   The .deb is the only per-machine install that keeps Chromium's sandbox on
@@ -215,35 +216,36 @@ Key assumptions:
 - tsuku's `tools/current` link resolves an Electron app's relative resources; a CI
   check confirms it before the recipe merges.
 
-#### Chosen: a Linux-only recipe in bunki, with three tsuku pull requests proposed
+#### Chosen: one recipe in bunki for both systems, with three tsuku pull requests
 
 `.tsuku-recipes/bunki.toml` declares `[version] source = "github_releases"`,
-`github_repo = "tsukumogami/bunki"` with the `v` prefix stripped, and one
-Linux-gated step set: `github_archive` with
+`github_repo = "tsukumogami/bunki"` with the `v` prefix stripped, and two
+platform-gated step sets. On Linux: `github_archive` with
 `asset_pattern = "bunki-{version}-linux-x64.tar.gz"`,
 `checksum_asset = "checksums.txt"`, `install_mode = "directory"`, the binary
 `bunki-launcher`, and a `desktop_entry` (name "bunki", exec `bunki-launcher`, icon
-`bunki.png`, category Development). It carries no macOS steps: `app_bundle` can
-only take a literal SHA-256, so the macOS tsuku route is withheld, and its
-procedure sends people to Homebrew or the install script until tsuku can check
-the zip against `checksums.txt`.
+`bunki.png`, category Development). On macOS: `app_bundle` with the release zip
+for the machine's architecture and `checksum_asset = "checksums.txt"`, the
+option the third tsuku pull request below adds, so the recipe never pins a
+literal SHA-256.
 
 The recipe merges to bunki's default branch only once a released tsuku carries
-both the launcher entry and the notice field. tsuku reads the recipe from the
-default branch, so merging earlier would give a person running the one-liner an
-unsandboxed app with no notice and no procedure in sight. Until then the recipe
-and its CI job live on a branch, and the tsuku procedure says the route isn't
-available yet.
+the launcher entry, the notice field and `checksum_asset` on `app_bundle`.
+tsuku reads the recipe from the default branch, so merging earlier would give a
+person running the one-liner an unsandboxed app with no notice and no procedure
+in sight, or a recipe their tsuku can't parse. Until then the recipe and its CI
+jobs live on a pull request, built against tsuku by commit, and the tsuku
+procedure says the route isn't available yet.
 
-The design proposes three tsuku pull requests, none of which bunki's first tag
-waits on:
+Three tsuku pull requests add what's missing. None of them holds back bunki's
+first tag:
 1. A recipe `notice` field, gatable by platform, printed as the last block of a
    successful install, under `-y` too and not under `--quiet`. bunki's recipe uses
    it for the R4 statement on Linux.
 2. A `startup_wm_class` option on `desktop_entry`, on top of #2857, so the dock
    groups bunki's window under its entry.
-3. `checksum_asset` on `app_bundle`, which is tsukumogami/tsuku#2856. Once it
-   ships, bunki's recipe gains its macOS steps.
+3. `checksum_asset` on `app_bundle`, which answers tsukumogami/tsuku#2856's
+   open question. bunki's macOS steps use it.
 tsukumogami/tsuku#2737 (a real copy instead of a symlink, so Launchpad and
 Spotlight list the app) is referenced, not re-proposed.
 
@@ -413,9 +415,9 @@ route's files. On macOS, the zips feed Homebrew and the install script, the .dmg
 serves people who don't use a terminal, and Homebrew keeps quarantine so its
 procedure names the same Open Anyway steps as the .dmg.
 
-tsuku's part is a recipe in bunki that works on Linux once tsuku ships #2857 and
-the notice field, and on macOS once #2856 ships; until then the tsuku procedure
-says so and points elsewhere. Nothing in bunki pins a checksum or works around
+tsuku's part is one recipe in bunki for both systems that merges once a tsuku
+release carries #2857, the notice field and `checksum_asset` on `app_bundle`;
+until then the tsuku procedure says so and points elsewhere. Nothing in bunki pins a checksum or works around
 tsuku in a way that has to be removed later: `bunki-launcher` stays useful after
 tsuku can pass arguments, because the decision it makes depends on the system at
 launch.
@@ -568,8 +570,8 @@ Deliverables:
 ### Phase 4: tsuku route
 
 The recipe and its CI job in bunki; the notice field and `startup_wm_class` pull
-requests in tsuku, and a pull request for #2856. The recipe's macOS steps follow
-once #2856 ships.
+requests in tsuku, and a pull request for #2856's `checksum_asset`, which the
+recipe's macOS steps use.
 
 Deliverables:
 - `.tsuku-recipes/bunki.toml`, CI job

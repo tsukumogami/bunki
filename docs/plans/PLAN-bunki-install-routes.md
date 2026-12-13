@@ -4,17 +4,18 @@ status: Active
 execution_mode: coordinated
 split_mode_source: intent
 split_rationale: |
-  Hard Constraint. The work crosses two repositories (tsukumogami/bunki and
-  tsukumogami/tsuku), and bunki's tsuku recipe may merge only after a tsuku
-  release carries the launcher entry (tsukumogami/tsuku#2857) and the recipe
-  notice field, a merge gate no single pull request can hold. Inside bunki each
-  remaining group is also independently useful on its own (a sortable .deb, a
-  tarball that starts on Ubuntu 24.04, .dmg images, an install script that
-  installs the .deb, a published cask, a tested apt repository, the procedures).
+  Hard Constraint. bunki's tsuku recipe may merge only after a tsuku release
+  carries the launcher entry (tsukumogami/tsuku#2857), the recipe notice field
+  and checksum_asset on app_bundle, a merge condition no single pull request
+  can hold. Inside bunki each group is also independently useful on its own (a
+  sortable .deb, a tarball that starts on Ubuntu 24.04, .dmg images, an
+  install script that installs the .deb, a published cask, a tested apt
+  repository, the procedures, the recipe). The tsuku changes are separate
+  pull requests in tsukumogami/tsuku, listed at the end, not nodes of this plan.
 tracking_level: none
 upstream: docs/designs/DESIGN-bunki-install-routes.md
 milestone: "bunki install routes"
-issue_count: 11
+issue_count: 8
 ---
 
 # PLAN: bunki install routes
@@ -28,8 +29,8 @@ Active
 Give bunki a supported, checked install route per platform (tsuku, the release
 .deb, apt, Homebrew, a .dmg and the install script) that starts on Ubuntu 24.04
 and macOS 15, with a written procedure per route and an owner checklist, and
-close tsukumogami/bunki#31. Eight bunki pull requests and three proposed tsuku
-pull requests, in dependency order.
+close tsukumogami/bunki#31. Eight bunki pull requests in dependency order, and
+three tsuku pull requests the recipe's merge waits on.
 
 ## Decomposition Strategy
 
@@ -49,11 +50,14 @@ the existing `apt` job. Issue 7 writes the procedures once the routes they
 describe exist, and is where tsukumogami/bunki#31 is closed (Decision 6).
 
 The tsuku route crosses repositories. Decision 2 keeps the recipe off `main`
-until a released tsuku prints its notice and writes the launcher entry, so the
-three proposed tsuku pull requests (Issues 8 to 10) stand alone and the bunki
-recipe (Issue 11) waits on the `tsuku-release` gate. The launcher entry itself
-is tsukumogami/tsuku#2857, which this plan references and doesn't implement;
-tsukumogami/tsuku#2737 is referenced only. Owner steps (the apt host, signing
+until a released tsuku prints its notice, writes the launcher entry and checks
+an `app_bundle` download against `checksums.txt`. The three tsuku pull requests
+that add what's missing (tsuku changes A to C, after the issue outlines) stand
+alone in tsukumogami/tsuku and are not nodes here; the bunki recipe (Issue 8)
+is built and checked against them by commit, and its merge waits on their
+release. The launcher entry itself is tsukumogami/tsuku#2857, which this plan
+references and doesn't implement; tsukumogami/tsuku#2737 (a real bundle in
+`~/Applications`, so Launchpad and Spotlight list it) is referenced only. Owner steps (the apt host, signing
 key and secrets, the `tsukumogami/homebrew-tap` repository and its token, and
 the first tag) stay outside every issue and are listed in the owner checklist
 Issue 7 writes.
@@ -145,7 +149,7 @@ Docs in the repo
 
 Downstream
 
-- [ ] Must deliver: `bunki-launcher` at the top of `bunki-<version>-linux-x64.tar.gz` (beside `bunki` and `bunki.png`), mode 0755, with the launch contract above stated in the script's header comment, so the recipe can name it as its binary and as its launcher entry's exec (required by <<ISSUE:11>>).
+- [ ] Must deliver: `bunki-launcher` at the top of `bunki-<version>-linux-x64.tar.gz` (beside `bunki` and `bunki.png`), mode 0755, with the launch contract above stated in the script's header comment, so the recipe can name it as its binary and as its launcher entry's exec (required by <<ISSUE:8>>).
 - [ ] Must deliver: the exact condition under which the sandbox is off (sysctl at that path reads `1` at launch), stated in the script header, so the tsuku procedure can describe it and name the .deb as the sandboxed alternative (required by <<ISSUE:7>>).
 
 **Dependencies**: <<ISSUE:1>>
@@ -331,7 +335,7 @@ Tests and docs:
 - [ ] `apt.md` gives the commands that fetch the key from `<address>/bunki-archive-keyring.gpg` over HTTPS and add the source, using the same steps `packaging/apt/test-repo.sh` runs, and says how to fetch a new key after rotation.
 - [ ] `install-script.md` shows how to download `install.sh` and read it before running it, says the Ubuntu branch installs the release .deb with sudo and removes an earlier per-user copy (keeping `~/.config/bunki`), and documents `--uninstall` and `--purge`.
 - [ ] `tsuku.md` contains the three R4 statements: bunki installed this way runs without Chromium's sandbox on Ubuntu 24.04 and later; the cause is the system's restriction on unprivileged user namespaces; the .deb route keeps the sandbox, with a link to `deb.md`.
-- [ ] `tsuku.md` names tsukumogami/tsuku#2857 (launcher entry), the proposed recipe notice field, tsukumogami/tsuku#2856 (`checksum_asset` on `app_bundle`) and tsukumogami/tsuku#2737 (real app bundle in `~/Applications`), each with bunki's behaviour until it ships; says the Ubuntu route needs a tsuku release carrying the launcher entry and the notice and points to the .deb meanwhile; says the macOS route is withheld and points to Homebrew or the install script.
+- [ ] `tsuku.md` names tsukumogami/tsuku#2857 (launcher entry), the proposed recipe notice field, tsukumogami/tsuku#2856 (`checksum_asset` on `app_bundle`) and tsukumogami/tsuku#2737 (real app bundle in `~/Applications`), each with bunki's behaviour until it ships; says the route needs a tsuku release carrying the launcher entry, the notice and `checksum_asset` on `app_bundle` and, until it exists, points to the .deb on Ubuntu and to Homebrew or the install script on macOS; says that on macOS the app is linked into `~/Applications`, which Finder opens, and that Launchpad and Spotlight list it only once tsukumogami/tsuku#2737 ships.
 - [ ] `docs/release/owner-setup.md` is a checklist with one item for each of: the apt bucket and its public HTTPS address; the signing key and its expiry, and how to rotate it; `APT_GPG_PRIVATE_KEY`, `APT_S3_ACCESS_KEY_ID`, `APT_S3_SECRET_ACCESS_KEY`, `APT_S3_ENDPOINT`, `APT_S3_BUCKET`, `APT_PUBLISH=true`; creating `tsukumogami/homebrew-tap`; a fine-grained token with contents write on that one repository and an expiry, set as `HOMEBREW_TAP_TOKEN`; `HOMEBREW_PUBLISH=true`; the command that pushes the first tag and what to check afterwards.
 - [ ] Every `secrets.*` and `vars.*` name read by the `apt` and `homebrew` jobs in `.github/workflows/release.yml` appears in `docs/release/owner-setup.md` (check: extract the names with `grep -oE '(secrets|vars)\.[A-Z_]+'` from those jobs and grep each in the checklist).
 - [ ] `README.md` links all six procedures and `docs/release/owner-setup.md`, no longer links `docs/install/macos.md` or `docs/install/ubuntu.md`, and no longer says the install script installs on Linux without sudo.
@@ -339,17 +343,128 @@ Tests and docs:
 - [ ] `grep -rn 'docs/install/macos.md\|docs/install/ubuntu.md' --exclude-dir=node_modules --exclude-dir=docs .` prints nothing (design and PRD documents may keep historical mentions).
 - [ ] The pull request description records a result (pass, fail, or not run with its reason) for every manual criterion in the PRD; the manual Ubuntu 24.04 .deb check is recorded as pass; the manual tsuku checks are recorded as "not run: tsuku release absent" until that release exists.
 - [ ] tsukumogami/bunki#31 is closed with a comment naming what resolved it (the install script now installs the .deb, the tsuku route's conditional sandbox exception, one procedure per route), or updated with what remains and where it's tracked.
-- [ ] Must deliver: `docs/install/tsuku.md` at that path, with the R4 statements and a stable heading for the sandbox exception, so the recipe's Linux notice can link its address and the recipe's CI job can match the notice text against it (required by <<ISSUE:11>>).
+- [ ] Must deliver: `docs/install/tsuku.md` at that path, with the R4 statements and a stable heading for the sandbox exception, so the recipe's Linux notice can link its address and the recipe's CI job can match the notice text against it (required by <<ISSUE:8>>).
 
 **Dependencies**: <<ISSUE:2>>, <<ISSUE:3>>, <<ISSUE:4>>, <<ISSUE:5>>, <<ISSUE:6>>
 
 **Type**: docs
 
-### Issue 8: feat(recipe): add a recipe notice field tsuku prints at install
+### Issue 8: feat(recipe): install bunki through tsuku on Linux and macOS
 
-**Repo**: tsukumogami/tsuku
+**Repo**: tsukumogami/bunki
 
-**Group**: recipe-notice
+**Group**: recipe
+
+**Complexity**: critical
+
+**Goal**: Add `.tsuku-recipes/bunki.toml` so `tsuku install tsukumogami/bunki` installs bunki per user on both systems, checked against the release's `checksums.txt`: on Linux the tarball with a launcher entry that runs `bunki-launcher`, on macOS the zip for the machine's architecture through `app_bundle`. A CI job installs and removes it under a scratch `TSUKU_HOME` on each system, from files built in the same run.
+
+**Acceptance Criteria**:
+
+Recipe content:
+- [ ] `.tsuku-recipes/bunki.toml` exists with `[version] source = "github_releases"`, `github_repo = "tsukumogami/bunki"`, and the `v` tag prefix stripped, so the resolved version for tag `v0.1.0` is `0.1.0`.
+- [ ] Its Linux steps are gated to Linux (`when` with `os = ["linux"]`) and its macOS steps to macOS; no step runs on both.
+- [ ] The Linux download step is `github_archive` with `asset_pattern = "bunki-{version}-linux-x64.tar.gz"`, `checksum_asset = "checksums.txt"`, `install_mode = "directory"`, `strip_dirs = 1`, and `bunki-launcher` as its binary.
+- [ ] The recipe has a Linux `desktop_entry` with name `bunki`, exec `bunki-launcher`, icon `bunki.png`, category `Development` (and `startup_wm_class = "bunki"` once tsuku change B is in the tsuku release the recipe targets).
+- [ ] The macOS step is `app_bundle` with a url under `https://github.com/tsukumogami/bunki/releases/download/v{version}/` naming `bunki-{version}-macos-<arch>.zip` for the machine's architecture (arm64 or x64), `checksum_asset = "checksums.txt"` (tsuku change C), and app name `bunki.app`.
+- [ ] The recipe carries a Linux-gated notice (in the field shape tsuku merged, tsuku change A) stating that on Ubuntu with the namespace restriction on bunki runs without Chromium's sandbox, and naming the .deb as the sandboxed alternative. No notice is printed on macOS.
+- [ ] The recipe has a `[verify]` command that passes on a headless CI runner without starting the Electron window.
+- [ ] `grep -E '[0-9a-f]{64}' .tsuku-recipes/bunki.toml` finds nothing (no literal checksum), and every URL the recipe can produce is under `https://github.com/tsukumogami/bunki/releases/`.
+- [ ] `grep -n 'no-sandbox\|ELECTRON_DISABLE_SANDBOX' .tsuku-recipes/bunki.toml` finds nothing; the flag comes only from `bunki-launcher`.
+
+CI job, Linux (runs on pull requests, Ubuntu runner):
+- [ ] A CI job builds tsuku from a ref that carries tsukumogami/tsuku#2857 and tsuku change A (pinned by commit SHA), and installs the recipe against the Linux tarball and `checksums.txt` built earlier in the same run, under a `TSUKU_HOME` created with `mktemp -d`.
+- [ ] The job asserts that after install `$TSUKU_HOME` holds an executable `bunki-launcher` beside `bunki`, and that `chrome-sandbox` and `resources/app.asar` are present.
+- [ ] The job asserts the launcher entry tsuku wrote exists, its `Exec=` line runs the installed `bunki-launcher` path with no `--no-sandbox` argument, and its `Icon=` points at the installed `bunki.png`.
+- [ ] The job asserts the install output's last block is the notice text, including when run with `-y`.
+- [ ] The job runs the install a second time against a `checksums.txt` whose tarball line has a different SHA-256, and asserts the install exits non-zero and leaves no `bunki` tool directory under the scratch `TSUKU_HOME`.
+- [ ] The job runs `tsuku remove bunki` and asserts the tool directory and the launcher entry are both gone.
+- [ ] The job asserts nothing was written outside the scratch `TSUKU_HOME`, the scratch home and the temporary folder, and that `sudo` was never invoked.
+- [ ] The job confirms tsuku's `tools/current` link resolves the app's relative resources: `bunki-launcher` run through the installed path, with `bunki` replaced by a stub that prints its arguments, reaches the stub with `--no-sandbox` only when a test copy of the launcher reads `1`.
+
+CI job, macOS (runs on pull requests, macOS runner):
+- [ ] The job builds tsuku from a ref that carries tsuku change C (pinned by commit SHA), installs the recipe against the runner architecture's zip and `checksums.txt` built earlier in the same run under a scratch `TSUKU_HOME` and scratch home, and asserts `~/Applications/bunki.app` exists, opens to a bundle whose `codesign --verify` passes, and carries no quarantine attribute.
+- [ ] The job asserts no notice is printed, that a `checksums.txt` with a changed zip line makes the install fail with nothing left under `$TSUKU_HOME/apps` or `~/Applications`, and that `tsuku remove bunki` removes the app from both.
+
+Merge gate:
+- [ ] The pull request description states that the recipe merges to `main` only once a released tsuku carries the launcher entry (tsukumogami/tsuku#2857), the notice field (tsuku change A) and `checksum_asset` on `app_bundle` (tsuku change C), names the tsuku version that does, and says the CI jobs' tsuku ref is switched from the branch SHAs to that release before merge. Until then the pull request stays open; tsuku reads the recipe from `main`, so merging earlier would give a person the one-liner without its notice.
+
+**Dependencies**: <<ISSUE:2>>, <<ISSUE:7>>
+
+## Dependency Graph
+
+```mermaid
+graph TD
+    I1["#1: dpkg-ordered .deb version"]
+    I2["#2: bunki-launcher in the tarball"]
+    I3["#3: .dmg images for macOS"]
+    I4["#4: install script installs the .deb"]
+    I5["#5: publish the Homebrew cask"]
+    I6["#6: apt repository test over HTTP"]
+    I7["#7: procedures and owner checklist"]
+    I8["#8: bunki tsuku recipe, Linux and macOS"]
+    I1 --> I2
+    I1 --> I3
+    I1 --> I4
+    I1 --> I5
+    I1 --> I6
+    I2 --> I7
+    I3 --> I7
+    I4 --> I7
+    I5 --> I7
+    I6 --> I7
+    I2 --> I8
+    I7 --> I8
+    classDef done fill:#c8e6c9
+    classDef ready fill:#bbdefb
+    classDef blocked fill:#fff9c4
+    classDef needsDesign fill:#e1bee7
+    classDef needsPrd fill:#b3e5fc
+    classDef needsSpike fill:#ffcdd2
+    classDef needsDecision fill:#d1c4e9
+    classDef tracksDesign fill:#FFE0B2,stroke:#F57C00,color:#000
+    classDef tracksPlan fill:#FFE0B2,stroke:#F57C00,color:#000
+    class I1 ready
+    class I2,I3,I4,I5,I6,I7,I8 blocked
+```
+
+**Legend**: Green = done, Blue = ready, Yellow = blocked, Purple = needsDesign, Light blue = needsPrd, Red = needsSpike, Violet = needsDecision, Orange = tracksDesign/tracksPlan
+
+## Implementation Sequence
+
+**Critical path:** Issue 1, then Issue 2, then Issue 7, then Issue 8, whose
+pull request is opened and checked here but merges only after a tsuku release
+carries what it needs.
+
+**Start immediately:** Issue 1 in bunki, and the three tsuku pull requests
+below, which are not nodes of this plan. tsuku change B builds on the
+`desktop_entry` action from tsukumogami/tsuku#2857, so it targets that branch
+or waits for it to merge.
+
+**After Issue 1:** Issues 2, 3, 4, 5 and 6 are independent and can land in any
+order; each touches a different route and its own checks.
+
+**After Issues 2 to 6:** Issue 7 writes the procedures against the merged routes,
+records the manual check results, and closes tsukumogami/bunki#31. The first tag
+waits only on the manual .deb check recorded there; it doesn't wait on any tsuku
+change.
+
+**Last:** Issue 8 merges once a tsuku release carries the launcher entry, the
+notice field and `checksum_asset` on `app_bundle`. Until then the tsuku
+procedure says the route isn't available yet and points to the .deb on Ubuntu
+and to Homebrew or the install script on macOS.
+
+**Owner steps** (not issues): the apt bucket, HTTPS address, signing key and
+secrets with `APT_PUBLISH=true`; creating `tsukumogami/homebrew-tap`, its
+`HOMEBREW_TAP_TOKEN` and `HOMEBREW_PUBLISH=true`; pushing the first tag;
+reviewing, merging and releasing the tsuku pull requests. Issue 7's owner
+checklist lists each.
+
+## tsuku Pull Requests
+
+### tsuku change A: feat(recipe): add a recipe notice field tsuku prints at install
+
+**Repository**: tsukumogami/tsuku (a pull request the owner reviews and merges; not a node of this plan)
 
 **Complexity**: testable
 
@@ -370,13 +485,11 @@ Tests and docs:
 - [ ] Unit tests cover parsing, validation, `when` matching (match, no match, empty `when`), and the `-y`, `--quiet`, failure and already-installed cases above; `go test ./...` passes.
 - [ ] The recipe format documentation (the guide that documents `[metadata]` fields, such as `docs/guides/GUIDE-distributed-recipe-authoring.md`) describes `notice`, its `when` clause, and when it is and isn't printed.
 
-**Dependencies**: None
+**Depends on**: nothing in this plan.
 
-### Issue 9: feat(actions): let desktop_entry set StartupWMClass
+### tsuku change B: feat(actions): let desktop_entry set StartupWMClass
 
-**Repo**: tsukumogami/tsuku
-
-**Group**: wm-class
+**Repository**: tsukumogami/tsuku (a pull request the owner reviews and merges; not a node of this plan)
 
 **Complexity**: testable
 
@@ -393,13 +506,11 @@ Tests and docs:
 - [ ] `go test ./internal/actions/...` and `go vet ./...` pass, and the pull request's CI is green.
 - [ ] The pull request targets tsuku#2857's branch, or `main` after #2857 merges, and its description says it depends on #2857.
 
-**Dependencies**: None
+**Depends on**: nothing in this plan.
 
-### Issue 10: feat(actions): verify app_bundle downloads against a checksum asset
+### tsuku change C: feat(actions): verify app_bundle downloads against a checksum asset
 
-**Repo**: tsukumogami/tsuku
-
-**Group**: app-bundle-checksum
+**Repository**: tsukumogami/tsuku (a pull request the owner reviews and merges; not a node of this plan)
 
 **Complexity**: critical
 
@@ -418,120 +529,5 @@ Tests and docs:
 - [ ] `docs/guides/GUIDE-actions-and-primitives.md`'s `app_bundle` section documents `checksum_asset`, its mutual exclusion with `checksum`, and an example using `github_releases` with `url = "https://github.com/<owner>/<repo>/releases/download/v{version}/<app>-{version}-macos-{arch}.zip"`.
 - [ ] `go test ./...`, `go vet ./...` and gofmt pass; the change lands as a pull request in tsukumogami/tsuku that says it resolves tsukumogami/tsuku#2856's `app_bundle` question.
 
-**Dependencies**: None
+**Depends on**: nothing in this plan.
 
-### Gate: tsuku-release
-
-**After**: Issue 8
-
-**Before**: Issue 11
-
-**Condition**: a released tsuku carries the desktop_entry launcher entry (tsukumogami/tsuku#2857) and the recipe notice field from Issue 8.
-
-### Issue 11: feat(recipe): install bunki through tsuku on Linux
-
-**Repo**: tsukumogami/bunki
-
-**Group**: recipe
-
-**Complexity**: critical
-
-**Goal**: Add `.tsuku-recipes/bunki.toml` so `tsuku install tsukumogami/bunki` installs the Linux tarball per user, checks it against the release's `checksums.txt`, and writes a launcher entry that runs `bunki-launcher`, with a CI job that installs and removes it under a scratch `TSUKU_HOME`.
-
-**Acceptance Criteria**:
-
-Recipe content:
-- [ ] `.tsuku-recipes/bunki.toml` exists with `[version] source = "github_releases"`, `github_repo = "tsukumogami/bunki"`, and the `v` tag prefix stripped, so the resolved version for tag `v0.1.0` is `0.1.0`.
-- [ ] Its only install steps are gated to Linux (`when` with `os = ["linux"]`); the file holds no `app_bundle` step and no step that runs on macOS.
-- [ ] The download step is `github_archive` with `asset_pattern = "bunki-{version}-linux-x64.tar.gz"`, `checksum_asset = "checksums.txt"`, `install_mode = "directory"`, `strip_dirs = 1`, and `bunki-launcher` as its binary.
-- [ ] The recipe has a `desktop_entry` with name `bunki`, exec `bunki-launcher`, icon `bunki.png`, category `Development`.
-- [ ] The recipe carries a Linux-gated notice (in the field shape tsuku merged) stating that on Ubuntu with the namespace restriction on bunki runs without Chromium's sandbox, and naming the .deb as the sandboxed alternative.
-- [ ] The recipe has a `[verify]` command that passes on a headless CI runner without starting the Electron window.
-- [ ] `grep -E '[0-9a-f]{64}' .tsuku-recipes/bunki.toml` finds nothing (no literal checksum), and every URL the recipe can produce is under `https://github.com/tsukumogami/bunki/releases/`.
-- [ ] `grep -n 'no-sandbox\|ELECTRON_DISABLE_SANDBOX' .tsuku-recipes/bunki.toml` finds nothing; the flag comes only from `bunki-launcher`.
-
-CI job (runs on pull requests, Ubuntu runner):
-- [ ] A CI job builds tsuku from a ref that carries tsukumogami/tsuku#2857 and the notice field (pinned by commit SHA), and installs the recipe against the Linux tarball and `checksums.txt` built earlier in the same run, under a `TSUKU_HOME` created with `mktemp -d`.
-- [ ] The job asserts that after install `$TSUKU_HOME` holds an executable `bunki-launcher` beside `bunki`, and that `chrome-sandbox` and `resources/app.asar` are present.
-- [ ] The job asserts the launcher entry tsuku wrote exists, its `Exec=` line runs the installed `bunki-launcher` path with no `--no-sandbox` argument, and its `Icon=` points at the installed `bunki.png`.
-- [ ] The job asserts the install output's last block is the notice text, including when run with `-y`.
-- [ ] The job runs the install a second time against a `checksums.txt` whose tarball line has a different SHA-256, and asserts the install exits non-zero and leaves no `bunki` tool directory under the scratch `TSUKU_HOME`.
-- [ ] The job runs `tsuku remove bunki` and asserts the tool directory and the launcher entry are both gone.
-- [ ] The job asserts nothing was written outside the scratch `TSUKU_HOME`, the scratch home and the temporary folder, and that `sudo` was never invoked.
-- [ ] The job confirms tsuku's `tools/current` link resolves the app's relative resources: `bunki-launcher` run through the installed path, with `bunki` replaced by a stub that prints its arguments, reaches the stub with `--no-sandbox` only when a test copy of the launcher reads `1`.
-
-Merge gate:
-- [ ] The pull request description states that the recipe merges to `main` only once a released tsuku carries the launcher entry and the notice field, names the tsuku version that does, and the CI job's tsuku ref is switched from the branch SHA to that release before merge.
-
-**Dependencies**: <<ISSUE:2>>, <<ISSUE:7>>
-
-## Dependency Graph
-
-```mermaid
-graph TD
-    I1["#1: dpkg-ordered .deb version"]
-    I2["#2: bunki-launcher in the tarball"]
-    I3["#3: .dmg images for macOS"]
-    I4["#4: install script installs the .deb"]
-    I5["#5: publish the Homebrew cask"]
-    I6["#6: apt repository test over HTTP"]
-    I7["#7: procedures and owner checklist"]
-    I8["#8: tsuku recipe notice field"]
-    I9["#9: tsuku desktop_entry StartupWMClass"]
-    I10["#10: tsuku app_bundle checksum_asset"]
-    G1["Gate: tsuku-release"]
-    I11["#11: bunki tsuku recipe on Linux"]
-    I1 --> I2
-    I1 --> I3
-    I1 --> I4
-    I1 --> I5
-    I1 --> I6
-    I2 --> I7
-    I3 --> I7
-    I4 --> I7
-    I5 --> I7
-    I6 --> I7
-    I2 --> I11
-    I7 --> I11
-    I8 --> G1
-    G1 --> I11
-    classDef done fill:#c8e6c9
-    classDef ready fill:#bbdefb
-    classDef blocked fill:#fff9c4
-    classDef needsDesign fill:#e1bee7
-    classDef needsPrd fill:#b3e5fc
-    classDef needsSpike fill:#ffcdd2
-    classDef needsDecision fill:#d1c4e9
-    classDef tracksDesign fill:#FFE0B2,stroke:#F57C00,color:#000
-    classDef tracksPlan fill:#FFE0B2,stroke:#F57C00,color:#000
-    class I1,I8,I9,I10 ready
-    class I2,I3,I4,I5,I6,I7,I11,G1 blocked
-```
-
-**Legend**: Green = done, Blue = ready, Yellow = blocked, Purple = needsDesign, Light blue = needsPrd, Red = needsSpike, Violet = needsDecision, Orange = tracksDesign/tracksPlan
-
-## Implementation Sequence
-
-**Critical path:** Issue 1, then Issue 2, then Issue 7, then Issue 11 once the
-`tsuku-release` gate opens (four bunki pull requests plus a tsuku release).
-
-**Start immediately:** Issue 1 in bunki; Issues 8, 9 and 10 in tsuku. Issue 9
-builds on the `desktop_entry` action from tsukumogami/tsuku#2857, so it targets
-that branch or waits for it to merge.
-
-**After Issue 1:** Issues 2, 3, 4, 5 and 6 are independent and can land in any
-order; each touches a different route and its own checks.
-
-**After Issues 2 to 6:** Issue 7 writes the procedures against the merged routes,
-records the manual check results, and closes tsukumogami/bunki#31. The first tag
-waits only on the manual .deb check recorded there; it doesn't wait on any tsuku
-issue.
-
-**Last:** Issue 11 merges once a tsuku release carries the launcher entry and
-the notice field. Until then the tsuku procedure says the Ubuntu route isn't
-available yet and points to the .deb.
-
-**Owner steps** (not issues): the apt bucket, HTTPS address, signing key and
-secrets with `APT_PUBLISH=true`; creating `tsukumogami/homebrew-tap`, its
-`HOMEBREW_TAP_TOKEN` and `HOMEBREW_PUBLISH=true`; pushing the first tag. Issue 7's
-owner checklist lists each.
