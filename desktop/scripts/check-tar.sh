@@ -61,7 +61,10 @@ fi
 
 # Owner, type and mode of every entry, from the archive itself rather than
 # from an extracted copy, which would carry this user's ownership and umask.
-# electron-builder's tar.gz target already writes every entry as 0/0.
+# electron-builder's tar.gz target already writes every entry as 0/0 with
+# the modes pinned in the header (seen in its output when this check was
+# written); a failure here after an electron-builder upgrade may be that
+# upgrade, not add-launcher.sh.
 if ! entries=$(tar -tvzf "$tarball" --numeric-owner); then
   echo "check-tar: $tarball can't be listed" >&2
   exit 1

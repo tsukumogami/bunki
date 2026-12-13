@@ -263,6 +263,7 @@ npm run package:linux
 scripts/add-launcher.sh "release/bunki-$(git rev-parse --short=7 HEAD)-linux-x64.tar.gz"
 scripts/check-launcher.sh
 scripts/check-deb.sh "release/bunki_${DEB_VERSION}_amd64.deb" "$(git rev-parse HEAD)"
+! dpkg-deb -c "release/bunki_${DEB_VERSION}_amd64.deb" | grep -q bunki-launcher
 scripts/check-tar.sh "release/bunki-$(git rev-parse --short=7 HEAD)-linux-x64.tar.gz" "$(git rev-parse HEAD)"
 (cd .. && shellcheck install.sh packaging/*.sh packaging/homebrew/*.sh packaging/apt/*.sh desktop/scripts/*.sh desktop/linux/bunki-launcher)
 (cd .. && packaging/test-deb-version.sh)
@@ -392,7 +393,9 @@ to an S3-compatible bucket, never reading the bucket back; it stays off until th
   only, since what they check doesn't differ by OS; strace runs on Linux only,
   since macOS runners have no equivalent. The workflow says why at each step.
 - `desktop` downloads `ui-dist` and runs the desktop app's commands above on
-  `ubuntu-24.04`, checks that `check-deb.sh` and `check-tar.sh` fail a package
+  `ubuntu-24.04` (adding `bunki-launcher` to the tarball, running
+  `check-launcher.sh` and checking the deb holds no `bunki-launcher`),
+  checks that `check-deb.sh` and `check-tar.sh` fail a package
   whose bunki can run as Node and `check-tar.sh` a tarball whose
   `bunki-launcher` is missing or not executable, then uploads the deb and
   the tarball as their own downloads kept 14 days, with their SHA-256 in

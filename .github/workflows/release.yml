@@ -155,6 +155,10 @@ jobs:
           commit=$(git rev-parse HEAD)
           scripts/check-deb.sh "release/bunki_${DEB_VERSION}_amd64.deb" "$commit"
           scripts/check-tar.sh "release/bunki-${BUNKI_VERSION}-linux-x64.tar.gz" "$commit"
+          if dpkg-deb -c "release/bunki_${DEB_VERSION}_amd64.deb" | grep -q 'bunki-launcher'; then
+            echo "::error::the deb holds bunki-launcher, which only the tarball may carry"
+            exit 1
+          fi
           test "$(dpkg-deb -f "release/bunki_${DEB_VERSION}_amd64.deb" Version)" = "$DEB_VERSION" || { echo "::error::the deb's Version isn't $DEB_VERSION"; exit 1; }
 
       - name: install.sh installs the tarball, uninstalls it and refuses a tampered one
