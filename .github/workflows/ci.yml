@@ -439,14 +439,16 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
-  # The desktop app's macOS zips of bunki.app, one for Apple Silicon and one
-  # for Intel, built on an Apple Silicon runner: run the same unit tests,
-  # build bunki-core for each architecture, package each zip with its own
-  # architecture's Electron runtime, ad-hoc signed, and check both zips with
-  # check-zip.sh, which must also fail a zip whose bunki-core is the other
-  # architecture's. Each zip is offered as its own download for 14 days on
-  # pushes to main and pull requests from branches in this repository; a pull
-  # request from a fork runs the same checks but uploads nothing.
+  # The desktop app's macOS zips and disk images of bunki.app, one of each
+  # for Apple Silicon and for Intel, built on an Apple Silicon runner: run
+  # the same unit tests, build bunki-core for each architecture, package each
+  # zip and image with its own architecture's Electron runtime, ad-hoc
+  # signed, and check the zips with check-zip.sh and the images with
+  # check-dmg.sh, each of which must also fail a package whose bunki-core is
+  # the other architecture's. Each zip and image is offered as its own
+  # download for 14 days on pushes to main and pull requests from branches
+  # in this repository; a pull request from a fork runs the same checks but
+  # uploads nothing.
   desktop-macos:
     needs: ui
     runs-on: macos-latest
@@ -520,18 +522,20 @@ jobs:
             echo "version=$version"
             echo "arm64=bunki-${version}-macos-arm64.zip"
             echo "x64=bunki-${version}-macos-x64.zip"
+            echo "arm64_dmg=bunki-${version}-macos-arm64.dmg"
+            echo "x64_dmg=bunki-${version}-macos-x64.dmg"
           } >> "$GITHUB_OUTPUT"
           echo "BUNKI_VERSION=$version" >> "$GITHUB_ENV"
 
       # electron-builder skips signing on pull requests unless told otherwise,
       # to keep a fork's code away from signing certificates. The signature
       # here is ad-hoc: no certificate or secret is involved.
-      - name: Package the Apple Silicon zip
+      - name: Package the Apple Silicon zip and image
         env:
           CSC_FOR_PULL_REQUEST: "true"
         run: npm run package:mac:arm64
 
-      - name: Package the Intel zip
+      - name: Package the Intel zip and image
         env:
           CSC_FOR_PULL_REQUEST: "true"
         run: npm run package:mac:x64
@@ -560,6 +564,41 @@ jobs:
           grep -q 'Contents/Resources/bunki-core is x86_64, not arm64' "$work/err"
           grep -q 'RunAsNode is enabled, not disabled' "$work/err"
 
+      - name: Check the Apple Silicon image
+        run: scripts/check-dmg.sh "release/${{ steps.build.outputs.arm64_dmg }}" arm64 "${{ steps.build.outputs.commit }}"
+
+      - name: Check the Intel image
+        run: scripts/check-dmg.sh "release/${{ steps.build.outputs.x64_dmg }}" x64 "${{ steps.build.outputs.commit }}"
+
+      # A broken image made from the Apple Silicon one: its app copied out,
+      # the Intel bunki-core swapped in and a script that turns the sandbox
+      # off added, then put in a new image with no Applications link.
+      # check-dmg.sh must fail it on all three and leave nothing attached.
+      - name: check-dmg.sh fails an image with no Applications link, the other architecture's bunki-core and a file that turns the sandbox off
+        run: |
+          work=$(mktemp -d)
+          mkdir "$work/mnt" "$work/src"
+          hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$work/mnt" "release/${{ steps.build.outputs.arm64_dmg }}" > /dev/null
+          ditto "$work/mnt/bunki.app" "$work/src/bunki.app"
+          hdiutil detach -quiet "$work/mnt"
+          cp build/core/darwin-x64/bunki-core "$work/src/bunki.app/Contents/Resources/bunki-core"
+          printf '#!/bin/sh\nexec /Applications/bunki.app/Contents/MacOS/bunki --no-sandbox\n' > "$work/src/bunki.app/Contents/Resources/start.sh"
+          hdiutil create -quiet -volname bunki -srcfolder "$work/src" -format UDZO "$work/broken.dmg"
+          if scripts/check-dmg.sh "$work/broken.dmg" arm64 "${{ steps.build.outputs.commit }}" 2> "$work/err"; then
+            echo "::error::check-dmg.sh passed an Apple Silicon image with no Applications link, the Intel bunki-core and a file that turns the sandbox off"
+            exit 1
+          fi
+          cat "$work/err"
+          # The lines check-dmg.sh and check-zip.sh print for the three
+          # faults.
+          grep -q "doesn't hold an Applications link" "$work/err"
+          grep -q 'Contents/Resources/bunki-core is x86_64, not arm64' "$work/err"
+          grep -q 'Contents/Resources/start.sh turns the sandbox off' "$work/err"
+          if hdiutil info | grep -qF "$work/broken.dmg"; then
+            echo "::error::check-dmg.sh left the broken image attached"
+            exit 1
+          fi
+
       # install.sh against the zip for this runner's architecture, served
       # from a folder with a checksums.txt made there, in a scratch HOME; the
       # test verifies the installed app's signature. The app isn't launched.
@@ -572,10 +611,10 @@ jobs:
         working-directory: desktop/release
         run: |
           {
-            echo '### macOS zips'
+            echo '### macOS zips and images'
             echo
             echo '```'
-            shasum -a 256 "${{ steps.build.outputs.arm64 }}" "${{ steps.build.outputs.x64 }}"
+            shasum -a 256 "${{ steps.build.outputs.arm64 }}" "${{ steps.build.outputs.x64 }}" "${{ steps.build.outputs.arm64_dmg }}" "${{ steps.build.outputs.x64_dmg }}"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -593,6 +632,24 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           path: desktop/release/${{ steps.build.outputs.x64 }}
+          archive: false
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Upload the Apple Silicon image
+        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          path: desktop/release/${{ steps.build.outputs.arm64_dmg }}
+          archive: false
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Upload the Intel image
+        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          path: desktop/release/${{ steps.build.outputs.x64_dmg }}
           archive: false
           retention-days: 14
           if-no-files-found: error
