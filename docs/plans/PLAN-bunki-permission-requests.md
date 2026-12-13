@@ -1,0 +1,129 @@
+---
+schema: plan/v2
+status: Active
+execution_mode: single-pr
+split_mode_source: none
+tracking_level: none
+upstream: docs/designs/DESIGN-bunki-permission-requests.md
+milestone: "A person answers permission requests in bunki and is told where other waits are answered"
+step_count: 6
+---
+
+# PLAN: bunki-permission-requests
+
+## Status
+
+Active
+
+## Scope Summary
+
+A person allows or denies a running task's permission request from a card in
+bunki's page, and is told, with the command to use, when a task waits on
+something bunki can't answer: a toolkit question, another dialog, or a request
+raised while bunki was closed. Every task bunki starts is started so its
+requests reach bunki, and no desktop notification is ever shown.
+
+## Decomposition Strategy
+
+Walking skeleton. Step 1 crosses every integration the design adds on one
+real input, a Bash request from the scripted fixture session: a dispatch
+carrying `--permission-mode default` and bunki's plugin, the harness running
+`bunki-core hook`, the hook dialing `<data dir>/hook.sock`, `permreq` holding
+the request, the answer endpoint, and a plain card in the page. The socket and
+the hook are the riskiest new paths, so they come first, with the guards
+widened only as far as that one dial and that one listen.
+
+Each later step adds one behaviour on top: the Waiting mark and hand-off
+notices (step 2), every way a request can't be held ending as a hand-off
+(step 3), the card's full safety rules (step 4), sending while a task waits
+(step 5), and the walks against the packaged app (step 6). This departs from
+the design's phase order only by moving a thin cut of its phases 2 to 4 ahead
+of its phase 1; the design's rule that no released bunki starts tasks in
+`default` mode without cards holds, since every step lands in the one pull
+request.
+
+## Steps
+
+### Step 1: a Bash request from a task bunki started is answered from a card in the page
+
+**Goal**: One Bash permission request from the scripted fixture session goes the whole way from the session to the page and back. The task is dispatched with `--permission-mode default` and `plugin_dirs: ["<data dir>/plugin"]` in its environment document. At start bunki-core writes the plugin and `hook-path` through `appdata` and listens on `<data dir>/hook.sock`. The harness's hook command runs `bunki-core hook`, which reads the request and dials the socket. `core/internal/permreq` holds one request per session, matched to a listed task by `session_id`. The conversation document carries a plain card, the page shows it in a minimal `PermissionCard`, and the person's Allow once or Deny goes through `POST /api/tasks/{id}/requests/{request}`, behind `core/internal/guard`, back down the same connection to the hook's output. Card text rules (escaping, the 2,000-character cut, Show all gating, the data-directory warning), dropping decoy cards, the 45-minute standing time and the failure paths all come in later steps. Every existing guard stays green with the new shapes.
+
+**Acceptance Criteria**:
+
+- [ ] A task started from the page reaches niwa as `dispatch --detach --json --interactive --keep-alive=false --permission-mode default --environment - ... -- <prompt>`, with `plugin_dirs` naming `<data dir>/plugin` in the environment document on stdin. The fake niwa's log, the end-to-end test's stdin check and the strace allow-list all accept this shape and refuse the old one.
+- [ ] After bunki-core starts, `<data dir>/hook-path` names the running bunki-core executable, and `<data dir>/plugin/hooks/hooks.json` holds a `PermissionRequest` hook whose command reads `hook-path` and runs it with `hook`, always exiting 0.
+- [ ] When the scripted session raises a Bash request, the next `GET /api/tasks/{id}/conversation` holds a `card` with an `id`, `tool` set to `Bash`, and `text` equal to the command, and the page shows that card with Allow once and Deny buttons.
+- [ ] Posting `{"answer":"deny"}` for that card returns 200 `{"applied": true}`. The hook then prints exactly one line, a `hookSpecificOutput` with `hookEventName` `PermissionRequest` and `behavior` `deny`, exits 0, and the fixture session records the deny.
+- [ ] On a second Bash request from the same session, posting `{"answer":"allow"}` returns 200 `{"applied": true}`. The hook prints `behavior` `allow` with no `updatedPermissions`, and the fixture records the allow.
+- [ ] Posting an answer again for a request already answered returns 409 `{"applied": false, "reason": "ended"}`. An answer posted without the credential, or with a different Origin, is refused by the guard and the hook gets no decision.
+- [ ] A request whose `session_id` matches no task niwa lists gets no card, and the hook exits 0 with no output.
+- [ ] `go run ./core/tools/readonlycheck` passes. Its self-tests fail on a planted second dial outside `core/internal/hookclient`, a dial to a name other than `hook.sock`, and a listen outside `appdata`. `golangci-lint run ./...` and `go run ./core/tools/lintfixture golangci-lint` pass with the dial's one exclusion in place.
+- [ ] After the scripted session, the sentinel and the data-directory tests find the data directory holding exactly `held`, `hook-path`, `lock`, `makes` and `plugin`, and no file outside it changed.
+- [ ] `go run ./core/tools/schemagen -check` passes with the conversation schema carrying the card.
+
+**Check**: Build the page and core as CLAUDE.md says, then run the scripted session end to end with strace on, followed by the sentinel: `RUNNER_TEMP=$(mktemp -d); (cd ui && npm ci --ignore-scripts && npm test && npm run build) && go test -race ./... && go run ./core/tools/schemagen -check && go run ./core/tools/readonlycheck && go run ./core/tools/readonlycheck -self-test && go run ./core/tools/readonlycheck -self-test-deps && CGO_ENABLED=0 go build -tags embedui -o "$RUNNER_TEMP/bunki-core" ./core/cmd/bunki-core && BUNKI_E2E_STRACE=1 BUNKI_CORE_BIN="$RUNNER_TEMP/bunki-core" go test -run 'TestEndToEnd|TestStraceAllowList' -v ./core/cmd/bunki-core && go run ./core/tools/sentinel -bin "$RUNNER_TEMP/bunki-core"`. In TestEndToEnd's output, the scripted session raises a Bash request, the conversation document's card names the command, Deny makes the hook print a deny decision that the fixture records, and Allow once on the second request makes it print an allow. The sentinel should report no change outside the data directory.
+
+**Dependencies**: None
+
+**Files**: core/internal/niwarun/dispatch.go, core/internal/appdata, core/internal/hookclient (new), core/internal/permreq (new), core/cmd/bunki-core/main.go, core/internal/api, core/internal/pagedata, schema/bunki.conversation.v1.json, core/tools/readonlycheck, .golangci.yml, core/tools/fixture/script.go, core/tools/fakeniwa, core/tools/sentinel/main.go, core/cmd/bunki-core/e2e_test.go, ui/src/PermissionCard.tsx (new), ui/src/Conversation.tsx, ui/src/api.ts, ui/src/types.ts, CLAUDE.md
+
+### Step 2: a task waiting on anything is marked Waiting, and a wait bunki can't answer is handed off with the command to use
+
+**Goal**: When a task's status record reads `status` `waiting`, or bunki-core holds a live permission request for its session, the task list and the conversation header show it as "Waiting on you" with the kind of wait (permission, question or another dialog), and the heading counts it. A Waiting task with no card shows a hand-off notice: what kind of wait it is, that the page can't answer it, and `claude attach <short id>` with a copy button. A held message waits until the task leaves Waiting, and the message box warns that sending now would decline the wait.
+
+**Acceptance Criteria**:
+
+- [ ] A task whose current status record reads `status` `waiting` is listed with `"mark": "waiting"` and a `wait` object: kind `permission` for `waitingFor` `permission prompt`, `question` for `input needed`, and `dialog` for any other string, an absent `waitingFor` or one that isn't a string.
+- [ ] A task whose record holds `waitingFor` but not `status` `waiting`, or whose record isn't from the latest reading, is never marked Waiting; it reads as Working, Your turn, Not running or Unknown under the existing rules.
+- [ ] A task with an unreadable status record is marked `unknown`, never `working` or `your_turn`, unless bunki-core holds a live permission request for its session, in which case it's marked `waiting` with kind `permission` and its conversation shows the card from Step 1 rather than a notice.
+- [ ] A task waiting on `input needed` (a toolkit question), including one bunki started, has no card and its conversation carries a `notice` of kind `question`; the notice is gone, and the mark follows the session again, within 10 seconds of the record leaving `waiting`.
+- [ ] A permission wait bunki holds no request for (raised while bunki-core wasn't running, or from a task bunki didn't start) carries a `notice` of kind `permission` with reason `not_held` instead of a card.
+- [ ] The notice's `attach` is `claude attach <short id>` (the session id when niwa gives no short id), and is absent when that id doesn't match `^[A-Za-z0-9-]{1,64}$`; the page then shows the notice with no command and no copy button.
+- [ ] The page shows "Waiting on you" with an icon no other mark uses in the list and the conversation header, the heading reads "N waiting on you" while N tasks are Waiting and loses the count when none are, and the notice's copy button puts the exact command on the clipboard.
+- [ ] A message held for a Waiting task is not delivered while the mark stays `waiting`, including past the 10-second retry, and is delivered once the mark leaves `waiting`.
+- [ ] For a Waiting task with a notice, the message box says sending now would decline the wait and offers "Send when the turn ends" (the default, which holds the message) and "Decline and send".
+- [ ] `go run ./core/tools/schemagen -check` passes, with `waiting`, `wait` and `notice` in `schema/bunki.task-list.v1.json` and `schema/bunki.conversation.v1.json`.
+
+**Check**: From the repository root, run `go test -race ./core/internal/marks ./core/internal/held ./core/internal/pagedata` and see the marks tests pass for status records with `waitingFor` `permission prompt`, `input needed`, another string, a missing one and a number, plus an unreadable record (unknown, or waiting with a held request) and a stale one (not waiting), and the held `due()` test show no delivery while Waiting. Then `go run ./core/tools/schemagen -check`, `go test -run 'TestMarks|TestTaskListFixtures|TestConversationFixtures|TestHeldMessages' -v ./core/cmd/bunki-core` (each waiting fixture listed with its kind, its conversation carrying the notice and the `claude attach` command, a held message kept while waiting and delivered once the record reads idle) and `go test -run TestPromptness -v ./core/cmd/bunki-core`, which reports a change into and out of Waiting within the 10-second mark limit. In `ui/`, `npm test` passes with tests showing the label, icon and heading count, the notice with and without a command, the copy button's clipboard text, and the message box's warning with "Send when the turn ends" selected.
+
+**Dependencies**: Step 1
+
+**Files**: `core/internal/marks/`, `core/internal/pagedata/`, `core/internal/held/`, `core/internal/permreq/`, `core/cmd/bunki-core/`, `schema/`, `ui/src/TaskList.tsx`, `ui/src/Conversation.tsx`, `ui/src/MessageBox.tsx`, `ui/src/HandOffNotice.tsx`, `ui/test/`
+
+### Step 3: a request bunki can't hold stands in the session and is handed off
+
+With no server, a server holding the lock, a hook killed mid-hold, the 45-minute standing time or bunki quitting, the hook exits 0 with no output and the page shows a hand-off notice, and the guards fail any other dial, listen or connect.
+
+### Step 4: the card shows any tool's request safely and closes when the request ends elsewhere
+
+Every tool's request renders escaped and cut at 2000 characters with "Show all" gating Allow once and a warning when it names bunki's data directory; a second request for a held session is refused, a card two readings don't confirm is dropped, and a card answered or ended elsewhere becomes one line.
+
+### Step 5: a message sent while a task waits declines the card or waits behind it, as the person chose
+
+The message box offers "Decline and send" or holding the message for a card as it does for a notice, the card closes as declined when the send returns, and the session acts on the message.
+
+### Step 6: the packaged app answers and hands off requests on Linux and macOS
+
+The installed-app test shows, answers and closes a card and copies a hand-off notice, the PRD's walks pass against the Linux and macOS packages, and the install guides name the plugin folder in the data directory.
+
+
+## Implementation Sequence
+
+The steps run in order, each on the one before. Step 2's mark and notices
+don't touch the hook path and could run beside step 1, except the rule that a
+held request counts as a reading, which needs step 1's `permreq`. The plan's
+owner details step 3 after step 2's work ends, and each later step the same
+way, in a commit that touches only this plan.
+
+The feature is done when the five cases below pass. Each names the step that
+completes it and the check a reviewer runs; the walks run against the app
+built from the pull request's head, on Linux and on macOS, and the scripted
+checks run from the repository root as CLAUDE.md's build section says.
+
+| Case | Completed by | Reviewer's check |
+|------|--------------|------------------|
+| With two tasks, the one that asks is marked Waiting and its card names the action | Steps 1, 2, 4 | Walk: start two tasks from the page, have the second ask to run a command its rules don't allow; within 5 seconds the list marks only it "Waiting on you" and its card names the tool and the command. Scripted: `go test -run 'TestEndToEnd\|TestPromptness' -v ./core/cmd/bunki-core` shows the card and the 5-second figure. |
+| Deny tells the session no and it carries on; Allow once next makes the action happen | Steps 1, 4 | Walk: Deny, then read the session's record for the denial and a new item in the same turn; on the next request, Allow once, and see the command's output in the conversation and the same command later raise a new card. Scripted: the end-to-end test's permission round trip records a deny and then an allow from the fixture's hook. |
+| After quitting the app, a request raised while it was closed shows Waiting and where to answer it; a task started before the restart gets its next request as a card | Steps 2, 3 | Walk: quit bunki, let a running task ask, start bunki; within 5 seconds the task shows Waiting with a notice holding `claude attach <id>`; answer in that terminal, see the notice clear within 10 seconds, and see the same task's next request arrive as a card. Scripted: the end-to-end cases for the hook with no server and for a server killed mid-hold end in a hand-off notice. |
+| With a card open, sending a message closes the card as declined, or keeps it open, and the session does what the page said | Step 5 | Walk: with a card open, choose "Decline and send" and see the card close as declined, the command not run and the session act on the message; in a second run choose "Send when the turn ends" and see the card stay open and the message deliver after the card is answered. Scripted: the end-to-end test's Decline-and-send and held-behind-a-card cases. |
+| A toolkit question is marked and gets a notice, not a card; answering it there clears the notice | Step 2 | Walk: run a task as a shirabe skill that asks a question; it shows Waiting with a question notice and no card; answer in the attached terminal and the notice clears within 10 seconds. Scripted: `go test ./core/internal/marks/...` with a status record whose `waitingFor` reads "input needed" gives the question kind, and the conversation fixture carries a notice and no card. |
