@@ -26,9 +26,25 @@
 // The last ones check the window itself: it loads the exact address
 // bunki-core prints and keeps it, outside links go to a stand-in default
 // browser while the window stays put, refused navigations leave it where it
-// was, every permission is denied, ELECTRON_RUN_AS_NODE doesn't turn the
-// app into Node, and a 500-item conversation scrolls from its first item to
-// its last with every item drawn.
+// was, every permission is denied but bunki-core's page writing to the
+// clipboard, ELECTRON_RUN_AS_NODE doesn't turn the app into Node, and a
+// 500-item conversation scrolls from its first item to its last with every
+// item drawn.
+//
+// Then a task's permission requests, raised as the harness raises them (the
+// exact command from the plugin's hooks.json, run through sh -c against the
+// app's data folder): the window marks the task Waiting on you and shows a
+// card naming the tool and the command; Allow once and Deny print the
+// harness's allow and deny lines from the hook and leave allowed and denied
+// lines in the conversation; Decline and send runs niwa's retask without
+// --interrupt, closes the card within 5 seconds, says the request was
+// declined and leaves its hook exiting 0 with no output; and a request still
+// held when the window closes ends its hook the same way within the quit
+// limit. A task waiting on a question shows the hand-off notice, whose Copy
+// puts exactly `claude attach <id>` on the clipboard, read back by pasting it
+// into the message box. Every check for bunki-core leaves out `bunki-core
+// hook` processes, which belong to a task's session (isHook), and a case of
+// its own shows that check still catches any other bunki-core.
 //
 // The packaged app's fuses turn off Node's --inspect arguments, so the test
 // can't reach the main process; it starts the app with Chromium's
@@ -97,10 +113,27 @@ function procState(pid) {
 }
 
 /**
+ * Whether process pid is a `bunki-core hook`: the program the plugin's hook
+ * command starts for a task's permission request. The harness starts it,
+ * not the app, and it ends on its own (with exit 0 and no output once
+ * bunki-core has gone), so the checks for bunki-core leave it out.
+ */
+function isHook(pid) {
+  try {
+    const argv = readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0");
+    return argv[1] === "hook" && argv[0].split("/").at(-1) === "bunki-core";
+  } catch {
+    return false;
+  }
+}
+
+/**
  * The running processes called exactly name, as pgrep -x -a lists them, one
  * per line. Zombies are left out wherever this is used: a zombie has ended
  * and holds nothing open, and a killed app's Chromium children, also called
- * bunki, can stay defunct until something reaps them.
+ * bunki, can stay defunct until something reaps them. So is every
+ * `bunki-core hook` (isHook), which belongs to a task's session, not to the
+ * app.
  */
 function pgrep(name) {
   const r = spawnSync("pgrep", ["-a", "-x", name], { encoding: "utf8" });
@@ -112,8 +145,9 @@ function pgrep(name) {
     .split("\n")
     .filter((l) => l !== "")
     .filter((l) => {
-      const state = procState(Number(l.split(" ")[0]));
-      return state !== "" && state !== "Z";
+      const pid = Number(l.split(" ")[0]);
+      const state = procState(pid);
+      return state !== "" && state !== "Z" && !isHook(pid);
     })
     .join("\n");
 }
@@ -831,7 +865,7 @@ test("outside links open in the default browser and the window stays on bunki-co
   await closeAndCheckGone(t, app, exited);
 });
 
-test("every permission the window asks for or checks is denied", async (t) => {
+test("every permission the window asks for or checks is denied, writing to the clipboard aside", async (t) => {
   const { env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0" });
   // Chromium's stand-in camera and microphone, so a request for them gets as
   // far as asking for the permission on a machine with neither.
@@ -969,4 +1003,270 @@ test("a 500-item conversation scrolls from its first item to its last with every
   assert.deepEqual(problems, [], "the conversation didn't scroll through every item");
 
   await closeAndCheckGone(t, app, exited);
+});
+
+/** bunki-core's data folder in a home whose launcher sets no XDG_CONFIG_HOME. */
+const coreDataDir = (home) => join(home, ".config", "bunki", "core");
+
+/**
+ * The command the plugin's hooks.json under dataDir gives the harness for a
+ * permission request, checked for the shape bunki-core writes: one
+ * PermissionRequest command hook, for every tool, with a 2,760-second
+ * timeout.
+ */
+function hookCommand(dataDir) {
+  const doc = JSON.parse(readFileSync(join(dataDir, "plugin", "hooks", "hooks.json"), "utf8"));
+  const entries = doc.hooks?.PermissionRequest;
+  assert.equal(entries?.length, 1, `hooks.json holds no single PermissionRequest entry: ${JSON.stringify(doc)}`);
+  assert.equal(entries[0].matcher, "*", "the hook isn't for every tool");
+  assert.equal(entries[0].hooks?.length, 1, "the PermissionRequest entry doesn't hold one hook");
+  const [hook] = entries[0].hooks;
+  assert.equal(hook.type, "command");
+  assert.equal(hook.timeout, 2760);
+  return hook.command;
+}
+
+/**
+ * Raises a permission request for a Bash call in session, as the harness
+ * does: the exact command from hooks.json, run through sh -c from dir with
+ * the request on its standard input. Returns what it has printed so far and
+ * a promise of how it ended.
+ */
+function raiseRequest(t, dataDir, dir, session, command) {
+  const input = JSON.stringify({
+    session_id: session,
+    transcript_path: "/somewhere/transcript.jsonl",
+    cwd: "/somewhere",
+    hook_event_name: "PermissionRequest",
+    tool_name: "Bash",
+    tool_input: { command, description: "Run it" },
+  });
+  const child = spawn("sh", ["-c", hookCommand(dataDir)], { cwd: dir, stdio: ["pipe", "pipe", "ignore"] });
+  let out = "";
+  child.stdout.setEncoding("utf8");
+  child.stdout.on("data", (chunk) => {
+    out += chunk;
+  });
+  const done = new Promise((resolve) => child.once("close", (code, signal) => resolve({ code, signal, out })));
+  child.stdin.end(input);
+  t.after(async () => {
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill("SIGKILL");
+    }
+    await done;
+  });
+  return { done, output: () => out };
+}
+
+/** Waits up to ms for a raised request's hook to end; fails if it doesn't. */
+async function hookEnded(hook, ms) {
+  const how = await Promise.race([hook.done, sleep(ms).then(() => "timeout")]);
+  assert.notEqual(how, "timeout", `the hook was still running ${ms} ms on, having printed ${JSON.stringify(hook.output())}`);
+  return how;
+}
+
+/**
+ * Writes the fixture session's status record in the harness's home, as the
+ * harness does: status, and what it waits for (null for none).
+ */
+function processRecord(layout, status, waitingFor) {
+  const dir = join(layout.ClaudeHome, "sessions");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, `${layout.FixturePID}.json`),
+    JSON.stringify({
+      pid: layout.FixturePID,
+      sessionId: layout.SessionID,
+      status,
+      waitingFor,
+      cwd: "/somewhere",
+      kind: "interactive",
+      startedAt: 1_800_000_000_000,
+      version: "2.1.0",
+    }),
+  );
+}
+
+/** The fake niwa's runs so far, each as calls.log records it. */
+function niwaCalls(layout) {
+  const log = join(layout.NiwaDir, "calls.log");
+  return existsSync(log)
+    ? readFileSync(log, "utf8")
+        .split("\n")
+        .filter((l) => l !== "")
+        .map((l) => JSON.parse(l))
+    : [];
+}
+
+test("a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook", async (t) => {
+  const { work, home, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0" });
+  // bunki-core reads the harness's records from CLAUDE_CONFIG_DIR, which the
+  // launcher environment passes on to it.
+  const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
+  const win = await app.firstWindow();
+  const task = win.locator(".task-list li button.task").first();
+  await task.waitFor({ state: "visible", timeout: 10_000 });
+  await task.click();
+
+  // The data folder holds the plugin, hook-path and, while bunki-core runs,
+  // hook.sock, beside lock and held/; makes/ comes with the first make.
+  const dataDir = coreDataDir(home);
+  assert.ok(await waitFor(() => existsSync(join(dataDir, "hook.sock")), 10_000), "bunki-core made no hook.sock");
+  const entries = readdirSync(dataDir).sort();
+  for (const want of ["held", "hook-path", "hook.sock", "lock", "plugin"]) {
+    assert.ok(entries.includes(want), `the data folder lacks ${want}: ${entries}`);
+  }
+  const allowed = ["held", "hook-path", "hook.sock", "lock", "makes", "plugin"];
+  assert.deepEqual(
+    entries.filter((e) => !allowed.includes(e)),
+    [],
+    "the data folder holds something besides lock, held/, makes/, plugin/, hook-path and hook.sock",
+  );
+  assert.ok(statSync(join(dataDir, "hook.sock")).isSocket(), "hook.sock isn't a socket");
+  assert.equal(
+    readFileSync(join(dataDir, "hook-path"), "utf8").trim(),
+    join(dirname(appPath), "resources", "bunki-core"),
+    "hook-path doesn't name the app's bunki-core",
+  );
+
+  const card = win.locator(".permission-card");
+  const lines = win.locator(".conversation .permission-line");
+  const waitingMark = win.locator(".task-list li button.task .mark-waiting");
+
+  // Allow once: the hook prints the allow line and exits 0, the card goes
+  // and the conversation gains an allowed line.
+  processRecord(layout, "waiting", "permission prompt");
+  let hook = raiseRequest(t, dataDir, work, layout.SessionID, "make lint");
+  const raisedAt = Date.now();
+  await card.waitFor({ state: "visible", timeout: 10_000 });
+  await waitingMark.waitFor({ state: "visible", timeout: 5_000 });
+  t.diagnostic(`the card and the Waiting mark showed ${Date.now() - raisedAt} ms after the request was raised`);
+  assert.match((await waitingMark.innerText()).trim(), /Waiting on you/);
+  assert.equal((await card.locator(".label").textContent()).trim(), "Asks to use Bash");
+  assert.equal((await card.locator("pre.text").innerText()).trim(), "make lint");
+  await card.getByRole("button", { name: "Allow once" }).click();
+  let how = await hookEnded(hook, 5_000);
+  assert.deepEqual(how, { code: 0, signal: null, out: `${layout.AllowLine}\n` }, "Allow once didn't reach the hook");
+  await card.waitFor({ state: "detached", timeout: 10_000 });
+  await lines.filter({ hasText: "Allowed Bash: make lint" }).waitFor({ state: "visible", timeout: 10_000 });
+  processRecord(layout, "idle", null);
+
+  // Deny: the deny line, and a denied line.
+  processRecord(layout, "waiting", "permission prompt");
+  hook = raiseRequest(t, dataDir, work, layout.SessionID, "make deploy");
+  await card.waitFor({ state: "visible", timeout: 10_000 });
+  assert.equal((await card.locator("pre.text").innerText()).trim(), "make deploy");
+  await card.getByRole("button", { name: "Deny" }).click();
+  how = await hookEnded(hook, 5_000);
+  assert.deepEqual(how, { code: 0, signal: null, out: `${layout.DenyLine}\n` }, "Deny didn't reach the hook");
+  await card.waitFor({ state: "detached", timeout: 10_000 });
+  await lines.filter({ hasText: "Denied Bash: make deploy" }).waitFor({ state: "visible", timeout: 10_000 });
+  processRecord(layout, "idle", null);
+
+  // Decline and send: niwa retasks without --interrupt, the card goes
+  // within 5 seconds, the box says the request was declined, the
+  // conversation gains a declined line and the hook exits 0 with no output.
+  processRecord(layout, "waiting", "permission prompt");
+  hook = raiseRequest(t, dataDir, work, layout.SessionID, "make release");
+  await card.waitFor({ state: "visible", timeout: 10_000 });
+  const box = win.locator("form.message-box");
+  await box.getByLabel("Decline and send").check();
+  const message = "Skip the release; tag it tomorrow.";
+  await box.locator("textarea#message-text").fill(message);
+  const sentAt = Date.now();
+  await box.getByRole("button", { name: "Send" }).click();
+  await card.waitFor({ state: "detached", timeout: 5_000 }).catch(async (err) => {
+    throw new Error(
+      `${err.message}\nthe message box read: ${await box.innerText()}\nniwa ran: ${JSON.stringify(niwaCalls(layout).map((c) => c.args))}`,
+    );
+  });
+  t.diagnostic(`the card went ${Date.now() - sentAt} ms after Decline and send`);
+  assert.ok(Date.now() - sentAt <= 5_000, "the card stayed more than 5 seconds after Decline and send");
+  await box.locator(".request-declined", { hasText: "The permission request was declined by this message." }).waitFor({
+    state: "visible",
+    timeout: 5_000,
+  });
+  how = await hookEnded(hook, 5_000);
+  assert.deepEqual(how, { code: 0, signal: null, out: "" }, "the declined request's hook didn't exit 0 with no output");
+  await lines.filter({ hasText: "Bash request declined by your message: make release" }).waitFor({ state: "visible", timeout: 10_000 });
+  const retasks = niwaCalls(layout).filter((c) => c.args[0] === "retask");
+  assert.deepEqual(
+    retasks.map((c) => c.args),
+    [["retask", "--json", "--", layout.SessionID, message]],
+    "Decline and send didn't run one retask without --interrupt",
+  );
+  processRecord(layout, "idle", null);
+
+  // A request still held when the window closes: the hook ends with exit 0
+  // and no output within the quit limit, so the request stands in the
+  // session, and the process checks don't count it.
+  processRecord(layout, "waiting", "permission prompt");
+  hook = raiseRequest(t, dataDir, work, layout.SessionID, "make clean");
+  await card.waitFor({ state: "visible", timeout: 10_000 });
+  const closedAt = Date.now();
+  await closeAndCheckGone(t, app, exited);
+  how = await hookEnded(hook, Math.max(0, closedAt + 5_000 - Date.now()));
+  t.diagnostic(`the held request's hook ended ${Date.now() - closedAt} ms after the window closed`);
+  assert.deepEqual(how, { code: 0, signal: null, out: "" }, "the held request's hook didn't exit 0 with no output on quit");
+  assert.ok(!existsSync(join(dataDir, "hook.sock")), "hook.sock outlived bunki-core");
+});
+
+test("a task waiting on a question shows the hand-off notice, and Copy puts exactly its attach command on the clipboard", async (t) => {
+  const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0" });
+  processRecord(layout, "waiting", "input needed");
+  const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
+  const win = await app.firstWindow();
+  const task = win.locator(".task-list li button.task").first();
+  await task.waitFor({ state: "visible", timeout: 10_000 });
+  await win.locator(".task-list li button.task .mark-waiting").waitFor({ state: "visible", timeout: 10_000 });
+  await task.click();
+
+  const notice = win.locator("section.hand-off");
+  await notice.waitFor({ state: "visible", timeout: 10_000 });
+  assert.equal(await win.locator(".permission-card").count(), 0, "a question shows a card");
+  const want = `claude attach ${layout.SessionID.slice(0, 8)}`;
+  assert.equal((await notice.locator("code").innerText()).trim(), want);
+  await notice.getByRole("button", { name: "Copy" }).click();
+  await notice.locator(".notice", { hasText: "Copied." }).waitFor({ state: "visible", timeout: 5_000 });
+
+  // The window may not read the clipboard (every permission is denied), so
+  // the copy is read back as a person would: pasted into the message box.
+  const text = win.locator("form.message-box textarea#message-text");
+  await text.fill("");
+  await text.focus();
+  await win.keyboard.press("Control+V");
+  assert.equal(await text.inputValue(), want, "the clipboard doesn't hold exactly the attach command");
+
+  await closeAndCheckGone(t, app, exited);
+});
+
+test("the process checks leave out a bunki-core hook and still see any other bunki-core", async (t) => {
+  const work = mkdtempSync(join(tmpdir(), "bunki-desktop-hook-"));
+  t.after(() => rmSync(work, { recursive: true, force: true }));
+  // A real `bunki-core hook`, from the app's resources, waiting on the
+  // request it hasn't been given yet.
+  const hook = spawn(join(dirname(appPath), "resources", "bunki-core"), ["hook"], { cwd: work, stdio: ["pipe", "ignore", "ignore"] });
+  const hookDone = new Promise((resolve) => hook.once("exit", resolve));
+  t.after(async () => {
+    hook.kill("SIGKILL");
+    await hookDone;
+  });
+  assert.ok(await waitFor(() => isHook(hook.pid), 5_000), "the stand-in hook didn't start");
+  assert.equal(pgrep("bunki-core"), "", "the process check counted a bunki-core hook");
+
+  // Anything else called bunki-core is still counted.
+  const leftover = join(work, "bunki-core");
+  copyFileSync("/bin/sleep", leftover);
+  chmodSync(leftover, 0o755);
+  const other = spawn(leftover, ["60"], { stdio: "ignore" });
+  const otherDone = new Promise((resolve) => other.once("exit", resolve));
+  t.after(async () => {
+    other.kill("SIGKILL");
+    await otherDone;
+  });
+  assert.ok(
+    await waitFor(() => pids("bunki-core").includes(other.pid), 5_000),
+    `the process check missed a leftover bunki-core: ${pgrep("bunki-core")}`,
+  );
+  assert.ok(!pids("bunki-core").includes(hook.pid), "the process check counted the hook beside the leftover");
 });
