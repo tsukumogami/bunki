@@ -10,7 +10,9 @@ name: Release
 #   ad-hoc signed app;
 # - bunki-<version>-linux-x64.tar.gz, the app folder with its icon and
 #   launcher entry template;
-# - bunki_<version>_amd64.deb;
+# - bunki_<deb-version>_amd64.deb, where <deb-version> is <version> with its
+#   first - replaced by ~ (packaging/deb-version.sh), so dpkg sorts a
+#   prerelease below its release;
 # - install.sh, the per-user installer;
 # - checksums.txt, one SHA-256 line for every file above.
 #
@@ -27,14 +29,20 @@ on:
 permissions: {}
 
 jobs:
-  # The version every file is named by, checked once.
+  # The version every file is named by, checked once, and the deb's version
+  # made from it. Later jobs read both from here, through env.
   version:
     runs-on: ubuntu-latest
     permissions:
       contents: read
     outputs:
       version: ${{ steps.version.outputs.version }}
+      deb_version: ${{ steps.version.outputs.deb_version }}
     steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
       - name: The tag names a version
         id: version
         env:
@@ -45,7 +53,11 @@ jobs:
             echo "::error::the tag $TAG isn't v<major>.<minor>.<patch>, with an optional -suffix"
             exit 1
           fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+          deb_version=$(packaging/deb-version.sh "$version")
+          {
+            echo "version=$version"
+            echo "deb_version=$deb_version"
+          } >> "$GITHUB_OUTPUT"
 
   # The page, built once and embedded in every bunki-core the packages carry.
   ui:
@@ -77,8 +89,8 @@ jobs:
           if-no-files-found: error
 
   # The deb and the tarball, built and checked as CI's desktop job does, with
-  # the package version set to the release's, then installed with
-  # install.sh in a scratch HOME.
+  # the package version set to the release's and the deb's to DEB_VERSION,
+  # then installed with install.sh in a scratch HOME.
   linux:
     needs: [version, ui]
     runs-on: ubuntu-24.04
@@ -86,6 +98,7 @@ jobs:
       contents: read
     env:
       BUNKI_VERSION: ${{ needs.version.outputs.version }}
+      DEB_VERSION: ${{ needs.version.outputs.deb_version }}
     defaults:
       run:
         working-directory: desktop
@@ -133,9 +146,9 @@ jobs:
       - name: Check the deb and the tarball
         run: |
           commit=$(git rev-parse HEAD)
-          scripts/check-deb.sh "release/bunki_${BUNKI_VERSION}_amd64.deb" "$commit"
+          scripts/check-deb.sh "release/bunki_${DEB_VERSION}_amd64.deb" "$commit"
           scripts/check-tar.sh "release/bunki-${BUNKI_VERSION}-linux-x64.tar.gz" "$commit"
-          test "$(dpkg-deb -f "release/bunki_${BUNKI_VERSION}_amd64.deb" Version)" = "$BUNKI_VERSION" || { echo "::error::the deb's Version isn't $BUNKI_VERSION"; exit 1; }
+          test "$(dpkg-deb -f "release/bunki_${DEB_VERSION}_amd64.deb" Version)" = "$DEB_VERSION" || { echo "::error::the deb's Version isn't $DEB_VERSION"; exit 1; }
 
       - name: install.sh installs the tarball, uninstalls it and refuses a tampered one
         working-directory: .
@@ -145,7 +158,7 @@ jobs:
         with:
           name: linux-packages
           path: |
-            desktop/release/bunki_${{ env.BUNKI_VERSION }}_amd64.deb
+            desktop/release/bunki_${{ env.DEB_VERSION }}_amd64.deb
             desktop/release/bunki-${{ env.BUNKI_VERSION }}-linux-x64.tar.gz
           if-no-files-found: error
           retention-days: 7
@@ -285,6 +298,7 @@ jobs:
       contents: read
     env:
       BUNKI_VERSION: ${{ needs.version.outputs.version }}
+      DEB_VERSION: ${{ needs.version.outputs.deb_version }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -316,7 +330,7 @@ jobs:
             "bunki-${BUNKI_VERSION}-macos-arm64.zip" \
             "bunki-${BUNKI_VERSION}-macos-x64.zip" \
             "bunki-${BUNKI_VERSION}-linux-x64.tar.gz" \
-            "bunki_${BUNKI_VERSION}_amd64.deb" \
+            "bunki_${DEB_VERSION}_amd64.deb" \
             install.sh; do
             grep -q "  ${name}\$" "$ASSETS/checksums.txt" || { echo "::error::checksums.txt has no line for $name"; exit 1; }
           done
@@ -386,6 +400,10 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+    # The deb is named by DEB_VERSION, but BUNKI_VERSION names it here, and
+    # that's correct only because this job skips every tag containing a -:
+    # those are the only tags where the two differ. A job that runs for a
+    # prerelease must name the deb from deb_version instead.
     env:
       BUNKI_VERSION: ${{ needs.version.outputs.version }}
     steps:

@@ -221,10 +221,14 @@ window and reads it back, and port 7471 free. Without a display,
 `BUNKI_APP_ARGS="--ozone-platform=headless --ozone-override-screen-size=1600,1000"`
 runs every case but that one, with the windows at their real size.
 
-Every package is named by `BUNKI_VERSION`: the short commit on a pull request
-or a push to `main`, the tag without its `v` in a release (which also passes
-`-c.extraMetadata.version="$BUNKI_VERSION"` so the deb and the app carry it;
-elsewhere they say 0.0.0). `npm run build` writes the 512-pixel icon
+Every package but the deb is named by `BUNKI_VERSION`: the short commit on a
+pull request or a push to `main`, the tag without its `v` in a release (which
+also passes `-c.extraMetadata.version="$BUNKI_VERSION"` so the app carries it;
+elsewhere it says 0.0.0). The deb is named by `DEB_VERSION`, which is also its
+control `Version`: `packaging/deb-version.sh` replaces the first `-` with `~`,
+so dpkg sorts `0.1.0~rc.1` below `0.1.0`. A release maps the tag's version, CI
+maps `0.0.0-ci.<commit>`, and `check-deb.sh` reads `DEB_VERSION` from the
+environment. `npm run build` writes the 512-pixel icon
 (`scripts/make-icon.mjs`, drawn in code) and `toolkit-minimums`, the
 `toolkit.ts` minimums one tool per line, which every package carries in its
 resources for `install.sh`. `package:linux` makes both the deb and
@@ -243,14 +247,17 @@ npm run typecheck
 npm test
 npm run build
 (cd .. && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags embedui -o desktop/build/core/linux-x64/bunki-core ./core/cmd/bunki-core)
-BUNKI_VERSION="$(git rev-parse --short=7 HEAD)" npm run package:linux
-scripts/check-deb.sh "release/bunki_$(git rev-parse --short=7 HEAD)_amd64.deb" "$(git rev-parse HEAD)"
+export BUNKI_VERSION="$(git rev-parse --short=7 HEAD)"
+export DEB_VERSION="$(../packaging/deb-version.sh "0.0.0-ci.$BUNKI_VERSION")"
+npm run package:linux
+scripts/check-deb.sh "release/bunki_${DEB_VERSION}_amd64.deb" "$(git rev-parse HEAD)"
 scripts/check-tar.sh "release/bunki-$(git rev-parse --short=7 HEAD)-linux-x64.tar.gz" "$(git rev-parse HEAD)"
 (cd .. && shellcheck install.sh packaging/*.sh packaging/homebrew/*.sh packaging/apt/*.sh desktop/scripts/*.sh)
-(cd .. && packaging/apt/test-repo.sh "desktop/release/bunki_$(git rev-parse --short=7 HEAD)_amd64.deb")
+(cd .. && packaging/test-deb-version.sh)
+(cd .. && packaging/apt/test-repo.sh "desktop/release/bunki_${DEB_VERSION}_amd64.deb")
 (cd .. && packaging/homebrew/test-update-cask.sh)
 (cd .. && packaging/test-install.sh desktop/release "$(git rev-parse --short=7 HEAD)")
-sudo apt install "./release/bunki_$(git rev-parse --short=7 HEAD)_amd64.deb"
+sudo apt install "./release/bunki_${DEB_VERSION}_amd64.deb"
 xvfb-run -a -s "-screen 0 1600x1000x24" sh -c 'openbox & npm run test:installed'
 ```
 
