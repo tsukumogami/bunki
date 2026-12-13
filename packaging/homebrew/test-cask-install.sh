@@ -148,7 +148,8 @@ if brew install --cask --appdir="$appdir" "$cask_name" > "$work/wrong.log" 2>&1;
   fail "brew install --cask accepted a cask with a wrong SHA-256"
 fi
 cat "$work/wrong.log"
-grep -qi 'sha256 mismatch' "$work/wrong.log" || fail "brew install --cask failed, but not on the SHA-256"
+# Older Homebrew says "SHA256 mismatch", newer "reports different checksum".
+grep -qiE 'sha256 mismatch|reports different checksum' "$work/wrong.log" || fail "brew install --cask failed, but not on the SHA-256"
 [ ! -e "$appdir/bunki.app" ] || fail "a failed install left bunki.app in $appdir"
 if brew list --cask "$cask_name" > /dev/null 2>&1; then
   fail "a failed install left the cask installed"
