@@ -136,8 +136,13 @@ A POSIX shell script, `bunki-launcher`, sits at the top of the tarball beside th
 `bunki` binary. At every launch it reads
 `/proc/sys/kernel/apparmor_restrict_unprivileged_userns`; if the value is `1` it
 runs `exec "$dir/bunki" --no-sandbox "$@"`, and otherwise
-`exec "$dir/bunki" "$@"`. The Linux build job adds it to the tarball after
-electron-builder writes it, so the .deb never carries it. The tsuku recipe names
+`exec "$dir/bunki" "$@"`. The path it reads is fixed in the script; no
+environment variable can change it, so nothing at launch can force the flag on a
+system where the restriction is off. The Linux build job adds it to the tarball
+after electron-builder writes it, so the .deb never carries it: the job unpacks
+the tarball, copies the script in with mode 0755, and repacks with `tar
+--numeric-owner --owner=0 --group=0`, keeping every other entry's mode and
+symlink as it was (`chrome-sandbox` included). The tsuku recipe names
 `bunki-launcher` as the binary its launcher entry runs.
 
 The check runs outside the app because the failure happens before the main
@@ -162,6 +167,13 @@ it conditional, so it has the same always-off problem, and it would need
 **Shipping the script through `linux.extraFiles`.** Simpler build, but it puts
 `--no-sandbox` into `/opt/bunki` on the .deb route, which R4's check forbids.
 Rejected.
+
+**A second electron-builder call for the tarball alone.** `desktop/package.json`
+builds `--linux deb tar.gz` in one call; a second, tarball-only call with its own
+`extraFiles` would add the script without a repack. It packages the app twice,
+lengthening the Linux job, and the two packagings could differ in ways no check
+compares, while the .deb and tarball are meant to hold the same app. Rejected in
+favour of one build and a repack that `check-tar.sh` pins.
 
 ### Decision 2: The tsuku recipe and the tsuku gaps
 
@@ -195,6 +207,13 @@ Linux-gated step set: `github_archive` with
 only take a literal SHA-256, so the macOS tsuku route is withheld, and its
 procedure sends people to Homebrew or the install script until tsuku can check
 the zip against `checksums.txt`.
+
+The recipe merges to bunki's default branch only once a released tsuku carries
+both the launcher entry and the notice field. tsuku reads the recipe from the
+default branch, so merging earlier would give a person running the one-liner an
+unsandboxed app with no notice and no procedure in sight. Until then the recipe
+and its CI job live on a branch, and the tsuku procedure says the route isn't
+available yet.
 
 The design proposes three tsuku pull requests, none of which bunki's first tag
 waits on:
@@ -317,7 +336,9 @@ Key assumptions:
 On Linux, before downloading anything, `install.sh` requires `uname -m` to be
 `x86_64`, `apt-get` on `PATH`, and `sudo -v` to succeed; otherwise it stops with a
 message naming the supported systems or the need for sudo. It downloads
-`checksums.txt` and the .deb it names, checks the SHA-256, prints that it is about
+`checksums.txt` into a private directory from `mktemp -d` (mode 0700), requires
+exactly one line ending in `_amd64.deb`, downloads that .deb into the same
+directory, checks the SHA-256, prints that it is about
 to ask for an administrator password, and runs
 `sudo apt-get install -y ./bunki_<deb-version>_amd64.deb`. After that succeeds,
 it removes an earlier per-user copy (`$XDG_DATA_HOME/bunki/<versions>` and
@@ -398,7 +419,7 @@ release files are made; every route consumes them.
 
 | Route | What bunki builds | What tsuku must add | Owner steps |
 |---|---|---|---|
-| tsuku, Ubuntu | `bunki-launcher` in the tarball; `.tsuku-recipes/bunki.toml` (Linux steps); a CI install of the recipe against CI-built files | launcher entry (tsukumogami/tsuku#2857), recipe notice field (new pull request), `startup_wm_class` (new, optional) | none |
+| tsuku, Ubuntu | `bunki-launcher` in the tarball; `.tsuku-recipes/bunki.toml` (Linux steps), merged once a tsuku release has the launcher entry and notice; a CI install of the recipe against CI-built files | launcher entry (tsukumogami/tsuku#2857), recipe notice field (new pull request), `startup_wm_class` (new, optional) | none |
 | tsuku, macOS | the recipe's macOS steps, once tsuku can check the zip | `checksum_asset` on `app_bundle` (tsukumogami/tsuku#2856); a real copy in `~/Applications` (tsukumogami/tsuku#2737) | none |
 | .deb | `DEB_VERSION` mapping; check-deb updates | nothing | the first tag |
 | apt | a CI test serving a test-key repository over HTTP and fetching `bunki-archive-keyring.gpg` from it | nothing | bucket and HTTPS address, signing key, `APT_GPG_PRIVATE_KEY`, `APT_S3_ACCESS_KEY_ID`, `APT_S3_SECRET_ACCESS_KEY`, `APT_S3_ENDPOINT`, `APT_S3_BUCKET`, `APT_PUBLISH=true` |
@@ -410,25 +431,35 @@ release files are made; every route consumes them.
 
 - **`.github/workflows/release.yml`.** The `version` job adds the `deb_version`
   output. The `linux` job builds with `DEB_VERSION` set, then runs
-  `scripts/add-launcher.sh` to append `bunki-launcher` to the tarball (unpack,
-  copy with mode 0755, repack with the same top folder) before checksums are
-  taken. The `macos` job builds zip and dmg. The `assets` job pins eleven files.
-  A new `homebrew` job follows `release`. The `apt` job is unchanged.
-- **`.github/workflows/ci.yml`.** The `desktop` job builds the same way and runs
-  the new checks; the `desktop-macos` job runs `check-dmg.sh` and the cask
-  checks.
+  `desktop/scripts/add-launcher.sh` to add `bunki-launcher` to the tarball
+  (Decision 1's repack) before `check-tar.sh` runs at `release.yml:137` and
+  before checksums are taken. The `macos` job builds zip and dmg. The `assets`
+  job pins eleven files. A new `homebrew` job follows `release`. The `apt` job
+  keeps building the name from `BUNKI_VERSION`; that is correct only because it
+  skips tags containing `-`, the only tags where `DEB_VERSION` differs, and a
+  comment there says so. The `homebrew` job relies on the same skip.
+- **`.github/workflows/ci.yml`.** The `desktop` job builds the same way, its
+  `deb=` output (line 285) uses `DEB_VERSION`, and it runs the new checks; the
+  `desktop-macos` job runs `check-dmg.sh` and the cask checks.
 - **`desktop/linux/bunki-launcher`.** The script from Decision 1, about ten lines,
   `set -eu`, resolving its own folder with `dirname "$(readlink -f "$0")"`.
+  `desktop/linux/bunki.desktop.in` and its `extraFiles` entry go away, since no
+  route writes a launcher entry from the tarball any more (tsuku writes its own).
 - **`desktop/electron-builder.yml`.** `deb.fpm` and `deb.artifactName` use
   `DEB_VERSION`; `mac.target` adds `dmg` for both architectures with
   `dmg.artifactName: bunki-${version}-macos-${arch}.${ext}`.
-- **`scripts/check-deb.sh`, `check-tar.sh`, new `check-dmg.sh`, new
-  `check-launcher.sh`.** check-deb asserts `Version` equals `DEB_VERSION` and that
-  no file under `/opt/bunki` contains `no-sandbox` or `ELECTRON_DISABLE_SANDBOX`.
-  check-tar asserts `bunki-launcher` is present and executable. check-launcher
-  runs the script against a stub `bunki` and a fake sysctl path
-  (`BUNKI_USERNS_SYSCTL`, read only by tests) set to `1`, `0` and missing, and
-  checks the arguments the stub received.
+- **`desktop/scripts/check-deb.sh`, `check-tar.sh`, `check-zip.sh`, new
+  `check-dmg.sh`, new `check-launcher.sh`.** check-deb asserts `Version` equals
+  `DEB_VERSION` and that no file under `/opt/bunki` contains `no-sandbox` or
+  `ELECTRON_DISABLE_SANDBOX`. check-tar asserts `bunki-launcher` is present with
+  mode 0755 and that `chrome-sandbox` and every other entry keep the modes and
+  symlinks electron-builder wrote. check-zip gains an app-folder mode that
+  check-dmg calls on the mounted image's app, and both assert the app holds no
+  `no-sandbox` or `ELECTRON_DISABLE_SANDBOX` string; the cask test greps the cask
+  for the same. check-launcher copies the script into a scratch folder with its
+  sysctl path rewritten by `sed` to a test file holding `1`, `0` or nothing, runs
+  it against a stub `bunki`, and checks the arguments the stub received; the
+  shipped script has no test hook.
 - **`install.sh` and `packaging/test-install.sh`.** Decision 5's Linux branch,
   refusals and macOS version check; the test runs in the Ubuntu and macOS CI jobs
   against local release files (`BUNKI_RELEASE_BASE` pointing at a local server,
@@ -444,10 +475,10 @@ release files are made; every route consumes them.
   says, installs, upgrades from a newer build, and refuses a repository signed
   with another key.
 - **`.tsuku-recipes/bunki.toml`** and a CI job that, with a tsuku built from the
-  branch carrying #2857, installs it against CI-built files under a scratch
-  `TSUKU_HOME` and checks the launcher entry, then `tsuku remove`. Until #2857
-  merges, the job checks the recipe parses and the download and checksum steps
-  succeed.
+  branch carrying #2857 and the notice field, installs it against CI-built files
+  under a scratch `TSUKU_HOME`, checks the launcher entry and the notice, then
+  runs `tsuku remove`. The recipe merges to `main` only once a released tsuku
+  carries both (Decision 2).
 - **Documents.** `docs/install/{tsuku,deb,apt,homebrew,dmg,install-script}.md`,
   `docs/release/owner-setup.md`, README links and its no-sudo line narrowed to
   macOS; `docs/install/macos.md` and `ubuntu.md` removed.
@@ -455,9 +486,9 @@ release files are made; every route consumes them.
 ### Key Interfaces
 
 - **`bunki-launcher` contract.** Arguments pass through unchanged. Reads
-  `${BUNKI_USERNS_SYSCTL:-/proc/sys/kernel/apparmor_restrict_unprivileged_userns}`;
-  exactly `1` adds `--no-sandbox` as the first argument; anything else, or an
-  unreadable file, adds nothing. Exit status is `bunki`'s.
+  `/proc/sys/kernel/apparmor_restrict_unprivileged_userns`, a path no variable
+  overrides; exactly `1` adds `--no-sandbox` as the first argument; anything
+  else, or an unreadable file, adds nothing. Exit status is `bunki`'s.
 - **Release file names.** `bunki_${DEB_VERSION}_amd64.deb`,
   `bunki-${VERSION}-linux-x64.tar.gz`, `bunki-${VERSION}-macos-{arm64,x64}.zip`,
   `bunki-${VERSION}-macos-{arm64,x64}.dmg`,
@@ -527,8 +558,8 @@ Deliverables:
 
 ### Phase 5: Procedures and owner steps
 
-Six procedures, the owner checklist, README links, removal of the CI-download
-guides, and the closing comment on tsukumogami/bunki#31. Manual check results
+Six procedures, the owner checklist, README links, removal of
+`docs/install/macos.md` and `docs/install/ubuntu.md`, and the closing comment on tsukumogami/bunki#31. Manual check results
 (R16) are recorded in this pull request.
 
 Deliverables:
@@ -544,7 +575,20 @@ same file; apt verifies the repository's signature with the key the procedure
 fetches over HTTPS from `<address>/bunki-archive-keyring.gpg`. A CI check asserts
 that `install.sh`, the recipe and the cask build download URLs only under
 `https://github.com/tsukumogami/bunki/releases/`. `bunki-launcher` reads one
-sysctl file and passes its arguments through as `"$@"`; it evaluates nothing.
+sysctl file at a fixed path and passes its arguments through as `"$@"`; it
+evaluates nothing, and no variable can redirect the file it reads, so nothing
+in a launch environment can force `--no-sandbox` where the restriction is off.
+
+`install.sh` keeps its test overrides (`BUNKI_DOWNLOAD_BASE`,
+`BUNKI_RELEASE_BASE`, and `file://` for a local base). They let whoever sets the
+environment choose the files, and with sudo in the path that now reaches root.
+Someone who controls the environment of the person running the script already
+controls what that person runs (`PATH`, `sudo` itself), so the overrides don't
+widen that. The script still refuses any base that isn't `https://` or
+`file://`, and prints the base it is using when an override is set, so a
+redirected install is visible. The .deb is downloaded into a `mktemp -d` folder
+(mode 0700) and installed from there, so another local user can't swap it
+between the checksum and `apt-get`.
 
 Residual risk: `checksums.txt` comes from the same workflow run as the files it
 covers. It catches corruption and tampering in transit or on a mirror, not a
@@ -566,13 +610,27 @@ bunki loads only its own bunki-core page on 127.0.0.1 and no remote content,
 which limits what can reach the renderer, but the exposure is real. It's limited
 to that one route, only while the namespace restriction is on, and the person is
 told at install and in the procedure, with the .deb named as the sandboxed
-alternative. No other route's files contain `--no-sandbox`, which CI checks.
+alternative. No other route's files contain `--no-sandbox`, which CI checks on
+the .deb, the zips, the .dmg images and the cask. The recipe reaches `main` only
+once tsuku prints the notice, so the route is never live without it.
+
+The controls that keep remote content out of the renderer already exist and
+aren't changed here: the window blocks navigation away from bunki-core's page
+(`will-navigate`) and refuses new windows (`setWindowOpenHandler`) in
+`desktop/src/main/window.ts`, bundled pages carry a `default-src 'none'`
+Content-Security-Policy, and bunki-core rejects data requests without the
+per-launch `X-Bunki-Credential` header (`core/internal/guard`), so another local
+user or a web page can't drive it. The PRD accepted the unsandboxed route
+(its R4); these controls are what that acceptance rests on, and the owner sees
+the trade in the PRD and in the tsuku procedure.
 
 **Publishing credentials.** `HOMEBREW_TAP_TOKEN` can push to
 `tsukumogami/homebrew-tap`, so whoever holds it can change what every Homebrew
 install fetches. It is a fine-grained token with contents write on that one
 repository, read only by the `homebrew` job, which runs only for non-prerelease
-tags after the release is published. The owner checklist names its scope and
+tags after the release is published. It is passed to git through
+`http.extraheader` from an environment variable, never in a clone URL, so it
+doesn't land in logs or `.git/config`. The owner checklist names its scope and
 says to set an expiry. The apt signing key stays in `APT_GPG_PRIVATE_KEY`, read
 only by the `apt` job; the checklist says how to rotate it and the apt procedure
 says how people fetch the new key.
@@ -580,7 +638,16 @@ says how people fetch the new key.
 **The recipe's source.** tsuku reads bunki's recipe from the default branch, so
 anyone who can merge to `main` changes what tsuku installs, the same as for
 `install.sh`. Branch protection and review on `main` cover both. tsuku asks once
-before trusting a new source.
+before trusting a new source; `-y` skips that question, and the tsuku procedure
+says so.
+
+**The build itself.** Tag names reach shell steps, and the `version` job already
+refuses a tag that doesn't match its version pattern; the new `deb_version`
+output and the `homebrew` job take the version from that job's output through
+`env`, not by interpolating the tag into `run:` lines. The new job pins its
+actions by commit SHA like the existing jobs, and the build keeps using the
+lockfiles it uses today. The dmg target and the `fpm` argument add no new
+dependency.
 
 **Data.** None of the routes sends user data anywhere. `--purge` deletes local
 data folders only when asked.
