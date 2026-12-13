@@ -69,12 +69,12 @@ request.
 
 ### Step 2: a task waiting on anything is marked Waiting, and a wait bunki can't answer is handed off with the command to use
 
-**Goal**: When a task's status record reads `status` `waiting`, or bunki-core holds a live permission request for its session, the task list and the conversation header show it as "Waiting on you" with the kind of wait (permission, question or another dialog), and the heading counts it. A Waiting task with no card shows a hand-off notice: what kind of wait it is, that the page can't answer it, and `claude attach <short id>` with a copy button. A held message waits until the task leaves Waiting, and the message box warns that sending now would decline the wait.
+**Goal**: When a task's status record reads `status` `waiting`, or bunki-core holds a live permission request for its session, the task list and the conversation header show it as "Waiting on you" with the kind of wait (permission, question or another dialog), and the heading counts it. A Waiting task with no card shows a hand-off notice: what kind of wait it is, that the page can't answer it, and `claude attach <short id>` with a copy button. A held message waits until the task leaves Waiting, and the message box warns that sending now would decline the wait. `core/internal/marks` learns of a held request through a function it is given (step 1's `permreq.Table.Card`, keyed by task id), so it doesn't import `permreq`; the task list and the held loop compute the mark through that same `marks.Marker`.
 
 **Acceptance Criteria**:
 
 - [ ] A task whose current status record reads `status` `waiting` is listed with `"mark": "waiting"` and a `wait` object, whose `card` is true only while bunki-core holds the session's request: kind `permission` for `waitingFor` `permission prompt`, `question` for `input needed`, and `dialog` for any other string, an object, or an absent or null `waitingFor`; a `waitingFor` of any other type (a number, say) keeps today's reading and makes the mark `unknown`.
-- [ ] A task whose record holds `waitingFor` but not `status` `waiting`, or whose record isn't from the latest reading, is never marked Waiting; it reads as Working, Your turn, Not running or Unknown under the existing rules.
+- [ ] A task whose record holds `waitingFor` but not `status` `waiting`, or whose record isn't from the latest reading, is not marked Waiting unless bunki-core holds a live permission request for its session; otherwise it reads as Working, Your turn, Not running or Unknown under the existing rules.
 - [ ] A task with an unreadable status record is marked `unknown`, never `working` or `your_turn`, unless bunki-core holds a live permission request for its session, in which case it's marked `waiting` with kind `permission` and its conversation shows the card from Step 1 rather than a notice.
 - [ ] A task waiting on `input needed` (a toolkit question), including one bunki started, has no card and its conversation carries a `notice` of kind `question`; the notice is gone, and the mark follows the session again, within 10 seconds of the record leaving `waiting`.
 - [ ] A permission wait bunki holds no request for (raised while bunki-core wasn't running, or from a task bunki didn't start, which carries no hook) carries a `notice` of kind `permission` with reason `not_held` instead of a card; `not_held` and `stood_too_long` are the only reasons, and a `question` or `dialog` notice carries no `reason`; step 2 declares `stood_too_long` in the schema, and step 3 is what first produces it.
@@ -89,7 +89,7 @@ request.
 
 **Dependencies**: Step 1
 
-**Files**: `core/internal/marks/`, `core/internal/pagedata/`, `core/internal/held/`, `core/internal/permreq/`, `core/cmd/bunki-core/` (existing marks fixtures that use `waitingFor` `"permission"` or `"question"` move to `"permission prompt"` or `"input needed"` where they mean those kinds), `schema/`, `ui/src/TaskList.tsx`, `ui/src/Conversation.tsx`, `ui/src/MessageBox.tsx`, `ui/src/HandOffNotice.tsx`, `ui/test/`
+**Files**: `core/internal/marks/`, `core/internal/pagedata/`, `core/internal/held/`, `core/internal/permreq/`, `core/cmd/bunki-core/` (existing marks fixtures that use `waitingFor` `"permission"` or `"question"` move to `"permission prompt"` or `"input needed"` where they mean those kinds), `core/internal/tasks/listing/` (the row's `short_id`), `schema/`, `ui/src/TaskList.tsx`, `ui/src/Conversation.tsx`, `ui/src/MessageBox.tsx`, `ui/src/HandOffNotice.tsx` (new), `ui/src/types.ts`, `ui/test/`, `ui/scripts/lint.mjs` (the notification guard and its planted self-test), `desktop/test/` (a new notification-guard test over `desktop/src`), `CLAUDE.md`
 
 ### Step 3: a request bunki can't hold stands in the session and is handed off
 
