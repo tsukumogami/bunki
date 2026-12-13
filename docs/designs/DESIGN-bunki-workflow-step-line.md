@@ -114,19 +114,470 @@ any kind, not of its last state change. Only raw state names are available.
 
 ## Considered Options
 
-Not written yet: a later /design phase replaces this line.
+### Decision 1: How bunki-core runs koto and how the guards admit it
+
+Resolved inline.
+
+bunki-core has to start koto, in one argument shape, from one place, and
+every guard has to know that place and that shape. Today the guards work per
+package: the lint rules let only `core/internal/niwarun` import `os/exec`
+and start a process, and readonlycheck's rules about the program literal and
+the argument shapes apply to that one runner package. The PRD requires the
+same tightness for koto (R13), the environment rule (R14: niwa's
+environment plus `KOTO_SESSION_*`, and niwa never gets those), and the
+lookup rule (R15: the first regular executable named `koto` in the
+absolute directories of the search path, never the working folder).
+
+Key assumptions:
+
+- koto's listing writes nothing. koto documents it as a read, and a measured
+  run added nothing to koto's run journal. bunki's guards can't prove what
+  the real koto does, only what bunki-core does.
+- One argument shape is enough for this release (Decision 3).
+- The instance path niwa reports is the folder the task's agent started its
+  koto sessions in, since niwa starts the agent there.
+
+#### Chosen: A second runner package, `core/internal/kotorun`
+
+A new package, `core/internal/kotorun`, is the only place koto starts. It
+mirrors `niwarun`'s `run`: a `Runner{SearchPath []string}`, a `find` that
+returns the first regular executable named `koto` in the absolute
+directories of the search path (through `fsread.Stat`, as niwa's does), a
+new process group ended with SIGKILL on timeout, a capped stdout buffer and
+discarded stderr. It exposes one function:
+
+```go
+func (r Runner) List(ctx context.Context, dir Dir) (Result, error)
+```
+
+which runs `koto session list --execution-dir <dir>` with `cmd.Dir` set to
+the same `<dir>`. `Dir` is a validated value in the existing pattern
+(unexported field, constructor, `Arg()` method): `NewDir(p)` accepts only a
+clean absolute path (starts with `/`, isn't `/`, equals
+`filepath.Clean(p)`, no control characters), which is the PRD's definition.
+The invocation literal is
+`invocation{args: []string{subSession, subList, flagExecutionDir, dir.Arg()}, dir: dir.Arg()}`,
+so the argument and the working folder come from one value and can't
+disagree.
+
+`kotorun.Env(environ, searchPath)` returns `niwarun.Env(environ,
+searchPath)` plus every variable whose name starts with `KOTO_SESSION_`.
+`niwarun.Env` doesn't change and keeps its test, so niwa still never gets a
+`KOTO_SESSION_` variable.
+
+The guards learn a table of runners instead of one runner:
+
+- **readonlycheck** replaces `runnerPkg` and the flat `allowedShapes` with
+  `runners = []runner{{pkg: niwarun, program: "niwa", shapes: niwaShapes},
+  {pkg: kotorun, program: "koto", shapes: kotoShapes, exact: true}}`. The
+  program literal in an exec call must be the program of the package it's
+  in; args are checked against that package's shapes only; `kotoShapes` is
+  `{{"session", "list", "--execution-dir"}}`, and `exact` means the shape
+  must be followed by exactly one `x.Arg()` and nothing else. In `kotorun`,
+  an invocation's `dir:` field must be the same `x.Arg()` call as the one
+  ending its `args:`. The `cmd.Path` gap closes in both packages: `cmd.Path`
+  may be assigned only from the package's `find`, and `find` must build its
+  path from a literal equal to the package's program. The `exec-import` and
+  `syscall-import` rules allow `kotorun`. New planted violations: koto
+  started from `niwarun`, niwa started from `kotorun`, `koto session
+  delete` and `koto next` built from constants, an extra argument after the
+  folder, `--execution-dir` given a plain string, a `dir:` from a different
+  value, and `cmd.Path` set from a variable; controls for the real call.
+- **`.golangci.yml`**: the `exec` depguard rule and the `syscall` rule allow
+  `core/internal/kotorun/**`; the forbidigo message becomes
+  `runner-only: only core/internal/niwarun starts niwa and only
+  core/internal/kotorun starts koto`, excluded in those two packages; the
+  header comment says bunki-core starts niwa and koto. The lint fixture
+  keeps its plant outside both runners.
+- **End-to-end test**: the fixture gains a fake koto, built from a new
+  `core/tools/fakekoto`, in a directory on the search path, logging to its
+  own `koto-calls.log`. A new "koto calls" subtest checks every call's
+  argument list is exactly `session list --execution-dir <instance>` with
+  the working folder equal to that instance, and that its environment is
+  exactly niwa's plus `KOTO_SESSION_*`: `KOTO_SESSION_E2E_CANARY` must reach
+  koto and not niwa, `BUNKI_E2E_CANARY` must reach neither. Under strace,
+  `traceProblems` gains `kotoShapes` (one shape: `session list
+  --execution-dir <any>`), adds koto to the programs that must start, and
+  reports a koto argument list under niwa's path or the reverse.
+  `TestStraceAllowList` gets accepted and refused koto argument lists, a
+  clean trace with six niwa shapes and one koto shape, and plants for
+  `koto next` and for koto's shape run under niwa's name.
+- **Sentinel**: the fixture's fake koto answers with one kept row, and the
+  scripted session reads the selected task's steps, so the sentinel covers
+  the koto path with no file changed.
+
+#### Alternatives Considered
+
+- **Generalise `niwarun` to two programs** with a `program` field on its
+  invocation. Rejected: readonlycheck checks shapes per package, and a
+  `program` field set at run time can't be tied to a shape statically, so
+  a koto shape could be built and run as niwa or the reverse without any
+  guard noticing.
+- **Read koto's session files directly** through `fsread`. Rejected: it
+  bypasses the cloud backend, which is where the developer's sessions may
+  live, and ties bunki to koto's private store layout.
+- **Ask niwa for the step.** Rejected: niwa has no such command, and adding
+  one is out of this feature's scope.
+
+### Decision 2: How the step reaches the page, and where it shows
+
+Resolved inline.
+
+The step must not delay or fail the task list or the conversation (R10),
+must never be stale (R8), must be read only for the selected task at most
+once per poll plus once per selection, with one run in flight per folder
+(R17), must travel in a generated, CI-checked document (R18), and must sit
+under the selected task's conversation header, above its items (R5).
+
+Key assumptions:
+
+- The page keeps its 5-second poll and 4-second read limit (the
+  start-and-talk design kept both).
+- One koto run per poll costs little: 0.3 to 0.5 seconds measured.
+- niwa gives each dispatched task its own instance folder, so a folder's
+  workflows are that task's.
+
+#### Chosen: A separate route and document, fetched on its own
+
+bunki-core serves `GET /api/tasks/{id}/steps`, credential-checked like every
+other `/api/` read, answering a new document `bunki.steps/v1`:
+
+```json
+{
+  "schema": "bunki.steps/v1",
+  "task_id": "…",
+  "status": "running",
+  "runs": [
+    {"id": "scope-x", "state": "hop_prd", "last_activity": "2026-12-13T14:27:37.960Z"}
+  ]
+}
+```
+
+`status` is `none` (no running workflow, or no folder to read: show
+nothing), `running` (show `runs`), or `unreadable` (show the sentence).
+`runs` is present and non-empty only with `running`, already filtered and
+ordered by the core, so the page never sees a row it must not show. The
+core does the whole PRD rule set: R6's no-folder cases, R7's failures, R2's
+filter, R4's order.
+
+The page fetches it for the selected task beside, not inside, the list and
+conversation reads, with its own in-flight guard, so a slow step read never
+holds up the next poll of the other two. It renders a `StepLine` component
+inside `Conversation`, between the `<header>` (the task's name and its mark,
+or the reason it can't take messages) and the first conversation item.
+
+#### Alternatives Considered
+
+- **A field on the task list.** Rejected: one koto run per listed task per
+  poll, and a slow koto would push `/api/tasks` past the page's 4-second
+  limit, which shows "Lost connection to bunki." for the whole page.
+- **A field on the conversation document.** Rejected: a koto failure or a
+  3-second koto run would fail or delay the conversation inside its
+  two-request guard, and the conversation deliberately keeps showing old
+  content on failure, the opposite of the step's rule.
+- **A line in each list row.** Rejected: one run per listed task per poll,
+  and rows are narrow.
+- **The right-hand context panel.** It's empty and reserved for the
+  selected task's context. Rejected for now: it puts the step a column away
+  from the name and mark it qualifies. A later, larger context view may
+  move the step there; the document doesn't depend on where it's shown.
+
+### Decision 3: `--steps` now with a fallback, or later
+
+Resolved inline.
+
+koto's tsukumogami/koto#943 will add `--steps` to the listing (restated
+under Solution Architecture). koto 0.48 refuses it with exit status 2. The
+owner's direction leaves to this design whether bunki sends it now and
+falls back, or adds it once koto ships it.
+
+Key assumptions:
+
+- koto#943 ships the read as restated here, or close to it.
+- The later change gets its own plan once a koto release carries the flag.
+
+#### Chosen: Add `--steps` later, when a koto release carries it
+
+This release sends only `koto session list --execution-dir <folder>`. An exit
+status of 2 is one more unreadable case, as the PRD's R12 says for a build
+that doesn't send `--steps`. Four reasons:
+
+- The brief puts depending on unreleased koto versions out of scope. The
+  `--steps` output is a specification under review, not a released
+  contract; rendering built and tested only against bunki's own fake could
+  mismatch the real koto, and nothing would catch it before a person did.
+- Sending it now doubles every read on koto 0.48: a refused run, then the
+  listing, both inside the 3-second limit.
+- Exit 2 is koto's code for any usage error. Reading it as "no history"
+  would hide a real misuse behind a quieter display.
+- Each guard admits one koto shape instead of two.
+
+The later change is small and named here: a second `kotoShapes` entry
+(`session list --steps --execution-dir <dir>`), an optional `began` and
+`passed` on each run in `bunki.steps/v1` (an additive field, as the
+start-and-talk work added fields under v1), a retry without `--steps` on
+exit 2 within one read, and the page's passed-step list.
+
+#### Alternatives Considered
+
+- **Send `--steps` now, fall back on exit 2 each read.** Rejected for the
+  reasons above: double runs on today's koto, an ambiguous exit 2, and
+  rendering tested only against a fake of an unreleased output.
+- **Probe once at start and remember.** Rejected: it needs either a version
+  parse (koto 0.48 has no `--version`; `version --json` would be another
+  shape) or a test run of `--steps`, and the answer goes stale when koto is
+  upgraded while bunki runs.
 
 ## Decision Outcome
 
-Not written yet: a later /design phase replaces this line.
+bunki-core gets a second, separate runner, `core/internal/kotorun`, that
+starts koto in exactly one shape, `koto session list --execution-dir
+<folder>`, from the task's instance folder, with niwa's environment plus
+`KOTO_SESSION_*`. Every guard learns a table of runners, each with its own
+program and shapes, so koto is held exactly as tightly as niwa, and the
+`cmd.Path` gap closes for both. The step travels on its own route and
+document, `GET /api/tasks/{id}/steps` and `bunki.steps/v1`, which the page
+fetches for the selected task only, apart from its other reads, and renders
+directly under the conversation header. The core does all the filtering and
+every failure becomes `unreadable`, so the page draws what it's given: a
+line per run, the sentence, or nothing.
+
+The pieces depend on each other in one direction. The runner admits one
+shape because Decision 3 waits for koto's `--steps`; the separate route
+exists because Decision 1's 3-second koto run must not sit inside the
+page's main reads; and the later `--steps` change touches each piece in one
+named place: a shape, an optional field, a fallback, a list.
 
 ## Solution Architecture
 
-Not written yet: a later /design phase replaces this line.
+### Overview
+
+When a task is selected, the page asks bunki-core for that task's steps on
+selection and on every 5-second poll. bunki-core finds the task in niwa's
+current listing, takes its instance folder, validates it, and runs koto's
+folder listing there. It keeps the running root workflows, orders them, and
+answers `running` with their `id`, `state` and `finished_at`, `none` when
+there's nothing to show, or `unreadable` when anything went wrong. The page
+shows a line per run under the conversation header, the sentence, or
+nothing.
+
+### Components
+
+```
+page (ui/src)                          bunki-core (core/)
+-------------                          ------------------
+App.tsx  -- loadSteps(id, gen) ----->  api: GET /api/tasks/{id}/steps
+  |  own in-flight guard                 |  guard.Read (credential)
+  |  generation check                    |  listTasks (shared niwa read)
+  v                                      |  steps.Read(task) ---------------+
+Conversation.tsx                         |                                  |
+  <header> name + mark                   |  per-folder single flight        |
+  <StepLine state={...}/>  <-- json ---  |  pagedata.Steps (bunki.steps/v1) |
+  items ...                              v                                  v
+  footer (MessageBox)               core/internal/steps            core/internal/kotorun
+                                     filter, order, status          List(ctx, Dir): koto session list
+                                                                     --execution-dir <dir>, cwd <dir>
+```
+
+- **`core/internal/kotorun`** (new): `Runner`, `Dir`, `NewDir`, `List`,
+  `Env`, `ErrNotFound`, `Timeout = 3 * time.Second`, `MaxAnswer = 1 << 20`.
+  `List` returns stdout and the exit code, or an error for not found,
+  timeout, start failure or an answer over the cap. Package comment: the
+  only package that starts koto, and only in this shape.
+- **`core/internal/steps`** (new, no process or file access of its own):
+  `Read(ctx, runner, instancePath string) pagedata.Steps`. It applies the
+  rules in order: empty instance path gives `none`; `kotorun.NewDir` refusing
+  the path gives `unreadable`; `fsread.Stat` showing no directory gives
+  `none` without running koto; otherwise it runs `List` and parses the
+  answer. Any error, nonzero exit, answer that isn't an object with a
+  `sessions` array, or kept row missing `id`, `state` or `finished_at`
+  gives `unreadable`; so does a row with `status: unreadable`, no
+  `parent_workflow` and a `kind` other than `anchor`. Otherwise it keeps
+  rows with `status: running`, `parent_workflow` null, `kind` not `anchor`
+  and `state` not `open`, orders them by `finished_at` descending then `id`,
+  and answers `running`, or `none` if none was kept. The filter's reliance
+  on shirabe naming its store rows' state `open` is written in the code's
+  comment and in this design's Consequences.
+- **`core/internal/api`**: a `steps` handler for the route. It runs
+  `listTasks` (the shared niwa read), answers 404 for an unknown task as the
+  conversation route does, and calls `steps.Read` through a per-folder
+  single flight: a request for a folder whose read is in flight waits for
+  that read's answer instead of starting koto again, so several pages never
+  overlap runs for one folder. The read runs under the request's context
+  bounded by `kotorun.Timeout`; a slot limit like the conversation's
+  (`StepSlots = 2`) answers 503 to a third concurrent request.
+- **`core/internal/pagedata`**: `Steps`, `StepRun`, `StepStatuses`
+  (`none`, `running`, `unreadable`), and the schema name `bunki.steps/v1`.
+- **`core/tools/schemagen`**: a third entry in `Documents`, generating
+  `schema/bunki.steps.v1.json`; `-check` covers it in CI.
+- **`ui/src`**: `types.ts` gains `Steps`; `api.ts` reads it with the same
+  4-second limit; `App.tsx` gains `loadSteps` and step state; a new
+  `StepLine.tsx` renders it; `Conversation.tsx` takes a `steps` prop and
+  places `StepLine` after `<header>`.
+- **`core/tools/fakekoto`** (new) and **`core/tools/fixture`**: a fake koto
+  built into its own directory on the fixture's search path, logging argv,
+  working folder and environment to `koto-calls.log`, answering
+  `version --json` with `{"version":"0.48.0"}`, exiting 2 with a usage
+  message on any `--steps`, and answering `session list` from files with
+  optional exit, sleep and ignore-term controls, as the fake niwa does.
+  `fixture.Layout` gains `KotoDir()` and `KotoLog()`.
+
+### Key Interfaces
+
+**The koto read bunki consumes now.** `koto session list --execution-dir
+<folder>` run with `<folder>` as the working folder prints
+`{"sessions": [...], "excluded_remote_only": N}`. bunki reads, per row,
+`id`, `state`, `status` (`running`, `unreadable`, and others it ignores),
+`kind` (`anchor` is ignored), `parent_workflow` (only null is kept) and
+`finished_at` (RFC 3339 UTC with milliseconds, the time of the run's last
+event of any kind). It ignores `excluded_remote_only`, which was 0 in every
+measured run from the instance folder. It never runs `koto session
+workflows` or any other koto command.
+
+**The koto read bunki will consume later**, restated from koto#943's
+specification. `koto session list --execution-dir <DIR> --steps` is the same
+read with one added field on every row that isn't an anchor:
+
+```json
+"steps": {
+  "complete": true,
+  "entries": [
+    {"state": "brief_run", "entered_at": "2026-12-13T14:00:01.123Z"},
+    {"state": "hop_prd",   "entered_at": "2026-12-13T14:00:40.456Z"}
+  ]
+}
+```
+
+`entries` holds every state the run entered, oldest first, the initial one
+included; a state entered twice appears twice; the last entry is the row's
+current `state`. `entered_at` is the time of the event that moved the run
+into that state, never changed by evidence, context writes or gate checks.
+`complete` is false, with a short `reason`, when part of the log couldn't
+be read, and `entries` then holds what was read and may be empty. Anchor
+rows carry no `steps`. An unreadable row keeps `status: unreadable` and
+carries `{"complete": false, "reason": "unreadable", "entries": []}`.
+`--steps` is accepted only with `--execution-dir`; misuse exits 2; a store
+that can't be read exits 3; every refusal prints nothing on stdout and one
+JSON object on stderr. It reads the same store, writes nothing, and should
+answer within 1 second for about ten runs of up to 500 events each.
+
+**What bunki does with `--steps` today.** Nothing: it doesn't send it. koto
+0.48.x refuses `--steps` with exit status 2 and the usage message
+`error: unexpected argument '--steps' found` on stderr (measured on
+2026-12-13), so this release has nothing to fall back from. The current step
+shows with its last-activity time. When the later change sends `--steps`,
+an exit 2 makes it read again without the flag within the same read and
+show the current step with its last-activity time, as the PRD's R12 says.
+
+**`bunki.steps/v1`.** `schema` (const), `task_id` (string), `status`
+(`none` | `running` | `unreadable`), `runs` (array of `{id, state,
+last_activity}`, all strings, omitted unless `running`). Generated by
+schemagen with `additionalProperties: false`.
+
+**The page's rendering.** Each run is one line: the `id`, the `state`, and
+`last activity ` followed by `last_activity` as text, unconverted, as the
+conversation shows its times. `unreadable` renders the sentence "The
+workflow step can't be read." `none`, a pending first read, and a task that
+showed nothing when the page lost its connection render no element. No
+count, fraction, percentage, `progress` or `meter` appears.
+
+**The page's state rules.** `App` keeps `steps` per selection generation.
+Selecting a task clears it at once (no element) and starts a read; an answer
+for an older generation is dropped. A failed step read (timeout, non-2xx,
+schema mismatch) sets the state to `unreadable`. When the list read fails
+(the page's lost-connection state), a step line that showed runs or the
+sentence shows the sentence, and one that showed nothing stays empty. A 404
+(task gone) sets it to nothing. The next successful read replaces whatever
+is shown.
+
+### Data Flow
+
+1. The page selects task T (generation g), clears its step state, and
+   calls `GET /api/tasks/T/steps`, separately from the list and conversation
+   reads. Each poll repeats the call unless one is still in flight.
+2. bunki-core checks the credential, reads niwa's listing through the shared
+   read, finds T, and takes `session.instance_path`.
+3. `steps.Read` decides: no path gives `none`; an unclean path gives
+   `unreadable`; a path that isn't a directory gives `none`. Otherwise it
+   joins or starts the folder's single-flight read.
+4. `kotorun.List` finds koto on the search path, starts it in a new process
+   group with `cmd.Dir` and `--execution-dir` both the folder and with
+   niwa's environment plus `KOTO_SESSION_*`, and waits up to 3 seconds. On
+   timeout it kills the group.
+5. The answer is parsed, filtered and ordered into `bunki.steps/v1`, which
+   the handler writes.
+6. The page checks the schema and the generation, then renders. Under the
+   cloud backend, koto reads both its local and remote stores itself; bunki
+   gives it only the folder and the variables.
+
+bunki-core keeps nothing between reads except the in-flight entry for a
+folder, removed when the read ends.
 
 ## Implementation Approach
 
-Not written yet: a later /design phase replaces this line.
+### Phase 1: The runner and its guards
+
+`core/internal/kotorun` with `Dir`, `List`, `Env` and unit tests (clean-path
+rules, environment, lookup never in the working folder or a relative
+entry, timeout kills the group, output cap). readonlycheck's runner table,
+exact koto shape, `dir:` rule and `cmd.Path` rule, with plants and controls;
+`.golangci.yml` rules and messages; lint fixture still reporting a plant
+outside both runners. Nothing calls `List` yet, so the binary's behaviour
+doesn't change.
+
+Deliverables:
+- `core/internal/kotorun/`
+- `core/tools/readonlycheck/` (check, self-test, doc comment)
+- `.golangci.yml`
+
+### Phase 2: The step read and its document
+
+`core/internal/steps`, `pagedata.Steps`, the schema, the route and its
+single flight and slot limit; the fake koto and the fixture; fixture tests
+for every status and filter case, and a speed test. The end-to-end koto
+calls check, strace `kotoShapes`, `TestStraceAllowList`'s koto cases, and
+the sentinel's koto read.
+
+Deliverables:
+- `core/internal/steps/`, `core/internal/pagedata/`, `core/internal/api/`
+- `core/tools/schemagen/`, `schema/bunki.steps.v1.json`
+- `core/tools/fakekoto/`, `core/tools/fixture/`, `core/tools/sentinel/`
+- `core/cmd/bunki-core/` tests
+
+### Phase 3: The page
+
+`StepLine` under the conversation header, the separate fetch with its own
+in-flight guard and generation check, and the state rules for selection,
+failure, lost connection and 404, with tests for each PRD acceptance
+criterion the page owns.
+
+Deliverables:
+- `ui/src/StepLine.tsx`, `ui/src/App.tsx`, `ui/src/Conversation.tsx`,
+  `ui/src/api.ts`, `ui/src/types.ts`
+- `ui/test/steps.test.tsx`
+
+### Phase 4: The words that say "only niwa"
+
+Every statement that bunki-core starts no program but niwa now names koto
+and its one shape: `CLAUDE.md`, `README.md`, the `.golangci.yml` header, the
+`main.go` and `niwarun` package comments, readonlycheck's doc, the
+end-to-end test's comments, and short notes in the current start-and-talk,
+read-only-page and unsigned-desktop-package designs saying their program
+lists grew by koto in this shape and nothing else. The desktop app's koto
+minimum stays 0.48.0. CI's `skeleton` job lists the new schema file.
+
+Deliverables:
+- `CLAUDE.md`, `README.md`, `.github/workflows/ci.yml`
+- `docs/designs/current/DESIGN-bunki-start-and-talk-to-task.md`,
+  `docs/designs/current/DESIGN-bunki-read-only-page.md`,
+  `docs/designs/current/DESIGN-bunki-unsigned-desktop-package.md`
+
+### Later: passed steps
+
+Once a koto release carries `--steps`: a second koto shape in each guard,
+the retry without `--steps` on exit 2 within one read, `began` and `passed`
+on each run in `bunki.steps/v1`, and the page's passed-step list. That
+change gets its own plan.
 
 ## Security Considerations
 
@@ -134,4 +585,43 @@ Not written yet: a later /design phase replaces this line.
 
 ## Consequences
 
-Not written yet: a later /design phase replaces this line.
+### Positive
+
+- The step line shows where a task's workflow stands without leaving
+  bunki, from the same listing the developer would run by hand in that
+  folder.
+- koto is held by every guard as tightly as niwa, and the `cmd.Path` gap
+  that applied to niwa closes too.
+- A slow or missing koto can't affect the task list, the conversation, the
+  marks or the lost-connection notice.
+- Passed steps are a small, named follow-up rather than a redesign.
+
+### Negative
+
+- The time shown is the run's last activity, which context writes and
+  evidence move as well as step changes, so it can't say when the step
+  began until the later part.
+- The row filter depends on shirabe naming its skill-session stores' state
+  `open`; a renamed store would show up as a workflow.
+- Raw state names (`hop_prd`) are shown as koto gives them.
+- One more request per poll while a task is selected, and a koto process
+  every 5 seconds.
+- bunki's guards run a fake koto, so they can't prove the real koto's
+  listing writes nothing.
+- One unreadable root row hides every step in that folder.
+- The step is per instance folder; two tasks sharing a folder would show
+  the same workflows.
+
+### Mitigations
+
+- The words `last activity` label the time, so nobody reads it as a start
+  time; the later part replaces it with `began`.
+- The `open` rule is in one function with a comment naming the convention,
+  and a fixture test pins it, so a shirabe change shows up as one failing
+  test.
+- The listing costs 0.3 to 0.5 seconds measured, under a 3-second limit, at
+  most once per poll per folder.
+- koto documents the listing as a read and a run added nothing to koto's
+  run journal; if a later koto writes on a listing, that's reported to
+  koto.
+- niwa gives each dispatched task its own instance today.
