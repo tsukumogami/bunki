@@ -1,6 +1,6 @@
 ---
 schema: prd/v1
-status: Accepted
+status: In Progress
 problem: |
   bunki Desktop's first version is built as separate pieces, each judged on its
   own evidence, mostly in CI or a development build. Nobody has walked the four
@@ -22,7 +22,7 @@ absorbed:
 
 ## Status
 
-Accepted
+In Progress
 
 Absorbed [BRIEF-bunki-four-journeys-walk](docs/briefs/BRIEF-bunki-four-journeys-walk.md); carried in Absorbed Brief.
 
