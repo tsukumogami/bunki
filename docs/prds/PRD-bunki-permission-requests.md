@@ -1,6 +1,6 @@
 ---
 schema: prd/v1
-status: Draft
+status: Accepted
 problem: |
   A person working from bunki's page can't see which tasks are stopped
   waiting on them. A task held on a permission request reads Working, a
@@ -21,7 +21,7 @@ upstream: docs/briefs/BRIEF-bunki-permission-requests.md
 
 ## Status
 
-Draft
+Accepted
 
 ## Problem Statement
 
