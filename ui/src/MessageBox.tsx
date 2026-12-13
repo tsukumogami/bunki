@@ -100,8 +100,10 @@ interface Props {
   mark?: Mark | undefined;
   // held is the task's held message from the latest list.
   held?: Held | undefined;
-  // onChanged is called once a message is held or a held one removed, so
-  // the list is read again.
+  // onChanged is called once a message is held or a held one removed, or a
+  // delivered message declined the task's permission request, so the list
+  // and the conversation are read again and the request's card goes at once
+  // rather than at the next timed read.
   onChanged?: (() => void) | undefined;
   // lost says the last task-list read got no answer; nothing is sent then.
   lost?: boolean | undefined;
@@ -170,7 +172,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     setText((current) => (current === sent ? next.text : current));
     setNotice(next.notice);
     setChoice((current) => choiceAfterSend(current, r));
-    if (r.result === "held") {
+    if (r.result === "held" || (r.result === "delivered" && r.requestDeclined === true)) {
       onChanged?.();
     }
   };
