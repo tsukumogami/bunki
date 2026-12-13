@@ -170,9 +170,31 @@ The page, from `ui/` (Node 22):
 npm ci --ignore-scripts
 npm run typecheck
 npm run lint
+npm run contrast
+node scripts/contrast.mjs --self-test
 npm test
 npm run build
 ```
+
+The page's colours, typefaces, spacing and radii are the tokens in
+`ui/src/tokens.css`, light in `:root` and dark under
+`prefers-color-scheme: dark`; a page test holds them to the token blocks of
+`docs/wireframes/visual-design/index.html`. `ui/scripts/css.mjs` reads the
+stylesheets with a strict reader of its own (a construct outside its subset
+is an error naming the line), and two checks use it. `npm run lint` also runs
+`scripts/lint-css.mjs` over `styles.css` and `fonts.css`: no colour value and
+no spacing or radius length that isn't a token, zero or listed in
+`ui/css-exceptions.json`, the gold tokens only on the Your turn mark, the
+band and the permission request, and the danger tokens only on error and
+refusal selectors. `npm run contrast` checks every pair in `ui/contrast.json`
+in both modes (4.5:1 for text, 3:1 for a mark or the focus outline) and fails
+on a colour token that is in no pair and not listed as decorative, so a new
+colour token needs a pair. The seven `.woff2` files under `ui/src/fonts/` are
+committed subsets; `ui/src/fonts/README.md` records each one's source,
+command, SHA-256 and characters, and a page test fails when the page's words
+or bunki-core's sentences use a character a file lacks, so rebuild the
+subsets as the README says when that happens. The build copies them to
+`dist/assets` under hashed names and fetches nothing.
 
 The core, from the repository root (Go version from `go.mod`). The `embedui`
 build and `readonlycheck` need `ui/dist`, so build the page first:

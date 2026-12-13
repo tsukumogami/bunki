@@ -389,13 +389,19 @@ func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 	http.ServeFileFS(w, r, s.page, "index.html")
 }
 
-// assets serves files under assets/ and never lists a directory.
+// assets serves files under assets/ and never lists a directory. A font
+// file's type is set here, not left to the host's MIME table, which differs
+// from one system to the next: under nosniff the page's browser refuses a
+// font served as anything else.
 func (s *Server) assets() http.Handler {
 	files := http.FileServerFS(s.page)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/") {
 			http.NotFound(w, r)
 			return
+		}
+		if strings.HasSuffix(r.URL.Path, ".woff2") {
+			w.Header().Set("Content-Type", "font/woff2")
 		}
 		files.ServeHTTP(w, r)
 	})

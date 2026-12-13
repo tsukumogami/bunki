@@ -34,7 +34,9 @@ jobs:
             packaging/homebrew/bunki.rb packaging/homebrew/update-cask.sh packaging/homebrew/test-update-cask.sh \
             packaging/homebrew/publish-cask.sh packaging/homebrew/test-publish-cask.sh packaging/homebrew/test-cask-install.sh \
             packaging/apt/build-repo.sh packaging/apt/test-repo.sh packaging/apt/README.md \
-            schema/bunki.lineage.v1.json; do
+            schema/bunki.lineage.v1.json \
+            ui/src/tokens.css ui/src/fonts.css ui/src/fonts/README.md ui/contrast.json ui/css-exceptions.json \
+            ui/scripts/css.mjs ui/scripts/contrast.mjs ui/scripts/lint-css.mjs; do
             if [ ! -s "$f" ]; then
               echo "::error file=$f::$f is missing or empty"
               status=1
@@ -97,6 +99,13 @@ jobs:
 
       - name: Lint
         run: npm run lint
+
+      # Every colour pair in contrast.json, in light and in dark.
+      - name: Contrast
+        run: npm run contrast
+
+      - name: Contrast check catches every planted failure
+        run: node scripts/contrast.mjs --self-test
 
       - name: Test
         run: npm test

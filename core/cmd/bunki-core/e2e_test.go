@@ -124,6 +124,15 @@ func TestEndToEnd(t *testing.T) {
 			if asset.StatusCode != 200 {
 				t.Errorf("GET %s = %d", m[1], asset.StatusCode)
 			}
+			// The stylesheet's fonts sit beside it and load only as font/woff2.
+			_, sheet := fetch(t, "GET", strings.TrimSuffix(base, "/")+m[1], nil)
+			for _, f := range regexp.MustCompile(`url\("?\./([^")]+\.woff2)"?\)`).FindAllStringSubmatch(sheet, -1) {
+				font, _ := fetch(t, "GET", base+"assets/"+f[1], nil)
+				if ct := font.Header.Get("Content-Type"); font.StatusCode != 200 || ct != "font/woff2" {
+					t.Errorf("GET /assets/%s = %d with Content-Type %q, want 200 and font/woff2", f[1], font.StatusCode, ct)
+				}
+				checkSecurityHeaders(t, font, false)
+			}
 		}
 	})
 
