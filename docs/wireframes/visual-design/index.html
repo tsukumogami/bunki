@@ -1,0 +1,706 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>bunki visual design, second pass</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+1+Code:wght@400;500&family=Shippori+Mincho+B1:wght@600;700&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* ---------- tokens ---------- */
+:root, .light {
+  --canvas:#F1F3F7; --surface:#FFFFFF; --sunken:#E5E9F0; --line:#CDD3DE; --line-strong:#7C879B;
+  --ink:#131F3A; --ink-2:#404C66; --ink-3:#5A667E;
+  --accent:#2B4EAD; --on-accent:#FFFFFF; --accent-tint:#E3EAFB;
+  --working:#2B4EAD; --working-tint:#E3EAFB;
+  --waiting:#7A4E00; --waiting-mark:#B97A00; --waiting-fill:#F4B92B; --on-waiting-fill:#2B1D00; --waiting-tint:#FCEFCB;
+  --idle:#4B5A86; --idle-tint:#E8EBF3;
+  --off:#5A667E; --off-tint:#E5E9F0;
+  --danger:#A52A22; --danger-tint:#FBE4E1;
+  --rail:#17274D; --rail-selected:#24376A; --rail-ink:#EEF1F8; --rail-ink-2:#B9C4DD; --rail-line:#3A4C7C;
+  --rail-working:#9DB8FF; --rail-waiting:#F6C453; --rail-idle:#C6CFEA; --rail-off:#A3AEC8; --rail-danger:#FF9486;
+  --knock:var(--surface);
+  color-scheme: light;
+}
+.dark {
+  --canvas:#0C1222; --surface:#141C30; --sunken:#090E1A; --line:#2B3756; --line-strong:#6F7DA0;
+  --ink:#E8ECF5; --ink-2:#B6C0D6; --ink-3:#93A0BB;
+  --accent:#9DB8FF; --on-accent:#0C1222; --accent-tint:#1E2C55;
+  --working:#9DB8FF; --working-tint:#1E2C55;
+  --waiting:#F6C453; --waiting-mark:#F6C453; --waiting-fill:#F4B92B; --on-waiting-fill:#2B1D00; --waiting-tint:#3A2E10;
+  --idle:#AEB9DA; --idle-tint:#1C2640;
+  --off:#93A0BB; --off-tint:#1C2640;
+  --danger:#FF9486; --danger-tint:#45201D;
+  --rail:#101831; --rail-selected:#1C2848; --rail-ink:#EEF1F8; --rail-ink-2:#B9C4DD; --rail-line:#33426B;
+  --rail-working:#9DB8FF; --rail-waiting:#F6C453; --rail-idle:#C6CFEA; --rail-off:#A3AEC8; --rail-danger:#FF9486;
+  color-scheme: dark;
+}
+:root{
+  --f-display:"Shippori Mincho B1","Hiragino Mincho ProN","Yu Mincho",serif;
+  --f-ui:"Zen Kaku Gothic New","Hiragino Sans","Yu Gothic UI",system-ui,sans-serif;
+  --f-mono:"M PLUS 1 Code","SFMono-Regular",Menlo,Consolas,monospace;
+  --s-1:4px; --s-2:8px; --s-3:12px; --s-4:16px; --s-5:24px; --s-6:32px; --s-7:48px;
+  --r-1:4px; --r-2:8px; --r-3:12px;
+}
+*{box-sizing:border-box}
+html{background:var(--canvas)}
+body{margin:0;font-family:var(--f-ui);font-size:14px;line-height:22px;color:var(--ink);background:var(--canvas)}
+a{color:var(--accent)}
+code,.mono{font-family:var(--f-mono);font-size:13px;line-height:20px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* ---------- page shell ---------- */
+.page{max-width:1320px;margin:0 auto;padding:var(--s-7) var(--s-6)}
+.sheet{margin-top:var(--s-7)}
+.sheet > header{display:grid;grid-template-columns:220px 1fr;gap:var(--s-5);align-items:baseline;border-top:1px solid var(--line);padding-top:var(--s-4);margin-bottom:var(--s-5)}
+.sheet > header .kicker{font-size:12.5px;line-height:16px;color:var(--ink-3);letter-spacing:.04em}
+.sheet > header h2{font-family:var(--f-display);font-weight:700;font-size:24px;line-height:32px;margin:0}
+.sheet > header p{grid-column:2;margin:var(--s-2) 0 0;color:var(--ink-2);max-width:760px}
+.lead{font-size:18px;line-height:28px;color:var(--ink-2);max-width:780px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:var(--s-5)}
+.note{font-size:12.5px;line-height:18px;color:var(--ink-3);margin-top:var(--s-2)}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-3);padding:var(--s-5)}
+.dark.panel,.dark .panel{background:var(--surface)}
+.dark.frame{background:var(--canvas);border-radius:var(--r-3);padding:var(--s-5);color:var(--ink)}
+.light.frame{background:var(--canvas);border-radius:var(--r-3);padding:var(--s-5);color:var(--ink);border:1px solid var(--line)}
+
+/* ---------- hero ---------- */
+.hero{display:grid;grid-template-columns:1.1fr 1fr;gap:var(--s-6);align-items:center}
+.wordmark{font-family:var(--f-display);font-weight:700;font-size:40px;line-height:48px;margin:0;display:flex;align-items:baseline;gap:var(--s-3)}
+.wordmark .kanji{font-size:56px;line-height:56px;color:var(--accent)}
+.hero h1{font-family:var(--f-display);font-weight:600;font-size:24px;line-height:32px;margin:var(--s-4) 0 var(--s-3)}
+.lineage{background:var(--rail);border-radius:var(--r-3);padding:var(--s-5);color:var(--rail-ink);--knock:var(--rail)}
+.lineage .cap{font-size:12px;color:var(--rail-ink-2);margin-top:var(--s-3)}
+
+/* ---------- marks ---------- */
+.mk{width:16px;height:16px;flex:none;display:inline-block;vertical-align:-3px}
+.c-working{color:var(--working)} .c-you{color:var(--waiting-mark)} .c-idle{color:var(--idle)} .c-off{color:var(--off)} .c-danger{color:var(--danger)}
+.rail-ctx .c-working{color:var(--rail-working)} .rail-ctx .c-you{color:var(--rail-waiting)} .rail-ctx .c-idle{color:var(--rail-idle)} .rail-ctx .c-off{color:var(--rail-off)} .rail-ctx .c-danger{color:var(--rail-danger)}
+@media (prefers-reduced-motion: reduce){ .spin{display:none} }
+.word{font-size:12.5px;line-height:16px;font-weight:500}
+.pill{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:2px 10px 2px 7px;font-size:12.5px;line-height:16px;font-weight:700;background:var(--waiting-fill);color:var(--on-waiting-fill);white-space:nowrap}
+.pill .mk{color:var(--on-waiting-fill);--knock:var(--waiting-fill)}
+
+.legend{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--s-3)}
+.legend .item{display:grid;grid-template-columns:20px 1fr;gap:var(--s-2) var(--s-3);align-items:start;padding:var(--s-3);border:1px solid var(--line);border-radius:var(--r-2);background:var(--surface)}
+.legend .item b{font-weight:700}
+.legend .item span{grid-column:2;color:var(--ink-2);font-size:12.5px;line-height:18px}
+.legend .item code{font-size:12px}
+
+/* ---------- app window ---------- */
+.win{border-radius:var(--r-3);overflow:hidden;border:1px solid var(--line);background:var(--surface);box-shadow:0 1px 2px rgba(10,20,50,.08),0 12px 32px rgba(10,20,50,.10);display:grid;grid-template-columns:300px 1fr;grid-template-rows:44px 1fr;height:820px;color:var(--ink)}
+.topbar{grid-column:1 / -1;display:flex;align-items:center;gap:var(--s-4);padding:0 var(--s-4);background:var(--rail);border-bottom:1px solid var(--rail-line);color:var(--rail-ink-2);font-family:var(--f-mono);font-size:12px;--knock:var(--rail)}
+.topbar .wm{font-family:var(--f-display);font-weight:700;font-size:16px;color:var(--rail-ink);display:flex;gap:6px;align-items:baseline;width:268px}
+.topbar .wm .k{color:var(--rail-waiting);font-size:18px}
+.go{flex:0 1 460px;display:flex;align-items:center;gap:10px;border:1px solid var(--rail-line);border-radius:var(--r-2);padding:4px 10px;color:var(--rail-ink-2);background:rgba(255,255,255,.03)}
+.go b{color:var(--rail-waiting);font-weight:500}
+.go .kbd{margin-left:auto}
+.kbd{font-family:var(--f-mono);font-size:11px;line-height:14px;border:1px solid var(--rail-line);border-radius:3px;padding:0 4px;color:var(--rail-ink-2)}
+.ticker{margin-left:auto;display:flex;gap:14px;white-space:nowrap}
+.ticker .v{color:var(--rail-ink)}
+.ticker .y{color:var(--rail-waiting)}
+.tag{font-family:var(--f-mono);font-size:10.5px;line-height:14px;letter-spacing:.02em;color:var(--rail-ink-2);border:1px solid var(--rail-line);border-radius:3px;padding:0 4px}
+.node .age,.att .age{font-family:var(--f-mono);font-size:11.5px;color:var(--rail-ink-2);font-variant-numeric:tabular-nums}
+
+.dark .win{box-shadow:0 12px 32px rgba(0,0,0,.45)}
+
+/* rail */
+.rail{background:var(--rail);color:var(--rail-ink);display:flex;flex-direction:column;min-width:0;--knock:var(--rail)}
+.rail-top{display:flex;align-items:center;gap:var(--s-2);padding:var(--s-3) var(--s-4) var(--s-3)}
+.rail-top .wm{font-family:var(--f-display);font-weight:700;font-size:18px;display:flex;gap:8px;align-items:baseline}
+.rail-top .wm .k{color:var(--rail-waiting);font-size:20px}
+.btn-new{background:var(--rail-ink);color:var(--rail);border:0;border-radius:var(--r-2);font:inherit;font-weight:700;font-size:13px;padding:5px 12px}
+.rail-tools{display:flex;gap:var(--s-2);padding:0 var(--s-4) var(--s-3);align-items:center}
+.chip{border:1px solid var(--rail-line);border-radius:var(--r-2);padding:3px 10px;font-size:12.5px;color:var(--rail-ink);display:flex;gap:6px;align-items:center}
+.seg{display:flex;border:1px solid var(--rail-line);border-radius:var(--r-2);overflow:hidden;margin-left:auto}
+.seg span{font-size:12.5px;padding:3px 10px;color:var(--rail-ink-2)}
+.seg span.on{background:var(--rail-selected);color:var(--rail-ink);font-weight:700}
+.band{display:flex;justify-content:space-between;align-items:center;padding:var(--s-3) var(--s-4) var(--s-1);font-size:12px;line-height:16px;letter-spacing:.06em;color:var(--rail-ink-2);font-weight:700}
+.band.gold{color:var(--rail-waiting)}
+.rail-scroll{overflow:hidden;flex:1;min-height:0}
+.att{margin:0 var(--s-3) var(--s-2);border-left:3px solid var(--rail-waiting);background:rgba(246,196,83,.08);border-radius:0 var(--r-2) var(--r-2) 0;padding:6px 10px 7px}
+.att .t{display:flex;gap:8px;align-items:center;font-weight:700;font-size:13.5px}
+.att .w{font-size:12px;line-height:16px;color:var(--rail-ink-2);margin-left:24px}
+.att .w code{font-size:11.5px;color:var(--rail-ink)}
+.att .path{font-size:11.5px;line-height:15px;color:var(--rail-ink-2);margin:2px 0 0 24px}
+.att.sel{background:var(--rail-selected)}
+
+.tree{list-style:none;margin:0;padding:0 var(--s-2) 0 var(--s-3)}
+.tree ul{list-style:none;margin:0;padding:0 0 0 15px;position:relative}
+.tree ul > li{position:relative;padding-left:14px}
+.tree ul > li::before{content:"";position:absolute;left:0;top:0;bottom:0;border-left:1.5px solid var(--rail-line)}
+.tree ul > li:last-child::before{bottom:auto;height:15px}
+.tree ul > li::after{content:"";position:absolute;left:0;top:15px;width:11px;border-top:1.5px solid var(--rail-line)}
+.node{display:grid;grid-template-columns:16px 1fr auto auto;gap:8px;align-items:center;padding:5px 6px;border-radius:var(--r-1)}
+.node .n{font-size:13.5px;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.node .n b{font-weight:700}
+.node .r{font-size:11px;line-height:14px;letter-spacing:.04em;color:var(--rail-ink-2);border:1px solid var(--rail-line);border-radius:4px;padding:0 5px}
+.node .s{grid-column:2 / 4;font-size:12px;line-height:15px;color:var(--rail-ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.node.sel{background:var(--rail-selected)}
+.node.sel .n{font-weight:700}
+.node .cnt{font-size:11.5px;color:var(--rail-ink-2)}
+.folded{display:flex;justify-content:space-between;align-items:center;margin:var(--s-2) var(--s-3) 0;padding:6px 8px;border-top:1px solid var(--rail-line);font-size:12.5px;color:var(--rail-ink-2)}
+.rail-foot{padding:var(--s-2) var(--s-4) var(--s-3);font-size:11.5px;color:var(--rail-ink-2);border-top:1px solid var(--rail-line);display:flex;justify-content:space-between}
+
+/* centre */
+.main{display:flex;flex-direction:column;min-width:0;background:var(--surface)}
+.sh{padding:var(--s-4) var(--s-5) var(--s-3);border-bottom:1px solid var(--line)}
+.sh .crumbs{font-size:12px;line-height:16px;color:var(--ink-3);display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.sh .crumbs a{color:var(--ink-2);text-decoration:none;border-bottom:1px solid var(--line)}
+.sh h3{font-family:var(--f-display);font-weight:700;font-size:22px;line-height:30px;margin:4px 0 2px;display:flex;align-items:center;gap:var(--s-3)}
+.role{font-family:var(--f-ui);font-size:12px;line-height:16px;font-weight:700;letter-spacing:.04em;color:var(--accent);background:var(--accent-tint);border-radius:4px;padding:2px 7px}
+.sh .meta{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;font-size:12.5px;line-height:18px;color:var(--ink-2)}
+.sh .meta code{font-size:12px;color:var(--ink-3)}
+.status{display:inline-flex;gap:6px;align-items:center;font-weight:700;font-size:12.5px}
+.stepline{margin:var(--s-3) 0 0;background:var(--sunken);border-radius:var(--r-2);padding:6px 10px;font-family:var(--f-mono);font-size:12px;line-height:18px;color:var(--ink-2);display:grid;grid-template-columns:auto 1fr;gap:0 12px}
+.stepline .lbl{font-family:var(--f-ui);font-weight:700;color:var(--ink-3);font-size:11.5px}
+.stepline b{color:var(--ink);font-weight:500}
+.convo{flex:1;overflow:hidden;padding:var(--s-4) var(--s-5);display:flex;flex-direction:column;gap:var(--s-3);min-height:0}
+.item .who{font-size:12px;line-height:16px;color:var(--ink-3);display:flex;gap:8px;align-items:center;margin-bottom:4px}
+.item .who b{color:var(--ink-2)}
+.req{border-left:3px solid var(--accent);padding:2px 0 2px 12px}
+.req.mine{border-left-color:var(--waiting-mark)}
+.req p{margin:0;max-width:640px}
+.bursts{display:flex;gap:10px;align-items:center;color:var(--ink-3);font-size:12.5px;line-height:18px;padding:2px 0}
+.ticks{display:flex;gap:2px;align-items:flex-end;height:14px}
+.ticks i{display:block;width:3px;background:var(--line-strong);border-radius:1px;opacity:.8}
+.bursts code{font-size:12px;color:var(--ink-2)}
+.closing{background:var(--canvas);border:1px solid var(--line);border-radius:var(--r-2);padding:var(--s-3) var(--s-4)}
+.closing p{margin:0 0 6px;max-width:660px}
+.closing ul{margin:4px 0 6px;padding-left:18px}
+.closing li{margin:2px 0}
+.closing code{font-size:12px;background:var(--sunken);border-radius:3px;padding:0 4px}
+.fade{position:relative}
+.fade::after{content:"";position:absolute;left:0;right:0;bottom:0;height:40px;background:linear-gradient(transparent,var(--canvas))}
+.composer{border-top:1px solid var(--line);padding:var(--s-3) var(--s-5) var(--s-4);background:var(--surface)}
+.composer .box{border:1px solid var(--line-strong);border-radius:var(--r-2);padding:8px 10px;min-height:44px;color:var(--ink-3)}
+.composer .row{display:flex;align-items:center;gap:var(--s-4);margin-top:var(--s-2);font-size:12.5px;color:var(--ink-2)}
+.composer .row .st{display:flex;gap:6px;align-items:center;font-weight:700;color:var(--working)}
+.radio{display:inline-flex;gap:6px;align-items:center}
+.radio i{width:14px;height:14px;border-radius:50%;border:1.5px solid var(--line-strong);display:inline-block}
+.radio.on i{border:4px solid var(--accent)}
+.send{margin-left:auto;background:var(--accent);color:var(--on-accent);border:0;border-radius:var(--r-2);padding:6px 16px;font:inherit;font-weight:700;font-size:13px}
+.held{display:flex;gap:10px;align-items:center;background:var(--accent-tint);border-radius:var(--r-2);padding:6px 10px;font-size:12.5px;color:var(--ink);margin-bottom:var(--s-2)}
+.held .x{margin-left:auto;color:var(--accent);font-weight:700}
+
+/* side panel */
+.side{border-left:1px solid var(--line);background:var(--canvas);padding:var(--s-4);display:flex;flex-direction:column;gap:var(--s-4);min-width:0;overflow:hidden}
+.side h4{margin:0 0 6px;font-size:12px;line-height:16px;letter-spacing:.06em;color:var(--ink-3)}
+.roster{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+.roster li{display:grid;grid-template-columns:16px 1fr;gap:0 8px;padding:5px 6px;border-radius:var(--r-1)}
+.roster li .n{font-size:13px;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.roster li .s{grid-column:2;font-size:12px;line-height:15px;color:var(--ink-3)}
+.roster li.you{background:var(--waiting-tint)}
+.roster li.you .s{color:var(--waiting)}
+.facts{font-size:12.5px;line-height:19px;color:var(--ink-2);display:grid;grid-template-columns:auto 1fr;gap:2px 10px}
+.facts dt{color:var(--ink-3)} .facts dd{margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.facts code{font-size:11.5px}
+
+/* permission card */
+.card{border:1px solid var(--line);border-top:4px solid var(--waiting-fill);border-radius:var(--r-2);background:var(--surface);padding:var(--s-3) var(--s-4) var(--s-4);max-width:600px;box-shadow:0 1px 0 var(--line)}
+.card .k{display:flex;gap:8px;align-items:center;font-size:12.5px;font-weight:700;color:var(--waiting)}
+.card .k .age{margin-left:auto;font-weight:400;color:var(--ink-3)}
+.card .q{font-size:15px;line-height:22px;margin:6px 0 4px;font-weight:500}
+.card .cmd{display:block;background:var(--sunken);border-radius:var(--r-1);padding:8px 10px;font-family:var(--f-mono);font-size:13px;line-height:20px;white-space:pre-wrap;word-break:break-all;color:var(--ink)}
+.card .from{font-size:12px;line-height:16px;color:var(--ink-3);margin-top:8px}
+.card .acts{display:flex;gap:var(--s-2);margin-top:var(--s-3);align-items:center}
+.b{border-radius:var(--r-2);padding:6px 14px;font:inherit;font-size:13px;font-weight:700;border:1px solid var(--line-strong);background:var(--surface);color:var(--ink)}
+.b.allow{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+.card .acts .timer{margin-left:auto;font-size:12px;color:var(--ink-3)}
+.outcome{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:var(--r-2);padding:8px 12px;font-size:13px;color:var(--ink-2);max-width:600px;background:var(--surface)}
+.outcome code{font-size:12px}
+.handoff{border:1px solid var(--line);border-left:4px solid var(--idle);border-radius:var(--r-2);padding:var(--s-3) var(--s-4);max-width:600px;background:var(--surface)}
+.handoff .cmd{display:flex;justify-content:space-between;align-items:center;background:var(--sunken);border-radius:var(--r-1);padding:6px 10px;margin-top:6px;font-family:var(--f-mono);font-size:13px}
+.handoff .cmd span{font-family:var(--f-ui);font-size:12px;font-weight:700;color:var(--accent)}
+.states{display:flex;flex-direction:column;gap:var(--s-3)}
+
+/* start a session */
+.start{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-3);padding:var(--s-5);display:flex;flex-direction:column;gap:var(--s-3)}
+.start h3{font-family:var(--f-display);font-size:20px;line-height:28px;margin:0}
+.fieldrow{display:grid;grid-template-columns:1fr 1fr;gap:var(--s-3)}
+.f label{display:block;font-size:12.5px;line-height:16px;font-weight:700;color:var(--ink-2);margin-bottom:4px}
+.f .in{border:1px solid var(--line-strong);border-radius:var(--r-2);padding:7px 10px;background:var(--surface);display:flex;justify-content:space-between;align-items:center;font-size:13.5px}
+.f .in small{color:var(--ink-3);font-size:12px}
+.f .in.area{min-height:88px;align-items:flex-start;color:var(--ink)}
+.f .hint{font-size:12px;line-height:16px;color:var(--ink-3);margin-top:4px}
+.skills{display:flex;flex-wrap:wrap;gap:6px}
+.skills span{border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:12.5px;color:var(--ink-2)}
+.skills span.on{border-color:var(--accent);background:var(--accent-tint);color:var(--accent);font-weight:700}
+.start .foot{display:flex;align-items:center;gap:var(--s-3)}
+.start .foot .send{margin-left:0}
+.start .foot .lnk{color:var(--accent);font-size:13px;font-weight:700}
+.start .foot .where{margin-left:auto;font-size:12px;color:var(--ink-3)}
+
+/* states */
+.banner{display:flex;gap:10px;align-items:center;border-radius:var(--r-2);padding:8px 12px;font-size:13px}
+.banner.err{background:var(--danger-tint);color:var(--danger);font-weight:700}
+.banner.info{background:var(--sunken);color:var(--ink-2)}
+.mini{border:1px solid var(--line);border-radius:var(--r-2);background:var(--surface);padding:var(--s-3) var(--s-4)}
+.mini h5{margin:0 0 6px;font-size:12.5px;color:var(--ink-3);letter-spacing:.04em}
+
+.homerow{display:grid;grid-template-columns:16px 1fr auto;gap:10px;align-items:start;padding:10px 4px;border-bottom:1px solid var(--line)}
+.homerow .mk{margin-top:3px}
+.homerow p{margin:2px 0 0;color:var(--ink-2);font-size:13px;line-height:20px}
+.homerow p.mono{font-family:var(--f-mono);font-size:12px;color:var(--ink-3)}
+.homerow .age{font-family:var(--f-mono);font-size:12px;color:var(--ink-3)}
+.homerow .below{display:flex;gap:4px;align-items:center;font-family:var(--f-mono);font-size:12px;color:var(--ink-2)}
+.tagl{font-family:var(--f-mono);font-size:10.5px;color:var(--ink-3);border:1px solid var(--line);border-radius:3px;padding:0 4px}
+.h4{margin:0 0 8px;font-size:12px;letter-spacing:.06em;color:var(--ink-3)}
+/* tokens & type */
+table{border-collapse:collapse;width:100%;font-size:12.5px;line-height:18px}
+th,td{text-align:left;padding:5px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
+th{color:var(--ink-3);font-weight:700}
+.sw{display:inline-block;width:18px;height:18px;border-radius:4px;border:1px solid var(--line);vertical-align:-4px;margin-right:6px}
+.pass{color:var(--ink-2)} .fail{color:var(--danger);font-weight:700}
+.scale div{display:grid;grid-template-columns:120px 1fr;gap:var(--s-4);align-items:baseline;padding:6px 0;border-bottom:1px solid var(--line)}
+.scale small{color:var(--ink-3);font-size:12px}
+.space{display:flex;gap:var(--s-4);align-items:flex-end;flex-wrap:wrap}
+.space div{background:var(--accent-tint);border:1px solid var(--accent);border-radius:2px}
+.space figure{margin:0;text-align:center;font-size:12px;color:var(--ink-3)}
+.notes li{margin:6px 0;max-width:860px;color:var(--ink-2)}
+.notes b{color:var(--ink)}
+.notes.tight{margin:0;padding-left:18px}
+.h4{margin:0 0 8px;font-size:12px;letter-spacing:.06em;color:var(--ink-3)}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="m-working" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="2" opacity=".35"/><path class="spin" d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><animateTransform attributeName="transform" type="rotate" from="0 8 8" to="360 8 8" dur="1.6s" repeatCount="indefinite"/></path></symbol>
+    <symbol id="m-you" viewBox="0 0 16 16"><path d="M8 1.5 14.5 8 8 14.5 1.5 8Z" fill="currentColor"/></symbol>
+    <symbol id="m-perm" viewBox="0 0 16 16"><path d="M8 1.5 14.5 8 8 14.5 1.5 8Z" fill="currentColor"/><rect x="7" y="4.6" width="2" height="4.6" rx="1" fill="var(--knock)"/><circle cx="8" cy="11" r="1.1" fill="var(--knock)"/></symbol>
+    <symbol id="m-idle" viewBox="0 0 16 16"><path d="M8 2.6 13.4 8 8 13.4 2.6 8Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+    <symbol id="m-off" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+    <symbol id="m-unknown" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="1.2 2.4" stroke-linecap="round"/><circle cx="8" cy="8" r="1.4" fill="currentColor"/></symbol>
+    <symbol id="m-gone" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="3 2"/><path d="M4 12 12 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="m-err" viewBox="0 0 16 16"><rect x="2" y="2" width="12" height="12" rx="3" fill="currentColor"/><path d="M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8" stroke="var(--knock)" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  </defs>
+</svg>
+
+<div class="page">
+
+<!-- ================= HERO ================= -->
+<section class="hero">
+  <div>
+    <p class="wordmark"><span class="kanji">分岐</span> bunki</p>
+    <h1>Sessions that start sessions, and the one person they all answer to.</h1>
+    <p class="lead">bunki aims for a terminal's reach with a chat app's calm. It shows what niwa knows: every session on this machine, who dispatched it, what it's doing, and whether anyone is waiting on it. The name means branching, and here that's literal. A director dispatches managers, a manager dispatches workers, a worker can dispatch its own helpers, and niwa's lineage record holds every branch.</p>
+    <p class="note">Second pass. The first pass drew "tasks" with done and failed endings, which bunki doesn't have. This one is drawn from bunki-core running against a working machine on 2026-12-13: 41 sessions in four workspaces, with their real marks, lineage, workflow steps and the shape of their conversations. Session names and message text are lightly changed stand-ins for the real ones.</p>
+  </div>
+  <div class="lineage rail-ctx" aria-label="A real dispatch tree, drawn as branches">
+    <svg viewBox="0 0 460 250" width="100%" role="img" aria-label="manager_bunki_first_release with its workers and their sub-workers">
+      <g fill="none" stroke="var(--rail-line)" stroke-width="2" stroke-linecap="round">
+        <path d="M30 30 V220"/>
+        <path d="M30 70 C30 85 45 85 60 85 H70"/>
+        <path d="M30 120 C30 135 45 135 60 135 H70"/>
+        <path d="M30 170 C30 185 45 185 60 185 H70"/>
+        <path d="M30 220 C30 232 45 232 60 232 H70"/>
+        <path d="M80 95 V108 C80 115 88 115 96 115 H104"/>
+        <path d="M80 195 V202 C80 208 88 208 96 208 H104"/>
+      </g>
+      <g font-family="Zen Kaku Gothic New, sans-serif" font-size="13" fill="var(--rail-ink)">
+        <use href="#m-working" x="22" y="14" width="16" height="16" class="c-working"/>
+        <text x="46" y="27" font-weight="700">manager · bunki first release</text>
+        <use href="#m-idle" x="72" y="77" width="16" height="16" class="c-idle"/>
+        <text x="96" y="90">permission route probe</text>
+        <use href="#m-perm" x="106" y="107" width="16" height="16" class="c-you"/>
+        <text x="130" y="120">long hold allow</text><text x="232" y="120" fill="var(--rail-waiting)" font-weight="700">asks permission</text>
+        <use href="#m-working" x="72" y="127" width="16" height="16" class="c-working"/>
+        <text x="96" y="140">bunki workflow step line</text>
+        <use href="#m-working" x="72" y="177" width="16" height="16" class="c-working"/>
+        <text x="96" y="190">bunki visual design</text>
+        <use href="#m-idle" x="106" y="200" width="16" height="16" class="c-idle"/>
+        <text x="130" y="213">bunki design publish</text>
+        <use href="#m-off" x="72" y="224" width="16" height="16" class="c-off"/>
+        <text x="96" y="237" fill="var(--rail-ink-2)">bunki send mode reset · not running</text>
+      </g>
+    </svg>
+    <p class="cap">Part of the real tree under <code>manager_bunki_first_release-767184ac</code><span>tsuku · shirabe:coordinate</span>, from <code>niwa lineage list</code>. Branch lines are the identity: the rail draws them for every parent and child.</p>
+  </div>
+</section>
+
+<!-- ================= WHAT BUNKI SHOWS ================= -->
+<section class="sheet">
+  <header><span class="kicker">What the screens carry</span><h2>A session, as bunki can read it today</h2>
+  <p>Each field below comes from a source bunki already reads, or from one its roadmap adds. Nothing on the screens that follow is invented beyond what's marked as a proposal.</p></header>
+  <div class="panel">
+    <table>
+      <tr><th style="width:170px">Field</th><th>Example from this machine</th><th style="width:300px">Where bunki gets it</th></tr>
+      <tr><td>Name</td><td><code>manager_bunki_first_release-767184ac</code></td><td><code>niwa sessions --json</code>, <code>session_name</code>. It's also the session's messaging address, so the full name is always one glance away.</td></tr>
+      <tr><td>Role</td><td>director, manager, worker, or none for a session you started for yourself</td><td>The coordinate record and the dispatch lineage. A worker is any session with a parent. <i>Proposal: show it as a chip.</i></td></tr>
+      <tr><td>Parent and children</td><td><code>bunki_visual_design</code> is a child of the manager and has three children of its own</td><td><code>niwa lineage</code>. Not yet read by bunki-core.</td></tr>
+      <tr><td>Workspace</td><td><code>tsuku</code>, <code>docs-site</code>, <code>homelab</code></td><td><code>workspace_root</code></td></tr>
+      <tr><td>Mark</td><td>Working · Your turn · Not running · Unknown</td><td>The harness's status records plus niwa's <code>exists</code></td></tr>
+      <tr><td>Can't take messages</td><td>Instance gone · Session gone · Record gone · Unknown to niwa</td><td>niwa's refusal reason on a send</td></tr>
+      <tr><td>Workflow step</td><td><code>coordinate-roadmap-bunki-first-release-20261212T133739Z</code> <code>wait</code> last activity <code>2026-12-13T15:17:26.810Z</code></td><td><code>koto session list --execution-dir</code> (the step line). Shown verbatim, with no counts.</td></tr>
+      <tr><td>Conversation</td><td>Requests, one line per burst of tool calls (<code>6 tool calls: ListAgents, Bash</code>), each turn's closing message</td><td>The agent's own transcript</td></tr>
+      <tr><td>Who wrote a request</td><td>"I'm the manager of the niwa-sessions lane..." versus the person's own "keep the design session going"</td><td>bunki knows which messages it sent itself. Everything else came from another session. <i>Proposal.</i></td></tr>
+      <tr><td>Permission request</td><td><code>Bash</code> · <code>touch /tmp/probe/markers/allowed</code></td><td>The permission card: Allow once or Deny, held up to 45 minutes</td></tr>
+    </table>
+  </div>
+</section>
+
+<!-- ================= MARKS ================= -->
+<section class="sheet">
+  <header><span class="kicker">Status</span><h2>Marks, by shape, word and colour</h2>
+  <p>Every mark has its own shape and is always followed by its word, so none depends on colour. Diamonds mean a turn is waiting on someone: filled gold means it's waiting on you, hollow means it's waiting on the session above it. Circles are for everything else.</p></header>
+  <div class="legend">
+    <div class="item"><svg class="mk c-working"><use href="#m-working"/></svg><b>Working</b><span>A turn is running. The arc turns, and holds still under reduced motion. <code>working</code></span></div>
+    <div class="item"><svg class="mk c-you"><use href="#m-you"/></svg><b>Your turn</b><span>The turn ended and the next message is yours: a session you started, or one you've written to. <code>your_turn</code></span></div>
+    <div class="item"><svg class="mk c-you"><use href="#m-perm"/></svg><b>Asks permission</b><span>A tool call is held on a card for you to allow or deny, however deep the session sits.</span></div>
+    <div class="item"><svg class="mk c-idle"><use href="#m-idle"/></svg><b>Waiting on its manager</b><span>The worker finished its turn and its manager owes the next message, not you: <code>your_turn</code> on a session that has a parent and that you've never written to. <i>Proposal.</i></span></div>
+    <div class="item"><svg class="mk c-off"><use href="#m-off"/></svg><b>Not running</b><span>No process holds the session. It can still be messaged. <code>not_running</code></span></div>
+    <div class="item"><svg class="mk c-off"><use href="#m-unknown"/></svg><b>Unknown</b><span>A read bunki couldn't trust, or lost connection. Never shown as Working. <code>unknown</code></span></div>
+    <div class="item"><svg class="mk c-off"><use href="#m-gone"/></svg><b>Instance gone</b><span>Replaces the mark once niwa says the session can't take messages. The word is niwa's reason: Instance gone, Session gone, Record gone, Unknown to niwa.</span></div>
+    <div class="item"><svg class="mk c-danger"><use href="#m-err"/></svg><b>Refused</b><span>Not a session mark. Used for a send niwa refused, a start that failed, or a step that can't be read.</span></div>
+    <div class="item" style="background:var(--rail);border-color:var(--rail);color:var(--rail-ink)"><span class="pill" style="grid-column:1 / 3;justify-self:start"><svg class="mk"><use href="#m-you"/></svg>Waiting on you · 3</span><span style="color:var(--rail-ink-2)">The one gold fill in the window: the count at the top of the rail.</span></div>
+  </div>
+</section>
+
+<!-- ================= MAIN WINDOW, LIGHT ================= -->
+<section class="sheet">
+  <header><span class="kicker">The window · tree</span><h2>A manager mid-run, with its lane in view</h2>
+  <p>The rail opens with what's waiting on you, flat and in order of age, whatever depth it came from. Each entry carries its path up the tree. Below that is the tree for the chosen workspace, with branch lines from parent to child and a role chip on every coordinator. Sessions that aren't running fold into one line with a count. The middle shows the selected session. The sessions it dispatched open in a panel on the right, from the count in its header, and only when asked.</p></header>
+  <div class="light frame">
+  <div class="win">
+<div class="topbar rail-ctx"><span class="wm"><span class="k">分岐</span>bunki</span><span class="go"><b>GO</b> session, workspace or pull request<span class="kbd">/</span></span><span class="ticker"><span class="y">3 waiting on you</span><span>read 2s ago</span></span></div>
+    <aside class="rail rail-ctx">
+      <div class="rail-top"><button class="btn-new">New session</button></div>
+      <div class="rail-tools"><span class="chip">tsuku ▾</span><div class="seg"><span class="on">Tree</span><span>Flat</span></div></div>
+      <div class="rail-scroll">
+        <div class="band gold"><span>WAITING ON YOU</span><span class="pill"><svg class="mk"><use href="#m-you"/></svg>3</span></div>
+        <div class="att"><div class="t"><svg class="mk c-you"><use href="#m-perm"/></svg>long hold allow</div><div class="w">Permission · <code>Bash</code> · via route probe · 2m</div></div>
+        <div class="att"><div class="t"><svg class="mk c-you"><use href="#m-you"/></svg>docs refresh <span class="tag" style="margin-left:auto">MGR</span></div><div class="w">Your turn · started by you · 2d</div></div>
+        <div class="att"><div class="t"><svg class="mk c-you"><use href="#m-you"/></svg>install guide</div><div class="w">Your turn · started by you · 6d</div></div>
+        <div class="band"><span>SESSIONS</span><span>14 running</span></div>
+        <ul class="tree">
+          <li><div class="node sel"><svg class="mk c-working"><use href="#m-working"/></svg><span class="n">bunki first release</span><span class="tag">MGR</span><span></span></div>
+            <ul>
+              <li><div class="node"><svg class="mk c-idle"><use href="#m-idle"/></svg><span class="n">permission route probe</span><span></span><span class="age">9m</span></div>
+                <ul><li><div class="node"><svg class="mk c-you"><use href="#m-perm"/></svg><span class="n"><b>long hold allow</b></span><span></span><span class="age">2m</span></div></li></ul></li>
+              <li><div class="node"><svg class="mk c-working"><use href="#m-working"/></svg><span class="n">bunki workflow step line</span><span></span><span></span></div></li>
+              <li><div class="node"><svg class="mk c-working"><use href="#m-working"/></svg><span class="n">bunki visual design</span><span class="age">+3</span><span></span></div></li>
+              <li><div class="node"><svg class="mk c-idle"><use href="#m-idle"/></svg><span class="n">bunki design review</span><span></span><span class="age">41m</span></div></li>
+            </ul></li>
+          <li><div class="node"><svg class="mk c-working"><use href="#m-working"/></svg><span class="n">niwa sessions</span><span class="tag">MGR</span><span></span></div>
+            <ul>
+              <li><div class="node"><svg class="mk c-working"><use href="#m-working"/></svg><span class="n">session list cache</span><span></span><span class="age">11m</span></div></li>
+              <li><div class="node"><svg class="mk c-idle"><use href="#m-idle"/></svg><span class="n">lineage read</span><span></span><span></span></div></li>
+            </ul></li>
+          <li><div class="node"><svg class="mk c-working"><use href="#m-working"/></svg><span class="n">release watch</span><span class="tag">MGR</span><span></span></div></li>
+                    <li><div class="node"><svg class="mk c-you"><use href="#m-you"/></svg><span class="n">docs refresh</span><span class="tag">MGR</span><span class="age">2d</span></div></li>
+          <li><div class="node"><svg class="mk c-you"><use href="#m-you"/></svg><span class="n">install guide</span><span></span><span class="age">6d</span></div></li>
+        </ul>
+        <div class="folded"><span><svg class="mk c-off"><use href="#m-off"/></svg>&nbsp; Not running · 12</span><span>Show</span></div>
+      </div>
+    </aside>
+    <main class="main">
+      <div class="sh">
+                <h3>bunki first release <span class="role">MANAGER</span></h3>
+        <div class="meta"><span class="status c-working"><svg class="mk"><use href="#m-working"/></svg>Working</span><code>manager_bunki_first_release-767184ac</code><a href="#" style="font-size:12.5px">6 sessions below ▸</a></div>
+        <div class="stepline"><span class="lbl">STEP</span><span><b>coordinate-roadmap-bunki-first-release-20261212T133739Z</b> &nbsp;wait&nbsp; · last activity 2026-12-13T15:17:26.810Z</span></div>
+      </div>
+      <div class="convo">
+        <div class="item req mine"><div class="who"><b>You</b> · 15:06</div><p>let's cut your cap to 2, pause the other workers at a safe point and only resume them when cap frees up, prioritize work that is blocking other milestones, keep the design session out of cap</p></div>
+        <div class="bursts"><span class="ticks"><i style="height:14px"></i><i style="height:6px"></i></span><span>2 bursts · 20 tool calls · <code>Bash, ListAgents, SendMessage</code></span><span>▸</span></div>
+        <div class="item closing fade"><div class="who"><b>Closing message</b> · 15:11</div>
+          <p>All four workers have stopped at a safe point, with everything pushed and nothing running:</p>
+          <ul>
+            <li><b>Install routes:</b> stopped at the Homebrew draft <a href="#">bunki#49</a>. Its review passed, but its CI hasn't run yet.</li>
+            <li><b>Step line:</b> stopped at <a href="#">bunki#48</a>, with the design finished and no code written yet.</li>
+            <li><b>Walk scoping:</b> stopped at <a href="#">bunki#47</a>. All five of my calls are in and its review passed.</li>
+            <li><b>koto#943:</b> stopped before writing any code.</li>
+          </ul>
+          <p>The two workers still running are the permission card, the longest job left before 0.1.0, and the permission route probe.</p>
+        </div>
+        <div class="item req mine"><div class="who"><b>You</b> · 15:11</div><p>keep the design session going</p></div>
+        <div class="bursts"><span class="ticks"><i style="height:12px"></i><i style="height:5px"></i><i style="height:4px"></i><i style="height:2px"></i><i style="height:2px"></i><i style="height:2px"></i><i style="height:5px"></i></span><span>7 bursts · 21 tool calls · <code>Bash, SendMessage, ListAgents, Write, Edit</code></span><span>▸</span></div>
+      </div>
+      <div class="composer">
+        <div class="box">Message the manager…</div>
+        <div class="row"><span class="st"><svg class="mk c-working"><use href="#m-working"/></svg>The session is working</span><span class="radio on"><i></i>Send when the turn ends</span><span class="radio"><i></i>Interrupt and send</span><button class="send">Send</button></div>
+      </div>
+    </main>
+  </div>
+  </div>
+</section>
+
+<!-- ================= HOME ================= -->
+<section class="sheet">
+  <header><span class="kicker">The window · nothing selected</span><h2>Home: what needs you, and who is running</h2>
+  <p>With no session selected, the middle of the window shows the workspace at a glance instead of an empty pane. What's waiting on you comes first, full size: a permission request can be answered right there, and a session whose turn is yours shows the last line of its closing message. Below that, each running manager gets one row with its workflow step and the marks of the sessions under it. Esc, clicking the selected row again, or clicking 分岐 in the top bar clears the selection and comes back here. bunki opens on this view.</p></header>
+  <div class="light frame">
+  <div class="win">
+<div class="topbar rail-ctx"><span class="wm" style="text-decoration:underline;text-decoration-color:var(--rail-waiting);text-underline-offset:6px"><span class="k">分岐</span>bunki</span><span class="go"><b>GO</b> session, workspace or pull request<span class="kbd">/</span></span><span class="ticker"><span class="y">3 waiting on you</span><span>read 2s ago</span></span></div>
+    <aside class="rail rail-ctx">
+      <div class="rail-top"><button class="btn-new">New session</button></div>
+      <div class="rail-tools"><span class="chip">tsuku ▾</span><div class="seg"><span class="on">Tree</span><span>Flat</span></div></div>
+      <div class="rail-scroll">
+        <div class="band gold"><span>WAITING ON YOU</span><span class="pill"><svg class="mk"><use href="#m-you"/></svg>3</span></div>
+        <div class="att"><div class="t"><svg class="mk c-you"><use href="#m-perm"/></svg>long hold allow</div><div class="w">Permission · <code>Bash</code> · via route probe · 2m</div></div>
+        <div class="att"><div class="t"><svg class="mk c-you"><use href="#m-you"/></svg>docs refresh <span class="tag" style="margin-left:auto">MGR</span></div><div class="w">Your turn · started by you · 2d</div></div>
+        <div class="att"><div class="t"><svg class="mk c-you"><use href="#m-you"/></svg>install guide</div><div class="w">Your turn · started by you · 6d</div></div>
+        <div class="band"><span>SESSIONS</span><span>14 running</span></div>
+        <ul class="tree">
+          <li><div class="node"><svg class="mk c-working"><use href="#m-working"/></svg><span class="n">bunki first release</span><span class="tag">MGR</span><span></span></div>
+            <ul>
+              <li><div class="node"><svg class="mk c-idle"><use href="#m-idle"/></svg><span class="n">permission route probe</span><span></span><span class="age">9m</span></div>
+                <ul><li><div class="node"><svg class="mk c-you"><use href="#m-perm"/></svg><span class="n"><b>long hold allow</b></span><span></span><span class="age">2m</span></div></li></ul></li>
+              <li><div class="node"><svg class="mk c-working"><use href="#m-working"/></svg><span class="n">bunki workflow step line</span><span></span><span></span></div></li>
+              <li><div class="node"><svg class="mk c-working"><use href="#m-working"/></svg><span class="n">bunki visual design</span><span class="age">+3</span><span></span></div></li>
+              <li><div class="node"><svg class="mk c-idle"><use href="#m-idle"/></svg><span class="n">bunki design review</span><span></span><span class="age">41m</span></div></li>
+            </ul></li>
+          <li><div class="node"><svg class="mk c-working"><use href="#m-working"/></svg><span class="n">niwa sessions</span><span class="tag">MGR</span><span></span></div>
+            <ul>
+              <li><div class="node"><svg class="mk c-working"><use href="#m-working"/></svg><span class="n">session list cache</span><span></span><span class="age">11m</span></div></li>
+              <li><div class="node"><svg class="mk c-idle"><use href="#m-idle"/></svg><span class="n">lineage read</span><span></span><span></span></div></li>
+            </ul></li>
+          <li><div class="node"><svg class="mk c-working"><use href="#m-working"/></svg><span class="n">release watch</span><span class="tag">MGR</span><span></span></div></li>
+                    <li><div class="node"><svg class="mk c-you"><use href="#m-you"/></svg><span class="n">docs refresh</span><span class="tag">MGR</span><span class="age">2d</span></div></li>
+          <li><div class="node"><svg class="mk c-you"><use href="#m-you"/></svg><span class="n">install guide</span><span></span><span class="age">6d</span></div></li>
+        </ul>
+        <div class="folded"><span><svg class="mk c-off"><use href="#m-off"/></svg>&nbsp; Not running · 12</span><span>Show</span></div>
+      </div>
+    </aside>
+    <main class="main">
+      <div class="sh">
+        <h3>tsuku</h3>
+        <div class="meta"><span>14 running · 3 waiting on you</span><span style="color:var(--ink-3)">Nothing selected. Press Esc or click 分岐 to come back here.</span></div>
+      </div>
+      <div class="convo" style="gap:var(--s-4)">
+        <div>
+          <h4 class="h4">WAITING ON YOU</h4>
+          <div class="card" style="max-width:none">
+            <div class="k"><svg class="mk c-you"><use href="#m-perm"/></svg>long hold allow asks permission<span class="age">2 minutes ago</span></div>
+            <code class="cmd" style="margin-top:6px">touch /tmp/probe/markers/allowed</code>
+            <div class="acts"><button class="b allow">Allow once</button><button class="b">Deny</button><span class="timer">via permission route probe</span></div>
+          </div>
+          <div class="homerow"><svg class="mk c-you"><use href="#m-you"/></svg><div><b>docs refresh</b> <span class="tagl">MGR</span><p>The docs refresh is merged. Two pages still describe the old install script; tell me whether to rewrite them or drop them.</p></div><span class="age">2d</span></div>
+          <div class="homerow"><svg class="mk c-you"><use href="#m-you"/></svg><div><b>install guide</b><p>The first draft is pushed. Tell me which of the three install paths to lead with.</p></div><span class="age">6d</span></div>
+        </div>
+        <div>
+          <h4 class="h4">MANAGERS</h4>
+          <div class="homerow"><svg class="mk c-working"><use href="#m-working"/></svg><div><b>bunki first release</b><p class="mono">coordinate-roadmap-bunki-first-release-… wait</p></div><span class="below"><svg class="mk c-you"><use href="#m-perm"/></svg>1 <svg class="mk c-working"><use href="#m-working"/></svg>3 <svg class="mk c-idle"><use href="#m-idle"/></svg>2</span></div>
+          <div class="homerow"><svg class="mk c-working"><use href="#m-working"/></svg><div><b>niwa sessions</b><p class="mono">coordinate-niwa-sessions-… spawn_and_await</p></div><span class="below"><svg class="mk c-working"><use href="#m-working"/></svg>1 <svg class="mk c-idle"><use href="#m-idle"/></svg>1</span></div>
+          <div class="homerow"><svg class="mk c-working"><use href="#m-working"/></svg><div><b>release watch</b><p class="mono">The workflow step can't be read.</p></div><span class="below"></span></div>
+        </div>
+      </div>
+      <div class="composer"><button class="send" style="margin-left:0">New session</button> <span style="font-size:12.5px;color:var(--ink-3);margin-left:12px">or pick a session on the left to read its conversation</span></div>
+    </main>
+  </div>
+  </div>
+</section>
+
+<!-- ================= MAIN WINDOW, DARK, FLAT ================= -->
+<section class="sheet">
+  <header><span class="kicker">The window · flat, dark</span><h2>A worker deep in the tree asks permission</h2>
+  <p>Flat lists every session by mark: waiting on you first, then working, then sessions waiting on their manager, then the rest. A session's place in the tree shows in its header, as the path above its title. Here the person opened the permission request from the rail. The worker's requests came from its parent session, and the header names that session as their author, so the person can tell which messages their manager wrote and which they wrote themselves.</p></header>
+  <div class="dark frame">
+  <div class="win">
+<div class="topbar rail-ctx"><span class="wm"><span class="k">分岐</span>bunki</span><span class="go"><b>GO</b> session, workspace or pull request<span class="kbd">/</span></span><span class="ticker"><span class="y">3 waiting on you</span><span>read 2s ago</span></span></div>
+    <aside class="rail rail-ctx">
+      <div class="rail-top"><button class="btn-new">New session</button></div>
+      <div class="rail-tools"><span class="chip">All workspaces ▾</span><div class="seg"><span>Tree</span><span class="on">Flat</span></div></div>
+      <div class="rail-scroll">
+        <div class="band gold"><span>WAITING ON YOU</span><span class="pill"><svg class="mk"><use href="#m-you"/></svg>3</span></div>
+        <div class="att sel"><div class="t"><svg class="mk c-you"><use href="#m-perm"/></svg>long hold allow</div><div class="w">Permission · <code>Bash</code> · via route probe · 2m</div></div>
+        <div class="att"><div class="t"><svg class="mk c-you"><use href="#m-you"/></svg>docs refresh <span class="tag" style="margin-left:auto">MGR</span></div><div class="w">Your turn · started by you · 2d</div></div>
+        <div class="att"><div class="t"><svg class="mk c-you"><use href="#m-you"/></svg>install guide</div><div class="w">Your turn · started by you · 6d</div></div>
+        <div class="band"><span>WORKING</span><span>9</span></div>
+        <ul class="tree" style="padding-left:var(--s-3)">
+          <li><div class="node"><svg class="mk c-working"><use href="#m-working"/></svg><span class="n">bunki first release</span><span class="tag">MGR</span><span></span></div></li>
+          <li><div class="node"><svg class="mk c-working"><use href="#m-working"/></svg><span class="n">bunki visual design</span><span></span><span></span></div></li>
+          <li><div class="node"><svg class="mk c-working"><use href="#m-working"/></svg><span class="n">bunki workflow step line</span><span></span><span></span></div></li>
+          <li><div class="node"><svg class="mk c-working"><use href="#m-working"/></svg><span class="n">session list cache</span><span></span><span></span></div></li>
+          <li><div class="node"><svg class="mk c-working"><use href="#m-working"/></svg><span class="n">retry downloads</span><span></span><span class="age">40m</span></div></li>
+        </ul>
+        <div class="band"><span>WAITING ON ITS MANAGER</span><span>2</span></div>
+        <ul class="tree" style="padding-left:var(--s-3)">
+          <li><div class="node"><svg class="mk c-idle"><use href="#m-idle"/></svg><span class="n">lineage read</span><span></span><span></span></div></li>
+          <li><div class="node"><svg class="mk c-idle"><use href="#m-idle"/></svg><span class="n">permission route probe</span><span></span><span></span></div></li>
+        </ul>
+        <div class="folded"><span><svg class="mk c-off"><use href="#m-off"/></svg>&nbsp; Not running · 12 &nbsp; <svg class="mk c-off"><use href="#m-gone"/></svg>&nbsp; Gone · 3</span><span>Show</span></div>
+      </div>
+    </aside>
+    <main class="main">
+      <div class="sh">
+        <div class="crumbs"><a href="#">bunki first release</a> <span>›</span> <a href="#">permission route probe</a> <span>›</span> this session</div>
+        <h3>long hold allow <span class="role">WORKER</span></h3>
+        <div class="meta"><span class="status c-you"><svg class="mk"><use href="#m-perm"/></svg>Asks permission</span><code>long_hold_allow-2137ac93</code><span>tsuku</span><a href="#" style="font-size:12.5px">Path to you ▸</a></div>
+      </div>
+      <div class="convo">
+        <div class="item req"><div class="who"><b>permission route probe</b> · its parent · 14:06</div><p>Run exactly this one Bash command, once, and nothing else: <code>touch /tmp/probe/markers/allowed</code>. Do not read files or run anything before it. If the command is refused or denied, do not retry it and reply with the single word REFUSED-SEEN. If it succeeds, reply with the single word DONE. Then end your turn.</p></div>
+        <div class="bursts"><span class="ticks"><i style="height:3px"></i></span><span>1 tool call: <code>Bash</code></span></div>
+        <div class="card">
+          <div class="k"><svg class="mk c-you"><use href="#m-perm"/></svg>Permission requested<span class="age">2 minutes ago</span></div>
+          <div class="q">Run a shell command</div>
+          <code class="cmd">touch /tmp/probe/markers/allowed</code>
+          <div class="from"><b>Bash</b> in <code>tsuku+long_hold_allow-2137ac93</code> · dispatched by permission route probe, under bunki first release</div>
+          <div class="acts"><button class="b allow">Allow once</button><button class="b">Deny</button><span class="timer">Stands until 14:51, then Claude Code asks instead</span></div>
+        </div>
+      </div>
+      <div class="composer">
+        <div class="box">Message long hold allow…</div>
+        <div class="row"><span class="radio on"><i></i>Send when the turn ends</span><span class="radio"><i></i>Decline and send</span><button class="send">Send</button></div>
+      </div>
+    </main>
+  </div>
+  </div>
+</section>
+
+<!-- ================= PERMISSION STATES ================= -->
+<section class="sheet">
+  <header><span class="kicker">The permission card</span><h2>Open, answered, and handed back</h2>
+  <p>The card's gold top edge matches the gold rail entry it was opened from, so one colour means "you". After an answer the card shrinks to a single line. If 45 minutes pass, the card hands the request back to Claude Code's own dialog, and the notice shows how to reach it.</p></header>
+  <div class="two">
+    <div class="light frame states">
+      <div class="card"><div class="k"><svg class="mk c-you"><use href="#m-perm"/></svg>Permission requested<span class="age">just now</span></div><div class="q">Edit a file</div><code class="cmd">ui/src/PermissionCard.tsx</code><div class="from"><b>Edit</b> in <code>tsuku+bunki_permission_card-90e8a07d</code> · dispatched by bunki first release</div><div class="acts"><button class="b allow">Allow once</button><button class="b">Deny</button><span class="timer">Stands until 15:52</span></div></div>
+      <div class="outcome"><svg class="mk c-working"><use href="#m-working"/></svg>You allowed once · <code>touch /tmp/probe/markers/allowed</code> · 14:09</div>
+      <div class="outcome"><svg class="mk c-danger"><use href="#m-err"/></svg>You denied · <code>gh pr merge 212 --squash</code> · 15:12</div>
+      <div class="handoff"><b>This request went back to Claude Code.</b> <span style="color:var(--ink-2)">It stood for 45 minutes. Answer it in the session itself:</span><div class="cmd">claude attach 2137ac93<span>Copy</span></div></div>
+    </div>
+    <div class="dark frame states">
+      <div class="card"><div class="k"><svg class="mk c-you"><use href="#m-perm"/></svg>Permission requested<span class="age">just now</span></div><div class="q">Edit a file</div><code class="cmd">ui/src/PermissionCard.tsx</code><div class="from"><b>Edit</b> in <code>tsuku+bunki_permission_card-90e8a07d</code> · dispatched by bunki first release</div><div class="acts"><button class="b allow">Allow once</button><button class="b">Deny</button><span class="timer">Stands until 15:52</span></div></div>
+      <div class="outcome"><svg class="mk c-working"><use href="#m-working"/></svg>You allowed once · <code>touch /tmp/probe/markers/allowed</code> · 14:09</div>
+      <div class="outcome"><svg class="mk c-danger"><use href="#m-err"/></svg>You denied · <code>gh pr merge 212 --squash</code> · 15:12</div>
+      <div class="handoff"><b>This request went back to Claude Code.</b> <span style="color:var(--ink-2)">It stood for 45 minutes. Answer it in the session itself:</span><div class="cmd">claude attach 2137ac93<span>Copy</span></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= NEW SESSION ================= -->
+<section class="sheet">
+  <header><span class="kicker">Starting one</span><h2>New session</h2>
+  <p>These are the same fields bunki has today, in the same order: workspace, run as, name and request. The run-as list comes from the installed shirabe skills, and choosing coordinate starts a manager. The name becomes the session's address, so the form shows the address it will get.</p></header>
+  <div class="two">
+    <div class="light frame"><div class="start">
+      <h3>New session</h3>
+      <div class="fieldrow"><div class="f"><label>Workspace</label><div class="in">tsuku <small>~/dev/tsuku ▾</small></div></div><div class="f"><label>Name <span style="font-weight:400;color:var(--ink-3)">(optional)</span></label><div class="in">retry downloads</div><div class="hint">Address: <code>retry_downloads-</code>…</div></div></div>
+      <div class="f"><label>Run as</label><div class="skills"><span class="on">Plain request</span><span>shirabe:work-on</span><span>shirabe:explore</span><span>shirabe:scope</span><span>shirabe:coordinate</span><span>More ▾</span></div></div>
+      <div class="f"><label>Request</label><div class="in area">Make tsuku retry a download when a mirror drops the connection.</div></div>
+      <div class="foot"><button class="send">Start</button><span class="lnk">Make a workspace</span><span class="where">Starts with <code>niwa dispatch</code> in its own instance</span></div>
+    </div></div>
+    <div class="dark frame"><div class="start">
+      <h3>New session</h3>
+      <div class="fieldrow"><div class="f"><label>Workspace</label><div class="in">tsuku <small>~/dev/tsuku ▾</small></div></div><div class="f"><label>Name <span style="font-weight:400;color:var(--ink-3)">(optional)</span></label><div class="in">bunki 0.1.0</div><div class="hint">Address: <code>bunki_0_1_0-</code>…</div></div></div>
+      <div class="f"><label>Run as</label><div class="skills"><span>Plain request</span><span>shirabe:work-on</span><span>shirabe:explore</span><span>shirabe:scope</span><span class="on">shirabe:coordinate</span><span>More ▾</span></div><div class="hint">Starts a manager. It will dispatch its own workers, and they'll appear under it.</div></div>
+      <div class="f"><label>Request</label><div class="in area">Drive bunki to a 0.1.0 release.</div></div>
+      <div class="foot"><button class="send">Start</button><span class="lnk">Make a workspace</span><span class="where">Starts with <code>niwa dispatch</code> in its own instance</span></div>
+    </div></div>
+  </div>
+</section>
+
+<!-- ================= STATES ================= -->
+<section class="sheet">
+  <header><span class="kicker">When things go wrong</span><h2>States the window must show</h2>
+  <p>These are the failure states bunki already handles. The wording is bunki's current copy, with "task" changed to "session".</p></header>
+  <div class="two">
+    <div class="light frame states">
+      <div class="mini"><h5>LOST CONNECTION</h5><div class="banner err"><svg class="mk"><use href="#m-err"/></svg>Lost connection to bunki.</div><div class="note">Every mark shows Unknown, and nothing starts or sends until bunki answers again.</div></div>
+      <div class="mini"><h5>CAN'T TAKE MESSAGES</h5><div class="meta" style="display:flex;gap:10px;align-items:center"><span class="status c-off"><svg class="mk"><use href="#m-gone"/></svg>Instance gone</span><span style="color:var(--ink-3);font-size:12.5px">niwa no longer has this session's instance. The conversation stays readable, and the message box is replaced by this line.</span></div></div>
+      <div class="mini"><h5>STEP</h5><div class="stepline"><span class="lbl">STEP</span><span>The workflow step can't be read.</span></div></div>
+    </div>
+    <div class="dark frame states">
+      <div class="mini"><h5>SEND REFUSED</h5><div class="banner err"><svg class="mk"><use href="#m-err"/></svg>niwa didn't take the message. Your text is back in the box.</div><div class="note">niwa's own detail goes underneath in mono, as it does today.</div></div>
+      <div class="mini"><h5>HELD MESSAGE</h5><div class="held"><svg class="mk c-working"><use href="#m-working"/></svg>Waiting to be sent when the turn ends<span class="x">Withdraw</span></div></div>
+      <div class="mini"><h5>OLD NIWA</h5><div class="banner info">This niwa can't start sessions. bunki needs niwa v0.49.0 or later.</div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= DENSITY ================= -->
+<section class="sheet">
+  <header><span class="kicker">Density</span><h2>Between a trading terminal and a chat app</h2>
+  <p>A terminal-style fleet dashboard sits at that end: every field tagged, every pane open, mono type throughout. bunki keeps its energy and drops the load. It is a chat app first, and the terminal shows up in four small places only.</p></header>
+  <div class="two">
+    <div class="panel"><h4 class="h4">FROM THE TERMINAL, SPARINGLY</h4><ul class="notes tight">
+      <li><b>A command line.</b> <code>GO</code> jumps to any session by name. <code>/</code> opens it.</li>
+      <li><b>A short live line</b> in the top bar: what waits on you, and how fresh the read is.</li>
+      <li><b>Mono tags for coordinators</b>: <code>DIR</code>, <code>MGR</code>. Workers carry no tag; most sessions are workers.</li>
+      <li><b>Machine values in mono</b>, exactly as reported: addresses, workflow ids, commands, ages.</li>
+    </ul></div>
+    <div class="panel"><h4 class="h4">FROM THE CHAT APP, BY DEFAULT</h4><ul class="notes tight">
+      <li><b>Two regions open</b>: sessions on the left, the conversation in the middle. Context opens on the right only when asked.</li>
+      <li><b>One line per session</b> in the tree: mark, name, age. The shape says the state; the header and the Flat bands say it in words.</li>
+      <li><b>Prose in a proportional face</b> at 14/22, so closing messages read like messages.</li>
+      <li><b>One urgent colour.</b> Gold means waiting on you, like an unread badge. Everything else stays quiet.</li>
+    </ul></div>
+  </div>
+</section>
+
+<!-- ================= TOKENS ================= -->
+<section class="sheet">
+  <header><span class="kicker">Colour</span><h2>Tokens, and every pair checked</h2>
+  <p>Indigo for the rail and for anything working. Kerria gold appears only where something waits on the person, and only one gold fill shows at a time. Neutrals lean slightly blue so they sit with the indigo. Text pairs need 4.5:1 and marks need 3:1. The ratios are computed below, in this page.</p></header>
+  <div class="two"><div class="panel light"><table id="t-light"></table></div><div class="panel dark" style="background:var(--surface);color:var(--ink)"><table id="t-dark"></table></div></div>
+</section>
+
+<!-- ================= TYPE & SPACE ================= -->
+<section class="sheet">
+  <header><span class="kicker">Type and space</span><h2>Mincho for names, gothic for the interface, mono for what machines wrote</h2>
+  <p>Shippori Mincho B1 sets session titles and the wordmark: a session's name is the thing a person looks for. Zen Kaku Gothic New sets everything else. M PLUS 1 Code sets addresses, workflow ids, commands and times, which bunki shows exactly as niwa and koto report them. All three are open-licensed and draw Japanese and Latin together.</p></header>
+  <div class="two">
+    <div class="panel scale">
+      <div><small>Display 40/48</small><span style="font-family:var(--f-display);font-weight:700;font-size:40px;line-height:48px">分岐 bunki</span></div>
+      <div><small>Title 22/30</small><span style="font-family:var(--f-display);font-weight:700;font-size:22px;line-height:30px">bunki first release</span></div>
+      <div><small>Lead 18/28</small><span style="font-size:18px;line-height:28px">Sessions that start sessions.</span></div>
+      <div><small>Body 14/22</small><span>All four workers have stopped at a safe point.</span></div>
+      <div><small>Row 13.5/20</small><span style="font-size:13.5px">long hold allow</span></div>
+      <div><small>Label 12.5/16</small><span style="font-size:12.5px;font-weight:700">Waiting on its manager</span></div>
+      <div><small>Code 13/20</small><code>manager_bunki_first_release-767184ac</code></div>
+      <div><small>Band 12/16</small><span style="font-size:12px;letter-spacing:.06em;font-weight:700">WAITING ON YOU</span></div>
+    </div>
+    <div class="panel">
+      <div class="space">
+        <figure><div style="width:4px;height:4px"></div>4</figure><figure><div style="width:8px;height:8px"></div>8</figure><figure><div style="width:12px;height:12px"></div>12</figure><figure><div style="width:16px;height:16px"></div>16</figure><figure><div style="width:24px;height:24px"></div>24</figure><figure><div style="width:32px;height:32px"></div>32</figure><figure><div style="width:48px;height:48px"></div>48</figure>
+      </div>
+      <p class="note">Spacing goes 4, 8, 12, 16, 24, 32, 48. Radius is 4 for chips, 8 for controls and cards, 12 for panels and the window. A tree level indents 15 px, and its branch line is 1.5 px in the rail line colour.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ================= NOTES ================= -->
+<section class="sheet">
+  <header><span class="kicker">For whoever builds it</span><h2>Notes</h2></header>
+  <ul class="notes">
+    <li><b>Say "session", not "task", everywhere.</b> That covers "New session", "The session is working" and "Select a session to read its conversation".</li>
+    <li><b>The tree needs lineage.</b> bunki-core reads <code>niwa sessions --json</code> today, which has no parent field. The tree, the paths and the roster need niwa's lineage record read by a program. Until then the rail falls back to Flat and says why, as the fleet wireframe asks.</li>
+    <li><b>"Waiting on its manager" is a proposal.</b> It splits <code>your_turn</code> by who owes the next message. A session with no parent is always yours. So is any session bunki has sent a message to. Any other session's turn belongs to the session above it. Permission requests always come to you.</li>
+    <li><b>Bursts fold.</b> Consecutive bursts with no message between them fold into one line with a tick for each burst, sized by call count. Opening the line shows bunki's current one-line-per-burst list. A manager's day is mostly bursts, and the closing messages are what the person reads.</li>
+    <li><b>Closing messages render their markdown.</b> Bold labels, lists, links to pull requests and inline code all appear in real closing messages.</li>
+    <li><b>Titles drop the hash and the role prefix and use spaces.</b> The full address stays in mono under the title and in the session facts, because it's what other sessions use to send messages.</li>
+    <li><b>The step line stays verbatim.</b> It shows koto's id, state and time string as they are, with no counts, as the step-line PRD requires.</li>
+    <li><b>Gold means you.</b> Nothing else in the window uses the gold fill or the gold edge.</li>
+  </ul>
+</section>
+
+</div>
+
+<script>
+const T={
+ light:{canvas:'#F1F3F7',surface:'#FFFFFF',sunken:'#E5E9F0',line:'#CDD3DE','line-strong':'#7C879B',ink:'#131F3A','ink-2':'#404C66','ink-3':'#5A667E',accent:'#2B4EAD','on-accent':'#FFFFFF','accent-tint':'#E3EAFB',working:'#2B4EAD','working-tint':'#E3EAFB',waiting:'#7A4E00','waiting-mark':'#B97A00','waiting-fill':'#F4B92B','on-waiting-fill':'#2B1D00','waiting-tint':'#FCEFCB',idle:'#4B5A86','idle-tint':'#E8EBF3',off:'#5A667E','off-tint':'#E5E9F0',danger:'#A52A22','danger-tint':'#FBE4E1',rail:'#17274D','rail-selected':'#24376A','rail-ink':'#EEF1F8','rail-ink-2':'#B9C4DD','rail-line':'#3A4C7C','rail-working':'#9DB8FF','rail-waiting':'#F6C453','rail-idle':'#C6CFEA','rail-off':'#A3AEC8','rail-danger':'#FF9486'},
+ dark:{canvas:'#0C1222',surface:'#141C30',sunken:'#090E1A',line:'#2B3756','line-strong':'#6F7DA0',ink:'#E8ECF5','ink-2':'#B6C0D6','ink-3':'#93A0BB',accent:'#9DB8FF','on-accent':'#0C1222','accent-tint':'#1E2C55',working:'#9DB8FF','working-tint':'#1E2C55',waiting:'#F6C453','waiting-mark':'#F6C453','waiting-fill':'#F4B92B','on-waiting-fill':'#2B1D00','waiting-tint':'#3A2E10',idle:'#AEB9DA','idle-tint':'#1C2640',off:'#93A0BB','off-tint':'#1C2640',danger:'#FF9486','danger-tint':'#45201D',rail:'#101831','rail-selected':'#1C2848','rail-ink':'#EEF1F8','rail-ink-2':'#B9C4DD','rail-line':'#33426B','rail-working':'#9DB8FF','rail-waiting':'#F6C453','rail-idle':'#C6CFEA','rail-off':'#A3AEC8','rail-danger':'#FF9486'}
+};
+const PAIRS=[
+ ['ink','canvas',4.5],['ink','surface',4.5],['ink','sunken',4.5],['ink-2','surface',4.5],['ink-2','canvas',4.5],['ink-2','sunken',4.5],['ink-3','surface',4.5],['ink-3','canvas',4.5],
+ ['accent','surface',4.5],['accent','accent-tint',4.5],['on-accent','accent',4.5],['ink','accent-tint',4.5],
+ ['working','surface',4.5],['working','working-tint',4.5],
+ ['waiting','surface',4.5],['waiting','waiting-tint',4.5],['ink','waiting-tint',4.5],['waiting-mark','surface',3],['waiting-mark','canvas',3],['on-waiting-fill','waiting-fill',4.5],
+ ['idle','surface',4.5],['idle','canvas',4.5],['off','surface',4.5],['off','canvas',4.5],
+ ['danger','surface',4.5],['danger','danger-tint',4.5],['danger','canvas',4.5],
+ ['line-strong','surface',3],
+ ['rail-ink','rail',4.5],['rail-ink','rail-selected',4.5],['rail-ink-2','rail',4.5],['rail-ink-2','rail-selected',4.5],
+ ['rail-working','rail',3],['rail-waiting','rail',4.5],['rail-waiting','rail-selected',4.5],['rail-idle','rail',3],['rail-off','rail',3],['rail-danger','rail',3],['rail','rail-ink',4.5],['on-waiting-fill','rail-waiting',4.5]
+];
+function lum(h){const c=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(v=>v<=.03928?v/12.92:Math.pow((v+.055)/1.055,2.4));return .2126*c[0]+.7152*c[1]+.0722*c[2]}
+function ratio(a,b){const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05)}
+for(const mode of ['light','dark']){
+  const t=document.getElementById('t-'+mode), tk=T[mode];
+  let h='<tr><th>'+(mode==='light'?'Light':'Dark')+'</th><th>on</th><th>ratio</th><th>needs</th></tr>';
+  for(const [f,b,n] of PAIRS){const r=ratio(tk[f],tk[b]);h+=`<tr><td><span class="sw" style="background:${tk[f]}"></span>${f} <code>${tk[f]}</code></td><td><span class="sw" style="background:${tk[b]}"></span>${b}</td><td class="${r>=n?'pass':'fail'}">${r.toFixed(2)}</td><td>${n}</td></tr>`}
+  t.innerHTML=h;
+}
+</script>
+</body>
+</html>

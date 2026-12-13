@@ -99,7 +99,7 @@ scripts/check-zip.sh "release/bunki-$HEAD_SHORT-macos-$ARCH.zip" "$ARCH" "$(git 
 
 Expected: `check-zip.sh` and `test-install.sh` exit 0. Then install the
 zip for this Mac's architecture with Finder (double-click it, drag
-`bunki.app` into Applications) and open it once as `docs/install/macos.md`
+`bunki.app` into Applications) and open it once as `docs/install/dmg.md`
 says.
 
 ### B2. The data folder

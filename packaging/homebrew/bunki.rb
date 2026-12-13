@@ -1,7 +1,10 @@
-# Homebrew cask template for bunki Desktop. It isn't published anywhere:
-# packaging/homebrew/update-cask.sh fills the version and the two zips'
-# SHA-256 from a release's checksums.txt, and the result is what a tap would
-# carry. The app is ad-hoc signed, not notarized.
+# Homebrew cask template for bunki Desktop. packaging/homebrew/update-cask.sh
+# fills the version and the two zips' SHA-256 from a release's checksums.txt,
+# and the `homebrew` job in .github/workflows/release.yml publishes the
+# result to tsukumogami/homebrew-tap as Casks/bunki.rb after each final
+# release. The app is ad-hoc signed, not notarized, and the cask leaves
+# Homebrew's quarantine in place, so the first open meets the same Open
+# Anyway steps as the .dmg.
 cask "bunki" do
   version "@VERSION@"
 
@@ -25,7 +28,8 @@ cask "bunki" do
     strategy :github_latest
   end
 
-  depends_on macos: ">= :sequoia"
+  # macOS 15, the minimum in desktop/electron-builder.yml and check-zip.sh.
+  depends_on macos: :sequoia
 
   app "bunki.app"
 

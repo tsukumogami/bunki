@@ -32,6 +32,7 @@ jobs:
           for f in LICENSE README.md CLAUDE.md .gitignore .github/dependabot.yml .goreleaser.yaml .github/workflows/release.yml \
             install.sh packaging/checksums.sh packaging/test-install.sh \
             packaging/homebrew/bunki.rb packaging/homebrew/update-cask.sh packaging/homebrew/test-update-cask.sh \
+            packaging/homebrew/publish-cask.sh packaging/homebrew/test-publish-cask.sh packaging/homebrew/test-cask-install.sh \
             packaging/apt/build-repo.sh packaging/apt/test-repo.sh packaging/apt/README.md; do
             if [ ! -s "$f" ]; then
               echo "::error file=$f::$f is missing or empty"
@@ -420,9 +421,16 @@ jobs:
           shellcheck install.sh packaging/*.sh packaging/homebrew/*.sh packaging/apt/*.sh desktop/scripts/*.sh desktop/linux/bunki-launcher
 
       # The apt repository script, with a signing key made for the test and
-      # the deb just built, read back by apt as the runner's user.
-      - name: build-repo.sh makes a signed apt repository apt accepts
+      # the deb just built, served over HTTP on 127.0.0.1 and read back by apt
+      # as the runner's user. BUNKI_TEST_APT=real also has it add the source
+      # and keyring as a user would, install the deb and a later stand-in
+      # through the system's apt and check that another key is refused; it
+      # removes bunki, the source and the keyring on exit, so the next steps
+      # start from a system without them.
+      - name: build-repo.sh makes a signed apt repository apt installs from over HTTP
         working-directory: .
+        env:
+          BUNKI_TEST_APT: real
         run: |
           command -v apt-ftparchive > /dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends apt-utils; }
           packaging/apt/test-repo.sh "desktop/release/${{ steps.build.outputs.deb }}"
@@ -432,6 +440,13 @@ jobs:
       - name: update-cask.sh fills the Homebrew cask
         working-directory: .
         run: packaging/homebrew/test-update-cask.sh
+
+      # publish-cask.sh against a local bare repository standing in for the
+      # tap, through its test-only seam, which it refuses in a tag-triggered
+      # run.
+      - name: publish-cask.sh pushes the cask once and keeps the token out of the clone
+        working-directory: .
+        run: packaging/homebrew/test-publish-cask.sh
 
       # install.sh against the deb just built, served from a folder with a
       # checksums.txt made there, in a scratch HOME. BUNKI_TEST_APT=real has
@@ -678,6 +693,16 @@ jobs:
       - name: install.sh installs the zip, uninstalls it and refuses a tampered one
         working-directory: .
         run: packaging/test-install.sh desktop/release "${{ steps.build.outputs.version }}"
+
+      # The cask filled from a checksums.txt over the zips and images just
+      # built, in a local tap: brew style and brew audit --cask (offline; the
+      # script names the online checks it skips), then, pointed at the local
+      # zips, brew install --cask into a scratch Applications folder, brew
+      # uninstall --cask, and a cask with a wrong SHA-256 that must fail to
+      # install and leave nothing behind.
+      - name: The Homebrew cask passes style and audit, installs, uninstalls and refuses a wrong SHA-256
+        working-directory: .
+        run: packaging/homebrew/test-cask-install.sh desktop/release "${{ steps.build.outputs.version }}"
 
       - name: Publish the zips' SHA-256
         if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository

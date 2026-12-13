@@ -61,7 +61,11 @@ or readable by others. It holds a `lock` file, `held/`, one file per held
 message, and `makes/`, the record of a workspace make while niwa runs it, kept
 afterwards when the make didn't finish, until a retry clones every repository
 or you dismiss it. A make or retry bunki ended before niwa answered shows as
-not finished the next time bunki starts. bunki-core prints one line, the address to open, on
+not finished the next time bunki starts. It also holds `plugin/`, the
+permission hook every task bunki starts carries, `hook-path`, the program
+that hook runs, and, while bunki-core runs, the socket `hook.sock`. A task
+still running after you remove bunki asks for permission in its own
+terminal again, since the hook finds nothing to run. bunki-core prints one line, the address to open, on
 127.0.0.1 (port 7471 unless you pass `--port`), ending in a one-time start code
 after `#`. Opening it lets that browser use the page; the page keeps the
 credential it gets for that start, so a reload or a second tab keeps working.
@@ -74,6 +78,17 @@ can't list tasks itself; bunki-core then reads niwa's session records under each
 `--workspace-root` directly, says so above the list, and shows nothing until you
 name at least one root.
 
+To see that fallback without a real niwa, put a fake one that has no session
+listing first on `PATH`; `testdata/niwa/v0.45.0` holds what it prints and
+`testdata/niwa/workspaces/` holds fixture workspace roots:
+
+```bash
+mkdir -p /tmp/fake-niwa
+cp testdata/niwa/v0.45.0/* /tmp/fake-niwa/
+go build -o /tmp/fake-niwa/niwa ./core/tools/fakeniwa
+PATH=/tmp/fake-niwa ./bunki-core --data-dir /tmp/bunki-data --workspace-root "$PWD/testdata/niwa/workspaces/alpha"
+```
+
 bunki-core stops on Ctrl-C. With `--exit-with-stdin` it also stops when its
 standard input closes, and a `niwa sessions --json` it's running at that moment
 is stopped too. A task start or a message already handed to niwa gets 2
@@ -83,22 +98,38 @@ with its text, the next time bunki-core starts. The desktop app starts it this w
 bunki-core never outlives the app even when the app is killed, with its data
 directory in a `core` folder inside the app's own folder.
 
-The desktop app isn't released yet either. Each CI run builds it as an
-unsigned Ubuntu 24.04 deb (`bunki_<commit>_amd64.deb`), a Linux tarball
-(`bunki-<commit>-linux-x64.tar.gz`) and two ad-hoc signed macOS zips
-(`bunki-<commit>-macos-arm64.zip` and `-macos-x64.zip`), needing macOS 15 or
-later; a pull request from a branch in this repository offers them as
-downloads on its run page. To install one, follow
-[Install bunki on macOS](docs/install/macos.md) or
-[Install bunki on Ubuntu 24.04](docs/install/ubuntu.md); each lists the prompts
-you'll see and how to uninstall.
+## Install
 
-Once a version is released, its release page carries those packages named by
-the version instead of the commit, with one `checksums.txt` covering them and
-bunki-core's archives, and `install.sh`. On macOS 15 or later (Apple Silicon or
-Intel) it installs the app for the current user without sudo; on Ubuntu x86-64
-it installs the release's .deb with `sudo apt-get`, telling you first that it's
-about to ask for your password:
+The desktop app runs on Ubuntu 24.04 desktop (x86-64) and on macOS 15 or later
+(Apple Silicon or Intel). Each release on
+[the releases page](https://github.com/tsukumogami/bunki/releases/) carries an
+unsigned Ubuntu .deb (`bunki_<deb-version>_amd64.deb`, where a prerelease's
+first `-` becomes `~`), a Linux tarball (`bunki-<version>-linux-x64.tar.gz`),
+ad-hoc signed macOS zips and disk images
+(`bunki-<version>-macos-<arm64|x64>.zip` and `.dmg`), bunki-core's archives,
+`install.sh`, and one `checksums.txt` covering them all. Pick a route; each
+procedure lists the prompts you'll see, how to upgrade, how to uninstall and
+where bunki keeps its files:
+
+- [tsuku](docs/install/tsuku.md): per user on Ubuntu and macOS, no sudo. On
+  Ubuntu 24.04 it runs bunki without Chromium's sandbox; the procedure says
+  why.
+- [The .deb](docs/install/deb.md): on Ubuntu, with sudo, sandboxed.
+- [The apt repository](docs/install/apt.md): the same .deb through apt, with
+  updates.
+- [Homebrew](docs/install/homebrew.md): on macOS,
+  `brew install --cask tsukumogami/tap/bunki`.
+- [The .dmg](docs/install/dmg.md): on macOS, drag to Applications.
+- [The install script](docs/install/install-script.md): one command on
+  either system.
+
+The project's owner sets up the apt repository, the Homebrew tap and the
+first release with [the owner checklist](docs/release/owner-setup.md).
+
+The install script is `install.sh` from the latest release. On macOS 15 or
+later (Apple Silicon or Intel) it installs the app for the current user without
+sudo; on Ubuntu x86-64 it installs the release's .deb with `sudo apt-get`,
+telling you first that it's about to ask for your password:
 
 ```bash
 curl -fsSL https://github.com/tsukumogami/bunki/releases/latest/download/install.sh | bash
@@ -110,17 +141,6 @@ run it with `--uninstall`, adding `--purge` to remove the app's data too:
 
 ```bash
 curl -fsSL https://github.com/tsukumogami/bunki/releases/latest/download/install.sh | bash -s -- --uninstall
-```
-
-To see that fallback without a real niwa, put a fake one that has no session
-listing first on `PATH`; `testdata/niwa/v0.45.0` holds what it prints and
-`testdata/niwa/workspaces/` holds fixture workspace roots:
-
-```bash
-mkdir -p /tmp/fake-niwa
-cp testdata/niwa/v0.45.0/* /tmp/fake-niwa/
-go build -o /tmp/fake-niwa/niwa ./core/tools/fakeniwa
-PATH=/tmp/fake-niwa ./bunki-core --data-dir /tmp/bunki-data --workspace-root "$PWD/testdata/niwa/workspaces/alpha"
 ```
 
 ## Contributing

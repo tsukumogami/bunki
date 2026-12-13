@@ -1,0 +1,135 @@
+# Install bunki from the apt repository
+
+bunki's apt repository serves the same package each
+[bunki release](https://github.com/tsukumogami/bunki/releases/) carries,
+byte for byte, signed with the repository's own key. Once you've added the
+key and the source, `sudo apt install bunki` installs it and
+`sudo apt upgrade` takes each later release. bunki installed this way is the
+same as [the .deb](deb.md): it lives under `/opt/bunki`, has an entry in the
+app grid, and runs with Chromium's sandbox.
+
+The repository only goes live once the project's owner switches publishing on
+(the `APT_PUBLISH` setting in the release workflow). Until then there's no
+repository to add, and `<address>` below has no real value yet: install
+[the .deb](deb.md) or use [the install script](install-script.md) instead.
+Once it's live, this page gives the address in place of `<address>`.
+Prereleases never reach the repository; it offers only the latest final
+release.
+
+## Supported systems
+
+Ubuntu 24.04 desktop on x86-64.
+
+## What bunki needs
+
+bunki starts nothing until it finds each of these tools, at this version or
+later. These are the minimums the app's `toolkit-minimums` file records:
+
+| Tool | Minimum |
+|------|---------|
+| niwa | 0.49.0 |
+| koto | 0.48.0 |
+| shirabe | 0.66.0 |
+| Claude Code (`claude`) | 2.1.183 |
+
+If one is missing or older, bunki opens a page naming it and the version it
+needs.
+
+## Install
+
+Run these in a terminal, in this order:
+
+```bash
+sudo install -d -m 0755 /etc/apt/keyrings
+curl -fsSL <address>/bunki-archive-keyring.gpg | sudo tee /etc/apt/keyrings/bunki-archive-keyring.gpg > /dev/null
+echo "deb [signed-by=/etc/apt/keyrings/bunki-archive-keyring.gpg arch=amd64] <address> stable main" | sudo tee /etc/apt/sources.list.d/bunki.list
+sudo apt update
+sudo apt install bunki
+```
+
+The first line makes the folder apt keeps added keys in. The second fetches
+the repository's public key over HTTPS and saves it there. The third adds the
+repository as a source that apt trusts only when it's signed with that key,
+for amd64 only. The last two read the repository and install bunki.
+
+You'll see, in this order:
+
+1. **Your password.** `sudo` asks for it (`[sudo] password for <you>:`) the
+   first time a command needs it, which is when you add the key. Type it and
+   press Enter; nothing shows as you type. sudo remembers it for a few
+   minutes, so adding the source and installing usually don't ask again; if
+   you take longer, sudo asks again at that step.
+2. **A yes-or-no confirmation.** `sudo apt install bunki` lists what it's
+   about to install, bunki and any libraries your system doesn't have yet,
+   and asks `Do you want to continue? [Y/n]`. Press Enter to accept.
+
+If `sudo apt update` prints a line starting `W:` or `E:` that names bunki's
+address and a signature, the key you added doesn't match the one the
+repository is signed with. Don't go on; see
+[When the key changes](#when-the-key-changes).
+
+## Open bunki
+
+Open bunki from the app grid (Show Apps, then search for `bunki`). A bunki
+window opens showing your task list, the same tasks `niwa` knows about.
+
+## Upgrade
+
+```bash
+sudo apt update
+sudo apt upgrade
+```
+
+`sudo apt upgrade` upgrades every package with a newer version, bunki among
+them. To upgrade bunki alone:
+
+```bash
+sudo apt update
+sudo apt install --only-upgrade bunki
+```
+
+## When the key changes
+
+The repository's key has an expiry date, and the owner replaces or extends it
+before then. Either way you need the new public key, since the one you saved
+holds the old expiry. Once the key changes, `sudo apt update` prints a `W:`
+or `E:` line naming bunki's address and the signature (`EXPKEYSIG` for an
+expired key, `NO_PUBKEY` for a new one) and apt offers no newer bunki.
+
+Fetch the key again over the old file, then read the repository again:
+
+```bash
+curl -fsSL <address>/bunki-archive-keyring.gpg | sudo tee /etc/apt/keyrings/bunki-archive-keyring.gpg > /dev/null
+sudo apt update
+```
+
+`sudo` asks for your password. The source file stays as it is.
+
+## Uninstall
+
+1. Close bunki's window.
+2. Remove the package. `sudo` asks for your password, and apt asks
+   `Do you want to continue? [Y/n]`; press Enter:
+
+   ```bash
+   sudo apt remove bunki
+   ```
+
+   This removes `/opt/bunki`, the app-grid entry and the AppArmor profile.
+
+3. To stop apt reading bunki's repository, remove the source and the key:
+
+   ```bash
+   sudo rm /etc/apt/sources.list.d/bunki.list /etc/apt/keyrings/bunki-archive-keyring.gpg
+   sudo apt update
+   ```
+
+## Where bunki keeps its files
+
+Removing the package leaves bunki's own data in `~/.config/bunki` (inside
+`$XDG_CONFIG_HOME` when you've set it). Delete that folder if you want
+nothing from bunki left:
+
+```bash
+rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/bunki"
+```

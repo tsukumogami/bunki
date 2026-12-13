@@ -78,11 +78,28 @@ sudo apt update
 sudo apt install bunki
 ```
 
+and takes later releases with `sudo apt update` and `sudo apt upgrade`.
+
 ## Testing
 
 `test-repo.sh [<deb>]` makes a signing key for the run, builds a repository
-with the deb (or a small stand-in), checks the signatures with gpgv, and
-runs apt as the current user against it: apt must read it and download the
-same deb back, keep an earlier version when a later one is added, and refuse
-the repository under another key or with an index changed after signing. CI
-runs it on the deb each pull request builds.
+with the deb (or a small stand-in) and checks the signatures with gpgv. It
+then serves the repository with `python3 -m http.server` on 127.0.0.1 at a
+free port, fetches `bunki-archive-keyring.gpg` from that address with curl
+(it must match the built one byte for byte), and points apt at the address
+with the same source line as above. Run as the current user, apt must read
+the repository and download the same deb back, pick a later version once
+one is added, and refuse the repository under another key or with an index
+changed after signing.
+
+With `BUNKI_TEST_APT=real`, which needs root or sudo without a password, it
+also runs the commands above against the system's apt: it writes the keyring
+and `/etc/apt/sources.list.d/bunki.list`, installs bunki with
+`apt-get install`, upgrades it to a later stand-in with
+`apt-get install --only-upgrade`, and with the other key's keyring in place
+checks that `apt-get update` reports the signature and bunki isn't
+upgraded. It won't start when bunki is installed or either file exists, and
+on exit it removes bunki and both files and runs `apt-get update`. Without
+the variable it touches nothing outside its scratch folder and says it
+skipped those checks. CI runs it with the variable on the deb each pull
+request builds.
