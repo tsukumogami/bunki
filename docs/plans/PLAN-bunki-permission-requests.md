@@ -167,7 +167,7 @@ request.
 - [ ] The same test raises a third request, picks "Decline and send" in the message box, sends a message, and sees the card go within 5 seconds, the notice saying the request was declined, the `declined` line in the conversation, the hook exit 0 with no output, and the fake niwa record a `retask` without `--interrupt`.
 - [ ] The same test shows a hand-off notice for a Waiting task with no card (a status record whose `waitingFor` reads "input needed"), clicks Copy, and reads exactly `claude attach <id>` from the clipboard.
 - [ ] The installed-app test's process checks (`pgrep` for `bunki-core`, and the checks that no bunki process outlives the window) ignore `bunki-core hook` processes; a hook still running when the window closes ends with exit 0 and no output within the quit limit, and the check that bunki-core is gone still fails a real leftover `bunki-core`.
-- [ ] The app's data folder holds `plugin/`, `hook-path` and, while it runs, `hook.sock` beside `lock`, `held/` and `makes/`; `docs/install/ubuntu.md` and `docs/install/macos.md` name them where they list the folders the app keeps its files in, and `install.sh --purge` and the Homebrew cask's `zap` still remove the whole folder.
+- [ ] The app's data folder holds `plugin/`, `hook-path` and, while it runs, `hook.sock` beside `lock`, `held/` and `makes/`; the README names them where it lists what the data folder holds, and `install.sh --purge` and the Homebrew cask's `zap` still remove the whole folder.
 - [ ] The PRD's walks for the five cases in the Implementation Sequence table pass against the deb and the macOS zip built from the pull request's head; the result of each walk, by platform, is recorded in the pull request.
 - [ ] CLAUDE.md's installed-app test description names the card, decline and hand-off cases and the `bunki-core hook` exclusion.
 
@@ -175,7 +175,7 @@ request.
 
 **Dependencies**: Step 5
 
-**Files**: `core/internal/permreq/` and `core/internal/api/` (the answer recorded after the write, `not_delivered`), `core/internal/marks/` (the notice reason), `schema/`, `ui/src/` and `ui/test/` (the 409 and the notice sentence), `desktop/test/installed.test.mjs` (the card, decline and hand-off cases; the `bunki-core hook` exclusion in the process checks), `docs/install/ubuntu.md`, `docs/install/macos.md`, `CLAUDE.md`, and, only if a walk finds a defect, the code it points at
+**Files**: `core/internal/permreq/` and `core/internal/api/` (the answer recorded after the write, `not_delivered`), `core/internal/marks/` (the notice reason), `schema/`, `ui/src/` and `ui/test/` (the 409 and the notice sentence), `desktop/test/installed.test.mjs` (the card, decline and hand-off cases; the `bunki-core hook` exclusion in the process checks), `README.md`, `CLAUDE.md`, and, only if a walk finds a defect, the code it points at
 
 ## Implementation Sequence
 
