@@ -73,9 +73,10 @@ type Server struct {
 	convSlots     chan struct{}
 
 	// life is the context the server runs under, set by HTTPServer. When it
-	// ends, every request and every task-list read in flight is cancelled,
-	// but for the niwa runs that start a task or send a message, which runs
-	// tracks and StopRuns ends. nil means the server never stops the reads.
+	// ends, every request and every task-list and steps read in flight is
+	// cancelled, but for the niwa runs that start a task or send a message,
+	// which runs tracks and StopRuns ends. nil means the server never stops
+	// the reads.
 	life context.Context
 
 	// runs tracks the niwa runs that start a task or send a message.
@@ -86,8 +87,14 @@ type Server struct {
 
 	// koto reads a task's workflow steps; without it, every steps read is
 	// unreadable. stepSlots bounds the reads that start koto at once.
-	koto      steps.Lister
-	stepSlots chan struct{}
+	// stepsMu guards stepReads, the koto read in flight for each instance
+	// folder (see sharedSteps). stepJoined, when set, is called each time a
+	// request joins one; only tests set it.
+	koto       steps.Lister
+	stepSlots  chan struct{}
+	stepsMu    sync.Mutex
+	stepReads  map[string]*stepRead
+	stepJoined func()
 
 	// held keeps the messages held for a turn's end; without it, a busy
 	// task's answer is a refusal and nothing can be held.

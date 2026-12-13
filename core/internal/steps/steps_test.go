@@ -109,3 +109,43 @@ func TestRunsFiltersAndOrders(t *testing.T) {
 		t.Fatalf("kept %q, want %q", ids, want)
 	}
 }
+
+// Folder answers on its own, and says koto mustn't run, for every path Read
+// answers without koto; for an existing clean folder it hands back that
+// folder for List.
+func TestFolderDecidesWithoutKoto(t *testing.T) {
+	for _, c := range []struct {
+		name, path, status string
+	}{
+		{"no path", "", "none"},
+		{"no such folder", "/no/such/folder/for/bunki", "none"},
+		{"a path that isn't clean", "/a/../b", "unreadable"},
+		{"a relative path", "inst-1", "unreadable"},
+	} {
+		_, a, run := Folder(c.path)
+		if run || a.Status != c.status || a.Runs != nil {
+			t.Errorf("%s: Folder = %+v (run koto: %v), want %s without koto", c.name, a, run, c.status)
+		}
+	}
+	dir := folder(t)
+	got, _, run := Folder(dir)
+	if !run || got.Arg() != dir {
+		t.Fatalf("Folder(%s) = %q (run koto: %v), want the folder and a koto run", dir, got.Arg(), run)
+	}
+}
+
+// One List answer gives each task its own document.
+func TestAnswerDocCarriesEachTaskID(t *testing.T) {
+	koto := &fakeLister{res: kotorun.Result{Stdout: []byte(oneRunning)}}
+	dir, _, _ := Folder(folder(t))
+	a := List(context.Background(), koto, dir)
+	for _, id := range []string{"t1", "t2"} {
+		doc := a.Doc(id)
+		if doc.TaskID != id || doc.Schema != pagedata.StepsSchema || doc.Status != pagedata.StepsRunning || len(doc.Runs) != 1 {
+			t.Fatalf("Doc(%s) = %+v", id, doc)
+		}
+	}
+	if len(koto.asked) != 1 {
+		t.Fatalf("koto was asked %d times, want once", len(koto.asked))
+	}
+}

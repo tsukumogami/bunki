@@ -313,13 +313,14 @@ func EndTurn(l Layout) error {
 }
 
 // Call is one logged run of the fake niwa. Stdin is what it read from its
-// standard input, given `--environment -`.
+// standard input, given `--environment -`; At is when the run started.
 type Call struct {
-	Args  []string `json:"args"`
-	Env   []string `json:"env"`
-	Dir   string   `json:"dir"`
-	Stdin string   `json:"stdin"`
-	Pid   int      `json:"pid"`
+	Args  []string  `json:"args"`
+	Env   []string  `json:"env"`
+	Dir   string    `json:"dir"`
+	Stdin string    `json:"stdin"`
+	Pid   int       `json:"pid"`
+	At    time.Time `json:"at"`
 }
 
 // LongItemText is the text of item i (counted from 1) of a conversation

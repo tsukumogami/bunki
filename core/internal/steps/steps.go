@@ -57,40 +57,67 @@ type listing struct {
 	Sessions *[]row `json:"sessions"`
 }
 
-// Read answers the steps document for the task with id taskID, whose
-// instance folder niwa reports as instancePath. No path, or a path that
-// isn't a folder, gives none without running koto; a path that isn't clean
-// gives unreadable without running koto. Otherwise koto's listing decides.
-func Read(ctx context.Context, koto Lister, taskID, instancePath string) pagedata.Steps {
-	doc := pagedata.Steps{Schema: pagedata.StepsSchema, TaskID: taskID, Status: pagedata.StepsUnreadable}
+// Answer is what a steps read found, for any task whose instance folder it
+// read: a status and, with StepsRunning, the runs to show. Tasks sharing a
+// folder share one Answer, each getting its own document from Doc.
+type Answer struct {
+	Status string
+	Runs   []pagedata.StepRun
+}
+
+// Doc is the steps document of the task with id taskID.
+func (a Answer) Doc(taskID string) pagedata.Steps {
+	return pagedata.Steps{Schema: pagedata.StepsSchema, TaskID: taskID, Status: a.Status, Runs: a.Runs}
+}
+
+// Folder decides what it can of a read without koto, for the instance
+// folder niwa reports as instancePath. No path, or a path that isn't a
+// folder, answers none; a path that isn't clean answers unreadable. Either
+// way it returns false, and koto mustn't run. Otherwise it returns the
+// folder to list and true, and List decides.
+func Folder(instancePath string) (kotorun.Dir, Answer, bool) {
 	if instancePath == "" {
-		doc.Status = pagedata.StepsNone
-		return doc
+		return kotorun.Dir{}, Answer{Status: pagedata.StepsNone}, false
 	}
 	dir, err := kotorun.NewDir(instancePath)
 	if err != nil {
-		return doc
+		return kotorun.Dir{}, Answer{Status: pagedata.StepsUnreadable}, false
 	}
 	info, err := fsread.Stat(dir.Arg())
 	if err != nil || !info.IsDir() {
-		doc.Status = pagedata.StepsNone
-		return doc
+		return kotorun.Dir{}, Answer{Status: pagedata.StepsNone}, false
 	}
+	return dir, Answer{}, true
+}
+
+// List runs koto's listing of dir and answers from it: the running root
+// workflows, none when there are none, and unreadable when koto fails or
+// its answer can't be trusted.
+func List(ctx context.Context, koto Lister, dir kotorun.Dir) Answer {
 	res, err := koto.List(ctx, dir)
 	if err != nil || res.ExitCode != 0 {
-		return doc
+		return Answer{Status: pagedata.StepsUnreadable}
 	}
 	runs, ok := Runs(res.Stdout)
 	if !ok {
-		return doc
+		return Answer{Status: pagedata.StepsUnreadable}
 	}
 	if len(runs) == 0 {
-		doc.Status = pagedata.StepsNone
-		return doc
+		return Answer{Status: pagedata.StepsNone}
 	}
-	doc.Status = pagedata.StepsRunning
-	doc.Runs = runs
-	return doc
+	return Answer{Status: pagedata.StepsRunning, Runs: runs}
+}
+
+// Read answers the steps document for the task with id taskID, whose
+// instance folder niwa reports as instancePath: Folder, then List when
+// Folder says koto runs. The server shares one List among the tasks of a
+// folder instead (core/internal/api); Read is the same rules for one task.
+func Read(ctx context.Context, koto Lister, taskID, instancePath string) pagedata.Steps {
+	dir, a, run := Folder(instancePath)
+	if run {
+		a = List(ctx, koto, dir)
+	}
+	return a.Doc(taskID)
 }
 
 // Runs reads koto's answer: the running root workflows, latest activity

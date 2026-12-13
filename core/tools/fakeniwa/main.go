@@ -2,9 +2,9 @@
 // it prints "niwa 0.49.0", the lowest version the desktop app accepts, and
 // exits 0 without logging, so the app's toolkit check adds no line to
 // calls.log for tests that count niwa runs to see. Any other run appends one
-// JSON line holding its arguments, environment, working directory and
-// process id to calls.log beside its executable, waits the number of seconds
-// in sleep.txt when that file is there, prints stdout.txt and stderr.txt
+// JSON line holding its arguments, environment, working directory, process
+// id and start time to calls.log beside its executable, waits the number of
+// seconds in sleep.txt when that file is there, prints stdout.txt and stderr.txt
 // from beside it to standard output and standard error, and exits with the
 // code in exit.txt (0 when that file is missing). A missing stdout.txt or
 // stderr.txt prints nothing. For subcommand <sub>, the first argument,
@@ -73,12 +73,13 @@ func main() {
 		stdin = string(in)
 	}
 	call, err := json.Marshal(struct {
-		Args  []string `json:"args"`
-		Env   []string `json:"env"`
-		Dir   string   `json:"dir"`
-		Stdin string   `json:"stdin,omitempty"`
-		Pid   int      `json:"pid"`
-	}{os.Args[1:], os.Environ(), cwd, stdin, os.Getpid()})
+		Args  []string  `json:"args"`
+		Env   []string  `json:"env"`
+		Dir   string    `json:"dir"`
+		Stdin string    `json:"stdin,omitempty"`
+		Pid   int       `json:"pid"`
+		At    time.Time `json:"at"`
+	}{os.Args[1:], os.Environ(), cwd, stdin, os.Getpid(), time.Now()})
 	if err != nil {
 		fail(err)
 	}
