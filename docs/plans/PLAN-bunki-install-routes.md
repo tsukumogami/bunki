@@ -120,7 +120,7 @@ The repack
 - [ ] `desktop/scripts/add-launcher.sh <tar.gz>` unpacks the tarball into a `mktemp -d` folder, copies `desktop/linux/bunki-launcher` to `bunki-<version>-linux-x64/bunki-launcher` with mode 0755, and repacks to the same path with `tar --numeric-owner --owner=0 --group=0`.
 - [ ] It refuses (non-zero exit, message on stderr) a file not named `bunki-*-linux-x64.tar.gz` or one that already holds `bunki-launcher`.
 - [ ] `release.yml`'s `linux` job and `ci.yml`'s `desktop` job run `add-launcher.sh` on the tarball after `npm run package:linux` and before `check-tar.sh`; the release job's upload step uploads the repacked file.
-- [ ] The .deb is not touched: `bunki-launcher` does not appear in `dpkg-deb -c` of the built .deb, and no file under the .deb's `/opt/bunki` contains the string `no-sandbox`.
+- [ ] The .deb is not touched: `bunki-launcher` does not appear in `dpkg-deb -c` of the built .deb, and `check-deb.sh` (which since the deb-version change rejects any non-ELF file under the .deb's `/opt/bunki` holding `no-sandbox` or `ELECTRON_DISABLE_SANDBOX`, and requires `DEB_VERSION` exported) still passes on it in the `desktop` job.
 
 check-tar.sh
 
