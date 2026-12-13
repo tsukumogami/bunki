@@ -1,0 +1,73 @@
+# bunki's tsuku recipe: `tsuku install tsukumogami/bunki` (tsuku v0.16.0 or
+# later). It installs the latest release per user, checked against the
+# release's checksums.txt:
+#
+# - Linux: bunki-<version>-linux-x64.tar.gz under $TSUKU_HOME/tools, and a
+#   launcher entry that runs bunki-launcher. bunki-launcher turns Chromium's
+#   sandbox off only while the kernel restricts unprivileged user namespaces
+#   (Ubuntu 24.04 and later); the notice below says so after every install.
+# - macOS: bunki-<version>-macos-<arm64|x64>.zip for the Mac's architecture,
+#   under $TSUKU_HOME/apps and linked into ~/Applications.
+#
+# docs/install/tsuku.md describes this route. The notice's first line must
+# stay a whole line of that file under "## The sandbox exception on Ubuntu";
+# packaging/tsuku/check-notice.sh checks it, and packaging/tsuku/test-recipe.sh
+# installs this recipe in CI.
+
+[metadata]
+name = "bunki"
+description = "A desktop app for starting agent tasks and following each one through"
+homepage = "https://github.com/tsukumogami/bunki"
+supported_os = ["linux", "darwin"]
+unsupported_platforms = ["linux/arm64"]
+unsupported_reason = "bunki's releases carry a Linux build for x86-64 only"
+
+[metadata.notice]
+text = """
+bunki installed with tsuku runs without Chromium's sandbox on Ubuntu 24.04 and later, because the system restricts unprivileged user namespaces.
+The .deb keeps the sandbox: https://github.com/tsukumogami/bunki/blob/main/docs/install/deb.md
+Why: https://github.com/tsukumogami/bunki/blob/main/docs/install/tsuku.md#the-sandbox-exception-on-ubuntu
+"""
+when = { os = ["linux"] }
+
+[version]
+source = "github_releases"
+github_repo = "tsukumogami/bunki"
+tag_prefix = "v"
+
+[[steps]]
+action = "github_archive"
+repo = "tsukumogami/bunki"
+asset_pattern = "bunki-{version}-linux-x64.tar.gz"
+checksum_asset = "checksums.txt"
+install_mode = "directory"
+strip_dirs = 1
+binaries = ["bunki-launcher"]
+when = { os = ["linux"] }
+
+[[steps]]
+action = "desktop_entry"
+name = "bunki"
+comment = "Start agent tasks and follow each one through"
+exec = "bunki-launcher"
+icon = "bunki.png"
+categories = ["Development"]
+startup_wm_class = "bunki"
+when = { os = ["linux"] }
+
+[[steps]]
+action = "app_bundle"
+url = "https://github.com/tsukumogami/bunki/releases/download/v{version}/bunki-{version}-macos-{arch}.zip"
+checksum_asset = "checksums.txt"
+app_name = "bunki.app"
+arch_mapping = { amd64 = "x64" }
+when = { os = ["darwin"] }
+
+# bunki is a desktop app: running it opens a window, which a headless
+# machine can't show. The check reads the installed files instead: the app
+# bundle on macOS, the binary, the launcher and the app's code on Linux.
+[verify]
+mode = "output"
+reason = "bunki is a desktop app that opens a window when run, so verification checks the installed files instead of running it"
+command = 'set -e; if test -d "$TSUKU_HOME/apps/bunki-{version}.app"; then test -x "$TSUKU_HOME/apps/bunki-{version}.app/Contents/MacOS/bunki"; else test -x "{install_dir}/bunki"; test -x "{install_dir}/bunki-launcher"; test -f "{install_dir}/resources/app.asar"; fi; echo "bunki is installed"'
+pattern = "bunki is installed"
