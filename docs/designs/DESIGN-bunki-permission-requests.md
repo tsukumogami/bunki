@@ -801,10 +801,10 @@ The page's documents:
 ```
 task entry:  "mark": "waiting", "wait": {"kind": "permission|question|dialog", "card": true}
 conversation: "card": {"id": "...", "tool": "Bash", "text": "...", "shortened": false, "raised_at": "..."}
-              "notice": {"kind": "...", "reason": "not_held|stood_too_long", "attach": "claude attach 1a2b3c"}
+              "notice": {"kind": "...", "reason": "not_held|stood_too_long|not_delivered", "attach": "claude attach 1a2b3c"}
               ("reason" only on a permission notice; a question or dialog notice has none)
 answer:      POST /api/tasks/{id}/requests/{request}  {"answer": "allow|deny"}
-             200 {"applied": true} | 409 {"applied": false, "reason": "ended"}
+             200 {"applied": true} | 409 {"applied": false, "reason": "ended|not_delivered"}
 ```
 
 The dispatch shape:
@@ -839,8 +839,14 @@ stdin: {"path": [...], "plugin_dirs": ["<data dir>/plugin"]}
 5. The page's next refresh marks the task Waiting and shows the card.
 6. The person chooses Allow once or Deny. The page posts the answer with
    the request id. `permreq` checks the id and the connection, writes the
-   decision, records the line and drops the request. The hook prints the
-   decision and exits; the session goes on.
+   decision and drops the request, and only once the write has succeeded
+   records the allowed or denied line; the hook prints the decision and
+   exits, and the session goes on. When the write fails, the answer didn't
+   reach the session: the request stands there, the endpoint answers 409
+   with reason `not_delivered`, no allowed or denied line is recorded, and
+   the task gets the hand-off notice with reason `not_delivered`, saying
+   the answer didn't reach the session and giving `claude attach <id>`,
+   until the session's record leaves `waiting`.
 7. If instead the request ends in the session (answered in a terminal,
    which two readings out of `waiting` show, or a new request after one
    such reading; or the session stopped, which closes the connection),
