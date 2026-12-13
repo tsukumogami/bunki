@@ -287,7 +287,7 @@ every entry's mode and symlink target; CI checks that both fail a package
 whose bunki can run as Node, and that `check-tar.sh` fails a tarball without
 `bunki-launcher` or with it not executable. The packaging scripts at the
 repository root then run against these packages (`apt-ftparchive` from
-apt-utils, `gpg`, `python3`, `curl` and `shellcheck` needed):
+apt-utils, `gpg`, `python3`, `curl`, `shellcheck` and `strace` needed):
 
 ```bash
 npm run check-versions
@@ -306,12 +306,16 @@ scripts/check-deb.sh "release/bunki_${DEB_VERSION}_amd64.deb" "$(git rev-parse H
 listing=$(dpkg-deb -c "release/bunki_${DEB_VERSION}_amd64.deb")
 if grep -q 'bunki-launcher' <<<"$listing"; then echo "the deb holds bunki-launcher, which only the tarball may carry"; exit 1; fi
 scripts/check-tar.sh "release/bunki-$(git rev-parse --short=7 HEAD)-linux-x64.tar.gz" "$(git rev-parse HEAD)"
-(cd .. && shellcheck install.sh packaging/*.sh packaging/homebrew/*.sh packaging/apt/*.sh desktop/scripts/*.sh desktop/linux/bunki-launcher)
+(cd .. && shellcheck install.sh packaging/*.sh packaging/homebrew/*.sh packaging/apt/*.sh packaging/tsuku/*.sh desktop/scripts/*.sh desktop/linux/bunki-launcher)
 (cd .. && packaging/test-deb-version.sh)
 (cd .. && BUNKI_TEST_APT=real packaging/apt/test-repo.sh "desktop/release/bunki_${DEB_VERSION}_amd64.deb")
 (cd .. && packaging/homebrew/test-update-cask.sh)
 (cd .. && packaging/homebrew/test-publish-cask.sh)
 (cd .. && packaging/test-install.sh desktop/release "$(git rev-parse --short=7 HEAD)")
+(cd .. && packaging/tsuku/check-recipe.sh)
+(cd .. && packaging/tsuku/check-recipe.sh --self-test)
+(cd .. && packaging/tsuku/macos-path_test.sh)
+(cd .. && packaging/tsuku/test-recipe.sh desktop/release "$(git rev-parse --short=7 HEAD)")
 sudo apt install "./release/bunki_${DEB_VERSION}_amd64.deb"
 xvfb-run -a -s "-screen 0 1600x1000x24" sh -c 'openbox & npm run test:installed'
 ```
@@ -362,6 +366,7 @@ scripts/check-zip.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-x64.zi
 scripts/check-dmg.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-arm64.dmg" arm64 "$(git rev-parse HEAD)"
 scripts/check-dmg.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-x64.dmg" x64 "$(git rev-parse HEAD)"
 (cd .. && packaging/test-install.sh desktop/release "$(git rev-parse --short=7 HEAD)")
+(cd .. && packaging/tsuku/test-recipe.sh desktop/release "$(git rev-parse --short=7 HEAD)")
 (cd .. && packaging/homebrew/test-cask-install.sh desktop/release "$(git rev-parse --short=7 HEAD)")
 ```
 
@@ -413,7 +418,10 @@ against `checksums.txt`, attests every file's build provenance, and
 publishes the release from a draft. Nothing is code-signed beyond the macOS
 apps' ad-hoc signature.
 
-The release feeds four install routes. `install.sh`, fetched from
+The release feeds six install routes, one procedure each under
+`docs/install/`: the .deb and the .dmg, downloaded from the release and
+opened by hand; `install.sh`; the Homebrew cask; the apt repository; and
+tsuku's recipe. `install.sh`, fetched from
 `releases/latest/download/install.sh`, installs the release's .deb with
 `sudo apt-get install` on Ubuntu x86-64 (the one `_amd64.deb` line in
 `checksums.txt`, downloaded into an owner-only `mktemp -d` folder), saying
@@ -455,6 +463,44 @@ and reads it with apt through the README's source line; with
 upgrades bunki through the system's apt, checks another key is refused, and
 removes bunki, the source and the keyring on exit.
 
+The tsuku recipe, `.tsuku-recipes/bunki.toml`, is read from main by
+`tsuku install tsukumogami/bunki` (tsuku v0.16.0 or later), which takes the
+version and the files from the latest release, so it works only once a
+release exists. On Linux it installs the tarball under `~/.tsuku/tools/`
+with a launcher entry running `bunki-launcher`, and prints a notice that
+bunki runs without Chromium's sandbox on Ubuntu 24.04 and later; on macOS it
+installs the zip for the Mac's architecture under `~/.tsuku/apps/`, linked into
+`~/Applications`, and prints nothing. Both check the download against the
+release's `checksums.txt`; the recipe pins no checksum. The notice's lines
+are the ones `docs/install/tsuku.md` shows, its first a whole line under
+that doc's heading "The sandbox exception on Ubuntu";
+`packaging/tsuku/check-recipe.sh` checks that, that every address in the
+recipe is under the release's download folder or the docs, that the recipe
+never turns the sandbox off, and that its one app_bundle step, filled in as
+tsuku fills it, names `bunki-<version>-macos-arm64.zip` on arm64 and
+`bunki-<version>-macos-x64.zip` on amd64 under the release's download folder,
+with `checksums.txt` and `bunki.app`, with a planted-violation `--self-test`.
+That last check is static because tsuku v0.16.0 can't show the address
+without a download: `tsuku eval --os darwin` fetches `checksums.txt` while it
+builds the plan. `packaging/tsuku/test-recipe.sh` uses tsuku v0.16.0, built
+from the commit that tag names (the commit is a constant in the script). On
+Linux it installs the recipe against a package built on the machine. tsuku
+can't be pointed at local files, so the test runs `core/tools/fakegithub`, an
+HTTPS proxy with a certificate authority made for the run, which answers for
+github.com, api.github.com and raw.githubusercontent.com with the recipe and
+a release `v<version>` holding the package, and refuses every other host;
+tsuku trusts it through `SSL_CERT_FILE` and runs under strace, and the test
+fails on any write outside its scratch folder or any sudo. On macOS it
+installs nothing: Go there trusts only the system's trust settings, and a
+hosted runner refuses to let a job change them (`security authorizationdb
+write` answers `NO (-60005)`), so the install from a real release is checked
+by hand on a Mac. It runs `tsuku validate --json` on the recipe with both
+proxies at a closed port, unpacks the zip with `ditto` to `bunki.app` alone
+and runs `codesign --verify --deep --strict` on it, needing neither root nor
+the network. `packaging/tsuku/macos-path_test.sh` runs that path on any
+system with stand-ins for `uname`, tsuku, `ditto`, `codesign`, and `sudo`
+and `security` answering as the runner did, and fails if it runs either.
+
 ## Conventions
 
 - Commit messages and pull request titles follow Conventional Commits
@@ -483,7 +529,8 @@ removes bunki, the source and the keyring on exit.
   `check-launcher.sh` and checking the deb holds no `bunki-launcher`),
   checks that `check-deb.sh` and `check-tar.sh` fail a package
   whose bunki can run as Node and `check-tar.sh` a tarball whose
-  `bunki-launcher` is missing or not executable, then uploads the deb and
+  `bunki-launcher` is missing or not executable, checks the tsuku recipe
+  and installs it from the tarball, then uploads the deb and
   the tarball as their own downloads kept 14 days, with their SHA-256 in
   the job summary. A pull request from a fork runs the checks and the tests but uploads nothing.
 - `desktop-macos` downloads `ui-dist` and runs the macOS zips' and images'
@@ -492,7 +539,9 @@ removes bunki, the source and the keyring on exit.
   as Node and a file that turns the sandbox off, and that `check-dmg.sh`
   fails an image with no `Applications` link, the other architecture's
   bunki-core and a file that turns the sandbox off, leaving it detached,
-  runs the Homebrew cask checks, and uploads each zip and image as its
+  validates the tsuku recipe and checks the runner's zip unpacks to a signed
+  `bunki.app`, runs the Homebrew cask
+  checks, and uploads each zip and image as its
   own download kept 14 days, with their SHA-256 in the job summary. A pull
   request from a fork runs the checks but uploads nothing.
 - `snapshot` runs the release configuration's commands above on Linux, with the
