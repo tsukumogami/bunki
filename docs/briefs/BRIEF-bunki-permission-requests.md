@@ -1,6 +1,6 @@
 ---
 schema: brief/v1
-status: Draft
+status: Accepted
 problem: |
   A task started from bunki's page that stops on a permission request reads
   Working in the list, and only a terminal attached to the session can answer
@@ -17,7 +17,7 @@ outcome: |
 
 ## Status
 
-Draft
+Accepted
 
 ## Problem Statement
 
@@ -43,7 +43,7 @@ hand it to, so when the person reopens the app the task looks busy and
 the request is still standing in the session, unseen.
 
 The cost is time and trust. A task that waits unseen for an hour can be
-retired by the harness's background supervisor, and a person who can't
+retired by the harness's background supervisor, which stops a session it reads as idle after about an hour, and a person who can't
 tell a waiting task from a working one goes back to watching terminals.
 
 ## User Outcome
@@ -135,9 +135,3 @@ and see the notice clear once the session moves on.
   otherwise.
 - Showing which workflow step a task is on, and packaging changes beyond
   keeping whatever bunki adds reachable after an app update.
-
-## Open Questions
-
-- Whether an allow sent from outside a background session reaches the held
-  request so the action then runs, on the route bunki starts tasks with, is
-  still unmeasured. The PRD and design carry it as a named assumption.
