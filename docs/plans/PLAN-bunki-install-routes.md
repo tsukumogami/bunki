@@ -368,15 +368,17 @@ Recipe content:
 - [ ] `.tsuku-recipes/bunki.toml` exists with `[version] source = "github_releases"`, `github_repo = "tsukumogami/bunki"`, and the `v` tag prefix stripped, so the resolved version for tag `v0.1.0` is `0.1.0`.
 - [ ] Its Linux steps are gated to Linux (`when` with `os = ["linux"]`) and its macOS steps to macOS; no step runs on both.
 - [ ] The Linux download step is `github_archive` with `asset_pattern = "bunki-{version}-linux-x64.tar.gz"`, `checksum_asset = "checksums.txt"`, `install_mode = "directory"`, `strip_dirs = 1`, and `bunki-launcher` as its binary.
-- [ ] The recipe has a Linux `desktop_entry` with name `bunki`, exec `bunki-launcher`, icon `bunki.png`, category `Development` (and `startup_wm_class = "bunki"` once tsuku change B is in the tsuku release the recipe targets).
+- [ ] The recipe has a Linux `desktop_entry` with name `bunki`, exec `bunki-launcher`, icon `bunki.png`, category `Development` and `startup_wm_class = "bunki"` (tsukumogami/tsuku#2858, in v0.16.0).
 - [ ] The macOS step is `app_bundle` with a url under `https://github.com/tsukumogami/bunki/releases/download/v{version}/` naming `bunki-{version}-macos-<arch>.zip` for the machine's architecture (arm64 or x64), `checksum_asset = "checksums.txt"` (tsuku change C), and app name `bunki.app`.
-- [ ] The recipe carries a Linux-gated notice (in the field shape tsuku merged, tsuku change A) stating that on Ubuntu with the namespace restriction on bunki runs without Chromium's sandbox, and naming the .deb as the sandboxed alternative. No notice is printed on macOS.
+- [ ] The recipe carries a `[metadata.notice]` table (tsukumogami/tsuku#2859, v0.16.0: `text` plus a `when` clause parsed like a step's) gated to Linux. Its text holds, on a whole line, the sentence `docs/install/tsuku.md` carries under "## The sandbox exception on Ubuntu": "bunki installed with tsuku runs without Chromium's sandbox on Ubuntu 24.04 and later, because the system restricts unprivileged user namespaces." It names the .deb as the sandboxed alternative and links `https://github.com/tsukumogami/bunki/blob/main/docs/install/tsuku.md#the-sandbox-exception-on-ubuntu`. No notice is printed on macOS.
+- [ ] A test (Go or the CI job) fails when the notice's sentence is not a whole line of `docs/install/tsuku.md` under that heading, so the two can't drift.
+- [ ] `docs/install/tsuku.md` loses its paragraph saying the route isn't open yet, and `CLAUDE.md`'s count of install routes and its description of them name the tsuku route and the .dmg.
 - [ ] The recipe has a `[verify]` command that passes on a headless CI runner without starting the Electron window.
 - [ ] `grep -E '[0-9a-f]{64}' .tsuku-recipes/bunki.toml` finds nothing (no literal checksum), and every URL the recipe can produce is under `https://github.com/tsukumogami/bunki/releases/`.
 - [ ] `grep -n 'no-sandbox\|ELECTRON_DISABLE_SANDBOX' .tsuku-recipes/bunki.toml` finds nothing; the flag comes only from `bunki-launcher`.
 
 CI job, Linux (runs on pull requests, Ubuntu runner):
-- [ ] A CI job builds tsuku from a ref that carries tsukumogami/tsuku#2857 and tsuku change A (pinned by commit SHA), and installs the recipe against the Linux tarball and `checksums.txt` built earlier in the same run, under a `TSUKU_HOME` created with `mktemp -d`.
+- [ ] A CI job builds tsuku at the v0.16.0 tag, checked out by its commit SHA `bcbdc4ac8ac5f993144878700b69c1e7784f4868` (or installs the released v0.16.0 binary checked against that release's checksums), and installs the recipe against the Linux tarball and `checksums.txt` built earlier in the same run, under a `TSUKU_HOME` created with `mktemp -d`.
 - [ ] The job asserts that after install `$TSUKU_HOME` holds an executable `bunki-launcher` beside `bunki`, and that `chrome-sandbox` and `resources/app.asar` are present.
 - [ ] The job asserts the launcher entry tsuku wrote exists, its `Exec=` line runs the installed `bunki-launcher` path with no `--no-sandbox` argument, and its `Icon=` points at the installed `bunki.png`.
 - [ ] The job asserts the install output's last block is the notice text, including when run with `-y`.
@@ -386,11 +388,11 @@ CI job, Linux (runs on pull requests, Ubuntu runner):
 - [ ] The job confirms tsuku's `tools/current` link resolves the app's relative resources: `bunki-launcher` run through the installed path, with `bunki` replaced by a stub that prints its arguments, reaches the stub with `--no-sandbox` only when a test copy of the launcher reads `1`.
 
 CI job, macOS (runs on pull requests, macOS runner):
-- [ ] The job builds tsuku from a ref that carries tsuku change C (pinned by commit SHA), installs the recipe against the runner architecture's zip and `checksums.txt` built earlier in the same run under a scratch `TSUKU_HOME` and scratch home, and asserts `~/Applications/bunki.app` exists, opens to a bundle whose `codesign --verify` passes, and carries no quarantine attribute.
+- [ ] The job gets tsuku v0.16.0 the same way as the Linux job, installs the recipe against the runner architecture's zip and `checksums.txt` built earlier in the same run under a scratch `TSUKU_HOME` and scratch home, and asserts `~/Applications/bunki.app` exists, opens to a bundle whose `codesign --verify` passes, and carries no quarantine attribute.
 - [ ] The job asserts no notice is printed, that a `checksums.txt` with a changed zip line makes the install fail with nothing left under `$TSUKU_HOME/apps` or `~/Applications`, and that `tsuku remove bunki` removes the app from both.
 
 Merge gate:
-- [ ] The pull request description states that the recipe merges to `main` only once a released tsuku carries the launcher entry (tsukumogami/tsuku#2857), the notice field (tsuku change A) and `checksum_asset` on `app_bundle` (tsuku change C), names the tsuku version that does, and says the CI jobs' tsuku ref is switched from the branch SHAs to that release before merge. Until then the pull request stays open; tsuku reads the recipe from `main`, so merging earlier would give a person the one-liner without its notice.
+- [ ] The pull request description says tsuku v0.16.0 carries everything the recipe uses (the launcher entry, tsukumogami/tsuku#2857 and #2858; the notice field, #2859; `checksum_asset` on `app_bundle`, #2860), that the CI jobs run that release, and that `tsuku install tsukumogami/bunki` resolves a version from bunki's GitHub releases, so it works for a person only once the owner pushes the first tag; `tsuku.md` says the same.
 
 **Dependencies**: <<ISSUE:2>>, <<ISSUE:7>>
 
