@@ -433,12 +433,18 @@ jobs:
         working-directory: .
         run: packaging/homebrew/test-update-cask.sh
 
-      # install.sh against the tarball just built, served from a folder with
-      # a checksums.txt made there, in a scratch HOME. The app isn't
-      # launched.
-      - name: install.sh installs the tarball, uninstalls it and refuses a tampered one
+      # install.sh against the deb just built, served from a folder with a
+      # checksums.txt made there, in a scratch HOME. BUNKI_TEST_APT=real has
+      # the install and uninstall cases run the real sudo apt-get, so the
+      # deb is installed on the runner and removed again; the next step
+      # installs it for the app's test. The app isn't launched.
+      - name: install.sh installs the deb through apt, uninstalls it and refuses a tampered one
         working-directory: .
-        run: packaging/test-install.sh desktop/release "${{ steps.build.outputs.version }}"
+        env:
+          BUNKI_TEST_APT: real
+        run: |
+          sudo apt-get update
+          packaging/test-install.sh desktop/release "${{ steps.build.outputs.version }}"
 
       - name: Install the deb
         working-directory: desktop/release
