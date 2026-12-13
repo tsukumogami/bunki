@@ -148,12 +148,17 @@ it and starts no second one. It refuses with 404 a root that isn't the
 workspace root of a listed session, then runs `niwa lineage list --json`
 with that root as its working directory and a 10 second limit. Requests for
 the same root that arrive while a read is running share its answer; nothing
-is kept once it is given.
+is kept once it is given. At most 8 lineage reads run at once across all
+roots; a read past that waits for a slot, and its 10 seconds include the
+wait.
 
 The join happens in the core, in a package of its own with Go fixtures. For
 each session id it keeps the entry with the latest `written_at`, the first
-listed on a tie. It maps the entry's session id and its parent's session id
-to listed sessions, drops a link whose child or parent isn't listed, and
+listed on a tie. Both `session_id` and `parent_session.id` are niwa session
+ids, never dispatch ids, and the join matches each against the session id
+the core already holds for every listed session (`Session.SessionID` in
+`core/internal/tasks`), then writes the link in the list's own ids. It
+drops a link whose child or parent isn't listed, and
 drops every link of a session that sits on a loop, a session naming itself
 included. What leaves the core is therefore a forest over listed sessions
 with at most one parent each. Any non-zero exit, a timeout, output that
@@ -165,8 +170,11 @@ The page asks for each listed workspace root from the same 5 second timer
 tick as the list, on an in-flight slot per root that is separate from the
 list's, so a hanging lineage read holds back only that root's next lineage
 request. For each root the page keeps only the latest answer. `unreadable`,
-a refused or failed request, or no answer within 12 seconds replaces the
-root's links with none and marks the workspace unreadable. Until a root's
+a refused or failed request, or no answer within 25 seconds replaces the
+root's links with none and marks the workspace unreadable. The 25 seconds
+guard only against a core that doesn't answer at all: they are longer than
+the list read's 10 seconds followed by the lineage read's 10, so the page
+never gives up on an answer the core would still have given. Until a root's
 first answer arrives its sessions show at the top level with no failure
 line. When the page draws, it ignores a link whose child or parent isn't in
 the list it currently holds, which keeps a link between two answers of
@@ -288,8 +296,9 @@ weight, each subset once by a contributor to Basic Latin, Latin-1
 Supplement, the punctuation bunki's words use (the middle dot of the home
 view's counts line among them) and, in the two Shippori Mincho files, the
 wordmark's two characters. Beside them sit each family's licence text and a
-`README.md` giving the upstream source and version, the subsetting command
-and character list, and a SHA-256 for each file. The three families are
+`README.md` giving, for each file, the upstream address, version and
+SHA-256 of the file it was cut from, the subsetting tool's version and
+command, the character list, and the subset's own SHA-256. The three families are
 published under the SIL Open Font License, which permits a subset to be
 redistributed with its licence; the implementation confirms from each
 licence file whether the family reserves its name and, if one does, records
@@ -307,7 +316,9 @@ A page test reads the built files: it checks each against the README's
 hash, sums their sizes against 1 MB, and decodes each file's character map
 to confirm it holds every character found in the string literals of
 `ui/src` and in the sentences bunki-core sends, so a new word with an
-uncovered character fails a test instead of drawing in a fallback face.
+uncovered character fails a test instead of drawing in a fallback face. It
+also fails a file whose character map holds a character outside the
+README's list, so a file can't carry more than it says.
 WOFF2 stores the character map untransformed inside its Brotli stream,
 which Node can decompress, so the reader is small; if it proves fragile in
 implementation, the fallback is to carry coverage in the installed-app
@@ -337,11 +348,14 @@ names as "task" while every word a person reads becomes "session".
 
 #### Chosen: additive steps over unchanged names
 
-The work lands in six steps, each leaving CI green and each about one
-concern: the core's lineage read; tokens, typefaces, the checks and the
-words over the existing markup; the marks; the rail's band and tree; the
-home view, the form's move and the wordmark; then the installed-app
-assertions and the guides. New behaviour goes in new files (`Mark.tsx`,
+The work lands in seven steps, each leaving CI green and each about one
+concern: the core's lineage read; tokens, typefaces and their checks over
+the existing markup; the words; the marks; the rail's band and tree; the
+home view, the form's move and the wordmark; then the guides and what is
+left of the installed-app assertions. Each step that changes what the real
+window shows adds its own assertions to the installed-app test, so a wrong
+computed colour or an unresolved font is caught in the step that caused
+it. New behaviour goes in new files (`Mark.tsx`,
 `Band.tsx`, `SessionTree.tsx`, `Home.tsx`, `lineage.ts`, `tokens.css`,
 `fonts.css`), and existing files change where they must: `App.tsx` for the
 layout and view state, `TaskList.tsx` to hand its rows to the new
@@ -430,7 +444,7 @@ each workspace's latest answer, and builds the rail from the list and
 those answers with one pure function: the band (parentless sessions at
 their turn that can take messages), workspace groups with nested rows, or
 the flat run. A workspace with no answer yet has no links; one whose
-latest answer is unreadable, refused or missing after 12 seconds has no
+latest answer is unreadable, refused or missing after 25 seconds has no
 links and shows the line. The Tree or Flat choice is one `localStorage`
 value read behind a guard. The main area holds a view state of home, a
 session or the new-session form, with Esc, the selected row and the
@@ -497,7 +511,8 @@ In the core:
 - **`core/internal/api`** gains the route and a small per-root in-flight
   table, the same pattern as the list's shared read: the first request for
   a root starts the read, later ones wait on it, and the entry is removed
-  when the read ends. The read runs under the server's context, not the
+  when the read ends. A counting limit of 8 holds the reads running at
+  once across roots. The read runs under the server's context, not the
   first requester's, so one page closing doesn't fail another's answer;
   shutdown cancels it. The assets route sets `font/woff2` for `.woff2`.
 - **`core/tools/readonlycheck`** adds `{"lineage", "list", "--json"}` to
@@ -572,7 +587,10 @@ element.
 
 The rows keep their markup, `li > button.task`, inside nested `ul`s. Each
 `li` carries `aria-level`, and each group is a `section` with the
-workspace's name as its `aria-label`. The tree doesn't take the `tree`
+workspace's name as its `aria-label`. Lists nest to 100 levels; a row
+deeper than that keeps its true `aria-level` and its place under its
+parent but is drawn at the hundredth level's indent, so a chain as long
+as the list can't build a document deep enough to stall the window. The tree doesn't take the `tree`
 role: rows are reached by Tab and worked by Enter and Space as the
 requirements ask, and the `tree` role would promise arrow-key movement the
 page doesn't have.
@@ -608,7 +626,7 @@ the next lineage answer for its workspace, at most one tick and one read
 later. A root that leaves the list has its state dropped.
 
 On a failure the core answers `unreadable` at once (non-zero exit, bad
-output) or at 10 seconds (no answer). The page replaces the root's links
+output) or 10 seconds after the lineage read started (no answer). The page replaces the root's links
 with none and shows the line under that workspace's heading. The next
 tick asks again, and the tree returns with the first `ok`.
 
@@ -639,47 +657,58 @@ the `pagedata` types and generated schema; the route with its in-flight
 table; the seventh shape in `readonlycheck`, the strace allow-list, the
 fake niwa and the scripted session, with the planted refusals; end-to-end
 cases for each unreadable form and for a hanging read; the promptness
-cases. `CLAUDE.md` names seven shapes. The page doesn't change.
+cases. `CLAUDE.md` names seven shapes. The page doesn't change. This phase
+also reads niwa's source to confirm the two things Security Considerations
+asks about the command and the listed roots.
 
-### Phase 2: Tokens, typefaces, checks and words
+### Phase 2: Tokens, typefaces and their checks
 
 Deliverables: `tokens.css`, `fonts.css`, the seven font files with
 licences and README; the build's file loader and the `font/woff2` content
 type; `contrast.mjs`, `contrast.json`, `lint-css.mjs`, their self-tests,
 the `contrast` script and CI step; `styles.css` rewritten onto tokens over
-today's markup; every visible word and accessible name changed to
-"session" in the page and in the core's sentences, with the page's word
-test and `wordcheck`; the token comparison and font tests. The
-installed-app test's expected words change with it.
+today's markup; the token comparison and font tests. In the installed-app
+test: computed colours in each mode and on a change of mode, resolved
+fonts, and no request to another origin.
 
-### Phase 3: Marks
+### Phase 3: Words
+
+Deliverables: every visible word and accessible name changed to "session"
+in the page and in the core's sentences; the page's word test and
+`wordcheck`; the installed-app test's expected words.
+
+### Phase 4: Marks
 
 Deliverables: `Mark.tsx` with the five shapes, used wherever the mark
 shows today (rows and the conversation's header); the animation and its
-reduced-motion rule; the geometry and accessible-text tests.
+reduced-motion rule; the geometry and accessible-text tests; the still
+arc asserted in the installed-app test.
 
-### Phase 4: The rail
+### Phase 5: The rail
 
 Deliverables: `lineage.ts` with `useLineage` and `arrange`; `Band.tsx` and
 `SessionTree.tsx`; the Tree and Flat control and its remembered value;
 workspace names; ages; selection drawn in both places; page tests for the
-band, tree, flat, unreadable and pending cases.
+band, tree, flat, unreadable and pending cases; in the installed-app
+test, the remembered choice across a reload and gold only where allowed.
 
-### Phase 5: Home, the form and the wordmark
+### Phase 6: Home, the form and the wordmark
 
 Deliverables: the view state in `App.tsx`; `Home.tsx`; the top bar and
 wordmark button; the new-session form shown in the main area and the
 rail's New session button; Esc and the selected row returning home; focus
-outlines; the empty third column collapsed in CSS; page tests for each.
+outlines, asserted in the installed-app test; the empty third column
+collapsed in CSS; page tests for each.
 
-### Phase 6: The real window, and the guides
+### Phase 7: The guides
 
-Deliverables: the installed-app test's new assertions (the last row of the
-table above); the README and install guides saying "session" where they
-quote the page; a last read of `CLAUDE.md` against the workflow.
+Deliverables: the README and install guides saying "session" where they
+quote the page; type sizes and any assertion from the table above not yet
+in the installed-app test; a last read of `CLAUDE.md` against the
+workflow.
 
-Phases 1 and 2 don't depend on each other. Phase 3 needs 2, phase 4 needs
-1 and 3, phase 5 needs 4, and phase 6 needs 5.
+Phases 1, 2 and 3 don't depend on one another. Phase 4 needs 2, phase 5
+needs 1, 3 and 4, phase 6 needs 5, and phase 7 needs 6.
 
 ## Security Considerations
 
@@ -703,7 +732,16 @@ route therefore starts a process only for a root that equals, as a string,
 the workspace root of a session niwa has just listed, and answers 404
 otherwise, before anything runs. The check sits in the route and
 `niwarun.Lineage` separately refuses a relative path. The argument list is
-three constants.
+three constants, and tests cover a `root` that is percent-encoded, holds
+`..` or differs from a listed root only by a trailing slash: none starts a
+process. Two things about niwa are assumed and not yet checked: that
+`lineage list` only reads its record store and starts no program named by
+anything in the working directory, and that the workspace roots `niwa
+sessions` reports come from niwa's own registry of workspaces, not from a
+field a session can write. The first phase confirms both in niwa's source.
+If either doesn't hold, the route also requires the root to be one that
+`niwa workspace list --json` reports, which bunki-core already runs for
+the workspaces document.
 
 **The guards match the whole shape.** `readonlycheck` and the strace
 allow-list compare the full argument list, and each plants `lineage show`
@@ -711,19 +749,32 @@ and `lineage list` without `--json` in its self-test, so a guard loosened
 to a prefix fails CI. The sentinel still fails on any changed file.
 
 **Process count is bounded.** One lineage read runs per listed workspace at
-a time, and requests for a root in flight wait on it, so a caller with the
-credential can't multiply niwa processes by repeating requests. A read
+a time, at most 8 run at once however many workspaces are listed, and
+requests for a root in flight wait on it, so neither a caller with the
+credential nor a long list of workspaces can multiply niwa processes.
+Each read's output is held to the existing limit and released when the
+answer is given. A read
 outlives its requester by at most the timeout and ends at shutdown with
 the others. The route needs the per-start credential like every `/api/`
 read.
 
 **Font files are pinned, not fetched.** The wireframe loads its typefaces
 from a font service; the page doesn't, and the installed-app test asserts
-no request leaves bunki-core's origin. The committed files carry their
-upstream source and version, the subsetting command and tool version, and
-a SHA-256 each, which a test pins. The browser sanitizes fonts before use
-and the window's renderer is sandboxed. The content policy stays
-`default-src 'self'` with no inline style and no `data:` font.
+no request leaves bunki-core's origin. Each committed file records the
+address, version and SHA-256 of the upstream file it was cut from, the
+subsetting tool's version and command, and its own SHA-256. The hash of
+the subset sits in the same change as the file, so it catches a later
+swap and nothing more; what a reviewer of the first change can check is
+the upstream hash and, from the test, that each file's character map
+holds exactly the recorded characters. Subsetting isn't promised to
+reproduce byte for byte. The browser sanitizes fonts before use and the
+window's renderer is sandboxed. The content policy stays `default-src
+'self'` with no inline style and no `data:` font, and font responses carry
+`X-Content-Type-Options: nosniff` like every other.
+
+**Depth is bounded.** A legal chain can be as long as the session list. The
+join and `arrange` don't recurse, and the rail nests lists to 100 levels
+and no further.
 
 **What the new document exposes.** Parent links between sessions the
 caller can already list, and a workspace root the list already holds.
@@ -735,13 +786,19 @@ and accessible names are rendered as text, as session names are.
 written by whatever served that port before; only the two literal values
 are accepted and anything else reads as Tree.
 
-**Residual risk.** A reviewer can't read a binary font, so trust in the
-seven files rests on reproducing the subset from the recorded command, and
-a parser bug in the browser's font code would be reachable by a hostile
-file that got past that review. Someone who can write niwa's session
-records can choose the folder niwa's lineage read runs in; that person
-already has the account bunki runs under. Neither needs escalation beyond
-this record.
+**Residual risk.** Three things remain. A reviewer can't read a binary
+font, so trust in the seven files rests on the upstream hash and the
+character-map test, and a parser bug in the browser's font code would be
+reachable by a hostile file that got past both. A session whose lineage
+entry names a listed parent leaves the band, as the requirements define
+it; if an agent can cause niwa to record a false parent, it can keep a
+session at its turn off the top of the rail, though the session keeps its
+gold mark in its place and nothing is hidden from the list. That follows
+from the requirement, not from this design, and is recorded here for the
+requirement's owner. Last, until the first phase has checked niwa's
+source, the folder niwa's lineage read runs in is trusted on the strength
+of `niwa sessions` alone; the fallback above closes that if the check
+fails.
 
 ## Consequences
 
@@ -765,7 +822,11 @@ this record.
 - A new session can sit at the top level, and in the band if it is at its
   turn, for up to one tick before its link arrives.
 - A workspace whose lineage read hangs keeps the links of its last good
-  answer for up to 10 seconds, until the read is counted as failed.
+  answer for up to 10 seconds, until the read is counted as failed, and
+  for up to 25 if bunki-core itself stops answering.
+- A session at its turn that lineage places under a listed parent isn't
+  in the band, so a wrong link can keep a session off the top of the
+  rail; it still shows its gold mark in its place.
 - The CSS readers accept a subset. A contributor who writes CSS outside
   it (nesting, a new at-rule, an `rgb()` token value) gets a lint or check
   failure and must widen the reader on purpose.
