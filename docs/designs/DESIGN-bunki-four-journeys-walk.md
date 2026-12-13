@@ -467,7 +467,41 @@ guide at a commit; the owner posts the macOS record on it.
 
 ## Security Considerations
 
-Not written yet: a later /design phase replaces this line.
+The walk changes nothing in bunki, so its security questions are about what
+the walk itself opens, reads and publishes on the owner's machine.
+
+**The debugging port.** The driven launch listens for the DevTools protocol
+on 127.0.0.1 with no credential for about an hour. Any local process, of any
+user, could attach and act in the page, which holds bunki's per-start
+credential and can start tasks. The port is chosen by the system and read
+from `DevToolsActivePort` in bunki's config folder, which only the owner can
+read; the host has one login user; `page.mjs` refuses to act when another
+client is attached; and the close step checks that the port is closed and
+removes the file. On a shared machine the walk uses the debugging pipe
+instead. What's left is a hostile process already running as the owner
+during the walk, which could do as much without the port.
+
+**sudo.** The owner types the password once, for `apt install`. The agent
+never sees or keeps it, and the walk takes no other sudo step.
+
+**Credentials.** The allowed action uses the person's SSH key through the
+background service, read-only, against a public repository. Gate 6 reads one
+variable, `SSH_AUTH_SOCK`, by name from that service's environment. Every
+read of a settings file, the harness's plugin record, a transcript or niwa's
+dispatch record names the field it wants; no script prints a whole file or
+environment block.
+
+**The package and the clone.** The install guides check the download's
+SHA-256 against the published value before installing; the walk records the
+file and version. The cloned repository is public and only read. The scripts
+use only tools already on the host (bash, jq, xdotool, xwd, dbus-monitor,
+systemd-run and Node 22's built-ins), so the walk installs nothing else.
+
+**The public record.** Records are posted on public issues. `page.mjs` never
+prints a DevTools target URL, since it holds bunki-core's start code; the
+template has no field for environment values; and before posting, the
+reviewer checks the record for any credential, token, key or private
+repository name.
 
 ## Consequences
 
