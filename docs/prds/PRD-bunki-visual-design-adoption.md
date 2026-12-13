@@ -1,6 +1,6 @@
 ---
 schema: prd/v1
-status: Draft
+status: Accepted
 problem: |
   bunki's page still looks and reads like a first working draft: system
   fonts, no palette, marks that are words alone, and "task" everywhere. A
@@ -20,7 +20,7 @@ upstream: docs/briefs/BRIEF-bunki-visual-design-adoption.md
 
 ## Status
 
-Draft
+Accepted
 
 ## Problem Statement
 
@@ -86,6 +86,10 @@ default colours, and no check that text stays readable once colours arrive.
   or reading from a washed-out projector, I want each state to have its own
   shape and its word, so that I tell working, your turn, not running,
   unknown and can't-take-messages apart in greyscale.
+- **Using a keyboard or a screen reader.** As a person who doesn't use a
+  pointer, I want to reach every row and control by keyboard, see where
+  focus is, and hear each session's state, workspace and depth in the
+  tree, so that the tree tells me what it shows everyone else.
 - **Working offline in dark mode.** As a developer on a train with the
   system set to dark and no network, I want the window dark, in bunki's
   palette and typefaces, so that it reads the same as at my desk.
