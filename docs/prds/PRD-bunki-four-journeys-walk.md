@@ -38,11 +38,11 @@ than a terminal gives it. A task it starts has to reach the person's own git
 and GitHub credentials, and on a real machine those come from wherever the
 harness's background service was started, not from bunki. A task started in a
 workspace the window made has to load the person's shirabe skills. The machine
-the walk runs on can be set up so no permission request is ever raised. A card,
-a step line and a notice that each pass alone can still fail together. Until a
-person walks the whole path on each system, the owner can't tell whether the
-app can replace the harness's own interface for their work, and a failure found
-later is hard to pin on one piece.
+the walk runs on can be set up so that no permission request is ever raised. A
+card, a step line and a notice that each pass alone can still fail together.
+Until a person walks the whole path on each system, the owner can't tell
+whether the app can replace the harness's own interface for their work, and a
+failure found later is hard to pin on one piece.
 
 The walk also has a timing problem. It can run only once every piece is
 confirmed, and the pieces land at different times. If its steps, its records
@@ -56,24 +56,62 @@ waits on that writing.
 - An agent walks Ubuntu 24.04 on the owner's machine, asking the owner only for
   the sudo password the install line needs. The owner walks macOS from an issue
   filed when the walk is ready to run there.
-- Each of the milestone's four evidence clauses maps to numbered steps, and
-  each step says what the reviewer records, so two reviewers' records can be
-  compared line by line.
+- Each of the four evidence clauses below maps to numbered steps, and each step
+  says what the reviewer records and what counts as a pass, so two reviewers'
+  records can be compared line by line.
 - A failure names the piece that caused it.
 - A piece that lands early can be walked early.
+
+### The evidence the walk judges
+
+The walk judges the first version's last milestone, whose evidence is four
+clauses. They're quoted here so this document can be checked on its own.
+
+- **Clause A.** A reviewer, on each system, from the package installed by the
+  package's written steps and opened from the launcher, makes a workspace and
+  starts a task in it as a shirabe skill, and sees its step.
+- **Clause B.** The reviewer denies one permission request and allows the next,
+  the allowed action being one that needs their git or GitHub credentials, and
+  sees it succeed.
+- **Clause C.** The reviewer replies at a turn's end and sends a message to the
+  task while it works, and sees the session act on each. They follow one
+  toolkit-question notice, answer where it says, return to the app, and see the
+  notice gone and the task working.
+- **Clause D.** The reviewer notes each point where they had to leave the app,
+  and the list holds only the hand-off.
+
+Two of the first version's decisions apply to the whole walk: bunki raises no
+desktop notifications, and every task it starts is dispatched as interactive.
+
+### The pieces a failure can point to
+
+| Piece | What it covers |
+|---|---|
+| Package | the install, the launcher entry, finding the toolkit, closing |
+| Start and talk | starting a task, marks, replies, messages, interactive dispatch |
+| Make a workspace | making a workspace from the window |
+| Permission card | the card, the deny and allow, the hand-off notice |
+| Step line | the workflow step line |
+| Machine | the owner's own settings, outside bunki |
 
 ## User Stories
 
 - As the agent walking Ubuntu on the owner's machine, I want numbered steps
-  from the install to the last step, with the checks I can run myself, so
-  that I can produce the Ubuntu record and verdict asking the owner for nothing
-  but the sudo password.
+  from the install to the last step, with the checks I can run myself, so that
+  I can produce the Ubuntu record and verdict asking the owner for nothing but
+  the sudo password.
 - As the owner walking macOS, I want an issue that holds the same steps for my
   system and a place to put my record, so that I can walk it when it's ready
   and give the macOS verdict without working out the procedure myself.
 - As a reviewer walking before the permission card or the step line has
   landed, I want to know which steps wait on which piece, so that I can walk
   the rest now and come back for those without repeating the rest.
+- As a reviewer whose precondition fails on the owner's machine, I want the
+  walk to stop with the reason, so that a setting outside bunki isn't reported
+  as a bunki failure.
+- As a reviewer re-walking after a fix lands, I want to walk only the steps
+  that failed or waited, on the same install, so that a fix is confirmed
+  without a full walk.
 - As the coordinator, I want both records in one shape, each failure tied to a
   piece and the list of points where the reviewer left the app, so that I can
   take the milestone's verdict from the records alone.
@@ -82,120 +120,179 @@ waits on that writing.
 
 ### Functional
 
-- **R1. Preconditions before the walk.** Before step one, the reviewer checks
-  and records: the system and its version; each toolkit tool's version against
-  bunki's minimums; that no copy of bunki is installed or running; that the
-  machine's setup lets a task bunki starts raise a permission request; that the
-  person's shirabe skills will load in a newly made workspace; and that the
-  harness's background service was started where a task will get the person's
-  git and GitHub credentials. A precondition that fails stops the walk with the
-  reason recorded; the reviewer doesn't change the owner's settings to pass it
-  without the owner's agreement.
-- **R2. Install by the written steps.** The reviewer installs bunki from one
-  package by the written procedure for one route on their system, records the
-  package's name and version, every prompt the install showed, and whether it
-  matched the procedure. On Ubuntu the only person's step is typing the sudo
-  password for the install line.
+- **R1. Preconditions.** Before step one the reviewer checks each of these and
+  records the observed value:
+  1. the system and its version are macOS, or Ubuntu 24.04;
+  2. niwa, koto, shirabe and Claude Code are each at or above the minimum the
+     installed bunki states in its install procedure;
+  3. no copy of bunki is installed or running;
+  4. no setting on the machine forces tasks that niwa dispatches into a
+     permission mode that never asks, unless bunki sets the mode itself;
+  5. the person's shirabe skills are available to a session started in a
+     newly made workspace;
+  6. a command that needs the person's GitHub credentials succeeds when run by
+     the harness's background service on the machine, read from that service
+     without starting a task.
+  Items 1 to 4 are gates. Items 5 and 6 are gates too, but a failure there is
+  recorded against the piece the walk would have blamed and the machine, so the
+  owner can tell which it is. A failed gate stops the walk with the reason. The
+  reviewer doesn't change the owner's settings to pass a gate without the
+  owner's agreement.
+- **R2. Install.** The reviewer installs bunki by the written procedure for one
+  named route per system: on Ubuntu the .deb route, on macOS the route the walk
+  names. They record the package's file name and version, each prompt the
+  install showed, and whether each prompt was one the procedure lists. On
+  Ubuntu the only person's step is the sudo password for the install line. An
+  install that fails stops the walk and is recorded against the package.
 - **R3. Opened from the launcher.** On each system bunki is first opened from
-  the launcher, and the reviewer records that the window showed the task list.
-  Any later launch the walk needs carries the launcher's environment, and the
-  record says how it differed from a launcher start.
+  the launcher, and the reviewer records whether the window showed the task
+  list within 30 seconds. On Ubuntu the agent may then quit and reopen bunki
+  in a launch with the launcher's environment plus one argument that lets it
+  read and drive the page; the walk names that argument, and the record names
+  each step taken in that launch. Every other step on macOS runs in the
+  launcher-opened window.
 - **R4. Make a workspace.** The reviewer makes a workspace from the window from
-  a name and at least one repository that needs no private access and changes
-  nothing public, and records the progress shown and the workspace chosen in
-  the new-task box afterwards.
-- **R5. A task as a shirabe skill and its step.** The reviewer starts a task in
-  the new workspace as a shirabe skill whose workflow passes at least three
-  steps, and records the step line's current step and each step passed with
-  its time, next to the times in koto's own record for the same session.
-- **R6. Deny, then allow.** In a task started from the window, the reviewer
-  denies one permission request and allows the next, the allowed action being
-  one that needs their git or GitHub credentials. They record each card's text,
-  that the denied action didn't happen, that the allowed one succeeded, and the
-  harness's own record of each answer.
-- **R7. Reply at a turn's end.** The reviewer replies to a task that has ended
-  its turn and is marked as waiting on them, and records that the session acted
-  on the reply.
-- **R8. Message a working task.** The reviewer sends a message to a task in the
-  middle of a turn and records the choice they made (interrupt or wait for the
-  turn's end) and that the session acted on the message.
-- **R9. The hand-off.** The reviewer follows one toolkit-question notice,
-  answers where it says, returns to the app, and records where the notice sent
-  them, that the notice cleared, and that the task went back to working.
-- **R10. Leaving the app.** Throughout the walk the reviewer keeps a list of
-  every point where they had to leave the app, each with the step and the
-  reason. The walk passes this clause only when the list holds the hand-off and
-  nothing else. The install, the preconditions and the checks the walk itself
-  runs outside the window aren't points of leaving.
-- **R11. No notifications, every task interactive.** The reviewer records that
-  no desktop notification appeared from bunki at any point, and that every task
-  bunki started was dispatched as interactive, read from niwa's record of each
-  task, not from the page.
+  a unique name and one public repository, cloned read-only, and records the
+  progress the window showed, whether every repository was reported cloned,
+  and whether the new workspace was chosen in the new-task box afterwards.
+- **R5. The skill task.** The reviewer starts the first task in the new
+  workspace as the shirabe skill the walk names, chosen so that its workflow
+  passes at least three steps before it first waits on the person and changes
+  nothing outside the workspace. They record the step line's current step and
+  each step passed with its time, beside the times in koto's own record for
+  the same session. It passes when the step names match and each time is
+  within 60 seconds of koto's.
+- **R6. Reply at a turn's end.** When the skill task ends its turn, the
+  reviewer sees it marked as waiting on them, replies in the page, and records
+  the reply text. It passes when the harness's record shows that text arrive as
+  a new turn and the session then does something it hadn't before the reply.
+- **R7. The plain task: deny, then allow.** The reviewer starts the second task
+  in the same workspace from the prompt the walk gives, which asks for two
+  actions in order: one that writes a named file in the workspace, and one
+  read-only action that needs the person's GitHub credentials. The reviewer
+  denies the first card and allows the second. They record each card's text,
+  whether the named file exists afterwards (it must not), the allowed action's
+  result (it must succeed), and the harness's own record of each answer (deny,
+  then allow once).
+- **R8. The plain task: message while it works.** The prompt then sets the
+  plain task a turn long enough to message mid-turn. The reviewer sends a
+  message during that turn, choosing to interrupt, and records whether the
+  turn stopped and the harness's record shows the message arrive as a new
+  turn, which is the pass.
+- **R9. The plain task: the hand-off.** The prompt then has the plain task ask
+  the person a question through its question tool. The reviewer records the
+  notice the page shows, follows it, answers where it says, returns to the
+  app, and records where the notice sent them. It passes when the notice is
+  gone and the task is marked as working within 60 seconds of the answer.
+  A notice that doesn't appear, or doesn't clear within 60 seconds, fails
+  against the permission card.
+- **R10. Leaving the app.** Leaving the app means any action the reviewer had
+  to take outside the bunki window to make a walk step pass: a terminal, the
+  harness's own interface, a browser, a file manager. The preconditions, the
+  install, and the checks the walk runs to read records aren't leaving the
+  app; they judge the walk, they don't advance it. The reviewer lists each
+  point of leaving with its step and reason. Clause D passes only when the
+  list holds exactly one entry, the R9 hand-off.
+- **R11. No notifications, every task interactive.** The reviewer records
+  whether any desktop notification appeared from bunki between the first
+  launch and the close, and, for each task bunki started, the dispatch mode in
+  niwa's own record of it. Both pass only with no notification and every mode
+  recorded by the dispatch as interactive.
 - **R12. Closing.** The reviewer closes the window and records whether any
-  bunki process was left running.
-- **R13. The record.** Each walk produces one record in a fixed shape: the
-  preconditions, then one line per numbered step with its result (pass, fail,
-  or waiting on a named piece), what was recorded, and for a failure the piece
-  it points to; then the list of points of leaving the app and the verdict.
-  The record holds nothing that names a private repository or a credential.
-- **R14. Steps that wait on a piece.** The walk names which steps depend on
-  the permission card and which on the step line. A walk run before either has
-  landed walks every other step and marks those as waiting on that piece; a
-  later run walks only the marked steps, on the same install when it's still
-  there.
-- **R15. Who walks.** On Ubuntu 24.04 an agent walks it on the owner's machine.
+  bunki process is left five seconds later, not counting the tasks' own
+  sessions. None left is the pass.
+- **R13. The record.** Each walk produces one record in the template the walk
+  gives: the build and route, then each precondition with its value, then one
+  line per numbered step with its result (pass, fail, or waiting on a named
+  piece), what was recorded, and for a fail the piece from the table above,
+  then the list of points of leaving the app, then the verdict. The record
+  quotes no credential, token or key, and names no private repository.
+- **R14. The verdict.** A walk's verdict is pass when every step passed and the
+  leaving list holds only the hand-off; fail when any step failed; incomplete
+  when no step failed but some wait on a piece. A failed step names the piece
+  the step exercises, from the walk's own step-to-piece mapping, unless the
+  reviewer records evidence that another piece caused it.
+- **R15. Steps that wait on a piece.** The walk marks each step that depends on
+  the permission card (R7, R9, and the hand-off entry of R10) and each that
+  depends on the step line (the step part of R5). A walk run before either has
+  landed walks every other step and marks those as waiting on that piece. A
+  later run walks only the steps marked waiting or failed, on the same install
+  when it's still there, and adds its lines to the same record.
+- **R16. Who walks.** On Ubuntu 24.04 an agent walks it on the owner's machine.
   On macOS the owner walks it, from an issue filed when every piece the walk
-  depends on is confirmed.
-- **R16. How many tasks.** The walk runs exactly two tasks, both in the
-  workspace it makes: one as a shirabe skill and one plain.
-- **R17. Agent checks.** On Ubuntu the walk includes checks an agent runs with
-  no person present: the package's install state, the launcher entry, the
-  renderer's sandbox, the dispatch mode of each task, the step times against
-  koto's record, the harness's record of each permission answer and each
-  delivered message, the absence of desktop notifications, and no process
-  left after closing.
+  depends on is confirmed, with the record posted on that issue. The Ubuntu
+  record is posted on an issue of its own.
+- **R17. Two tasks.** The walk runs exactly two tasks, both in the workspace it
+  makes: the skill task (R5, R6) and the plain task (R7, R8, R9).
+- **R18. Agent checks.** On Ubuntu the walk gives a check an agent runs with no
+  person present for each of: the package's install state and version, the
+  launcher entry, the renderer's sandbox, each task's dispatch mode, the step
+  times against koto's record, the harness's record of each permission answer
+  and each delivered message, the absence of desktop notifications, and no
+  process left after closing. On macOS the owner records the same facts from
+  the window and the steps the walk gives, without those checks.
 
 ### Non-functional
 
-- **R18. Repeatable.** A second reviewer following the same steps on the same
-  system gets the same results for the same build, apart from times and
-  identifiers.
-- **R19. Leaves the owner's machine as it was.** The walk changes nothing on the
-  owner's machine that it doesn't put back, apart from the workspace it made,
-  which it names in the record. It publishes nothing to GitHub from a task.
-- **R20. Short.** A walk with every piece landed takes a reviewer no more than
-  an hour, install included.
+- **R19. Repeatable.** Every step's action and pass condition is written so a
+  second reviewer on the same system and build gets the same results, apart
+  from times and identifiers: the prompts, the skill, the repository and the
+  answers are fixed in the walk.
+- **R20. Leaves the machine as it was.** The walk publishes nothing to GitHub
+  from a task, and puts back any setting it changed with the owner's
+  agreement. It keeps the install and the workspace until the last run that
+  needs them, then uninstalls bunki and removes the workspace by the written
+  steps, and records that it did.
+- **R21. Short.** The walk's steps, with every piece landed, are sized to take
+  a reviewer an hour or less, install included; the record notes the time
+  taken, and a walk over an hour is reported, not failed.
 
 ## Acceptance Criteria
 
-- [ ] Every one of the milestone's four evidence clauses maps to at least one
-      numbered walk step, and every step names what the reviewer records.
-- [ ] The preconditions list covers the toolkit minimums, no bunki installed or
-      running, a permission request being raisable, shirabe skills loading in
-      a new workspace, and where the background service's credentials come
-      from, and says that a failed precondition stops the walk.
-- [ ] The Ubuntu install step needs the owner only for the sudo password.
-- [ ] The first launch on each system is from the launcher, and any other
-      launch the walk uses is named with how it differs.
-- [ ] The workspace step uses a repository needing no private access.
-- [ ] The skill-task step compares the step line's times with koto's record.
-- [ ] The permission step denies once and allows once, the allowed action
-      needing git or GitHub credentials, and checks the harness's record of
-      each answer.
-- [ ] The talk steps include a reply at a turn's end and a message to a working
-      task, each checked against the harness's record of the delivered text.
-- [ ] The hand-off step records where the notice sent the reviewer and that the
-      notice cleared.
-- [ ] The walk has a list of points of leaving the app, and passes only when it
-      holds the hand-off alone.
-- [ ] The walk checks for no desktop notification and that every task was
-      dispatched as interactive, from niwa's record.
-- [ ] Each step that depends on the permission card or the step line is marked
-      with the piece.
-- [ ] The walk runs exactly two tasks.
-- [ ] The record has a fixed shape and names no private repository or credential.
-- [ ] The Ubuntu walk's agent checks need no person.
-- [ ] The macOS walk is the owner's, from an issue filed when it's ready.
+- [ ] The walk quotes or cites Clauses A to D, and each clause maps to named
+      numbered steps: A to R3, R4 and R5; B to R7; C to R6, R8 and R9; D to R10.
+- [ ] Each numbered step states what the reviewer records and its pass
+      condition.
+- [ ] The preconditions section lists the six R1 checks, each with how to
+      observe it and its pass value, and says a failed gate stops the walk.
+- [ ] The Ubuntu install step names the .deb route and needs the owner only for
+      the sudo password; the macOS install step names one route.
+- [ ] The first launch on each system is from the launcher with a 30-second
+      task-list check; the Ubuntu driven launch names its one extra argument.
+- [ ] The workspace step names one public repository and a unique-name rule.
+- [ ] The skill-task step names the skill, and its pass compares the step names
+      and times with koto's record within 60 seconds.
+- [ ] The reply step's pass reads the harness record for the reply text.
+- [ ] The plain task's prompt is given in full, asking for the file write, the
+      credentialed read-only action, the long turn and the question, in that
+      order.
+- [ ] The permission step's pass is: file absent, credentialed action
+      succeeded, harness record shows deny then allow once.
+- [ ] The message step fixes the choice to interrupt and its pass reads the
+      harness record.
+- [ ] The hand-off step fails when the notice doesn't appear or doesn't clear
+      within 60 seconds of the answer.
+- [ ] The walk defines leaving the app as in R10, and Clause D passes only with
+      exactly the hand-off in the list.
+- [ ] The walk checks for no desktop notification and reads each task's
+      dispatch mode from niwa's record.
+- [ ] The closing step checks for no bunki process five seconds after closing.
+- [ ] The walk gives the record template with the R13 sections, and the
+      verdict rule of R14.
+- [ ] R7, R9 and the hand-off entry of R10 are marked as depending on the
+      permission card, and the step part of R5 on the step line; the rerun rule
+      of R15 is stated.
+- [ ] The walk runs exactly two tasks, assigned as R17 says.
+- [ ] Each Ubuntu agent check listed in R18 is a command or script an agent can
+      run without a person; the macOS steps say what the owner records instead.
+- [ ] The macOS walk is the owner's, from an issue filed when it's ready, and
+      both records are posted on their issues.
+- [ ] The walk fixes the prompts, skill, repository and answers (R19).
+- [ ] The walk ends by uninstalling bunki and removing the workspace, and no
+      step publishes to GitHub (R20).
+- [ ] The record has a field for the time taken (R21).
+- [ ] The walk's documents and records name no private repository and quote no
+      credential.
 
 ## Out of Scope
 
@@ -204,7 +301,7 @@ waits on that writing.
 - Walking every install route. Each route has its own evidence; the walk
   installs by one route per system.
 - A failed clone and its retry when making a workspace. That has its own
-  evidence and isn't one of the four journeys' clauses.
+  evidence and isn't in Clauses A to D.
 - Answering a toolkit question in the window, stopping or cleaning up a task,
   other machines, opening an existing folder as a workspace.
 - Desktop notifications, beyond checking that none appear.
@@ -213,18 +310,18 @@ waits on that writing.
 
 ## Known Limitations
 
-- On Ubuntu a launch with the launcher's own entry can't be driven by an
-  agent. The agent's walk therefore opens bunki from the launcher once, then
-  walks the journeys in a launch that keeps the launcher's environment and adds
-  only a way to drive the window. The owner's macOS walk is a launcher start
-  throughout.
-- Credentials reach a task through the harness's background service, which
-  may have been started before bunki and from somewhere else. The walk records
-  where it came from rather than restarting it, because other sessions on the
-  machine depend on it.
-- The walk can find that a precondition fails on the owner's machine because
-  of the owner's own settings, not bunki. It then stops and reports; changing
-  those settings is the owner's call.
+- On Ubuntu a launch from the launcher's own entry can't be driven by an agent:
+  the entry passes no extra argument, and the app's runtime turns off every
+  other way in. The agent's walk therefore opens bunki from the launcher once,
+  then walks the rest in a launch that keeps the launcher's environment and adds
+  one argument. The owner's macOS walk is a launcher start throughout.
+- Credentials reach a task through the harness's background service, which may
+  have been started before bunki and from somewhere else. The walk checks that
+  service rather than restarting it, because other sessions on the machine
+  depend on it.
+- A precondition can fail on the owner's machine because of the owner's own
+  settings, not bunki. The walk then stops and reports; changing those settings
+  is the owner's call.
 
 ## Decisions and Trade-offs
 
@@ -238,23 +335,28 @@ it costs the owner time the decision was meant to save.
 task carrying everything would tangle the records: a skill's own questions and
 turn ends would mix with the permission requests and messages, and a failure
 early in it would block every later step. One task per clause would multiply
-setup for no new evidence. Two keeps the skill's step line apart from the
-permission, message and hand-off steps, which a plain prompt can trigger in a
-known order.
+setup for no new evidence. Two keeps the skill's step line and its turn end
+apart from the permission, message and hand-off steps, which one fixed prompt
+triggers in a known order.
 
 **Preconditions stop the walk.** Research on the owner's Ubuntu machine found
 that its niwa settings start every dispatched task in a mode that raises no
 permission request, that a newly made workspace may not load the person's
 shirabe skills, and that credentials come from the harness's background
-service. Each would fail a step for a reason outside the piece being
-judged. The walk checks them first and stops rather than reporting a false
-failure, and doesn't change the owner's settings on its own.
+service. Each would fail a step for a reason outside the piece being judged.
+The walk checks them first and stops rather than reporting a false failure,
+and doesn't change the owner's settings on its own.
 
 **One launcher start, then a driven launch.** The alternative for the agent was
 driving the launcher-opened window with screenshots and synthetic input alone.
 That keeps the launch exact but loses the page's text, which most steps record,
-and it breaks on any layout change. The driven launch keeps the launcher's
+and breaks on any layout change. The driven launch keeps the launcher's
 environment and changes only the argument that lets the agent read the page.
+
+**Interrupt, not wait.** A message to a working task can interrupt it or wait
+for the turn's end. The walk fixes interrupt: Clause C asks only that the
+session act on a message sent while it works, and waiting for the turn's end
+would make the message step indistinguishable from the reply step.
 
 **Where the record lives.** Each walk's record is posted on that system's walk
 issue. A record committed to the repository would be a durable file about a
