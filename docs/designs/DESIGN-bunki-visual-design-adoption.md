@@ -683,7 +683,65 @@ Phases 1 and 2 don't depend on each other. Phase 3 needs 2, phase 4 needs
 
 ## Security Considerations
 
-Not written yet: a later /design phase replaces this line.
+The design adds one process shape, one read route, seven binary files and
+one stored value. It adds no dependency, no write and no outside request.
+
+**Lineage output is untrusted input.** niwa writes lineage from what
+agents' sessions report, so its content can be wrong or hostile. The
+existing 32 MiB output limit and the 10 second timeout bound the read. The
+parser reads three fields per entry and refuses any other schema name. No
+string from lineage reaches the page: the answer holds only ids the session
+list already carries, so there is nothing new to escape or render. The
+join is iterative and linear in entries plus listed sessions, and frees
+every session on a loop, so a parent graph built to make it spin can't.
+The page's `arrange` is iterative as well and draws only links between
+sessions it lists, so no answer can add a row.
+
+**The `root` parameter chooses niwa's working directory.** A folder holding
+a planted workspace configuration could change what niwa does there. The
+route therefore starts a process only for a root that equals, as a string,
+the workspace root of a session niwa has just listed, and answers 404
+otherwise, before anything runs. The check sits in the route and
+`niwarun.Lineage` separately refuses a relative path. The argument list is
+three constants.
+
+**The guards match the whole shape.** `readonlycheck` and the strace
+allow-list compare the full argument list, and each plants `lineage show`
+and `lineage list` without `--json` in its self-test, so a guard loosened
+to a prefix fails CI. The sentinel still fails on any changed file.
+
+**Process count is bounded.** One lineage read runs per listed workspace at
+a time, and requests for a root in flight wait on it, so a caller with the
+credential can't multiply niwa processes by repeating requests. A read
+outlives its requester by at most the timeout and ends at shutdown with
+the others. The route needs the per-start credential like every `/api/`
+read.
+
+**Font files are pinned, not fetched.** The wireframe loads its typefaces
+from a font service; the page doesn't, and the installed-app test asserts
+no request leaves bunki-core's origin. The committed files carry their
+upstream source and version, the subsetting command and tool version, and
+a SHA-256 each, which a test pins. The browser sanitizes fonts before use
+and the window's renderer is sandboxed. The content policy stays
+`default-src 'self'` with no inline style and no `data:` font.
+
+**What the new document exposes.** Parent links between sessions the
+caller can already list, and a workspace root the list already holds.
+niwa's session ids, link sources and timestamps aren't forwarded, and
+nothing from lineage is logged. Workspace names newly shown in headings
+and accessible names are rendered as text, as session names are.
+
+**The stored choice is validated.** `localStorage` on a local port can be
+written by whatever served that port before; only the two literal values
+are accepted and anything else reads as Tree.
+
+**Residual risk.** A reviewer can't read a binary font, so trust in the
+seven files rests on reproducing the subset from the recorded command, and
+a parser bug in the browser's font code would be reachable by a hostile
+file that got past that review. Someone who can write niwa's session
+records can choose the folder niwa's lineage read runs in; that person
+already has the account bunki runs under. Neither needs escalation beyond
+this record.
 
 ## Consequences
 
