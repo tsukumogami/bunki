@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { getConversation, getTasks, type Fetch } from "./api";
+import { getConversation, getSteps, getTasks, type Fetch } from "./api";
 import { ContextPanel } from "./ContextPanel";
 import { Conversation, type ConversationState } from "./Conversation";
 import { MessageBox } from "./MessageBox";
 import { NewTask } from "./NewTask";
+import { stepLineState, type StepLineState } from "./StepLine";
 import { goneReason, TaskList } from "./TaskList";
 import type { Conversation as ConversationDoc, TaskList as TaskListDoc } from "./types";
 
@@ -37,12 +38,19 @@ export function App({ fetchFn, onRefused }: Props) {
   // failed conversation read alone says "bunki isn't responding.".
   const [listFailed, setListFailed] = useState(false);
   const [conversationFailed, setConversationFailed] = useState(false);
+  // steps is the selected task's workflow step; none until a read answers.
+  const [steps, setSteps] = useState<StepLineState>({ status: "none" });
 
   const selection = useRef<Selection>({ id: null, generation: 0 });
   // The refresh in flight, if any. The timer and the Refresh control both go
   // through refresh(), and one asked for while another runs joins it rather
   // than starting a second pair of fetches.
   const inFlight = useRef<Promise<void> | null>(null);
+  // The selection generation of the step read in flight, if any. It runs
+  // beside the list and conversation reads, not inside their refresh, so a
+  // slow koto never holds up their next poll; a step read asked for while
+  // one for the same selection runs is skipped.
+  const stepsInFlight = useRef<number | null>(null);
   const region = useRef<HTMLElement>(null);
 
   const loadList = useCallback(async () => {
@@ -80,19 +88,51 @@ export function App({ fetchFn, onRefused }: Props) {
     [fetchFn, onRefused],
   );
 
+  const loadSteps = useCallback(
+    async (id: string, generation: number) => {
+      if (stepsInFlight.current === generation) {
+        return;
+      }
+      stepsInFlight.current = generation;
+      try {
+        const r = await getSteps(fetchFn, id);
+        if (selection.current.generation !== generation) {
+          return;
+        }
+        if (r.ok) {
+          setSteps(stepLineState(r.value.status, r.value.runs));
+        } else if (r.reason === "refused") {
+          onRefused?.();
+        } else if (r.reason === "gone") {
+          setSteps({ status: "none" });
+        } else {
+          setSteps({ status: "unreadable" });
+        }
+      } finally {
+        if (stepsInFlight.current === generation) {
+          stepsInFlight.current = null;
+        }
+      }
+    },
+    [fetchFn, onRefused],
+  );
+
   const refresh = useCallback((): Promise<void> => {
     const running = inFlight.current;
     if (running !== null) {
       return running;
     }
     const { id, generation } = selection.current;
+    if (id !== null) {
+      void loadSteps(id, generation);
+    }
     const done = () => {
       inFlight.current = null;
     };
     const started = Promise.all([loadList(), id === null ? null : loadConversation(id, generation)]).then(done, done);
     inFlight.current = started;
     return started;
-  }, [loadList, loadConversation]);
+  }, [loadList, loadConversation, loadSteps]);
 
   // started reads the list again once a task has started, so it shows
   // without waiting for the timer. A refresh already in flight began before
@@ -125,7 +165,9 @@ export function App({ fetchFn, onRefused }: Props) {
     setSelected(id);
     setConversation(null);
     setConversationState("loading");
+    setSteps({ status: "none" });
     void loadConversation(id, generation);
+    void loadSteps(id, generation);
   };
 
   const selectedTask = list?.tasks.find((t) => t.id === selected);
@@ -166,6 +208,7 @@ export function App({ fetchFn, onRefused }: Props) {
             gone={selectedGone}
             conversation={conversation}
             state={conversationState}
+            steps={steps}
             footer={
               <MessageBox
                 taskId={selected}

@@ -77,6 +77,27 @@ export interface Conversation {
   items: Item[];
 }
 
+// StepsStatus says what the step read found: no running workflow (or no
+// folder to read), running workflows, or a read that failed.
+export type StepsStatus = "none" | "running" | "unreadable";
+
+// StepRun is one running root workflow: its id, its state's raw name and the
+// time of its last activity, as koto gave them.
+export interface StepRun {
+  id: string;
+  state: string;
+  last_activity: string;
+}
+
+export interface Steps {
+  schema: "bunki.steps/v1";
+  task_id: string;
+  status: StepsStatus;
+  // runs is present only with status running, filtered and ordered by the
+  // core, latest activity first.
+  runs?: StepRun[];
+}
+
 // The documents behind the new-task box.
 
 export type WorkspacesState = "ready" | "none" | "missing" | "too-old" | "unreadable";

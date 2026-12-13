@@ -337,7 +337,29 @@ func TestStraceAllowList(t *testing.T) {
 		t.Fatal("a failed execve parsed")
 	}
 
-	const bin, niwa = "/tmp/bin/bunki-core", "/tmp/bin/niwa"
+	for _, args := range [][]string{
+		{"session", "list", "--execution-dir", "/w/inst-1"},
+	} {
+		if kotoShape(args) == "" {
+			t.Errorf("koto %q refused", args)
+		}
+	}
+	for _, args := range [][]string{
+		{"next", "s1"},
+		{"session", "list"},
+		{"session", "list", "--execution-dir"},
+		{"session", "list", "--execution-dir", "/w/inst-1", "--steps"},
+		{"session", "delete", "s1"},
+		{"session", "list", "--execution-dir", "/w/inst-1", "--execution-dir", "/w/other"},
+		{"sessions", "--json"},
+		{},
+	} {
+		if kotoShape(args) != "" {
+			t.Errorf("koto %q allowed", args)
+		}
+	}
+
+	const bin, niwa, koto = "/tmp/bin/bunki-core", "/tmp/bin/niwa", "/tmp/koto-bin/koto"
 	clean := strings.Join([]string{
 		`100   execve("/tmp/bin/bunki-core", ["bunki-core", "--port", "0"], 0xc000 /* 5 vars */) = 0`,
 		`101   execve("/tmp/bin/niwa", ["niwa", "sessions", "--json", "bunki-version-probe"], 0xc000 /* 5 vars */) = 0`,
@@ -347,9 +369,10 @@ func TestStraceAllowList(t *testing.T) {
 		`105   execve("/tmp/bin/niwa", ["niwa", "retask", "--json", "--interrupt", "--", "s1", "heron"], 0xc000 /* 5 vars */) = 0`,
 		`106   execve("/tmp/bin/niwa", ["niwa", "workspace", "make", "--json", "--repo", "https://example.test/api.git", "acme", "/w/acme"], 0xc000 /* 5 vars */) = 0`,
 		`107   execve("/tmp/bin/niwa", ["niwa", "workspace", "retry", "--json", "acme", "web"], 0xc000 /* 5 vars */) = 0`,
+		`108   execve("/tmp/koto-bin/koto", ["koto", "session", "list", "--execution-dir", "/w/inst-1"], 0xc000 /* 5 vars */) = 0`,
 	}, "\n")
-	if problems, shapes := traceProblems(clean, bin, niwa); len(problems) != 0 || len(shapes) != 6 {
-		t.Fatalf("a clean trace gave %q, shapes %q, want no problems and the six shapes", problems, shapes)
+	if problems, shapes := traceProblems(clean, bin, niwa, koto); len(problems) != 0 || len(shapes) != 7 {
+		t.Fatalf("a clean trace gave %q, shapes %q, want no problems and the six niwa shapes and koto's one", problems, shapes)
 	}
 	// A call strace split around another thread's call is read whole: the
 	// make passes, and a split start of another program is still caught.
@@ -359,19 +382,24 @@ func TestStraceAllowList(t *testing.T) {
 		`108   execve("/tmp/bin/niwa", ["niwa", "sessions", "--json"], 0xc000 /* 5 vars */) = 0`,
 		`107   <... execve resumed>)            = 0`,
 	}, "\n")
-	if problems, shapes := traceProblems(split, bin, niwa); len(problems) != 0 || len(shapes) != 6 {
+	if problems, shapes := traceProblems(split, bin, niwa, koto); len(problems) != 0 || len(shapes) != 7 {
 		t.Fatalf("a trace with a split execve gave %q, shapes %q", problems, shapes)
 	}
-	if problems, _ := traceProblems(clean+"\n"+`109   execve("/bin/sh", ["sh"], 0xc000 /* 5 vars */ <unfinished ...>`+"\n"+`109   <... execve resumed>) = 0`, bin, niwa); len(problems) == 0 {
+	if problems, _ := traceProblems(clean+"\n"+`109   execve("/bin/sh", ["sh"], 0xc000 /* 5 vars */ <unfinished ...>`+"\n"+`109   <... execve resumed>) = 0`, bin, niwa, koto); len(problems) == 0 {
 		t.Fatal("a split start of /bin/sh went uncaught")
 	}
 	for name, planted := range map[string]string{
-		"an extra argument":             `106   execve("/tmp/bin/niwa", ["niwa", "retask", "--json", "--", "s1", "heron", "--extra"], 0xc000 /* 5 vars */) = 0`,
-		"another program":               `106   execve("/bin/sh", ["sh", "-c", "niwa"], 0xc000 /* 5 vars */) = 0`,
-		"workspace destroy":             `108   execve("/tmp/bin/niwa", ["niwa", "workspace", "destroy", "--json", "acme"], 0xc000 /* 5 vars */) = 0`,
-		"a make with an extra argument": `108   execve("/tmp/bin/niwa", ["niwa", "workspace", "make", "--json", "--repo", "https://example.test/api.git", "acme", "/w/acme", "--force"], 0xc000 /* 5 vars */) = 0`,
+		"an extra argument":                     `106   execve("/tmp/bin/niwa", ["niwa", "retask", "--json", "--", "s1", "heron", "--extra"], 0xc000 /* 5 vars */) = 0`,
+		"another program":                       `106   execve("/bin/sh", ["sh", "-c", "niwa"], 0xc000 /* 5 vars */) = 0`,
+		"workspace destroy":                     `108   execve("/tmp/bin/niwa", ["niwa", "workspace", "destroy", "--json", "acme"], 0xc000 /* 5 vars */) = 0`,
+		"a make with an extra argument":         `108   execve("/tmp/bin/niwa", ["niwa", "workspace", "make", "--json", "--repo", "https://example.test/api.git", "acme", "/w/acme", "--force"], 0xc000 /* 5 vars */) = 0`,
+		"koto next":                             `109   execve("/tmp/koto-bin/koto", ["koto", "next", "s1"], 0xc000 /* 5 vars */) = 0`,
+		"koto's listing with an extra argument": `109   execve("/tmp/koto-bin/koto", ["koto", "session", "list", "--execution-dir", "/w/inst-1", "--steps"], 0xc000 /* 5 vars */) = 0`,
+		"koto's shape under niwa's name":        `109   execve("/tmp/bin/niwa", ["niwa", "session", "list", "--execution-dir", "/w/inst-1"], 0xc000 /* 5 vars */) = 0`,
+		"niwa's shape under koto's name":        `109   execve("/tmp/koto-bin/koto", ["koto", "sessions", "--json"], 0xc000 /* 5 vars */) = 0`,
+		"koto from another folder":              `109   execve("/tmp/inst/koto", ["koto", "session", "list", "--execution-dir", "/w/inst-1"], 0xc000 /* 5 vars */) = 0`,
 	} {
-		problems, _ := traceProblems(clean+"\n"+planted, bin, niwa)
+		problems, _ := traceProblems(clean+"\n"+planted, bin, niwa, koto)
 		if len(problems) != 1 {
 			t.Errorf("planted %s: the check reported %q, want one problem", name, problems)
 			continue

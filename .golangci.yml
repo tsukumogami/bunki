@@ -4,8 +4,9 @@
 # file and process rules: outside its data directory the core never writes,
 # removes, renames or links a file, never changes permissions or the
 # environment, never opens an outbound network connection, and starts no
-# program but niwa. Reading files is confined to core/internal/fsread,
-# starting niwa to core/internal/niwarun, and writing to
+# program but niwa and koto. Reading files is confined to
+# core/internal/fsread, starting niwa to core/internal/niwarun, starting koto
+# to core/internal/kotorun, and writing to
 # core/internal/appdata, the one named exception, which writes only under
 # the data directory it opens as an os.Root.
 #
@@ -32,7 +33,7 @@ linters:
         - pattern: ^os\.(Setenv|Unsetenv|Clearenv|Chdir)$
           msg: "read-only: bunki-core never changes its environment or directory"
         - pattern: ^os\.StartProcess$
-          msg: "read-only: bunki-core starts no program but niwa, through core/internal/niwarun"
+          msg: "read-only: bunki-core starts no program but niwa and koto, through exec in core/internal/niwarun and core/internal/kotorun"
         - pattern: ^syscall\.(Exec|ForkExec|StartProcess|Creat|Unlink|Unlinkat|Rmdir|Mkdir|Mkdirat|Rename|Renameat|Link|Symlink|Chmod|Fchmod|Chown|Fchown|Lchown|Truncate|Ftruncate|Write|Pwrite|Setenv|Unsetenv|Clearenv|Chdir|Syscall|Syscall6|RawSyscall|RawSyscall6|O_WRONLY|O_RDWR|O_CREAT|O_APPEND|O_TRUNC|O_EXCL)$
           msg: "read-only: bunki-core makes no writing or process-starting system call"
         - pattern: ^net\.(Dial|DialTimeout|DialTCP|DialUDP|DialIP|DialUnix|Dialer)(\..+)?$
@@ -46,7 +47,7 @@ linters:
         - pattern: ^filepath\.(EvalSymlinks|Walk|WalkDir|Glob)$
           msg: "fsread-only: only core/internal/fsread touches the file system"
         - pattern: ^exec\.(Command|CommandContext|LookPath)$
-          msg: "niwarun-only: only core/internal/niwarun starts a program, and only niwa"
+          msg: "runner-only: only core/internal/niwarun starts niwa and only core/internal/kotorun starts koto"
     depguard:
       rules:
         exec:
@@ -55,24 +56,26 @@ linters:
             - $all
             - "!$test"
             - "!**/core/internal/niwarun/**"
+            - "!**/core/internal/kotorun/**"
             - "!**/core/tools/**"
           deny:
             - pkg: os/exec
-              desc: "niwarun-only: only core/internal/niwarun starts a program"
+              desc: "runner-only: only core/internal/niwarun starts niwa and only core/internal/kotorun starts koto"
         syscall:
           list-mode: lax
           files:
             - $all
             - "!$test"
             - "!**/core/internal/niwarun/**"
+            - "!**/core/internal/kotorun/**"
             - "!**/core/internal/fsread/**"
             - "!**/core/internal/appdata/**"
             - "!**/core/tools/**"
           deny:
             - pkg: syscall
-              desc: "read-only: system calls are confined to core/internal/fsread, core/internal/niwarun and core/internal/appdata"
+              desc: "read-only: system calls are confined to core/internal/fsread, core/internal/niwarun, core/internal/kotorun and core/internal/appdata"
             - pkg: golang.org/x/sys
-              desc: "read-only: system calls are confined to core/internal/fsread, core/internal/niwarun and core/internal/appdata"
+              desc: "read-only: system calls are confined to core/internal/fsread, core/internal/niwarun, core/internal/kotorun and core/internal/appdata"
         unsafe:
           list-mode: lax
           files:
@@ -100,10 +103,10 @@ linters:
         linters:
           - forbidigo
         text: fsread-only
-      - path: core/internal/niwarun/
+      - path: core/internal/(niwarun|kotorun)/
         linters:
           - forbidigo
-        text: niwarun-only
+        text: runner-only
       # The data directory's package creates its directory, sets its mode,
       # stats it, opens it as an os.Root and opens its lock file read-write.
       - path: core/internal/appdata/

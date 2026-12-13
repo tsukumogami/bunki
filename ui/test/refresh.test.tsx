@@ -102,8 +102,14 @@ class FakeCore {
     this.hanging.delete(path);
   }
 
+  // callsSince lists the list and conversation reads made since call n.
+  // The step read runs beside them on its own guard; test/steps.test.tsx
+  // covers it, so it's left out here.
   callsSince(n: number): string[] {
-    return this.calls.slice(n).sort();
+    return this.calls
+      .slice(n)
+      .filter((c) => !c.endsWith("/steps"))
+      .sort();
   }
 
   private answer(path: string): Response {

@@ -58,7 +58,7 @@ func f() { _ = os.Setenv("A", "b") }
 import "os"
 func f() { _, _ = os.StartProcess("/bin/sh", nil, nil) }
 `)},
-	{"an exec (syscall.Exec) in the runner", RuleWriteCall, source(runnerPkg, "exec.go", `package niwarun
+	{"an exec (syscall.Exec) in the runner", RuleWriteCall, source(niwaPkg, "exec.go", `package niwarun
 import "syscall"
 func f() { _ = syscall.Exec("/bin/sh", nil, nil) }
 `)},
@@ -70,11 +70,11 @@ func f() { _, _ = os.OpenFile("x", os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600) }
 import "os"
 func f(flags int) { _, _ = os.OpenFile("x", flags, 0) }
 `)},
-	{"a non-literal program name in the runner", RuleProgramName, source(runnerPkg, "prog.go", `package niwarun
+	{"a non-literal program name in the runner", RuleProgramName, source(niwaPkg, "prog.go", `package niwarun
 import "os/exec"
 func f(prog string) { _ = exec.Command(prog) }
 `)},
-	{"a program other than niwa in the runner", RuleProgramName, source(runnerPkg, "sh.go", `package niwarun
+	{"a program other than niwa in the runner", RuleProgramName, source(niwaPkg, "sh.go", `package niwarun
 import ("context"; "os/exec")
 func f(ctx context.Context) { _ = exec.CommandContext(ctx, "sh", "-c", "true") }
 `)},
@@ -124,57 +124,57 @@ var c = &http.Client{}
 import "net/http"
 func f(r *http.Request) { _, _ = http.DefaultClient.Do(r) }
 `)},
-	{"a niwa argument from a variable", RuleNiwaArgs, source(runnerPkg, "argvar.go", `package niwarun
+	{"a niwa argument from a variable", RuleRunnerArgs, source(niwaPkg, "argvar.go", `package niwarun
 import ("context"; "os/exec")
 func f(ctx context.Context, sub string) { _ = exec.CommandContext(ctx, "niwa", sub, "--json") }
 `)},
-	{"niwa arguments spread from a slice built anywhere", RuleNiwaArgs, source(runnerPkg, "argspread.go", `package niwarun
+	{"niwa arguments spread from a slice built anywhere", RuleRunnerArgs, source(niwaPkg, "argspread.go", `package niwarun
 import ("context"; "os/exec")
 func f(ctx context.Context, args []string) { _ = exec.CommandContext(ctx, "niwa", args...) }
 `)},
-	{"an invocation's args from a string", RuleNiwaArgs, source(runnerPkg, "argstring.go", `package niwarun
+	{"an invocation's args from a string", RuleRunnerArgs, source(niwaPkg, "argstring.go", `package niwarun
 type invocation struct{ args []string }
 func f(text string) invocation { return invocation{args: []string{"retask", "--json", "--", text}} }
 `)},
-	{"an invocation's args not a literal", RuleNiwaArgs, source(runnerPkg, "argslice.go", `package niwarun
+	{"an invocation's args not a literal", RuleRunnerArgs, source(niwaPkg, "argslice.go", `package niwarun
 type invocation struct{ args []string }
 func f(a []string) invocation { return invocation{args: a} }
 `)},
-	{"an invocation's args grown after the literal", RuleNiwaArgs, source(runnerPkg, "argappend.go", `package niwarun
+	{"an invocation's args grown after the literal", RuleRunnerArgs, source(niwaPkg, "argappend.go", `package niwarun
 type invocation struct{ args []string }
 func f(inv invocation, s string) { inv.args = append(inv.args, s) }
 `)},
-	{"an exec.Cmd's Args set directly", RuleNiwaArgs, source(runnerPkg, "cmdargs.go", `package niwarun
+	{"an exec.Cmd's Args set directly", RuleRunnerArgs, source(niwaPkg, "cmdargs.go", `package niwarun
 import ("context"; "os/exec")
 func f(ctx context.Context, s string) { cmd := exec.CommandContext(ctx, "niwa"); cmd.Args = []string{"niwa", s} }
 `)},
-	{"a niwarun function that builds `workspace destroy` from constants", RuleNiwaShape, source(runnerPkg, "destroy.go", `package niwarun
+	{"a niwarun function that builds `workspace destroy` from constants", RuleRunnerShape, source(niwaPkg, "destroy.go", `package niwarun
 const (subWorkspace = "workspace"; subDestroy = "destroy"; flagJSON = "--json")
 type invocation struct{ args []string }
 func f() invocation { return invocation{args: []string{subWorkspace, subDestroy, flagJSON}} }
 `)},
-	{"a niwarun function that builds `workspace retry` without --json from constants", RuleNiwaShape, source(runnerPkg, "retryplain.go", `package niwarun
+	{"a niwarun function that builds `workspace retry` without --json from constants", RuleRunnerShape, source(niwaPkg, "retryplain.go", `package niwarun
 const (subWorkspace = "workspace"; subRetry = "retry")
 type invocation struct{ args []string }
 type Value struct{ s string }
 func (v Value) Arg() string { return v.s }
 func f(inst, repo Value) invocation { return invocation{args: []string{subWorkspace, subRetry, inst.Arg(), repo.Arg()}} }
 `)},
-	{"a literal niwa call outside the allowed shapes", RuleNiwaShape, source(runnerPkg, "literalshape.go", `package niwarun
+	{"a literal niwa call outside the allowed shapes", RuleRunnerShape, source(niwaPkg, "literalshape.go", `package niwarun
 import ("context"; "os/exec")
 func f(ctx context.Context) { _ = exec.CommandContext(ctx, "niwa", "workspace", "destroy", "--json") }
 `)},
-	{"an allowed command spread with a plain slice", RuleNiwaArgs, source(runnerPkg, "appendplain.go", `package niwarun
+	{"an allowed command spread with a plain slice", RuleRunnerArgs, source(niwaPkg, "appendplain.go", `package niwarun
 const (subWorkspace = "workspace"; subMake = "make"; flagJSON = "--json")
 type invocation struct{ args []string }
 func f(plain []string) invocation { return invocation{args: append([]string{subWorkspace, subMake, flagJSON}, plain...)} }
 `)},
-	{"an allowed command appended a variable", RuleNiwaArgs, source(runnerPkg, "appendvar.go", `package niwarun
+	{"an allowed command appended a variable", RuleRunnerArgs, source(niwaPkg, "appendvar.go", `package niwarun
 const (subWorkspace = "workspace"; subMake = "make"; flagJSON = "--json")
 type invocation struct{ args []string }
 func f(s string) invocation { return invocation{args: append([]string{subWorkspace, subMake, flagJSON}, s)} }
 `)},
-	{"an allowed shape's words led by a validated value", RuleNiwaShape, source(runnerPkg, "ledbyvalue.go", `package niwarun
+	{"an allowed shape's words led by a validated value", RuleRunnerShape, source(niwaPkg, "ledbyvalue.go", `package niwarun
 const (subMake = "make"; flagJSON = "--json")
 type invocation struct{ args []string }
 type Sub struct{ s string }
@@ -196,7 +196,97 @@ func f() { _ = os.Remove("/tmp/x") }
 	{"a cgo file", RuleCgo, Package{ImportPath: plantPkg, Module: Module, CgoFiles: []string{"x.go"}, Sources: map[string][]byte{}}},
 	{"an assembly file", RuleAssembly, Package{ImportPath: plantPkg, Module: Module, SFiles: []string{"x.s"}, Sources: map[string][]byte{}}},
 
-	{"the runner's real niwa call (control)", "", source(runnerPkg, "ok.go", `package niwarun
+	{"koto started from niwarun", RuleProgramName, source(niwaPkg, "koto.go", `package niwarun
+import ("context"; "os/exec")
+func f(ctx context.Context) { _ = exec.CommandContext(ctx, "koto", "session", "list", "--execution-dir", "/w") }
+`)},
+	{"niwa started from kotorun", RuleProgramName, source(kotoPkg, "niwa.go", `package kotorun
+import ("context"; "os/exec")
+func f(ctx context.Context) { _ = exec.CommandContext(ctx, "niwa", "sessions", "--json") }
+`)},
+	{"a kotorun function that builds `koto session delete` from constants", RuleRunnerShape, source(kotoPkg, "delete.go", `package kotorun
+const (subSession = "session"; subDelete = "delete")
+type invocation struct{ args []string; dir string }
+type Dir struct{ s string }
+func (d Dir) Arg() string { return d.s }
+func f(d Dir) invocation { return invocation{args: []string{subSession, subDelete, d.Arg()}, dir: d.Arg()} }
+`)},
+	{"a kotorun function that builds `koto next` from constants", RuleRunnerShape, source(kotoPkg, "next.go", `package kotorun
+const subNext = "next"
+type invocation struct{ args []string; dir string }
+type Dir struct{ s string }
+func (d Dir) Arg() string { return d.s }
+func f(d Dir) invocation { return invocation{args: []string{subNext, d.Arg()}, dir: d.Arg()} }
+`)},
+	{"an extra argument after the folder", RuleRunnerShape, source(kotoPkg, "extra.go", `package kotorun
+const (subSession = "session"; subList = "list"; flagExecutionDir = "--execution-dir"; flagSteps = "--steps")
+type invocation struct{ args []string; dir string }
+type Dir struct{ s string }
+func (d Dir) Arg() string { return d.s }
+func f(d Dir) invocation { return invocation{args: []string{subSession, subList, flagExecutionDir, d.Arg(), flagSteps}, dir: d.Arg()} }
+`)},
+	{"--execution-dir given a plain string", RuleRunnerShape, source(kotoPkg, "plaindir.go", `package kotorun
+const (subSession = "session"; subList = "list"; flagExecutionDir = "--execution-dir")
+type invocation struct{ args []string; dir string }
+func f() invocation { return invocation{args: []string{subSession, subList, flagExecutionDir, "/w"}, dir: "/w"} }
+`)},
+	{"a literal koto call with a plain folder", RuleRunnerShape, source(kotoPkg, "literalkoto.go", `package kotorun
+import ("context"; "os/exec")
+func f(ctx context.Context) { _ = exec.CommandContext(ctx, "koto", "session", "list", "--execution-dir", "/w") }
+`)},
+	{"koto's args grown with an append", RuleRunnerArgs, source(kotoPkg, "kotoappend.go", `package kotorun
+const (subSession = "session"; subList = "list"; flagExecutionDir = "--execution-dir")
+type invocation struct{ args []string; dir string }
+type Dir struct{ s string }
+func (d Dir) Arg() string { return d.s }
+func f(d Dir) invocation { return invocation{args: append([]string{subSession, subList, flagExecutionDir}, d.Arg()), dir: d.Arg()} }
+`)},
+	{"a working folder taken from a different value than the argument", RuleRunDir, source(kotoPkg, "otherdir.go", `package kotorun
+const (subSession = "session"; subList = "list"; flagExecutionDir = "--execution-dir")
+type invocation struct{ args []string; dir string }
+type Dir struct{ s string }
+func (d Dir) Arg() string { return d.s }
+func f(d, other Dir) invocation { return invocation{args: []string{subSession, subList, flagExecutionDir, d.Arg()}, dir: other.Arg()} }
+`)},
+	{"an invocation without a working folder", RuleRunDir, source(kotoPkg, "nodir.go", `package kotorun
+const (subSession = "session"; subList = "list"; flagExecutionDir = "--execution-dir")
+type invocation struct{ args []string; dir string }
+type Dir struct{ s string }
+func (d Dir) Arg() string { return d.s }
+func f(d Dir) invocation { return invocation{args: []string{subSession, subList, flagExecutionDir, d.Arg()}} }
+`)},
+	{"an exec.Cmd's Dir set from anything but the invocation", RuleRunDir, source(kotoPkg, "cmddir.go", `package kotorun
+import ("context"; "os/exec")
+type invocation struct{ args []string; dir string }
+func f(ctx context.Context, inv invocation, elsewhere string) { cmd := exec.CommandContext(ctx, "koto", inv.args...); cmd.Dir = elsewhere }
+`)},
+	{"koto's cmd.Path set from a variable", RuleCmdPath, source(kotoPkg, "pathvar.go", `package kotorun
+import ("context"; "os/exec")
+type invocation struct{ args []string; dir string }
+func f(ctx context.Context, inv invocation, p string) { cmd := exec.CommandContext(ctx, "koto", inv.args...); cmd.Path = p }
+`)},
+	{"niwa's cmd.Path set from a variable", RuleCmdPath, source(niwaPkg, "pathvar.go", `package niwarun
+import ("context"; "os/exec")
+func f(ctx context.Context, p string) { cmd := exec.CommandContext(ctx, "niwa", "sessions", "--json"); cmd.Path = p }
+`)},
+	{"cmd.Path reassigned after find", RuleCmdPath, source(kotoPkg, "pathtwice.go", `package kotorun
+import ("context"; "os/exec")
+type Runner struct{}
+func (Runner) find() (string, error) { return "", nil }
+func f(ctx context.Context, r Runner, p string) { path, _ := r.find(); path = p; cmd := exec.CommandContext(ctx, "koto"); cmd.Path = path }
+`)},
+	{"a find that looks up another program", RuleCmdPath, source(kotoPkg, "findsh.go", `package kotorun
+import "path/filepath"
+type Runner struct{ SearchPath []string }
+func (r Runner) find() (string, error) { return filepath.Join(r.SearchPath[0], "sh"), nil }
+`)},
+	{"niwa's find looking up koto", RuleCmdPath, source(niwaPkg, "findkoto.go", `package niwarun
+import "path/filepath"
+type Runner struct{ SearchPath []string }
+func (r Runner) find() (string, error) { return filepath.Join(r.SearchPath[0], "koto"), nil }
+`)},
+
+	{"the runner's real niwa call (control)", "", source(niwaPkg, "ok.go", `package niwarun
 import ("context"; "os/exec"; "syscall")
 func f(ctx context.Context) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "niwa", "sessions", "--json")
@@ -204,7 +294,7 @@ func f(ctx context.Context) *exec.Cmd {
 	return cmd
 }
 `)},
-	{"the runner's validated retask (control)", "", source(runnerPkg, "okretask.go", `package niwarun
+	{"the runner's validated retask (control)", "", source(niwaPkg, "okretask.go", `package niwarun
 import ("context"; "os/exec")
 const sub = "retask"
 type invocation struct{ args []string }
@@ -215,7 +305,7 @@ func f(ctx context.Context, t Target) {
 	_ = exec.CommandContext(ctx, "niwa", inv.args...)
 }
 `)},
-	{"the runner's validated make (control)", "", source(runnerPkg, "okmake.go", `package niwarun
+	{"the runner's validated make (control)", "", source(niwaPkg, "okmake.go", `package niwarun
 import ("context"; "os/exec")
 const (subWorkspace = "workspace"; subMake = "make"; flagJSON = "--json"; flagRepo = "--repo")
 type invocation struct{ args []string }
@@ -228,7 +318,7 @@ func f(ctx context.Context, repos Lines, name, folder Value) {
 	_ = exec.CommandContext(ctx, "niwa", inv.args...)
 }
 `)},
-	{"the runner's validated retry (control)", "", source(runnerPkg, "okretry.go", `package niwarun
+	{"the runner's validated retry (control)", "", source(niwaPkg, "okretry.go", `package niwarun
 import ("context"; "os/exec")
 const (subWorkspace = "workspace"; subRetry = "retry"; flagJSON = "--json")
 type invocation struct{ args []string }
@@ -237,6 +327,51 @@ func (v Value) Arg() string { return v.s }
 func f(ctx context.Context, inst, repo Value) {
 	inv := invocation{args: []string{subWorkspace, subRetry, flagJSON, inst.Arg(), repo.Arg()}}
 	_ = exec.CommandContext(ctx, "niwa", inv.args...)
+}
+`)},
+	{"kotorun's real koto call (control)", "", source(kotoPkg, "ok.go", `package kotorun
+import ("context"; "os/exec"; "path/filepath"; "syscall")
+const (subSession = "session"; subList = "list"; flagExecutionDir = "--execution-dir")
+type Dir struct{ s string }
+func (d Dir) Arg() string { return d.s }
+type invocation struct{ args []string; dir string }
+type Runner struct{ SearchPath []string }
+func (r Runner) List(ctx context.Context, dir Dir) error {
+	return r.run(ctx, invocation{args: []string{subSession, subList, flagExecutionDir, dir.Arg()}, dir: dir.Arg()})
+}
+func (r Runner) run(ctx context.Context, inv invocation) error {
+	path, err := r.find()
+	if err != nil { return err }
+	cmd := exec.CommandContext(ctx, "koto", inv.args...)
+	cmd.Path = path
+	cmd.Dir = inv.dir
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	return cmd.Run()
+}
+func (r Runner) find() (string, error) {
+	for _, dir := range r.SearchPath {
+		return filepath.Join(dir, "koto"), nil
+	}
+	return "", nil
+}
+`)},
+	{"niwarun's real lookup (control)", "", source(niwaPkg, "okfind.go", `package niwarun
+import ("context"; "os/exec"; "path/filepath")
+type invocation struct{ args []string; dir string }
+type Runner struct{ SearchPath []string }
+func (r Runner) run(ctx context.Context, inv invocation) error {
+	path, err := r.find()
+	if err != nil { return err }
+	cmd := exec.CommandContext(ctx, "niwa", inv.args...)
+	cmd.Path = path
+	cmd.Dir = inv.dir
+	return cmd.Run()
+}
+func (r Runner) find() (string, error) {
+	for _, dir := range r.SearchPath {
+		return filepath.Join(dir, "niwa"), nil
+	}
+	return "", nil
 }
 `)},
 	{"the data directory's own writes (control)", "", source(appdataPkg, "ok.go", `package appdata

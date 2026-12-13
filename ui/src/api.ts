@@ -1,4 +1,4 @@
-import type { Conversation, Makes, RunAsList, TaskList, Workspaces } from "./types";
+import type { Conversation, Makes, RunAsList, Steps, TaskList, Workspaces } from "./types";
 
 // Fetch is the part of window.fetch the page uses, so tests can pass a fake.
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
@@ -59,6 +59,11 @@ export function getTasks(fetchFn: Fetch): Promise<Result<TaskList>> {
 
 export function getConversation(fetchFn: Fetch, id: string): Promise<Result<Conversation>> {
   return read<Conversation>(fetchFn, `/api/tasks/${encodeURIComponent(id)}/conversation`, "bunki.conversation/v1");
+}
+
+// getSteps reads the selected task's workflow step.
+export function getSteps(fetchFn: Fetch, id: string): Promise<Result<Steps>> {
+  return read<Steps>(fetchFn, `/api/tasks/${encodeURIComponent(id)}/steps`, "bunki.steps/v1");
 }
 
 export function getWorkspaces(fetchFn: Fetch): Promise<Result<Workspaces>> {

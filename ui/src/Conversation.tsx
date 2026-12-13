@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { StepLine, type StepLineState } from "./StepLine";
 import { MarkLabel } from "./TaskList";
 import type { Conversation as ConversationDoc, Item, Mark } from "./types";
 
@@ -18,15 +19,19 @@ interface Props {
   state: ConversationState;
   // footer holds the controls under the conversation.
   footer?: ReactNode;
+  // steps is the task's workflow step, shown under the header; none shows
+  // nothing.
+  steps?: StepLineState | undefined;
 }
 
-export function Conversation({ name, mark, gone, conversation, state, footer }: Props) {
+export function Conversation({ name, mark, gone, conversation, state, footer, steps }: Props) {
   return (
     <section className="conversation" aria-label="Conversation">
       <header>
         <h2>{name}</h2>
         {mark !== undefined && <MarkLabel mark={mark} gone={gone} />}
       </header>
+      {steps !== undefined && <StepLine state={steps} />}
       {state === "gone" && <p className="notice">This task is no longer listed.</p>}
       {conversation === null && state === "loading" && <p className="notice">Loading...</p>}
       {conversation !== null && <Body conversation={conversation} />}

@@ -2,8 +2,10 @@
 // sentinel-home check run bunki-core against: a home directory, a harness
 // home holding one session's record, its live process's status record and
 // an installed-plugins record listing shirabe with a work-on skill, a
-// workspace with one instance, and a directory holding a fake niwa that reports that session and that workspace,
-// answers the version probe as niwa v0.49.0 does, and starts a task.
+// workspace with one instance, a directory holding a fake niwa that reports that session and that workspace,
+// answers the version probe as niwa v0.49.0 does, and starts a task, and a
+// directory holding a fake koto that lists one running workflow in the
+// instance.
 //
 // It's test tooling. It writes files and runs the go command, so nothing in
 // bunki-core may import it, which the dependency allowlist checks.
@@ -45,8 +47,30 @@ type Layout struct {
 	ClaudeHome string // CLAUDE_CONFIG_DIR for bunki-core
 	Workspace  string // the workspace root the listing names
 	Instance   string // the session's instance directory
-	NiwaDir    string // holds the fake niwa; the only PATH entry bunki-core gets
+	NiwaDir    string // holds the fake niwa; PATH's first entry
+	KotoDir    string // holds the fake koto; PATH's second entry, when a test gives it
 }
+
+// The workflow the fake koto lists as running in the instance, the one row
+// its answer holds that bunki-core keeps.
+const (
+	StepRunID        = "scope-report-export"
+	StepRunState     = "hop_prd"
+	StepLastActivity = "2026-12-13T14:27:37.960Z"
+)
+
+// KotoList is the fake koto's answer to `session list --execution-dir
+// <instance>`, in koto's shape: the running root workflow bunki-core shows,
+// beside a child of it, an anchor and a finished workflow it leaves out.
+const KotoList = `{"sessions":[` +
+	`{"id":"` + StepRunID + `","state":"` + StepRunState + `","status":"running","kind":"workflow","parent_workflow":null,"finished_at":"` + StepLastActivity + `"},` +
+	`{"id":"` + StepRunID + `.prd","state":"draft","status":"running","kind":"workflow","parent_workflow":"` + StepRunID + `","finished_at":"2026-12-13T14:28:00Z"},` +
+	`{"id":"anchor-1","state":"held","status":"running","kind":"anchor","parent_workflow":null,"finished_at":"2026-12-13T14:29:00Z"},` +
+	`{"id":"older-run","state":"done","status":"done","kind":"workflow","parent_workflow":null,"finished_at":"2026-12-13T14:30:00Z"}` +
+	`],"excluded_remote_only":0}`
+
+// Path is the PATH that finds both fakes, niwa's folder first.
+func (l Layout) Path() string { return l.NiwaDir + string(os.PathListSeparator) + l.KotoDir }
 
 // Watched names the directories bunki-core must leave untouched, keyed by a
 // short label for reports.
@@ -84,9 +108,10 @@ func Create(root string) (Layout, error) {
 		ClaudeHome: filepath.Join(root, "claude-home"),
 		Workspace:  filepath.Join(root, "workspace"),
 		NiwaDir:    filepath.Join(root, "bin"),
+		KotoDir:    filepath.Join(root, "koto-bin"),
 	}
 	l.Instance = filepath.Join(l.Workspace, "inst-1")
-	for _, dir := range []string{l.Home, l.ClaudeHome, l.Instance, l.NiwaDir} {
+	for _, dir := range []string{l.Home, l.ClaudeHome, l.Instance, l.NiwaDir, l.KotoDir} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return l, err
 		}
@@ -158,6 +183,14 @@ func Create(root string) (Layout, error) {
 	if err := BuildFakeNiwa(filepath.Join(l.NiwaDir, "niwa")); err != nil {
 		return l, err
 	}
+	// The fake koto is the fake niwa under koto's name, in its own folder
+	// with its own answer and its own calls.log.
+	if err := os.WriteFile(filepath.Join(l.KotoDir, "stdout.txt"), []byte(KotoList+"\n"), 0o600); err != nil {
+		return l, err
+	}
+	if err := BuildFakeNiwa(filepath.Join(l.KotoDir, "koto")); err != nil {
+		return l, err
+	}
 	return l, nil
 }
 
@@ -186,6 +219,9 @@ func (l Layout) MadeFolder() string { return filepath.Join(l.Root, MakeWorkspace
 
 // CallsLog is where the fake niwa logs each call.
 func (l Layout) CallsLog() string { return filepath.Join(l.NiwaDir, "calls.log") }
+
+// KotoLog is where the fake koto logs each call.
+func (l Layout) KotoLog() string { return filepath.Join(l.KotoDir, "calls.log") }
 
 // RetaskDelivered is what the fixture's fake niwa prints for retask: a
 // delivery with nothing declined.

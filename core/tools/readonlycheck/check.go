@@ -17,7 +17,8 @@ const Module = "github.com/tsukumogami/bunki"
 
 // Package paths inside the module the rules single out.
 const (
-	runnerPkg  = Module + "/core/internal/niwarun"
+	niwaPkg    = Module + "/core/internal/niwarun"
+	kotoPkg    = Module + "/core/internal/kotorun"
 	readerPkg  = Module + "/core/internal/fsread"
 	appdataPkg = Module + "/core/internal/appdata"
 	toolsPkg   = Module + "/core/tools"
@@ -29,8 +30,10 @@ const (
 	RuleNetworkClient  = "network-client"
 	RuleOpenFlags      = "open-flags"
 	RuleProgramName    = "program-name"
-	RuleNiwaArgs       = "niwa-args"
-	RuleNiwaShape      = "niwa-shape"
+	RuleRunnerArgs     = "runner-args"
+	RuleRunnerShape    = "runner-shape"
+	RuleRunDir         = "run-dir"
+	RuleCmdPath        = "cmd-path"
 	RuleRootHandle     = "root-handle"
 	RuleExecImport     = "exec-import"
 	RuleSyscallImport  = "syscall-import"
@@ -159,18 +162,45 @@ func CheckSources(pkgs []Package) []Violation {
 	return out
 }
 
-// allowedShapes are the niwa commands bunki-core may run, as the leading
-// constant words of an argument list. Every args value in the runner, and
-// every literal argument list an exec call passes niwa, must start with one
-// of them. The validated values that follow are held to their shape at run
-// time by the strace test.
-var allowedShapes = [][]string{
-	{"sessions", "--json"},
-	{"workspace", "list", "--json"},
-	{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-"},
-	{"retask", "--json"},
-	{"workspace", "make", "--json"},
-	{"workspace", "retry", "--json"},
+// runner is one package allowed to start a program: the one program it may
+// start and the command shapes it may run it with, as the leading constant
+// words of an argument list. Every args value in the package, and every
+// literal argument list an exec call there passes, must start with one of its
+// shapes. With exact, the shape must be followed by exactly one validated
+// value's Arg() and nothing else; otherwise the validated values that follow
+// are held to their shape at run time by the strace test.
+type runner struct {
+	pkg     string
+	program string
+	shapes  [][]string
+	exact   bool
+}
+
+// runners are the packages that start programs. niwarun runs niwa in the
+// designs' six shapes; kotorun runs koto in one, `session list
+// --execution-dir <folder>`, from that same folder.
+var runners = []runner{
+	{pkg: niwaPkg, program: "niwa", shapes: [][]string{
+		{"sessions", "--json"},
+		{"workspace", "list", "--json"},
+		{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-"},
+		{"retask", "--json"},
+		{"workspace", "make", "--json"},
+		{"workspace", "retry", "--json"},
+	}},
+	{pkg: kotoPkg, program: "koto", exact: true, shapes: [][]string{
+		{"session", "list", "--execution-dir"},
+	}},
+}
+
+// runnerOf returns the runner pkg is, if it's one.
+func runnerOf(pkg string) (runner, bool) {
+	for _, r := range runners {
+		if r.pkg == pkg {
+			return r, true
+		}
+	}
+	return runner{}, false
 }
 
 // packageConsts returns the package-level constants declared in p's files,
@@ -212,6 +242,7 @@ func checkFile(pkgPath, name string, src []byte, consts map[string]string) []Vio
 		return []Violation{{RuleUnparsableFile, path.Join(pkgPath, name), err.Error()}}
 	}
 	c := fileChecker{fset: fset, imports: map[string]string{}, pkg: pkgPath, consts: consts}
+	c.runner, c.isRunner = runnerOf(pkgPath)
 
 	for _, group := range file.Comments {
 		for _, cm := range group.List {
@@ -240,10 +271,10 @@ func checkFile(pkgPath, name string, src []byte, consts map[string]string) []Vio
 			c.add(RuleCgo, imp.Pos(), `import "C" is cgo`)
 		case p == "unsafe" || p == "plugin":
 			c.add(RuleUnsafeImport, imp.Pos(), "package "+p+" isn't allowed")
-		case p == "os/exec" && pkgPath != runnerPkg:
-			c.add(RuleExecImport, imp.Pos(), "os/exec is imported outside "+runnerPkg)
-		case (p == "syscall" || strings.HasPrefix(p, "golang.org/x/sys")) && pkgPath != runnerPkg && pkgPath != readerPkg && pkgPath != appdataPkg:
-			c.add(RuleSyscallImport, imp.Pos(), p+" is imported outside the runner, the file reader and the data directory")
+		case p == "os/exec" && !c.isRunner:
+			c.add(RuleExecImport, imp.Pos(), "os/exec is imported outside "+niwaPkg+" and "+kotoPkg)
+		case (p == "syscall" || strings.HasPrefix(p, "golang.org/x/sys")) && !c.isRunner && pkgPath != readerPkg && pkgPath != appdataPkg:
+			c.add(RuleSyscallImport, imp.Pos(), p+" is imported outside the runners, the file reader and the data directory")
 		}
 	}
 
@@ -255,8 +286,14 @@ func checkFile(pkgPath, name string, src []byte, consts map[string]string) []Vio
 			c.call(n)
 		case *ast.KeyValueExpr:
 			c.argsField(n)
+			c.pathField(n)
+		case *ast.CompositeLit:
+			c.runDir(n)
 		case *ast.AssignStmt:
 			c.assign(n)
+		case *ast.FuncDecl:
+			c.cmdPath(n)
+			c.findFunc(n)
 		}
 		return true
 	})
@@ -264,11 +301,13 @@ func checkFile(pkgPath, name string, src []byte, consts map[string]string) []Vio
 }
 
 type fileChecker struct {
-	fset    *token.FileSet
-	imports map[string]string // local name -> import path
-	pkg     string            // the file's import path
-	consts  map[string]string // the package's package-level constants and their string values
-	out     []Violation
+	fset     *token.FileSet
+	imports  map[string]string // local name -> import path
+	pkg      string            // the file's import path
+	consts   map[string]string // the package's package-level constants and their string values
+	runner   runner            // the runner the file's package is, when isRunner
+	isRunner bool
+	out      []Violation
 }
 
 func (c *fileChecker) add(rule string, pos token.Pos, msg string) {
@@ -323,44 +362,50 @@ func (c *fileChecker) call(call *ast.CallExpr) {
 		c.program(call, 0)
 	case p == "os/exec" && name == "CommandContext":
 		c.program(call, 1)
-		c.niwaArgs(call, 2)
+		c.programArgs(call, 2)
 	}
 	if p == "os/exec" && name == "Command" {
-		c.niwaArgs(call, 1)
+		c.programArgs(call, 1)
 	}
 }
 
-// niwaArgs checks the arguments an exec call passes niwa, from index i on:
-// each is a string literal, or the whole list is an invocation's args field
-// spread with "...", which argsField holds to constants and validated values.
-func (c *fileChecker) niwaArgs(call *ast.CallExpr, i int) {
+// programArgs checks the arguments an exec call passes its program, from
+// index i on: each is a string literal, or the whole list is an
+// invocation's args field spread with "...", which argsField holds to
+// constants and validated values.
+func (c *fileChecker) programArgs(call *ast.CallExpr, i int) {
 	if len(call.Args) <= i {
 		return
 	}
 	if call.Ellipsis.IsValid() {
 		sel, ok := call.Args[len(call.Args)-1].(*ast.SelectorExpr)
 		if len(call.Args) != i+1 || !ok || sel.Sel.Name != "args" {
-			c.add(RuleNiwaArgs, call.Pos(), "niwa's arguments must be string literals or an invocation's args spread alone")
+			c.add(RuleRunnerArgs, call.Pos(), "a program's arguments must be string literals or an invocation's args spread alone")
 		}
 		return
 	}
 	for _, a := range call.Args[i:] {
 		if lit, ok := a.(*ast.BasicLit); !ok || lit.Kind != token.STRING {
-			c.add(RuleNiwaArgs, a.Pos(), "niwa's arguments must be string literals or an invocation's args spread alone")
+			c.add(RuleRunnerArgs, a.Pos(), "a program's arguments must be string literals or an invocation's args spread alone")
 		}
 	}
 	c.shape(call.Pos(), call.Args[i:])
 }
 
-// argsField checks an args: field in the runner. Its value must be a
-// []string literal whose elements are fixed arguments (see fixedArg), or an
-// append to such a value of more fixed arguments or of one validated value's
-// Args() spread. Its leading constant words must be an allowed shape.
+// argsField checks an args: field in a runner. Its value must be a
+// []string literal whose elements are fixed arguments (see fixedArg), or,
+// in a runner without exact shapes, an append to such a value of more fixed
+// arguments or of one validated value's Args() spread. Its leading constant
+// words must be one of the runner's shapes.
 func (c *fileChecker) argsField(kv *ast.KeyValueExpr) {
-	if c.pkg != runnerPkg {
+	if !c.isRunner {
 		return
 	}
 	if key, ok := kv.Key.(*ast.Ident); !ok || key.Name != "args" {
+		return
+	}
+	if _, isLit := kv.Value.(*ast.CompositeLit); c.runner.exact && !isLit {
+		c.add(RuleRunnerArgs, kv.Value.Pos(), c.runner.program+"'s arguments must be one []string literal")
 		return
 	}
 	lit, ok := c.argsValue(kv.Value)
@@ -368,6 +413,180 @@ func (c *fileChecker) argsField(kv *ast.KeyValueExpr) {
 		return
 	}
 	c.shape(lit.Pos(), lit.Elts)
+}
+
+// argCall returns the receiver of e when e calls a no-argument Arg method
+// on a plain name, as name.Arg() does.
+func argCall(e ast.Expr) (string, bool) {
+	call, ok := e.(*ast.CallExpr)
+	if !ok || len(call.Args) != 0 {
+		return "", false
+	}
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "Arg" {
+		return "", false
+	}
+	id, ok := sel.X.(*ast.Ident)
+	if !ok {
+		return "", false
+	}
+	return id.Name, true
+}
+
+// runDir checks, in a runner with exact shapes, a literal holding an args:
+// or a dir: field: it must hold both, and dir must be the same value's Arg()
+// as the one that ends args, so the folder koto is told to list and the one
+// it runs in can't differ.
+func (c *fileChecker) runDir(lit *ast.CompositeLit) {
+	if !c.isRunner || !c.runner.exact {
+		return
+	}
+	var args, dir ast.Expr
+	for _, el := range lit.Elts {
+		kv, ok := el.(*ast.KeyValueExpr)
+		if !ok {
+			continue
+		}
+		switch key, _ := kv.Key.(*ast.Ident); {
+		case key == nil:
+		case key.Name == "args":
+			args = kv.Value
+		case key.Name == "dir":
+			dir = kv.Value
+		}
+	}
+	if args == nil && dir == nil {
+		return
+	}
+	last := ""
+	if a, ok := args.(*ast.CompositeLit); ok && len(a.Elts) > 0 {
+		last, _ = argCall(a.Elts[len(a.Elts)-1])
+	}
+	d, ok := argCall(dir)
+	if !ok || last == "" || d != last {
+		c.add(RuleRunDir, lit.Pos(), "an invocation's dir must be the same validated value's Arg() that ends its args")
+	}
+}
+
+// pathField refuses, in a runner, a Path: field in a literal: an exec.Cmd's
+// Path is set only by assignment, from the package's own lookup.
+func (c *fileChecker) pathField(kv *ast.KeyValueExpr) {
+	if !c.isRunner {
+		return
+	}
+	if key, ok := kv.Key.(*ast.Ident); ok && key.Name == "Path" {
+		c.add(RuleCmdPath, kv.Pos(), "a Path field is set only by assignment from the package's find()")
+	}
+}
+
+// cmdPath checks, in a runner, every assignment to a Path field in fn: the
+// value must be a local variable whose only assignment in fn is the first
+// result of the package's find(), as `path, err := r.find()` is, so what
+// runs is what the lookup found.
+func (c *fileChecker) cmdPath(fn *ast.FuncDecl) {
+	if !c.isRunner || fn.Body == nil {
+		return
+	}
+	// sources maps each local name to the values assigned to it in fn.
+	sources := map[string][]ast.Expr{}
+	note := func(lhs []ast.Expr, rhs []ast.Expr) {
+		for i, l := range lhs {
+			id, ok := l.(*ast.Ident)
+			if !ok {
+				continue
+			}
+			var v ast.Expr
+			switch {
+			case len(rhs) == len(lhs):
+				v = rhs[i]
+			case len(rhs) == 1 && i == 0:
+				v = rhs[0]
+			}
+			sources[id.Name] = append(sources[id.Name], v)
+		}
+	}
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.AssignStmt:
+			note(n.Lhs, n.Rhs)
+		case *ast.ValueSpec:
+			lhs := make([]ast.Expr, len(n.Names))
+			for i, id := range n.Names {
+				lhs[i] = id
+			}
+			note(lhs, n.Values)
+		}
+		return true
+	})
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		as, ok := n.(*ast.AssignStmt)
+		if !ok {
+			return true
+		}
+		for i, l := range as.Lhs {
+			sel, ok := l.(*ast.SelectorExpr)
+			if !ok || sel.Sel.Name != "Path" {
+				continue
+			}
+			var v ast.Expr
+			if i < len(as.Rhs) {
+				v = as.Rhs[i]
+			}
+			id, ok := v.(*ast.Ident)
+			if !ok || len(sources[id.Name]) != 1 || !isFindCall(sources[id.Name][0]) {
+				c.add(RuleCmdPath, l.Pos(), "an exec.Cmd's Path must be a variable set only from the package's find()")
+			}
+		}
+		return true
+	})
+}
+
+// isFindCall reports whether e calls find with no arguments, as a function
+// or a method.
+func isFindCall(e ast.Expr) bool {
+	call, ok := e.(*ast.CallExpr)
+	if !ok || len(call.Args) != 0 {
+		return false
+	}
+	switch f := call.Fun.(type) {
+	case *ast.Ident:
+		return f.Name == "find"
+	case *ast.SelectorExpr:
+		return f.Sel.Name == "find"
+	}
+	return false
+}
+
+// findFunc checks, in a runner, its find: the path it looks up is built
+// with filepath.Join, every one of which ends in the literal name of the
+// runner's program.
+func (c *fileChecker) findFunc(fn *ast.FuncDecl) {
+	if !c.isRunner || fn.Name.Name != "find" || fn.Body == nil {
+		return
+	}
+	joins := 0
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		p, name, ok := c.qualified(call.Fun)
+		if !ok || p != "path/filepath" || name != "Join" {
+			return true
+		}
+		joins++
+		var lit *ast.BasicLit
+		if len(call.Args) > 0 {
+			lit, _ = call.Args[len(call.Args)-1].(*ast.BasicLit)
+		}
+		if lit == nil || lit.Value != strconv.Quote(c.runner.program) {
+			c.add(RuleCmdPath, call.Pos(), "find must look up the literal name "+strconv.Quote(c.runner.program))
+		}
+		return true
+	})
+	if joins == 0 {
+		c.add(RuleCmdPath, fn.Pos(), "find must build its path with filepath.Join and the literal name "+strconv.Quote(c.runner.program))
+	}
 }
 
 // argsValue checks one args value and returns its innermost []string
@@ -381,7 +600,7 @@ func (c *fileChecker) argsValue(e ast.Expr) (*ast.CompositeLit, bool) {
 		ok := true
 		for _, el := range e.Elts {
 			if !c.fixedArg(el) {
-				c.add(RuleNiwaArgs, el.Pos(), "an argument to niwa must be a string literal, a package constant or a validated value's Arg()")
+				c.add(RuleRunnerArgs, el.Pos(), "a program's argument must be a string literal, a package constant or a validated value's Arg()")
 				ok = false
 			}
 		}
@@ -397,20 +616,20 @@ func (c *fileChecker) argsValue(e ast.Expr) (*ast.CompositeLit, bool) {
 		rest := e.Args[1:]
 		if e.Ellipsis.IsValid() {
 			if len(rest) != 1 || !isArgsCall(rest[0]) {
-				c.add(RuleNiwaArgs, e.Pos(), "only a validated value's Args() may be spread into niwa's arguments")
+				c.add(RuleRunnerArgs, e.Pos(), "only a validated value's Args() may be spread into a program's arguments")
 				return lit, false
 			}
 			return lit, ok
 		}
 		for _, el := range rest {
 			if !c.fixedArg(el) {
-				c.add(RuleNiwaArgs, el.Pos(), "an argument to niwa must be a string literal, a package constant or a validated value's Arg()")
+				c.add(RuleRunnerArgs, el.Pos(), "a program's argument must be a string literal, a package constant or a validated value's Arg()")
 				ok = false
 			}
 		}
 		return lit, ok
 	}
-	c.add(RuleNiwaArgs, e.Pos(), "an invocation's args must be a []string literal, or an append to one of fixed arguments or a validated value's Args()")
+	c.add(RuleRunnerArgs, e.Pos(), "an invocation's args must be a []string literal, or an append to one of fixed arguments or a validated value's Args()")
 	return nil, false
 }
 
@@ -426,7 +645,9 @@ func isArgsCall(e ast.Expr) bool {
 
 // shape checks that the leading constant words of an argument list, the
 // literals and package constants before the first other element, start with
-// one of allowedShapes.
+// one of the runner's shapes; with exact shapes, that exactly one validated
+// value's Arg() follows the shape and nothing else. Outside a runner no
+// shape is allowed.
 func (c *fileChecker) shape(pos token.Pos, elts []ast.Expr) {
 	var words []string
 	for _, e := range elts {
@@ -436,12 +657,26 @@ func (c *fileChecker) shape(pos token.Pos, elts []ast.Expr) {
 		}
 		words = append(words, w)
 	}
-	for _, s := range allowedShapes {
-		if len(words) >= len(s) && slices.Equal(words[:len(s)], s) {
+	program := c.runner.program
+	if !c.isRunner {
+		program = "a program"
+	}
+	for _, s := range c.runner.shapes {
+		if len(words) < len(s) || !slices.Equal(words[:len(s)], s) {
+			continue
+		}
+		if !c.runner.exact {
 			return
 		}
+		if len(elts) == len(s)+1 {
+			if _, ok := argCall(elts[len(s)]); ok {
+				return
+			}
+		}
+		c.add(RuleRunnerShape, pos, fmt.Sprintf("%s command %q must be followed by exactly one validated value's Arg() and nothing else", program, strings.Join(s, " ")))
+		return
 	}
-	c.add(RuleNiwaShape, pos, fmt.Sprintf("niwa command %q isn't one of the allowed command shapes", strings.Join(words, " ")))
+	c.add(RuleRunnerShape, pos, fmt.Sprintf("%s command %q isn't one of the allowed command shapes", program, strings.Join(words, " ")))
 }
 
 // constWord returns the value of a string literal or a string package
@@ -486,28 +721,51 @@ func isStringSlice(e ast.Expr) bool {
 	return ok && id.Name == "string"
 }
 
-// assign refuses, in the runner, any assignment to an args field after the
-// literal that set it, and to an exec.Cmd's Args.
+// assign refuses, in a runner, any assignment to an args field after the
+// literal that set it, and to an exec.Cmd's Args. In a runner with exact
+// shapes it also refuses an assignment to a dir field after the literal,
+// and an exec.Cmd's Dir set from anything but an invocation's dir.
 func (c *fileChecker) assign(as *ast.AssignStmt) {
-	if c.pkg != runnerPkg {
+	if !c.isRunner {
 		return
 	}
-	for _, lhs := range as.Lhs {
-		if sel, ok := lhs.(*ast.SelectorExpr); ok && (sel.Sel.Name == "args" || sel.Sel.Name == "Args") {
-			c.add(RuleNiwaArgs, lhs.Pos(), "niwa's arguments are set once, in an args literal")
+	for i, lhs := range as.Lhs {
+		sel, ok := lhs.(*ast.SelectorExpr)
+		if !ok {
+			continue
+		}
+		switch {
+		case sel.Sel.Name == "args" || sel.Sel.Name == "Args":
+			c.add(RuleRunnerArgs, lhs.Pos(), c.runner.program+"'s arguments are set once, in an args literal")
+		case c.runner.exact && sel.Sel.Name == "dir":
+			c.add(RuleRunDir, lhs.Pos(), "an invocation's dir is set once, in its literal")
+		case c.runner.exact && sel.Sel.Name == "Dir":
+			var v ast.Expr
+			if i < len(as.Rhs) {
+				v = as.Rhs[i]
+			}
+			if from, ok := v.(*ast.SelectorExpr); !ok || from.Sel.Name != "dir" {
+				c.add(RuleRunDir, lhs.Pos(), "an exec.Cmd's Dir must be an invocation's dir")
+			}
 		}
 	}
 }
 
-// program checks that argument i of an exec call is the literal "niwa".
+// program checks that argument i of an exec call is the literal name of
+// the program the package's runner may start. Outside a runner no program
+// may be started.
 func (c *fileChecker) program(call *ast.CallExpr, i int) {
 	if len(call.Args) <= i {
 		c.add(RuleProgramName, call.Pos(), "exec call without a program name")
 		return
 	}
+	if !c.isRunner {
+		c.add(RuleProgramName, call.Pos(), "a program is started outside "+niwaPkg+" and "+kotoPkg)
+		return
+	}
 	lit, ok := call.Args[i].(*ast.BasicLit)
-	if !ok || lit.Kind != token.STRING || lit.Value != `"niwa"` {
-		c.add(RuleProgramName, call.Pos(), "the program must be the literal \"niwa\"")
+	if !ok || lit.Kind != token.STRING || lit.Value != strconv.Quote(c.runner.program) {
+		c.add(RuleProgramName, call.Pos(), fmt.Sprintf("the program must be the literal %q in %s", c.runner.program, c.pkg))
 	}
 }
 

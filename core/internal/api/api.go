@@ -24,6 +24,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/refusal"
+	"github.com/tsukumogami/bunki/core/internal/steps"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
 )
 
@@ -83,6 +84,11 @@ type Server struct {
 	// marker marks the listed tasks; without one, every task is Unknown.
 	marker Marker
 
+	// koto reads a task's workflow steps; without it, every steps read is
+	// unreadable. stepSlots bounds the reads that start koto at once.
+	koto      steps.Lister
+	stepSlots chan struct{}
+
 	// held keeps the messages held for a turn's end; without it, a busy
 	// task's answer is a refusal and nothing can be held.
 	held *held.Store
@@ -139,6 +145,7 @@ func New(g *guard.Guard, roots []string, ts tasks.TaskSource, cs ConversationSou
 		conversations: cs,
 		page:          page,
 		convSlots:     make(chan struct{}, ConversationSlots),
+		stepSlots:     make(chan struct{}, StepSlots),
 	}
 }
 
@@ -176,6 +183,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/session", s.exchange)
 	mux.HandleFunc("GET /api/tasks", s.taskList)
 	mux.HandleFunc("GET /api/tasks/{id}/conversation", s.conversation)
+	mux.HandleFunc("GET /api/tasks/{id}/steps", s.taskSteps)
 	mux.HandleFunc("POST /api/tasks/{id}/messages", s.message)
 	mux.HandleFunc("DELETE /api/tasks/{id}/held", s.withdraw)
 	mux.HandleFunc("GET /api/workspaces", s.workspaces)

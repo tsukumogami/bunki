@@ -1,7 +1,7 @@
-// Command schemagen writes the JSON Schemas of the two documents bunki-core
-// serves, schema/bunki.task-list.v1.json and
-// schema/bunki.conversation.v1.json, from the Go types bunki-core encodes
-// them with, so the committed schemas can't drift from what the core serves.
+// Command schemagen writes the JSON Schemas of the documents bunki-core
+// serves, schema/bunki.task-list.v1.json, schema/bunki.conversation.v1.json
+// and schema/bunki.steps.v1.json, from the Go types bunki-core encodes them
+// with, so the committed schemas can't drift from what the core serves.
 //
 // Run it from the repository root. With -check it writes nothing: it exits 1
 // and prints the schema it would write for each committed file that differs.
@@ -39,6 +39,7 @@ type Document struct {
 var Documents = []Document{
 	{Path: "schema/bunki.task-list.v1.json", Title: pagedata.TaskListSchema, Type: reflect.TypeOf(pagedata.TaskList{})},
 	{Path: "schema/bunki.conversation.v1.json", Title: pagedata.ConversationSchema, Type: reflect.TypeOf(pagedata.Conversation{})},
+	{Path: "schema/bunki.steps.v1.json", Title: pagedata.StepsSchema, Type: reflect.TypeOf(pagedata.Steps{})},
 }
 
 func main() {
@@ -89,6 +90,10 @@ var overrides = map[string]map[string]any{
 	"Conversation.status": {"enum": conversationStatuses, "type": "string"},
 	"Item.kind":           {"enum": itemKinds, "type": "string"},
 	"Item.time":           {"format": "date-time", "type": "string"},
+
+	"Steps.schema":          {"const": pagedata.StepsSchema, "type": "string"},
+	"Steps.status":          {"enum": pagedata.StepStatuses, "type": "string"},
+	"StepRun.last_activity": {"format": "date-time", "type": "string"},
 }
 
 // conversationStatuses are the statuses a conversation document may have.
