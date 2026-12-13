@@ -636,10 +636,12 @@ request bunki holds and a hand-off notice for any other wait.
   `hook`, it calls `hookclient.Run` and exits before anything else runs.
 - **`core/internal/appdata`**. Two new methods: `WritePlugin(executable
   string)`, which writes `plugin/.claude-plugin/plugin.json`,
-  `plugin/hooks/hooks.json` (each only when its content differs) and
-  `hook-path`; and `ListenHook() (net.Listener, error)`, which under the
-  lock removes a stale `hook.sock` and binds it; closing the listener at
-  shutdown removes the socket again. A data directory whose
+  `plugin/hooks/hooks.json` (each only when its content differs), removes
+  anything else under `plugin/`, and writes `hook-path`; and `ListenHook() (net.Listener, error)`, which under the
+  lock removes a stale `hook.sock` and binds it, through a path it builds
+  from the data directory it has already checked, with `readonlycheck`
+  recognizing that one `net.Listen("unix", ...)` call in `appdata` as its
+  only listen; closing the listener at shutdown removes the socket again. A data directory whose
   socket path would exceed the platform's limit returns a named error.
 - **`core/internal/permreq`** (new). The table of held requests: one per
   session, each with its id, task, tool, the text to show, whether it was
@@ -731,6 +733,7 @@ The page's documents:
 task entry:  "mark": "waiting", "wait": {"kind": "permission|question|dialog", "card": true}
 conversation: "card": {"id": "...", "tool": "Bash", "text": "...", "shortened": false, "raised_at": "..."}
               "notice": {"kind": "...", "reason": "not_held|stood_too_long", "attach": "claude attach 1a2b3c"}
+              ("reason" only on a permission notice; a question or dialog notice has none)
 answer:      POST /api/tasks/{id}/requests/{request}  {"answer": "allow|deny"}
              200 {"applied": true} | 409 {"applied": false, "reason": "ended"}
 ```
@@ -843,6 +846,10 @@ Deliverables:
 - `core/internal/permreq`: ids, answers, answered lines, card text.
 - `core/internal/api`: the answer endpoint behind the guard, the card in
   the conversation document.
+- Guards: a `readonlycheck` rule that only the answer endpoint's handler in
+  `core/internal/api` calls `permreq`'s answer method, with a self-test
+  planting a call from elsewhere (from `held`, say), so nothing answers a
+  request without a person's click.
 - `ui/`: `PermissionCard`, with "Show all" gating Allow once on a
   shortened text and the warning for requests naming bunki's data
   directory; the line that replaces it.
@@ -930,14 +937,17 @@ decides by default.
 before: a command the harness runs, unprompted and unsandboxed, whose
 target lives in bunki's data directory. A call that writes `hook-path` or
 the plugin's files would make whatever it names run at the next request.
-Three things guard it. Such a call is itself a permission request in
-`default` mode, unless the person's own rules allow writes there; a card
+Three things guard it. A direct write there is itself a permission
+request in `default` mode, unless the person's own rules allow writes
+there (a program the person already allowed, such as a test command,
+writes without one); a card
 for a request whose text names bunki's data directory warns that it
 touches bunki's own files. bunki-core rewrites `hook-path` and both plugin
-files at every start, so a changed copy lasts at most until then. The
+files at every start and removes anything else under `plugin/`, so a
+changed or added file lasts at most until then. The
 socket is the same kind of point: a process that can write into the data
-directory could unlink `hook.sock` while bunki-core runs and bind its own,
-which would then answer every request until the next start; it needs the
+directory could unlink `hook.sock`, or bind it while bunki is closed, and
+answer every request itself until bunki next starts; it needs the
 same write into bunki's directory, and is named as residual risk with
 it. And the
 pointer must name an executable file. A person who allows such a write
@@ -973,6 +983,11 @@ the owner's review of this design:
   directory lets an agent change what bunki's hook runs until bunki's next
   start. The card warns; bunki can't refuse the person's own rules.
 - A process running as the person can show a decoy card briefly, as above.
+  One that connects naming a session just before that session's real
+  request gets in first: the real request is refused and stands in the
+  session, and an answer on the decoy reaches nothing. Such a process can
+  also hold all 64 connections, so requests stand in their sessions.
+  Neither yields an allow; both are the same-user boundary.
 - A request bunki holds also stands as the harness's own dialog, so a
   person can answer it in two places; the first answer wins and the card
   closes saying so.
@@ -980,12 +995,15 @@ the owner's review of this design:
   person deletes bunki's data directory, niwa refuses further messages to
   those tasks (`environment-unusable`) until they are started again.
 
-Two harness behaviours the safety of every failure path rests on are
-assumptions for the permission-route probe's record to confirm before this design is
-accepted: that a `PermissionRequest` hook exiting 0 with no output leaves
+Two harness behaviours the safety of every failure path rests on were
+accepted with this design as assumptions, not yet confirmed by the
+permission-route probe's record: that a `PermissionRequest` hook exiting 0 with no output leaves
 the dialog standing (seen in the earlier deny measurements, where a hook
 that gave no decision left the dialog for the session), and that the hook
-is ended when its request is answered in the session.
+is ended when its request is answered in the session. The plan's step 3
+checks both on the route bunki uses before its failure paths land; if
+either is found false, step 3 stops and this design is revised before any
+release carries the hook.
 
 ## Consequences
 
