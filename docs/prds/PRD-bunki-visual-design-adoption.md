@@ -102,7 +102,21 @@ default colours, and no check that text stays readable once colours arrive.
 "The design" below means `docs/wireframes/visual-design/README.md` and
 `index.html`. "The page" means what bunki-core serves from `ui/`. "The
 rail" is the session list's column; "the main area" is the rest of the
-window.
+window. Four more terms:
+
+- **Newest first** orders sessions by the creation time niwa's session
+  list gives, latest on top, as today's list does. A session with no
+  creation time sorts last, and ties keep today's order.
+- **Age** is the time since that creation time, in M PLUS 1 Code: `now`
+  under a minute, then whole minutes (`9m`), whole hours (`3h`) under a
+  day, and whole days (`2d`). A session with no creation time shows no
+  age.
+- **Today's** behaviour or words means what the page and bunki-core do on
+  the commit this feature branches from, as their existing tests pin it.
+- **bunki's own words** are the text bunki's source supplies. Session
+  names, requests, workspace names and conversation text come from the
+  person and their agents, and no rule here about wording applies to
+  them.
 
 ### Look
 
@@ -119,8 +133,11 @@ window.
   design assigns them: Shippori Mincho B1 (600, 700) for the wordmark, the
   selected session's title and view headings; Zen Kaku Gothic New (400,
   500, 700) for the interface; M PLUS 1 Code (400, 500) for machine values
-  such as ids, folders, commands and ages. Sizes, spacing (4, 8, 12, 16,
-  24, 32, 48) and radii (4, 8, 12) follow the design's scales.
+  such as ids, folders, commands and ages. The page defines the design's
+  spacing steps (4, 8, 12, 16, 24, 32, 48 pixels) and radii (4, 8, 12
+  pixels) as tokens and takes its spacing and corner radii from them. Type
+  sizes follow the design's scale: body 14 on a 22 line, rail rows 13.5 on
+  20, mark words 12.5 on 16, band headings 12 on 16, titles 22 on 30.
 - **R4. Bundled typefaces.** The typeface files ship inside the page that
   bunki-core embeds and are served from the page's own origin. The page
   makes no request to any other origin, for fonts or anything else. The
@@ -167,8 +184,9 @@ window.
 
 ### Words
 
-- **R12. Session, not task.** No text a person can read on the page, or
-  hear from a screen reader, says "task" or "tasks": headings, buttons,
+- **R12. Session, not task.** None of bunki's own words that a person can
+  read on the page, or hear from a screen reader, says "task" or "tasks":
+  headings, buttons,
   labels, placeholders, empty and loading lines, accessible names, and the
   sentences bunki-core sends for the page to show (refusal reasons, errors,
   name rules). Where the design gives wording ("New session", "The session
@@ -181,12 +199,14 @@ window.
 ### The rail
 
 - **R13. The band.** The rail's list opens with a band headed "Waiting on
-  you" and a count. It holds, flat and newest first, every session whose
-  mark is Your turn and which has no parent among the listed sessions,
-  from every workspace bunki lists. An entry shows the mark with its word,
-  the session's name, its workspace's name and its age. Selecting an entry
-  selects the session. With nothing waiting, the band shows the line
-  "Nothing is waiting on you." and no gold.
+  you" and a count. It holds, flat and newest first, every session that
+  shows the Your turn mark and has no parent among the listed sessions,
+  from every workspace bunki lists. A session niwa refused a message to
+  shows its refused state in place of its mark (R7), so it never enters
+  the band. An entry shows the mark with its word, the session's name, its
+  workspace's name and its age. Selecting an entry selects the session.
+  With nothing waiting, the band shows the line "Nothing is waiting on
+  you." and no gold.
 - **R14. In the band and in place.** A session in the band also shows in
   its place in the tree or the flat list below. A session at its turn that
   has a listed parent shows only in its place, with the Your turn mark.
@@ -200,25 +220,31 @@ window.
 - **R16. Who is a parent.** A session's parent is the session niwa's
   lineage record for that workspace names as its parent session, matched to
   the listed sessions by session id, whatever source niwa gives for the
-  link. When several lineage entries name the same session, the latest
-  written one counts. A session whose parent isn't listed, or which has no
-  entry, or whose entry can't be read, sits at the top level; no row is
-  drawn for a session bunki doesn't list. A session whose recorded
-  ancestry leads back to itself sits at the top level. Every listed
-  session shows exactly once below the band, whatever the lineage record
-  holds.
+  link. When several lineage entries name the same session, the one with
+  the latest `written_at` counts, and of two written at the same time the
+  one niwa lists first. A session whose parent isn't listed, or which has
+  no entry, or whose entry can't be read, sits at the top level; no row is
+  drawn for a session bunki doesn't list. Every session on a loop of
+  recorded parents, a session naming itself included, sits at the top
+  level. Every listed session shows exactly once below the band, whatever
+  the lineage record holds.
+- **R16a. The tree read aloud.** Assistive technology can read the
+  structure the tree draws: each workspace group carries its workspace's
+  name, and each row exposes how many levels deep it sits.
 - **R17. Tree or flat.** A two-part control labelled "Tree" and "Flat" sits
   above the band. Flat lists every session of every workspace in one run,
   newest first, each row also showing its workspace's name, with no
   grouping and no branch lines. The band shows in both. A first launch
-  opens on Tree. bunki remembers the choice on that machine across
-  launches; if it can't read what it remembered, it opens on Tree.
+  opens on Tree. bunki remembers the choice across launches, for that copy
+  of the app on that machine; if what it remembered is missing, unreadable
+  or neither of the two choices, it opens on Tree.
 - **R18. Lineage that can't be read.** When bunki can't read a workspace's
-  lineage (niwa fails, doesn't answer in time, answers something bunki
-  can't parse, or is a niwa with no lineage command), that workspace's
-  sessions show flat, newest first, under its heading, with the line "The
-  session tree can't be read for this workspace." Other workspaces keep
-  their trees. bunki never draws a parent link from an earlier read after a
+  lineage (niwa fails, doesn't answer within 10 seconds, answers something
+  bunki can't parse, or is a niwa with no lineage command), that
+  workspace's sessions show flat, newest first, under its heading, with
+  the line "The session tree can't be read for this workspace." Each of
+  its sessions shows once below the band, at the top level. Other
+  workspaces keep their trees. bunki never draws a parent link from an earlier read after a
   later read of that workspace failed. In that workspace every session at
   its turn counts as having no parent, so it shows in the band. A workspace
   with no lineage record at all is not a failure: its sessions sit at the
@@ -231,26 +257,32 @@ window.
   change within 10) still hold with lineage being read from four
   workspaces of 200 entries each.
 - **R21. Selection.** The selected session's row is marked as the design
-  draws it, in the band and in its place both. Problems reading a
-  workspace's sessions, held messages for sessions no longer listed, and
-  the Refresh control keep today's behaviour and words (with R12 applied).
+  draws it, in the band and in its place both. When the selected session
+  leaves the list, the main area keeps showing it with today's line for a
+  session no longer listed (with R12 applied) until the person goes
+  elsewhere. Problems reading a workspace's sessions, held messages for
+  sessions no longer listed, and the Refresh control keep today's
+  behaviour and words (with R12 applied).
 
 ### Home and the new-session form
 
 - **R22. The home view.** With no session selected and the new-session form
   closed, the main area shows the home view, and bunki opens on it. It
-  holds: a line counting the sessions working and the sessions waiting on
-  the person; under the heading "Waiting on you", the same sessions as the
-  band, each with its mark and word, name, workspace name and age, each
-  selecting its session; the line "Nothing is waiting on you." when there
-  are none; and a "New session" button with the line "or pick a session on
-  the left to read its conversation". With no sessions listed at all it
-  says "No sessions yet." in place of the counts.
+  holds: the line "N working · M waiting on you", where N is the number of
+  listed sessions showing the Working mark and M is the band's count;
+  under the heading "Waiting on you", the same sessions as the band, each
+  with its mark and word, name, workspace name and age, each selecting its
+  session; the line "Nothing is waiting on you." when there are none; and
+  a "New session" button with the line "or pick a session on the left to
+  read its conversation". With no sessions listed at all it says "No
+  sessions yet." in place of the counts. On the home view only the Your
+  turn marks are gold.
 - **R23. Three ways home.** Pressing Esc, clicking the selected session's
   row again, or clicking the wordmark clears the selection and shows the
-  home view. Esc does nothing new while focus is in a text field, a text
-  area or a choice list. Unsent text in a message box is treated as it is
-  today when the person selects another session.
+  home view. While focus is in an `input`, a `textarea` or a `select`, Esc
+  is left to that control and doesn't clear the selection. Going home
+  discards unsent text in the message box, as selecting another session
+  does today.
 - **R24. The wordmark.** The wordmark reads "分岐 bunki" in the top bar. It
   is a button, reachable and operable by keyboard, with the accessible name
   "bunki, home".
@@ -263,8 +295,10 @@ window.
   form and shows the home view.
 - **R26. Keyboard and focus.** Every control this feature adds (band
   entries, rows, the Tree and Flat control, the wordmark, the New session
-  buttons) is reachable by Tab and operable by Enter or Space, and shows a
-  visible focus outline on the rail and in the main area.
+  buttons) is reachable by Tab and operable by Enter and by Space. When
+  focused by keyboard it shows an outline at least 2 pixels wide, in a
+  colour token that R31's pair list holds at 3:1 against the surface
+  behind it, on the rail and in the main area both.
 
 ### What bunki runs
 
@@ -364,8 +398,9 @@ Words:
 - [ ] AC12 (R12). A test renders every view (home with and without
   sessions, the list loading, empty and filled, a conversation in each
   status, the message box in each state, the new-session form and its
-  workspace-making states, each error line) and finds no "task" in visible
-  text or accessible names, in any letter case.
+  workspace-making states, each error line) from fixtures whose session
+  names, requests and conversation text hold no "task", and finds no
+  "task" in visible text or accessible names, in any letter case.
 - [ ] AC13 (R12). A test over bunki-core's sentences that reach the page
   (refusal reasons, the unreadable-answer sentence, the name rule, error
   bodies the page shows) finds no "task".
@@ -397,9 +432,11 @@ The rail:
   session with no lineage entry shows at the top level.
 - [ ] AC21 (R16). Given lineage in which A names B as parent and B names
   A, both show at the top level, each once, and the list still answers
-  within its usual time. Given two entries for one session naming
-  different parents, the session shows under the parent of the entry
-  written later.
+  within its usual time. The same holds for a loop of three (A names B, B
+  names C, C names A) and for a session naming itself. A chain 50 sessions
+  deep draws 50 levels. Given two entries for one session naming different
+  parents, the session shows under the parent of the entry with the later
+  `written_at`.
 - [ ] AC22 (R16). For any lineage answer in the fixtures, the number of
   rows below the band equals the number of listed sessions.
 - [ ] AC23 (R17). The control shows "Tree" and "Flat". Choosing Flat shows
@@ -407,8 +444,8 @@ The rail:
   with no group headings and no branch lines, and the band unchanged.
   Choosing Tree restores the groups.
 - [ ] AC24 (R17). After choosing Flat and reloading the page, the rail
-  shows Flat. With the remembered value removed or made unreadable, it
-  shows Tree.
+  shows Flat. With the remembered value removed, made unreadable, or set
+  to a value that is neither choice, it shows Tree.
 - [ ] AC25 (R18). With a fake niwa whose `lineage list` exits 1 in one of
   two workspaces, that workspace's group shows its sessions flat with the
   line "The session tree can't be read for this workspace.", and the other
@@ -416,7 +453,7 @@ The rail:
 - [ ] AC26 (R18). The same result shows when the fake niwa's `lineage
   list` prints something that isn't a lineage document, prints a document
   with another schema name, exits 2 as a niwa without the command does, or
-  doesn't answer within bunki's time limit for the read.
+  doesn't answer within 10 seconds.
 - [ ] AC27 (R18). After a read that drew B under A, the next read of that
   workspace fails: on the page's next refresh B is no longer drawn under
   A, and the line shows. When a later read succeeds the tree returns.
@@ -447,20 +484,71 @@ Home and the new-session form:
 - [ ] AC35 (R23). With a session selected, each of pressing Esc, clicking
   the selected row and clicking the wordmark shows the home view with no
   row selected. Pressing Esc with focus in the message box leaves the
-  session selected.
+  session selected, and pressing it with focus in a field or the workspace
+  `select` of the new-session form leaves the form open.
+- [ ] AC35a (R23). With text typed and not sent in a session's message
+  box, going home and selecting that session again shows an empty message
+  box, as selecting another session and coming back does today.
 - [ ] AC36 (R24). The wordmark's text is "分岐 bunki"; it is a button with
   the accessible name "bunki, home", focusable by Tab and activated by
   Enter.
 - [ ] AC37 (R25). The rail's "New session" button and the home view's each
-  open the form in the main area. The form's fields, their order and
-  their validation messages match today's apart from R12's words; the
-  existing tests of starting a session and making a workspace pass with
-  only word and selector changes. Starting closes the form and selects the
-  new session; Esc outside a field closes it and shows the home view.
+  open the form in the main area. The form shows Workspace, Name, Run as
+  and Request in that order. Every assertion the page's existing tests
+  make about the form (its fields, each validation message, what a start
+  sends, each state of making a workspace and retrying a repository) still
+  holds, with "session" for "task" in the expected words. Starting closes
+  the form and selects the new session; Esc outside a field closes it and
+  shows the home view.
 - [ ] AC38 (R26). Tabbing from the top of the page reaches the wordmark,
   the New session button, the Tree and Flat control, each band entry and
-  each row; Enter on a row selects it; each shows an outline when focused
-  by keyboard.
+  each row, then the main area's controls; Enter on a row selects it and
+  so does Space. Each of those controls, and the home view's entries and
+  button, has a computed outline at least 2 pixels wide when focused by
+  keyboard, in a token the pair list holds.
+
+Edges and details, across the groups above:
+
+- [ ] AC50 (R3). The page's source defines the seven spacing tokens and
+  three radius tokens with R3's values, and its lint fails on a margin,
+  padding, gap or border-radius length that isn't a token, zero, or on a
+  committed list of exceptions. The computed font size and line height of
+  body text, a rail row's name, a mark's word, a band heading and the
+  selected session's title match R3's five pairs.
+- [ ] AC51 (R4). A session named with a character outside the bundled
+  files (for example 猫) shows that name, readable, with the rest of the
+  row unchanged.
+- [ ] AC52 (R7). A session refused with each of `instance-gone`,
+  `job-entry-gone`, `transcript-gone` and `unknown-target` shows the
+  dashed circle with a slash and the words Instance gone, Session gone,
+  Record gone and Unknown to niwa; one refused with a reason bunki has no
+  word for shows Can't take messages.
+- [ ] AC53 (R13). A parentless session whose mark is `your_turn` and which
+  niwa refused a message to shows its refused state in its row and is not
+  in the band or the band's count.
+- [ ] AC54 (R16). Given lineage entries whose parent links carry the
+  sources `observed`, `handed`, `keyed` and `unverified`, each child shows
+  under its parent.
+- [ ] AC55 (R16a). In the accessibility tree, each workspace group has its
+  workspace's name as its accessible name, and a row one level and two
+  levels under a top-level session exposes levels 2 and 3.
+- [ ] AC56 (R21). When the selected session is no longer in the list after
+  a refresh, the main area still shows it with the line "This session is
+  no longer listed." and no row is marked selected.
+- [ ] AC57 (R22). With two sessions working, two parentless sessions at
+  their turn and one session at its turn under a listed parent, the home
+  view's line reads "2 working · 2 waiting on you" and the band's count
+  is 2.
+- [ ] AC58 (R29, R18). With a fake niwa whose `lineage list` exits 2 for
+  every workspace, each of two workspaces shows its sessions flat with the
+  line, the Tree and Flat control still switches, and starting a session
+  and sending a message work as before.
+- [ ] AC59 (Requirements' terms). Sessions created 30 seconds, 9 minutes,
+  3 hours and 2 days ago show the ages `now`, `9m`, `3h` and `2d`; one
+  with no creation time shows none and sorts last.
+- [ ] AC60 (R10). With a populated band, the only elements on the page
+  whose colour, background or border computes to a gold token are Your
+  turn marks and the band's heading and count.
 
 What bunki runs:
 
