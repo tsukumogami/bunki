@@ -14,7 +14,8 @@ goals: |
   allow once or deny, and the session carries on. A wait the page can't
   answer carries a notice saying where to answer it, which clears once it
   is answered. Nothing reaches the person outside the window.
-upstream: docs/briefs/BRIEF-bunki-permission-requests.md
+absorbed:
+  - docs/briefs/BRIEF-bunki-permission-requests.md
 ---
 
 # PRD: bunki permission requests
@@ -22,6 +23,35 @@ upstream: docs/briefs/BRIEF-bunki-permission-requests.md
 ## Status
 
 Accepted
+
+Absorbed [BRIEF-bunki-permission-requests](docs/briefs/BRIEF-bunki-permission-requests.md); carried in Absorbed Brief.
+
+## Absorbed Brief
+
+**Why this feature.** Tasks started from bunki's page are interactive
+sessions, and the harness's permission prompts still stop them. Today the
+page can't tell such a stop from work: a permission request reads Working,
+a toolkit question shows nothing, and a request raised while bunki was
+closed stands unseen until the person goes back to a terminal, the tool the
+page was meant to replace. A wait left unseen for about an hour can get the
+session stopped.
+
+**The outcome a person should have.** Every task waiting on them is marked
+as waiting in the list. A permission request is answered in the page,
+allow once or deny, and the session carries on; a message sent while a
+request waits either turns it down or waits for the turn's end, as the
+person chooses. A wait the page can't answer is still marked, with a
+notice saying where to answer it, which clears once it's answered. The
+mark in the window is the only signal: no desktop notification.
+
+**The boundary.** In: the waiting mark, the permission card, a message
+sent while a card is open, the hand-off notices, the card's end of life,
+and what bunki changes in how it starts tasks so requests reach it. Out:
+Allow always and any rule change, answering toolkit questions in the page,
+desktop notifications, cards for sessions bunki didn't start, the
+outside-allow probe itself, workflow step display, and packaging beyond
+keeping bunki's additions reachable after an update. The User Stories
+below are the brief's four journeys.
 
 ## Problem Statement
 
