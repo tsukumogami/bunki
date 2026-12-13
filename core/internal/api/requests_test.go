@@ -11,14 +11,17 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/marks"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/permreq"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
 )
 
 // requests holds at most one card, for task d1, and records the answers it
 // applies. handOff names each session whose request was left to it, with
-// why; lost makes every answer fail its write to the hook.
+// why; lost makes every answer fail its write to the hook, and outcome,
+// when set, is what every answer gives instead.
 type requests struct {
 	card     *pagedata.Card
+	outcome  string
 	applied  []string
 	handOff  map[string]string
 	lost     bool
@@ -164,12 +167,15 @@ func (r *requests) Card(taskID string) *pagedata.Card {
 }
 
 func (r *requests) ApplyAnswer(taskID, id string, allow bool) string {
+	if r.outcome != "" {
+		return r.outcome
+	}
 	if r.card == nil || taskID != "d1" || id != r.card.ID {
-		return "ended"
+		return permreq.AnswerEnded
 	}
 	r.card = nil
 	if r.lost {
-		return "not_delivered"
+		return permreq.AnswerNotDelivered
 	}
 	answer := "deny"
 	if allow {
@@ -239,6 +245,34 @@ func TestAnswerNotDelivered(t *testing.T) {
 		}
 		if reqs.card != nil {
 			t.Errorf("%s: the card stayed", answer)
+		}
+	}
+	if len(reqs.applied) != 0 {
+		t.Fatalf("applied %q, want nothing", reqs.applied)
+	}
+}
+
+// A request the table refuses as ended, as it does one a reading saw end in
+// the session, is 409 ended; an outcome the table doesn't name is a 500,
+// never ended.
+func TestAnswerOutcomes(t *testing.T) {
+	srv := testServer(nil, &source{}, &conversations{}, nil)
+	reqs := &requests{card: &pagedata.Card{ID: "r1", Tool: "Bash", Text: "ls"}}
+	srv.SetRequests(reqs)
+	h := srv.Handler()
+	for _, c := range []struct {
+		outcome  string
+		want     int
+		wantBody string
+	}{
+		{permreq.AnswerEnded, 409, `{"applied":false,"reason":"ended"}`},
+		{permreq.AnswerNotDelivered, 409, `{"applied":false,"reason":"not_delivered"}`},
+		{"something else", 500, `{"reason":"unknown-outcome"}`},
+	} {
+		reqs.outcome = c.outcome
+		rec := send(t, h, "POST", "/api/tasks/d1/requests/r1", `{"answer":"allow"}`, acting)
+		if rec.Code != c.want || rec.Body.String() != c.wantBody+"\n" {
+			t.Errorf("%q: %d %s, want %d %s", c.outcome, rec.Code, rec.Body.String(), c.want, c.wantBody)
 		}
 	}
 	if len(reqs.applied) != 0 {

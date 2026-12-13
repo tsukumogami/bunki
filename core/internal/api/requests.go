@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/permreq"
 )
 
 // Requests holds the permission requests the tasks' hooks handed to
@@ -14,9 +15,10 @@ type Requests interface {
 	// Card is the request held for task taskID, or nil.
 	Card(taskID string) *pagedata.Card
 	// ApplyAnswer answers request id of task taskID and gives "" when the
-	// answer reached the request's hook, or why it didn't: "ended" when
-	// the request isn't the task's current one, "not_delivered" when the
-	// write to the hook failed.
+	// answer reached the request's hook, or why it didn't:
+	// permreq.AnswerEnded when the request isn't the task's current one or
+	// has ended in the session, permreq.AnswerNotDelivered when the write
+	// to the hook failed.
 	ApplyAnswer(taskID, id string, allow bool) string
 	// HandOff is why the session's last request was left to the session,
 	// "stood_too_long" or "not_delivered", or "".
@@ -98,14 +100,6 @@ const (
 	answerDeny  = "deny"
 )
 
-// Why an answer wasn't applied: the request isn't the task's current one
-// any more, or never was; or the answer's write to the hook failed, so the
-// request stands in the session.
-const (
-	reasonEnded        = "ended"
-	reasonNotDelivered = "not_delivered"
-)
-
 // maxAnswerBody bounds an answer's body.
 const maxAnswerBody = 1 << 10
 
@@ -137,16 +131,17 @@ func (s *Server) answerRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.requests == nil {
-		writeStatus(w, http.StatusConflict, AnswerResult{Applied: false, Reason: reasonEnded})
+		writeStatus(w, http.StatusConflict, AnswerResult{Applied: false, Reason: permreq.AnswerEnded})
 		return
 	}
 	switch why := s.requests.ApplyAnswer(task.Entry.ID, r.PathValue("request"), body.Answer == answerAllow); why {
 	case "":
-	case reasonNotDelivered:
-		writeStatus(w, http.StatusConflict, AnswerResult{Applied: false, Reason: reasonNotDelivered})
+	case permreq.AnswerEnded, permreq.AnswerNotDelivered:
+		writeStatus(w, http.StatusConflict, AnswerResult{Applied: false, Reason: why})
 		return
 	default:
-		writeStatus(w, http.StatusConflict, AnswerResult{Applied: false, Reason: reasonEnded})
+		// An outcome the table doesn't name isn't passed off as ended.
+		writeStatus(w, http.StatusInternalServerError, map[string]string{"reason": "unknown-outcome"})
 		return
 	}
 	writeJSON(w, AnswerResult{Applied: true})
