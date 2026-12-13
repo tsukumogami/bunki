@@ -133,8 +133,11 @@ The harness doesn't end a hook whose request was answered in the session,
 so the session's status record ends it: `marks.Marker` hands each reading,
 per session, to `permreq.Table.Observe` through a function (the record's
 own state, before a held request marks the task Waiting, so a held session
-reading `busy` counts as out of `waiting`). Only readings started after
-`Card` first handed the request out count. One reading out of `waiting`
+reading `busy` counts as out of `waiting`). Only readings started at
+least a second (`ReadingGap` in `core/internal/permreq`) after `Card`
+first handed the request out, and after the last reading that counted,
+count; one inside that gap changes nothing, but a permission wait still
+starts the count again whenever it comes. One reading out of `waiting`
 marks the request ended in the session, and an answer to it is then
 refused as ended, with nothing written to the hook and no line; two in a row with no permission
 wait, an unreadable reading counting, close the card and the hook's

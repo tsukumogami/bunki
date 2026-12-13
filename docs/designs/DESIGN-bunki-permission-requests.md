@@ -404,9 +404,17 @@ and every answer carry it. It holds at most one open request per session.
 The harness asks one request at a time, but it doesn't end a hook whose
 request was answered in the session, so the old connection may still be
 open when the real next request arrives. Each held request is therefore
-checked against the session's status record at every reading taken after
+checked against the session's status record at the readings taken after
 its card was shown, and once one reading sees the record out of `waiting`
-the request is marked ended in the session. A second connection for a
+the request is marked ended in the session. Only readings at least a
+second apart count (`ReadingGap` in `core/internal/permreq`): the first a
+second after the card was shown, each later one a second after the last
+that counted. Every read of the marks is a reading, the task list, the
+conversation and a send's check alike, so two can land milliseconds apart
+just after the card shows, and the status record can trail the hook by a
+moment; without the gap they'd end a request still waiting in the session.
+A reading inside the gap changes nothing, except that one showing a
+permission wait still starts the count of misses again. A second connection for a
 session replaces a request marked that way: the old connection is closed
 unanswered, so the lingering hook exits 0 with no output, and its card
 closes saying the request ended elsewhere. A second connection for a
@@ -423,7 +431,7 @@ A card ends when:
 1. the person answers it in the page;
 2. the hook's connection closes, because the session stopped or the
    harness ended the hook;
-3. two readings in a row, taken after the card was shown, don't show a
+3. two counted readings in a row, at least a second apart, don't show a
    permission wait for the session (this is how a request answered in the
    session ends, and it also drops, within 10 seconds, a card for a session
    that was never waiting); an unreadable reading counts as no permission
