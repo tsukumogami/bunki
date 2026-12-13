@@ -1,6 +1,6 @@
 ---
 schema: prd/v1
-status: Accepted
+status: In Progress
 problem: |
   A person working from bunki's page can't see which tasks are stopped
   waiting on them. A task held on a permission request reads Working, a
@@ -22,7 +22,7 @@ absorbed:
 
 ## Status
 
-Accepted
+In Progress
 
 Absorbed [BRIEF-bunki-permission-requests](docs/briefs/BRIEF-bunki-permission-requests.md); carried in Absorbed Brief.
 
