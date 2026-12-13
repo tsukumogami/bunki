@@ -279,7 +279,8 @@ in place. `scripts/check-dmg.sh` attaches an image read-only at a private
 mount point, checks for `bunki.app` and the `Applications` link, runs
 `check-zip.sh --app` on the mounted app and detaches the image however it
 ends. CI also checks that `check-zip.sh` fails an Apple Silicon zip holding
-the Intel bunki-core and a bunki that can run as Node, and that
+the Intel bunki-core, a bunki that can run as Node and a script setting
+`ELECTRON_DISABLE_SANDBOX`, and that
 `check-dmg.sh` fails an Apple Silicon image with no `Applications` link, the
 Intel bunki-core and a script passing `--no-sandbox`, then installs the
 runner's zip with `install.sh` as on Linux, checking the installed app's
@@ -398,8 +399,8 @@ to an S3-compatible bucket, never reading the bucket back; it stays off until th
   request from a fork runs the checks and the tests but uploads nothing.
 - `desktop-macos` downloads `ui-dist` and runs the macOS zips' and images'
   commands above on `macos-latest`, then checks that `check-zip.sh` fails a
-  zip holding the other architecture's bunki-core and a bunki that can run
-  as Node, and that `check-dmg.sh` fails an image with no `Applications`
+  zip holding the other architecture's bunki-core, a bunki that can run
+  as Node and a file that turns the sandbox off, and that `check-dmg.sh` fails an image with no `Applications`
   link, the other architecture's bunki-core and a file that turns the
   sandbox off, leaving it detached, and uploads each zip and image as its
   own download kept 14 days, with their SHA-256 in the job summary. A pull

@@ -105,10 +105,12 @@ mac:
 
 # The image's name, the zip's with .dmg, and its contents left at
 # electron-builder's default: bunki.app and an Applications link. No
-# blockmap beside it, since nothing updates itself.
+# blockmap beside it, since nothing updates itself, and the image itself
+# isn't signed; the app inside it is.
 dmg:
   artifactName: bunki-${env.BUNKI_VERSION}-macos-${arch}.dmg
   writeUpdateInfo: false
+  sign: false
 
 # The deb's after-install script copies the AppArmor profile it ships in
 # /opt/bunki/resources/apparmor-profile to /etc/apparmor.d/bunki, which lets

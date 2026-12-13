@@ -546,23 +546,25 @@ jobs:
       - name: Check the Intel zip
         run: scripts/check-zip.sh "release/${{ steps.build.outputs.x64 }}" x64 "${{ steps.build.outputs.commit }}"
 
-      - name: check-zip.sh fails a zip whose bunki-core is the other architecture's and whose bunki can run as Node
+      - name: check-zip.sh fails a zip whose bunki-core is the other architecture's, whose bunki can run as Node and that holds a file turning the sandbox off
         run: |
           work=$(mktemp -d)
           mkdir "$work/src"
           ditto -x -k "release/${{ steps.build.outputs.arm64 }}" "$work/src"
           cp build/core/darwin-x64/bunki-core "$work/src/bunki.app/Contents/Resources/bunki-core"
           node -e 'require("@electron/fuses").flipFuses(process.argv[1], { version: "1", 0: true })' "$work/src/bunki.app"
+          printf '#!/bin/sh\nELECTRON_DISABLE_SANDBOX=1 exec /Applications/bunki.app/Contents/MacOS/bunki\n' > "$work/src/bunki.app/Contents/Resources/start.sh"
           ditto -c -k --keepParent "$work/src/bunki.app" "$work/broken.zip"
           if scripts/check-zip.sh "$work/broken.zip" arm64 "${{ steps.build.outputs.commit }}" 2> "$work/err"; then
-            echo "::error::check-zip.sh passed an Apple Silicon zip holding the Intel bunki-core and a bunki that can run as Node"
+            echo "::error::check-zip.sh passed an Apple Silicon zip holding the Intel bunki-core, a bunki that can run as Node and a file that turns the sandbox off"
             exit 1
           fi
           cat "$work/err"
           # The lines check-zip.sh and scripts/check-fuses.mjs print for the
-          # two faults.
+          # three faults.
           grep -q 'Contents/Resources/bunki-core is x86_64, not arm64' "$work/err"
           grep -q 'RunAsNode is enabled, not disabled' "$work/err"
+          grep -q 'Contents/Resources/start.sh turns the sandbox off' "$work/err"
 
       - name: Check the Apple Silicon image
         run: scripts/check-dmg.sh "release/${{ steps.build.outputs.arm64_dmg }}" arm64 "${{ steps.build.outputs.commit }}"
@@ -594,7 +596,9 @@ jobs:
           grep -q "doesn't hold an Applications link" "$work/err"
           grep -q 'Contents/Resources/bunki-core is x86_64, not arm64' "$work/err"
           grep -q 'Contents/Resources/start.sh turns the sandbox off' "$work/err"
-          if hdiutil info | grep -qF "$work/broken.dmg"; then
+          # hdiutil info names the image by its resolved path (/private/var
+          # for a mktemp folder), so match on the file name alone.
+          if hdiutil info | grep -qF /broken.dmg; then
             echo "::error::check-dmg.sh left the broken image attached"
             exit 1
           fi
