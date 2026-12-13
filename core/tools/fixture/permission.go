@@ -21,17 +21,33 @@ import (
 
 // The commands the scripted session's Bash requests ask to run: one denied
 // and one allowed from their cards, one answered in the session, whose card
-// the readings of its status record close, and three raised while one is
-// held, the second refused and the third replacing the first after one
-// reading out of waiting.
+// the readings of its status record close, three raised while one is held,
+// the second refused and the third replacing the first after one reading
+// out of waiting, one declined by a message sent with "Decline and send",
+// and one allowed from its card while a message waits behind it.
 const (
-	DeniedCommand    = "rm -rf build && make release"
-	AllowedCommand   = "go test ./..."
-	InSessionCommand = "git status"
-	HeldCommand      = "make lint"
-	RefusedCommand   = "make vet"
-	ReplacingCommand = "make docs"
+	DeniedCommand     = "rm -rf build && make release"
+	AllowedCommand    = "go test ./..."
+	InSessionCommand  = "git status"
+	HeldCommand       = "make lint"
+	RefusedCommand    = "make vet"
+	ReplacingCommand  = "make docs"
+	DeclinedCommand   = "make deploy"
+	BehindCardCommand = "make bench"
 )
+
+// The messages the scripted session sends while a card stands: one with
+// "Decline and send", which declines the request, and one with "Send when
+// the turn ends", held until the card is answered and the turn has ended.
+const (
+	ScriptDecline    = "skip the deploy and tell me what it would change"
+	ScriptBehindCard = "then post the benchmark numbers"
+)
+
+// HeldBehindWait is how long the script checks a message held behind a
+// card stays held: longer than the held loop's 10-second fallback, which
+// tries a message whatever the task's mark unless it's Waiting.
+const HeldBehindWait = 11 * time.Second
 
 // The exact lines the hook prints for the person's answers.
 const (
@@ -394,16 +410,24 @@ func permissionRoundTrip(l Layout, c Client, id string, logf func(format string,
 	if err := replacedAfterOneReading(l, c, id, logf); err != nil {
 		return err
 	}
+	if err := declinedByMessage(l, c, id, logf); err != nil {
+		return err
+	}
+	if err := heldBehindCard(l, c, id, logf); err != nil {
+		return err
+	}
 	if err := checkLines(c, id, []ScriptLine{
 		{Tool: "Bash", Text: DeniedCommand, Outcome: "denied"},
 		{Tool: "Bash", Text: AllowedCommand, Outcome: "allowed"},
 		{Tool: "Bash", Text: InSessionCommand, Outcome: "ended_in_session"},
 		{Tool: "Bash", Text: HeldCommand, Outcome: "ended_in_session"},
 		{Tool: "Bash", Text: ReplacingCommand, Outcome: "denied"},
+		{Tool: "Bash", Text: DeclinedCommand, Outcome: "declined"},
+		{Tool: "Bash", Text: BehindCardCommand, Outcome: "allowed"},
 	}); err != nil {
 		return err
 	}
-	logf("the conversation holds a line for each ended request: denied, allowed, two answered or ended in the session, and the replacing one denied")
+	logf("the conversation holds a line for each ended request: denied, allowed, two answered or ended in the session, the replacing one denied, one declined by a message and one allowed with a message behind it")
 
 	hook, err = RunHook(l.DataDir(), l.Root, HookInput("no-such-session-0000", DeniedCommand))
 	if err != nil {
@@ -549,6 +573,157 @@ func replacedAfterOneReading(l Layout, c Client, id string, logf func(format str
 		return fmt.Errorf("after Deny the replacing hook printed %q (%v)", out, err)
 	}
 	return SetIdle(l)
+}
+
+// SendResult is the part of a send's answer the script reads.
+type SendResult struct {
+	Result          string `json:"result"`
+	RequestDeclined bool   `json:"request_declined"`
+}
+
+// Send sends text to task id in mode, as the page's message box does.
+func (c Client) Send(id, text, mode string) (SendResult, error) {
+	body, err := json.Marshal(map[string]string{"text": text, "mode": mode})
+	if err != nil {
+		return SendResult{}, err
+	}
+	var res SendResult
+	err = c.Do("POST", "api/tasks/"+id+"/messages", string(body), &res)
+	return res, err
+}
+
+// declinedByMessage holds a request, then sends ScriptDecline with
+// "Decline and send": niwa delivers it, which ends the session's prompt, so
+// the answer says the request was declined, the card is gone on the next
+// read and the hook exits 0 with no output. bunki-core runs retask without
+// --interrupt for it, which checkScriptCalls holds to.
+func declinedByMessage(l Layout, c Client, id string, logf func(format string, args ...any)) error {
+	if err := SetPermissionPrompt(l); err != nil {
+		return err
+	}
+	hook, err := RunHook(l.DataDir(), l.Root, HookInput(SessionID, DeclinedCommand))
+	if err != nil {
+		return err
+	}
+	card, err := c.WaitCard(id, "")
+	if err != nil {
+		return err
+	}
+	if card.Text != DeclinedCommand {
+		return fmt.Errorf("the card reads %+v, want %q", card, DeclinedCommand)
+	}
+	res, err := c.Send(id, ScriptDecline, "decline")
+	if err != nil {
+		return err
+	}
+	if res.Result != "delivered" || !res.RequestDeclined {
+		return fmt.Errorf("a Decline and send answered %+v, want delivered with the request declined", res)
+	}
+	if left, err := c.Card(id); err != nil || left != nil {
+		return fmt.Errorf("after Decline and send the card is %+v (%v), want none", left, err)
+	}
+	out, err := hook.Wait(CardLimit)
+	if err != nil {
+		return err
+	}
+	if out != "" {
+		return fmt.Errorf("the declined request's hook printed %q, want nothing", out)
+	}
+	logf("Decline and send on the card for %q: delivered, the card gone at once and its hook exited 0 with no output", DeclinedCommand)
+	// The session acts on the message: its prompt is gone.
+	return SetIdle(l)
+}
+
+// heldBehindCard holds a request, then sends ScriptBehindCard with "Send
+// when the turn ends": it's held, and stays held past the held loop's
+// fallback while the card stands. Once the card is allowed and the
+// session's record leaves the wait, its turn having ended, the held loop
+// delivers it; the script then clears the delivered notice as the page
+// does.
+func heldBehindCard(l Layout, c Client, id string, logf func(format string, args ...any)) error {
+	if err := SetPermissionPrompt(l); err != nil {
+		return err
+	}
+	hook, err := RunHook(l.DataDir(), l.Root, HookInput(SessionID, BehindCardCommand))
+	if err != nil {
+		return err
+	}
+	card, err := c.WaitCard(id, "")
+	if err != nil {
+		return err
+	}
+	if card.Text != BehindCardCommand {
+		return fmt.Errorf("the card reads %+v, want %q", card, BehindCardCommand)
+	}
+	res, err := c.Send(id, ScriptBehindCard, "hold")
+	if err != nil {
+		return err
+	}
+	if res.Result != "held" || res.RequestDeclined {
+		return fmt.Errorf("a Send when the turn ends answered %+v, want held", res)
+	}
+	held := func() (string, error) {
+		ts, err := c.tasks()
+		if err != nil {
+			return "", err
+		}
+		for _, t := range ts {
+			if t.ID == id && t.Held != nil && t.Held.Text == ScriptBehindCard {
+				return t.Held.State, nil
+			}
+		}
+		return "", nil
+	}
+	until := time.Now().Add(HeldBehindWait)
+	for time.Now().Before(until) {
+		state, err := held()
+		if err != nil {
+			return err
+		}
+		if state != "waiting" {
+			return fmt.Errorf("the message held behind the card is %q, want waiting while the card stands", state)
+		}
+		time.Sleep(time.Second)
+	}
+	if still, err := c.Card(id); err != nil || still == nil || still.ID != card.ID {
+		return fmt.Errorf("with a message held behind it the card is %+v (%v), want %s still shown", still, err, card.ID)
+	}
+	logf("Send when the turn ends with the card for %q standing: held, and still held %s later with the card shown", BehindCardCommand, HeldBehindWait)
+
+	status, body, err := c.Answer(id, card.ID, "allow")
+	if err != nil {
+		return err
+	}
+	if status != http.StatusOK || body != appliedBody {
+		return fmt.Errorf("allow answered %d %s, want 200 %s", status, body, appliedBody)
+	}
+	if out, err := hook.Wait(CardLimit); err != nil || out != AllowLine+"\n" {
+		return fmt.Errorf("after Allow once the hook printed %q (%v)", out, err)
+	}
+	// The allowed command runs and the turn ends: the record reads idle
+	// again, and the transcript already ends with a turn's end.
+	if err := SetIdle(l); err != nil {
+		return err
+	}
+	answered := time.Now()
+	for {
+		state, err := held()
+		if err != nil {
+			return err
+		}
+		if state == "delivered" {
+			break
+		}
+		if time.Since(answered) > DeliveryLimit {
+			return fmt.Errorf("the message held behind the card wasn't delivered within %s of the card's answer: %q", DeliveryLimit, state)
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	logf("after Allow once and the turn's end, the message held behind the card was delivered %s later", time.Since(answered).Round(100*time.Millisecond))
+	var cleared struct {
+		Text string `json:"text"`
+	}
+	return c.Do("DELETE", "api/tasks/"+id+"/held", "", &cleared)
 }
 
 // ScriptLine is the part of a permission line in the conversation the

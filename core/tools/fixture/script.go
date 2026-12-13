@@ -140,8 +140,11 @@ func (c Client) send(id, text, mode string) (string, error) {
 // through c: it starts a task, sends a message now, holds one while the
 // task works and withdraws it, holds another and lets it be delivered once
 // the turn ends, then clears the delivered notice as the page does. Then the
-// session raises two Bash permission requests through the plugin's hook,
-// one denied and one allowed from their cards (permissionRoundTrip). Then it
+// session raises Bash permission requests through the plugin's hook
+// (permissionRoundTrip): one denied and one allowed from their cards, others
+// ended in the session, one declined by a message sent with "Decline and
+// send", and one allowed while a message held behind its card waits, which
+// is delivered once the turn has ended. Then it
 // makes the workspace acme of two repositories at MadeFolder, with the fake
 // niwa replaying the recorded make that fails web, retries web with the
 // recorded retry that clones it, and polls GET /api/makes as the page does
@@ -394,7 +397,8 @@ func DispatchStdinWithoutPlugin(l Layout) (string, error) {
 
 // checkScriptCalls reads the fake niwa's log: one dispatch, of the one
 // shape with its mode and the plugin on its standard input, a retask of
-// ScriptNow and one of ScriptHeld, each from the workspace, one make of
+// ScriptNow, ScriptHeld, ScriptDecline and ScriptBehindCard, each from the
+// workspace and none with --interrupt, one make of
 // acme from MadeFolder's parent and one retry of web from MadeFolder.
 func checkScriptCalls(l Layout) error {
 	f, err := os.Open(l.CallsLog())
@@ -452,8 +456,9 @@ func checkScriptCalls(l Layout) error {
 	if err := s.Err(); err != nil {
 		return err
 	}
-	if dispatches != 1 || !slices.Equal(retasked, []string{ScriptNow, ScriptHeld}) {
-		return fmt.Errorf("niwa ran %d dispatches and retasks %q, want 1 dispatch and retasks %q", dispatches, retasked, []string{ScriptNow, ScriptHeld})
+	wantRetasks := []string{ScriptNow, ScriptHeld, ScriptDecline, ScriptBehindCard}
+	if dispatches != 1 || !slices.Equal(retasked, wantRetasks) {
+		return fmt.Errorf("niwa ran %d dispatches and retasks %q, want 1 dispatch and retasks %q", dispatches, retasked, wantRetasks)
 	}
 	if made != 1 || retried != 1 {
 		return fmt.Errorf("niwa ran %d makes and %d retries, want 1 of each", made, retried)

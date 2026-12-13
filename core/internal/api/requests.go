@@ -22,6 +22,12 @@ type Requests interface {
 	// Lines are the lines of task taskID's ended requests, oldest first,
 	// as conversation items of kind permission.
 	Lines(taskID string) []pagedata.Item
+	// Pending is the id of the request held for task taskID, or "".
+	Pending(taskID string) string
+	// Decline ends request id of task taskID as declined by a message
+	// niwa delivered, closing its hook's connection unanswered, and
+	// reports whether it changed anything.
+	Decline(taskID, id string) bool
 }
 
 // SetRequests has the server show the requests r holds as cards and apply

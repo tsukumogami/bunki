@@ -65,7 +65,8 @@
             "enum": [
               "allowed",
               "denied",
-              "ended_in_session"
+              "ended_in_session",
+              "declined"
             ],
             "type": "string"
           },

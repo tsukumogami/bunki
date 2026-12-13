@@ -265,32 +265,43 @@ const unnamedTool = "an unnamed tool"
 
 // ActResult is the answer to an acting request. Sentence is bunki's own,
 // chosen by Reason; Detail is niwa's explanation, shown as plain text.
+// RequestDeclined is set when a delivered message ended the permission
+// request bunki held for the task, as declined.
 type ActResult struct {
-	Result   string             `json:"result"`
-	Reason   string             `json:"reason,omitempty"`
-	Sentence string             `json:"sentence,omitempty"`
-	Detail   string             `json:"detail,omitempty"`
-	Declined []niwarun.Declined `json:"declined"`
+	Result          string             `json:"result"`
+	Reason          string             `json:"reason,omitempty"`
+	Sentence        string             `json:"sentence,omitempty"`
+	Detail          string             `json:"detail,omitempty"`
+	Declined        []niwarun.Declined `json:"declined"`
+	RequestDeclined bool               `json:"request_declined,omitempty"`
 }
 
-// Send modes.
+// Send modes. decline is "Decline and send" for a task marked Waiting: a
+// plain retask, which ends the prompt the session is stopped on without
+// cutting a running tool. interrupt is "Interrupt and send" for a task
+// marked Working.
 const (
 	modeNow       = "now"
 	modeInterrupt = "interrupt"
+	modeDecline   = "decline"
 	modeHold      = "hold"
 )
 
 // message sends the page's text to a listed task through niwa retask, run
 // from the task's workspace root, or holds it for the turn's end. niwa's
 // answer alone decides whether the message was delivered. A busy answer
-// becomes a held message.
+// becomes a held message. Only an interrupt for a task bunki-core doesn't
+// mark Waiting runs retask with --interrupt; every other send runs it
+// without. A delivered message ends the session's prompt, so the request
+// bunki held for the task when the send began is ended as declined; a
+// refused or unreadable send leaves it held.
 func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Text string `json:"text"`
 		Mode string `json:"mode"`
 	}
 	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxMessageBody)).Decode(&body)
-	if err != nil || (body.Mode != modeNow && body.Mode != modeInterrupt && body.Mode != modeHold) ||
+	if err != nil || (body.Mode != modeNow && body.Mode != modeInterrupt && body.Mode != modeDecline && body.Mode != modeHold) ||
 		(body.Mode == modeHold && s.held == nil) {
 		writeStatus(w, http.StatusBadRequest, map[string]string{"reason": "bad-request"})
 		return
@@ -328,8 +339,12 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, ActResult{Result: resultUnreadable, Sentence: UnreadableSentence, Declined: []niwarun.Declined{}})
 		return
 	}
+	pending := ""
+	if s.requests != nil {
+		pending = s.requests.Pending(task.Entry.ID)
+	}
 	var answer niwarun.Answer
-	if body.Mode == modeInterrupt {
+	if body.Mode == modeInterrupt && pending == "" && !s.waiting(task) {
 		answer = s.messenger.RetaskInterrupt(ctx, task.Session.WorkspaceRoot, target, prompt)
 	} else {
 		answer = s.messenger.Retask(ctx, task.Session.WorkspaceRoot, target, prompt)
@@ -349,7 +364,21 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		s.hold(w, task, body.Text, &answer)
 		return
 	}
-	writeJSON(w, actResult(answer))
+	res := actResult(answer)
+	if answer.Outcome == niwarun.Delivered && pending != "" {
+		res.RequestDeclined = s.requests.Decline(task.Entry.ID, pending)
+	}
+	writeJSON(w, res)
+}
+
+// waiting reports whether bunki-core marks task Waiting now, so a send
+// to it mustn't interrupt, whatever the page last read.
+func (s *Server) waiting(task tasks.Task) bool {
+	if s.marker == nil {
+		return false
+	}
+	read := s.marker.Read([]tasks.Task{task})
+	return len(read) == 1 && read[0].Mark == pagedata.MarkWaiting
 }
 
 // findTask finds the listed task the request's path names. It answers 404

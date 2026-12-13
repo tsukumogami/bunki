@@ -215,9 +215,10 @@ func TestEndToEnd(t *testing.T) {
 	})
 
 	// The scripted session the sentinel runs: a start, a message sent now,
-	// one held and withdrawn, one held and delivered when the turn ends, and
-	// a make that fails one repository and a retry that clones it, so the
-	// strace check sees both shapes.
+	// one held and withdrawn, one held and delivered when the turn ends, the
+	// permission requests (a card declined by Decline and send and a message
+	// held behind a card among them), and a make that fails one repository
+	// and a retry that clones it, so the strace check sees both shapes.
 	t.Run("script", func(t *testing.T) {
 		c := fixture.Client{Base: base, Origin: origin, Credential: cred}
 		if err := fixture.RunScript(l, c, t.Logf); err != nil {
@@ -452,8 +453,9 @@ func TestEndToEnd(t *testing.T) {
 				t.Fatal(err)
 			}
 			calls++
-			if slices.Equal(c.Args, []string{"retask", "--json", "--", fixture.SessionID, fixture.ScriptNow}) ||
-				slices.Equal(c.Args, []string{"retask", "--json", "--", fixture.SessionID, fixture.ScriptHeld}) {
+			if slices.ContainsFunc([]string{fixture.ScriptNow, fixture.ScriptHeld, fixture.ScriptDecline, fixture.ScriptBehindCard}, func(text string) bool {
+				return slices.Equal(c.Args, []string{"retask", "--json", "--", fixture.SessionID, text})
+			}) {
 				retasks++
 				if !sameDir(t, c.Dir, l.Workspace) {
 					t.Errorf("retask ran in %s, want %s", c.Dir, l.Workspace)
@@ -502,10 +504,10 @@ func TestEndToEnd(t *testing.T) {
 				}
 			}
 		}
-		if calls < 4 || retasks != 2 || interrupts != 1 || dispatches != 1 || makes != 3 || retries != 1 {
-			t.Fatalf("niwa was called %d times with %d retasks, %d interrupts, %d dispatches, %d makes and %d retries, want at least 4, 2 retasks, 3 makes and 1 of the others", calls, retasks, interrupts, dispatches, makes, retries)
+		if calls < 4 || retasks != 4 || interrupts != 1 || dispatches != 1 || makes != 3 || retries != 1 {
+			t.Fatalf("niwa was called %d times with %d retasks, %d interrupts, %d dispatches, %d makes and %d retries, want at least 4, 4 retasks, 3 makes and 1 of the others", calls, retasks, interrupts, dispatches, makes, retries)
 		}
-		t.Logf("niwa was called %d times: the version probe, sessions --json, workspace list --json, retask twice (sent now and delivered when held), retask --interrupt once, dispatch once, workspace make three times (the script's and one per line order) and workspace retry once", calls)
+		t.Logf("niwa was called %d times: the version probe, sessions --json, workspace list --json, retask four times (sent now, delivered when held, Decline and send on a card without --interrupt, and delivered from behind a card), retask --interrupt once, dispatch once, workspace make three times (the script's and one per line order) and workspace retry once", calls)
 		entries, err := os.ReadDir(l.DataDir())
 		if err != nil {
 			t.Fatal(err)

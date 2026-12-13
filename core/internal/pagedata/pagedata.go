@@ -177,8 +177,8 @@ const (
 	KindClosing   = "closing"
 	KindNoClosing = "no_closing"
 	// KindPermission is the line a permission request bunki held leaves
-	// once it ends: allowed or denied from the page, or answered or ended
-	// in the session.
+	// once it ends: allowed or denied from the page, declined by a message
+	// the person sent, or answered or ended in the session.
 	KindPermission = "permission"
 )
 
@@ -188,10 +188,14 @@ const (
 	OutcomeAllowed        = "allowed"
 	OutcomeDenied         = "denied"
 	OutcomeEndedInSession = "ended_in_session"
+	// OutcomeDeclined is a request a message the person sent with
+	// "Decline and send" declined: niwa delivered the message, which ends
+	// the session's prompt.
+	OutcomeDeclined = "declined"
 )
 
 // Outcomes are the outcomes a permission line may carry.
-var Outcomes = []string{OutcomeAllowed, OutcomeDenied, OutcomeEndedInSession}
+var Outcomes = []string{OutcomeAllowed, OutcomeDenied, OutcomeEndedInSession, OutcomeDeclined}
 
 // Conversation is the bunki.conversation/v1 document.
 type Conversation struct {

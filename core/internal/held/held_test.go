@@ -583,3 +583,45 @@ func TestDelivererReportsRefusals(t *testing.T) {
 		t.Fatalf("a delivery was reported refused: %q", refused)
 	}
 }
+
+// A message held while bunki holds a permission request for its task waits
+// behind the card: the Marker marks such a task Waiting whatever its record
+// says, so no tick tries it however long the card stands. Once the person
+// answers the card and the mark leaves Waiting, the existing rules deliver
+// it.
+func TestHeldBehindACard(t *testing.T) {
+	d, _ := openDir(t)
+	c := &clock{t: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)}
+	s := newStore(t, d, c)
+	if _, err := s.Hold(task1, "heron"); err != nil {
+		t.Fatal(err)
+	}
+	card := true
+	r := &retasker{answer: niwarun.Answer{Outcome: niwarun.Delivered}}
+	dl := &Deliverer{
+		Store: s, Niwa: r, now: c.now,
+		Tasks: func(context.Context) ([]tasks.Task, bool) { return nil, true },
+		Mark: func(tasks.Task) string {
+			if card {
+				return pagedata.MarkWaiting
+			}
+			return pagedata.MarkYourTurn
+		},
+	}
+	ctx := context.Background()
+	for i := 0; i < 60; i++ {
+		dl.tick(ctx)
+		dl.wg.Wait()
+		c.add(time.Minute)
+	}
+	if r.count() != 0 || s.All()["d1"].State != pagedata.HeldWaiting {
+		t.Fatalf("behind a card for an hour: %d retasks, %+v; want none, still waiting", r.count(), s.All()["d1"])
+	}
+	// The person answers the card and the turn ends.
+	card = false
+	dl.tick(ctx)
+	dl.wg.Wait()
+	if r.count() != 1 || s.All()["d1"].State != pagedata.HeldDelivered {
+		t.Fatalf("after the card was answered: %d retasks, %+v", r.count(), s.All()["d1"])
+	}
+}

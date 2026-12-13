@@ -645,3 +645,74 @@ func TestHookExitsQuietlyOnStandingTime(t *testing.T) {
 		t.Fatal("the request isn't remembered as stood too long")
 	}
 }
+
+// A message delivered over a held request declines it: the card goes, the
+// connection closes with nothing written, and the line says declined. A
+// stale id, another task's id or a second decline changes nothing.
+func TestDecline(t *testing.T) {
+	tb, path := table(t)
+	conn := raise(t, path, "s1", "Bash", `{"command":"make release"}`)
+	id := waitCard(t, tb, "d1")
+	if got := tb.Pending("d1"); got != id {
+		t.Fatalf("pending %q, want %q", got, id)
+	}
+	if tb.Pending("d2") != "" {
+		t.Fatal("another task has a pending request")
+	}
+	if tb.Decline("d2", id) || tb.Decline("d1", "other") || tb.Decline("d1", "") {
+		t.Fatal("a decline of another task's or another id applied")
+	}
+	if tb.Card("d1") == nil {
+		t.Fatal("the card went after declines that didn't apply")
+	}
+	if !tb.Decline("d1", id) {
+		t.Fatal("decline didn't apply")
+	}
+	waitConnClosed(t, conn)
+	if tb.Card("d1") != nil || tb.Pending("d1") != "" {
+		t.Fatal("the card stayed after the decline")
+	}
+	if tb.Decline("d1", id) {
+		t.Fatal("a second decline applied")
+	}
+	if tb.ApplyAnswer("d1", id, true) {
+		t.Fatal("an answer to a declined request applied")
+	}
+	lines := tb.Lines("d1")
+	if len(lines) != 1 || lines[0].Outcome != "declined" || lines[0].Tool != "Bash" || lines[0].Text != "make release" || lines[0].Time == "" {
+		t.Fatalf("lines %+v, want one declined Bash line for make release", lines)
+	}
+	t.Logf("declined: the connection closed unanswered and the line reads %s %s %q", lines[0].Outcome, lines[0].Tool, lines[0].Text)
+}
+
+// When the hook went away first, as when niwa's retask ends the session's
+// prompt and the harness ends the hook before the send returns, the
+// request's ended-in-the-session line becomes declined. A line for an
+// answered request, or for another request, stays as it was.
+func TestDeclineAfterHookGone(t *testing.T) {
+	tb, path := table(t)
+	raise(t, path, "s1", "Bash", `{"command":"make"}`)
+	allowed := waitCard(t, tb, "d1")
+	tb.ApplyAnswer("d1", allowed, true)
+	other := raise(t, path, "s1", "Bash", `{"command":"pwd"}`)
+	waitCard(t, tb, "d1")
+	other.Close()
+	waitNoCard(t, tb, "d1")
+	gone := raise(t, path, "s1", "Bash", `{"command":"ls"}`)
+	id := waitCard(t, tb, "d1")
+	gone.Close()
+	waitNoCard(t, tb, "d1")
+	if tb.Decline("d1", allowed) {
+		t.Fatal("an allowed request was declined")
+	}
+	if !tb.Decline("d1", id) {
+		t.Fatal("the gone request's line wasn't declined")
+	}
+	var got []string
+	for _, l := range tb.Lines("d1") {
+		got = append(got, l.Outcome+":"+l.Text)
+	}
+	if want := "allowed:make,ended_in_session:pwd,declined:ls"; strings.Join(got, ",") != want {
+		t.Fatalf("lines %q, want %q", strings.Join(got, ","), want)
+	}
+}

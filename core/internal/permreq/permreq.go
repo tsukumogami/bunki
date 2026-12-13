@@ -22,9 +22,13 @@
 // while the held request isn't marked ended is closed unanswered, so a
 // forged request can't push a real card out.
 //
+// A message niwa delivers to a session whose request bunki holds ends the
+// session's prompt; Decline then ends the request as declined, closing its
+// connection unanswered.
+//
 // A request that ends leaves a line in its task's conversation: allowed or
-// denied from the page, or answered or ended in the session when its card
-// closed any other way but the standing time. The lines are kept in memory
+// denied from the page, declined by a message, or answered or ended in the
+// session when its card closed any other way but the standing time. The lines are kept in memory
 // only, per task, and go when bunki-core stops.
 //
 // A request held for the standing time is dropped unanswered, so it stands
@@ -494,6 +498,51 @@ func (t *Table) Card(taskID string) *pagedata.Card {
 		}
 	}
 	return nil
+}
+
+// Pending is the id of the request held for task taskID, "" when there's
+// none. Unlike Card, it doesn't count as handing the card out.
+func (t *Table) Pending(taskID string) string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, r := range t.bySession {
+		if r.task == taskID {
+			return r.id
+		}
+	}
+	return ""
+}
+
+// Decline ends request id of task taskID as declined by a message niwa
+// delivered to the session, which ends the session's prompt itself. A
+// request still held stops being held and its connection is closed
+// unanswered, so its hook prints nothing and exits 0. When the request
+// already ended in the session, as it does once niwa's retask ends the
+// prompt and the harness ends the hook first, its line says declined
+// instead. It reports whether it changed anything; a request id other
+// than the task's, or one that ended some other way, is left alone.
+func (t *Table) Decline(taskID, id string) bool {
+	if id == "" {
+		return false
+	}
+	t.mu.Lock()
+	for _, r := range t.bySession {
+		if r.id == id && r.task == taskID {
+			t.end(r, pagedata.OutcomeDeclined)
+			t.mu.Unlock()
+			_ = r.conn.Close()
+			return true
+		}
+	}
+	defer t.mu.Unlock()
+	ls := t.lines[taskID]
+	for i := range ls {
+		if ls[i].id == id && ls[i].outcome == pagedata.OutcomeEndedInSession {
+			ls[i].outcome = pagedata.OutcomeDeclined
+			return true
+		}
+	}
+	return false
 }
 
 // ApplyAnswer answers request id of task taskID, allowing it or denying it,

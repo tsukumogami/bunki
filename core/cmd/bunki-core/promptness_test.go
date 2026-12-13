@@ -30,6 +30,9 @@ const (
 	// in the session goes once its record leaves the wait: two readings.
 	cardLimit     = 5 * time.Second
 	cardGoneLimit = 10 * time.Second
+	// declinedGoneLimit is how soon a card goes once a "Decline and send"
+	// on it answers delivered.
+	declinedGoneLimit = 5 * time.Second
 )
 
 // promptTasks is how many tasks the promptness test lists.
@@ -66,9 +69,10 @@ func waitFor(t *testing.T, what string, from time.Time, limit time.Duration, con
 }
 
 // TestPromptness lists 20 tasks and measures, against fixed limits, how
-// long the page's reads take to show five changes: a started task, a new
-// conversation item, a mark change, a task starting and stopping to wait,
-// and a held message's delivery. It uses
+// long the page's reads take to show its changes: a started task, a new
+// conversation item, a mark change, a task starting and stopping to wait, a
+// permission card shown and gone, a card gone after "Decline and send" and
+// a held message's delivery. It uses
 // bunki-core's own intervals; nothing is shortened for the test.
 func TestPromptness(t *testing.T) {
 	l, err := fixture.Create(t.TempDir())
@@ -232,6 +236,42 @@ func TestPromptness(t *testing.T) {
 		})
 		if out, err := hook.Wait(fixture.CardLimit); err != nil || out != "" {
 			t.Fatalf("the lingering hook printed %q (%v), want nothing", out, err)
+		}
+	})
+
+	t.Run("card declined by a message", func(t *testing.T) {
+		p := sessions[14]
+		id := ids[p.name]
+		card := func() *pagedata.Card {
+			var conv pagedata.Conversation
+			status, body := do(t, "GET", s.base+"api/tasks/"+id+"/conversation", "", map[string]string{guard.CredentialHeader: cred})
+			if status != 200 || json.Unmarshal(body, &conv) != nil {
+				t.Fatalf("conversation = %d %s", status, body)
+			}
+			return conv.Card
+		}
+		if err := fixture.ProcessRecord(l.ClaudeHome, p.pid, p.id, "waiting", "permission prompt"); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", l.NiwaDir+string(os.PathListSeparator)+"/usr/bin"+string(os.PathListSeparator)+"/bin")
+		hook, err := fixture.RunHook(data, l.Root, fixture.HookInput(p.id, "make deploy"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, "card shown before Decline and send", time.Now(), cardLimit, func() bool {
+			c := card()
+			return c != nil && c.Text == "make deploy"
+		})
+		got := s.message(t, cred, id, "promptness: skip the deploy", "decline")
+		answered := time.Now()
+		if got["result"] != "delivered" || got["request_declined"] != true {
+			t.Fatalf("Decline and send answered %v, want delivered with the request declined", got)
+		}
+		waitFor(t, "card gone after Decline and send answered delivered", answered, declinedGoneLimit, func() bool {
+			return card() == nil
+		})
+		if out, err := hook.Wait(fixture.CardLimit); err != nil || out != "" {
+			t.Fatalf("the declined request's hook printed %q (%v), want nothing", out, err)
 		}
 	})
 
