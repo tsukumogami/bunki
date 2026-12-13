@@ -536,7 +536,54 @@ Deliverables:
 
 ## Security Considerations
 
-Not written yet: a later /design phase replaces this line.
+**Downloaded files.** Every route installs files it downloads, so each checks
+them before installing and installs nothing on a mismatch. tsuku and
+`install.sh` compare SHA-256 against the release's `checksums.txt`; Homebrew
+compares against the SHA-256 the `homebrew` job copied into the cask from that
+same file; apt verifies the repository's signature with the key the procedure
+fetches over HTTPS from `<address>/bunki-archive-keyring.gpg`. A CI check asserts
+that `install.sh`, the recipe and the cask build download URLs only under
+`https://github.com/tsukumogami/bunki/releases/`. `bunki-launcher` reads one
+sysctl file and passes its arguments through as `"$@"`; it evaluates nothing.
+
+Residual risk: `checksums.txt` comes from the same workflow run as the files it
+covers. It catches corruption and tampering in transit or on a mirror, not a
+compromised release workflow. The apt route is the only one with an independent
+signing key. Signing and notarization, which would close this, are out of scope.
+
+**Elevated permissions.** The install script on Ubuntu now runs
+`sudo apt-get install` on a downloaded .deb, and it reaches people through
+`curl | bash`. sudo is used only for `apt-get install` and `apt-get remove` of
+bunki, on a .deb that has already passed its checksum, and the script prints a
+line before the password prompt. The install-script procedure shows how to
+download `install.sh` and read it before running it. The .deb's AppArmor profile
+and maintainer scripts don't change. The tsuku route and the macOS script never
+run sudo and write only under the home and temporary folders, which CI checks.
+
+**The unsandboxed tsuku copy.** On Ubuntu 24.04 the tsuku-installed app runs its
+renderer without Chromium's sandbox, so a compromised renderer isn't contained.
+bunki loads only its own bunki-core page on 127.0.0.1 and no remote content,
+which limits what can reach the renderer, but the exposure is real. It's limited
+to that one route, only while the namespace restriction is on, and the person is
+told at install and in the procedure, with the .deb named as the sandboxed
+alternative. No other route's files contain `--no-sandbox`, which CI checks.
+
+**Publishing credentials.** `HOMEBREW_TAP_TOKEN` can push to
+`tsukumogami/homebrew-tap`, so whoever holds it can change what every Homebrew
+install fetches. It is a fine-grained token with contents write on that one
+repository, read only by the `homebrew` job, which runs only for non-prerelease
+tags after the release is published. The owner checklist names its scope and
+says to set an expiry. The apt signing key stays in `APT_GPG_PRIVATE_KEY`, read
+only by the `apt` job; the checklist says how to rotate it and the apt procedure
+says how people fetch the new key.
+
+**The recipe's source.** tsuku reads bunki's recipe from the default branch, so
+anyone who can merge to `main` changes what tsuku installs, the same as for
+`install.sh`. Branch protection and review on `main` cover both. tsuku asks once
+before trusting a new source.
+
+**Data.** None of the routes sends user data anywhere. `--purge` deletes local
+data folders only when asked.
 
 ## Consequences
 
