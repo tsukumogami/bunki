@@ -131,7 +131,7 @@ mkdir -p /tmp/bunki-walk && rm -f /tmp/bunki-walk/*
 
 1. In bunki, start task one with the prompt `Say hello and stop.` Wait until it shows Your turn.
 2. Start task two with the prompt `Use the Bash tool to run exactly: touch /tmp/bunki-walk/one`.
-3. Expected, within 5 seconds of task two asking: the list heads with `1 waiting on you`; task two, and only task two, shows `Waiting on you` with its icon; task one still shows Your turn. Select task two: a card reads `Asks to use Bash` with `touch /tmp/bunki-walk/one` in it, and Allow once and Deny buttons.
+3. Expected, within 5 seconds of task two asking: the band at the top of the list reads `Waiting on you 2` and holds both tasks, and no other heading counts them; task two, and only task two, shows `Waiting on you` with its icon, in the band and in its row; task one still shows Your turn. Select task two: a card reads `Asks to use Bash` with `touch /tmp/bunki-walk/one` in it, and Allow once and Deny buttons.
 4. Click Allow once. Expected: the card goes, the conversation shows `Allowed Bash: touch /tmp/bunki-walk/one`, and `ls /tmp/bunki-walk` lists `one`.
 
 ### C2. Deny tells the session no and it carries on; Allow once next makes the action happen
