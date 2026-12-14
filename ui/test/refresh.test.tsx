@@ -503,8 +503,8 @@ test("a selected task that drops out of the list keeps its conversation until an
 
     assert.ok(page.text().includes("Beta's first prompt."), "the conversation stays shown");
     assert.ok(page.text().includes("This session is no longer listed."), page.text());
-    // The conversation's heading; the new-task box and the rail's list have
-    // their own, outside the conversation's region.
+    // The conversation's heading comes first in the main area; the hidden
+    // new-session form's follows it, and the rail's list has its own.
     const heading = elements(page.region()).filter((e) => e.localName === "h2");
     assert.equal(heading[0]?.textContent, "beta");
     assert.equal(page.elements().filter((e) => e.getAttribute("aria-current") === "true").length, 0);

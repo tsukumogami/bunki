@@ -10,6 +10,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import ts from "typescript";
+import { WORDMARK as WORDMARK_TEXT } from "../src/App";
 import { woff2Characters } from "./woff2";
 
 const FONTS = "src/fonts";
@@ -259,6 +260,11 @@ const licences = new Map(
 const needed = new Map<number, string>();
 pageCharacters(needed);
 coreCharacters(needed);
+// The scan finds the wordmark's two characters in the page's source. Only
+// the wordmark shows them, and it's drawn in the display face alone, so they
+// aren't asked of the other two families; the display files are still held
+// to them below.
+const scannedWordmark = WORDMARK.filter((c) => needed.delete(c));
 
 function only(problems: string[], expected: RegExp[]): void {
   assert.equal(problems.length, expected.length, `expected ${expected.length} problems, got:\n${problems.join("\n")}`);
@@ -352,6 +358,17 @@ test("a character the page shows that a file doesn't draw is reported, naming bo
   const problems = fontProblems(readme, files, licences, more);
   assert.equal(problems.length, 7);
   assert.equal(problems[0], "m-plus-1-code-400.woff2 lacks U+2192 (→), which src/Example.tsx shows");
+});
+
+test("the wordmark the page shows is the two characters the display face is held to, and nothing else is set aside", () => {
+  assert.deepEqual(scannedWordmark, WORDMARK, "the page's source shows both of the wordmark's characters");
+  const beyond = [...WORDMARK_TEXT].map((ch) => ch.codePointAt(0) ?? 0).filter((c) => c > 0x7e);
+  assert.deepEqual(beyond, WORDMARK);
+  for (const file of sourceFiles("src", (name) => name.endsWith(".ts") || name.endsWith(".tsx"))) {
+    const text = readFileSync(file, "utf8");
+    const uses = WORDMARK.reduce((n, c) => n + text.split(String.fromCodePoint(c)).length - 1, 0);
+    assert.equal(uses, file === join("src", "App.tsx") ? 2 : 0, `${file} holds the wordmark's characters ${uses} times`);
+  }
 });
 
 test("the wordmark's characters are needed in the display face only", () => {

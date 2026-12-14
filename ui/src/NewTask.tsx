@@ -174,9 +174,12 @@ export function runAsOptions(options: RunAs[]): RunAs[] {
 interface Props {
   fetchFn: Fetch;
   onRefused?: (() => void) | undefined;
-  // onStarted is called once niwa has started a task, so the list can be
-  // read again at once.
-  onStarted?: (() => void) | undefined;
+  // onStarted is called with the new session's id once niwa has started it,
+  // so the list can be read again at once and the session shown.
+  onStarted?: ((id: string) => void) | undefined;
+  // hidden says the page isn't showing the form. It stays mounted then, so
+  // its fields, a make's progress and the workspaces it reads carry on.
+  hidden?: boolean | undefined;
   // lost says the last task-list read got no answer; nothing is started
   // then.
   lost?: boolean | undefined;
@@ -187,7 +190,7 @@ interface Props {
 
 // NewTask is the new-task box: it reads the workspaces and run-as choices
 // once, then starts a task with one niwa dispatch.
-export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspaces }: Props) {
+export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspaces, hidden = false }: Props) {
   const [workspaces, setWorkspaces] = useState<Workspaces | "failed" | null>(null);
   useEffect(() => {
     if (workspaces !== null && workspaces !== "failed") {
@@ -198,6 +201,14 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
   const [form, setForm] = useState<Form>({ workspace: "", runAs: PLAIN.id, name: "", text: "" });
   const [starting, setStarting] = useState(false);
   const [notice, setNotice] = useState<StartNotice | null>(null);
+  // A start closes the form and shows the new session, so its "Started."
+  // line would be read only when the form is next opened, about a session
+  // started some time ago. It goes once the form is hidden; a refusal stays.
+  useEffect(() => {
+    if (hidden) {
+      setNotice((n) => (n?.kind === "started" ? null : n));
+    }
+  }, [hidden, notice]);
   const [mode, setMode] = useState<Mode>("task");
   const [fields, setFields] = useState<MakeFields>(EMPTY_FIELDS);
   const [makeNotice, setMakeNotice] = useState<MakeNotice | null>(null);
@@ -525,7 +536,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       setForm(next.form);
       setNotice(next.notice);
       if (r.result === "started") {
-        onStarted?.();
+        onStarted?.(r.id);
       }
     },
     [fetchFn, form, starting, lost, workspaces, onRefused, onStarted],
@@ -670,6 +681,16 @@ export function NewTaskView({
             )}
           </div>
         )}
+        <label className="label" htmlFor="new-task-name">
+          Name (optional)
+        </label>
+        <input
+          id="new-task-name"
+          type="text"
+          value={form.name}
+          disabled={starting}
+          onChange={(e) => onChange({ ...form, name: e.target.value })}
+        />
         <label className="label" htmlFor="new-task-run-as">
           Run as
         </label>
@@ -685,16 +706,6 @@ export function NewTaskView({
             </option>
           ))}
         </select>
-        <label className="label" htmlFor="new-task-name">
-          Name (optional)
-        </label>
-        <input
-          id="new-task-name"
-          type="text"
-          value={form.name}
-          disabled={starting}
-          onChange={(e) => onChange({ ...form, name: e.target.value })}
-        />
         <label className="label" htmlFor="new-task-text">
           Request
         </label>

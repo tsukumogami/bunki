@@ -364,6 +364,22 @@ Tree or Flat choice is kept in the
 window's `localStorage` under `bunki.rail.view` (`ui/src/railView.ts`); only
 the exact value `flat` reads as Flat. `ui/test/rail.test.tsx` covers these.
 
+The window is a top bar over two regions, the rail and the main area, which
+takes all the width the rail leaves (`ui/src/App.tsx`). The main area shows
+one of three views: the home view (`ui/src/Home.tsx`) when no session is
+selected and the new-session form is closed, a session's conversation, or the
+form (`ui/src/NewTask.tsx`), opened by the rail's "New session" button or the
+home view's. The home view takes its counts and its entries from `arrange`,
+so it lists exactly what the band does. The wordmark in the top bar (a
+button named "bunki, home"), Esc pressed outside a field, and a second click
+on the selected session each go home, and leaving a session drops what was
+typed and not sent in its message box. The form stays mounted while another
+view shows, under a `hidden` attribute, so its fields, a make's progress and
+the workspace names the rail reads from it are kept. The wordmark's two
+characters are written once, in `App.tsx`, and are the only characters the
+display face is subset for beyond its Latin; the fonts test sets them aside
+by name. `ui/test/home.test.tsx` covers these.
+
 The core, from the repository root (Go version from `go.mod`). The `embedui`
 build and `readonlycheck` need `ui/dist`, so build the page first:
 
@@ -449,8 +465,15 @@ running Node; a 500-item conversation, from `go run ./core/tools/fixturedir
 -items 500`, scrolled item by item to its last; the Working mark, whose arc
 turns and, under reduced motion, stops but stays drawn; the rail opening as a
 tree, keeping Flat across a reload and reading any other stored value as Tree;
-gold drawn only on Your turn marks and a populated band's heading and
-count), then a task's permission
+gold drawn only on Your turn marks, the permission request's Waiting mark, a
+populated band's heading and count and the permission card's edge, checked
+with a session at its turn and again with a permission request open, on the
+home view and in the conversation; the home view on opening, with the main
+area's right edge at the window's, Tab reaching the wordmark, the rail's
+controls and rows and the home view's with a 2 pixel outline of `--rail-ink`
+on the rail and `--accent` in the main area, the wordmark, Esc and a second
+click going home, and the form in the main area; the type scale's sizes and
+the wordmark drawn in Shippori Mincho B1 alone), then a task's permission
 requests, raised by running the exact command from the data folder's
 `plugin/hooks/hooks.json` through `sh -c`: the task marked Waiting on you
 in its row and in the band (the band's count being the only count), its card
