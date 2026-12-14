@@ -98,18 +98,21 @@ type Server struct {
 
 	// koto reads a task's workflow steps; without it, every steps read is
 	// unreadable. stepSlots bounds the reads that start koto at once.
+	koto      steps.Lister
+	stepSlots chan struct{}
+
 	// stepsMu guards stepReads, the koto read in flight for each instance
-	// folder (see sharedSteps). stepJoined, when set, is called each time a
-	// request joins one; only tests set it.
-	koto       steps.Lister
-	stepSlots  chan struct{}
-	stepsMu    sync.Mutex
-	stepReads  map[string]*stepRead
-	stepJoined func()
-	// stepsRunning counts the steps reads in flight; stepsStopping, under
-	// stepsMu, refuses new ones once StopRuns has begun waiting for them.
-	stepsRunning  sync.WaitGroup
+	// folder (see sharedSteps), and stepsStopping, set once StopRuns has
+	// begun ending them, after which no new one starts. stepsRunning
+	// counts the reads in flight, for StopRuns to wait on.
+	stepsMu       sync.Mutex
+	stepReads     map[string]*stepRead
 	stepsStopping bool
+	stepsRunning  sync.WaitGroup
+
+	// stepJoined, when set, is called each time a request joins a steps
+	// read in flight. Only tests set it, before any request is served.
+	stepJoined func()
 
 	// held keeps the messages held for a turn's end; without it, a busy
 	// task's answer is a refusal and nothing can be held.

@@ -488,7 +488,8 @@ func TestStepsRouteSharesReads(t *testing.T) {
 
 		e.running(t, <-a, stepsOtherA)
 		e.running(t, <-b, stepsOtherB)
-		e.koto(t, sessions(scopeX), 0, 0, false)
+		// The fake koto still sleeps 2 seconds, so every call this test
+		// makes takes at least a second, which noOverlapPerFolder counts on.
 		e.running(t, <-e.fetchSteps(bg, e.ids[fixture.TaskName]), fixture.TaskName)
 		calls := e.kotoCalls(t)[before:]
 		if len(calls) != 3 || !sameDir(t, calls[2].Dir, e.l.Instance) {
@@ -534,8 +535,9 @@ func TestStepsRouteSharesReads(t *testing.T) {
 }
 
 // noOverlapPerFolder fails when two koto calls for one folder ran at once
-// in TestStepsRouteSharesReads, whose slow reads each take at least a
-// second: no two calls for a folder may start less than that apart.
+// in TestStepsRouteSharesReads, where the fake koto sleeps at least a
+// second on every call: no two calls for a folder may start less than that
+// apart.
 func noOverlapPerFolder(t *testing.T, calls []fixture.Call) {
 	t.Helper()
 	byDir := map[string][]fixture.Call{}

@@ -37,6 +37,9 @@ func (f folderSource) Sessions(context.Context, tasks.Roots) tasks.SourceResult 
 // once, and keeps the error each listing's context had once released.
 type heldKoto struct {
 	started chan string
+	// slowStop, set before any listing, has a cancelled listing still wait
+	// for its hold, as a koto still being killed does.
+	slowStop bool
 
 	mu       sync.Mutex
 	holds    map[string]chan struct{}
@@ -82,9 +85,13 @@ func (k *heldKoto) List(ctx context.Context, dir kotorun.Dir) (kotorun.Result, e
 	}()
 	hold := k.hold(d)
 	k.started <- d
-	select {
-	case <-hold:
-	case <-ctx.Done():
+	if k.slowStop {
+		<-hold
+	} else {
+		select {
+		case <-hold:
+		case <-ctx.Done():
+		}
 	}
 	k.mu.Lock()
 	k.ctxErrs = append(k.ctxErrs, ctx.Err())
@@ -294,12 +301,47 @@ func TestServerStopCancelsTheStepsRead(t *testing.T) {
 	}
 }
 
-// StopRuns waits for a steps read in flight to end, and refuses a new one
-// once it has begun, so bunki-core never exits while koto is still being
-// ended.
+// StopRuns cancels a steps read in flight and waits for it to end, and
+// refuses a new one once it has begun, so bunki-core never exits while
+// koto is still being ended, even when the server's context hasn't ended,
+// as when the server failed.
+func TestStopRunsEndsTheStepsRead(t *testing.T) {
+	dir, other := stepsFolder(t), stepsFolder(t)
+	koto := newHeldKoto()
+	srv, h, _ := stepsServer(map[string]string{"t1": dir, "t2": other}, koto)
+	done := serve(context.Background(), h, "/api/tasks/t1/steps")
+	<-koto.started
+
+	stopped := make(chan struct{})
+	go func() {
+		srv.StopRuns(0)
+		close(stopped)
+	}()
+	select {
+	case <-stopped:
+	case <-time.After(2 * time.Second):
+		t.Fatal("StopRuns didn't end the steps read in flight")
+	}
+	if doc := stepsDoc(t, <-done); doc.Status != pagedata.StepsUnreadable {
+		t.Fatalf("steps cut off by StopRuns = %+v, want unreadable", doc)
+	}
+	if len(koto.ctxErrs) != 1 || koto.ctxErrs[0] == nil {
+		t.Fatalf("the read's context errors = %v, want it cancelled", koto.ctxErrs)
+	}
+	if rec := <-serve(context.Background(), h, "/api/tasks/t2/steps"); rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("a steps read after StopRuns got %d, want 503", rec.Code)
+	}
+	if n := koto.callsFor(other); n != 0 {
+		t.Fatalf("koto ran %d times after StopRuns", n)
+	}
+}
+
+// StopRuns waits for a steps read in flight to end, even one whose koto
+// doesn't stop at once when cancelled.
 func TestStopRunsWaitsForTheStepsRead(t *testing.T) {
 	dir, other := stepsFolder(t), stepsFolder(t)
 	koto := newHeldKoto()
+	koto.slowStop = true
 	srv, h, _ := stepsServer(map[string]string{"t1": dir, "t2": other}, koto)
 	reqCtx, cancelReq := context.WithCancel(context.Background())
 	done := serve(reqCtx, h, "/api/tasks/t1/steps")
