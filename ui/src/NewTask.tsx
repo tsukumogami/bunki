@@ -188,7 +188,8 @@ interface Props {
   onWorkspaces?: ((doc: Workspaces) => void) | undefined;
 }
 
-// NewTask is the new-task box: it reads the workspaces and run-as choices
+// NewTask is the new-session form, which the page shows in its main area and
+// keeps mounted while hidden: it reads the workspaces and run-as choices
 // once, then starts a task with one niwa dispatch.
 export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspaces, hidden = false }: Props) {
   const [workspaces, setWorkspaces] = useState<Workspaces | "failed" | null>(null);

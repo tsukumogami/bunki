@@ -216,15 +216,18 @@ export function App({ fetchFn, onRefused, viewStore }: Props) {
   };
 
   // A start closes the form and shows the new session, whose row is selected
-  // as soon as the list read that follows names it.
+  // as soon as the list read that follows names it. An answer that names no
+  // session still closes the form: the list read shows what was started.
   const startedSession = useCallback(
     (id: string) => {
       started();
       if (id !== "") {
         show(id);
+      } else {
+        goHome();
       }
     },
-    [started, show],
+    [started, show, goHome],
   );
 
   // Esc goes home from anywhere but a field: in a text box or a select it's
@@ -300,6 +303,8 @@ export function App({ fetchFn, onRefused, viewStore }: Props) {
         />
       </aside>
       <main className="column main" ref={region} tabIndex={-1}>
+        {/* The home view shows only while nothing is selected, so an entry
+            always shows its session: there's no second click to send home. */}
         {selected === null && !formOpen && (
           <Home list={list} lineage={lineage} names={names} lost={lost} onSelect={show} onNew={openForm} />
         )}

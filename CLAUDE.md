@@ -365,7 +365,8 @@ window's `localStorage` under `bunki.rail.view` (`ui/src/railView.ts`); only
 the exact value `flat` reads as Flat. `ui/test/rail.test.tsx` covers these.
 
 The window is a top bar over two regions, the rail and the main area, which
-takes all the width the rail leaves (`ui/src/App.tsx`). The main area shows
+takes all the width the rail leaves (`ui/src/App.tsx`); the empty third
+column is still in the markup, with `display: none`. The main area shows
 one of three views: the home view (`ui/src/Home.tsx`) when no session is
 selected and the new-session form is closed, a session's conversation, or the
 form (`ui/src/NewTask.tsx`), opened by the rail's "New session" button or the

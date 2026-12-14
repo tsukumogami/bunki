@@ -80,6 +80,8 @@ class FakeCore {
   bodies: string[] = [];
   // onStart runs when a start is asked for, before it's answered.
   onStart: (() => void) | null = null;
+  // startId is the id a start's answer names; undefined leaves it out.
+  startId: string | undefined = "started-1";
 
   readonly fetch: Fetch = async (input, init) => {
     const method = init?.method ?? "GET";
@@ -87,7 +89,7 @@ class FakeCore {
     if (method === "POST" && input === "/api/tasks") {
       this.bodies.push(String(init?.body));
       this.onStart?.();
-      return reply(200, { result: "started", id: "started-1" });
+      return reply(200, { result: "started", id: this.startId });
     }
     if (method === "POST" && input === "/api/makes") {
       return reply(200, { result: "started", id: RECORD_ID });
@@ -797,6 +799,55 @@ test("starting a session closes the form and shows the new session's conversatio
     assert.ok(!form(root).textContent.includes("Started."), form(root).textContent);
     assert.deepEqual(core.changes(), ["POST /api/tasks"], "one start");
   });
+});
+
+test("a start whose answer names no session still closes the form, and shows the home view", async (t) => {
+  const core = new FakeCore();
+  core.tasks = [task("busy")];
+  core.startId = undefined;
+  await withPage(t, core, async (root) => {
+    await click(button(rail(root), NEW_SESSION));
+    await type(byId(root, "new-task-text"), "Tidy the notes.");
+    const formEl = one(
+      elements(form(root)).filter((e) => e.localName === "form"),
+      "form",
+    );
+    await dispatch(formEl, new FakeEvent("submit"));
+    assert.deepEqual(core.changes(), ["POST /api/tasks"]);
+    assert.equal(view(root), "home");
+    assert.deepEqual(current(root), []);
+    assert.ok(one(byClass(root, "form-view"), "form's place").hasAttribute("hidden"));
+  });
+});
+
+// The bundled files hold Latin and the wordmark's two characters. A name
+// with any other character is still the row's name, drawn by the next face
+// of the stack, which ends in a generic family; the rest of the row is as
+// for any session. What face a host draws it in isn't checked here.
+test("a session named with a character outside the bundled typefaces shows that name, the rest of its row unchanged", async (t) => {
+  const core = new FakeCore();
+  const created = ago(3);
+  core.tasks = [task("cat", { name: "猫", mark: "your_turn", created }), task("plain", { name: "plain", mark: "your_turn", created })];
+  await withPage(t, core, async (root) => {
+    const name = "猫";
+    const shape = (e: FakeElement) => elements(e).map((c) => `${c.localName}.${c.className}`);
+    const rest = (e: FakeElement) => e.textContent.replace(name, "").replace("plain", "");
+    for (const [what, cat, plain] of [
+      ["row", row(root, name), row(root, "plain")],
+      ["band entry", bandEntry(root, name), bandEntry(root, "plain")],
+    ] as const) {
+      assert.ok(cat.textContent.includes(name), `${what}: ${cat.textContent}`);
+      assert.deepEqual(shape(cat), shape(plain), `${what}: the same parts as any session's`);
+      assert.equal(rest(cat), rest(plain), `${what}: the mark's word, the workspace and the age are unchanged`);
+    }
+    assert.ok(homeEntries(root).some((e) => e.textContent.includes(name)));
+    await click(row(root, name));
+    assert.equal(title(root), name);
+  });
+  const tokens = readTokens(readFileSync("src/tokens.css", "utf8"), "src/tokens.css");
+  assert.match(tokens.light.get("--f-ui")?.value ?? "", /,\s*sans-serif$/, "the interface stack ends in a generic family");
+  assert.match(tokens.light.get("--f-display")?.value ?? "", /,\s*serif$/);
+  assert.match(tokens.light.get("--f-mono")?.value ?? "", /,\s*monospace$/);
 });
 
 test("what was typed and chosen in the form is still there after going home or selecting a session", async (t) => {
