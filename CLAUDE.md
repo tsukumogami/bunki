@@ -64,7 +64,8 @@ niwa listing's `short_id` or else the session id, only when that id is 1 to
 64 letters, digits and dashes starting with a letter or digit). The page
 shows Waiting on you as the gold diamond with an exclamation mark knocked
 out, a row of the mark table in `ui/src/Mark.tsx` that only that mark
-draws, heads the list with "N waiting on you", shows the notice with a Copy control for the
+draws, puts the session in the rail's band, whose count is the one count of
+what waits on the person, shows the notice with a Copy control for the
 command, and warns in the message box that sending now declines the wait,
 offering "Send when the turn ends" (held, the default) or "Decline and
 send" (the send mode `decline`), card or notice. "Decline and send" runs
@@ -108,7 +109,7 @@ there would say the root is gone when the read only failed. Requests for one roo
 share one niwa run, and at most 8 run at once (`LineageSlots` in
 `core/internal/api/lineage.go`). The page (`ui/src/lineage.ts`) asks on its
 5-second timer, once for each listed task's workspace root, and draws a
-task one level under the task that dispatched it; with no ok answer every
+task under the task that dispatched it, to any depth; with no ok answer every
 task is a top-level row. The task list,
 conversation and lineage documents' schemas, `schema/bunki.task-list.v1.json`,
 `schema/bunki.conversation.v1.json` and `schema/bunki.lineage.v1.json`, are
@@ -317,8 +318,8 @@ stylesheets with a strict reader of its own (a construct outside its subset
 is an error naming the line), and two checks use it. `npm run lint` also runs
 `scripts/lint-css.mjs` over `styles.css` and `fonts.css`: no colour value and
 no spacing or radius length that isn't a token, zero or listed in
-`ui/css-exceptions.json`, the gold tokens only on the Your turn mark, the
-band and the permission request, and the danger tokens only on error and
+`ui/css-exceptions.json`, the gold tokens only on the Your turn and
+Waiting marks, the band and the permission request, and the danger tokens only on error and
 refusal selectors (the class lists are `GOLD_CLASSES` and `DANGER_CLASSES` in
 `css.mjs`; add a class there when a new selector needs one of those colours).
 `npm run contrast` checks every pair in `ui/contrast.json`
@@ -343,6 +344,25 @@ permission card's); Waiting's knocked-out parts (`mark-knock`) take the
 surface the mark sits on. `ui/test/mark.test.tsx` fails when two of the six
 states' drawings are equal once class and colour are taken away, or differ
 from the design page's symbols.
+
+The rail's list opens with a band, "Waiting on you" (`ui/src/Band.tsx`), then
+shows every listed session once: grouped by workspace, each under the session
+that dispatched it, or in one flat run (`ui/src/SessionTree.tsx`). `arrange`
+in `ui/src/lineage.ts` works out all of it from the list, the lineage answers
+and the workspace names, which come from the workspaces document the
+new-session form already reads; `waitsOnPerson` there is the one rule for
+what's in the band, so a new way of waiting on the person is added there: a
+session at its turn that isn't drawn under the session that dispatched it,
+and a Waiting session whatever dispatched it, neither when niwa refused a
+message to it (its row then reads the refusal, not a wait). A
+link counts only between two listed sessions of one workspace root, lists
+nest at most 100 deep (`MAX_NESTING`), and deeper rows stay in the hundredth
+list with their true `aria-level`. A generation steps in by the design's two
+lengths, 15px on `.task-children` and 14px on its items, both in
+`ui/css-exceptions.json`; the test fails if another rule adds to them. The
+Tree or Flat choice is kept in the
+window's `localStorage` under `bunki.rail.view` (`ui/src/railView.ts`); only
+the exact value `flat` reads as Flat. `ui/test/rail.test.tsx` covers these.
 
 The core, from the repository root (Go version from `go.mod`). The `embedui`
 build and `readonlycheck` need `ui/dist`, so build the page first:
@@ -427,10 +447,14 @@ folders, not bunki's, while refused navigations leave the window put; every
 permission denied but the clipboard write; `ELECTRON_RUN_AS_NODE=1` not
 running Node; a 500-item conversation, from `go run ./core/tools/fixturedir
 -items 500`, scrolled item by item to its last; the Working mark, whose arc
-turns and, under reduced motion, stops but stays drawn), then a task's permission
+turns and, under reduced motion, stops but stays drawn; the rail opening as a
+tree, keeping Flat across a reload and reading any other stored value as Tree;
+gold drawn only on Your turn marks and a populated band's heading and
+count), then a task's permission
 requests, raised by running the exact command from the data folder's
 `plugin/hooks/hooks.json` through `sh -c`: the task marked Waiting on you
-and its card naming the tool and command, Allow once and Deny printing the
+in its row and in the band (the band's count being the only count), its card
+naming the tool and command, Allow once and Deny printing the
 allow and deny lines from the hook and leaving `allowed` and `denied`
 lines, Decline and send running a `retask` without `--interrupt`, closing
 the card within 5 seconds and leaving the hook exiting 0 with no output,

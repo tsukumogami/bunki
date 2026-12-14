@@ -28,7 +28,7 @@ test("the permission and hand-off sentences name a session", () => {
 
 test("the Waiting mark, the card, its line and the hand-off notice space on tokens", () => {
   const css = src("styles.css");
-  const owned = /^\.(mark-asks|mark-knock|waiting-count|permission-line|permission-card|hand-off)\b/;
+  const owned = /^\.(mark-asks|mark-knock|permission-line|permission-card|hand-off)\b/;
   const lengths = /^\s*(margin(-\w+)?|padding(-\w+)?|gap|border-radius)\s*:\s*([^;]+);/;
   const raw: string[] = [];
   let selector = "";

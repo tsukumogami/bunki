@@ -1148,6 +1148,17 @@ test("a permission request shows as a card in the window and Allow once, Deny an
   await waitingMark.waitFor({ state: "visible", timeout: 5_000 });
   t.diagnostic(`the card and the Waiting mark showed ${Date.now() - raisedAt} ms after the request was raised`);
   assert.match((await waitingMark.innerText()).trim(), /Waiting on you/);
+  // A session waiting on the person is in the band, with the same mark, and
+  // the band's count is the one count of what waits: no other heading says
+  // how many.
+  await win.locator(".band .band-entry .mark-asks").waitFor({ state: "visible", timeout: 5_000 });
+  const counted = await win.evaluate(() => ({
+    entries: document.querySelectorAll(".band .band-entry").length,
+    count: document.querySelector(".band .band-count")?.textContent ?? "",
+    headings: [...document.querySelectorAll(".task-list h2")].filter((h) => /\d+ waiting on you/i.test(h.textContent ?? "")).length,
+  }));
+  assert.equal(counted.count, String(counted.entries), "the band's count isn't the number of its entries");
+  assert.equal(counted.headings, 0, "a heading outside the band still counts what waits");
   assert.equal((await card.locator(".label").textContent()).trim(), "Asks to use Bash");
   assert.equal((await card.locator("pre.text").innerText()).trim(), "make lint");
   await card.getByRole("button", { name: "Allow once" }).click();
@@ -1524,6 +1535,144 @@ test("the Working mark's arc turns, stops but stays drawn under reduced motion, 
   assert.ok(last.marks >= 2, "the window shows no mark on the rail and in the header");
   assert.equal(last.styled, 0, "a mark carries a style attribute");
   assert.deepEqual(last.refused, [], "the page's content policy refused something while the marks were drawn");
+
+  await closeAndCheckGone(t, app, exited);
+});
+
+// The rail's layout choice, in the window itself: Tree at first, Flat kept
+// across a reload once chosen, and Tree again for any stored value that
+// isn't exactly "flat".
+test("the rail opens as a tree, keeps Flat across a reload, and reads any other stored value as Tree", async (t) => {
+  const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0", items: 4 });
+  const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
+  const win = await app.firstWindow();
+  const row = win.locator(".task-list li button.task").first();
+  await row.waitFor({ state: "visible", timeout: 10_000 });
+
+  const shown = () =>
+    win.evaluate(() => ({
+      groups: document.querySelectorAll(".task-list section.tree-group").length,
+      flat: document.querySelectorAll(".task-list ul.flat").length,
+      pressed: [...document.querySelectorAll(".rail-view button")].map((b) => `${b.textContent}=${b.getAttribute("aria-pressed")}`),
+      stored: window.localStorage.getItem("bunki.rail.view"),
+    }));
+  const tree = (stored) => ({ groups: 1, flat: 0, pressed: ["Tree=true", "Flat=false"], stored });
+  const flat = { groups: 0, flat: 1, pressed: ["Tree=false", "Flat=true"], stored: "flat" };
+
+  assert.deepEqual(await shown(), tree(null), "a first launch");
+
+  await win.locator(".rail-view button", { hasText: "Flat" }).click();
+  await win.locator(".task-list ul.flat").waitFor({ state: "attached", timeout: 5_000 });
+  assert.deepEqual(await shown(), flat, "after choosing Flat");
+
+  await win.reload();
+  await row.waitFor({ state: "visible", timeout: 10_000 });
+  assert.deepEqual(await shown(), flat, "after choosing Flat and reloading");
+
+  for (const value of ["FLAT", ""]) {
+    await win.evaluate((v) => window.localStorage.setItem("bunki.rail.view", v), value);
+    await win.reload();
+    await row.waitFor({ state: "visible", timeout: 10_000 });
+    assert.deepEqual(await shown(), tree(value), `with ${JSON.stringify(value)} stored`);
+  }
+
+  await closeAndCheckGone(t, app, exited);
+});
+
+// Gold means "waiting on you" and nothing else. In the window, with a
+// session at its turn, the only elements that compute to a gold token are
+// Your turn marks and the band's heading and count; once nothing waits, the
+// band holds nothing gold.
+test("gold is drawn only on Your turn marks and a populated band's heading and count", async (t) => {
+  const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0", items: 4 });
+  const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
+  const win = await app.firstWindow();
+  const row = win.locator(".task-list li button.task").first();
+  await row.waitFor({ state: "visible", timeout: 10_000 });
+
+  // gold lists every element with a colour, background or border that
+  // computes to one of the gold tokens, as "where it is" strings: "mark"
+  // for anything in a Your turn mark, "heading" and "count" for the band's,
+  // and otherwise the element's own tag and class.
+  const gold = () =>
+    win.evaluate(() => {
+      const root = getComputedStyle(document.documentElement);
+      const probe = document.createElement("span");
+      document.body.appendChild(probe);
+      const tokens = ["--waiting", "--waiting-mark", "--waiting-fill", "--on-waiting-fill", "--waiting-tint", "--rail-waiting"];
+      const values = new Set(
+        tokens.map((name) => {
+          probe.style.color = root.getPropertyValue(name).trim();
+          return getComputedStyle(probe).color;
+        }),
+      );
+      probe.remove();
+      const props = [
+        "color",
+        "backgroundColor",
+        "borderTopColor",
+        "borderRightColor",
+        "borderBottomColor",
+        "borderLeftColor",
+        "outlineColor",
+        "fill",
+        "stroke",
+      ];
+      const found = [];
+      for (const el of document.querySelectorAll("body *")) {
+        const style = getComputedStyle(el);
+        if (!props.some((p) => values.has(style[p]))) {
+          continue;
+        }
+        const inBand = el.closest(".band") !== null;
+        let where = `${el.localName}.${el.getAttribute("class") ?? ""}`;
+        if (el.closest(".mark-your-turn") !== null) {
+          where = "mark";
+        } else if (el.matches(".band-waiting > .band-heading")) {
+          where = "heading";
+        } else if (el.matches(".band-waiting > .band-heading > .band-count")) {
+          where = "count";
+        }
+        found.push(`${inBand ? "band " : ""}${where}`);
+      }
+      return {
+        found,
+        values: values.size,
+        entries: document.querySelectorAll(".band .band-entry").length,
+        heading: document.querySelector(".band .band-heading")?.textContent ?? "",
+        empty: document.querySelector(".band .band-empty")?.textContent ?? "",
+      };
+    });
+
+  // The fixture's session is idle, so it's at its turn and in the band.
+  await win.locator(".band .band-entry").first().waitFor({ state: "visible", timeout: 10_000 });
+  await row.click();
+  await win.locator(".conversation header .mark-your-turn").waitFor({ state: "attached", timeout: 15_000 });
+  for (const colorScheme of ["light", "dark"]) {
+    await win.emulateMedia({ colorScheme });
+    const full = await gold();
+    assert.ok(full.values >= 1, "no gold token computes to a colour");
+    assert.equal(full.entries, 1, `${colorScheme}: the band's entries`);
+    assert.equal(full.heading, "Waiting on you 1", `${colorScheme}: the band's heading and count`);
+    const others = full.found.filter((where) => !/^(band )?mark$/.test(where) && where !== "band heading" && where !== "band count");
+    assert.deepEqual(others, [], `${colorScheme}: something other than a Your turn mark or the band's heading and count is gold`);
+    for (const where of ["band heading", "band count", "band mark", "mark"]) {
+      assert.ok(full.found.includes(where), `${colorScheme}: the ${where} isn't gold`);
+    }
+  }
+
+  // The session starts a turn: nothing waits, and the band says so.
+  const record = join(layout.ClaudeHome, "sessions", "4100.json");
+  writeFileSync(record, JSON.stringify({ ...JSON.parse(readFileSync(record, "utf8")), status: "busy" }));
+  await win.locator(".band .band-empty").waitFor({ state: "visible", timeout: 15_000 });
+  for (const colorScheme of ["light", "dark"]) {
+    await win.emulateMedia({ colorScheme });
+    const none = await gold();
+    assert.equal(none.empty, "Nothing is waiting on you.", `${colorScheme}: the empty band's line`);
+    assert.equal(none.heading, "Waiting on you", `${colorScheme}: the empty band's heading has no count`);
+    assert.equal(none.entries, 0, `${colorScheme}: the empty band's entries`);
+    assert.deepEqual(none.found, [], `${colorScheme}: something is gold with nothing waiting`);
+  }
 
   await closeAndCheckGone(t, app, exited);
 });

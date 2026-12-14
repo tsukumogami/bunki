@@ -126,11 +126,6 @@ time,
   padding: 0;
 }
 
-/* A task dispatched by another sits one step in, under it. */
-.task-list .task-children {
-  padding-left: var(--s-4);
-}
-
 .task {
   display: block;
   width: 100%;
@@ -154,11 +149,6 @@ time,
 .task.selected {
   border-color: var(--rail-line);
   background: var(--rail-selected);
-}
-
-.waiting-count {
-  font-size: 0.95rem;
-  margin: 0 0 var(--s-2);
 }
 
 .conversation h2 {
@@ -482,6 +472,10 @@ time,
   fill: var(--rail-selected);
 }
 
+.tasks .band-entry.selected .mark-knock {
+  fill: var(--rail-selected);
+}
+
 .mark-not-running .mark-shape,
 .mark-unknown .mark-shape,
 .mark-refused .mark-shape {
@@ -523,4 +517,154 @@ time,
   .mark-arc {
     animation: none;
   }
+}
+
+/*
+ * The rail's list (TaskList.tsx): the Tree and Flat control, the band of
+ * what waits on the person (Band.tsx), then the sessions as a tree per
+ * workspace or one flat run (SessionTree.tsx).
+ */
+.rail-header {
+  margin-bottom: var(--s-3);
+}
+
+.rail-view {
+  display: inline-flex;
+  overflow: hidden;
+  border: 1px solid var(--rail-line);
+  border-radius: var(--r-2);
+}
+
+.rail-view-part {
+  padding: var(--s-1) var(--s-3);
+  border: 0;
+  background: none;
+  color: var(--rail-ink-2);
+  font: inherit;
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+  cursor: pointer;
+}
+
+.rail-view-part.chosen {
+  background: var(--rail-selected);
+  color: var(--rail-ink);
+  font-weight: 700;
+}
+
+/*
+ * Gold is for what waits on the person: the band's heading, and the count
+ * inside it, take it only while the band holds an entry. An empty band has
+ * nothing gold, and an entry's own gold is its mark, Your turn or Waiting.
+ */
+.band {
+  margin-bottom: var(--s-4);
+}
+
+.band-heading,
+.rail-heading {
+  margin: 0 0 var(--s-1);
+  color: var(--rail-ink-2);
+  font-size: var(--t-band);
+  font-weight: 700;
+  line-height: var(--lh-band);
+  letter-spacing: 0.06em;
+}
+
+.band-waiting .band-heading {
+  color: var(--rail-waiting);
+}
+
+.band-empty,
+.tree-note {
+  margin: 0 0 var(--s-1);
+  color: var(--rail-ink-2);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+}
+
+.band-entry {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: var(--s-2);
+  margin-bottom: var(--s-1);
+  border: 1px solid var(--rail-line);
+  border-radius: var(--r-1);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
+  cursor: pointer;
+}
+
+.band-entry.selected {
+  background: var(--rail-selected);
+}
+
+.band-workspace,
+.task-workspace {
+  color: var(--rail-ink-2);
+  font-size: var(--t-word);
+}
+
+.tasks .age {
+  float: right;
+  color: var(--rail-ink-2);
+  font-family: var(--f-mono);
+  font-size: var(--t-band);
+  font-variant-numeric: tabular-nums;
+}
+
+.tree-group {
+  margin-bottom: var(--s-3);
+}
+
+.tree-group-name {
+  margin: 0 0 var(--s-1);
+  color: var(--rail-ink-2);
+  font-size: var(--t-word);
+  font-weight: 500;
+  line-height: var(--lh-word);
+}
+
+/*
+ * A generation's indent is these two lengths and nothing else, both the
+ * design's: the nested list steps in to where its line runs, under the
+ * parent's row, and each item steps in again to clear the line.
+ *
+ * Branch lines: each nested row hangs from a line down its list's left
+ * edge, which stops at the last row's own branch.
+ */
+.task-children {
+  padding-left: 15px;
+}
+
+.task-children > li {
+  position: relative;
+  padding-left: 14px;
+}
+
+.task-children > li::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  border-left: 1.5px solid var(--rail-line);
+}
+
+.task-children > li:last-child::before {
+  bottom: auto;
+  height: 18px;
+}
+
+.task-children > li::after {
+  content: "";
+  position: absolute;
+  top: 18px;
+  left: 0;
+  width: 11px;
+  border-top: 1.5px solid var(--rail-line);
 }

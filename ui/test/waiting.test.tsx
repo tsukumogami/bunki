@@ -1,4 +1,4 @@
-// The Waiting mark: its word and diamond in the list, the heading's count, the
+// The Waiting mark: its word and diamond in the list, the band's count, the
 // hand-off notice a wait the page can't answer shows, and the message box's
 // warning for a Waiting task.
 import { strict as assert } from "node:assert";
@@ -8,7 +8,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Conversation } from "../src/Conversation";
 import { ATTACH_LEAD, CANT_ANSWER, COPIED, COPY_FAILED, HandOffNotice, NO_COMMAND, reasonSentences, waitSentences } from "../src/HandOffNotice";
 import { MessageBox, sendMode, WAITING_WARNING } from "../src/MessageBox";
-import { TaskList, waitingCount } from "../src/TaskList";
+import { arrange } from "../src/lineage";
+import { TaskList } from "../src/TaskList";
 import type { HandOff, Mark, TaskEntry, TaskList as TaskListDoc } from "../src/types";
 import { elements, FakeEvent, installDom, type FakeElement } from "./dom";
 
@@ -64,21 +65,37 @@ test("a Waiting task shows Waiting on you with the knocked-out diamond no other 
   }
 });
 
-test("the list's heading says how many tasks wait on the person, and nothing when none do", () => {
+// bandCount is the count the band's heading shows, or null when it shows
+// none.
+function bandCount(html: string): string | null {
+  return /class="band-count">([^<]*)</.exec(html)?.[1] ?? null;
+}
+
+test("the band counts the tasks that wait on the person, once, and no other heading counts them", () => {
+  // Two Waiting and one at its turn: the band's count is all three, since it
+  // is the one count of what waits on the person.
   const html = renderToStaticMarkup(<TaskList list={mixed} selected={null} failed={false} onSelect={noop} />);
-  assert.ok(html.includes(">2 waiting on you</h2>"), html);
+  assert.equal(bandCount(html), "3", html);
+  assert.equal(html.match(/class="band-entry"/g)?.length, 3, html);
+  assert.ok(!/\d+ waiting on you/.test(html), `a second count of what waits: ${html}`);
+  assert.ok(!html.includes("waiting-count"), html);
 
   const one = listOf(entry("asks", "waiting", { wait: { kind: "dialog", card: false } }), entry("busy", "working"));
-  assert.ok(renderToStaticMarkup(<TaskList list={one} selected={null} failed={false} onSelect={noop} />).includes(">1 waiting on you</h2>"));
+  assert.equal(bandCount(renderToStaticMarkup(<TaskList list={one} selected={null} failed={false} onSelect={noop} />)), "1");
 
-  const none = listOf(entry("busy", "working"), entry("done", "your_turn"));
-  assert.ok(!renderToStaticMarkup(<TaskList list={none} selected={null} failed={false} onSelect={noop} />).includes("waiting on you"));
+  const none = listOf(entry("busy", "working"), entry("gone", "not_running"));
+  const empty = renderToStaticMarkup(<TaskList list={none} selected={null} failed={false} onSelect={noop} />);
+  assert.equal(bandCount(empty), null, empty);
+  assert.ok(empty.includes("Nothing is waiting on you."), empty);
 
-  assert.equal(waitingCount(mixed), 2);
-  assert.equal(waitingCount(mixed, true), 0, "a lost connection counts nothing");
-  assert.equal(waitingCount(null), 0);
+  const waiting = (list: TaskListDoc, lost = false) => arrange(list.tasks, undefined, undefined, lost).band.filter((p) => p.task.mark === "waiting").length;
+  assert.equal(waiting(mixed), 2);
+  assert.equal(waiting(mixed, true), 0, "a lost connection counts nothing");
+  assert.equal(bandCount(renderToStaticMarkup(<TaskList list={mixed} selected={null} failed={false} lost onSelect={noop} />)), null);
+  assert.equal(bandCount(renderToStaticMarkup(<TaskList list={null} selected={null} failed={false} onSelect={noop} />)), null);
   const gone = listOf(entry("asks", "waiting", { can_message: false, message_reason: "instance-gone" }));
-  assert.equal(waitingCount(gone), 0, "a task that can't take messages shows its reason, not Waiting");
+  assert.equal(waiting(gone), 0, "a task that can't take messages shows its reason, not Waiting");
+  assert.equal(bandCount(renderToStaticMarkup(<TaskList list={gone} selected={null} failed={false} onSelect={noop} />)), null);
 });
 
 test("the conversation header shows Waiting on you with its diamond", () => {
