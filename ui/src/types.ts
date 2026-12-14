@@ -1,12 +1,34 @@
-// The two documents bunki-core serves, as the page reads them.
+// The documents bunki-core serves, as the page reads them.
 
 export interface Problem {
   subject: string;
   error: string;
 }
 
-// Mark is what a task is doing, as bunki-core worked it out.
-export type Mark = "working" | "your_turn" | "not_running" | "unknown";
+// Mark is what a task is doing, as bunki-core worked it out. waiting means
+// its session is stopped on a person: a permission request, a question or
+// another dialog.
+export type Mark = "working" | "waiting" | "your_turn" | "not_running" | "unknown";
+
+// WaitKind is what a Waiting task waits on.
+export type WaitKind = "permission" | "question" | "dialog";
+
+// Wait is what a Waiting task waits on; card is true while bunki holds the
+// session's permission request, so the conversation shows its card.
+export interface Wait {
+  kind: WaitKind;
+  card: boolean;
+}
+
+// HandOff is the notice of a Waiting task with no card: the kind of wait,
+// why bunki doesn't hold a permission request (a permission notice only),
+// and the command that attaches a terminal to the session, absent when
+// bunki couldn't build one safely.
+export interface HandOff {
+  kind: WaitKind;
+  reason?: "not_held" | "stood_too_long" | "not_delivered";
+  attach?: string;
+}
 
 // HeldState is where a message held for a turn's end stands.
 export type HeldState = "waiting" | "sending" | "delivered" | "returned";
@@ -31,6 +53,8 @@ export interface TaskEntry {
   agent: string;
   workspace_root: string;
   mark: Mark;
+  // wait says what a Waiting task waits on; absent for any other mark.
+  wait?: Wait;
   held?: Held;
   // can_message is false once niwa refused a message to the task with a
   // reason saying it can't take messages any more; message_sentence is
@@ -55,18 +79,31 @@ export interface TaskList {
   tasks: TaskEntry[];
   held_elsewhere?: HeldTask[];
   held_unreadable?: boolean;
+  // requests_in_terminal is true when bunki-core couldn't set up the hook
+  // its tasks carry, so each task's permission requests stay in its own
+  // terminal.
+  requests_in_terminal?: boolean;
 }
 
 export type ConversationStatus = "ok" | "nothing_recorded" | "other_agent" | "unreadable";
 
+// PermissionOutcome is how a permission request bunki held ended: answered
+// on the page, declined by a message sent with "Decline and send", or
+// answered or ended in the task's own session.
+export type PermissionOutcome = "allowed" | "denied" | "ended_in_session" | "declined";
+
+// Item is one line of a conversation. A permission item is a request bunki
+// held that has ended: its tool, the card's shortened text and how it ended.
 export interface Item {
   id: string;
-  kind: "prompt" | "burst" | "closing" | "no_closing";
+  kind: "prompt" | "burst" | "closing" | "no_closing" | "permission";
   time?: string;
   text?: string;
   request?: boolean;
   calls?: number;
   tools?: string[];
+  tool?: string;
+  outcome?: PermissionOutcome;
 }
 
 export interface Conversation {
@@ -75,6 +112,43 @@ export interface Conversation {
   status: ConversationStatus;
   error?: string;
   items: Item[];
+  // card is the permission request bunki holds for the task, absent when
+  // it holds none.
+  card?: Card;
+  // notice is the hand-off notice of a Waiting task with no card.
+  notice?: HandOff;
+}
+
+// Card is a permission request the task's session raised: the tool it asks
+// to use and the text to show (a command for Bash, the call's input
+// otherwise). Its id goes with the answer. The text has invisible
+// characters escaped; shortened says it was cut at 2,000 characters, and
+// full_text, present only then, is the whole escaped text. touches_bunki
+// says the text names bunki's own data directory.
+export interface Card {
+  id: string;
+  tool: string;
+  text: string;
+  raised_at: string;
+  shortened: boolean;
+  full_text?: string;
+  touches_bunki: boolean;
+}
+
+// LineageLink says the listed task id was dispatched by the listed task
+// parent. Both are ids from the task list.
+export interface LineageLink {
+  id: string;
+  parent: string;
+}
+
+// Lineage is one workspace root's links. links is empty when status is
+// "unreadable".
+export interface Lineage {
+  schema: "bunki.lineage/v1";
+  workspace_root: string;
+  status: "ok" | "unreadable";
+  links: LineageLink[];
 }
 
 // StepsStatus says what the step read found: no running workflow (or no

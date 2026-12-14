@@ -23,7 +23,7 @@ export const STARTING = "Starting…";
 // The box's own sentences.
 export const NOT_READ = "bunki couldn't read niwa's list of workspaces.";
 export const NOT_FINISHED_MARK = "Not finished";
-export const CANT_START = "A task can't start here until these clone.";
+export const CANT_START = "A session can't start here until these clone.";
 export const RETRY_NOT_SENT = "bunki didn't start this retry.";
 export const DISMISS_NOT_SENT = "bunki didn't dismiss this record.";
 export const OPEN_RECORD = "Open";
@@ -174,22 +174,42 @@ export function runAsOptions(options: RunAs[]): RunAs[] {
 interface Props {
   fetchFn: Fetch;
   onRefused?: (() => void) | undefined;
-  // onStarted is called once niwa has started a task, so the list can be
-  // read again at once.
-  onStarted?: (() => void) | undefined;
+  // onStarted is called with the new session's id once niwa has started it,
+  // so the list can be read again at once and the session shown.
+  onStarted?: ((id: string) => void) | undefined;
+  // hidden says the page isn't showing the form. It stays mounted then, so
+  // its fields, a make's progress and the workspaces it reads carry on.
+  hidden?: boolean | undefined;
   // lost says the last task-list read got no answer; nothing is started
   // then.
   lost?: boolean | undefined;
+  // onWorkspaces is called with each workspaces document the box reads, so
+  // the rail can name workspaces from the one read the page already makes.
+  onWorkspaces?: ((doc: Workspaces) => void) | undefined;
 }
 
-// NewTask is the new-task box: it reads the workspaces and run-as choices
+// NewTask is the new-session form, which the page shows in its main area and
+// keeps mounted while hidden: it reads the workspaces and run-as choices
 // once, then starts a task with one niwa dispatch.
-export function NewTask({ fetchFn, onRefused, onStarted, lost = false }: Props) {
+export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspaces, hidden = false }: Props) {
   const [workspaces, setWorkspaces] = useState<Workspaces | "failed" | null>(null);
+  useEffect(() => {
+    if (workspaces !== null && workspaces !== "failed") {
+      onWorkspaces?.(workspaces);
+    }
+  }, [workspaces, onWorkspaces]);
   const [runAs, setRunAs] = useState<RunAs[]>([PLAIN]);
   const [form, setForm] = useState<Form>({ workspace: "", runAs: PLAIN.id, name: "", text: "" });
   const [starting, setStarting] = useState(false);
   const [notice, setNotice] = useState<StartNotice | null>(null);
+  // A start closes the form and shows the new session, so its "Started."
+  // line would be read only when the form is next opened, about a session
+  // started some time ago. It goes once the form is hidden; a refusal stays.
+  useEffect(() => {
+    if (hidden) {
+      setNotice((n) => (n?.kind === "started" ? null : n));
+    }
+  }, [hidden, notice]);
   const [mode, setMode] = useState<Mode>("task");
   const [fields, setFields] = useState<MakeFields>(EMPTY_FIELDS);
   const [makeNotice, setMakeNotice] = useState<MakeNotice | null>(null);
@@ -517,7 +537,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false }: Props) 
       setForm(next.form);
       setNotice(next.notice);
       if (r.result === "started") {
-        onStarted?.();
+        onStarted?.(r.id);
       }
     },
     [fetchFn, form, starting, lost, workspaces, onRefused, onStarted],
@@ -525,7 +545,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false }: Props) 
 
   if (mode === "make-form") {
     return (
-      <section className="new-task" aria-label="New task">
+      <section className="new-task" aria-label="New session">
         <h2>Make a workspace</h2>
         <MakeForm
           fetchFn={fetchFn}
@@ -544,7 +564,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false }: Props) 
   }
   if (mode === "making" && run !== null) {
     return (
-      <section className="new-task" aria-label="New task">
+      <section className="new-task" aria-label="New session">
         <h2>Make a workspace</h2>
         <MakeView run={run} />
       </section>
@@ -553,7 +573,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false }: Props) 
 
   if (mode === "record" && record !== null) {
     return (
-      <section className="new-task" aria-label="New task">
+      <section className="new-task" aria-label="New session">
         <h2>Workspace not finished</h2>
         <RecordView
           record={record}
@@ -662,6 +682,16 @@ export function NewTaskView({
             )}
           </div>
         )}
+        <label className="label" htmlFor="new-task-name">
+          Name (optional)
+        </label>
+        <input
+          id="new-task-name"
+          type="text"
+          value={form.name}
+          disabled={starting}
+          onChange={(e) => onChange({ ...form, name: e.target.value })}
+        />
         <label className="label" htmlFor="new-task-run-as">
           Run as
         </label>
@@ -677,16 +707,6 @@ export function NewTaskView({
             </option>
           ))}
         </select>
-        <label className="label" htmlFor="new-task-name">
-          Name (optional)
-        </label>
-        <input
-          id="new-task-name"
-          type="text"
-          value={form.name}
-          disabled={starting}
-          onChange={(e) => onChange({ ...form, name: e.target.value })}
-        />
         <label className="label" htmlFor="new-task-text">
           Request
         </label>
@@ -704,8 +724,8 @@ export function NewTaskView({
     );
   }
   return (
-    <section className="new-task" aria-label="New task">
-      <h2>New task</h2>
+    <section className="new-task" aria-label="New session">
+      <h2>New session</h2>
       {body}
       {notice !== null && <StartNoticeView notice={notice} />}
       {makeNotice !== null && <MakeNoticeView notice={makeNotice} />}
@@ -738,7 +758,7 @@ export function StartNoticeView({ notice }: { notice: StartNotice }) {
     case "started":
       return (
         <p className="notice sent" role="status">
-          Started. The task shows in the list in a moment.
+          Started. The session shows in the list in a moment.
         </p>
       );
     case "refused":
@@ -757,7 +777,7 @@ export function StartNoticeView({ notice }: { notice: StartNotice }) {
     case "not-sent":
       return (
         <p className="notice" role="alert">
-          bunki didn't start this task.
+          bunki didn't start this session.
         </p>
       );
   }

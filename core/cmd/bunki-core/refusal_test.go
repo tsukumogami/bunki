@@ -66,7 +66,7 @@ func TestRefusalsAndDeclined(t *testing.T) {
 
 	got := s.message(t, cred, heron.ID, "heron", "now")
 	if got["result"] != "refused" || got["reason"] != "unknown-target" ||
-		got["sentence"] != "niwa no longer knows this task, so it can't take messages." || got["detail"] != "no session <i>x</i>" {
+		got["sentence"] != "niwa no longer knows this session, so it can't take messages." || got["detail"] != "no session <i>x</i>" {
 		t.Fatalf("the heron send answered %v", got)
 	}
 	t.Logf("heron send: %v", got["sentence"])
@@ -79,7 +79,7 @@ func TestRefusalsAndDeclined(t *testing.T) {
 	after := s.list(t, cred)
 	heron, egret = byName(t, after, "heron-task"), byName(t, after, "egret-task")
 	if heron.CanMessage || heron.MessageReason != "unknown-target" ||
-		heron.MessageSentence != "niwa no longer knows this task, so it can't take messages." {
+		heron.MessageSentence != "niwa no longer knows this session, so it can't take messages." {
 		t.Fatalf("after the refusal heron is %+v, want can_message false with the unknown-target sentence", heron)
 	}
 	if !egret.CanMessage || egret.MessageReason != "" {

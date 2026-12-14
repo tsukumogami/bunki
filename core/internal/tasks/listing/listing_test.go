@@ -18,7 +18,7 @@ func printing(stdout string, code int) Source {
 
 const oneSession = `{"schema":"niwa.session.list/v1",
 "workspaces":[{"root":"/ws","names":["ws"],"state":"ok"},{"root":"/broken","names":["b"],"state":"sessions-unreadable"}],
-"sessions":[{"session":{"dispatch_id":"d1","session_id":"s1","short_id":"s1","session_name":"fix the report",
+"sessions":[{"session":{"dispatch_id":"d1","session_id":"s1","short_id":"s1a2","session_name":"fix the report",
 "instance_name":"inst","instance_path":"/ws/inst","workspace_root":"/ws","agent":"claude"},
 "exists":"yes","has_instance":true,"created":"2026-11-30T10:00:00Z"}]}`
 
@@ -35,7 +35,7 @@ func TestListingDocument(t *testing.T) {
 		t.Fatalf("got %d sessions, want 1", len(r.Sessions))
 	}
 	s := r.Sessions[0]
-	if s.DispatchID != "d1" || s.SessionID != "s1" || s.SessionName != "fix the report" ||
+	if s.DispatchID != "d1" || s.SessionID != "s1" || s.ShortID != "s1a2" || s.SessionName != "fix the report" ||
 		s.InstancePath != "/ws/inst" || s.WorkspaceRoot != "/ws" || s.Agent != "claude" || s.Created == nil {
 		t.Fatalf("session = %+v", s)
 	}
@@ -88,6 +88,35 @@ func TestOtherOutputWithoutFallbackFails(t *testing.T) {
 	r := printing(v045Output, 1).Sessions(context.Background(), tasks.Roots{})
 	if len(r.Sessions) != 0 || len(r.Problems) != 1 {
 		t.Fatalf("got %+v", r)
+	}
+}
+
+// TestUnreadMarksOnlyAListingNiwaDidNotGive shows Unread is set for every way
+// the listing can fail, and not for a listing niwa printed, whatever it
+// holds: a caller tells "not listed" from "not read" by it.
+func TestUnreadMarksOnlyAListingNiwaDidNotGive(t *testing.T) {
+	notStarted := Source{Run: func(context.Context) (niwarun.Result, error) {
+		return niwarun.Result{}, errors.New("no niwa")
+	}}
+	unread := map[string]Source{
+		"niwa didn't start":          notStarted,
+		"a refusal":                  printing(`{"schema":"niwa.refusal/v1","reason":"failed"}`, 1),
+		"a listing that won't parse": printing(`{"schema":"niwa.session.list/v1","sessions":3}`, 0),
+		"no listing, no fallback":    printing(v045Output, 1),
+	}
+	for name, src := range unread {
+		if r := src.Sessions(context.Background(), tasks.Roots{}); !r.Unread {
+			t.Errorf("%s: Unread is false, want true (%+v)", name, r)
+		}
+	}
+	read := map[string]string{
+		"a listing with a session and an unreadable workspace": oneSession,
+		"a listing with nothing in it":                         `{"schema":"niwa.session.list/v1","workspaces":[],"sessions":[]}`,
+	}
+	for name, out := range read {
+		if r := printing(out, 0).Sessions(context.Background(), tasks.Roots{}); r.Unread {
+			t.Errorf("%s: Unread is true, want false (%+v)", name, r)
+		}
 	}
 }
 

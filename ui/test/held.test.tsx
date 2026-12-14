@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { sendMessage, withdrawHeld, type Fetch } from "../src/api";
-import { afterSend, HELD_BUSY, HELD_CHOSEN, HeldView, MessageBox, NoticeView, sendMode, withText } from "../src/MessageBox";
+import { afterSend, HELD_BUSY, HELD_CHOSEN, HeldView, MessageBox, NoticeView, REQUEST_DECLINED, sendMode, withText } from "../src/MessageBox";
 import { HELD_UNREADABLE, TaskList } from "../src/TaskList";
 import type { Held, TaskList as TaskListDoc } from "../src/types";
 import { elements, FakeEvent, installDom, type FakeElement } from "./dom";
@@ -155,11 +155,11 @@ test("a returned message comes back to the box with its sentence, and is taken b
     asked.push(`${init?.method} ${input}`);
     return reply(200, { text: "heron" });
   };
-  const returned: Held = { ...waiting, state: "returned", text: "heron", reason: "unknown-target", sentence: "niwa no longer knows this task.", detail: "gone" };
+  const returned: Held = { ...waiting, state: "returned", text: "heron", reason: "unknown-target", sentence: "niwa no longer knows this session.", detail: "gone" };
   const { container, root } = await render(<MessageBox taskId="d1" fetchFn={fetchFn} mark="your_turn" held={returned} />);
   assert.deepEqual(asked, ["DELETE /api/tasks/d1/held"]);
   assert.equal(Reflect.get(textarea(container), "value"), "heron");
-  assert.ok(container.textContent.includes("niwa no longer knows this task."), container.textContent);
+  assert.ok(container.textContent.includes("niwa no longer knows this session."), container.textContent);
   assert.ok(container.textContent.includes("gone"), container.textContent);
   await act(() => root.unmount());
 });
@@ -285,7 +285,7 @@ test("an unlisted task's returned message shows its sentence and text, and is cl
     asked.push(`${init?.method} ${input}`);
     return reply(200, { text: "heron" });
   };
-  const returned: Held = { ...waiting, state: "returned", text: "heron", reason: "unknown-target", sentence: "niwa no longer knows this task.", detail: "gone" };
+  const returned: Held = { ...waiting, state: "returned", text: "heron", reason: "unknown-target", sentence: "niwa no longer knows this session.", detail: "gone" };
   const { container, root } = await render(
     <TaskList
       list={{ ...list, held_elsewhere: [{ id: "d9", name: "old task", held: returned }] }}
@@ -298,7 +298,7 @@ test("an unlisted task's returned message shows its sentence and text, and is cl
   );
   assert.deepEqual(asked, []);
   assert.ok(container.textContent.includes("old task"), container.textContent);
-  assert.ok(container.textContent.includes("niwa no longer knows this task."), container.textContent);
+  assert.ok(container.textContent.includes("niwa no longer knows this session."), container.textContent);
   assert.ok(container.textContent.includes("gone"), container.textContent);
   assert.ok(container.textContent.includes("heron"), container.textContent);
   assert.ok(!container.textContent.includes("Waiting to be sent"), container.textContent);
@@ -334,4 +334,43 @@ test("an unlisted task's delivered message shows as sent with its declined calls
   assert.deepEqual(asked, ["DELETE /api/tasks/d9/held"]);
   assert.equal(changed, 1);
   await act(() => root.unmount());
+});
+
+// "Decline and send" on a Waiting task posts the decline mode, never the
+// interrupt, and a delivered answer that declined the task's permission
+// request says so in the box's notice and has the page read again at once,
+// so the card goes without waiting for the timer. A delivery that declined
+// nothing doesn't.
+test("Decline and send on a Waiting task sends without interrupting and says the request was declined", async () => {
+  const modes: string[] = [];
+  let declined = true;
+  const fetchFn: Fetch = async (_input, init) => {
+    modes.push((JSON.parse(String(init?.body)) as { mode: string }).mode);
+    return reply(200, declined ? { result: "delivered", declined: [], request_declined: true } : { result: "delivered", declined: [] });
+  };
+  let changed = 0;
+  const { container, root } = await render(
+    <MessageBox taskId="d1" fetchFn={fetchFn} mark="waiting" onChanged={() => changed++} />,
+  );
+  await pickMode(container, "Decline and send");
+  await sendFrom(container, "skip the deploy");
+  assert.deepEqual(modes, ["decline"]);
+  assert.ok(container.textContent.includes("Sent: skip the deploy"), container.textContent);
+  assert.ok(container.textContent.includes(REQUEST_DECLINED), container.textContent);
+  assert.equal(changed, 1, "a declined request didn't have the page read again");
+  declined = false;
+  await pickMode(container, "Decline and send");
+  await sendFrom(container, "and the release");
+  assert.ok(!container.textContent.includes(REQUEST_DECLINED), container.textContent);
+  assert.equal(changed, 1, "a delivery that declined nothing had the page read again");
+  await act(() => root.unmount());
+});
+
+test("sendMessage reads whether a delivered message declined the request", async () => {
+  const declined = await sendMessage(async () => reply(200, { result: "delivered", declined: [], request_declined: true }), "d1", "x", "decline");
+  assert.deepEqual(declined, { result: "delivered", declined: [], requestDeclined: true });
+  const plain = await sendMessage(async () => reply(200, { result: "delivered", declined: [] }), "d1", "x", "decline");
+  assert.deepEqual(plain, { result: "delivered", declined: [] });
+  const sent = renderToStaticMarkup(<NoticeView notice={{ kind: "sent", text: "x", declined: [] }} />);
+  assert.ok(!sent.includes(REQUEST_DECLINED), sent);
 });

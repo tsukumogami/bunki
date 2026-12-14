@@ -160,6 +160,16 @@ type Value struct{ s string }
 func (v Value) Arg() string { return v.s }
 func f(inst, repo Value) invocation { return invocation{args: []string{subWorkspace, subRetry, inst.Arg(), repo.Arg()}} }
 `)},
+	{"a niwarun function that builds `lineage show` from constants", RuleRunnerShape, source(niwaPkg, "lineageshow.go", `package niwarun
+const (subLineage = "lineage"; subShow = "show"; flagJSON = "--json")
+type invocation struct{ args []string }
+func f() invocation { return invocation{args: []string{subLineage, subShow, flagJSON}} }
+`)},
+	{"a niwarun function that builds `lineage list` without --json from constants", RuleRunnerShape, source(niwaPkg, "lineageplain.go", `package niwarun
+const (subLineage = "lineage"; subList = "list")
+type invocation struct{ args []string }
+func f() invocation { return invocation{args: []string{subLineage, subList}} }
+`)},
 	{"a literal niwa call outside the allowed shapes", RuleRunnerShape, source(niwaPkg, "literalshape.go", `package niwarun
 import ("context"; "os/exec")
 func f(ctx context.Context) { _ = exec.CommandContext(ctx, "niwa", "workspace", "destroy", "--json") }
@@ -193,6 +203,62 @@ func f() { _ = os.Mkdir("/tmp/x", 0o700) }
 import "os"
 func f() { _ = os.Remove("/tmp/x") }
 `)},
+	{"a dial of the hook socket outside the hook", RuleNetworkClient, source(plantPkg, "hookdial.go", `package planted
+import ("net"; "time")
+func f() { _, _ = net.DialTimeout("unix", "hook.sock", time.Second) }
+`)},
+	{"a second dial of the hook socket in the hook", RuleHookDial, Package{ImportPath: hookPkg, Module: Module, GoFiles: []string{"a.go", "b.go"}, Sources: map[string][]byte{
+		"a.go": []byte(`package hookclient
+import ("net"; "time")
+const socketName = "hook.sock"
+func f() { _, _ = net.DialTimeout("unix", socketName, time.Second) }
+`),
+		"b.go": []byte(`package hookclient
+import ("net"; "time")
+func g() { _, _ = net.DialTimeout("unix", "hook.sock", time.Second) }
+`)}}},
+	{"a dial of another name in the hook", RuleHookDial, source(hookPkg, "otherdial.go", `package hookclient
+import ("net"; "time")
+func f() { _, _ = net.DialTimeout("unix", "/tmp/other.sock", time.Second) }
+`)},
+	{"a TCP dial in the hook", RuleNetworkClient, source(hookPkg, "tcpdial.go", `package hookclient
+import ("net"; "time")
+func f() { _, _ = net.DialTimeout("tcp", "127.0.0.1:7471", time.Second) }
+`)},
+	{"a unix listen outside the data directory", RuleUnixListen, source(plantPkg, "unixlisten.go", `package planted
+import "net"
+func f() { _, _ = net.Listen("unix", "/tmp/x.sock") }
+`)},
+	{"a listen on a network from a variable", RuleUnixListen, source(plantPkg, "listenvar.go", `package planted
+import "net"
+func f(network string) { _, _ = net.Listen(network, "/tmp/x.sock") }
+`)},
+	{"a net.ListenUnix", RuleUnixListen, source(appdataPkg, "listenunix.go", `package appdata
+import "net"
+func f() { _, _ = net.ListenUnix("unix", &net.UnixAddr{Name: "/tmp/x.sock", Net: "unix"}) }
+`)},
+	{"an answer to a permission request from the held loop", RulePermAnswer, source(Module+"/core/internal/held", "answer.go", `package held
+type answerer interface{ ApplyAnswer(task, id string, allow bool) bool }
+func f(a answerer) { _ = a.ApplyAnswer("t", "r", true) }
+`)},
+	{"an answer to a permission request from another api handler", RulePermAnswer, source(apiPkg, "answer.go", `package api
+type answerer interface{ ApplyAnswer(task, id string, allow bool) bool }
+func message(a answerer) { _ = a.ApplyAnswer("t", "r", false) }
+`)},
+	{"the dispatch shape without --permission-mode default", RuleRunnerShape, source(niwaPkg, "olddispatch.go", `package niwarun
+type invocation struct{ args []string }
+func f() invocation { return invocation{args: []string{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "--", "x"}} }
+`)},
+	{"a read of a test-only environment variable", RuleTestEnv, source(plantPkg, "testenv.go", `package planted
+import "os"
+func f() string { return os.Getenv("BUNKI_TEST_STANDING_SECONDS") }
+`)},
+	{"a test-only environment variable named by a constant in main", RuleTestEnv, source(Module+"/core/cmd/bunki-core", "testenvmain.go", `package main
+import "os"
+const standingEnv = "BUNKI_TEST_STANDING_SECONDS"
+func f() string { return os.Getenv(standingEnv) }
+`)},
+	{"a test-only environment variable in a raw string", RuleTestEnv, source(plantPkg, "testenvraw.go", "package planted\nimport \"os\"\nfunc f() (string, bool) { return os.LookupEnv(`BUNKI_TEST_ANYTHING`) }\n")},
 	{"a cgo file", RuleCgo, Package{ImportPath: plantPkg, Module: Module, CgoFiles: []string{"x.go"}, Sources: map[string][]byte{}}},
 	{"an assembly file", RuleAssembly, Package{ImportPath: plantPkg, Module: Module, SFiles: []string{"x.s"}, Sources: map[string][]byte{}}},
 
@@ -385,6 +451,31 @@ func f(p string) error {
 	if err != nil { return err }
 	return syscall.Flock(int(f.Fd()), syscall.LOCK_EX)
 }
+`)},
+	{"the hook's one dial of the hook socket (control)", "", source(hookPkg, "okdial.go", `package hookclient
+import ("net"; "time")
+const socketName = "hook.sock"
+func f() { _, _ = net.DialTimeout("unix", socketName, time.Second) }
+`)},
+	{"the data directory's unix listen (control)", "", source(appdataPkg, "oklisten.go", `package appdata
+import "net"
+func f(p string) { _, _ = net.Listen("unix", p) }
+`)},
+	{"the page server's TCP listen in main (control)", "", source(Module+"/core/cmd/bunki-core", "oktcp.go", `package main
+import "net"
+func f() { _, _ = net.Listen("tcp4", "127.0.0.1:7471") }
+`)},
+	{"the answer endpoint's handler answering a request (control)", "", source(apiPkg, "okanswer.go", `package api
+type answerer interface{ ApplyAnswer(task, id string, allow bool) bool }
+type Server struct{ requests answerer }
+func (s *Server) answerRequest() { _ = s.requests.ApplyAnswer("t", "r", true) }
+`)},
+	{"the runner's dispatch (control)", "", source(niwaPkg, "okdispatch.go", `package niwarun
+type invocation struct{ args []string }
+func f() invocation { return invocation{args: []string{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--permission-mode", "default", "--environment", "-", "--", "x"}} }
+`)},
+	{"another of bunki's environment variables (control)", "", source(Module+"/core/cmd/bunki-core", "okenv.go", `package main
+const writerEnv = "BUNKI_CORE_AS_WRITER"
 `)},
 	{"the reader's read-only open (control)", "", source(readerPkg, "ok.go", `package fsread
 import ("os"; "syscall")

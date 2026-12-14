@@ -1,51 +1,112 @@
+@import "./tokens.css";
+@import "./fonts.css";
+
+/*
+ * Every colour here is a token of tokens.css, and every margin, padding, gap
+ * and radius a spacing or radius token or zero: scripts/lint-css.mjs fails
+ * anything else. The page follows the system's light or dark setting through
+ * the tokens' prefers-color-scheme block and has no control for it.
+ */
 :root {
   color-scheme: light dark;
-  font-family: system-ui, sans-serif;
-  line-height: 1.45;
 }
 
 body {
   margin: 0;
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: var(--f-ui);
+  font-size: var(--t-body);
+  line-height: var(--lh-body);
 }
 
+/* The outline is the accent on the main surfaces and the rail's ink on the rail. */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.tasks :focus-visible {
+  outline-color: var(--rail-ink);
+}
+
+button,
+select,
+input,
+textarea {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-1);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+
+button {
+  padding: var(--s-1) var(--s-3);
+  cursor: pointer;
+}
+
+button:disabled {
+  color: var(--ink-3);
+  cursor: default;
+}
+
+select,
+input,
+textarea {
+  padding: var(--s-1) var(--s-2);
+}
+
+/* Machine values: times, folders, repositories and tool lines. */
+code,
+time,
+.burst,
+.make-folder,
+.make-repo-name {
+  font-family: var(--f-mono);
+  font-size: var(--t-mono);
+  line-height: var(--lh-mono);
+}
+
+/*
+ * The window (App.tsx): a top bar over two regions, the rail and the main
+ * area. The main area takes all the width the rail leaves, up to the
+ * window's right edge. Each region scrolls on its own under the bar.
+ */
 .layout {
   display: grid;
-  grid-template-columns: minmax(12rem, 18rem) minmax(0, 1fr) minmax(0, 16rem);
-  min-height: 100vh;
+  grid-template-columns: minmax(12rem, 18rem) minmax(0, 1fr);
+  grid-template-rows: 44px minmax(0, 1fr);
+  height: 100vh;
 }
 
 .column {
-  padding: 1rem;
+  padding: var(--s-4);
   overflow-y: auto;
-  max-height: 100vh;
+  min-height: 0;
   box-sizing: border-box;
 }
 
+/* The rail: the same deep blue in light and in dark, with its own inks. */
 .tasks {
-  border-right: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+  border-right: 1px solid var(--rail-line);
+  background: var(--rail);
+  color: var(--rail-ink);
 }
 
-.tasks-header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0.5rem;
-  margin-bottom: 1rem;
-}
-
-.tasks h1 {
-  font-size: 1.1rem;
-  margin: 0;
+/* The third column holds nothing yet and takes no space. */
+.context {
+  display: none;
 }
 
 .refresh {
-  padding: 0.2rem 0.6rem;
-  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
-  border-radius: 4px;
+  padding: var(--s-1) var(--s-3);
+  border: 1px solid var(--rail-line);
+  border-radius: var(--r-1);
   background: none;
   color: inherit;
   font: inherit;
-  font-size: 0.85rem;
+  font-size: var(--t-word);
   cursor: pointer;
 }
 
@@ -60,64 +121,68 @@ body {
   display: block;
   width: 100%;
   text-align: left;
-  padding: 0.4rem 0.5rem;
-  margin-bottom: 0.25rem;
+  padding: var(--s-2);
+  margin-bottom: var(--s-1);
   border: 1px solid transparent;
-  border-radius: 4px;
+  border-radius: var(--r-1);
   background: none;
   color: inherit;
   font: inherit;
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
   cursor: pointer;
 }
 
-.task:hover,
+.task:hover {
+  border-color: var(--rail-line);
+}
+
 .task.selected {
-  border-color: color-mix(in srgb, currentColor 30%, transparent);
-}
-
-.mark {
-  font-size: 0.85em;
-  opacity: 0.75;
-}
-
-.mark-your-turn {
-  opacity: 1;
-  font-weight: bold;
-  padding: 0 0.3rem;
-  border-radius: 3px;
-  background: color-mix(in srgb, currentColor 15%, transparent);
+  border-color: var(--rail-line);
+  background: var(--rail-selected);
 }
 
 .conversation h2 {
   margin-top: 0;
-  margin-bottom: 0.25rem;
+  margin-bottom: var(--s-1);
 }
 
 .prompt {
-  margin-bottom: 1rem;
-  padding: 0.5rem 0.75rem;
-  border-left: 3px solid color-mix(in srgb, currentColor 30%, transparent);
+  margin-bottom: var(--s-4);
+  padding: var(--s-2) var(--s-3);
+  border-left: 3px solid var(--line-strong);
+  background: var(--surface);
 }
 
 .prompt.request {
-  border-left-color: currentColor;
+  border-left-color: var(--accent);
 }
 
 .closing {
-  margin-bottom: 1rem;
-  padding: 0.5rem 0.75rem;
+  margin-bottom: var(--s-4);
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-2);
+  background: var(--surface);
+}
+
+.label {
+  color: var(--ink-3);
+}
+
+.tasks .label {
+  color: var(--rail-ink-2);
 }
 
 .prompt .label,
 .closing .label {
-  margin: 0 0 0.25rem;
-  font-size: 0.8rem;
+  margin: 0 0 var(--s-1);
+  font-size: var(--t-band);
+  line-height: var(--lh-band);
   text-transform: uppercase;
-  opacity: 0.7;
 }
 
 .label time {
-  margin-left: 0.5rem;
+  margin-left: var(--s-2);
   text-transform: none;
 }
 
@@ -128,12 +193,21 @@ body {
   overflow-wrap: anywhere;
 }
 
-.burst,
-.no-closing {
-  margin-bottom: 1rem;
-  padding: 0 0.75rem;
+.permission-line {
+  margin-bottom: var(--s-4);
+  padding: 0 var(--s-3);
   font-size: 0.9rem;
   opacity: 0.7;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.burst,
+.no-closing {
+  margin-bottom: var(--s-4);
+  padding: 0 var(--s-3);
+  color: var(--ink-3);
   overflow-wrap: anywhere;
 }
 
@@ -141,19 +215,38 @@ body {
   font-style: italic;
 }
 
-.notice,
-.problem {
-  opacity: 0.8;
+.notice {
+  color: var(--ink-2);
+}
+
+.tasks .notice {
+  color: var(--rail-ink-2);
+}
+
+/* Danger is for errors and refusals, never a task's mark. */
+.problem,
+.refused,
+.unreadable,
+.lost,
+.field-error {
+  color: var(--danger);
+}
+
+.tasks .problem,
+.tasks .refused,
+.tasks .unreadable,
+.tasks .lost,
+.tasks .field-error {
+  color: var(--rail-danger);
 }
 
 .message-box {
   display: grid;
-  gap: 0.5rem;
-  margin-top: 1.5rem;
+  gap: var(--s-2);
+  margin-top: var(--s-5);
 }
 
 .message-box textarea {
-  font: inherit;
   width: 100%;
   box-sizing: border-box;
 }
@@ -168,8 +261,8 @@ body {
 }
 
 .held {
-  margin-top: 1rem;
-  padding: 0.5rem 0.75rem;
+  margin-top: var(--s-4);
+  padding: var(--s-2) var(--s-3);
   border-left: 3px solid currentColor;
 }
 
@@ -180,7 +273,7 @@ body {
 }
 
 .held-elsewhere h2 {
-  font-size: 1rem;
+  font-size: var(--t-body);
 }
 
 .send-mode {
@@ -188,38 +281,37 @@ body {
   padding: 0;
   margin: 0;
   display: grid;
-  gap: 0.25rem;
+  gap: var(--s-1);
 }
 
 .notice.start {
-  padding: 2rem;
+  padding: var(--s-6);
 }
 
 .new-task {
-  margin-bottom: 1.5rem;
+  margin-bottom: var(--s-5);
 }
 
 .new-task h2 {
-  font-size: 1rem;
-  margin: 0 0 0.5rem;
+  font-size: var(--t-body);
+  margin: 0 0 var(--s-2);
 }
 
 .new-task-form {
   display: grid;
-  gap: 0.25rem;
+  gap: var(--s-1);
 }
 
 .new-task-form select,
 .new-task-form input,
 .new-task-form textarea {
-  font: inherit;
   width: 100%;
   box-sizing: border-box;
 }
 
 .new-task-form button {
   justify-self: start;
-  margin-top: 0.25rem;
+  margin-top: var(--s-1);
 }
 
 .new-task .detail {
@@ -228,45 +320,515 @@ body {
 }
 
 .new-task .make-open {
-  margin-top: 0.5rem;
+  margin-top: var(--s-2);
 }
 
 .make-form .field-error {
   margin: 0;
-  font-weight: 600;
+  font-weight: 500;
   overflow-wrap: anywhere;
 }
 
 .make-buttons {
   display: flex;
-  gap: 0.5rem;
+  gap: var(--s-2);
 }
 
 .make-view .make-title {
-  font-weight: 600;
+  font-weight: 500;
   margin: 0;
 }
 
 .make-view .make-folder {
-  margin: 0 0 0.5rem;
+  margin: 0 0 var(--s-2);
   overflow-wrap: anywhere;
 }
 
 .make-steps,
 .make-repos {
   list-style: none;
-  margin: 0 0 0.5rem;
+  margin: 0 0 var(--s-2);
   padding: 0;
 }
 
 .make-state {
-  color: #555;
+  color: var(--ink-3);
+}
+
+.permission-card {
+  margin-bottom: var(--s-4);
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid currentColor;
+  border-radius: var(--r-1);
+}
+
+.permission-card .label {
+  margin: 0 0 var(--s-1);
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  opacity: 0.7;
+}
+
+.permission-card .text {
+  margin: 0 0 var(--s-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.permission-card .warning {
+  margin: 0 0 var(--s-2);
+  font-weight: bold;
+}
+
+.permission-card .shortened {
+  margin: 0 0 var(--s-2);
+  font-size: 0.9rem;
+}
+
+.permission-card .actions {
+  display: flex;
+  gap: var(--s-2);
+}
+
+.hand-off {
+  margin-bottom: var(--s-4);
+  padding: var(--s-2) var(--s-3);
+  border: 1px dashed currentColor;
+  border-radius: var(--r-1);
+}
+
+.hand-off p {
+  margin: 0 0 var(--s-1);
+}
+
+.hand-off .label {
+  font-weight: bold;
+}
+
+.hand-off .attach {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: var(--s-1) 0;
+}
+
+.hand-off code {
+  overflow-wrap: anywhere;
+}
+
+/*
+ * A session's mark (Mark.tsx): its state's shape, then its word. The word
+ * keeps a text colour, since the mark tokens are held to 3:1 against their
+ * surfaces and a word needs 4.5:1. The shape takes its state's token, the
+ * rail's variant on the rail. Gold is for what waits on the person, so only
+ * the Your turn and Waiting shapes have it, and no mark is drawn in a danger
+ * colour: a session that can't take messages is off, not an error.
+ */
+.mark {
+  color: var(--ink-3);
+  font-size: var(--t-word);
+  font-weight: 500;
+  line-height: var(--lh-word);
+  white-space: nowrap;
+}
+
+.tasks .mark {
+  color: var(--rail-ink-2);
+}
+
+.mark-shape {
+  margin-right: var(--s-1);
+  vertical-align: -2px;
+}
+
+.mark-working .mark-shape {
+  color: var(--working);
+}
+
+.mark-your-turn .mark-shape,
+.mark-asks .mark-shape {
+  color: var(--waiting-mark);
+}
+
+/* The parts knocked out of the Waiting diamond take the surface under it. */
+.mark-knock {
+  fill: var(--canvas);
+}
+
+.tasks .mark-knock {
+  fill: var(--rail);
+}
+
+.tasks .task.selected .mark-knock {
+  fill: var(--rail-selected);
+}
+
+.tasks .band-entry.selected .mark-knock {
+  fill: var(--rail-selected);
+}
+
+.mark-not-running .mark-shape,
+.mark-unknown .mark-shape,
+.mark-refused .mark-shape {
+  color: var(--off);
+}
+
+.tasks .mark-working .mark-shape {
+  color: var(--rail-working);
+}
+
+.tasks .mark-your-turn .mark-shape,
+.tasks .mark-asks .mark-shape {
+  color: var(--rail-waiting);
+}
+
+.tasks .mark-not-running .mark-shape,
+.tasks .mark-unknown .mark-shape,
+.tasks .mark-refused .mark-shape {
+  color: var(--rail-off);
+}
+
+/*
+ * The Working arc turns about the middle of its shape; the ring around it
+ * is outside the group and keeps still. Under reduced motion the arc stays
+ * drawn and stops, so Working still differs from the other shapes.
+ */
+.mark-arc {
+  transform-origin: 50% 50%;
+  animation: mark-turn 1.6s linear infinite;
+}
+
+@keyframes mark-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mark-arc {
+    animation: none;
+  }
+}
+
+/*
+ * The rail's list (TaskList.tsx): the Tree and Flat control, the band of
+ * what waits on the person (Band.tsx), then the sessions as a tree per
+ * workspace or one flat run (SessionTree.tsx).
+ */
+.rail-header {
+  margin-bottom: var(--s-3);
+}
+
+.rail-view {
+  display: inline-flex;
+  overflow: hidden;
+  border: 1px solid var(--rail-line);
+  border-radius: var(--r-2);
+}
+
+.rail-view-part {
+  padding: var(--s-1) var(--s-3);
+  border: 0;
+  background: none;
+  color: var(--rail-ink-2);
+  font: inherit;
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+  cursor: pointer;
+}
+
+.rail-view-part.chosen {
+  background: var(--rail-selected);
+  color: var(--rail-ink);
+  font-weight: 700;
+}
+
+/*
+ * Gold is for what waits on the person: the band's heading, and the count
+ * inside it, take it only while the band holds an entry. An empty band has
+ * nothing gold, and an entry's own gold is its mark, Your turn or Waiting.
+ */
+.band {
+  margin-bottom: var(--s-4);
+}
+
+.band-heading,
+.rail-heading {
+  margin: 0 0 var(--s-1);
+  color: var(--rail-ink-2);
+  font-size: var(--t-band);
+  font-weight: 700;
+  line-height: var(--lh-band);
+  letter-spacing: 0.06em;
+}
+
+.band-waiting .band-heading {
+  color: var(--rail-waiting);
+}
+
+.band-empty,
+.tree-note {
+  margin: 0 0 var(--s-1);
+  color: var(--rail-ink-2);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+}
+
+.band-entry {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: var(--s-2);
+  margin-bottom: var(--s-1);
+  border: 1px solid var(--rail-line);
+  border-radius: var(--r-1);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
+  cursor: pointer;
+}
+
+.band-entry.selected {
+  background: var(--rail-selected);
+}
+
+.band-workspace,
+.task-workspace {
+  color: var(--rail-ink-2);
+  font-size: var(--t-word);
+}
+
+.tasks .age {
+  float: right;
+  color: var(--rail-ink-2);
+  font-family: var(--f-mono);
+  font-size: var(--t-band);
+  font-variant-numeric: tabular-nums;
+}
+
+.tree-group {
+  margin-bottom: var(--s-3);
+}
+
+.tree-group-name {
+  margin: 0 0 var(--s-1);
+  color: var(--rail-ink-2);
+  font-size: var(--t-word);
+  font-weight: 500;
+  line-height: var(--lh-word);
+}
+
+/*
+ * A generation's indent is these two lengths and nothing else, both the
+ * design's: the nested list steps in to where its line runs, under the
+ * parent's row, and each item steps in again to clear the line.
+ *
+ * Branch lines: each nested row hangs from a line down its list's left
+ * edge, which stops at the last row's own branch.
+ */
+.task-children {
+  padding-left: 15px;
+}
+
+.task-children > li {
+  position: relative;
+  padding-left: 14px;
+}
+
+.task-children > li::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  border-left: 1.5px solid var(--rail-line);
+}
+
+.task-children > li:last-child::before {
+  bottom: auto;
+  height: 18px;
+}
+
+.task-children > li::after {
+  content: "";
+  position: absolute;
+  top: 18px;
+  left: 0;
+  width: 11px;
+  border-top: 1.5px solid var(--rail-line);
+}
+
+/* Focus sent to the main area on a change of view is a place to Tab from, not a control. */
+.main:focus {
+  outline: none;
+}
+
+/* The top bar is the rail's colour, so its controls take the rail's outline. */
+.topbar {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-4);
+  padding: 0 var(--s-4);
+  border-bottom: 1px solid var(--rail-line);
+  background: var(--rail);
+  color: var(--rail-ink);
+}
+
+.topbar :focus-visible {
+  outline-color: var(--rail-ink);
+}
+
+.wordmark-heading {
+  margin: 0;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+/*
+ * The wordmark is the way home. Both its characters and its letters are the
+ * display face, in the rail's ink: gold is for what waits on the person.
+ */
+.wordmark {
+  padding: var(--s-1) var(--s-2);
+  border: 0;
+  background: none;
+  color: var(--rail-ink);
+  font-family: var(--f-display);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: var(--lh-body);
+  cursor: pointer;
+}
+
+.rail-top {
+  margin-bottom: var(--s-3);
+}
+
+.rail-new {
+  width: 100%;
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--rail-line);
+  background: var(--rail-selected);
+  color: var(--rail-ink);
+  font-weight: 700;
+}
+
+.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 700;
+}
+
+.conversation h2 {
+  font-family: var(--f-display);
+  font-size: var(--t-title);
+  line-height: var(--lh-title);
+}
+
+/* The home view (Home.tsx). Its heading isn't gold; an entry's mark is. */
+.home {
+  max-width: 44rem;
+}
+
+.home-counts {
+  margin: 0 0 var(--s-5);
+  color: var(--ink-2);
+}
+
+.home-heading {
+  margin: 0 0 var(--s-2);
+  color: var(--ink-3);
+  font-size: var(--t-band);
+  font-weight: 700;
+  line-height: var(--lh-band);
+  letter-spacing: 0.06em;
+}
+
+.home-empty {
+  margin: 0 0 var(--s-5);
+  color: var(--ink-2);
+}
+
+.home-entries {
+  list-style: none;
+  margin: 0 0 var(--s-5);
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+
+.home-entry {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-3);
+  width: 100%;
+  padding: var(--s-3) var(--s-1);
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+  text-align: left;
+}
+
+.home-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.home-workspace {
+  color: var(--ink-2);
+  font-size: var(--t-word);
+}
+
+.home-age {
+  color: var(--ink-3);
+  font-family: var(--f-mono);
+  font-size: var(--t-band);
+  font-variant-numeric: tabular-nums;
+}
+
+.home-new {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s-3);
+}
+
+.home-or {
+  color: var(--ink-2);
+}
+
+/*
+ * The new-session form in the main area (NewTask.tsx), on a surface of its
+ * own. While another view shows it stays mounted and hidden.
+ */
+.main .new-task {
+  max-width: 36rem;
+  margin: 0;
+  padding: var(--s-5);
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  background: var(--surface);
+}
+
+.main .new-task h2 {
+  margin: 0 0 var(--s-3);
+  font-family: var(--f-display);
+  font-size: var(--t-title);
+  line-height: var(--lh-title);
 }
 
 /* The selected task's workflow step, under the conversation header. */
 .step-line {
   list-style: none;
-  margin: 0 0 0.75rem;
+  margin: 0 0 var(--s-3);
   padding: 0;
-  font-size: 0.9rem;
+  font-size: var(--t-row);
+  color: var(--ink-2);
 }

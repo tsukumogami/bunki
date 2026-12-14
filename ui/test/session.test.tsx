@@ -209,14 +209,14 @@ test("sendMessage posts the text now to the task's own path", async () => {
 test("sendMessage reads refusals, unreadable answers and a refused credential", async () => {
   const refused = await sendMessage(
     async () =>
-      reply(200, { result: "refused", reason: "unknown-target", sentence: "niwa no longer knows this task.", detail: "<b>x</b>" }),
+      reply(200, { result: "refused", reason: "unknown-target", sentence: "niwa no longer knows this session.", detail: "<b>x</b>" }),
     "t1",
     "heron",
   );
   assert.deepEqual(refused, {
     result: "refused",
     reason: "unknown-target",
-    sentence: "niwa no longer knows this task.",
+    sentence: "niwa no longer knows this session.",
     detail: "<b>x</b>",
   });
   assert.deepEqual(await sendMessage(async () => reply(200, { result: "unreadable" }), "t1", "x"), {
@@ -263,9 +263,9 @@ test("notices show the sentence and niwa's detail as text", () => {
   assert.ok(sent.includes("Sent: heron"), sent);
   assert.ok(sent.includes("niwa declined a call to Bash (run)"), sent);
   const refused = renderToStaticMarkup(
-    <NoticeView notice={{ kind: "refused", sentence: "niwa no longer knows this task.", detail: "<img src=x>" }} />,
+    <NoticeView notice={{ kind: "refused", sentence: "niwa no longer knows this session.", detail: "<img src=x>" }} />,
   );
-  assert.ok(refused.includes("niwa no longer knows this task."), refused);
+  assert.ok(refused.includes("niwa no longer knows this session."), refused);
   assert.ok(refused.includes("&lt;img src=x&gt;") && !refused.includes("<img"), refused);
 });
 

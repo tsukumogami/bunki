@@ -1,11 +1,22 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { withdrawHeld, type Fetch } from "./api";
+import { Band } from "./Band";
+import { age, arrange, type LineageByRoot, type WorkspaceNames } from "./lineage";
+import { Mark } from "./Mark";
 import { WITHDRAW_FAILED } from "./MessageBox";
-import type { HeldTask, Mark, TaskEntry, TaskList as TaskListDoc } from "./types";
+import type { RailView, RailViewStore } from "./railView";
+import { FlatList, SessionTree } from "./SessionTree";
+import type { HeldTask, TaskEntry, TaskList as TaskListDoc } from "./types";
 
 // HELD_UNREADABLE is shown when bunki found held-message files it couldn't
 // read; it leaves them as they are.
 export const HELD_UNREADABLE = "bunki couldn't read its held messages.";
+
+// REQUESTS_IN_TERMINAL is shown when bunki-core couldn't set up the hook
+// its tasks carry: it starts tasks without it, so the page can't answer
+// their permission requests.
+export const REQUESTS_IN_TERMINAL =
+  "bunki can't receive permission requests right now, so each session's requests stay in its own terminal.";
 
 // LOST is shown once while the last task-list read got no answer from the
 // core. Every mark then reads Unknown, and the page starts and sends nothing
@@ -16,50 +27,48 @@ export const LOST = "Lost connection to bunki.";
 // answer.
 export const NOT_RESPONDING = "bunki isn't responding.";
 
-// markLabels are the words each mark shows as.
-export const markLabels: Record<Mark, string> = {
-  working: "Working",
-  your_turn: "Your turn",
-  not_running: "Not running",
-  unknown: "Unknown",
-};
+// The words a task shows once it can't take messages, and the reason it
+// can't, live with the mark that draws them. They're named here too for the
+// callers that read them from the list.
+export { GONE_FALLBACK, goneLabels, goneReason } from "./Mark";
 
-// goneLabels are the words a task shows in place of its mark once niwa
-// refused a message to it with a reason saying it can't take messages any
-// more. The harness process may still be idle then, so the mark alone would
-// read Your turn for a task nobody can answer.
-export const goneLabels: Record<string, string> = {
-  "instance-gone": "Instance gone",
-  "job-entry-gone": "Session gone",
-  "transcript-gone": "Record gone",
-  "unknown-target": "Unknown to niwa",
-};
+// SESSIONS heads the list of every session, below the band.
+export const SESSIONS = "Sessions";
 
-// GONE_FALLBACK is shown for a reason goneLabels doesn't hold.
-export const GONE_FALLBACK = "Can't take messages";
-
-// goneReason is the reason a task can't take messages, or undefined when it
-// can. Only an explicit can_message false counts, as for the message box.
-export function goneReason(t: TaskEntry | undefined): string | undefined {
-  return t?.can_message === false ? (t.message_reason ?? "") : undefined;
-}
-
-// MarkLabel shows a task's mark as text. Only Your turn gets a cue of its
-// own, so the tasks waiting on the person stand out; nothing else is raised.
-// gone, when set, is the reason the task can't take messages, and its label
-// replaces the mark.
-export function MarkLabel({ mark, gone }: { mark: Mark | undefined; gone?: string | undefined }) {
-  if (gone !== undefined) {
-    return <span className="mark">{goneLabels[gone] ?? GONE_FALLBACK}</span>;
-  }
-  const m: Mark = mark !== undefined && mark in markLabels ? mark : "unknown";
-  return <span className={m === "your_turn" ? "mark mark-your-turn" : "mark"}>{markLabels[m]}</span>;
-}
-
-// TaskListHeader is where later work puts controls above the list. It
-// renders nothing yet.
-export function TaskListHeader() {
-  return null;
+// TaskListHeader opens the rail's list: a place for whatever the caller puts
+// at the very top (top, drawn first so nothing below it moves when it's
+// filled), then the control that chooses between the tree and the flat run.
+// The control is two ordinary buttons, each reached with Tab and worked with
+// Enter or Space, and aria-pressed tells assistive technology which is
+// chosen.
+export function TaskListHeader({
+  view,
+  onView,
+  top,
+}: {
+  view: RailView;
+  onView: (view: RailView) => void;
+  top?: ReactNode;
+}) {
+  const part = (value: RailView, label: string) => (
+    <button
+      type="button"
+      className={view === value ? "rail-view-part chosen" : "rail-view-part"}
+      aria-pressed={view === value}
+      onClick={() => onView(value)}
+    >
+      {label}
+    </button>
+  );
+  return (
+    <div className="rail-header">
+      <div className="rail-top">{top}</div>
+      <div className="rail-view" role="group" aria-label="Session list layout">
+        {part("tree", "Tree")}
+        {part("flat", "Flat")}
+      </div>
+    </div>
+  );
 }
 
 interface Props {
@@ -77,19 +86,88 @@ interface Props {
   // onChanged is called once a held message is removed, so the list is
   // read again.
   onChanged?: (() => void) | undefined;
+  // lineage says which task dispatched which, per workspace root. A task is
+  // drawn under its parent; without it every task is top level.
+  lineage?: LineageByRoot | undefined;
+  // names are the workspaces' names by root. A root they don't hold is
+  // shown by the last element of its path.
+  names?: WorkspaceNames | undefined;
+  // viewStore keeps the Tree or Flat choice across loads. Without one the
+  // list opens on Tree and the choice lasts for this load.
+  viewStore?: RailViewStore | undefined;
+  // top is drawn at the very top of the list, above the Tree and Flat
+  // control.
+  top?: ReactNode;
+  // now is the time ages are counted from, in milliseconds; the time of the
+  // draw when it isn't given.
+  now?: number | undefined;
 }
 
-export function TaskList({ list, selected, failed, lost = false, onSelect, fetchFn, onRefused, onChanged }: Props) {
+// TaskList is the rail's list. It opens with the band of what waits on the
+// person, then every listed session exactly once: as a tree per workspace,
+// or as one flat run when the person chose that. onSelect is called on every
+// click of a row or a band entry, the selected session's included, so the
+// caller can tell a second click from a first.
+export function TaskList({
+  list,
+  selected,
+  failed,
+  lost = false,
+  onSelect,
+  fetchFn,
+  onRefused,
+  onChanged,
+  lineage,
+  names,
+  viewStore,
+  top,
+  now,
+}: Props) {
+  const [view, setView] = useState<RailView>(() => viewStore?.get() ?? "tree");
+  const choose = (next: RailView) => {
+    setView(next);
+    viewStore?.set(next);
+  };
+  const at = now ?? Date.now();
+  const arranged = arrange(list?.tasks ?? [], lineage, names, lost);
+
+  // row is one session's button, the same wherever it's drawn. The flat run
+  // gives the workspace's name, since its rows sit under no group.
+  const row = (t: TaskEntry, workspace?: string) => {
+    const ago = age(t.created, at);
+    return (
+      <button
+        type="button"
+        className={t.id === selected ? "task selected" : "task"}
+        aria-current={t.id === selected ? "true" : undefined}
+        onClick={() => onSelect(t.id)}
+      >
+        <span className="task-name">{t.name}</span> <Mark task={t} lost={lost} />
+        {workspace !== undefined && (
+          <>
+            {" "}
+            <span className="task-workspace">{workspace}</span>
+          </>
+        )}
+        {ago !== "" && (
+          <>
+            {" "}
+            <span className="age">{ago}</span>
+          </>
+        )}
+      </button>
+    );
+  };
   return (
-    <nav className="task-list" aria-label="Tasks">
-      <TaskListHeader />
+    <nav className="task-list" aria-label="Sessions">
+      <TaskListHeader view={view} onView={choose} top={top} />
       {lost && (
         <p className="notice lost" role="alert">
           {LOST}
         </p>
       )}
       {failed && !lost && <p className="notice">{NOT_RESPONDING}</p>}
-      {list === null && !failed && !lost && <p className="notice">Loading tasks...</p>}
+      {list === null && !failed && !lost && <p className="notice">Loading sessions...</p>}
       {list?.mode === "records" && <p className="notice">Reading niwa's session records directly.</p>}
       {list?.problems.map((p, i) => (
         <p className="problem" key={`${p.subject}-${i}`}>
@@ -97,26 +175,16 @@ export function TaskList({ list, selected, failed, lost = false, onSelect, fetch
         </p>
       ))}
       {list?.held_unreadable === true && <p className="problem">{HELD_UNREADABLE}</p>}
+      {list?.requests_in_terminal === true && <p className="problem">{REQUESTS_IN_TERMINAL}</p>}
       {list !== null && list.tasks.length === 0 && list.problems.length === 0 && (
-        <p className="notice">No tasks yet.</p>
+        <p className="notice">No sessions yet.</p>
       )}
-      <ul>
-        {list?.tasks.map((t) => (
-          <li key={t.id}>
-            <button
-              type="button"
-              className={t.id === selected ? "task selected" : "task"}
-              aria-current={t.id === selected ? "true" : undefined}
-              onClick={() => onSelect(t.id)}
-            >
-              <span className="task-name">{t.name}</span> {lost ? <MarkLabel mark="unknown" /> : <MarkLabel mark={t.mark} gone={goneReason(t)} />}
-            </button>
-          </li>
-        ))}
-      </ul>
+      {list !== null && <Band entries={arranged.band} selected={selected} onSelect={onSelect} now={at} />}
+      {list !== null && list.tasks.length > 0 && <h2 className="rail-heading">{SESSIONS}</h2>}
+      {view === "tree" ? <SessionTree groups={arranged.groups} row={row} /> : <FlatList entries={arranged.flat} row={row} />}
       {list?.held_elsewhere !== undefined && list.held_elsewhere.length > 0 && (
-        <section className="held-elsewhere" aria-label="Messages for tasks no longer listed">
-          <h2>Messages for tasks no longer listed</h2>
+        <section className="held-elsewhere" aria-label="Messages for sessions no longer listed">
+          <h2>Messages for sessions no longer listed</h2>
           <ul>
             {list.held_elsewhere.map((h) => (
               <HeldElsewhere key={h.id} item={h} fetchFn={fetchFn} onRefused={onRefused} onChanged={onChanged} />

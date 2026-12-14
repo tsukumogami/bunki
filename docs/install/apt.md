@@ -71,7 +71,7 @@ repository is signed with. Don't go on; see
 ## Open bunki
 
 Open bunki from the app grid (Show Apps, then search for `bunki`). A bunki
-window opens showing your task list, the same tasks `niwa` knows about.
+window opens showing your session list, the same sessions `niwa` knows about.
 
 ## Upgrade
 

@@ -26,9 +26,25 @@
 // The last ones check the window itself: it loads the exact address
 // bunki-core prints and keeps it, outside links go to a stand-in default
 // browser while the window stays put, refused navigations leave it where it
-// was, every permission is denied, ELECTRON_RUN_AS_NODE doesn't turn the
-// app into Node, and a 500-item conversation scrolls from its first item to
-// its last with every item drawn.
+// was, every permission is denied but bunki-core's page writing to the
+// clipboard, ELECTRON_RUN_AS_NODE doesn't turn the app into Node, and a
+// 500-item conversation scrolls from its first item to its last with every
+// item drawn.
+//
+// Then a task's permission requests, raised as the harness raises them (the
+// exact command from the plugin's hooks.json, run through sh -c against the
+// app's data folder): the window marks the task Waiting on you and shows a
+// card naming the tool and the command; Allow once and Deny print the
+// harness's allow and deny lines from the hook and leave allowed and denied
+// lines in the conversation; Decline and send runs niwa's retask without
+// --interrupt, closes the card within 5 seconds, says the request was
+// declined and leaves its hook exiting 0 with no output; and a request still
+// held when the window closes ends its hook the same way within the quit
+// limit. A task waiting on a question shows the hand-off notice, whose Copy
+// puts exactly `claude attach <id>` on the clipboard, read back by pasting it
+// into the message box. Every check for bunki-core leaves out `bunki-core
+// hook` processes, which belong to a task's session (isHook), and a case of
+// its own shows that check still catches any other bunki-core.
 //
 // The packaged app's fuses turn off Node's --inspect arguments, so the test
 // can't reach the main process; it starts the app with Chromium's
@@ -97,10 +113,27 @@ function procState(pid) {
 }
 
 /**
+ * Whether process pid is a `bunki-core hook`: the program the plugin's hook
+ * command starts for a task's permission request. The harness starts it,
+ * not the app, and it ends on its own (with exit 0 and no output once
+ * bunki-core has gone), so the checks for bunki-core leave it out.
+ */
+function isHook(pid) {
+  try {
+    const argv = readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0");
+    return argv[1] === "hook" && argv[0].split("/").at(-1) === "bunki-core";
+  } catch {
+    return false;
+  }
+}
+
+/**
  * The running processes called exactly name, as pgrep -x -a lists them, one
  * per line. Zombies are left out wherever this is used: a zombie has ended
  * and holds nothing open, and a killed app's Chromium children, also called
- * bunki, can stay defunct until something reaps them.
+ * bunki, can stay defunct until something reaps them. So is every
+ * `bunki-core hook` (isHook), which belongs to a task's session, not to the
+ * app.
  */
 function pgrep(name) {
   const r = spawnSync("pgrep", ["-a", "-x", name], { encoding: "utf8" });
@@ -112,8 +145,9 @@ function pgrep(name) {
     .split("\n")
     .filter((l) => l !== "")
     .filter((l) => {
-      const state = procState(Number(l.split(" ")[0]));
-      return state !== "" && state !== "Z";
+      const pid = Number(l.split(" ")[0]);
+      const state = procState(pid);
+      return state !== "" && state !== "Z" && !isHook(pid);
     })
     .join("\n");
 }
@@ -525,13 +559,19 @@ test("killing the app's main process takes bunki-core and a hanging niwa with it
   assert.equal(pids("bunki-core").length, 1, "one bunki-core should be running");
 
   // The page reads the list every 5 seconds; make the next read's niwa hang
-  // and wait for it to start.
+  // and wait for it to start. Only the list's runs are counted: the same
+  // tick also reads lineage, and that run answers at once and exits.
   const callsLog = join(layout.NiwaDir, "calls.log");
-  const calls = () => readFileSync(callsLog, "utf8").trim().split("\n");
+  const calls = () =>
+    readFileSync(callsLog, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line))
+      .filter((call) => call.args[0] === "sessions");
   const before = calls().length;
   writeFileSync(join(layout.NiwaDir, "sleep.txt"), "60\n");
   assert.ok(await waitFor(() => calls().length > before, 15_000), "niwa wasn't run again");
-  const niwaPid = JSON.parse(calls().at(-1)).pid;
+  const niwaPid = calls().at(-1).pid;
   assert.ok(alive(niwaPid), "the hanging niwa isn't running");
 
   proc.kill("SIGKILL");
@@ -667,8 +707,13 @@ test("a healthy install whose niwa lists no tasks shows bunki-core's empty list"
 
   const { app, exited } = await launch(t, env);
   const win = await app.firstWindow();
-  await win.locator(".task-list .notice", { hasText: "No tasks yet." }).waitFor({ state: "visible", timeout: 10_000 });
+  await win.locator(".task-list .notice", { hasText: "No sessions yet." }).waitFor({ state: "visible", timeout: 10_000 });
   assert.match(win.url(), /^http:\/\/127\.0\.0\.1:7471\//, "the window isn't on bunki-core's page");
+  // The home view says the same in place of its counts, and still offers a
+  // way to start a session.
+  assert.equal((await win.locator(".main .home .home-counts").innerText()).trim(), "No sessions yet.");
+  assert.equal(await win.locator(".main .home .home-heading").count(), 0, "the home view has a Waiting on you heading with no sessions");
+  await win.locator(".main .home button.primary", { hasText: "New session" }).waitFor({ state: "visible", timeout: 5_000 });
 
   await closeAndCheckGone(t, app, exited);
 });
@@ -831,7 +876,7 @@ test("outside links open in the default browser and the window stays on bunki-co
   await closeAndCheckGone(t, app, exited);
 });
 
-test("every permission the window asks for or checks is denied", async (t) => {
+test("every permission the window asks for or checks is denied, writing to the clipboard aside", async (t) => {
   const { env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0" });
   // Chromium's stand-in camera and microphone, so a request for them gets as
   // far as asking for the permission on a machine with neither.
@@ -967,6 +1012,1034 @@ test("a 500-item conversation scrolls from its first item to its last with every
     return found;
   }, items);
   assert.deepEqual(problems, [], "the conversation didn't scroll through every item");
+
+  await closeAndCheckGone(t, app, exited);
+});
+
+/** bunki-core's data folder in a home whose launcher sets no XDG_CONFIG_HOME. */
+const coreDataDir = (home) => join(home, ".config", "bunki", "core");
+
+/**
+ * The command the plugin's hooks.json under dataDir gives the harness for a
+ * permission request, checked for the shape bunki-core writes: one
+ * PermissionRequest command hook, for every tool, with a 2,760-second
+ * timeout.
+ */
+function hookCommand(dataDir) {
+  const doc = JSON.parse(readFileSync(join(dataDir, "plugin", "hooks", "hooks.json"), "utf8"));
+  const entries = doc.hooks?.PermissionRequest;
+  assert.equal(entries?.length, 1, `hooks.json holds no single PermissionRequest entry: ${JSON.stringify(doc)}`);
+  assert.equal(entries[0].matcher, "*", "the hook isn't for every tool");
+  assert.equal(entries[0].hooks?.length, 1, "the PermissionRequest entry doesn't hold one hook");
+  const [hook] = entries[0].hooks;
+  assert.equal(hook.type, "command");
+  assert.equal(hook.timeout, 2760);
+  return hook.command;
+}
+
+/**
+ * Raises a permission request for a Bash call in session, as the harness
+ * does: the exact command from hooks.json, run through sh -c from dir with
+ * the request on its standard input. Returns what it has printed so far and
+ * a promise of how it ended.
+ */
+function raiseRequest(t, dataDir, dir, session, command) {
+  const input = JSON.stringify({
+    session_id: session,
+    transcript_path: "/somewhere/transcript.jsonl",
+    cwd: "/somewhere",
+    hook_event_name: "PermissionRequest",
+    tool_name: "Bash",
+    tool_input: { command, description: "Run it" },
+  });
+  const child = spawn("sh", ["-c", hookCommand(dataDir)], { cwd: dir, stdio: ["pipe", "pipe", "ignore"] });
+  let out = "";
+  child.stdout.setEncoding("utf8");
+  child.stdout.on("data", (chunk) => {
+    out += chunk;
+  });
+  const done = new Promise((resolve) => child.once("close", (code, signal) => resolve({ code, signal, out })));
+  child.stdin.end(input);
+  t.after(async () => {
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill("SIGKILL");
+    }
+    await done;
+  });
+  return { done, output: () => out };
+}
+
+/** Waits up to ms for a raised request's hook to end; fails if it doesn't. */
+async function hookEnded(hook, ms) {
+  const how = await Promise.race([hook.done, sleep(ms).then(() => "timeout")]);
+  assert.notEqual(how, "timeout", `the hook was still running ${ms} ms on, having printed ${JSON.stringify(hook.output())}`);
+  return how;
+}
+
+/**
+ * Writes the fixture session's status record in the harness's home, as the
+ * harness does: status, and what it waits for (null for none).
+ */
+function processRecord(layout, status, waitingFor) {
+  const dir = join(layout.ClaudeHome, "sessions");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, `${layout.FixturePID}.json`),
+    JSON.stringify({
+      pid: layout.FixturePID,
+      sessionId: layout.SessionID,
+      status,
+      waitingFor,
+      cwd: "/somewhere",
+      kind: "interactive",
+      startedAt: 1_800_000_000_000,
+      version: "2.1.0",
+    }),
+  );
+}
+
+/** The fake niwa's runs so far, each as calls.log records it. */
+function niwaCalls(layout) {
+  const log = join(layout.NiwaDir, "calls.log");
+  return existsSync(log)
+    ? readFileSync(log, "utf8")
+        .split("\n")
+        .filter((l) => l !== "")
+        .map((l) => JSON.parse(l))
+    : [];
+}
+
+test("a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook", async (t) => {
+  const { work, home, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0" });
+  // bunki-core reads the harness's records from CLAUDE_CONFIG_DIR, which the
+  // launcher environment passes on to it.
+  const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
+  const win = await app.firstWindow();
+  const task = win.locator(".task-list li button.task").first();
+  await task.waitFor({ state: "visible", timeout: 10_000 });
+  await task.click();
+
+  // The data folder holds the plugin, hook-path and, while bunki-core runs,
+  // hook.sock, beside lock and held/; makes/ comes with the first make.
+  const dataDir = coreDataDir(home);
+  assert.ok(await waitFor(() => existsSync(join(dataDir, "hook.sock")), 10_000), "bunki-core made no hook.sock");
+  const entries = readdirSync(dataDir).sort();
+  for (const want of ["held", "hook-path", "hook.sock", "lock", "plugin"]) {
+    assert.ok(entries.includes(want), `the data folder lacks ${want}: ${entries}`);
+  }
+  const allowed = ["held", "hook-path", "hook.sock", "lock", "makes", "plugin"];
+  assert.deepEqual(
+    entries.filter((e) => !allowed.includes(e)),
+    [],
+    "the data folder holds something besides lock, held/, makes/, plugin/, hook-path and hook.sock",
+  );
+  assert.ok(statSync(join(dataDir, "hook.sock")).isSocket(), "hook.sock isn't a socket");
+  assert.equal(
+    readFileSync(join(dataDir, "hook-path"), "utf8").trim(),
+    join(dirname(appPath), "resources", "bunki-core"),
+    "hook-path doesn't name the app's bunki-core",
+  );
+
+  const card = win.locator(".permission-card");
+  const lines = win.locator(".conversation .permission-line");
+  const waitingMark = win.locator(".task-list li button.task .mark-asks");
+
+  // Allow once: the hook prints the allow line and exits 0, the card goes
+  // and the conversation gains an allowed line.
+  processRecord(layout, "waiting", "permission prompt");
+  let hook = raiseRequest(t, dataDir, work, layout.SessionID, "make lint");
+  const raisedAt = Date.now();
+  await card.waitFor({ state: "visible", timeout: 10_000 });
+  await waitingMark.waitFor({ state: "visible", timeout: 5_000 });
+  t.diagnostic(`the card and the Waiting mark showed ${Date.now() - raisedAt} ms after the request was raised`);
+  assert.match((await waitingMark.innerText()).trim(), /Waiting on you/);
+  // A session waiting on the person is in the band, with the same mark, and
+  // the band's count is the one count of what waits: no other heading says
+  // how many.
+  await win.locator(".band .band-entry .mark-asks").waitFor({ state: "visible", timeout: 5_000 });
+  const counted = await win.evaluate(() => ({
+    entries: document.querySelectorAll(".band .band-entry").length,
+    count: document.querySelector(".band .band-count")?.textContent ?? "",
+    headings: [...document.querySelectorAll(".task-list h2")].filter((h) => /\d+ waiting on you/i.test(h.textContent ?? "")).length,
+  }));
+  assert.equal(counted.count, String(counted.entries), "the band's count isn't the number of its entries");
+  assert.equal(counted.headings, 0, "a heading outside the band still counts what waits");
+  assert.equal((await card.locator(".label").textContent()).trim(), "Asks to use Bash");
+  assert.equal((await card.locator("pre.text").innerText()).trim(), "make lint");
+  await card.getByRole("button", { name: "Allow once" }).click();
+  let how = await hookEnded(hook, 5_000);
+  assert.deepEqual(how, { code: 0, signal: null, out: `${layout.AllowLine}\n` }, "Allow once didn't reach the hook");
+  await card.waitFor({ state: "detached", timeout: 10_000 });
+  await lines.filter({ hasText: "Allowed Bash: make lint" }).waitFor({ state: "visible", timeout: 10_000 });
+  processRecord(layout, "idle", null);
+
+  // Deny: the deny line, and a denied line.
+  processRecord(layout, "waiting", "permission prompt");
+  hook = raiseRequest(t, dataDir, work, layout.SessionID, "make deploy");
+  await card.waitFor({ state: "visible", timeout: 10_000 });
+  assert.equal((await card.locator("pre.text").innerText()).trim(), "make deploy");
+  await card.getByRole("button", { name: "Deny" }).click();
+  how = await hookEnded(hook, 5_000);
+  assert.deepEqual(how, { code: 0, signal: null, out: `${layout.DenyLine}\n` }, "Deny didn't reach the hook");
+  await card.waitFor({ state: "detached", timeout: 10_000 });
+  await lines.filter({ hasText: "Denied Bash: make deploy" }).waitFor({ state: "visible", timeout: 10_000 });
+  processRecord(layout, "idle", null);
+
+  // Decline and send: niwa retasks without --interrupt, the card goes
+  // within 5 seconds, the box says the request was declined, the
+  // conversation gains a declined line and the hook exits 0 with no output.
+  processRecord(layout, "waiting", "permission prompt");
+  hook = raiseRequest(t, dataDir, work, layout.SessionID, "make release");
+  await card.waitFor({ state: "visible", timeout: 10_000 });
+  const box = win.locator("form.message-box");
+  await box.getByLabel("Decline and send").check();
+  const message = "Skip the release; tag it tomorrow.";
+  await box.locator("textarea#message-text").fill(message);
+  const sentAt = Date.now();
+  await box.getByRole("button", { name: "Send" }).click();
+  await card.waitFor({ state: "detached", timeout: 5_000 }).catch(async (err) => {
+    throw new Error(
+      `${err.message}\nthe message box read: ${await box.innerText()}\nniwa ran: ${JSON.stringify(niwaCalls(layout).map((c) => c.args))}`,
+    );
+  });
+  t.diagnostic(`the card went ${Date.now() - sentAt} ms after Decline and send`);
+  assert.ok(Date.now() - sentAt <= 5_000, "the card stayed more than 5 seconds after Decline and send");
+  await box.locator(".request-declined", { hasText: "The permission request was declined by this message." }).waitFor({
+    state: "visible",
+    timeout: 5_000,
+  });
+  how = await hookEnded(hook, 5_000);
+  assert.deepEqual(how, { code: 0, signal: null, out: "" }, "the declined request's hook didn't exit 0 with no output");
+  await lines.filter({ hasText: "Bash request declined by your message: make release" }).waitFor({ state: "visible", timeout: 10_000 });
+  const retasks = niwaCalls(layout).filter((c) => c.args[0] === "retask");
+  assert.deepEqual(
+    retasks.map((c) => c.args),
+    [["retask", "--json", "--", layout.SessionID, message]],
+    "Decline and send didn't run one retask without --interrupt",
+  );
+  processRecord(layout, "idle", null);
+
+  // A request still held when the window closes: the hook ends with exit 0
+  // and no output within the quit limit, so the request stands in the
+  // session, and the process checks don't count it.
+  processRecord(layout, "waiting", "permission prompt");
+  hook = raiseRequest(t, dataDir, work, layout.SessionID, "make clean");
+  await card.waitFor({ state: "visible", timeout: 10_000 });
+  const closedAt = Date.now();
+  await closeAndCheckGone(t, app, exited);
+  how = await hookEnded(hook, Math.max(0, closedAt + 5_000 - Date.now()));
+  t.diagnostic(`the held request's hook ended ${Date.now() - closedAt} ms after the window closed`);
+  assert.deepEqual(how, { code: 0, signal: null, out: "" }, "the held request's hook didn't exit 0 with no output on quit");
+  assert.ok(!existsSync(join(dataDir, "hook.sock")), "hook.sock outlived bunki-core");
+});
+
+test("a task waiting on a question shows the hand-off notice, and Copy puts exactly its attach command on the clipboard", async (t) => {
+  const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0" });
+  processRecord(layout, "waiting", "input needed");
+  const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
+  const win = await app.firstWindow();
+  const task = win.locator(".task-list li button.task").first();
+  await task.waitFor({ state: "visible", timeout: 10_000 });
+  await win.locator(".task-list li button.task .mark-asks").waitFor({ state: "visible", timeout: 10_000 });
+  await task.click();
+
+  const notice = win.locator("section.hand-off");
+  await notice.waitFor({ state: "visible", timeout: 10_000 });
+  assert.equal(await win.locator(".permission-card").count(), 0, "a question shows a card");
+  const want = `claude attach ${layout.SessionID.slice(0, 8)}`;
+  assert.equal((await notice.locator("code").innerText()).trim(), want);
+  await notice.getByRole("button", { name: "Copy" }).click();
+  await notice.locator(".notice", { hasText: "Copied." }).waitFor({ state: "visible", timeout: 5_000 });
+
+  // The window may not read the clipboard (every permission is denied), so
+  // the copy is read back as a person would: pasted into the message box.
+  const text = win.locator("form.message-box textarea#message-text");
+  await text.fill("");
+  await text.focus();
+  await win.keyboard.press("Control+V");
+  assert.equal(await text.inputValue(), want, "the clipboard doesn't hold exactly the attach command");
+
+  await closeAndCheckGone(t, app, exited);
+});
+
+test("the process checks leave out a bunki-core hook and still see any other bunki-core", async (t) => {
+  const work = mkdtempSync(join(tmpdir(), "bunki-desktop-hook-"));
+  t.after(() => rmSync(work, { recursive: true, force: true }));
+  // A real `bunki-core hook`, from the app's resources, waiting on the
+  // request it hasn't been given yet.
+  const hook = spawn(join(dirname(appPath), "resources", "bunki-core"), ["hook"], { cwd: work, stdio: ["pipe", "ignore", "ignore"] });
+  const hookDone = new Promise((resolve) => hook.once("exit", resolve));
+  t.after(async () => {
+    hook.kill("SIGKILL");
+    await hookDone;
+  });
+  assert.ok(await waitFor(() => isHook(hook.pid), 5_000), "the stand-in hook didn't start");
+  assert.equal(pgrep("bunki-core"), "", "the process check counted a bunki-core hook");
+
+  // Anything else called bunki-core is still counted.
+  const leftover = join(work, "bunki-core");
+  copyFileSync("/bin/sleep", leftover);
+  chmodSync(leftover, 0o755);
+  const other = spawn(leftover, ["60"], { stdio: "ignore" });
+  const otherDone = new Promise((resolve) => other.once("exit", resolve));
+  t.after(async () => {
+    other.kill("SIGKILL");
+    await otherDone;
+  });
+  assert.ok(
+    await waitFor(() => pids("bunki-core").includes(other.pid), 5_000),
+    `the process check missed a leftover bunki-core: ${pgrep("bunki-core")}`,
+  );
+  assert.ok(!pids("bunki-core").includes(hook.pid), "the process check counted the hook beside the leftover");
+});
+
+// The page's look, in the window itself: the design's colours in light and
+// in dark, following the system's setting with no control of its own; the
+// three typefaces, loaded from bunki-core and drawn, the wordmark's two
+// characters included; the type scale's sizes; and no request to any other
+// origin while the home view, the new-session form and a conversation show.
+// The app runs with every host name mapped to nothing, so a fetch of a font
+// from anywhere else would fail and be recorded.
+test("the page draws in the design's colours and typefaces, light and dark, and asks no other origin for anything", async (t) => {
+  const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0", items: 4 });
+  // The rule covers address literals too, so bunki-core's own is left out.
+  const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome }, [
+    "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+  ]);
+  const win = await app.firstWindow();
+  const origin = new URL(win.url()).origin;
+  const asked = [];
+  win.on("request", (request) => asked.push(request.url()));
+
+  const task = win.locator(".task-list li button.task").first();
+  await task.waitFor({ state: "visible", timeout: 10_000 });
+
+  // Colours: the canvas and the rail, in each mode. A value set on the page
+  // before the first switch is still there after the last, so nothing
+  // reloaded in between.
+  const rgb = (hex) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ")})`;
+  const colours = () =>
+    win.evaluate(() => ({
+      canvas: getComputedStyle(document.body).backgroundColor,
+      rail: getComputedStyle(document.querySelector(".tasks")).backgroundColor,
+      kept: window.bunkiLookTest === "kept",
+    }));
+  await win.evaluate(() => {
+    window.bunkiLookTest = "kept";
+  });
+  for (const [colorScheme, canvas, rail] of [
+    ["light", "#F1F3F7", "#17274D"],
+    ["dark", "#0C1222", "#101831"],
+    ["light", "#F1F3F7", "#17274D"],
+  ]) {
+    await win.emulateMedia({ colorScheme });
+    assert.deepEqual(await colours(), { canvas: rgb(canvas), rail: rgb(rail), kept: true }, `the ${colorScheme} colours`);
+  }
+  // The mode is the system's: the page offers nothing to set it with.
+  const controls = await win.evaluate(() =>
+    [...document.querySelectorAll("button, select, input, a, [role=switch], [role=radio]")]
+      .map((el) => `${el.textContent ?? ""} ${el.getAttribute("aria-label") ?? ""} ${el.getAttribute("name") ?? ""} ${el.getAttribute("title") ?? ""}`)
+      .filter((words) => /\b(theme|dark|light|appearance|colou?r scheme)\b/i.test(words)),
+  );
+  assert.deepEqual(controls, [], "the page has a control for the colour scheme");
+
+  // The window opened on the home view. Using the new-session form and
+  // opening a session, as a person would: the form shows in the main area,
+  // and selecting a session puts its conversation there instead.
+  await win.locator(".main .home").waitFor({ state: "visible", timeout: 5_000 });
+  await win.locator(".tasks button.rail-new").click();
+  const field = win.locator(".main .new-task textarea, .main .new-task input, .main .new-task select").first();
+  await field.waitFor({ state: "visible", timeout: 10_000 });
+  await field.focus();
+  await task.click();
+  await win.locator(".conversation ol.items > li").first().waitFor({ state: "attached", timeout: 15_000 });
+  const machine = win.locator(".conversation time, .conversation .burst").first();
+  await machine.waitFor({ state: "attached", timeout: 5_000 });
+
+  // Typefaces: each of the seven faces loads and is ready, the page declares
+  // none from a data: address, and the faces that draw an interface word and
+  // a machine value are the page's own.
+  const faces = [
+    ["Zen Kaku Gothic New", 400],
+    ["Zen Kaku Gothic New", 500],
+    ["Zen Kaku Gothic New", 700],
+    ["M PLUS 1 Code", 400],
+    ["M PLUS 1 Code", 500],
+    ["Shippori Mincho B1", 600],
+    ["Shippori Mincho B1", 700],
+  ];
+  const fonts = await win.evaluate(async (wanted) => {
+    const specs = wanted.map(([family, weight]) => `${weight} 16px "${family}"`);
+    await Promise.all(specs.map((spec) => document.fonts.load(spec)));
+    await document.fonts.ready;
+    const declared = [];
+    for (const sheet of document.styleSheets) {
+      for (const rule of sheet.cssRules) {
+        if (rule instanceof CSSFontFaceRule) {
+          declared.push(rule.style.getPropertyValue("src"));
+        }
+      }
+    }
+    return {
+      checked: specs.filter((spec) => document.fonts.check(spec)),
+      specs,
+      loaded: [...document.fonts].filter((f) => f.status === "loaded").map((f) => `${f.family.replace(/["']/g, "")} ${f.weight}`),
+      declared,
+      ui: getComputedStyle(document.querySelector(".task-list .task-name")).fontFamily,
+      machine: getComputedStyle(document.querySelector(".conversation time, .conversation .burst")).fontFamily,
+    };
+  }, faces);
+  assert.deepEqual(fonts.checked, fonts.specs, "document.fonts.check isn't true for every face");
+  assert.deepEqual(fonts.loaded.sort(), faces.map(([family, weight]) => `${family} ${weight}`).sort(), "the faces the page has loaded");
+  assert.equal(fonts.declared.length, 7, "the page doesn't declare seven faces");
+  for (const src of fonts.declared) {
+    assert.match(src, /^url\("[^"]*\.woff2"\) format\("woff2"\)$/, "a face's source isn't one .woff2 file");
+    assert.ok(!src.includes("data:"), "a face is declared from a data: address");
+  }
+  assert.match(fonts.ui, /^"?Zen Kaku Gothic New"?,/, "interface text isn't set in Zen Kaku Gothic New");
+  assert.match(fonts.machine, /^"?M PLUS 1 Code"?,/, "a machine value isn't set in M PLUS 1 Code");
+
+  // The type scale: body text, a rail row's name, a mark's word, a band
+  // heading and the selected session's title, as the window computes them.
+  const sizes = await win.evaluate(() =>
+    Object.fromEntries(
+      [
+        ["body", "body"],
+        ["row", ".task-list button.task .task-name"],
+        ["word", ".task-list button.task .mark-word"],
+        ["band", ".band .band-heading"],
+        ["title", ".conversation h2"],
+      ].map(([name, selector]) => {
+        const el = document.querySelector(selector);
+        const style = el === null ? null : getComputedStyle(el);
+        return [name, style === null ? "not drawn" : `${style.fontSize} on ${style.lineHeight}`];
+      }),
+    ),
+  );
+  assert.deepEqual(
+    sizes,
+    { body: "14px on 22px", row: "13.5px on 20px", word: "12.5px on 16px", band: "12px on 16px", title: "22px on 30px" },
+    "the type sizes and line heights",
+  );
+
+  // The wordmark is the rail's ink, never a gold token, in each mode.
+  for (const colorScheme of ["light", "dark"]) {
+    await win.emulateMedia({ colorScheme });
+    const mark = await win.evaluate(() => {
+      const root = getComputedStyle(document.documentElement);
+      const probe = document.createElement("span");
+      document.body.appendChild(probe);
+      const computed = (name) => {
+        probe.style.color = root.getPropertyValue(name).trim();
+        return getComputedStyle(probe).color;
+      };
+      const gold = ["--waiting", "--waiting-mark", "--waiting-fill", "--on-waiting-fill", "--waiting-tint", "--rail-waiting"].map(computed);
+      const ink = computed("--rail-ink");
+      probe.remove();
+      const el = document.querySelector(".topbar button.wordmark");
+      return { text: el.textContent, colour: getComputedStyle(el).color, family: getComputedStyle(el).fontFamily, ink, gold };
+    });
+    assert.equal(mark.text, "分岐 bunki", "the wordmark's text");
+    assert.equal(mark.colour, mark.ink, `${colorScheme}: the wordmark isn't the rail's ink`);
+    assert.ok(!mark.gold.includes(mark.colour), `${colorScheme}: the wordmark is a gold token`);
+    assert.match(mark.family, /^"?Shippori Mincho B1"?,/, "the wordmark isn't set in Shippori Mincho B1");
+  }
+  await win.emulateMedia({ colorScheme: "light" });
+
+  // What the window really drew each with, from Chromium itself. The
+  // wordmark's two characters and its letters are all the display face.
+  const cdp = await win.context().newCDPSession(win);
+  await cdp.send("DOM.enable");
+  await cdp.send("CSS.enable");
+  const { root } = await cdp.send("DOM.getDocument");
+  for (const [selector, family] of [
+    [".task-list .task-name", "Zen Kaku Gothic New"],
+    [".conversation time, .conversation .burst", "M PLUS 1 Code"],
+    [".topbar button.wordmark", "Shippori Mincho B1"],
+  ]) {
+    const { nodeId } = await cdp.send("DOM.querySelector", { nodeId: root.nodeId, selector });
+    const drawn = await cdp.send("CSS.getPlatformFontsForNode", { nodeId });
+    assert.deepEqual(
+      drawn.fonts.map((f) => `${f.familyName}${f.isCustomFont ? "" : " (the system's)"}`),
+      [family],
+      `${selector} isn't drawn in the page's ${family} alone`,
+    );
+  }
+  await cdp.detach();
+
+  // Requests: every one the window has made since it loaded, and every one
+  // it makes while the page sits for a moment, went to bunki-core.
+  await sleep(1_500);
+  const loadedFrom = await win.evaluate(() => [location.href, ...performance.getEntriesByType("resource").map((e) => e.name)]);
+  const fontFiles = loadedFrom.filter((url) => new URL(url).pathname.endsWith(".woff2"));
+  assert.equal(fontFiles.length, 7, `the window loaded ${fontFiles.length} font files, not 7`);
+  for (const url of [...loadedFrom, ...asked]) {
+    assert.equal(new URL(url).origin, origin, `the window asked ${url.slice(0, 80)} for something, which isn't bunki-core`);
+  }
+  for (const url of fontFiles) {
+    assert.match(new URL(url).pathname, /^\/assets\/[a-z0-9-]+-[A-Z0-9]{8}\.woff2$/, "a font didn't come from the page's assets");
+  }
+
+  await closeAndCheckGone(t, app, exited);
+});
+
+// A session's mark, in the window itself: the Working shape's arc turns and
+// its ring doesn't; under reduced motion the arc is still drawn and stops;
+// the shape takes the rail's colour on the rail and the main area's in the
+// conversation's header; and it's drawn with no style attribute, so the
+// page's content policy has nothing to refuse.
+test("the Working mark's arc turns, stops but stays drawn under reduced motion, and takes each surface's colour", async (t) => {
+  const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0", items: 4 });
+  const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
+  const win = await app.firstWindow();
+  const task = win.locator(".task-list li button.task").first();
+  await task.waitFor({ state: "visible", timeout: 10_000 });
+  await win.evaluate(() => {
+    window.bunkiPolicyRefusals = [];
+    document.addEventListener("securitypolicyviolation", (e) => {
+      window.bunkiPolicyRefusals.push(`${e.violatedDirective} ${e.blockedURI}`);
+    });
+  });
+
+  // The fixture's session is idle. Its process record saying busy is what
+  // the harness writes while a turn runs, and the page's next refresh then
+  // draws the session as Working.
+  const record = join(layout.ClaudeHome, "sessions", "4100.json");
+  writeFileSync(record, JSON.stringify({ ...JSON.parse(readFileSync(record, "utf8")), status: "busy" }));
+  await task.click();
+  const rail = ".tasks button.task .mark-working";
+  const header = ".conversation header .mark-working";
+  await win.locator(`${rail} .mark-arc`).waitFor({ state: "attached", timeout: 15_000 });
+  await win.locator(`${header} .mark-arc`).waitFor({ state: "attached", timeout: 15_000 });
+
+  const read = () =>
+    win.evaluate(
+      ([railMark, headerMark]) => {
+        const token = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+        const one = (mark) => {
+          const el = document.querySelector(mark);
+          const shape = el.querySelector(".mark-shape");
+          const arc = el.querySelector(".mark-arc");
+          const stroke = arc.querySelector("path");
+          const ring = el.querySelector(".mark-ring");
+          const box = stroke.getBoundingClientRect();
+          const size = shape.getBoundingClientRect();
+          return {
+            word: el.textContent,
+            size: `${size.width}x${size.height}`,
+            colour: getComputedStyle(shape).color,
+            stroke: getComputedStyle(stroke).stroke,
+            arcAnimation: getComputedStyle(arc).animationName,
+            arcRunning: arc.getAnimations().filter((a) => a.playState === "running").length,
+            ringAnimation: getComputedStyle(ring).animationName,
+            ringRunning: ring.getAnimations().length,
+            arcDrawn:
+              box.width > 0 &&
+              box.height > 0 &&
+              [arc, stroke, shape, el].every((part) => {
+                const style = getComputedStyle(part);
+                return style.display !== "none" && style.visibility === "visible" && style.opacity === "1";
+              }),
+          };
+        };
+        return {
+          rail: one(railMark),
+          header: one(headerMark),
+          tokens: { rail: token("--rail-working"), header: token("--working") },
+          styled: [...document.querySelectorAll(".mark, .mark *")].filter((el) => el.hasAttribute("style")).length,
+          marks: document.querySelectorAll(".mark").length,
+          refused: window.bunkiPolicyRefusals,
+        };
+      },
+      [rail, header],
+    );
+  const rgb = (hex) => {
+    assert.match(hex, /^#[0-9A-Fa-f]{6}$/, "a mark token isn't a six-digit colour");
+    return `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ")})`;
+  };
+
+  for (const colorScheme of ["light", "dark"]) {
+    await win.emulateMedia({ colorScheme, reducedMotion: "no-preference" });
+    const moving = await read();
+    for (const place of ["rail", "header"]) {
+      const mark = moving[place];
+      const where = `the ${place}'s mark, ${colorScheme}`;
+      assert.equal(mark.word, "Working", where);
+      assert.equal(mark.size, "14x14", `${where}: the shape's size`);
+      assert.equal(mark.colour, rgb(moving.tokens[place]), `${where}: the shape's colour isn't its surface's token`);
+      assert.equal(mark.stroke, mark.colour, `${where}: the arc isn't drawn in the shape's colour`);
+      assert.notEqual(mark.arcAnimation, "none", `${where}: the arc has no animation`);
+      assert.equal(mark.arcRunning, 1, `${where}: the arc isn't turning`);
+      assert.equal(mark.ringAnimation, "none", `${where}: the ring has an animation`);
+      assert.equal(mark.ringRunning, 0, `${where}: the ring is turning`);
+      assert.ok(mark.arcDrawn, `${where}: the arc isn't drawn`);
+    }
+    // In dark the two tokens hold one value, so only light tells them apart.
+    if (colorScheme === "light") {
+      assert.notEqual(moving.rail.colour, moving.header.colour, "the rail's mark and the header's are one colour in light");
+    }
+
+    await win.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    const still = await read();
+    for (const place of ["rail", "header"]) {
+      const mark = still[place];
+      const where = `the ${place}'s mark under reduced motion, ${colorScheme}`;
+      assert.equal(mark.arcAnimation, "none", `${where}: the arc still has an animation`);
+      assert.equal(mark.arcRunning, 0, `${where}: the arc is still turning`);
+      assert.ok(mark.arcDrawn, `${where}: the arc isn't drawn any more`);
+      assert.equal(mark.colour, rgb(still.tokens[place]), `${where}: the shape's colour`);
+    }
+  }
+
+  const last = await read();
+  assert.ok(last.marks >= 2, "the window shows no mark on the rail and in the header");
+  assert.equal(last.styled, 0, "a mark carries a style attribute");
+  assert.deepEqual(last.refused, [], "the page's content policy refused something while the marks were drawn");
+
+  await closeAndCheckGone(t, app, exited);
+});
+
+// The rail's layout choice, in the window itself: Tree at first, Flat kept
+// across a reload once chosen, and Tree again for any stored value that
+// isn't exactly "flat".
+test("the rail opens as a tree, keeps Flat across a reload, and reads any other stored value as Tree", async (t) => {
+  const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0", items: 4 });
+  const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
+  const win = await app.firstWindow();
+  const row = win.locator(".task-list li button.task").first();
+  await row.waitFor({ state: "visible", timeout: 10_000 });
+
+  const shown = () =>
+    win.evaluate(() => ({
+      groups: document.querySelectorAll(".task-list section.tree-group").length,
+      flat: document.querySelectorAll(".task-list ul.flat").length,
+      pressed: [...document.querySelectorAll(".rail-view button")].map((b) => `${b.textContent}=${b.getAttribute("aria-pressed")}`),
+      stored: window.localStorage.getItem("bunki.rail.view"),
+    }));
+  const tree = (stored) => ({ groups: 1, flat: 0, pressed: ["Tree=true", "Flat=false"], stored });
+  const flat = { groups: 0, flat: 1, pressed: ["Tree=false", "Flat=true"], stored: "flat" };
+
+  assert.deepEqual(await shown(), tree(null), "a first launch");
+
+  await win.locator(".rail-view button", { hasText: "Flat" }).click();
+  await win.locator(".task-list ul.flat").waitFor({ state: "attached", timeout: 5_000 });
+  assert.deepEqual(await shown(), flat, "after choosing Flat");
+
+  await win.reload();
+  await row.waitFor({ state: "visible", timeout: 10_000 });
+  assert.deepEqual(await shown(), flat, "after choosing Flat and reloading");
+
+  for (const value of ["FLAT", ""]) {
+    await win.evaluate((v) => window.localStorage.setItem("bunki.rail.view", v), value);
+    await win.reload();
+    await row.waitFor({ state: "visible", timeout: 10_000 });
+    assert.deepEqual(await shown(), tree(value), `with ${JSON.stringify(value)} stored`);
+  }
+
+  await closeAndCheckGone(t, app, exited);
+});
+
+// Gold means "waiting on you" and nothing else. In the window, with a
+// session at its turn or with a permission request open, the only elements
+// that compute to a gold token are Your turn marks, the permission
+// request's mark (Waiting on you), the band's heading and count, and the
+// permission card's edge where it takes one; the home view's heading and
+// the wordmark are never gold. Once nothing waits, nothing is gold.
+test("gold is drawn only on Your turn and Waiting marks, a populated band's heading and count and the permission card's edge", async (t) => {
+  const { work, home, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0", items: 4 });
+  const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
+  const win = await app.firstWindow();
+  const row = win.locator(".task-list li button.task").first();
+  await row.waitFor({ state: "visible", timeout: 10_000 });
+
+  // gold lists every element with a colour, background or border that
+  // computes to one of the gold tokens, as "where it is" strings: "mark"
+  // for anything in a Your turn mark or a permission request's mark,
+  // "heading" and "count" for the band's, "card" for the permission card
+  // itself, and otherwise the element's own tag and class. One in the band
+  // or on the home view says so first.
+  const gold = () =>
+    win.evaluate(() => {
+      const root = getComputedStyle(document.documentElement);
+      const probe = document.createElement("span");
+      document.body.appendChild(probe);
+      const tokens = ["--waiting", "--waiting-mark", "--waiting-fill", "--on-waiting-fill", "--waiting-tint", "--rail-waiting"];
+      const values = new Set(
+        tokens.map((name) => {
+          probe.style.color = root.getPropertyValue(name).trim();
+          return getComputedStyle(probe).color;
+        }),
+      );
+      probe.remove();
+      const props = [
+        "color",
+        "backgroundColor",
+        "borderTopColor",
+        "borderRightColor",
+        "borderBottomColor",
+        "borderLeftColor",
+        "outlineColor",
+        "fill",
+        "stroke",
+      ];
+      const found = [];
+      for (const el of document.querySelectorAll("body *")) {
+        const style = getComputedStyle(el);
+        if (!props.some((p) => values.has(style[p]))) {
+          continue;
+        }
+        const place = el.closest(".band") !== null ? "band " : el.closest(".home") !== null ? "home " : "";
+        let where = `${el.localName}.${el.getAttribute("class") ?? ""}`;
+        if (el.closest(".mark-your-turn, .mark-asks") !== null) {
+          where = "mark";
+        } else if (el.matches(".band-waiting > .band-heading")) {
+          where = "heading";
+        } else if (el.matches(".band-waiting > .band-heading > .band-count")) {
+          where = "count";
+        } else if (el.matches(".permission-card")) {
+          where = "card";
+        }
+        found.push(`${place}${where}`);
+      }
+      return {
+        found,
+        values: values.size,
+        entries: document.querySelectorAll(".band .band-entry").length,
+        heading: document.querySelector(".band .band-heading")?.textContent ?? "",
+        empty: document.querySelector(".band .band-empty")?.textContent ?? "",
+        homeHeading: document.querySelector(".home .home-heading")?.textContent ?? "",
+        homeEmpty: document.querySelector(".home .home-empty")?.textContent ?? "",
+      };
+    });
+  // What may be gold: a mark wherever it's drawn, the band's heading and
+  // count, and the permission card.
+  const allowed = (where) => /^(band |home )?mark$/.test(where) || where === "band heading" || where === "band count" || where === "card";
+  // Checks one view in light and in dark: nothing gold but what's allowed,
+  // and each place in must is.
+  const onlyAllowed = async (what, must) => {
+    for (const colorScheme of ["light", "dark"]) {
+      await win.emulateMedia({ colorScheme });
+      const full = await gold();
+      assert.ok(full.values >= 1, "no gold token computes to a colour");
+      assert.equal(full.entries, 1, `${what}, ${colorScheme}: the band's entries`);
+      assert.equal(full.heading, "Waiting on you 1", `${what}, ${colorScheme}: the band's heading and count`);
+      assert.deepEqual(
+        full.found.filter((where) => !allowed(where)),
+        [],
+        `${what}, ${colorScheme}: something other than a mark, the band's heading and count or the permission card is gold`,
+      );
+      for (const where of must) {
+        assert.ok(full.found.includes(where), `${what}, ${colorScheme}: the ${where} isn't gold`);
+      }
+    }
+  };
+
+  // The fixture's session is idle, so it's at its turn, in the band and on
+  // the home view the window opens on, where its mark is the only gold: the
+  // home view's heading isn't.
+  await win.locator(".band .band-entry").first().waitFor({ state: "visible", timeout: 10_000 });
+  await win.locator(".home .home-entry .mark-your-turn").waitFor({ state: "visible", timeout: 10_000 });
+  await onlyAllowed("the home view at a session's turn", ["band heading", "band count", "band mark", "home mark"]);
+  assert.equal((await gold()).homeHeading, "Waiting on you", "the home view's heading");
+
+  // Its conversation: the header's mark is gold too.
+  await row.click();
+  await win.locator(".conversation header .mark-your-turn").waitFor({ state: "attached", timeout: 15_000 });
+  await onlyAllowed("the conversation at a session's turn", ["band heading", "band count", "band mark", "mark"]);
+
+  // A permission request: the session is Waiting on you, with its card in
+  // the conversation. Its mark is gold in the row, the band and the header.
+  const dataDir = coreDataDir(home);
+  assert.ok(await waitFor(() => existsSync(join(dataDir, "hook.sock")), 10_000), "bunki-core made no hook.sock");
+  processRecord(layout, "waiting", "permission prompt");
+  const hook = raiseRequest(t, dataDir, work, layout.SessionID, "make lint");
+  const card = win.locator(".permission-card");
+  await card.waitFor({ state: "visible", timeout: 10_000 });
+  await win.locator(".band .band-entry .mark-asks").waitFor({ state: "visible", timeout: 10_000 });
+  await win.locator(".conversation header .mark-asks").waitFor({ state: "attached", timeout: 10_000 });
+  await onlyAllowed("the conversation with a permission request", ["band heading", "band count", "band mark", "mark"]);
+
+  // The home view with that session waiting: its entry's mark is the gold.
+  await win.locator(".topbar button.wordmark").click();
+  await win.locator(".home .home-entry .mark-asks").waitFor({ state: "visible", timeout: 10_000 });
+  assert.equal(await card.count(), 0, "the home view shows a permission card");
+  await onlyAllowed("the home view with a permission request", ["band heading", "band count", "band mark", "home mark"]);
+
+  // The request is answered from its card, so nothing of it stands.
+  await win.locator(".home .home-entry").first().click();
+  await card.getByRole("button", { name: "Allow once" }).click();
+  await card.waitFor({ state: "detached", timeout: 10_000 });
+  await hookEnded(hook, 5_000);
+
+  // The session starts a turn: nothing waits, and the band and the home
+  // view both say so.
+  processRecord(layout, "busy", null);
+  await win.locator(".band .band-empty").waitFor({ state: "visible", timeout: 15_000 });
+  await win.locator(".topbar button.wordmark").click();
+  await win.locator(".home .home-empty").waitFor({ state: "visible", timeout: 10_000 });
+  for (const colorScheme of ["light", "dark"]) {
+    await win.emulateMedia({ colorScheme });
+    const none = await gold();
+    assert.equal(none.empty, "Nothing is waiting on you.", `${colorScheme}: the empty band's line`);
+    assert.equal(none.heading, "Waiting on you", `${colorScheme}: the empty band's heading has no count`);
+    assert.equal(none.entries, 0, `${colorScheme}: the empty band's entries`);
+    assert.equal(none.homeEmpty, "Nothing is waiting on you.", `${colorScheme}: the home view's line`);
+    assert.deepEqual(none.found, [], `${colorScheme}: something is gold with nothing waiting`);
+  }
+
+  await closeAndCheckGone(t, app, exited);
+});
+
+// The home view, in the window itself: what it shows on opening, the main
+// area reaching the window's right edge, the keyboard's way through the
+// page with the design's outline on every stop, the three ways home, and
+// the new-session form in the main area. Nothing here asks another origin
+// for anything.
+test("the window opens on the home view, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home", async (t) => {
+  const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0", items: 4 });
+  const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
+  const win = await app.firstWindow();
+  const origin = new URL(win.url()).origin;
+  const asked = [];
+  win.on("request", (request) => asked.push(request.url()));
+  const row = win.locator(".task-list li button.task").first();
+  await row.waitFor({ state: "visible", timeout: 10_000 });
+
+  const home = win.locator(".main .home");
+  const conversation = win.locator(".main .conversation");
+  const form = win.locator(".main .form-view");
+  const wordmark = win.locator(".topbar button.wordmark");
+  const entry = home.locator("button.home-entry");
+  // Which of the three views the main area shows; exactly one at a time.
+  const view = async () => {
+    const shown = [];
+    for (const [name, locator] of [
+      ["home", home],
+      ["conversation", conversation],
+      ["form", form],
+    ]) {
+      if ((await locator.count()) > 0 && (await locator.first().isVisible())) {
+        shown.push(name);
+      }
+    }
+    assert.equal(shown.length, 1, `the main area shows ${shown.join(" and ") || "nothing"}`);
+    return shown[0];
+  };
+  const selectedRows = () => win.locator(".tasks .task.selected, .tasks .band-entry.selected").count();
+
+  // On opening: the counts, who waits, and the way to start a session. The
+  // fixture's session is idle, so it's the one at its turn.
+  await entry.first().waitFor({ state: "visible", timeout: 10_000 });
+  assert.equal(await view(), "home", "the window didn't open on the home view");
+  assert.equal((await home.locator(".home-counts").innerText()).trim(), "0 working · 1 waiting on you");
+  assert.equal((await home.locator(".home-heading").innerText()).trim().toLowerCase(), "waiting on you");
+  assert.equal(await entry.count(), 1, "the home view's entries");
+  assert.equal((await entry.locator(".home-name").innerText()).trim(), layout.TaskName);
+  assert.equal((await entry.locator(".mark-your-turn .mark-word").innerText()).trim(), "Your turn");
+  assert.notEqual((await entry.locator(".home-workspace").innerText()).trim(), "", "the entry names no workspace");
+  assert.equal((await home.locator("button.primary").innerText()).trim(), "New session");
+  assert.equal((await home.locator(".home-or").innerText()).trim(), "or pick a session on the left to read its conversation");
+  assert.equal((await wordmark.innerText()).trim(), "分岐 bunki");
+  assert.equal(await wordmark.getAttribute("aria-label"), "bunki, home");
+  assert.equal(await selectedRows(), 0, "a row is marked selected on the home view");
+
+  // The main area takes all the width the rail leaves: it starts where the
+  // rail ends and its right edge is the window's.
+  const edges = await win.evaluate(() => {
+    const main = document.querySelector("main.main").getBoundingClientRect();
+    const rail = document.querySelector("aside.tasks").getBoundingClientRect();
+    const third = document.querySelector(".context");
+    return {
+      left: main.left,
+      right: main.right,
+      railRight: rail.right,
+      window: window.innerWidth,
+      third: third === null ? 0 : third.getBoundingClientRect().width,
+      sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    };
+  });
+  assert.ok(Math.abs(edges.right - edges.window) < 1, `the main area ends at ${edges.right}, the window at ${edges.window}`);
+  assert.ok(Math.abs(edges.left - edges.railRight) < 1, "the main area doesn't start where the rail ends");
+  assert.equal(edges.third, 0, "the third column takes space");
+  assert.equal(edges.sideways, 0, "the page scrolls sideways");
+
+  // The keyboard: Tab from the top of the page. The window is told it has
+  // the keyboard, as it does for a person, whatever the test's display says.
+  const cdp = await win.context().newCDPSession(win);
+  await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+  const stop = () =>
+    win.evaluate(() => {
+      const el = document.activeElement;
+      if (el === null || el === document.body) {
+        return null;
+      }
+      const root = getComputedStyle(document.documentElement);
+      const probe = document.createElement("span");
+      document.body.appendChild(probe);
+      const computed = (name) => {
+        probe.style.color = root.getPropertyValue(name).trim();
+        return getComputedStyle(probe).color;
+      };
+      const tokens = { accent: computed("--accent"), railInk: computed("--rail-ink") };
+      probe.remove();
+      const style = getComputedStyle(el);
+      const classes = el.classList;
+      let what = `${el.localName}.${el.getAttribute("class") ?? ""}`;
+      if (classes.contains("wordmark")) {
+        what = "wordmark";
+      } else if (classes.contains("rail-new")) {
+        what = "new";
+      } else if (classes.contains("rail-view-part")) {
+        what = (el.textContent ?? "").trim().toLowerCase();
+      } else if (classes.contains("band-entry")) {
+        what = "band";
+      } else if (classes.contains("task")) {
+        what = "row";
+      } else if (classes.contains("home-entry")) {
+        what = "home entry";
+      } else if (el.matches(".home button.primary")) {
+        what = "home new";
+      }
+      return {
+        what,
+        onRail: el.closest(".topbar, .tasks") !== null,
+        inMain: el.closest("main.main") !== null,
+        hidden: el.closest("[hidden]") !== null,
+        byKeyboard: el.matches(":focus-visible"),
+        width: parseFloat(style.outlineWidth),
+        style: style.outlineStyle,
+        colour: style.outlineColor,
+        tokens,
+      };
+    });
+  // Nothing has been focused yet, so the first pass starts at the top of
+  // the page. The second goes on from the home view's button, the last
+  // control: Tab leaves the page there and comes back in at the top, and a
+  // press that lands on no control is passed over. The form is mounted and
+  // hidden all the while, so no stop may be inside it.
+  for (const colorScheme of ["light", "dark"]) {
+    await win.emulateMedia({ colorScheme });
+    const stops = [];
+    for (let i = 0; i < 40; i++) {
+      await win.keyboard.press("Tab");
+      const at = await stop();
+      if (at === null) {
+        continue;
+      }
+      stops.push(at);
+      if (at.what === "home new") {
+        break;
+      }
+    }
+    const named = ["wordmark", "new", "tree", "flat", "band", "row", "home entry", "home new"];
+    assert.deepEqual(
+      stops.map((s) => s.what).filter((what) => named.includes(what)),
+      named,
+      `${colorScheme}: Tab's way through the page was ${stops.map((s) => s.what).join(", ")}`,
+    );
+    if (colorScheme === "light") {
+      assert.equal(stops[0]?.what, "wordmark", "Tab from the top of the page doesn't reach the wordmark first");
+    }
+    for (const at of stops) {
+      const where = `${colorScheme}: ${at.what}, focused by keyboard`;
+      assert.ok(at.onRail !== at.inMain, `${where}, is in neither the rail nor the main area`);
+      assert.ok(!at.hidden, `${where}, is inside the hidden form`);
+      assert.ok(at.byKeyboard, `${where}, doesn't match :focus-visible`);
+      assert.equal(at.style, "solid", `${where}, has no solid outline`);
+      assert.ok(at.width >= 2, `${where}, has an outline ${at.width} pixels wide`);
+      assert.equal(at.colour, at.onRail ? at.tokens.railInk : at.tokens.accent, `${where}, has an outline of the wrong token`);
+    }
+    assert.notEqual(stops[0].tokens.accent, stops[0].tokens.railInk, `${colorScheme}: the two outline tokens are one colour`);
+  }
+  await win.emulateMedia({ colorScheme: "light" });
+  assert.equal(await view(), "home", "Tab alone changed the view");
+
+  // Enter and Space on a row each select it; Esc outside a field goes home
+  // and clears the selected look in the band and in the list below.
+  for (const key of ["Enter", "Space"]) {
+    await row.focus();
+    await win.keyboard.press(key);
+    await conversation.waitFor({ state: "visible", timeout: 10_000 });
+    assert.equal(await view(), "conversation", `${key} on a row`);
+    assert.equal(await selectedRows(), 2, `${key} on a row: the band entry and the row aren't both marked selected`);
+    await row.focus();
+    await win.keyboard.press("Escape");
+    await home.waitFor({ state: "visible", timeout: 5_000 });
+    assert.equal(await view(), "home", "Esc outside a field");
+    assert.equal(await selectedRows(), 0, "Esc left a row marked selected");
+  }
+
+  // Esc in the message box stays; the wordmark, by Enter and by Space, goes
+  // home, and what was typed and not sent is gone on coming back.
+  const box = win.locator("form.message-box textarea#message-text");
+  for (const key of ["Enter", "Space"]) {
+    await entry.first().click();
+    await box.waitFor({ state: "visible", timeout: 10_000 });
+    assert.equal(await box.inputValue(), "", `the message box isn't empty on selecting the session (${key})`);
+    await box.fill("typed and not sent");
+    await box.focus();
+    await win.keyboard.press("Escape");
+    await sleep(300);
+    assert.equal(await view(), "conversation", "Esc in the message box left the conversation");
+    assert.equal(await box.inputValue(), "typed and not sent");
+    await wordmark.focus();
+    await win.keyboard.press(key);
+    await home.waitFor({ state: "visible", timeout: 5_000 });
+    assert.equal(await view(), "home", `${key} on the wordmark`);
+    assert.equal(await selectedRows(), 0, `${key} on the wordmark left a row marked selected`);
+  }
+
+  // A second click on the selected session, on its row and on its band
+  // entry, goes home.
+  const bandEntry = win.locator(".band button.band-entry").first();
+  for (const [name, control] of [
+    ["row", row],
+    ["band entry", bandEntry],
+  ]) {
+    await control.click();
+    await conversation.waitFor({ state: "visible", timeout: 10_000 });
+    assert.equal(await box.inputValue(), "", `the message box kept unsent text (${name})`);
+    await control.click();
+    await home.waitFor({ state: "visible", timeout: 5_000 });
+    assert.equal(await view(), "home", `a second click on the selected ${name}`);
+    assert.equal(await selectedRows(), 0, `a second click on the ${name} left it marked selected`);
+  }
+
+  // The form: each New session button shows it in the main area, never
+  // beside a conversation and never in the rail, with its fields in order.
+  await home.locator("button.primary").click();
+  const request = win.locator(".main .new-task textarea#new-task-text");
+  await request.waitFor({ state: "visible", timeout: 10_000 });
+  assert.equal(await view(), "form", "the home view's New session button");
+  assert.equal(await win.locator(".tasks .new-task").count(), 0, "the form is drawn in the rail");
+  const labels = await win.evaluate(() => [...document.querySelectorAll(".main .new-task-form label.label")].map((l) => l.getAttribute("for")));
+  assert.deepEqual(labels, ["new-task-workspace", "new-task-name", "new-task-run-as", "new-task-text"], "the form's fields aren't Workspace, Name, Run as, Request");
+  // Esc in a field leaves the form open, and Esc on the wordmark closes it.
+  await request.fill("a request kept while hidden");
+  await request.focus();
+  await win.keyboard.press("Escape");
+  await sleep(300);
+  assert.equal(await view(), "form", "Esc in the form's Request field closed the form");
+  await wordmark.focus();
+  await win.keyboard.press("Escape");
+  await home.waitFor({ state: "visible", timeout: 5_000 });
+  assert.equal(await view(), "home", "Esc outside a field, with the form open");
+  // Hidden, the form is out of the tab order and what was typed is kept.
+  assert.equal(await win.locator(".main .form-view").getAttribute("hidden"), "", "the hidden form has no hidden attribute");
+  await row.click();
+  await conversation.waitFor({ state: "visible", timeout: 10_000 });
+  await win.locator(".tasks button.rail-new").click();
+  await request.waitFor({ state: "visible", timeout: 10_000 });
+  assert.equal(await view(), "form", "the rail's New session button, from a conversation");
+  assert.equal(await selectedRows(), 0, "a row is marked selected beside the form");
+  assert.equal(await request.inputValue(), "a request kept while hidden");
+
+  // Every request the window made went to bunki-core.
+  const loadedFrom = await win.evaluate(() => [location.href, ...performance.getEntriesByType("resource").map((e) => e.name)]);
+  for (const url of [...loadedFrom, ...asked]) {
+    assert.equal(new URL(url).origin, origin, `the window asked ${url.slice(0, 80)} for something, which isn't bunki-core`);
+  }
+  await cdp.detach();
 
   await closeAndCheckGone(t, app, exited);
 });

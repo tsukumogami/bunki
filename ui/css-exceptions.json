@@ -1,0 +1,6 @@
+{
+  "exceptions": [
+    { "file": "src/styles.css", "selector": ".task-children", "property": "padding-left", "value": "15px" },
+    { "file": "src/styles.css", "selector": ".task-children > li", "property": "padding-left", "value": "14px" }
+  ]
+}

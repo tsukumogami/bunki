@@ -1,0 +1,117 @@
+/*
+ * Every colour, spacing step, radius, type size and font stack the page
+ * draws with, and nothing else. The values are the visual design's
+ * (docs/wireframes/visual-design/index.html); test/tokens.test.ts compares
+ * the two, and scripts/contrast.mjs computes each pair of contrast.json
+ * from this file.
+ *
+ * The readers accept only what this file may hold: the two blocks below,
+ * and declarations whose value is a six-digit hex colour, a var() of
+ * another token, a pixel length or a font stack (--f- names only). Anything
+ * else is an error, so widen scripts/css.mjs on purpose before writing it.
+ */
+:root {
+  --canvas: #F1F3F7;
+  --surface: #FFFFFF;
+  --sunken: #E5E9F0;
+  --line: #CDD3DE;
+  --line-strong: #7C879B;
+  --ink: #131F3A;
+  --ink-2: #404C66;
+  --ink-3: #5A667E;
+  --accent: #2B4EAD;
+  --on-accent: #FFFFFF;
+  --accent-tint: #E3EAFB;
+  --working: #2B4EAD;
+  --working-tint: #E3EAFB;
+  --waiting: #7A4E00;
+  --waiting-mark: #B97A00;
+  --waiting-fill: #F4B92B;
+  --on-waiting-fill: #2B1D00;
+  --waiting-tint: #FCEFCB;
+  --idle: #4B5A86;
+  --idle-tint: #E8EBF3;
+  --off: #5A667E;
+  --off-tint: #E5E9F0;
+  --danger: #A52A22;
+  --danger-tint: #FBE4E1;
+  --rail: #17274D;
+  --rail-selected: #24376A;
+  --rail-ink: #EEF1F8;
+  --rail-ink-2: #B9C4DD;
+  --rail-line: #3A4C7C;
+  --rail-working: #9DB8FF;
+  --rail-waiting: #F6C453;
+  --rail-idle: #C6CFEA;
+  --rail-off: #A3AEC8;
+  --rail-danger: #FF9486;
+  --knock: var(--surface);
+
+  --f-display: "Shippori Mincho B1", "Hiragino Mincho ProN", "Yu Mincho", serif;
+  --f-ui: "Zen Kaku Gothic New", "Hiragino Sans", "Yu Gothic UI", system-ui, sans-serif;
+  --f-mono: "M PLUS 1 Code", "SFMono-Regular", Menlo, Consolas, monospace;
+
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 24px;
+  --s-6: 32px;
+  --s-7: 48px;
+
+  --r-1: 4px;
+  --r-2: 8px;
+  --r-3: 12px;
+
+  --t-body: 14px;
+  --lh-body: 22px;
+  --t-row: 13.5px;
+  --lh-row: 20px;
+  --t-word: 12.5px;
+  --lh-word: 16px;
+  --t-band: 12px;
+  --lh-band: 16px;
+  --t-mono: 13px;
+  --lh-mono: 20px;
+  --t-title: 22px;
+  --lh-title: 30px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --canvas: #0C1222;
+    --surface: #141C30;
+    --sunken: #090E1A;
+    --line: #2B3756;
+    --line-strong: #6F7DA0;
+    --ink: #E8ECF5;
+    --ink-2: #B6C0D6;
+    --ink-3: #93A0BB;
+    --accent: #9DB8FF;
+    --on-accent: #0C1222;
+    --accent-tint: #1E2C55;
+    --working: #9DB8FF;
+    --working-tint: #1E2C55;
+    --waiting: #F6C453;
+    --waiting-mark: #F6C453;
+    --waiting-fill: #F4B92B;
+    --on-waiting-fill: #2B1D00;
+    --waiting-tint: #3A2E10;
+    --idle: #AEB9DA;
+    --idle-tint: #1C2640;
+    --off: #93A0BB;
+    --off-tint: #1C2640;
+    --danger: #FF9486;
+    --danger-tint: #45201D;
+    --rail: #101831;
+    --rail-selected: #1C2848;
+    --rail-ink: #EEF1F8;
+    --rail-ink-2: #B9C4DD;
+    --rail-line: #33426B;
+    --rail-working: #9DB8FF;
+    --rail-waiting: #F6C453;
+    --rail-idle: #C6CFEA;
+    --rail-off: #A3AEC8;
+    --rail-danger: #FF9486;
+  }
+}

@@ -38,6 +38,9 @@ const (
 	ShirabeVersion = "0.66.0"
 	// FixturePID is the process id of the session's live process record.
 	FixturePID = 4100
+	// LineageGoneParent is the session the workspace's lineage record names
+	// as the fixture session's parent. niwa doesn't list it.
+	LineageGoneParent = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
 )
 
 // Layout is where Create put things.
@@ -170,6 +173,11 @@ func Create(root string) (Layout, error) {
 		if err := os.WriteFile(filepath.Join(l.NiwaDir, name), []byte(body+"\n"), 0o600); err != nil {
 			return l, err
 		}
+	}
+	// The workspace's lineage record names the fixture session as started by
+	// a session niwa no longer lists, so the listing reads and holds no link.
+	if err := SetLineage(l.NiwaDir, l.Workspace, LineageAnswer{Stdout: LineageList(LineageEntry{Session: SessionID, Parent: LineageGoneParent})}); err != nil {
+		return l, err
 	}
 	if err := installShirabe(l.ClaudeHome); err != nil {
 		return l, err
@@ -494,13 +502,27 @@ type Listed struct {
 	SessionID, Name, InstancePath string
 	// Exists is niwa's answer: yes, no or unknown.
 	Exists string
+	// WorkspaceRoot is the workspace the session is in; empty means the
+	// fixture's own.
+	WorkspaceRoot string
 }
 
-// SessionListing is the niwa.session.list/v1 document reporting sessions in
-// the fixture's workspace, each created a minute after the one before.
+// SessionListing is the niwa.session.list/v1 document reporting sessions,
+// each in the fixture's workspace unless it names another and each created a
+// minute after the one before.
 func SessionListing(l Layout, sessions ...Listed) ([]byte, error) {
 	rows := []map[string]any{}
+	workspaces := []map[string]any{{"root": l.Workspace, "names": []string{WorkspaceName}, "state": "ok"}}
+	seen := map[string]bool{l.Workspace: true}
 	for i, s := range sessions {
+		root := s.WorkspaceRoot
+		if root == "" {
+			root = l.Workspace
+		}
+		if !seen[root] {
+			seen[root] = true
+			workspaces = append(workspaces, map[string]any{"root": root, "names": []string{filepath.Base(root)}, "state": "ok"})
+		}
 		rows = append(rows, map[string]any{
 			"session": map[string]any{
 				"session_id":     s.SessionID,
@@ -508,7 +530,7 @@ func SessionListing(l Layout, sessions ...Listed) ([]byte, error) {
 				"session_name":   s.Name,
 				"instance_name":  filepath.Base(s.InstancePath),
 				"instance_path":  s.InstancePath,
-				"workspace_root": l.Workspace,
+				"workspace_root": root,
 				"agent":          "claude",
 			},
 			"exists":       s.Exists,
@@ -518,7 +540,7 @@ func SessionListing(l Layout, sessions ...Listed) ([]byte, error) {
 	}
 	return json.Marshal(map[string]any{
 		"schema":     "niwa.session.list/v1",
-		"workspaces": []map[string]any{{"root": l.Workspace, "names": []string{WorkspaceName}, "state": "ok"}},
+		"workspaces": workspaces,
 		"sessions":   rows,
 	})
 }

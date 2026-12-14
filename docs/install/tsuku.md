@@ -12,9 +12,11 @@ On Ubuntu this is the one route that runs bunki without Chromium's sandbox;
 when and why. If you want the sandbox, install
 [the .deb](deb.md) instead.
 
-The route isn't open yet: bunki's recipe, `.tsuku-recipes/bunki.toml`, isn't
-on this repository's main branch, so `tsuku install tsukumogami/bunki` finds
-nothing to install. Until it is, install [the .deb](deb.md) or use
+The route works once bunki's first release exists. tsuku reads bunki's
+recipe, `.tsuku-recipes/bunki.toml`, from this repository's main branch, but
+it takes the version and the files from bunki's GitHub releases, so before
+the first release `tsuku install tsukumogami/bunki` has nothing to download.
+Until then, install [the .deb](deb.md) or use
 [the install script](install-script.md) on Ubuntu, and
 [Homebrew](homebrew.md), [the .dmg](dmg.md) or the install script on macOS.
 
@@ -109,7 +111,7 @@ Homebrew routes show.
 ## Open bunki
 
 On Ubuntu, open bunki from the app grid (Show Apps, then search for
-`bunki`). A bunki window opens showing your task list.
+`bunki`). A bunki window opens showing your session list.
 
 On macOS, open Finder, choose Go > Home, open Applications and double-click
 bunki. Launchpad and Spotlight don't list an app tsuku links into

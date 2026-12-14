@@ -1,7 +1,8 @@
 // Command schemagen writes the JSON Schemas of the documents bunki-core
-// serves, schema/bunki.task-list.v1.json, schema/bunki.conversation.v1.json
-// and schema/bunki.steps.v1.json, from the Go types bunki-core encodes them
-// with, so the committed schemas can't drift from what the core serves.
+// serves, schema/bunki.task-list.v1.json, schema/bunki.conversation.v1.json,
+// schema/bunki.lineage.v1.json and schema/bunki.steps.v1.json, from the Go
+// types bunki-core encodes them with, so the committed schemas can't drift
+// from what the core serves.
 //
 // Run it from the repository root. With -check it writes nothing: it exits 1
 // and prints the schema it would write for each committed file that differs.
@@ -39,6 +40,7 @@ type Document struct {
 var Documents = []Document{
 	{Path: "schema/bunki.task-list.v1.json", Title: pagedata.TaskListSchema, Type: reflect.TypeOf(pagedata.TaskList{})},
 	{Path: "schema/bunki.conversation.v1.json", Title: pagedata.ConversationSchema, Type: reflect.TypeOf(pagedata.Conversation{})},
+	{Path: "schema/bunki.lineage.v1.json", Title: pagedata.LineageSchema, Type: reflect.TypeOf(pagedata.Lineage{})},
 	{Path: "schema/bunki.steps.v1.json", Title: pagedata.StepsSchema, Type: reflect.TypeOf(pagedata.Steps{})},
 }
 
@@ -82,6 +84,7 @@ var overrides = map[string]map[string]any{
 	"TaskList.schema":   {"const": pagedata.TaskListSchema, "type": "string"},
 	"TaskList.mode":     {"enum": []string{string(tasks.ModeListing), string(tasks.ModeRecords)}, "type": "string"},
 	"TaskEntry.mark":    {"enum": pagedata.Marks, "type": "string"},
+	"Wait.kind":         {"enum": pagedata.WaitKinds, "type": "string"},
 	"Held.state":        {"enum": pagedata.HeldStates, "type": "string"},
 	"Held.created":      {"format": "date-time", "type": "string"},
 	"Held.last_attempt": {"format": "date-time", "type": "string"},
@@ -89,8 +92,13 @@ var overrides = map[string]map[string]any{
 	"Conversation.schema": {"const": pagedata.ConversationSchema, "type": "string"},
 	"Conversation.status": {"enum": conversationStatuses, "type": "string"},
 	"Item.kind":           {"enum": itemKinds, "type": "string"},
+	"Notice.kind":         {"enum": pagedata.WaitKinds, "type": "string"},
+	"Notice.reason":       {"enum": pagedata.NoticeReasons, "type": "string"},
+	"Item.outcome":        {"enum": pagedata.Outcomes, "type": "string"},
 	"Item.time":           {"format": "date-time", "type": "string"},
 
+	"Lineage.schema":        {"const": pagedata.LineageSchema, "type": "string"},
+	"Lineage.status":        {"enum": pagedata.LineageStatuses, "type": "string"},
 	"Steps.schema":          {"const": pagedata.StepsSchema, "type": "string"},
 	"Steps.status":          {"enum": pagedata.StepStatuses, "type": "string"},
 	"StepRun.last_activity": {"format": "date-time", "type": "string"},
@@ -100,7 +108,7 @@ var overrides = map[string]map[string]any{
 var conversationStatuses = []string{pagedata.StatusOK, pagedata.StatusNothingRecorded, pagedata.StatusOtherAgent, pagedata.StatusUnreadable}
 
 // itemKinds are the kinds a conversation item may have.
-var itemKinds = []string{pagedata.KindPrompt, pagedata.KindBurst, pagedata.KindClosing, pagedata.KindNoClosing}
+var itemKinds = []string{pagedata.KindPrompt, pagedata.KindBurst, pagedata.KindClosing, pagedata.KindNoClosing, pagedata.KindPermission}
 
 var timePtr = reflect.TypeOf((*time.Time)(nil))
 

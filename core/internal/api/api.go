@@ -21,6 +21,7 @@ import (
 
 	"github.com/tsukumogami/bunki/core/internal/guard"
 	"github.com/tsukumogami/bunki/core/internal/held"
+	"github.com/tsukumogami/bunki/core/internal/marks"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/refusal"
@@ -43,7 +44,7 @@ const (
 
 // UnreadableSentence is what the page shows when niwa's answer to an action
 // couldn't be read, so bunki can't tell whether niwa acted.
-const UnreadableSentence = "bunki couldn't read niwa's answer. Check the task list before trying again."
+const UnreadableSentence = "bunki couldn't read niwa's answer. Check the session list before trying again."
 
 // ConversationSource reads one task's conversation.
 type ConversationSource interface {
@@ -57,9 +58,10 @@ type Messenger interface {
 	RetaskInterrupt(ctx context.Context, dir string, target niwarun.Target, prompt niwarun.Prompt) niwarun.Answer
 }
 
-// Marker marks each listed task. marks.Marker is the real one.
+// Marker marks each listed task, saying what a Waiting one waits on.
+// marks.Marker is the real one.
 type Marker interface {
-	Marks(ts []tasks.Task) []string
+	Read(ts []tasks.Task) []marks.Mark
 }
 
 // Server answers the page's requests for one listening address.
@@ -84,6 +86,15 @@ type Server struct {
 
 	// marker marks the listed tasks; without one, every task is Unknown.
 	marker Marker
+
+	// requests holds the permission requests the tasks' hooks handed to
+	// bunki-core; without it, no card is shown and no answer applies.
+	requests Requests
+
+	// requestsInTerminal is set when bunki-core couldn't make its plugin or
+	// its hook socket, so the task list says requests stay in each task's
+	// terminal.
+	requestsInTerminal bool
 
 	// koto reads a task's workflow steps; without it, every steps read is
 	// unreadable. stepSlots bounds the reads that start koto at once.
@@ -133,6 +144,10 @@ type Server struct {
 	// joined, when set, is called each time a request joins a read already
 	// in flight. Only tests set it, to know a request is waiting.
 	joined func()
+
+	// lineageReads reads which session dispatched which, per workspace root
+	// (lineage.go).
+	lineageReads lineageReads
 }
 
 // taskRead is one shared read of the task list: the roots are checked and the
@@ -193,10 +208,12 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /assets/", s.assets())
 	mux.HandleFunc("POST /api/session", s.exchange)
 	mux.HandleFunc("GET /api/tasks", s.taskList)
+	mux.HandleFunc("GET /api/lineage", s.lineageDoc)
 	mux.HandleFunc("GET /api/tasks/{id}/conversation", s.conversation)
 	mux.HandleFunc("GET /api/tasks/{id}/steps", s.taskSteps)
 	mux.HandleFunc("POST /api/tasks/{id}/messages", s.message)
 	mux.HandleFunc("DELETE /api/tasks/{id}/held", s.withdraw)
+	mux.HandleFunc("POST /api/tasks/{id}/requests/{request}", s.answerRequest)
 	mux.HandleFunc("GET /api/workspaces", s.workspaces)
 	mux.HandleFunc("GET /api/run-as", s.runAs)
 	mux.HandleFunc("POST /api/tasks", s.start)
@@ -272,32 +289,43 @@ const unnamedTool = "an unnamed tool"
 
 // ActResult is the answer to an acting request. Sentence is bunki's own,
 // chosen by Reason; Detail is niwa's explanation, shown as plain text.
+// RequestDeclined is set when a delivered message ended the permission
+// request bunki held for the task, as declined.
 type ActResult struct {
-	Result   string             `json:"result"`
-	Reason   string             `json:"reason,omitempty"`
-	Sentence string             `json:"sentence,omitempty"`
-	Detail   string             `json:"detail,omitempty"`
-	Declined []niwarun.Declined `json:"declined"`
+	Result          string             `json:"result"`
+	Reason          string             `json:"reason,omitempty"`
+	Sentence        string             `json:"sentence,omitempty"`
+	Detail          string             `json:"detail,omitempty"`
+	Declined        []niwarun.Declined `json:"declined"`
+	RequestDeclined bool               `json:"request_declined,omitempty"`
 }
 
-// Send modes.
+// Send modes. decline is "Decline and send" for a task marked Waiting: a
+// plain retask, which ends the prompt the session is stopped on without
+// cutting a running tool. interrupt is "Interrupt and send" for a task
+// marked Working.
 const (
 	modeNow       = "now"
 	modeInterrupt = "interrupt"
+	modeDecline   = "decline"
 	modeHold      = "hold"
 )
 
 // message sends the page's text to a listed task through niwa retask, run
 // from the task's workspace root, or holds it for the turn's end. niwa's
 // answer alone decides whether the message was delivered. A busy answer
-// becomes a held message.
+// becomes a held message. Only an interrupt for a task bunki-core doesn't
+// mark Waiting runs retask with --interrupt; every other send runs it
+// without. A delivered message ends the session's prompt, so the request
+// bunki held for the task when the send began is ended as declined; a
+// refused or unreadable send leaves it held.
 func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Text string `json:"text"`
 		Mode string `json:"mode"`
 	}
 	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxMessageBody)).Decode(&body)
-	if err != nil || (body.Mode != modeNow && body.Mode != modeInterrupt && body.Mode != modeHold) ||
+	if err != nil || (body.Mode != modeNow && body.Mode != modeInterrupt && body.Mode != modeDecline && body.Mode != modeHold) ||
 		(body.Mode == modeHold && s.held == nil) {
 		writeStatus(w, http.StatusBadRequest, map[string]string{"reason": "bad-request"})
 		return
@@ -335,8 +363,12 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, ActResult{Result: resultUnreadable, Sentence: UnreadableSentence, Declined: []niwarun.Declined{}})
 		return
 	}
+	pending := ""
+	if s.requests != nil {
+		pending = s.requests.Pending(task.Entry.ID)
+	}
 	var answer niwarun.Answer
-	if body.Mode == modeInterrupt {
+	if body.Mode == modeInterrupt && pending == "" && !s.waiting(task) {
 		answer = s.messenger.RetaskInterrupt(ctx, task.Session.WorkspaceRoot, target, prompt)
 	} else {
 		answer = s.messenger.Retask(ctx, task.Session.WorkspaceRoot, target, prompt)
@@ -356,7 +388,21 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		s.hold(w, task, body.Text, &answer)
 		return
 	}
-	writeJSON(w, actResult(answer))
+	res := actResult(answer)
+	if answer.Outcome == niwarun.Delivered && pending != "" {
+		res.RequestDeclined = s.requests.Decline(task.Entry.ID, pending)
+	}
+	writeJSON(w, res)
+}
+
+// waiting reports whether bunki-core marks task Waiting now, so a send
+// to it mustn't interrupt, whatever the page last read.
+func (s *Server) waiting(task tasks.Task) bool {
+	if s.marker == nil {
+		return false
+	}
+	read := s.marker.Read([]tasks.Task{task})
+	return len(read) == 1 && read[0].Mark == pagedata.MarkWaiting
 }
 
 // findTask finds the listed task the request's path names. It answers 404
@@ -372,7 +418,7 @@ func (s *Server) findTask(w http.ResponseWriter, r *http.Request) (tasks.Task, b
 			return t, true
 		}
 	}
-	http.Error(w, "no task with that id is listed", http.StatusNotFound)
+	http.Error(w, "no session with that id is listed", http.StatusNotFound)
 	return tasks.Task{}, false
 }
 
@@ -403,13 +449,19 @@ func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 	http.ServeFileFS(w, r, s.page, "index.html")
 }
 
-// assets serves files under assets/ and never lists a directory.
+// assets serves files under assets/ and never lists a directory. A font
+// file's type is set here, not left to the host's MIME table: Go's own table
+// has no entry for .woff2, so the type would otherwise differ from one system
+// to the next, and with nosniff the answer has to say what the file is.
 func (s *Server) assets() http.Handler {
 	files := http.FileServerFS(s.page)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/") {
 			http.NotFound(w, r)
 			return
+		}
+		if strings.HasSuffix(r.URL.Path, ".woff2") {
+			w.Header().Set("Content-Type", "font/woff2")
 		}
 		files.ServeHTTP(w, r)
 	})
@@ -424,15 +476,17 @@ func (s *Server) taskList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.marker != nil {
-		marks := s.marker.Marks(found)
+		read := s.marker.Read(found)
 		for i := range list.Tasks {
-			if i < len(marks) {
-				list.Tasks[i].Mark = marks[i]
+			if i < len(read) {
+				list.Tasks[i].Mark = read[i].Mark
+				list.Tasks[i].Wait = read[i].Wait
 			}
 		}
 	}
 	s.addGone(&list)
 	s.addHeld(&list)
+	list.RequestsInTerminal = s.requestsInTerminal
 	writeJSON(w, list)
 }
 
@@ -479,11 +533,23 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	for _, t := range found {
 		if t.Entry.ID == id {
-			writeJSON(w, s.conversations.Conversation(r.Context(), t))
+			doc := s.conversations.Conversation(r.Context(), t)
+			if s.requests != nil {
+				doc.Card = s.requests.Card(t.Entry.ID)
+				doc.Items = mergeLines(doc.Items, s.requests.Lines(t.Entry.ID))
+			}
+			// A task waiting on something bunki holds no card for gets a
+			// hand-off notice saying where to answer it.
+			if doc.Card == nil && s.marker != nil {
+				if read := s.marker.Read([]tasks.Task{t}); len(read) == 1 {
+					doc.Notice = marks.NoticeFor(t, read[0], s.handOff())
+				}
+			}
+			writeJSON(w, doc)
 			return
 		}
 	}
-	http.Error(w, "no task with that id is listed", http.StatusNotFound)
+	http.Error(w, "no session with that id is listed", http.StatusNotFound)
 }
 
 // listTasks reads the current task list: it joins the read in flight or
@@ -492,14 +558,22 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 // false without writing anything when ctx ends first; the read goes on for
 // the others waiting on it.
 func (s *Server) listTasks(ctx context.Context) ([]tasks.Task, pagedata.TaskList, bool) {
+	found, list, _, ok := s.listTasksRead(ctx)
+	return found, list, ok
+}
+
+// listTasksRead is listTasks for a caller that must tell a list that doesn't
+// hold something from a list that wasn't read: unread is the read's
+// SourceResult.Unread.
+func (s *Server) listTasksRead(ctx context.Context) (found []tasks.Task, list pagedata.TaskList, unread, ok bool) {
 	read := s.sharedRead(ctx)
 	select {
 	case <-read.done:
 	case <-ctx.Done():
-		return nil, pagedata.TaskList{}, false
+		return nil, pagedata.TaskList{}, false, false
 	}
-	found, list := tasks.Shape(read.result, read.roots)
-	return found, list, true
+	found, list = tasks.Shape(read.result, read.roots)
+	return found, list, read.result.Unread, true
 }
 
 // sharedRead returns the task-list read in flight, starting one when there's
@@ -550,7 +624,8 @@ func (s *Server) sharedRead(ctx context.Context) *taskRead {
 func readFailed() tasks.SourceResult {
 	return tasks.SourceResult{
 		Mode:     tasks.ModeListing,
-		Problems: []tasks.Problem{{Subject: "bunki-core", Error: "reading the task list failed unexpectedly"}},
+		Problems: []tasks.Problem{{Subject: "bunki-core", Error: "reading the session list failed unexpectedly"}},
+		Unread:   true,
 	}
 }
 

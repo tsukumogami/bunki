@@ -252,7 +252,7 @@ test("the box marks a workspace Not finished and, when it's chosen, names what's
   );
   assert.ok(html.includes("acme (/ws/acme) - Not finished"), html);
   assert.ok(html.includes("tsuku (/ws/tsuku)<"), "a finished workspace has no mark");
-  assert.ok(html.includes("A task can&#x27;t start here until these clone."), html);
+  assert.ok(html.includes("A session can&#x27;t start here until these clone."), html);
   assert.ok(html.includes("Not cloned: web"), html);
   assert.ok(html.includes(retryButton), html);
   assert.match(html, /<button type="submit" disabled="">Start<\/button>/);
@@ -267,7 +267,7 @@ test("the box marks a workspace Not finished and, when it's chosen, names what's
       onSubmit={() => {}}
     />,
   );
-  assert.ok(!other.includes("A task can"), other);
+  assert.ok(!other.includes("A session can"), other);
   assert.match(other, /<button type="submit">Start<\/button>/);
 });
 

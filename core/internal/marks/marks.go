@@ -1,9 +1,30 @@
-// Package marks works out what each listed task is doing: Working, Your
-// turn, Not running or Unknown. It reads the harness's per-process status
-// records, <harness home>/sessions/<pid>.json, through fsread, and keeps only
-// each record's sessionId, status and waitingFor. It combines a session's
-// record with niwa's exists answer and the kind of the last turn-bearing
-// line of the session's transcript.
+// Package marks works out what each listed task is doing: Working, Waiting,
+// Your turn, Not running or Unknown. It reads the harness's per-process
+// status records, <harness home>/sessions/<pid>.json, through fsread, and
+// keeps only each record's sessionId, status and waitingFor. It combines a
+// session's record with niwa's exists answer, the kind of the last
+// turn-bearing line of the session's transcript, and whether bunki-core
+// holds a permission request for the task.
+//
+// A task is Waiting when its record reads status waiting, with the kind of
+// wait taken from waitingFor, or when bunki-core holds a live permission
+// request for it: the hook's connection is open only while the harness's
+// dialog stands, so a held request is a current reading of its own and wins
+// over a record that can't be read.
+//
+// A Waiting task with no card gets a hand-off notice (NoticeFor). A
+// permission notice says why bunki holds no card: it held the request until
+// the standing time ran out, or the person answered it and the answer didn't
+// reach the session, which it learns through a HandOff function, or it never
+// held it.
+//
+// Each reading hands an Observe function one Reading per listed session:
+// whether its record showed a permission wait, or the session out of
+// waiting. bunki-core's permission table ends the memory of a request it
+// handed back to the session there, and ends a held request answered in the session,
+// whose hook the harness leaves running. The reading is the record's,
+// before a held request marks the task Waiting, so a held session whose
+// record reads busy counts as out of waiting.
 //
 // The records aren't a documented contract, so every read bunki can't trust
 // gives Unknown, never Working. Marks starts no program and writes no file.
@@ -57,6 +78,50 @@ const claudeAgent = "claude"
 // recordName is a record's file name: the process id, then .json.
 var recordName = regexp.MustCompile(`^[0-9]{1,10}\.json$`)
 
+// The waitingFor values that name a kind of wait; any other string, an
+// object, or no value at all is another dialog.
+const (
+	waitingPermission = "permission prompt"
+	waitingQuestion   = "input needed"
+)
+
+// attachID is what a session id must look like to go into the hand-off
+// notice's command.
+var attachID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,63}$`)
+
+// HeldCard returns the permission request bunki-core holds for the task
+// with id, nil when it holds none. permreq.Table.Card is the real one; marks
+// takes the function rather than importing permreq.
+type HeldCard func(taskID string) *pagedata.Card
+
+// HandOff is why bunki left the session's last permission request to the
+// session: pagedata.NoticeStoodTooLong when it held it until the standing
+// time ran out, pagedata.NoticeNotDelivered when the person's answer didn't
+// reach the session, and "" when it remembers neither.
+// permreq.Table.HandOff is the real one.
+type HandOff func(sessionID string) string
+
+// Reading is what one read of the status records showed for one session:
+// a permission wait (Permission), a state other than waiting (Out: Working,
+// Your turn or Not running), or neither, which is another wait or a record
+// that couldn't be read. At is when the read started.
+type Reading struct {
+	At         time.Time
+	Session    string
+	Permission bool
+	Out        bool
+}
+
+// Observe is handed every Reading. A function around permreq.Table.Observe
+// is the real one; marks takes the function rather than importing permreq.
+type Observe func(Reading)
+
+// Mark is one task's mark, with what it waits on when it's Waiting.
+type Mark struct {
+	Mark string
+	Wait *pagedata.Wait
+}
+
 // LastLine reads the kind of the last turn-bearing line of a task's
 // transcript. transcript.Source.LastTurnLine is the real one.
 type LastLine func(t tasks.Task) (transcript.LineKind, error)
@@ -67,6 +132,8 @@ type Marker struct {
 	homeErr  error
 	lastLine LastLine
 	now      func() time.Time
+	held     HeldCard
+	observe  Observe
 
 	mu        sync.Mutex
 	idleSince map[process]time.Time
@@ -94,6 +161,18 @@ func newMarker(home string, homeErr error, lastLine LastLine, now func() time.Ti
 	}
 }
 
+// SetHeld has the marker ask held whether bunki-core holds a permission
+// request for a task. Set it before the marker is shared.
+func (m *Marker) SetHeld(held HeldCard) {
+	m.held = held
+}
+
+// SetObserve has the marker hand observe each listed session's Reading,
+// once per read. Set it before the marker is shared.
+func (m *Marker) SetObserve(observe Observe) {
+	m.observe = observe
+}
+
 // record is the part of a per-process record marks keeps. Each field is
 // decoded on its own, so a record whose session id reads but whose other
 // fields don't match the known shape still counts as that session's.
@@ -107,7 +186,8 @@ type record struct {
 type live struct {
 	file   string
 	status string
-	known  bool // the record matched the known shape
+	wait   string // the kind of wait, for status waiting
+	known  bool   // the record matched the known shape
 }
 
 // reading is one read of the sessions directory.
@@ -121,18 +201,60 @@ type reading struct {
 	bySession map[string][]live
 }
 
-// Marks returns one mark per task, in order. It reads the sessions
-// directory once.
+// Marks returns one mark per task, in order, without what each waits on.
 func (m *Marker) Marks(ts []tasks.Task) []string {
-	out := make([]string, len(ts))
+	read := m.Read(ts)
+	out := make([]string, len(read))
+	for i, r := range read {
+		out[i] = r.Mark
+	}
+	return out
+}
+
+// Read returns one mark per task, in order, each Waiting one with what it
+// waits on. It reads the sessions directory once.
+func (m *Marker) Read(ts []tasks.Task) []Mark {
+	out := make([]Mark, len(ts))
+	at := m.now()
 	r := m.read()
 	now := m.now()
+	held := make([]bool, len(ts))
+	if m.held != nil {
+		for i, t := range ts {
+			held[i] = m.held(t.Entry.ID) != nil
+		}
+	}
 
+	var readings []Reading
+	defer func() {
+		// Handed over outside m.mu, so the receiver may take locks of its
+		// own.
+		for _, rd := range readings {
+			m.observe(rd)
+		}
+	}()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	seen := map[process]bool{}
 	for i, t := range ts {
 		out[i] = m.mark(t, r, now, seen)
+		if m.observe != nil && t.Session.SessionID != "" {
+			rd := Reading{At: at, Session: t.Session.SessionID}
+			switch out[i].Mark {
+			case pagedata.MarkWorking, pagedata.MarkYourTurn, pagedata.MarkNotRunning:
+				// The record reads a state other than waiting, so whatever
+				// stood in the session isn't standing now.
+				rd.Out = true
+			case pagedata.MarkWaiting:
+				rd.Permission = out[i].Wait != nil && out[i].Wait.Kind == pagedata.WaitPermission
+			}
+			readings = append(readings, rd)
+		}
+		if held[i] {
+			// A held request is the session's permission dialog standing
+			// now, whatever the record says or whether it reads at all.
+			out[i] = Mark{Mark: pagedata.MarkWaiting, Wait: &pagedata.Wait{Kind: pagedata.WaitPermission, Card: true}}
+		}
 	}
 	if !r.failed {
 		// Forget processes that are gone or no longer idle, so the table
@@ -156,35 +278,38 @@ func (r reading) idle(p process) bool {
 	return false
 }
 
-func (m *Marker) mark(t tasks.Task, r reading, now time.Time, seen map[process]bool) string {
+func (m *Marker) mark(t tasks.Task, r reading, now time.Time, seen map[process]bool) Mark {
+	plain := func(mark string) Mark { return Mark{Mark: mark} }
 	if r.failed {
-		return pagedata.MarkUnknown
+		return plain(pagedata.MarkUnknown)
 	}
 	if t.Session.Agent != "" && t.Session.Agent != claudeAgent {
-		return pagedata.MarkUnknown
+		return plain(pagedata.MarkUnknown)
 	}
 	recs := r.bySession[t.Session.SessionID]
 	switch {
 	case len(recs) > 1:
-		return pagedata.MarkUnknown
+		return plain(pagedata.MarkUnknown)
 	case len(recs) == 0:
 		if r.stray || !t.Session.Answered() {
-			return pagedata.MarkUnknown
+			return plain(pagedata.MarkUnknown)
 		}
-		return pagedata.MarkNotRunning
+		return plain(pagedata.MarkNotRunning)
 	}
 	rec := recs[0]
 	if !rec.known {
-		return pagedata.MarkUnknown
+		return plain(pagedata.MarkUnknown)
 	}
 	switch rec.status {
-	case statusBusy, statusShell, statusWaiting:
-		// A permission request or a question is waiting on a person, but
-		// it's never Your turn.
-		return pagedata.MarkWorking
+	case statusWaiting:
+		// waitingFor counts only beside status waiting from this reading:
+		// it can go stale while a subagent runs.
+		return Mark{Mark: pagedata.MarkWaiting, Wait: &pagedata.Wait{Kind: rec.wait}}
+	case statusBusy, statusShell:
+		return plain(pagedata.MarkWorking)
 	case statusIdle:
 	default:
-		return pagedata.MarkUnknown
+		return plain(pagedata.MarkUnknown)
 	}
 
 	p := process{session: t.Session.SessionID, file: rec.file}
@@ -195,15 +320,46 @@ func (m *Marker) mark(t tasks.Task, r reading, now time.Time, seen map[process]b
 		m.idleSince[p] = now
 	}
 	if now.Sub(since) >= IdleSettle {
-		return pagedata.MarkYourTurn
+		return plain(pagedata.MarkYourTurn)
 	}
 	if m.lastLine != nil {
 		if k, err := m.lastLine(t); err == nil && k.TurnEnded() {
-			return pagedata.MarkYourTurn
+			return plain(pagedata.MarkYourTurn)
 		}
 	}
 	// The harness flips its status before the transcript catches up.
-	return pagedata.MarkWorking
+	return plain(pagedata.MarkWorking)
+}
+
+// NoticeFor is the hand-off notice for task t marked m, or nil when m isn't
+// Waiting or bunki holds the task's request, which shows as a card instead.
+// A permission notice's reason is the one handOff gives for the session,
+// stood_too_long or not_delivered, and not_held otherwise, a nil handOff
+// included. Its command attaches a terminal to the
+// session by niwa's short id, or the session id when there's none, and is
+// left out when that id isn't one a command can safely carry.
+func NoticeFor(t tasks.Task, m Mark, handOff HandOff) *pagedata.Notice {
+	if m.Mark != pagedata.MarkWaiting || m.Wait == nil || m.Wait.Card {
+		return nil
+	}
+	n := &pagedata.Notice{Kind: m.Wait.Kind}
+	if n.Kind == pagedata.WaitPermission {
+		n.Reason = pagedata.NoticeNotHeld
+		if handOff != nil && t.Session.SessionID != "" {
+			switch r := handOff(t.Session.SessionID); r {
+			case pagedata.NoticeStoodTooLong, pagedata.NoticeNotDelivered:
+				n.Reason = r
+			}
+		}
+	}
+	id := t.Session.ShortID
+	if id == "" {
+		id = t.Session.SessionID
+	}
+	if attachID.MatchString(id) {
+		n.Attach = "claude attach " + id
+	}
+	return n
 }
 
 // read reads every record in the sessions directory. A missing directory
@@ -244,27 +400,36 @@ func (m *Marker) read() reading {
 			continue
 		}
 		l := live{file: name}
-		if json.Unmarshal(rec.Status, &l.status) == nil && validWaitingFor(rec.WaitingFor) {
-			l.known = true
+		if json.Unmarshal(rec.Status, &l.status) == nil {
+			l.wait, l.known = waitKind(rec.WaitingFor)
 		}
 		r.bySession[session] = append(r.bySession[session], l)
 	}
 	return r
 }
 
-// validWaitingFor reports whether a record's waitingFor is absent, null, a
-// string or an object: the shapes the harness writes.
-func validWaitingFor(raw json.RawMessage) bool {
+// waitKind reads a record's waitingFor as a kind of wait. It reports false
+// unless the value is absent, null, a string or an object, the shapes the
+// harness writes; any of those but the two known strings is a dialog.
+func waitKind(raw json.RawMessage) (string, bool) {
 	if raw == nil {
-		return true
+		return pagedata.WaitDialog, true
 	}
 	var v any
 	if json.Unmarshal(raw, &v) != nil {
-		return false
+		return "", false
 	}
-	switch v.(type) {
-	case nil, string, map[string]any:
-		return true
+	switch v := v.(type) {
+	case string:
+		switch v {
+		case waitingPermission:
+			return pagedata.WaitPermission, true
+		case waitingQuestion:
+			return pagedata.WaitQuestion, true
+		}
+		return pagedata.WaitDialog, true
+	case nil, map[string]any:
+		return pagedata.WaitDialog, true
 	}
-	return false
+	return "", false
 }

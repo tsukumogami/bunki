@@ -45,6 +45,25 @@ func TestNoRootsNamesTheOption(t *testing.T) {
 	}
 }
 
+// TestUnreadIsOnlyAReadCutShort shows the records read is marked unread when
+// it stopped before every root was read, and not when no root was named or
+// when every root was read, whatever that found.
+func TestUnreadIsOnlyAReadCutShort(t *testing.T) {
+	ended, cancel := context.WithCancel(context.Background())
+	cancel()
+	r := Source{}.Sessions(ended, named(workspace(t, nil)))
+	if !r.Unread || len(r.Problems) != 1 {
+		t.Fatalf("a read cut short gave %+v, want Unread and one problem", r)
+	}
+	if r := (Source{}).Sessions(context.Background(), tasks.Roots{}); r.Unread {
+		t.Fatalf("no roots named gave Unread: %+v", r)
+	}
+	missing := filepath.Join(t.TempDir(), "gone")
+	if r := (Source{}).Sessions(context.Background(), named(workspace(t, nil), missing)); r.Unread {
+		t.Fatalf("a read of every root gave Unread: %+v", r)
+	}
+}
+
 func TestReadsAndMapsRecords(t *testing.T) {
 	root := workspace(t, map[string]string{
 		"11111111-1111-4111-8111-111111111111.json": `{"session_id":"11111111-1111-4111-8111-111111111111",

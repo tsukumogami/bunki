@@ -4,7 +4,7 @@ import type { Held, Mark } from "./types";
 
 // Notice is what the box shows about the last send.
 export type Notice =
-  | { kind: "sent"; text: string; declined: Declined[] }
+  | { kind: "sent"; text: string; declined: Declined[]; requestDeclined?: boolean }
   | { kind: "held"; busy: boolean }
   | { kind: "refused"; sentence: string; detail: string }
   | { kind: "unreadable"; sentence: string }
@@ -12,9 +12,13 @@ export type Notice =
   | { kind: "withdraw-failed" };
 
 // The sentences about holding a message.
-export const HELD_BUSY = "The task is still working, so bunki is holding this message and sends it when the turn ends.";
-export const HELD_CHOSEN = "bunki sends this message when the task's turn ends.";
+export const HELD_BUSY = "The session is still working, so bunki is holding this message and sends it when the turn ends.";
+export const HELD_CHOSEN = "bunki sends this message when the session's turn ends.";
 export const WITHDRAW_FAILED = "bunki couldn't withdraw the held message.";
+
+// REQUEST_DECLINED is the sent notice's sentence when the message declined
+// the permission request bunki held for the task.
+export const REQUEST_DECLINED = "The permission request was declined by this message.";
 
 // canSend says whether Send is enabled: not while a send is running, not
 // for a box that's empty or holds only whitespace, not while the connection
@@ -23,10 +27,19 @@ export function canSend(text: string, sending: boolean, lost = false, blocked = 
   return !sending && !lost && !blocked && text.trim() !== "";
 }
 
-// sendMode is how the box sends: while the task is marked Working the
-// person chooses between holding the message for the turn's end and
-// interrupting; otherwise it goes now.
+// WAITING_WARNING is the message box's warning for a task marked Waiting:
+// delivering a message now would decline the request, question or dialog
+// the session is stopped on.
+export const WAITING_WARNING = "The session is waiting on you. Sending now would decline what it's waiting on.";
+
+// sendMode is how the box sends: while the task is marked Working or
+// Waiting the person chooses between holding the message for the turn's end
+// and sending it at once, which interrupts a Working task and declines what
+// a Waiting task waits on, without interrupting; otherwise it goes now.
 export function sendMode(mark: Mark | undefined, choice: "hold" | "interrupt"): SendMode {
+  if (mark === "waiting") {
+    return choice === "interrupt" ? "decline" : "hold";
+  }
   return mark === "working" ? choice : "now";
 }
 
@@ -45,7 +58,12 @@ export function choiceAfterSend(choice: "hold" | "interrupt", r: SendResult): "h
 export function afterSend(text: string, r: SendResult, mode: SendMode = "now"): { text: string; notice: Notice } | null {
   switch (r.result) {
     case "delivered":
-      return { text: "", notice: { kind: "sent", text, declined: r.declined } };
+      return {
+        text: "",
+        notice: r.requestDeclined
+          ? { kind: "sent", text, declined: r.declined, requestDeclined: true }
+          : { kind: "sent", text, declined: r.declined },
+      };
     case "held":
       return { text: "", notice: { kind: "held", busy: mode !== "hold" } };
     case "refused":
@@ -82,8 +100,10 @@ interface Props {
   mark?: Mark | undefined;
   // held is the task's held message from the latest list.
   held?: Held | undefined;
-  // onChanged is called once a message is held or a held one removed, so
-  // the list is read again.
+  // onChanged is called once a message is held or a held one removed, or a
+  // delivered message declined the task's permission request, so the list
+  // and the conversation are read again and the request's card goes at once
+  // rather than at the next timed read.
   onChanged?: (() => void) | undefined;
   // lost says the last task-list read got no answer; nothing is sent then.
   lost?: boolean | undefined;
@@ -152,7 +172,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     setText((current) => (current === sent ? next.text : current));
     setNotice(next.notice);
     setChoice((current) => choiceAfterSend(current, r));
-    if (r.result === "held") {
+    if (r.result === "held" || (r.result === "delivered" && r.requestDeclined === true)) {
       onChanged?.();
     }
   };
@@ -187,9 +207,34 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
           onChange={(e) => setText(e.target.value)}
           rows={3}
         />
+        {mark === "waiting" && !isBlocked && (
+          <fieldset className="send-mode waiting" disabled={lost}>
+            <legend>{WAITING_WARNING}</legend>
+            <label>
+              <input
+                type="radio"
+                name="send-mode"
+                value="hold"
+                checked={choice === "hold"}
+                onChange={() => setChoice("hold")}
+              />{" "}
+              Send when the turn ends
+            </label>
+            <label>
+              <input
+                type="radio"
+                name="send-mode"
+                value="interrupt"
+                checked={choice === "interrupt"}
+                onChange={() => setChoice("interrupt")}
+              />{" "}
+              Decline and send
+            </label>
+          </fieldset>
+        )}
         {mark === "working" && !isBlocked && (
           <fieldset className="send-mode" disabled={lost}>
-            <legend>The task is working</legend>
+            <legend>The session is working</legend>
             <label>
               <input
                 type="radio"
@@ -262,6 +307,7 @@ export function NoticeView({ notice }: { notice: Notice }) {
       return (
         <div className="notice sent" role="status">
           <p>Sent: {notice.text}</p>
+          {notice.requestDeclined === true && <p className="request-declined">{REQUEST_DECLINED}</p>}
           {notice.declined.length > 0 && (
             <ul className="declined">
               {notice.declined.map((d, i) => (

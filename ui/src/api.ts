@@ -1,4 +1,4 @@
-import type { Conversation, Makes, RunAsList, Steps, TaskList, Workspaces } from "./types";
+import type { Conversation, Lineage, Makes, RunAsList, Steps, TaskList, Workspaces } from "./types";
 
 // Fetch is the part of window.fetch the page uses, so tests can pass a fake.
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
@@ -17,7 +17,7 @@ export const CREDENTIAL_HEADER = "X-Bunki-Credential";
 // without it the refresh would stay in flight and every later one would join it.
 export const FETCH_TIMEOUT_MS = 4000;
 
-async function read<T>(fetchFn: Fetch, path: string, schema: string): Promise<Result<T>> {
+async function read<T>(fetchFn: Fetch, path: string, schema: string, timeoutMs = FETCH_TIMEOUT_MS): Promise<Result<T>> {
   const controller = new AbortController();
   // The read races the fetch, and then the body, against this promise rather
   // than waiting for the fetch to notice the abort, so it ends on time even if
@@ -26,7 +26,7 @@ async function read<T>(fetchFn: Fetch, path: string, schema: string): Promise<Re
   const timedOut = new Promise<never>((_, reject) => {
     controller.signal.addEventListener("abort", () => reject(new Error("the core didn't answer in time")), { once: true });
   });
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const resp = await Promise.race([
       fetchFn(path, { headers: { Accept: "application/json" }, cache: "no-store", signal: controller.signal }),
@@ -66,6 +66,21 @@ export function getSteps(fetchFn: Fetch, id: string): Promise<Result<Steps>> {
   return read<Steps>(fetchFn, `/api/tasks/${encodeURIComponent(id)}/steps`, "bunki.steps/v1");
 }
 
+// LINEAGE_TIMEOUT_MS is how long a lineage read waits for the core, which may
+// wait 10 seconds for one of its lineage slots and then 10 more for niwa. The
+// read runs apart from the page's refresh, so waiting this long holds nothing
+// else back.
+export const LINEAGE_TIMEOUT_MS = 25_000;
+
+// lineagePath is the address of one workspace root's lineage.
+export function lineagePath(root: string): string {
+  return `/api/lineage?root=${encodeURIComponent(root)}`;
+}
+
+export function getLineage(fetchFn: Fetch, root: string): Promise<Result<Lineage>> {
+  return read<Lineage>(fetchFn, lineagePath(root), "bunki.lineage/v1", LINEAGE_TIMEOUT_MS);
+}
+
 export function getWorkspaces(fetchFn: Fetch): Promise<Result<Workspaces>> {
   return read<Workspaces>(fetchFn, "/api/workspaces", "bunki.workspaces/v1");
 }
@@ -74,7 +89,8 @@ export function getRunAs(fetchFn: Fetch): Promise<Result<RunAsList>> {
   return read<RunAsList>(fetchFn, "/api/run-as", "bunki.run-as/v1");
 }
 
-// refusalReason reads the reason word of a 403 answer, or "" when there's none.
+// refusalReason reads the reason word of a 403 or 409 answer, or "" when
+// there's none.
 async function refusalReason(resp: Response, timedOut?: Promise<never>): Promise<string> {
   try {
     const body = resp.json();
@@ -209,16 +225,20 @@ export interface Declined {
   label: string;
 }
 
-// SendMode is how a message goes: now, after stopping the task's turn, or
-// held until the turn ends.
-export type SendMode = "now" | "interrupt" | "hold";
+// SendMode is how a message goes: now, after stopping a Working task's
+// turn, declining what a Waiting task waits on, or held until the turn
+// ends. "decline" is a plain retask, which ends the prompt the session is
+// stopped on without cutting a running tool.
+export type SendMode = "now" | "interrupt" | "decline" | "hold";
 
 // SendResult is what came of a send. "delivered", "held", "refused" and
 // "unreadable" are the core's answers; "credential" means the core didn't
 // take the page's credential, and "not-sent" means the core turned the
 // request down before asking niwa.
+// A delivered result's requestDeclined is set when the message ended the
+// permission request bunki held for the task, as declined.
 export type SendResult =
-  | { result: "delivered"; declined: Declined[] }
+  | { result: "delivered"; declined: Declined[]; requestDeclined?: boolean }
   | { result: "held" }
   | { result: "refused"; reason: string; sentence: string; detail: string }
   | { result: "unreadable"; sentence: string }
@@ -226,7 +246,7 @@ export type SendResult =
   | { result: "not-sent" };
 
 // UNREADABLE is shown when the page can't tell whether niwa got the message.
-export const UNREADABLE = "bunki couldn't read niwa's answer. Check the task list before trying again.";
+export const UNREADABLE = "bunki couldn't read niwa's answer. Check the session list before trying again.";
 
 // sendMessage sends text to the task in mode, now unless told otherwise. A
 // busy task's answer comes back held. Anything that leaves the page unsure
@@ -254,7 +274,9 @@ export async function sendMessage(fetchFn: Fetch, id: string, text: string, mode
     const str = (v: unknown) => (typeof v === "string" ? v : "");
     switch (d.result) {
       case "delivered":
-        return { result: "delivered", declined: declinedList(d.declined) };
+        return d.request_declined === true
+          ? { result: "delivered", declined: declinedList(d.declined), requestDeclined: true }
+          : { result: "delivered", declined: declinedList(d.declined) };
       case "held":
         return { result: "held" };
       case "refused":
@@ -543,4 +565,41 @@ export async function dismissMake(fetchFn: Fetch, id: string): Promise<DismissRe
     }
   }
   return { result: "unreadable", sentence: UNREADABLE_DISMISS };
+}
+
+// Answer is the person's answer to a permission request.
+export type Answer = "allow" | "deny";
+
+// AnswerResult is what came of answering a request: applied, or why not.
+// "ended" means the request was already answered, withdrawn or timed out;
+// "not_delivered" means the answer didn't reach the session, where the
+// request still stands.
+export type AnswerResult =
+  | { ok: true }
+  | { ok: false; reason: "ended" | "not_delivered" | "gone" | "credential" | "failed" };
+
+// answerRequest posts the person's answer to the task's permission request.
+export async function answerRequest(fetchFn: Fetch, taskId: string, requestId: string, answer: Answer): Promise<AnswerResult> {
+  try {
+    const resp = await fetchFn(`/api/tasks/${encodeURIComponent(taskId)}/requests/${encodeURIComponent(requestId)}`, {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      cache: "no-store",
+      body: JSON.stringify({ answer }),
+    });
+    if (resp.status === 403) {
+      return { ok: false, reason: (await refusalReason(resp)) === "credential-refused" ? "credential" : "failed" };
+    }
+    if (resp.status === 404) {
+      return { ok: false, reason: "gone" };
+    }
+    if (resp.status === 409) {
+      return { ok: false, reason: (await refusalReason(resp)) === "not_delivered" ? "not_delivered" : "ended" };
+    }
+    const doc: unknown = resp.ok ? await resp.json() : null;
+    const applied = typeof doc === "object" && doc !== null ? (doc as { applied?: unknown }).applied : undefined;
+    return applied === true ? { ok: true } : { ok: false, reason: "failed" };
+  } catch {
+    return { ok: false, reason: "failed" };
+  }
 }

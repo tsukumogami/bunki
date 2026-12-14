@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
+import { Mark } from "./Mark";
 import { StepLine, type StepLineState } from "./StepLine";
-import { MarkLabel } from "./TaskList";
-import type { Conversation as ConversationDoc, Item, Mark } from "./types";
+import type { Conversation as ConversationDoc, Item, Mark as MarkValue } from "./types";
 
 // A failed read isn't a state here: the page says "bunki isn't responding."
 // once, in the list region, and the conversation keeps what it shows.
@@ -11,12 +11,16 @@ interface Props {
   name: string;
   // mark is the task's mark from the latest list; none before the list is
   // read.
-  mark?: Mark | undefined;
+  mark?: MarkValue | undefined;
   // gone is the reason the task can't take messages, shown in place of the
   // mark; undefined while it can.
   gone?: string | undefined;
   conversation: ConversationDoc | null;
   state: ConversationState;
+  // card is the permission request the task waits on, or the hand-off
+  // notice of a wait the page can't answer, shown between the conversation
+  // and the controls.
+  card?: ReactNode;
   // footer holds the controls under the conversation.
   footer?: ReactNode;
   // steps is the task's workflow step, shown under the header; none shows
@@ -24,17 +28,18 @@ interface Props {
   steps?: StepLineState | undefined;
 }
 
-export function Conversation({ name, mark, gone, conversation, state, footer, steps }: Props) {
+export function Conversation({ name, mark, gone, conversation, state, card, footer, steps }: Props) {
   return (
     <section className="conversation" aria-label="Conversation">
       <header>
         <h2>{name}</h2>
-        {mark !== undefined && <MarkLabel mark={mark} gone={gone} />}
+        {mark !== undefined && <Mark task={gone === undefined ? { mark } : { mark, can_message: false, message_reason: gone }} />}
       </header>
       {steps !== undefined && <StepLine state={steps} />}
-      {state === "gone" && <p className="notice">This task is no longer listed.</p>}
+      {state === "gone" && <p className="notice">This session is no longer listed.</p>}
       {conversation === null && state === "loading" && <p className="notice">Loading...</p>}
       {conversation !== null && <Body conversation={conversation} />}
+      {card}
       {footer}
     </section>
   );
@@ -47,7 +52,7 @@ function Body({ conversation }: { conversation: ConversationDoc }) {
     case "other_agent":
       return <p className="notice">This agent's conversation can't be shown yet.</p>;
     case "unreadable":
-      return <p className="notice">Couldn't read this task's record: {conversation.error ?? "unknown error"}</p>;
+      return <p className="notice">Couldn't read this session's record: {conversation.error ?? "unknown error"}</p>;
     case "ok":
       return (
         <ol className="items">
@@ -87,6 +92,30 @@ function ItemView({ item }: { item: Item }) {
       );
     case "no_closing":
       return <li className="no-closing">No closing message yet.</li>;
+    case "permission":
+      return (
+        <li className="permission-line">
+          {permissionLine(item)}
+          <Time time={item.time} />
+        </li>
+      );
+  }
+}
+
+// permissionLine says how a permission request bunki held ended, with its
+// tool and the card's text.
+export function permissionLine(item: Item): string {
+  const tool = item.tool ?? "";
+  const text = item.text ?? "";
+  switch (item.outcome) {
+    case "allowed":
+      return `Allowed ${tool}: ${text}`;
+    case "denied":
+      return `Denied ${tool}: ${text}`;
+    case "declined":
+      return `${tool} request declined by your message: ${text}`;
+    default:
+      return `${tool} request answered or ended in the session: ${text}`;
   }
 }
 

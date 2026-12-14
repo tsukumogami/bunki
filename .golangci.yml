@@ -3,12 +3,14 @@
 # Besides the standard linters, forbidigo and depguard carry bunki-core's
 # file and process rules: outside its data directory the core never writes,
 # removes, renames or links a file, never changes permissions or the
-# environment, never opens an outbound network connection, and starts no
+# environment, opens no outbound network connection but the permission
+# hook's one dial of the hook socket in its data directory, and starts no
 # program but niwa and koto. Reading files is confined to
 # core/internal/fsread, starting niwa to core/internal/niwarun, starting koto
-# to core/internal/kotorun, and writing to
-# core/internal/appdata, the one named exception, which writes only under
-# the data directory it opens as an os.Root.
+# to core/internal/kotorun, the hook's dial to core/internal/hookclient, and
+# writing to core/internal/appdata, the one named exception, which writes only
+# under the data directory it opens as an os.Root. readonlycheck holds the
+# dial to its one network and socket name.
 #
 # core/internal/lintfixture breaks every rule on purpose; CI runs
 # core/tools/lintfixture to show each one being reported. Tests and the test
@@ -107,6 +109,13 @@ linters:
         linters:
           - forbidigo
         text: runner-only
+      # `bunki-core hook` dials the hook socket in the data directory, the one
+      # outbound connection; readonlycheck holds it to net.DialTimeout of
+      # "unix" and "hook.sock", once.
+      - path: core/internal/hookclient/
+        linters:
+          - forbidigo
+        text: "opens no outbound connection"
       # The data directory's package creates its directory, sets its mode,
       # stats it, opens it as an os.Root and opens its lock file read-write.
       - path: core/internal/appdata/

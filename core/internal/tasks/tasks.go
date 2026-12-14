@@ -23,6 +23,10 @@ type Session struct {
 	InstancePath, WorkspaceRoot, Agent               string
 	Created                                          *time.Time
 
+	// ShortID is niwa's short id for the session, the one `claude attach`
+	// takes; empty when the source doesn't give one.
+	ShortID string
+
 	// Exists is niwa's answer to whether the session still exists: "yes",
 	// "no", or anything else, such as "unknown" or nothing at all, when niwa
 	// couldn't tell or a source doesn't say.
@@ -51,11 +55,15 @@ const (
 	ModeRecords Mode = "records"
 )
 
-// SourceResult is everything a source found on one read.
+// SourceResult is everything a source found on one read. Unread is set when
+// the read gave no session list at all (niwa didn't run, refused, or printed
+// something that isn't a listing), so a session missing from Sessions may
+// well exist. A read that worked and found no sessions leaves it false.
 type SourceResult struct {
 	Sessions []Session
 	Problems []Problem
 	Mode     Mode
+	Unread   bool
 }
 
 // TaskSource reads the sessions behind the task list. It's called on every

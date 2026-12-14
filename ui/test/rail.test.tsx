@@ -1,0 +1,957 @@
+// The rail's list: the band of what waits on the person, then every listed
+// session once, as a tree per workspace or one flat run, and the control
+// that chooses between the two. The list is rendered into a fake DOM (see
+// dom.ts); lineage.test.tsx covers when the page asks for lineage and what
+// each answer does.
+import { strict as assert } from "node:assert";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { act, type ReactElement } from "react";
+import { readStylesheet, type CssNode } from "../scripts/css.mjs";
+import { CREDENTIAL_KEY, type Fetch } from "../src/api";
+import { App } from "../src/App";
+import { BAND_EMPTY, BAND_HEADING } from "../src/Band";
+import { age, arrange, waitsOnPerson, workspaceName, workspaceNames, type LineageByRoot, type RootLineage } from "../src/lineage";
+import { RAIL_VIEW_KEY, storedRailView, type RailView, type RailViewStore } from "../src/railView";
+import { MAX_NESTING, TREE_UNREADABLE } from "../src/SessionTree";
+import { HELD_UNREADABLE, LOST, TaskList } from "../src/TaskList";
+import type { LineageLink, TaskEntry, TaskList as TaskListDoc, Workspaces } from "../src/types";
+import { elements, FakeElement, FakeEvent, installDom } from "./dom";
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+const dom = installDom();
+// Imported only now: react-dom decides at load time whether there's a DOM.
+const { createRoot } = await import("react-dom/client");
+
+const WS = "/work/ws";
+const OTHER = "/work/other";
+const NOW = Date.parse("2026-12-01T12:00:00Z");
+const SECOND = 1000;
+const MINUTE = 60 * SECOND;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+// ago is the time ms before NOW, as the list writes times.
+function ago(ms: number): string {
+  return new Date(NOW - ms).toISOString();
+}
+
+function task(id: string, over: Partial<TaskEntry> = {}): TaskEntry {
+  return { id, name: id, created: ago(HOUR), agent: "claude", workspace_root: WS, mark: "working", ...over };
+}
+
+function doc(tasks: TaskEntry[], over: Partial<TaskListDoc> = {}): TaskListDoc {
+  return { schema: "bunki.task-list/v1", mode: "listing", problems: [], tasks, ...over };
+}
+
+function link(id: string, parent: string): LineageLink {
+  return { id, parent };
+}
+
+function lineage(...entries: [string, RootLineage][]): LineageByRoot {
+  return new Map(entries);
+}
+
+function links(...l: LineageLink[]): RootLineage {
+  return { state: "ok", links: l };
+}
+
+const NAMES = new Map([
+  [WS, "tsuku"],
+  [OTHER, "koto"],
+]);
+
+function kids(e: FakeElement, tag: string): FakeElement[] {
+  return e.childNodes.filter((n): n is FakeElement => n instanceof FakeElement && n.localName === tag);
+}
+
+function byClass(root: FakeElement, name: string): FakeElement[] {
+  return elements(root).filter((e) => e.hasClass(name));
+}
+
+function one(found: FakeElement[], what: string): FakeElement {
+  assert.equal(found.length, 1, `one ${what}`);
+  return found[0] as FakeElement;
+}
+
+// part is the text of e's child with this class, or null when it has none.
+function part(e: FakeElement, name: string): string | null {
+  const found = e.childNodes.filter((c): c is FakeElement => c instanceof FakeElement && c.hasClass(name));
+  return found.length === 0 ? null : (found[0] as FakeElement).textContent;
+}
+
+// rows are the sessions' buttons below the band, in the order drawn.
+function rows(root: FakeElement): FakeElement[] {
+  return elements(root).filter((e) => e.localName === "button" && e.hasClass("task"));
+}
+
+function rowNames(root: FakeElement): string[] {
+  return rows(root).map((r) => part(r, "task-name") ?? "");
+}
+
+function row(root: FakeElement, name: string): FakeElement {
+  return one(
+    rows(root).filter((r) => part(r, "task-name") === name),
+    `row for ${name}`,
+  );
+}
+
+function bandOf(root: FakeElement): FakeElement {
+  return one(
+    elements(root).filter((e) => e.localName === "section" && e.hasClass("band")),
+    "band",
+  );
+}
+
+function entries(root: FakeElement): FakeElement[] {
+  return elements(bandOf(root)).filter((e) => e.localName === "button");
+}
+
+function entryNames(root: FakeElement): string[] {
+  return entries(root).map((e) => part(e, "band-name") ?? "");
+}
+
+function groups(root: FakeElement): FakeElement[] {
+  return elements(root).filter((e) => e.localName === "section" && e.hasClass("tree-group"));
+}
+
+// drawn writes each group as "name: row[child[grandchild], child], row".
+function drawn(root: FakeElement): string[] {
+  const item = (li: FakeElement): string => {
+    const name = part(one(kids(li, "button"), "button per row"), "task-name") ?? "";
+    const nested = kids(li, "ul");
+    return nested.length === 0 ? name : `${name}[${nested.flatMap((ul) => kids(ul, "li").map(item)).join(", ")}]`;
+  };
+  return groups(root).map((g) => {
+    const list = one(kids(g, "ul"), "list per group");
+    return `${g.getAttribute("aria-label")}: ${kids(list, "li").map(item).join(", ")}`;
+  });
+}
+
+// depth counts the lists e sits in.
+function depth(e: FakeElement): number {
+  let n = 0;
+  for (let p = e.parentNode; p !== null; p = p.parentNode) {
+    if (p instanceof FakeElement && p.localName === "ul") {
+      n++;
+    }
+  }
+  return n;
+}
+
+function control(root: FakeElement, label: RailView): FakeElement {
+  const word = label === "tree" ? "Tree" : "Flat";
+  return one(
+    elements(root).filter((e) => e.localName === "button" && e.textContent === word),
+    `${word} control`,
+  );
+}
+
+async function click(el: FakeElement): Promise<void> {
+  await act(async () => {
+    el.dispatchEvent(new FakeEvent("click"));
+  });
+}
+
+// mounted draws ui into the fake DOM and hands its container to body.
+async function mounted(ui: ReactElement, body: (root: FakeElement, redraw: (next: ReactElement) => Promise<void>) => Promise<void>) {
+  const container = dom.document.createElement("div");
+  dom.document.body.appendChild(container);
+  const root = createRoot(container as unknown as Element);
+  await act(async () => {
+    root.render(ui);
+  });
+  try {
+    await body(container, async (next) => {
+      await act(async () => {
+        root.render(next);
+      });
+    });
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  }
+}
+
+interface ListProps {
+  selected?: string | null;
+  lost?: boolean;
+  lineage?: LineageByRoot;
+  names?: ReadonlyMap<string, string>;
+  viewStore?: RailViewStore;
+  onSelect?: (id: string) => void;
+  top?: ReactElement;
+}
+
+function listOf(list: TaskListDoc | null, props: ListProps = {}): ReactElement {
+  return (
+    <TaskList
+      list={list}
+      selected={props.selected ?? null}
+      failed={false}
+      lost={props.lost ?? false}
+      onSelect={props.onSelect ?? (() => {})}
+      lineage={props.lineage}
+      names={props.names ?? NAMES}
+      viewStore={props.viewStore}
+      top={props.top}
+      now={NOW}
+    />
+  );
+}
+
+// memory is storage that keeps what it's given, like localStorage.
+function memory(start: Record<string, string> = {}): Pick<Storage, "getItem" | "setItem"> & { held: Map<string, string> } {
+  const held = new Map(Object.entries(start));
+  return {
+    held,
+    getItem: (key) => held.get(key) ?? null,
+    setItem: (key, value) => {
+      held.set(key, value);
+    },
+  };
+}
+
+test("the band holds the parentless sessions at their turn, newest first, with the count", async () => {
+  const tasks = [
+    task("old", { mark: "your_turn", created: ago(2 * DAY) }),
+    task("busy"),
+    task("new", { mark: "your_turn", created: ago(9 * MINUTE), workspace_root: OTHER }),
+    task("mid", { mark: "your_turn", created: ago(3 * HOUR) }),
+  ];
+  const picked: string[] = [];
+  await mounted(listOf(doc(tasks), { onSelect: (id) => picked.push(id) }), async (root) => {
+    const band = bandOf(root);
+    const heading = one(byClass(band, "band-heading"), "band heading");
+    assert.equal(heading.localName, "h2");
+    assert.equal(heading.textContent, `${BAND_HEADING} 3`);
+    assert.equal(one(byClass(band, "band-count"), "count").textContent, "3");
+    assert.ok(band.hasClass("band-waiting"), "a populated band is marked as waiting");
+    assert.equal(band.textContent.includes(BAND_EMPTY), false);
+
+    assert.deepEqual(entryNames(root), ["new", "mid", "old"]);
+    assert.deepEqual(
+      entries(root).map((e) => e.textContent),
+      ["new Your turn koto 9m", "mid Your turn tsuku 3h", "old Your turn tsuku 2d"],
+      "each entry has its name, the mark's word, its workspace and its age",
+    );
+    for (const e of entries(root)) {
+      assert.equal(one(byClass(e, "mark-your-turn"), "Your turn mark").localName, "span");
+    }
+
+    await click(entries(root)[1] as FakeElement);
+    assert.deepEqual(picked, ["mid"], "clicking an entry selects its session");
+  });
+});
+
+test("with nothing at its turn the band says so and has no count and no entry", async () => {
+  await mounted(listOf(doc([task("busy"), task("off", { mark: "not_running" })])), async (root) => {
+    const band = bandOf(root);
+    assert.equal(band.hasClass("band-waiting"), false, "an empty band isn't marked as waiting");
+    assert.equal(one(byClass(band, "band-heading"), "band heading").textContent, BAND_HEADING);
+    assert.equal(byClass(band, "band-count").length, 0);
+    assert.deepEqual(entries(root), []);
+    assert.equal(one(byClass(band, "band-empty"), "empty line").textContent, BAND_EMPTY);
+    assert.equal(BAND_EMPTY, "Nothing is waiting on you.");
+    assert.equal(BAND_HEADING, "Waiting on you");
+    assert.equal(byClass(band, "mark").length, 0);
+  });
+});
+
+test("a session at its turn under a listed parent stays out of the band; one that can't take messages does too", async () => {
+  const tasks = [
+    task("parent", { mark: "working" }),
+    task("child", { mark: "your_turn" }),
+    task("alone", { mark: "your_turn" }),
+    task("refused", { mark: "your_turn", can_message: false, message_reason: "instance-gone" }),
+  ];
+  await mounted(listOf(doc(tasks), { lineage: lineage([WS, links(link("child", "parent"))]) }), async (root) => {
+    assert.deepEqual(entryNames(root), ["alone"]);
+    assert.equal(one(byClass(bandOf(root), "band-count"), "count").textContent, "1");
+
+    assert.deepEqual(rowNames(root).sort(), ["alone", "child", "parent", "refused"], "every session has one row below");
+    assert.equal(part(row(root, "child"), "mark"), "Your turn", "the child shows once, below, at its turn");
+    assert.equal(part(row(root, "alone"), "mark"), "Your turn", "the parentless one shows in the band and below");
+    assert.equal(part(row(root, "refused"), "mark"), "Instance gone", "the refused one shows its refused state in its row");
+    assert.deepEqual(drawn(root), ["tsuku: parent[child], alone, refused"]);
+  });
+});
+
+test("waitsOnPerson is the one rule for the band, and arrange gives the band, its count and the working count", () => {
+  assert.equal(waitsOnPerson(task("a", { mark: "your_turn" }), false), true);
+  assert.equal(waitsOnPerson(task("a", { mark: "your_turn" }), true), false, "under a listed parent");
+  assert.equal(waitsOnPerson(task("a", { mark: "your_turn", can_message: false }), false), false, "can't take messages");
+  assert.equal(waitsOnPerson(task("a", { mark: "your_turn", can_message: true }), false), true);
+  for (const mark of ["working", "not_running", "unknown"] as const) {
+    assert.equal(waitsOnPerson(task("a", { mark }), false), false, mark);
+  }
+
+  const tasks = [
+    task("w1"),
+    task("w2", { workspace_root: OTHER }),
+    task("w-gone", { can_message: false }),
+    task("turn", { mark: "your_turn", created: ago(MINUTE) }),
+    task("turn-2", { mark: "your_turn", created: ago(SECOND), workspace_root: OTHER }),
+    task("off", { mark: "not_running" }),
+  ];
+  const got = arrange(tasks, undefined, NAMES);
+  assert.deepEqual(
+    got.band.map((p) => `${p.task.id} in ${p.workspace}`),
+    ["turn-2 in koto", "turn in tsuku"],
+  );
+  assert.equal(got.working, 2, "a session that can't take messages doesn't read Working");
+
+  const lost = arrange(tasks, undefined, NAMES, true);
+  assert.deepEqual(lost.band, [], "while the connection is lost nothing is known to wait");
+  assert.equal(lost.working, 0);
+  assert.equal(lost.flat.length, tasks.length);
+});
+
+test("a session marked Waiting is in the band and its count whatever dispatched it, once, with its mark", async () => {
+  assert.equal(waitsOnPerson(task("a", { mark: "waiting" }), false), true);
+  assert.equal(waitsOnPerson(task("a", { mark: "waiting" }), true), true, "under a listed parent it still waits on the person");
+  assert.equal(waitsOnPerson(task("a", { mark: "waiting", can_message: false }), false), false, "can't take messages");
+  assert.equal(waitsOnPerson(task("a", { mark: "waiting", can_message: false }), true), false, "can't take messages, under a parent");
+
+  const tasks = [
+    task("parent", { mark: "working", created: ago(3 * HOUR) }),
+    task("asks", { mark: "waiting", created: ago(9 * MINUTE), wait: { kind: "permission", card: true } }),
+    task("turn-under", { mark: "your_turn", created: ago(MINUTE) }),
+    task("questions", { mark: "waiting", created: ago(2 * DAY), workspace_root: OTHER, wait: { kind: "question", card: false } }),
+    task("alone", { mark: "your_turn", created: ago(3 * HOUR), workspace_root: OTHER }),
+    task("refused", { mark: "waiting", can_message: false, message_reason: "instance-gone" }),
+  ];
+  const tree = lineage([WS, links(link("asks", "parent"), link("turn-under", "parent"), link("refused", "parent"))]);
+
+  const got = arrange(tasks, tree, NAMES);
+  assert.deepEqual(
+    got.band.map((p) => p.task.id),
+    ["asks", "alone", "questions"],
+    "newest first: the Waiting child of a listed parent, the parentless one at its turn, the parentless Waiting one",
+  );
+
+  for (const view of ["tree", "flat"] as const) {
+    await mounted(listOf(doc(tasks), { lineage: tree, viewStore: { get: () => view, set: () => {} } }), async (root) => {
+      const band = bandOf(root);
+      assert.deepEqual(entryNames(root), ["asks", "alone", "questions"], view);
+      assert.equal(one(byClass(band, "band-count"), "count").textContent, "3", `${view}: each waiting session is counted once`);
+      assert.equal(one(byClass(band, "band-heading"), "band heading").textContent, `${BAND_HEADING} 3`);
+      assert.deepEqual(
+        entries(root).map((e) => e.textContent),
+        ["asks Waiting on you tsuku 9m", "alone Your turn koto 3h", "questions Waiting on you koto 2d"],
+        `${view}: a Waiting entry shows that mark's word`,
+      );
+      const marks = entries(root).map((e) => one(byClass(e, "mark"), "mark per entry"));
+      assert.deepEqual(
+        marks.map((m) => m.hasClass("mark-asks")),
+        [true, false, true],
+        `${view}: a Waiting entry shows the Waiting mark`,
+      );
+      assert.equal(byClass(marks[0] as FakeElement, "mark-knock").length, 2, "the Waiting diamond's knocked-out parts");
+
+      // Below the band every session still has exactly one row, the Waiting
+      // ones with the same mark and word.
+      assert.deepEqual(rowNames(root).sort(), ["alone", "asks", "parent", "questions", "refused", "turn-under"], view);
+      assert.equal(part(row(root, "asks"), "mark"), "Waiting on you", view);
+      assert.equal(one(byClass(row(root, "asks"), "mark-asks"), "Waiting mark in the row").localName, "span");
+      assert.equal(part(row(root, "questions"), "mark"), "Waiting on you", view);
+      assert.equal(part(row(root, "turn-under"), "mark"), "Your turn", `${view}: at its turn under a parent, below only`);
+      assert.equal(part(row(root, "refused"), "mark"), "Instance gone", `${view}: a refused Waiting session reads its refusal`);
+      assert.equal(byClass(row(root, "refused"), "mark-asks").length, 0);
+
+      // Nothing outside the band counts what waits.
+      const counts = elements(root).filter((e) => e.localName === "h2" && /\d/.test(e.textContent) && !e.hasClass("band-heading"));
+      assert.deepEqual(counts.map((e) => e.textContent), [], `${view}: a heading outside the band holds a count`);
+      assert.equal(byClass(root, "waiting-count").length, 0);
+    });
+  }
+
+  await mounted(listOf(doc(tasks), { lineage: tree }), async (root) => {
+    assert.deepEqual(drawn(root), ["tsuku: parent[turn-under, asks, refused]", "koto: alone, questions"]);
+  });
+
+  // While the connection is lost nothing is known to wait, Waiting included.
+  assert.deepEqual(arrange(tasks, tree, NAMES, true).band, []);
+});
+
+test("the Waiting diamond's knocked-out parts take the selected look's surface in a selected band entry", () => {
+  const STYLES = "src/styles.css";
+  type Rule = Extract<CssNode, { type: "rule" }>;
+  const found = readStylesheet(readFileSync(STYLES, "utf8"), STYLES)
+    .filter((n): n is Rule => n.type === "rule")
+    .flatMap((r) => r.declarations.filter((d) => d.property === "fill").map((d) => `${r.selectors.join(", ")} { fill: ${d.value} }`));
+  assert.ok(found.includes(".tasks .band-entry.selected .mark-knock { fill: var(--rail-selected) }"), found.join("\n"));
+  assert.ok(found.includes(".tasks .task.selected .mark-knock { fill: var(--rail-selected) }"), found.join("\n"));
+});
+
+test("the tree groups sessions by workspace and nests each under the session that dispatched it", async () => {
+  const tasks = [
+    task("A", { created: ago(3 * HOUR) }),
+    task("B", { created: ago(2 * HOUR) }),
+    task("C", { created: ago(HOUR) }),
+    task("older", { created: ago(5 * HOUR) }),
+    task("newer", { created: ago(MINUTE) }),
+    task("undated", { created: null }),
+    task("B-old", { created: ago(2 * DAY) }),
+    task("B-new", { created: ago(30 * MINUTE) }),
+    task("k1", { workspace_root: OTHER, created: ago(HOUR) }),
+    task("k2", { workspace_root: OTHER, created: ago(MINUTE) }),
+    task("stray", { workspace_root: "/somewhere/else/unnamed/" }),
+  ];
+  const tree = lineage([WS, links(link("B", "A"), link("C", "B"), link("B-old", "A"), link("B-new", "A"))], [OTHER, links()]);
+  await mounted(listOf(doc(tasks), { lineage: tree }), async (root) => {
+    const heading = elements(root).filter((e) => e.localName === "h2" && e.textContent === "Sessions");
+    assert.equal(heading.length, 1, "the tree sits under the heading Sessions");
+    assert.deepEqual(drawn(root), [
+      "tsuku: newer, A[B-new, B[C], B-old], older, undated",
+      "koto: k2, k1",
+      "unnamed: stray",
+    ]);
+    assert.deepEqual(
+      groups(root).map((g) => one(byClass(g, "tree-group-name"), "group heading").textContent),
+      ["tsuku", "koto", "unnamed"],
+      "each group is headed by its workspace's name",
+    );
+    assert.equal(rows(root).length, tasks.length);
+
+    // Each row says its depth, and the lists carry no tree role.
+    const level = (name: string) => (row(root, name).parentNode as FakeElement).getAttribute("aria-level");
+    assert.deepEqual([level("A"), level("B"), level("C"), level("newer")], ["1", "2", "3", "1"]);
+    for (const e of elements(root)) {
+      assert.ok(!["tree", "treeitem", "group"].includes(e.getAttribute("role") ?? "") || e.hasClass("rail-view"), `role ${e.getAttribute("role")}`);
+    }
+    for (const r of rows(root)) {
+      assert.equal(r.textContent.split("Working").length - 1, 1, `${r.textContent} holds its state's word once`);
+    }
+  });
+});
+
+test("a workspace is named from the workspaces document, or by the last element of its root", () => {
+  const read: Workspaces = {
+    schema: "bunki.workspaces/v1",
+    state: "ready",
+    workspaces: [
+      { name: "tsuku", root: WS },
+      { name: "", root: "/work/blank" },
+    ],
+  };
+  const names = workspaceNames(read);
+  assert.equal(workspaceName(names, WS), "tsuku");
+  assert.equal(workspaceName(names, OTHER), "other", "a root the document doesn't name");
+  assert.equal(workspaceName(names, "/work/blank"), "blank", "a root the document names with nothing");
+  assert.equal(workspaceName(workspaceNames(null), WS), "ws", "no document read");
+  assert.equal(workspaceName(undefined, "/work/trailing/"), "trailing");
+  assert.equal(workspaceName(undefined, "/"), "/", "a root with no element to show");
+  assert.equal(workspaceName(workspaceNames({ ...read, state: "unreadable", workspaces: [] }), WS), "ws", "a document that couldn't be read");
+});
+
+test("every listed session has exactly one row, whatever the links say", async () => {
+  const listed = [
+    task("a", { created: ago(4 * HOUR) }),
+    task("b", { mark: "your_turn", created: ago(3 * HOUR) }),
+    task("c", { mark: "your_turn", created: ago(2 * HOUR) }),
+    task("x", { workspace_root: OTHER, mark: "your_turn", created: ago(HOUR) }),
+  ];
+  const fixtures: [string, LineageByRoot, string[], string[]][] = [
+    [
+      "a link to a session the page doesn't list",
+      lineage([WS, links(link("b", "gone"), link("gone", "a"))], [OTHER, links()]),
+      ["tsuku: c, b, a", "koto: x"],
+      ["x", "c", "b"],
+    ],
+    [
+      "a link between sessions of two workspace roots",
+      lineage([WS, links(link("b", "x"))], [OTHER, links(link("x", "a"))]),
+      ["tsuku: c, b, a", "koto: x"],
+      ["x", "c", "b"],
+    ],
+    [
+      "a link still carried for a session that has just left the list",
+      lineage([WS, links(link("left", "a"), link("c", "left"), link("b", "a"))], [OTHER, links()]),
+      ["tsuku: c, a[b]", "koto: x"],
+      ["x", "c"],
+    ],
+    [
+      "a session naming itself, and two naming each other",
+      lineage([WS, links(link("a", "a"), link("b", "c"), link("c", "b"))], [OTHER, links()]),
+      ["tsuku: c, b, a", "koto: x"],
+      ["x", "c", "b"],
+    ],
+  ];
+  for (const [name, tree, shape, band] of fixtures) {
+    await mounted(listOf(doc(listed), { lineage: tree }), async (root) => {
+      assert.deepEqual(drawn(root), shape, name);
+      assert.equal(rows(root).length, listed.length, `${name}: as many rows as listed sessions`);
+      assert.deepEqual(rowNames(root).sort(), ["a", "b", "c", "x"], `${name}: each session once, and none that isn't listed`);
+      assert.deepEqual(entryNames(root), band, `${name}: the child of a link that doesn't count is in the band at its turn`);
+    });
+  }
+});
+
+test("a workspace whose tree can't be read shows its sessions at the top level with a line saying so", async () => {
+  const tasks = [
+    task("A", { created: ago(3 * HOUR) }),
+    task("B", { mark: "your_turn", created: ago(HOUR) }),
+    task("k1", { workspace_root: OTHER, created: ago(2 * HOUR) }),
+    task("k2", { workspace_root: OTHER, mark: "your_turn", created: ago(HOUR) }),
+  ];
+  const other: [string, RootLineage] = [OTHER, links(link("k2", "k1"))];
+  const read = lineage([WS, links(link("B", "A"))], other);
+  await mounted(listOf(doc(tasks), { lineage: read }), async (root, redraw) => {
+    assert.deepEqual(drawn(root), ["tsuku: A[B]", "koto: k1[k2]"]);
+    assert.deepEqual(entryNames(root), [], "both sessions at their turn sit under a listed parent");
+    assert.equal(root.textContent.includes(TREE_UNREADABLE), false);
+
+    await redraw(listOf(doc(tasks), { lineage: lineage([WS, { state: "unreadable" }], other) }));
+    assert.deepEqual(drawn(root), ["tsuku: B, A", "koto: k1[k2]"], "its rows are at the top level, newest first; the other tree is unchanged");
+    const [first, second] = groups(root);
+    assert.equal(one(byClass(first as FakeElement, "tree-note"), "line").textContent, TREE_UNREADABLE);
+    assert.equal(byClass(second as FakeElement, "tree-note").length, 0, "the other workspace has no line");
+    assert.equal(TREE_UNREADABLE, "The session tree can't be read for this workspace.");
+    assert.deepEqual(entryNames(root), ["B"], "B, at its turn, is now in the band");
+
+    await redraw(listOf(doc(tasks), { lineage: read }));
+    assert.deepEqual(drawn(root), ["tsuku: A[B]", "koto: k1[k2]"]);
+    assert.equal(root.textContent.includes(TREE_UNREADABLE), false, "the line goes with the next ok answer");
+    assert.deepEqual(entryNames(root), []);
+
+    // No answer yet, and an ok answer with no links: top level, no line.
+    for (const state of [lineage(other), lineage([WS, { state: "pending" }], other), lineage([WS, links()], other)]) {
+      await redraw(listOf(doc(tasks), { lineage: state }));
+      assert.deepEqual(drawn(root), ["tsuku: B, A", "koto: k1[k2]"]);
+      assert.equal(root.textContent.includes(TREE_UNREADABLE), false);
+    }
+  });
+});
+
+test("the control switches between the tree and one flat run, and says which is chosen", async () => {
+  const tasks = [
+    task("A", { created: ago(3 * HOUR) }),
+    task("B", { mark: "your_turn", created: ago(HOUR) }),
+    task("k1", { workspace_root: OTHER, created: ago(2 * HOUR), mark: "your_turn" }),
+    task("undated", { workspace_root: OTHER, created: null }),
+  ];
+  const tree = lineage([WS, links(link("B", "A"))], [OTHER, { state: "unreadable" }]);
+  await mounted(listOf(doc(tasks), { lineage: tree }), async (root) => {
+    const pressed = () => [control(root, "tree").getAttribute("aria-pressed"), control(root, "flat").getAttribute("aria-pressed")];
+    assert.deepEqual(pressed(), ["true", "false"], "a first draw is the tree");
+    assert.deepEqual(drawn(root), ["tsuku: A[B]", "koto: k1, undated"]);
+    assert.ok(root.textContent.includes(TREE_UNREADABLE));
+    const band = entryNames(root);
+    assert.deepEqual(band, ["k1"]);
+
+    // The control sits above the band, in a named group of two buttons.
+    const group = one(byClass(root, "rail-view"), "control");
+    assert.equal(group.getAttribute("role"), "group");
+    assert.deepEqual(
+      kids(group, "button").map((b) => b.textContent),
+      ["Tree", "Flat"],
+    );
+    const order = elements(root);
+    assert.ok(order.indexOf(group) < order.indexOf(bandOf(root)), "the control comes before the band");
+
+    await click(control(root, "flat"));
+    assert.deepEqual(pressed(), ["false", "true"]);
+    assert.deepEqual(groups(root), [], "no group");
+    assert.equal(elements(root).filter((e) => e.localName === "h3").length, 0, "no group heading");
+    assert.equal(root.textContent.includes(TREE_UNREADABLE), false, "no line, even for the unreadable workspace");
+    const flat = one(byClass(root, "flat"), "flat run");
+    assert.deepEqual(rowNames(root), ["B", "k1", "A", "undated"], "every session, newest first");
+    assert.deepEqual(
+      rows(root).map((r) => part(r, "task-workspace")),
+      ["tsuku", "koto", "tsuku", "koto"],
+      "each row shows its workspace's name",
+    );
+    assert.equal(elements(flat).filter((e) => e !== flat && e.localName === "ul").length, 0, "no nested list");
+    assert.equal(byClass(root, "task-children").length, 0);
+    assert.equal(elements(root).filter((e) => e.hasAttribute("aria-level")).length, 0);
+    assert.deepEqual(entryNames(root), band, "the band is the same in both");
+
+    await click(control(root, "tree"));
+    assert.deepEqual(pressed(), ["true", "false"]);
+    assert.deepEqual(drawn(root), ["tsuku: A[B]", "koto: k1, undated"], "Tree brings the groups back");
+    assert.equal(part(row(root, "A"), "task-workspace"), null, "a row under its group's heading doesn't repeat the workspace");
+  });
+});
+
+test("the choice is kept under its own key, and anything but a stored flat reads as Tree", async () => {
+  assert.equal(RAIL_VIEW_KEY, "bunki.rail.view");
+  assert.notEqual(RAIL_VIEW_KEY, CREDENTIAL_KEY);
+
+  assert.equal(storedRailView(memory()).get(), "tree", "a first launch");
+  assert.equal(storedRailView(memory({ [RAIL_VIEW_KEY]: "flat" })).get(), "flat");
+  for (const value of ["tree", "FLAT", "Flat", "", " flat", "flat ", "list", "null"]) {
+    assert.equal(storedRailView(memory({ [RAIL_VIEW_KEY]: value })).get(), "tree", `stored ${JSON.stringify(value)}`);
+  }
+  assert.equal(storedRailView(memory({ [CREDENTIAL_KEY]: "flat" })).get(), "tree", "the credential's key isn't read");
+  const unreadable = storedRailView({
+    getItem: () => {
+      throw new Error("storage is blocked");
+    },
+    setItem: () => {},
+  });
+  assert.equal(unreadable.get(), "tree", "storage that throws when read");
+
+  const tasks = [task("A"), task("B")];
+  const storage = memory({ [CREDENTIAL_KEY]: "secret" });
+  await mounted(listOf(doc(tasks), { viewStore: storedRailView(storage) }), async (root) => {
+    assert.equal(groups(root).length, 1, "opens on Tree");
+    await click(control(root, "flat"));
+    assert.equal(storage.held.get(RAIL_VIEW_KEY), "flat");
+    assert.equal(storage.held.get(CREDENTIAL_KEY), "secret", "the credential is left as it was");
+  });
+  // A reload: a new list reading the same storage.
+  await mounted(listOf(doc(tasks), { viewStore: storedRailView(storage) }), async (root) => {
+    assert.equal(groups(root).length, 0, "Flat after a reload");
+    assert.equal(byClass(root, "flat").length, 1);
+    assert.equal(control(root, "flat").getAttribute("aria-pressed"), "true");
+    await click(control(root, "tree"));
+    assert.equal(storage.held.get(RAIL_VIEW_KEY), "tree");
+  });
+  storage.held.set(RAIL_VIEW_KEY, "FLAT");
+  await mounted(listOf(doc(tasks), { viewStore: storedRailView(storage) }), async (root) => {
+    assert.equal(groups(root).length, 1, "Tree after the stored value is set to something else");
+  });
+});
+
+test("with storage that throws when written, choosing Flat still switches the list", async () => {
+  let writes = 0;
+  const store = storedRailView({
+    getItem: () => null,
+    setItem: () => {
+      writes++;
+      throw new Error("storage is full");
+    },
+  });
+  await mounted(listOf(doc([task("A"), task("B")]), { viewStore: store }), async (root) => {
+    assert.equal(groups(root).length, 1);
+    await click(control(root, "flat"));
+    assert.equal(writes, 1, "the write was tried");
+    assert.equal(groups(root).length, 0);
+    assert.deepEqual(rowNames(root), ["A", "B"]);
+    await click(control(root, "tree"));
+    assert.equal(groups(root).length, 1, "and nothing broke");
+  });
+});
+
+// chain is n sessions in one workspace, each dispatched by the one before.
+function chain(n: number): { tasks: TaskEntry[]; tree: LineageByRoot } {
+  const tasks = Array.from({ length: n }, (_, i) => task(`s${i + 1}`));
+  const all = tasks.slice(1).map((t, i) => link(t.id, (tasks[i] as TaskEntry).id));
+  return { tasks, tree: lineage([WS, links(...all)]) };
+}
+
+test("a chain of 150 draws every row with no list nested more than 100 deep", async () => {
+  assert.equal(MAX_NESTING, 100);
+  const { tasks, tree } = chain(150);
+  await mounted(listOf(doc(tasks), { lineage: tree }), async (root) => {
+    const all = rows(root);
+    assert.equal(all.length, 150);
+    assert.deepEqual(
+      rowNames(root),
+      tasks.map((t) => t.id),
+      "each row follows its parent, in order",
+    );
+    const items = all.map((r) => r.parentNode as FakeElement);
+    assert.deepEqual(
+      items.map((li) => li.getAttribute("aria-level")),
+      tasks.map((_, i) => String(i + 1)),
+      "every row reports its true level, 1 to 150",
+    );
+    assert.deepEqual(
+      items.map(depth),
+      tasks.map((_, i) => Math.min(i + 1, 100)),
+      "rows past the hundredth level are drawn in the hundredth list",
+    );
+    const lists = elements(root).filter((e) => e.localName === "ul" && (e.hasClass("tree") || e.hasClass("task-children")));
+    assert.equal(Math.max(...lists.map((ul) => depth(ul) + 1)), 100, "no list is nested more than 100 deep");
+    // The rows past the hundredth are items of one list, after their parent.
+    const deepest = (items[99] as FakeElement).parentNode as FakeElement;
+    assert.deepEqual(
+      kids(deepest, "li").map((li) => li.getAttribute("aria-level")),
+      Array.from({ length: 51 }, (_, i) => String(100 + i)),
+    );
+  });
+});
+
+test("past the hundredth level a branching family keeps each parent before its children", async () => {
+  const { tasks, tree } = chain(101);
+  const extra = [
+    task("twin", { created: ago(2 * HOUR) }),
+    task("under-twin", { created: ago(2 * HOUR) }),
+    task("under-last", { created: ago(2 * HOUR) }),
+  ];
+  const state = tree.get(WS) as { state: "ok"; links: LineageLink[] };
+  const more = lineage([WS, links(...state.links, link("twin", "s100"), link("under-twin", "twin"), link("under-last", "s101"))]);
+  await mounted(listOf(doc([...tasks, ...extra]), { lineage: more }), async (root) => {
+    assert.equal(rows(root).length, 104);
+    const tail = rows(root).slice(99);
+    assert.deepEqual(
+      tail.map((r) => `${part(r, "task-name")}@${(r.parentNode as FakeElement).getAttribute("aria-level")}`),
+      ["s100@100", "s101@101", "under-last@102", "twin@101", "under-twin@102"],
+    );
+    assert.ok(tail.every((r) => depth(r.parentNode as FakeElement) === 100));
+  });
+});
+
+test("a chain 50 deep draws 50 levels", async () => {
+  const { tasks, tree } = chain(50);
+  await mounted(listOf(doc(tasks), { lineage: tree }), async (root) => {
+    const items = rows(root).map((r) => r.parentNode as FakeElement);
+    assert.equal(items.length, 50);
+    assert.deepEqual(
+      items.map(depth),
+      tasks.map((_, i) => i + 1),
+    );
+    assert.equal((items[49] as FakeElement).getAttribute("aria-level"), "50");
+  });
+});
+
+test("ages read now, minutes, hours and days, in band entries and rows alike", async () => {
+  assert.equal(age(ago(30 * SECOND), NOW), "now");
+  assert.equal(age(ago(59 * SECOND), NOW), "now");
+  assert.equal(age(ago(MINUTE), NOW), "1m");
+  assert.equal(age(ago(9 * MINUTE), NOW), "9m");
+  assert.equal(age(ago(59 * MINUTE + 59 * SECOND), NOW), "59m");
+  assert.equal(age(ago(HOUR), NOW), "1h");
+  assert.equal(age(ago(3 * HOUR), NOW), "3h");
+  assert.equal(age(ago(23 * HOUR + 59 * MINUTE), NOW), "23h");
+  assert.equal(age(ago(DAY), NOW), "1d");
+  assert.equal(age(ago(2 * DAY), NOW), "2d");
+  assert.equal(age(ago(400 * DAY), NOW), "400d");
+  assert.equal(age(null, NOW), "", "no creation time");
+  assert.equal(age("not a time", NOW), "", "a time the page can't read");
+  assert.equal(age(ago(-HOUR), NOW), "now", "a time ahead of now");
+
+  const tasks = [
+    task("s30", { mark: "your_turn", created: ago(30 * SECOND) }),
+    task("m9", { mark: "your_turn", created: ago(9 * MINUTE) }),
+    task("h3", { mark: "your_turn", created: ago(3 * HOUR) }),
+    task("d2", { mark: "your_turn", created: ago(2 * DAY) }),
+    task("none", { mark: "your_turn", created: null }),
+  ];
+  const ages = ["now", "9m", "3h", "2d", null];
+  await mounted(listOf(doc(tasks)), async (root) => {
+    assert.deepEqual(entryNames(root), ["s30", "m9", "h3", "d2", "none"]);
+    assert.deepEqual(
+      entries(root).map((e) => part(e, "age")),
+      ages,
+      "band entries",
+    );
+    assert.deepEqual(rowNames(root), ["s30", "m9", "h3", "d2", "none"]);
+    assert.deepEqual(
+      rows(root).map((r) => part(r, "age")),
+      ages,
+      "rows in the tree",
+    );
+    await click(control(root, "flat"));
+    assert.deepEqual(
+      rows(root).map((r) => part(r, "age")),
+      ages,
+      "rows in the flat run",
+    );
+  });
+});
+
+test("the selected session's band entry and row are both current, and every click is reported", async () => {
+  const tasks = [task("turn", { mark: "your_turn" }), task("busy")];
+  const picked: string[] = [];
+  const onSelect = (id: string) => picked.push(id);
+  const current = (root: FakeElement) => elements(root).filter((e) => e.getAttribute("aria-current") === "true");
+  await mounted(listOf(doc(tasks), { onSelect }), async (root, redraw) => {
+    assert.deepEqual(current(root), []);
+    assert.equal(byClass(root, "selected").length, 0);
+
+    await redraw(listOf(doc(tasks), { onSelect, selected: "turn" }));
+    const entry = one(entries(root), "band entry");
+    assert.deepEqual(current(root), [entry, row(root, "turn")], "the entry and the row are both current");
+    assert.ok(entry.hasClass("selected") && entry.hasClass("band-entry"));
+    assert.ok(row(root, "turn").hasClass("selected"));
+    assert.equal(byClass(root, "selected").length, 2);
+
+    // A click on the selected entry or row still reaches the caller.
+    await click(entry);
+    await click(row(root, "turn"));
+    await click(row(root, "turn"));
+    await click(row(root, "busy"));
+    assert.deepEqual(picked, ["turn", "turn", "turn", "busy"]);
+
+    await redraw(listOf(doc(tasks), { onSelect, selected: "busy" }));
+    assert.deepEqual(current(root), [row(root, "busy")], "a session not in the band has one current element");
+
+    await redraw(listOf(doc(tasks), { onSelect, selected: "left-the-list" }));
+    assert.deepEqual(current(root), [], "a selected session no longer listed marks nothing");
+    assert.equal(byClass(root, "selected").length, 0);
+  });
+});
+
+test("band entries, rows and both parts of the control are plain buttons a keyboard reaches", async () => {
+  const tasks = [task("turn", { mark: "your_turn" }), task("busy")];
+  await mounted(listOf(doc(tasks)), async (root) => {
+    const reached = [...entries(root), ...rows(root), control(root, "tree"), control(root, "flat")];
+    assert.equal(reached.length, 5);
+    for (const b of reached) {
+      // A button element takes Tab, Enter and Space from the browser unless
+      // it's disabled or taken out of the tab order.
+      assert.equal(b.localName, "button", b.textContent);
+      assert.equal(b.getAttribute("type"), "button");
+      assert.equal(b.hasAttribute("disabled"), false);
+      assert.equal(b.hasAttribute("tabindex"), false);
+      assert.equal(b.getAttribute("role"), null);
+    }
+  });
+});
+
+test("the rail keeps its lines: loading, empty, problems, records, held messages", async () => {
+  await mounted(listOf(null), async (root) => {
+    assert.ok(root.textContent.includes("Loading sessions..."));
+    assert.equal(elements(root).filter((e) => e.hasClass("band")).length, 0, "no band before the first list");
+    assert.equal(control(root, "tree").getAttribute("aria-pressed"), "true", "the control is there from the start");
+  });
+  await mounted(listOf(doc([])), async (root) => {
+    assert.ok(root.textContent.includes("No sessions yet."));
+    assert.ok(root.textContent.includes(BAND_EMPTY));
+    assert.equal(elements(root).filter((e) => e.localName === "h2" && e.textContent === "Sessions").length, 0);
+    assert.deepEqual(groups(root), []);
+  });
+  const full = doc([task("turn", { mark: "your_turn" })], {
+    mode: "records",
+    problems: [{ subject: "/work/broken", error: "couldn't be read" }],
+    held_unreadable: true,
+    held_elsewhere: [{ id: "left", name: "left", held: { state: "waiting", text: "Later.", created: ago(HOUR) } }],
+  } as Partial<TaskListDoc>);
+  await mounted(listOf(full), async (root) => {
+    const said = root.textContent;
+    assert.ok(said.includes("Reading niwa's session records directly."), said);
+    assert.ok(said.includes("/work/broken: couldn't be read"), said);
+    assert.ok(said.includes(HELD_UNREADABLE), said);
+    assert.ok(said.includes("Messages for sessions no longer listed"), said);
+    assert.deepEqual(entryNames(root), ["turn"]);
+  });
+});
+
+test("while the connection is lost every row reads Unknown and the band holds no entry", async () => {
+  const tasks = [task("turn", { mark: "your_turn" }), task("busy"), task("gone", { can_message: false, message_reason: "instance-gone" })];
+  await mounted(listOf(doc(tasks), { lost: true }), async (root) => {
+    assert.ok(root.textContent.includes(LOST));
+    assert.deepEqual(
+      rows(root).map((r) => part(r, "mark")),
+      ["Unknown", "Unknown", "Unknown"],
+    );
+    assert.deepEqual(entries(root), []);
+    assert.equal(byClass(bandOf(root), "band-count").length, 0);
+    assert.equal(bandOf(root).hasClass("band-waiting"), false);
+  });
+});
+
+test("the list has a place at its very top, above the control, that leaves the band where it is", async () => {
+  const tasks = [task("turn", { mark: "your_turn" })];
+  await mounted(listOf(doc(tasks)), async (root, redraw) => {
+    const place = one(byClass(root, "rail-top"), "place at the top");
+    assert.equal(place.childNodes.length, 0, "empty until something is put there");
+    const before = elements(root).map((e) => e.localName + "." + e.className);
+
+    await redraw(listOf(doc(tasks), { top: <button type="button">Start one</button> }));
+    const filled = one(byClass(root, "rail-top"), "place at the top");
+    assert.equal(filled.textContent, "Start one");
+    const order = elements(root);
+    assert.ok(order.indexOf(filled) < order.indexOf(control(root, "tree")), "above the control");
+    assert.ok(order.indexOf(control(root, "flat")) < order.indexOf(bandOf(root)), "which is above the band");
+    assert.deepEqual(
+      order.filter((e) => e.textContent !== "Start one" || e === filled).map((e) => e.localName + "." + e.className),
+      before,
+      "nothing else in the list moved",
+    );
+  });
+});
+
+// The page: workspace names reach the rail from the one read of the
+// workspaces document the new-session form makes.
+test("the page names workspaces from the document the new-session form reads, with no request of its own", async () => {
+  const calls: string[] = [];
+  let answerWorkspaces = true;
+  const tasks = [task("a"), task("x", { workspace_root: OTHER })];
+  const fetchFn: Fetch = async (input) => {
+    calls.push(input);
+    const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+    if (input === "/api/tasks") {
+      return json(doc(tasks));
+    }
+    if (input === "/api/workspaces" && answerWorkspaces) {
+      const read: Workspaces = { schema: "bunki.workspaces/v1", state: "ready", workspaces: [{ name: "tsuku", root: WS }] };
+      return json(read);
+    }
+    return new Response("not found", { status: 404 });
+  };
+  const settle = async () => {
+    await act(async () => {
+      for (let i = 0; i < 20; i++) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+    });
+  };
+  await mounted(<App fetchFn={fetchFn} />, async (root) => {
+    await settle();
+    assert.deepEqual(drawn(root), ["tsuku: a", "other: x"], "niwa's name, and the root's last element for one it doesn't list");
+    assert.equal(calls.filter((c) => c === "/api/workspaces").length, 1, "the form's one read");
+  });
+
+  // A document that can't be read: every workspace falls back.
+  calls.length = 0;
+  answerWorkspaces = false;
+  await mounted(<App fetchFn={fetchFn} />, async (root) => {
+    await settle();
+    assert.deepEqual(drawn(root), ["ws: a", "other: x"]);
+    assert.equal(calls.filter((c) => c === "/api/workspaces").length, 1);
+  });
+});
+
+// The fake DOM lays nothing out, so how far a generation steps in is read
+// from the stylesheet: the rules that can move a list or an item of the rail
+// sideways are the reset and the design's two lengths, and no others. A
+// second rule that indents a nested list, as the one-level tree once had,
+// fails here.
+test("a generation of the tree steps in by the design's two lengths and nothing else", () => {
+  const design = readFileSync("../docs/wireframes/visual-design/index.html", "utf8");
+  // The design's stylesheet is one rule a line, with no spaces around the
+  // braces.
+  const designRule = (selector: string): string => {
+    const at = design.indexOf(`\n${selector}{`);
+    assert.ok(at >= 0, `the design has no ${selector} rule`);
+    return design.slice(at + selector.length + 2, design.indexOf("}", at));
+  };
+  const one = (text: string, re: RegExp, what: string): string => {
+    const found = re.exec(text)?.[1];
+    assert.ok(found !== undefined, `the design's ${what} wasn't read`);
+    return found;
+  };
+  const list = one(designRule(".tree ul"), /(?:^|;)padding:0 0 0 ([0-9.]+px)(?:;|$)/, "nested list's padding");
+  const item = one(designRule(".tree ul > li"), /(?:^|;)padding-left:([0-9.]+px)(?:;|$)/, "item's padding");
+  const branch = one(designRule(".tree ul > li::after"), /(?:^|;)width:([0-9.]+px)(?:;|$)/, "branch's length");
+  assert.ok(Number.parseFloat(branch) < Number.parseFloat(item), "the branch ends before the row starts");
+
+  const STYLES = "src/styles.css";
+  type Rule = Extract<CssNode, { type: "rule" }>;
+  const rules = readStylesheet(readFileSync(STYLES, "utf8"), STYLES).filter((n): n is Rule => n.type === "rule");
+  // A selector that reaches a list or an item of the rail's tree.
+  const reaches = (selector: string) => /\.task-children(?![-\w])|\.tree(?![-\w])|\.flat(?![-\w])|(?:^|[\s>+~])(?:ul|li)(?![-\w])/.test(selector);
+  const sideways = rules
+    .filter((r) => r.selectors.some(reaches))
+    .flatMap((r) =>
+      r.declarations
+        .filter((d) => /^(padding|margin)(-|$)/.test(d.property))
+        .map((d) => `${r.selectors.join(", ")} { ${d.property}: ${d.value} }`),
+    );
+  assert.deepEqual(sideways.sort(), [
+    `.task-children > li { padding-left: ${item} }`,
+    `.task-children { padding-left: ${list} }`,
+    ".task-list ul, .items { margin: 0 }",
+    ".task-list ul, .items { padding: 0 }",
+  ]);
+
+  const after = rules.filter((r) => r.selectors.includes(".task-children > li::after")).flatMap((r) => r.declarations);
+  assert.equal(after.find((d) => d.property === "width")?.value, branch, "the branch is the design's length");
+  assert.equal(after.find((d) => d.property === "left")?.value, "0", "the branch starts at the line");
+});

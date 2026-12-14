@@ -14,6 +14,8 @@ const (
 	flagDetach      = "--detach"
 	flagInteractive = "--interactive"
 	flagNoKeepAlive = "--keep-alive=false"
+	flagPermission  = "--permission-mode"
+	permDefault     = "default"
 	flagEnvironment = "--environment"
 	flagName        = "--name"
 	flagSkill       = "--skill"
@@ -37,7 +39,7 @@ var nameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 _.:/-]{0,127}$`)
 // NewName validates s as a task name.
 func NewName(s string) (Name, error) {
 	if !nameRe.MatchString(s) || strings.HasSuffix(s, " ") {
-		return Name{}, errors.New("a task name holds letters, digits, spaces and -_.:/, starts with a letter or digit, and is at most 128 characters")
+		return Name{}, errors.New("a session name holds letters, digits, spaces and -_.:/, starts with a letter or digit, and is at most 128 characters")
 	}
 	return Name{s}, nil
 }
@@ -75,36 +77,45 @@ type DispatchRequest struct {
 }
 
 // Dispatch runs `niwa dispatch --detach --json --interactive
-// --keep-alive=false --environment - [--name n] [--skill s] -- <prompt>` from
-// dir, the chosen workspace's folder, which must be absolute. niwa reads
-// {"path": [...]}, the search path, from its standard input, and keeps it
-// first on the task's PATH. A started task's Answer carries its id in ID.
+// --keep-alive=false --permission-mode default --environment - [--name n]
+// [--skill s] -- <prompt>` from dir, the chosen workspace's folder, which must
+// be absolute. niwa reads {"path": [...], "plugin_dirs": [...]} from its
+// standard input: the search path, which it keeps first on the task's PATH,
+// and bunki's plugin directory, whose hook hands the task's permission
+// requests to bunki-core. plugin_dirs is left out when PluginDir is empty.
+// The mode is `default`, so every call the person's rules don't allow raises
+// a request. A started task's Answer carries its id in ID.
 func (r Runner) Dispatch(ctx context.Context, dir string, req DispatchRequest) Answer {
 	if !filepath.IsAbs(dir) || req.Prompt.s == "" {
 		return Answer{Outcome: Unreadable}
 	}
+	var plugins []string
+	if r.PluginDir != "" {
+		plugins = []string{r.PluginDir}
+	}
 	env, err := json.Marshal(struct {
-		Path []string `json:"path"`
-	}{r.SearchPath})
+		Path       []string `json:"path"`
+		PluginDirs []string `json:"plugin_dirs,omitempty"`
+	}{r.SearchPath, plugins})
 	if err != nil {
 		return Answer{Outcome: Unreadable}
 	}
 	switch {
 	case req.Name.s != "" && req.Skill.s != "":
 		return r.dispatch(ctx, invocation{dir: dir, stdin: env, timeout: DispatchTimeout, max: maxAnswer,
-			args: []string{subDispatch, flagDetach, flagJSON, flagInteractive, flagNoKeepAlive, flagEnvironment, stdinValue,
+			args: []string{subDispatch, flagDetach, flagJSON, flagInteractive, flagNoKeepAlive, flagPermission, permDefault, flagEnvironment, stdinValue,
 				flagName, req.Name.Arg(), flagSkill, req.Skill.Arg(), endOfOptions, req.Prompt.Arg()}})
 	case req.Name.s != "":
 		return r.dispatch(ctx, invocation{dir: dir, stdin: env, timeout: DispatchTimeout, max: maxAnswer,
-			args: []string{subDispatch, flagDetach, flagJSON, flagInteractive, flagNoKeepAlive, flagEnvironment, stdinValue,
+			args: []string{subDispatch, flagDetach, flagJSON, flagInteractive, flagNoKeepAlive, flagPermission, permDefault, flagEnvironment, stdinValue,
 				flagName, req.Name.Arg(), endOfOptions, req.Prompt.Arg()}})
 	case req.Skill.s != "":
 		return r.dispatch(ctx, invocation{dir: dir, stdin: env, timeout: DispatchTimeout, max: maxAnswer,
-			args: []string{subDispatch, flagDetach, flagJSON, flagInteractive, flagNoKeepAlive, flagEnvironment, stdinValue,
+			args: []string{subDispatch, flagDetach, flagJSON, flagInteractive, flagNoKeepAlive, flagPermission, permDefault, flagEnvironment, stdinValue,
 				flagSkill, req.Skill.Arg(), endOfOptions, req.Prompt.Arg()}})
 	default:
 		return r.dispatch(ctx, invocation{dir: dir, stdin: env, timeout: DispatchTimeout, max: maxAnswer,
-			args: []string{subDispatch, flagDetach, flagJSON, flagInteractive, flagNoKeepAlive, flagEnvironment, stdinValue,
+			args: []string{subDispatch, flagDetach, flagJSON, flagInteractive, flagNoKeepAlive, flagPermission, permDefault, flagEnvironment, stdinValue,
 				endOfOptions, req.Prompt.Arg()}})
 	}
 }

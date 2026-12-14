@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/App";
 import { Conversation } from "../src/Conversation";
-import { TaskList } from "../src/TaskList";
+import { REQUESTS_IN_TERMINAL, TaskList } from "../src/TaskList";
 import type { Conversation as ConversationDoc, TaskList as TaskListDoc } from "../src/types";
 
 const list: TaskListDoc = {
@@ -64,7 +64,7 @@ test("the task list shows problems and a failed refresh", () => {
 test("an empty list says there are no tasks yet", () => {
   const empty: TaskListDoc = { ...list, tasks: [] };
   const html = renderToStaticMarkup(<TaskList list={empty} selected={null} failed={false} onSelect={noop} />);
-  assert.ok(html.includes("No tasks yet."), html);
+  assert.ok(html.includes("No sessions yet."), html);
   assert.ok(!html.includes("session records"), "the listing isn't the records fallback");
 });
 
@@ -76,13 +76,27 @@ test("a list with only problems names them and doesn't say there are no tasks", 
   };
   const html = renderToStaticMarkup(<TaskList list={problemsOnly} selected={null} failed={false} onSelect={noop} />);
   assert.ok(html.includes("/ws/beta: this workspace root is unreadable"), html);
-  assert.ok(!html.includes("No tasks yet."), html);
+  assert.ok(!html.includes("No sessions yet."), html);
 });
 
 test("the records fallback says so above the list", () => {
   const records: TaskListDoc = { ...list, mode: "records" };
   const html = renderToStaticMarkup(<TaskList list={records} selected={null} failed={false} onSelect={noop} />);
   assert.ok(html.includes("Reading niwa&#x27;s session records directly."), html);
+  assert.ok(html.includes("fix-report-export"), html);
+});
+
+test("a core that can't receive permission requests says they stay in each terminal", () => {
+  const without = renderToStaticMarkup(<TaskList list={list} selected={null} failed={false} onSelect={noop} />);
+  assert.ok(!without.includes("own terminal"), without);
+  const html = renderToStaticMarkup(
+    <TaskList list={{ ...list, requests_in_terminal: true }} selected={null} failed={false} onSelect={noop} />,
+  );
+  assert.equal(
+    REQUESTS_IN_TERMINAL,
+    "bunki can't receive permission requests right now, so each session's requests stay in its own terminal.",
+  );
+  assert.ok(html.includes("each session&#x27;s requests stay in its own terminal."), html);
   assert.ok(html.includes("fix-report-export"), html);
 });
 
@@ -151,7 +165,7 @@ test("conversation statuses each get a message", () => {
   const cases: [ConversationDoc["status"], string][] = [
     ["nothing_recorded", "Nothing recorded yet."],
     ["other_agent", "This agent&#x27;s conversation can&#x27;t be shown yet."],
-    ["unreadable", "Couldn&#x27;t read this task&#x27;s record: /x: denied"],
+    ["unreadable", "Couldn&#x27;t read this session&#x27;s record: /x: denied"],
   ];
   for (const [status, text] of cases) {
     const doc: ConversationDoc = { ...conversation, status, error: "/x: denied", items: [] };
@@ -162,10 +176,13 @@ test("conversation statuses each get a message", () => {
   assert.ok(gone.includes("no longer listed"), gone);
 });
 
-test("the page has the list, conversation and context columns", () => {
+test("the page has the top bar, the rail and the main area, which opens on the home view", () => {
   const html = renderToStaticMarkup(<App fetchFn={() => new Promise<Response>(noop)} />);
+  assert.match(html, /class="topbar"/);
   assert.match(html, /class="column tasks"/);
   assert.match(html, /class="column main"/);
   assert.match(html, /class="column context"/);
-  assert.ok(html.includes("Select a task"), html);
+  assert.match(html, /<section class="home"/);
+  assert.ok(html.includes("or pick a session on the left to read its conversation"), html);
+  assert.ok(!html.includes("Select a session"), html);
 });

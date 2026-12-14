@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +23,25 @@ const (
 	conversationLimit = 10 * time.Second
 	markLimit         = 10 * time.Second
 	deliveryLimit     = 15 * time.Second
+	lineageLimit      = 10 * time.Second
+	// waitingLimit is how soon a task shows as Waiting once its record
+	// reads waiting; leaving Waiting has markLimit.
+	waitingLimit = 5 * time.Second
+	// cardLimit is how soon a permission request's card shows once its
+	// hook asks, and cardGoneLimit how soon the card of a request answered
+	// in the session goes once its record leaves the wait: two readings.
+	cardLimit     = 5 * time.Second
+	cardGoneLimit = 10 * time.Second
+	// declinedGoneLimit is how soon a card goes once a "Decline and send"
+	// on it answers delivered.
+	declinedGoneLimit = 5 * time.Second
+)
+
+// The lineage the promptness test reads while it measures: this many
+// workspaces, each with a record of this many entries.
+const (
+	lineageWorkspaces = 4
+	lineageEntries    = 200
 )
 
 // promptTasks is how many tasks the promptness test lists.
@@ -58,8 +78,10 @@ func waitFor(t *testing.T, what string, from time.Time, limit time.Duration, con
 }
 
 // TestPromptness lists 20 tasks and measures, against fixed limits, how
-// long the page's reads take to show four changes: a started task, a new
-// conversation item, a mark change and a held message's delivery. It uses
+// long the page's reads take to show its changes: a started task, a new
+// conversation item, a mark change, a task starting and stopping to wait, a
+// permission card shown and gone, a card gone after "Decline and send" and
+// a held message's delivery. It uses
 // bunki-core's own intervals; nothing is shortened for the test.
 func TestPromptness(t *testing.T) {
 	l, err := fixture.Create(t.TempDir())
@@ -73,14 +95,80 @@ func TestPromptness(t *testing.T) {
 		sessions = append(sessions, s)
 		listed = append(listed, writeMarkSession(t, l, s))
 	}
+	// Four workspaces, each with a lineage record of 200 entries: the
+	// fixture's, holding the 20 tasks, and three more of two sessions each.
+	roots := []string{l.Workspace}
+	lineage := map[string][]fixture.LineageEntry{
+		l.Workspace: {{Session: sessions[1].id, Parent: sessions[0].id}},
+	}
+	for w := 1; w < lineageWorkspaces; w++ {
+		root := filepath.Join(l.Root, fmt.Sprintf("prompt-ws-%d", w))
+		parent := markSession{id: fmt.Sprintf("%08x-5555-4666-8777-%012x", w, 1), name: fmt.Sprintf("prompt-ws-%d-parent", w)}
+		child := markSession{id: fmt.Sprintf("%08x-5555-4666-8777-%012x", w, 2), name: fmt.Sprintf("prompt-ws-%d-child", w)}
+		listed = append(listed, sessionIn(t, l, root, parent), sessionIn(t, l, root, child))
+		roots = append(roots, root)
+		lineage[root] = []fixture.LineageEntry{{Session: child.id, Parent: parent.id}}
+	}
+	writeLineage := func(root string) {
+		t.Helper()
+		entries := append([]fixture.LineageEntry{}, lineage[root]...)
+		for i := len(entries); i < lineageEntries; i++ {
+			// Sessions niwa no longer lists, which make up most of a record.
+			entries = append(entries, fixture.LineageEntry{
+				Session: fmt.Sprintf("%08x-9999-4aaa-8bbb-%012x", i, i),
+				Parent:  fmt.Sprintf("%08x-9999-4aaa-8bbb-%012x", i-1, i-1),
+			})
+		}
+		setLineage(t, l, root, fixture.LineageAnswer{Stdout: fixture.LineageList(entries...)})
+	}
+	for _, root := range roots {
+		writeLineage(root)
+	}
 	listSessions(t, l, listed)
+	listedTasks := promptTasks + 2*(lineageWorkspaces-1)
 
-	s, _ := startIn(t, l, l.NiwaDir, filepath.Join(t.TempDir(), "data"))
+	data := filepath.Join(t.TempDir(), "data")
+	s, _ := startIn(t, l, l.NiwaDir, data)
 	cred := s.exchange(t)
 	list := s.list(t, cred)
-	if len(list.Tasks) != promptTasks {
-		t.Fatalf("%d tasks listed, want %d", len(list.Tasks), promptTasks)
+	if len(list.Tasks) != listedTasks {
+		t.Fatalf("%d tasks listed, want %d", len(list.Tasks), listedTasks)
 	}
+
+	// While the limits below are measured, every workspace's lineage is read
+	// again and again, as the page does on its 5 second tick, only sooner.
+	stopReads := make(chan struct{})
+	readsDone := make(chan int, 1)
+	go func() {
+		reads := 0
+		for {
+			for _, root := range roots {
+				select {
+				case <-stopReads:
+					readsDone <- reads
+					return
+				default:
+				}
+				if code, status, err := s.askLineage(cred, root); err == nil && code == 200 && status == pagedata.StatusOK {
+					reads++
+				}
+			}
+			select {
+			case <-stopReads:
+				readsDone <- reads
+				return
+			case <-time.After(time.Second):
+			}
+		}
+	}()
+	t.Cleanup(func() {
+		close(stopReads)
+		reads := <-readsDone
+		if reads < len(roots) {
+			t.Errorf("only %d lineage reads answered ok while the limits were measured, want each of the %d workspaces read", reads, len(roots))
+		}
+		t.Logf("%d lineage reads of %d entries each answered ok while the limits were measured", reads, lineageEntries)
+	})
 	ids := map[string]string{}
 	for _, e := range list.Tasks {
 		ids[e.Name] = e.ID
@@ -162,6 +250,105 @@ func TestPromptness(t *testing.T) {
 		})
 	})
 
+	t.Run("waiting and back", func(t *testing.T) {
+		p := sessions[10]
+		if got := s.marksByName(t, cred)[p.name]; got != pagedata.MarkWorking {
+			t.Fatalf("%s is marked %q before it waits, want working", p.name, got)
+		}
+		if err := fixture.ProcessRecord(l.ClaudeHome, p.pid, p.id, "waiting", "permission prompt"); err != nil {
+			t.Fatal(err)
+		}
+		recorded := time.Now()
+		waitFor(t, "task shown as waiting", recorded, waitingLimit, func() bool {
+			return s.marksByName(t, cred)[p.name] == pagedata.MarkWaiting
+		})
+		if err := fixture.ProcessRecord(l.ClaudeHome, p.pid, p.id, "busy", nil); err != nil {
+			t.Fatal(err)
+		}
+		left := time.Now()
+		waitFor(t, "task left waiting", left, markLimit, func() bool {
+			return s.marksByName(t, cred)[p.name] == pagedata.MarkWorking
+		})
+	})
+
+	t.Run("permission card", func(t *testing.T) {
+		p := sessions[12]
+		id := ids[p.name]
+		card := func() *pagedata.Card {
+			var conv pagedata.Conversation
+			status, body := do(t, "GET", s.base+"api/tasks/"+id+"/conversation", "", map[string]string{guard.CredentialHeader: cred})
+			if status != 200 || json.Unmarshal(body, &conv) != nil {
+				t.Fatalf("conversation = %d %s", status, body)
+			}
+			return conv.Card
+		}
+		if err := fixture.ProcessRecord(l.ClaudeHome, p.pid, p.id, "waiting", "permission prompt"); err != nil {
+			t.Fatal(err)
+		}
+		// The harness runs the hook through sh with its own search path;
+		// bunki-core read its own when it started.
+		t.Setenv("PATH", l.NiwaDir+string(os.PathListSeparator)+"/usr/bin"+string(os.PathListSeparator)+"/bin")
+		hook, err := fixture.RunHook(data, l.Root, fixture.HookInput(p.id, "make release"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		asked := time.Now()
+		waitFor(t, "card shown", asked, cardLimit, func() bool {
+			c := card()
+			return c != nil && c.Text == "make release"
+		})
+		// Answered in the session: the record leaves the wait and the
+		// hook lingers. The page's refreshes read the task list, and each
+		// read is a reading.
+		if err := fixture.ProcessRecord(l.ClaudeHome, p.pid, p.id, "busy", nil); err != nil {
+			t.Fatal(err)
+		}
+		left := time.Now()
+		waitFor(t, "card gone after an answer in the session (two readings)", left, cardGoneLimit, func() bool {
+			s.list(t, cred)
+			return card() == nil
+		})
+		if out, err := hook.Wait(fixture.CardLimit); err != nil || out != "" {
+			t.Fatalf("the lingering hook printed %q (%v), want nothing", out, err)
+		}
+	})
+
+	t.Run("card declined by a message", func(t *testing.T) {
+		p := sessions[14]
+		id := ids[p.name]
+		card := func() *pagedata.Card {
+			var conv pagedata.Conversation
+			status, body := do(t, "GET", s.base+"api/tasks/"+id+"/conversation", "", map[string]string{guard.CredentialHeader: cred})
+			if status != 200 || json.Unmarshal(body, &conv) != nil {
+				t.Fatalf("conversation = %d %s", status, body)
+			}
+			return conv.Card
+		}
+		if err := fixture.ProcessRecord(l.ClaudeHome, p.pid, p.id, "waiting", "permission prompt"); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", l.NiwaDir+string(os.PathListSeparator)+"/usr/bin"+string(os.PathListSeparator)+"/bin")
+		hook, err := fixture.RunHook(data, l.Root, fixture.HookInput(p.id, "make deploy"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, "card shown before Decline and send", time.Now(), cardLimit, func() bool {
+			c := card()
+			return c != nil && c.Text == "make deploy"
+		})
+		got := s.message(t, cred, id, "promptness: skip the deploy", "decline")
+		answered := time.Now()
+		if got["result"] != "delivered" || got["request_declined"] != true {
+			t.Fatalf("Decline and send answered %v, want delivered with the request declined", got)
+		}
+		waitFor(t, "card gone after Decline and send answered delivered", answered, declinedGoneLimit, func() bool {
+			return card() == nil
+		})
+		if out, err := hook.Wait(fixture.CardLimit); err != nil || out != "" {
+			t.Fatalf("the declined request's hook printed %q (%v), want nothing", out, err)
+		}
+	})
+
 	t.Run("held delivery", func(t *testing.T) {
 		p := sessions[8]
 		id := ids[p.name]
@@ -187,5 +374,32 @@ func TestPromptness(t *testing.T) {
 			}
 			return false
 		})
+	})
+
+	t.Run("lineage link", func(t *testing.T) {
+		// A session one of the listed tasks started: niwa lists it and its
+		// workspace's lineage record names its parent from now on.
+		parent := sessions[2]
+		child := markSession{id: "e5f6a7b8-1c2d-4e3f-8a4b-5c6d7e8f9a0b", name: "prompt-child"}
+		want := pagedata.LineageLink{ID: child.id, Parent: parent.id}
+		has := func() bool {
+			code, body := s.lineage(t, cred, l.Workspace)
+			var doc pagedata.Lineage
+			if code != 200 || json.Unmarshal(body, &doc) != nil {
+				t.Fatalf("lineage = %d %s", code, body)
+			}
+			return slices.Contains(doc.Links, want)
+		}
+		if has() {
+			t.Fatal("the link is reported before niwa lists the session")
+		}
+		lineage[l.Workspace] = append(lineage[l.Workspace], fixture.LineageEntry{Session: child.id, Parent: parent.id})
+		writeLineage(l.Workspace)
+		if has() {
+			t.Fatal("the link is reported for a session niwa doesn't list")
+		}
+		listSessions(t, l, append(append([]fixture.Listed{}, listed...), writeMarkSession(t, l, child)))
+		recorded := time.Now()
+		waitFor(t, "session reported under its parent", recorded, lineageLimit, has)
 	})
 }
