@@ -38,6 +38,19 @@ interface Selection {
   generation: number;
 }
 
+// inHidden says whether an element is inside a subtree the hidden attribute
+// takes off the page, as the new-session form is while it's closed. A
+// browser keeps such an element as the focused one until it next draws, and
+// then drops focus to the body.
+function inHidden(element: Element): boolean {
+  for (let n: Node | null = element; n !== null; n = n.parentNode) {
+    if ((n as Partial<Element>).hasAttribute?.("hidden") === true) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function App({ fetchFn, onRefused, viewStore }: Props) {
   const [list, setList] = useState<TaskListDoc | null>(null);
   // The main area shows one of three views: the home view (no session
@@ -243,7 +256,7 @@ export function App({ fetchFn, onRefused, viewStore }: Props) {
     }
     viewed.current = { selected, formOpen };
     const active = document.activeElement;
-    if (active === null || active === document.body || !document.body.contains(active)) {
+    if (active === null || active === document.body || !document.body.contains(active) || inHidden(active)) {
       region.current?.focus();
     }
   }, [selected, formOpen]);

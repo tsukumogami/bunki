@@ -1085,9 +1085,23 @@ test("when a change of view takes the focused control with it, focus goes to the
     } finally {
       dom.document.activeElement = dom.document.body;
     }
+    // A control of the form is still the focused one just after the form is
+    // hidden, until the browser next draws; focus is taken from it too.
+    await esc(main(root));
+    assert.equal(focused, 4);
+    await click(button(home(root), NEW_SESSION));
+    assert.equal(focused, 5);
+    dom.document.activeElement = form(root);
+    try {
+      await esc(main(root));
+      assert.equal(view(root), "home");
+      assert.equal(focused, 6, "focus stayed on a control of the hidden form");
+    } finally {
+      dom.document.activeElement = dom.document.body;
+    }
     // A refresh is no change of view.
     await tick(t, POLL_MS);
-    assert.equal(focused, 3);
+    assert.equal(focused, 6);
   });
 });
 
@@ -1158,17 +1172,31 @@ test("the stylesheet: outlines, the two columns, the title's size, and no gold o
 
   // No gold on the wordmark or on anything of the home view's own. An
   // entry's mark is gold through the mark's own classes, not these.
+  // The gold tokens are the ones the lint holds to its list of classes.
+  const gold = /var\(--(?:waiting(?:-[a-z0-9-]+)?|on-waiting-fill|rail-waiting)\)/;
   const own = /\.(?:wordmark|topbar|home|rail-new|primary)(?![\w])|\.home-/;
   let seen = 0;
+  let goldElsewhere = 0;
   for (const r of rules) {
-    if (r.selectors.some((s) => own.test(s))) {
+    const mine = r.selectors.some((s) => own.test(s));
+    if (mine) {
       seen++;
-      for (const d of r.declarations) {
-        assert.ok(!/--gold/.test(d.value), `${r.selectors.join(", ")} sets ${d.property} to a gold token`);
+    }
+    for (const d of r.declarations) {
+      if (gold.test(d.value)) {
+        assert.ok(!mine, `${r.selectors.join(", ")} sets ${d.property} to a gold token`);
+        goldElsewhere++;
       }
     }
   }
   assert.ok(seen >= 8, "the rules were found");
+  // The pattern does find gold where the sheet has it, on the marks and the
+  // band, so the check above can fail.
+  assert.ok(goldElsewhere >= 2, "the pattern found none of the stylesheet's gold");
+  for (const name of ["--waiting", "--rail-waiting", "--on-waiting-fill"]) {
+    assert.ok(token(name) !== undefined, `${name} is no longer a token`);
+    assert.match(`var(${name})`, gold);
+  }
   assert.equal(value(".wordmark", "font-family"), "var(--f-display)");
   assert.equal(value(".wordmark", "color"), "var(--rail-ink)");
 });

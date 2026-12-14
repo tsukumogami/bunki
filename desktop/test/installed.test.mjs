@@ -1904,6 +1904,7 @@ test("the window opens on the home view, the keyboard reaches every control with
         what,
         onRail: el.closest(".topbar, .tasks") !== null,
         inMain: el.closest("main.main") !== null,
+        hidden: el.closest("[hidden]") !== null,
         byKeyboard: el.matches(":focus-visible"),
         width: parseFloat(style.outlineWidth),
         style: style.outlineStyle,
@@ -1912,7 +1913,10 @@ test("the window opens on the home view, the keyboard reaches every control with
       };
     });
   // Nothing has been focused yet, so the first pass starts at the top of
-  // the page; the second starts from the last control and comes round.
+  // the page. The second goes on from the home view's button, the last
+  // control: Tab leaves the page there and comes back in at the top, and a
+  // press that lands on no control is passed over. The form is mounted and
+  // hidden all the while, so no stop may be inside it.
   for (const colorScheme of ["light", "dark"]) {
     await win.emulateMedia({ colorScheme });
     const stops = [];
@@ -1939,6 +1943,7 @@ test("the window opens on the home view, the keyboard reaches every control with
     for (const at of stops) {
       const where = `${colorScheme}: ${at.what}, focused by keyboard`;
       assert.ok(at.onRail !== at.inMain, `${where}, is in neither the rail nor the main area`);
+      assert.ok(!at.hidden, `${where}, is inside the hidden form`);
       assert.ok(at.byKeyboard, `${where}, doesn't match :focus-visible`);
       assert.equal(at.style, "solid", `${where}, has no solid outline`);
       assert.ok(at.width >= 2, `${where}, has an outline ${at.width} pixels wide`);
