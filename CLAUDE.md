@@ -226,7 +226,10 @@ new-session form already reads; `waitsOnPerson` there is the one rule for
 what's in the band, so a new way of waiting on the person is added there. A
 link counts only between two listed sessions of one workspace root, lists
 nest at most 100 deep (`MAX_NESTING`), and deeper rows stay in the hundredth
-list with their true `aria-level`. The Tree or Flat choice is kept in the
+list with their true `aria-level`. A generation steps in by the design's two
+lengths, 15px on `.task-children` and 14px on its items, both in
+`ui/css-exceptions.json`; the test fails if another rule adds to them. The
+Tree or Flat choice is kept in the
 window's `localStorage` under `bunki.rail.view` (`ui/src/railView.ts`); only
 the exact value `flat` reads as Flat. `ui/test/rail.test.tsx` covers these.
 

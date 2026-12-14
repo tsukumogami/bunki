@@ -4,8 +4,10 @@
 // dom.ts); lineage.test.tsx covers when the page asks for lineage and what
 // each answer does.
 import { strict as assert } from "node:assert";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { act, type ReactElement } from "react";
+import { readStylesheet, type CssNode } from "../scripts/css.mjs";
 import { CREDENTIAL_KEY, type Fetch } from "../src/api";
 import { App } from "../src/App";
 import { BAND_EMPTY, BAND_HEADING } from "../src/Band";
@@ -827,4 +829,52 @@ test("the page names workspaces from the document the new-session form reads, wi
     assert.deepEqual(drawn(root), ["ws: a", "other: x"]);
     assert.equal(calls.filter((c) => c === "/api/workspaces").length, 1);
   });
+});
+
+// The fake DOM lays nothing out, so how far a generation steps in is read
+// from the stylesheet: the rules that can move a list or an item of the rail
+// sideways are the reset and the design's two lengths, and no others. A
+// second rule that indents a nested list, as the one-level tree once had,
+// fails here.
+test("a generation of the tree steps in by the design's two lengths and nothing else", () => {
+  const design = readFileSync("../docs/wireframes/visual-design/index.html", "utf8");
+  // The design's stylesheet is one rule a line, with no spaces around the
+  // braces.
+  const designRule = (selector: string): string => {
+    const at = design.indexOf(`\n${selector}{`);
+    assert.ok(at >= 0, `the design has no ${selector} rule`);
+    return design.slice(at + selector.length + 2, design.indexOf("}", at));
+  };
+  const one = (text: string, re: RegExp, what: string): string => {
+    const found = re.exec(text)?.[1];
+    assert.ok(found !== undefined, `the design's ${what} wasn't read`);
+    return found;
+  };
+  const list = one(designRule(".tree ul"), /(?:^|;)padding:0 0 0 ([0-9.]+px)(?:;|$)/, "nested list's padding");
+  const item = one(designRule(".tree ul > li"), /(?:^|;)padding-left:([0-9.]+px)(?:;|$)/, "item's padding");
+  const branch = one(designRule(".tree ul > li::after"), /(?:^|;)width:([0-9.]+px)(?:;|$)/, "branch's length");
+  assert.ok(Number.parseFloat(branch) < Number.parseFloat(item), "the branch ends before the row starts");
+
+  const STYLES = "src/styles.css";
+  type Rule = Extract<CssNode, { type: "rule" }>;
+  const rules = readStylesheet(readFileSync(STYLES, "utf8"), STYLES).filter((n): n is Rule => n.type === "rule");
+  // A selector that reaches a list or an item of the rail's tree.
+  const reaches = (selector: string) => /\.task-children(?![-\w])|\.tree(?![-\w])|\.flat(?![-\w])|(?:^|[\s>+~])(?:ul|li)(?![-\w])/.test(selector);
+  const sideways = rules
+    .filter((r) => r.selectors.some(reaches))
+    .flatMap((r) =>
+      r.declarations
+        .filter((d) => /^(padding|margin)(-|$)/.test(d.property))
+        .map((d) => `${r.selectors.join(", ")} { ${d.property}: ${d.value} }`),
+    );
+  assert.deepEqual(sideways.sort(), [
+    `.task-children > li { padding-left: ${item} }`,
+    `.task-children { padding-left: ${list} }`,
+    ".task-list ul, .items { margin: 0 }",
+    ".task-list ul, .items { padding: 0 }",
+  ]);
+
+  const after = rules.filter((r) => r.selectors.includes(".task-children > li::after")).flatMap((r) => r.declarations);
+  assert.equal(after.find((d) => d.property === "width")?.value, branch, "the branch is the design's length");
+  assert.equal(after.find((d) => d.property === "left")?.value, "0", "the branch starts at the line");
 });

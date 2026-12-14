@@ -126,11 +126,6 @@ time,
   padding: 0;
 }
 
-/* A task dispatched by another sits one step in, under it. */
-.task-list .task-children {
-  padding-left: var(--s-4);
-}
-
 .task {
   display: block;
   width: 100%;
@@ -545,12 +540,20 @@ time,
 }
 
 /*
+ * A generation's indent is these two lengths and nothing else, both the
+ * design's: the nested list steps in to where its line runs, under the
+ * parent's row, and each item steps in again to clear the line.
+ *
  * Branch lines: each nested row hangs from a line down its list's left
  * edge, which stops at the last row's own branch.
  */
+.task-children {
+  padding-left: 15px;
+}
+
 .task-children > li {
   position: relative;
-  padding-left: var(--s-3);
+  padding-left: 14px;
 }
 
 .task-children > li::before {
@@ -572,6 +575,6 @@ time,
   position: absolute;
   top: 18px;
   left: 0;
-  width: 9px;
+  width: 11px;
   border-top: 1.5px solid var(--rail-line);
 }
