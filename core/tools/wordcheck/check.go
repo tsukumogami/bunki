@@ -64,6 +64,8 @@ var WireNames = []WireName{
 	// The session list's field and the conversation's.
 	{"tasks", Field},
 	{"task", Field},
+	// The steps document's field naming the session it was read for.
+	{"task_id", Field},
 }
 
 // Check parses each source and returns one line per string literal that

@@ -25,6 +25,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/refusal"
+	"github.com/tsukumogami/bunki/core/internal/steps"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
 )
 
@@ -74,9 +75,10 @@ type Server struct {
 	convSlots     chan struct{}
 
 	// life is the context the server runs under, set by HTTPServer. When it
-	// ends, every request and every task-list read in flight is cancelled,
-	// but for the niwa runs that start a task or send a message, which runs
-	// tracks and StopRuns ends. nil means the server never stops the reads.
+	// ends, every request and every task-list and steps read in flight is
+	// cancelled, but for the niwa runs that start a task or send a message,
+	// which runs tracks and StopRuns ends. nil means the server never stops
+	// the reads.
 	life context.Context
 
 	// runs tracks the niwa runs that start a task or send a message.
@@ -93,6 +95,24 @@ type Server struct {
 	// its hook socket, so the task list says requests stay in each task's
 	// terminal.
 	requestsInTerminal bool
+
+	// koto reads a task's workflow steps; without it, every steps read is
+	// unreadable. stepSlots bounds the reads that start koto at once.
+	koto      steps.Lister
+	stepSlots chan struct{}
+
+	// stepsMu guards stepReads, the koto read in flight for each instance
+	// folder (see sharedSteps), and stepsStopping, set once StopRuns has
+	// begun ending them, after which no new one starts. stepsRunning
+	// counts the reads in flight, for StopRuns to wait on.
+	stepsMu       sync.Mutex
+	stepReads     map[string]*stepRead
+	stepsStopping bool
+	stepsRunning  sync.WaitGroup
+
+	// stepJoined, when set, is called each time a request joins a steps
+	// read in flight. Only tests set it, before any request is served.
+	stepJoined func()
 
 	// held keeps the messages held for a turn's end; without it, a busy
 	// task's answer is a refusal and nothing can be held.
@@ -154,6 +174,7 @@ func New(g *guard.Guard, roots []string, ts tasks.TaskSource, cs ConversationSou
 		conversations: cs,
 		page:          page,
 		convSlots:     make(chan struct{}, ConversationSlots),
+		stepSlots:     make(chan struct{}, StepSlots),
 	}
 }
 
@@ -192,6 +213,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tasks", s.taskList)
 	mux.HandleFunc("GET /api/lineage", s.lineageDoc)
 	mux.HandleFunc("GET /api/tasks/{id}/conversation", s.conversation)
+	mux.HandleFunc("GET /api/tasks/{id}/steps", s.taskSteps)
 	mux.HandleFunc("POST /api/tasks/{id}/messages", s.message)
 	mux.HandleFunc("DELETE /api/tasks/{id}/held", s.withdraw)
 	mux.HandleFunc("POST /api/tasks/{id}/requests/{request}", s.answerRequest)

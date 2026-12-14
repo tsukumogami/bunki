@@ -1,0 +1,53 @@
+{
+  "$id": "https://github.com/tsukumogami/bunki/schema/bunki.steps.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "runs": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "last_activity": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "last_activity",
+          "state"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "schema": {
+      "const": "bunki.steps/v1",
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "none",
+        "running",
+        "unreadable"
+      ],
+      "type": "string"
+    },
+    "task_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema",
+    "status",
+    "task_id"
+  ],
+  "title": "bunki.steps/v1",
+  "type": "object"
+}

@@ -120,8 +120,15 @@ func (r *runs) stop(grace time.Duration) {
 // it refuses new ones at once, gives those running up to grace to finish,
 // then cancels the rest, which kills each one's niwa process group, and
 // returns once every one has ended and its answer is recorded. A send cut
-// off this way is handed back as a held message (see message). Call it
-// once.
+// off this way is handed back as a held message (see message). Alongside,
+// it ends the steps reads in flight, killing each one's koto, refuses new
+// ones and waits for them to end. Call it once.
 func (s *Server) StopRuns(grace time.Duration) {
+	stepsDone := make(chan struct{})
+	go func() {
+		defer close(stepsDone)
+		s.stopSteps()
+	}()
 	s.runs.stop(grace)
+	<-stepsDone
 }

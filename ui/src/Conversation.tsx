@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Mark } from "./Mark";
+import { StepLine, type StepLineState } from "./StepLine";
 import type { Conversation as ConversationDoc, Item, Mark as MarkValue } from "./types";
 
 // A failed read isn't a state here: the page says "bunki isn't responding."
@@ -22,15 +23,19 @@ interface Props {
   card?: ReactNode;
   // footer holds the controls under the conversation.
   footer?: ReactNode;
+  // steps is the task's workflow step, shown under the header; none shows
+  // nothing.
+  steps?: StepLineState | undefined;
 }
 
-export function Conversation({ name, mark, gone, conversation, state, card, footer }: Props) {
+export function Conversation({ name, mark, gone, conversation, state, card, footer, steps }: Props) {
   return (
     <section className="conversation" aria-label="Conversation">
       <header>
         <h2>{name}</h2>
         {mark !== undefined && <Mark task={gone === undefined ? { mark } : { mark, can_message: false, message_reason: gone }} />}
       </header>
+      {steps !== undefined && <StepLine state={steps} />}
       {state === "gone" && <p className="notice">This session is no longer listed.</p>}
       {conversation === null && state === "loading" && <p className="notice">Loading...</p>}
       {conversation !== null && <Body conversation={conversation} />}

@@ -4,13 +4,17 @@
 // binary is built from, as `go list -deps` reports them, and fails on a call
 // that writes, removes, renames, links or changes permissions, on an
 // os.OpenFile whose flags aren't read-only constants, on an os.Root handle
-// outside the data-directory package, on an exec call outside the niwa
-// runner or with a program other than the literal "niwa", on niwa arguments
-// that aren't built from string literals, package constants and validated
-// values' Arg() (or the spread of RepoLines.Args()), on niwa arguments whose
-// leading words aren't one of the shapes bunki-core may run (sessions
-// --json, workspace list --json, dispatch, retask --json and workspace make
-// --json), on an outbound network client, on os/exec, syscall, unsafe,
+// outside the data-directory package, on an exec call outside the two
+// runners or with a program other than the runner's own literal ("niwa" in
+// core/internal/niwarun, "koto" in core/internal/kotorun), on arguments that
+// aren't built from string literals, package constants and validated values'
+// Arg() (or the spread of RepoLines.Args()), on arguments whose leading words
+// aren't one of the runner's shapes (for niwa: sessions --json, workspace
+// list --json, dispatch, retask --json, workspace make --json, workspace retry --json
+// and lineage list --json; for koto only session list --execution-dir followed by
+// exactly one validated folder, which must also be the run's working
+// folder), on an exec.Cmd's Path set from anything but the runner's own
+// lookup of its program, on an outbound network client, on os/exec, syscall, unsafe,
 // plugin or cgo imports where they aren't allowed, on assembly, and on
 // //nolint and //go:linkname comments, and on a string literal naming a
 // test-only environment variable (BUNKI_TEST_...), which only a test build

@@ -12,14 +12,14 @@ import (
 // traceCalls are the system calls the end-to-end test's strace records:
 // every program start, every socket made, connect, bind and listen, and
 // every new thread or process, so each call is told apart as bunki-core's
-// own or niwa's.
+// own or a program's it started (niwa's or koto's).
 const traceCalls = "trace=execve,socket,connect,bind,listen,clone,clone3,fork,vfork"
 
 // traceRule is what a trace of a bunki-core run is held to: the binary that
-// ran, the niwa it may start, the hook socket it listens on and the port it
-// was told to listen on.
+// ran, the niwa and the koto it may start, the hook socket it listens on and
+// the port it was told to listen on.
 type traceRule struct {
-	bin, niwa, hookSock, port string
+	bin, niwa, koto, hookSock, port string
 }
 
 // probeBinds are the binds Go's net package makes once, on loopback and
@@ -88,27 +88,28 @@ func parseCalls(lines []string) []call {
 	return out
 }
 
-// owners works out whose each thread is: niwa's once it, or the thread or
-// process that made it, ran niwa, and otherwise bunki-core's, the binary
-// strace started. A thread's parent comes from the result of the clone,
-// fork or vfork that made it, wherever in the trace that result is.
-func owners(calls []call, niwa string) func(tid string) string {
+// owners works out whose each thread is: niwa's or koto's once it, or the
+// thread or process that made it, ran that program, and otherwise
+// bunki-core's, the binary strace started. A thread's parent comes from the
+// result of the clone, fork or vfork that made it, wherever in the trace
+// that result is.
+func owners(calls []call, programs map[string]string) func(tid string) string {
 	parent := map[string]string{}
-	ranNiwa := map[string]bool{}
+	ran := map[string]string{}
 	for _, c := range calls {
 		if spawnRe.MatchString(c.name) && c.result != "?" && !strings.HasPrefix(c.result, "-") {
 			parent[c.result] = c.tid
 		}
 		if c.name == "execve" {
-			if path, _, ok := parseExecve(c.line); ok && path == niwa {
-				ranNiwa[c.tid] = true
+			if path, _, ok := parseExecve(c.line); ok && programs[path] != "" {
+				ran[c.tid] = programs[path]
 			}
 		}
 	}
 	return func(tid string) string {
 		for seen := 0; tid != "" && seen < 1<<16; seen++ {
-			if ranNiwa[tid] {
-				return "niwa"
+			if name := ran[tid]; name != "" {
+				return name
 			}
 			tid = parent[tid]
 		}
@@ -156,16 +157,16 @@ var (
 )
 
 // traceProblems reads an strace log of a bunki-core run and lists what
-// breaks the rule. Programs: one other than the binary and niwa started,
-// either one never started, or niwa run with arguments of no shape in
-// niwaShapes. Network: any connect by bunki-core's own threads, a bind by
+// breaks the rule. Programs: one other than the binary, niwa and koto
+// started, any of them never started, niwa run with arguments of no shape in
+// niwaShapes, or koto with arguments of no shape in kotoShapes. Network: any connect by bunki-core's own threads, a bind by
 // them to anything but the hook socket, 127.0.0.1 on the port it was given
 // and Go's loopback probes, and a listen on anything but the hook socket
-// and that port. niwa's threads may connect, bind and listen as they like.
-// It also returns the shapes niwa ran, sorted.
+// and that port. niwa's and koto's threads may connect, bind and listen as
+// they like. It also returns the shapes niwa and koto ran, sorted.
 func traceProblems(trace string, r traceRule) (problems, shapes []string) {
 	calls := parseCalls(joinResumed(trace))
-	owner := owners(calls, r.niwa)
+	owner := owners(calls, map[string]string{r.niwa: "niwa", r.koto: "koto"})
 	started := map[string]bool{}
 	seen := map[string]bool{}
 	bound := map[string]string{}
@@ -178,12 +179,17 @@ func traceProblems(trace string, r traceRule) (problems, shapes []string) {
 				continue
 			}
 			started[path] = true
-			if path != r.niwa {
+			var shape, name string
+			switch path {
+			case r.niwa:
+				shape, name = niwaShape(args), "niwa"
+			case r.koto:
+				shape, name = kotoShape(args), "koto"
+			default:
 				continue
 			}
-			shape := niwaShape(args)
 			if shape == "" {
-				problems = append(problems, fmt.Sprintf("niwa was started with %q, a shape not on the allow-list", args))
+				problems = append(problems, fmt.Sprintf("%s was started with %q, a shape not on the allow-list", name, args))
 				continue
 			}
 			seen[shape] = true
@@ -215,7 +221,7 @@ func traceProblems(trace string, r traceRule) (problems, shapes []string) {
 			}
 		}
 	}
-	want := map[string]bool{r.bin: true, r.niwa: true}
+	want := map[string]bool{r.bin: true, r.niwa: true, r.koto: true}
 	for path := range started {
 		if !want[path] {
 			problems = append(problems, "the core started "+path)

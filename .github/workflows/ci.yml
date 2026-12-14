@@ -36,7 +36,7 @@ jobs:
             packaging/apt/build-repo.sh packaging/apt/test-repo.sh packaging/apt/README.md \
             .tsuku-recipes/bunki.toml packaging/tsuku/check-recipe.sh packaging/tsuku/test-recipe.sh packaging/tsuku/macos-path_test.sh core/tools/fakegithub/main.go \
             core/tools/wordcheck/check.go core/tools/wordcheck/check_test.go ui/test/words.test.tsx \
-            schema/bunki.lineage.v1.json \
+            schema/bunki.lineage.v1.json schema/bunki.steps.v1.json \
             ui/src/tokens.css ui/src/fonts.css ui/src/fonts/README.md ui/contrast.json ui/css-exceptions.json \
             ui/scripts/css.mjs ui/scripts/contrast.mjs ui/scripts/lint-css.mjs \
             ui/src/Mark.tsx ui/test/mark.test.tsx \
@@ -203,6 +203,9 @@ jobs:
 
       - name: Strace check self-test
         run: go test -run TestStraceAllowList -v ./core/cmd/bunki-core
+
+      - name: Steps fixtures and route
+        run: go test -run 'TestStepsFixtures|TestStepsRoute' -v ./core/cmd/bunki-core
 
       - name: Build
         run: CGO_ENABLED=0 go build -tags embedui -o "$RUNNER_TEMP/bunki-core" ./core/cmd/bunki-core

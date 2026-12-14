@@ -1,10 +1,13 @@
 // Command bunki-core serves the bunki page on loopback. It lists the tasks
 // niwa knows about, shows each one's conversation, reading what niwa and the
 // harness already record, starts tasks and sends them messages through niwa,
-// and makes a niwa workspace when the person asks. It writes files only
-// under the data directory it's given (core/internal/appdata) and never
-// starts any program but niwa, found on the absolute entries of its PATH that
-// exist as directories (core/internal/appenv).
+// and makes a niwa workspace when the person asks. It reads each task's
+// running workflow step through koto. It writes files only under the data
+// directory it's given (core/internal/appdata) and never starts any program
+// but niwa (core/internal/niwarun) and koto, in its one shape `koto session
+// list --execution-dir <folder>` run from that folder
+// (core/internal/kotorun), both found on the absolute entries of its PATH
+// that exist as directories (core/internal/appenv).
 //
 // Run as `bunki-core hook`, it's instead the permission hook of a task it
 // started (core/internal/hookclient): it hands the harness's request to the
@@ -33,6 +36,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/guard"
 	"github.com/tsukumogami/bunki/core/internal/held"
 	"github.com/tsukumogami/bunki/core/internal/hookclient"
+	"github.com/tsukumogami/bunki/core/internal/kotorun"
 	"github.com/tsukumogami/bunki/core/internal/makes"
 	"github.com/tsukumogami/bunki/core/internal/marks"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
@@ -325,6 +329,7 @@ func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, version niwa
 	srv.SetMarks(marker)
 	srv.SetLineage(niwa)
 	srv.SetHeld(store)
+	srv.SetSteps(kotorun.Runner{SearchPath: niwa.SearchPath})
 	// Without a home directory, the page leaves a new workspace's folder
 	// for the person to fill.
 	home, _ := os.UserHomeDir()

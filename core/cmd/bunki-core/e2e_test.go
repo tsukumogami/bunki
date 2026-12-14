@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -28,12 +29,13 @@ import (
 )
 
 // TestEndToEnd runs a built bunki-core, named by BUNKI_CORE_BIN, against the
-// fixture: a fake niwa first on PATH and a fixture harness home. With
-// BUNKI_E2E_STRACE=1 (Linux) it records every program the core starts, with
-// its arguments, and allows only niwa runs whose arguments have a shape in
-// niwaShapes; it also records every connect, bind and listen, and fails any
-// connect by the core's own threads and any bind or listen but the hook
-// socket's and the page's on 127.0.0.1.
+// fixture: a fake niwa first on PATH, a fake koto second, and a fixture
+// harness home. With BUNKI_E2E_STRACE=1 (Linux) it records every program the
+// core starts, with its arguments, and allows only niwa runs whose arguments
+// have a shape in niwaShapes and koto runs with the shape in kotoShapes; it
+// also records every connect, bind and listen, and fails any connect by the
+// core's own threads and any bind or listen but the hook socket's and the
+// page's on 127.0.0.1.
 func TestEndToEnd(t *testing.T) {
 	bin := os.Getenv("BUNKI_CORE_BIN")
 	if bin == "" {
@@ -51,12 +53,13 @@ func TestEndToEnd(t *testing.T) {
 	env := []string{
 		"HOME=" + l.Home,
 		"CLAUDE_CONFIG_DIR=" + l.ClaudeHome,
-		"PATH=" + l.NiwaDir,
+		"PATH=" + l.Path(),
 		"LANG=C.UTF-8",
 		"LC_ALL=C.UTF-8",
 		"XDG_CONFIG_HOME=" + filepath.Join(l.Home, ".config"),
 		"XDG_RUNTIME_DIR=" + filepath.Join(l.Root, "runtime"),
 		"BUNKI_E2E_CANARY=must-not-reach-niwa",
+		"KOTO_SESSION_E2E_CANARY=must-reach-koto-only",
 	}
 	// The data directory is outside every directory the fixture watches.
 	argv := []string{bin, "--port", "0", "--data-dir", l.DataDir()}
@@ -120,15 +123,18 @@ func TestEndToEnd(t *testing.T) {
 			t.Fatalf("GET / = %d, body %q", resp.StatusCode, body)
 		}
 		checkSecurityHeaders(t, resp, false)
+		var script string
 		fonts := 0
 		for _, m := range regexp.MustCompile(`(?:src|href)="(/assets/[^"]+)"`).FindAllStringSubmatch(body, -1) {
-			asset, _ := fetch(t, "GET", strings.TrimSuffix(base, "/")+m[1], nil)
+			asset, text := fetch(t, "GET", strings.TrimSuffix(base, "/")+m[1], nil)
 			if asset.StatusCode != 200 {
 				t.Errorf("GET %s = %d", m[1], asset.StatusCode)
 			}
+			if strings.HasSuffix(m[1], ".js") {
+				script += text
+			}
 			// The stylesheet's fonts sit beside it and load only as font/woff2.
-			_, sheet := fetch(t, "GET", strings.TrimSuffix(base, "/")+m[1], nil)
-			for _, f := range regexp.MustCompile(`url\("?\./([^")]+\.woff2)"?\)`).FindAllStringSubmatch(sheet, -1) {
+			for _, f := range regexp.MustCompile(`url\("?\./([^")]+\.woff2)"?\)`).FindAllStringSubmatch(text, -1) {
 				font, _ := fetch(t, "GET", base+"assets/"+f[1], nil)
 				if ct := font.Header.Get("Content-Type"); font.StatusCode != 200 || ct != "font/woff2" {
 					t.Errorf("GET /assets/%s = %d with Content-Type %q, want 200 and font/woff2", f[1], font.StatusCode, ct)
@@ -141,6 +147,14 @@ func TestEndToEnd(t *testing.T) {
 		// instead of leaving the loop above with nothing to check.
 		if fonts != 7 {
 			t.Errorf("the page's stylesheet names %d font files, want 7", fonts)
+		}
+		// The served page reads the step and draws its line; where the line
+		// sits, under the header, is checked by ui/test/steps.test.tsx,
+		// which renders the page, since no browser runs here.
+		for _, want := range []string{"/steps", "last activity", "The workflow step can"} {
+			if !strings.Contains(script, want) {
+				t.Errorf("the served script doesn't hold %q", want)
+			}
 		}
 	})
 
@@ -213,6 +227,36 @@ func TestEndToEnd(t *testing.T) {
 		resp, _ = fetch(t, "GET", base+"api/tasks/not-a-listed-task/conversation", authed)
 		if resp.StatusCode != 404 {
 			t.Fatalf("unknown task = %d, want 404", resp.StatusCode)
+		}
+	})
+
+	// The task's workflow step: the fake koto lists one running root
+	// workflow in the instance, beside rows bunki-core leaves out.
+	t.Run("steps", func(t *testing.T) {
+		resp, body := fetch(t, "GET", base+"api/tasks/"+taskID+"/steps", authed)
+		if resp.StatusCode != 200 {
+			t.Fatalf("steps = %d: %s", resp.StatusCode, body)
+		}
+		checkSecurityHeaders(t, resp, true)
+		checkStepsSchema(t, []byte(body))
+		var doc pagedata.Steps
+		if err := json.Unmarshal([]byte(body), &doc); err != nil {
+			t.Fatal(err)
+		}
+		want := pagedata.Steps{Schema: pagedata.StepsSchema, TaskID: taskID, Status: pagedata.StepsRunning,
+			Runs: []pagedata.StepRun{{ID: fixture.StepRunID, State: fixture.StepRunState, LastActivity: fixture.StepLastActivity}}}
+		if !reflect.DeepEqual(doc, want) {
+			t.Fatalf("steps = %+v, want %+v", doc, want)
+		}
+		t.Logf("step line: %s %s last activity %s", doc.Runs[0].ID, doc.Runs[0].State, doc.Runs[0].LastActivity)
+
+		resp, _ = fetch(t, "GET", base+"api/tasks/not-a-listed-task/steps", authed)
+		if resp.StatusCode != 404 {
+			t.Fatalf("unknown task's steps = %d, want 404", resp.StatusCode)
+		}
+		resp, _ = fetch(t, "GET", base+"api/tasks/"+taskID+"/steps", nil)
+		if resp.StatusCode != 403 {
+			t.Fatalf("steps without the credential = %d, want 403", resp.StatusCode)
 		}
 	})
 
@@ -515,9 +559,11 @@ func TestEndToEnd(t *testing.T) {
 				name, value, _ := strings.Cut(kv, "=")
 				switch {
 				case name == "PATH":
-					if value != l.NiwaDir {
-						t.Errorf("niwa got PATH %q, want the search path %q", value, l.NiwaDir)
+					if value != l.Path() {
+						t.Errorf("niwa got PATH %q, want the search path %q", value, l.Path())
 					}
+				case strings.HasPrefix(name, "KOTO_SESSION_"):
+					t.Errorf("niwa got %s, which only koto may get", name)
 				case name == "HOME", name == "LANG", name == "CLAUDE_CONFIG_DIR",
 					strings.HasPrefix(name, "LC_"), strings.HasPrefix(name, "XDG_"):
 				default:
@@ -546,6 +592,50 @@ func TestEndToEnd(t *testing.T) {
 		}
 	})
 
+	// koto runs only to read the step: the steps subtest's read and the
+	// script's, each `session list --execution-dir <instance>` from the
+	// instance, with niwa's environment and the KOTO_SESSION_ variables.
+	t.Run("koto calls", func(t *testing.T) {
+		calls, err := fixture.ReadCalls(l.KotoLog())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(calls) != 2 {
+			t.Fatalf("koto was called %d times, want 2 (the steps subtest's read and the script's): %+v", len(calls), calls)
+		}
+		want := []string{"session", "list", "--execution-dir", l.Instance}
+		for _, c := range calls {
+			if !slices.Equal(c.Args, want) {
+				t.Errorf("koto called with %q, want %q", c.Args, want)
+			}
+			if !sameDir(t, c.Dir, l.Instance) {
+				t.Errorf("koto ran in %s, want the instance %s", c.Dir, l.Instance)
+			}
+			canary := false
+			for _, kv := range c.Env {
+				name, value, _ := strings.Cut(kv, "=")
+				switch {
+				case name == "PATH":
+					if value != l.Path() {
+						t.Errorf("koto got PATH %q, want the search path %q", value, l.Path())
+					}
+				case name == "KOTO_SESSION_E2E_CANARY":
+					canary = true
+				case name == "BUNKI_E2E_CANARY":
+					t.Errorf("koto got %s, which neither program may get", name)
+				case name == "HOME", name == "LANG", name == "CLAUDE_CONFIG_DIR",
+					strings.HasPrefix(name, "LC_"), strings.HasPrefix(name, "XDG_"):
+				default:
+					t.Errorf("koto got %s", name)
+				}
+			}
+			if !canary {
+				t.Error("koto didn't get KOTO_SESSION_E2E_CANARY")
+			}
+		}
+		t.Logf("koto was called %d times, each `session list --execution-dir <instance>` from the instance", len(calls))
+	})
+
 	t.Run("programs started", func(t *testing.T) {
 		if !tracing {
 			t.Skip("set BUNKI_E2E_STRACE=1 on Linux to record the programs the core starts")
@@ -555,15 +645,16 @@ func TestEndToEnd(t *testing.T) {
 			t.Fatal(err)
 		}
 		niwa := filepath.Join(l.NiwaDir, "niwa")
-		problems, shapes := traceProblems(string(data), traceRule{bin: bin, niwa: niwa, hookSock: filepath.Join(l.DataDir(), "hook.sock"), port: "0"})
+		koto := filepath.Join(l.KotoDir, "koto")
+		problems, shapes := traceProblems(string(data), traceRule{bin: bin, niwa: niwa, koto: koto, hookSock: filepath.Join(l.DataDir(), "hook.sock"), port: "0"})
 		for _, p := range problems {
 			t.Error(p)
 		}
 		// The run exercises every shape, so each is seen under strace.
-		if len(shapes) != len(niwaShapes) {
-			t.Errorf("niwa ran shapes %q, want all %d", shapes, len(niwaShapes))
+		if len(shapes) != len(niwaShapes)+len(kotoShapes) {
+			t.Errorf("niwa and koto ran shapes %q, want all %d", shapes, len(niwaShapes)+len(kotoShapes))
 		}
-		t.Logf("programs started: bunki-core and the fake niwa; niwa shapes run: %q; the core connected nowhere and bound and listened only on the hook socket and 127.0.0.1", shapes)
+		t.Logf("programs started: bunki-core, the fake niwa and the fake koto; shapes run: %q; the core connected nowhere and bound and listened only on the hook socket and 127.0.0.1", shapes)
 	})
 }
 
@@ -990,6 +1081,25 @@ var niwaShapes = []struct {
 	{"workspace make --json", []string{"workspace", "make", "--json", "{--repo <line>}+", "<name>", "<folder>"}},
 	{"workspace retry --json", []string{"workspace", "retry", "--json", "<name>", "<repo>"}},
 	{"lineage list --json", []string{"lineage", "list", "--json"}},
+}
+
+// kotoShapes are the koto command shapes bunki-core may run: the one session
+// listing of a task's folder. "<folder>" stands for one argument.
+var kotoShapes = []struct {
+	name  string
+	words []string
+}{
+	{"koto session list --execution-dir <folder>", []string{"session", "list", "--execution-dir", "<folder>"}},
+}
+
+// kotoShape names the koto shape args have, or "" when they have none.
+func kotoShape(args []string) string {
+	for _, shape := range kotoShapes {
+		if matchShape(shape.words, args) {
+			return shape.name
+		}
+	}
+	return ""
 }
 
 // niwaShapeAllowed reports whether args have one of niwaShapes.

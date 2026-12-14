@@ -1,14 +1,16 @@
-// Package pagedata holds the two documents the core serves the page: the task
-// list and one task's conversation. Each carries its schema name, so a later
-// event stream or remote client can check what it's reading.
+// Package pagedata holds the documents the core serves the page: the task
+// list, one task's conversation and one task's workflow steps. Each carries
+// its schema name, so a later event stream or remote client can check what
+// it's reading.
 package pagedata
 
 import "time"
 
-// Schema names of the two documents.
+// Schema names of the documents.
 const (
 	TaskListSchema     = "bunki.task-list/v1"
 	ConversationSchema = "bunki.conversation/v1"
+	StepsSchema        = "bunki.steps/v1"
 )
 
 // LineageSchema names the third document, which says which listed session
@@ -282,4 +284,34 @@ type Item struct {
 	Tools   []string `json:"tools,omitempty"`
 	Tool    string   `json:"tool,omitempty"`
 	Outcome string   `json:"outcome,omitempty"`
+}
+
+// Steps statuses. None means there's nothing to show: no running workflow,
+// or no folder to read. Running means Runs holds what to show. Unreadable
+// means the step couldn't be read, and the page shows a fixed sentence.
+const (
+	StepsNone       = "none"
+	StepsRunning    = "running"
+	StepsUnreadable = "unreadable"
+)
+
+// StepStatuses are the statuses a steps document may have.
+var StepStatuses = []string{StepsNone, StepsRunning, StepsUnreadable}
+
+// Steps is the bunki.steps/v1 document: the running root workflows koto
+// lists for one task's instance folder, already filtered and ordered. Runs
+// is present, and not empty, only with StepsRunning.
+type Steps struct {
+	Schema string    `json:"schema"`
+	TaskID string    `json:"task_id"`
+	Status string    `json:"status"`
+	Runs   []StepRun `json:"runs,omitempty"`
+}
+
+// StepRun is one running workflow: its id, its current state's raw name and
+// the time of its last event of any kind, as koto gave them.
+type StepRun struct {
+	ID           string `json:"id"`
+	State        string `json:"state"`
+	LastActivity string `json:"last_activity"`
 }

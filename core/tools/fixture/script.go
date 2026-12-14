@@ -11,12 +11,14 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/api"
 	"github.com/tsukumogami/bunki/core/internal/makes"
+	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/transcript"
 )
 
@@ -138,7 +140,9 @@ func (c Client) send(id, text, mode string) (string, error) {
 }
 
 // RunScript runs the scripted session against a bunki-core started on l,
-// through c: it reads the workspace's lineage, starts a task, sends a message now, holds one while the
+// through c: it reads the workspace's lineage and the listed task's workflow
+// step, which the fake koto answers, then starts a task, sends a message now,
+// holds one while the
 // task works and withdraws it, holds another and lets it be delivered once
 // the turn ends, then clears the delivered notice as the page does. Then the
 // session raises Bash permission requests through the plugin's hook
@@ -153,7 +157,8 @@ func (c Client) send(id, text, mode string) (string, error) {
 // it marks the session busy after the first send and ends the turn after
 // the second hold, writing only the files ScriptWrites names. Last it
 // checks the fake niwa ran exactly one dispatch, the two retasks, the make
-// and the retry the script expects. logf, when set, is told each step.
+// and the retry the script expects, and the fake koto only listings of the
+// instance. logf, when set, is told each step.
 func RunScript(l Layout, c Client, logf func(format string, args ...any)) error {
 	if logf == nil {
 		logf = func(string, ...any) {}
@@ -184,6 +189,11 @@ func RunScript(l Layout, c Client, logf func(format string, args ...any)) error 
 		return fmt.Errorf("the lineage of %s answered %+v, want ok with no links", l.Workspace, lin)
 	}
 	logf("read the lineage of %s: ok, no links", l.Workspace)
+
+	if err := c.readSteps(id); err != nil {
+		return err
+	}
+	logf("read the task's step: %s %s", StepRunID, StepRunState)
 
 	start, err := json.Marshal(map[string]string{"workspace": l.Workspace, "run_as": ScriptRunAs, "text": ScriptStartText, "name": ScriptStartName})
 	if err != nil {
@@ -259,7 +269,69 @@ func RunScript(l Layout, c Client, logf func(format string, args ...any)) error 
 	if err := makeAndRetry(l, c, logf); err != nil {
 		return err
 	}
-	return checkScriptCalls(l)
+	if err := checkScriptCalls(l); err != nil {
+		return err
+	}
+	return checkKotoCalls(l)
+}
+
+// readSteps reads task id's workflow step and fails unless it's the one
+// running workflow the fake koto lists.
+func (c Client) readSteps(id string) error {
+	var doc pagedata.Steps
+	if err := c.Do("GET", "api/tasks/"+id+"/steps", "", &doc); err != nil {
+		return err
+	}
+	want := pagedata.Steps{Schema: pagedata.StepsSchema, TaskID: id, Status: pagedata.StepsRunning,
+		Runs: []pagedata.StepRun{{ID: StepRunID, State: StepRunState, LastActivity: StepLastActivity}}}
+	if !reflect.DeepEqual(doc, want) {
+		return fmt.Errorf("the task's steps read %+v, want %+v", doc, want)
+	}
+	return nil
+}
+
+// checkKotoCalls reads the fake koto's log: at least the script's one call,
+// and every call `session list --execution-dir <instance>`, run from the
+// instance. A caller that read the step before the script adds its own.
+func checkKotoCalls(l Layout) error {
+	calls, err := ReadCalls(l.KotoLog())
+	if err != nil {
+		return err
+	}
+	want := []string{"session", "list", "--execution-dir", l.Instance}
+	if len(calls) == 0 {
+		return fmt.Errorf("koto never ran, want %q from %s", want, l.Instance)
+	}
+	for _, c := range calls {
+		if !slices.Equal(c.Args, want) || !sameDir(c.Dir, l.Instance) {
+			return fmt.Errorf("koto ran %q from %s, want %q from %s", c.Args, c.Dir, want, l.Instance)
+		}
+	}
+	return nil
+}
+
+// ReadCalls reads a fake's calls.log, one Call per line. A log that isn't
+// there holds no calls.
+func ReadCalls(path string) ([]Call, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var calls []Call
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		if line == "" {
+			continue
+		}
+		var c Call
+		if err := json.Unmarshal([]byte(line), &c); err != nil {
+			return nil, err
+		}
+		calls = append(calls, c)
+	}
+	return calls, nil
 }
 
 // makeAndRetry is the script's make: acme of api and web, which the fake
@@ -402,7 +474,7 @@ func repoState(repos []makes.Repo, name string) string {
 // DispatchStdin is the environment document every dispatch bunki-core runs
 // against the fixture reads: the search path and the plugin directory.
 func DispatchStdin(l Layout) (string, error) {
-	doc, err := json.Marshal(map[string][]string{"path": {l.NiwaDir}, "plugin_dirs": {filepath.Join(l.DataDir(), "plugin")}})
+	doc, err := json.Marshal(map[string][]string{"path": {l.NiwaDir, l.KotoDir}, "plugin_dirs": {filepath.Join(l.DataDir(), "plugin")}})
 	return string(doc), err
 }
 

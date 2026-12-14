@@ -2,8 +2,8 @@
 // every file under the fixture's home, harness home and workspace (path,
 // mode, size, modification time and content hash), runs a built bunki-core
 // against them with its data directory outside them, and has it serve an
-// open page's reads and then the scripted session (fixture.RunScript): a
-// start, a message sent now, a held message withdrawn and another delivered
+// open page's reads and then the scripted session (fixture.RunScript): the
+// task's workflow step, read through a fake koto, a start, a message sent now, a held message withdrawn and another delivered
 // once the turn ends, then a make of two repositories that fails one and a
 // retry that clones it. It stops bunki-core with an interrupt, as a person
 // does, and fails unless it exits by itself within api.ShutdownLimit. Then
@@ -131,7 +131,7 @@ func exercise(bin string, l fixture.Layout, extraEnv []string) error {
 	cmd.Env = append([]string{
 		"HOME=" + l.Home,
 		"CLAUDE_CONFIG_DIR=" + l.ClaudeHome,
-		"PATH=" + l.NiwaDir,
+		"PATH=" + l.Path(),
 	}, extraEnv...)
 	cmd.Stderr = os.Stderr
 	stdout, err := cmd.StdoutPipe()

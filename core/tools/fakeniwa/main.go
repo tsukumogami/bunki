@@ -2,9 +2,9 @@
 // it prints "niwa 0.49.0", the lowest version the desktop app accepts, and
 // exits 0 without logging, so the app's toolkit check adds no line to
 // calls.log for tests that count niwa runs to see. Any other run appends one
-// JSON line holding its arguments, environment, working directory and
-// process id to calls.log beside its executable, waits the number of seconds
-// in sleep.txt when that file is there, prints stdout.txt and stderr.txt
+// JSON line holding its arguments, environment, working directory, process
+// id and start time to calls.log beside its executable, waits the number of
+// seconds in sleep.txt when that file is there, prints stdout.txt and stderr.txt
 // from beside it to standard output and standard error, and exits with the
 // code in exit.txt (0 when that file is missing). A missing stdout.txt or
 // stderr.txt prints nothing. For subcommand <sub>, the first argument,
@@ -14,6 +14,9 @@
 // after those, when the second argument is a plain lowercase word <second>,
 // <sub>.<second>.stdout.txt and the others come next. Given
 // `--environment -`, it reads its standard input and logs it as stdin.
+//
+// Built under the name koto, it stands in for koto: it logs to
+// koto-calls.log instead of calls.log, and answers from the same files.
 //
 // When a pauses.txt is found the same way (workspace.make.pauses.txt for
 // `workspace make ...`), standard output is replayed one line at a time: it
@@ -80,16 +83,21 @@ func main() {
 		stdin = string(in)
 	}
 	call, err := json.Marshal(struct {
-		Args  []string `json:"args"`
-		Env   []string `json:"env"`
-		Dir   string   `json:"dir"`
-		Stdin string   `json:"stdin,omitempty"`
-		Pid   int      `json:"pid"`
-	}{os.Args[1:], os.Environ(), cwd, stdin, os.Getpid()})
+		Args  []string  `json:"args"`
+		Env   []string  `json:"env"`
+		Dir   string    `json:"dir"`
+		Stdin string    `json:"stdin,omitempty"`
+		Pid   int       `json:"pid"`
+		At    time.Time `json:"at"`
+	}{os.Args[1:], os.Environ(), cwd, stdin, os.Getpid(), time.Now()})
 	if err != nil {
 		fail(err)
 	}
-	log, err := os.OpenFile(filepath.Join(dir, "calls.log"), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	logName := "calls.log"
+	if filepath.Base(exe) == "koto" {
+		logName = "koto-calls.log"
+	}
+	log, err := os.OpenFile(filepath.Join(dir, logName), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {
 		fail(err)
 	}

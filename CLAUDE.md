@@ -110,9 +110,23 @@ share one niwa run, and at most 8 run at once (`LineageSlots` in
 `core/internal/api/lineage.go`). The page (`ui/src/lineage.ts`) asks on its
 5-second timer, once for each listed task's workspace root, and draws a
 task under the task that dispatched it, to any depth; with no ok answer every
-task is a top-level row. The task list,
-conversation and lineage documents' schemas, `schema/bunki.task-list.v1.json`,
-`schema/bunki.conversation.v1.json` and `schema/bunki.lineage.v1.json`, are
+task is a top-level row. `GET /api/tasks/{id}/steps` answers the
+`bunki.steps/v1` document of a listed task: the running root workflows koto
+lists for its instance folder, each with its id, state and last activity,
+latest first (`core/internal/steps`), `none` when there's nothing to show and
+`unreadable` when the read fails, which the page's step line
+(`ui/src/StepLine.tsx`, under the conversation header) shows as "The workflow
+step can't be read." bunki-core reads it by running `koto session list
+--execution-dir <folder>` from that folder, through `core/internal/kotorun`,
+which bounds each run by `kotorun.Timeout` (3 seconds) and kills koto's
+process group when it's cut short. A folder has at most one koto read at a
+time: a request made while one runs waits for its answer. At most two reads
+start koto at once (`StepSlots` in `core/internal/api/steps.go`); a read that
+finds both taken answers 503 at once, while one that runs no koto (no folder,
+or one that's missing) takes no slot. The task list,
+conversation, lineage and steps documents' schemas, `schema/bunki.task-list.v1.json`,
+`schema/bunki.conversation.v1.json`, `schema/bunki.lineage.v1.json` and
+`schema/bunki.steps.v1.json`, are
 generated from the Go types by
 `core/tools/schemagen`; rerun it after changing them.
 
@@ -234,7 +248,10 @@ waiting on niwa gets 2 seconds (`RunGrace`, beside it)
 before bunki-core kills that niwa run's process group and waits up to half a
 second for it (`KillWait` in `core/internal/niwarun/niwarun.go`), so no niwa
 run outlives it; a send cut off that way is kept as a returned held message,
-shown after the next start. All four fit inside the 5 seconds the PRD gives a
+shown after the next start. The steps reads in flight are cancelled and
+waited for in the same shutdown: the cancel kills each koto's process group
+and `kotorun` stops waiting for it soon after, well inside `ShutdownLimit`,
+so no koto run outlives bunki-core either. All four fit inside the 5 seconds the PRD gives a
 quit to end every bunki process, with 1.5 seconds left for the app's own
 exit, which `npm test` checks. Change the four numbers together, and
 `stopTimeout` in `core/cmd/bunki-core/e2e_test.go` with them. The packaged
@@ -264,16 +281,19 @@ minimum isn't repeated: `install.sh` reads it from the package's
 `toolkit-minimums`, which `npm run build` writes from `toolkit.ts`.
 
 bunki-core writes files only under its `--data-dir`, opens no outbound
-connection but the hook's dial of `hook.sock`, and runs no program but niwa,
-found on the absolute entries of its PATH that exist as directories (niwa
-refuses a search path holding any other). That's enforced, not just stated.
+connection but the hook's dial of `hook.sock`, and runs no program but niwa
+and koto, both found on the absolute entries of its PATH that exist as
+directories (niwa refuses a search path holding any other). koto runs in one
+shape only, `koto session list --execution-dir <folder>` run from that
+folder. That's enforced, not just stated.
 `.golangci.yml` bans write calls, network clients and process starts (only
 `core/internal/fsread` may open files to read, only `core/internal/appdata` may
 write, and only under the data directory, only `core/internal/hookclient` may
-dial, and only `core/internal/niwarun` may
-run niwa), `core/tools/readonlycheck` checks the whole dependency graph of the
+dial, only `core/internal/niwarun` may
+run niwa and only `core/internal/kotorun` may run koto), `core/tools/readonlycheck` checks the whole dependency graph of the
 binary the same way and holds niwa's arguments to constants and validated
-values, the hook to one `net.DialTimeout("unix", "hook.sock", ...)`, a unix
+values and koto's to its one shape, with the folder it names as its working
+folder, the hook to one `net.DialTimeout("unix", "hook.sock", ...)`, a unix
 listen to `appdata`, and `ApplyAnswer`, which answers a permission request,
 to the answer endpoint's handler in `core/internal/api`, and the sentinel runs the built binary and fails if any file under its
 home, harness home or workspace changes. Each guard has a self-test with planted
@@ -400,6 +420,7 @@ go test -run 'TestTaskListFixtures|TestTaskListRejectsInvalidSessions|TestTaskLi
 go test -run 'TestConversationFixtures|TestConversationSpeed' -v ./core/cmd/bunki-core
 go test -run TestPromptness -v ./core/cmd/bunki-core
 go test -run TestStraceAllowList -v ./core/cmd/bunki-core
+go test -run 'TestStepsFixtures|TestStepsRoute' -v ./core/cmd/bunki-core
 CGO_ENABLED=0 go build -tags embedui -o "$RUNNER_TEMP/bunki-core" ./core/cmd/bunki-core
 BUNKI_CORE_BIN="$RUNNER_TEMP/bunki-core" go test -run TestEndToEnd -v ./core/cmd/bunki-core
 go run ./core/tools/sentinel -bin "$RUNNER_TEMP/bunki-core"
@@ -409,7 +430,9 @@ go run ./core/tools/sentinel -bin "$RUNNER_TEMP/bunki-core-writer" -expect-chang
 
 Set `RUNNER_TEMP` to any scratch directory when running these locally. The
 sentinel and the end-to-end test run the same scripted session
-(`core/tools/fixture/script.go`): a lineage read, a start, a message sent now, a held message
+(`core/tools/fixture/script.go`): a lineage read, a read of the fixture
+task's workflow step (answered by the fake niwa built as `koto` in a folder
+of its own), a start, a message sent now, a held message
 withdrawn before delivery and another delivered once the fixture's turn ends,
 two Bash permission requests, raised by running the exact command from
 `hooks.json` through `sh -c` from the test process, one denied (after an
@@ -424,16 +447,21 @@ the turn has ended, each ending in its line in the conversation, then a make tha
 retry that clones it. The sentinel then interrupts the core and fails unless it
 exits within `ShutdownLimit`; the end-to-end test also replays the recorded
 make in both orders niwa may report the repositories in.
+The fake niwa logs each run to `calls.log` beside it, and as `koto` to
+`koto-calls.log`, one JSON line per run with its arguments and `at`, the
+time it started; the steps route tests read `at` to check that no two koto
+runs for one folder overlap.
 On Linux, CI also sets `BUNKI_E2E_STRACE=1` for the end-to-end test, which then
-runs the binary under `strace` and fails if it starts any program but niwa,
-if its own process makes any connect, or a bind or listen on anything but
+runs the binary under `strace` and fails if it starts any program but niwa
+and koto, if its own process makes any connect, or a bind or listen on anything but
 `hook.sock` and its own 127.0.0.1 port (Go's loopback IPv6 probes aside),
 or if it
 runs niwa with a shape other than the seven on its allow-list
 (`sessions --json [target]`, `workspace list --json`, the one `dispatch` shape,
 `retask --json [--interrupt] -- <target> <prompt>`,
 `workspace make --json --repo <line> [--repo <line> ...] <name> <folder>`,
-`workspace retry --json <name> <repo>` and `lineage list --json`);
+`workspace retry --json <name> <repo>` and `lineage list --json`), or koto
+with any shape but `session list --execution-dir <folder>`;
 `readonlycheck` holds the source to the same words, so a planted
 `workspace destroy`, `lineage show` or `lineage list` without `--json` fails
 it; `TestStraceAllowList`
