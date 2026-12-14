@@ -473,14 +473,18 @@ test("a refresh keeps the selected task by its identity when the list reorders a
     core.conversations.set("d-2", [prompt("b1", "Beta's first prompt.", true), prompt("b2", "Beta's second prompt.")]);
     await page.tick(POLL_MS);
 
+    // A row also shows the session's age, which depends on the day the test
+    // runs, so a row is read here as its name and its mark.
+    const nameAndMark = (b: FakeElement | undefined) =>
+      (b?.childNodes ?? [])
+        .filter((c): c is FakeElement => c instanceof FakeElement && (c.hasClass("task-name") || c.hasClass("mark")))
+        .map((c) => c.textContent)
+        .join(" ");
     const buttons = page.byClass("task");
-    assert.deepEqual(
-      buttons.map((b) => b.textContent),
-      ["beta resumed Working", "alpha Working"],
-    );
+    assert.deepEqual(buttons.map(nameAndMark), ["beta resumed Working", "alpha Working"]);
     const current = page.elements().filter((e) => e.getAttribute("aria-current") === "true");
     assert.equal(current.length, 1);
-    assert.equal(current[0]?.textContent, "beta resumed Working");
+    assert.equal(nameAndMark(current[0]), "beta resumed Working");
     assert.ok(page.text().includes("Beta's second prompt."), page.text());
     assert.ok(!page.text().includes("Alpha's first prompt."), page.text());
   });
@@ -499,8 +503,9 @@ test("a selected task that drops out of the list keeps its conversation until an
 
     assert.ok(page.text().includes("Beta's first prompt."), "the conversation stays shown");
     assert.ok(page.text().includes("This session is no longer listed."), page.text());
-    // The conversation's heading; the new-task box has its own.
-    const heading = page.elements().filter((e) => e.localName === "h2" && e.textContent !== "New session");
+    // The conversation's heading; the new-task box and the rail's list have
+    // their own, outside the conversation's region.
+    const heading = elements(page.region()).filter((e) => e.localName === "h2");
     assert.equal(heading[0]?.textContent, "beta");
     assert.equal(page.elements().filter((e) => e.getAttribute("aria-current") === "true").length, 0);
     assert.equal(failLines(page), 0, "a task that's gone isn't a core that doesn't answer");

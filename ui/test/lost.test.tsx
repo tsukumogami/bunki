@@ -150,13 +150,15 @@ test("a failed poll says the connection is lost once, marks every task Unknown a
     await type(byId(root, "message-text"), "heron");
     const send = () => button(root, "Send");
     assert.equal(send()?.hasAttribute("disabled"), false, "Send is enabled with text typed");
-    assert.deepEqual(marks(root), ["Your turn", "Working", "Your turn"]);
+    // alpha is at its turn with no parent, so it's in the band as well as in
+    // its row; the last mark is the conversation header's.
+    assert.deepEqual(marks(root), ["Your turn", "Your turn", "Working", "Your turn"]);
     assert.equal(count(root, LOST), 0);
 
     core.failTasks = true;
     await tick(t, POLL_MS);
     assert.equal(count(root, LOST), 1, root.textContent);
-    assert.deepEqual(marks(root), ["Unknown", "Unknown", "Unknown"], "the list and the header read Unknown");
+    assert.deepEqual(marks(root), ["Unknown", "Unknown", "Unknown"], "the list and the header read Unknown, and the band holds no entry");
     assert.equal(send()?.hasAttribute("disabled"), true, "Send is disabled while the connection is lost");
 
     // A submit that gets past the disabled button still sends nothing.
@@ -173,7 +175,7 @@ test("a failed poll says the connection is lost once, marks every task Unknown a
     core.failTasks = false;
     await tick(t, POLL_MS);
     assert.equal(count(root, LOST), 0, root.textContent);
-    assert.deepEqual(marks(root), ["Your turn", "Working", "Your turn"]);
+    assert.deepEqual(marks(root), ["Your turn", "Your turn", "Working", "Your turn"], "alpha is back in the band");
     assert.equal(send()?.hasAttribute("disabled"), false, "Send is enabled again");
     assert.equal(Reflect.get(byId(root, "message-text"), "value"), "heron", "the typed message is kept");
 

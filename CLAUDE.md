@@ -68,7 +68,7 @@ there would say the root is gone when the read only failed. Requests for one roo
 share one niwa run, and at most 8 run at once (`LineageSlots` in
 `core/internal/api/lineage.go`). The page (`ui/src/lineage.ts`) asks on its
 5-second timer, once for each listed task's workspace root, and draws a
-task one level under the task that dispatched it; with no ok answer every
+task under the task that dispatched it, to any depth; with no ok answer every
 task is a top-level row. The task list,
 conversation and lineage documents' schemas, `schema/bunki.task-list.v1.json`,
 `schema/bunki.conversation.v1.json` and `schema/bunki.lineage.v1.json`, are
@@ -217,6 +217,19 @@ messages is drawn as refused whatever its mark. `ui/test/mark.test.tsx` fails
 when two states' drawings are equal once class and colour are taken away, or
 differ from the design page's symbols.
 
+The rail's list opens with a band, "Waiting on you" (`ui/src/Band.tsx`), then
+shows every listed session once: grouped by workspace, each under the session
+that dispatched it, or in one flat run (`ui/src/SessionTree.tsx`). `arrange`
+in `ui/src/lineage.ts` works out all of it from the list, the lineage answers
+and the workspace names, which come from the workspaces document the
+new-session form already reads; `waitsOnPerson` there is the one rule for
+what's in the band, so a new way of waiting on the person is added there. A
+link counts only between two listed sessions of one workspace root, lists
+nest at most 100 deep (`MAX_NESTING`), and deeper rows stay in the hundredth
+list with their true `aria-level`. The Tree or Flat choice is kept in the
+window's `localStorage` under `bunki.rail.view` (`ui/src/railView.ts`); only
+the exact value `flat` reads as Flat. `ui/test/rail.test.tsx` covers these.
+
 The core, from the repository root (Go version from `go.mod`). The `embedui`
 build and `readonlycheck` need `ui/dist`, so build the page first:
 
@@ -284,7 +297,9 @@ folders, not bunki's, while refused navigations leave the window put; every
 permission denied; `ELECTRON_RUN_AS_NODE=1` not running Node; a 500-item
 conversation, from `go run ./core/tools/fixturedir -items 500`, scrolled item by
 item to its last; the Working mark, whose arc turns and, under reduced
-motion, stops but stays drawn). The fuses turn off Node's inspector, so the test starts the
+motion, stops but stays drawn; the rail opening as a tree, keeping Flat across
+a reload and reading any other stored value as Tree; gold drawn only on Your
+turn marks and a populated band's heading and count). The fuses turn off Node's inspector, so the test starts the
 app with `--remote-debugging-port=0` and drives the window over the DevTools
 protocol; it can't reach the main process. The cases that need a failing or
 altered bunki-core swap a stand-in into the app's resources and put the real

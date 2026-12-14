@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { getLineage, type Fetch } from "./api";
-import type { LineageLink, TaskEntry, TaskList } from "./types";
+import type { LineageLink, TaskEntry, TaskList, Workspaces } from "./types";
 
 // RootLineage is what the page knows of one workspace root's lineage:
 // nothing yet, its links, or that the last read gave none it can trust.
@@ -92,19 +92,113 @@ function links(v: unknown): LineageLink[] {
     .map((l) => ({ id: l.id, parent: l.parent }));
 }
 
-// Row is one top-level row of the task list and the tasks drawn under it.
-export interface Row {
-  task: TaskEntry;
-  children: TaskEntry[];
+// WorkspaceNames maps a workspace root to the name niwa lists it under.
+export type WorkspaceNames = ReadonlyMap<string, string>;
+
+// workspaceNames reads the names out of the workspaces document the
+// new-session form already reads, so the rail asks the core for nothing more.
+export function workspaceNames(doc: Workspaces | null): WorkspaceNames {
+  return new Map((doc?.workspaces ?? []).map((w) => [w.root, w.name]));
 }
 
-// nest puts each task under the task that dispatched it, one level deep and
-// in list order. A task goes under its parent only when its root's lineage
-// is ok, the link's parent is a listed task of the same root, and that
-// parent has no such link of its own; every other task is a top-level row.
-// So a task dispatched by a nested task stays at the top level, a pair
-// naming each other both do, and every listed task is drawn exactly once.
-export function nest(tasks: TaskEntry[], lineage: LineageByRoot | undefined): Row[] {
+// workspaceName is the name root is shown under: niwa's, or the last element
+// of its path when the document holds none for it (not read yet, or a
+// session whose workspace niwa no longer lists).
+export function workspaceName(names: WorkspaceNames | undefined, root: string): string {
+  const named = names?.get(root);
+  if (named !== undefined && named !== "") {
+    return named;
+  }
+  const last = root.split("/").filter((part) => part !== "").pop();
+  return last ?? root;
+}
+
+// age says how long ago created was, as the rail shows it: now under a
+// minute, then whole minutes, hours and days. It's empty for a session with
+// no creation time or one the page can't read, and a time ahead of now reads
+// now.
+export function age(created: string | null, now: number): string {
+  const at = created === null ? NaN : Date.parse(created);
+  if (Number.isNaN(at)) {
+    return "";
+  }
+  const minutes = Math.floor((now - at) / 60_000);
+  if (minutes < 1) {
+    return "now";
+  }
+  if (minutes < 60) {
+    return `${minutes}m`;
+  }
+  const hours = Math.floor(minutes / 60);
+  return hours < 24 ? `${hours}h` : `${Math.floor(hours / 24)}d`;
+}
+
+// waitsOnPerson is the one place that decides whether a session goes in the
+// band of what waits on the person: its mark is Your turn, it can take a
+// message, and it isn't drawn under the session that dispatched it (that
+// session is the one waiting on it). A mark added later that waits on the
+// person whatever its parent is one more line here.
+export function waitsOnPerson(task: TaskEntry, underParent: boolean): boolean {
+  if (task.can_message === false) {
+    return false;
+  }
+  return task.mark === "your_turn" && !underParent;
+}
+
+// TreeNode is one session in a workspace's tree. level is its true depth,
+// from 1, however deep the page nests its lists.
+export interface TreeNode {
+  task: TaskEntry;
+  level: number;
+  children: TreeNode[];
+}
+
+// Group is one workspace's sessions as a tree. unreadable says the last read
+// of its lineage gave nothing the page can trust; its nodes are then all at
+// the top level.
+export interface Group {
+  root: string;
+  name: string;
+  unreadable: boolean;
+  nodes: TreeNode[];
+}
+
+// Placed is a session with its workspace's name, for the band and the flat
+// run, which mix workspaces.
+export interface Placed {
+  task: TaskEntry;
+  workspace: string;
+}
+
+// Arranged is the rail's content. working counts the sessions whose mark
+// reads Working.
+export interface Arranged {
+  band: Placed[];
+  working: number;
+  groups: Group[];
+  flat: Placed[];
+}
+
+// newestFirst orders by creation time, newest first. A session with no
+// readable creation time goes last, and ties keep the order they came in
+// (the sort is stable).
+function newestFirst(a: TaskEntry, b: TaskEntry): number {
+  const at = (t: TaskEntry) => {
+    const ms = t.created === null ? NaN : Date.parse(t.created);
+    return Number.isNaN(ms) ? -Infinity : ms;
+  };
+  const x = at(a);
+  const y = at(b);
+  return x === y ? 0 : y > x ? 1 : -1;
+}
+
+// parents gives each task the listed task it's drawn under. A link counts
+// only when its root's lineage is ok and it joins two different listed tasks
+// of that one root; the first link for a task wins. Tasks whose links form a
+// loop would hang from each other and never reach the top level, so every
+// task on a loop loses its link. Each walk up stops at a task already
+// walked, so the whole pass visits each task once.
+function parents(tasks: TaskEntry[], lineage: LineageByRoot | undefined): Map<string, string> {
   const listed = new Map(tasks.map((t) => [t.id, t]));
   const parentOf = new Map<string, string>();
   for (const t of tasks) {
@@ -118,18 +212,91 @@ export function nest(tasks: TaskEntry[], lineage: LineageByRoot | undefined): Ro
       parentOf.set(t.id, parent.id);
     }
   }
-  const rows = new Map<string, Row>();
+  const walked = new Set<string>();
   for (const t of tasks) {
-    const parent = parentOf.get(t.id);
-    if (parent === undefined || parentOf.has(parent)) {
-      rows.set(t.id, { task: t, children: [] });
+    const path: string[] = [];
+    const onPath = new Set<string>();
+    let at: string | undefined = t.id;
+    while (at !== undefined && !walked.has(at) && !onPath.has(at)) {
+      path.push(at);
+      onPath.add(at);
+      at = parentOf.get(at);
+    }
+    if (at !== undefined && onPath.has(at)) {
+      for (const id of path.slice(path.indexOf(at))) {
+        parentOf.delete(id);
+      }
+    }
+    for (const id of path) {
+      walked.add(id);
     }
   }
-  for (const t of tasks) {
-    const parent = parentOf.get(t.id);
-    if (parent !== undefined && !rows.has(t.id)) {
-      rows.get(parent)?.children.push(t);
-    }
-  }
-  return [...rows.values()];
+  return parentOf;
 }
+
+// arrange puts the listed sessions where the rail draws them, from the list,
+// each root's lineage and the workspaces' names. It's the one function the
+// rail and anything counting what it shows read from.
+//
+// The tree has one group per workspace, in the order the list first names
+// each, and in it every session sits under the session that dispatched it,
+// to any depth; siblings and top-level sessions are newest first. A group
+// whose lineage is pending, unreadable or holds no usable link has every
+// session at the top level. Every listed session is in exactly one group
+// once, and once in the flat run, which is all of them newest first.
+//
+// The band holds the sessions waitsOnPerson picks, newest first. lost says
+// the last list read got no answer: every mark then reads Unknown, so the
+// band is empty and nothing counts as working.
+export function arrange(
+  tasks: TaskEntry[],
+  lineage: LineageByRoot | undefined,
+  names: WorkspaceNames | undefined,
+  lost = false,
+): Arranged {
+  const parentOf = parents(tasks, lineage);
+  const sorted = [...tasks].sort(newestFirst);
+  const placed = (task: TaskEntry): Placed => ({ task, workspace: workspaceName(names, task.workspace_root) });
+
+  const nodes = new Map<string, TreeNode>(sorted.map((t) => [t.id, { task: t, level: 1, children: [] }]));
+  const groups = new Map<string, Group>();
+  for (const t of tasks) {
+    if (!groups.has(t.workspace_root)) {
+      groups.set(t.workspace_root, {
+        root: t.workspace_root,
+        name: workspaceName(names, t.workspace_root),
+        unreadable: rootLineage(lineage, t.workspace_root).state === "unreadable",
+        nodes: [],
+      });
+    }
+  }
+  // sorted is newest first, so each list of children and each group's top
+  // level fill in that order.
+  for (const t of sorted) {
+    const node = nodes.get(t.id) as TreeNode;
+    const parent = parentOf.get(t.id);
+    const under = parent === undefined ? undefined : nodes.get(parent);
+    if (under !== undefined) {
+      under.children.push(node);
+    } else {
+      groups.get(t.workspace_root)?.nodes.push(node);
+    }
+  }
+  // Levels are set from the top down with a list of nodes still to visit
+  // rather than by recursion, so a long chain costs no call depth.
+  const pending = [...groups.values()].flatMap((g) => g.nodes);
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    for (const child of node.children) {
+      child.level = node.level + 1;
+      pending.push(child);
+    }
+  }
+
+  return {
+    band: lost ? [] : sorted.filter((t) => waitsOnPerson(t, parentOf.has(t.id))).map(placed),
+    working: lost ? 0 : tasks.filter((t) => t.mark === "working" && t.can_message !== false).length,
+    groups: [...groups.values()],
+    flat: sorted.map(placed),
+  };
+}
+

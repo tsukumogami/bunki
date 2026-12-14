@@ -6,7 +6,8 @@ import { test, type TestContext } from "node:test";
 import { act } from "react";
 import { LINEAGE_TIMEOUT_MS, lineagePath, type Fetch } from "../src/api";
 import { App, POLL_MS } from "../src/App";
-import { lineageRoots, nest, type LineageByRoot, type RootLineage } from "../src/lineage";
+import { arrange, lineageRoots, type LineageByRoot, type RootLineage, type TreeNode } from "../src/lineage";
+import { TREE_UNREADABLE } from "../src/SessionTree";
 import type { Lineage, LineageLink, TaskEntry, TaskList as TaskListDoc } from "../src/types";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 
@@ -99,10 +100,12 @@ async function settle(): Promise<void> {
 
 interface Page {
   text(): string;
-  // shape is the task list as drawn: one entry per top-level row, a row with
-  // tasks under it written "name[child, child]". It fails when the list
-  // holds anything but task buttons one level deep, when a row has no mark,
-  // or when the rows aren't the listed tasks, each once.
+  // shape is the task list as drawn, every workspace's group in turn: one
+  // entry per top-level row, a row with tasks under it written
+  // "name[child[grandchild], child]". It fails when a group holds anything
+  // but task buttons in nested lists, when a row has no mark or reports a
+  // level other than its depth, or when the rows aren't the listed tasks,
+  // each once.
   shape(): string[];
   refresh(): Promise<void>;
   tick(ms: number): Promise<void>;
@@ -142,10 +145,12 @@ async function withPage(
     shape() {
       const navs = elements(container).filter((e) => e.localName === "nav" && e.hasClass("task-list"));
       assert.equal(navs.length, 1, "one nav.task-list");
-      const lists = children(navs[0] as FakeElement, "ul");
-      assert.equal(lists.length, 1, "one list of tasks");
+      const groups = children(navs[0] as FakeElement, "section").filter((s) => s.hasClass("tree-group"));
       const drawn: string[] = [];
-      const shape = children(lists[0] as FakeElement, "li").map((li) => {
+      // item writes one row and the rows nested in it, and checks the level
+      // the row reports is the depth it's drawn at.
+      const item = (li: FakeElement, depth: number): string => {
+        assert.equal(li.getAttribute("aria-level"), String(depth), "a row reports the depth it's drawn at");
         const buttons = children(li, "button");
         assert.equal(buttons.length, 1, "one button per row");
         const name = rowName(buttons[0] as FakeElement);
@@ -155,15 +160,16 @@ async function withPage(
           return name;
         }
         assert.equal(nested.length, 1, "one nested list per row");
-        const under = children(nested[0] as FakeElement, "li").map((c) => {
-          assert.equal(children(c, "ul").length, 0, "nesting is one level deep");
-          const inner = children(c, "button");
-          assert.equal(inner.length, 1, "one button per nested row");
-          return rowName(inner[0] as FakeElement);
-        });
+        const under = children(nested[0] as FakeElement, "li").map((c) => item(c, depth + 1));
         assert.ok(under.length > 0, "a nested list isn't empty");
-        drawn.push(...under);
         return `${name}[${under.join(", ")}]`;
+      };
+      const shape = groups.flatMap((group) => {
+        const lists = children(group, "ul");
+        assert.equal(lists.length, 1, "one list of tasks per workspace");
+        const top = children(lists[0] as FakeElement, "li").map((li) => item(li, 1));
+        assert.ok(top.length > 0, "a workspace's group isn't empty");
+        return top;
       });
       const rows = elements(container).filter((e) => e.localName === "button" && e.hasClass("task"));
       assert.equal(rows.length, core.tasks.length, "as many rows as listed tasks");
@@ -212,10 +218,20 @@ function lineageOf(entries: [string, RootLineage][]): LineageByRoot {
   return new Map(entries);
 }
 
-test("nest draws a task one level under the task that dispatched it", () => {
+// written is a node and everything under it, as "id[child[grandchild],child]".
+function written(node: TreeNode): string {
+  return node.children.length === 0 ? node.task.id : `${node.task.id}[${node.children.map(written).join(",")}]`;
+}
+
+// count is how many tasks nodes hold, at any depth.
+function count(nodes: TreeNode[]): number {
+  return nodes.reduce((n, node) => n + 1 + count(node.children), 0);
+}
+
+test("arrange draws a task under the task that dispatched it, to any depth", () => {
   const tasks = [task("a", "a"), task("b", "b"), task("c", "c"), task("d", "d"), task("x", "x", OTHER), task("y", "y", OTHER)];
   const names = (lineage: LineageByRoot | undefined) =>
-    nest(tasks, lineage).map((r) => (r.children.length === 0 ? r.task.id : `${r.task.id}[${r.children.map((c) => c.id).join(",")}]`));
+    arrange(tasks, lineage, undefined).groups.flatMap((g) => g.nodes.map(written));
   const flat = ["a", "b", "c", "d", "x", "y"];
   const links = (...l: LineageLink[]): RootLineage => ({ state: "ok", links: l });
 
@@ -229,8 +245,13 @@ test("nest draws a task one level under the task that dispatched it", () => {
   assert.deepEqual(names(lineageOf([[WS, links(link("a", "d"))]])), ["b", "c", "d[a]", "x", "y"], "a parent listed after its child");
   assert.deepEqual(
     names(lineageOf([[WS, links(link("b", "a"), link("c", "b"), link("d", "c"))]])),
+    ["a[b[c[d]]]", "x", "y"],
+    "a task dispatched by a nested task, and one below it, each sit one list further in",
+  );
+  assert.deepEqual(
+    names(lineageOf([[WS, links(link("b", "a"), link("b", "c"))]])),
     ["a[b]", "c", "d", "x", "y"],
-    "a task dispatched by a nested task, and one below it, stay at the top level",
+    "the first link for a task is the one drawn",
   );
   assert.deepEqual(names(lineageOf([[WS, links(link("b", "gone"), link("gone", "a"))]])), flat, "a link to or from a task not listed");
   assert.deepEqual(names(lineageOf([[WS, links(link("a", "a"))]])), flat, "a task naming itself");
@@ -243,9 +264,14 @@ test("nest draws a task one level under the task that dispatched it", () => {
     "one root unreadable, another ok",
   );
 
-  for (const lineage of [undefined, lineageOf([[WS, links(link("b", "a"), link("c", "b"), link("a", "c"), link("d", "a"))]])]) {
-    const rows = nest(tasks, lineage);
-    assert.equal(rows.reduce((n, r) => n + 1 + r.children.length, 0), tasks.length, "every task is drawn once");
+  // Three tasks naming each other in a ring would hang from one another and
+  // never reach the top level: each loses its link, and a task under one of
+  // them keeps its own.
+  const ring = lineageOf([[WS, links(link("b", "a"), link("c", "b"), link("a", "c"), link("d", "a"))]]);
+  assert.deepEqual(names(ring), ["a[d]", "b", "c", "x", "y"], "a ring of three, and a task under one of them");
+  for (const lineage of [undefined, ring]) {
+    const groups = arrange(tasks, lineage, undefined).groups;
+    assert.equal(count(groups.flatMap((g) => g.nodes)), tasks.length, "every task is drawn once");
   }
 });
 
@@ -260,7 +286,7 @@ test("lineageRoots are the listed tasks' workspace roots, each once, a root with
   assert.deepEqual(lineageRoots(list), [OTHER, WS, "/work/solo"]);
 });
 
-test("a dispatched task is drawn one level inside the item of the task that dispatched it", async (t) => {
+test("a dispatched task is drawn inside the item of the task that dispatched it", async (t) => {
   const core = family();
   await withPage(t, core, async (page) => {
     assert.deepEqual(page.shape(), FLAT, "with no answer yet every task is at the top level");
@@ -363,6 +389,7 @@ test("a root whose lineage can't be read draws its tasks at the top level until 
         core.lineage.set(WS, answer);
         await page.tick(POLL_MS);
         assert.deepEqual(page.shape(), FLAT, "beta is back at the top level");
+        assert.ok(page.text().includes(TREE_UNREADABLE), "the workspace says its tree can't be read");
         await page.tick(POLL_MS);
         assert.deepEqual(page.shape(), FLAT, "and stays there while reads keep failing");
         assert.equal(page.text().includes("Lost connection to bunki."), false, "the list itself is fine");
@@ -370,6 +397,7 @@ test("a root whose lineage can't be read draws its tasks at the top level until 
         core.lineage.set(WS, ok(WS, link("t-b", "t-a")));
         await page.tick(POLL_MS);
         assert.deepEqual(page.shape(), NESTED, "the next ok puts beta under alpha again");
+        assert.equal(page.text().includes(TREE_UNREADABLE), false, "and the line goes");
       });
     });
   }

@@ -2,11 +2,12 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { getConversation, getTasks, type Fetch } from "./api";
 import { ContextPanel } from "./ContextPanel";
 import { Conversation, type ConversationState } from "./Conversation";
-import { lineageRoots, useLineage } from "./lineage";
+import { lineageRoots, useLineage, workspaceNames, type WorkspaceNames } from "./lineage";
 import { MessageBox } from "./MessageBox";
 import { NewTask } from "./NewTask";
+import type { RailViewStore } from "./railView";
 import { goneReason, TaskList } from "./TaskList";
-import type { Conversation as ConversationDoc, TaskList as TaskListDoc } from "./types";
+import type { Conversation as ConversationDoc, TaskList as TaskListDoc, Workspaces } from "./types";
 
 // The page refreshes the list and the selected conversation this often.
 export const POLL_MS = 5000;
@@ -16,6 +17,8 @@ interface Props {
   fetchFn: Fetch;
   // onRefused is called when the core no longer takes the credential.
   onRefused?: () => void;
+  // viewStore keeps the rail's Tree or Flat choice across loads.
+  viewStore?: RailViewStore | undefined;
 }
 
 // Selection is the selected task as the fetches see it. generation goes up on
@@ -27,7 +30,7 @@ interface Selection {
   generation: number;
 }
 
-export function App({ fetchFn, onRefused }: Props) {
+export function App({ fetchFn, onRefused, viewStore }: Props) {
   const [list, setList] = useState<TaskListDoc | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [conversation, setConversation] = useState<ConversationDoc | null>(null);
@@ -45,6 +48,12 @@ export function App({ fetchFn, onRefused }: Props) {
   // and a first load ask for none.
   const [tick, setTick] = useState(0);
   const lineage = useLineage(fetchFn, lineageRoots(list), tick);
+
+  // The workspaces' names, from the document the new-session form reads. The
+  // rail asks for none itself; until the form has read one, and for a root it
+  // doesn't name, the rail shows the last element of the root's path.
+  const [names, setNames] = useState<WorkspaceNames>(new Map());
+  const gotWorkspaces = useCallback((doc: Workspaces) => setNames(workspaceNames(doc)), []);
 
   const selection = useRef<Selection>({ id: null, generation: 0 });
   // The refresh in flight, if any. The timer and the Refresh control both go
@@ -154,7 +163,7 @@ export function App({ fetchFn, onRefused }: Props) {
             Refresh
           </button>
         </header>
-        <NewTask fetchFn={fetchFn} onRefused={onRefused} onStarted={started} lost={lost} />
+        <NewTask fetchFn={fetchFn} onRefused={onRefused} onStarted={started} lost={lost} onWorkspaces={gotWorkspaces} />
         <TaskList
           list={list}
           selected={selected}
@@ -165,6 +174,8 @@ export function App({ fetchFn, onRefused }: Props) {
           onRefused={onRefused}
           onChanged={started}
           lineage={lineage}
+          names={names}
+          viewStore={viewStore}
         />
       </aside>
       <main className="column main" ref={region}>

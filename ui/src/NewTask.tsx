@@ -180,12 +180,20 @@ interface Props {
   // lost says the last task-list read got no answer; nothing is started
   // then.
   lost?: boolean | undefined;
+  // onWorkspaces is called with each workspaces document the box reads, so
+  // the rail can name workspaces from the one read the page already makes.
+  onWorkspaces?: ((doc: Workspaces) => void) | undefined;
 }
 
 // NewTask is the new-task box: it reads the workspaces and run-as choices
 // once, then starts a task with one niwa dispatch.
-export function NewTask({ fetchFn, onRefused, onStarted, lost = false }: Props) {
+export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspaces }: Props) {
   const [workspaces, setWorkspaces] = useState<Workspaces | "failed" | null>(null);
+  useEffect(() => {
+    if (workspaces !== null && workspaces !== "failed") {
+      onWorkspaces?.(workspaces);
+    }
+  }, [workspaces, onWorkspaces]);
   const [runAs, setRunAs] = useState<RunAs[]>([PLAIN]);
   const [form, setForm] = useState<Form>({ workspace: "", runAs: PLAIN.id, name: "", text: "" });
   const [starting, setStarting] = useState(false);

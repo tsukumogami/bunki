@@ -241,7 +241,9 @@ test("while the connection is lost every row draws the Unknown shape and word, a
 test("no mark carries a style attribute", () => {
   const html =
     renderToStaticMarkup(<TaskList list={list} selected="row-a" failed={false} onSelect={noop} />) + states.map((s) => header(s.task)).join("");
-  assert.equal(times(html, '<span class="mark '), states.length * 2);
+  // Each state's row and header, and the band's entry for the one session at
+  // its turn.
+  assert.equal(times(html, '<span class="mark '), states.length * 2 + 1);
   assert.deepEqual(html.match(/\sstyle=/g) ?? [], []);
 });
 

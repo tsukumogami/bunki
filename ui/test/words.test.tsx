@@ -246,6 +246,14 @@ const views: [string, ReactElement][] = [
   ["the list, filled", <TaskList list={list} selected="dispatch-0" failed={false} onSelect={noop} fetchFn={noFetch} />],
   ["the list, not responding", <TaskList list={list} selected={null} failed={true} onSelect={noop} />],
   ["the list, connection lost", <TaskList list={list} selected={null} failed={true} lost={true} onSelect={noop} />],
+  [
+    "the list, a workspace whose tree can't be read",
+    <TaskList list={list} selected={null} failed={false} onSelect={noop} lineage={new Map([["/ws", { state: "unreadable" }]])} />,
+  ],
+  [
+    "the list, flat",
+    <TaskList list={list} selected={null} failed={false} onSelect={noop} viewStore={{ get: () => "flat", set: noop }} />,
+  ],
   ...heldStates.map((state): [string, ReactElement] => [
     `a held message for a session no longer listed, ${state}`,
     <HeldElsewhere item={{ id: "left", name: "left", held: held(state) }} fetchFn={noFetch} />,

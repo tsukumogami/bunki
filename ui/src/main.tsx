@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { storedCredentials, takeCode } from "./api";
+import { storedRailView } from "./railView";
 import { Start } from "./Start";
 import "./styles.css";
 
@@ -23,6 +24,7 @@ createRoot(root).render(
       fetchFn={(input, init) => window.fetch(input, init)}
       store={storedCredentials(window.localStorage)}
       code={code}
+      viewStore={storedRailView(window.localStorage)}
     />
   </StrictMode>,
 );

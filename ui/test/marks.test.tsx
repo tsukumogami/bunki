@@ -46,7 +46,9 @@ test("only the Your turn entry carries the cue", () => {
   for (const name of ["busy-task", "gone-task", "odd-task"]) {
     assert.ok(!(b.get(name) ?? "").includes("mark-your-turn"), `${name} has the Your turn cue`);
   }
-  assert.equal(html.match(/mark-your-turn/g)?.length, 1);
+  // Once in done-task's row and once in its entry in the band.
+  assert.equal(html.match(/mark-your-turn/g)?.length, 2);
+  assert.equal(html.match(/class="band-entry"/g)?.length, 1);
 });
 
 test("a mark the page doesn't know shows as Unknown", () => {

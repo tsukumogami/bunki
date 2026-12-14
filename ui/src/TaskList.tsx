@@ -1,8 +1,11 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { withdrawHeld, type Fetch } from "./api";
-import { nest, type LineageByRoot } from "./lineage";
+import { Band } from "./Band";
+import { age, arrange, type LineageByRoot, type WorkspaceNames } from "./lineage";
 import { Mark } from "./Mark";
 import { WITHDRAW_FAILED } from "./MessageBox";
+import type { RailView, RailViewStore } from "./railView";
+import { FlatList, SessionTree } from "./SessionTree";
 import type { HeldTask, TaskEntry, TaskList as TaskListDoc } from "./types";
 
 // HELD_UNREADABLE is shown when bunki found held-message files it couldn't
@@ -23,10 +26,43 @@ export const NOT_RESPONDING = "bunki isn't responding.";
 // callers that read them from the list.
 export { GONE_FALLBACK, goneLabels, goneReason } from "./Mark";
 
-// TaskListHeader is where later work puts controls above the list. It
-// renders nothing yet.
-export function TaskListHeader() {
-  return null;
+// SESSIONS heads the list of every session, below the band.
+export const SESSIONS = "Sessions";
+
+// TaskListHeader opens the rail's list: a place for whatever the caller puts
+// at the very top (top, drawn first so nothing below it moves when it's
+// filled), then the control that chooses between the tree and the flat run.
+// The control is two ordinary buttons, each reached with Tab and worked with
+// Enter or Space, and aria-pressed tells assistive technology which is
+// chosen.
+export function TaskListHeader({
+  view,
+  onView,
+  top,
+}: {
+  view: RailView;
+  onView: (view: RailView) => void;
+  top?: ReactNode;
+}) {
+  const part = (value: RailView, label: string) => (
+    <button
+      type="button"
+      className={view === value ? "rail-view-part chosen" : "rail-view-part"}
+      aria-pressed={view === value}
+      onClick={() => onView(value)}
+    >
+      {label}
+    </button>
+  );
+  return (
+    <div className="rail-header">
+      <div className="rail-top">{top}</div>
+      <div className="rail-view" role="group" aria-label="Session list layout">
+        {part("tree", "Tree")}
+        {part("flat", "Flat")}
+      </div>
+    </div>
+  );
 }
 
 interface Props {
@@ -45,25 +81,80 @@ interface Props {
   // read again.
   onChanged?: (() => void) | undefined;
   // lineage says which task dispatched which, per workspace root. A task is
-  // drawn one level under its parent; without it every task is top level.
+  // drawn under its parent; without it every task is top level.
   lineage?: LineageByRoot | undefined;
+  // names are the workspaces' names by root. A root they don't hold is
+  // shown by the last element of its path.
+  names?: WorkspaceNames | undefined;
+  // viewStore keeps the Tree or Flat choice across loads. Without one the
+  // list opens on Tree and the choice lasts for this load.
+  viewStore?: RailViewStore | undefined;
+  // top is drawn at the very top of the list, above the Tree and Flat
+  // control.
+  top?: ReactNode;
+  // now is the time ages are counted from, in milliseconds; the time of the
+  // draw when it isn't given.
+  now?: number | undefined;
 }
 
-export function TaskList({ list, selected, failed, lost = false, onSelect, fetchFn, onRefused, onChanged, lineage }: Props) {
-  // row is one task's button, the same at the top level and nested.
-  const row = (t: TaskEntry) => (
-    <button
-      type="button"
-      className={t.id === selected ? "task selected" : "task"}
-      aria-current={t.id === selected ? "true" : undefined}
-      onClick={() => onSelect(t.id)}
-    >
-      <span className="task-name">{t.name}</span> <Mark task={t} lost={lost} />
-    </button>
-  );
+// TaskList is the rail's list. It opens with the band of what waits on the
+// person, then every listed session exactly once: as a tree per workspace,
+// or as one flat run when the person chose that. onSelect is called on every
+// click of a row or a band entry, the selected session's included, so the
+// caller can tell a second click from a first.
+export function TaskList({
+  list,
+  selected,
+  failed,
+  lost = false,
+  onSelect,
+  fetchFn,
+  onRefused,
+  onChanged,
+  lineage,
+  names,
+  viewStore,
+  top,
+  now,
+}: Props) {
+  const [view, setView] = useState<RailView>(() => viewStore?.get() ?? "tree");
+  const choose = (next: RailView) => {
+    setView(next);
+    viewStore?.set(next);
+  };
+  const at = now ?? Date.now();
+  const arranged = arrange(list?.tasks ?? [], lineage, names, lost);
+
+  // row is one session's button, the same wherever it's drawn. The flat run
+  // gives the workspace's name, since its rows sit under no group.
+  const row = (t: TaskEntry, workspace?: string) => {
+    const ago = age(t.created, at);
+    return (
+      <button
+        type="button"
+        className={t.id === selected ? "task selected" : "task"}
+        aria-current={t.id === selected ? "true" : undefined}
+        onClick={() => onSelect(t.id)}
+      >
+        <span className="task-name">{t.name}</span> <Mark task={t} lost={lost} />
+        {workspace !== undefined && (
+          <>
+            {" "}
+            <span className="task-workspace">{workspace}</span>
+          </>
+        )}
+        {ago !== "" && (
+          <>
+            {" "}
+            <span className="age">{ago}</span>
+          </>
+        )}
+      </button>
+    );
+  };
   return (
     <nav className="task-list" aria-label="Sessions">
-      <TaskListHeader />
+      <TaskListHeader view={view} onView={choose} top={top} />
       {lost && (
         <p className="notice lost" role="alert">
           {LOST}
@@ -81,20 +172,9 @@ export function TaskList({ list, selected, failed, lost = false, onSelect, fetch
       {list !== null && list.tasks.length === 0 && list.problems.length === 0 && (
         <p className="notice">No sessions yet.</p>
       )}
-      <ul>
-        {nest(list?.tasks ?? [], lineage).map(({ task, children }) => (
-          <li key={task.id}>
-            {row(task)}
-            {children.length > 0 && (
-              <ul className="task-children">
-                {children.map((c) => (
-                  <li key={c.id}>{row(c)}</li>
-                ))}
-              </ul>
-            )}
-          </li>
-        ))}
-      </ul>
+      {list !== null && <Band entries={arranged.band} selected={selected} onSelect={onSelect} now={at} />}
+      {list !== null && list.tasks.length > 0 && <h2 className="rail-heading">{SESSIONS}</h2>}
+      {view === "tree" ? <SessionTree groups={arranged.groups} row={row} /> : <FlatList entries={arranged.flat} row={row} />}
       {list?.held_elsewhere !== undefined && list.held_elsewhere.length > 0 && (
         <section className="held-elsewhere" aria-label="Messages for sessions no longer listed">
           <h2>Messages for sessions no longer listed</h2>
