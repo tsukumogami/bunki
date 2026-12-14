@@ -1,6 +1,6 @@
 ---
 schema: brief/v1
-status: Done
+status: Accepted
 problem: |
   A developer following a task in bunki's page can read what the task said and
   did, but when the task runs a koto workflow they can't see which step it's on
@@ -17,7 +17,7 @@ outcome: |
 
 ## Status
 
-Done
+Accepted
 
 ## Problem Statement
 
