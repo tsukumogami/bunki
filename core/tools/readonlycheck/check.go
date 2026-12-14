@@ -20,6 +20,8 @@ const (
 	runnerPkg  = Module + "/core/internal/niwarun"
 	readerPkg  = Module + "/core/internal/fsread"
 	appdataPkg = Module + "/core/internal/appdata"
+	hookPkg    = Module + "/core/internal/hookclient"
+	apiPkg     = Module + "/core/internal/api"
 	toolsPkg   = Module + "/core/tools"
 )
 
@@ -42,7 +44,40 @@ const (
 	RuleModule         = "module-allowlist"
 	RuleToolsInBinary  = "tools-in-binary"
 	RuleUnparsableFile = "unparsable"
+	RuleHookDial       = "hook-dial"
+	RuleUnixListen     = "unix-listen"
+	RulePermAnswer     = "perm-answer"
+	RuleTestEnv        = "test-env"
 )
+
+// The one outbound connection bunki-core's binary makes: the permission
+// hook's dial of the hook socket, by its fixed name, relative to the data
+// directory the hook command changed to.
+const (
+	hookDialFunc    = "DialTimeout"
+	hookDialNetwork = "unix"
+	hookSocketName  = "hook.sock"
+)
+
+// answerMethod is the method that answers a permission request, and
+// answerHandler the one function that may refer to it: the answer
+// endpoint's handler in core/internal/api, which runs on a person's click.
+const (
+	answerMethod  = "ApplyAnswer"
+	answerHandler = "answerRequest"
+)
+
+// tcpNetworks are the networks a listen outside the data-directory package
+// may name: bunki-core's loopback page server.
+var tcpNetworks = map[string]bool{"tcp": true, "tcp4": true, "tcp6": true}
+
+// otherListens are the net functions that listen or wrap a listener in ways
+// the listen rule can't see the network of; bunki-core uses none.
+var otherListens = map[string]bool{
+	"ListenUnix": true, "ListenUnixgram": true, "ListenPacket": true, "ListenConfig": true,
+	"ListenTCP": true, "ListenUDP": true, "ListenIP": true, "ListenMulticastUDP": true,
+	"FileListener": true, "FileConn": true, "FilePacketConn": true,
+}
 
 // Violation is one broken rule at one place.
 type Violation struct {
@@ -152,8 +187,15 @@ func CheckSources(pkgs []Package) []Violation {
 		}
 		sort.Strings(names)
 		consts := packageConsts(p, names)
+		dials := 0
 		for _, name := range names {
-			out = append(out, checkFile(p.ImportPath, name, p.Sources[name], consts)...)
+			vs, n := checkFile(p.ImportPath, name, p.Sources[name], consts)
+			out = append(out, vs...)
+			dials += n
+		}
+		if dials > 1 {
+			out = append(out, Violation{RuleHookDial, p.ImportPath,
+				fmt.Sprintf("%d dials of the hook socket; the hook makes one", dials)})
 		}
 	}
 	return out
@@ -167,7 +209,7 @@ func CheckSources(pkgs []Package) []Violation {
 var allowedShapes = [][]string{
 	{"sessions", "--json"},
 	{"workspace", "list", "--json"},
-	{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-"},
+	{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--permission-mode", "default", "--environment", "-"},
 	{"retask", "--json"},
 	{"workspace", "make", "--json"},
 	{"workspace", "retry", "--json"},
@@ -206,13 +248,15 @@ func packageConsts(p Package, names []string) map[string]string {
 	return consts
 }
 
-func checkFile(pkgPath, name string, src []byte, consts map[string]string) []Violation {
+// checkFile checks one file and returns its violations and how many
+// allowed dials of the hook socket it makes.
+func checkFile(pkgPath, name string, src []byte, consts map[string]string) ([]Violation, int) {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, path.Join(pkgPath, name), src, parser.ParseComments)
 	if err != nil {
-		return []Violation{{RuleUnparsableFile, path.Join(pkgPath, name), err.Error()}}
+		return []Violation{{RuleUnparsableFile, path.Join(pkgPath, name), err.Error()}}, 0
 	}
-	c := fileChecker{fset: fset, imports: map[string]string{}, pkg: pkgPath, consts: consts}
+	c := fileChecker{fset: fset, imports: map[string]string{}, pkg: pkgPath, consts: consts, allowed: map[token.Pos]bool{}}
 
 	for _, group := range file.Comments {
 		for _, cm := range group.List {
@@ -248,28 +292,58 @@ func checkFile(pkgPath, name string, src []byte, consts map[string]string) []Vio
 		}
 	}
 
-	ast.Inspect(file, func(n ast.Node) bool {
-		switch n := n.(type) {
-		case *ast.SelectorExpr:
-			c.selector(n)
-		case *ast.CallExpr:
-			c.call(n)
-		case *ast.KeyValueExpr:
-			c.argsField(n)
-		case *ast.AssignStmt:
-			c.assign(n)
+	for _, decl := range file.Decls {
+		c.fn = ""
+		if fd, ok := decl.(*ast.FuncDecl); ok {
+			c.fn = fd.Name.Name
 		}
-		return true
-	})
-	return c.out
+		ast.Inspect(decl, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.SelectorExpr:
+				c.selector(n)
+				c.answer(n)
+			case *ast.CallExpr:
+				c.call(n)
+			case *ast.KeyValueExpr:
+				c.argsField(n)
+			case *ast.AssignStmt:
+				c.assign(n)
+			case *ast.BasicLit:
+				c.testEnv(n)
+			}
+			return true
+		})
+	}
+	return c.out, c.dials
 }
 
 type fileChecker struct {
 	fset    *token.FileSet
-	imports map[string]string // local name -> import path
-	pkg     string            // the file's import path
-	consts  map[string]string // the package's package-level constants and their string values
+	imports map[string]string  // local name -> import path
+	pkg     string             // the file's import path
+	consts  map[string]string  // the package's package-level constants and their string values
+	fn      string             // the function declaration being checked; "" outside one
+	allowed map[token.Pos]bool // selectors of the allowed hook dial, which the banned list doesn't report
+	dials   int                // allowed hook dials in the file
 	out     []Violation
+}
+
+// testEnvPrefix starts the names of the environment variables only a test
+// build of bunki-core reads, such as BUNKI_TEST_STANDING_SECONDS.
+const testEnvPrefix = "BUNKI_TEST_"
+
+// testEnv reports a string literal naming a test-only environment variable:
+// only a test file, which the binary isn't built from, may read one, so the
+// release binary can't be told to behave as a test build does.
+func (c *fileChecker) testEnv(lit *ast.BasicLit) {
+	if lit.Kind != token.STRING {
+		return
+	}
+	v, err := strconv.Unquote(lit.Value)
+	if err != nil || !strings.HasPrefix(v, testEnvPrefix) {
+		return
+	}
+	c.add(RuleTestEnv, lit.Pos(), fmt.Sprintf("%q names a test-only environment variable; only a test file may read one", v))
 }
 
 func (c *fileChecker) add(rule string, pos token.Pos, msg string) {
@@ -303,6 +377,9 @@ func (c *fileChecker) selector(sel *ast.SelectorExpr) {
 		if c.pkg == appdataPkg && appdataWrites[p+"."+name] {
 			return
 		}
+		if c.allowed[sel.Pos()] {
+			return
+		}
 		c.add(rule, sel.Pos(), p+"."+name+" is banned in bunki-core")
 	}
 	if p == "os" && (name == "OpenRoot" || name == "Root" || name == "OpenInRoot") && c.pkg != appdataPkg {
@@ -325,10 +402,63 @@ func (c *fileChecker) call(call *ast.CallExpr) {
 	case p == "os/exec" && name == "CommandContext":
 		c.program(call, 1)
 		c.niwaArgs(call, 2)
+	case p == "net" && banned["net"][name] != "":
+		c.dial(call, name)
+	case p == "net" && name == "Listen":
+		c.listen(call)
+	case p == "net" && otherListens[name]:
+		c.add(RuleUnixListen, call.Pos(), "net."+name+" isn't allowed; bunki-core listens only through net.Listen")
 	}
 	if p == "os/exec" && name == "Command" {
 		c.niwaArgs(call, 1)
 	}
+}
+
+// dial checks a net dial: the one allowed is the hook's
+// net.DialTimeout("unix", "hook.sock", ...) in core/internal/hookclient.
+// That one isn't reported as a network client; any other dial in the hook
+// package is reported as a hook dial too.
+func (c *fileChecker) dial(call *ast.CallExpr, name string) {
+	if c.pkg != hookPkg {
+		return
+	}
+	if name == hookDialFunc && len(call.Args) == 3 {
+		network, okN := c.constWord(call.Args[0])
+		addr, okA := c.constWord(call.Args[1])
+		if okN && okA && network == hookDialNetwork && addr == hookSocketName {
+			c.allowed[call.Fun.Pos()] = true
+			c.dials++
+			return
+		}
+	}
+	c.add(RuleHookDial, call.Pos(), `the hook dials only net.DialTimeout("unix", "hook.sock", ...)`)
+}
+
+// listen checks a net.Listen: a TCP listen may be anywhere, and a unix
+// listen only in the data-directory package, which binds the hook socket.
+func (c *fileChecker) listen(call *ast.CallExpr) {
+	if len(call.Args) < 1 {
+		return
+	}
+	network, ok := c.constWord(call.Args[0])
+	switch {
+	case ok && tcpNetworks[network]:
+	case ok && network == "unix" && c.pkg == appdataPkg:
+	default:
+		c.add(RuleUnixListen, call.Pos(), "only "+appdataPkg+" may listen on a unix socket, and nothing may listen on a network it can't name")
+	}
+}
+
+// answer reports a reference to the method that answers a permission
+// request anywhere but the answer endpoint's handler.
+func (c *fileChecker) answer(sel *ast.SelectorExpr) {
+	if sel.Sel.Name != answerMethod {
+		return
+	}
+	if c.pkg == apiPkg && c.fn == answerHandler {
+		return
+	}
+	c.add(RulePermAnswer, sel.Pos(), answerMethod+" answers a permission request; only "+apiPkg+"'s "+answerHandler+" may call it")
 }
 
 // niwaArgs checks the arguments an exec call passes niwa, from index i on:

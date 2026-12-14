@@ -3,6 +3,41 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "card": {
+      "additionalProperties": false,
+      "properties": {
+        "full_text": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "raised_at": {
+          "type": "string"
+        },
+        "shortened": {
+          "type": "boolean"
+        },
+        "text": {
+          "type": "string"
+        },
+        "tool": {
+          "type": "string"
+        },
+        "touches_bunki": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "raised_at",
+        "shortened",
+        "text",
+        "tool",
+        "touches_bunki"
+      ],
+      "type": "object"
+    },
     "error": {
       "type": "string"
     },
@@ -21,7 +56,17 @@
               "prompt",
               "burst",
               "closing",
-              "no_closing"
+              "no_closing",
+              "permission"
+            ],
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "allowed",
+              "denied",
+              "ended_in_session",
+              "declined"
             ],
             "type": "string"
           },
@@ -33,6 +78,9 @@
           },
           "time": {
             "format": "date-time",
+            "type": "string"
+          },
+          "tool": {
             "type": "string"
           },
           "tools": {
@@ -49,6 +97,34 @@
         "type": "object"
       },
       "type": "array"
+    },
+    "notice": {
+      "additionalProperties": false,
+      "properties": {
+        "attach": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "permission",
+            "question",
+            "dialog"
+          ],
+          "type": "string"
+        },
+        "reason": {
+          "enum": [
+            "not_held",
+            "stood_too_long",
+            "not_delivered"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
     },
     "schema": {
       "const": "bunki.conversation/v1",

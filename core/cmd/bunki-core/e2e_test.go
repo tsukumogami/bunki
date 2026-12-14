@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"syscall"
@@ -32,7 +31,9 @@ import (
 // fixture: a fake niwa first on PATH and a fixture harness home. With
 // BUNKI_E2E_STRACE=1 (Linux) it records every program the core starts, with
 // its arguments, and allows only niwa runs whose arguments have a shape in
-// niwaShapes.
+// niwaShapes; it also records every connect, bind and listen, and fails any
+// connect by the core's own threads and any bind or listen but the hook
+// socket's and the page's on 127.0.0.1.
 func TestEndToEnd(t *testing.T) {
 	bin := os.Getenv("BUNKI_CORE_BIN")
 	if bin == "" {
@@ -66,7 +67,7 @@ func TestEndToEnd(t *testing.T) {
 		if err != nil {
 			t.Fatalf("BUNKI_E2E_STRACE=1 but strace isn't on PATH: %v", err)
 		}
-		argv = append([]string{strace, "-f", "-qq", "-s", "4096", "-e", "trace=execve", "-o", traceFile}, argv...)
+		argv = append([]string{strace, "-f", "-qq", "-s", "4096", "-e", traceCalls, "-o", traceFile}, argv...)
 	}
 
 	cmd := exec.Command(argv[0], argv[1:]...)
@@ -230,14 +231,78 @@ func TestEndToEnd(t *testing.T) {
 	})
 
 	// The scripted session the sentinel runs: a start, a message sent now,
-	// one held and withdrawn, one held and delivered when the turn ends, and
-	// a make that fails one repository and a retry that clones it, so the
-	// strace check sees both shapes.
+	// one held and withdrawn, one held and delivered when the turn ends, the
+	// permission requests (a card declined by Decline and send and a message
+	// held behind a card among them), and a make that fails one repository
+	// and a retry that clones it, so the strace check sees both shapes.
 	t.Run("script", func(t *testing.T) {
 		c := fixture.Client{Base: base, Origin: origin, Credential: cred}
 		if err := fixture.RunScript(l, c, t.Logf); err != nil {
 			t.Fatal(err)
 		}
+	})
+
+	// The harness ends a hook it no longer waits on with SIGTERM: the hook
+	// ends at once, exit 0, printing nothing, so the request stands in the
+	// session, and bunki drops its card.
+	t.Run("hook on SIGTERM", func(t *testing.T) {
+		c := fixture.Client{Base: base, Origin: origin, Credential: cred}
+		pointer, err := os.ReadFile(filepath.Join(l.DataDir(), "hook-path"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := filepath.EvalSymlinks(bin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want, err = filepath.Abs(want); err != nil {
+			t.Fatal(err)
+		}
+		if string(pointer) != want {
+			t.Fatalf("hook-path names %q, want the running bunki-core %q", pointer, want)
+		}
+		hook := exec.Command(bin, "hook")
+		hook.Dir = l.DataDir()
+		hook.Stdin = bytes.NewReader(fixture.HookInput(fixture.SessionID, fixture.AllowedCommand))
+		var out bytes.Buffer
+		hook.Stdout = &out
+		if err := hook.Start(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.WaitCard(taskID, ""); err != nil {
+			_ = hook.Process.Kill()
+			_ = hook.Wait()
+			t.Fatal(err)
+		}
+		if err := hook.Process.Signal(syscall.SIGTERM); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() { done <- hook.Wait() }()
+		select {
+		case err := <-done:
+			if err != nil || out.Len() != 0 {
+				t.Fatalf("after SIGTERM the hook ended with %v, printing %q; want exit 0 and nothing", err, out.String())
+			}
+		case <-time.After(5 * time.Second):
+			_ = hook.Process.Kill()
+			t.Fatal("the hook was still running 5s after SIGTERM")
+		}
+		deadline := time.Now().Add(fixture.CardLimit)
+		for {
+			card, err := c.Card(taskID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if card == nil {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("the card %s was still shown %s after its hook ended", card.ID, fixture.CardLimit)
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		t.Log("hook-path names the running bunki-core; a hook sent SIGTERM ended with exit 0 and no output, and its card went")
 	})
 
 	t.Run("interrupt", func(t *testing.T) {
@@ -404,8 +469,9 @@ func TestEndToEnd(t *testing.T) {
 				t.Fatal(err)
 			}
 			calls++
-			if slices.Equal(c.Args, []string{"retask", "--json", "--", fixture.SessionID, fixture.ScriptNow}) ||
-				slices.Equal(c.Args, []string{"retask", "--json", "--", fixture.SessionID, fixture.ScriptHeld}) {
+			if slices.ContainsFunc([]string{fixture.ScriptNow, fixture.ScriptHeld, fixture.ScriptDecline, fixture.ScriptBehindCard}, func(text string) bool {
+				return slices.Equal(c.Args, []string{"retask", "--json", "--", fixture.SessionID, text})
+			}) {
 				retasks++
 				if !sameDir(t, c.Dir, l.Workspace) {
 					t.Errorf("retask ran in %s, want %s", c.Dir, l.Workspace)
@@ -417,8 +483,8 @@ func TestEndToEnd(t *testing.T) {
 				if !sameDir(t, c.Dir, l.Workspace) {
 					t.Errorf("dispatch ran in %s, want %s", c.Dir, l.Workspace)
 				}
-				if c.Stdin != `{"path":["`+l.NiwaDir+`"]}` {
-					t.Errorf("dispatch read %q, want the search path", c.Stdin)
+				if want, err := fixture.DispatchStdin(l); err != nil || c.Stdin != want {
+					t.Errorf("dispatch read %q, want %q, the search path and the plugin", c.Stdin, want)
 				}
 			} else if i := slices.IndexFunc(append([]string{l.MadeFolder()}, orderFolders...), func(folder string) bool {
 				return slices.Equal(c.Args, []string{"workspace", "make", "--json", "--repo", fixture.MakeLineAPI,
@@ -459,14 +525,14 @@ func TestEndToEnd(t *testing.T) {
 				}
 			}
 		}
-		if calls < 4 || retasks != 2 || interrupts != 1 || dispatches != 1 || makes != 3 || retries != 1 {
-			t.Fatalf("niwa was called %d times with %d retasks, %d interrupts, %d dispatches, %d makes and %d retries, want at least 4, 2 retasks, 3 makes and 1 of the others", calls, retasks, interrupts, dispatches, makes, retries)
+		if calls < 4 || retasks != 4 || interrupts != 1 || dispatches != 1 || makes != 3 || retries != 1 {
+			t.Fatalf("niwa was called %d times with %d retasks, %d interrupts, %d dispatches, %d makes and %d retries, want at least 4, 4 retasks, 3 makes and 1 of the others", calls, retasks, interrupts, dispatches, makes, retries)
 		}
 		if lineages != 1 {
 			t.Fatalf("niwa listed the workspace's lineage %d times, want once, for the script's read", lineages)
 		}
 		t.Logf("niwa listed the workspace's lineage once, from the workspace's folder")
-		t.Logf("niwa was called %d times: the version probe, sessions --json, workspace list --json, retask twice (sent now and delivered when held), retask --interrupt once, dispatch once, workspace make three times (the script's and one per line order) and workspace retry once", calls)
+		t.Logf("niwa was called %d times: the version probe, sessions --json, workspace list --json, retask four times (sent now, delivered when held, Decline and send on a card without --interrupt, and delivered from behind a card), retask --interrupt once, dispatch once, workspace make three times (the script's and one per line order) and workspace retry once", calls)
 		entries, err := os.ReadDir(l.DataDir())
 		if err != nil {
 			t.Fatal(err)
@@ -475,8 +541,8 @@ func TestEndToEnd(t *testing.T) {
 		for _, e := range entries {
 			names = append(names, e.Name())
 		}
-		if strings.Join(names, ",") != "held,lock,makes" {
-			t.Fatalf("the data directory holds %q, want only held, lock and makes", names)
+		if strings.Join(names, ",") != "held,hook-path,lock,makes,plugin" {
+			t.Fatalf("the data directory holds %q, want only held, hook-path, lock, makes and plugin", names)
 		}
 	})
 
@@ -489,7 +555,7 @@ func TestEndToEnd(t *testing.T) {
 			t.Fatal(err)
 		}
 		niwa := filepath.Join(l.NiwaDir, "niwa")
-		problems, shapes := traceProblems(string(data), bin, niwa)
+		problems, shapes := traceProblems(string(data), traceRule{bin: bin, niwa: niwa, hookSock: filepath.Join(l.DataDir(), "hook.sock"), port: "0"})
 		for _, p := range problems {
 			t.Error(p)
 		}
@@ -497,7 +563,7 @@ func TestEndToEnd(t *testing.T) {
 		if len(shapes) != len(niwaShapes) {
 			t.Errorf("niwa ran shapes %q, want all %d", shapes, len(niwaShapes))
 		}
-		t.Logf("programs started: bunki-core and the fake niwa; niwa shapes run: %q", shapes)
+		t.Logf("programs started: bunki-core and the fake niwa; niwa shapes run: %q; the core connected nowhere and bound and listened only on the hook socket and 127.0.0.1", shapes)
 	})
 }
 
@@ -919,7 +985,7 @@ var niwaShapes = []struct {
 }{
 	{"sessions --json [target]", []string{"sessions", "--json", "[bunki-version-probe]"}},
 	{"workspace list --json", []string{"workspace", "list", "--json"}},
-	{"dispatch", []string{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "[--name]", "[<name>]", "[--skill]", "[<skill>]", "--", "<text>"}},
+	{"dispatch", []string{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--permission-mode", "default", "--environment", "-", "[--name]", "[<name>]", "[--skill]", "[<skill>]", "--", "<text>"}},
 	{"retask --json [--interrupt] -- <target> <prompt>", []string{"retask", "--json", "[--interrupt]", "--", "<target>", "<text>"}},
 	{"workspace make --json", []string{"workspace", "make", "--json", "{--repo <line>}+", "<name>", "<folder>"}},
 	{"workspace retry --json", []string{"workspace", "retry", "--json", "<name>", "<repo>"}},
@@ -980,75 +1046,4 @@ func matchShape(words, args []string) bool {
 		return false
 	}
 	return matchShape(words[1:], args[1:])
-}
-
-// traceProblems reads an strace execve log and lists what breaks the rule:
-// a program other than bin and niwa started, either one never started, or
-// niwa run with arguments of no shape in niwaShapes. It also returns the
-// shapes niwa ran, sorted.
-// joinResumed splits an strace log into lines, putting back together each
-// call strace -f split because another thread made a call meanwhile:
-// "<pid> execve(... <unfinished ...>" and, later, "<pid> <... execve
-// resumed>) = 0". Without it a split execve, of niwa or of any other
-// program, would go unread.
-func joinResumed(trace string) []string {
-	const unfinished, resumed = " <unfinished ...>", "<... execve resumed>"
-	pending := map[string]string{}
-	var out []string
-	for _, line := range strings.Split(trace, "\n") {
-		pid, _, _ := strings.Cut(line, " ")
-		switch {
-		case strings.HasSuffix(line, unfinished) && strings.Contains(line, "execve("):
-			pending[pid] = strings.TrimSuffix(line, unfinished)
-		case strings.Contains(line, resumed):
-			head, ok := pending[pid]
-			if !ok {
-				continue
-			}
-			delete(pending, pid)
-			_, tail, _ := strings.Cut(line, resumed)
-			out = append(out, head+tail)
-		default:
-			out = append(out, line)
-		}
-	}
-	return out
-}
-
-func traceProblems(trace, bin, niwa string) (problems, shapes []string) {
-	started := map[string]bool{}
-	seen := map[string]bool{}
-	for _, line := range joinResumed(trace) {
-		path, args, ok := parseExecve(line)
-		if !ok {
-			continue
-		}
-		started[path] = true
-		if path != niwa {
-			continue
-		}
-		shape := niwaShape(args)
-		if shape == "" {
-			problems = append(problems, fmt.Sprintf("niwa was started with %q, a shape not on the allow-list", args))
-			continue
-		}
-		seen[shape] = true
-	}
-	want := map[string]bool{bin: true, niwa: true}
-	for path := range started {
-		if !want[path] {
-			problems = append(problems, "the core started "+path)
-		}
-	}
-	for path := range want {
-		if !started[path] {
-			problems = append(problems, path+" never started")
-		}
-	}
-	for s := range seen {
-		shapes = append(shapes, s)
-	}
-	sort.Strings(problems)
-	sort.Strings(shapes)
-	return problems, shapes
 }

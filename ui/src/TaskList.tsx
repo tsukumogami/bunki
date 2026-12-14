@@ -1,13 +1,19 @@
 import { useState } from "react";
 import { withdrawHeld, type Fetch } from "./api";
 import { nest, type LineageByRoot } from "./lineage";
-import { Mark } from "./Mark";
+import { goneReason, Mark } from "./Mark";
 import { WITHDRAW_FAILED } from "./MessageBox";
 import type { HeldTask, TaskEntry, TaskList as TaskListDoc } from "./types";
 
 // HELD_UNREADABLE is shown when bunki found held-message files it couldn't
 // read; it leaves them as they are.
 export const HELD_UNREADABLE = "bunki couldn't read its held messages.";
+
+// REQUESTS_IN_TERMINAL is shown when bunki-core couldn't set up the hook
+// its tasks carry: it starts tasks without it, so the page can't answer
+// their permission requests.
+export const REQUESTS_IN_TERMINAL =
+  "bunki can't receive permission requests right now, so each session's requests stay in its own terminal.";
 
 // LOST is shown once while the last task-list read got no answer from the
 // core. Every mark then reads Unknown, and the page starts and sends nothing
@@ -23,10 +29,22 @@ export const NOT_RESPONDING = "bunki isn't responding.";
 // callers that read them from the list.
 export { GONE_FALLBACK, goneLabels, goneReason } from "./Mark";
 
-// TaskListHeader is where later work puts controls above the list. It
-// renders nothing yet.
-export function TaskListHeader() {
-  return null;
+// waitingCount is how many listed tasks are marked Waiting. While the
+// connection is lost every mark reads Unknown, so none are.
+export function waitingCount(list: TaskListDoc | null, lost = false): number {
+  if (lost || list === null) {
+    return 0;
+  }
+  return list.tasks.filter((t) => t.mark === "waiting" && goneReason(t) === undefined).length;
+}
+
+// TaskListHeader is the list's heading: while any task is marked Waiting it
+// says how many, as "N waiting on you", and it's gone when none are.
+export function TaskListHeader({ waiting }: { waiting: number }) {
+  if (waiting <= 0) {
+    return null;
+  }
+  return <h2 className="waiting-count">{`${waiting} waiting on you`}</h2>;
 }
 
 interface Props {
@@ -63,7 +81,7 @@ export function TaskList({ list, selected, failed, lost = false, onSelect, fetch
   );
   return (
     <nav className="task-list" aria-label="Sessions">
-      <TaskListHeader />
+      <TaskListHeader waiting={waitingCount(list, lost)} />
       {lost && (
         <p className="notice lost" role="alert">
           {LOST}
@@ -78,6 +96,7 @@ export function TaskList({ list, selected, failed, lost = false, onSelect, fetch
         </p>
       ))}
       {list?.held_unreadable === true && <p className="problem">{HELD_UNREADABLE}</p>}
+      {list?.requests_in_terminal === true && <p className="problem">{REQUESTS_IN_TERMINAL}</p>}
       {list !== null && list.tasks.length === 0 && list.problems.length === 0 && (
         <p className="notice">No sessions yet.</p>
       )}

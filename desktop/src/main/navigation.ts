@@ -44,6 +44,23 @@ export function browserAddress(address: string, coreOrigin: string | null): stri
 }
 
 /**
+ * The one permission the window grants: writing plain text to the
+ * clipboard, which the hand-off notice's Copy does with the command that
+ * attaches a terminal to a task's session.
+ */
+export const CLIPBOARD_WRITE = "clipboard-sanitized-write";
+
+/**
+ * Whether a page at requestingAddress gets permission: only
+ * CLIPBOARD_WRITE, and only for bunki-core's own page. Every other
+ * permission, clipboard reads among them, and any permission for another
+ * origin or a bundled page, is denied.
+ */
+export function permissionGranted(permission: string, requestingAddress: string, coreOrigin: string | null): boolean {
+  return permission === CLIPBOARD_WRITE && coreOrigin !== null && originOf(requestingAddress) === coreOrigin;
+}
+
+/**
  * The variables the app points at folders of its own on Linux, so that
  * Chromium's certificate store and the GPU driver's shader cache stay out of
  * the user's.

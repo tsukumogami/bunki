@@ -21,6 +21,7 @@ import (
 
 	"github.com/tsukumogami/bunki/core/internal/guard"
 	"github.com/tsukumogami/bunki/core/internal/held"
+	"github.com/tsukumogami/bunki/core/internal/marks"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/refusal"
@@ -56,9 +57,10 @@ type Messenger interface {
 	RetaskInterrupt(ctx context.Context, dir string, target niwarun.Target, prompt niwarun.Prompt) niwarun.Answer
 }
 
-// Marker marks each listed task. marks.Marker is the real one.
+// Marker marks each listed task, saying what a Waiting one waits on.
+// marks.Marker is the real one.
 type Marker interface {
-	Marks(ts []tasks.Task) []string
+	Read(ts []tasks.Task) []marks.Mark
 }
 
 // Server answers the page's requests for one listening address.
@@ -82,6 +84,15 @@ type Server struct {
 
 	// marker marks the listed tasks; without one, every task is Unknown.
 	marker Marker
+
+	// requests holds the permission requests the tasks' hooks handed to
+	// bunki-core; without it, no card is shown and no answer applies.
+	requests Requests
+
+	// requestsInTerminal is set when bunki-core couldn't make its plugin or
+	// its hook socket, so the task list says requests stay in each task's
+	// terminal.
+	requestsInTerminal bool
 
 	// held keeps the messages held for a turn's end; without it, a busy
 	// task's answer is a refusal and nothing can be held.
@@ -183,6 +194,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tasks/{id}/conversation", s.conversation)
 	mux.HandleFunc("POST /api/tasks/{id}/messages", s.message)
 	mux.HandleFunc("DELETE /api/tasks/{id}/held", s.withdraw)
+	mux.HandleFunc("POST /api/tasks/{id}/requests/{request}", s.answerRequest)
 	mux.HandleFunc("GET /api/workspaces", s.workspaces)
 	mux.HandleFunc("GET /api/run-as", s.runAs)
 	mux.HandleFunc("POST /api/tasks", s.start)
@@ -258,32 +270,43 @@ const unnamedTool = "an unnamed tool"
 
 // ActResult is the answer to an acting request. Sentence is bunki's own,
 // chosen by Reason; Detail is niwa's explanation, shown as plain text.
+// RequestDeclined is set when a delivered message ended the permission
+// request bunki held for the task, as declined.
 type ActResult struct {
-	Result   string             `json:"result"`
-	Reason   string             `json:"reason,omitempty"`
-	Sentence string             `json:"sentence,omitempty"`
-	Detail   string             `json:"detail,omitempty"`
-	Declined []niwarun.Declined `json:"declined"`
+	Result          string             `json:"result"`
+	Reason          string             `json:"reason,omitempty"`
+	Sentence        string             `json:"sentence,omitempty"`
+	Detail          string             `json:"detail,omitempty"`
+	Declined        []niwarun.Declined `json:"declined"`
+	RequestDeclined bool               `json:"request_declined,omitempty"`
 }
 
-// Send modes.
+// Send modes. decline is "Decline and send" for a task marked Waiting: a
+// plain retask, which ends the prompt the session is stopped on without
+// cutting a running tool. interrupt is "Interrupt and send" for a task
+// marked Working.
 const (
 	modeNow       = "now"
 	modeInterrupt = "interrupt"
+	modeDecline   = "decline"
 	modeHold      = "hold"
 )
 
 // message sends the page's text to a listed task through niwa retask, run
 // from the task's workspace root, or holds it for the turn's end. niwa's
 // answer alone decides whether the message was delivered. A busy answer
-// becomes a held message.
+// becomes a held message. Only an interrupt for a task bunki-core doesn't
+// mark Waiting runs retask with --interrupt; every other send runs it
+// without. A delivered message ends the session's prompt, so the request
+// bunki held for the task when the send began is ended as declined; a
+// refused or unreadable send leaves it held.
 func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Text string `json:"text"`
 		Mode string `json:"mode"`
 	}
 	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxMessageBody)).Decode(&body)
-	if err != nil || (body.Mode != modeNow && body.Mode != modeInterrupt && body.Mode != modeHold) ||
+	if err != nil || (body.Mode != modeNow && body.Mode != modeInterrupt && body.Mode != modeDecline && body.Mode != modeHold) ||
 		(body.Mode == modeHold && s.held == nil) {
 		writeStatus(w, http.StatusBadRequest, map[string]string{"reason": "bad-request"})
 		return
@@ -321,8 +344,12 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, ActResult{Result: resultUnreadable, Sentence: UnreadableSentence, Declined: []niwarun.Declined{}})
 		return
 	}
+	pending := ""
+	if s.requests != nil {
+		pending = s.requests.Pending(task.Entry.ID)
+	}
 	var answer niwarun.Answer
-	if body.Mode == modeInterrupt {
+	if body.Mode == modeInterrupt && pending == "" && !s.waiting(task) {
 		answer = s.messenger.RetaskInterrupt(ctx, task.Session.WorkspaceRoot, target, prompt)
 	} else {
 		answer = s.messenger.Retask(ctx, task.Session.WorkspaceRoot, target, prompt)
@@ -342,7 +369,21 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		s.hold(w, task, body.Text, &answer)
 		return
 	}
-	writeJSON(w, actResult(answer))
+	res := actResult(answer)
+	if answer.Outcome == niwarun.Delivered && pending != "" {
+		res.RequestDeclined = s.requests.Decline(task.Entry.ID, pending)
+	}
+	writeJSON(w, res)
+}
+
+// waiting reports whether bunki-core marks task Waiting now, so a send
+// to it mustn't interrupt, whatever the page last read.
+func (s *Server) waiting(task tasks.Task) bool {
+	if s.marker == nil {
+		return false
+	}
+	read := s.marker.Read([]tasks.Task{task})
+	return len(read) == 1 && read[0].Mark == pagedata.MarkWaiting
 }
 
 // findTask finds the listed task the request's path names. It answers 404
@@ -416,15 +457,17 @@ func (s *Server) taskList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.marker != nil {
-		marks := s.marker.Marks(found)
+		read := s.marker.Read(found)
 		for i := range list.Tasks {
-			if i < len(marks) {
-				list.Tasks[i].Mark = marks[i]
+			if i < len(read) {
+				list.Tasks[i].Mark = read[i].Mark
+				list.Tasks[i].Wait = read[i].Wait
 			}
 		}
 	}
 	s.addGone(&list)
 	s.addHeld(&list)
+	list.RequestsInTerminal = s.requestsInTerminal
 	writeJSON(w, list)
 }
 
@@ -471,7 +514,19 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	for _, t := range found {
 		if t.Entry.ID == id {
-			writeJSON(w, s.conversations.Conversation(r.Context(), t))
+			doc := s.conversations.Conversation(r.Context(), t)
+			if s.requests != nil {
+				doc.Card = s.requests.Card(t.Entry.ID)
+				doc.Items = mergeLines(doc.Items, s.requests.Lines(t.Entry.ID))
+			}
+			// A task waiting on something bunki holds no card for gets a
+			// hand-off notice saying where to answer it.
+			if doc.Card == nil && s.marker != nil {
+				if read := s.marker.Read([]tasks.Task{t}); len(read) == 1 {
+					doc.Notice = marks.NoticeFor(t, read[0], s.handOff())
+				}
+			}
+			writeJSON(w, doc)
 			return
 		}
 	}

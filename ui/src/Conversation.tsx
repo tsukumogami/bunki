@@ -16,11 +16,15 @@ interface Props {
   gone?: string | undefined;
   conversation: ConversationDoc | null;
   state: ConversationState;
+  // card is the permission request the task waits on, or the hand-off
+  // notice of a wait the page can't answer, shown between the conversation
+  // and the controls.
+  card?: ReactNode;
   // footer holds the controls under the conversation.
   footer?: ReactNode;
 }
 
-export function Conversation({ name, mark, gone, conversation, state, footer }: Props) {
+export function Conversation({ name, mark, gone, conversation, state, card, footer }: Props) {
   return (
     <section className="conversation" aria-label="Conversation">
       <header>
@@ -30,6 +34,7 @@ export function Conversation({ name, mark, gone, conversation, state, footer }: 
       {state === "gone" && <p className="notice">This session is no longer listed.</p>}
       {conversation === null && state === "loading" && <p className="notice">Loading...</p>}
       {conversation !== null && <Body conversation={conversation} />}
+      {card}
       {footer}
     </section>
   );
@@ -82,6 +87,30 @@ function ItemView({ item }: { item: Item }) {
       );
     case "no_closing":
       return <li className="no-closing">No closing message yet.</li>;
+    case "permission":
+      return (
+        <li className="permission-line">
+          {permissionLine(item)}
+          <Time time={item.time} />
+        </li>
+      );
+  }
+}
+
+// permissionLine says how a permission request bunki held ended, with its
+// tool and the card's text.
+export function permissionLine(item: Item): string {
+  const tool = item.tool ?? "";
+  const text = item.text ?? "";
+  switch (item.outcome) {
+    case "allowed":
+      return `Allowed ${tool}: ${text}`;
+    case "denied":
+      return `Denied ${tool}: ${text}`;
+    case "declined":
+      return `${tool} request declined by your message: ${text}`;
+    default:
+      return `${tool} request answered or ended in the session: ${text}`;
   }
 }
 

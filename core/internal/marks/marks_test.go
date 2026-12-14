@@ -73,7 +73,7 @@ func TestStatuses(t *testing.T) {
 	h := newHarness(t)
 	h.write(t, "101.json", `{"pid":101,"sessionId":"busy","status":"busy","waitingFor":null,"cwd":"/x"}`)
 	h.write(t, "102.json", `{"sessionId":"shell","status":"shell"}`)
-	h.write(t, "103.json", `{"sessionId":"perm","status":"waiting","waitingFor":"permission"}`)
+	h.write(t, "103.json", `{"sessionId":"perm","status":"waiting","waitingFor":"permission prompt"}`)
 	h.write(t, "104.json", `{"sessionId":"question","status":"waiting","waitingFor":{"kind":"question"}}`)
 	h.write(t, "105.json", `{"sessionId":"ended","status":"idle"}`)
 	h.write(t, "106.json", `{"sessionId":"flipped","status":"idle"}`)
@@ -94,7 +94,7 @@ func TestStatuses(t *testing.T) {
 		task("gone", "yes"), task("gone-no", "no"), task("gone-unknown", "unknown"), task("gone-records", ""),
 	})
 	want(t, got,
-		pagedata.MarkWorking, pagedata.MarkWorking, pagedata.MarkWorking, pagedata.MarkWorking,
+		pagedata.MarkWorking, pagedata.MarkWorking, pagedata.MarkWaiting, pagedata.MarkWaiting,
 		pagedata.MarkYourTurn, pagedata.MarkWorking, pagedata.MarkUnknown, pagedata.MarkUnknown,
 		pagedata.MarkUnknown, pagedata.MarkUnknown,
 		pagedata.MarkNotRunning, pagedata.MarkNotRunning, pagedata.MarkUnknown, pagedata.MarkUnknown,

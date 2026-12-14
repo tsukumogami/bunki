@@ -34,11 +34,27 @@ const marks: Record<MarkValue, Row> = {
       </>
     ),
   },
-  // A filled diamond, the one gold mark: the next message is the person's.
+  // A filled gold diamond: the next message is the person's.
   your_turn: {
     word: "Your turn",
     className: "mark-your-turn",
     shape: <path d="M8 1.5 14.5 8 8 14.5 1.5 8Z" fill="currentColor" />,
+  },
+  // The same gold diamond with an exclamation mark knocked out of it: the
+  // session is stopped on something the person has to answer, a permission
+  // request, a question or a dialog. It's the design's symbol for a session
+  // asking permission, and the stylesheet fills the knocked-out parts with
+  // the surface the mark sits on.
+  waiting: {
+    word: "Waiting on you",
+    className: "mark-asks",
+    shape: (
+      <>
+        <path d="M8 1.5 14.5 8 8 14.5 1.5 8Z" fill="currentColor" />
+        <rect className="mark-knock" x="7" y="4.6" width="2" height="4.6" rx="1" />
+        <circle className="mark-knock" cx="8" cy="11" r="1.1" />
+      </>
+    ),
   },
   // A hollow circle.
   not_running: {

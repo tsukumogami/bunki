@@ -117,8 +117,13 @@ func task(id string, m Message, listed []tasks.Task) tasks.Task {
 // due reports whether a waiting message should be tried now: when its
 // task's turn has ended or it isn't running and Settle has passed since the
 // last attempt, or when Retry has passed since the last attempt, or since
-// it was held if there's been none.
+// it was held if there's been none. A message for a task marked Waiting is
+// never due, however long it has waited: delivering it would decline the
+// request or question the session is stopped on.
 func due(m Message, mark string, now time.Time) bool {
+	if mark == pagedata.MarkWaiting {
+		return false
+	}
 	last, tried := parse(m.LastAttempt)
 	if tried && now.Sub(last) < Settle {
 		return false

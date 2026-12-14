@@ -2,7 +2,7 @@
 // `npm test`; Node strips the types from the .ts module it imports.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { browserAddress, browserEnv, staysInWindow } from "../src/main/navigation.ts";
+import { browserAddress, browserEnv, CLIPBOARD_WRITE, permissionGranted, staysInWindow } from "../src/main/navigation.ts";
 
 const core = "http://127.0.0.1:7471";
 
@@ -77,4 +77,17 @@ test("the default browser gets no XDG data or cache folder when the app was star
   assert.equal(env.PATH, "/usr/bin:/bin");
   assert.equal(env.XDG_CONFIG_HOME, "/home/p/.config");
   assert.equal(appXdg.XDG_CACHE_HOME, "/home/p/.config/bunki/cache", "the app's own environment changed");
+});
+
+test("only bunki-core's page may write to the clipboard, and nothing else is granted", () => {
+  const core = "http://127.0.0.1:7471";
+  assert.equal(permissionGranted(CLIPBOARD_WRITE, `${core}/?view=all#x`, core), true);
+  assert.equal(permissionGranted(CLIPBOARD_WRITE, core, core), true);
+  for (const other of ["clipboard-read", "notifications", "media", "geolocation", "openExternal", "fullscreen", ""]) {
+    assert.equal(permissionGranted(other, core, core), false, other);
+  }
+  for (const from of ["http://127.0.0.1:7472", "https://127.0.0.1:7471", "http://localhost:7471", "file:///opt/bunki/pages/tool-check.html", ""]) {
+    assert.equal(permissionGranted(CLIPBOARD_WRITE, from, core), false, from);
+  }
+  assert.equal(permissionGranted(CLIPBOARD_WRITE, core, null), false, "with no bunki-core page");
 });

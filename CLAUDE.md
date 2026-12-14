@@ -13,8 +13,10 @@ manager), all in the tsukumogami org.
 bunki has two parts. `core/` is bunki-core, a Go program (standard library only,
 module at the repository root) that serves a page on 127.0.0.1: it lists
 tasks by running `niwa sessions --json`, starts a task with `niwa dispatch --detach
---json --interactive --keep-alive=false --environment - [--name n] [--skill s] --
-<prompt>` from the chosen workspace folder (the workspaces come from `niwa workspace
+--json --interactive --keep-alive=false --permission-mode default --environment -
+[--name n] [--skill s] -- <prompt>` from the chosen workspace folder, its
+environment document on stdin naming the search path and, in `plugin_dirs`,
+`<data dir>/plugin` (the workspaces come from `niwa workspace
 list --json`, the run-as list from the harness's installed-plugins record, read in
 `core/internal/skills`), sends a message to a task with
 `niwa retask --json [--interrupt] -- <target> <text>`, holds a message for a
@@ -42,16 +44,54 @@ session record files under each `--workspace-root` instead; that fallback lives 
 `core/internal/tasks/records` so it can be deleted on its own. The record reader in
 `core/internal/transcript` opens only that one file, and only when it's a regular
 file, not a symlink, under the harness's `projects/` directory. Each listed
-task carries a mark (`working`, `your_turn`, `not_running` or `unknown`) from
-`core/internal/marks`, which reads the harness's per-process status records,
-`<harness home>/sessions/<pid>.json`, keeping only `sessionId`, `status` and
-`waitingFor`, together with niwa's `exists` answer and the kind of the
-transcript's last turn-bearing line; any read it can't trust gives `unknown`,
-never `working`. A task niwa refused a message to with `unknown-target`,
+task carries a mark (`working`, `waiting`, `your_turn`, `not_running` or
+`unknown`) from `core/internal/marks`, which reads the harness's per-process
+status records, `<harness home>/sessions/<pid>.json`, keeping only
+`sessionId`, `status` and `waitingFor`, together with niwa's `exists` answer
+and the kind of the transcript's last turn-bearing line; any read it can't
+trust gives `unknown`, never `working`. A record whose `status` is `waiting`
+gives `waiting`, and the entry's `wait` names its kind from `waitingFor`:
+`permission prompt` is `permission`, `input needed` is `question`, and any
+other string, an object or none is `dialog` (a number or a list is
+`unknown`); `waitingFor` beside any other status is ignored. A task whose
+permission request bunki holds is `waiting` with kind `permission` and
+`card: true` whatever its record says. A Waiting task with no card has a
+hand-off notice in its conversation (`notice`: the kind, for a permission
+request `not_held` when bunki doesn't hold it, `stood_too_long` when bunki
+held it until the standing time ran out or `not_delivered` when the page's
+answer didn't reach the hook, and `claude attach <id>`, the
+niwa listing's `short_id` or else the session id, only when that id is 1 to
+64 letters, digits and dashes starting with a letter or digit). The page
+shows Waiting on you as the gold diamond with an exclamation mark knocked
+out, a row of the mark table in `ui/src/Mark.tsx` that only that mark
+draws, heads the list with "N waiting on you", shows the notice with a Copy control for the
+command, and warns in the message box that sending now declines the wait,
+offering "Send when the turn ends" (held, the default) or "Decline and
+send" (the send mode `decline`), card or notice. "Decline and send" runs
+`niwa retask --json -- <target> <text>` without `--interrupt`, which ends
+the prompt the session is stopped on; so does an `interrupt` send to a task
+bunki-core itself marks Waiting, and only "Interrupt and send" for a
+Working task adds `--interrupt`. When a send answers delivered and bunki
+held a request for the task as it began, `permreq.Table.Decline` ends that
+request as declined: its hook's connection is closed unanswered (the hook
+exits 0 with no output), the card goes, its line reads `declined` (or, when
+the harness ended the hook first, its `ended_in_session` line becomes
+`declined`), and the answer carries `request_declined`, which the message
+box's notice says. A refused (`busy` included, which still holds the
+message) or unreadable send leaves the request and its card. The held loop
+never delivers to a Waiting task, and a held request marks its task
+Waiting, so a message held behind a card waits until the card is answered
+and the mark leaves Waiting, then goes under the usual rules. Nothing
+notifies outside the window: `ui/scripts/lint.mjs` and
+`desktop/test/notifications.test.mjs` fail on a desktop notification, a
+sound or a badge (`Notification`, `new Audio`, `setBadgeCount`,
+`setAppBadge`, `dock.setBadge`, `dock.bounce`, `flashFrame`,
+`setOverlayIcon`, `beep`), each with planted cases. A task niwa refused a message to with `unknown-target`,
 `job-entry-gone`, `instance-gone` or `transcript-gone` (a send or a held
 delivery) is listed with `can_message: false` and the reason's sentence; that
 is kept in memory only, so the data directory still holds just `lock`,
-`held/` and `makes/`. The page then shows that reason in place of the task's
+`held/`, `makes/`, `plugin/` and `hook-path`, and `hook.sock` while
+bunki-core runs. The page then shows that reason in place of the task's
 mark (Instance gone, say), in the list and the conversation header, since
 the harness process may still read idle and the mark alone would say Your
 turn. For each workspace root the page asks about, `GET /api/lineage?root=`
@@ -73,7 +113,83 @@ task is a top-level row. The task list,
 conversation and lineage documents' schemas, `schema/bunki.task-list.v1.json`,
 `schema/bunki.conversation.v1.json` and `schema/bunki.lineage.v1.json`, are
 generated from the Go types by
-`core/tools/schemagen`; rerun it after changing them. `ui/` is that page, written in TypeScript and React and
+`core/tools/schemagen`; rerun it after changing them.
+
+A task's permission requests come to the page. At start bunki-core writes,
+through `appdata`, the plugin every task it starts carries
+(`<data dir>/plugin`: `.claude-plugin/plugin.json` and `hooks/hooks.json`, a
+PermissionRequest hook for every tool with a 2,760-second timeout) and
+`hook-path`, the path of the running executable, and listens on the unix
+socket `<data dir>/hook.sock`. The hook's command reads `hook-path`, changes
+to the data directory and runs `bunki-core hook`, always exiting 0.
+`bunki-core hook` (`core/internal/hookclient`) dials `hook.sock`, sends the
+session, tool and input, and prints the harness's allow or deny line once the
+person answers; anything else, SIGTERM included, ends it with no output, so
+the request stands in the task's own terminal. `core/internal/permreq` holds
+one request per session, matched to a listed task by session id, and shows
+it as the conversation document's `card`. The card's text is a Bash call's
+command, after a "Runs outside the sandbox." line when the call sets
+`dangerouslyDisableSandbox`; an `Edit`, `Write` or `NotebookEdit` call's file
+path, then its new content; and any other call's input as indented JSON.
+Control, bidirectional, zero-width and other invisible format characters
+show as escapes (`\u202e`), newlines and tabs excepted; a text past 2,000
+characters is cut there, never inside an escape, with `shortened` set and
+the whole escaped text in `full_text`; `touches_bunki` is set when the text
+names the data directory as given, symlinks resolved, or under `~/` or
+`$HOME/`. The page's `PermissionCard` renders the text as text, says
+"(shortened)" with "Show all", keeps Allow once off until the whole text
+has been shown (Deny never waits), warns when the request touches bunki's
+own files, and posts to `POST /api/tasks/{id}/requests/{request}`,
+which answers 200 `{"applied":true}` or 409 `{"applied":false,"reason":...}`
+with reason `ended` or `not_delivered`: `ended` when the request isn't the
+task's current one or a reading has marked it ended in the session,
+`not_delivered` when the write to the hook failed. The
+`allowed` or `denied` line is recorded only once that write succeeds, so a
+failed one records nothing and leaves the request standing in the session.
+The harness doesn't end a hook whose request was answered in the session,
+so the session's status record ends it: `marks.Marker` hands each reading,
+per session, to `permreq.Table.Observe` through a function (the record's
+own state, before a held request marks the task Waiting, so a held session
+reading `busy` counts as out of `waiting`). Only readings started at
+least a second (`ReadingGap` in `core/internal/permreq`) after `Card`
+first handed the request out, and after the last reading that counted,
+count; one inside that gap changes nothing, but a permission wait still
+starts the count again whenever it comes. One reading out of `waiting`
+marks the request ended in the session, and an answer to it is then
+refused as ended, with nothing written to the hook and no line; two in a row with no permission
+wait, an unreadable reading counting, close the card and the hook's
+connection unanswered. A second connection for a held session is closed
+unanswered unless the held request is marked ended; then it replaces it,
+closing the old connection unanswered. A request that ends leaves one line
+in its task's conversation (item kind `permission`: tool, shortened text,
+`outcome` `allowed`, `denied`, `declined` or `ended_in_session`, and time), merged
+after the item it follows; the lines are kept per task in memory only and
+go when bunki-core stops. A request bunki holds 45 minutes is dropped
+unanswered with no line, and so is every one when bunki-core stops; one
+whose hook goes away is dropped with its line. In each of those
+cases, and with no bunki-core running or another holding the data
+directory's lock, the hook exits 0 with no output, so the request stands
+in the session and the page shows the hand-off notice. `permreq.Table`
+remembers, in memory only, the sessions whose request it dropped at the
+standing time, until a reading sees the session's record out of `waiting`
+or a new request for it is held; `marks.NoticeFor` asks it through a function,
+so `marks` doesn't import `permreq`, and gives `stood_too_long` for those.
+When `WritePlugin` or `ListenHook` fails, bunki-core says so once and runs
+on, starting tasks without `plugin_dirs`; the task list's
+`requests_in_terminal` is then true and the page says each task's
+permission requests stay in its own terminal. A test build of bunki-core
+(`go test -c`, run with `BUNKI_CORE_AS_CORE=1` or `BUNKI_CORE_AS_WRITER=1`)
+reads `BUNKI_TEST_STANDING_SECONDS` to shorten the standing time;
+`readonlycheck` fails any non-test file of the binary that names a
+`BUNKI_TEST_` variable, so the release binary ignores it.
+`TestEndToEndHandOff` runs that test build through a request standing too
+long, a hook killed mid-hold, a quit mid-hold and no bunki-core running.
+The hook's three times are ordered: bunki-core
+holds a request 45 minutes (`StandingTime` in `core/internal/permreq`), the
+hook waits 45 minutes 30 seconds (`StandingTime` in
+`core/internal/hookclient`) and the harness gives it 2,760 seconds
+(`HookTimeout` in `core/internal/appdata`, which `core/tools/fixture`
+checks); change them together. `ui/` is that page, written in TypeScript and React and
 bundled with esbuild; bunki-core embeds the built page when built with the
 `embedui` tag. `desktop/` is the Electron app that packages both. Before anything else, its
 main process finds the toolkit (niwa, koto, shirabe and Claude Code) with
@@ -100,7 +216,10 @@ page's words come from a pure function in `desktop/src/shared/` that `npm test`
 covers. The window stays on bunki-core's origin (`desktop/src/main/navigation.ts`,
 also tested under plain Node): page content can't navigate it anywhere else or
 open a second window, an outside `http:` or `https:` link goes to the default
-browser, and every permission request and check is denied. On Linux the app
+browser, and every permission request and check is denied but one:
+bunki-core's own page may write text to the clipboard
+(`clipboard-sanitized-write`, `permissionGranted` in navigation.ts), which
+the hand-off notice's Copy needs. On Linux the app
 points its own XDG_DATA_HOME and XDG_CACHE_HOME inside its config folder, so
 it starts `xdg-open` itself, detached, with the launcher's values put back
 (`browserEnv` in navigation.ts); macOS uses `shell.openExternal`. Electron's
@@ -143,15 +262,19 @@ Homebrew cask's `zap` also lists. Change all of them together. The niwa
 minimum isn't repeated: `install.sh` reads it from the package's
 `toolkit-minimums`, which `npm run build` writes from `toolkit.ts`.
 
-bunki-core writes files only under its `--data-dir` and runs no program but niwa,
+bunki-core writes files only under its `--data-dir`, opens no outbound
+connection but the hook's dial of `hook.sock`, and runs no program but niwa,
 found on the absolute entries of its PATH that exist as directories (niwa
 refuses a search path holding any other). That's enforced, not just stated.
 `.golangci.yml` bans write calls, network clients and process starts (only
 `core/internal/fsread` may open files to read, only `core/internal/appdata` may
-write, and only under the data directory, and only `core/internal/niwarun` may
+write, and only under the data directory, only `core/internal/hookclient` may
+dial, and only `core/internal/niwarun` may
 run niwa), `core/tools/readonlycheck` checks the whole dependency graph of the
 binary the same way and holds niwa's arguments to constants and validated
-values, and the sentinel runs the built binary and fails if any file under its
+values, the hook to one `net.DialTimeout("unix", "hook.sock", ...)`, a unix
+listen to `appdata`, and `ApplyAnswer`, which answers a permission request,
+to the answer endpoint's handler in `core/internal/api`, and the sentinel runs the built binary and fails if any file under its
 home, harness home or workspace changes. Each guard has a self-test with planted
 violations, so a guard that stops catching things fails CI too.
 
@@ -213,9 +336,13 @@ conversation's header alike: a 14 pixel inline SVG, hidden from assistive
 technology, then the state's word. One table there maps each mark value to
 its shape, word and class, so a new mark value is one row and one colour rule
 in the mark block at the end of `styles.css`; a session that can't take
-messages is drawn as refused whatever its mark. `ui/test/mark.test.tsx` fails
-when two states' drawings are equal once class and colour are taken away, or
-differ from the design page's symbols.
+messages is drawn as refused whatever its mark. Gold is on the Your turn
+diamond and the Waiting one (`mark-your-turn` and `mark-asks`, the classes
+`ui/scripts/css.mjs` lets take a gold token beside the band's and the
+permission card's); Waiting's knocked-out parts (`mark-knock`) take the
+surface the mark sits on. `ui/test/mark.test.tsx` fails when two of the six
+states' drawings are equal once class and colour are taken away, or differ
+from the design page's symbols.
 
 The core, from the repository root (Go version from `go.mod`). The `embedui`
 build and `readonlycheck` need `ui/dist`, so build the page first:
@@ -247,12 +374,24 @@ Set `RUNNER_TEMP` to any scratch directory when running these locally. The
 sentinel and the end-to-end test run the same scripted session
 (`core/tools/fixture/script.go`): a lineage read, a start, a message sent now, a held message
 withdrawn before delivery and another delivered once the fixture's turn ends,
-then a make that fails one repository (niwa v0.49.0's recorded stream) and a
+two Bash permission requests, raised by running the exact command from
+`hooks.json` through `sh -c` from the test process, one denied (after an
+answer under another listed task's id and two the guard refuses apply
+nothing) and one allowed, one answered in the session whose card two
+task-list readings close, a second request refused while one is held and a
+third replacing it after one reading out of `waiting`, one declined by a
+message sent with "Decline and send" (a plain retask, the hook exiting 0 with
+no output) and one allowed while a message held behind its card waits past
+the held loop's 10-second fallback, delivered once the card is answered and
+the turn has ended, each ending in its line in the conversation, then a make that fails one repository (niwa v0.49.0's recorded stream) and a
 retry that clones it. The sentinel then interrupts the core and fails unless it
 exits within `ShutdownLimit`; the end-to-end test also replays the recorded
 make in both orders niwa may report the repositories in.
 On Linux, CI also sets `BUNKI_E2E_STRACE=1` for the end-to-end test, which then
-runs the binary under `strace` and fails if it starts any program but niwa, or
+runs the binary under `strace` and fails if it starts any program but niwa,
+if its own process makes any connect, or a bind or listen on anything but
+`hook.sock` and its own 127.0.0.1 port (Go's loopback IPv6 probes aside),
+or if it
 runs niwa with a shape other than the seven on its allow-list
 (`sessions --json [target]`, `workspace list --json`, the one `dispatch` shape,
 `retask --json [--interrupt] -- <target> <prompt>`,
@@ -261,11 +400,15 @@ runs niwa with a shape other than the seven on its allow-list
 `readonlycheck` holds the source to the same words, so a planted
 `workspace destroy`, `lineage show` or `lineage list` without `--json` fails
 it; `TestStraceAllowList`
-is that check's self-test. `TestPromptness` lists 26 tasks in four workspaces,
-reads each one's 200-entry lineage every second, and measures how
-soon a started task, a new conversation item, a mark change, a held
-message's delivery and a new lineage link show, against limits of 5, 10, 10,
-15 and 10 seconds.
+is that check's self-test, planting among its cases a connect, a bind and
+a listen the core's own process mustn't make. `TestPromptness` lists 26
+tasks in four workspaces, reads each one's 200-entry lineage every second,
+and measures how soon a started task, a new conversation item, a mark
+change, a task turning Waiting, its leaving Waiting, a permission request's
+card, that card's going once its request is answered in the session (two
+readings), a card's going once a "Decline and send" on it answers delivered,
+a held message's delivery and a new lineage link show, against limits of 5,
+10, 10, 5, 10, 5, 10, 5, 15 and 10 seconds.
 
 The desktop app's Ubuntu package, from `desktop/` (Node 22.18 or later, whose
 type stripping `npm test` relies on, and Go as above, Linux, after the page's
@@ -281,10 +424,22 @@ silent or killed, and an empty task list), then the window itself (the exact
 link bunki-core prints, its start code and an added query included; outside links reaching a
 stand-in `xdg-open`, which must see the launcher's XDG data and cache
 folders, not bunki's, while refused navigations leave the window put; every
-permission denied; `ELECTRON_RUN_AS_NODE=1` not running Node; a 500-item
-conversation, from `go run ./core/tools/fixturedir -items 500`, scrolled item by
-item to its last; the Working mark, whose arc turns and, under reduced
-motion, stops but stays drawn). The fuses turn off Node's inspector, so the test starts the
+permission denied but the clipboard write; `ELECTRON_RUN_AS_NODE=1` not
+running Node; a 500-item conversation, from `go run ./core/tools/fixturedir
+-items 500`, scrolled item by item to its last; the Working mark, whose arc
+turns and, under reduced motion, stops but stays drawn), then a task's permission
+requests, raised by running the exact command from the data folder's
+`plugin/hooks/hooks.json` through `sh -c`: the task marked Waiting on you
+and its card naming the tool and command, Allow once and Deny printing the
+allow and deny lines from the hook and leaving `allowed` and `denied`
+lines, Decline and send running a `retask` without `--interrupt`, closing
+the card within 5 seconds and leaving the hook exiting 0 with no output,
+and a hook still held when the window closes ending the same way; and a
+hand-off notice for an `input needed` record, whose Copy puts exactly
+`claude attach <id>` on the clipboard, read back by pasting into the
+message box. Every process check leaves out `bunki-core hook` processes,
+which belong to a task's session, and a case of its own checks that a
+leftover `bunki-core` is still caught. The fuses turn off Node's inspector, so the test starts the
 app with `--remote-debugging-port=0` and drives the window over the DevTools
 protocol; it can't reach the main process. The cases that need a failing or
 altered bunki-core swap a stand-in into the app's resources and put the real

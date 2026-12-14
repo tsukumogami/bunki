@@ -51,6 +51,12 @@ type TaskList struct {
 	// HeldUnreadable is set when bunki found held-message files it couldn't
 	// read. It leaves them as they are.
 	HeldUnreadable bool `json:"held_unreadable"`
+
+	// RequestsInTerminal is set when bunki-core couldn't make the plugin its
+	// tasks carry or the socket their hook dials, so it starts tasks without
+	// the plugin and each task's permission requests stay in its own
+	// terminal.
+	RequestsInTerminal bool `json:"requests_in_terminal"`
 }
 
 // HeldTask is a held message whose task isn't listed.
@@ -110,6 +116,9 @@ type TaskEntry struct {
 	// Mark is what the task is doing: one of the Mark constants.
 	Mark string `json:"mark"`
 
+	// Wait says what a Waiting task waits on; absent for any other mark.
+	Wait *Wait `json:"wait,omitempty"`
+
 	// Held is the task's held message; absent when it has none.
 	Held *Held `json:"held,omitempty"`
 
@@ -121,19 +130,65 @@ type TaskEntry struct {
 	MessageSentence string `json:"message_sentence,omitempty"`
 }
 
-// Task marks. Working covers a turn in progress, a permission request or a
-// question waiting on a person, and background work after a turn ended. Your
-// turn means the turn really ended. Unknown is what any read bunki can't
-// trust gives; it's never Working.
+// Task marks. Working covers a turn in progress and background work after a
+// turn ended. Waiting means the session is stopped on a person: a permission
+// request, a question or another dialog. Your turn means the turn really
+// ended. Unknown is what any read bunki can't trust gives; it's never
+// Working.
 const (
 	MarkWorking    = "working"
+	MarkWaiting    = "waiting"
 	MarkYourTurn   = "your_turn"
 	MarkNotRunning = "not_running"
 	MarkUnknown    = "unknown"
 )
 
 // Marks are the marks a task entry may carry.
-var Marks = []string{MarkWorking, MarkYourTurn, MarkNotRunning, MarkUnknown}
+var Marks = []string{MarkWorking, MarkWaiting, MarkYourTurn, MarkNotRunning, MarkUnknown}
+
+// Wait is what a Waiting task waits on: the kind of wait, and whether
+// bunki-core holds the session's permission request, so the page shows its
+// card rather than a hand-off notice.
+type Wait struct {
+	Kind string `json:"kind"`
+	Card bool   `json:"card"`
+}
+
+// The kinds of wait. A permission request reads "permission prompt" in the
+// harness's status record and a toolkit question "input needed"; any other
+// dialog is a dialog.
+const (
+	WaitPermission = "permission"
+	WaitQuestion   = "question"
+	WaitDialog     = "dialog"
+)
+
+// WaitKinds are the kinds a wait or a notice may have.
+var WaitKinds = []string{WaitPermission, WaitQuestion, WaitDialog}
+
+// Notice is the hand-off notice of a Waiting task with no card: the kind of
+// wait, why bunki doesn't hold a permission request (only a permission
+// notice carries one), and the command that attaches a terminal to the
+// session, absent when bunki can't build one safely.
+type Notice struct {
+	Kind   string `json:"kind"`
+	Reason string `json:"reason,omitempty"`
+	Attach string `json:"attach,omitempty"`
+}
+
+// Why a permission notice stands in place of a card: bunki-core never held
+// the request (it was raised while bunki-core wasn't running, or by a task
+// bunki didn't start), it held it past the standing time and left it to
+// the session, or the person answered it but the answer didn't reach the
+// session.
+const (
+	NoticeNotHeld      = "not_held"
+	NoticeStoodTooLong = "stood_too_long"
+	NoticeNotDelivered = "not_delivered"
+)
+
+// NoticeReasons are the reasons a permission notice may carry.
+var NoticeReasons = []string{NoticeNotHeld, NoticeStoodTooLong, NoticeNotDelivered}
 
 // Conversation statuses.
 const (
@@ -149,7 +204,26 @@ const (
 	KindBurst     = "burst"
 	KindClosing   = "closing"
 	KindNoClosing = "no_closing"
+	// KindPermission is the line a permission request bunki held leaves
+	// once it ends: allowed or denied from the page, declined by a message
+	// the person sent, or answered or ended in the session.
+	KindPermission = "permission"
 )
+
+// How a permission request bunki held ended, as its line in the
+// conversation says.
+const (
+	OutcomeAllowed        = "allowed"
+	OutcomeDenied         = "denied"
+	OutcomeEndedInSession = "ended_in_session"
+	// OutcomeDeclined is a request a message the person sent with
+	// "Decline and send" declined: niwa delivered the message, which ends
+	// the session's prompt.
+	OutcomeDeclined = "declined"
+)
+
+// Outcomes are the outcomes a permission line may carry.
+var Outcomes = []string{OutcomeAllowed, OutcomeDenied, OutcomeEndedInSession, OutcomeDeclined}
 
 // Conversation is the bunki.conversation/v1 document.
 type Conversation struct {
@@ -158,6 +232,32 @@ type Conversation struct {
 	Status string           `json:"status"`
 	Error  string           `json:"error,omitempty"`
 	Items  []Item           `json:"items"`
+
+	// Card is the permission request bunki holds for the task, which the
+	// person answers from the page; absent when it holds none.
+	Card *Card `json:"card,omitempty"`
+
+	// Notice is the hand-off notice of a task marked Waiting that has no
+	// card; absent otherwise.
+	Notice *Notice `json:"notice,omitempty"`
+}
+
+// Card is a permission request the task's session raised and bunki holds:
+// its id, which an answer carries, the tool it asks to use, the text to show
+// (a command for Bash, the file path and new content for Edit, Write and
+// NotebookEdit, the call's input as indented JSON otherwise, with invisible
+// characters shown as escapes), and when bunki received it. A text past
+// 2,000 characters is cut there: Shortened is set and FullText holds the
+// whole escaped text. TouchesBunki is set when the text names bunki's own
+// data directory.
+type Card struct {
+	ID           string `json:"id"`
+	Tool         string `json:"tool"`
+	Text         string `json:"text"`
+	Shortened    bool   `json:"shortened"`
+	FullText     string `json:"full_text,omitempty"`
+	TouchesBunki bool   `json:"touches_bunki"`
+	RaisedAt     string `json:"raised_at"`
 }
 
 // ConversationTask names the task a conversation belongs to.
@@ -169,7 +269,9 @@ type ConversationTask struct {
 // Item is one entry in a conversation. A prompt carries Time, Text and
 // Request, which is true for the first prompt only. A burst carries Calls and
 // Tools, the tool names in order of first use. A closing message carries Time
-// and Text. A no_closing item carries only its id and kind.
+// and Text. A no_closing item carries only its id and kind. A permission
+// line carries Time, Tool, Text (the card's text, shortened as it was) and
+// Outcome, one of the Outcome constants.
 type Item struct {
 	ID      string   `json:"id"`
 	Kind    string   `json:"kind"`
@@ -178,4 +280,6 @@ type Item struct {
 	Request *bool    `json:"request,omitempty"`
 	Calls   int      `json:"calls,omitempty"`
 	Tools   []string `json:"tools,omitempty"`
+	Tool    string   `json:"tool,omitempty"`
+	Outcome string   `json:"outcome,omitempty"`
 }

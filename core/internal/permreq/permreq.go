@@ -1,0 +1,678 @@
+// Package permreq holds the permission requests the hooks of bunki's tasks
+// hand to bunki-core, one per session, until the person answers one from the
+// page, the hook goes away or the standing time runs out.
+//
+// Each request arrives on its own connection to the hook socket, as one JSON
+// line (hookclient.Request). It's matched to a listed task by its session id
+// and given an id bunki mints, which the card and every answer carry. A
+// request that matches no listed task is closed unanswered, so it stands in
+// the session. An answer is written back down the same connection, and only
+// when its id is the task's current request and the connection is still
+// open; nothing else in bunki-core answers a request, which readonlycheck
+// holds to.
+//
+// The harness doesn't end a hook whose request was answered in the session,
+// so the session's status record says when a held request ended there. A
+// reading of the record (Observe) counts when it started at least
+// ReadingGap after the card was first handed out and after the last
+// reading that counted: one reading out of waiting marks the request ended
+// in the session, and two in a row with no permission wait close the card
+// and its connection unanswered. A reading with a permission wait sets the
+// count back to none whenever it comes. An unreadable reading counts toward the two
+// but marks nothing ended. A second request for a session replaces a held
+// one marked ended, closing the old connection unanswered; one arriving
+// while the held request isn't marked ended is closed unanswered, so a
+// forged request can't push a real card out.
+//
+// A message niwa delivers to a session whose request bunki holds ends the
+// session's prompt; Decline then ends the request as declined, closing its
+// connection unanswered.
+//
+// A request that ends leaves a line in its task's conversation: allowed or
+// denied from the page, declined by a message, or answered or ended in the
+// session when its card closed any other way but the standing time. The lines are kept in memory
+// only, per task, and go when bunki-core stops.
+//
+// An answer is recorded, as its line, only once its write to the hook has
+// succeeded. A write that fails leaves the request standing in the session:
+// the request stops being held, no line is kept, and the table remembers
+// that the answer didn't reach the session.
+//
+// A request held for the standing time is dropped unanswered, so it stands
+// in the session, and the table remembers that session too. HandOff gives
+// why bunki holds no request for a session it remembers (the standing time,
+// or an answer not delivered) until a reading (Observe) sees the session's
+// record out of waiting or a new request for the session is held. That
+// memory is kept in memory only; nothing about a request is written to the
+// data directory.
+package permreq
+
+import (
+	"bufio"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"sync"
+	"time"
+
+	"github.com/tsukumogami/bunki/core/internal/hookclient"
+	"github.com/tsukumogami/bunki/core/internal/pagedata"
+)
+
+// Limits.
+const (
+	// MaxOpen is how many hook connections may be open at once; one more
+	// is closed unanswered.
+	MaxOpen = 64
+	// RequestWait is how long a connection has to send its request line.
+	RequestWait = 5 * time.Second
+	// MaxRequest is the longest request line read, its newline included.
+	MaxRequest = hookclient.MaxInput + 4<<10
+	// StandingTime is how long a request is held before bunki stops
+	// holding it and leaves it to the session.
+	StandingTime = 45 * time.Minute
+	// maxStood bounds how many sessions the table remembers a request
+	// handed back to; past it, the oldest is forgotten, so sessions that
+	// leave the listing can't grow the memory.
+	maxStood = MaxOpen * 4
+	// lookupLimit bounds matching a request to a listed task.
+	lookupLimit = 30 * time.Second
+	// answerWait bounds writing an answer to the hook.
+	answerWait = 2 * time.Second
+	// maxLines bounds the lines kept per task, and maxLineTasks the tasks
+	// lines are kept for; past either, the oldest go.
+	maxLines     = 200
+	maxLineTasks = MaxOpen * 4
+	// closeMisses is how many readings in a row with no permission wait
+	// close a held request's card.
+	closeMisses = 2
+	// ReadingGap is how far apart the readings that count for a held
+	// request must start: the first at least this long after its card was
+	// first handed out, each later one at least this long after the last
+	// that counted. Every read of the marks is a reading (the task list,
+	// the conversation, a send's check for a wait), so two can land
+	// milliseconds apart just after the card shows. The harness's status
+	// record can trail the hook by a moment, and without the gap two such
+	// readings would end a request still waiting in the session and close
+	// a card the person could still answer.
+	ReadingGap = time.Second
+)
+
+// DenyMessage is what the session is told when the person denies a request.
+const DenyMessage = "The person denied this in bunki."
+
+// Why a request bunki held was left to its session, as HandOff gives it.
+const (
+	// HandOffStoodTooLong: held until the standing time ran out.
+	HandOffStoodTooLong = pagedata.NoticeStoodTooLong
+	// HandOffNotDelivered: the person answered, but the write to the hook
+	// failed.
+	HandOffNotDelivered = pagedata.NoticeNotDelivered
+)
+
+// The outcomes ApplyAnswer gives besides applied.
+const (
+	// AnswerEnded: the request isn't the task's current one any more, or
+	// a reading has marked it ended in the session.
+	AnswerEnded = "ended"
+	// AnswerNotDelivered: the write to the hook failed, so the request
+	// stands in the session.
+	AnswerNotDelivered = "not_delivered"
+)
+
+// Lookup finds the listed task whose session is sessionID and returns the
+// task's id.
+type Lookup func(ctx context.Context, sessionID string) (taskID string, ok bool)
+
+// request is one held request.
+type request struct {
+	id      string
+	session string
+	task    string
+	tool    string
+	shown   shown
+	touches bool
+	raised  time.Time
+	conn    net.Conn
+	timer   *time.Timer
+
+	// handed is when Card first handed the request out; readings started
+	// before it don't count.
+	handed time.Time
+	// ended is set once a reading saw the session's record out of
+	// waiting, so a new request for the session may replace this one.
+	ended bool
+	// misses counts the readings in a row with no permission wait.
+	misses int
+	// counted is when the last reading that counted toward an end started;
+	// the next counts only ReadingGap after it.
+	counted time.Time
+}
+
+// handOff is why and when a session's request was left to it.
+type handOff struct {
+	reason string
+	at     time.Time
+}
+
+// line is one ended request's line in its task's conversation.
+type line struct {
+	id      string
+	tool    string
+	text    string
+	outcome string
+	at      time.Time
+}
+
+// Table is the set of held requests.
+type Table struct {
+	lookup   Lookup
+	standing time.Duration
+	slots    chan struct{}
+
+	mu        sync.Mutex
+	bySession map[string]*request
+	conns     map[net.Conn]struct{}
+	closed    bool
+	// handedOff holds the sessions whose request bunki stopped holding
+	// without an answer reaching the session, each with why and when,
+	// until they're forgotten.
+	handedOff map[string]handOff
+	// lines holds each task's lines, oldest first.
+	lines map[string][]line
+	// dirs are the spellings of bunki's data directory a card's text is
+	// checked for.
+	dirs []string
+
+	wg sync.WaitGroup
+}
+
+// New returns an empty table that matches requests to tasks through lookup
+// and holds each request for standing, StandingTime when standing isn't
+// positive.
+func New(lookup Lookup, standing time.Duration) *Table {
+	if standing <= 0 {
+		standing = StandingTime
+	}
+	return &Table{
+		lookup:    lookup,
+		standing:  standing,
+		slots:     make(chan struct{}, MaxOpen),
+		bySession: map[string]*request{},
+		conns:     map[net.Conn]struct{}{},
+		handedOff: map[string]handOff{},
+		lines:     map[string][]line{},
+	}
+}
+
+// SetDataDir names bunki's data directory, in each spelling a request might
+// use (its absolute path, the path with symlinks resolved, and so on), so a
+// card whose text names it is flagged. Set it before serving.
+func (t *Table) SetDataDir(spellings ...string) {
+	t.dirs = nil
+	for _, d := range spellings {
+		if d != "" {
+			t.dirs = append(t.dirs, d)
+		}
+	}
+}
+
+// Serve accepts hook connections on ln until ctx ends. Then it closes ln and
+// every connection, answering nothing, so each request is left to its
+// session, and returns once every connection's handler has ended.
+func (t *Table) Serve(ctx context.Context, ln net.Listener) {
+	stop := make(chan struct{})
+	go func() {
+		select {
+		case <-ctx.Done():
+		case <-stop:
+		}
+		_ = ln.Close()
+		t.closeAll()
+	}()
+	for {
+		conn, err := ln.Accept()
+		if err != nil {
+			if ctx.Err() != nil || errors.Is(err, net.ErrClosed) {
+				break
+			}
+			// A passing accept error, such as too many open files.
+			time.Sleep(50 * time.Millisecond)
+			continue
+		}
+		select {
+		case t.slots <- struct{}{}:
+		default:
+			_ = conn.Close()
+			continue
+		}
+		if !t.track(conn) {
+			<-t.slots
+			break
+		}
+		t.wg.Add(1)
+		go func() {
+			defer t.wg.Done()
+			defer func() { <-t.slots }()
+			defer t.untrack(conn)
+			t.handle(ctx, conn)
+		}()
+	}
+	close(stop)
+	t.closeAll()
+	t.wg.Wait()
+}
+
+// track records an open connection; it closes conn and returns false once
+// the table has closed.
+func (t *Table) track(conn net.Conn) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.closed {
+		_ = conn.Close()
+		return false
+	}
+	t.conns[conn] = struct{}{}
+	return true
+}
+
+func (t *Table) untrack(conn net.Conn) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	delete(t.conns, conn)
+	_ = conn.Close()
+}
+
+// closeAll closes every connection and drops every request, unanswered,
+// and forgets every request it handed back to its session.
+func (t *Table) closeAll() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.closed = true
+	for c := range t.conns {
+		_ = c.Close()
+	}
+	for s, r := range t.bySession {
+		r.timer.Stop()
+		delete(t.bySession, s)
+	}
+	clear(t.handedOff)
+	clear(t.lines)
+}
+
+// handle reads one request, holds it while it's the session's only one, and
+// waits for the hook to go away.
+func (t *Table) handle(ctx context.Context, conn net.Conn) {
+	defer func() { _ = recover() }()
+	if err := conn.SetReadDeadline(time.Now().Add(RequestWait)); err != nil {
+		return
+	}
+	line, err := bufio.NewReaderSize(io.LimitReader(conn, MaxRequest+1), 64<<10).ReadBytes('\n')
+	if err != nil || len(line) > MaxRequest {
+		return
+	}
+	var in hookclient.Request
+	if err := json.Unmarshal(line, &in); err != nil || in.V != hookclient.WireVersion || in.SessionID == "" || in.ToolName == "" {
+		return
+	}
+	lookupCtx, cancel := context.WithTimeout(ctx, lookupLimit)
+	task, ok := t.lookup(lookupCtx, in.SessionID)
+	cancel()
+	if !ok {
+		return
+	}
+	id, err := newID()
+	if err != nil {
+		return
+	}
+	if err := conn.SetReadDeadline(time.Time{}); err != nil {
+		return
+	}
+	raw := cardText(in.ToolName, in.ToolInput)
+	r := &request{
+		id:      id,
+		session: in.SessionID,
+		task:    task,
+		tool:    in.ToolName,
+		shown:   showText(raw),
+		touches: touchesBunki(raw, t.dirs),
+		raised:  time.Now().UTC(),
+		conn:    conn,
+	}
+	t.mu.Lock()
+	if t.closed {
+		t.mu.Unlock()
+		return
+	}
+	old := t.bySession[in.SessionID]
+	if old != nil && !old.ended {
+		// The harness asks one request at a time, and no reading has seen
+		// the held one end, so this one isn't the session's real next
+		// request; the held one keeps its card.
+		t.mu.Unlock()
+		return
+	}
+	if old != nil {
+		// The held request was answered or ended in the session and its
+		// hook lingers; this is the session's next request.
+		t.end(old, pagedata.OutcomeEndedInSession)
+	}
+	r.timer = time.AfterFunc(t.standing, func() { t.expire(r) })
+	t.bySession[in.SessionID] = r
+	// A new request held for the session is what the page shows now, so
+	// the one handed back to it is forgotten.
+	delete(t.handedOff, in.SessionID)
+	t.mu.Unlock()
+	if old != nil {
+		_ = old.conn.Close()
+	}
+
+	// The hook sends nothing more; a read ends when it closes the
+	// connection, or when an answer, a reading, a replacement or shutdown
+	// closes it here.
+	_, _ = io.Copy(io.Discard, conn)
+	t.drop(r)
+}
+
+// end stops holding r, which must be held, and leaves its line with
+// outcome. Call it with t.mu held; the caller closes r's connection.
+func (t *Table) end(r *request, outcome string) {
+	delete(t.bySession, r.session)
+	r.timer.Stop()
+	t.addLine(r, outcome)
+}
+
+// addLine adds r's line to its task's lines, keeping at most maxLines per
+// task and lines for at most maxLineTasks tasks. Call it with t.mu held.
+func (t *Table) addLine(r *request, outcome string) {
+	if t.closed {
+		return
+	}
+	if _, ok := t.lines[r.task]; !ok && len(t.lines) >= maxLineTasks {
+		oldest, first := "", time.Time{}
+		for task, ls := range t.lines {
+			at := ls[len(ls)-1].at
+			if oldest == "" || at.Before(first) {
+				oldest, first = task, at
+			}
+		}
+		delete(t.lines, oldest)
+	}
+	ls := append(t.lines[r.task], line{id: r.id, tool: r.tool, text: r.shown.text, outcome: outcome, at: time.Now().UTC()})
+	if len(ls) > maxLines {
+		ls = ls[len(ls)-maxLines:]
+	}
+	t.lines[r.task] = ls
+}
+
+// Lines are the lines of task taskID's ended requests, oldest first, as
+// conversation items of kind permission.
+func (t *Table) Lines(taskID string) []pagedata.Item {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	ls := t.lines[taskID]
+	out := make([]pagedata.Item, 0, len(ls))
+	for _, l := range ls {
+		out = append(out, pagedata.Item{
+			ID:      "request-" + l.id,
+			Kind:    pagedata.KindPermission,
+			Time:    l.at.Format(time.RFC3339),
+			Tool:    l.tool,
+			Text:    l.text,
+			Outcome: l.outcome,
+		})
+	}
+	return out
+}
+
+// Observe takes one reading of sessionID's status record, started at at:
+// whether it showed a permission wait, and whether it showed the session
+// out of waiting (working, idle or not running). A reading that shows
+// neither is another wait or one bunki couldn't read. A reading out of
+// waiting forgets why the session's request was handed back. For a request
+// held for the session, a reading with a permission wait sets its misses
+// back to none whenever it comes. Any other reading counts only when it
+// started at least ReadingGap after the card was first handed out and
+// after the last reading that counted; one inside the gap changes nothing.
+// A counted reading out of waiting marks the request ended in the session,
+// and the second counted reading in a row without a permission wait closes
+// its card and its connection unanswered.
+func (t *Table) Observe(sessionID string, at time.Time, permission, out bool) {
+	t.mu.Lock()
+	if out {
+		delete(t.handedOff, sessionID)
+	}
+	r := t.bySession[sessionID]
+	if r == nil || r.handed.IsZero() || !at.After(r.handed) {
+		t.mu.Unlock()
+		return
+	}
+	if permission {
+		r.misses = 0
+		t.mu.Unlock()
+		return
+	}
+	if at.Before(r.handed.Add(ReadingGap)) || (!r.counted.IsZero() && at.Before(r.counted.Add(ReadingGap))) {
+		t.mu.Unlock()
+		return
+	}
+	r.counted = at
+	if out {
+		r.ended = true
+	}
+	r.misses++
+	if r.misses < closeMisses {
+		t.mu.Unlock()
+		return
+	}
+	t.end(r, pagedata.OutcomeEndedInSession)
+	t.mu.Unlock()
+	_ = r.conn.Close()
+}
+
+// expire stops holding r at the standing time, when it's still held, and
+// closes its connection unanswered, remembering that r's session's request
+// stood too long. The hook then prints nothing, so the request stands in
+// the session.
+func (t *Table) expire(r *request) {
+	t.mu.Lock()
+	if t.bySession[r.session] == r {
+		delete(t.bySession, r.session)
+		r.timer.Stop()
+		t.remember(r.session, HandOffStoodTooLong)
+	}
+	t.mu.Unlock()
+	_ = r.conn.Close()
+}
+
+// remember records that session's request was handed back to it for
+// reason, forgetting the oldest such session when the table already
+// remembers maxStood. Call it with t.mu held.
+func (t *Table) remember(session, reason string) {
+	if t.closed {
+		return
+	}
+	if _, ok := t.handedOff[session]; !ok && len(t.handedOff) >= maxStood {
+		oldest, first := "", time.Time{}
+		for s, h := range t.handedOff {
+			if oldest == "" || h.at.Before(first) {
+				oldest, first = s, h.at
+			}
+		}
+		delete(t.handedOff, oldest)
+	}
+	t.handedOff[session] = handOff{reason: reason, at: time.Now()}
+}
+
+// HandOff is why the last request bunki held for sessionID was left to the
+// session, HandOffStoodTooLong or HandOffNotDelivered, while that's still
+// remembered, and "" otherwise.
+func (t *Table) HandOff(sessionID string) string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.handedOff[sessionID].reason
+}
+
+// StoodTooLong reports whether the last request bunki held for sessionID
+// was dropped at the standing time and is still remembered.
+func (t *Table) StoodTooLong(sessionID string) bool {
+	return t.HandOff(sessionID) == HandOffStoodTooLong
+}
+
+// drop stops holding r, when it's still held, and closes its connection
+// unanswered. The hook went away, so the request was answered or ended in
+// the session, and r leaves that line; when bunki-core is stopping, nothing
+// is kept.
+func (t *Table) drop(r *request) {
+	t.mu.Lock()
+	if t.bySession[r.session] == r {
+		t.end(r, pagedata.OutcomeEndedInSession)
+	}
+	t.mu.Unlock()
+	_ = r.conn.Close()
+}
+
+// Card is the request task taskID's session holds, as the page shows it, or
+// nil when there's none. The first time it hands a request out is when the
+// request's card counts as shown: readings of the session's record count
+// from then on.
+func (t *Table) Card(taskID string) *pagedata.Card {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, r := range t.bySession {
+		if r.task == taskID {
+			if r.handed.IsZero() {
+				r.handed = time.Now()
+			}
+			return &pagedata.Card{
+				ID:           r.id,
+				Tool:         r.tool,
+				Text:         r.shown.text,
+				Shortened:    r.shown.shortened,
+				FullText:     r.shown.full,
+				TouchesBunki: r.touches,
+				RaisedAt:     r.raised.Format(time.RFC3339),
+			}
+		}
+	}
+	return nil
+}
+
+// Pending is the id of the request held for task taskID, "" when there's
+// none. Unlike Card, it doesn't count as handing the card out.
+func (t *Table) Pending(taskID string) string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, r := range t.bySession {
+		if r.task == taskID {
+			return r.id
+		}
+	}
+	return ""
+}
+
+// Decline ends request id of task taskID as declined by a message niwa
+// delivered to the session, which ends the session's prompt itself. A
+// request still held stops being held and its connection is closed
+// unanswered, so its hook prints nothing and exits 0. When the request
+// already ended in the session, as it does once niwa's retask ends the
+// prompt and the harness ends the hook first, its line says declined
+// instead. It reports whether it changed anything; a request id other
+// than the task's, or one that ended some other way, is left alone.
+func (t *Table) Decline(taskID, id string) bool {
+	if id == "" {
+		return false
+	}
+	t.mu.Lock()
+	for _, r := range t.bySession {
+		if r.id == id && r.task == taskID {
+			t.end(r, pagedata.OutcomeDeclined)
+			t.mu.Unlock()
+			_ = r.conn.Close()
+			return true
+		}
+	}
+	defer t.mu.Unlock()
+	ls := t.lines[taskID]
+	for i := range ls {
+		if ls[i].id == id && ls[i].outcome == pagedata.OutcomeEndedInSession {
+			ls[i].outcome = pagedata.OutcomeDeclined
+			return true
+		}
+	}
+	return false
+}
+
+// ApplyAnswer answers request id of task taskID, allowing it or denying it,
+// and gives "" when the answer reached the hook, AnswerEnded when id isn't
+// the task's current request or a reading has marked it ended in the
+// session, or AnswerNotDelivered when the write to the hook failed. The request stops being held before the write, so no second
+// answer races it, and its allowed or denied line is recorded only once the
+// write has succeeded; a failed write records no line, leaves the request
+// standing in the session and remembers that the answer didn't reach it.
+// readonlycheck lets only the answer endpoint's handler in core/internal/api
+// call it, so no request is answered without a person's click.
+func (t *Table) ApplyAnswer(taskID, id string, allow bool) string {
+	t.mu.Lock()
+	var r *request
+	for _, held := range t.bySession {
+		if held.id == id && held.task == taskID {
+			r = held
+			break
+		}
+	}
+	if r == nil || r.ended {
+		// A request a reading saw end in the session is no longer
+		// standing, so it isn't answered; the next reading or the
+		// session's next request closes it.
+		t.mu.Unlock()
+		return AnswerEnded
+	}
+	delete(t.bySession, r.session)
+	r.timer.Stop()
+	t.mu.Unlock()
+	defer r.conn.Close()
+
+	outcome := pagedata.OutcomeDenied
+	a := hookclient.Answer{V: hookclient.WireVersion, Decision: hookclient.Deny, Message: DenyMessage}
+	if allow {
+		outcome = pagedata.OutcomeAllowed
+		a = hookclient.Answer{V: hookclient.WireVersion, Decision: hookclient.Allow}
+	}
+	ok := write(r.conn, a)
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !ok {
+		t.remember(r.session, HandOffNotDelivered)
+		return AnswerNotDelivered
+	}
+	t.addLine(r, outcome)
+	return ""
+}
+
+// write writes answer a to the hook on conn, within answerWait, and reports
+// whether the whole line was written.
+func write(conn net.Conn, a hookclient.Answer) bool {
+	line, err := json.Marshal(a)
+	if err != nil {
+		return false
+	}
+	if err := conn.SetWriteDeadline(time.Now().Add(answerWait)); err != nil {
+		return false
+	}
+	_, err = conn.Write(append(line, '\n'))
+	return err == nil
+}
+
+// newID mints a request id: 128 random bits, in hex.
+func newID() (string, error) {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}

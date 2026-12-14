@@ -5,11 +5,13 @@
 // tool-check page instead and starts nothing. When bunki-core can't start,
 // or stops while its page shows, the window shows the stopped-core page and
 // nothing else starts. Only one copy runs: a second launch brings the first
-// one's window forward and exits. Every permission a page asks for is denied.
+// one's window forward and exits. Every permission a page asks for is denied
+// but bunki-core's page writing text to the clipboard (permissionGranted).
 import { join } from "node:path";
 import { app, BrowserWindow, dialog, session } from "electron";
 import { startCore, CoreStartError, type RunningCore } from "./core.ts";
 import { findToolkit, type Toolkit } from "./toolkit.ts";
+import { permissionGranted } from "./navigation.ts";
 import {
   bringForward,
   openCoreStoppedWindow,
@@ -108,15 +110,25 @@ function toReport(toolkit: Toolkit): ToolCheckReport {
   };
 }
 
+// pageOrigin is bunki-core's origin once its page is in the window, the one
+// origin permissionGranted lets write to the clipboard.
+let pageOrigin: string | null = null;
+
 /**
  * Denies every permission any page in the app asks for or checks: camera,
  * microphone, notifications, geolocation, clipboard reads, opening an
- * outside program for a custom-scheme link, devices and the rest.
+ * outside program for a custom-scheme link, devices and the rest. The one
+ * exception is bunki-core's page writing text to the clipboard, which the
+ * hand-off notice's Copy needs (permissionGranted).
  */
 function denyPermissions(): void {
   const ses = session.defaultSession;
-  ses.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-  ses.setPermissionCheckHandler(() => false);
+  ses.setPermissionRequestHandler((_contents, permission, callback, details) =>
+    callback(permissionGranted(permission, details.requestingUrl, pageOrigin)),
+  );
+  ses.setPermissionCheckHandler((_contents, permission, requestingOrigin) =>
+    permissionGranted(permission, requestingOrigin, pageOrigin),
+  );
   ses.setDevicePermissionHandler(() => false);
 }
 
@@ -153,6 +165,7 @@ async function start(toolkitPromise: Promise<Toolkit>): Promise<void> {
     return;
   }
   core = running;
+  pageOrigin = new URL(running.url).origin;
   const win = openWindow(running.url);
   running.onExit((report) => {
     // bunki-core is gone, so there's nothing for will-quit to stop. The
