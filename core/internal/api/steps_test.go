@@ -372,3 +372,50 @@ func TestStopRunsWaitsForTheStepsRead(t *testing.T) {
 		t.Fatalf("koto ran %d times after StopRuns", n)
 	}
 }
+
+// panickingKoto stands in for a koto lister that panics, counting its calls.
+type panickingKoto struct {
+	mu    sync.Mutex
+	calls int
+}
+
+func (k *panickingKoto) List(context.Context, kotorun.Dir) (kotorun.Result, error) {
+	k.mu.Lock()
+	k.calls++
+	k.mu.Unlock()
+	panic("lister failed")
+}
+
+// A lister that panics answers unreadable instead of stopping bunki-core,
+// and frees its slot and its folder's flight: more reads in a row than
+// there are slots each start koto again and none gets 503.
+func TestStepsPanickingListerAnswersUnreadable(t *testing.T) {
+	dir := stepsFolder(t)
+	koto := &panickingKoto{}
+	srv := testServer(nil, folderSource{map[string]string{"t1": dir}}, &conversations{}, nil)
+	srv.SetSteps(koto)
+	h := srv.Handler()
+	reads := StepSlots + 1
+	for i := 0; i < reads; i++ {
+		doc := stepsDoc(t, <-serve(context.Background(), h, "/api/tasks/t1/steps"))
+		if doc.Status != pagedata.StepsUnreadable || doc.TaskID != "t1" || doc.Runs != nil {
+			t.Fatalf("read %d with a panicking lister = %+v, want unreadable", i+1, doc)
+		}
+	}
+	koto.mu.Lock()
+	calls := koto.calls
+	koto.mu.Unlock()
+	if calls != reads {
+		t.Fatalf("the lister ran %d times for %d reads, want once per read", calls, reads)
+	}
+	stopped := make(chan struct{})
+	go func() {
+		srv.StopRuns(0)
+		close(stopped)
+	}()
+	select {
+	case <-stopped:
+	case <-time.After(2 * time.Second):
+		t.Fatal("StopRuns waited on a read that had panicked")
+	}
+}

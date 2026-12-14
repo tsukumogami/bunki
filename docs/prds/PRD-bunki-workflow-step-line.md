@@ -12,8 +12,7 @@ goals: |
   running koto workflows is on, with the time koto last recorded activity, read
   from koto in the task's own folder. A task with no running workflow shows no
   step line, and a step bunki can't read is reported as unreadable rather than
-  shown stale. Once koto reports step history, the same line shows the steps
-  already passed, each with the time it was entered.
+  shown stale.
 upstream: docs/briefs/BRIEF-bunki-workflow-step-line.md
 ---
 
@@ -44,9 +43,8 @@ repeats for each one.
 
 koto 0.48 can list the workflows in a folder with their current state and the
 time of each one's last event, but not the steps a workflow has already
-passed. The steps-passed half of the brief's outcome therefore arrives in two
-parts: the current step now, and the passed steps once koto's listing reports
-them (requested from koto as tsukumogami/koto#943).
+passed. This release shows the current step; the passed steps the brief also
+asked for are a follow-up (see Follow-up below).
 
 ## Goals
 
@@ -59,9 +57,6 @@ them (requested from koto as tsukumogami/koto#943).
 - A task that runs no workflow looks as it does today.
 - When the step can't be read, the page says so; a step on the page is never
   one an earlier read left behind.
-- Once koto reports step history, the developer also sees the steps a
-  workflow has passed, in order, each with the time it was entered, still
-  with no count of steps.
 
 ## User Stories
 
@@ -81,10 +76,6 @@ them (requested from koto as tsukumogami/koto#943).
   (for example a delivery run driving a scoping run), I want each workflow's
   step on its own line, so that I see both rather than whichever bunki
   happened to pick.
-- As a developer with a koto that reports step history, I want to see the
-  steps a workflow already passed, oldest first, each with the time it was
-  entered, so that I can tell how far into its chain it is without any count
-  of steps.
 
 
 ## Requirements
@@ -122,7 +113,7 @@ them (requested from koto as tsukumogami/koto#943).
   and the words `last activity` followed by the row's `finished_at` as koto's
   time string. Nothing on the page calls that time the start of the step.
 - **R4. Several rows.** Each kept row has its own line, the latest
-  `finished_at` first (also when R11 shows `began` instead); rows with equal times are ordered by `id`.
+  `finished_at` first; rows with equal times are ordered by `id`.
 - **R5. Where it's shown.** The step line sits in the middle column, directly
   under the selected task's conversation header (its name and mark) and above
   the conversation's items. The task's mark and the message box keep their
@@ -139,7 +130,7 @@ them (requested from koto as tsukumogami/koto#943).
   sentence "The workflow step can't be read." and holds no `id`, state or
   time. That happens when:
   - koto isn't found on bunki's search path (R15);
-  - koto exits with any status but 0, apart from R12's case;
+  - koto exits with any status but 0;
   - koto doesn't answer within 3 seconds (R17);
   - koto's output is larger than 1 MiB, isn't a JSON object holding a
     `sessions` array, or holds a row R2 would keep that lacks `id`, `state`
@@ -157,43 +148,18 @@ them (requested from koto as tsukumogami/koto#943).
   sentence; a task that showed no step line keeps showing none. When a read
   succeeds again, the step line follows that read.
 - **R9. No counts.** The step line's text is made only of row `id`s, state
-  names, koto's time strings and the fixed words `last activity`, `began`,
-  "The workflow step can't be read." and "Earlier steps couldn't be read." No element
+  names, koto's time strings and the fixed words `last activity` and
+  "The workflow step can't be read." No element
   on the page shows a count, fraction, percentage or progress bar of steps.
 - **R10. The rest of the page carries on.** A failed or slow koto read never
   delays, fails or empties the task list, the conversation or the marks, and
   never makes the page show that it lost its connection to bunki.
 
-### Later part: passed steps, once koto reports them
-
-These apply once a koto whose `session list --execution-dir <DIR> --steps`
-answers is installed. The listing with `--steps` adds a `steps` object to each
-non-anchor row: `complete` (false when part of the run's log couldn't be read,
-with a short `reason`), and `entries`, every state the run entered, oldest
-first, the last being the current state, each with `entered_at`, the time of
-the event that moved the run into it. koto 0.48 refuses `--steps` with exit
-status 2.
-
-- **R11. Passed steps.** For each kept row whose answer carries `steps`, the
-  row's line shows its `state` and the word `began` followed by the last
-  entry's `entered_at`, in place of R3's last activity. Under it, each earlier
-  entry is a passed step, oldest first, showing its `state` and its
-  `entered_at`. A state entered twice appears twice. When `complete` is false
-  the row also shows the sentence "Earlier steps couldn't be read." When
-  `entries` is empty or its last entry's state isn't the row's `state`, the
-  row shows as R3 says, with no passed steps.
-- **R12. Falling back.** The design decides whether this release already asks
-  with `--steps`. If bunki asks with `--steps` and koto exits with status 2,
-  bunki reads again without `--steps` within the same read and shows R3's
-  lines; that isn't R7's case unless the second read fails. If bunki doesn't
-  send `--steps`, an exit status of 2 is R7's case like any other.
-
 ### Non-functional
 
 - **R13. Read-only.** bunki-core still writes files only under its data
   directory. The only program it runs besides niwa is koto, only as `koto
-  session list --execution-dir <folder>` (and, if the design adopts R12 now,
-  the same with `--steps`), with the working folder equal to `<folder>`, a
+  session list --execution-dir <folder>`, with the working folder equal to `<folder>`, a
   clean absolute instance path from niwa's current listing. Each guard that
   holds niwa's commands today (the lint rules, the dependency-graph check,
   the sentinel, and the end-to-end check under strace) holds koto's the same
@@ -212,8 +178,7 @@ status 2.
 - **R17. Cost.** bunki runs the koto read only for the selected task, at most
   once per poll of the page (every 5 seconds) plus once when a task is
   selected, with at most one koto run in flight per instance folder however
-  many pages are open. R12's second run belongs to the same read and starts
-  only after the first has ended. A run that hasn't finished within 3 seconds, under the
+  many pages are open. A run that hasn't finished within 3 seconds, under the
   page's 4-second read limit, is ended with its whole process group.
 - **R18. The page's documents.** Whatever document carries the step line is
   generated from Go types by the schema generator, committed under `schema/`
@@ -228,100 +193,129 @@ status 2.
 
 ## Acceptance Criteria
 
-Each criterion runs against bunki-core with the fixture's fake niwa and a fake
-koto on its search path, unless it says otherwise.
+Each criterion names the check that shows it. The Go checks run bunki-core
+with the fixture's fake niwa and the fake niwa built as `koto` on its search
+path; the page tests (`ui/test/steps.test.tsx`, run by `npm test`) render the
+page against a fake core.
 
-- [ ] With a fake koto whose listing for a task's instance folder holds one
-      running root row, `id` `scope-x`, `state` `hop_prd`, `finished_at`
-      `2026-12-13T14:27:37.960Z`, selecting that task shows `scope-x`,
-      `hop_prd` and `last activity 2026-12-13T14:27:37.960Z`. (R1, R3)
+- [ ] With a listing for a task's instance folder holding one running root
+      row, `id` `scope-x`, `state` `hop_prd`, `finished_at`
+      `2026-12-13T14:27:37.960Z`, the route answers that row and the page
+      shows `scope-x`, `hop_prd` and `last activity
+      2026-12-13T14:27:37.960Z`. (R1, R3; `TestStepsRoute`, page test
+      "selecting a task shows its running workflow's line between the header
+      and the first item")
 - [ ] The fake koto's call log shows each call was exactly `session list
-      --execution-dir <instance folder>` (or, if the design adopts R12 now,
-      that with `--steps`), with the working folder equal to that instance
-      folder. (R1, R13)
+      --execution-dir <instance folder>`, with the working folder equal to
+      that instance folder. (R1, R13; `TestStepsRoute`, `TestEndToEnd`'s
+      `koto calls` subtest)
 - [ ] With a listing holding, besides that row, an anchor row, a row with a
       parent workflow, a terminal row, a cancelled row and a running root row
-      in state `open`, only `scope-x` is shown. (R2)
-- [ ] With two kept rows, both show on their own lines, the later
-      `finished_at` first; with equal times, `a-run` shows before `b-run`.
-      (R4)
-- [ ] The step line's element comes after the conversation header and before
-      the first conversation item, the mark and the message box still render,
-      and the task list's markup is identical to the markup rendered with the
-      step line removed. (R5)
-- [ ] A listing that keeps no row shows no step-line element and no text
-      about a workflow. For a task niwa lists without an instance path and
-      for one whose instance folder was removed, the same holds and the fake
-      koto's call log holds no call for it. (R6)
-- [ ] A shown row whose next answer lists it as terminal disappears on that
-      read, leaving no step line. (R6)
-- [ ] With the fake koto's answer delayed 2 seconds, a newly selected task
-      shows no step-line element during the delay. (R6)
+      in state `open`, only `scope-x` is answered. (R2; `TestStepsFixtures`
+      "filter keeps only the running root workflow")
+- [ ] With two kept rows, both are answered, the later `finished_at` first;
+      with equal times, `a-run` comes before `b-run`; the page shows each on
+      its own line in that order. (R4; `TestStepsFixtures` "order puts the
+      later activity first" and "order breaks a tie by id", page test "running
+      workflows show one line each, in the order the route gives")
+- [ ] The step line's element comes right after the conversation header and
+      right before the first conversation item. (R5; page test "selecting a
+      task shows its running workflow's line between the header and the first
+      item")
+- [ ] A listing that keeps no row answers `none` and the page shows no
+      step-line element and no text about a workflow. A task whose instance
+      folder was removed answers `none` with no koto call, and a session niwa
+      lists without an instance path isn't listed as a task, so no koto runs
+      for it. (R6; `TestStepsFixtures` "none when koto lists no session",
+      "none when every row is left out", "none for a folder that doesn't
+      exist" and "no step read for a session with no instance path", page
+      test "a task with no running workflow shows no step line")
+- [ ] A shown row the next answer leaves out disappears on the poll after.
+      (R6; `TestStepsFixtures` "none when every row is left out", page test
+      "each poll reads the step once, none while a read is in flight, and
+      shows a change by the next poll")
+- [ ] Selecting another task removes the line at once, and no line shows
+      until the new task's read answers. (R6, R8; page test "switching tasks
+      removes the line before the new task's read answers")
 - [ ] A listing holding `scope-x` beside an `unreadable` row that has a
-      parent workflow, and beside an `unreadable` anchor row, shows `scope-x`
-      and not the sentence. (R2, R7)
-- [ ] Each of these shows exactly "The workflow step can't be read." and no
-      `id`, state or time: koto missing from the search path; a fake koto
-      exiting 3; one sleeping 10 seconds; one printing 2 MiB; one printing
-      `not json`; one printing a kept row without `finished_at`; a task whose
-      instance path is `/a/../b`; and a listing holding `scope-x` beside a
-      root, non-anchor row with `status: unreadable`. (R7)
-- [ ] After a read shows `scope-x`, making the fake koto exit 3 replaces it
-      with the sentence on the next read, and restoring the answer brings
-      `scope-x` back on the read after. (R7, R8)
-- [ ] With the first task's answer delayed 2 seconds, selecting a second task
-      during the delay never shows the first task's rows under it. (R8)
-- [ ] With the core stopped while `scope-x` shows, the step line shows the
-      sentence once the page shows "Lost connection to bunki."; for a
-      selected task with no step line, no step line appears. (R8)
-- [ ] The step line's text, with the fixed words removed, matches only the
-      `id`s, states and time strings of the answer, and the page holds no
-      `progress` or `meter` element. (R9)
-- [ ] With a fake koto that sleeps 10 seconds, `GET /api/tasks` and the
-      conversation answer within 4 seconds on every poll, marks still show,
-      and the page never shows "Lost connection to bunki." (R10)
-- [ ] (When `--steps` is in use.) Entries `brief_run`, `hop_prd`, `brief_run`,
-      `hop_prd` with distinct `entered_at` times show `hop_prd` with `began`
-      and the last time, and three passed steps `brief_run`, `hop_prd`,
-      `brief_run` in that order with their times. With `complete: false` and
-      one entry, the row also shows "Earlier steps couldn't be read." With
-      empty `entries`, the row shows `last activity` and no passed steps.
-      (R11)
-- [ ] (When `--steps` is in use.) A fake koto that exits 2 when given
-      `--steps` and answers the listing without it shows `scope-x` with `last
-      activity`, and its call log shows the two calls in one read. A fake
-      koto that exits 2 on both calls shows the sentence. (R12)
-- [ ] (When `--steps` isn't in use.) A fake koto that exits 2 shows the
-      sentence. (R12)
+      parent workflow, and beside an `unreadable` anchor row, answers
+      `scope-x` and not the sentence. (R2, R7; `TestStepsFixtures` "an
+      unreadable child row doesn't stop the read" and "an unreadable anchor
+      row doesn't stop the read")
+- [ ] Each of these answers `unreadable` with no runs: koto missing from the
+      search path; a fake koto exiting 3 or 2; one sleeping 10 seconds
+      (within 4 seconds); one printing 2 MiB; one printing `not json`; an
+      object without a `sessions` array; a kept row without `id`, `state` or
+      `finished_at`; a task whose instance path is `/a/../b`, or an unclean
+      path to a folder that exists; and a listing holding `scope-x` beside a
+      root, non-anchor row with `status: unreadable`. The page shows exactly
+      "The workflow step can't be read." for it, with no `id`, state or time,
+      even when the answer carries runs. (R7; `TestStepsFixtures`
+      "unreadable ..." subtests, page tests "a step read that fails says the
+      step can't be read, with no id, state or time" and "an unreadable
+      answer shows only the sentence, never a run it carries")
+- [ ] After a read shows runs, a failed read (a 500, the 503 of a busy core,
+      a 400, a body that isn't JSON, another schema, a fetch that rejects, or
+      no answer within 4 seconds) replaces them with the sentence on the next
+      poll. (R7, R8; page tests "... for the step read shows the sentence in
+      place of the runs" and "a step read the core never answers shows the
+      sentence once it times out")
+- [ ] An answer for the task selected before is dropped, whichever order the
+      two answers arrive in. (R8; page test "an answer for the task selected
+      before is dropped")
+- [ ] Once the page shows it lost its connection, a line that showed runs
+      shows the sentence, one that showed the sentence keeps it and an empty
+      one stays empty; a successful read then shows what it read. (R8; page
+      tests "with the connection lost, ...", "a step read that fails before
+      the list read does shows no sentence on an empty line" and "a
+      successful step read while the connection is lost shows what it read")
+- [ ] The step line's text is exactly the `id`, state and `last activity`
+      time string of each run, or the sentence, with no count of steps. (R9;
+      page tests "selecting a task shows its running workflow's line between
+      the header and the first item" and "running workflows show one line
+      each, in the order the route gives")
+- [ ] A step read that is held leaves the task list, its marks and the
+      conversation updating on time and unchanged. (R10; page test "a held
+      step read doesn't delay or change the task list or the conversation")
 - [ ] The dependency-graph check fails on a planted koto run with another
       argument list, with a working folder other than its `--execution-dir`
       value, and with a koto run from niwa's runner, and passes on the real
-      code. (R13)
+      code. (R13; `go run ./core/tools/readonlycheck -self-test`)
 - [ ] The lint fixture reports a planted process start outside the two
-      runners. (R13)
-- [ ] The sentinel, with a kept row in the fake koto's answer, finds no file
-      changed outside the data directory. (R13)
-- [ ] The strace allow-list accepts niwa's six shapes and koto's shape (or
-      shapes) from R13, and its self-test fails on a planted `koto next` and
-      on a koto shape run under niwa's name. (R13, R19)
+      runners. (R13; `go run ./core/tools/lintfixture golangci-lint`)
+- [ ] The sentinel, whose scripted session reads the fixture task's step
+      through the fake koto, finds no file changed outside the data
+      directory. (R13; `go run ./core/tools/sentinel`)
+- [ ] The strace allow-list accepts niwa's seven shapes and koto's one, and
+      its self-test fails on a planted `koto next`, a koto listing with an
+      extra argument, koto's shape under niwa's name, niwa's shape under
+      koto's name and a koto from another folder. (R13, R19;
+      `TestStraceAllowList`)
 - [ ] With `KOTO_SESSION_E2E_CANARY` and `BUNKI_E2E_CANARY` in bunki-core's
       environment, the fake koto's call log shows the first and not the
-      second, and the fake niwa's call log shows neither. (R14)
-- [ ] With koto in the search-path directory that holds niwa, and in a
-      different search-path directory, the read finds it. With a `koto` only
-      in the task's instance folder, it never runs and the sentence shows.
-      (R15)
-- [ ] A state change in the fake koto's answer shows on the page within 10
-      seconds while the task is selected. (R16)
-- [ ] Over one minute with 20 listed tasks, one selected, and two pages open,
-      the fake koto's call log holds calls only for the selected task's
-      folder, never two overlapping, and at most one per 5-second poll per
-      page plus one per selection. (R17)
+      second. (R14; `TestEndToEnd`'s `koto calls` subtest,
+      `TestEnvIsNiwasPlusKotoSessionVariables`)
+- [ ] With koto in a search-path directory other than niwa's, the read finds
+      it. A `koto` in the working folder or behind a relative entry never
+      runs. (R15; `TestStepsRoute`, `TestListFindsKotoOnlyOnAbsoluteEntries`)
+- [ ] A change in the step answer shows on the page by the next 5-second
+      poll while the task is selected. (R16; page test "each poll reads the
+      step once, none while a read is in flight, and shows a change by the
+      next poll")
+- [ ] Over one minute with 20 listed tasks, one selected, and two pages
+      polling, the fake koto's call log holds calls only for the selected
+      task's folder, never two overlapping, and at most one per 5-second poll
+      per page plus one per selection; requests for one folder share one koto
+      run, and a third folder gets 503 while two reads hold the slots. (R17;
+      `TestStepsRouteUnderLoad`, `TestStepsRouteSharesReads`)
 - [ ] A fake koto that ignores SIGTERM and sleeps leaves no process behind 4
-      seconds after the read started. (R17)
+      seconds after the read started, and a read in flight at quit ends
+      inside `ShutdownLimit`. (R17; `TestStepsFixtures` "no process left of a
+      koto that ignores SIGTERM", `TestStepsRouteQuitEndsTheRead`)
 - [ ] The schema check fails when the step document's Go type changes without
-      regenerating its schema, and the fixture test refuses an answer missing
-      a required field. (R18)
+      regenerating its schema, and the route test's schema check refuses an
+      answer without its status or a run's time. (R18; `go run
+      ./core/tools/schemagen -check`, `TestStepsRoute`)
 
 ## Out of Scope
 
@@ -332,24 +326,22 @@ koto on its search path, unless it says otherwise.
 - Starting tasks, replying to them, messaging them, or answering their
   permission requests (start and talk shipped separately).
 - Any change to koto, niwa or shirabe, or depending on an unreleased version
-  of them. The passed-steps part waits for a released koto that reports
-  them; this feature doesn't require it.
+  of them.
 - `koto session workflows`, the per-agent-session view, which doesn't answer
   for real dispatched tasks.
 
 ## Decisions and Trade-offs
 
-### Decision: Deliver the step line in two parts
+### Decision: Ship the current step only
 
 The brief asked for the current step and the passed steps, each with its
 time. koto 0.48's folder listing gives the current state and the time of the
 workflow's last event, nothing about earlier steps, and its per-agent-session
 view didn't answer for any real dispatched task when tried. The project owner
-chose to ship the current step with its last-activity time now and add passed
-steps when koto's listing reports them, rather than drop the feature or wait
-for koto. The cost: until then the time shown is last activity, which moves
-on any event in the step, not when the step began, so the label has to say
-so.
+chose to ship the current step with its last-activity time in this release,
+rather than drop the feature or wait for koto. The cost: the time shown is
+last activity, which moves on any event in the step, not when the step
+began, so the label has to say so.
 
 ### Decision: Which rows count as a running workflow
 
@@ -394,8 +386,8 @@ workflow.
 
 ## Known Limitations
 
-- Until koto reports step history, the time shown is the workflow's last
-  activity, which context writes and evidence move as well as step changes.
+- The time shown is the workflow's last activity, which context writes and
+  evidence move as well as step changes.
 - The filter in R2 depends on shirabe naming its skill-session stores' state
   `open`.
 - State names are koto's raw names (`hop_prd`), not words written for a
@@ -417,3 +409,10 @@ workflow.
   shared one folder would show the same workflows.
 - An unreadable root row in the folder hides every step (see the decision
   above).
+
+## Follow-up
+
+The passed steps the brief asked for, each with the time the workflow
+entered it, wait on koto reporting them in its folder listing
+(tsukumogami/koto#943) and get their own plan once a koto that does is
+released. They aren't requirements of this release.

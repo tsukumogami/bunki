@@ -1,5 +1,6 @@
-// Package niwarun is the only package in bunki-core that starts a process,
-// and the only program it starts is niwa. niwa is looked up only on the
+// Package niwarun is the only package in bunki-core that starts niwa, and
+// niwa is the only program it starts; core/internal/kotorun starts koto, the
+// one other program bunki-core runs. niwa is looked up only on the
 // absolute directories of the search path the appenv seam resolved, never
 // relative to bunki-core's working directory. Each command bunki-core may run
 // is one typed function with a fixed argument shape, built from constants and

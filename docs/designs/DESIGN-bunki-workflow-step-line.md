@@ -321,8 +321,7 @@ Key assumptions:
 #### Chosen: Add `--steps` later, when a koto release carries it
 
 This release sends only `koto session list --execution-dir <folder>`. An exit
-status of 2 is one more unreadable case, as the PRD's R12 says for a build
-that doesn't send `--steps`. Four reasons:
+status of 2 is one more unreadable case, as the PRD's R7 says. Four reasons:
 
 - The brief puts depending on unreleased koto versions out of scope. The
   `--steps` output is a specification under review, not a released
@@ -499,7 +498,8 @@ answer within 1 second for about ten runs of up to 500 events each.
 2026-12-13), so this release has nothing to fall back from. The current step
 shows with its last-activity time. When the later change sends `--steps`,
 an exit 2 makes it read again without the flag within the same read and
-show the current step with its last-activity time, as the PRD's R12 says.
+show the current step with its last-activity time; the PRD leaves that
+change to its follow-up.
 
 **`bunki.steps/v1`.** `schema` (const), `task_id` (string), `status`
 (`none` | `running` | `unreadable`), `runs` (array of `{id, state,

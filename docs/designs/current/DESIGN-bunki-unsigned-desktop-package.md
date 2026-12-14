@@ -45,6 +45,12 @@ decision_provenance: inline-resolved
 
 Current
 
+Since this design, the list of programs bunki-core runs grew by one, koto, in one
+shape only: `koto session list --execution-dir <folder>`, run from a session's
+instance folder to read the step its running workflow is at, and started only
+by `core/internal/kotorun`. That added nothing else to what it
+runs. The workflow step line design has the reasons.
+
 ## Context and Problem Statement
 
 Today bunki is one Go binary, bunki-core (`core/cmd/bunki-core`). It listens on

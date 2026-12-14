@@ -121,9 +121,10 @@ func (s *Server) sharedSteps(dir kotorun.Dir) (*stepRead, bool) {
 	return read, true
 }
 
-// stopSteps refuses new steps reads, cancels those in flight, which kills
-// each one's koto process group, and waits for them to end, within
-// niwarun.KillWait. It cancels them itself rather than count on the
+// stopSteps refuses new steps reads, cancels those in flight and waits for
+// them to end. kotorun bounds that wait: a cancel kills the read's koto
+// process group, kotorun stops waiting for it shortly after, and no read
+// outlives kotorun.Timeout in any case. It cancels them itself rather than count on the
 // server's context having ended, which it hasn't when the server failed.
 // Without the wait a waiter's request, cancelled as the server stops,
 // would return at once and bunki-core could exit with koto still being
