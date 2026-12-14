@@ -7,8 +7,9 @@
 //     or zero, unless the declaration is listed in css-exceptions.json
 //     ({ file, selector, property, value }, the selector as written with
 //     single spaces). An exception that matches nothing is a problem too.
-//   - a gold token only under the Your turn mark, the band or the
-//     permission request; a danger token only under an error or a refusal.
+//   - a gold token only under the Your turn mark, the permission request's
+//     mark (mark-asks), the band or the permission card, whose edge may
+//     take one; a danger token only under an error or a refusal.
 //   - anything outside the reader's subset of CSS is an error naming the line.
 //
 //   node scripts/lint-css.mjs              lint the committed stylesheets

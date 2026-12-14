@@ -36,8 +36,15 @@ export class FakeEvent {
   readonly timeStamp = 1;
   defaultPrevented = false;
   stopped = false;
+  // key is the key of a keyboard event, as KeyboardEvent.key names it.
+  readonly key: string | undefined;
 
-  constructor(readonly type: string) {}
+  constructor(
+    readonly type: string,
+    init: { key?: string } = {},
+  ) {
+    this.key = init.key;
+  }
 
   preventDefault(): void {
     this.defaultPrevented = true;

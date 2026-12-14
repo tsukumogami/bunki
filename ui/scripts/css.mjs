@@ -692,7 +692,7 @@ export function lintCss(file, source, options) {
           problems.push(`${at} ${name} is not a token of tokens.css`);
         }
         for (const [re, classes, what, where] of [
-          [GOLD, GOLD_CLASSES, "gold", "the Your turn mark, the band or the permission request's edge"],
+          [GOLD, GOLD_CLASSES, "gold", "the Your turn mark, the permission request's mark, the band or the permission card's edge"],
           [DANGER, DANGER_CLASSES, "danger", "an error or a refusal"],
         ]) {
           if (!re.test(name)) {

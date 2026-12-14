@@ -68,16 +68,22 @@ time,
   line-height: var(--lh-mono);
 }
 
+/*
+ * The window (App.tsx): a top bar over two regions, the rail and the main
+ * area. The main area takes all the width the rail leaves, up to the
+ * window's right edge. Each region scrolls on its own under the bar.
+ */
 .layout {
   display: grid;
-  grid-template-columns: minmax(12rem, 18rem) minmax(0, 1fr) minmax(0, 16rem);
-  min-height: 100vh;
+  grid-template-columns: minmax(12rem, 18rem) minmax(0, 1fr);
+  grid-template-rows: 44px minmax(0, 1fr);
+  height: 100vh;
 }
 
 .column {
   padding: var(--s-4);
   overflow-y: auto;
-  max-height: 100vh;
+  min-height: 0;
   box-sizing: border-box;
 }
 
@@ -88,24 +94,9 @@ time,
   color: var(--rail-ink);
 }
 
+/* The third column holds nothing yet and takes no space. */
 .context {
-  border-left: 1px solid var(--line);
-}
-
-.tasks-header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--s-2);
-  margin-bottom: var(--s-4);
-}
-
-.tasks h1 {
-  font-family: var(--f-display);
-  font-size: var(--t-title);
-  font-weight: 700;
-  line-height: var(--lh-title);
-  margin: 0;
+  display: none;
 }
 
 .refresh {
@@ -361,7 +352,7 @@ time,
 }
 
 .make-state {
-  color: var(--rail-ink-2);
+  color: var(--ink-3);
 }
 
 .permission-card {
@@ -667,4 +658,168 @@ time,
   left: 0;
   width: 11px;
   border-top: 1.5px solid var(--rail-line);
+}
+
+/* Focus sent to the main area on a change of view is a place to Tab from, not a control. */
+.main:focus {
+  outline: none;
+}
+
+/* The top bar is the rail's colour, so its controls take the rail's outline. */
+.topbar {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-4);
+  padding: 0 var(--s-4);
+  border-bottom: 1px solid var(--rail-line);
+  background: var(--rail);
+  color: var(--rail-ink);
+}
+
+.topbar :focus-visible {
+  outline-color: var(--rail-ink);
+}
+
+.wordmark-heading {
+  margin: 0;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+/*
+ * The wordmark is the way home. Both its characters and its letters are the
+ * display face, in the rail's ink: gold is for what waits on the person.
+ */
+.wordmark {
+  padding: var(--s-1) var(--s-2);
+  border: 0;
+  background: none;
+  color: var(--rail-ink);
+  font-family: var(--f-display);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: var(--lh-body);
+  cursor: pointer;
+}
+
+.rail-top {
+  margin-bottom: var(--s-3);
+}
+
+.rail-new {
+  width: 100%;
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--rail-line);
+  background: var(--rail-selected);
+  color: var(--rail-ink);
+  font-weight: 700;
+}
+
+.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 700;
+}
+
+.conversation h2 {
+  font-family: var(--f-display);
+  font-size: var(--t-title);
+  line-height: var(--lh-title);
+}
+
+/* The home view (Home.tsx). Its heading isn't gold; an entry's mark is. */
+.home {
+  max-width: 44rem;
+}
+
+.home-counts {
+  margin: 0 0 var(--s-5);
+  color: var(--ink-2);
+}
+
+.home-heading {
+  margin: 0 0 var(--s-2);
+  color: var(--ink-3);
+  font-size: var(--t-band);
+  font-weight: 700;
+  line-height: var(--lh-band);
+  letter-spacing: 0.06em;
+}
+
+.home-empty {
+  margin: 0 0 var(--s-5);
+  color: var(--ink-2);
+}
+
+.home-entries {
+  list-style: none;
+  margin: 0 0 var(--s-5);
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+
+.home-entry {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-3);
+  width: 100%;
+  padding: var(--s-3) var(--s-1);
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+  text-align: left;
+}
+
+.home-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.home-workspace {
+  color: var(--ink-2);
+  font-size: var(--t-word);
+}
+
+.home-age {
+  color: var(--ink-3);
+  font-family: var(--f-mono);
+  font-size: var(--t-band);
+  font-variant-numeric: tabular-nums;
+}
+
+.home-new {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s-3);
+}
+
+.home-or {
+  color: var(--ink-2);
+}
+
+/*
+ * The new-session form in the main area (NewTask.tsx), on a surface of its
+ * own. While another view shows it stays mounted and hidden.
+ */
+.main .new-task {
+  max-width: 36rem;
+  margin: 0;
+  padding: var(--s-5);
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  background: var(--surface);
+}
+
+.main .new-task h2 {
+  margin: 0 0 var(--s-3);
+  font-family: var(--f-display);
+  font-size: var(--t-title);
+  line-height: var(--lh-title);
 }

@@ -22,6 +22,7 @@ import ts from "typescript";
 import { App } from "../src/App";
 import { ContextPanel } from "../src/ContextPanel";
 import { Conversation } from "../src/Conversation";
+import { Home } from "../src/Home";
 import { MakeFormView, MakeNoticeView, type MakeNotice } from "../src/MakeForm";
 import { MakeView, RecordView } from "../src/MakeView";
 import { HeldView, MessageBox, NoticeView, type Notice } from "../src/MessageBox";
@@ -241,6 +242,11 @@ const views: [string, ReactElement][] = [
   ["the page before its first read", <App fetchFn={noFetch} />],
   ["the start page", <Start fetchFn={noFetch} store={store} code={null} />],
   ["the context panel", <ContextPanel />],
+  ["the home view, before the first read", <Home list={null} onSelect={noop} onNew={noop} />],
+  ["the home view, no sessions", <Home list={empty} onSelect={noop} onNew={noop} />],
+  ["the home view, sessions waiting", <Home list={list} names={new Map([["/ws", "tools"]])} onSelect={noop} onNew={noop} />],
+  ["the home view, nothing waiting", <Home list={{ ...list, tasks: list.tasks.filter((t) => t.mark === "working") }} onSelect={noop} onNew={noop} />],
+  ["the home view, connection lost", <Home list={list} lost={true} onSelect={noop} onNew={noop} />],
   ["the list, loading", <TaskList list={null} selected={null} failed={false} onSelect={noop} />],
   ["the list, empty", <TaskList list={empty} selected={null} failed={false} onSelect={noop} />],
   ["the list, filled", <TaskList list={list} selected="dispatch-0" failed={false} onSelect={noop} fetchFn={noFetch} />],
@@ -331,6 +337,17 @@ test("the views say \"session\" where they name one", () => {
   assert.match(said(<StartNoticeView notice={{ kind: "started" }} />), /The session shows in the list/);
   const box = said(<NewTaskView workspaces={workspaces("ready")} runAs={[PLAIN]} form={form} starting={false} notice={null} onChange={noop} onSubmit={noop} />);
   assert.equal(box.split("New session").length - 1, 2, "the box's heading and its spoken name");
+  // The home view and the page around it: the counts' place, the button that
+  // opens the form, the line beside it, and the rail's button.
+  assert.match(said(<Home list={empty} onSelect={noop} onNew={noop} />), /No sessions yet\./);
+  const homeView = said(<Home list={list} onSelect={noop} onNew={noop} />);
+  assert.match(homeView, /New session/);
+  assert.match(homeView, /or pick a session on the left to read its conversation/);
+  // The page before its first read draws the top bar, the rail's button, the
+  // home view's and the form, hidden but in the markup: none says the word.
+  const page = said(<App fetchFn={noFetch} />);
+  assert.equal(page.split("New session").length - 1, 4, "the rail's button, the home view's, the form's heading and its spoken name");
+  assert.match(page, /bunki, home/);
 });
 
 test("a planted \"task\" in a view's text or in a spoken attribute is caught", () => {
