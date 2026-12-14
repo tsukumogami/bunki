@@ -10,9 +10,11 @@ walk has a recorded result.
 
 ## Results
 
-The walks ran against the packages CI built for bunki at 21c5969 (run
-49202988143, from the merge commit 1e49e8a): the deb on Ubuntu, the
-Apple Silicon zip and disk image on a Mac.
+The walks ran against packages CI built. On the Mac: the Apple Silicon
+zip and disk image from the pull request's last head, 21c5969 (run
+49202988143). On Ubuntu: Part A on the deb from an earlier head, 871299c,
+and Part C and D's last check on the deb CI built on main once the pull
+request had merged, d9dba2c (run 49204575255, version `0.0.0~ci.d9dba2c`).
 
 ### macOS 27.0, Apple Silicon
 
@@ -56,9 +58,38 @@ Anyone whose Claude data is on such a drive will see it.
   installed-app test passed all 18 cases under xvfb with openbox, and the
   data folder held exactly `held`, `hook-path`, `hook.sock`, `lock` and
   `plugin`.
-- D: pass for the package and its folders: `gone` printed. Its last
-  sentence, about a task still running, needs a real session.
-- C1 to C6: not run yet; they need a signed-in Claude Code in the VM.
+- C1: pass. The waiting task was marked within 3.4 seconds of its hook
+  starting and Allow once closed its card within 0.3 seconds. That build
+  predates the rail's band, so the list's heading read `1 waiting on you`
+  over the waiting task, as the walk read at that commit.
+- C2: pass, as the text now reads. After Deny the next card came 5
+  seconds later in the same turn, and sending the allowed command again
+  raised a new card for it.
+- C3: pass. bunki and bunki-core were gone 3.1 seconds after quitting;
+  after the restart the notice showed with the first list, and allowing
+  in the terminal cleared it in 2.3 seconds. The conversation doesn't
+  show the session's id, so step 1's id came from `niwa sessions --json`.
+- C4: pass. Decline and send closed the card 1.5 seconds after Send, and
+  the held message went 4.9 seconds after the turn ended. The prompt shown
+  after the decline is niwa's retask notice (bunki#71).
+- C5: fail. The question showed as a permission card, "Asks to use
+  AskUserQuestion" with the question's raw JSON and Allow once and Deny,
+  for about 10 seconds before the line and the correct notice replaced
+  it; answering in the terminal then cleared the notice in about 2
+  seconds. Same cause as the line on the Mac: bunki holds a question as a
+  permission request (bunki#70).
+- C6: pass. Closing the window with a card open left no bunki,
+  bunki-core or `bunki-core hook` process within 0.55 seconds, and the
+  request stood in the session.
+- D: pass. Removing the data folder printed `gone`, and a session still
+  running then stopped on its own permission prompt.
+
+The 5-second limits held wherever they were timed by hand here.
+
+Found on Ubuntu, outside the walks: the niwa process bunki-core's first
+start leaves running keeps file descriptors it inherited from the
+window, among them `app.asar`, cache files under `~/.config/bunki` and a
+DevTools listening socket, after bunki quits.
 
 Everything starts from a checkout of bunki at the pull request's head:
 
