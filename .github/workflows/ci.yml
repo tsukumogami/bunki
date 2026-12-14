@@ -38,7 +38,8 @@ jobs:
             core/tools/wordcheck/check.go core/tools/wordcheck/check_test.go ui/test/words.test.tsx \
             schema/bunki.lineage.v1.json \
             ui/src/tokens.css ui/src/fonts.css ui/src/fonts/README.md ui/contrast.json ui/css-exceptions.json \
-            ui/scripts/css.mjs ui/scripts/contrast.mjs ui/scripts/lint-css.mjs; do
+            ui/scripts/css.mjs ui/scripts/contrast.mjs ui/scripts/lint-css.mjs \
+            ui/src/Mark.tsx ui/test/mark.test.tsx; do
             if [ ! -s "$f" ]; then
               echo "::error file=$f::$f is missing or empty"
               status=1
