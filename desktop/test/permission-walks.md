@@ -8,6 +8,58 @@ each result, by platform, in the pull request or issue that asks for the
 walk: pass, or fail with what you saw instead. Delete this file once every
 walk has a recorded result.
 
+## Results
+
+The walks ran against the packages CI built for bunki at 21c5969 (run
+49202988143, from the merge commit 1e49e8a): the deb on Ubuntu, the
+Apple Silicon zip and disk image on a Mac.
+
+### macOS 27.0, Apple Silicon
+
+- B1: covered by CI. The walks used CI's zip, which runs the same build
+  steps and is the package people install.
+- B2: pass. The data folder held `held`, `hook-path`, `hook.sock`, `lock`
+  and `plugin`, `hook-path` named the app's own `bunki-core`, and
+  `hook.sock` was gone after quitting.
+- C1: pass.
+- C2: pass, as the text now reads. The first version expected the session
+  to retry the command it had just been refused; on two runs it ended its
+  turn instead, which still meets what Deny promises, so the walk now
+  follows the denial with different commands.
+- C3: pass. The notice, the Copy and the card after the restart all
+  showed as written; the 5-second limit wasn't timed by hand, since the
+  tool driving the window took about 90 seconds to attach after a launch.
+- C4: pass. The decline card was gone by 15 seconds, so its 5-second
+  limit wasn't timed by hand either. Found: after a decline the
+  conversation shows niwa's retask notice as the prompt, not the
+  person's text (bunki#71).
+- C5: pass. Found: a question also raises the permission hook, so while
+  it's still open the conversation already shows an "answered or ended in
+  the session" line with the question's raw JSON (bunki#70).
+- C6: pass.
+- The disk image: pass. It verifies, its app is identical to the zip's,
+  and a card's Allow once worked after installing from it.
+- D: pass. With bunki quit, removing its two folders printed `gone`, and a
+  session still running then stopped on its permission prompt in its own
+  terminal.
+
+The CI promptness test measures the 5-second limits on every run.
+
+On that Mac, Claude Code's `~/.claude/projects` is on an external drive,
+so on first launch macOS asked whether bunki may access files on a
+removable volume: niwa, which bunki-core starts, reads that folder.
+Anyone whose Claude data is on such a drive will see it.
+
+### Ubuntu 24.04.5, x86-64
+
+- A1, A2 and A3: pass. The deb installed with `sudo apt install`, the
+  installed-app test passed all 18 cases under xvfb with openbox, and the
+  data folder held exactly `held`, `hook-path`, `hook.sock`, `lock` and
+  `plugin`.
+- D: pass for the package and its folders: `gone` printed. Its last
+  sentence, about a task still running, needs a real session.
+- C1 to C6: not run yet; they need a signed-in Claude Code in the VM.
+
 Everything starts from a checkout of bunki at the pull request's head:
 
 ```bash
