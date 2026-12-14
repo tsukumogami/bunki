@@ -57,7 +57,7 @@ export function PermissionCard({ taskId, card, fetchFn, onRefused, onAnswered }:
         onAnswered();
         return;
       case "gone":
-        setNote("This task is no longer listed.");
+        setNote("This session is no longer listed.");
         return;
       case "failed":
         setNote("bunki isn't responding. Try again.");

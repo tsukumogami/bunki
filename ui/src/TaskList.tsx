@@ -12,7 +12,7 @@ export const HELD_UNREADABLE = "bunki couldn't read its held messages.";
 // its tasks carry: it starts tasks without it, so the page can't answer
 // their permission requests.
 export const REQUESTS_IN_TERMINAL =
-  "bunki can't receive permission requests right now, so each task's requests stay in its own terminal.";
+  "bunki can't receive permission requests right now, so each session's requests stay in its own terminal.";
 
 // LOST is shown once while the last task-list read got no answer from the
 // core. Every mark then reads Unknown, and the page starts and sends nothing

@@ -143,12 +143,12 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	requestsInTerminal := false
 	pluginErr := writePlugin(data)
 	if pluginErr != nil {
-		fmt.Fprintf(stderr, "bunki-core: can't write the permission hook's plugin, so requests stay in each task's terminal: %v\n", pluginErr)
+		fmt.Fprintf(stderr, "bunki-core: can't write the permission hook's plugin, so requests stay in each session's terminal: %v\n", pluginErr)
 		requestsInTerminal = true
 	}
 	hookLn, err := data.ListenHook()
 	if err != nil {
-		fmt.Fprintf(stderr, "bunki-core: can't listen for permission requests, so they stay in each task's terminal: %v\n", err)
+		fmt.Fprintf(stderr, "bunki-core: can't listen for permission requests, so they stay in each session's terminal: %v\n", err)
 		hookLn = nil
 		requestsInTerminal = true
 	}

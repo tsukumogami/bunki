@@ -30,7 +30,7 @@ export function canSend(text: string, sending: boolean, lost = false, blocked = 
 // WAITING_WARNING is the message box's warning for a task marked Waiting:
 // delivering a message now would decline the request, question or dialog
 // the session is stopped on.
-export const WAITING_WARNING = "The task is waiting on you. Sending now would decline what it's waiting on.";
+export const WAITING_WARNING = "The session is waiting on you. Sending now would decline what it's waiting on.";
 
 // sendMode is how the box sends: while the task is marked Working or
 // Waiting the person chooses between holding the message for the turn's end

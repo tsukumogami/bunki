@@ -40,7 +40,7 @@ const (
 const HookTimeout = 2760
 
 // pluginManifest is the plugin's .claude-plugin/plugin.json.
-const pluginManifest = `{"name":"bunki","description":"Hands this task's permission requests to bunki."}` + "\n"
+const pluginManifest = `{"name":"bunki","description":"Hands this session's permission requests to bunki."}` + "\n"
 
 // HookCommand is the shell command the plugin's PermissionRequest hook runs
 // for a data directory at dir: it reads the pointer file, and when it names

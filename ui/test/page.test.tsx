@@ -94,9 +94,9 @@ test("a core that can't receive permission requests says they stay in each termi
   );
   assert.equal(
     REQUESTS_IN_TERMINAL,
-    "bunki can't receive permission requests right now, so each task's requests stay in its own terminal.",
+    "bunki can't receive permission requests right now, so each session's requests stay in its own terminal.",
   );
-  assert.ok(html.includes("each task&#x27;s requests stay in its own terminal."), html);
+  assert.ok(html.includes("each session&#x27;s requests stay in its own terminal."), html);
   assert.ok(html.includes("fix-report-export"), html);
 });
 

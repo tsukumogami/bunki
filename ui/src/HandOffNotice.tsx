@@ -3,9 +3,9 @@ import type { HandOff } from "./types";
 
 // waitSentences say what a Waiting task waits on, by kind.
 export const waitSentences: Record<HandOff["kind"], string> = {
-  permission: "This task is waiting on a permission request.",
-  question: "This task is waiting on a question.",
-  dialog: "This task is waiting on a dialog in its session.",
+  permission: "This session is waiting on a permission request.",
+  question: "This session is waiting on a question.",
+  dialog: "This session is waiting on a dialog.",
 };
 
 // reasonSentences say why the page can't answer a permission request.
@@ -22,7 +22,7 @@ export const CANT_ANSWER = "The page can't answer it.";
 export const ATTACH_LEAD = "Answer it in a terminal attached to the session:";
 
 // NO_COMMAND stands in for the command when bunki couldn't build one.
-export const NO_COMMAND = "Answer it in the task's own terminal.";
+export const NO_COMMAND = "Answer it in the session's own terminal.";
 
 export const COPIED = "Copied.";
 export const COPY_FAILED = "Couldn't copy. Select the command and copy it.";
