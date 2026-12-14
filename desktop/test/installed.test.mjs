@@ -976,3 +976,138 @@ test("a 500-item conversation scrolls from its first item to its last with every
 
   await closeAndCheckGone(t, app, exited);
 });
+
+// The page's look, in the window itself: the design's colours in light and
+// in dark, following the system's setting with no control of its own; the
+// three typefaces, loaded from bunki-core and drawn; and no request to any
+// other origin. The app runs with every host name mapped to nothing, so a
+// fetch of a font from anywhere else would fail and be recorded.
+test("the page draws in the design's colours and typefaces, light and dark, and asks no other origin for anything", async (t) => {
+  const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0", items: 4 });
+  // The rule covers address literals too, so bunki-core's own is left out.
+  const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome }, [
+    "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+  ]);
+  const win = await app.firstWindow();
+  const origin = new URL(win.url()).origin;
+  const asked = [];
+  win.on("request", (request) => asked.push(request.url()));
+
+  const task = win.locator(".task-list li button.task").first();
+  await task.waitFor({ state: "visible", timeout: 10_000 });
+
+  // Colours: the canvas and the rail, in each mode. A value set on the page
+  // before the first switch is still there after the last, so nothing
+  // reloaded in between.
+  const rgb = (hex) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ")})`;
+  const colours = () =>
+    win.evaluate(() => ({
+      canvas: getComputedStyle(document.body).backgroundColor,
+      rail: getComputedStyle(document.querySelector(".tasks")).backgroundColor,
+      kept: window.bunkiLookTest === "kept",
+    }));
+  await win.evaluate(() => {
+    window.bunkiLookTest = "kept";
+  });
+  for (const [colorScheme, canvas, rail] of [
+    ["light", "#F1F3F7", "#17274D"],
+    ["dark", "#0C1222", "#101831"],
+    ["light", "#F1F3F7", "#17274D"],
+  ]) {
+    await win.emulateMedia({ colorScheme });
+    assert.deepEqual(await colours(), { canvas: rgb(canvas), rail: rgb(rail), kept: true }, `the ${colorScheme} colours`);
+  }
+  // The mode is the system's: the page offers nothing to set it with.
+  const controls = await win.evaluate(() =>
+    [...document.querySelectorAll("button, select, input, a, [role=switch], [role=radio]")]
+      .map((el) => `${el.textContent ?? ""} ${el.getAttribute("aria-label") ?? ""} ${el.getAttribute("name") ?? ""} ${el.getAttribute("title") ?? ""}`)
+      .filter((words) => /\b(theme|dark|light|appearance|colou?r scheme)\b/i.test(words)),
+  );
+  assert.deepEqual(controls, [], "the page has a control for the colour scheme");
+
+  // Opening a session and using the new-session form, as a person would.
+  await task.click();
+  await win.locator(".conversation ol.items > li").first().waitFor({ state: "attached", timeout: 15_000 });
+  const machine = win.locator(".conversation time, .conversation .burst").first();
+  await machine.waitFor({ state: "attached", timeout: 5_000 });
+  const field = win.locator(".new-task textarea, .new-task input, .new-task select, .new-task button").first();
+  await field.waitFor({ state: "visible", timeout: 10_000 });
+  await field.focus();
+
+  // Typefaces: each of the seven faces loads and is ready, the page declares
+  // none from a data: address, and the faces that draw an interface word and
+  // a machine value are the page's own.
+  const faces = [
+    ["Zen Kaku Gothic New", 400],
+    ["Zen Kaku Gothic New", 500],
+    ["Zen Kaku Gothic New", 700],
+    ["M PLUS 1 Code", 400],
+    ["M PLUS 1 Code", 500],
+    ["Shippori Mincho B1", 600],
+    ["Shippori Mincho B1", 700],
+  ];
+  const fonts = await win.evaluate(async (wanted) => {
+    const specs = wanted.map(([family, weight]) => `${weight} 16px "${family}"`);
+    await Promise.all(specs.map((spec) => document.fonts.load(spec)));
+    await document.fonts.ready;
+    const declared = [];
+    for (const sheet of document.styleSheets) {
+      for (const rule of sheet.cssRules) {
+        if (rule instanceof CSSFontFaceRule) {
+          declared.push(rule.style.getPropertyValue("src"));
+        }
+      }
+    }
+    return {
+      checked: specs.filter((spec) => document.fonts.check(spec)),
+      specs,
+      loaded: [...document.fonts].filter((f) => f.status === "loaded").map((f) => `${f.family.replace(/["']/g, "")} ${f.weight}`),
+      declared,
+      ui: getComputedStyle(document.querySelector(".task-list .task-name")).fontFamily,
+      machine: getComputedStyle(document.querySelector(".conversation time, .conversation .burst")).fontFamily,
+    };
+  }, faces);
+  assert.deepEqual(fonts.checked, fonts.specs, "document.fonts.check isn't true for every face");
+  assert.deepEqual(fonts.loaded.sort(), faces.map(([family, weight]) => `${family} ${weight}`).sort(), "the faces the page has loaded");
+  assert.equal(fonts.declared.length, 7, "the page doesn't declare seven faces");
+  for (const src of fonts.declared) {
+    assert.match(src, /^url\("[^"]*\.woff2"\) format\("woff2"\)$/, "a face's source isn't one .woff2 file");
+    assert.ok(!src.includes("data:"), "a face is declared from a data: address");
+  }
+  assert.match(fonts.ui, /^"?Zen Kaku Gothic New"?,/, "interface text isn't set in Zen Kaku Gothic New");
+  assert.match(fonts.machine, /^"?M PLUS 1 Code"?,/, "a machine value isn't set in M PLUS 1 Code");
+
+  // What the window really drew those two with, from Chromium itself.
+  const cdp = await win.context().newCDPSession(win);
+  await cdp.send("DOM.enable");
+  await cdp.send("CSS.enable");
+  const { root } = await cdp.send("DOM.getDocument");
+  for (const [selector, family] of [
+    [".task-list .task-name", "Zen Kaku Gothic New"],
+    [".conversation time, .conversation .burst", "M PLUS 1 Code"],
+  ]) {
+    const { nodeId } = await cdp.send("DOM.querySelector", { nodeId: root.nodeId, selector });
+    const drawn = await cdp.send("CSS.getPlatformFontsForNode", { nodeId });
+    assert.deepEqual(
+      drawn.fonts.map((f) => `${f.familyName}${f.isCustomFont ? "" : " (the system's)"}`),
+      [family],
+      `${selector} isn't drawn in the page's ${family} alone`,
+    );
+  }
+  await cdp.detach();
+
+  // Requests: every one the window has made since it loaded, and every one
+  // it makes while the page sits for a moment, went to bunki-core.
+  await sleep(1_500);
+  const loadedFrom = await win.evaluate(() => [location.href, ...performance.getEntriesByType("resource").map((e) => e.name)]);
+  const fontFiles = loadedFrom.filter((url) => new URL(url).pathname.endsWith(".woff2"));
+  assert.equal(fontFiles.length, 7, `the window loaded ${fontFiles.length} font files, not 7`);
+  for (const url of [...loadedFrom, ...asked]) {
+    assert.equal(new URL(url).origin, origin, `the window asked ${url.slice(0, 80)} for something, which isn't bunki-core`);
+  }
+  for (const url of fontFiles) {
+    assert.match(new URL(url).pathname, /^\/assets\/[a-z0-9-]+-[A-Z0-9]{8}\.woff2$/, "a font didn't come from the page's assets");
+  }
+
+  await closeAndCheckGone(t, app, exited);
+});

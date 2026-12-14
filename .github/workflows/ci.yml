@@ -36,7 +36,9 @@ jobs:
             packaging/apt/build-repo.sh packaging/apt/test-repo.sh packaging/apt/README.md \
             .tsuku-recipes/bunki.toml packaging/tsuku/check-recipe.sh packaging/tsuku/test-recipe.sh packaging/tsuku/macos-path_test.sh core/tools/fakegithub/main.go \
             core/tools/wordcheck/check.go core/tools/wordcheck/check_test.go ui/test/words.test.tsx \
-            schema/bunki.lineage.v1.json; do
+            schema/bunki.lineage.v1.json \
+            ui/src/tokens.css ui/src/fonts.css ui/src/fonts/README.md ui/contrast.json ui/css-exceptions.json \
+            ui/scripts/css.mjs ui/scripts/contrast.mjs ui/scripts/lint-css.mjs; do
             if [ ! -s "$f" ]; then
               echo "::error file=$f::$f is missing or empty"
               status=1
@@ -99,6 +101,13 @@ jobs:
 
       - name: Lint
         run: npm run lint
+
+      # Every colour pair in contrast.json, in light and in dark.
+      - name: Contrast
+        run: npm run contrast
+
+      - name: Contrast check catches every planted failure
+        run: node scripts/contrast.mjs --self-test
 
       - name: Test
         run: npm test

@@ -1,0 +1,61 @@
+/*
+ * The page's three typefaces, cut to the characters it shows and built into
+ * it: nothing is fetched from another origin. fonts/README.md says where
+ * each file comes from and how to cut it again; test/fonts.test.ts holds the
+ * files to it.
+ */
+@font-face {
+  font-family: "Zen Kaku Gothic New";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./fonts/zen-kaku-gothic-new-400.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Zen Kaku Gothic New";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("./fonts/zen-kaku-gothic-new-500.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Zen Kaku Gothic New";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("./fonts/zen-kaku-gothic-new-700.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "M PLUS 1 Code";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./fonts/m-plus-1-code-400.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "M PLUS 1 Code";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("./fonts/m-plus-1-code-500.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Shippori Mincho B1";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("./fonts/shippori-mincho-b1-600.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Shippori Mincho B1";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("./fonts/shippori-mincho-b1-700.woff2") format("woff2");
+}

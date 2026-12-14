@@ -2,21 +2,27 @@
 // dist/assets/ and an index.html that loads them. bunki-core embeds dist/
 // when built with the embedui tag. The page loads nothing from another
 // origin and has no inline script or style, so it runs under the core's
-// Content-Security-Policy of default-src 'self'.
+// Content-Security-Policy of default-src 'self'. The stylesheet's fonts are
+// written beside it as files of their own, never as data: addresses.
+//
+// An argument names another folder to build into, in place of dist/; the
+// font test builds into a scratch folder that way.
 import { rmSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as esbuild from "esbuild";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const dist = join(root, "dist");
+const dist = process.argv[2] === undefined ? join(root, "dist") : resolve(process.argv[2]);
 rmSync(dist, { recursive: true, force: true });
 
 const result = await esbuild.build({
   absWorkingDir: root,
   entryPoints: ["src/main.tsx"],
-  outdir: "dist/assets",
+  outdir: join(dist, "assets"),
   entryNames: "[name]-[hash]",
+  assetNames: "[name]-[hash]",
+  loader: { ".woff2": "file" },
   bundle: true,
   minify: true,
   format: "esm",
@@ -57,4 +63,4 @@ const index = `<!doctype html>
 </html>
 `;
 writeFileSync(join(dist, "index.html"), index);
-console.log(`wrote dist/index.html loading ${script} and ${style}`);
+console.log(`wrote ${join(dist, "index.html")} loading ${script} and ${style}`);
