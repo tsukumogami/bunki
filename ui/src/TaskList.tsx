@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { withdrawHeld, type Fetch } from "./api";
 import { nest, type LineageByRoot } from "./lineage";
+import { goneReason, Mark } from "./Mark";
 import { WITHDRAW_FAILED } from "./MessageBox";
-import type { HeldTask, Mark, TaskEntry, TaskList as TaskListDoc } from "./types";
+import type { HeldTask, TaskEntry, TaskList as TaskListDoc } from "./types";
 
 // HELD_UNREADABLE is shown when bunki found held-message files it couldn't
 // read; it leaves them as they are.
@@ -23,68 +24,10 @@ export const LOST = "Lost connection to bunki.";
 // answer.
 export const NOT_RESPONDING = "bunki isn't responding.";
 
-// markLabels are the words each mark shows as.
-export const markLabels: Record<Mark, string> = {
-  working: "Working",
-  waiting: "Waiting on you",
-  your_turn: "Your turn",
-  not_running: "Not running",
-  unknown: "Unknown",
-};
-
-// goneLabels are the words a task shows in place of its mark once niwa
-// refused a message to it with a reason saying it can't take messages any
-// more. The harness process may still be idle then, so the mark alone would
-// read Your turn for a task nobody can answer.
-export const goneLabels: Record<string, string> = {
-  "instance-gone": "Instance gone",
-  "job-entry-gone": "Session gone",
-  "transcript-gone": "Record gone",
-  "unknown-target": "Unknown to niwa",
-};
-
-// GONE_FALLBACK is shown for a reason goneLabels doesn't hold.
-export const GONE_FALLBACK = "Can't take messages";
-
-// goneReason is the reason a task can't take messages, or undefined when it
-// can. Only an explicit can_message false counts, as for the message box.
-export function goneReason(t: TaskEntry | undefined): string | undefined {
-  return t?.can_message === false ? (t.message_reason ?? "") : undefined;
-}
-
-// MarkLabel shows a task's mark as text. Your turn and Waiting get a cue of
-// their own, so the tasks waiting on the person stand out, and Waiting also
-// carries an icon no other mark shows, so it never rests on colour alone.
-// gone, when set, is the reason the task can't take messages, and its label
-// replaces the mark.
-export function MarkLabel({ mark, gone }: { mark: Mark | undefined; gone?: string | undefined }) {
-  if (gone !== undefined) {
-    return <span className="mark">{goneLabels[gone] ?? GONE_FALLBACK}</span>;
-  }
-  const m: Mark = mark !== undefined && mark in markLabels ? mark : "unknown";
-  if (m === "waiting") {
-    return (
-      <span className="mark mark-waiting">
-        <WaitingIcon />
-        {markLabels[m]}
-      </span>
-    );
-  }
-  return <span className={m === "your_turn" ? "mark mark-your-turn" : "mark"}>{markLabels[m]}</span>;
-}
-
-// WaitingIcon is the Waiting mark's icon, a raised hand drawn as a circle
-// holding an exclamation mark. Only Waiting shows it; the label beside it
-// carries the meaning, so it's hidden from assistive technology.
-export function WaitingIcon() {
-  return (
-    <svg className="mark-icon" data-icon="waiting" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" focusable="false">
-      <circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" strokeWidth="1.5" />
-      <path d="M8 4v5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
-      <circle cx="8" cy="11.75" r="1" fill="currentColor" />
-    </svg>
-  );
-}
+// The words a task shows once it can't take messages, and the reason it
+// can't, live with the mark that draws them. They're named here too for the
+// callers that read them from the list.
+export { GONE_FALLBACK, goneLabels, goneReason } from "./Mark";
 
 // waitingCount is how many listed tasks are marked Waiting. While the
 // connection is lost every mark reads Unknown, so none are.
@@ -133,7 +76,7 @@ export function TaskList({ list, selected, failed, lost = false, onSelect, fetch
       aria-current={t.id === selected ? "true" : undefined}
       onClick={() => onSelect(t.id)}
     >
-      <span className="task-name">{t.name}</span> {lost ? <MarkLabel mark="unknown" /> : <MarkLabel mark={t.mark} gone={goneReason(t)} />}
+      <span className="task-name">{t.name}</span> <Mark task={t} lost={lost} />
     </button>
   );
   return (

@@ -62,8 +62,9 @@ held it until the standing time ran out or `not_delivered` when the page's
 answer didn't reach the hook, and `claude attach <id>`, the
 niwa listing's `short_id` or else the session id, only when that id is 1 to
 64 letters, digits and dashes starting with a letter or digit). The page
-shows Waiting on you with an icon only that mark carries, heads the list
-with "N waiting on you", shows the notice with a Copy control for the
+shows Waiting on you as the gold diamond with an exclamation mark knocked
+out, a row of the mark table in `ui/src/Mark.tsx` that only that mark
+draws, heads the list with "N waiting on you", shows the notice with a Copy control for the
 command, and warns in the message box that sending now declines the wait,
 offering "Send when the turn ends" (held, the default) or "Decline and
 send" (the send mode `decline`), card or notice. "Decline and send" runs
@@ -330,6 +331,19 @@ or bunki-core's sentences use a character a file lacks, so rebuild the
 subsets as the README says when that happens. The build copies them to
 `dist/assets` under hashed names and fetches nothing.
 
+A session's state is drawn by `ui/src/Mark.tsx`, on the rail and in the
+conversation's header alike: a 14 pixel inline SVG, hidden from assistive
+technology, then the state's word. One table there maps each mark value to
+its shape, word and class, so a new mark value is one row and one colour rule
+in the mark block at the end of `styles.css`; a session that can't take
+messages is drawn as refused whatever its mark. Gold is on the Your turn
+diamond and the Waiting one (`mark-your-turn` and `mark-asks`, the classes
+`ui/scripts/css.mjs` lets take a gold token beside the band's and the
+permission card's); Waiting's knocked-out parts (`mark-knock`) take the
+surface the mark sits on. `ui/test/mark.test.tsx` fails when two of the six
+states' drawings are equal once class and colour are taken away, or differ
+from the design page's symbols.
+
 The core, from the repository root (Go version from `go.mod`). The `embedui`
 build and `readonlycheck` need `ui/dist`, so build the page first:
 
@@ -412,7 +426,8 @@ stand-in `xdg-open`, which must see the launcher's XDG data and cache
 folders, not bunki's, while refused navigations leave the window put; every
 permission denied but the clipboard write; `ELECTRON_RUN_AS_NODE=1` not
 running Node; a 500-item conversation, from `go run ./core/tools/fixturedir
--items 500`, scrolled item by item to its last), then a task's permission
+-items 500`, scrolled item by item to its last; the Working mark, whose arc
+turns and, under reduced motion, stops but stays drawn), then a task's permission
 requests, raised by running the exact command from the data folder's
 `plugin/hooks/hooks.json` through `sh -c`: the task marked Waiting on you
 and its card naming the tool and command, Allow once and Deny printing the

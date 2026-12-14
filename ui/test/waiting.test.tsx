@@ -1,4 +1,4 @@
-// The Waiting mark: its label and icon in the list, the heading's count, the
+// The Waiting mark: its word and diamond in the list, the heading's count, the
 // hand-off notice a wait the page can't answer shows, and the message box's
 // warning for a Waiting task.
 import { strict as assert } from "node:assert";
@@ -47,20 +47,20 @@ const mixed = listOf(
   entry("odd", "unknown"),
 );
 
-test("a Waiting task shows Waiting on you with an icon no other mark carries", () => {
+test("a Waiting task shows Waiting on you with the knocked-out diamond no other mark carries", () => {
   const b = buttons(renderToStaticMarkup(<TaskList list={mixed} selected={null} failed={false} onSelect={noop} />));
   for (const name of ["asks", "questions"]) {
     const html = b.get(name) ?? "";
     assert.match(html, /Waiting on you<\/span>/, html);
-    assert.ok(html.includes('data-icon="waiting"'), html);
+    assert.ok(html.includes("mark-asks"), html);
+    assert.ok(html.includes("mark-knock"), html);
     assert.ok(html.includes('aria-hidden="true"'), html);
-    assert.ok(html.includes("mark-waiting"), html);
   }
   for (const name of ["busy", "done", "gone", "odd"]) {
     const html = b.get(name) ?? "";
-    assert.ok(!html.includes('data-icon="waiting"'), `${name} shows the Waiting icon`);
-    assert.ok(!html.includes("<svg"), `${name} shows an icon`);
-    assert.ok(!html.includes("mark-waiting"), `${name} has the Waiting cue`);
+    assert.ok(!html.includes("mark-asks"), `${name} has the Waiting class`);
+    assert.ok(!html.includes("mark-knock"), `${name} shows the Waiting diamond`);
+    assert.ok(!html.includes("Waiting on you"), `${name} says Waiting on you`);
   }
 });
 
@@ -81,11 +81,12 @@ test("the list's heading says how many tasks wait on the person, and nothing whe
   assert.equal(waitingCount(gone), 0, "a task that can't take messages shows its reason, not Waiting");
 });
 
-test("the conversation header shows Waiting on you with its icon", () => {
+test("the conversation header shows Waiting on you with its diamond", () => {
   const html = renderToStaticMarkup(<Conversation name="t" mark="waiting" conversation={null} state="loading" />);
   const header = /<header>.*<\/header>/.exec(html)?.[0] ?? "";
   assert.ok(header.includes("Waiting on you</span>"), header);
-  assert.ok(header.includes('data-icon="waiting"'), header);
+  assert.ok(header.includes("mark-asks"), header);
+  assert.ok(header.includes("mark-knock"), header);
 });
 
 test("a hand-off notice names the wait, says the page can't answer it and shows the command", () => {
