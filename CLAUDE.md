@@ -208,6 +208,15 @@ or bunki-core's sentences use a character a file lacks, so rebuild the
 subsets as the README says when that happens. The build copies them to
 `dist/assets` under hashed names and fetches nothing.
 
+A session's state is drawn by `ui/src/Mark.tsx`, on the rail and in the
+conversation's header alike: a 14 pixel inline SVG, hidden from assistive
+technology, then the state's word. One table there maps each mark value to
+its shape, word and class, so a new mark value is one row and one colour rule
+in the mark block at the end of `styles.css`; a session that can't take
+messages is drawn as refused whatever its mark. `ui/test/mark.test.tsx` fails
+when two states' drawings are equal once class and colour are taken away, or
+differ from the design page's symbols.
+
 The core, from the repository root (Go version from `go.mod`). The `embedui`
 build and `readonlycheck` need `ui/dist`, so build the page first:
 
@@ -274,7 +283,8 @@ stand-in `xdg-open`, which must see the launcher's XDG data and cache
 folders, not bunki's, while refused navigations leave the window put; every
 permission denied; `ELECTRON_RUN_AS_NODE=1` not running Node; a 500-item
 conversation, from `go run ./core/tools/fixturedir -items 500`, scrolled item by
-item to its last). The fuses turn off Node's inspector, so the test starts the
+item to its last; the Working mark, whose arc turns and, under reduced
+motion, stops but stays drawn). The fuses turn off Node's inspector, so the test starts the
 app with `--remote-debugging-port=0` and drives the window over the DevTools
 protocol; it can't reach the main process. The cases that need a failing or
 altered bunki-core swap a stand-in into the app's resources and put the real

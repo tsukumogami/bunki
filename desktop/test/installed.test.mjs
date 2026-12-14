@@ -1111,3 +1111,119 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
 
   await closeAndCheckGone(t, app, exited);
 });
+
+// A session's mark, in the window itself: the Working shape's arc turns and
+// its ring doesn't; under reduced motion the arc is still drawn and stops;
+// the shape takes the rail's colour on the rail and the main area's in the
+// conversation's header; and it's drawn with no style attribute, so the
+// page's content policy has nothing to refuse.
+test("the Working mark's arc turns, stops but stays drawn under reduced motion, and takes each surface's colour", async (t) => {
+  const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0", items: 4 });
+  const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
+  const win = await app.firstWindow();
+  const task = win.locator(".task-list li button.task").first();
+  await task.waitFor({ state: "visible", timeout: 10_000 });
+  await win.evaluate(() => {
+    window.bunkiPolicyRefusals = [];
+    document.addEventListener("securitypolicyviolation", (e) => {
+      window.bunkiPolicyRefusals.push(`${e.violatedDirective} ${e.blockedURI}`);
+    });
+  });
+
+  // The fixture's session is idle. Its process record saying busy is what
+  // the harness writes while a turn runs, and the page's next refresh then
+  // draws the session as Working.
+  const record = join(layout.ClaudeHome, "sessions", "4100.json");
+  writeFileSync(record, JSON.stringify({ ...JSON.parse(readFileSync(record, "utf8")), status: "busy" }));
+  await task.click();
+  const rail = ".tasks button.task .mark-working";
+  const header = ".conversation header .mark-working";
+  await win.locator(`${rail} .mark-arc`).waitFor({ state: "attached", timeout: 15_000 });
+  await win.locator(`${header} .mark-arc`).waitFor({ state: "attached", timeout: 15_000 });
+
+  const read = () =>
+    win.evaluate(
+      ([railMark, headerMark]) => {
+        const token = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+        const one = (mark) => {
+          const el = document.querySelector(mark);
+          const shape = el.querySelector(".mark-shape");
+          const arc = el.querySelector(".mark-arc");
+          const stroke = arc.querySelector("path");
+          const ring = el.querySelector(".mark-ring");
+          const box = stroke.getBoundingClientRect();
+          const size = shape.getBoundingClientRect();
+          return {
+            word: el.textContent,
+            size: `${size.width}x${size.height}`,
+            colour: getComputedStyle(shape).color,
+            stroke: getComputedStyle(stroke).stroke,
+            arcAnimation: getComputedStyle(arc).animationName,
+            arcRunning: arc.getAnimations().filter((a) => a.playState === "running").length,
+            ringAnimation: getComputedStyle(ring).animationName,
+            ringRunning: ring.getAnimations().length,
+            arcDrawn:
+              box.width > 0 &&
+              box.height > 0 &&
+              [arc, stroke, shape, el].every((part) => {
+                const style = getComputedStyle(part);
+                return style.display !== "none" && style.visibility === "visible" && style.opacity === "1";
+              }),
+          };
+        };
+        return {
+          rail: one(railMark),
+          header: one(headerMark),
+          tokens: { rail: token("--rail-working"), header: token("--working") },
+          styled: [...document.querySelectorAll(".mark, .mark *")].filter((el) => el.hasAttribute("style")).length,
+          marks: document.querySelectorAll(".mark").length,
+          refused: window.bunkiPolicyRefusals,
+        };
+      },
+      [rail, header],
+    );
+  const rgb = (hex) => {
+    assert.match(hex, /^#[0-9A-Fa-f]{6}$/, "a mark token isn't a six-digit colour");
+    return `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ")})`;
+  };
+
+  for (const colorScheme of ["light", "dark"]) {
+    await win.emulateMedia({ colorScheme, reducedMotion: "no-preference" });
+    const moving = await read();
+    for (const place of ["rail", "header"]) {
+      const mark = moving[place];
+      const where = `the ${place}'s mark, ${colorScheme}`;
+      assert.equal(mark.word, "Working", where);
+      assert.equal(mark.size, "14x14", `${where}: the shape's size`);
+      assert.equal(mark.colour, rgb(moving.tokens[place]), `${where}: the shape's colour isn't its surface's token`);
+      assert.equal(mark.stroke, mark.colour, `${where}: the arc isn't drawn in the shape's colour`);
+      assert.notEqual(mark.arcAnimation, "none", `${where}: the arc has no animation`);
+      assert.equal(mark.arcRunning, 1, `${where}: the arc isn't turning`);
+      assert.equal(mark.ringAnimation, "none", `${where}: the ring has an animation`);
+      assert.equal(mark.ringRunning, 0, `${where}: the ring is turning`);
+      assert.ok(mark.arcDrawn, `${where}: the arc isn't drawn`);
+    }
+    // In dark the two tokens hold one value, so only light tells them apart.
+    if (colorScheme === "light") {
+      assert.notEqual(moving.rail.colour, moving.header.colour, "the rail's mark and the header's are one colour in light");
+    }
+
+    await win.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    const still = await read();
+    for (const place of ["rail", "header"]) {
+      const mark = still[place];
+      const where = `the ${place}'s mark under reduced motion, ${colorScheme}`;
+      assert.equal(mark.arcAnimation, "none", `${where}: the arc still has an animation`);
+      assert.equal(mark.arcRunning, 0, `${where}: the arc is still turning`);
+      assert.ok(mark.arcDrawn, `${where}: the arc isn't drawn any more`);
+      assert.equal(mark.colour, rgb(still.tokens[place]), `${where}: the shape's colour`);
+    }
+  }
+
+  const last = await read();
+  assert.ok(last.marks >= 2, "the window shows no mark on the rail and in the header");
+  assert.equal(last.styled, 0, "a mark carries a style attribute");
+  assert.deepEqual(last.refused, [], "the page's content policy refused something while the marks were drawn");
+
+  await closeAndCheckGone(t, app, exited);
+});

@@ -1,0 +1,127 @@
+import type { ReactNode } from "react";
+import type { Mark as MarkValue, TaskEntry } from "./types";
+
+// A session's state is drawn as a shape followed by its word, so no state is
+// told apart by colour alone. The shapes are the visual design's
+// (docs/wireframes/visual-design/index.html), drawn on its 16 unit grid.
+// Every stroke and fill is currentColor: the page's content policy allows no
+// inline style, so the colour comes from the state's class and a token in
+// styles.css, with the rail's variants under the rail's own selector.
+
+// Row is how one state is drawn: its shape's elements, its word, and the
+// class the stylesheet colours it by.
+interface Row {
+  word: string;
+  className: string;
+  shape: ReactNode;
+}
+
+// marks is the one lookup from a mark value to its shape, word and class. A
+// mark value added later is one row here and one colour rule in styles.css.
+const marks: Record<MarkValue, Row> = {
+  // A ring with an arc. The arc sits in a group of its own, which the
+  // stylesheet turns; the ring stays outside it and keeps still. Under
+  // reduced motion the arc is still drawn and doesn't turn.
+  working: {
+    word: "Working",
+    className: "mark-working",
+    shape: (
+      <>
+        <circle className="mark-ring" cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="2" opacity="0.35" />
+        <g className="mark-arc">
+          <path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+        </g>
+      </>
+    ),
+  },
+  // A filled diamond, the one gold mark: the next message is the person's.
+  your_turn: {
+    word: "Your turn",
+    className: "mark-your-turn",
+    shape: <path d="M8 1.5 14.5 8 8 14.5 1.5 8Z" fill="currentColor" />,
+  },
+  // A hollow circle.
+  not_running: {
+    word: "Not running",
+    className: "mark-not-running",
+    shape: <circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" strokeWidth="1.8" />,
+  },
+  // A dotted circle around a dot.
+  unknown: {
+    word: "Unknown",
+    className: "mark-unknown",
+    shape: (
+      <>
+        <circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeDasharray="1.2 2.4" strokeLinecap="round" />
+        <circle cx="8" cy="8" r="1.4" fill="currentColor" />
+      </>
+    ),
+  },
+};
+
+// goneLabels are the words a session shows in place of its mark once niwa
+// refused a message to it with a reason saying it can't take messages any
+// more. The harness process may still be idle then, so the mark alone would
+// read Your turn for a session nobody can answer.
+export const goneLabels: Record<string, string> = {
+  "instance-gone": "Instance gone",
+  "job-entry-gone": "Session gone",
+  "transcript-gone": "Record gone",
+  "unknown-target": "Unknown to niwa",
+};
+
+// GONE_FALLBACK is shown for a reason goneLabels doesn't hold.
+export const GONE_FALLBACK = "Can't take messages";
+
+// refused is how a session that can't take messages is drawn, whatever its
+// mark value: a dashed circle with a slash. It isn't a mark value, so it has
+// no row in marks, and its word is the reason's.
+const refused: Row = {
+  word: GONE_FALLBACK,
+  className: "mark-refused",
+  shape: (
+    <>
+      <circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeDasharray="3 2" />
+      <path d="M4 12 12 4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </>
+  ),
+};
+
+// Marked is the part of a session entry a mark is drawn from.
+export type Marked = Pick<TaskEntry, "mark" | "can_message" | "message_reason">;
+
+// goneReason is the reason a session can't take messages, or undefined when
+// it can. Only an explicit can_message false counts, as for the message box.
+export function goneReason(t: Marked | undefined): string | undefined {
+  return t?.can_message === false ? (t.message_reason ?? "") : undefined;
+}
+
+// rowFor picks the state an entry is drawn in. While the connection is lost
+// nothing the page holds can be trusted, so every entry reads Unknown, one
+// that can't take messages included. A refusal comes before the mark value,
+// and a value the page doesn't know reads Unknown.
+function rowFor(task: Marked, lost: boolean): Row {
+  if (lost) {
+    return marks.unknown;
+  }
+  const gone = goneReason(task);
+  if (gone !== undefined) {
+    return Object.hasOwn(goneLabels, gone) ? { ...refused, word: goneLabels[gone] ?? GONE_FALLBACK } : refused;
+  }
+  return Object.hasOwn(marks, task.mark) ? marks[task.mark] : marks.unknown;
+}
+
+// Mark draws a session's state: its shape, then its word. The shape is
+// hidden from assistive technology, which hears the word once. lost says the
+// last read of the session list got no answer.
+export function Mark({ task, lost = false }: { task: Marked; lost?: boolean }) {
+  const row = rowFor(task, lost);
+  return (
+    <span className={`mark ${row.className}`}>
+      <svg className="mark-shape" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+        {row.shape}
+      </svg>
+      <span className="mark-word">{row.word}</span>
+    </span>
+  );
+}

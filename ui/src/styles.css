@@ -156,30 +156,6 @@ time,
   background: var(--rail-selected);
 }
 
-.mark {
-  color: var(--ink-3);
-  font-size: var(--t-word);
-  line-height: var(--lh-word);
-}
-
-.tasks .mark {
-  color: var(--rail-ink-2);
-}
-
-/* Gold is for what waits on the person, and for nothing else. */
-.mark-your-turn {
-  font-weight: 700;
-  padding: 0 var(--s-1);
-  border-radius: var(--r-1);
-  background: var(--waiting-tint);
-  color: var(--waiting);
-}
-
-.tasks .mark-your-turn {
-  background: var(--rail-waiting);
-  color: var(--on-waiting-fill);
-}
-
 .conversation h2 {
   margin-top: 0;
   margin-bottom: var(--s-1);
@@ -381,4 +357,79 @@ time,
 
 .make-state {
   color: var(--rail-ink-2);
+}
+
+/*
+ * A session's mark (Mark.tsx): its state's shape, then its word. The word
+ * keeps a text colour, since the mark tokens are held to 3:1 against their
+ * surfaces and a word needs 4.5:1. The shape takes its state's token, the
+ * rail's variant on the rail. Gold is for what waits on the person, so only
+ * the Your turn shape has it, and no mark is drawn in a danger colour: a
+ * session that can't take messages is off, not an error.
+ */
+.mark {
+  color: var(--ink-3);
+  font-size: var(--t-word);
+  font-weight: 500;
+  line-height: var(--lh-word);
+  white-space: nowrap;
+}
+
+.tasks .mark {
+  color: var(--rail-ink-2);
+}
+
+.mark-shape {
+  margin-right: var(--s-1);
+  vertical-align: -2px;
+}
+
+.mark-working .mark-shape {
+  color: var(--working);
+}
+
+.mark-your-turn .mark-shape {
+  color: var(--waiting-mark);
+}
+
+.mark-not-running .mark-shape,
+.mark-unknown .mark-shape,
+.mark-refused .mark-shape {
+  color: var(--off);
+}
+
+.tasks .mark-working .mark-shape {
+  color: var(--rail-working);
+}
+
+.tasks .mark-your-turn .mark-shape {
+  color: var(--rail-waiting);
+}
+
+.tasks .mark-not-running .mark-shape,
+.tasks .mark-unknown .mark-shape,
+.tasks .mark-refused .mark-shape {
+  color: var(--rail-off);
+}
+
+/*
+ * The Working arc turns about the middle of its shape; the ring around it
+ * is outside the group and keeps still. Under reduced motion the arc stays
+ * drawn and stops, so Working still differs from the other shapes.
+ */
+.mark-arc {
+  transform-origin: 50% 50%;
+  animation: mark-turn 1.6s linear infinite;
+}
+
+@keyframes mark-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mark-arc {
+    animation: none;
+  }
 }
