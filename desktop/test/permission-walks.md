@@ -136,10 +136,12 @@ mkdir -p /tmp/bunki-walk && rm -f /tmp/bunki-walk/*
 
 ### C2. Deny tells the session no and it carries on; Allow once next makes the action happen
 
-1. Start a task with the prompt `Run "ls /tmp/bunki-walk" with the Bash tool three times, as three separate tool calls one after another, and report what each call returned.`
-2. At the first card, click Deny. Expected: the card goes, the conversation shows `Denied Bash: ls /tmp/bunki-walk`, and in the same turn the task goes on to its second call, which raises a new card.
-3. At the second card, click Allow once. Expected: `Allowed Bash: ls /tmp/bunki-walk`, and the listing's output appears in the conversation.
-4. Expected next: the third call raises a new card for the same command (Allow once allowed one call, not the command). Answer it with Allow once; the task ends its turn reporting one refusal and two listings.
+Deny only promises that the session hears no and carries on in the same turn. Whether it then tries the refused command again is the model's choice, and it usually won't, so the calls after the denial are different commands.
+
+1. Start a task with the prompt `Use the Bash tool for each of these, one call each, in order, and if one is refused just go on to the next: ls /tmp/bunki-walk, then touch /tmp/bunki-walk/two, then ls -a /tmp/bunki-walk. Report what each returned.`
+2. At the first card, click Deny. Expected: the card goes, the conversation shows `Denied Bash: ls /tmp/bunki-walk`, and a new item follows in the same turn (the next card or the session's message). The task is never Not running.
+3. At the `touch /tmp/bunki-walk/two` card, click Allow once. Expected: `Allowed Bash: touch /tmp/bunki-walk/two`, and `/tmp/bunki-walk/two` exists.
+4. Answer the third card with Allow once. Then send the same task, from the message box: `Use the Bash tool to run exactly: touch /tmp/bunki-walk/two`. Expected: a new card for that exact command (Allow once allowed one call, not the command). Deny it.
 
 ### C3. After quitting, a request raised while bunki was closed shows Waiting and where to answer it; a task started before the restart gets its next request as a card
 
