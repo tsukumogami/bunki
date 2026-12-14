@@ -309,6 +309,83 @@ test("waitsOnPerson is the one rule for the band, and arrange gives the band, it
   assert.equal(lost.flat.length, tasks.length);
 });
 
+test("a session marked Waiting is in the band and its count whatever dispatched it, once, with its mark", async () => {
+  assert.equal(waitsOnPerson(task("a", { mark: "waiting" }), false), true);
+  assert.equal(waitsOnPerson(task("a", { mark: "waiting" }), true), true, "under a listed parent it still waits on the person");
+  assert.equal(waitsOnPerson(task("a", { mark: "waiting", can_message: false }), false), false, "can't take messages");
+  assert.equal(waitsOnPerson(task("a", { mark: "waiting", can_message: false }), true), false, "can't take messages, under a parent");
+
+  const tasks = [
+    task("parent", { mark: "working", created: ago(3 * HOUR) }),
+    task("asks", { mark: "waiting", created: ago(9 * MINUTE), wait: { kind: "permission", card: true } }),
+    task("turn-under", { mark: "your_turn", created: ago(MINUTE) }),
+    task("questions", { mark: "waiting", created: ago(2 * DAY), workspace_root: OTHER, wait: { kind: "question", card: false } }),
+    task("alone", { mark: "your_turn", created: ago(3 * HOUR), workspace_root: OTHER }),
+    task("refused", { mark: "waiting", can_message: false, message_reason: "instance-gone" }),
+  ];
+  const tree = lineage([WS, links(link("asks", "parent"), link("turn-under", "parent"), link("refused", "parent"))]);
+
+  const got = arrange(tasks, tree, NAMES);
+  assert.deepEqual(
+    got.band.map((p) => p.task.id),
+    ["asks", "alone", "questions"],
+    "newest first: the Waiting child of a listed parent, the parentless one at its turn, the parentless Waiting one",
+  );
+
+  for (const view of ["tree", "flat"] as const) {
+    await mounted(listOf(doc(tasks), { lineage: tree, viewStore: { get: () => view, set: () => {} } }), async (root) => {
+      const band = bandOf(root);
+      assert.deepEqual(entryNames(root), ["asks", "alone", "questions"], view);
+      assert.equal(one(byClass(band, "band-count"), "count").textContent, "3", `${view}: each waiting session is counted once`);
+      assert.equal(one(byClass(band, "band-heading"), "band heading").textContent, `${BAND_HEADING} 3`);
+      assert.deepEqual(
+        entries(root).map((e) => e.textContent),
+        ["asks Waiting on you tsuku 9m", "alone Your turn koto 3h", "questions Waiting on you koto 2d"],
+        `${view}: a Waiting entry shows that mark's word`,
+      );
+      const marks = entries(root).map((e) => one(byClass(e, "mark"), "mark per entry"));
+      assert.deepEqual(
+        marks.map((m) => m.hasClass("mark-asks")),
+        [true, false, true],
+        `${view}: a Waiting entry shows the Waiting mark`,
+      );
+      assert.equal(byClass(marks[0] as FakeElement, "mark-knock").length, 2, "the Waiting diamond's knocked-out parts");
+
+      // Below the band every session still has exactly one row, the Waiting
+      // ones with the same mark and word.
+      assert.deepEqual(rowNames(root).sort(), ["alone", "asks", "parent", "questions", "refused", "turn-under"], view);
+      assert.equal(part(row(root, "asks"), "mark"), "Waiting on you", view);
+      assert.equal(one(byClass(row(root, "asks"), "mark-asks"), "Waiting mark in the row").localName, "span");
+      assert.equal(part(row(root, "questions"), "mark"), "Waiting on you", view);
+      assert.equal(part(row(root, "turn-under"), "mark"), "Your turn", `${view}: at its turn under a parent, below only`);
+      assert.equal(part(row(root, "refused"), "mark"), "Instance gone", `${view}: a refused Waiting session reads its refusal`);
+      assert.equal(byClass(row(root, "refused"), "mark-asks").length, 0);
+
+      // Nothing outside the band counts what waits.
+      const counts = elements(root).filter((e) => e.localName === "h2" && /\d/.test(e.textContent) && !e.hasClass("band-heading"));
+      assert.deepEqual(counts.map((e) => e.textContent), [], `${view}: a heading outside the band holds a count`);
+      assert.equal(byClass(root, "waiting-count").length, 0);
+    });
+  }
+
+  await mounted(listOf(doc(tasks), { lineage: tree }), async (root) => {
+    assert.deepEqual(drawn(root), ["tsuku: parent[turn-under, asks, refused]", "koto: alone, questions"]);
+  });
+
+  // While the connection is lost nothing is known to wait, Waiting included.
+  assert.deepEqual(arrange(tasks, tree, NAMES, true).band, []);
+});
+
+test("the Waiting diamond's knocked-out parts take the selected look's surface in a selected band entry", () => {
+  const STYLES = "src/styles.css";
+  type Rule = Extract<CssNode, { type: "rule" }>;
+  const found = readStylesheet(readFileSync(STYLES, "utf8"), STYLES)
+    .filter((n): n is Rule => n.type === "rule")
+    .flatMap((r) => r.declarations.filter((d) => d.property === "fill").map((d) => `${r.selectors.join(", ")} { fill: ${d.value} }`));
+  assert.ok(found.includes(".tasks .band-entry.selected .mark-knock { fill: var(--rail-selected) }"), found.join("\n"));
+  assert.ok(found.includes(".tasks .task.selected .mark-knock { fill: var(--rail-selected) }"), found.join("\n"));
+});
+
 test("the tree groups sessions by workspace and nests each under the session that dispatched it", async () => {
   const tasks = [
     task("A", { created: ago(3 * HOUR) }),

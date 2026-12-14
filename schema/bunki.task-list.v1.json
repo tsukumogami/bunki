@@ -112,6 +112,9 @@
       },
       "type": "array"
     },
+    "requests_in_terminal": {
+      "type": "boolean"
+    },
     "schema": {
       "const": "bunki.task-list/v1",
       "type": "string"
@@ -199,6 +202,7 @@
           "mark": {
             "enum": [
               "working",
+              "waiting",
               "your_turn",
               "not_running",
               "unknown"
@@ -213,6 +217,27 @@
           },
           "name": {
             "type": "string"
+          },
+          "wait": {
+            "additionalProperties": false,
+            "properties": {
+              "card": {
+                "type": "boolean"
+              },
+              "kind": {
+                "enum": [
+                  "permission",
+                  "question",
+                  "dialog"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "card",
+              "kind"
+            ],
+            "type": "object"
           },
           "workspace_root": {
             "type": "string"
@@ -237,6 +262,7 @@
     "held_unreadable",
     "mode",
     "problems",
+    "requests_in_terminal",
     "schema",
     "tasks"
   ],

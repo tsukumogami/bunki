@@ -16,7 +16,8 @@ interface Props {
 }
 
 // Band opens the rail with what waits on the person: a heading with the
-// count, then one entry per session with its mark, name, workspace and age.
+// count, then one entry per session with its mark (Your turn or Waiting on
+// you), name, workspace and age.
 // With nothing waiting it says so and shows no count.
 //
 // Gold is for what waits on the person, so the heading and its count take it

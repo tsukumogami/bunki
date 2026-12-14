@@ -61,7 +61,11 @@ or readable by others. It holds a `lock` file, `held/`, one file per held
 message, and `makes/`, the record of a workspace make while niwa runs it, kept
 afterwards when the make didn't finish, until a retry clones every repository
 or you dismiss it. A make or retry bunki ended before niwa answered shows as
-not finished the next time bunki starts. bunki-core prints one line, the address to open, on
+not finished the next time bunki starts. It also holds `plugin/`, the
+permission hook every task bunki starts carries, `hook-path`, the program
+that hook runs, and, while bunki-core runs, the socket `hook.sock`. A task
+still running after you remove bunki asks for permission in its own
+terminal again, since the hook finds nothing to run. bunki-core prints one line, the address to open, on
 127.0.0.1 (port 7471 unless you pass `--port`), ending in a one-time start code
 after `#`. Opening it lets that browser use the page; the page keeps the
 credential it gets for that start, so a reload or a second tab keeps working.

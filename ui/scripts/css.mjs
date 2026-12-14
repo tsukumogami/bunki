@@ -597,9 +597,9 @@ const FREE_WORDS = new Set(["font-family", "font", "animation", "animation-name"
 const GOLD = /^--(waiting(-[a-z0-9-]+)?|on-waiting-fill|rail-waiting)$/;
 const DANGER = /^--(danger(-[a-z0-9-]+)?|rail-danger)$/;
 
-// Gold means "waiting on you" and nothing else: the Your turn mark, the
-// band, and the permission request's edge.
-const GOLD_CLASSES = [/^\.mark-your-turn$/, /^\.band(-[a-z0-9-]+)?$/, /^\.permission(-[a-z0-9-]+)?$/];
+// Gold means "waiting on you" and nothing else: the Your turn and Waiting
+// marks, the band, and the permission request's edge.
+const GOLD_CLASSES = [/^\.mark-your-turn$/, /^\.mark-asks$/, /^\.band(-[a-z0-9-]+)?$/, /^\.permission(-[a-z0-9-]+)?$/];
 // Danger is for errors and refusals, never a session's mark.
 const DANGER_CLASSES = [
   /^\.problem$/,

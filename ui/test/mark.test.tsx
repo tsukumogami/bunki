@@ -1,5 +1,5 @@
 // A session's state is drawn as a shape and its word (src/Mark.tsx). These
-// tests hold what the drawing promises: five shapes that differ without
+// tests hold what the drawing promises: six shapes that differ without
 // colour and are the visual design's, a word a screen reader hears once, no
 // inline style, and the stylesheet's side of it, where each shape takes its
 // state's token on the surface it sits on and the Working arc stops, still
@@ -19,9 +19,11 @@ function entry(id: string, mark: MarkValue, over: Partial<TaskEntry> = {}): Task
   return { id, name: id, created: null, agent: "claude", workspace_root: "/ws", mark, ...over };
 }
 
-// The five states a session is drawn in, each with the class, the word and
+// The six states a session is drawn in, each with the class, the word and
 // the design's symbol it should show. The refused one keeps the mark value
-// the core still reports for it, your_turn.
+// the core still reports for it, your_turn. Waiting is the gold diamond with
+// an exclamation mark knocked out, the design's symbol for a session asking
+// the person something.
 const states: { state: string; task: TaskEntry; className: string; word: string; symbol: string }[] = [
   { state: "working", task: entry("row-a", "working"), className: "mark-working", word: "Working", symbol: "m-working" },
   { state: "your turn", task: entry("row-b", "your_turn"), className: "mark-your-turn", word: "Your turn", symbol: "m-you" },
@@ -34,6 +36,7 @@ const states: { state: string; task: TaskEntry; className: string; word: string;
     word: "Instance gone",
     symbol: "m-gone",
   },
+  { state: "waiting", task: entry("row-f", "waiting"), className: "mark-asks", word: "Waiting on you", symbol: "m-perm" },
 ];
 
 const list: TaskListDoc = { schema: "bunki.task-list/v1", mode: "listing", problems: [], tasks: states.map((s) => s.task) };
@@ -128,7 +131,7 @@ test("each state shows its shape followed by its word, in the rail's rows and in
   }
 });
 
-test("the five shapes differ with their classes and colours taken away", () => {
+test("the six shapes differ with their classes and colours taken away", () => {
   const shapes = states.map((s): [string, string] => [s.state, drawn(renderToStaticMarkup(<Mark task={s.task} />)).shape]);
   assert.deepEqual(sameDrawing(shapes), []);
   for (const [state, shape] of shapes) {
@@ -209,7 +212,7 @@ test("a session that can't take messages shows the dashed circle with a slash an
     // A reason that is a name every object has still reads as no word of its own.
     ["toString", "Can't take messages"],
   ] as const) {
-    for (const mark of ["your_turn", "working", "not_running", "unknown"] as const) {
+    for (const mark of ["your_turn", "waiting", "working", "not_running", "unknown"] as const) {
       const d = drawn(renderToStaticMarkup(<Mark task={entry("g", mark, { can_message: false, message_reason: reason })} />));
       assert.equal(d.word, word, `${reason} on ${mark}`);
       assert.equal(d.className, "mark-refused", `${reason} on ${mark}`);
@@ -241,9 +244,9 @@ test("while the connection is lost every row draws the Unknown shape and word, a
 test("no mark carries a style attribute", () => {
   const html =
     renderToStaticMarkup(<TaskList list={list} selected="row-a" failed={false} onSelect={noop} />) + states.map((s) => header(s.task)).join("");
-  // Each state's row and header, and the band's entry for the one session at
-  // its turn.
-  assert.equal(times(html, '<span class="mark '), states.length * 2 + 1);
+  // Each state's row and header, and the band's entries for the two sessions
+  // that wait on the person: the one at its turn and the Waiting one.
+  assert.equal(times(html, '<span class="mark '), states.length * 2 + 2);
   assert.deepEqual(html.match(/\sstyle=/g) ?? [], []);
 });
 
@@ -266,6 +269,7 @@ function value(selector: string, property: string, media: string | null = null):
 const colours: Record<string, [string, string]> = {
   "mark-working": ["--working", "--rail-working"],
   "mark-your-turn": ["--waiting-mark", "--rail-waiting"],
+  "mark-asks": ["--waiting-mark", "--rail-waiting"],
   "mark-not-running": ["--off", "--rail-off"],
   "mark-unknown": ["--off", "--rail-off"],
   "mark-refused": ["--off", "--rail-off"],
@@ -280,6 +284,17 @@ test("each shape takes its state's token on the main area and the rail's variant
   // The word keeps a text colour: the mark tokens are held to 3:1 only.
   assert.equal(value(".mark", "color"), "var(--ink-3)");
   assert.equal(value(".tasks .mark", "color"), "var(--rail-ink-2)");
+});
+
+test("the parts knocked out of the Waiting diamond take the surface the mark sits on", () => {
+  assert.equal(value(".mark-knock", "fill"), "var(--canvas)", "in the header, on the canvas");
+  assert.equal(value(".tasks .mark-knock", "fill"), "var(--rail)", "in a row on the rail");
+  assert.equal(value(".tasks .task.selected .mark-knock", "fill"), "var(--rail-selected)", "in the selected row");
+  // Only Waiting has knocked-out parts.
+  for (const s of states) {
+    const { shape } = drawn(renderToStaticMarkup(<Mark task={s.task} />));
+    assert.equal(shape.includes("mark-knock"), s.state === "waiting", s.state);
+  }
 });
 
 test("contrast.json holds every mark colour as a mark pair on each surface it is drawn on", () => {

@@ -24,6 +24,17 @@ const (
 	markLimit         = 10 * time.Second
 	deliveryLimit     = 15 * time.Second
 	lineageLimit      = 10 * time.Second
+	// waitingLimit is how soon a task shows as Waiting once its record
+	// reads waiting; leaving Waiting has markLimit.
+	waitingLimit = 5 * time.Second
+	// cardLimit is how soon a permission request's card shows once its
+	// hook asks, and cardGoneLimit how soon the card of a request answered
+	// in the session goes once its record leaves the wait: two readings.
+	cardLimit     = 5 * time.Second
+	cardGoneLimit = 10 * time.Second
+	// declinedGoneLimit is how soon a card goes once a "Decline and send"
+	// on it answers delivered.
+	declinedGoneLimit = 5 * time.Second
 )
 
 // The lineage the promptness test reads while it measures: this many
@@ -67,8 +78,10 @@ func waitFor(t *testing.T, what string, from time.Time, limit time.Duration, con
 }
 
 // TestPromptness lists 20 tasks and measures, against fixed limits, how
-// long the page's reads take to show four changes: a started task, a new
-// conversation item, a mark change and a held message's delivery. It uses
+// long the page's reads take to show its changes: a started task, a new
+// conversation item, a mark change, a task starting and stopping to wait, a
+// permission card shown and gone, a card gone after "Decline and send" and
+// a held message's delivery. It uses
 // bunki-core's own intervals; nothing is shortened for the test.
 func TestPromptness(t *testing.T) {
 	l, err := fixture.Create(t.TempDir())
@@ -114,7 +127,8 @@ func TestPromptness(t *testing.T) {
 	listSessions(t, l, listed)
 	listedTasks := promptTasks + 2*(lineageWorkspaces-1)
 
-	s, _ := startIn(t, l, l.NiwaDir, filepath.Join(t.TempDir(), "data"))
+	data := filepath.Join(t.TempDir(), "data")
+	s, _ := startIn(t, l, l.NiwaDir, data)
 	cred := s.exchange(t)
 	list := s.list(t, cred)
 	if len(list.Tasks) != listedTasks {
@@ -234,6 +248,105 @@ func TestPromptness(t *testing.T) {
 		waitFor(t, "mark changed to your_turn", changed, markLimit, func() bool {
 			return s.marksByName(t, cred)[p.name] == pagedata.MarkYourTurn
 		})
+	})
+
+	t.Run("waiting and back", func(t *testing.T) {
+		p := sessions[10]
+		if got := s.marksByName(t, cred)[p.name]; got != pagedata.MarkWorking {
+			t.Fatalf("%s is marked %q before it waits, want working", p.name, got)
+		}
+		if err := fixture.ProcessRecord(l.ClaudeHome, p.pid, p.id, "waiting", "permission prompt"); err != nil {
+			t.Fatal(err)
+		}
+		recorded := time.Now()
+		waitFor(t, "task shown as waiting", recorded, waitingLimit, func() bool {
+			return s.marksByName(t, cred)[p.name] == pagedata.MarkWaiting
+		})
+		if err := fixture.ProcessRecord(l.ClaudeHome, p.pid, p.id, "busy", nil); err != nil {
+			t.Fatal(err)
+		}
+		left := time.Now()
+		waitFor(t, "task left waiting", left, markLimit, func() bool {
+			return s.marksByName(t, cred)[p.name] == pagedata.MarkWorking
+		})
+	})
+
+	t.Run("permission card", func(t *testing.T) {
+		p := sessions[12]
+		id := ids[p.name]
+		card := func() *pagedata.Card {
+			var conv pagedata.Conversation
+			status, body := do(t, "GET", s.base+"api/tasks/"+id+"/conversation", "", map[string]string{guard.CredentialHeader: cred})
+			if status != 200 || json.Unmarshal(body, &conv) != nil {
+				t.Fatalf("conversation = %d %s", status, body)
+			}
+			return conv.Card
+		}
+		if err := fixture.ProcessRecord(l.ClaudeHome, p.pid, p.id, "waiting", "permission prompt"); err != nil {
+			t.Fatal(err)
+		}
+		// The harness runs the hook through sh with its own search path;
+		// bunki-core read its own when it started.
+		t.Setenv("PATH", l.NiwaDir+string(os.PathListSeparator)+"/usr/bin"+string(os.PathListSeparator)+"/bin")
+		hook, err := fixture.RunHook(data, l.Root, fixture.HookInput(p.id, "make release"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		asked := time.Now()
+		waitFor(t, "card shown", asked, cardLimit, func() bool {
+			c := card()
+			return c != nil && c.Text == "make release"
+		})
+		// Answered in the session: the record leaves the wait and the
+		// hook lingers. The page's refreshes read the task list, and each
+		// read is a reading.
+		if err := fixture.ProcessRecord(l.ClaudeHome, p.pid, p.id, "busy", nil); err != nil {
+			t.Fatal(err)
+		}
+		left := time.Now()
+		waitFor(t, "card gone after an answer in the session (two readings)", left, cardGoneLimit, func() bool {
+			s.list(t, cred)
+			return card() == nil
+		})
+		if out, err := hook.Wait(fixture.CardLimit); err != nil || out != "" {
+			t.Fatalf("the lingering hook printed %q (%v), want nothing", out, err)
+		}
+	})
+
+	t.Run("card declined by a message", func(t *testing.T) {
+		p := sessions[14]
+		id := ids[p.name]
+		card := func() *pagedata.Card {
+			var conv pagedata.Conversation
+			status, body := do(t, "GET", s.base+"api/tasks/"+id+"/conversation", "", map[string]string{guard.CredentialHeader: cred})
+			if status != 200 || json.Unmarshal(body, &conv) != nil {
+				t.Fatalf("conversation = %d %s", status, body)
+			}
+			return conv.Card
+		}
+		if err := fixture.ProcessRecord(l.ClaudeHome, p.pid, p.id, "waiting", "permission prompt"); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", l.NiwaDir+string(os.PathListSeparator)+"/usr/bin"+string(os.PathListSeparator)+"/bin")
+		hook, err := fixture.RunHook(data, l.Root, fixture.HookInput(p.id, "make deploy"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, "card shown before Decline and send", time.Now(), cardLimit, func() bool {
+			c := card()
+			return c != nil && c.Text == "make deploy"
+		})
+		got := s.message(t, cred, id, "promptness: skip the deploy", "decline")
+		answered := time.Now()
+		if got["result"] != "delivered" || got["request_declined"] != true {
+			t.Fatalf("Decline and send answered %v, want delivered with the request declined", got)
+		}
+		waitFor(t, "card gone after Decline and send answered delivered", answered, declinedGoneLimit, func() bool {
+			return card() == nil
+		})
+		if out, err := hook.Wait(fixture.CardLimit); err != nil || out != "" {
+			t.Fatalf("the declined request's hook printed %q (%v), want nothing", out, err)
+		}
 	})
 
 	t.Run("held delivery", func(t *testing.T) {

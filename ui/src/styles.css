@@ -202,6 +202,16 @@ time,
   overflow-wrap: anywhere;
 }
 
+.permission-line {
+  margin-bottom: var(--s-4);
+  padding: 0 var(--s-3);
+  font-size: 0.9rem;
+  opacity: 0.7;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .burst,
 .no-closing {
   margin-bottom: var(--s-4);
@@ -354,13 +364,74 @@ time,
   color: var(--rail-ink-2);
 }
 
+.permission-card {
+  margin-bottom: var(--s-4);
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid currentColor;
+  border-radius: var(--r-1);
+}
+
+.permission-card .label {
+  margin: 0 0 var(--s-1);
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  opacity: 0.7;
+}
+
+.permission-card .text {
+  margin: 0 0 var(--s-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.permission-card .warning {
+  margin: 0 0 var(--s-2);
+  font-weight: bold;
+}
+
+.permission-card .shortened {
+  margin: 0 0 var(--s-2);
+  font-size: 0.9rem;
+}
+
+.permission-card .actions {
+  display: flex;
+  gap: var(--s-2);
+}
+
+.hand-off {
+  margin-bottom: var(--s-4);
+  padding: var(--s-2) var(--s-3);
+  border: 1px dashed currentColor;
+  border-radius: var(--r-1);
+}
+
+.hand-off p {
+  margin: 0 0 var(--s-1);
+}
+
+.hand-off .label {
+  font-weight: bold;
+}
+
+.hand-off .attach {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: var(--s-1) 0;
+}
+
+.hand-off code {
+  overflow-wrap: anywhere;
+}
+
 /*
  * A session's mark (Mark.tsx): its state's shape, then its word. The word
  * keeps a text colour, since the mark tokens are held to 3:1 against their
  * surfaces and a word needs 4.5:1. The shape takes its state's token, the
  * rail's variant on the rail. Gold is for what waits on the person, so only
- * the Your turn shape has it, and no mark is drawn in a danger colour: a
- * session that can't take messages is off, not an error.
+ * the Your turn and Waiting shapes have it, and no mark is drawn in a danger
+ * colour: a session that can't take messages is off, not an error.
  */
 .mark {
   color: var(--ink-3);
@@ -383,8 +454,26 @@ time,
   color: var(--working);
 }
 
-.mark-your-turn .mark-shape {
+.mark-your-turn .mark-shape,
+.mark-asks .mark-shape {
   color: var(--waiting-mark);
+}
+
+/* The parts knocked out of the Waiting diamond take the surface under it. */
+.mark-knock {
+  fill: var(--canvas);
+}
+
+.tasks .mark-knock {
+  fill: var(--rail);
+}
+
+.tasks .task.selected .mark-knock {
+  fill: var(--rail-selected);
+}
+
+.tasks .band-entry.selected .mark-knock {
+  fill: var(--rail-selected);
 }
 
 .mark-not-running .mark-shape,
@@ -397,7 +486,8 @@ time,
   color: var(--rail-working);
 }
 
-.tasks .mark-your-turn .mark-shape {
+.tasks .mark-your-turn .mark-shape,
+.tasks .mark-asks .mark-shape {
   color: var(--rail-waiting);
 }
 
@@ -465,7 +555,7 @@ time,
 /*
  * Gold is for what waits on the person: the band's heading, and the count
  * inside it, take it only while the band holds an entry. An empty band has
- * nothing gold, and an entry's own gold is its Your turn mark.
+ * nothing gold, and an entry's own gold is its mark, Your turn or Waiting.
  */
 .band {
   margin-bottom: var(--s-4);

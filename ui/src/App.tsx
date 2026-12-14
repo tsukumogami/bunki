@@ -2,7 +2,9 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { getConversation, getTasks, type Fetch } from "./api";
 import { ContextPanel } from "./ContextPanel";
 import { Conversation, type ConversationState } from "./Conversation";
+import { HandOffNotice } from "./HandOffNotice";
 import { lineageRoots, useLineage, workspaceNames, type WorkspaceNames } from "./lineage";
+import { PermissionCard } from "./PermissionCard";
 import { MessageBox } from "./MessageBox";
 import { NewTask } from "./NewTask";
 import type { RailViewStore } from "./railView";
@@ -189,6 +191,20 @@ export function App({ fetchFn, onRefused, viewStore }: Props) {
             gone={selectedGone}
             conversation={conversation}
             state={conversationState}
+            card={
+              conversation?.card !== undefined ? (
+                <PermissionCard
+                  key={conversation.card.id}
+                  taskId={selected}
+                  card={conversation.card}
+                  fetchFn={fetchFn}
+                  onRefused={onRefused}
+                  onAnswered={started}
+                />
+              ) : (
+                conversation?.notice !== undefined && !lost && <HandOffNotice notice={conversation.notice} />
+              )
+            }
             footer={
               <MessageBox
                 taskId={selected}

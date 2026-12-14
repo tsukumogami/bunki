@@ -23,6 +23,10 @@ type Session struct {
 	InstancePath, WorkspaceRoot, Agent               string
 	Created                                          *time.Time
 
+	// ShortID is niwa's short id for the session, the one `claude attach`
+	// takes; empty when the source doesn't give one.
+	ShortID string
+
 	// Exists is niwa's answer to whether the session still exists: "yes",
 	// "no", or anything else, such as "unknown" or nothing at all, when niwa
 	// couldn't tell or a source doesn't say.

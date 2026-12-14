@@ -134,13 +134,24 @@ export function age(created: string | null, now: number): string {
 }
 
 // waitsOnPerson is the one place that decides whether a session goes in the
-// band of what waits on the person: its mark is Your turn, it can take a
-// message, and it isn't drawn under the session that dispatched it (that
-// session is the one waiting on it). A mark added later that waits on the
-// person whatever its parent is one more line here.
+// band of what waits on the person, and so in its count, the one count of
+// what waits on them.
+//
+// A session niwa refused a message to is never in it: its row reads the
+// refusal's word, not Your turn or Waiting on you, so the band would show
+// under its heading a session whose own mark says nothing is waiting.
+//
+// A session marked Waiting is stopped on something only the person can
+// answer (a permission request, a question, a dialog), so it's in the band
+// whatever dispatched it. One at its turn is in it only when it isn't drawn
+// under the session that dispatched it: that session is the one waiting on
+// it.
 export function waitsOnPerson(task: TaskEntry, underParent: boolean): boolean {
   if (task.can_message === false) {
     return false;
+  }
+  if (task.mark === "waiting") {
+    return true;
   }
   return task.mark === "your_turn" && !underParent;
 }

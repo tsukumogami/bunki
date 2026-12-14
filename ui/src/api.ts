@@ -84,7 +84,8 @@ export function getRunAs(fetchFn: Fetch): Promise<Result<RunAsList>> {
   return read<RunAsList>(fetchFn, "/api/run-as", "bunki.run-as/v1");
 }
 
-// refusalReason reads the reason word of a 403 answer, or "" when there's none.
+// refusalReason reads the reason word of a 403 or 409 answer, or "" when
+// there's none.
 async function refusalReason(resp: Response, timedOut?: Promise<never>): Promise<string> {
   try {
     const body = resp.json();
@@ -219,16 +220,20 @@ export interface Declined {
   label: string;
 }
 
-// SendMode is how a message goes: now, after stopping the task's turn, or
-// held until the turn ends.
-export type SendMode = "now" | "interrupt" | "hold";
+// SendMode is how a message goes: now, after stopping a Working task's
+// turn, declining what a Waiting task waits on, or held until the turn
+// ends. "decline" is a plain retask, which ends the prompt the session is
+// stopped on without cutting a running tool.
+export type SendMode = "now" | "interrupt" | "decline" | "hold";
 
 // SendResult is what came of a send. "delivered", "held", "refused" and
 // "unreadable" are the core's answers; "credential" means the core didn't
 // take the page's credential, and "not-sent" means the core turned the
 // request down before asking niwa.
+// A delivered result's requestDeclined is set when the message ended the
+// permission request bunki held for the task, as declined.
 export type SendResult =
-  | { result: "delivered"; declined: Declined[] }
+  | { result: "delivered"; declined: Declined[]; requestDeclined?: boolean }
   | { result: "held" }
   | { result: "refused"; reason: string; sentence: string; detail: string }
   | { result: "unreadable"; sentence: string }
@@ -264,7 +269,9 @@ export async function sendMessage(fetchFn: Fetch, id: string, text: string, mode
     const str = (v: unknown) => (typeof v === "string" ? v : "");
     switch (d.result) {
       case "delivered":
-        return { result: "delivered", declined: declinedList(d.declined) };
+        return d.request_declined === true
+          ? { result: "delivered", declined: declinedList(d.declined), requestDeclined: true }
+          : { result: "delivered", declined: declinedList(d.declined) };
       case "held":
         return { result: "held" };
       case "refused":
@@ -553,4 +560,41 @@ export async function dismissMake(fetchFn: Fetch, id: string): Promise<DismissRe
     }
   }
   return { result: "unreadable", sentence: UNREADABLE_DISMISS };
+}
+
+// Answer is the person's answer to a permission request.
+export type Answer = "allow" | "deny";
+
+// AnswerResult is what came of answering a request: applied, or why not.
+// "ended" means the request was already answered, withdrawn or timed out;
+// "not_delivered" means the answer didn't reach the session, where the
+// request still stands.
+export type AnswerResult =
+  | { ok: true }
+  | { ok: false; reason: "ended" | "not_delivered" | "gone" | "credential" | "failed" };
+
+// answerRequest posts the person's answer to the task's permission request.
+export async function answerRequest(fetchFn: Fetch, taskId: string, requestId: string, answer: Answer): Promise<AnswerResult> {
+  try {
+    const resp = await fetchFn(`/api/tasks/${encodeURIComponent(taskId)}/requests/${encodeURIComponent(requestId)}`, {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      cache: "no-store",
+      body: JSON.stringify({ answer }),
+    });
+    if (resp.status === 403) {
+      return { ok: false, reason: (await refusalReason(resp)) === "credential-refused" ? "credential" : "failed" };
+    }
+    if (resp.status === 404) {
+      return { ok: false, reason: "gone" };
+    }
+    if (resp.status === 409) {
+      return { ok: false, reason: (await refusalReason(resp)) === "not_delivered" ? "not_delivered" : "ended" };
+    }
+    const doc: unknown = resp.ok ? await resp.json() : null;
+    const applied = typeof doc === "object" && doc !== null ? (doc as { applied?: unknown }).applied : undefined;
+    return applied === true ? { ok: true } : { ok: false, reason: "failed" };
+  } catch {
+    return { ok: false, reason: "failed" };
+  }
 }

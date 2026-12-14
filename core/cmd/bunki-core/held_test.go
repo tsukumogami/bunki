@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/guard"
+	"github.com/tsukumogami/bunki/core/internal/held"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/tools/fixture"
 )
@@ -198,8 +199,26 @@ func TestHeldMessages(t *testing.T) {
 	}
 	t.Log("after a restart the held message is still waiting")
 
+	// The session stops on a question: niwa would take the message now,
+	// but delivering it would decline the question, so it stays held past
+	// the 10-second retry for as long as the task reads Waiting.
 	before := len(retasks(t, l))
 	answerRetask(t, l, fixture.RetaskDelivered, 0)
+	if err := fixture.ProcessRecord(l.ClaudeHome, fixture.FixturePID, fixture.SessionID, "waiting", "input needed"); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.marksByName(t, cred)[fixture.TaskName]; got != pagedata.MarkWaiting {
+		t.Fatalf("the task waiting on a question is marked %q, want waiting", got)
+	}
+	time.Sleep(held.Retry + 2*time.Second)
+	if n := len(retasks(t, l)) - before; n != 0 {
+		t.Fatalf("a message held for a Waiting task was sent %d times", n)
+	}
+	if h := s.held(t, cred); h == nil || h.State != pagedata.HeldWaiting {
+		t.Fatalf("while the task waits the held message is %+v, want it waiting", h)
+	}
+	t.Logf("while the task waits on a question, past the %s retry, the message stays held and no retask runs", held.Retry)
+
 	if err := fixture.EndTurn(l); err != nil {
 		t.Fatal(err)
 	}
@@ -256,8 +275,8 @@ func TestHeldMessages(t *testing.T) {
 	if n := len(retasks(t, l)) - before; n != 0 {
 		t.Fatalf("an unreadable file was sent %d times", n)
 	}
-	if got := dataEntries(t, data); !slices.Equal(got, []string{"held", "lock"}) {
-		t.Fatalf("the data directory holds %q, want only held and lock", got)
+	if got := dataEntries(t, data); !slices.Equal(got, []string{"held", "hook-path", "lock", "plugin"}) {
+		t.Fatalf("the data directory holds %q, want only held, hook-path, lock and plugin", got)
 	}
 	t.Log("an unreadable held file is left byte for byte and reported")
 }

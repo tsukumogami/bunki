@@ -140,7 +140,12 @@ func (c Client) send(id, text, mode string) (string, error) {
 // RunScript runs the scripted session against a bunki-core started on l,
 // through c: it reads the workspace's lineage, starts a task, sends a message now, holds one while the
 // task works and withdraws it, holds another and lets it be delivered once
-// the turn ends, then clears the delivered notice as the page does. Then it
+// the turn ends, then clears the delivered notice as the page does. Then the
+// session raises Bash permission requests through the plugin's hook
+// (permissionRoundTrip): one denied and one allowed from their cards, others
+// ended in the session, one declined by a message sent with "Decline and
+// send", and one allowed while a message held behind its card waits, which
+// is delivered once the turn has ended. Then it
 // makes the workspace acme of two repositories at MadeFolder, with the fake
 // niwa replaying the recorded make that fails web, retries web with the
 // recorded retry that clones it, and polls GET /api/makes as the page does
@@ -248,6 +253,9 @@ func RunScript(l Layout, c Client, logf func(format string, args ...any)) error 
 		return err
 	}
 
+	if err := permissionRoundTrip(l, c, id, logf); err != nil {
+		return err
+	}
 	if err := makeAndRetry(l, c, logf); err != nil {
 		return err
 	}
@@ -391,10 +399,26 @@ func repoState(repos []makes.Repo, name string) string {
 	return ""
 }
 
+// DispatchStdin is the environment document every dispatch bunki-core runs
+// against the fixture reads: the search path and the plugin directory.
+func DispatchStdin(l Layout) (string, error) {
+	doc, err := json.Marshal(map[string][]string{"path": {l.NiwaDir}, "plugin_dirs": {filepath.Join(l.DataDir(), "plugin")}})
+	return string(doc), err
+}
+
+// DispatchStdinWithoutPlugin is the environment document a dispatch reads
+// when bunki-core couldn't make its plugin or its hook socket: the search
+// path alone.
+func DispatchStdinWithoutPlugin(l Layout) (string, error) {
+	doc, err := json.Marshal(map[string][]string{"path": {l.NiwaDir}})
+	return string(doc), err
+}
+
 // checkScriptCalls reads the fake niwa's log: one lineage listing from the
-// workspace, one dispatch, a retask of ScriptNow and one of ScriptHeld, each
-// from the workspace, one make of acme from MadeFolder's parent and one
-// retry of web from MadeFolder.
+// workspace, one dispatch, of the one shape with its mode and the plugin on
+// its standard input, a retask of ScriptNow, ScriptHeld, ScriptDecline and
+// ScriptBehindCard, each from the workspace and none with --interrupt, one
+// make of acme from MadeFolder's parent and one retry of web from MadeFolder.
 func checkScriptCalls(l Layout) error {
 	f, err := os.Open(l.CallsLog())
 	if err != nil {
@@ -405,6 +429,12 @@ func checkScriptCalls(l Layout) error {
 	var retasked []string
 	makeArgs := []string{"workspace", "make", "--json", "--repo", MakeLineAPI, "--repo", MakeLineWeb, MakeWorkspaceName, l.MadeFolder()}
 	retryArgs := []string{"workspace", "retry", "--json", MakeWorkspaceName, "web"}
+	dispatchArgs := []string{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--permission-mode", "default",
+		"--environment", "-", "--name", ScriptStartName, "--skill", ScriptRunAs, "--", "/" + ScriptRunAs + " " + ScriptStartText}
+	wantStdin, err := DispatchStdin(l)
+	if err != nil {
+		return err
+	}
 	s := bufio.NewScanner(f)
 	s.Buffer(nil, 1<<20)
 	for s.Scan() {
@@ -422,6 +452,12 @@ func checkScriptCalls(l Layout) error {
 			return fmt.Errorf("niwa ran %q, which the script doesn't ask for", c.Args)
 		case len(c.Args) > 0 && c.Args[0] == "dispatch":
 			dispatches++
+			if !slices.Equal(c.Args, dispatchArgs) {
+				return fmt.Errorf("niwa ran %q, want the dispatch %q", c.Args, dispatchArgs)
+			}
+			if c.Stdin != wantStdin {
+				return fmt.Errorf("dispatch read %q on standard input, want %q", c.Stdin, wantStdin)
+			}
 		case len(c.Args) == 5 && slices.Equal(c.Args[:4], []string{"retask", "--json", "--", SessionID}):
 			if !sameDir(c.Dir, l.Workspace) {
 				return fmt.Errorf("retask ran in %s, want %s", c.Dir, l.Workspace)
@@ -446,8 +482,9 @@ func checkScriptCalls(l Layout) error {
 	if err := s.Err(); err != nil {
 		return err
 	}
-	if dispatches != 1 || !slices.Equal(retasked, []string{ScriptNow, ScriptHeld}) {
-		return fmt.Errorf("niwa ran %d dispatches and retasks %q, want 1 dispatch and retasks %q", dispatches, retasked, []string{ScriptNow, ScriptHeld})
+	wantRetasks := []string{ScriptNow, ScriptHeld, ScriptDecline, ScriptBehindCard}
+	if dispatches != 1 || !slices.Equal(retasked, wantRetasks) {
+		return fmt.Errorf("niwa ran %d dispatches and retasks %q, want 1 dispatch and retasks %q", dispatches, retasked, wantRetasks)
 	}
 	if made != 1 || retried != 1 {
 		return fmt.Errorf("niwa ran %d makes and %d retries, want 1 of each", made, retried)

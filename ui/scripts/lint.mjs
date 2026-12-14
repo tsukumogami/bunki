@@ -7,6 +7,10 @@
 //   - no eval, new Function, or string passed to setTimeout/setInterval
 //   - no inline style attribute, which the policy blocks
 //   - no URL with a scheme: the page talks only to its own origin
+//   - no desktop notification, sound or badge (Notification, new Audio,
+//     setBadgeCount, setAppBadge, dock.setBadge, dock.bounce, flashFrame,
+//     setOverlayIcon, shell.beep): a task waiting on the person shows only
+//     in the page
 //
 // --self-test lints planted violations and fails unless each is reported.
 import { readdirSync, readFileSync } from "node:fs";
@@ -15,6 +19,14 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+// alertMethods are the methods that badge, flash or sound the app from
+// outside the page.
+const alertMethods = new Set(["setBadgeCount", "setAppBadge", "flashFrame", "setOverlayIcon", "beep"]);
+
+// alertNames are the names that reach a notification, a sound or a badge
+// when written as a string, as in window["Notification"].
+const alertNames = new Set(["Notification", "Audio", ...alertMethods]);
 
 export function lint(fileName, text) {
   const kind = fileName.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
@@ -25,6 +37,22 @@ export function lint(fileName, text) {
     found.push(`${fileName}:${line + 1}: ${msg}`);
   };
   const visit = (node) => {
+    if (ts.isIdentifier(node) && node.text === "Notification") {
+      report(node, "Notification shows a desktop notification; a wait shows only in the page");
+    }
+    if (ts.isStringLiteralLike(node) && alertNames.has(node.text)) {
+      report(node, `${node.text} notifies outside the page; a wait shows only in the page`);
+    }
+    if (ts.isNewExpression(node) && /(^|\.)Audio$/.test(node.expression.getText(sf))) {
+      report(node, "new Audio plays a sound; a wait shows only in the page");
+    }
+    if (ts.isPropertyAccessExpression(node)) {
+      const name = node.name.text;
+      const on = node.expression.getText(sf);
+      if (alertMethods.has(name) || ((name === "setBadge" || name === "bounce") && /(^|\.)dock$/.test(on))) {
+        report(node, `${name} notifies outside the page; a wait shows only in the page`);
+      }
+    }
     if (ts.isJsxAttribute(node)) {
       const name = node.name.getText(sf);
       if (name === "dangerouslySetInnerHTML") report(node, "dangerouslySetInnerHTML renders a string as HTML");
@@ -79,6 +107,18 @@ const plants = [
   ["timer.ts", `setTimeout("go()", 1);`],
   ["url.ts", `fetch("https://example.com/api");`],
   ["template.ts", "const host = 'x'; fetch(`http://${host}/api`);"],
+  ["notification.ts", `new Notification("A task is waiting on you");`],
+  ["notification-permission.ts", `void Notification.requestPermission();`],
+  ["notification-window.ts", `const N = window["Notification"];`],
+  ["audio.ts", `void new Audio("/assets/ping.ogg").play();`],
+  ["audio-window.ts", `void new window.Audio("/assets/ping.ogg").play();`],
+  ["badge.ts", `void navigator.setAppBadge(1);`],
+  ["badge-count.ts", `app.setBadgeCount(1);`],
+  ["dock-badge.ts", `app.dock.setBadge("1");`],
+  ["dock-bounce.ts", `app.dock.bounce("critical");`],
+  ["flash.ts", `win.flashFrame(true);`],
+  ["overlay.ts", `win.setOverlayIcon(null, "");`],
+  ["beep.ts", `shell.beep();`],
 ];
 
 if (process.argv.includes("--self-test")) {

@@ -327,7 +327,7 @@ func testHandler(t *testing.T, path string, roots []string) (http.Handler, strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv, _ := newServer(g, roots, niwarun.Runner{SearchPath: env.SearchPath}, niwarun.VersionReady, nil)
+	srv, _, _ := newServer(g, roots, niwarun.Runner{SearchPath: env.SearchPath}, niwarun.VersionReady, nil)
 	return srv.Handler(), cred
 }
 

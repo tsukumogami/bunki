@@ -1,6 +1,8 @@
 // Command fixturedir lays out the end-to-end fixture (see package fixture)
 // under the directory it's given and prints the layout as JSON. The desktop
-// app's tests run it to get a fake niwa that lists the fixture's task. With
+// app's tests run it to get a fake niwa that lists the fixture's task; the
+// JSON also carries the task's name, its session id, the process id of its
+// status record, and the lines the hook prints for Allow once and Deny. With
 // -items n, the task's conversation is n items long instead (see
 // fixture.WriteLongConversation).
 package main
@@ -34,8 +36,12 @@ func main() {
 	}
 	out, err := json.Marshal(struct {
 		fixture.Layout
-		TaskName string
-	}{l, fixture.TaskName})
+		TaskName   string
+		SessionID  string
+		FixturePID int
+		AllowLine  string
+		DenyLine   string
+	}{l, fixture.TaskName, fixture.SessionID, fixture.FixturePID, fixture.AllowLine, fixture.DenyLine})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "fixturedir: %v\n", err)
 		os.Exit(1)
