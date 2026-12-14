@@ -160,6 +160,16 @@ type Value struct{ s string }
 func (v Value) Arg() string { return v.s }
 func f(inst, repo Value) invocation { return invocation{args: []string{subWorkspace, subRetry, inst.Arg(), repo.Arg()}} }
 `)},
+	{"a niwarun function that builds `lineage show` from constants", RuleNiwaShape, source(runnerPkg, "lineageshow.go", `package niwarun
+const (subLineage = "lineage"; subShow = "show"; flagJSON = "--json")
+type invocation struct{ args []string }
+func f() invocation { return invocation{args: []string{subLineage, subShow, flagJSON}} }
+`)},
+	{"a niwarun function that builds `lineage list` without --json from constants", RuleNiwaShape, source(runnerPkg, "lineageplain.go", `package niwarun
+const (subLineage = "lineage"; subList = "list")
+type invocation struct{ args []string }
+func f() invocation { return invocation{args: []string{subLineage, subList}} }
+`)},
 	{"a literal niwa call outside the allowed shapes", RuleNiwaShape, source(runnerPkg, "literalshape.go", `package niwarun
 import ("context"; "os/exec")
 func f(ctx context.Context) { _ = exec.CommandContext(ctx, "niwa", "workspace", "destroy", "--json") }

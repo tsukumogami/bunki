@@ -23,7 +23,7 @@ export const STARTING = "Starting…";
 // The box's own sentences.
 export const NOT_READ = "bunki couldn't read niwa's list of workspaces.";
 export const NOT_FINISHED_MARK = "Not finished";
-export const CANT_START = "A task can't start here until these clone.";
+export const CANT_START = "A session can't start here until these clone.";
 export const RETRY_NOT_SENT = "bunki didn't start this retry.";
 export const DISMISS_NOT_SENT = "bunki didn't dismiss this record.";
 export const OPEN_RECORD = "Open";
@@ -525,7 +525,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false }: Props) 
 
   if (mode === "make-form") {
     return (
-      <section className="new-task" aria-label="New task">
+      <section className="new-task" aria-label="New session">
         <h2>Make a workspace</h2>
         <MakeForm
           fetchFn={fetchFn}
@@ -544,7 +544,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false }: Props) 
   }
   if (mode === "making" && run !== null) {
     return (
-      <section className="new-task" aria-label="New task">
+      <section className="new-task" aria-label="New session">
         <h2>Make a workspace</h2>
         <MakeView run={run} />
       </section>
@@ -553,7 +553,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false }: Props) 
 
   if (mode === "record" && record !== null) {
     return (
-      <section className="new-task" aria-label="New task">
+      <section className="new-task" aria-label="New session">
         <h2>Workspace not finished</h2>
         <RecordView
           record={record}
@@ -704,8 +704,8 @@ export function NewTaskView({
     );
   }
   return (
-    <section className="new-task" aria-label="New task">
-      <h2>New task</h2>
+    <section className="new-task" aria-label="New session">
+      <h2>New session</h2>
       {body}
       {notice !== null && <StartNoticeView notice={notice} />}
       {makeNotice !== null && <MakeNoticeView notice={makeNotice} />}
@@ -738,7 +738,7 @@ export function StartNoticeView({ notice }: { notice: StartNotice }) {
     case "started":
       return (
         <p className="notice sent" role="status">
-          Started. The task shows in the list in a moment.
+          Started. The session shows in the list in a moment.
         </p>
       );
     case "refused":
@@ -757,7 +757,7 @@ export function StartNoticeView({ notice }: { notice: StartNotice }) {
     case "not-sent":
       return (
         <p className="notice" role="alert">
-          bunki didn't start this task.
+          bunki didn't start this session.
         </p>
       );
   }

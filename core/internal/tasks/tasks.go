@@ -55,11 +55,15 @@ const (
 	ModeRecords Mode = "records"
 )
 
-// SourceResult is everything a source found on one read.
+// SourceResult is everything a source found on one read. Unread is set when
+// the read gave no session list at all (niwa didn't run, refused, or printed
+// something that isn't a listing), so a session missing from Sessions may
+// well exist. A read that worked and found no sessions leaves it false.
 type SourceResult struct {
 	Sessions []Session
 	Problems []Problem
 	Mode     Mode
+	Unread   bool
 }
 
 // TaskSource reads the sessions behind the task list. It's called on every

@@ -93,9 +93,25 @@ is kept in memory only, so the data directory still holds just `lock`,
 bunki-core runs. The page then shows that reason in place of the task's
 mark (Instance gone, say), in the list and the conversation header, since
 the harness process may still read idle and the mark alone would say Your
-turn. The task list and
-conversation documents' schemas, `schema/bunki.task-list.v1.json` and
-`schema/bunki.conversation.v1.json`, are generated from the Go types by
+turn. For each workspace root the page asks about, `GET /api/lineage?root=`
+runs `niwa lineage list --json` from that root and answers which listed task
+dispatched which (`core/internal/lineage` joins niwa's entries to the listed
+tasks: the latest entry per session, no link to or from a task that isn't
+listed under the root, none for a session on a loop). Only a root some listed
+task has is read, compared as the exact string; any other root gets 404. A
+read niwa fails, a niwa without the command or no answer in 10 seconds
+(`LineageTimeout`) gives `status: unreadable` with no links, never an error.
+So does any absolute root while the session list itself can't be read
+(`Unread` on `tasks.SourceResult`), without running niwa's lineage: a 404
+there would say the root is gone when the read only failed. Requests for one root
+share one niwa run, and at most 8 run at once (`LineageSlots` in
+`core/internal/api/lineage.go`). The page (`ui/src/lineage.ts`) asks on its
+5-second timer, once for each listed task's workspace root, and draws a
+task one level under the task that dispatched it; with no ok answer every
+task is a top-level row. The task list,
+conversation and lineage documents' schemas, `schema/bunki.task-list.v1.json`,
+`schema/bunki.conversation.v1.json` and `schema/bunki.lineage.v1.json`, are
+generated from the Go types by
 `core/tools/schemagen`; rerun it after changing them.
 
 A task's permission requests come to the page. At start bunki-core writes,
@@ -261,6 +277,16 @@ to the answer endpoint's handler in `core/internal/api`, and the sentinel runs t
 home, harness home or workspace changes. Each guard has a self-test with planted
 violations, so a guard that stops catching things fails CI too.
 
+Every word a person reads on the page or hears from a screen reader, and every
+sentence bunki-core sends for the page, says "session". The names nobody reads
+keep "task": file, package and component names, the `/api/tasks` routes, the
+`bunki.task-list/v1` schema, the `tasks` and `task` fields, and the class names
+the tests select by. Two tests hold that, each with planted violations:
+`core/tools/wordcheck` (run by `go test ./...`) reads every string in
+bunki-core's source and allows only the wire names it lists, and
+`ui/test/words.test.tsx` renders every view from fixtures and reads every string
+in `ui/src`. A new wire name that holds "task" goes on `wordcheck`'s list.
+
 Every `/api/` request but the start-code exchange needs the per-start credential
 in `X-Bunki-Credential`, and requests that change something need the page's
 exact Origin; `core/internal/guard` holds those rules.
@@ -276,9 +302,33 @@ The page, from `ui/` (Node 22):
 npm ci --ignore-scripts
 npm run typecheck
 npm run lint
+npm run contrast
+node scripts/contrast.mjs --self-test
 npm test
 npm run build
 ```
+
+The page's colours, typefaces, spacing and radii are the tokens in
+`ui/src/tokens.css`, light in `:root` and dark under
+`prefers-color-scheme: dark`; a page test holds them to the token blocks of
+`docs/wireframes/visual-design/index.html`. `ui/scripts/css.mjs` reads the
+stylesheets with a strict reader of its own (a construct outside its subset
+is an error naming the line), and two checks use it. `npm run lint` also runs
+`scripts/lint-css.mjs` over `styles.css` and `fonts.css`: no colour value and
+no spacing or radius length that isn't a token, zero or listed in
+`ui/css-exceptions.json`, the gold tokens only on the Your turn mark, the
+band and the permission request, and the danger tokens only on error and
+refusal selectors (the class lists are `GOLD_CLASSES` and `DANGER_CLASSES` in
+`css.mjs`; add a class there when a new selector needs one of those colours).
+`npm run contrast` checks every pair in `ui/contrast.json`
+in both modes (4.5:1 for text, 3:1 for a mark or the focus outline) and fails
+on a colour token that is in no pair and not listed as decorative, so a new
+colour token needs a pair, and the design page has to hold it too. The seven `.woff2` files under `ui/src/fonts/` are
+committed subsets; `ui/src/fonts/README.md` records each one's source,
+command, SHA-256 and characters, and a page test fails when the page's words
+or bunki-core's sentences use a character a file lacks, so rebuild the
+subsets as the README says when that happens. The build copies them to
+`dist/assets` under hashed names and fetches nothing.
 
 The core, from the repository root (Go version from `go.mod`). The `embedui`
 build and `readonlycheck` need `ui/dist`, so build the page first:
@@ -308,7 +358,7 @@ go run ./core/tools/sentinel -bin "$RUNNER_TEMP/bunki-core-writer" -expect-chang
 
 Set `RUNNER_TEMP` to any scratch directory when running these locally. The
 sentinel and the end-to-end test run the same scripted session
-(`core/tools/fixture/script.go`): a start, a message sent now, a held message
+(`core/tools/fixture/script.go`): a lineage read, a start, a message sent now, a held message
 withdrawn before delivery and another delivered once the fixture's turn ends,
 two Bash permission requests, raised by running the exact command from
 `hooks.json` through `sh -c` from the test process, one denied (after an
@@ -328,21 +378,23 @@ runs the binary under `strace` and fails if it starts any program but niwa,
 if its own process makes any connect, or a bind or listen on anything but
 `hook.sock` and its own 127.0.0.1 port (Go's loopback IPv6 probes aside),
 or if it
-runs niwa with a shape other than the six on its allow-list
+runs niwa with a shape other than the seven on its allow-list
 (`sessions --json [target]`, `workspace list --json`, the one `dispatch` shape,
 `retask --json [--interrupt] -- <target> <prompt>`,
-`workspace make --json --repo <line> [--repo <line> ...] <name> <folder>` and
-`workspace retry --json <name> <repo>`);
+`workspace make --json --repo <line> [--repo <line> ...] <name> <folder>`,
+`workspace retry --json <name> <repo>` and `lineage list --json`);
 `readonlycheck` holds the source to the same words, so a planted
-`workspace destroy` fails it; `TestStraceAllowList`
+`workspace destroy`, `lineage show` or `lineage list` without `--json` fails
+it; `TestStraceAllowList`
 is that check's self-test, planting among its cases a connect, a bind and
-a listen the core's own process mustn't make. `TestPromptness` lists 20 tasks and measures how
-soon a started task, a new conversation item, a mark change, a task
-turning Waiting, its leaving Waiting, a permission request's card, that
-card's going once its request is answered in the session (two readings),
-a card's going once a "Decline and send" on it answers delivered and a held
-message's delivery show, against limits of 5, 10, 10, 5, 10, 5, 10, 5 and
-15 seconds.
+a listen the core's own process mustn't make. `TestPromptness` lists 26
+tasks in four workspaces, reads each one's 200-entry lineage every second,
+and measures how soon a started task, a new conversation item, a mark
+change, a task turning Waiting, its leaving Waiting, a permission request's
+card, that card's going once its request is answered in the session (two
+readings), a card's going once a "Decline and send" on it answers delivered,
+a held message's delivery and a new lineage link show, against limits of 5,
+10, 10, 5, 10, 5, 10, 5, 15 and 10 seconds.
 
 The desktop app's Ubuntu package, from `desktop/` (Node 22.18 or later, whose
 type stripping `npm test` relies on, and Go as above, Linux, after the page's
@@ -409,7 +461,7 @@ every entry's mode and symlink target; CI checks that both fail a package
 whose bunki can run as Node, and that `check-tar.sh` fails a tarball without
 `bunki-launcher` or with it not executable. The packaging scripts at the
 repository root then run against these packages (`apt-ftparchive` from
-apt-utils, `gpg`, `python3`, `curl` and `shellcheck` needed):
+apt-utils, `gpg`, `python3`, `curl`, `shellcheck` and `strace` needed):
 
 ```bash
 npm run check-versions
@@ -428,12 +480,16 @@ scripts/check-deb.sh "release/bunki_${DEB_VERSION}_amd64.deb" "$(git rev-parse H
 listing=$(dpkg-deb -c "release/bunki_${DEB_VERSION}_amd64.deb")
 if grep -q 'bunki-launcher' <<<"$listing"; then echo "the deb holds bunki-launcher, which only the tarball may carry"; exit 1; fi
 scripts/check-tar.sh "release/bunki-$(git rev-parse --short=7 HEAD)-linux-x64.tar.gz" "$(git rev-parse HEAD)"
-(cd .. && shellcheck install.sh packaging/*.sh packaging/homebrew/*.sh packaging/apt/*.sh desktop/scripts/*.sh desktop/linux/bunki-launcher)
+(cd .. && shellcheck install.sh packaging/*.sh packaging/homebrew/*.sh packaging/apt/*.sh packaging/tsuku/*.sh desktop/scripts/*.sh desktop/linux/bunki-launcher)
 (cd .. && packaging/test-deb-version.sh)
 (cd .. && BUNKI_TEST_APT=real packaging/apt/test-repo.sh "desktop/release/bunki_${DEB_VERSION}_amd64.deb")
 (cd .. && packaging/homebrew/test-update-cask.sh)
 (cd .. && packaging/homebrew/test-publish-cask.sh)
 (cd .. && packaging/test-install.sh desktop/release "$(git rev-parse --short=7 HEAD)")
+(cd .. && packaging/tsuku/check-recipe.sh)
+(cd .. && packaging/tsuku/check-recipe.sh --self-test)
+(cd .. && packaging/tsuku/macos-path_test.sh)
+(cd .. && packaging/tsuku/test-recipe.sh desktop/release "$(git rev-parse --short=7 HEAD)")
 sudo apt install "./release/bunki_${DEB_VERSION}_amd64.deb"
 xvfb-run -a -s "-screen 0 1600x1000x24" sh -c 'openbox & npm run test:installed'
 ```
@@ -484,6 +540,7 @@ scripts/check-zip.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-x64.zi
 scripts/check-dmg.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-arm64.dmg" arm64 "$(git rev-parse HEAD)"
 scripts/check-dmg.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-x64.dmg" x64 "$(git rev-parse HEAD)"
 (cd .. && packaging/test-install.sh desktop/release "$(git rev-parse --short=7 HEAD)")
+(cd .. && packaging/tsuku/test-recipe.sh desktop/release "$(git rev-parse --short=7 HEAD)")
 (cd .. && packaging/homebrew/test-cask-install.sh desktop/release "$(git rev-parse --short=7 HEAD)")
 ```
 
@@ -535,7 +592,10 @@ against `checksums.txt`, attests every file's build provenance, and
 publishes the release from a draft. Nothing is code-signed beyond the macOS
 apps' ad-hoc signature.
 
-The release feeds four install routes. `install.sh`, fetched from
+The release feeds six install routes, one procedure each under
+`docs/install/`: the .deb and the .dmg, downloaded from the release and
+opened by hand; `install.sh`; the Homebrew cask; the apt repository; and
+tsuku's recipe. `install.sh`, fetched from
 `releases/latest/download/install.sh`, installs the release's .deb with
 `sudo apt-get install` on Ubuntu x86-64 (the one `_amd64.deb` line in
 `checksums.txt`, downloaded into an owner-only `mktemp -d` folder), saying
@@ -577,6 +637,44 @@ and reads it with apt through the README's source line; with
 upgrades bunki through the system's apt, checks another key is refused, and
 removes bunki, the source and the keyring on exit.
 
+The tsuku recipe, `.tsuku-recipes/bunki.toml`, is read from main by
+`tsuku install tsukumogami/bunki` (tsuku v0.16.0 or later), which takes the
+version and the files from the latest release, so it works only once a
+release exists. On Linux it installs the tarball under `~/.tsuku/tools/`
+with a launcher entry running `bunki-launcher`, and prints a notice that
+bunki runs without Chromium's sandbox on Ubuntu 24.04 and later; on macOS it
+installs the zip for the Mac's architecture under `~/.tsuku/apps/`, linked into
+`~/Applications`, and prints nothing. Both check the download against the
+release's `checksums.txt`; the recipe pins no checksum. The notice's lines
+are the ones `docs/install/tsuku.md` shows, its first a whole line under
+that doc's heading "The sandbox exception on Ubuntu";
+`packaging/tsuku/check-recipe.sh` checks that, that every address in the
+recipe is under the release's download folder or the docs, that the recipe
+never turns the sandbox off, and that its one app_bundle step, filled in as
+tsuku fills it, names `bunki-<version>-macos-arm64.zip` on arm64 and
+`bunki-<version>-macos-x64.zip` on amd64 under the release's download folder,
+with `checksums.txt` and `bunki.app`, with a planted-violation `--self-test`.
+That last check is static because tsuku v0.16.0 can't show the address
+without a download: `tsuku eval --os darwin` fetches `checksums.txt` while it
+builds the plan. `packaging/tsuku/test-recipe.sh` uses tsuku v0.16.0, built
+from the commit that tag names (the commit is a constant in the script). On
+Linux it installs the recipe against a package built on the machine. tsuku
+can't be pointed at local files, so the test runs `core/tools/fakegithub`, an
+HTTPS proxy with a certificate authority made for the run, which answers for
+github.com, api.github.com and raw.githubusercontent.com with the recipe and
+a release `v<version>` holding the package, and refuses every other host;
+tsuku trusts it through `SSL_CERT_FILE` and runs under strace, and the test
+fails on any write outside its scratch folder or any sudo. On macOS it
+installs nothing: Go there trusts only the system's trust settings, and a
+hosted runner refuses to let a job change them (`security authorizationdb
+write` answers `NO (-60005)`), so the install from a real release is checked
+by hand on a Mac. It runs `tsuku validate --json` on the recipe with both
+proxies at a closed port, unpacks the zip with `ditto` to `bunki.app` alone
+and runs `codesign --verify --deep --strict` on it, needing neither root nor
+the network. `packaging/tsuku/macos-path_test.sh` runs that path on any
+system with stand-ins for `uname`, tsuku, `ditto`, `codesign`, and `sudo`
+and `security` answering as the runner did, and fails if it runs either.
+
 ## Conventions
 
 - Commit messages and pull request titles follow Conventional Commits
@@ -605,7 +703,8 @@ removes bunki, the source and the keyring on exit.
   `check-launcher.sh` and checking the deb holds no `bunki-launcher`),
   checks that `check-deb.sh` and `check-tar.sh` fail a package
   whose bunki can run as Node and `check-tar.sh` a tarball whose
-  `bunki-launcher` is missing or not executable, then uploads the deb and
+  `bunki-launcher` is missing or not executable, checks the tsuku recipe
+  and installs it from the tarball, then uploads the deb and
   the tarball as their own downloads kept 14 days, with their SHA-256 in
   the job summary. A pull request from a fork runs the checks and the tests but uploads nothing.
 - `desktop-macos` downloads `ui-dist` and runs the macOS zips' and images'
@@ -614,7 +713,9 @@ removes bunki, the source and the keyring on exit.
   as Node and a file that turns the sandbox off, and that `check-dmg.sh`
   fails an image with no `Applications` link, the other architecture's
   bunki-core and a file that turns the sandbox off, leaving it detached,
-  runs the Homebrew cask checks, and uploads each zip and image as its
+  validates the tsuku recipe and checks the runner's zip unpacks to a signed
+  `bunki.app`, runs the Homebrew cask
+  checks, and uploads each zip and image as its
   own download kept 14 days, with their SHA-256 in the job summary. A pull
   request from a fork runs the checks but uploads nothing.
 - `snapshot` runs the release configuration's commands above on Linux, with the

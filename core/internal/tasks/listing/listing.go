@@ -141,5 +141,6 @@ func failed(subject, msg string) tasks.SourceResult {
 	return tasks.SourceResult{
 		Mode:     tasks.ModeListing,
 		Problems: []tasks.Problem{{Subject: subject, Error: msg}},
+		Unread:   true,
 	}
 }

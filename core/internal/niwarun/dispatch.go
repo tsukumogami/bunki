@@ -39,7 +39,7 @@ var nameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 _.:/-]{0,127}$`)
 // NewName validates s as a task name.
 func NewName(s string) (Name, error) {
 	if !nameRe.MatchString(s) || strings.HasSuffix(s, " ") {
-		return Name{}, errors.New("a task name holds letters, digits, spaces and -_.:/, starts with a letter or digit, and is at most 128 characters")
+		return Name{}, errors.New("a session name holds letters, digits, spaces and -_.:/, starts with a letter or digit, and is at most 128 characters")
 	}
 	return Name{s}, nil
 }

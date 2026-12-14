@@ -65,6 +65,8 @@ var page = fstest.MapFS{
 	"index.html":       {Data: []byte("<!doctype html><title>bunki</title>")},
 	"assets/app-1.js":  {Data: []byte("console.log(1)")},
 	"assets/app-1.css": {Data: []byte("body{}")},
+	// Not a real font, so its type can't come from sniffing the bytes.
+	"assets/face-1.woff2": {Data: []byte("not a font")},
 }
 
 // source reports one session, s1 unless sessionID is set; when hold is set,
@@ -311,7 +313,7 @@ func TestSendMessage(t *testing.T) {
 		{"delivered", niwarun.Answer{Outcome: niwarun.Delivered, Declined: []niwarun.Declined{{Tool: "Bash", Label: "run"}, {Label: "ask"}}},
 			ActResult{Result: "delivered", Declined: []niwarun.Declined{{Tool: "Bash", Label: "run"}, {Tool: "an unnamed tool", Label: "ask"}}}},
 		{"refused", niwarun.Answer{Outcome: niwarun.Refused, Reason: "busy", Detail: "<b>working</b>"},
-			ActResult{Result: "refused", Reason: "busy", Sentence: "This task is still working.", Detail: "<b>working</b>", Declined: []niwarun.Declined{}}},
+			ActResult{Result: "refused", Reason: "busy", Sentence: "This session is still working.", Detail: "<b>working</b>", Declined: []niwarun.Declined{}}},
 		{"refused with an unknown word", niwarun.Answer{Outcome: niwarun.Refused, Reason: "new-word"},
 			ActResult{Result: "refused", Reason: "new-word", Sentence: "niwa refused this request (reason: `new-word`).", Declined: []niwarun.Declined{}}},
 		{"unreadable", niwarun.Answer{Outcome: niwarun.Unreadable},
@@ -366,6 +368,30 @@ func TestSendMessageRefusesBadRequests(t *testing.T) {
 				t.Fatalf("niwa was asked: %q", m.calls)
 			}
 		})
+	}
+}
+
+// A font file is answered as font/woff2 with nosniff, whatever the host's
+// MIME table says: the page's browser loads it under no other type.
+func TestFontAsset(t *testing.T) {
+	h := testServer(nil, &source{}, &conversations{}, &messenger{}).Handler()
+	// A stylesheet's font request carries no credential.
+	none := map[string]string{guard.CredentialHeader: ""}
+	rec := send(t, h, "GET", "/assets/face-1.woff2", "", none)
+	if rec.Code != 200 {
+		t.Fatalf("status %d, want 200", rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "font/woff2" {
+		t.Errorf("Content-Type = %q, want font/woff2", ct)
+	}
+	if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+		t.Errorf("X-Content-Type-Options = %q, want nosniff", got)
+	}
+	if rec.Body.String() != "not a font" {
+		t.Errorf("body = %q", rec.Body.String())
+	}
+	if rec := send(t, h, "GET", "/assets/gone-1.woff2", "", none); rec.Code != 404 || rec.Header().Get("Content-Type") == "font/woff2" {
+		t.Errorf("a missing font: status %d, Content-Type %q", rec.Code, rec.Header().Get("Content-Type"))
 	}
 }
 

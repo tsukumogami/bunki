@@ -11,6 +11,32 @@ const (
 	ConversationSchema = "bunki.conversation/v1"
 )
 
+// LineageSchema names the third document, which says which listed session
+// dispatched which. It's served apart from the task list so a slow or
+// failing lineage read never holds the list back.
+const LineageSchema = "bunki.lineage/v1"
+
+// Lineage is the bunki.lineage/v1 document for one workspace root. Status is
+// StatusOK or StatusUnreadable; Links is empty when it's unreadable.
+type Lineage struct {
+	Schema        string        `json:"schema"`
+	WorkspaceRoot string        `json:"workspace_root"`
+	Status        string        `json:"status"`
+	Links         []LineageLink `json:"links"`
+}
+
+// LineageLink says the session ID was dispatched by the session Parent.
+// Both are ids from the task list, and both sessions are listed under the
+// document's workspace root. No id appears twice as ID, and following
+// Parent from any link ends.
+type LineageLink struct {
+	ID     string `json:"id"`
+	Parent string `json:"parent"`
+}
+
+// LineageStatuses are the statuses a lineage document may have.
+var LineageStatuses = []string{StatusOK, StatusUnreadable}
+
 // TaskList is the bunki.task-list/v1 document.
 type TaskList struct {
 	Schema   string      `json:"schema"`

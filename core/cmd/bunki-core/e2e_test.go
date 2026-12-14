@@ -120,11 +120,27 @@ func TestEndToEnd(t *testing.T) {
 			t.Fatalf("GET / = %d, body %q", resp.StatusCode, body)
 		}
 		checkSecurityHeaders(t, resp, false)
+		fonts := 0
 		for _, m := range regexp.MustCompile(`(?:src|href)="(/assets/[^"]+)"`).FindAllStringSubmatch(body, -1) {
 			asset, _ := fetch(t, "GET", strings.TrimSuffix(base, "/")+m[1], nil)
 			if asset.StatusCode != 200 {
 				t.Errorf("GET %s = %d", m[1], asset.StatusCode)
 			}
+			// The stylesheet's fonts sit beside it and load only as font/woff2.
+			_, sheet := fetch(t, "GET", strings.TrimSuffix(base, "/")+m[1], nil)
+			for _, f := range regexp.MustCompile(`url\("?\./([^")]+\.woff2)"?\)`).FindAllStringSubmatch(sheet, -1) {
+				font, _ := fetch(t, "GET", base+"assets/"+f[1], nil)
+				if ct := font.Header.Get("Content-Type"); font.StatusCode != 200 || ct != "font/woff2" {
+					t.Errorf("GET /assets/%s = %d with Content-Type %q, want 200 and font/woff2", f[1], font.StatusCode, ct)
+				}
+				checkSecurityHeaders(t, font, false)
+				fonts++
+			}
+		}
+		// Seven, so a stylesheet that names its fonts another way fails here
+		// instead of leaving the loop above with nothing to check.
+		if fonts != 7 {
+			t.Errorf("the page's stylesheet names %d font files, want 7", fonts)
 		}
 	})
 
@@ -446,7 +462,7 @@ func TestEndToEnd(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var calls, retasks, interrupts, dispatches, makes, retries int
+		var calls, retasks, interrupts, dispatches, makes, retries, lineages int
 		for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
 			var c fixture.Call
 			if err := json.Unmarshal([]byte(line), &c); err != nil {
@@ -483,6 +499,11 @@ func TestEndToEnd(t *testing.T) {
 				if !sameDir(t, c.Dir, l.MadeFolder()) {
 					t.Errorf("the retry ran in %s, want the workspace's folder %s", c.Dir, l.MadeFolder())
 				}
+			} else if slices.Equal(c.Args, []string{"lineage", "list", "--json"}) {
+				lineages++
+				if !sameDir(t, c.Dir, l.Workspace) {
+					t.Errorf("the lineage listing ran in %s, want the workspace's folder %s", c.Dir, l.Workspace)
+				}
 			} else if slices.Equal(c.Args, []string{"sessions", "--json", "bunki-version-probe"}) {
 				if c.Dir != "/" {
 					t.Errorf("the version probe ran in %s, want /", c.Dir)
@@ -507,6 +528,10 @@ func TestEndToEnd(t *testing.T) {
 		if calls < 4 || retasks != 4 || interrupts != 1 || dispatches != 1 || makes != 3 || retries != 1 {
 			t.Fatalf("niwa was called %d times with %d retasks, %d interrupts, %d dispatches, %d makes and %d retries, want at least 4, 4 retasks, 3 makes and 1 of the others", calls, retasks, interrupts, dispatches, makes, retries)
 		}
+		if lineages != 1 {
+			t.Fatalf("niwa listed the workspace's lineage %d times, want once, for the script's read", lineages)
+		}
+		t.Logf("niwa listed the workspace's lineage once, from the workspace's folder")
 		t.Logf("niwa was called %d times: the version probe, sessions --json, workspace list --json, retask four times (sent now, delivered when held, Decline and send on a card without --interrupt, and delivered from behind a card), retask --interrupt once, dispatch once, workspace make three times (the script's and one per line order) and workspace retry once", calls)
 		entries, err := os.ReadDir(l.DataDir())
 		if err != nil {
@@ -946,10 +971,11 @@ func parseExecve(line string) (string, []string, bool) {
 }
 
 // niwaShapes are the niwa command shapes bunki-core may run, the designs'
-// six: the session listing (with the version probe's one target), the
+// seven: the session listing (with the version probe's one target), the
 // workspace list, the one dispatch shape with its optional name and skill,
 // retask with its optional --interrupt, workspace make with one or more
-// repositories, and workspace retry of one repository of one workspace.
+// repositories, workspace retry of one repository of one workspace, and the
+// lineage listing, which takes no argument after --json.
 // "<target>", "<text>", "<name>", "<repo>"
 // and "<skill>" stand for one argument each, "[...]" words are optional
 // together, and every other word must match exactly.
@@ -963,6 +989,7 @@ var niwaShapes = []struct {
 	{"retask --json [--interrupt] -- <target> <prompt>", []string{"retask", "--json", "[--interrupt]", "--", "<target>", "<text>"}},
 	{"workspace make --json", []string{"workspace", "make", "--json", "{--repo <line>}+", "<name>", "<folder>"}},
 	{"workspace retry --json", []string{"workspace", "retry", "--json", "<name>", "<repo>"}},
+	{"lineage list --json", []string{"lineage", "list", "--json"}},
 }
 
 // niwaShapeAllowed reports whether args have one of niwaShapes.

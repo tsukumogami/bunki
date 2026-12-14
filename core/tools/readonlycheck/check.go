@@ -213,6 +213,7 @@ var allowedShapes = [][]string{
 	{"retask", "--json"},
 	{"workspace", "make", "--json"},
 	{"workspace", "retry", "--json"},
+	{"lineage", "list", "--json"},
 }
 
 // packageConsts returns the package-level constants declared in p's files,

@@ -155,11 +155,11 @@ test("a returned message comes back to the box with its sentence, and is taken b
     asked.push(`${init?.method} ${input}`);
     return reply(200, { text: "heron" });
   };
-  const returned: Held = { ...waiting, state: "returned", text: "heron", reason: "unknown-target", sentence: "niwa no longer knows this task.", detail: "gone" };
+  const returned: Held = { ...waiting, state: "returned", text: "heron", reason: "unknown-target", sentence: "niwa no longer knows this session.", detail: "gone" };
   const { container, root } = await render(<MessageBox taskId="d1" fetchFn={fetchFn} mark="your_turn" held={returned} />);
   assert.deepEqual(asked, ["DELETE /api/tasks/d1/held"]);
   assert.equal(Reflect.get(textarea(container), "value"), "heron");
-  assert.ok(container.textContent.includes("niwa no longer knows this task."), container.textContent);
+  assert.ok(container.textContent.includes("niwa no longer knows this session."), container.textContent);
   assert.ok(container.textContent.includes("gone"), container.textContent);
   await act(() => root.unmount());
 });
@@ -285,7 +285,7 @@ test("an unlisted task's returned message shows its sentence and text, and is cl
     asked.push(`${init?.method} ${input}`);
     return reply(200, { text: "heron" });
   };
-  const returned: Held = { ...waiting, state: "returned", text: "heron", reason: "unknown-target", sentence: "niwa no longer knows this task.", detail: "gone" };
+  const returned: Held = { ...waiting, state: "returned", text: "heron", reason: "unknown-target", sentence: "niwa no longer knows this session.", detail: "gone" };
   const { container, root } = await render(
     <TaskList
       list={{ ...list, held_elsewhere: [{ id: "d9", name: "old task", held: returned }] }}
@@ -298,7 +298,7 @@ test("an unlisted task's returned message shows its sentence and text, and is cl
   );
   assert.deepEqual(asked, []);
   assert.ok(container.textContent.includes("old task"), container.textContent);
-  assert.ok(container.textContent.includes("niwa no longer knows this task."), container.textContent);
+  assert.ok(container.textContent.includes("niwa no longer knows this session."), container.textContent);
   assert.ok(container.textContent.includes("gone"), container.textContent);
   assert.ok(container.textContent.includes("heron"), container.textContent);
   assert.ok(!container.textContent.includes("Waiting to be sent"), container.textContent);
