@@ -78,7 +78,7 @@ isn't notarized, macOS 15 shows these prompts, in this order:
 4. **The final "Open" confirmation.** A last dialog asks whether to open
    bunki. Click **Open**.
 
-bunki then opens and shows your task list. macOS keeps it as an exception to
+bunki then opens and shows your session list. macOS keeps it as an exception to
 your security settings, so from then on it opens from Launchpad like any
 other app.
 

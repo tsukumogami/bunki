@@ -498,9 +498,9 @@ test("a selected task that drops out of the list keeps its conversation until an
     await page.tick(POLL_MS);
 
     assert.ok(page.text().includes("Beta's first prompt."), "the conversation stays shown");
-    assert.ok(page.text().includes("This task is no longer listed."), page.text());
+    assert.ok(page.text().includes("This session is no longer listed."), page.text());
     // The conversation's heading; the new-task box has its own.
-    const heading = page.elements().filter((e) => e.localName === "h2" && e.textContent !== "New task");
+    const heading = page.elements().filter((e) => e.localName === "h2" && e.textContent !== "New session");
     assert.equal(heading[0]?.textContent, "beta");
     assert.equal(page.elements().filter((e) => e.getAttribute("aria-current") === "true").length, 0);
     assert.equal(failLines(page), 0, "a task that's gone isn't a core that doesn't answer");

@@ -673,7 +673,7 @@ test("a healthy install whose niwa lists no tasks shows bunki-core's empty list"
 
   const { app, exited } = await launch(t, env);
   const win = await app.firstWindow();
-  await win.locator(".task-list .notice", { hasText: "No tasks yet." }).waitFor({ state: "visible", timeout: 10_000 });
+  await win.locator(".task-list .notice", { hasText: "No sessions yet." }).waitFor({ state: "visible", timeout: 10_000 });
   assert.match(win.url(), /^http:\/\/127\.0\.0\.1:7471\//, "the window isn't on bunki-core's page");
 
   await closeAndCheckGone(t, app, exited);

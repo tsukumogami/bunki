@@ -61,7 +61,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		"the desktop app holds a pipe open so bunki-core never outlives it")
 	dataDir := flags.String("data-dir", "", "the `dir` bunki keeps its own files in, created owner-only if missing (required)")
 	var roots []string
-	flags.Func("workspace-root", "show only the tasks of the niwa workspace at `dir`; repeat for more than one. "+
+	flags.Func("workspace-root", "show only the sessions of the niwa workspace at `dir`; repeat for more than one. "+
 		"A niwa without a session listing (niwa sessions --json) needs at least one", func(v string) error {
 		if v == "" {
 			return errors.New("the workspace root is empty")

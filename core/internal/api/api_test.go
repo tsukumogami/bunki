@@ -313,7 +313,7 @@ func TestSendMessage(t *testing.T) {
 		{"delivered", niwarun.Answer{Outcome: niwarun.Delivered, Declined: []niwarun.Declined{{Tool: "Bash", Label: "run"}, {Label: "ask"}}},
 			ActResult{Result: "delivered", Declined: []niwarun.Declined{{Tool: "Bash", Label: "run"}, {Tool: "an unnamed tool", Label: "ask"}}}},
 		{"refused", niwarun.Answer{Outcome: niwarun.Refused, Reason: "busy", Detail: "<b>working</b>"},
-			ActResult{Result: "refused", Reason: "busy", Sentence: "This task is still working.", Detail: "<b>working</b>", Declined: []niwarun.Declined{}}},
+			ActResult{Result: "refused", Reason: "busy", Sentence: "This session is still working.", Detail: "<b>working</b>", Declined: []niwarun.Declined{}}},
 		{"refused with an unknown word", niwarun.Answer{Outcome: niwarun.Refused, Reason: "new-word"},
 			ActResult{Result: "refused", Reason: "new-word", Sentence: "niwa refused this request (reason: `new-word`).", Declined: []niwarun.Declined{}}},
 		{"unreadable", niwarun.Answer{Outcome: niwarun.Unreadable},

@@ -224,7 +224,7 @@ func TestSendMessageRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range []struct{ reason, sentence string }{
-		{"unknown-target", "niwa no longer knows this task, so it can't take messages."},
+		{"unknown-target", "niwa no longer knows this session, so it can't take messages."},
 		{"brand-new", "niwa refused this request (reason: `brand-new`)."},
 	} {
 		doc := `{"schema":"niwa.refusal/v1","command":"retask","reason":"` + c.reason + `","detail":"no session <i>x</i>"}`

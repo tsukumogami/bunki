@@ -188,7 +188,7 @@ test("a failed poll says the connection is lost once, marks every task Unknown a
 test("a task that can't take messages shows the sentence in place of Send, and its held message can still be withdrawn", async (t) => {
   const core = new FakeCore();
   const held: Held = { state: "waiting", text: "held text", declined: [], created: "2026-11-30T10:00:00Z" };
-  const sentence = "niwa no longer knows this task, so it can't take messages.";
+  const sentence = "niwa no longer knows this session, so it can't take messages.";
   core.tasks = [
     task("t-a", "alpha", { can_message: false, message_reason: "unknown-target", message_sentence: sentence, mark: "working", held }),
   ];
@@ -216,7 +216,7 @@ test("a task that can't take messages shows the sentence in place of Send, and i
 
 test("a task whose instance is gone reads Instance gone in the list and the header, never Your turn", async (t) => {
   const core = new FakeCore();
-  const sentence = "This task's niwa instance is gone, so it can't take messages.";
+  const sentence = "This session's niwa instance is gone, so it can't take messages.";
   // The harness process is still idle, so the core's mark stays your_turn;
   // niwa's refusal is what says the task is gone.
   core.tasks = [
