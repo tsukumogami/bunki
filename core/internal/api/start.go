@@ -25,7 +25,7 @@ const (
 	NiwaTooOldSentence    = "bunki needs niwa v0.49.0 or later."
 	NoWorkspaceSentence   = "niwa has no workspace on this machine yet."
 	WorkspacesUnreadable  = "bunki couldn't read niwa's list of workspaces."
-	AlreadyStarting       = "bunki is already starting a task."
+	AlreadyStarting       = "bunki is already starting a session."
 	WorkspaceGoneSentence = "niwa doesn't list this workspace any more."
 	StoppingSentence      = "bunki is stopping."
 )

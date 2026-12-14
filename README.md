@@ -10,18 +10,18 @@ A desktop app for starting agent tasks and following each one through, built on
 ## Status
 
 There's no release yet. What exists is bunki-core, a small local server that shows
-a page of the tasks niwa knows about, each marked Working, Your turn, Not
-running or Unknown, and, for a selected task, its conversation: every prompt,
-one line per burst of tool calls, and each turn's closing message. From the page you can start a task in one of niwa's
+a page of the sessions niwa knows about, each marked Working, Your turn, Not
+running or Unknown, and, for a selected session, its conversation: every prompt,
+one line per burst of tool calls, and each turn's closing message. From the page you can start a session in one of niwa's
 workspaces, as a plain request or as a shirabe skill, which bunki hands to
-`niwa dispatch`, and send a message to a task, which it hands to `niwa retask`.
+`niwa dispatch`, and send a message to a session, which it hands to `niwa retask`.
 When the workspace you want doesn't exist yet, "Make a workspace" takes a name,
 the repositories to clone and a folder, which starts out beside most of your
 existing workspaces and follows the name until you change it. The form checks
 the name, the repository lines and that the folder's parent exists before
 anything runs, and bunki creates no directory itself. It hands them to `niwa workspace make`, and
 shows niwa's steps and each repository's clone as niwa reports them; once it's
-made, the new-task box comes back with the new workspace chosen. A repository
+made, the new-session box comes back with the new workspace chosen. A repository
 that didn't clone shows why, with Retry, which hands it to
 `niwa workspace retry`; you can go on without it instead, and the workspace
 shows as "Not finished" until every repository is cloned or you dismiss
@@ -29,23 +29,23 @@ bunki's record of it. bunki stops a make that runs past 60 minutes, or a
 retry past 30, and says it couldn't read niwa's answer; a make bunki was
 quitting during, or one it finds still running when it starts, shows as cut
 off.
-While a task is Working you choose between interrupting it and holding the
-message until its turn ends, the default; a send that finds the task still
-working is held too. bunki keeps one held message per task, survives its own
+While a session is Working you choose between interrupting it and holding the
+message until its turn ends, the default; a send that finds the session still
+working is held too. bunki keeps one held message per session, survives its own
 restart with it, delivers it once the turn ends, and gives the text back
 whenever niwa refuses it or bunki can't tell whether niwa got it.
 Every refusal reads as a sentence for niwa's reason word, with niwa's own
-detail under it. Once niwa says a task can't take messages any more (it no
-longer knows the task, or its session, instance or conversation record is
+detail under it. Once niwa says a session can't take messages any more (it no
+longer knows the session, or its harness entry, instance or conversation record is
 gone), the page stops offering to send to it until bunki restarts. If the page
 loses its connection to bunki, it says "Lost connection to bunki.", shows every
-task as Unknown and starts or sends nothing until bunki answers again.
+session as Unknown and starts or sends nothing until bunki answers again.
 It reads niwa's session and workspace listings, the agent's own conversation
 record, the harness's per-process status records and its list of installed
 plugins, writes files only under its
 data directory, and runs no program but niwa. It needs niwa v0.49.0 or later;
 with an older niwa, or none on its `PATH`, the page says so and doesn't offer to
-start a task.
+start a session.
 
 To build and run it from a clone, with Node 22 and the Go version in `go.mod`:
 
@@ -67,10 +67,10 @@ after `#`. Opening it lets that browser use the page; the page keeps the
 credential it gets for that start, so a reload or a second tab keeps working.
 Restarting bunki-core prints a new link.
 
-By default the page lists the tasks of every workspace niwa knows about. Pass
+By default the page lists the sessions of every workspace niwa knows about. Pass
 `--workspace-root <dir>` (repeat it for more than one) to show only those
 workspaces. A niwa older than the session listing (`niwa sessions --json`)
-can't list tasks itself; bunki-core then reads niwa's session records under each
+can't list sessions itself; bunki-core then reads niwa's session records under each
 `--workspace-root` directly, says so above the list, and shows nothing until you
 name at least one root.
 
@@ -87,7 +87,7 @@ PATH=/tmp/fake-niwa ./bunki-core --data-dir /tmp/bunki-data --workspace-root "$P
 
 bunki-core stops on Ctrl-C. With `--exit-with-stdin` it also stops when its
 standard input closes, and a `niwa sessions --json` it's running at that moment
-is stopped too. A task start or a message already handed to niwa gets 2
+is stopped too. A session start or a message already handed to niwa gets 2
 seconds to finish and is then stopped, so bunki-core is gone within 3 seconds
 and leaves no niwa running; a message cut off that way shows up as returned,
 with its text, the next time bunki-core starts. The desktop app starts it this way, holding the other end of a pipe, so

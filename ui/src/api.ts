@@ -236,7 +236,7 @@ export type SendResult =
   | { result: "not-sent" };
 
 // UNREADABLE is shown when the page can't tell whether niwa got the message.
-export const UNREADABLE = "bunki couldn't read niwa's answer. Check the task list before trying again.";
+export const UNREADABLE = "bunki couldn't read niwa's answer. Check the session list before trying again.";
 
 // sendMessage sends text to the task in mode, now unless told otherwise. A
 // busy task's answer comes back held. Anything that leaves the page unsure

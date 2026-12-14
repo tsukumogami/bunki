@@ -96,7 +96,7 @@ export function TaskList({ list, selected, failed, lost = false, onSelect, fetch
     </button>
   );
   return (
-    <nav className="task-list" aria-label="Tasks">
+    <nav className="task-list" aria-label="Sessions">
       <TaskListHeader />
       {lost && (
         <p className="notice lost" role="alert">
@@ -104,7 +104,7 @@ export function TaskList({ list, selected, failed, lost = false, onSelect, fetch
         </p>
       )}
       {failed && !lost && <p className="notice">{NOT_RESPONDING}</p>}
-      {list === null && !failed && !lost && <p className="notice">Loading tasks...</p>}
+      {list === null && !failed && !lost && <p className="notice">Loading sessions...</p>}
       {list?.mode === "records" && <p className="notice">Reading niwa's session records directly.</p>}
       {list?.problems.map((p, i) => (
         <p className="problem" key={`${p.subject}-${i}`}>
@@ -113,7 +113,7 @@ export function TaskList({ list, selected, failed, lost = false, onSelect, fetch
       ))}
       {list?.held_unreadable === true && <p className="problem">{HELD_UNREADABLE}</p>}
       {list !== null && list.tasks.length === 0 && list.problems.length === 0 && (
-        <p className="notice">No tasks yet.</p>
+        <p className="notice">No sessions yet.</p>
       )}
       <ul>
         {nest(list?.tasks ?? [], lineage).map(({ task, children }) => (
@@ -130,8 +130,8 @@ export function TaskList({ list, selected, failed, lost = false, onSelect, fetch
         ))}
       </ul>
       {list?.held_elsewhere !== undefined && list.held_elsewhere.length > 0 && (
-        <section className="held-elsewhere" aria-label="Messages for tasks no longer listed">
-          <h2>Messages for tasks no longer listed</h2>
+        <section className="held-elsewhere" aria-label="Messages for sessions no longer listed">
+          <h2>Messages for sessions no longer listed</h2>
           <ul>
             {list.held_elsewhere.map((h) => (
               <HeldElsewhere key={h.id} item={h} fetchFn={fetchFn} onRefused={onRefused} onChanged={onChanged} />

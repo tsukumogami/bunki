@@ -27,7 +27,7 @@ export function Conversation({ name, mark, gone, conversation, state, footer }: 
         <h2>{name}</h2>
         {mark !== undefined && <MarkLabel mark={mark} gone={gone} />}
       </header>
-      {state === "gone" && <p className="notice">This task is no longer listed.</p>}
+      {state === "gone" && <p className="notice">This session is no longer listed.</p>}
       {conversation === null && state === "loading" && <p className="notice">Loading...</p>}
       {conversation !== null && <Body conversation={conversation} />}
       {footer}
@@ -42,7 +42,7 @@ function Body({ conversation }: { conversation: ConversationDoc }) {
     case "other_agent":
       return <p className="notice">This agent's conversation can't be shown yet.</p>;
     case "unreadable":
-      return <p className="notice">Couldn't read this task's record: {conversation.error ?? "unknown error"}</p>;
+      return <p className="notice">Couldn't read this session's record: {conversation.error ?? "unknown error"}</p>;
     case "ok":
       return (
         <ol className="items">

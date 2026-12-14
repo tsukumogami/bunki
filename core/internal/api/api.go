@@ -42,7 +42,7 @@ const (
 
 // UnreadableSentence is what the page shows when niwa's answer to an action
 // couldn't be read, so bunki can't tell whether niwa acted.
-const UnreadableSentence = "bunki couldn't read niwa's answer. Check the task list before trying again."
+const UnreadableSentence = "bunki couldn't read niwa's answer. Check the session list before trying again."
 
 // ConversationSource reads one task's conversation.
 type ConversationSource interface {
@@ -358,7 +358,7 @@ func (s *Server) findTask(w http.ResponseWriter, r *http.Request) (tasks.Task, b
 			return t, true
 		}
 	}
-	http.Error(w, "no task with that id is listed", http.StatusNotFound)
+	http.Error(w, "no session with that id is listed", http.StatusNotFound)
 	return tasks.Task{}, false
 }
 
@@ -469,7 +469,7 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	http.Error(w, "no task with that id is listed", http.StatusNotFound)
+	http.Error(w, "no session with that id is listed", http.StatusNotFound)
 }
 
 // listTasks reads the current task list: it joins the read in flight or
@@ -544,7 +544,7 @@ func (s *Server) sharedRead(ctx context.Context) *taskRead {
 func readFailed() tasks.SourceResult {
 	return tasks.SourceResult{
 		Mode:     tasks.ModeListing,
-		Problems: []tasks.Problem{{Subject: "bunki-core", Error: "reading the task list failed unexpectedly"}},
+		Problems: []tasks.Problem{{Subject: "bunki-core", Error: "reading the session list failed unexpectedly"}},
 		Unread:   true,
 	}
 }
