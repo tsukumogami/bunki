@@ -1,4 +1,4 @@
-// The Waiting mark: its word and diamond in the list, the heading's count, the
+// The Waiting mark: its word and diamond in the list, the band's count, the
 // hand-off notice a wait the page can't answer shows, and the message box's
 // warning for a Waiting task.
 import { strict as assert } from "node:assert";

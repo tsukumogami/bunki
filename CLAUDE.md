@@ -318,8 +318,8 @@ stylesheets with a strict reader of its own (a construct outside its subset
 is an error naming the line), and two checks use it. `npm run lint` also runs
 `scripts/lint-css.mjs` over `styles.css` and `fonts.css`: no colour value and
 no spacing or radius length that isn't a token, zero or listed in
-`ui/css-exceptions.json`, the gold tokens only on the Your turn mark, the
-band and the permission request, and the danger tokens only on error and
+`ui/css-exceptions.json`, the gold tokens only on the Your turn and
+Waiting marks, the band and the permission request, and the danger tokens only on error and
 refusal selectors (the class lists are `GOLD_CLASSES` and `DANGER_CLASSES` in
 `css.mjs`; add a class there when a new selector needs one of those colours).
 `npm run contrast` checks every pair in `ui/contrast.json`
@@ -452,8 +452,9 @@ tree, keeping Flat across a reload and reading any other stored value as Tree;
 gold drawn only on Your turn marks and a populated band's heading and
 count), then a task's permission
 requests, raised by running the exact command from the data folder's
-`plugin/hooks/hooks.json` through `sh -c`: the task marked Waiting on you,
-in the band too, whose count is the only one, and its card naming the tool and command, Allow once and Deny printing the
+`plugin/hooks/hooks.json` through `sh -c`: the task marked Waiting on you
+in its row and in the band (the band's count being the only count), its card
+naming the tool and command, Allow once and Deny printing the
 allow and deny lines from the hook and leaving `allowed` and `denied`
 lines, Decline and send running a `retask` without `--interrupt`, closing
 the card within 5 seconds and leaving the hook exiting 0 with no output,
