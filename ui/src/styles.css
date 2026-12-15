@@ -334,6 +334,29 @@ time,
   gap: var(--s-2);
 }
 
+/* The trust box, its label beside it, and what trusting means under it. */
+.make-trust {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.make-trust input {
+  margin: 0;
+  padding: 0;
+}
+
+.make-trust-help {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--t-word);
+}
+
+.make-trust-help,
+.make-trust-notice {
+  overflow-wrap: anywhere;
+}
+
 .make-view .make-title {
   font-weight: 500;
   margin: 0;

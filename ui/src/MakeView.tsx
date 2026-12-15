@@ -1,4 +1,4 @@
-import type { MakeRecord, MakeRepo, MakeRun } from "./types";
+import type { MakeRecord, MakeRepo, MakeRun, MakeTrust } from "./types";
 
 // STARTING_SENTENCE is shown until niwa prints its first line.
 export const STARTING_SENTENCE = "Starting: niwa is preparing the workspace.";
@@ -226,6 +226,9 @@ export function RecordView({ record, running, asking, confirming, notice, onRetr
       <p className="make-title">{record.name}</p>
       <p className="make-folder">{record.folder}</p>
       <p className="notice">{headline(record)}</p>
+      {last !== null && last.trust !== undefined && last.trust_sentence !== undefined && last.trust_sentence !== "" && (
+        <TrustNotice trust={last.trust} sentence={last.trust_sentence} />
+      )}
       {record.no_retry !== "" && (
         <div className="notice refused" role="alert">
           <p>{noRetrySentence(record)}</p>
@@ -270,5 +273,23 @@ export function RecordView({ record, running, asking, confirming, notice, onRetr
           </>
         ))}
     </div>
+  );
+}
+
+// TrustNotice says what bunki did to a made workspace's config when the
+// trust box was ticked; a failed write is an alert, since a session may be
+// refused there.
+export function TrustNotice({ trust, sentence }: { trust: MakeTrust; sentence: string }) {
+  if (trust === "failed") {
+    return (
+      <p className="notice unreadable make-trust-notice" role="alert">
+        {sentence}
+      </p>
+    );
+  }
+  return (
+    <p className="notice make-trust-notice" role="status">
+      {sentence}
+    </p>
   );
 }

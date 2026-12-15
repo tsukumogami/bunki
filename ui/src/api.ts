@@ -411,6 +411,9 @@ export interface MakeRequest {
   name: string;
   folder: string;
   repos: string[];
+  // trust asks bunki to turn on niwa's instance trust in the made
+  // workspace's config.
+  trust: boolean;
 }
 
 // MakeStartResult is what came of asking for a make, read like a start's
@@ -433,7 +436,7 @@ export async function startMake(fetchFn: Fetch, req: MakeRequest): Promise<MakeS
     const resp = await fetchFn("/api/makes", {
       method: "POST",
       headers: { Accept: "application/json", "Content-Type": "application/json" },
-      body: JSON.stringify({ name: req.name, folder: req.folder, repos: req.repos }),
+      body: JSON.stringify({ name: req.name, folder: req.folder, repos: req.repos, trust: req.trust }),
       cache: "no-store",
       signal: controller.signal,
     });

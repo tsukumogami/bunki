@@ -122,6 +122,14 @@ linters:
         linters:
           - forbidigo
         text: "(outside core/internal/appdata|fsread-only)"
+      # The workspace-trust package opens one os.Root, at a workspace bunki
+      # just made, to append the trust line to the config niwa wrote there;
+      # readonlycheck holds it to os.OpenRoot: no os write call, and no root
+      # anywhere else.
+      - path: core/internal/wstrust/
+        linters:
+          - forbidigo
+        text: "(fsread-only|opens files read-only outside|never writes through a file outside)"
 
 issues:
   max-issues-per-linter: 0

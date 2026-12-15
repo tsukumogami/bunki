@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/tsukumogami/bunki/core/internal/guard"
@@ -87,6 +88,13 @@ func TestStartMake(t *testing.T) {
 	req := m.reqs[0]
 	if req.Name.Arg() != "acme" || req.Folder.Arg() != filepath.Join(dir, "acme") || len(req.Repos.Lines()) != 2 {
 		t.Fatalf("request = %+v", req)
+	}
+	if req.Trust {
+		t.Fatal("a make that didn't ask for trust asks for it")
+	}
+	withTrust := strings.TrimSuffix(goodMakeIn(dir), "}") + `,"trust":true}`
+	if res := decodeMake(t, postMake(t, makeServer(m, niwarun.VersionReady), withTrust)); res.Result != "started" || len(m.reqs) != 2 || !m.reqs[1].Trust {
+		t.Fatalf("a make asking for trust = %+v, %+v", res, m.reqs)
 	}
 
 	m.err = makes.ErrBusy

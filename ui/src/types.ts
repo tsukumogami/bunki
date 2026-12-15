@@ -256,7 +256,16 @@ export interface MakeLast {
   folder: string;
   // repos is each repository's state when the make ended.
   repos: MakeRepo[];
+  // trust is what a make asked to trust did to the workspace's config
+  // ("added", "present" or "failed"), with bunki's sentence for it; absent
+  // when trust wasn't asked or no config was made.
+  trust?: MakeTrust;
+  trust_sentence?: string;
 }
+
+// MakeTrust is what bunki did to a made workspace's config when the make
+// form's trust box was ticked.
+export type MakeTrust = "added" | "present" | "failed";
 
 // MakeRecordLast is how the last run on a kept record ended; a refused
 // retry names its repository.
@@ -266,6 +275,8 @@ export interface MakeRecordLast {
   sentence: string;
   detail: string;
   repo: string;
+  trust?: MakeTrust;
+  trust_sentence?: string;
 }
 
 // MakeRecord is bunki's record of a workspace that isn't finished. running

@@ -221,3 +221,12 @@ test("page: a record bunki couldn't read opens to a view with dismiss only, and 
     container.remove();
   }
 });
+
+test("a kept record says what bunki did to the config when the make was asked to trust", () => {
+  const notCloned = { result: "not-finished" as const, reason: "not-cloned", sentence: "", detail: "", repo: "" };
+  const added = view(record({ last: { ...notCloned, trust: "added", trust_sentence: "bunki added the trust line." } }));
+  assert.ok(added.includes("bunki added the trust line.") && added.includes('role="status"'), added);
+  const failed = view(record({ last: { ...notCloned, trust: "failed", trust_sentence: "bunki couldn't add it." } }));
+  assert.ok(failed.includes(esc("bunki couldn't add it.")) && failed.includes("make-trust-notice"), failed);
+  assert.ok(!view(record({ last: notCloned })).includes("make-trust-notice"));
+});

@@ -190,6 +190,10 @@ func (s *Server) startMake(w http.ResponseWriter, r *http.Request) {
 		Name   string   `json:"name"`
 		Folder string   `json:"folder"`
 		Repos  []string `json:"repos"`
+		// Trust is the make form's trust box: true asks bunki to turn on
+		// niwa's instance trust in the made workspace's config. Left out,
+		// nothing is trusted.
+		Trust bool `json:"trust"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxMakeBody)).Decode(&body); err != nil {
 		writeStatus(w, http.StatusBadRequest, map[string]string{"reason": "bad-request"})
@@ -209,7 +213,7 @@ func (s *Server) startMake(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, MakeResult{Result: resultRefused, Reason: StateMissing, Sentence: NiwaMissingSentence})
 		return
 	}
-	id, err := s.makes.Start(makes.Request{Name: name, Folder: folder, Repos: repos})
+	id, err := s.makes.Start(makes.Request{Name: name, Folder: folder, Repos: repos, Trust: body.Trust})
 	switch {
 	case errors.Is(err, makes.ErrBusy):
 		writeJSON(w, MakeResult{Result: resultRefused, Reason: reasonAlreadyMaking, Sentence: makes.BusySentence})

@@ -243,3 +243,31 @@ func sameDir(t *testing.T, a, b string) bool {
 	}
 	return ra == rb
 }
+
+// TestDispatchWaitsForNiwasRollback pins that a refused start is answered only
+// once niwa has exited. niwa prints its refusal and then removes the
+// instance it made; an answer given at the refusal line, with niwa then
+// killed, could leave that instance behind.
+func TestDispatchWaitsForNiwasRollback(t *testing.T) {
+	bin := t.TempDir()
+	script := `#!/bin/sh
+here=$(dirname "$0")
+cat > /dev/null
+printf '%s\n' '{"schema":"niwa.refusal/v1","command":"dispatch","request":{},"reason":"failed","detail":"Workspace not trusted."}'
+exec 1>&- 2>&-
+sleep 0.3
+: > "$here/rolled-back"
+exit 1
+`
+	if err := os.WriteFile(filepath.Join(bin, "niwa"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r := Runner{SearchPath: []string{bin, "/bin", "/usr/bin"}}
+	a := r.Dispatch(context.Background(), t.TempDir(), DispatchRequest{Prompt: mustPrompt(t, "x")})
+	if a.Outcome != Refused || a.Reason != "failed" || a.Detail != "Workspace not trusted." {
+		t.Fatalf("Dispatch = %+v, want refused", a)
+	}
+	if _, err := os.Stat(filepath.Join(bin, "rolled-back")); err != nil {
+		t.Fatalf("Dispatch answered before niwa finished its rollback: %v", err)
+	}
+}

@@ -7,7 +7,7 @@ import { test, type TestContext } from "node:test";
 import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { getMakes, MAKE_POLL_MS, startMake, UNREADABLE_MAKE, type Fetch } from "../src/api";
-import { afterMake, canMake, MakeFormView, MAKING, repoLines, type MakeFields } from "../src/MakeForm";
+import { afterMake, canMake, EMPTY_FIELDS, MakeFormView, MakeNoticeView, MAKING, repoLines, TRUST_LABEL, trusts, type MakeFields } from "../src/MakeForm";
 import { MakeView, STARTING_SENTENCE, stepLabel } from "../src/MakeView";
 import { afterMakeEnded, madeWorkspace, NewTask, NOT_FINISHED, UNREADABLE_END } from "../src/NewTask";
 import type { MakeLast, MakeRecord, MakeRun, Makes, Workspaces } from "../src/types";
@@ -54,7 +54,7 @@ test("getMakes reads the document by schema", async () => {
 
 test("startMake posts the exact body and reads every answer", async () => {
   const asked: { path: string; method: string; body: string }[] = [];
-  const req = { name: "acme", folder: "/ws/acme", repos: ["host/acme/api.git", "name=web,group=g,url=host/acme/web.git"] };
+  const req = { name: "acme", folder: "/ws/acme", repos: ["host/acme/api.git", "name=web,group=g,url=host/acme/web.git"], trust: true };
   const started = await startMake(async (input, init) => {
     asked.push({ path: input, method: init?.method ?? "", body: String(init?.body) });
     return reply(200, { result: "started", id: "m1" });
@@ -64,7 +64,7 @@ test("startMake posts the exact body and reads every answer", async () => {
     {
       path: "/api/makes",
       method: "POST",
-      body: '{"name":"acme","folder":"/ws/acme","repos":["host/acme/api.git","name=web,group=g,url=host/acme/web.git"]}',
+      body: '{"name":"acme","folder":"/ws/acme","repos":["host/acme/api.git","name=web,group=g,url=host/acme/web.git"],"trust":true}',
     },
   ]);
   assert.deepEqual(
@@ -414,7 +414,7 @@ test("page: Make a workspace shows the form, Make posts once, and a refusal come
     assert.ok(form);
     await dispatch(form, "submit");
     assert.equal(core.count("POST /api/makes"), 1);
-    assert.deepEqual(core.bodies, ['{"name":"acme","folder":"/ws/acme","repos":["host/acme/api.git","host/acme/web.git"]}']);
+    assert.deepEqual(core.bodies, ['{"name":"acme","folder":"/ws/acme","repos":["host/acme/api.git","host/acme/web.git"],"trust":true}']);
     assert.ok(root.textContent.includes(STARTING_SENTENCE), root.textContent);
 
     await tick(t, MAKE_POLL_MS);
@@ -465,5 +465,59 @@ test("page: a make that doesn't finish shows its record: the repositories, the s
     assert.equal(elements(root).filter((e) => e.localName === "button" && e.textContent === "Retry").length, 1, root.textContent);
     assert.ok(button(root, "Go on without them"), root.textContent);
     assert.equal(button(root, "Make a workspace"), undefined, root.textContent);
+  });
+});
+
+test("the make form's trust box is ticked by default and says what trusting means before Make", () => {
+  const html = renderToStaticMarkup(<MakeFormView fields={EMPTY_FIELDS} making={false} notice={null} onChange={() => {}} onBack={() => {}} onSubmit={() => {}} />);
+  assert.ok(html.includes('id="make-trust"') && html.includes('checked=""'), html);
+  assert.ok(html.includes(TRUST_LABEL), html);
+  assert.ok(html.includes('aria-describedby="make-trust-help"'), html);
+  assert.ok(html.includes("[claude] trust_instances = true") && html.includes("No other workspace is changed."), html);
+  const unticked = renderToStaticMarkup(
+    <MakeFormView fields={{ ...fields, trust: false }} making={false} notice={null} onChange={() => {}} onBack={() => {}} onSubmit={() => {}} />,
+  );
+  assert.ok(unticked.includes('id="make-trust"') && !unticked.includes('checked=""'), unticked);
+  // Fields kept from before the box existed read as ticked.
+  assert.equal(trusts(fields), true);
+  assert.equal(trusts({ ...fields, trust: false }), false);
+});
+
+test("a finished make that was asked to trust says what bunki did; one that wasn't says nothing", () => {
+  assert.deepEqual(afterMakeEnded(last()), { mode: "task", notice: null });
+  assert.deepEqual(afterMakeEnded(last({ trust: "added", trust_sentence: "Added." })), {
+    mode: "task",
+    notice: { kind: "made", trust: "added", sentence: "Added." },
+  });
+  const failed = renderToStaticMarkup(<MakeNoticeView notice={{ kind: "made", trust: "failed", sentence: "Couldn't." }} />);
+  assert.ok(failed.includes('role="alert"') && failed.includes("Couldn&#x27;t."), failed);
+  const added = renderToStaticMarkup(<MakeNoticeView notice={{ kind: "made", trust: "added", sentence: "Added." }} />);
+  assert.ok(added.includes('role="status"') && added.includes("Added."), added);
+});
+
+test("page: unticking the trust box sends trust false, and a finished make shows what bunki did to the config", async (t) => {
+  const core = new FakeCore();
+  core.makes = [makes(null)];
+  await withBox(t, core, async (root) => {
+    await dispatch(button(root, "Make a workspace") as FakeElement, "click");
+    await type(byId(root, "make-name"), "acme");
+    await type(byId(root, "make-repos"), "host/acme/api.git");
+    await type(byId(root, "make-folder"), "/ws/acme");
+    const box = byId(root, "make-trust");
+    assert.equal(Reflect.get(box, "checked"), true);
+    Reflect.set(box, "checked", false);
+    await dispatch(box, "click");
+    assert.equal(Reflect.get(byId(root, "make-trust"), "checked"), false);
+
+    core.makes = [makes(run()), makes(null, last({ trust: "failed", trust_sentence: "bunki couldn't turn on trust." }))];
+    core.workspaces = { schema: "bunki.workspaces/v1", state: "ready", sentence: "", workspaces: [{ name: "acme", root: "/ws/acme" }] };
+    const form = elements(root).find((e) => e.localName === "form");
+    assert.ok(form);
+    await dispatch(form, "submit");
+    assert.deepEqual(core.bodies, ['{"name":"acme","folder":"/ws/acme","repos":["host/acme/api.git"],"trust":false}']);
+    await tick(t, MAKE_POLL_MS);
+    await tick(t, MAKE_POLL_MS);
+    assert.ok(root.textContent.includes("bunki couldn't turn on trust."), root.textContent);
+    assert.equal(selectedValue(byId(root, "new-task-workspace")), "/ws/acme");
   });
 });

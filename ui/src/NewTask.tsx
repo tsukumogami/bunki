@@ -134,13 +134,17 @@ export function madeWorkspace(rows: Workspace[], last: MakeLast): Workspace | un
 
 // afterMakeEnded is where the box goes once a make has ended: back to the
 // form with a refusal, or back to the new-task box, with a notice unless the
-// make finished.
+// make finished. A finished make the person asked to trust says what bunki
+// did to the workspace's config.
 export function afterMakeEnded(last: MakeLast | null): { mode: Mode; notice: MakeNotice | null } {
   if (last === null) {
     return { mode: "task", notice: null };
   }
   switch (last.result) {
     case "finished":
+      if (last.trust !== undefined && last.trust_sentence !== undefined && last.trust_sentence !== "") {
+        return { mode: "task", notice: { kind: "made", trust: last.trust, sentence: last.trust_sentence } };
+      }
       return { mode: "task", notice: null };
     case "refused":
       return {
