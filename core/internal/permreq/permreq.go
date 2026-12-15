@@ -319,6 +319,12 @@ func (t *Table) handle(ctx context.Context, conn net.Conn) {
 	if err := json.Unmarshal(line, &in); err != nil || in.V != hookclient.WireVersion || in.SessionID == "" || in.ToolName == "" {
 		return
 	}
+	if in.ToolName == hookclient.QuestionTool {
+		// A toolkit question is the person's to answer in the session, never
+		// a request bunki holds: no card and no line, the connection closed
+		// unanswered.
+		return
+	}
 	lookupCtx, cancel := context.WithTimeout(ctx, lookupLimit)
 	task, ok := t.lookup(lookupCtx, in.SessionID)
 	cancel()
