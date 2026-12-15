@@ -419,9 +419,13 @@ messages is drawn as refused whatever its mark. Gold is on the Your turn
 diamond and the Waiting one (`mark-your-turn` and `mark-asks`, the classes
 `ui/scripts/css.mjs` lets take a gold token beside the band's and the
 permission card's); Waiting's knocked-out parts (`mark-knock`) take the
-surface the mark sits on. `ui/test/mark.test.tsx` fails when two of the six
-states' drawings are equal once class and colour are taken away, or differ
-from the design page's symbols.
+surface the mark sits on. On a rail row and a band entry the mark is
+`compact`: the shape alone is seen and its word is kept only for screen
+readers, so the row reads shape, name, workspace and age on one line, and a
+band entry, whose second line says the state, draws it `wordless`.
+`ui/test/mark.test.tsx` fails when two of the six states' drawings are equal
+once class and colour are taken away, or differ from the design page's
+symbols.
 
 The rail's list opens with a band, "Waiting on you" (`ui/src/Band.tsx`), then
 shows every listed session once: grouped by workspace, each under the session
@@ -432,7 +436,15 @@ new-session form already reads; `waitsOnPerson` there is the one rule for
 what's in the band, so a new way of waiting on the person is added there: a
 session at its turn that isn't drawn under the session that dispatched it,
 and a Waiting session whatever dispatched it, neither when niwa refused a
-message to it (its row then reads the refusal, not a wait). A
+message to it (its row then reads the refusal, not a wait). Each band entry
+has the design's second line, `bandLine` in `Band.tsx`: the state, who
+started it ("started by you" or "started by" the session that dispatched it,
+left out until the root's lineage has answered) and its age. Every tree node with children has
+a toggle that collapses and expands its whole subtree; a collapsed row shows
+"+N" for the sessions hidden below it, and the collapsed set is kept while
+the page runs, not stored. Siblings come newest first, the order `arrange`
+takes as its `order` argument (`newestFirst`), so a sort key can replace it
+without touching the tree; the band stays newest first whatever the order. A
 link counts only between two listed sessions of one workspace root, lists
 nest at most 100 deep (`MAX_NESTING`), and deeper rows stay in the hundredth
 list with their true `aria-level`. A generation steps in by the design's two
@@ -449,7 +461,17 @@ one of three views: the home view (`ui/src/Home.tsx`) when no session is
 selected and the new-session form is closed, a session's conversation, or the
 form (`ui/src/NewTask.tsx`), opened by the rail's "New session" button or the
 home view's. The home view takes its counts and its entries from `arrange`,
-so it lists exactly what the band does. The wordmark in the top bar (a
+so it lists exactly what the band does. It reads the conversation of each
+entry on the page's 5-second timer: a session with a permission request
+bunki holds shows its `PermissionCard` in place, answerable there, and a
+session at its turn shows the last line with words of its last closing
+message (`closingLine` in `Home.tsx`). A conversation opens with its tool
+calls hidden: one control above the items, and Ctrl+O on Linux and macOS
+alike (`TOOLS_SHORTCUT` in `ui/src/Conversation.tsx`), shows and hides the
+lines of tool calls, never the permission card or the hand-off notice, and a
+conversation opened again starts hidden; `ui/test/tools.test.tsx` covers it.
+A refused send says its refusal sentence once, in the message box's notice
+or as the session's blocked reason, never both. The wordmark in the top bar (a
 button named "bunki, home"), Esc pressed outside a field, and a second click
 on the selected session each go home, and leaving a session drops what was
 typed and not sent in its message box. The form stays mounted while another
@@ -555,7 +577,9 @@ tree, keeping Flat across a reload and reading any other stored value as Tree;
 gold drawn only on Your turn marks, the permission request's Waiting mark, a
 populated band's heading, count and entries and the permission card's edge, checked
 with a session at its turn and again with a permission request open, on the
-home view and in the conversation; the home view on opening, with the main
+home view, where the card shows in place, and in the conversation; rail
+rows drawn mark first on one line at 1440 pixels, light and dark; the home
+view on opening, with the main
 area's right edge at the window's, Tab reaching the wordmark, the rail's
 controls and rows and the home view's with a 2 pixel outline of `--rail-ink`
 on the rail and `--accent` in the main area, the wordmark, Esc and a second
