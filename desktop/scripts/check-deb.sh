@@ -5,9 +5,10 @@
 # postrm, must drop the bunki alternative, the bunki binary's
 # fuses must be set as electron-builder.yml sets them
 # (scripts/check-fuses.mjs), the bunki-core inside it must be an amd64 build
-# with the page embedded, made from the given commit, and no file under
-# /opt/bunki may turn Chromium's sandbox off (no-sandbox or
-# ELECTRON_DISABLE_SANDBOX).
+# with the page embedded, made from the given commit, the launcher icons
+# under /usr/share/icons/hicolor must be the ones `npm run build` drew into
+# dist/icons, every size, and no file under /opt/bunki may turn Chromium's
+# sandbox off (no-sandbox or ELECTRON_DISABLE_SANDBOX).
 #
 # Runs from any directory, with Go and the desktop app's node_modules
 # installed.
@@ -87,6 +88,21 @@ if [ -f "$core" ]; then
   grep -qx $'\tbuild\tvcs.revision='"$commit" <<<"$info" || fail "bunki-core wasn't built from commit $commit"
 fi
 
+# The launcher icons: each size scripts/make-icon.mjs drew, byte for byte.
+drawn=0
+for icon in "$desktop"/dist/icons/*x*.png; do
+  [ -f "$icon" ] || continue
+  drawn=$((drawn + 1))
+  size=$(basename "$icon" .png)
+  installed="$work/usr/share/icons/hicolor/$size/apps/bunki.png"
+  if [ ! -f "$installed" ]; then
+    fail "$deb doesn't hold /usr/share/icons/hicolor/$size/apps/bunki.png"
+  elif ! cmp -s "$icon" "$installed"; then
+    fail "/usr/share/icons/hicolor/$size/apps/bunki.png isn't the icon the build drew ($icon)"
+  fi
+done
+[ "$drawn" -gt 0 ] || fail "there are no icons in $desktop/dist/icons to compare; run npm run build"
+
 # Nothing installed may start bunki without Chromium's sandbox. Compiled
 # files are skipped: Chromium's own code names the no-sandbox switch and
 # ELECTRON_DISABLE_SANDBOX, so the bunki binary always holds both strings,
@@ -101,6 +117,6 @@ while IFS= read -r -d '' file; do
 done < <(find "$work/opt/bunki" "$work/usr/share/applications" -type f -print0 2> /dev/null)
 
 if [ "$status" -eq 0 ]; then
-  echo "check-deb: $deb carries Version $DEB_VERSION and holds the AppArmor profile, chrome-sandbox, a prerm that drops the bunki alternative, a bunki with its fuses set and an amd64 embedded bunki-core from $commit, and nothing under /opt/bunki or in its launcher entry turns the sandbox off"
+  echo "check-deb: $deb carries Version $DEB_VERSION and holds the AppArmor profile, chrome-sandbox, a prerm that drops the bunki alternative, a bunki with its fuses set, an amd64 embedded bunki-core from $commit and the launcher icons the build drew, and nothing under /opt/bunki or in its launcher entry turns the sandbox off"
 fi
 exit "$status"

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- bunki's icon at 64 pixels and up: a dispatch tree on the indigo tile.
+       The root dispatched a session that dispatched its own (the ring), and
+       a second session waits on you (the gold diamond). scripts/make-icon.mjs
+       draws the packages' icons from this file and bunki-small.svg; it reads
+       only the elements and attributes used in them. -->
+  <rect x="0" y="0" width="512" height="512" rx="114" fill="#17274D"/>
+  <rect x="3" y="3" width="506" height="506" rx="111" fill="none" stroke="#3A4C7C" stroke-width="6"/>
+  <path d="M160 140 V356 Q160 404 208 404 H230 M160 168 Q160 206 198 206 H220 M268 236 V258 Q268 300 310 300 H326" fill="none" stroke="#EEF1F8" stroke-width="32" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="160" cy="112" r="44" fill="#EEF1F8"/>
+  <circle cx="268" cy="206" r="38" fill="#EEF1F8"/>
+  <circle cx="370" cy="300" r="32" fill="#17274D" stroke="#EEF1F8" stroke-width="24"/>
+  <path d="M278 348 L334 404 L278 460 L222 404 Z" fill="#F6C453"/>
+</svg>

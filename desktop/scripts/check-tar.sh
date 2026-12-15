@@ -5,7 +5,8 @@
 # (scripts/check-fuses.mjs), the app archive holding the tool-check and
 # stopped-core pages, the toolkit-minimums file, an amd64 Linux bunki-core
 # with the page embedded built from the given commit, bunki.png as a
-# 512x512 PNG, and bunki.desktop.in, the launcher entry install.sh fills in,
+# 512x512 PNG, byte for byte the dist/icons/512x512.png `npm run build`
+# drew, and bunki.desktop.in, the launcher entry install.sh fills in,
 # with its @EXEC@ placeholder, and bunki-launcher, which
 # scripts/add-launcher.sh adds after the build: mode 0755 and byte for byte
 # desktop/linux/bunki-launcher. Every failure is reported, not only the first.
@@ -176,6 +177,12 @@ if [ -f "$icon" ]; then
   [ "$signature" = "89504e470d0a1a0a" ] || fail "bunki.png isn't a PNG"
   size=$(od -An -tu1 -j16 -N8 "$icon" | tr -s ' \n' ' ')
   [ "$size" = " 0 0 2 0 0 0 2 0 " ] || fail "bunki.png isn't 512x512 (IHDR size bytes:$size)"
+  drawn="$desktop/dist/icons/512x512.png"
+  if [ ! -f "$drawn" ]; then
+    fail "there's no $drawn to compare bunki.png with; run npm run build"
+  elif ! cmp -s "$drawn" "$icon"; then
+    fail "bunki.png isn't the icon the build drew ($drawn)"
+  fi
 fi
 
 entry="$top/bunki.desktop.in"

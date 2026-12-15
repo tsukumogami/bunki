@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as esbuild from "esbuild";
 import { INSTALL_URLS, MINIMUMS, TOOL_NAMES } from "../src/main/toolkit.ts";
-import { writeIcon } from "./make-icon.mjs";
+import { writeIcons } from "./make-icon.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 rmSync(join(root, "dist"), { recursive: true, force: true });
@@ -46,9 +46,11 @@ for (const file of ["tool-check.html", "tool-check.css", "core-stopped.html", "c
   copyFileSync(join(root, "src", "pages", file), join(root, "dist", "pages", file));
 }
 
-// The icon, which electron-builder.yml's linux.icon names; the Linux tarball
-// also carries it as bunki.png for install.sh.
-writeIcon(join(root, "dist", "icons", "512x512.png"));
+// The icons, drawn from icon/bunki.svg and icon/bunki-small.svg: the Linux
+// sizes in dist/icons, which electron-builder.yml's linux.icon names (the
+// Linux tarball also carries the 512-pixel one as bunki.png for install.sh),
+// and dist/bunki.icns, which mac.icon names.
+writeIcons(join(root, "dist"));
 
 // The toolkit minimums, one "<tool> <minimum> <install page>" line each, taken
 // from toolkit.ts so they're written down once. Every package ships the file

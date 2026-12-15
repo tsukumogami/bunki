@@ -566,10 +566,22 @@ elsewhere it says 0.0.0). The deb is named by `DEB_VERSION`, which is also its
 control `Version`: `packaging/deb-version.sh` replaces the first `-` with `~`,
 so dpkg sorts `0.1.0~rc.1` below `0.1.0`. A release maps the tag's version, CI
 maps `0.0.0-ci.<commit>`, and `check-deb.sh` reads `DEB_VERSION` from the
-environment. `npm run build` writes the 512-pixel icon
-(`scripts/make-icon.mjs`, drawn in code) and `toolkit-minimums`, the
+environment. `npm run build` writes the icons and `toolkit-minimums`, the
 `toolkit.ts` minimums one tool per line, which every package carries in its
-resources for `install.sh`. `package:linux` makes both the deb and
+resources for `install.sh`. The icon is two committed drawings,
+`icon/bunki.svg` (a dispatch tree on the indigo tile) for 64 pixels and up
+and `icon/bunki-small.svg` (the tree cut to one generation) below that.
+`scripts/make-icon.mjs` draws them with a reader of its own, which refuses
+any element, attribute, colour form or path command outside the small subset
+the drawings use, so it fetches and installs nothing and writes the same
+bytes every run: `dist/icons/<n>x<n>.png` at 16, 24, 32, 48, 64, 128, 256 and
+512 pixels (linux.icon in `electron-builder.yml`; the deb installs each under
+`/usr/share/icons/hicolor`, the tarball carries the 512-pixel one as
+`bunki.png`), and `dist/bunki.icns` (mac.icon), whose images keep Apple's
+margin of 100 pixels in 1024. `test/icon.test.mjs` covers the reader, the
+sizes and the .icns; `check-deb.sh`, `check-tar.sh` and `check-zip.sh`
+compare the packages' icons with the files the build drew. To change the
+icon, edit the drawings. `package:linux` makes both the deb and
 `bunki-<version>-linux-x64.tar.gz`, the app folder with `bunki.png` and the
 launcher entry template `bunki.desktop.in` (from `linux/`) at its top.
 `scripts/add-launcher.sh` then repacks the tarball, owned by root, with
