@@ -183,7 +183,9 @@ export async function startSession(fetchFn: Fetch, store: CredentialStore, code:
     if (r.ok) {
       return { ok: true, credential: stored };
     }
-    if (r.reason === "refused") {
+    // Cleared only while it's still the stored one: another window of the
+    // app may have stored a newer one meanwhile.
+    if (r.reason === "refused" && store.get() === stored) {
       store.clear();
     }
   }

@@ -1,19 +1,34 @@
 // bunki's main process: it finds the toolkit (niwa, koto, shirabe and Claude
 // Code), starts bunki-core with the environment the finder built, shows its
-// page in a window of its own, and quits, taking bunki-core with it, when
-// that window closes. When a tool is missing or too old it shows the
+// page in one window per workspace (the windows open at the last quit, else
+// the default workspace, else a chooser; shared/windows.ts), and quits,
+// taking bunki-core with it, when the last window closes. When a tool is missing or too old it shows the
 // tool-check page instead and starts nothing. When bunki-core can't start,
-// or stops while its page shows, the window shows the stopped-core page and
-// nothing else starts. Only one copy runs: a second launch brings the first
-// one's window forward and exits. Every permission a page asks for is denied
+// or stops while its page shows, every window shows the stopped-core page
+// and nothing else starts. Only one copy runs: a second launch brings the
+// first one's window forward and exits. Every permission a page asks for is denied
 // but bunki-core's page writing text to the clipboard (permissionGranted).
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { app, BrowserWindow, dialog, session } from "electron";
+import { app, BrowserWindow, dialog, nativeTheme, session } from "electron";
 import { startCore, CoreStartError, type RunningCore } from "./core.ts";
 import { findToolkit, type Toolkit } from "./toolkit.ts";
 import { permissionGranted } from "./navigation.ts";
 import {
+  CLOSE_GRACE_MS,
+  EMPTY_RECORD,
+  OpenWindows,
+  parseRecord,
+  RECORD_FILE,
+  serializeRecord,
+  startPlan,
+  windowAddress,
+  workspaceOf,
+  type WindowRecord,
+} from "../shared/windows.ts";
+import {
   bringForward,
+  followTheme,
   openCoreStoppedWindow,
   openToolCheckWindow,
   openWindow,
@@ -63,6 +78,12 @@ function main(): void {
   }
 
   app.on("window-all-closed", () => app.quit());
+  // From here on a window that closes stays in the record: the app is
+  // ending, and every window open now reopens at the next start.
+  app.on("before-quit", () => {
+    quitting = true;
+    saveRecord();
+  });
   app.on("will-quit", onWillQuit);
   void start(toolkitPromise);
 }
@@ -135,6 +156,8 @@ function denyPermissions(): void {
 async function start(toolkitPromise: Promise<Toolkit>): Promise<void> {
   await app.whenReady();
   setAppMenu();
+  followTheme(nativeTheme.shouldUseDarkColors);
+  nativeTheme.on("updated", () => followTheme(nativeTheme.shouldUseDarkColors));
   denyPermissions();
   let toolkit: Toolkit;
   try {
@@ -165,27 +188,130 @@ async function start(toolkitPromise: Promise<Toolkit>): Promise<void> {
     return;
   }
   core = running;
-  pageOrigin = new URL(running.url).origin;
-  const win = openWindow(running.url);
+  const origin = new URL(running.url).origin;
+  pageOrigin = origin;
+  const record = readRecord();
+  windows = new OpenWindows(record);
+  // The first window gets the address bunki-core printed, whose fragment
+  // carries the start code; the others load bunki-core's page without one
+  // and take the credential the first stores.
+  startPlan(record).forEach((root, i) => {
+    openCoreWindow(windowAddress(i === 0 ? running.url : `${origin}/`, root), origin);
+  });
+  saveRecord();
   running.onExit((report) => {
-    // bunki-core is gone, so there's nothing for will-quit to stop. The
-    // window stays, now saying why, and closing it quits the app.
+    // bunki-core is gone, so there's nothing for will-quit to stop. Every
+    // window stays, now saying why, and closing them quits the app.
     core = null;
-    if (!win.isDestroyed()) {
+    for (const win of BrowserWindow.getAllWindows()) {
       showCoreStopped(win, report);
     }
   });
 }
 
+// windows tracks the workspace windows once bunki-core runs; quitting is
+// set once the app has begun to quit.
+let windows: OpenWindows | null = null;
+let quitting = false;
+
+function recordPath(): string {
+  return join(app.getPath("userData"), RECORD_FILE);
+}
+
+/** The record from the last run; a missing or unreadable one is empty. */
+function readRecord(): WindowRecord {
+  try {
+    return parseRecord(readFileSync(recordPath(), "utf8"));
+  } catch {
+    return EMPTY_RECORD;
+  }
+}
+
+/**
+ * Writes the record, owner-only, through a temporary file renamed over the
+ * old one, so a crash mid-write leaves the old record whole. A write that
+ * fails leaves the old record; the windows open now carry on.
+ */
+function saveRecord(): void {
+  if (windows === null) {
+    return;
+  }
+  const path = recordPath();
+  const temp = `${path}.${process.pid}.tmp`;
+  try {
+    writeFileSync(temp, serializeRecord(windows.record()), { mode: 0o600 });
+    renameSync(temp, path);
+  } catch {
+    // Nothing to do: the next change tries again.
+  }
+}
+
+/**
+ * Opens a window on address, bunki-core's page, and keeps the record in
+ * step with it: which workspace it shows, a pick in its chooser, and its
+ * closing, which leaves the record CLOSE_GRACE_MS later unless the app is
+ * ending by then.
+ */
+function openCoreWindow(address: string, origin: string): void {
+  if (windows === null) {
+    return;
+  }
+  const tracked = windows;
+  const win = openWindow(address, (own) => openOwn(own, origin), (url, inPage) => {
+    const root = workspaceOf(url, origin);
+    if (root !== undefined) {
+      tracked.shows(id, root, inPage);
+      saveRecord();
+    }
+  });
+  const id = win.id;
+  tracked.opened(id, workspaceOf(address, origin) ?? null);
+  win.on("closed", () => {
+    tracked.closed(id, Date.now());
+    saveRecord();
+    if (quitting) {
+      return;
+    }
+    setTimeout(() => {
+      if (!quitting) {
+        tracked.settle(Date.now());
+        saveRecord();
+      }
+    }, CLOSE_GRACE_MS + 50);
+  });
+  saveRecord();
+}
+
+/**
+ * A window the page asked for at bunki-core's own origin (ownWindowAddress
+ * in navigation.ts): the window already on that workspace comes forward, or
+ * a new one opens, locked as every window is.
+ */
+function openOwn(address: string, origin: string): void {
+  if (windows === null || core === null) {
+    return;
+  }
+  const root = workspaceOf(address, origin);
+  if (root !== undefined && root !== null) {
+    const existing = windows.windowOn(root);
+    const win = existing === undefined ? null : BrowserWindow.fromId(existing);
+    if (win !== null) {
+      bringForward(win);
+      return;
+    }
+  }
+  openCoreWindow(address, origin);
+}
+
 // The single-instance lock is taken before the toolkit check starts, so a
 // second launch never reads the login shell or starts a bunki-core. It
-// brings the first copy's window forward, whichever page that window shows,
+// brings the first copy's focused window, else one of them, forward, whichever page that window shows,
 // and quits.
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on("second-instance", () => {
-    const win = BrowserWindow.getAllWindows()[0];
+    const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
     if (win !== undefined) {
       bringForward(win);
     }
