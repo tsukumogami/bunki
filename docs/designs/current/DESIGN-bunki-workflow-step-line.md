@@ -12,7 +12,8 @@ problem: |
 decision: |
   A new package, core/internal/kotorun, is the only place koto starts, in
   one exact shape, `koto session list --execution-dir <folder>`, run from
-  that folder with niwa's environment plus KOTO_SESSION_*. Every guard
+  that folder with niwa's environment plus KOTO_SESSION_BACKEND=local
+  (amended for koto 0.51.0; see Context). Every guard
   learns a table of runners, each with its own program and shapes, and the
   cmd.Path gap closes for both. The step travels on its own route and
   document, GET /api/tasks/{id}/steps and bunki.steps/v1, with the core
@@ -73,8 +74,22 @@ what actually runs.
 configured by `KOTO_SESSION_*` variables; under the cloud backend, a listing
 run outside the task's folder left out a session it could see only remotely
 (`excluded_remote_only` 1), while run from the folder it left out none. So
-koto needs niwa's environment plus `KOTO_SESSION_*`, run from the instance
-folder, and niwa must never get those variables. koto is found the way niwa
+the design first gave koto niwa's environment plus `KOTO_SESSION_*`, run from
+the instance folder, and niwa must never get those variables; the amendment
+below replaces the first half.
+
+Amended 2026-12-15 for koto 0.51.0: under the cloud backend koto lists the
+whole bucket before a listing it hasn't made lately, measured at 34 to 50
+seconds, far past the 3-second bound, so every read was cut off and the
+page said the step couldn't be read. koto's cloud listing is the local
+store's rows plus placeholders for rows only the bucket holds, and
+`--execution-dir` leaves those placeholders out (`excluded_remote_only`
+counts them), so a folder's rows come from this host's store whichever
+backend runs. bunki-core now runs koto on the local backend:
+niwa's environment plus `KOTO_SESSION_BACKEND=local`, and no other
+`KOTO_SESSION_` variable. A workflow started under the cloud backend on
+this host still shows its step, and the read answers in well under a
+second. koto is found the way niwa
 is: the first regular executable named `koto` in the absolute directories of
 the search path, never in the working folder, which for koto is a folder
 the task's agent can write to.
@@ -143,7 +158,8 @@ package: the lint rules let only `core/internal/niwarun` import `os/exec`
 and start a process, and readonlycheck's rules about the program literal and
 the argument shapes apply to that one runner package. The PRD requires the
 same tightness for koto (R13), the environment rule (R14: niwa's
-environment plus `KOTO_SESSION_*`, and niwa never gets those), and the
+environment plus `KOTO_SESSION_*`, and niwa never gets those; the koto
+0.51.0 amendment in Context narrows that to `KOTO_SESSION_BACKEND=local`), and the
 lookup rule (R15: the first regular executable named `koto` in the
 absolute directories of the search path, never the working folder).
 
@@ -180,7 +196,9 @@ so the argument and the working folder come from one value and can't
 disagree.
 
 `kotorun.Env(environ, searchPath)` returns `niwarun.Env(environ,
-searchPath)` plus every variable whose name starts with `KOTO_SESSION_`.
+searchPath)` plus `KOTO_SESSION_BACKEND=local` (before the koto 0.51.0
+amendment in Context, every variable whose name started with
+`KOTO_SESSION_`); readonlycheck reports any other `KOTO_SESSION_` literal.
 `niwarun.Env` doesn't change and keeps its test, so niwa still never gets a
 `KOTO_SESSION_` variable.
 
@@ -216,8 +234,9 @@ The guards learn a table of runners instead of one runner:
   own `koto-calls.log`. A new "koto calls" subtest checks every call's
   argument list is exactly `session list --execution-dir <instance>` with
   the working folder equal to that instance, and that its environment is
-  exactly niwa's plus `KOTO_SESSION_*`: `KOTO_SESSION_E2E_CANARY` must reach
-  koto and not niwa, `BUNKI_E2E_CANARY` must reach neither. Under strace,
+  exactly niwa's plus `KOTO_SESSION_BACKEND=local`, with bunki-core itself
+  run under `KOTO_SESSION_BACKEND=cloud`: `KOTO_SESSION_E2E_CANARY` and
+  `BUNKI_E2E_CANARY` must reach neither program. Under strace,
   `traceProblems` gains `kotoShapes` (one shape: `session list
   --execution-dir <any>`), adds koto to the programs that must start, and
   reports a koto argument list under niwa's path or the reverse.
@@ -354,7 +373,7 @@ exit 2 within one read, and the page's passed-step list.
 bunki-core gets a second, separate runner, `core/internal/kotorun`, that
 starts koto in exactly one shape, `koto session list --execution-dir
 <folder>`, from the task's instance folder, with niwa's environment plus
-`KOTO_SESSION_*`. Every guard learns a table of runners, each with its own
+`KOTO_SESSION_BACKEND=local`. Every guard learns a table of runners, each with its own
 program and shapes, so koto is held exactly as tightly as niwa, and the
 `cmd.Path` gap closes for both. The step travels on its own route and
 document, `GET /api/tasks/{id}/steps` and `bunki.steps/v1`, which the page
@@ -534,7 +553,8 @@ is shown.
    joins or starts the folder's single-flight read.
 4. `kotorun.List` finds koto on the search path, starts it in a new process
    group with `cmd.Dir` and `--execution-dir` both the folder and with
-   niwa's environment plus `KOTO_SESSION_*`, and waits up to 3 seconds. On
+   niwa's environment plus `KOTO_SESSION_BACKEND=local`, and waits up to
+   3 seconds. On
    timeout it kills the group.
 5. The answer is parsed, filtered and ordered into `bunki.steps/v1`, which
    the handler writes.
@@ -665,13 +685,13 @@ allow-list and the sentinel all hold it there, each with planted
 violations that must fail: koto started from `niwarun`, niwa started from
 `kotorun`, other koto verbs, an extra argument, and `cmd.Path` set from
 anything but `find`. koto runs with the person's own privileges, as niwa
-does. bunki-core opens no network connection. koto's cloud backend may,
-just as it does when the developer runs koto by hand.
+does. bunki-core opens no network connection, and since the koto 0.51.0
+amendment neither does koto's read: it runs on the local backend.
 
 **Credentials in the environment.** `KOTO_SESSION_*` variables may carry
-cloud-backend credentials. The rule is a prefix match, so every variable
-with that prefix goes to koto and nothing else does. They go to koto only, never to niwa, and a
-canary checks both directions. bunki-core never logs any environment
+cloud-backend credentials. Since the koto 0.51.0 amendment none of them
+reaches either program: koto gets only `KOTO_SESSION_BACKEND=local`, and a
+canary checks that neither program gets the others. bunki-core never logs any environment
 variable. The test canaries are dummy values, and only the fake koto
 records its environment, only in tests.
 

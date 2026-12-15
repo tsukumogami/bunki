@@ -59,7 +59,8 @@ func TestEndToEnd(t *testing.T) {
 		"XDG_CONFIG_HOME=" + filepath.Join(l.Home, ".config"),
 		"XDG_RUNTIME_DIR=" + filepath.Join(l.Root, "runtime"),
 		"BUNKI_E2E_CANARY=must-not-reach-niwa",
-		"KOTO_SESSION_E2E_CANARY=must-reach-koto-only",
+		"KOTO_SESSION_E2E_CANARY=must-not-reach-koto",
+		"KOTO_SESSION_BACKEND=cloud",
 	}
 	// The data directory is outside every directory the fixture watches.
 	argv := []string{bin, "--port", "0", "--data-dir", l.DataDir()}
@@ -594,7 +595,8 @@ func TestEndToEnd(t *testing.T) {
 
 	// koto runs only to read the step: the steps subtest's read and the
 	// script's, each `session list --execution-dir <instance>` from the
-	// instance, with niwa's environment and the KOTO_SESSION_ variables.
+	// instance, with niwa's environment and koto's local backend: no
+	// KOTO_SESSION_ variable of bunki-core's own reaches it.
 	t.Run("koto calls", func(t *testing.T) {
 		calls, err := fixture.ReadCalls(l.KotoLog())
 		if err != nil {
@@ -611,7 +613,7 @@ func TestEndToEnd(t *testing.T) {
 			if !sameDir(t, c.Dir, l.Instance) {
 				t.Errorf("koto ran in %s, want the instance %s", c.Dir, l.Instance)
 			}
-			canary := false
+			local := false
 			for _, kv := range c.Env {
 				name, value, _ := strings.Cut(kv, "=")
 				switch {
@@ -619,9 +621,12 @@ func TestEndToEnd(t *testing.T) {
 					if value != l.Path() {
 						t.Errorf("koto got PATH %q, want the search path %q", value, l.Path())
 					}
-				case name == "KOTO_SESSION_E2E_CANARY":
-					canary = true
-				case name == "BUNKI_E2E_CANARY":
+				case name == "KOTO_SESSION_BACKEND":
+					if value != "local" {
+						t.Errorf("koto got KOTO_SESSION_BACKEND %q, want local", value)
+					}
+					local = true
+				case name == "BUNKI_E2E_CANARY", name == "KOTO_SESSION_E2E_CANARY":
 					t.Errorf("koto got %s, which neither program may get", name)
 				case name == "HOME", name == "LANG", name == "CLAUDE_CONFIG_DIR",
 					strings.HasPrefix(name, "LC_"), strings.HasPrefix(name, "XDG_"):
@@ -629,8 +634,8 @@ func TestEndToEnd(t *testing.T) {
 					t.Errorf("koto got %s", name)
 				}
 			}
-			if !canary {
-				t.Error("koto didn't get KOTO_SESSION_E2E_CANARY")
+			if !local {
+				t.Error("koto didn't get KOTO_SESSION_BACKEND")
 			}
 		}
 		t.Logf("koto was called %d times, each `session list --execution-dir <instance>` from the instance", len(calls))
