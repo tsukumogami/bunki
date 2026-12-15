@@ -108,7 +108,7 @@ var overrides = map[string]map[string]any{
 var conversationStatuses = []string{pagedata.StatusOK, pagedata.StatusNothingRecorded, pagedata.StatusOtherAgent, pagedata.StatusUnreadable}
 
 // itemKinds are the kinds a conversation item may have.
-var itemKinds = []string{pagedata.KindPrompt, pagedata.KindBurst, pagedata.KindClosing, pagedata.KindNoClosing, pagedata.KindPermission}
+var itemKinds = []string{pagedata.KindPrompt, pagedata.KindBurst, pagedata.KindClosing, pagedata.KindNoClosing, pagedata.KindPermission, pagedata.KindUnknownCommand}
 
 var timePtr = reflect.TypeOf((*time.Time)(nil))
 

@@ -210,6 +210,10 @@ const (
 	// once it ends: allowed or denied from the page, declined by a message
 	// the person sent, or answered or ended in the session.
 	KindPermission = "permission"
+	// KindUnknownCommand is the harness's word that the session's prompt
+	// was a slash command it doesn't know, as a skill whose plugin the
+	// workspace doesn't enable is; the session ran nothing for it.
+	KindUnknownCommand = "unknown_command"
 )
 
 // How a permission request bunki held ended, as its line in the
@@ -273,7 +277,8 @@ type ConversationTask struct {
 // Tools, the tool names in order of first use. A closing message carries Time
 // and Text. A no_closing item carries only its id and kind. A permission
 // line carries Time, Tool, Text (the card's text, shortened as it was) and
-// Outcome, one of the Outcome constants.
+// Outcome, one of the Outcome constants. An unknown_command item carries Time
+// and Text, the command, slash included.
 type Item struct {
 	ID      string   `json:"id"`
 	Kind    string   `json:"kind"`

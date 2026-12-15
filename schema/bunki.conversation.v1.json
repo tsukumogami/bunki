@@ -57,7 +57,8 @@
               "burst",
               "closing",
               "no_closing",
-              "permission"
+              "permission",
+              "unknown_command"
             ],
             "type": "string"
           },

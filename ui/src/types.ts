@@ -94,9 +94,11 @@ export type PermissionOutcome = "allowed" | "denied" | "ended_in_session" | "dec
 
 // Item is one line of a conversation. A permission item is a request bunki
 // held that has ended: its tool, the card's shortened text and how it ended.
+// An unknown_command item is the harness's word that the session's prompt was
+// a slash command it doesn't know: text is the command, slash included.
 export interface Item {
   id: string;
-  kind: "prompt" | "burst" | "closing" | "no_closing" | "permission";
+  kind: "prompt" | "burst" | "closing" | "no_closing" | "permission" | "unknown_command";
   time?: string;
   text?: string;
   request?: boolean;
@@ -185,6 +187,9 @@ export interface Workspace {
   not_finished?: boolean;
   missing?: string[];
   make_id?: string;
+  // skills says a session started here loads shirabe, so Run as offers its
+  // skills here; elsewhere it offers a plain request only.
+  skills?: boolean;
 }
 
 export interface Workspaces {

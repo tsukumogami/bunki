@@ -10,6 +10,11 @@
 // the skills/<name>/SKILL.md directories under the entry's install path.
 // Anything that can't be read yields no skills, and the page offers only a
 // plain request.
+//
+// Installed isn't enabled: niwa enables plugins per workspace, from the
+// workspace config's [claude] plugins, and a workspace made from the page
+// names none. Enabled says, for one workspace, whether a session started
+// there loads shirabe at all.
 package skills
 
 import (
@@ -79,6 +84,61 @@ func List(home string) []string {
 	}
 	sort.Strings(found)
 	return found
+}
+
+// maxSettings is the most of one Claude settings file Enabled reads.
+const maxSettings = 1 << 20
+
+// SettingsPaths are the Claude settings files whose enabledPlugins decide
+// whether a session started in the workspace at root loads a plugin, in
+// Claude Code's order of precedence, lowest first: the harness's user
+// settings, then the workspace root's project and local settings. niwa writes
+// a workspace config's [claude] plugins into the root's project settings, and
+// into each instance's the same way, so the root stands in for the instance a
+// new session gets.
+func SettingsPaths(home, root string) []string {
+	return []string{
+		filepath.Join(home, "settings.json"),
+		filepath.Join(root, ".claude", "settings.json"),
+		filepath.Join(root, ".claude", "settings.local.json"),
+	}
+}
+
+// Enabled reports whether a session started in the workspace at root loads
+// shirabe, so its skills can run there: some "shirabe@<marketplace>" key in
+// enabledPlugins is true once the files SettingsPaths names are read in
+// order, each later file overriding a key an earlier one set. A file that is
+// missing, unreadable, a symlink or not JSON says nothing. An empty home or
+// root, or a root that isn't absolute, gives false.
+func Enabled(home, root string) bool {
+	if home == "" || !filepath.IsAbs(root) {
+		return false
+	}
+	enabled := map[string]bool{}
+	for _, path := range SettingsPaths(home, root) {
+		data, err := fsread.ReadSmall(path, maxSettings)
+		if err != nil {
+			continue
+		}
+		var settings struct {
+			EnabledPlugins map[string]json.RawMessage `json:"enabledPlugins"`
+		}
+		if err := json.Unmarshal(data, &settings); err != nil {
+			continue
+		}
+		for key, raw := range settings.EnabledPlugins {
+			var on bool
+			if json.Unmarshal(raw, &on) == nil {
+				enabled[key] = on
+			}
+		}
+	}
+	for key, on := range enabled {
+		if plugin, _, ok := strings.Cut(key, "@"); ok && plugin == Plugin && on {
+			return true
+		}
+	}
+	return false
 }
 
 // pick reads the record and chooses the shirabe entry to list.

@@ -99,7 +99,20 @@ function ItemView({ item }: { item: Item }) {
           <Time time={item.time} />
         </li>
       );
+    case "unknown_command":
+      return (
+        <li className="notice unknown-command" role="alert">
+          {unknownCommandLine(item)}
+          <Time time={item.time} />
+        </li>
+      );
   }
+}
+
+// unknownCommandLine says the session stopped on a command its workspace
+// doesn't have, as a skill whose plugin the workspace doesn't enable is.
+export function unknownCommandLine(item: Item): string {
+  return `This session didn't run ${item.text ?? ""}: its workspace doesn't have that command, so nothing ran. Start the request again as a plain request, or in a workspace that enables the skill.`;
 }
 
 // permissionLine says how a permission request bunki held ended, with its

@@ -18,7 +18,13 @@ tasks by running `niwa sessions --json`, starts a task with `niwa dispatch --det
 environment document on stdin naming the search path and, in `plugin_dirs`,
 `<data dir>/plugin` (the workspaces come from `niwa workspace
 list --json`, the run-as list from the harness's installed-plugins record, read in
-`core/internal/skills`), sends a message to a task with
+`core/internal/skills`; each workspace row says, as `skills`, whether its
+sessions load shirabe, read by `skills.Enabled` from `enabledPlugins` in the
+harness's `settings.json` and the workspace root's `.claude/settings.json` and
+`.claude/settings.local.json`, where niwa writes a workspace config's `[claude]
+plugins`, and a workspace made from the page names none, so the form offers
+only a plain request there and a skill start there is refused as
+`skill-unavailable` before niwa is asked), sends a message to a task with
 `niwa retask --json [--interrupt] -- <target> <text>`, holds a message for a
 task's turn end in `core/internal/held` (one owner-only file per task under
 `<data dir>/held/`, written through `appdata`, delivered by a loop that ticks
@@ -36,8 +42,10 @@ niwa refuses the make; a make is ended after 60 minutes and a retry after 30,
 and reads as unreadable; a record found still running at start, or a run bunki
 ends because it is quitting, reads as cut off; at most 100 records are read, any that
 doesn't parse shown by its file name with dismiss only), and shows a task's conversation from the
-agent's own record: every prompt, one line per burst of tool calls, and each turn's
-closing message. Once at start it runs `niwa sessions --json bunki-version-probe`
+agent's own record: every prompt, one line per burst of tool calls, each turn's
+closing message, and the harness's "Unknown command: /<command>" line (item kind
+`unknown_command`, which the page shows as a notice that nothing ran: a session
+started with a command its workspace doesn't have records nothing else). Once at start it runs `niwa sessions --json bunki-version-probe`
 from `/`: a `usage` refusal means niwa is older than v0.49.0, and the page then
 offers no start, as it does when niwa isn't on the search path. With a niwa that has no session listing, it reads niwa's
 session record files under each `--workspace-root` instead; that fallback lives in
