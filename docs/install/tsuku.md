@@ -2,8 +2,8 @@
 
 [tsuku](https://tsuku.dev) installs bunki for your user alone, with no sudo
 and nothing written outside your home folder and the system's temporary
-folder. It reads bunki's recipe from this repository and downloads the files
-of the latest release from
+folder. It reads bunki's recipe, `.tsuku-recipes/bunki.toml`, from this
+repository's main branch and downloads the files of the latest release from
 [bunki's releases](https://github.com/tsukumogami/bunki/releases/), checking
 each against the release's `checksums.txt` before it installs anything.
 
@@ -11,14 +11,6 @@ On Ubuntu this is the one route that runs bunki without Chromium's sandbox;
 [The sandbox exception on Ubuntu](#the-sandbox-exception-on-ubuntu) below says
 when and why. If you want the sandbox, install
 [the .deb](deb.md) instead.
-
-The route works once bunki's first release exists. tsuku reads bunki's
-recipe, `.tsuku-recipes/bunki.toml`, from this repository's main branch, but
-it takes the version and the files from bunki's GitHub releases, so before
-the first release `tsuku install tsukumogami/bunki` has nothing to download.
-Until then, install [the .deb](deb.md) or use
-[the install script](install-script.md) on Ubuntu, and
-[Homebrew](homebrew.md), [the .dmg](dmg.md) or the install script on macOS.
 
 ## Supported systems
 
