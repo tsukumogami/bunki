@@ -991,6 +991,25 @@ time,
   font-variant-numeric: tabular-nums;
 }
 
+/* A session at its turn: its closing message's last line, under its name. */
+.home-entry {
+  flex-wrap: wrap;
+}
+
+.home-line {
+  flex-basis: 100%;
+  color: var(--ink-2);
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
+  overflow-wrap: anywhere;
+}
+
+/* A Waiting session's permission card, in place under its entry. */
+.home-card {
+  padding: var(--s-3) 0;
+  border-bottom: 1px solid var(--line);
+}
+
 .home-new {
   display: flex;
   flex-wrap: wrap;

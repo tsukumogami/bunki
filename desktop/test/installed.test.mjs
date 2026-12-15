@@ -1718,7 +1718,7 @@ test("gold is drawn only on Your turn and Waiting marks, a populated band's head
   // What may be gold: a mark wherever it's drawn, the band's heading, count
   // and entries, and the permission card.
   const allowed = (where) =>
-    /^(band |home )?mark$/.test(where) || where === "band heading" || where === "band count" || where === "band entry" || where === "card";
+    /^(band |home )?mark$/.test(where) || where === "band heading" || where === "band count" || where === "band entry" || /^(home )?card$/.test(where);
   // Checks one view in light and in dark: nothing gold but what's allowed,
   // and each place in must is.
   const onlyAllowed = async (what, must) => {
@@ -1747,6 +1747,39 @@ test("gold is drawn only on Your turn and Waiting marks, a populated band's head
   await onlyAllowed("the home view at a session's turn", ["band heading", "band count", "band entry", "band mark", "home mark"]);
   assert.equal((await gold()).homeHeading, "Waiting on you", "the home view's heading");
 
+  // At 1440 pixels wide, in light and dark, each rail row draws its mark
+  // first and stays on one line: the shape, the name and the age share a
+  // line, the shape left of the name, and the row is one line tall.
+  const metrics = await win.context().newCDPSession(win);
+  await metrics.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  for (const colorScheme of ["light", "dark"]) {
+    await win.emulateMedia({ colorScheme });
+    const rows = await win.evaluate(() =>
+      [...document.querySelectorAll(".task-list button.task")].map((row) => {
+        const box = (el) => (el === null ? null : el.getBoundingClientRect());
+        const shape = box(row.querySelector(".mark-shape"));
+        const name = box(row.querySelector(".task-name"));
+        const age = box(row.querySelector(".age"));
+        const style = getComputedStyle(row);
+        const inner = row.getBoundingClientRect().height - ["paddingTop", "paddingBottom", "borderTopWidth", "borderBottomWidth"].reduce((n, p) => n + Number.parseFloat(style[p]), 0);
+        const middle = (b) => (b === null ? null : b.top + b.height / 2);
+        return {
+          width: window.innerWidth,
+          markFirst: shape !== null && name !== null && shape.right <= name.left,
+          oneLine: name !== null && inner < name.height * 1.5,
+          level: [middle(shape), middle(name), middle(age)].filter((m) => m !== null).every((m, _, all) => Math.abs(m - all[0]) <= 2),
+        };
+      }),
+    );
+    assert.ok(rows.length >= 1, `${colorScheme}: no rail row drawn`);
+    for (const row of rows) {
+      assert.deepEqual(row, { width: 1440, markFirst: true, oneLine: true, level: true }, `${colorScheme}: a rail row at 1440 pixels`);
+    }
+  }
+  await metrics.send("Emulation.clearDeviceMetricsOverride");
+  await metrics.detach();
+  await win.emulateMedia({ colorScheme: "light" });
+
   // Its conversation: the header's mark is gold too.
   await row.click();
   await win.locator(".conversation header .mark-your-turn").waitFor({ state: "attached", timeout: 15_000 });
@@ -1764,11 +1797,13 @@ test("gold is drawn only on Your turn and Waiting marks, a populated band's head
   await win.locator(".conversation header .mark-asks").waitFor({ state: "attached", timeout: 10_000 });
   await onlyAllowed("the conversation with a permission request", ["band heading", "band count", "band entry", "band mark", "mark", "card"]);
 
-  // The home view with that session waiting: its entry's mark is the gold.
+  // The home view with that session waiting: its entry's mark and its card,
+  // shown in place, are the gold.
   await win.locator(".topbar button.wordmark").click();
   await win.locator(".home .home-entry .mark-asks").waitFor({ state: "visible", timeout: 10_000 });
-  assert.equal(await card.count(), 0, "the home view shows a permission card");
-  await onlyAllowed("the home view with a permission request", ["band heading", "band count", "band entry", "band mark", "home mark"]);
+  await win.locator(".home .permission-card").waitFor({ state: "visible", timeout: 10_000 });
+  assert.equal(await card.count(), 1, "the home view shows the permission card in place");
+  await onlyAllowed("the home view with a permission request", ["band heading", "band count", "band entry", "band mark", "home mark", "home card"]);
 
   // The request is answered from its card, so nothing of it stands.
   await win.locator(".home .home-entry").first().click();

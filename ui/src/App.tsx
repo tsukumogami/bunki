@@ -380,7 +380,18 @@ export function App({ fetchFn, onRefused, viewStore }: Props) {
         {/* The home view shows only while nothing is selected, so an entry
             always shows its session: there's no second click to send home. */}
         {selected === null && !formOpen && (
-          <Home list={list} lineage={lineage} names={names} lost={lost} onSelect={show} onNew={openForm} />
+          <Home
+            list={list}
+            lineage={lineage}
+            names={names}
+            lost={lost}
+            onSelect={show}
+            onNew={openForm}
+            fetchFn={fetchFn}
+            tick={tick}
+            onRefused={onRefused}
+            onAnswered={started}
+          />
         )}
         {selected !== null && (
           <Conversation
