@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Checks a built bunki deb before anyone downloads it: its control Version
 # must be DEB_VERSION, it must hold the AppArmor profile for /opt/bunki/bunki,
-# the chrome-sandbox helper and the toolkit-minimums file, the bunki binary's
+# the chrome-sandbox helper and the toolkit-minimums file, its prerm, not its
+# postrm, must drop the bunki alternative, the bunki binary's
 # fuses must be set as electron-builder.yml sets them
 # (scripts/check-fuses.mjs), the bunki-core inside it must be an amd64 build
 # with the page embedded, made from the given commit, and no file under
@@ -52,6 +53,17 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 dpkg-deb -x "$deb" "$work"
 
+# The bunki alternative is dropped in prerm, while /opt/bunki/bunki exists;
+# dropping it in postrm, after the files are gone, makes update-alternatives
+# warn on every remove.
+dpkg-deb -e "$deb" "$work/DEBIAN"
+if ! grep -q '^ *update-alternatives --remove bunki /opt/bunki/bunki$' "$work/DEBIAN/prerm" 2> /dev/null; then
+  fail "the deb's prerm doesn't drop the bunki alternative"
+fi
+if grep -q '^[^#]*update-alternatives --remove' "$work/DEBIAN/postrm" 2> /dev/null; then
+  fail "the deb's postrm drops the bunki alternative after its files are gone"
+fi
+
 profile="$work/opt/bunki/resources/apparmor-profile"
 if [ -f "$profile" ]; then
   if ! grep -q '"/opt/bunki/bunki"' "$profile" || ! grep -q 'userns,' "$profile"; then
@@ -89,6 +101,6 @@ while IFS= read -r -d '' file; do
 done < <(find "$work/opt/bunki" "$work/usr/share/applications" -type f -print0 2> /dev/null)
 
 if [ "$status" -eq 0 ]; then
-  echo "check-deb: $deb carries Version $DEB_VERSION and holds the AppArmor profile, chrome-sandbox, a bunki with its fuses set and an amd64 embedded bunki-core from $commit, and nothing under /opt/bunki or in its launcher entry turns the sandbox off"
+  echo "check-deb: $deb carries Version $DEB_VERSION and holds the AppArmor profile, chrome-sandbox, a prerm that drops the bunki alternative, a bunki with its fuses set and an amd64 embedded bunki-core from $commit, and nothing under /opt/bunki or in its launcher entry turns the sandbox off"
 fi
 exit "$status"
