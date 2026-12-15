@@ -18,7 +18,10 @@
 // plugin or cgo imports where they aren't allowed, on assembly, and on
 // //nolint and //go:linkname comments, and on a string literal naming a
 // test-only environment variable (BUNKI_TEST_...), which only a test build
-// may read. The data-directory package
+// may read, and on a string literal naming a koto session variable
+// (KOTO_SESSION_...) other than KOTO_SESSION_BACKEND=local in
+// core/internal/kotorun, so koto reads only its local session store and no
+// cloud setting of the core's own reaches it. The data-directory package
 // (core/internal/appdata) is the one broad exception: it may create its
 // directory and set its mode, and import syscall for its lock. The
 // workspace-trust package (core/internal/wstrust) is the one narrow one: it

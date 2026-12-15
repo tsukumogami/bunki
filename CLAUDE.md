@@ -123,7 +123,14 @@ latest first (`core/internal/steps`), `none` when there's nothing to show and
 step can't be read." bunki-core reads it by running `koto session list
 --execution-dir <folder>` from that folder, through `core/internal/kotorun`,
 which bounds each run by `kotorun.Timeout` (3 seconds) and kills koto's
-process group when it's cut short. A folder has at most one koto read at a
+process group when it's cut short. koto runs on its local session backend
+(`KOTO_SESSION_BACKEND=local`, and no other `KOTO_SESSION_` variable reaches it):
+under `--execution-dir` koto leaves out every row only the cloud bucket holds,
+so a folder's rows come from this host's session store whichever backend the
+person uses, and the cloud backend's listing of the whole bucket, which koto
+0.51.0 makes before a listing it hasn't made lately, takes far longer than
+3 seconds. koto 0.51.0's answer also carries `excluded_remote_only`, which
+the read ignores. A folder has at most one koto read at a
 time: a request made while one runs waits for its answer. At most two reads
 start koto at once (`StepSlots` in `core/internal/api/steps.go`); a read that
 finds both taken answers 503 at once, while one that runs no koto (no folder,
@@ -304,7 +311,8 @@ connection but the hook's dial of `hook.sock`, and runs no program but niwa
 and koto, both found on the absolute entries of its PATH that exist as
 directories (niwa refuses a search path holding any other). koto runs in one
 shape only, `koto session list --execution-dir <folder>` run from that
-folder. That's enforced, not just stated.
+folder, with niwa's environment plus `KOTO_SESSION_BACKEND=local` and no other
+`KOTO_SESSION_` variable. That's enforced, not just stated.
 `.golangci.yml` bans write calls, network clients and process starts (only
 `core/internal/fsread` may open files to read, only `core/internal/appdata` may
 write, and only under the data directory, `core/internal/wstrust` aside, only `core/internal/hookclient` may
@@ -314,7 +322,8 @@ binary the same way and holds niwa's arguments to constants and validated
 values and koto's to its one shape, with the folder it names as its working
 folder, the hook to one `net.DialTimeout("unix", "hook.sock", ...)`, a unix
 listen to `appdata`, and `ApplyAnswer`, which answers a permission request,
-to the answer endpoint's handler in `core/internal/api`, and the sentinel runs the built binary and fails if any file under its
+to the answer endpoint's handler in `core/internal/api`, and koto's session
+settings to `kotorun`'s one `KOTO_SESSION_BACKEND=local`, and the sentinel runs the built binary and fails if any file under its
 home, harness home or workspace changes. Each guard has a self-test with planted
 violations, so a guard that stops catching things fails CI too.
 

@@ -5,7 +5,7 @@
 // the working folder, which the task's agent can write to. The argument
 // list is built from constants and one validated Dir, whose same Arg() is the
 // working folder (core/tools/readonlycheck holds this package to that), and
-// each run gets niwa's environment plus the KOTO_SESSION_* variables, a time
+// each run gets niwa's environment plus KOTO_SESSION_BACKEND=local, a time
 // limit and its own process group.
 package kotorun
 
@@ -47,9 +47,14 @@ const (
 	flagExecutionDir = "--execution-dir"
 )
 
-// sessionEnvPrefix names the variables koto's session backend reads; they
-// go to koto and never to niwa.
-const sessionEnvPrefix = "KOTO_SESSION_"
+// localBackend has koto read its session store on this host and nothing
+// else. Under the cloud backend koto 0.51.0 lists the whole bucket before a
+// listing it hasn't made lately, which takes far longer than Timeout, and
+// every row only the bucket holds is left out under --execution-dir anyway:
+// the rows a folder listing prints come from the local store whichever
+// backend runs. Set in the environment, it also wins over a backend chosen
+// in a config file.
+const localBackend = "KOTO_SESSION_BACKEND=local"
 
 // Dir is a task's instance folder, safe to pass koto both as an argument
 // and as its working folder: a clean absolute path other than /, holding no
@@ -163,18 +168,11 @@ func (r Runner) find() (string, error) {
 	return "", ErrNotFound
 }
 
-// Env is niwa's environment (niwarun.Env) plus every variable whose name
-// starts with KOTO_SESSION_, which configure koto's session backend. niwa
-// never gets those.
+// Env is niwa's environment (niwarun.Env) plus KOTO_SESSION_BACKEND=local.
+// No other KOTO_SESSION_ variable reaches koto: the cloud backend's
+// settings, its credentials among them, are for a read koto doesn't make.
 func Env(environ []string, searchPath []string) []string {
-	kept := niwarun.Env(environ, searchPath)
-	for _, kv := range environ {
-		name, _, ok := strings.Cut(kv, "=")
-		if ok && strings.HasPrefix(name, sessionEnvPrefix) {
-			kept = append(kept, kv)
-		}
-	}
-	return kept
+	return append(niwarun.Env(environ, searchPath), localBackend)
 }
 
 // cappedBuffer keeps at most max bytes and notes whether more arrived. It

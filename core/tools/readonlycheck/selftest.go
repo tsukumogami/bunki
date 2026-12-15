@@ -270,6 +270,14 @@ import "os"
 const standingEnv = "BUNKI_TEST_STANDING_SECONDS"
 func f() string { return os.Getenv(standingEnv) }
 `)},
+	{"kotorun passing koto the core's session variables", RuleKotoBackend, source(kotoPkg, "passthrough.go", `package kotorun
+import "strings"
+func f(kv string) bool { return strings.HasPrefix(kv, "KOTO_SESSION_") }
+`)},
+	{"kotorun choosing the cloud backend", RuleKotoBackend, source(kotoPkg, "cloud.go", "package kotorun\nconst backend = `KOTO_SESSION_BACKEND=cloud`\n")},
+	{"the local backend set outside kotorun", RuleKotoBackend, source(niwaPkg, "kotolocal.go", `package niwarun
+const backend = "KOTO_SESSION_BACKEND=local"
+`)},
 	{"a test-only environment variable in a raw string", RuleTestEnv, source(plantPkg, "testenvraw.go", "package planted\nimport \"os\"\nfunc f() (string, bool) { return os.LookupEnv(`BUNKI_TEST_ANYTHING`) }\n")},
 	{"a cgo file", RuleCgo, Package{ImportPath: plantPkg, Module: Module, CgoFiles: []string{"x.go"}, Sources: map[string][]byte{}}},
 	{"an assembly file", RuleAssembly, Package{ImportPath: plantPkg, Module: Module, SFiles: []string{"x.s"}, Sources: map[string][]byte{}}},

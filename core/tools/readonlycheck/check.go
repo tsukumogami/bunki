@@ -52,6 +52,7 @@ const (
 	RuleUnixListen     = "unix-listen"
 	RulePermAnswer     = "perm-answer"
 	RuleTestEnv        = "test-env"
+	RuleKotoBackend    = "koto-backend"
 )
 
 // The one outbound connection bunki-core's binary makes: the permission
@@ -345,6 +346,7 @@ func checkFile(pkgPath, name string, src []byte, consts map[string]string) ([]Vi
 				c.assign(n)
 			case *ast.BasicLit:
 				c.testEnv(n)
+				c.kotoBackend(n)
 			case *ast.FuncDecl:
 				c.cmdPath(n)
 				c.findFunc(n)
@@ -384,6 +386,32 @@ func (c *fileChecker) testEnv(lit *ast.BasicLit) {
 		return
 	}
 	c.add(RuleTestEnv, lit.Pos(), fmt.Sprintf("%q names a test-only environment variable; only a test file may read one", v))
+}
+
+// kotoSessionPrefix starts the names of the variables that choose and
+// configure koto's session backend; kotoLocalBackend is the one setting the
+// source may name.
+const (
+	kotoSessionPrefix = "KOTO_SESSION_"
+	kotoLocalBackend  = "KOTO_SESSION_BACKEND=local"
+)
+
+// kotoBackend reports a string literal naming a koto session variable
+// anywhere but kotorun's KOTO_SESSION_BACKEND=local: koto reads only its
+// local session store, so no cloud setting, credential or pass-through
+// prefix of the core's own environment can reach it, and niwa gets none.
+func (c *fileChecker) kotoBackend(lit *ast.BasicLit) {
+	if lit.Kind != token.STRING {
+		return
+	}
+	v, err := strconv.Unquote(lit.Value)
+	if err != nil || !strings.HasPrefix(v, kotoSessionPrefix) {
+		return
+	}
+	if c.pkg == kotoPkg && v == kotoLocalBackend {
+		return
+	}
+	c.add(RuleKotoBackend, lit.Pos(), fmt.Sprintf("%q names a koto session variable; only %s may set one, and only to %q", v, kotoPkg, kotoLocalBackend))
 }
 
 func (c *fileChecker) add(rule string, pos token.Pos, msg string) {

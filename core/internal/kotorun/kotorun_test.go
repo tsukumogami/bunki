@@ -27,18 +27,18 @@ func TestNewDirAcceptsOnlyCleanAbsolutePaths(t *testing.T) {
 	}
 }
 
-func TestEnvIsNiwasPlusKotoSessionVariables(t *testing.T) {
+func TestEnvIsNiwasPlusTheLocalBackend(t *testing.T) {
 	in := []string{
 		"PATH=/bin",
 		"HOME=/home/dev",
 		"KOTO_SESSION_BACKEND=cloud",
-		"KOTO_SESSION_TOKEN=secret",
+		"KOTO_SESSION_CLOUD_SECRET_KEY=secret",
 		"KOTO_OTHER=no",
 		"ANTHROPIC_API_KEY=no",
 		"LC_ALL=C",
 	}
 	got := Env(in, []string{"/opt/bin"})
-	want := []string{"PATH=/opt/bin", "HOME=/home/dev", "LC_ALL=C", "KOTO_SESSION_BACKEND=cloud", "KOTO_SESSION_TOKEN=secret"}
+	want := []string{"PATH=/opt/bin", "HOME=/home/dev", "LC_ALL=C", "KOTO_SESSION_BACKEND=local"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("Env = %q, want %q", got, want)
 	}
@@ -87,17 +87,18 @@ func TestListRunsTheOneShapeFromTheFolder(t *testing.T) {
 	}
 }
 
-func TestListGetsKotoSessionVariables(t *testing.T) {
-	t.Setenv("KOTO_SESSION_CANARY", "reaches-koto")
+func TestListRunsKotoOnTheLocalBackend(t *testing.T) {
+	t.Setenv("KOTO_SESSION_BACKEND", "cloud")
+	t.Setenv("KOTO_SESSION_CANARY", "reaches-nobody")
 	t.Setenv("BUNKI_CANARY", "reaches-nobody")
-	bin := fakeKoto(t, "env\n")
+	// Only the names are printed: a host's own settings can be credentials.
+	bin := fakeKoto(t, "env | cut -d= -f1 | grep -E '^(KOTO_SESSION_|BUNKI_)'; printf 'backend=%s\\n' \"$KOTO_SESSION_BACKEND\"\n")
 	res, err := Runner{SearchPath: []string{bin, "/usr/bin", "/bin"}}.List(context.Background(), mustDir(t, cleanTemp(t)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := string(res.Stdout)
-	if !strings.Contains(out, "KOTO_SESSION_CANARY=reaches-koto") || strings.Contains(out, "BUNKI_CANARY") {
-		t.Fatalf("koto's environment is %q", out)
+	if out := string(res.Stdout); out != "KOTO_SESSION_BACKEND\nbackend=local\n" {
+		t.Fatalf("koto got the variables and backend %q, want only KOTO_SESSION_BACKEND, set to local", out)
 	}
 }
 
