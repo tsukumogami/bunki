@@ -140,7 +140,12 @@ to the data directory and runs `bunki-core hook`, always exiting 0.
 `bunki-core hook` (`core/internal/hookclient`) dials `hook.sock`, sends the
 session, tool and input, and prints the harness's allow or deny line once the
 person answers; anything else, SIGTERM included, ends it with no output, so
-the request stands in the task's own terminal. `core/internal/permreq` holds
+the request stands in the task's own terminal. A toolkit question
+(`AskUserQuestion`, `hookclient.QuestionTool`) raises the same hook but is
+never a permission request: the hook exits 0 at once with no output and
+never dials, and `permreq` closes one it's sent unanswered, with no card
+and no line, so the question stands in the session and the page shows
+only the hand-off notice. `core/internal/permreq` holds
 one request per session, matched to a listed task by session id, and shows
 it as the conversation document's `card`. The card's text is a Bash call's
 command, after a "Runs outside the sandbox." line when the call sets

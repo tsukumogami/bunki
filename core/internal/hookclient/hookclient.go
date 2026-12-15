@@ -12,6 +12,10 @@
 // returns anything but 0: the harness reads exit status 2 from a hook as a
 // deny.
 //
+// A toolkit question (QuestionTool) raises the same hook but isn't a
+// permission request: the hook prints nothing and returns 0 at once, without
+// dialing bunki-core, so the question stands in the session untouched.
+//
 // It makes the one outbound connection in bunki-core's binary, to that one
 // socket name; readonlycheck holds it to that.
 package hookclient
@@ -49,6 +53,11 @@ const (
 
 // WireVersion is the version of the one-line messages on the socket.
 const WireVersion = 1
+
+// QuestionTool is the harness's toolkit question tool. The harness raises
+// the PermissionRequest hook for it, but it's a question for the person in
+// the session, never a permission request bunki holds.
+const QuestionTool = "AskUserQuestion"
 
 // Request is the line the hook sends bunki-core.
 type Request struct {
@@ -108,7 +117,7 @@ func Run(stdin io.Reader, stdout io.Writer) (code int) {
 // nothing is printed.
 func decide(stdin io.Reader) ([]byte, bool) {
 	req, err := readRequest(stdin)
-	if err != nil {
+	if err != nil || req.ToolName == QuestionTool {
 		return nil, false
 	}
 	conn, err := net.DialTimeout("unix", socketName, dialTimeout)

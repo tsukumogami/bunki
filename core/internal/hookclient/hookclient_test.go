@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 const (
@@ -95,5 +96,22 @@ func TestNothingToAsk(t *testing.T) {
 		if out, code := run(in); code != 0 || out != "" {
 			t.Errorf("= %d %q, want 0 and nothing", code, out)
 		}
+	}
+}
+
+// A toolkit question is never a permission request bunki holds: the hook
+// prints nothing, exits 0 and never dials bunki-core, so the question stands
+// in the session for the person to answer there.
+func TestQuestionNotForwarded(t *testing.T) {
+	got := core(t, `{"v":1,"decision":"allow"}`)
+	question := `{"session_id":"s1","hook_event_name":"PermissionRequest","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Which one?","header":"Pick","options":[{"label":"A","description":"a"},{"label":"B","description":"b"}],"multiSelect":false}]}}`
+	out, code := run(question)
+	if code != 0 || out != "" {
+		t.Errorf("bunki-core holds it as a permission request: = %d %q, want 0 and nothing", code, out)
+	}
+	select {
+	case line := <-got:
+		t.Fatalf("bunki-core holds it as a permission request: the hook sent %q", line)
+	case <-time.After(200 * time.Millisecond):
 	}
 }

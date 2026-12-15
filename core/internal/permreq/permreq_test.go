@@ -964,3 +964,30 @@ func TestDeclineAfterHookGone(t *testing.T) {
 		t.Fatalf("lines %q, want %q", strings.Join(got, ","), want)
 	}
 }
+
+// A toolkit question is never held: its connection is closed unanswered,
+// it gets no card and leaves no line, and a permission request after it is
+// held as before.
+func TestQuestionNotHeld(t *testing.T) {
+	tb, path := table(t)
+	conn := raise(t, path, "s1", "AskUserQuestion", `{"questions":[{"question":"Which one?","header":"Pick","options":[{"label":"A","description":"a"},{"label":"B","description":"b"}],"multiSelect":false}]}`)
+	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	line, err := bufio.NewReader(conn).ReadString('\n')
+	if ne, ok := err.(net.Error); ok && ne.Timeout() {
+		t.Fatalf("bunki-core holds it as a permission request: the connection stayed open, card %+v", tb.Card("d1"))
+	}
+	if line != "" {
+		t.Fatalf("bunki-core holds it as a permission request: it answered %q", line)
+	}
+	if c := tb.Card("d1"); c != nil {
+		t.Fatalf("bunki-core holds it as a permission request: card %+v", c)
+	}
+	if ls := tb.Lines("d1"); len(ls) != 0 {
+		t.Fatalf("bunki-core holds it as a permission request: lines %+v", ls)
+	}
+	raise(t, path, "s1", "Bash", `{"command":"ls"}`)
+	waitCard(t, tb, "d1")
+	if c := tb.Card("d1"); c == nil || c.Tool != "Bash" || c.Text != "ls" {
+		t.Fatalf("card = %+v, want the Bash request", c)
+	}
+}

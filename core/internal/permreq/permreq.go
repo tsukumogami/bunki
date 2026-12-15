@@ -319,6 +319,14 @@ func (t *Table) handle(ctx context.Context, conn net.Conn) {
 	if err := json.Unmarshal(line, &in); err != nil || in.V != hookclient.WireVersion || in.SessionID == "" || in.ToolName == "" {
 		return
 	}
+	if in.ToolName == hookclient.QuestionTool {
+		// A toolkit question is the person's to answer in the session, never
+		// a request bunki holds: no card and no line, the connection closed
+		// unanswered. The hook already exits at once for one without
+		// dialing; this check is kept as well so what bunki-core holds
+		// doesn't rest on every hook build filtering questions first.
+		return
+	}
 	lookupCtx, cancel := context.WithTimeout(ctx, lookupLimit)
 	task, ok := t.lookup(lookupCtx, in.SessionID)
 	cancel()
