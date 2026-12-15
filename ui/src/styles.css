@@ -1022,6 +1022,17 @@ time,
   line-height: var(--lh-title);
 }
 
+/* The control that shows and hides a conversation's tool calls. */
+.tools-control {
+  margin: 0 0 var(--s-3);
+}
+
+.tools-control button {
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+  color: var(--ink-2);
+}
+
 /* The selected task's workflow step, under the conversation header. */
 .step-line {
   list-style: none;
