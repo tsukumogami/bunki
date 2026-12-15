@@ -179,7 +179,7 @@ export function TaskList({
       {list !== null && list.tasks.length === 0 && list.problems.length === 0 && (
         <p className="notice">No sessions yet.</p>
       )}
-      {list !== null && <Band entries={arranged.band} selected={selected} onSelect={onSelect} now={at} />}
+      {list !== null && <Band entries={arranged.band} settled={arranged.settled} selected={selected} onSelect={onSelect} now={at} />}
       {list !== null && list.tasks.length > 0 && <h2 className="rail-heading">{SESSIONS}</h2>}
       {view === "tree" ? <SessionTree groups={arranged.groups} row={row} /> : <FlatList entries={arranged.flat} row={row} />}
       {list?.held_elsewhere !== undefined && list.held_elsewhere.length > 0 && (

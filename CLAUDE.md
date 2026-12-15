@@ -108,9 +108,13 @@ So does any absolute root while the session list itself can't be read
 there would say the root is gone when the read only failed. Requests for one root
 share one niwa run, and at most 8 run at once (`LineageSlots` in
 `core/internal/api/lineage.go`). The page (`ui/src/lineage.ts`) asks on its
-5-second timer, once for each listed task's workspace root, and draws a
+5-second timer, once for each listed task's workspace root, and once as soon
+as the list names a root it has no answer for, and draws a
 task under the task that dispatched it, to any depth; with no ok answer every
-task is a top-level row. `GET /api/tasks/{id}/steps` answers the
+task is a top-level row. Until a root has answered once, the band and the
+home view hold their entries and count (`settled` in `arrange`) when a
+session at its turn there could be in them, so the first count drawn is the
+one the lineage read leaves. `GET /api/tasks/{id}/steps` answers the
 `bunki.steps/v1` document of a listed task: the running root workflows koto
 lists for its instance folder, each with its id, state and last activity,
 latest first (`core/internal/steps`), `none` when there's nothing to show and

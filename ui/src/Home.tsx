@@ -1,4 +1,4 @@
-import { BAND_EMPTY, BAND_HEADING } from "./Band";
+import { BAND_EMPTY, BAND_HEADING, BAND_READING } from "./Band";
 import { age, arrange, type LineageByRoot, type WorkspaceNames } from "./lineage";
 import { Mark } from "./Mark";
 import type { TaskList as TaskListDoc } from "./types";
@@ -8,9 +8,10 @@ export const NO_SESSIONS = "No sessions yet.";
 export const NEW_SESSION = "New session";
 export const OR_PICK = "or pick a session on the left to read its conversation";
 
-// countsLine is the home view's first line.
-export function countsLine(working: number, waiting: number): string {
-  return `${working} working · ${waiting} waiting on you`;
+// countsLine is the home view's first line. waiting is null until the band
+// is settled, and the line then gives the working count alone.
+export function countsLine(working: number, waiting: number | null): string {
+  return waiting === null ? `${working} working` : `${working} working · ${waiting} waiting on you`;
 }
 
 interface Props {
@@ -42,12 +43,14 @@ export function Home({ list, lineage, names, lost = false, onSelect, onNew, now 
   return (
     <section className="home" aria-label="Home">
       {list !== null && (
-        <p className="home-counts">{listed ? countsLine(arranged.working, arranged.band.length) : NO_SESSIONS}</p>
+        <p className="home-counts">{listed ? countsLine(arranged.working, arranged.settled ? arranged.band.length : null) : NO_SESSIONS}</p>
       )}
       {listed && (
         <>
           <h2 className="home-heading">{BAND_HEADING}</h2>
-          {arranged.band.length === 0 ? (
+          {!arranged.settled ? (
+            <p className="home-empty">{BAND_READING}</p>
+          ) : arranged.band.length === 0 ? (
             <p className="home-empty">{BAND_EMPTY}</p>
           ) : (
             <ul className="home-entries">

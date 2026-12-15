@@ -76,7 +76,7 @@ export function App({ fetchFn, onRefused, viewStore }: Props) {
   // tick counts the timer's refreshes. Lineage is read once per tick and
   // apart from refresh(), so a lineage read that's slow or never answers
   // holds back neither the list nor the conversation; the Refresh control
-  // and a first load ask for none.
+  // asks for none, and a root is asked once as soon as the list names it.
   const [tick, setTick] = useState(0);
   const lineage = useLineage(fetchFn, lineageRoots(list), tick);
 

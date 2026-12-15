@@ -26,16 +26,21 @@ export function lineageRoots(list: TaskList | null): string[] {
 }
 
 // useLineage reads each root's lineage once every time tick changes, and
-// gives each root's state. It asks nothing while tick is 0, so the page's
-// first draw waits on no lineage, and it never has two requests for one root
-// in flight: a root whose read hasn't answered is skipped until it does.
-// Anything but an ok document (unreadable, a refusal, a failed request, no
-// answer in time) makes the root unreadable until a later read is ok. A root
-// that leaves roots loses its state, so it starts pending if it comes back.
+// gives each root's state. A root it hasn't had an answer for is also asked
+// as soon as it's listed, so the band, which holds what it can't place until
+// a root's first answer, waits one read rather than a whole tick. Nothing is
+// drawn later for it: the list never waits on lineage. It never has two
+// requests for one root in flight: a root whose read hasn't answered is
+// skipped until it does. Anything but an ok document (unreadable, a refusal,
+// a failed request, no answer in time) makes the root unreadable until a
+// later read is ok. A root that leaves roots loses its state, so it starts
+// pending if it comes back.
 export function useLineage(fetchFn: Fetch, roots: string[], tick: number): LineageByRoot {
   const [states, setStates] = useState<ReadonlyMap<string, RootLineage>>(new Map());
   const wanted = useRef<string[]>(roots);
   const inFlight = useRef(new Set<string>());
+  // answered holds the roots a read has answered since they were listed.
+  const answered = useRef(new Set<string>());
   const mounted = useRef(true);
   const key = JSON.stringify(roots);
 
@@ -46,13 +51,44 @@ export function useLineage(fetchFn: Fetch, roots: string[], tick: number): Linea
     };
   }, []);
 
+  // ask reads root's lineage unless a read of it is in flight. It's made
+  // again on each draw, so it reads with the fetchFn of the latest one.
+  const ask = (root: string) => {
+    if (inFlight.current.has(root)) {
+      return;
+    }
+    inFlight.current.add(root);
+    void getLineage(fetchFn, root).then((r) => {
+      inFlight.current.delete(root);
+      if (!mounted.current || !wanted.current.includes(root)) {
+        return;
+      }
+      const state: RootLineage =
+        r.ok && r.value.status === "ok" && r.value.workspace_root === root
+          ? { state: "ok", links: links(r.value.links) }
+          : { state: "unreadable" };
+      answered.current.add(root);
+      setStates((prev) => new Map(prev).set(root, state));
+    });
+  };
+
   useEffect(() => {
     const now = JSON.parse(key) as string[];
     wanted.current = now;
+    for (const root of [...answered.current]) {
+      if (!now.includes(root)) {
+        answered.current.delete(root);
+      }
+    }
     setStates((prev) => {
       const kept = new Map([...prev].filter(([root]) => now.includes(root)));
       return kept.size === prev.size ? prev : kept;
     });
+    for (const root of now) {
+      if (!answered.current.has(root)) {
+        ask(root);
+      }
+    }
   }, [key]);
 
   useEffect(() => {
@@ -60,21 +96,7 @@ export function useLineage(fetchFn: Fetch, roots: string[], tick: number): Linea
       return;
     }
     for (const root of wanted.current) {
-      if (inFlight.current.has(root)) {
-        continue;
-      }
-      inFlight.current.add(root);
-      void getLineage(fetchFn, root).then((r) => {
-        inFlight.current.delete(root);
-        if (!mounted.current || !wanted.current.includes(root)) {
-          return;
-        }
-        const state: RootLineage =
-          r.ok && r.value.status === "ok" && r.value.workspace_root === root
-            ? { state: "ok", links: links(r.value.links) }
-            : { state: "unreadable" };
-        setStates((prev) => new Map(prev).set(root, state));
-      });
+      ask(root);
     }
   }, [tick, fetchFn]);
 
@@ -156,6 +178,14 @@ export function waitsOnPerson(task: TaskEntry, underParent: boolean): boolean {
   return task.mark === "your_turn" && !underParent;
 }
 
+// placedByLineage says whether task's place in the band turns on who
+// dispatched it: a session at its turn that can take messages. A Waiting
+// session is in the band and a refused one out of it whatever dispatched
+// them.
+function placedByLineage(task: TaskEntry): boolean {
+  return waitsOnPerson(task, false) !== waitsOnPerson(task, true);
+}
+
 // TreeNode is one session in a workspace's tree. level is its true depth,
 // from 1, however deep the page nests its lists.
 export interface TreeNode {
@@ -182,9 +212,13 @@ export interface Placed {
 }
 
 // Arranged is the rail's content. working counts the sessions whose mark
-// reads Working.
+// reads Working. settled says the band can be drawn: false while a session
+// at its turn sits in a workspace whose lineage hasn't answered yet, since
+// whether it waits on the person turns on who dispatched it. The band and
+// its count hold until then, so the first count drawn is the right one.
 export interface Arranged {
   band: Placed[];
+  settled: boolean;
   working: number;
   groups: Group[];
   flat: Placed[];
@@ -256,7 +290,8 @@ function parents(tasks: TaskEntry[], lineage: LineageByRoot | undefined): Map<st
 // session at the top level. Every listed session is in exactly one group
 // once, and once in the flat run, which is all of them newest first.
 //
-// The band holds the sessions waitsOnPerson picks, newest first. lost says
+// The band holds the sessions waitsOnPerson picks, newest first, and is
+// settled once no session it might hold waits on a lineage answer. lost says
 // the last list read got no answer: every mark then reads Unknown, so the
 // band is empty and nothing counts as working.
 export function arrange(
@@ -305,6 +340,7 @@ export function arrange(
 
   return {
     band: lost ? [] : sorted.filter((t) => waitsOnPerson(t, parentOf.has(t.id))).map(placed),
+    settled: lost || !tasks.some((t) => placedByLineage(t) && rootLineage(lineage, t.workspace_root).state === "pending"),
     working: lost ? 0 : tasks.filter((t) => t.mark === "working" && t.can_message !== false).length,
     groups: [...groups.values()],
     flat: sorted.map(placed),

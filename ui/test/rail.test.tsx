@@ -16,6 +16,7 @@ import { RAIL_VIEW_KEY, storedRailView, type RailView, type RailViewStore } from
 import { MAX_NESTING, TREE_UNREADABLE } from "../src/SessionTree";
 import { HELD_UNREADABLE, LOST, TaskList } from "../src/TaskList";
 import type { LineageLink, TaskEntry, TaskList as TaskListDoc, Workspaces } from "../src/types";
+import { answered } from "./answered";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -193,7 +194,7 @@ function listOf(list: TaskListDoc | null, props: ListProps = {}): ReactElement {
       failed={false}
       lost={props.lost ?? false}
       onSelect={props.onSelect ?? (() => {})}
-      lineage={props.lineage}
+      lineage={props.lineage ?? answered(list)}
       names={props.names ?? NAMES}
       viewStore={props.viewStore}
       top={props.top}
@@ -323,7 +324,7 @@ test("a session marked Waiting is in the band and its count whatever dispatched 
     task("alone", { mark: "your_turn", created: ago(3 * HOUR), workspace_root: OTHER }),
     task("refused", { mark: "waiting", can_message: false, message_reason: "instance-gone" }),
   ];
-  const tree = lineage([WS, links(link("asks", "parent"), link("turn-under", "parent"), link("refused", "parent"))]);
+  const tree = lineage([WS, links(link("asks", "parent"), link("turn-under", "parent"), link("refused", "parent"))], [OTHER, links()]);
 
   const got = arrange(tasks, tree, NAMES);
   assert.deepEqual(

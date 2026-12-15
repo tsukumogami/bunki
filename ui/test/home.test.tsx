@@ -18,7 +18,7 @@ import { MAKE_POLL_MS, type Fetch } from "../src/api";
 import { App, POLL_MS, WORDMARK, WORDMARK_NAME } from "../src/App";
 import { BAND_EMPTY, BAND_HEADING } from "../src/Band";
 import { countsLine, Home, NEW_SESSION, NO_SESSIONS, OR_PICK } from "../src/Home";
-import { age, type LineageByRoot } from "../src/lineage";
+import { age, type LineageByRoot, type RootLineage } from "../src/lineage";
 import { RETRY, STARTING_SENTENCE } from "../src/MakeView";
 import { TaskList } from "../src/TaskList";
 import type { Card, LineageLink, MakeLast, MakeRecord, MakeRepo, MakeRun, Makes, TaskEntry, TaskList as TaskListDoc, Workspaces } from "../src/types";
@@ -432,7 +432,10 @@ function mixed(): TaskEntry[] {
 
 test("the home view counts and lists exactly what the band does: a session under its parent and a refused one are in neither", async (t) => {
   // The view alone, with the lineage read.
-  const lineage: LineageByRoot = new Map([[WS, { state: "ok", links: [{ id: "child", parent: "parent" }] }]]);
+  const lineage: LineageByRoot = new Map<string, RootLineage>([
+    [WS, { state: "ok", links: [{ id: "child", parent: "parent" }] }],
+    [OTHER, { state: "ok", links: [] }],
+  ]);
   const names = new Map([
     [WS, "tsuku"],
     [OTHER, "koto"],
@@ -462,8 +465,8 @@ test("the home view counts and lists exactly what the band does: a session under
     },
   );
 
-  // The page: the lineage arrives with the first timed refresh, and the home
-  // view follows the band before and after it.
+  // The page: the lineage is asked for as soon as the list names its root,
+  // and the home view follows the band before and after a timed refresh.
   const core = new FakeCore();
   core.tasks = mixed();
   core.links.set(WS, [{ id: "child", parent: "parent" }]);

@@ -301,21 +301,26 @@ test("lineageRoots are the listed tasks' workspace roots, each once, a root with
 
 test("a dispatched task is drawn inside the item of the task that dispatched it", async (t) => {
   const core = family();
+  core.hold(lineagePath(WS));
   await withPage(t, core, async (page) => {
     assert.deepEqual(page.shape(), FLAT, "with no answer yet every task is at the top level");
-    assert.equal(core.asked(lineagePath(WS)), 0, "the first load asks for no lineage");
+    assert.equal(core.asked(lineagePath(WS)), 1, "the first load asks once for the listed root");
 
-    await page.tick(POLL_MS);
-    assert.deepEqual(page.shape(), NESTED);
+    core.release(lineagePath(WS));
+    await settle();
+    assert.deepEqual(page.shape(), NESTED, "the answer is drawn without waiting for a tick");
     assert.ok(page.text().includes("beta Working"), "a nested row keeps its mark");
 
     // A second workspace with no answer yet stays at the top level while the
-    // first keeps its nesting.
+    // first keeps its nesting, and is asked about as soon as it's listed.
     core.tasks = [...core.tasks, task("t-x", "xi", OTHER), task("t-y", "psi", OTHER)];
     core.lineage.set(OTHER, ok(OTHER, link("t-y", "t-x")));
+    core.hold(lineagePath(OTHER));
     await page.refresh();
     assert.deepEqual(page.shape(), ["alpha[beta]", "gamma", "xi", "psi"]);
-    await page.tick(POLL_MS);
+    assert.equal(core.asked(lineagePath(OTHER)), 1, "a newly listed root is asked at once");
+    core.release(lineagePath(OTHER));
+    await settle();
     assert.deepEqual(page.shape(), ["alpha[beta]", "gamma", "xi[psi]"]);
   });
 });
@@ -325,7 +330,11 @@ test("each tick asks for lineage once per listed workspace root, never twice at 
   core.tasks = [...core.tasks, task("t-x", "xi", OTHER), task("t-y", "psi", OTHER), task("t-s", "solo", "/work/solo")];
   core.lineage.set(OTHER, ok(OTHER));
   await withPage(t, core, async (page) => {
-    assert.equal(core.calls.filter((c) => c.startsWith("/api/lineage")).length, 0, "the first load asks for no lineage");
+    assert.deepEqual(
+      core.calls.filter((c) => c.startsWith("/api/lineage")).sort(),
+      [lineagePath(OTHER), lineagePath(WS), lineagePath("/work/solo")].sort(),
+      "the first load asks once for each listed root",
+    );
     let before = core.calls.length;
     await page.refresh();
     assert.deepEqual(core.callsSince(before), ["/api/tasks"], "the Refresh control reads only the list");
