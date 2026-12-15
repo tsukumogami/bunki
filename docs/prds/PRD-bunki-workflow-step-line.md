@@ -166,9 +166,16 @@ asked for are a follow-up (see Follow-up below).
   way and has a planted violation that fails it.
 - **R14. The person's koto.** The koto read answers as koto does for the
   developer in that folder, whichever session backend their koto uses: koto
-  gets niwa's environment plus every variable whose name starts with
-  `KOTO_SESSION_`, which configure koto's session backend, and nothing else.
-  niwa never gets a `KOTO_SESSION_` variable.
+  gets niwa's environment plus `KOTO_SESSION_BACKEND=local`, and nothing
+  else, so no other `KOTO_SESSION_` variable reaches it. Under
+  `--execution-dir` koto leaves out every row only the cloud bucket holds,
+  so the rows it prints for a folder come from this host's session store on
+  either backend, and the local backend reads them without the cloud
+  backend's listing of the whole bucket, which koto 0.51.0 makes first and
+  which takes far longer than the read's 3 seconds. niwa never gets a
+  `KOTO_SESSION_` variable. (Amended 2026-12-15: R14 first passed every
+  `KOTO_SESSION_` variable to koto, and on a host set to the cloud backend
+  every read then ran out of time.)
 - **R15. Finding koto.** bunki-core finds koto as it finds niwa: the first
   regular executable file named `koto` in the absolute, existing directories
   of its search path, never in the working folder or a relative entry.
@@ -291,10 +298,11 @@ page against a fake core.
       extra argument, koto's shape under niwa's name, niwa's shape under
       koto's name and a koto from another folder. (R13, R19;
       `TestStraceAllowList`)
-- [ ] With `KOTO_SESSION_E2E_CANARY` and `BUNKI_E2E_CANARY` in bunki-core's
-      environment, the fake koto's call log shows the first and not the
-      second. (R14; `TestEndToEnd`'s `koto calls` subtest,
-      `TestEnvIsNiwasPlusKotoSessionVariables`)
+- [ ] With `KOTO_SESSION_BACKEND=cloud`, `KOTO_SESSION_E2E_CANARY` and
+      `BUNKI_E2E_CANARY` in bunki-core's environment, the fake koto's call
+      log shows `KOTO_SESSION_BACKEND=local` and neither canary. (R14;
+      `TestEndToEnd`'s `koto calls` subtest,
+      `TestEnvIsNiwasPlusTheLocalBackend`)
 - [ ] With koto in a search-path directory other than niwa's, the read finds
       it. A `koto` in the working folder or behind a relative entry never
       runs. (R15; `TestStepsRoute`, `TestListFindsKotoOnlyOnAbsoluteEntries`)
