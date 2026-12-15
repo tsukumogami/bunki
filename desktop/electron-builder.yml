@@ -44,11 +44,12 @@ electronFuses:
 # Two Linux packages from the same app folder: the deb, and a tarball of the
 # folder for per-user installs (install.sh). The tarball's top folder is
 # bunki-<version>-linux-x64, and beside the app it holds bunki.png, the
-# 512-pixel icon scripts/make-icon.mjs draws, and bunki.desktop.in, the
-# launcher entry install.sh fills in. Both extra files land in the deb's
-# /opt/bunki too, where nothing reads them; the deb's own launcher entry and
-# icons come from electron-builder. bunki-launcher, which starts bunki with
-# --no-sandbox only while Ubuntu's AppArmor restricts unprivileged user
+# 512-pixel icon, and bunki.desktop.in, the launcher entry install.sh fills
+# in. Both extra files land in the deb's /opt/bunki too, where nothing reads
+# them; the deb's own launcher entry comes from electron-builder, and its
+# icons, under /usr/share/icons/hicolor, from dist/icons, every size
+# scripts/make-icon.mjs draws from icon/bunki.svg and icon/bunki-small.svg.
+# bunki-launcher, which starts bunki with --no-sandbox only while Ubuntu's AppArmor restricts unprivileged user
 # namespaces, isn't listed here: scripts/add-launcher.sh adds it to the
 # tarball after the build, so it's absent from the deb, which installs an
 # AppArmor profile and keeps the sandbox on.
@@ -98,6 +99,9 @@ mac:
     - target: dmg
       arch: [arm64, x64]
   identity: "-"
+  # Drawn by scripts/make-icon.mjs from the same two drawings as the Linux
+  # icons; scripts/check-zip.sh checks the app carries it unchanged.
+  icon: dist/bunki.icns
   hardenedRuntime: false
   minimumSystemVersion: "15.0"
   category: public.app-category.developer-tools

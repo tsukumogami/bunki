@@ -6,7 +6,8 @@
 # for the given architecture, bunki-core has the page embedded and was built
 # from the given commit, Info.plist names the bundle id and macOS 15.0 as the
 # minimum, the app archive holds the tool-check and stopped-core pages, the
-# toolkit-minimums file is there, the runtime's fuses are set as
+# toolkit-minimums file is there, the icon Info.plist names is byte for
+# byte the dist/bunki.icns `npm run build` drew, the runtime's fuses are set as
 # electron-builder.yml sets them (scripts/check-fuses.mjs), and no file in
 # the app turns Chromium's sandbox off. The fuses are written before
 # signing, so the signature check covers them. Every failure is reported,
@@ -126,6 +127,22 @@ if [ -f "$plist" ]; then
   [ "$minimum" = "15.0" ] || fail "Info.plist's LSMinimumSystemVersion is '$minimum', not 15.0"
   bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist" 2>/dev/null || true)
   [ "$bundle" = "dev.tsukumogami.bunki" ] || fail "Info.plist's CFBundleIdentifier is '$bundle', not dev.tsukumogami.bunki"
+  icon=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "$plist" 2>/dev/null || true)
+  case "$icon" in
+    "") ;;
+    *.icns) ;;
+    *) icon="$icon.icns" ;;
+  esac
+  drawn="$desktop/dist/bunki.icns"
+  if [ -z "$icon" ]; then
+    fail "Info.plist names no CFBundleIconFile"
+  elif [ ! -f "$app/Contents/Resources/$icon" ]; then
+    fail "bunki.app doesn't hold Contents/Resources/$icon, the icon Info.plist names"
+  elif [ ! -f "$drawn" ]; then
+    fail "there's no $drawn to compare the app's icon with; run npm run build"
+  elif ! cmp -s "$drawn" "$app/Contents/Resources/$icon"; then
+    fail "Contents/Resources/$icon isn't the icon the build drew ($drawn)"
+  fi
 fi
 
 if [ -f "$framework" ]; then
@@ -178,6 +195,6 @@ done < "$files"
 [ "$scanned" -gt 0 ] || fail "no file in bunki.app but Mach-O binaries was scanned for the sandbox switches"
 
 if [ "$status" -eq 0 ]; then
-  echo "check-zip: $target holds an ad-hoc signed $mach bunki.app for macOS 15.0 with its fuses set, the pages, the toolkit minimums and an embedded bunki-core from $commit, and nothing in it turns the sandbox off"
+  echo "check-zip: $target holds an ad-hoc signed $mach bunki.app for macOS 15.0 with its fuses set, bunki's icon, the pages, the toolkit minimums and an embedded bunki-core from $commit, and nothing in it turns the sandbox off"
 fi
 exit "$status"

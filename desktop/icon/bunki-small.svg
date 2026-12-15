@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- bunki's icon below 64 pixels: bunki.svg's tree cut to one generation,
+       the root and two sessions it dispatched, one waiting on you, with
+       heavier strokes, since four nodes run together at 48 and 16 pixels. -->
+  <rect x="0" y="0" width="512" height="512" rx="114" fill="#17274D"/>
+  <rect x="3" y="3" width="506" height="506" rx="111" fill="none" stroke="#3A4C7C" stroke-width="6"/>
+  <path d="M176 180 V330 Q176 382 228 382 H266 M176 186 Q176 226 216 226 H262" fill="none" stroke="#EEF1F8" stroke-width="44" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="176" cy="136" r="56" fill="#EEF1F8"/>
+  <circle cx="312" cy="226" r="46" fill="#EEF1F8"/>
+  <path d="M328 318 L392 382 L328 446 L264 382 Z" fill="#F6C453"/>
+</svg>
