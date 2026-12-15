@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
@@ -86,5 +87,35 @@ func TestASkillStartIsRefusedWhereTheWorkspaceCantRunIt(t *testing.T) {
 	res = decodeStart(t, postStart(t, srv, `{"workspace":"`+pageMade+`","run_as":"plain","text":"fix the export"}`))
 	if len(st.dispatches) != 2 || res.Result != "started" {
 		t.Fatalf("start = %+v after %d dispatches, want a plain request started in the page-made workspace", res, len(st.dispatches))
+	}
+}
+
+// A make's skills box asks for the installed shirabe's key, the one the Run
+// as list reads; with none installed it asks with no key.
+func TestAMakeAsksForTheInstalledPlugin(t *testing.T) {
+	home, _, _ := skillsMachine(t)
+	dir := t.TempDir()
+	withSkills := strings.TrimSuffix(goodMakeIn(dir), "}") + `,"trust":true,"skills":true}`
+	for _, c := range []struct {
+		what, home, body string
+		skills           bool
+		key              string
+	}{
+		{"asked, installed", home, withSkills, true, "shirabe@shirabe"},
+		{"asked, none installed", t.TempDir(), withSkills, true, ""},
+		{"not asked", home, goodMakeIn(dir), false, ""},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			m := &maker{}
+			srv := makeServer(m, niwarun.VersionReady)
+			srv.SetStarting(Starting{Niwa: &starter{}, Version: niwarun.VersionReady, HarnessHome: c.home})
+			if res := decodeMake(t, postMake(t, srv, c.body)); res.Result != "started" || len(m.reqs) != 1 {
+				t.Fatalf("make = %+v", res)
+			}
+			req := m.reqs[0]
+			if req.Skills != c.skills || req.Plugin.Arg() != c.key {
+				t.Fatalf("request asks skills %v with key %q; want %v, %q", req.Skills, req.Plugin.Arg(), c.skills, c.key)
+			}
+		})
 	}
 }

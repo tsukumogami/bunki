@@ -22,8 +22,12 @@ list --json`, the run-as list from the harness's installed-plugins record, read 
 sessions load shirabe, read by `skills.Enabled` from `enabledPlugins` in the
 harness's `settings.json` and the workspace root's `.claude/settings.json` and
 `.claude/settings.local.json`, where niwa writes a workspace config's `[claude]
-plugins`, and a workspace made from the page names none, so the form offers
-only a plain request there and a skill start there is refused as
+plugins`, and from that `plugins` line itself in the root's
+`.niwa/workspace.toml` (one line under `[claude]`, read in
+`core/internal/skills/config.go`), since niwa writes the root's settings only
+when it makes or applies the workspace; a workspace made from the page names
+shirabe only when the make form's skills box asked for it, and where none is
+named the form offers only a plain request and a skill start is refused as
 `skill-unavailable` before niwa is asked), sends a message to a task with
 `niwa retask --json [--interrupt] -- <target> <text>`, holds a message for a
 task's turn end in `core/internal/held` (one owner-only file per task under
@@ -305,16 +309,26 @@ minimum isn't repeated: `install.sh` reads it from the package's
 `toolkit-minimums`, which `npm run build` writes from `toolkit.ts`.
 
 bunki-core writes files only under its `--data-dir`, with one exception:
-`core/internal/wstrust` appends `[claude] trust_instances = true` to the
-`.niwa/workspace.toml` of a workspace a make just made, when the make form's
-trust box (ticked by default, `trust` in `POST /api/makes`) asked for it and
-the file has no claude setting yet, through an `os.Root` at that folder; it
-refuses a symlinked or missing config and never creates one. A make's `last`
-then carries `trust` (`added`, `present` or `failed`) and its sentence,
-which the page shows and a kept record keeps across retries. Without that
-key niwa's dispatch is refused by Claude Code with "Workspace not trusted";
-niwa removes the instance it made, and bunki answers only once niwa has
-exited. bunki-core opens no outbound
+`core/internal/wstrust` appends one `[claude]` block to the
+`.niwa/workspace.toml` of a workspace a make just made, when the make form
+asked for it and the file has no claude setting yet, through an `os.Root` at
+that folder; it refuses a symlinked or missing config and never creates one.
+The block holds `trust_instances = true` when the trust box (ticked by
+default, `trust` in `POST /api/makes`) asked, and `plugins = ["<key>"]` when
+the skills box (ticked by default and shown only while shirabe is installed,
+`skills` in the request) asked, `<key>` being the record key of the shirabe
+install the Run as list reads (`skills.Key`, normally `shirabe@shirabe`),
+held by `wstrust.NewPlugin` to `shirabe@` and a marketplace name of letters,
+digits, `.`, `_` and `-`. No `marketplaces` line is written, so niwa
+installs the plugin from the marketplace Claude Code already has, at the
+version registered there. A make's `last` then carries `trust` and `plugin`
+(`added`, `present` or `failed`, each only when asked; `plugin` is `failed`
+too when no shirabe is installed) and their sentences, which the page shows
+and a kept record keeps across retries. Without `trust_instances` niwa's
+dispatch is refused by Claude Code with "Workspace not trusted"; niwa
+removes the instance it made, and bunki answers only once niwa has exited.
+Without the plugin a session started as a skill there records only
+"Unknown command". bunki-core opens no outbound
 connection but the hook's dial of `hook.sock`, and runs no program but niwa
 and koto, both found on the absolute entries of its PATH that exist as
 directories (niwa refuses a search path holding any other). koto runs in one
@@ -331,7 +345,10 @@ values and koto's to its one shape, with the folder it names as its working
 folder, the hook to one `net.DialTimeout("unix", "hook.sock", ...)`, a unix
 listen to `appdata`, and `ApplyAnswer`, which answers a permission request,
 to the answer endpoint's handler in `core/internal/api`, and koto's session
-settings to `kotorun`'s one `KOTO_SESSION_BACKEND=local`, and the sentinel runs the built binary and fails if any file under its
+settings to `kotorun`'s one `KOTO_SESSION_BACKEND=local`, and `wstrust`'s
+write to one `WriteString` of its `block` function, which makes no call,
+with the plugin key a validated value's `Arg()` and no writer from `io` or
+`fmt` (rule `trust-write`), and the sentinel runs the built binary and fails if any file under its
 home, harness home or workspace changes. Each guard has a self-test with planted
 violations, so a guard that stops catching things fails CI too.
 

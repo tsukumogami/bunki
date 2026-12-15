@@ -78,7 +78,7 @@ func TestTrustIsAddedOnlyWhenAskedAndTheMakeAnswered(t *testing.T) {
 			}
 			want := madeConfig
 			if c.wantTrust == string(wstrust.Added) {
-				want += wstrust.Block
+				want += wstrust.Text(wstrust.Settings{Trust: true})
 			}
 			if got := configOf(t, folder); got != want {
 				t.Fatalf("config is\n%s\nwant\n%s", got, want)

@@ -207,6 +207,32 @@ func f() { _ = os.WriteFile("/tmp/x", nil, 0o600) }
 import "os"
 func f() { _, _ = os.OpenFile("/tmp/x", os.O_RDWR, 0) }
 `)},
+	{"text other than the block written to a workspace's config", RuleTrustWrite, source(wstrustPkg, "text.go", `package wstrust
+import "os"
+func f() { r, _ := os.OpenRoot("/tmp"); w, _ := r.OpenFile("x", os.O_RDWR|os.O_APPEND, 0); _, _ = w.WriteString("[claude]\nplugins = [\"x\"]\n") }
+`)},
+	{"bytes written to a workspace's config", RuleTrustWrite, source(wstrustPkg, "bytes.go", `package wstrust
+import "os"
+func block(n, t bool, p string) string { return p }
+func f() { r, _ := os.OpenRoot("/tmp"); w, _ := r.OpenFile("x", os.O_RDWR|os.O_APPEND, 0); _, _ = w.Write([]byte(block(false, true, ""))) }
+`)},
+	{"an unchecked plugin key in the block", RuleTrustWrite, source(wstrustPkg, "key.go", `package wstrust
+import "os"
+func block(n, t bool, p string) string { return p }
+func f(key string) { r, _ := os.OpenRoot("/tmp"); w, _ := r.OpenFile("x", os.O_RDWR|os.O_APPEND, 0); _, _ = w.WriteString(block(false, true, key)) }
+`)},
+	{"a call building the block's text", RuleTrustWrite, source(wstrustPkg, "build.go", `package wstrust
+import "strings"
+func block(n, t bool, p string) string { return strings.Repeat(p, 2) }
+`)},
+	{"io's writer in the workspace-trust package", RuleTrustWrite, source(wstrustPkg, "io.go", `package wstrust
+import ("io"; "os")
+func f() { r, _ := os.OpenRoot("/tmp"); w, _ := r.OpenFile("x", os.O_RDWR|os.O_APPEND, 0); _, _ = io.WriteString(w, "x") }
+`)},
+	{"fmt's writer in the workspace-trust package", RuleTrustWrite, source(wstrustPkg, "fmt.go", `package wstrust
+import ("fmt"; "os")
+func f() { r, _ := os.OpenRoot("/tmp"); w, _ := r.OpenFile("x", os.O_RDWR|os.O_APPEND, 0); _, _ = fmt.Fprintf(w, "x") }
+`)},
 	{"a directory made outside the data directory", RuleWriteCall, source(plantPkg, "mkdir.go", `package planted
 import "os"
 func f() { _ = os.Mkdir("/tmp/x", 0o700) }
@@ -463,6 +489,14 @@ func (r Runner) find() (string, error) {
 	{"the workspace-trust package's root (control)", "", source(wstrustPkg, "ok.go", `package wstrust
 import "os"
 func f() { r, _ := os.OpenRoot("/tmp"); _, _ = r.OpenFile("x", os.O_RDWR|os.O_APPEND, 0) }
+`)},
+	{"the workspace-trust package's block written (control)", "", source(wstrustPkg, "okblock.go", `package wstrust
+import "os"
+type key struct{ s string }
+func (k key) Arg() string { return k.s }
+type settings struct{ Trust bool; Plugin key }
+func block(n, t bool, p string) string { b := "[claude]\n"; if t { b += "trust_instances = true\n" }; if p != "" { b += "plugins = [\"" + p + "\"]\n" }; return b }
+func f(unended bool, s settings) { r, _ := os.OpenRoot("/tmp"); w, _ := r.OpenFile("x", os.O_RDWR|os.O_APPEND, 0); _, _ = w.WriteString(block(unended, s.Trust, s.Plugin.Arg())) }
 `)},
 	{"the data directory's own writes (control)", "", source(appdataPkg, "ok.go", `package appdata
 import ("os"; "syscall")

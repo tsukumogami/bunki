@@ -266,6 +266,10 @@ export interface MakeLast {
   // when trust wasn't asked or no config was made.
   trust?: MakeTrust;
   trust_sentence?: string;
+  // plugin is, the same way, what a make that asked for shirabe did to the
+  // config, with its sentence; absent when skills weren't asked.
+  plugin?: MakeTrust;
+  plugin_sentence?: string;
 }
 
 // MakeTrust is what bunki did to a made workspace's config when the make
@@ -282,6 +286,10 @@ export interface MakeRecordLast {
   repo: string;
   trust?: MakeTrust;
   trust_sentence?: string;
+  // plugin is, the same way, what a make that asked for shirabe did to the
+  // config, with its sentence; absent when skills weren't asked.
+  plugin?: MakeTrust;
+  plugin_sentence?: string;
 }
 
 // MakeRecord is bunki's record of a workspace that isn't finished. running

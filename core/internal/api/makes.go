@@ -14,6 +14,8 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/makes"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/refusal"
+	"github.com/tsukumogami/bunki/core/internal/skills"
+	"github.com/tsukumogami/bunki/core/internal/wstrust"
 )
 
 // makesSchema is the document GET /api/makes answers.
@@ -194,6 +196,10 @@ func (s *Server) startMake(w http.ResponseWriter, r *http.Request) {
 		// niwa's instance trust in the made workspace's config. Left out,
 		// nothing is trusted.
 		Trust bool `json:"trust"`
+		// Skills is the make form's skills box: true asks bunki to enable
+		// the installed shirabe in the made workspace's config, the one the
+		// Run as list reads its skills from. Left out, none is enabled.
+		Skills bool `json:"skills"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxMakeBody)).Decode(&body); err != nil {
 		writeStatus(w, http.StatusBadRequest, map[string]string{"reason": "bad-request"})
@@ -213,7 +219,15 @@ func (s *Server) startMake(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, MakeResult{Result: resultRefused, Reason: StateMissing, Sentence: NiwaMissingSentence})
 		return
 	}
-	id, err := s.makes.Start(makes.Request{Name: name, Folder: folder, Repos: repos, Trust: body.Trust})
+	req := makes.Request{Name: name, Folder: folder, Repos: repos, Trust: body.Trust, Skills: body.Skills}
+	if body.Skills {
+		// A key that isn't installed or isn't one bunki writes leaves the
+		// zero Plugin, and the make's last then says it failed.
+		if key, ok := skills.Key(s.starting.HarnessHome); ok {
+			req.Plugin, _ = wstrust.NewPlugin(key)
+		}
+	}
+	id, err := s.makes.Start(req)
 	switch {
 	case errors.Is(err, makes.ErrBusy):
 		writeJSON(w, MakeResult{Result: resultRefused, Reason: reasonAlreadyMaking, Sentence: makes.BusySentence})

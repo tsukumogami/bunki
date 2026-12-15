@@ -13,8 +13,9 @@
 //
 // Installed isn't enabled: niwa enables plugins per workspace, from the
 // workspace config's [claude] plugins, and a workspace made from the page
-// names none. Enabled says, for one workspace, whether a session started
-// there loads shirabe at all.
+// names none unless the make form asked bunki to add the one Key names (see
+// core/internal/wstrust). Enabled says, for one workspace, whether a session
+// started there loads shirabe at all.
 package skills
 
 import (
@@ -50,6 +51,8 @@ type entry struct {
 	Scope       string `json:"scope"`
 	Version     string `json:"version"`
 	InstallPath string `json:"installPath"`
+	// key is the record key the entry sits under, "shirabe@<marketplace>".
+	key string
 }
 
 // List returns the names of shirabe's skills, alphabetically, each without
@@ -86,6 +89,20 @@ func List(home string) []string {
 	return found
 }
 
+// Key returns the record key of the shirabe install List reads skills from,
+// "shirabe@<marketplace>", the name a workspace config's [claude] plugins
+// gives it. An empty home, or a record with no shirabe install, gives false.
+func Key(home string) (string, bool) {
+	if home == "" {
+		return "", false
+	}
+	e, ok := pick(home)
+	if !ok {
+		return "", false
+	}
+	return e.key, true
+}
+
 // maxSettings is the most of one Claude settings file Enabled reads.
 const maxSettings = 1 << 20
 
@@ -107,8 +124,10 @@ func SettingsPaths(home, root string) []string {
 // Enabled reports whether a session started in the workspace at root loads
 // shirabe, so its skills can run there: some "shirabe@<marketplace>" key in
 // enabledPlugins is true once the files SettingsPaths names are read in
-// order, each later file overriding a key an earlier one set. A file that is
-// missing, unreadable, a symlink or not JSON says nothing. An empty home or
+// order, each later file overriding a key an earlier one set, or the
+// workspace config's [claude] plugins names shirabe (see configNames). A
+// file that is missing, unreadable, a symlink or not JSON says nothing. An
+// empty home or
 // root, or a root that isn't absolute, gives false.
 func Enabled(home, root string) bool {
 	if home == "" || !filepath.IsAbs(root) {
@@ -138,7 +157,9 @@ func Enabled(home, root string) bool {
 			return true
 		}
 	}
-	return false
+	// The config's [claude] plugins become each instance's project settings,
+	// which a user-level false doesn't override.
+	return configNames(root)
 }
 
 // pick reads the record and chooses the shirabe entry to list.
@@ -161,6 +182,7 @@ func pick(home string) (entry, bool) {
 		}
 		for _, e := range entries {
 			if filepath.IsAbs(e.InstallPath) {
+				e.key = key
 				candidates = append(candidates, e)
 			}
 		}

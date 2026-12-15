@@ -10,13 +10,15 @@ export const MAKING = "Making…";
 // MakeFields is what the person has typed into the make form. repos is the
 // text box as typed, one repository per line. folderEdited says the person
 // has typed into the folder, which then stops following the name. trust is
-// the trust box; only false leaves it unticked.
+// the trust box and skills the skills box; only false leaves either
+// unticked.
 export interface MakeFields {
   name: string;
   repos: string;
   folder: string;
   folderEdited?: boolean | undefined;
   trust?: boolean | undefined;
+  skills?: boolean | undefined;
 }
 
 export const EMPTY_FIELDS: MakeFields = { name: "", repos: "", folder: "", folderEdited: false, trust: true };
@@ -34,6 +36,20 @@ export const TRUST_HELP =
   "With this ticked, once niwa has made the workspace bunki adds [claude] trust_instances = true to its .niwa/workspace.toml, " +
   "so niwa marks each folder it makes for a session here as trusted, and Claude Code works in it without asking first. " +
   "No other workspace is changed. Untick it to start sessions only after you trust the workspace yourself.";
+
+// runsSkills says whether the skills box is ticked.
+export function runsSkills(fields: MakeFields): boolean {
+  return fields.skills !== false;
+}
+
+// The skills box's label and what it does, shown only when shirabe is
+// installed, since only then does the Run as list offer its skills.
+export const SKILLS_LABEL = "Let sessions here run shirabe's skills";
+export const SKILLS_HELP =
+  "A session runs a skill only in a workspace that enables shirabe, and a workspace made here names no plugin. " +
+  "With this ticked, once niwa has made the workspace bunki adds the shirabe installed on this machine to [claude] plugins in its .niwa/workspace.toml, " +
+  "so niwa turns it on in each folder it makes for a session here and Run as offers its skills. " +
+  "Untick it to start only plain requests here.";
 
 // The sentences shown next to a field the form refuses before niwa runs.
 // bunki-core holds the same text and answers it for the cases the page
@@ -164,7 +180,7 @@ export type MakeNotice =
   | { kind: "unreadable"; sentence: string }
   | { kind: "not-finished"; sentence: string; repos: MakeRepo[] }
   | { kind: "not-sent" }
-  | { kind: "made"; trust: MakeTrust; sentence: string };
+  | { kind: "made"; trust?: MakeTrust; sentence?: string; plugin?: MakeTrust; pluginSentence?: string };
 
 // repoLines is the repository lines to pass to niwa, one per non-empty line,
 // each with the spaces around it trimmed: bunki-core refuses a line with
@@ -219,11 +235,26 @@ interface Props {
   // onStarted is called with the make's id once the core has started niwa.
   onStarted: (id: string, fields: MakeFields) => void;
   onRefused?: (() => void) | undefined;
+  // skillsInstalled says shirabe is installed, so the form offers the
+  // skills box; without it no skills are asked for.
+  skillsInstalled?: boolean | undefined;
 }
 
 // MakeForm asks the core for one make. The fields live with the new-task
 // box, so they're still there when a make is refused after it started.
-export function MakeForm({ fetchFn, fields, defaultParent = "", notice, lost = false, onChange, onNotice, onBack, onStarted, onRefused }: Props) {
+export function MakeForm({
+  fetchFn,
+  fields,
+  defaultParent = "",
+  notice,
+  lost = false,
+  onChange,
+  onNotice,
+  onBack,
+  onStarted,
+  onRefused,
+  skillsInstalled = false,
+}: Props) {
   const [making, setMaking] = useState(false);
   // errors are shown once Make has been pressed, and checked again as the
   // person types.
@@ -258,6 +289,7 @@ export function MakeForm({ fetchFn, fields, defaultParent = "", notice, lost = f
         folder: sent.folder.trim(),
         repos: repoLines(sent.repos),
         trust: trusts(sent),
+        skills: skillsInstalled && runsSkills(sent),
       });
       setMaking(false);
       if (r.result === "field") {
@@ -274,7 +306,7 @@ export function MakeForm({ fetchFn, fields, defaultParent = "", notice, lost = f
         onStarted(r.id, sent);
       }
     },
-    [fetchFn, fields, making, lost, onChange, onNotice, onStarted, onRefused],
+    [fetchFn, fields, making, lost, onChange, onNotice, onStarted, onRefused, skillsInstalled],
   );
 
   return (
@@ -288,6 +320,7 @@ export function MakeForm({ fetchFn, fields, defaultParent = "", notice, lost = f
       onChange={change}
       onBack={onBack}
       onSubmit={(e) => void submit(e)}
+      skillsInstalled={skillsInstalled}
     />
   );
 }
@@ -314,6 +347,7 @@ interface ViewProps {
   onChange: (f: MakeFields) => void;
   onBack: () => void;
   onSubmit: (e: FormEvent) => void;
+  skillsInstalled?: boolean | undefined;
 }
 
 // MakeFormView draws the form: the name, one repository per line, and the
@@ -328,6 +362,7 @@ export function MakeFormView({
   onChange,
   onBack,
   onSubmit,
+  skillsInstalled = false,
 }: ViewProps) {
   const reposError = errors.repos !== "" || errors.lines.length > 0;
   return (
@@ -396,6 +431,24 @@ export function MakeFormView({
         <p className="make-trust-help" id="make-trust-help">
           {TRUST_HELP}
         </p>
+        {skillsInstalled && (
+          <>
+            <div className="make-trust">
+              <input
+                id="make-skills"
+                type="checkbox"
+                checked={runsSkills(fields)}
+                disabled={making}
+                aria-describedby="make-skills-help"
+                onChange={(e) => onChange({ ...fields, skills: e.target.checked })}
+              />
+              <label htmlFor="make-skills">{SKILLS_LABEL}</label>
+            </div>
+            <p className="make-trust-help" id="make-skills-help">
+              {SKILLS_HELP}
+            </p>
+          </>
+        )}
         <div className="make-buttons">
           <button type="submit" disabled={!canMake(making, lost)}>
             {making ? MAKING : "Make"}
@@ -451,6 +504,15 @@ export function MakeNoticeView({ notice }: { notice: MakeNotice }) {
         </p>
       );
     case "made":
-      return <TrustNotice trust={notice.trust} sentence={notice.sentence} />;
+      return (
+        <>
+          {notice.trust !== undefined && notice.sentence !== undefined && notice.sentence !== "" && (
+            <TrustNotice trust={notice.trust} sentence={notice.sentence} />
+          )}
+          {notice.plugin !== undefined && notice.pluginSentence !== undefined && notice.pluginSentence !== "" && (
+            <TrustNotice trust={notice.plugin} sentence={notice.pluginSentence} />
+          )}
+        </>
+      );
   }
 }

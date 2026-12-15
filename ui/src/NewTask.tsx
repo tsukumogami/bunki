@@ -141,11 +141,18 @@ export function afterMakeEnded(last: MakeLast | null): { mode: Mode; notice: Mak
     return { mode: "task", notice: null };
   }
   switch (last.result) {
-    case "finished":
+    case "finished": {
+      const notice: Extract<MakeNotice, { kind: "made" }> = { kind: "made" };
       if (last.trust !== undefined && last.trust_sentence !== undefined && last.trust_sentence !== "") {
-        return { mode: "task", notice: { kind: "made", trust: last.trust, sentence: last.trust_sentence } };
+        notice.trust = last.trust;
+        notice.sentence = last.trust_sentence;
       }
-      return { mode: "task", notice: null };
+      if (last.plugin !== undefined && last.plugin_sentence !== undefined && last.plugin_sentence !== "") {
+        notice.plugin = last.plugin;
+        notice.pluginSentence = last.plugin_sentence;
+      }
+      return { mode: "task", notice: notice.sentence !== undefined || notice.pluginSentence !== undefined ? notice : null };
+    }
     case "refused":
       return {
         mode: "make-form",
@@ -583,6 +590,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
           onBack={backToTask}
           onStarted={makeStarted}
           onRefused={onRefused}
+          skillsInstalled={runAs.some((o) => o.id !== PLAIN.id)}
         />
       </section>
     );
