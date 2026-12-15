@@ -252,6 +252,86 @@ func TestStepsFixtures(t *testing.T) {
 		})
 	}
 
+	// koto 0.51.0's own answers, as it prints them. Under the cloud backend a
+	// listing it hasn't made lately lists the whole bucket first, for far
+	// longer than kotorun.Timeout; the fake koto stands in for that with
+	// cloud.sleep.txt. The read runs koto on its local backend, which lists
+	// the same rows: under --execution-dir koto leaves out every row that
+	// exists only in the bucket, which excluded_remote_only counts.
+	koto051 := func(t *testing.T, stdout string) (pagedata.Steps, []fixture.Call) {
+		t.Helper()
+		// The host's own session settings stay out, so only these reach
+		// bunki-core; t.Setenv puts each back when the subtest ends.
+		for _, kv := range os.Environ() {
+			if name, _, _ := strings.Cut(kv, "="); strings.HasPrefix(name, "KOTO_SESSION_") {
+				t.Setenv(name, "")
+				_ = os.Unsetenv(name)
+			}
+		}
+		t.Setenv("KOTO_SESSION_BACKEND", "cloud")
+		t.Setenv("KOTO_SESSION_CLOUD_SECRET_KEY", "must-not-reach-koto")
+		path := filepath.Join(e.l.KotoDir, "cloud.sleep.txt")
+		if err := os.WriteFile(path, []byte(jsonInt(5)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Remove(path) })
+		e.koto(t, stdout, 0, 0, false)
+		doc, calls := e.steps(t, task)
+		if len(calls) != 1 {
+			t.Fatalf("koto calls = %+v, want one listing", calls)
+		}
+		// Names only in the message: a setting's value can be a credential.
+		var names []string
+		local := false
+		for _, kv := range calls[0].Env {
+			if name, value, _ := strings.Cut(kv, "="); strings.HasPrefix(name, "KOTO_SESSION_") {
+				names = append(names, name)
+				local = local || (name == "KOTO_SESSION_BACKEND" && value == "local")
+			}
+		}
+		if len(names) != 1 || !local {
+			t.Errorf("koto got the session settings %q, want only KOTO_SESSION_BACKEND, set to local", names)
+		}
+		return doc, calls
+	}
+	t.Run("koto 0.51.0 listing no session under the cloud backend is none", func(t *testing.T) {
+		stdout := "{\n  \"excluded_remote_only\": 3,\n  \"sessions\": []\n}\n"
+		doc, _ := koto051(t, stdout)
+		if doc.Status != pagedata.StepsNone || doc.Runs != nil {
+			t.Fatalf("steps = %+v for koto 0.51.0's answer %q, want none with no runs", doc, stdout)
+		}
+	})
+	t.Run("koto 0.51.0 listing a running workflow under the cloud backend", func(t *testing.T) {
+		stdout := `{
+  "excluded_remote_only": 3,
+  "sessions": [
+    {
+      "created_at": "2026-12-15T19:14:46.270Z",
+      "execution_dir": "` + e.l.Instance + `",
+      "failure": false,
+      "finished_at": "2026-12-15T19:25:00.224Z",
+      "id": "issue_84",
+      "parent_workflow": null,
+      "session_id": "8ec9b11b-29b2-4818-9b3e-bcefc43966e4",
+      "state": "reproduce",
+      "status": "running",
+      "template_hash": "045ad88e63a505935e7fade20575e730e10b8d830395bee4109a161e2b612fa6",
+      "template_source_status": {
+        "exists": true,
+        "machine_id": "bcfe655cb51845309ec8518aa5f66cbd",
+        "path": "/opt/templates"
+      }
+    }
+  ]
+}
+`
+		doc, _ := koto051(t, stdout)
+		want := []pagedata.StepRun{{ID: "issue_84", State: "reproduce", LastActivity: "2026-12-15T19:25:00.224Z"}}
+		if doc.Status != pagedata.StepsRunning || !reflect.DeepEqual(doc.Runs, want) {
+			t.Fatalf("steps = %+v for koto 0.51.0's answer %q, want running with %+v", doc, stdout, want)
+		}
+	})
+
 	for _, c := range []struct{ name, task, status string }{
 		{"none for a folder that doesn't exist", stepsGone, pagedata.StepsNone},
 		{"unreadable for /a/../b", stepsDotDot, pagedata.StepsUnreadable},

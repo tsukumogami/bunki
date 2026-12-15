@@ -17,6 +17,9 @@
 //
 // Built under the name koto, it stands in for koto: it logs to
 // koto-calls.log instead of calls.log, and answers from the same files.
+// When KOTO_SESSION_BACKEND is cloud in its environment and a
+// cloud.sleep.txt is beside it, it first waits the seconds written there,
+// as koto 0.51.0's cloud backend does while it lists the whole bucket.
 //
 // When a pauses.txt is found the same way (workspace.make.pauses.txt for
 // `workspace make ...`), standard output is replayed one line at a time: it
@@ -156,6 +159,13 @@ func main() {
 
 	if _, err := os.Stat(file("ignore-term.txt")); err == nil {
 		signal.Ignore(syscall.SIGTERM)
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "cloud.sleep.txt")); err == nil && logName == "koto-calls.log" && os.Getenv("KOTO_SESSION_BACKEND") == "cloud" {
+		secs, err := strconv.Atoi(strings.TrimSpace(string(b)))
+		if err != nil {
+			fail(err)
+		}
+		time.Sleep(time.Duration(secs) * time.Second)
 	}
 	if b, err := os.ReadFile(file("sleep.txt")); err == nil {
 		secs, err := strconv.Atoi(strings.TrimSpace(string(b)))
