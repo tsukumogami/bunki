@@ -40,6 +40,10 @@
     { "fg": "--rail-danger", "bg": "--rail", "kind": "mark" },
     { "fg": "--rail", "bg": "--rail-ink", "kind": "text" },
     { "fg": "--on-waiting-fill", "bg": "--rail-waiting", "kind": "text" },
+    { "fg": "--rail-ink", "bg": "--rail-waiting-tint", "kind": "text" },
+    { "fg": "--rail-ink-2", "bg": "--rail-waiting-tint", "kind": "text" },
+    { "fg": "--rail-waiting", "bg": "--rail-waiting-tint", "kind": "mark" },
+    { "fg": "--rail-waiting", "bg": "--rail-waiting-tint", "kind": "text" },
 
     { "fg": "--working", "bg": "--surface", "kind": "mark" },
     { "fg": "--working", "bg": "--canvas", "kind": "mark" },

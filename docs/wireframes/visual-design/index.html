@@ -20,6 +20,7 @@
   --danger:#A52A22; --danger-tint:#FBE4E1;
   --rail:#17274D; --rail-selected:#24376A; --rail-ink:#EEF1F8; --rail-ink-2:#B9C4DD; --rail-line:#3A4C7C;
   --rail-working:#9DB8FF; --rail-waiting:#F6C453; --rail-idle:#C6CFEA; --rail-off:#A3AEC8; --rail-danger:#FF9486;
+  --rail-waiting-tint:#29344D;
   --knock:var(--surface);
   color-scheme: light;
 }
@@ -34,6 +35,7 @@
   --danger:#FF9486; --danger-tint:#45201D;
   --rail:#101831; --rail-selected:#1C2848; --rail-ink:#EEF1F8; --rail-ink-2:#B9C4DD; --rail-line:#33426B;
   --rail-working:#9DB8FF; --rail-waiting:#F6C453; --rail-idle:#C6CFEA; --rail-off:#A3AEC8; --rail-danger:#FF9486;
+  --rail-waiting-tint:#222634;
   color-scheme: dark;
 }
 :root{
@@ -119,7 +121,7 @@ code,.mono{font-family:var(--f-mono);font-size:13px;line-height:20px}
 .band{display:flex;justify-content:space-between;align-items:center;padding:var(--s-3) var(--s-4) var(--s-1);font-size:12px;line-height:16px;letter-spacing:.06em;color:var(--rail-ink-2);font-weight:700}
 .band.gold{color:var(--rail-waiting)}
 .rail-scroll{overflow:hidden;flex:1;min-height:0}
-.att{margin:0 var(--s-3) var(--s-2);border-left:3px solid var(--rail-waiting);background:rgba(246,196,83,.08);border-radius:0 var(--r-2) var(--r-2) 0;padding:6px 10px 7px}
+.att{margin:0 var(--s-3) var(--s-2);border-left:3px solid var(--rail-waiting);background:var(--rail-waiting-tint);border-radius:0 var(--r-2) var(--r-2) 0;padding:6px 10px 7px}
 .att .t{display:flex;gap:8px;align-items:center;font-weight:700;font-size:13.5px}
 .att .w{font-size:12px;line-height:16px;color:var(--rail-ink-2);margin-left:24px}
 .att .w code{font-size:11.5px;color:var(--rail-ink)}
@@ -679,8 +681,8 @@ th{color:var(--ink-3);font-weight:700}
 
 <script>
 const T={
- light:{canvas:'#F1F3F7',surface:'#FFFFFF',sunken:'#E5E9F0',line:'#CDD3DE','line-strong':'#7C879B',ink:'#131F3A','ink-2':'#404C66','ink-3':'#5A667E',accent:'#2B4EAD','on-accent':'#FFFFFF','accent-tint':'#E3EAFB',working:'#2B4EAD','working-tint':'#E3EAFB',waiting:'#7A4E00','waiting-mark':'#B97A00','waiting-fill':'#F4B92B','on-waiting-fill':'#2B1D00','waiting-tint':'#FCEFCB',idle:'#4B5A86','idle-tint':'#E8EBF3',off:'#5A667E','off-tint':'#E5E9F0',danger:'#A52A22','danger-tint':'#FBE4E1',rail:'#17274D','rail-selected':'#24376A','rail-ink':'#EEF1F8','rail-ink-2':'#B9C4DD','rail-line':'#3A4C7C','rail-working':'#9DB8FF','rail-waiting':'#F6C453','rail-idle':'#C6CFEA','rail-off':'#A3AEC8','rail-danger':'#FF9486'},
- dark:{canvas:'#0C1222',surface:'#141C30',sunken:'#090E1A',line:'#2B3756','line-strong':'#6F7DA0',ink:'#E8ECF5','ink-2':'#B6C0D6','ink-3':'#93A0BB',accent:'#9DB8FF','on-accent':'#0C1222','accent-tint':'#1E2C55',working:'#9DB8FF','working-tint':'#1E2C55',waiting:'#F6C453','waiting-mark':'#F6C453','waiting-fill':'#F4B92B','on-waiting-fill':'#2B1D00','waiting-tint':'#3A2E10',idle:'#AEB9DA','idle-tint':'#1C2640',off:'#93A0BB','off-tint':'#1C2640',danger:'#FF9486','danger-tint':'#45201D',rail:'#101831','rail-selected':'#1C2848','rail-ink':'#EEF1F8','rail-ink-2':'#B9C4DD','rail-line':'#33426B','rail-working':'#9DB8FF','rail-waiting':'#F6C453','rail-idle':'#C6CFEA','rail-off':'#A3AEC8','rail-danger':'#FF9486'}
+ light:{canvas:'#F1F3F7',surface:'#FFFFFF',sunken:'#E5E9F0',line:'#CDD3DE','line-strong':'#7C879B',ink:'#131F3A','ink-2':'#404C66','ink-3':'#5A667E',accent:'#2B4EAD','on-accent':'#FFFFFF','accent-tint':'#E3EAFB',working:'#2B4EAD','working-tint':'#E3EAFB',waiting:'#7A4E00','waiting-mark':'#B97A00','waiting-fill':'#F4B92B','on-waiting-fill':'#2B1D00','waiting-tint':'#FCEFCB',idle:'#4B5A86','idle-tint':'#E8EBF3',off:'#5A667E','off-tint':'#E5E9F0',danger:'#A52A22','danger-tint':'#FBE4E1',rail:'#17274D','rail-selected':'#24376A','rail-ink':'#EEF1F8','rail-ink-2':'#B9C4DD','rail-line':'#3A4C7C','rail-working':'#9DB8FF','rail-waiting':'#F6C453','rail-idle':'#C6CFEA','rail-off':'#A3AEC8','rail-danger':'#FF9486','rail-waiting-tint':'#29344D'},
+ dark:{canvas:'#0C1222',surface:'#141C30',sunken:'#090E1A',line:'#2B3756','line-strong':'#6F7DA0',ink:'#E8ECF5','ink-2':'#B6C0D6','ink-3':'#93A0BB',accent:'#9DB8FF','on-accent':'#0C1222','accent-tint':'#1E2C55',working:'#9DB8FF','working-tint':'#1E2C55',waiting:'#F6C453','waiting-mark':'#F6C453','waiting-fill':'#F4B92B','on-waiting-fill':'#2B1D00','waiting-tint':'#3A2E10',idle:'#AEB9DA','idle-tint':'#1C2640',off:'#93A0BB','off-tint':'#1C2640',danger:'#FF9486','danger-tint':'#45201D',rail:'#101831','rail-selected':'#1C2848','rail-ink':'#EEF1F8','rail-ink-2':'#B9C4DD','rail-line':'#33426B','rail-working':'#9DB8FF','rail-waiting':'#F6C453','rail-idle':'#C6CFEA','rail-off':'#A3AEC8','rail-danger':'#FF9486','rail-waiting-tint':'#222634'}
 };
 const PAIRS=[
  ['ink','canvas',4.5],['ink','surface',4.5],['ink','sunken',4.5],['ink-2','surface',4.5],['ink-2','canvas',4.5],['ink-2','sunken',4.5],['ink-3','surface',4.5],['ink-3','canvas',4.5],
@@ -691,7 +693,8 @@ const PAIRS=[
  ['danger','surface',4.5],['danger','danger-tint',4.5],['danger','canvas',4.5],
  ['line-strong','surface',3],
  ['rail-ink','rail',4.5],['rail-ink','rail-selected',4.5],['rail-ink-2','rail',4.5],['rail-ink-2','rail-selected',4.5],
- ['rail-working','rail',3],['rail-waiting','rail',4.5],['rail-waiting','rail-selected',4.5],['rail-idle','rail',3],['rail-off','rail',3],['rail-danger','rail',3],['rail','rail-ink',4.5],['on-waiting-fill','rail-waiting',4.5]
+ ['rail-working','rail',3],['rail-waiting','rail',4.5],['rail-waiting','rail-selected',4.5],['rail-idle','rail',3],['rail-off','rail',3],['rail-danger','rail',3],['rail','rail-ink',4.5],['on-waiting-fill','rail-waiting',4.5],
+ ['rail-ink','rail-waiting-tint',4.5],['rail-ink-2','rail-waiting-tint',4.5],['rail-waiting','rail-waiting-tint',3]
 ];
 function lum(h){const c=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(v=>v<=.03928?v/12.92:Math.pow((v+.055)/1.055,2.4));return .2126*c[0]+.7152*c[1]+.0722*c[2]}
 function ratio(a,b){const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05)}

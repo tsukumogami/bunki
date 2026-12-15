@@ -45,6 +45,7 @@
   --rail-idle: #C6CFEA;
   --rail-off: #A3AEC8;
   --rail-danger: #FF9486;
+  --rail-waiting-tint: #29344D;
   --knock: var(--surface);
 
   --f-display: "Shippori Mincho B1", "Hiragino Mincho ProN", "Yu Mincho", serif;
@@ -113,5 +114,6 @@
     --rail-idle: #C6CFEA;
     --rail-off: #A3AEC8;
     --rail-danger: #FF9486;
+    --rail-waiting-tint: #222634;
   }
 }

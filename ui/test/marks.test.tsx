@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Conversation } from "../src/Conversation";
 import { TaskList } from "../src/TaskList";
 import type { Mark, TaskEntry, TaskList as TaskListDoc } from "../src/types";
+import { answered } from "./answered";
 
 function entry(id: string, mark: Mark): TaskEntry {
   return { id, name: id, created: null, agent: "claude", workspace_root: "/ws", mark };
@@ -31,7 +32,7 @@ function buttons(html: string): Map<string, string> {
 }
 
 test("each task in the list shows its mark as a label", () => {
-  const html = renderToStaticMarkup(<TaskList list={list} selected={null} failed={false} onSelect={noop} />);
+  const html = renderToStaticMarkup(<TaskList list={list} lineage={answered(list)} selected={null} failed={false} onSelect={noop} />);
   const b = buttons(html);
   assert.match(b.get("busy-task") ?? "", />Working<\/span>/);
   assert.match(b.get("done-task") ?? "", />Your turn<\/span>/);
@@ -40,7 +41,7 @@ test("each task in the list shows its mark as a label", () => {
 });
 
 test("only the Your turn entry carries the cue", () => {
-  const html = renderToStaticMarkup(<TaskList list={list} selected={null} failed={false} onSelect={noop} />);
+  const html = renderToStaticMarkup(<TaskList list={list} lineage={answered(list)} selected={null} failed={false} onSelect={noop} />);
   const b = buttons(html);
   assert.ok((b.get("done-task") ?? "").includes("mark-your-turn"));
   for (const name of ["busy-task", "gone-task", "odd-task"]) {
@@ -53,7 +54,7 @@ test("only the Your turn entry carries the cue", () => {
 
 test("a mark the page doesn't know shows as Unknown", () => {
   const odd = { ...list, tasks: [{ ...entry("new-task", "working"), mark: "thinking" as Mark }] };
-  const html = renderToStaticMarkup(<TaskList list={odd} selected={null} failed={false} onSelect={noop} />);
+  const html = renderToStaticMarkup(<TaskList list={odd} lineage={answered(odd)} selected={null} failed={false} onSelect={noop} />);
   assert.match(html, />Unknown<\/span>/);
   assert.ok(!html.includes("thinking"));
 });
@@ -83,7 +84,7 @@ test("a task niwa said can't take messages shows why in place of its mark, witho
     ["", "Can't take messages"],
   ] as const) {
     const gone: TaskEntry = { ...entry("gone-task", "your_turn"), can_message: false, message_reason: reason };
-    const html = renderToStaticMarkup(<TaskList list={{ ...list, tasks: [gone] }} selected={null} failed={false} onSelect={noop} />);
+    const html = renderToStaticMarkup(<TaskList list={{ ...list, tasks: [gone] }} lineage={answered({ ...list, tasks: [gone] })} selected={null} failed={false} onSelect={noop} />);
     const b = buttons(html).get("gone-task") ?? "";
     assert.ok(!b.includes("Your turn"), `${reason}: ${b}`);
     assert.ok(b.includes(`>${label.replace("'", "&#x27;")}</span>`), `${reason}: ${b}`);
@@ -99,12 +100,12 @@ test("a task niwa said can't take messages shows why in place of its mark, witho
 
 test("a task that can still take messages keeps its mark", () => {
   const ok: TaskEntry = { ...entry("done-task", "your_turn"), can_message: true };
-  const html = renderToStaticMarkup(<TaskList list={{ ...list, tasks: [ok] }} selected={null} failed={false} onSelect={noop} />);
+  const html = renderToStaticMarkup(<TaskList list={{ ...list, tasks: [ok] }} lineage={answered({ ...list, tasks: [ok] })} selected={null} failed={false} onSelect={noop} />);
   assert.match(buttons(html).get("done-task") ?? "", />Your turn<\/span>/);
 });
 
 test("a lost connection still reads Unknown for a task that can't take messages", () => {
   const gone: TaskEntry = { ...entry("gone-task", "your_turn"), can_message: false, message_reason: "instance-gone" };
-  const html = renderToStaticMarkup(<TaskList list={{ ...list, tasks: [gone] }} selected={null} failed={false} lost onSelect={noop} />);
+  const html = renderToStaticMarkup(<TaskList list={{ ...list, tasks: [gone] }} lineage={answered({ ...list, tasks: [gone] })} selected={null} failed={false} lost onSelect={noop} />);
   assert.match(buttons(html).get("gone-task") ?? "", />Unknown<\/span>/);
 });

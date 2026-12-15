@@ -594,7 +594,7 @@ const COLOUR_FUNCTION = /(?<![\w-])(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|co
 // Properties whose plain words are names of the page's own, not colours.
 const FREE_WORDS = new Set(["font-family", "font", "animation", "animation-name", "grid-area", "grid-template-areas"]);
 
-const GOLD = /^--(waiting(-[a-z0-9-]+)?|on-waiting-fill|rail-waiting)$/;
+const GOLD = /^--(waiting(-[a-z0-9-]+)?|on-waiting-fill|rail-waiting(-tint)?)$/;
 const DANGER = /^--(danger(-[a-z0-9-]+)?|rail-danger)$/;
 
 // Gold means "waiting on you" and nothing else: the Your turn and Waiting

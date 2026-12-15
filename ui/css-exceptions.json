@@ -1,6 +1,9 @@
 {
   "exceptions": [
     { "file": "src/styles.css", "selector": ".task-children", "property": "padding-left", "value": "15px" },
-    { "file": "src/styles.css", "selector": ".task-children > li", "property": "padding-left", "value": "14px" }
+    { "file": "src/styles.css", "selector": ".task-children > li", "property": "padding-left", "value": "14px" },
+    { "file": "src/styles.css", "selector": ".band-entry", "property": "padding", "value": "6px 10px 7px" },
+    { "file": "src/styles.css", "selector": ".band-waiting .band-count", "property": "padding", "value": "0 10px" },
+    { "file": "src/styles.css", "selector": ".band-waiting .band-count", "property": "border-radius", "value": "999px" }
   ]
 }

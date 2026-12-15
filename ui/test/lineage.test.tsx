@@ -107,6 +107,9 @@ interface Page {
   // level other than its depth, or when the rows aren't the listed tasks,
   // each once.
   shape(): string[];
+  // band is the band as drawn: its count, null when it shows none, and its
+  // entries' names in order.
+  band(): { count: string | null; names: string[] };
   refresh(): Promise<void>;
   tick(ms: number): Promise<void>;
 }
@@ -175,6 +178,16 @@ async function withPage(
       assert.equal(rows.length, core.tasks.length, "as many rows as listed tasks");
       assert.deepEqual([...drawn].sort(), core.tasks.map((x) => x.name).sort(), "every listed task is drawn once");
       return shape;
+    },
+    band() {
+      const bands = elements(container).filter((e) => e.localName === "section" && e.hasClass("band"));
+      assert.equal(bands.length, 1, "one band");
+      const band = bands[0] as FakeElement;
+      const counts = elements(band).filter((e) => e.hasClass("band-count"));
+      const names = elements(band)
+        .filter((e) => e.hasClass("band-name"))
+        .map((e) => e.textContent);
+      return { count: counts.length === 0 ? null : (counts[0] as FakeElement).textContent, names };
     },
     async refresh() {
       const found = elements(container).filter((e) => e.localName === "button" && e.textContent === "Refresh");
@@ -288,21 +301,26 @@ test("lineageRoots are the listed tasks' workspace roots, each once, a root with
 
 test("a dispatched task is drawn inside the item of the task that dispatched it", async (t) => {
   const core = family();
+  core.hold(lineagePath(WS));
   await withPage(t, core, async (page) => {
     assert.deepEqual(page.shape(), FLAT, "with no answer yet every task is at the top level");
-    assert.equal(core.asked(lineagePath(WS)), 0, "the first load asks for no lineage");
+    assert.equal(core.asked(lineagePath(WS)), 1, "the first load asks once for the listed root");
 
-    await page.tick(POLL_MS);
-    assert.deepEqual(page.shape(), NESTED);
+    core.release(lineagePath(WS));
+    await settle();
+    assert.deepEqual(page.shape(), NESTED, "the answer is drawn without waiting for a tick");
     assert.ok(page.text().includes("beta Working"), "a nested row keeps its mark");
 
     // A second workspace with no answer yet stays at the top level while the
-    // first keeps its nesting.
+    // first keeps its nesting, and is asked about as soon as it's listed.
     core.tasks = [...core.tasks, task("t-x", "xi", OTHER), task("t-y", "psi", OTHER)];
     core.lineage.set(OTHER, ok(OTHER, link("t-y", "t-x")));
+    core.hold(lineagePath(OTHER));
     await page.refresh();
     assert.deepEqual(page.shape(), ["alpha[beta]", "gamma", "xi", "psi"]);
-    await page.tick(POLL_MS);
+    assert.equal(core.asked(lineagePath(OTHER)), 1, "a newly listed root is asked at once");
+    core.release(lineagePath(OTHER));
+    await settle();
     assert.deepEqual(page.shape(), ["alpha[beta]", "gamma", "xi[psi]"]);
   });
 });
@@ -312,7 +330,11 @@ test("each tick asks for lineage once per listed workspace root, never twice at 
   core.tasks = [...core.tasks, task("t-x", "xi", OTHER), task("t-y", "psi", OTHER), task("t-s", "solo", "/work/solo")];
   core.lineage.set(OTHER, ok(OTHER));
   await withPage(t, core, async (page) => {
-    assert.equal(core.calls.filter((c) => c.startsWith("/api/lineage")).length, 0, "the first load asks for no lineage");
+    assert.deepEqual(
+      core.calls.filter((c) => c.startsWith("/api/lineage")).sort(),
+      [lineagePath(OTHER), lineagePath(WS), lineagePath("/work/solo")].sort(),
+      "the first load asks once for each listed root",
+    );
     let before = core.calls.length;
     await page.refresh();
     assert.deepEqual(core.callsSince(before), ["/api/tasks"], "the Refresh control reads only the list");
@@ -454,5 +476,37 @@ test("a link whose child or parent the page doesn't list isn't drawn", async (t)
     core.tasks = [...core.tasks, task("t-late", "late")];
     await page.refresh();
     assert.deepEqual(page.shape(), ["beta", "gamma[late]"]);
+  });
+});
+
+// A manager that dispatched two workers, each at its turn, and a session at
+// its turn that nothing dispatched. Only the last waits on the person.
+function managed(): FakeCore {
+  const core = new FakeCore();
+  const turn = (id: string, name: string): TaskEntry => ({ ...task(id, name), mark: "your_turn" });
+  core.tasks = [task("t-m", "manager"), turn("t-w1", "worker one"), turn("t-w2", "worker two"), turn("t-s", "solo")];
+  core.lineage.set(WS, ok(WS, link("t-w1", "t-m"), link("t-w2", "t-m")));
+  return core;
+}
+
+test("the band's count is right from the first draw: no session with a parent shows before the first lineage read answers", async (t) => {
+  const core = managed();
+  core.hold(lineagePath(WS));
+  await withPage(t, core, async (page) => {
+    const first = page.band();
+    assert.deepEqual(
+      first.names.filter((n) => n.startsWith("worker")),
+      [],
+      `the band can show sessions that have a parent before the first lineage read has answered: ${JSON.stringify(first)}`,
+    );
+    assert.ok(first.count === null || first.count === "1", `the first count drawn is the right one: ${JSON.stringify(first)}`);
+
+    // The lineage read answers: the band holds the one session nothing
+    // dispatched, and a count drawn before the answer hasn't changed.
+    core.release(lineagePath(WS));
+    await settle();
+    await page.tick(POLL_MS);
+    assert.deepEqual(page.band(), { count: "1", names: ["solo"] });
+    assert.deepEqual(page.shape(), ["manager[worker one, worker two]", "solo"]);
   });
 });

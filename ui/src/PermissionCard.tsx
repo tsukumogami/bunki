@@ -81,13 +81,14 @@ export function PermissionCard({ taskId, card, fetchFn, onRefused, onAnswered }:
       <div className="actions">
         <button
           type="button"
+          className="permission-allow"
           disabled={busy || !shownAll}
           title={shownAll ? undefined : "Show all of the text first"}
           onClick={() => void answer("allow")}
         >
           Allow once
         </button>
-        <button type="button" disabled={busy} onClick={() => void answer("deny")}>
+        <button type="button" className="permission-deny" disabled={busy} onClick={() => void answer("deny")}>
           Deny
         </button>
       </div>

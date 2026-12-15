@@ -378,39 +378,85 @@ time,
   color: var(--ink-3);
 }
 
+/*
+ * The permission card, as the design draws it: the surface with a gold top
+ * edge, the band's gold, which is the only gold on the card. The text sits
+ * in a sunken block in the machine face, and Allow once is the filled
+ * button beside a plain Deny.
+ */
 .permission-card {
+  max-width: 600px;
   margin-bottom: var(--s-4);
-  padding: var(--s-2) var(--s-3);
-  border: 1px solid currentColor;
-  border-radius: var(--r-1);
+  padding: var(--s-3) var(--s-4) var(--s-4);
+  border: 1px solid var(--line);
+  border-top: 4px solid var(--waiting-fill);
+  border-radius: var(--r-2);
+  background: var(--surface);
+  box-shadow: 0 1px 0 var(--line);
+  color: var(--ink);
 }
 
 .permission-card .label {
   margin: 0 0 var(--s-1);
-  font-size: 0.8rem;
-  text-transform: uppercase;
-  opacity: 0.7;
+  color: var(--ink-2);
+  font-size: var(--t-word);
+  font-weight: 700;
+  line-height: var(--lh-word);
 }
 
 .permission-card .text {
   margin: 0 0 var(--s-2);
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-1);
+  background: var(--sunken);
+  color: var(--ink);
+  font-family: var(--f-mono);
+  font-size: var(--t-mono);
+  line-height: var(--lh-mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
 .permission-card .warning {
   margin: 0 0 var(--s-2);
-  font-weight: bold;
+  font-weight: 700;
 }
 
 .permission-card .shortened {
   margin: 0 0 var(--s-2);
-  font-size: 0.9rem;
+  color: var(--ink-2);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
 }
 
 .permission-card .actions {
   display: flex;
+  align-items: center;
   gap: var(--s-2);
+  margin-top: var(--s-3);
+}
+
+.permission-card .actions button {
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-2);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--t-mono);
+  font-weight: 700;
+}
+
+.permission-card .actions .permission-allow {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* Allow once held off drops its fill, so its word keeps its contrast. */
+.permission-card .actions button:disabled {
+  border-color: var(--line-strong);
+  background: var(--surface);
+  color: var(--ink-3);
 }
 
 .hand-off {
@@ -484,6 +530,10 @@ time,
 
 .tasks .task.selected .mark-knock {
   fill: var(--rail-selected);
+}
+
+.tasks .band-entry .mark-knock {
+  fill: var(--rail-waiting-tint);
 }
 
 .tasks .band-entry.selected .mark-knock {
@@ -567,9 +617,10 @@ time,
 }
 
 /*
- * Gold is for what waits on the person: the band's heading, and the count
- * inside it, take it only while the band holds an entry. An empty band has
- * nothing gold, and an entry's own gold is its mark, Your turn or Waiting.
+ * Gold is for what waits on the person: the band's heading, the count
+ * inside it and each entry's edge and fill take it, and the band has those
+ * only while it holds an entry. An empty band, or one still reading who
+ * dispatched whom, has nothing gold.
  */
 .band {
   margin-bottom: var(--s-4);
@@ -597,16 +648,22 @@ time,
   line-height: var(--lh-word);
 }
 
+/*
+ * An entry is the design's: a gold left edge over the band's faint gold
+ * fill, square on the edge's side and rounded on the other. The selected
+ * entry takes the rail's selected look and keeps its edge.
+ */
 .band-entry {
   display: block;
   width: 100%;
   text-align: left;
-  padding: var(--s-2);
-  margin-bottom: var(--s-1);
-  border: 1px solid var(--rail-line);
-  border-radius: var(--r-1);
-  background: none;
-  color: inherit;
+  padding: 6px 10px 7px;
+  margin-bottom: var(--s-2);
+  border: 0;
+  border-left: 3px solid var(--rail-waiting);
+  border-radius: 0 var(--r-2) var(--r-2) 0;
+  background: var(--rail-waiting-tint);
+  color: var(--rail-ink);
   font: inherit;
   font-size: var(--t-row);
   line-height: var(--lh-row);
@@ -615,6 +672,20 @@ time,
 
 .band-entry.selected {
   background: var(--rail-selected);
+}
+
+.band-name {
+  font-weight: 700;
+}
+
+/* The count is the design's gold pill. */
+.band-waiting .band-count {
+  display: inline-block;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--waiting-fill);
+  color: var(--on-waiting-fill);
+  letter-spacing: 0;
 }
 
 .band-workspace,
