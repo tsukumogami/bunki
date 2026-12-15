@@ -19,8 +19,11 @@
 // //nolint and //go:linkname comments, and on a string literal naming a
 // test-only environment variable (BUNKI_TEST_...), which only a test build
 // may read. The data-directory package
-// (core/internal/appdata) is the one named exception: it may create its
-// directory and set its mode, and import syscall for its lock.
+// (core/internal/appdata) is the one broad exception: it may create its
+// directory and set its mode, and import syscall for its lock. The
+// workspace-trust package (core/internal/wstrust) is the one narrow one: it
+// may open an os.Root with os.OpenRoot, to append to the config of a
+// workspace bunki made when the person asked, and nothing else.
 //
 // The dependency allowlist fails when the binary is built from any package
 // outside the standard library and this module, or from a package under

@@ -195,6 +195,18 @@ func f(v Sub) invocation { return invocation{args: []string{v.Arg(), subMake, fl
 import "os"
 func f() { _, _ = os.OpenRoot("/tmp") }
 `)},
+	{"a root opened in the workspace-trust package other than by os.OpenRoot", RuleRootHandle, source(wstrustPkg, "inroot.go", `package wstrust
+import "os"
+func f() { _, _ = os.OpenInRoot("/tmp", "x") }
+`)},
+	{"a file written in the workspace-trust package without its root", RuleWriteCall, source(wstrustPkg, "write.go", `package wstrust
+import "os"
+func f() { _ = os.WriteFile("/tmp/x", nil, 0o600) }
+`)},
+	{"a writable open in the workspace-trust package without its root", RuleOpenFlags, source(wstrustPkg, "open.go", `package wstrust
+import "os"
+func f() { _, _ = os.OpenFile("/tmp/x", os.O_RDWR, 0) }
+`)},
 	{"a directory made outside the data directory", RuleWriteCall, source(plantPkg, "mkdir.go", `package planted
 import "os"
 func f() { _ = os.Mkdir("/tmp/x", 0o700) }
@@ -439,6 +451,10 @@ func (r Runner) find() (string, error) {
 	}
 	return "", nil
 }
+`)},
+	{"the workspace-trust package's root (control)", "", source(wstrustPkg, "ok.go", `package wstrust
+import "os"
+func f() { r, _ := os.OpenRoot("/tmp"); _, _ = r.OpenFile("x", os.O_RDWR|os.O_APPEND, 0) }
 `)},
 	{"the data directory's own writes (control)", "", source(appdataPkg, "ok.go", `package appdata
 import ("os"; "syscall")

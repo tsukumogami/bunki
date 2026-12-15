@@ -317,9 +317,18 @@ the repository lines the person gave, by the names niwa reports for them.
   `workspace make --json` and `workspace retry --json` (this feature's), the
   last two only when the person asks. The start-and-talk feature's other
   rules on changes stay as they are. The only files bunki writes are in its
-  own files directory, now including the records of R13. The build enforces
-  this the way it enforces the start-and-talk feature's rule, with each
-  guard self-tested.
+  own files directory, now including the records of R13, with one
+  exception: when the make form's trust box is ticked and niwa answers that
+  the workspace is made, bunki appends `[claude] trust_instances = true` to
+  that workspace's `.niwa/workspace.toml`, the file niwa just wrote, unless
+  it already has a `[claude]` setting. niwa then marks each folder it makes
+  for a task there as trusted in Claude Code, which refuses to start a task
+  in a folder it doesn't trust; no niwa command sets the key. The box says
+  what trusting means before the make runs, and the page says afterwards
+  what bunki did. The build enforces this the way it enforces the
+  start-and-talk feature's rule, with each guard self-tested, and allows
+  the one package that makes this write an `os.Root` at the made folder
+  and nothing else.
 - **R20. Only the person's page can make.** A request that starts a make or a
   retry, or dismisses a record, is refused unless it carries the credential
   and passes the origin check the start-and-talk feature applies to starting

@@ -1,22 +1,39 @@
 import { useCallback, useState, type FormEvent } from "react";
 import { startMake, type Fetch, type MakeStartResult } from "./api";
-import type { MakeRepo } from "./types";
+import type { MakeRepo, MakeTrust } from "./types";
 import { fallbackSentence } from "./NewTask";
+import { TrustNotice } from "./MakeView";
 
 // MAKING is what the Make button says while the core is asked.
 export const MAKING = "Making…";
 
 // MakeFields is what the person has typed into the make form. repos is the
 // text box as typed, one repository per line. folderEdited says the person
-// has typed into the folder, which then stops following the name.
+// has typed into the folder, which then stops following the name. trust is
+// the trust box; only false leaves it unticked.
 export interface MakeFields {
   name: string;
   repos: string;
   folder: string;
   folderEdited?: boolean | undefined;
+  trust?: boolean | undefined;
 }
 
-export const EMPTY_FIELDS: MakeFields = { name: "", repos: "", folder: "", folderEdited: false };
+export const EMPTY_FIELDS: MakeFields = { name: "", repos: "", folder: "", folderEdited: false, trust: true };
+
+// trusts says whether the trust box is ticked.
+export function trusts(fields: MakeFields): boolean {
+  return fields.trust !== false;
+}
+
+// The trust box's label and what it says trusting means, shown before the
+// make runs.
+export const TRUST_LABEL = "Let sessions start in this workspace";
+export const TRUST_HELP =
+  "Claude Code won't start a session in a folder it hasn't been told to trust, and niwa makes a new folder for each session. " +
+  "With this ticked, once niwa has made the workspace bunki adds [claude] trust_instances = true to its .niwa/workspace.toml, " +
+  "so niwa marks each folder it makes for a session here as trusted, and Claude Code works in it without asking first. " +
+  "No other workspace is changed. Untick it to start sessions only after you trust the workspace yourself.";
 
 // The sentences shown next to a field the form refuses before niwa runs.
 // bunki-core holds the same text and answers it for the cases the page
@@ -146,7 +163,8 @@ export type MakeNotice =
   | { kind: "refused"; sentence: string; detail: string }
   | { kind: "unreadable"; sentence: string }
   | { kind: "not-finished"; sentence: string; repos: MakeRepo[] }
-  | { kind: "not-sent" };
+  | { kind: "not-sent" }
+  | { kind: "made"; trust: MakeTrust; sentence: string };
 
 // repoLines is the repository lines to pass to niwa, one per non-empty line,
 // each with the spaces around it trimmed: bunki-core refuses a line with
@@ -235,7 +253,12 @@ export function MakeForm({ fetchFn, fields, defaultParent = "", notice, lost = f
       }
       setMaking(true);
       onNotice(null);
-      const r = await startMake(fetchFn, { name: sent.name.trim(), folder: sent.folder.trim(), repos: repoLines(sent.repos) });
+      const r = await startMake(fetchFn, {
+        name: sent.name.trim(),
+        folder: sent.folder.trim(),
+        repos: repoLines(sent.repos),
+        trust: trusts(sent),
+      });
       setMaking(false);
       if (r.result === "field") {
         setErrors(coreErrors(sent, r));
@@ -359,6 +382,20 @@ export function MakeFormView({
           onChange={(e) => onChange({ ...fields, folder: e.target.value, folderEdited: true })}
         />
         <FieldError id="make-folder-error" sentence={errors.folder} />
+        <div className="make-trust">
+          <input
+            id="make-trust"
+            type="checkbox"
+            checked={trusts(fields)}
+            disabled={making}
+            aria-describedby="make-trust-help"
+            onChange={(e) => onChange({ ...fields, trust: e.target.checked })}
+          />
+          <label htmlFor="make-trust">{TRUST_LABEL}</label>
+        </div>
+        <p className="make-trust-help" id="make-trust-help">
+          {TRUST_HELP}
+        </p>
         <div className="make-buttons">
           <button type="submit" disabled={!canMake(making, lost)}>
             {making ? MAKING : "Make"}
@@ -413,5 +450,7 @@ export function MakeNoticeView({ notice }: { notice: MakeNotice }) {
           bunki didn't make this workspace.
         </p>
       );
+    case "made":
+      return <TrustNotice trust={notice.trust} sentence={notice.sentence} />;
   }
 }

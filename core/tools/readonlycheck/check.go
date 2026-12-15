@@ -21,6 +21,7 @@ const (
 	kotoPkg    = Module + "/core/internal/kotorun"
 	readerPkg  = Module + "/core/internal/fsread"
 	appdataPkg = Module + "/core/internal/appdata"
+	wstrustPkg = Module + "/core/internal/wstrust"
 	hookPkg    = Module + "/core/internal/hookclient"
 	apiPkg     = Module + "/core/internal/api"
 	toolsPkg   = Module + "/core/tools"
@@ -421,8 +422,12 @@ func (c *fileChecker) selector(sel *ast.SelectorExpr) {
 		}
 		c.add(rule, sel.Pos(), p+"."+name+" is banned in bunki-core")
 	}
-	if p == "os" && (name == "OpenRoot" || name == "Root" || name == "OpenInRoot") && c.pkg != appdataPkg {
-		c.add(RuleRootHandle, sel.Pos(), "os."+name+" gives a handle that can write; only "+appdataPkg+" may hold one")
+	// The workspace-trust package may open one root, at a workspace's
+	// folder, to append to the config niwa made there when the person asked
+	// (core/internal/wstrust); it gets os.OpenRoot alone.
+	if p == "os" && (name == "OpenRoot" || name == "Root" || name == "OpenInRoot") && c.pkg != appdataPkg &&
+		(c.pkg != wstrustPkg || name != "OpenRoot") {
+		c.add(RuleRootHandle, sel.Pos(), "os."+name+" gives a handle that can write; only "+appdataPkg+" may hold one, and "+wstrustPkg+" may open one with os.OpenRoot")
 	}
 }
 

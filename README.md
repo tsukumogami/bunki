@@ -43,7 +43,9 @@ session as Unknown and starts or sends nothing until bunki answers again.
 It reads niwa's session and workspace listings, the agent's own conversation
 record, the harness's per-process status records and its list of installed
 plugins, writes files only under its
-data directory, and runs no program but niwa and koto. koto runs in one shape
+data directory (and, when the make form's trust box is ticked, the
+`[claude] trust_instances = true` line in the configuration of the workspace
+it just made, so a session can start there), and runs no program but niwa and koto. koto runs in one shape
 only, `koto session list --execution-dir <folder>` from a session's instance
 folder, to show the step its running workflow is at. It needs niwa v0.49.0 or
 later; with an older niwa, or none on its `PATH`, the page says so and doesn't

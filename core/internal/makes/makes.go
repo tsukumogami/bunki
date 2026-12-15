@@ -23,6 +23,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/appdata"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/refusal"
+	"github.com/tsukumogami/bunki/core/internal/wstrust"
 )
 
 // Dir is the data directory's subdirectory that holds one record per make.
@@ -52,6 +53,11 @@ const (
 	// CutOffSentence is a run that ended without niwa's answer because bunki
 	// ended: quit while it ran, or found its record still running at start.
 	CutOffSentence = "bunki ended before this run finished. The workspace may be partly made."
+	// The sentences for what a make the person asked to trust did to the
+	// workspace's config (see core/internal/wstrust).
+	TrustAddedSentence   = "bunki added [claude] trust_instances = true to this workspace's configuration, so Claude Code trusts each folder niwa makes for a session here."
+	TrustPresentSentence = "This workspace's configuration already has a [claude] setting, so bunki left it as it is. If a session here is refused with \"Workspace not trusted\", set trust_instances = true under [claude] in .niwa/workspace.toml in the workspace's folder."
+	TrustFailedSentence  = "bunki couldn't turn on trust in this workspace's configuration, so Claude Code may refuse to start a session here. To allow it, add [claude] trust_instances = true to .niwa/workspace.toml in the workspace's folder."
 	// FullSentence refuses a make while bunki keeps as many records as it
 	// reads.
 	FullSentence = "bunki already keeps 100 records of workspaces that aren't finished. Dismiss some before making another."
@@ -135,11 +141,14 @@ type Niwa interface {
 	Retry(ctx context.Context, grace time.Duration, folder niwarun.Folder, instance niwarun.WorkspaceName, repo niwarun.RepoName) (<-chan niwarun.Line, func() niwarun.StreamResult)
 }
 
-// Request is one make to start, every part validated.
+// Request is one make to start, every part validated. Trust says the
+// person asked bunki to turn on niwa's instance trust in the workspace's
+// config once the make has written it (see core/internal/wstrust).
 type Request struct {
 	Name   niwarun.WorkspaceName
 	Folder niwarun.Folder
 	Repos  niwarun.RepoLines
+	Trust  bool
 }
 
 // Step is one of niwa's steps and its state.
@@ -191,6 +200,11 @@ type Last struct {
 	Name     string `json:"name"`
 	Folder   string `json:"folder"`
 	Repos    []Repo `json:"repos"`
+	// Trust is what a make the person asked to trust did to the workspace's
+	// config: added, present or failed, or "" when it wasn't asked or the
+	// make made no config to write. TrustSentence says it.
+	Trust         string `json:"trust,omitempty"`
+	TrustSentence string `json:"trust_sentence,omitempty"`
 }
 
 // State is what GET /api/makes serves: the run in progress and the last
@@ -225,13 +239,16 @@ type Kept struct {
 }
 
 // KeptLast is a kept record's last ended run: its result, reason, bunki's
-// sentence for them, niwa's detail and, for a retry, the repository.
+// sentence for them, niwa's detail and, for a retry, the repository. Trust
+// and its sentence are as Last's, for the make.
 type KeptLast struct {
-	Result   string `json:"result"`
-	Reason   string `json:"reason"`
-	Sentence string `json:"sentence"`
-	Detail   string `json:"detail"`
-	Repo     string `json:"repo"`
+	Result        string `json:"result"`
+	Reason        string `json:"reason"`
+	Sentence      string `json:"sentence"`
+	Detail        string `json:"detail"`
+	Repo          string `json:"repo"`
+	Trust         string `json:"trust,omitempty"`
+	TrustSentence string `json:"trust_sentence,omitempty"`
 }
 
 // RecordLast is the ended run's answer as a record keeps it.
@@ -240,6 +257,7 @@ type RecordLast struct {
 	Reason string `json:"reason"`
 	Detail string `json:"detail"`
 	Repo   string `json:"repo"`
+	Trust  string `json:"trust,omitempty"`
 }
 
 // Record is a make's file, makes/<id>.json.
@@ -308,6 +326,9 @@ type run struct {
 	// ended is the last run's answer once it has ended, for a record kept
 	// after the end.
 	ended *RecordLast
+	// trust says the person asked for instance trust; only a make's
+	// end reads it.
+	trust bool
 }
 
 // New returns a manager whose runs write their records in dir and run niwa
@@ -464,6 +485,7 @@ func (m *Manager) Start(req Request) (string, error) {
 		},
 		lines:   req.Repos.Lines(),
 		created: m.stamp(),
+		trust:   req.Trust,
 	}
 	if err := m.dir.MakeDir(Dir); err != nil {
 		return "", ErrRecord
@@ -633,7 +655,10 @@ func (r *run) kept() Kept {
 	}
 	if r.ended != nil {
 		e := r.ended
-		k.Last = KeptLast{Result: e.Result, Reason: e.Reason, Detail: e.Detail, Repo: e.Repo, Sentence: lastSentence(e)}
+		k.Last = KeptLast{
+			Result: e.Result, Reason: e.Reason, Detail: e.Detail, Repo: e.Repo, Sentence: lastSentence(e),
+			Trust: e.Trust, TrustSentence: trustSentence(e.Trust),
+		}
 	}
 	return k
 }
@@ -654,6 +679,19 @@ func lastSentence(e *RecordLast) string {
 			return RetryNotStartedSentence
 		}
 		return refusal.RetrySentence(e.Reason)
+	}
+	return ""
+}
+
+// trustSentence is the sentence for a make's trust outcome, or "" for none.
+func trustSentence(outcome string) string {
+	switch wstrust.Outcome(outcome) {
+	case wstrust.Added:
+		return TrustAddedSentence
+	case wstrust.Present:
+		return TrustPresentSentence
+	case wstrust.Failed:
+		return TrustFailedSentence
 	}
 	return ""
 }
@@ -710,6 +748,12 @@ func (m *Manager) watch(r *run, lines <-chan niwarun.Line, wait func() niwarun.S
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	last := r.end(answer, bad, res, limited)
+	if r.Kind == KindMake && r.trust && (last.Result == Finished || last.Result == NotFinished) {
+		// niwa answered with the workspace made, so its config is on disk.
+		// A failed write changes nothing else about the make.
+		outcome, _ := wstrust.Add(r.Folder)
+		last.Trust, last.TrustSentence = string(outcome), trustSentence(string(outcome))
+	}
 	// A finished run, and a make niwa refused, leave no record; anything
 	// else keeps it, with the run's answer, for a retry or a dismiss.
 	if last.Result == Finished || last.Result == Refused && r.Kind == KindMake {
@@ -718,7 +762,13 @@ func (m *Manager) watch(r *run, lines <-chan niwarun.Line, wait func() niwarun.S
 	} else {
 		// The lines reach the disk only once niwa printed a progress line
 		// (see wroteLines), so a make niwa printed nothing for keeps none.
-		r.ended = &RecordLast{Result: last.Result, Reason: last.Reason, Detail: last.Detail, Repo: r.Repo}
+		// A retry keeps what the make did to the config, so the record
+		// still says it.
+		trust := last.Trust
+		if r.Kind == KindRetry && r.ended != nil {
+			trust = r.ended.Trust
+		}
+		r.ended = &RecordLast{Result: last.Result, Reason: last.Reason, Detail: last.Detail, Repo: r.Repo, Trust: trust}
 		if last.Reason == ReasonCutOff {
 			// bunki cancelled the run itself, as a graceful quit does: the
 			// same rule as a run recovered after a restart.

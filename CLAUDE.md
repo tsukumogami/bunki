@@ -280,7 +280,17 @@ Homebrew cask's `zap` also lists. Change all of them together. The niwa
 minimum isn't repeated: `install.sh` reads it from the package's
 `toolkit-minimums`, which `npm run build` writes from `toolkit.ts`.
 
-bunki-core writes files only under its `--data-dir`, opens no outbound
+bunki-core writes files only under its `--data-dir`, with one exception:
+`core/internal/wstrust` appends `[claude] trust_instances = true` to the
+`.niwa/workspace.toml` of a workspace a make just made, when the make form's
+trust box (ticked by default, `trust` in `POST /api/makes`) asked for it and
+the file has no claude setting yet, through an `os.Root` at that folder; it
+refuses a symlinked or missing config and never creates one. A make's `last`
+then carries `trust` (`added`, `present` or `failed`) and its sentence,
+which the page shows and a kept record keeps across retries. Without that
+key niwa's dispatch is refused by Claude Code with "Workspace not trusted";
+niwa removes the instance it made, and bunki answers only once niwa has
+exited. bunki-core opens no outbound
 connection but the hook's dial of `hook.sock`, and runs no program but niwa
 and koto, both found on the absolute entries of its PATH that exist as
 directories (niwa refuses a search path holding any other). koto runs in one
@@ -288,7 +298,7 @@ shape only, `koto session list --execution-dir <folder>` run from that
 folder. That's enforced, not just stated.
 `.golangci.yml` bans write calls, network clients and process starts (only
 `core/internal/fsread` may open files to read, only `core/internal/appdata` may
-write, and only under the data directory, only `core/internal/hookclient` may
+write, and only under the data directory, `core/internal/wstrust` aside, only `core/internal/hookclient` may
 dial, only `core/internal/niwarun` may
 run niwa and only `core/internal/kotorun` may run koto), `core/tools/readonlycheck` checks the whole dependency graph of the
 binary the same way and holds niwa's arguments to constants and validated
