@@ -53,6 +53,7 @@ const (
 	RulePermAnswer     = "perm-answer"
 	RuleTestEnv        = "test-env"
 	RuleKotoBackend    = "koto-backend"
+	RuleTrustWrite     = "trust-write"
 )
 
 // The one outbound connection bunki-core's binary makes: the permission
@@ -460,6 +461,9 @@ func (c *fileChecker) selector(sel *ast.SelectorExpr) {
 }
 
 func (c *fileChecker) call(call *ast.CallExpr) {
+	if c.pkg == wstrustPkg {
+		c.trustWrite(call)
+	}
 	p, name, ok := c.qualified(call.Fun)
 	if !ok {
 		return
@@ -484,6 +488,75 @@ func (c *fileChecker) call(call *ast.CallExpr) {
 	if p == "os/exec" && name == "Command" {
 		c.programArgs(call, 1)
 	}
+}
+
+// trustBlock is the one function of the workspace-trust package whose text
+// may reach a workspace's config.
+const trustBlock = "block"
+
+// trustWrite holds what the workspace-trust package (core/internal/wstrust)
+// writes into a workspace's config to its block: a write method called
+// there (Write, WriteString, WriteAt, ReadFrom) must be WriteString of one
+// call of block, whose last argument, the plugin key, is a validated value's
+// Arg() and whose others are names or fields, never a call. Inside block no
+// call is made at all, so its text is its own constants and its arguments.
+// io's and fmt's writers aren't allowed in the package. So nothing but the
+// block's constants and a checked plugin key reaches the file.
+func (c *fileChecker) trustWrite(call *ast.CallExpr) {
+	if c.fn == trustBlock {
+		c.add(RuleTrustWrite, call.Pos(), wstrustPkg+"'s "+trustBlock+" may make no call; its text is its constants and its arguments")
+		return
+	}
+	if p, name, ok := c.qualified(call.Fun); ok {
+		if p == "io" && (name == "WriteString" || strings.HasPrefix(name, "Copy")) || p == "fmt" && strings.HasPrefix(name, "Fprint") {
+			c.add(RuleTrustWrite, call.Pos(), p+"."+name+" writes text "+wstrustPkg+" may not; it writes only through WriteString("+trustBlock+"(...))")
+		}
+		return
+	}
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return
+	}
+	switch sel.Sel.Name {
+	case "Write", "WriteString", "WriteAt", "ReadFrom":
+	default:
+		return
+	}
+	if sel.Sel.Name == "WriteString" && len(call.Args) == 1 && c.blockCall(call.Args[0]) {
+		return
+	}
+	c.add(RuleTrustWrite, call.Pos(), wstrustPkg+" may write a workspace's config only as WriteString("+trustBlock+"(...)), with the plugin key a validated value's Arg()")
+}
+
+// blockCall reports whether e is a call of block whose arguments are names
+// or fields, the last a validated value's Arg().
+func (c *fileChecker) blockCall(e ast.Expr) bool {
+	call, ok := e.(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	if id, ok := call.Fun.(*ast.Ident); !ok || id.Name != trustBlock || len(call.Args) == 0 {
+		return false
+	}
+	last := len(call.Args) - 1
+	for i, a := range call.Args {
+		if i == last {
+			arg, ok := a.(*ast.CallExpr)
+			if !ok || len(arg.Args) != 0 {
+				return false
+			}
+			if s, ok := arg.Fun.(*ast.SelectorExpr); !ok || s.Sel.Name != "Arg" {
+				return false
+			}
+			continue
+		}
+		switch a.(type) {
+		case *ast.Ident, *ast.SelectorExpr:
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // dial checks a net dial: the one allowed is the hook's

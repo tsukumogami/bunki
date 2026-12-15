@@ -26,7 +26,10 @@
 // directory and set its mode, and import syscall for its lock. The
 // workspace-trust package (core/internal/wstrust) is the one narrow one: it
 // may open an os.Root with os.OpenRoot, to append to the config of a
-// workspace bunki made when the person asked, and nothing else.
+// workspace bunki made when the person asked, and nothing else; and what it
+// appends is held to its block: one WriteString of a call of block, which
+// makes no call, with the plugin key a validated value's Arg(), and no
+// writer from io or fmt.
 //
 // The dependency allowlist fails when the binary is built from any package
 // outside the standard library and this module, or from a package under

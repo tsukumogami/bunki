@@ -414,6 +414,9 @@ export interface MakeRequest {
   // trust asks bunki to turn on niwa's instance trust in the made
   // workspace's config.
   trust: boolean;
+  // skills asks bunki to enable the installed shirabe in the made
+  // workspace's config.
+  skills?: boolean;
 }
 
 // MakeStartResult is what came of asking for a make, read like a start's
@@ -436,7 +439,7 @@ export async function startMake(fetchFn: Fetch, req: MakeRequest): Promise<MakeS
     const resp = await fetchFn("/api/makes", {
       method: "POST",
       headers: { Accept: "application/json", "Content-Type": "application/json" },
-      body: JSON.stringify({ name: req.name, folder: req.folder, repos: req.repos, trust: req.trust }),
+      body: JSON.stringify({ name: req.name, folder: req.folder, repos: req.repos, trust: req.trust, ...(req.skills === true ? { skills: true } : {}) }),
       cache: "no-store",
       signal: controller.signal,
     });

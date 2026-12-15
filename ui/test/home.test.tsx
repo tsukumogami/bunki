@@ -58,8 +58,8 @@ const READY: Workspaces = {
   schema: "bunki.workspaces/v1",
   state: "ready",
   workspaces: [
-    { name: "tsuku", root: WS },
-    { name: "koto", root: OTHER },
+    { name: "tsuku", root: WS, skills: true },
+    { name: "koto", root: OTHER, skills: true },
   ],
 };
 

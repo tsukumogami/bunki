@@ -141,11 +141,18 @@ export function afterMakeEnded(last: MakeLast | null): { mode: Mode; notice: Mak
     return { mode: "task", notice: null };
   }
   switch (last.result) {
-    case "finished":
+    case "finished": {
+      const notice: Extract<MakeNotice, { kind: "made" }> = { kind: "made" };
       if (last.trust !== undefined && last.trust_sentence !== undefined && last.trust_sentence !== "") {
-        return { mode: "task", notice: { kind: "made", trust: last.trust, sentence: last.trust_sentence } };
+        notice.trust = last.trust;
+        notice.sentence = last.trust_sentence;
       }
-      return { mode: "task", notice: null };
+      if (last.plugin !== undefined && last.plugin_sentence !== undefined && last.plugin_sentence !== "") {
+        notice.plugin = last.plugin;
+        notice.pluginSentence = last.plugin_sentence;
+      }
+      return { mode: "task", notice: notice.sentence !== undefined || notice.pluginSentence !== undefined ? notice : null };
+    }
     case "refused":
       return {
         mode: "make-form",
@@ -173,6 +180,25 @@ export const UNREADABLE_END = "bunki couldn't read niwa's answer. The workspace 
 // runAsOptions puts Plain request first, whatever the core sent.
 export function runAsOptions(options: RunAs[]): RunAs[] {
   return [PLAIN, ...options.filter((o) => o.id !== PLAIN.id)];
+}
+
+// NO_SKILLS says why Run as offers only a plain request in a workspace whose
+// sessions don't load shirabe.
+export const NO_SKILLS = "This workspace doesn't enable shirabe, so its sessions can run only a plain request.";
+
+// offeredRunAs is what Run as offers in the chosen workspace: every choice in
+// a workspace whose sessions load shirabe, and Plain request alone anywhere
+// else, since a skill there stops at once on an unknown command.
+export function offeredRunAs(runAs: RunAs[], chosen: Workspace | undefined): RunAs[] {
+  return chosen?.skills === true ? runAs : [PLAIN];
+}
+
+// chooseWorkspace is the form once root is chosen, its run-as choice put
+// back to Plain request when the new workspace doesn't offer it.
+export function chooseWorkspace(form: Form, root: string, workspaces: Workspace[], runAs: RunAs[]): Form {
+  const offered = offeredRunAs(runAs, workspaces.find((w) => w.root === root));
+  const keep = offered.some((o) => o.id === form.runAs);
+  return { ...form, workspace: root, runAs: keep ? form.runAs : PLAIN.id };
 }
 
 interface Props {
@@ -528,7 +554,9 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       if (!canStart(form, starting, lost, notFinished(workspaces, form.workspace))) {
         return;
       }
-      const sent = form;
+      // A choice Run as doesn't show for the chosen workspace isn't sent.
+      const chosen = workspaces !== null && workspaces !== "failed" ? workspaces.workspaces.find((w) => w.root === form.workspace) : undefined;
+      const sent = offeredRunAs(runAs, chosen).some((o) => o.id === form.runAs) ? form : { ...form, runAs: PLAIN.id };
       setStarting(true);
       setNotice(null);
       const r = await startTask(fetchFn, { workspace: sent.workspace, run_as: sent.runAs, text: sent.text, name: sent.name.trim() });
@@ -544,7 +572,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
         onStarted?.(r.id);
       }
     },
-    [fetchFn, form, starting, lost, workspaces, onRefused, onStarted],
+    [fetchFn, form, starting, lost, workspaces, runAs, onRefused, onStarted],
   );
 
   if (mode === "make-form") {
@@ -562,6 +590,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
           onBack={backToTask}
           onStarted={makeStarted}
           onRefused={onRefused}
+          skillsInstalled={runAs.some((o) => o.id !== PLAIN.id)}
         />
       </section>
     );
@@ -658,6 +687,7 @@ export function NewTaskView({
   } else {
     const chosen = workspaces.workspaces.find((w) => w.root === form.workspace);
     const unfinished = chosen?.not_finished === true;
+    const offered = offeredRunAs(runAs, chosen);
     body = (
       <form className="new-task-form" onSubmit={onSubmit}>
         <label className="label" htmlFor="new-task-workspace">
@@ -667,7 +697,7 @@ export function NewTaskView({
           id="new-task-workspace"
           value={form.workspace}
           disabled={starting}
-          onChange={(e) => onChange({ ...form, workspace: e.target.value })}
+          onChange={(e) => onChange(chooseWorkspace(form, e.target.value, workspaces.workspaces, runAs))}
         >
           {workspaces.workspaces.map((w) => (
             <option key={w.root} value={w.root}>
@@ -701,16 +731,22 @@ export function NewTaskView({
         </label>
         <select
           id="new-task-run-as"
-          value={form.runAs}
+          value={offered.some((o) => o.id === form.runAs) ? form.runAs : PLAIN.id}
           disabled={starting}
+          aria-describedby={offered.length < runAs.length ? "run-as-no-skills" : undefined}
           onChange={(e) => onChange({ ...form, runAs: e.target.value })}
         >
-          {runAs.map((o) => (
+          {offered.map((o) => (
             <option key={o.id} value={o.id}>
               {o.label}
             </option>
           ))}
         </select>
+        {offered.length < runAs.length && (
+          <p id="run-as-no-skills" className="notice no-skills">
+            {NO_SKILLS}
+          </p>
+        )}
         <label className="label" htmlFor="new-task-text">
           Request
         </label>

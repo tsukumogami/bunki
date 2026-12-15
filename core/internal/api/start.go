@@ -28,6 +28,10 @@ const (
 	AlreadyStarting       = "bunki is already starting a session."
 	WorkspaceGoneSentence = "niwa doesn't list this workspace any more."
 	StoppingSentence      = "bunki is stopping."
+	// SkillUnavailableSentence refuses a skill start in a workspace whose
+	// sessions don't load shirabe; the session would stop at once on an
+	// unknown command.
+	SkillUnavailableSentence = "This workspace doesn't enable shirabe, so its sessions can't run that skill. Start a plain request, or add shirabe to the workspace's configuration."
 )
 
 // The states of the workspaces document. Only StateReady offers starting a
@@ -44,6 +48,7 @@ const (
 	reasonStarting    = "already-starting"
 	reasonNoWorkspace = "workspace-unknown"
 	reasonStopping    = "stopping"
+	reasonNoSkills    = "skill-unavailable"
 )
 
 // maxStartBody bounds a start request's body.
@@ -85,9 +90,12 @@ type Workspaces struct {
 // WorkspaceRow is one workspace the new-task box offers. A workspace bunki
 // keeps a record of, made with some repository not cloned, is marked
 // not_finished, with the repositories still missing and the record's id.
+// Skills says whether a session started there loads shirabe
+// (skills.Enabled), so the box offers its skills there and nowhere else.
 type WorkspaceRow struct {
 	Name        string   `json:"name"`
 	Root        string   `json:"root"`
+	Skills      bool     `json:"skills"`
 	NotFinished bool     `json:"not_finished,omitempty"`
 	Missing     []string `json:"missing,omitempty"`
 	MakeID      string   `json:"make_id,omitempty"`
@@ -135,6 +143,9 @@ func (s *Server) workspaces(w http.ResponseWriter, r *http.Request) {
 			doc.Workspaces = append(doc.Workspaces, WorkspaceRow{Name: ws.Name, Root: ws.Root})
 		}
 		doc.Workspaces = s.markNotFinished(doc.Workspaces)
+		for i := range doc.Workspaces {
+			doc.Workspaces[i].Skills = skills.Enabled(s.starting.HarnessHome, doc.Workspaces[i].Root)
+		}
 		if len(doc.Workspaces) == 0 {
 			doc.State, doc.Sentence = StateNone, NoWorkspaceSentence
 		} else {
@@ -271,6 +282,12 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 	}
 	if dir == "" {
 		writeJSON(w, refused(reasonNoWorkspace, WorkspaceGoneSentence))
+		return
+	}
+	// A skill the workspace's sessions don't load would stop at once on an
+	// unknown command, so it's refused here, before niwa is asked.
+	if req.Skill != (niwarun.Skill{}) && !skills.Enabled(s.starting.HarnessHome, dir) {
+		writeJSON(w, refused(reasonNoSkills, SkillUnavailableSentence))
 		return
 	}
 

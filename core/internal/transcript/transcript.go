@@ -5,8 +5,10 @@
 //
 // The record is undocumented and records many things in the shape of a
 // person's prompt, so lines are classified by whitelist: only person prompts,
-// assistant text and tool calls count, and everything else is left out. A
-// small turn assembler then turns those events into the items the page shows.
+// assistant text and tool calls count, and the harness's own "Unknown
+// command: /<command>" line, which is all a session started with a command
+// it doesn't know records; everything else is left out. A small turn
+// assembler then turns those events into the items the page shows.
 package transcript
 
 import (
@@ -33,6 +35,14 @@ const claudeAgent = "claude"
 // startTurn names the turn before the first prompt in its no_closing item's
 // id, since that turn has no prompt id to borrow.
 const startTurn = "start"
+
+// unknownCommandPrefix starts the informational system line the harness
+// writes when a session's prompt is a slash command it doesn't know, as one
+// started as a skill whose plugin the workspace doesn't enable is.
+const unknownCommandPrefix = "Unknown command: "
+
+// maxCommand bounds the command an unknown_command item names.
+const maxCommand = 200
 
 // harnessTags start the text of user lines the harness writes itself. They
 // are only consulted for records written before lines carried an origin.
@@ -206,6 +216,7 @@ func unreadable(doc pagedata.Conversation, msg string) pagedata.Conversation {
 // line is the part of a record line the reader looks at.
 type line struct {
 	Type             string  `json:"type"`
+	Subtype          string  `json:"subtype"`
 	UUID             string  `json:"uuid"`
 	SessionID        string  `json:"sessionId"`
 	Timestamp        string  `json:"timestamp"`
@@ -216,6 +227,9 @@ type line struct {
 	Message          struct {
 		Content json.RawMessage `json:"content"`
 	} `json:"message"`
+	// Content is a system line's text; user and assistant lines keep
+	// theirs in Message.
+	Content json.RawMessage `json:"content"`
 }
 
 type origin struct {
@@ -266,7 +280,7 @@ func (r *reader) line(raw []byte) bool {
 	if err := json.Unmarshal(raw, &l); err != nil {
 		return true
 	}
-	if l.Type != "user" && l.Type != "assistant" {
+	if l.Type != "user" && l.Type != "assistant" && l.Type != "system" {
 		return true
 	}
 	if !r.checked {
@@ -284,6 +298,14 @@ func (r *reader) line(raw []byte) bool {
 		// A line with no uuid is named by its place in the record, which is
 		// still the same on the next read.
 		id = "line-" + strconv.Itoa(r.n)
+	}
+
+	if l.Type == "system" {
+		if command, ok := unknownCommand(l); ok {
+			r.closeTurn()
+			r.items = append(r.items, pagedata.Item{ID: id, Kind: pagedata.KindUnknownCommand, Time: timestamp(l.Timestamp), Text: command})
+		}
+		return true
 	}
 
 	if l.Type == "user" {
@@ -416,6 +438,27 @@ func firstByte(content json.RawMessage) byte {
 		return c
 	}
 	return 0
+}
+
+// unknownCommand returns the command an informational system line says the
+// harness didn't know: one slash, then up to maxCommand characters with no
+// space or control character.
+func unknownCommand(l line) (string, bool) {
+	if l.Subtype != "informational" || firstByte(l.Content) != '"' {
+		return "", false
+	}
+	var text string
+	if err := json.Unmarshal(l.Content, &text); err != nil {
+		return "", false
+	}
+	command, ok := strings.CutPrefix(text, unknownCommandPrefix)
+	if !ok || len(command) < 2 || len(command) > maxCommand || command[0] != '/' {
+		return "", false
+	}
+	if strings.IndexFunc(command, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
+		return "", false
+	}
+	return command, true
 }
 
 // promptText returns the text of a user line a person typed or queued, and

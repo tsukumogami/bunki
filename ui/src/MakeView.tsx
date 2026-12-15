@@ -229,6 +229,9 @@ export function RecordView({ record, running, asking, confirming, notice, onRetr
       {last !== null && last.trust !== undefined && last.trust_sentence !== undefined && last.trust_sentence !== "" && (
         <TrustNotice trust={last.trust} sentence={last.trust_sentence} />
       )}
+      {last !== null && last.plugin !== undefined && last.plugin_sentence !== undefined && last.plugin_sentence !== "" && (
+        <TrustNotice trust={last.plugin} sentence={last.plugin_sentence} />
+      )}
       {record.no_retry !== "" && (
         <div className="notice refused" role="alert">
           <p>{noRetrySentence(record)}</p>

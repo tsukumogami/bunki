@@ -273,7 +273,9 @@ func DispatchStarted(l Layout) string {
 }
 
 // installShirabe writes an installed-plugins record under the harness home
-// listing one user-scope shirabe whose install holds a work-on skill.
+// listing one user-scope shirabe whose install holds a work-on skill, and the
+// user settings that enable it, as Claude Code writes them for a user-scope
+// install, so every workspace's sessions load it.
 func installShirabe(claudeHome string) error {
 	install := filepath.Join(claudeHome, "plugins", "cache", "shirabe", "shirabe", ShirabeVersion)
 	skill := filepath.Join(install, "skills", "work-on")
@@ -294,7 +296,14 @@ func installShirabe(claudeHome string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(claudeHome, "plugins", "installed_plugins.json"), record, 0o600)
+	if err := os.WriteFile(filepath.Join(claudeHome, "plugins", "installed_plugins.json"), record, 0o600); err != nil {
+		return err
+	}
+	settings, err := json.Marshal(map[string]any{"enabledPlugins": map[string]bool{"shirabe@shirabe": true}})
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(claudeHome, "settings.json"), settings, 0o600)
 }
 
 // RetaskBusy is niwa's refusal of a retask to a session still in its turn.

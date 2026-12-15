@@ -174,8 +174,8 @@ func TestWorkspacesMarkNotFinished(t *testing.T) {
 			t.Errorf("row %d = %+v, want %+v", i, g, w)
 		}
 	}
-	if raw := rec.Body.String(); !strings.Contains(raw, `{"name":"w","root":"/w"}`) {
-		t.Errorf("an unmarked row carries more than its name and root: %s", raw)
+	if raw := rec.Body.String(); !strings.Contains(raw, `{"name":"w","root":"/w","skills":false}`) {
+		t.Errorf("an unmarked row carries more than its name, root and skills: %s", raw)
 	}
 
 	// niwa lists nothing: a record's own row makes the box ready.

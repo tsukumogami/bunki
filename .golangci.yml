@@ -123,9 +123,10 @@ linters:
           - forbidigo
         text: "(outside core/internal/appdata|fsread-only)"
       # The workspace-trust package opens one os.Root, at a workspace bunki
-      # just made, to append the trust line to the config niwa wrote there;
-      # readonlycheck holds it to os.OpenRoot: no os write call, and no root
-      # anywhere else.
+      # just made, to append the claude block (trust, the installed plugin) to
+      # the config niwa wrote there; readonlycheck holds it to os.OpenRoot
+      # and its write to that block: no os write call, no other text, and no
+      # root anywhere else.
       - path: core/internal/wstrust/
         linters:
           - forbidigo
