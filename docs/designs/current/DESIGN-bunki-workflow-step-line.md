@@ -74,8 +74,9 @@ what actually runs.
 configured by `KOTO_SESSION_*` variables; under the cloud backend, a listing
 run outside the task's folder left out a session it could see only remotely
 (`excluded_remote_only` 1), while run from the folder it left out none. So
-koto needs niwa's environment plus `KOTO_SESSION_*`, run from the instance
-folder, and niwa must never get those variables.
+the design first gave koto niwa's environment plus `KOTO_SESSION_*`, run from
+the instance folder, and niwa must never get those variables; the amendment
+below replaces the first half.
 
 Amended 2026-12-15 for koto 0.51.0: under the cloud backend koto lists the
 whole bucket before a listing it hasn't made lately, measured at 34 to 50

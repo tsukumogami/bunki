@@ -312,13 +312,13 @@ func TestStepsFixtures(t *testing.T) {
       "finished_at": "2026-12-15T19:25:00.224Z",
       "id": "issue_84",
       "parent_workflow": null,
-      "session_id": "8ec9b11b-29b2-4818-9b3e-bcefc43966e4",
+      "session_id": "00000000-0000-4000-8000-000000000084",
       "state": "reproduce",
       "status": "running",
-      "template_hash": "045ad88e63a505935e7fade20575e730e10b8d830395bee4109a161e2b612fa6",
+      "template_hash": "0000000000000000000000000000000000000000000000000000000000000084",
       "template_source_status": {
         "exists": true,
-        "machine_id": "bcfe655cb51845309ec8518aa5f66cbd",
+        "machine_id": "00000000000000000000000000000084",
         "path": "/opt/templates"
       }
     }
