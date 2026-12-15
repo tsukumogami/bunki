@@ -59,9 +59,10 @@ You'll see, in this order:
    press Enter; nothing shows as you type. sudo remembers it for a few
    minutes, so adding the source and installing usually don't ask again; if
    you take longer, sudo asks again at that step.
-2. **A yes-or-no confirmation.** `sudo apt install bunki` lists what it's
-   about to install, bunki and any libraries your system doesn't have yet,
-   and asks `Do you want to continue? [Y/n]`. Press Enter to accept.
+2. **A yes-or-no confirmation, sometimes.** If bunki needs libraries your
+   system doesn't have yet, `sudo apt install bunki` lists them and asks
+   `Do you want to continue? [Y/n]`. Press Enter to accept. On a default
+   Ubuntu 24.04 desktop they're usually there already and apt doesn't ask.
 
 If `sudo apt update` prints a line starting `W:` or `E:` that names bunki's
 address and a signature, the key you added doesn't match the one the
@@ -77,16 +78,17 @@ window opens showing your session list, the same sessions `niwa` knows about.
 
 ```bash
 sudo apt update
-sudo apt upgrade
-```
-
-`sudo apt upgrade` upgrades every package with a newer version, bunki among
-them. To upgrade bunki alone:
-
-```bash
-sudo apt update
 sudo apt install --only-upgrade bunki
 ```
+
+This upgrades bunki alone. `sudo` asks for your password. If bunki's newer
+version needs libraries your system doesn't have yet, apt lists them and asks
+`Do you want to continue? [Y/n]`; press Enter. If bunki is already the newest
+version, apt says `bunki is already the newest version` and changes nothing.
+
+`sudo apt upgrade` takes bunki's newer version too, but along with every other
+package that has one, which on a system that hasn't been updated lately can
+be a long list, a new kernel among it, and a restart afterwards.
 
 ## When the key changes
 

@@ -22,7 +22,9 @@
 #   which dpkg reports bunki installed; sudo runs nothing else; the download
 #   address is printed; a second install over the first works;
 # - --uninstall runs `sudo apt-get remove -y bunki` and keeps ~/.config/bunki,
-#   and --uninstall --purge removes that too;
+#   and --uninstall --purge removes that too; with the real apt, the remove
+#   prints no update-alternatives warning and leaves neither /usr/bin/bunki
+#   nor /etc/alternatives/bunki;
 # - an old per-user copy (version folder, current link, launcher entry,
 #   icon) is removed after the install, each path printed, also under
 #   XDG_DATA_HOME, with ~/.config/bunki kept; a failing apt-get leaves it;
@@ -359,6 +361,13 @@ cat "$work/out3"
 expect_not_installed "$h" "$main_mode"
 if [ "$platform" = linux ] && [ "$real_apt" = false ]; then
   grep -qx "sudo apt-get remove -y bunki" "$STUB_LOG" && pass "--uninstall runs sudo apt-get remove -y bunki" || fail "--uninstall didn't run sudo apt-get remove -y bunki"
+fi
+if [ "$real_apt" = true ]; then
+  # The package's own scripts ran in that remove; update-alternatives warns
+  # when the alternative is dropped after its files are gone.
+  grep -q 'update-alternatives: warning' "$work/out3" && fail "the remove printed an update-alternatives warning" || pass "the remove prints no update-alternatives warning"
+  [ ! -e /usr/bin/bunki ] && [ ! -L /usr/bin/bunki ] && pass "the remove leaves no /usr/bin/bunki" || fail "the remove left /usr/bin/bunki"
+  [ ! -e /etc/alternatives/bunki ] && [ ! -L /etc/alternatives/bunki ] && pass "the remove leaves no /etc/alternatives/bunki" || fail "the remove left /etc/alternatives/bunki"
 fi
 [ -f "$(app_data "$h")/kept" ] && pass "--uninstall keeps the app's data" || fail "--uninstall removed the app's data"
 if TEST_PATH=$main_path run_installer "$h" "$base" "$work/out4" --uninstall --purge; then pass "--uninstall --purge exits 0"; else fail "--uninstall --purge failed:"; cat "$work/out4" >&2; fi

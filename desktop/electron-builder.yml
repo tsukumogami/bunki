@@ -49,8 +49,8 @@ electronFuses:
 # them; the deb's own launcher entry comes from electron-builder, and its
 # icons, under /usr/share/icons/hicolor, from dist/icons, every size
 # scripts/make-icon.mjs draws from icon/bunki.svg and icon/bunki-small.svg.
-# bunki-launcher, which starts bunki with --no-sandbox only while Ubuntu's AppArmor restricts unprivileged user
-# namespaces, isn't listed here: scripts/add-launcher.sh adds it to the
+# bunki-launcher, which starts bunki with --no-sandbox only while Ubuntu's
+# AppArmor restricts unprivileged user namespaces, isn't listed here: scripts/add-launcher.sh adds it to the
 # tarball after the build, so it's absent from the deb, which installs an
 # AppArmor profile and keeps the sandbox on.
 linux:
@@ -125,6 +125,14 @@ dmg:
 # /opt/bunki/resources/apparmor-profile to /etc/apparmor.d/bunki, which lets
 # Chromium's sandbox create user namespaces on Ubuntu 24.04.
 #
+# The bunki alternative (/usr/bin/bunki) is dropped in prerm,
+# linux/before-remove.sh, while /opt/bunki/bunki still exists, and the
+# after-remove script, linux/after-remove.tpl, is electron-builder's without
+# its own removal, which ran after the files were gone and made
+# update-alternatives warn on every remove. package:linux hands the prerm to
+# fpm as -c.deb.fpm=--before-remove, with an absolute path built from $PWD,
+# which npm sets to this folder, so it doesn't depend on fpm's working folder.
+#
 # depends is electron-builder's default list plus ALSA's library, which the
 # Electron runtime links against: a desktop install has it, a minimal 24.04
 # doesn't, and without it bunki fails to start. On 24.04 the package is
@@ -141,6 +149,7 @@ dmg:
 # arguments; it does in artifactName.
 deb:
   artifactName: bunki_${env.DEB_VERSION}_amd64.${ext}
+  afterRemove: linux/after-remove.tpl
   depends:
     - libgtk-3-0
     - libnotify4
