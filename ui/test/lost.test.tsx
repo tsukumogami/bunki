@@ -134,17 +134,19 @@ function count(root: FakeElement, text: string): number {
   return root.textContent.split(text).length - 1;
 }
 
+// marks reads each mark's word. A band entry's mark is the shape alone, its
+// word on the entry's second line, so it reads as its state's class.
 function marks(root: FakeElement): string[] {
   return elements(root)
     .filter((e) => e.hasClass("mark"))
-    .map((e) => e.textContent);
+    .map((e) => e.textContent || (e.getAttribute("class") ?? "").replace(/^mark compact /, ""));
 }
 
 test("a failed poll says the connection is lost once, marks every task Unknown and stops sends until a poll answers", async (t) => {
   const core = new FakeCore();
   core.tasks = [task("t-a", "alpha"), task("t-b", "beta", { mark: "working" })];
   await withPage(t, core, async (root) => {
-    const alpha = elements(root).find((e) => e.localName === "button" && e.textContent.startsWith("alpha"));
+    const alpha = elements(root).find((e) => e.localName === "button" && e.hasClass("task") && e.textContent.includes("alpha"));
     assert.ok(alpha);
     await dispatch(alpha, "click");
     await type(byId(root, "message-text"), "heron");
@@ -152,7 +154,7 @@ test("a failed poll says the connection is lost once, marks every task Unknown a
     assert.equal(send()?.hasAttribute("disabled"), false, "Send is enabled with text typed");
     // alpha is at its turn with no parent, so it's in the band as well as in
     // its row; the last mark is the conversation header's.
-    assert.deepEqual(marks(root), ["Your turn", "Your turn", "Working", "Your turn"]);
+    assert.deepEqual(marks(root), ["mark-your-turn", "Your turn", "Working", "Your turn"]);
     assert.equal(count(root, LOST), 0);
 
     core.failTasks = true;
@@ -175,7 +177,7 @@ test("a failed poll says the connection is lost once, marks every task Unknown a
     core.failTasks = false;
     await tick(t, POLL_MS);
     assert.equal(count(root, LOST), 0, root.textContent);
-    assert.deepEqual(marks(root), ["Your turn", "Your turn", "Working", "Your turn"], "alpha is back in the band");
+    assert.deepEqual(marks(root), ["mark-your-turn", "Your turn", "Working", "Your turn"], "alpha is back in the band");
     assert.equal(send()?.hasAttribute("disabled"), false, "Send is enabled again");
     assert.equal(Reflect.get(byId(root, "message-text"), "value"), "heron", "the typed message is kept");
 
@@ -195,7 +197,7 @@ test("a task that can't take messages shows the sentence in place of Send, and i
     task("t-a", "alpha", { can_message: false, message_reason: "unknown-target", message_sentence: sentence, mark: "working", held }),
   ];
   await withPage(t, core, async (root) => {
-    const alpha = elements(root).find((e) => e.localName === "button" && e.textContent.startsWith("alpha"));
+    const alpha = elements(root).find((e) => e.localName === "button" && e.hasClass("task") && e.textContent.includes("alpha"));
     assert.ok(alpha);
     await dispatch(alpha, "click");
     assert.equal(count(root, sentence), 1, root.textContent);
@@ -225,7 +227,7 @@ test("a task whose instance is gone reads Instance gone in the list and the head
     task("t-a", "alpha", { can_message: false, message_reason: "instance-gone", message_sentence: sentence }),
   ];
   await withPage(t, core, async (root) => {
-    const alpha = elements(root).find((e) => e.localName === "button" && e.textContent.startsWith("alpha"));
+    const alpha = elements(root).find((e) => e.localName === "button" && e.hasClass("task") && e.textContent.includes("alpha"));
     assert.ok(alpha);
     assert.ok(!alpha.textContent.includes("Your turn"), `the list entry reads: ${alpha.textContent}`);
     assert.ok(alpha.textContent.includes("Instance gone"), `the list entry reads: ${alpha.textContent}`);

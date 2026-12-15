@@ -93,7 +93,7 @@ async function selected(fake: { fetch: Fetch }, body: (section: FakeElement[], t
       root.render(<App fetchFn={fake.fetch} />);
     });
     await settle();
-    const button = elements(container).find((e) => e.localName === "button" && e.textContent.startsWith("fix-report-export"));
+    const button = elements(container).find((e) => e.localName === "button" && e.hasClass("task") && e.textContent.includes("fix-report-export"));
     assert.ok(button !== undefined, container.textContent);
     await act(async () => {
       button.dispatchEvent(new FakeEvent("click"));

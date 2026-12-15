@@ -117,12 +117,25 @@ time,
   padding: 0;
 }
 
+/*
+ * A row is the design's node: one line, the mark's shape first, then the
+ * name, which takes the room left and ends in an ellipsis rather than
+ * wrapping, then the workspace (flat run), a collapsed node's count and the
+ * age. Whitespace between the parts is no grid item, so it takes no column.
+ */
 .task {
-  display: block;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-auto-flow: column;
+  grid-auto-columns: auto;
+  column-gap: var(--s-2);
+  align-items: center;
   width: 100%;
+  min-width: 0;
+  white-space: nowrap;
   text-align: left;
-  padding: var(--s-2);
-  margin-bottom: var(--s-1);
+  padding: var(--s-1) var(--s-2);
+  margin-bottom: 0;
   border: 1px solid transparent;
   border-radius: var(--r-1);
   background: none;
@@ -131,6 +144,56 @@ time,
   font-size: var(--t-row);
   line-height: var(--lh-row);
   cursor: pointer;
+}
+
+.task-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.task .task-workspace {
+  max-width: 7rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.task-folded {
+  color: var(--rail-ink-2);
+  font-family: var(--f-mono);
+  font-size: var(--t-band);
+}
+
+/* A tree row with its collapse toggle, or the toggle's empty place, after it. */
+.tree-node {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 20px;
+  align-items: center;
+}
+
+.tree-toggle {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-1);
+  background: none;
+  color: var(--rail-ink-2);
+  cursor: pointer;
+}
+
+.tree-toggle:hover {
+  color: var(--rail-ink);
+}
+
+.tree-toggle svg {
+  transition: transform 120ms;
+}
+
+.tree-toggle[aria-expanded="true"] svg {
+  transform: rotate(90deg);
 }
 
 .task:hover {
@@ -510,6 +573,24 @@ time,
   vertical-align: -2px;
 }
 
+/*
+ * A compact mark draws the shape alone, as the design's rail rows do. The
+ * word stays in the page for assistive technology, out of sight.
+ */
+.mark.compact .mark-shape {
+  vertical-align: middle;
+  margin-right: 0;
+}
+
+.mark.compact .mark-word {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .mark-working .mark-shape {
   color: var(--working);
 }
@@ -674,8 +755,32 @@ time,
   background: var(--rail-selected);
 }
 
+/* An entry's first line: the mark's shape, the name and the workspace. */
+.band-title {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  column-gap: var(--s-2);
+  align-items: center;
+  white-space: nowrap;
+}
+
 .band-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-weight: 700;
+}
+
+/* Its second line, under the name: state, who started it and age. */
+.band-line {
+  display: block;
+  margin-left: var(--s-5);
+  overflow: hidden;
+  color: var(--rail-ink-2);
+  font-size: var(--t-band);
+  line-height: var(--lh-band);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* The count is the design's gold pill. */
@@ -695,7 +800,6 @@ time,
 }
 
 .tasks .age {
-  float: right;
   color: var(--rail-ink-2);
   font-family: var(--f-mono);
   font-size: var(--t-band);
@@ -742,13 +846,13 @@ time,
 
 .task-children > li:last-child::before {
   bottom: auto;
-  height: 18px;
+  height: 15px;
 }
 
 .task-children > li::after {
   content: "";
   position: absolute;
-  top: 18px;
+  top: 15px;
   left: 0;
   width: 11px;
   border-top: 1.5px solid var(--rail-line);

@@ -53,7 +53,13 @@ interface Drawn {
 // drawn reads the one mark in html: a span.mark holding an svg and then the
 // word, and nothing else.
 function drawn(html: string): Drawn {
-  const all = [...html.matchAll(/<span class="mark (mark-[a-z-]+)"><svg ([^>]*)>(.*?)<\/svg><span class="mark-word">([^<]*)<\/span><\/span>/g)];
+  // A rail row's mark is compact: the same shape and word, the word kept
+  // out of sight.
+  const all = [
+    ...html.matchAll(
+      /<span class="mark (?:compact )?(mark-[a-z-]+)"><svg ([^>]*)>(.*?)<\/svg><span class="mark-word">([^<]*)<\/span><\/span>/g,
+    ),
+  ];
   assert.equal(all.length, 1, `expected one mark, a shape followed by its word, in: ${html}`);
   const m = all[0] as RegExpMatchArray;
   return { className: m[1] ?? "", svg: m[2] ?? "", shape: m[3] ?? "", word: (m[4] ?? "").replace("&#x27;", "'") };

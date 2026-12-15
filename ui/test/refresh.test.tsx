@@ -487,10 +487,10 @@ test("a refresh keeps the selected task by its identity when the list reorders a
         .map((c) => c.textContent)
         .join(" ");
     const buttons = page.byClass("task");
-    assert.deepEqual(buttons.map(nameAndMark), ["beta resumed Working", "alpha Working"]);
+    assert.deepEqual(buttons.map(nameAndMark), ["Working beta resumed", "Working alpha"]);
     const current = page.elements().filter((e) => e.getAttribute("aria-current") === "true");
     assert.equal(current.length, 1);
-    assert.equal(nameAndMark(current[0]), "beta resumed Working");
+    assert.equal(nameAndMark(current[0]), "Working beta resumed");
     assert.ok(page.text().includes("Beta's second prompt."), page.text());
     assert.ok(!page.text().includes("Alpha's first prompt."), page.text());
   });

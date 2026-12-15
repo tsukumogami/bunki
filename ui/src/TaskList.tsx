@@ -35,6 +35,11 @@ export { GONE_FALLBACK, goneLabels, goneReason } from "./Mark";
 // SESSIONS heads the list of every session, below the band.
 export const SESSIONS = "Sessions";
 
+// foldedTitle says what a collapsed node's "+n" counts.
+export function foldedTitle(n: number): string {
+  return n === 1 ? "1 session hidden below" : `${n} sessions hidden below`;
+}
+
 // TaskListHeader opens the rail's list: a place for whatever the caller puts
 // at the very top (top, drawn first so nothing below it moves when it's
 // filled), then the control that chooses between the tree and the flat run.
@@ -128,12 +133,29 @@ export function TaskList({
     setView(next);
     viewStore?.set(next);
   };
+  // collapsed holds the tree nodes the person collapsed, by session id. It
+  // lives here, not in the tree, so a refresh keeps it; every node opens
+  // expanded.
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
+  const fold = {
+    collapsed,
+    onToggle: (id: string) =>
+      setCollapsed((prev) => {
+        const next = new Set(prev);
+        if (!next.delete(id)) {
+          next.add(id);
+        }
+        return next;
+      }),
+  };
   const at = now ?? Date.now();
   const arranged = arrange(list?.tasks ?? [], lineage, names, lost);
 
-  // row is one session's button, the same wherever it's drawn. The flat run
-  // gives the workspace's name, since its rows sit under no group.
-  const row = (t: TaskEntry, workspace?: string) => {
+  // row is one session's button, the same wherever it's drawn: the mark's
+  // shape first, then the name, on one line as the design draws it. The flat
+  // run gives the workspace's name, since its rows sit under no group, and a
+  // collapsed tree node says how many sessions it hides.
+  const row = (t: TaskEntry, workspace?: string, folded?: number) => {
     const ago = age(t.created, at);
     return (
       <button
@@ -142,11 +164,19 @@ export function TaskList({
         aria-current={t.id === selected ? "true" : undefined}
         onClick={() => onSelect(t.id)}
       >
-        <span className="task-name">{t.name}</span> <Mark task={t} lost={lost} />
+        <Mark task={t} lost={lost} compact /> <span className="task-name">{t.name}</span>
         {workspace !== undefined && (
           <>
             {" "}
             <span className="task-workspace">{workspace}</span>
+          </>
+        )}
+        {folded !== undefined && (
+          <>
+            {" "}
+            <span className="task-folded" title={foldedTitle(folded)}>
+              +{folded}
+            </span>
           </>
         )}
         {ago !== "" && (
@@ -181,7 +211,7 @@ export function TaskList({
       )}
       {list !== null && <Band entries={arranged.band} settled={arranged.settled} selected={selected} onSelect={onSelect} now={at} />}
       {list !== null && list.tasks.length > 0 && <h2 className="rail-heading">{SESSIONS}</h2>}
-      {view === "tree" ? <SessionTree groups={arranged.groups} row={row} /> : <FlatList entries={arranged.flat} row={row} />}
+      {view === "tree" ? <SessionTree groups={arranged.groups} row={row} fold={fold} /> : <FlatList entries={arranged.flat} row={row} />}
       {list?.held_elsewhere !== undefined && list.held_elsewhere.length > 0 && (
         <section className="held-elsewhere" aria-label="Messages for sessions no longer listed">
           <h2>Messages for sessions no longer listed</h2>
