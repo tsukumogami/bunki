@@ -23,12 +23,12 @@ function BandLine({ entry, now }: { entry: Placed; now: number }) {
   const ago = age(entry.task.created, now);
   return (
     <span className="band-line">
-      {bandLead(entry)}
+      <span className="band-lead">{bandLead(entry)}</span>
       {ago !== "" && (
-        <>
+        <span className="band-tail">
           {" · "}
           <span className="age">{ago}</span>
-        </>
+        </span>
       )}
     </span>
   );

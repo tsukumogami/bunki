@@ -773,14 +773,26 @@ time,
 
 /* Its second line, under the name: state, who started it and age. */
 .band-line {
-  display: block;
+  display: flex;
   margin-left: var(--s-5);
-  overflow: hidden;
+  min-width: 0;
   color: var(--rail-ink-2);
   font-size: var(--t-band);
   line-height: var(--lh-band);
-  text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The lead gives way to a long name; the age always shows, as the
+   design's entries keep it. */
+.band-lead {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.band-tail {
+  flex: none;
+  white-space: pre;
 }
 
 /* The count is the design's gold pill. */

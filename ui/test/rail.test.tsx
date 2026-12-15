@@ -1086,7 +1086,17 @@ test("a band entry carries the design's second line: its state, who started it a
       assert.equal(byClass(parts[0] as FakeElement, "mark-word").length, 0, "the shape alone: the second line says the word");
       assert.ok(parts[1]?.hasClass("band-name") === true, "then the name");
     }
+    // A long name gives way in the lead; the age, as in the design, always
+    // shows: it sits apart from the lead, which alone is cut short.
+    const first = one(byClass(entries(root)[0] as FakeElement, "band-line"), "second line");
+    assert.equal(one(byClass(first, "band-lead"), "lead").textContent, "Waiting on you · started by manager");
+    assert.equal(one(byClass(first, "band-tail"), "tail").textContent, " · 9m");
+    assert.equal(byClass(one(byClass(first, "band-tail"), "tail"), "age").length, 1);
   });
+  assert.equal(declared(".band-line", "display"), "flex");
+  assert.equal(declared(".band-lead", "text-overflow"), "ellipsis");
+  assert.equal(declared(".band-lead", "overflow"), "hidden");
+  assert.equal(declared(".band-tail", "flex"), "none");
 });
 
 test("every tree node with children collapses and expands, and its whole subtree hides and comes back", async () => {
