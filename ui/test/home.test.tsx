@@ -16,7 +16,7 @@ import { act, type ReactElement } from "react";
 import { readStylesheet, readTokens, type CssNode } from "../scripts/css.mjs";
 import { MAKE_POLL_MS, type Fetch } from "../src/api";
 import { App, POLL_MS, WORDMARK, WORDMARK_NAME } from "../src/App";
-import { BAND_EMPTY, BAND_HEADING } from "../src/Band";
+import { BAND_EMPTY, BAND_HEADING, BAND_READING } from "../src/Band";
 import { countsLine, Home, NEW_SESSION, NO_SESSIONS, OR_PICK } from "../src/Home";
 import { age, type LineageByRoot, type RootLineage } from "../src/lineage";
 import { RETRY, STARTING_SENTENCE } from "../src/MakeView";
@@ -1253,4 +1253,27 @@ test("the stylesheet: outlines, the two columns, the title's size, and no gold o
   }
   assert.equal(value(".wordmark", "font-family"), "var(--f-display)");
   assert.equal(value(".wordmark", "color"), "var(--rail-ink)");
+});
+
+test("until the first lineage read answers, the home view holds what waits as the band does, and counts only what works", async () => {
+  const tasks = [task("manager"), task("worker", { mark: "your_turn" })];
+  const noop = () => {};
+  const pending: LineageByRoot = new Map();
+  await mounted(
+    <main>
+      <Home list={doc(tasks)} lineage={pending} onSelect={noop} onNew={noop} />
+    </main>, async (root) => {
+    assert.equal(part(home(root), "home-counts"), "1 working");
+    assert.equal(part(home(root), "home-empty"), BAND_READING);
+    assert.deepEqual(homeEntries(root), []);
+  });
+  const read: LineageByRoot = new Map<string, RootLineage>([[WS, { state: "ok", links: [{ id: "worker", parent: "manager" }] }]]);
+  await mounted(
+    <main>
+      <Home list={doc(tasks)} lineage={read} onSelect={noop} onNew={noop} />
+    </main>, async (root) => {
+    assert.equal(part(home(root), "home-counts"), "1 working · 0 waiting on you");
+    assert.equal(part(home(root), "home-empty"), BAND_EMPTY);
+  });
+  assert.equal(countsLine(1, null), "1 working");
 });

@@ -10,7 +10,7 @@ import { act, type ReactElement } from "react";
 import { readStylesheet, type CssNode } from "../scripts/css.mjs";
 import { CREDENTIAL_KEY, type Fetch } from "../src/api";
 import { App } from "../src/App";
-import { BAND_EMPTY, BAND_HEADING } from "../src/Band";
+import { BAND_EMPTY, BAND_HEADING, BAND_READING } from "../src/Band";
 import { age, arrange, waitsOnPerson, workspaceName, workspaceNames, type LineageByRoot, type RootLineage } from "../src/lineage";
 import { RAIL_VIEW_KEY, storedRailView, type RailView, type RailViewStore } from "../src/railView";
 import { MAX_NESTING, TREE_UNREADABLE } from "../src/SessionTree";
@@ -955,4 +955,32 @@ test("a generation of the tree steps in by the design's two lengths and nothing 
   const after = rules.filter((r) => r.selectors.includes(".task-children > li::after")).flatMap((r) => r.declarations);
   assert.equal(after.find((d) => d.property === "width")?.value, branch, "the branch is the design's length");
   assert.equal(after.find((d) => d.property === "left")?.value, "0", "the branch starts at the line");
+});
+
+test("until a workspace's first lineage read answers, the band holds its entries and count and has no gold", async () => {
+  const tasks = [
+    task("manager", { created: ago(3 * HOUR) }),
+    task("worker", { mark: "your_turn", created: ago(HOUR) }),
+    task("asks", { mark: "waiting", created: ago(MINUTE), workspace_root: OTHER, wait: { kind: "permission", card: true } }),
+  ];
+  const pending = lineage([OTHER, links()]);
+  assert.equal(arrange(tasks, pending, NAMES).settled, false, "a session at its turn in a workspace not read yet");
+  assert.equal(arrange(tasks, lineage([WS, links()]), NAMES).settled, true, "only a Waiting session is in the unread workspace");
+  assert.equal(arrange(tasks, lineage([WS, { state: "unreadable" }]), NAMES).settled, true, "an unreadable answer is an answer");
+  assert.equal(arrange(tasks, undefined, NAMES, true).settled, true, "with the connection lost nothing waits");
+
+  await mounted(listOf(doc(tasks), { lineage: pending }), async (root) => {
+    const band = bandOf(root);
+    assert.equal(band.hasClass("band-waiting"), false, "nothing gold while the band is held");
+    assert.equal(one(byClass(band, "band-heading"), "band heading").textContent, BAND_HEADING);
+    assert.equal(byClass(band, "band-count").length, 0, "no count while held");
+    assert.deepEqual(entries(root), []);
+    assert.equal(one(byClass(band, "band-empty"), "reading line").textContent, BAND_READING);
+    assert.deepEqual(rowNames(root).sort(), ["asks", "manager", "worker"], "every session still has its row");
+  });
+
+  await mounted(listOf(doc(tasks), { lineage: lineage([WS, links(link("worker", "manager"))], [OTHER, links()]) }), async (root) => {
+    assert.deepEqual(entryNames(root), ["asks"], "the worker under its manager stays out once read");
+    assert.equal(one(byClass(bandOf(root), "band-count"), "count").textContent, "1");
+  });
 });

@@ -1642,10 +1642,11 @@ test("the rail opens as a tree, keeps Flat across a reload, and reads any other 
 // Gold means "waiting on you" and nothing else. In the window, with a
 // session at its turn or with a permission request open, the only elements
 // that compute to a gold token are Your turn marks, the permission
-// request's mark (Waiting on you), the band's heading and count, and the
-// permission card's edge where it takes one; the home view's heading and
-// the wordmark are never gold. Once nothing waits, nothing is gold.
-test("gold is drawn only on Your turn and Waiting marks, a populated band's heading and count and the permission card's edge", async (t) => {
+// request's mark (Waiting on you), the band's heading, count and entries
+// (their left edge and fill), and the permission card's edge; the home
+// view's heading and the wordmark are never gold. Once nothing waits,
+// nothing is gold.
+test("gold is drawn only on Your turn and Waiting marks, a populated band's heading, count and entries and the permission card's edge", async (t) => {
   const { work, home, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0", items: 4 });
   const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
   const win = await app.firstWindow();
@@ -1655,7 +1656,8 @@ test("gold is drawn only on Your turn and Waiting marks, a populated band's head
   // gold lists every element with a colour, background or border that
   // computes to one of the gold tokens, as "where it is" strings: "mark"
   // for anything in a Your turn mark or a permission request's mark,
-  // "heading" and "count" for the band's, "card" for the permission card
+  // "heading" and "count" for the band's, "entry" for a band entry, "card"
+  // for the permission card
   // itself, and otherwise the element's own tag and class. One in the band
   // or on the home view says so first.
   const gold = () =>
@@ -1663,7 +1665,7 @@ test("gold is drawn only on Your turn and Waiting marks, a populated band's head
       const root = getComputedStyle(document.documentElement);
       const probe = document.createElement("span");
       document.body.appendChild(probe);
-      const tokens = ["--waiting", "--waiting-mark", "--waiting-fill", "--on-waiting-fill", "--waiting-tint", "--rail-waiting"];
+      const tokens = ["--waiting", "--waiting-mark", "--waiting-fill", "--on-waiting-fill", "--waiting-tint", "--rail-waiting", "--rail-waiting-tint"];
       const values = new Set(
         tokens.map((name) => {
           probe.style.color = root.getPropertyValue(name).trim();
@@ -1696,6 +1698,8 @@ test("gold is drawn only on Your turn and Waiting marks, a populated band's head
           where = "heading";
         } else if (el.matches(".band-waiting > .band-heading > .band-count")) {
           where = "count";
+        } else if (el.matches(".band-waiting .band-entry")) {
+          where = "entry";
         } else if (el.matches(".permission-card")) {
           where = "card";
         }
@@ -1711,9 +1715,10 @@ test("gold is drawn only on Your turn and Waiting marks, a populated band's head
         homeEmpty: document.querySelector(".home .home-empty")?.textContent ?? "",
       };
     });
-  // What may be gold: a mark wherever it's drawn, the band's heading and
-  // count, and the permission card.
-  const allowed = (where) => /^(band |home )?mark$/.test(where) || where === "band heading" || where === "band count" || where === "card";
+  // What may be gold: a mark wherever it's drawn, the band's heading, count
+  // and entries, and the permission card.
+  const allowed = (where) =>
+    /^(band |home )?mark$/.test(where) || where === "band heading" || where === "band count" || where === "band entry" || where === "card";
   // Checks one view in light and in dark: nothing gold but what's allowed,
   // and each place in must is.
   const onlyAllowed = async (what, must) => {
@@ -1726,7 +1731,7 @@ test("gold is drawn only on Your turn and Waiting marks, a populated band's head
       assert.deepEqual(
         full.found.filter((where) => !allowed(where)),
         [],
-        `${what}, ${colorScheme}: something other than a mark, the band's heading and count or the permission card is gold`,
+        `${what}, ${colorScheme}: something other than a mark, the band's heading, count and entries or the permission card is gold`,
       );
       for (const where of must) {
         assert.ok(full.found.includes(where), `${what}, ${colorScheme}: the ${where} isn't gold`);
@@ -1739,13 +1744,13 @@ test("gold is drawn only on Your turn and Waiting marks, a populated band's head
   // home view's heading isn't.
   await win.locator(".band .band-entry").first().waitFor({ state: "visible", timeout: 10_000 });
   await win.locator(".home .home-entry .mark-your-turn").waitFor({ state: "visible", timeout: 10_000 });
-  await onlyAllowed("the home view at a session's turn", ["band heading", "band count", "band mark", "home mark"]);
+  await onlyAllowed("the home view at a session's turn", ["band heading", "band count", "band entry", "band mark", "home mark"]);
   assert.equal((await gold()).homeHeading, "Waiting on you", "the home view's heading");
 
   // Its conversation: the header's mark is gold too.
   await row.click();
   await win.locator(".conversation header .mark-your-turn").waitFor({ state: "attached", timeout: 15_000 });
-  await onlyAllowed("the conversation at a session's turn", ["band heading", "band count", "band mark", "mark"]);
+  await onlyAllowed("the conversation at a session's turn", ["band heading", "band count", "band entry", "band mark", "mark"]);
 
   // A permission request: the session is Waiting on you, with its card in
   // the conversation. Its mark is gold in the row, the band and the header.
@@ -1757,13 +1762,13 @@ test("gold is drawn only on Your turn and Waiting marks, a populated band's head
   await card.waitFor({ state: "visible", timeout: 10_000 });
   await win.locator(".band .band-entry .mark-asks").waitFor({ state: "visible", timeout: 10_000 });
   await win.locator(".conversation header .mark-asks").waitFor({ state: "attached", timeout: 10_000 });
-  await onlyAllowed("the conversation with a permission request", ["band heading", "band count", "band mark", "mark"]);
+  await onlyAllowed("the conversation with a permission request", ["band heading", "band count", "band entry", "band mark", "mark", "card"]);
 
   // The home view with that session waiting: its entry's mark is the gold.
   await win.locator(".topbar button.wordmark").click();
   await win.locator(".home .home-entry .mark-asks").waitFor({ state: "visible", timeout: 10_000 });
   assert.equal(await card.count(), 0, "the home view shows a permission card");
-  await onlyAllowed("the home view with a permission request", ["band heading", "band count", "band mark", "home mark"]);
+  await onlyAllowed("the home view with a permission request", ["band heading", "band count", "band entry", "band mark", "home mark"]);
 
   // The request is answered from its card, so nothing of it stands.
   await win.locator(".home .home-entry").first().click();

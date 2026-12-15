@@ -364,7 +364,12 @@ refusal selectors (the class lists are `GOLD_CLASSES` and `DANGER_CLASSES` in
 `npm run contrast` checks every pair in `ui/contrast.json`
 in both modes (4.5:1 for text, 3:1 for a mark or the focus outline) and fails
 on a colour token that is in no pair and not listed as decorative, so a new
-colour token needs a pair, and the design page has to hold it too. The seven `.woff2` files under `ui/src/fonts/` are
+colour token needs a pair, and the design page has to hold it too. The band's
+entries take the design's gold left edge over `--rail-waiting-tint` (the
+design's 8% gold over the rail, as a hex per mode), its count the design's
+gold pill, and the permission card the design's surface, border, buttons and
+gold top edge, the card's only gold; `ui/test/cardband.test.ts` compares
+those rules with the design's. The seven `.woff2` files under `ui/src/fonts/` are
 committed subsets; `ui/src/fonts/README.md` records each one's source,
 command, SHA-256 and characters, and a page test fails when the page's words
 or bunki-core's sentences use a character a file lacks, so rebuild the
@@ -514,7 +519,7 @@ running Node; a 500-item conversation, from `go run ./core/tools/fixturedir
 turns and, under reduced motion, stops but stays drawn; the rail opening as a
 tree, keeping Flat across a reload and reading any other stored value as Tree;
 gold drawn only on Your turn marks, the permission request's Waiting mark, a
-populated band's heading and count and the permission card's edge, checked
+populated band's heading, count and entries and the permission card's edge, checked
 with a session at its turn and again with a permission request open, on the
 home view and in the conversation; the home view on opening, with the main
 area's right edge at the window's, Tab reaching the wordmark, the rail's
