@@ -1,6 +1,6 @@
 ---
 schema: prd/v1
-status: In Progress
+status: Done
 problem: |
   People on Ubuntu 24.04 and macOS who already use niwa, koto, shirabe and Claude
   Code can't install bunki Desktop from a release. No version has been tagged, the
@@ -23,7 +23,7 @@ absorbed:
 
 ## Status
 
-In Progress
+Done
 
 Absorbed [BRIEF-bunki-install-routes](docs/briefs/BRIEF-bunki-install-routes.md); carried in Absorbed Brief.
 

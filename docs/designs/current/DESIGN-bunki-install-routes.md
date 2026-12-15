@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Planned
+status: Current
 problem: |
   bunki's release workflow builds a .deb, a Linux tarball and two macOS zips, but
   nothing turns one tag into six working install routes. The per-user Linux
@@ -37,7 +37,7 @@ decision_provenance: inline-resolved
 
 ## Status
 
-Planned
+Current
 
 ## Context and Problem Statement
 
