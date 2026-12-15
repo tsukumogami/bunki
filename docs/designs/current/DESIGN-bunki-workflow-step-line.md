@@ -157,7 +157,8 @@ package: the lint rules let only `core/internal/niwarun` import `os/exec`
 and start a process, and readonlycheck's rules about the program literal and
 the argument shapes apply to that one runner package. The PRD requires the
 same tightness for koto (R13), the environment rule (R14: niwa's
-environment plus `KOTO_SESSION_*`, and niwa never gets those), and the
+environment plus `KOTO_SESSION_*`, and niwa never gets those; the koto
+0.51.0 amendment in Context narrows that to `KOTO_SESSION_BACKEND=local`), and the
 lookup rule (R15: the first regular executable named `koto` in the
 absolute directories of the search path, never the working folder).
 
