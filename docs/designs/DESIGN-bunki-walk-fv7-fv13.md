@@ -60,19 +60,226 @@ close. Nothing in the code tells Wayland from X11, so the walker confirms it.
 
 ## Considered Options
 
-Not written yet: a later /design phase replaces this line.
+### Decision 1: Where the window procedure and the results live
+
+Resolved inline.
+
+The PRD asks for a window procedure committed next to the permission
+procedure (R7), with each clause's setup, actions and what should be seen,
+including how to confirm the session type and how to quit so every open
+window counts; and for the results in one file under `desktop/test/` next to
+`permission-walks.md` (R10). The permission checks reuse the existing
+procedure, whose opening paragraph says to delete it once every walk has a
+result.
+
+Key assumptions:
+
+- The C1 to C5 steps in `permission-walks.md` still match v0.2.0's labels.
+- Rewording one paragraph of `permission-walks.md` stays inside the
+  docs-only boundary, since it's an `.md` file under `desktop/test/`.
+
+#### Chosen: A procedure file and a per-release results file
+
+Two new files. `desktop/test/window-walks.md` holds the W1 to W8 procedure
+and names no release, so the next walk uses it as it is.
+`desktop/test/walks-v0.2.0.md` holds the v0.2.0 results for P1 to P5 and W1
+to W8. `permission-walks.md` stays: its "delete this file" sentence becomes a
+note that it's the permission procedure later walks reuse, and that its
+Results section records the walk of the pull request that added permission
+requests. The procedure outlives a release and the results belong to one, so
+keeping them apart means the next walk starts a new `walks-<version>.md`
+without editing old results or stripping them out of a procedure.
+
+#### Alternatives Considered
+
+- **One file holding the window procedure and the results.** The next
+  release would have to strip v0.2.0's results out of the procedure, the
+  same tangle `permission-walks.md` has now.
+- **A Part E for windows inside `permission-walks.md`.** Mixes two features
+  in one file and puts the window steps in a file its own text says to
+  delete.
+
+### Decision 2: How the macOS steps and results travel through the issue
+
+Resolved inline.
+
+The PRD has the Mac session walk from one GitHub issue in
+tsukumogami/bunki listing every macOS step for P1 to P5 and W1 to W8 in
+order, post its results there, and have the owner's comment confirming them
+count as the agreement; only confirmed results are recorded, and the results
+file links the issue (R8). The Mac session can't see this checkout.
+
+Key assumptions:
+
+- The Mac session can read the issue and post comments with `gh`.
+- The owner confirms in a comment, not with a reaction.
+
+#### Chosen: Inline steps, a results template, and a confirming comment
+
+The issue body carries the macOS steps inline, copied from the two
+procedures rather than linked: setup (install the v0.2.0 disk image, record
+the title-bar double-click setting), then P1 to P5, then W1 to W8, each clause
+with what to see and any time limit. It ends with a results template whose
+lines already have the results file's shape, for example
+`- W5b, macOS: held. Double-click zoomed the window.` The Mac session posts
+one comment with the filled template and its setup facts. The owner replies
+with a comment confirming it or naming the lines to walk again; after a
+redo the Mac session posts the changed lines and the owner confirms again.
+The confirmed lines go into `walks-v0.2.0.md` unchanged, and its macOS
+section links the issue and the confirming comment. Because the template is
+the final format, the copy is mechanical and a reviewer can check the file
+against the issue line by line.
+
+#### Alternatives Considered
+
+- **A checklist in the issue body that the Mac session ticks.** A tick
+  can't carry what was seen or a time, and edits to the body leave no
+  agreement on record.
+- **The Mac session pushes its results to the branch.** It has no checkout
+  of this branch, and two writers would split the record.
+
+### Decision 3: How the results file is laid out
+
+Resolved inline.
+
+R12 wants each result as one list item, with setup notes and defects the
+only prose, and R6 wants the setup facts recorded per platform.
+
+#### Chosen: Grouped by platform, then by clause
+
+A section per platform (Ubuntu on Wayland, Ubuntu on X11, macOS), each
+opening with its setup facts and then one list item per clause in PRD
+order. The permission clauses appear in the Ubuntu session the owner walked
+them on and in the macOS section. That's how `permission-walks.md` records
+its results, each walker fills one section, and the macOS section is the
+issue's template as confirmed.
+
+#### Alternatives Considered
+
+- **Grouped by clause, with a line per platform under each.** Easier to
+  compare platforms, but each walker would edit lines spread across the
+  whole file and the macOS block couldn't be copied as one piece.
 
 ## Decision Outcome
 
-Not written yet: a later /design phase replaces this line.
+The walk produces three documents and one issue. `window-walks.md` is the
+lasting procedure for the window checks, `permission-walks.md` stays as the
+lasting procedure for the permission checks, and `walks-v0.2.0.md` records
+what v0.2.0 did against both. The macOS issue is built from the two
+procedures and ends in a template in the results file's own shape, so the
+Mac session's confirmed comment drops into the macOS section unchanged.
+Every document keys its steps and lines by the PRD's clause names, which is
+what lets a reviewer go from a result to the step that produced it and, for
+macOS, to the comment that agreed it. The procedures come first, because
+both the issue and the Ubuntu walk read from them.
 
 ## Solution Architecture
 
-Not written yet: a later /design phase replaces this line.
+### Overview
+
+No code changes. The deliverable is three Markdown files under
+`desktop/test/` and one GitHub issue, joined by the PRD's clause names
+(P1a to P5c for permission requests, W1a to W8c for windows).
+
+### Components
+
+- **`desktop/test/window-walks.md`** (new). Opens with what it covers and
+  the platforms. A setup part: install the release's deb on Ubuntu 24.04
+  (`sudo apt install ./bunki_<version>_amd64.deb`) or its disk image on
+  macOS; on Ubuntu pick "Ubuntu" or "Ubuntu on Xorg" at login and confirm
+  with `echo $XDG_SESSION_TYPE`; record the GNOME button layout with
+  `gsettings get org.gnome.desktop.wm.preferences button-layout`, and if it
+  shows only close, set
+  `appmenu:minimize,maximize,close` and record the change; on macOS record
+  System Settings, Desktop & Dock, "Double-click a window's title bar to".
+  Start from no remembered windows: remove `~/.config/bunki/windows.json` on
+  Linux or `~/Library/Application Support/bunki/windows.json` on macOS. Have
+  two niwa workspaces with neutral names to pick from. Then one subsection
+  per check, W1 to W8, each listing actions and what should be seen per
+  clause. The quit for W1 and W3: on macOS Cmd+Q; on Linux the dash's Quit,
+  since bunki has no menu and quits when its last window closes, and windows
+  closed one by one more than about 1.5 seconds apart drop out of the
+  remembered set. The only way to open a second window is the top bar's New
+  window button.
+- **`desktop/test/permission-walks.md`** (edited). The opening paragraph's
+  "Delete this file once every walk has a result" becomes a note that this
+  is the permission procedure later walks reuse, that C1 to C5 are the PRD's
+  P1 to P5, and that its Results section is the walk of the pull request that
+  added permission requests. Nothing else changes.
+- **`desktop/test/walks-v0.2.0.md`** (new). Names the release (v0.2.0, the
+  deb and disk image used, the version the app reported) and links both
+  procedures and the macOS issue. Then a section per platform: Ubuntu 24.04
+  on Wayland (setup facts, P1a to P5c, W1a to W8c), Ubuntu 24.04 on X11
+  (setup facts, W1a to W8c), and macOS (setup facts, P1a to P5c, W1a to
+  W8c, and the link to the confirming comment). Then a Defects part, one
+  line per defect linking its issue, including #102 and #71 when seen.
+- **The macOS issue** in tsukumogami/bunki. Title names v0.2.0 and the Mac
+  walks. Body: what to install and record, every macOS step copied from the
+  two procedures in order, the results template, and how agreement works
+  (post one comment, wait for the owner's confirming comment).
+
+### Key Interfaces
+
+The result line is the one format every piece shares:
+
+```text
+- <clause>, <platform>: <held|not held|not walked>. <what was seen>[ <time>][ <issue link>]
+```
+
+`<clause>` is a PRD clause name such as `P3b` or `W7a`. A timed clause adds
+the measured time in seconds, or says it wasn't timed and why. A not-walked
+line says why. A not-held line links its issue. W7a under X11 links #102 if
+the left-edge gap shows; P4a links #71 if the conversation shows niwa's
+retask notice instead of the person's text, and that alone doesn't make it
+not held.
+
+### Data Flow
+
+1. The procedures are written and committed first.
+2. The macOS issue is filed from them, with the template.
+3. The owner walks Ubuntu from the procedures in the VM, once per GNOME
+   session, and fills the two Ubuntu sections directly.
+4. The Mac session walks from the issue and posts its comment; the owner
+   confirms; the confirmed lines are copied into the macOS section.
+5. Each defect found is filed as its own issue and linked from its line and
+   the Defects part.
 
 ## Implementation Approach
 
-Not written yet: a later /design phase replaces this line.
+The PLAN maps these phases to issues in one pull request.
+
+### Phase 1: Procedures and the macOS issue
+
+Write `window-walks.md`, edit `permission-walks.md`'s opening paragraph,
+start `walks-v0.2.0.md` with its header, links and empty platform sections,
+and file the macOS issue from the procedures.
+
+Deliverables:
+
+- `desktop/test/window-walks.md`
+- `desktop/test/permission-walks.md` (opening paragraph)
+- `desktop/test/walks-v0.2.0.md` (skeleton)
+- the macOS issue
+
+### Phase 2: Ubuntu results
+
+The owner walks P1 to P5 once and W1 to W8 under Wayland and under X11 in
+the Ubuntu 24.04 VM, and the two Ubuntu sections are filled, with defects
+filed and linked. Depends on Phase 1's procedure.
+
+Deliverables:
+
+- `desktop/test/walks-v0.2.0.md` (Ubuntu sections and their defects)
+
+### Phase 3: macOS results
+
+Once the owner has confirmed the Mac session's comment, the confirmed lines
+go into the macOS section with the link to the comment, and its defects are
+filed and linked. Depends on Phase 1's issue; independent of Phase 2.
+
+Deliverables:
+
+- `desktop/test/walks-v0.2.0.md` (macOS section and its defects)
 
 ## Security Considerations
 
@@ -80,4 +287,26 @@ Not written yet: a later /design phase replaces this line.
 
 ## Consequences
 
-Not written yet: a later /design phase replaces this line.
+### Positive
+
+- The window procedure is reusable as it stands for the next release.
+- A reviewer can trace any result to its step, and any macOS result to the
+  comment that agreed it.
+- The macOS copy is mechanical, so it can't drift from what was agreed.
+
+### Negative
+
+- The macOS steps exist twice, in the procedures and in the issue, and can
+  drift if either is edited later.
+- The PR stays open until both walkers finish, which depends on the owner's
+  time in the VM and on the Mac session.
+- `permission-walks.md` keeps an old Results section that's not about v0.2.0.
+
+### Mitigations
+
+- The issue is a snapshot for this walk and closes with it; the procedures
+  are the copy later walks use.
+- The PR is a draft until both result issues land; the Ubuntu and macOS
+  phases don't wait on each other.
+- The reworded opening paragraph says the old Results section belongs to
+  the earlier walk.
