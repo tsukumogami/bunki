@@ -146,6 +146,18 @@ function useRemoval(removal: Removal | undefined): { button: ReactNode; below: R
   const cancelRef = useRef<HTMLButtonElement | null>(null);
   const confirming = state === "confirming";
 
+  // shown says this conversation is still the one on screen. App keys the
+  // conversation by session, so another pick unmounts it; a removal that
+  // answers after that reads the list but doesn't take the window home
+  // from the session now shown.
+  const shown = useRef(true);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
+
   // The confirmation takes focus, so Tab and Esc reach it at once.
   useEffect(() => {
     if (confirming) {
@@ -183,7 +195,11 @@ function useRemoval(removal: Removal | undefined): { button: ReactNode; below: R
       switch (answer.result) {
         case "removed":
           setState("idle");
-          now.onRemoved();
+          if (shown.current) {
+            now.onRemoved();
+          } else {
+            now.onReadList();
+          }
           return;
         case "refused":
           setRefusal({ sentence: answer.sentence, detail: answer.detail });

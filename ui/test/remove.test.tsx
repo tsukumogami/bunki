@@ -43,7 +43,10 @@ class Core {
   removals: { path: string; init: RequestInit | undefined }[] = [];
   remove: () => Promise<Response> = async () => json({ result: "removed", declined: [] });
 
-  constructor(readonly t: TaskEntry) {}
+  constructor(
+    readonly t: TaskEntry,
+    readonly others: TaskEntry[] = [],
+  ) {}
 
   fetch: Fetch = async (input, init) => {
     if (input === "/api/tasks") {
@@ -51,7 +54,7 @@ class Core {
       if (this.listFails) {
         throw new Error("connection lost");
       }
-      return json({ schema: "bunki.task-list/v1", mode: "listing", problems: [], tasks: this.listed ? [this.t] : [] });
+      return json({ schema: "bunki.task-list/v1", mode: "listing", problems: [], tasks: this.listed ? [this.t, ...this.others] : this.others });
     }
     if (input === "/api/workspaces") {
       return json({ schema: "bunki.workspaces/v1", state: "none", sentence: "No workspaces.", workspaces: [] });
@@ -64,8 +67,8 @@ class Core {
       return this.remove();
     }
     const m = /^\/api\/tasks\/([^/]+)\/conversation$/.exec(input);
-    if (m !== null && m[1] !== undefined && this.listed) {
-      const id = decodeURIComponent(m[1]);
+    const id = m === null || m[1] === undefined ? undefined : decodeURIComponent(m[1]);
+    if (id !== undefined && ((id === this.t.id && this.listed) || this.others.some((o) => o.id === id))) {
       return json({ schema: "bunki.conversation/v1", task: { id, name: id }, status: "ok", items: [] });
     }
     return new Response("not found", { status: 404 });
@@ -261,6 +264,29 @@ test("removed goes home and reads the session list at once", async () => {
     assert.ok(!conversationShown(container), "the window went home");
     assert.ok(core.listReads > before, "the list was read");
     assert.ok(!elements(container).some((e) => e.localName === "button" && e.hasClass("task")), "the session's row is gone");
+  });
+});
+
+test("a removal that answers after another session was picked reads the list and leaves that session shown", async () => {
+  const other = task({ id: "t-2", name: "other-session", created: "2026-11-29T10:00:00Z" });
+  const core = new Core(task(), [other]);
+  let answer: (r: Response) => void = () => {};
+  core.remove = () => new Promise<Response>((resolve) => (answer = resolve));
+  await opened(core, async (container) => {
+    await confirmRemoval(container);
+    assert.equal(core.removals.length, 1);
+    const otherRow = elements(container).find((e) => e.localName === "button" && e.hasClass("task") && e.textContent.includes("other-session"));
+    await click(otherRow);
+    const before = core.listReads;
+    core.listed = false;
+    await act(async () => {
+      answer(json({ result: "removed", declined: [] }));
+    });
+    await settle();
+    assert.ok(core.listReads > before, "the list was read");
+    assert.ok(conversationShown(container), "the other session stays shown");
+    const heading = elements(container).find((e) => e.localName === "h2" && e.textContent === "other-session");
+    assert.ok(heading, container.textContent);
   });
 });
 
