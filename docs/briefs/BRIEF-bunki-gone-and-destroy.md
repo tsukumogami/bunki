@@ -1,6 +1,6 @@
 ---
 schema: brief/v1
-status: Draft
+status: Accepted
 problem: |
   bunki's list draws a session whose Claude Code job is gone exactly like one
   that's only stopped and can be resumed, and offers both a message box, so a
@@ -17,7 +17,7 @@ outcome: |
 
 ## Status
 
-Draft
+Accepted
 
 ## Problem Statement
 
