@@ -14,7 +14,8 @@ goals: |
   removes it from bunki after confirming, through niwa, and sees it leave the
   list, or reads niwa's own reason when niwa won't, with the session left as
   it was. bunki may ask niwa for that one change and for no other.
-upstream: docs/briefs/BRIEF-bunki-gone-and-destroy.md
+absorbed:
+  - docs/briefs/BRIEF-bunki-gone-and-destroy.md
 ---
 
 # PRD: bunki gone and destroyed sessions
@@ -22,6 +23,38 @@ upstream: docs/briefs/BRIEF-bunki-gone-and-destroy.md
 ## Status
 
 Accepted
+
+Absorbed [BRIEF-bunki-gone-and-destroy](docs/briefs/BRIEF-bunki-gone-and-destroy.md); carried in Absorbed Brief.
+
+## Absorbed Brief
+
+The feature exists so a person can tell from bunki's list which sessions are
+over and can tidy them away without leaving bunki. The brief framed two gaps
+in one list: bunki draws a session whose Claude Code job is gone exactly like
+a stopped, resumable one and offers both a message box, so the person learns
+it's gone only when niwa refuses a send; and removing a finished session
+takes niwa in a terminal, so gone and finished sessions crowd the ones still
+in use. The Problem Statement below states both, with the measure from one
+busy workspace.
+
+The outcome it set: gone sessions carry a mark and word of their own in the
+rail, the band, the home view and the header, with no message box and a
+sentence saying why, while resumable and unknown sessions look as they do
+today; and a person destroys a session after confirming, sees it leave the
+list, or reads niwa's own reason with the session left as it was, never
+losing work by accident. Goals carries this outcome.
+
+It drew four journeys (spotting gone sessions, opening one, destroying a
+finished session, and a destroy niwa refuses), which the first four User
+Stories carry. Its boundary admitted bunki asking niwa for this one removal
+and nothing else, and left out several sessions or a whole workspace at once,
+forcing past a refusal, niwa's other cleanup actions, resuming, any change to
+niwa, Claude Code or koto or reliance on an unreleased version of them, and
+any change bunki makes itself; Requirements and Out of Scope carry it. It
+left to the design what a removal takes, what happens to children and other
+windows, which niwa command and how the guards admit it, and how the person
+confirms; this document settles the product side of those and leaves the
+command and the guards' mechanics to the design.
 
 ## Problem Statement
 
