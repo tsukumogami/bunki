@@ -27,27 +27,78 @@ changed since. Its link went to the Mac side at 2026-12-16T13:59Z.
 
 ## Ubuntu 24.04
 
-Setup: to be written by the Ubuntu walk.
+Setup: an Ubuntu 24.04.5 KVM guest with an Xvfb display running openbox, so
+no GNOME app grid. `sha256sum bunki_0.3.0_amd64.deb` printed
+`ad99765a1a87d8fd16f0922e1f46620b76b4e448e4e7f512b5196afe8114877f`, the digest
+the release lists, and `sha256sum -c --ignore-missing checksums.txt` said OK.
+The deb went in with `sudo apt-get install -y ./bunki_0.3.0_amd64.deb`, the
+apt-get spelling of the guide's `apt install`, over an earlier 0.2.0 whose
+window was closed first. `dpkg-query -W bunki` reports 0.3.0, and
+`dpkg -L bunki` gives the desktop entry `/usr/share/applications/bunki.desktop`
+(Name bunki). Versions: niwa 0.56.0, koto 0.51.0 (`koto version`; this koto
+has no `--version`), shirabe 0.67.0, Claude Code 2.1.348. The launcher is
+rofi's application window, `rofi -show drun -show-icons`, started from the
+walker's shell on the guest's display; that start was the only shell action
+for J1a.
 
-- J1a, Ubuntu: to walk.
-- J1b, Ubuntu: to walk.
-- J1c, Ubuntu: to walk.
-- J1d, Ubuntu: to walk.
-- J2a, Ubuntu: to walk.
-- J2b, Ubuntu: to walk.
-- J3a, Ubuntu: to walk.
-- J3b, Ubuntu: to walk.
-- J3c, Ubuntu: to walk.
-- J3d, Ubuntu: to walk.
-- J4, Ubuntu: to walk.
-- G1a, Ubuntu: to walk.
-- G1b, Ubuntu: to walk.
-- G2a, Ubuntu: to walk.
-- G2b, Ubuntu: to walk.
-- G3a, Ubuntu: to walk.
-- G3b, Ubuntu: to walk.
+Credential check, recording only present or absent: `gh auth status` couldn't
+run because gh isn't installed, and there's no git credential helper and no
+ssh agent, so a credential is absent. No credential was added. `git ls-remote`
+against the walk repository's remote succeeded without one, because the walk
+repository here is a local bare repository on the guest rather than a GitHub
+repository, which is also why J2b reads not walked.
 
-Points of leaving: to be written by the Ubuntu walk.
+The shirabe binary was installed but shirabe wasn't installed as a Claude Code
+plugin, so the first pass at J1b showed no "Let sessions here run shirabe's
+skills" box and Run as offered only "Plain request". The walker installed the
+plugin in a terminal (`claude plugin marketplace add` and
+`claude plugin install`), quit bunki and opened it again from rofi the same way
+as J1a. That's the first point of leaving below.
+
+FV14's sessions came from a new throwaway workspace made with bunki's "Make a
+workspace" form from the same local bare repository, with four Plain request
+sessions, A to D, each asked to reply with one word. bunki left all four at
+"Your turn" for over three minutes; none reached "Not running" on its own, so
+the walker stopped each with `claude stop`. A was then made gone with
+`claude rm`; B was left stopped and resumable; C got an unpushed commit,
+`git commit --allow-empty -m 'walk: unpushed'` in its clone; D was left
+stopped with nothing committed. `niwa sessions --json` then read `exists: no`
+for A and `exists: yes` for B, C and D before any bunki step, and bunki's
+Refresh showed the new state. bunki stayed open during this setup rather than
+being opened after it.
+
+D's removal was refused, though D held nothing: niwa's unpushed-work scan
+couldn't reach the local bare repository (git refused the `file` transport),
+so it counted D's branch as unverified work. That's this setup's failure, not
+the app's, so G2a and G2b read not walked. A walk against a GitHub repository,
+as the procedure asks, would avoid it.
+
+Cleanup: C's commit was reset away, every session made for the walk was
+removed (`claude stop`, `claude rm`, then `niwa cleanup`), both walk
+workspaces were removed with `niwa destroy --workspace`, and bunki was quit.
+
+- J1a, Ubuntu: held. In rofi's application window (drun), typing `bunki` left one entry, bunki with its icon; Enter opened the bunki window showing the session list. Starting rofi's window was the only shell action.
+- J1b, Ubuntu: held. New session, then "Make a workspace": a neutral name, the walk repository, and Folder filled in from the name, both boxes left ticked. Make returned to the New session form with the new workspace selected under Workspace and no "Not finished" note, plus the notes that bunki added trust_instances and shirabe to the workspace's configuration. The skills box showed only after the shirabe Claude Code plugin was installed outside the app, which is the first point of leaving below. [#116](https://github.com/tsukumogami/bunki/issues/116)
+- J1c, Ubuntu: held. Run as `shirabe:scope` with a one-line request: Start read "Starting…" for about four seconds, then bunki opened the new session's page itself, Working, with the session in the list. "Started. The session shows in the list in a moment." didn't show, because bunki went straight to the session. A first try with `shirabe:explore` started too but runs no koto workflow, so it can't show a step line; the procedure's example skill should be one that does. The first request showed raw command tags. [#88](https://github.com/tsukumogami/bunki/issues/88)
+- J1d, Ubuntu: held. Under the scope session's header: "scope-readme-walk-fixture-description intake last activity 2026-12-16T14:11:50.040Z", later "… setup last activity 2026-12-16T14:12:09.997Z".
+- J2a, Ubuntu: held. The instance's `.git/hooks` held only `.sample` files. A request ran `touch walk-j2a.txt`, then the dry-run push; on the first card, "Asks to use Bash" with `touch walk-j2a.txt`, Deny removed the card and the conversation showed "Denied Bash: touch walk-j2a.txt". The session didn't retry it and went on to the push.
+- J2b, Ubuntu: not walked. No credential is present (gh isn't installed, no credential helper, no ssh agent), and the walk repository's remote is a local bare repository that takes no credential. The next card's command was exactly `git -C repos/walk-repo push --dry-run origin HEAD`; Allow once gave "Allowed Bash: git -C repos/walk-repo push --dry-run origin HEAD" and the dry run printed Everything up-to-date, with no credential involved.
+- J3a, Ubuntu: held. At "Your turn" a reply in the Message box and Send showed "Sent: <the reply>", a PROMPT entry, and the session's next turn answered it.
+- J3b, Ubuntu: held. While a session ran a 75-second sleep and read Working, a message sent under "The session is working" with "Send when the turn ends" showed the held block "Waiting to be sent when the turn ends" with Withdraw, then "Sending now" when the turn ended, then "Sent: <the message>" and a turn answering it. The closing messages render inline code with stray accent marks. [#67](https://github.com/tsukumogami/bunki/issues/67)
+- J3c, Ubuntu: held. Asked to use its question tool, the session showed "This session is waiting on a question.", "The page can't answer it.", "Answer it in a terminal attached to the session:" and the `claude attach <id>` command with Copy; no "Asks to use AskUserQuestion" card. Copy, then a paste into a terminal ran the command (once that terminal, started bare by the walker, had Claude Code's folder on its PATH), the question was answered there and the terminal detached with ctrl+z.
+- J3d, Ubuntu: held. Back in bunki 13 seconds after the answer, the notice was gone, the session read "Your turn", and its closing message held the answer.
+- J4, Ubuntu: not held. The list has two entries: a terminal during J1b to install the shirabe Claude Code plugin, and J3c's terminal. [#116](https://github.com/tsukumogami/bunki/issues/116)
+- G1a, Ubuntu: held. A read "Session gone" with a dashed mark, sorted after its three live siblings, and B read "Not running".
+- G1b, Ubuntu: held. Opening A showed "This session was removed from Claude Code, so it can't be resumed or messaged." where the message box would be, and no Message box or Send button.
+- G2a, Ubuntu: not walked. "Remove session" on D showed the confirmation "Remove <D's name>? niwa removes this session's instance folder and its Claude Code entry. Sessions it started stay. If the instance holds work that isn't pushed, niwa refuses and nothing is removed." with "Remove session" and "Cancel", as expected. Pressing "Remove session" got niwa's unpushed-work refusal instead of a removal, because niwa couldn't reach the local walk remote to check D's branch (setup notes), and "Removing the session…" wasn't seen.
+- G2b, Ubuntu: not walked. D wasn't removed, for the reason under G2a, so it stayed listed and `niwa sessions --json` still listed it.
+- G3a, Ubuntu: held. C's confirmation read as D's did; after "Remove session" the header showed "This session's instance holds work that isn't pushed, so niwa didn't remove the session." with niwa's detail line beneath it: "instance <C's instance> holds work that isn't pushed; nothing was removed. Pass --discard-unpushed to remove it anyway".
+- G3b, Ubuntu: held. C stayed in the list reading "Not running" as before, with its conversation unchanged, its Message box and Send in place, and "Remove session" offered again.
+
+Points of leaving:
+
+1. J1b: a terminal, installing the shirabe Claude Code plugin with `claude plugin marketplace add` and `claude plugin install`, then reopening bunki from rofi.
+2. J3c: a terminal, running the copied `claude attach <id>` command, answering the question there and detaching.
 
 ## macOS
 
@@ -79,4 +130,6 @@ Points of leaving: from the agreed results comment on #115.
 
 ## Defects
 
-None yet.
+- [#116](https://github.com/tsukumogami/bunki/issues/116), Ubuntu: without the shirabe Claude Code plugin the page offers no skills, and only a terminal can add it (J1b, J4). Filed by this walk.
+- [#88](https://github.com/tsukumogami/bunki/issues/88), Ubuntu: a skill session's first request shows raw command tags (J1c). Already open.
+- [#67](https://github.com/tsukumogami/bunki/issues/67), Ubuntu: inline code renders wrong in the conversation (J3b). Already open.
