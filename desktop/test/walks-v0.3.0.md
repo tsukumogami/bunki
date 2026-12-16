@@ -169,6 +169,16 @@ is under Defects.
 - P5b, macOS: held. I watched for 76 s (17:54:16 to 17:55:32), going to the home view and back to p5 partway. At no point was there a permission card, raw JSON, AskUserQuestion, or an "answered or ended" line.
 - P5c, macOS: held. I attached with the command from Copy and answered at 17:57:13.5. By 17:57:16.7 (3.2 s) the notice was gone and p5 was Working; it then went to Your turn ("You picked red."). No permission line was added. Terminal.app was stuck at this point (see the notes), so the attached terminal was a pty driven from a shell.
 
+### Notes from the macOS walk
+
+- A and B were two scratch workspaces made with bunki's "Make a workspace" form, both trusted for sessions. The form took the repository only as a full `https://` address; a bare `github.com/org/repo` address failed with "repository does not exist".
+- Toolkit at the start: niwa 0.56.0, koto 0.51.0, Claude Code 2.1.348 and shirabe 0.67.0. tsuku updated niwa to 0.57.0 in the background during the walk, so by the end bunki's niwa calls ran 0.57.0.
+- This build of v0.3.0 had already been granted removable-volume access on that Mac, so sessions started without a prompt. [bunki#113](https://github.com/tsukumogami/bunki/issues/113) is about having to grant that again for every release.
+- After the P3 attach, macOS asked "Terminal would like to access files on a removable volume", and the prompt was left unanswered. While it stood, a freshly started bunki couldn't list sessions: its `niwa sessions --json` calls hit the 10 s limit with a thread blocked in `open()`, though the same command from a shell took 1.7 s. That stopped the W2b recheck. In that state the windows for A and B both showed a held message addressed to a session in a third workspace, under "Messages for sessions no longer listed", with "bunki couldn't tell whether niwa got this held message, so it gave it back".
+- Closing messages show markdown raw: `**` shows literally, and backticks around a path come out as accent marks on the neighbouring letters.
+- A new window always opens at the same default spot, on top of any window already there, and window positions aren't kept across a quit.
+- Opening bunki with `open` from a shell passes that shell's environment through to bunki-core and on to the sessions it starts. That matters for anyone who launches bunki from an agent's shell.
+
 ## Defects
 
 - [bunki#121](https://github.com/tsukumogami/bunki/issues/121): P1a on

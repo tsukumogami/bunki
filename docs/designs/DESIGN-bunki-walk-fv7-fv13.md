@@ -3,7 +3,7 @@ schema: design/v1
 status: Planned
 problem: |
   Recording a manual walk of bunki v0.3.0 across three desktops needs a place
-  for a new window procedure, a results file whose 87 result lines stay
+  for a new window procedure, a results file whose 81 result lines stay
   readable, and a route for the Mac session's results through a GitHub issue
   into the same file, all in one docs pull request.
 decision: |
@@ -41,8 +41,8 @@ eight window checks (W1 to W8), which has none today, has to sit next to
 `desktop/test/permission-walks.md`, which already holds the permission
 procedure (its C1 to C5 map onto P1 to P5) along with that walk's old
 results. A results file has to record, against v0.3.0, a line per clause per
-platform: 12 permission clauses on Ubuntu and macOS (24 lines) and 21 window
-clauses on GNOME Wayland, GNOME X11 and macOS (63 lines), each reading held,
+platform: 12 permission clauses on Ubuntu and macOS (24 lines) and 19 window
+clauses on GNOME Wayland, GNOME X11 and macOS (57 lines), each reading held,
 not held or not walked with what was seen, plus the setup facts (session type,
 GNOME button layout, macOS double-click setting, how the app was quit) and
 the measured times for P1a, P3a, P3b, P4a and P5c against their 5- and
