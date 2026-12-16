@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Planned
+status: Current
 problem: |
   bunki-core reads niwa's `exists` answer for each session but uses it only
   to tell that niwa answered, so a session whose Claude Code job is gone
@@ -39,7 +39,7 @@ decision_provenance: inline-resolved
 
 ## Status
 
-Planned
+Current
 
 ## Context and Problem Statement
 

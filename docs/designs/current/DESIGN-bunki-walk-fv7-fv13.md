@@ -9,7 +9,7 @@ problem: |
 decision: |
   A new desktop/test/window-walks.md holds the release-independent W1 to W8
   procedure, permission-walks.md stays as the permission procedure, and a new
-  desktop/test/walks-v0.3.0.md records v0.3.0's results by platform, one
+  desktop/test/walks-v0.3.0-fv7-fv13.md records v0.3.0's results by platform, one
   list item per clause in a shared line format. The macOS issue carries the
   steps inline and a results template in that format; the owner's comment
   confirming the Mac session's comment by URL is the agreement, and the
@@ -100,12 +100,12 @@ Key assumptions:
 
 Two new files. `desktop/test/window-walks.md` holds the W1 to W8 procedure
 and names no release, so the next walk uses it as it is.
-`desktop/test/walks-v0.3.0.md` holds the v0.3.0 results for P1 to P5 and W1
+`desktop/test/walks-v0.3.0-fv7-fv13.md` holds the v0.3.0 results for P1 to P5 and W1
 to W8. `permission-walks.md` stays: its "delete this file" sentence becomes a
 note that it's the permission procedure later walks reuse, and that its
 Results section records the walk of the pull request that added permission
 requests. The procedure outlives a release and the results belong to one, so
-keeping them apart means the next walk starts a new `walks-<version>.md`
+keeping them apart means the next walk starts a new `walks-<version>-fv7-fv13.md`
 without editing old results or stripping them out of a procedure.
 
 #### Alternatives Considered
@@ -145,7 +145,7 @@ the results file's shape, for example
 one comment with the filled template and its setup facts. The owner replies
 with a comment that confirms it by URL or names the lines to walk again;
 after a redo the Mac session posts the changed lines and the owner confirms
-again. The confirmed lines go into `walks-v0.3.0.md` unchanged, and its
+again. The confirmed lines go into `walks-v0.3.0-fv7-fv13.md` unchanged, and its
 macOS section links the issue, the Mac session's comment and the
 confirmation. Because the template is
 the final format, the copy is mechanical and a reviewer can check the file
@@ -189,7 +189,7 @@ not the desktop.
 
 The walk produces three documents and one issue. `window-walks.md` is the
 lasting procedure for the window checks, `permission-walks.md` stays as the
-lasting procedure for the permission checks, and `walks-v0.3.0.md` records
+lasting procedure for the permission checks, and `walks-v0.3.0-fv7-fv13.md` records
 what v0.3.0 did against both. The macOS issue is built from the two
 procedures and ends in a template in the results file's own shape, so the
 Mac session's confirmed comment drops into the macOS section unchanged.
@@ -240,7 +240,7 @@ No code changes. The deliverable is three Markdown files under
   the C step that walks it. C1 also says to keep the asking task in the
   background and where its time starts, C3 where to read a session's
   id, and C5 to watch for P5b; nothing else changes.
-- **`desktop/test/walks-v0.3.0.md`** (new). Names the release (v0.3.0, the
+- **`desktop/test/walks-v0.3.0-fv7-fv13.md`** (new). Names the release (v0.3.0, the
   deb and disk image used, the version the app reported) and links both
   procedures and the macOS issue. Then a section per platform, in this fixed
   order so the two results phases each edit only their own sections: Ubuntu
@@ -297,14 +297,14 @@ The PLAN maps these phases to issues in one pull request.
 ### Phase 1: Procedures and the macOS issue
 
 Write `window-walks.md`, edit `permission-walks.md`'s opening paragraph,
-start `walks-v0.3.0.md` with its header, links and empty platform sections,
+start `walks-v0.3.0-fv7-fv13.md` with its header, links and empty platform sections,
 and file the macOS issue from the procedures.
 
 Deliverables:
 
 - `desktop/test/window-walks.md`
 - `desktop/test/permission-walks.md` (opening paragraph)
-- `desktop/test/walks-v0.3.0.md` (skeleton)
+- `desktop/test/walks-v0.3.0-fv7-fv13.md` (skeleton)
 - the macOS issue
 
 ### Phase 2: Ubuntu results
@@ -316,7 +316,7 @@ filed and linked. Depends on Phase 1's procedure.
 
 Deliverables:
 
-- `desktop/test/walks-v0.3.0.md` (Ubuntu sections and their defects)
+- `desktop/test/walks-v0.3.0-fv7-fv13.md` (Ubuntu sections and their defects)
 
 ### Phase 3: macOS results
 
@@ -326,7 +326,7 @@ filed and linked. Depends on Phase 1's issue; independent of Phase 2.
 
 Deliverables:
 
-- `desktop/test/walks-v0.3.0.md` (macOS section and its defects)
+- `desktop/test/walks-v0.3.0-fv7-fv13.md` (macOS section and its defects)
 
 ## Security Considerations
 

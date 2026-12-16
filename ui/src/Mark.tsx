@@ -16,6 +16,16 @@ interface Row {
   shape: ReactNode;
 }
 
+// goneShape is the design's m-gone: a dashed circle with a slash. A session
+// niwa says is gone and one niwa refused a message to because it can't take
+// any are drawn with it, since both say the session can't be resumed.
+const goneShape = (
+  <>
+    <circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeDasharray="3 2" />
+    <path d="M4 12 12 4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+  </>
+);
+
 // marks is the one lookup from a mark value to its shape, word and class. A
 // mark value added later is one row here and one colour rule in styles.css.
 const marks: Record<MarkValue, Row> = {
@@ -73,6 +83,12 @@ const marks: Record<MarkValue, Row> = {
       </>
     ),
   },
+  // The design's m-gone: niwa says the session's job no longer exists.
+  gone: {
+    word: "Session gone",
+    className: "mark-gone",
+    shape: goneShape,
+  },
 };
 
 // goneLabels are the words a session shows in place of its mark once niwa
@@ -90,18 +106,9 @@ export const goneLabels: Record<string, string> = {
 export const GONE_FALLBACK = "Can't take messages";
 
 // refused is how a session that can't take messages is drawn, whatever its
-// mark value: a dashed circle with a slash. It isn't a mark value, so it has
-// no row in marks, and its word is the reason's.
-const refused: Row = {
-  word: GONE_FALLBACK,
-  className: "mark-refused",
-  shape: (
-    <>
-      <circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeDasharray="3 2" />
-      <path d="M4 12 12 4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-    </>
-  ),
-};
+// mark value. It isn't a mark value, so it has no row in marks, and its word
+// is the reason's.
+const refused: Row = { word: GONE_FALLBACK, className: "mark-refused", shape: goneShape };
 
 // Marked is the part of a session entry a mark is drawn from.
 export type Marked = Pick<TaskEntry, "mark" | "can_message" | "message_reason">;
@@ -114,15 +121,18 @@ export function goneReason(t: Marked | undefined): string | undefined {
 
 // rowFor picks the state an entry is drawn in. While the connection is lost
 // nothing the page holds can be trusted, so every entry reads Unknown, one
-// that can't take messages included. A refusal comes before the mark value,
-// and a value the page doesn't know reads Unknown.
+// that can't take messages included. A gone mark comes next, then a refusal,
+// then the mark value, and a value the page doesn't know reads Unknown.
 function rowFor(task: Marked, lost: boolean): Row {
   if (lost) {
     return marks.unknown;
   }
-  const gone = goneReason(task);
-  if (gone !== undefined) {
-    return Object.hasOwn(goneLabels, gone) ? { ...refused, word: goneLabels[gone] ?? GONE_FALLBACK } : refused;
+  if (task.mark === "gone") {
+    return marks.gone;
+  }
+  const reason = goneReason(task);
+  if (reason !== undefined) {
+    return Object.hasOwn(goneLabels, reason) ? { ...refused, word: goneLabels[reason] ?? GONE_FALLBACK } : refused;
   }
   return Object.hasOwn(marks, task.mark) ? marks[task.mark] : marks.unknown;
 }

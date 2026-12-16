@@ -1,0 +1,50 @@
+name: Release required checks
+
+# prepare-release.yml names the checks a release needs green on its commit.
+# A renamed or re-triggered job would refuse every release, so a change to
+# any workflow, or to the release's scripts, runs this first. It also tests
+# release-preflight.sh, the release check the release extension declares.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/**'
+      - 'scripts/**'
+      - '.claude/shirabe-extensions/release.md'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Release required checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      # shellcheck and yq ship on the runner image; the step fails loudly if
+      # either is gone.
+      - name: shellcheck the release scripts
+        run: |
+          if ! command -v shellcheck > /dev/null; then
+            echo "::error::shellcheck is not on this runner image; install a pinned shellcheck in this step"
+            exit 1
+          fi
+          shellcheck scripts/*.sh
+
+      - name: Check the list against the workflows
+        run: bash scripts/check-release-required-checks.sh
+
+      - name: Test the check
+        run: bash scripts/check-release-required-checks_test.sh
+
+      - name: Test the release preflight
+        run: bash scripts/release-preflight_test.sh

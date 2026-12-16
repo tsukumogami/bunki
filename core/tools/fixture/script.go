@@ -19,6 +19,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/api"
 	"github.com/tsukumogami/bunki/core/internal/makes"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/refusal"
 	"github.com/tsukumogami/bunki/core/internal/transcript"
 )
 
@@ -45,6 +46,58 @@ const (
 	MakeLineAPI = "https://example.test/api.git"
 	MakeLineWeb = "https://example.test/web.git"
 )
+
+// The session ListGone adds to the fake niwa's listing: one niwa says no
+// longer exists, with no live process, so bunki-core marks it gone.
+const (
+	GoneSessionID  = "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a"
+	GoneDispatchID = "dispatch-gone-task"
+	GoneTaskName   = "retired-report-spike"
+)
+
+// ListGone adds the gone session to the listing the fake niwa answers
+// sessions with. It was created after the fixture's session, so a list sorted
+// newest first alone would put it above the fixture's task.
+func ListGone(l Layout) error {
+	listing, err := appendListed(l, map[string]any{
+		"session": map[string]any{
+			"dispatch_id":    GoneDispatchID,
+			"session_id":     GoneSessionID,
+			"short_id":       GoneSessionID[:8],
+			"session_name":   GoneTaskName,
+			"instance_name":  "inst-gone",
+			"instance_path":  filepath.Join(l.Workspace, "inst-gone"),
+			"workspace_root": l.Workspace,
+			"agent":          "claude",
+		},
+		"exists":       "no",
+		"has_instance": false,
+		"created":      "2026-11-30T10:30:00Z",
+	})
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(l.NiwaDir, "stdout.txt"), listing, 0o600)
+}
+
+// fixtureTask is the fixture's own task in ts. Besides it the list may hold
+// only the gone session ListGone adds.
+func fixtureTask(ts []scriptTask) (scriptTask, error) {
+	var own []scriptTask
+	for _, t := range ts {
+		switch t.Name {
+		case TaskName:
+			own = append(own, t)
+		case GoneTaskName:
+		default:
+			return scriptTask{}, fmt.Errorf("the task list holds %+v, want only %s and maybe %s", ts, TaskName, GoneTaskName)
+		}
+	}
+	if len(own) != 1 {
+		return scriptTask{}, fmt.Errorf("the task list holds %+v, want %s once", ts, TaskName)
+	}
+	return own[0], nil
+}
 
 // MakeLimit is how long the script waits for a make or a retry to end.
 const MakeLimit = 20 * time.Second
@@ -153,12 +206,14 @@ func (c Client) send(id, text, mode string) (string, error) {
 // makes the workspace acme of two repositories at MadeFolder, with the fake
 // niwa replaying the recorded make that fails web, retries web with the
 // recorded retry that clones it, and polls GET /api/makes as the page does
-// until bunki's record of the make is gone. The fixture plays the harness:
+// until bunki's record of the make is gone. Last it removes the gone
+// session, which niwa removes, and the fixture's own, which niwa refuses to
+// remove while it runs. The fixture plays the harness:
 // it marks the session busy after the first send and ends the turn after
-// the second hold, writing only the files ScriptWrites names. Last it
-// checks the fake niwa ran exactly one dispatch, the two retasks, the make
-// and the retry the script expects, and the fake koto only listings of the
-// instance. logf, when set, is told each step.
+// the second hold, writing only the files ScriptWrites names. Then it
+// checks the fake niwa ran exactly one dispatch, the retasks, the make, the
+// retry and the two cleanups the script expects, and the fake koto only
+// listings of the instance. logf, when set, is told each step.
 func RunScript(l Layout, c Client, logf func(format string, args ...any)) error {
 	if logf == nil {
 		logf = func(string, ...any) {}
@@ -167,10 +222,11 @@ func RunScript(l Layout, c Client, logf func(format string, args ...any)) error 
 	if err != nil {
 		return err
 	}
-	if len(ts) != 1 || ts[0].Name != TaskName {
-		return fmt.Errorf("the task list holds %+v, want only %s", ts, TaskName)
+	own, err := fixtureTask(ts)
+	if err != nil {
+		return err
 	}
-	id := ts[0].ID
+	id := own.ID
 
 	// The page asks who started what in each listed workspace. The fixture's
 	// record names a parent niwa doesn't list, so the read is ok with no link.
@@ -246,7 +302,7 @@ func RunScript(l Layout, c Client, logf func(format string, args ...any)) error 
 		if err != nil {
 			return err
 		}
-		if len(ts) == 1 && ts[0].Held != nil && ts[0].Held.State == "delivered" && ts[0].Held.Text == ScriptHeld {
+		if own, err := fixtureTask(ts); err == nil && own.Held != nil && own.Held.State == "delivered" && own.Held.Text == ScriptHeld {
 			break
 		}
 		if time.Since(ended) > DeliveryLimit {
@@ -267,6 +323,9 @@ func RunScript(l Layout, c Client, logf func(format string, args ...any)) error 
 		return err
 	}
 	if err := makeAndRetry(l, c, logf); err != nil {
+		return err
+	}
+	if err := removeSessions(l, c, logf); err != nil {
 		return err
 	}
 	if err := checkScriptCalls(l); err != nil {
@@ -486,18 +545,85 @@ func DispatchStdinWithoutPlugin(l Layout) (string, error) {
 	return string(doc), err
 }
 
+// ScriptCleanups is how many cleanups the script runs: the gone session's,
+// which niwa removes, and the fixture's own, which niwa refuses. Each is
+// held to CheckCleanupCall.
+const ScriptCleanups = 2
+
+// removeSessions is the script's removals, as the page's Remove session
+// asks for them: the gone session, listed first when the caller didn't
+// list it, answers removed, and the fixture's own running session answers
+// refused with niwa's session-running. The fake niwa removes nothing, so
+// both stay listed.
+func removeSessions(l Layout, c Client, logf func(format string, args ...any)) error {
+	ts, err := c.tasks()
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(ts, func(t scriptTask) bool { return t.Name == GoneTaskName }) {
+		if err := ListGone(l); err != nil {
+			return err
+		}
+		if ts, err = c.tasks(); err != nil {
+			return err
+		}
+	}
+	own, err := fixtureTask(ts)
+	if err != nil {
+		return err
+	}
+	gone := slices.IndexFunc(ts, func(t scriptTask) bool { return t.Name == GoneTaskName })
+	if gone < 0 {
+		return fmt.Errorf("the task list holds %+v, without %s", ts, GoneTaskName)
+	}
+	var removed api.ActResult
+	if err := c.Do("POST", "api/tasks/"+ts[gone].ID+"/remove", "{}", &removed); err != nil {
+		return err
+	}
+	if removed.Result != "removed" {
+		return fmt.Errorf("removing %s answered %+v, want removed", GoneTaskName, removed)
+	}
+	logf("removed %s: removed", GoneTaskName)
+	var refused api.ActResult
+	if err := c.Do("POST", "api/tasks/"+own.ID+"/remove", "{}", &refused); err != nil {
+		return err
+	}
+	if refused.Result != "refused" || refused.Reason != "session-running" || refused.Sentence != refusal.RemoveSentence("session-running") {
+		return fmt.Errorf("removing %s answered %+v, want refused with session-running", TaskName, refused)
+	}
+	logf("removed %s: refused, %s", TaskName, refused.Reason)
+	return nil
+}
+
+// CheckCleanupCall reports whether c, a call whose first argument is
+// cleanup, is exactly `cleanup --json -- <id>` for one of the sessions the
+// fixture answers a cleanup for, run from the workspace folder.
+func CheckCleanupCall(l Layout, c Call) error {
+	ok := slices.ContainsFunc([]string{RemovedSessionID, RefusedRemovalID}, func(id string) bool {
+		return slices.Equal(c.Args, []string{"cleanup", "--json", "--", id})
+	})
+	if !ok {
+		return fmt.Errorf("niwa ran %q, want exactly cleanup --json -- with %s or %s", c.Args, RemovedSessionID, RefusedRemovalID)
+	}
+	if !sameDir(c.Dir, l.Workspace) {
+		return fmt.Errorf("the cleanup ran in %s, want the workspace %s", c.Dir, l.Workspace)
+	}
+	return nil
+}
+
 // checkScriptCalls reads the fake niwa's log: one lineage listing from the
 // workspace, one dispatch, of the one shape with its mode and the plugin on
 // its standard input, a retask of ScriptNow, ScriptHeld, ScriptDecline and
 // ScriptBehindCard, each from the workspace and none with --interrupt, one
-// make of acme from MadeFolder's parent and one retry of web from MadeFolder.
+// make of acme from MadeFolder's parent, one retry of web from MadeFolder,
+// and ScriptCleanups cleanups, each held to CheckCleanupCall.
 func checkScriptCalls(l Layout) error {
 	f, err := os.Open(l.CallsLog())
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	var dispatches, made, retried, lineages int
+	var dispatches, made, retried, lineages, cleanups int
 	var retasked []string
 	makeArgs := []string{"workspace", "make", "--json", "--repo", MakeLineAPI, "--repo", MakeLineWeb, MakeWorkspaceName, l.MadeFolder()}
 	retryArgs := []string{"workspace", "retry", "--json", MakeWorkspaceName, "web"}
@@ -549,6 +675,11 @@ func checkScriptCalls(l Layout) error {
 			retried++
 		case len(c.Args) > 1 && c.Args[0] == "workspace" && (c.Args[1] == "make" || c.Args[1] == "retry"):
 			return fmt.Errorf("niwa ran %q, which the script doesn't ask for", c.Args)
+		case len(c.Args) > 0 && c.Args[0] == "cleanup":
+			if err := CheckCleanupCall(l, c); err != nil {
+				return err
+			}
+			cleanups++
 		}
 	}
 	if err := s.Err(); err != nil {
@@ -563,6 +694,9 @@ func checkScriptCalls(l Layout) error {
 	}
 	if lineages != 1 {
 		return fmt.Errorf("niwa listed the workspace's lineage %d times, want once", lineages)
+	}
+	if cleanups != ScriptCleanups {
+		return fmt.Errorf("niwa ran %d cleanups, want %d", cleanups, ScriptCleanups)
 	}
 	return nil
 }

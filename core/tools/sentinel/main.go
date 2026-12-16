@@ -5,7 +5,8 @@
 // open page's reads and then the scripted session (fixture.RunScript): the
 // task's workflow step, read through a fake koto, a start, a message sent now, a held message withdrawn and another delivered
 // once the turn ends, then a make of two repositories that fails one and a
-// retry that clones it. It stops bunki-core with an interrupt, as a person
+// retry that clones it, then the removal of two sessions, one removed and
+// one refused. It stops bunki-core with an interrupt, as a person
 // does, and fails unless it exits by itself within api.ShutdownLimit. Then
 // it lists the files again.
 //

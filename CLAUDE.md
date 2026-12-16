@@ -56,12 +56,22 @@ session record files under each `--workspace-root` instead; that fallback lives 
 `core/internal/tasks/records` so it can be deleted on its own. The record reader in
 `core/internal/transcript` opens only that one file, and only when it's a regular
 file, not a symlink, under the harness's `projects/` directory. Each listed
-task carries a mark (`working`, `waiting`, `your_turn`, `not_running` or
-`unknown`) from `core/internal/marks`, which reads the harness's per-process
-status records, `<harness home>/sessions/<pid>.json`, keeping only
+task carries a mark (`working`, `waiting`, `your_turn`, `not_running`,
+`gone` or `unknown`) from `core/internal/marks`, which reads the harness's
+per-process status records, `<harness home>/sessions/<pid>.json`, keeping only
 `sessionId`, `status` and `waitingFor`, together with niwa's `exists` answer
 and the kind of the transcript's last turn-bearing line; any read it can't
-trust gives `unknown`, never `working`. A record whose `status` is `waiting`
+trust gives `unknown`, never `working`. A session with no process record
+reads `gone` when niwa's `exists` is `no` and `not_running` when it's `yes`;
+a live record wins over `exists`, and a reading with a stray record gives
+`unknown`. The rail draws `gone` as Session gone, sorted after its live
+siblings, and keeps it out of the band and the home view. A gone session
+can't be messaged: the messages route answers `refused` with bunki's own
+reason `session-gone` in every mode, hold included, without running niwa;
+the held loop hands a waiting message for it back as `returned` with that
+reason, also without niwa; its held message is listed under
+`held_elsewhere`, not on its entry; and its conversation shows the
+`cannot-message` paragraph where the message box would be. A record whose `status` is `waiting`
 gives `waiting`, and the entry's `wait` names its kind from `waitingFor`:
 `permission prompt` is `permission`, `input needed` is `question`, and any
 other string, an object or none is `dialog` (a number or a list is
@@ -107,7 +117,34 @@ is kept in memory only, so the data directory still holds just `lock`,
 bunki-core runs. The page then shows that reason in place of the task's
 mark (Instance gone, say), in the list and the conversation header, since
 the harness process may still read idle and the mark alone would say Your
-turn. For each workspace root the page asks about, `GET /api/lineage?root=`
+turn. `POST /api/tasks/{id}/remove` (`core/internal/api/remove.go`) removes a
+listed session: its body is empty or `{}`, at most 64 bytes (anything else is
+400), an unlisted id is 404, and the session id and workspace root come from
+the listed task only, as a `niwarun.SessionID` and `Folder` (one that doesn't
+validate answers `unreadable` without running niwa). It runs `niwa cleanup
+--json -- <session-id>` from the workspace root through `Remover`, counted in
+the same runs as a send, so shutdown cuts it off inside `ShutdownLimit`, and
+niwarun stops it after `RemoveTimeout` (five minutes); both answer
+`unreadable`. It answers `removed`, `refused` with niwa's reason, the
+sentence from `refusal.RemoveSentence` and niwa's detail, or `unreadable`.
+One removal per session runs at a time: a second answers `refused` with
+bunki's own `removal-running`. When niwa answers, the task-list read in
+flight is detached so the next list request reads niwa afresh, and on
+`removed` the in-memory `can_message: false` entry for the task is dropped; a
+held message for it is left alone and shows under `held_elsewhere` once the
+session isn't listed. The page asks for it from the conversation header,
+whose "Remove session" button every listed session has, gone ones included,
+and none while the connection is lost (`ui/src/Conversation.tsx`). It opens
+an in-page confirm (a `role="alertdialog"` naming the session as the rail
+does; Cancel and Esc close it and send nothing), and confirming posts `{}`
+once through `removeSession` in `ui/src/api.ts`, the dialog reading
+"Removing the session…" and the button disabled until the answer. `removed`
+goes home and reads the list at once; `refused` shows bunki-core's sentence
+and niwa's detail under the header and leaves the session as it was;
+`unreadable`, a request that doesn't reach bunki-core or an answer the page
+can't read says bunki can't tell whether the session was removed and reads
+the list; 401 and 403 take the credential path. `ui/test/remove.test.tsx`
+covers each. For each workspace root the page asks about, `GET /api/lineage?root=`
 runs `niwa lineage list --json` from that root and answers which listed task
 dispatched which (`core/internal/lineage` joins niwa's entries to the listed
 tasks: the latest entry per session, no link to or from a task that isn't
@@ -450,7 +487,8 @@ conversation's header alike: a 14 pixel inline SVG, hidden from assistive
 technology, then the state's word. One table there maps each mark value to
 its shape, word and class, so a new mark value is one row and one colour rule
 in the mark block at the end of `styles.css`; a session that can't take
-messages is drawn as refused whatever its mark. Gold is on the Your turn
+messages is drawn as refused whatever its mark, but for a `gone` one, which
+reads Session gone whatever niwa refused it with. Gold is on the Your turn
 diamond and the Waiting one (`mark-your-turn` and `mark-asks`, the classes
 `ui/scripts/css.mjs` lets take a gold token beside the band's and the
 permission card's); Waiting's knocked-out parts (`mark-knock`) take the
@@ -458,9 +496,9 @@ surface the mark sits on. On a rail row and a band entry the mark is
 `compact`: the shape alone is seen and its word is kept only for screen
 readers, so the row reads shape, name, workspace and age on one line, and a
 band entry, whose second line says the state, draws it `wordless`.
-`ui/test/mark.test.tsx` fails when two of the six states' drawings are equal
-once class and colour are taken away, or differ from the design page's
-symbols.
+`ui/test/mark.test.tsx` fails when two of the seven drawings (the six marks and refused) are equal
+once class and colour are taken away, but for gone and refused, which both
+draw the design's `m-gone`, or differ from the design page's symbols.
 
 The rail's list opens with a band, "Waiting on you" (`ui/src/Band.tsx`), then
 shows every listed session once: grouped by workspace, each under the session
@@ -593,15 +631,23 @@ runs the binary under `strace` and fails if it starts any program but niwa
 and koto, if its own process makes any connect, or a bind or listen on anything but
 `hook.sock` and its own 127.0.0.1 port (Go's loopback IPv6 probes aside),
 or if it
-runs niwa with a shape other than the seven on its allow-list
+runs niwa with a shape other than the eight on its allow-list
 (`sessions --json [target]`, `workspace list --json`, the one `dispatch` shape,
 `retask --json [--interrupt] -- <target> <prompt>`,
 `workspace make --json --repo <line> [--repo <line> ...] <name> <folder>`,
-`workspace retry --json <name> <repo>` and `lineage list --json`), or koto
+`workspace retry --json <name> <repo>`, `lineage list --json` and
+`cleanup --json -- <session-id>`, whose one value mustn't start with `-`), or koto
 with any shape but `session list --execution-dir <folder>`;
 `readonlycheck` holds the source to the same words, so a planted
 `workspace destroy`, `lineage show` or `lineage list` without `--json` fails
-it; `TestStraceAllowList`
+it. It holds `cleanup` tighter, as an exact shape: niwarun's `Remove` is the
+one place it's built, as a keyed `args:` literal of exactly those words and
+one `SessionID` parameter's `Arg()`, with `dir:` the `Folder` parameter's
+`Arg()`, the session's workspace root, and a planted `--discard-unpushed`,
+`--force`, `--keep-session`, second value, appended word, unkeyed literal or
+other `dir` fails it. The scripted session removes two sessions, one
+removed and one refused, so the end-to-end run sees `cleanup` under strace
+twice, from the workspace's folder. `TestStraceAllowList`
 is that check's self-test, planting among its cases a connect, a bind and
 a listen the core's own process mustn't make. `TestPromptness` lists 26
 tasks in four workspaces, reads each one's 200-entry lineage every second,
@@ -830,8 +876,26 @@ test "$(find dist -mindepth 2 -type f -name bunki-core -exec go version -m {} \;
 
 ### Releases
 
+A release is cut with `/shirabe:release`, never by pushing a tag by hand. The
+skill reads `.claude/shirabe-extensions/release.md` (its release check,
+`scripts/release-preflight.sh`, and the tsuku update and checks it runs on
+the releaser's machine afterwards), creates a draft release with the notes,
+and dispatches `.github/workflows/prepare-release.yml`. That calls shirabe's
+reusable release workflow, which refuses unless every job of `ci.yml` is
+green on the release commit (the `required-checks` list), then tags the
+commit `v<version>` with the notes as the tag's message and pushes the tag
+with the secret `RELEASE_PAT` (a tag pushed with github.token starts no
+workflow). bunki has no `.release/set-version.sh`: the version lives only in
+the tag, so the push carries no commit, which main's branch protection would
+refuse. `release-required-checks.yml` runs
+`scripts/check-release-required-checks.sh` on any pull request that changes
+a workflow, so a renamed `ci.yml` job can't silently refuse every release,
+and tests it and the preflight. The dispatch takes `dry-run: true` to check
+everything and tag nothing.
+
 Pushing a version tag (`v<major>.<minor>.<patch>`, optionally `-suffix`) runs
-`.github/workflows/release.yml`. Its `linux` and `macos` jobs build, check and
+`.github/workflows/release.yml`; a prerelease tag, which the skill doesn't
+cut, is still pushed by hand. Its `linux` and `macos` jobs build, check and
 install-test the deb, the Linux tarball and the two macOS zips, and build
 and check the two macOS disk images, from the tagged commit, as above, with
 a read-only token. So does the `core` job,
@@ -842,8 +906,10 @@ its own page build (`--skip=publish,before`) so the archives embed the same
 archives, the packages and `install.sh` in one folder and writes one
 `checksums.txt` over them with `packaging/checksums.sh`. Only the `release`
 job can write, and it checks out and builds nothing: it checks the assets
-against `checksums.txt`, attests every file's build provenance, and
-publishes the release from a draft. Nothing is code-signed beyond the macOS
+against `checksums.txt`, attests every file's build provenance, puts the
+files on the tag's draft (the skill's, or one it creates from the tag's
+message when there is none, failing on two drafts or leftover files), and
+publishes it. Nothing is code-signed beyond the macOS
 apps' ad-hoc signature.
 
 The release feeds six install routes, one procedure each under

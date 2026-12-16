@@ -159,6 +159,11 @@ func Create(root string) (Layout, error) {
 		"sessions.bunki-version-probe.stdout.txt": ProbeRefusal,
 		"sessions.bunki-version-probe.exit.txt":   "1",
 		"dispatch.stdout.txt":                     DispatchStarted(l),
+		// niwa removes the gone session and refuses to remove the fixture's
+		// running one.
+		"cleanup." + RemovedSessionID + ".stdout.txt": CleanupRemoved,
+		"cleanup." + RefusedRemovalID + ".stdout.txt": CleanupRefused,
+		"cleanup." + RefusedRemovalID + ".exit.txt":   "1",
 	}
 	stream, err := MakeStream()
 	if err != nil {
@@ -234,6 +239,22 @@ func (l Layout) KotoLog() string { return filepath.Join(l.KotoDir, "koto-calls.l
 // RetaskDelivered is what the fixture's fake niwa prints for retask: a
 // delivery with nothing declined.
 const RetaskDelivered = `{"schema":"niwa.retask/v1","session":{"id":"` + SessionID + `"},"stopped_first":false,"open_ask":false,"declined":[],"names_lost":false}`
+
+// The sessions the fixture's niwa answers a cleanup for: the gone session,
+// which it removes, and the fixture's own running session, which it refuses
+// to remove. A cleanup of any other id prints nothing, which bunki-core reads
+// as unreadable.
+const (
+	RemovedSessionID = GoneSessionID
+	RefusedRemovalID = SessionID
+)
+
+// CleanupRemoved is niwa's answer to a cleanup that removed its session.
+const CleanupRemoved = `{"schema":"niwa.cleanup/v1","target":"` + RemovedSessionID + `","records":[{"kind":"claude-session","outcome":"already-gone"},{"kind":"instance","outcome":"removed"}]}`
+
+// CleanupRefused is niwa's answer to a cleanup of a session that's still
+// running.
+const CleanupRefused = `{"schema":"niwa.refusal/v1","request":{},"reason":"session-running","detail":"session ` + RefusedRemovalID + ` is running"}`
 
 // ProbeRefusal is niwa v0.49.0's answer to the version probe: the probe's
 // target isn't a session it knows.

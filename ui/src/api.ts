@@ -575,6 +575,56 @@ export async function dismissMake(fetchFn: Fetch, id: string): Promise<DismissRe
   return { result: "unreadable", sentence: UNREADABLE_DISMISS };
 }
 
+// REMOVE_TIMEOUT_MS is how long a removal waits for the core, which stops
+// niwa's cleanup after five minutes (RemoveTimeout in niwarun).
+export const REMOVE_TIMEOUT_MS = 330_000;
+
+// RemoveResult is what came of asking the core to remove a session.
+// "removed", "refused" and "unreadable" are the core's answers, and
+// "unreadable" also stands for any answer the page can't read or a request
+// that didn't reach the core; "credential" means the core didn't take the
+// page's credential.
+export type RemoveResult =
+  | { result: "removed" }
+  | { result: "refused"; reason: string; sentence: string; detail: string }
+  | { result: "unreadable" }
+  | { result: "credential" };
+
+// removeSession asks the core to remove the listed session id through niwa's
+// cleanup. The page never asks again on its own.
+export async function removeSession(fetchFn: Fetch, id: string): Promise<RemoveResult> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REMOVE_TIMEOUT_MS);
+  try {
+    const resp = await fetchFn(`/api/tasks/${encodeURIComponent(id)}/remove`, {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: "{}",
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    if (resp.status === 401 || resp.status === 403) {
+      return { result: "credential" };
+    }
+    if (resp.status !== 200) {
+      return { result: "unreadable" };
+    }
+    const doc: unknown = await resp.json();
+    const d = (typeof doc === "object" && doc !== null ? doc : {}) as Record<string, unknown>;
+    switch (d.result) {
+      case "removed":
+        return { result: "removed" };
+      case "refused":
+        return { result: "refused", reason: text(d.reason), sentence: text(d.sentence), detail: text(d.detail) };
+    }
+    return { result: "unreadable" };
+  } catch {
+    return { result: "unreadable" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // Answer is the person's answer to a permission request.
 export type Answer = "allow" | "deny";
 

@@ -1,5 +1,5 @@
 // Package marks works out what each listed task is doing: Working, Waiting,
-// Your turn, Not running or Unknown. It reads the harness's per-process
+// Your turn, Not running, Gone or Unknown. It reads the harness's per-process
 // status records, <harness home>/sessions/<pid>.json, through fsread, and
 // keeps only each record's sessionId, status and waitingFor. It combines a
 // session's record with niwa's exists answer, the kind of the last
@@ -103,7 +103,7 @@ type HandOff func(sessionID string) string
 
 // Reading is what one read of the status records showed for one session:
 // a permission wait (Permission), a state other than waiting (Out: Working,
-// Your turn or Not running), or neither, which is another wait or a record
+// Your turn, Not running or Gone), or neither, which is another wait or a record
 // that couldn't be read. At is when the read started.
 type Reading struct {
 	At         time.Time
@@ -241,7 +241,7 @@ func (m *Marker) Read(ts []tasks.Task) []Mark {
 		if m.observe != nil && t.Session.SessionID != "" {
 			rd := Reading{At: at, Session: t.Session.SessionID}
 			switch out[i].Mark {
-			case pagedata.MarkWorking, pagedata.MarkYourTurn, pagedata.MarkNotRunning:
+			case pagedata.MarkWorking, pagedata.MarkYourTurn, pagedata.MarkNotRunning, pagedata.MarkGone:
 				// The record reads a state other than waiting, so whatever
 				// stood in the session isn't standing now.
 				rd.Out = true
@@ -293,6 +293,10 @@ func (m *Marker) mark(t tasks.Task, r reading, now time.Time, seen map[process]b
 	case len(recs) == 0:
 		if r.stray || !t.Session.Answered() {
 			return plain(pagedata.MarkUnknown)
+		}
+		if t.Session.Exists == "no" {
+			// niwa says the job is gone and no process of it is live.
+			return plain(pagedata.MarkGone)
 		}
 		return plain(pagedata.MarkNotRunning)
 	}

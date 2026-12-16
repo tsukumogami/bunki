@@ -4,7 +4,7 @@ This is the permission procedure release walks use. A release walk
 installs the release's package as the setup of
 [window-walks.md](window-walks.md) says, in place of Parts A and B, then
 walks C1 to C5 here and records one line per clause, by platform, in that
-release's results file (`walks-<version>.md`). Each part says what to run
+release's results file (`walks-<version>-fv7-fv13.md`, since other checks of the same release keep their own file). Each part says what to run
 and exactly what you should see. Part C needs a signed-in Claude Code on the walking machine, which the
 window setup doesn't ask for. Parts A and B build the CI build of the
 pull request that added permission requests, which this file was first

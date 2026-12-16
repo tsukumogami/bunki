@@ -37,6 +37,27 @@ At the end of an install the script looks for niwa the way bunki does and
 says whether it's missing or too old; the install stands either way. bunki
 itself names any tool that's missing or older when it opens.
 
+### The shirabe plugin for Claude Code
+
+bunki's check looks for the `shirabe` program, but a session runs shirabe's
+skills through shirabe's Claude Code plugin, and installing the program
+doesn't add it. Without the plugin bunki still opens, but New session's
+Run as list offers only "Plain request", and the Make a workspace form has no
+"Let sessions here run shirabe's skills" box. Add the plugin once, in a
+terminal:
+
+```bash
+claude plugin marketplace add "tsukumogami/shirabe" --scope user
+claude plugin install shirabe@shirabe --scope user
+```
+
+The first command registers shirabe's plugin marketplace from GitHub. The
+second installs the plugin for your user, which is the install bunki reads.
+shirabe's own README installs it for one project with `--scope project`;
+bunki's sessions start in many workspaces, so install it for your user
+instead. If bunki is open, quit it and open it again: it reads the skills
+when its window opens.
+
 ## Install
 
 The one-line command fetches the script from the latest release and runs it:
@@ -93,12 +114,12 @@ Then open bunki from the app grid (Show Apps, then search for `bunki`).
 
 Nothing asks you anything. The script prints what it downloads and checks,
 then
-`bunki: installed bunki from bunki-<version>-macos-<arch>.zip in /Users/<you>/Applications/bunki.app. Open it from Launchpad or from Applications in your home folder.`
+`bunki: installed bunki from bunki-<version>-macos-<arch>.zip in /Users/<you>/Applications/bunki.app. Open it from Apps (Launchpad before macOS 26) or from Applications in your home folder.`
 The script downloads the zip itself rather than through a browser, so macOS
 doesn't hold the app back for confirmation, and the script checks the app's
 signature before installing it.
 
-Open bunki from Launchpad.
+Open bunki from Apps on macOS 26 and later, or from Launchpad on macOS 15.
 
 ## Upgrade
 
@@ -120,7 +141,9 @@ also removes an earlier per-user copy if one is left. On macOS it removes
 `~/Applications/bunki.app`.
 
 `--uninstall` keeps bunki's data and says where it is. Add `--purge` to
-remove that too (`--purge` works only with `--uninstall`):
+remove that too (`--purge` works only with `--uninstall`). Run after a plain
+`--uninstall`, it says bunki isn't installed and then removes the data that's
+left:
 
 ```bash
 curl -fsSL https://github.com/tsukumogami/bunki/releases/latest/download/install.sh | bash -s -- --uninstall --purge

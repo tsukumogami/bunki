@@ -319,6 +319,10 @@ time,
   justify-self: start;
 }
 
+.cannot-message {
+  margin-top: var(--s-5);
+}
+
 .message-box .detail {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -624,6 +628,7 @@ time,
 
 .mark-not-running .mark-shape,
 .mark-unknown .mark-shape,
+.mark-gone .mark-shape,
 .mark-refused .mark-shape {
   color: var(--off);
 }
@@ -639,6 +644,7 @@ time,
 
 .tasks .mark-not-running .mark-shape,
 .tasks .mark-unknown .mark-shape,
+.tasks .mark-gone .mark-shape,
 .tasks .mark-refused .mark-shape {
   color: var(--rail-off);
 }
@@ -1118,6 +1124,40 @@ time,
   background: var(--sunken);
   color: var(--ink);
   font-weight: 700;
+}
+
+/*
+ * The conversation header's Remove session button, its confirmation and the
+ * notice an answer leaves (Conversation.tsx). A refusal takes its danger
+ * colour from .refused and .unreadable.
+ */
+.remove-session {
+  margin: var(--s-2) 0 var(--s-3) var(--s-2);
+}
+
+.remove-confirm,
+.remove-notice {
+  margin: 0 0 var(--s-3);
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+}
+
+.remove-confirm p,
+.remove-notice p {
+  margin: 0 0 var(--s-2);
+}
+
+.remove-confirm button {
+  margin-right: var(--s-2);
+}
+
+.remove-notice .detail {
+  font-family: var(--f-mono);
+  font-size: var(--t-mono);
+  line-height: var(--lh-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 /*

@@ -13,6 +13,19 @@ nothing, and the release itself still goes out.
 Secrets and variables below are set in the repository's Settings, under
 Secrets and variables > Actions.
 
+## Cutting a release
+
+A release is cut with `/shirabe:release`, which dispatches
+`.github/workflows/prepare-release.yml` to tag and push. That needs one
+secret:
+
+- [ ] **Secret `RELEASE_PAT`:** a token that can push tags to
+      `tsukumogami/bunki` (a fine-grained token with Contents: read and
+      write on this repository). The tag is pushed with it because a tag
+      pushed with the workflow's own token starts no workflow, so the
+      release would never build. `scripts/release-preflight.sh`, which the
+      skill runs first, fails while it's missing.
+
 ## apt repository
 
 [`packaging/apt/README.md`](../../packaging/apt/README.md) has the detail for

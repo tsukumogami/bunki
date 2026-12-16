@@ -213,17 +213,35 @@ func CheckSources(pkgs []Package) []Violation {
 // literal argument list an exec call there passes, must start with one of its
 // shapes. With exact, the shape must be followed by exactly one validated
 // value's Arg() and nothing else; otherwise the validated values that follow
-// are held to their shape at run time by the strace test.
+// are held to their shape at run time by the strace test. exactShapes are
+// checked before shapes; see exactShape.
 type runner struct {
-	pkg     string
-	program string
-	shapes  [][]string
-	exact   bool
+	pkg         string
+	program     string
+	shapes      [][]string
+	exact       bool
+	exactShapes []exactShape
+}
+
+// exactShape is a command a runner may run only one way: its words, then
+// exactly one value, the Arg() of a parameter declared with the type named
+// value, in a keyed args: literal of an invocation (never appended to or
+// spread) whose dir: is the Arg() of a parameter declared with the type
+// named dir. Neither parameter may be assigned, redeclared or have its
+// address taken in the function, closures included. A runner with exact
+// shapes also takes the dir rules of a runner with exact: an invocation's dir
+// is set only in its literal and an exec.Cmd's Dir only from an invocation's
+// dir.
+type exactShape struct {
+	words []string
+	value string
+	dir   string
 }
 
 // runners are the packages that start programs. niwarun runs niwa in the
-// designs' seven shapes; kotorun runs koto in one, `session list
-// --execution-dir <folder>`, from that same folder.
+// designs' seven shapes and the one exact removal, `cleanup --json --
+// <session-id>` from the session's workspace root; kotorun runs koto in one,
+// `session list --execution-dir <folder>`, from that same folder.
 var runners = []runner{
 	{pkg: niwaPkg, program: "niwa", shapes: [][]string{
 		{"sessions", "--json"},
@@ -233,6 +251,8 @@ var runners = []runner{
 		{"workspace", "make", "--json"},
 		{"workspace", "retry", "--json"},
 		{"lineage", "list", "--json"},
+	}, exactShapes: []exactShape{
+		{words: []string{"cleanup", "--json", "--"}, value: "SessionID", dir: "Folder"},
 	}},
 	{pkg: kotoPkg, program: "koto", exact: true, shapes: [][]string{
 		{"session", "list", "--execution-dir"},
@@ -289,7 +309,7 @@ func checkFile(pkgPath, name string, src []byte, consts map[string]string) ([]Vi
 	if err != nil {
 		return []Violation{{RuleUnparsableFile, path.Join(pkgPath, name), err.Error()}}, 0
 	}
-	c := fileChecker{fset: fset, imports: map[string]string{}, pkg: pkgPath, consts: consts, allowed: map[token.Pos]bool{}}
+	c := fileChecker{fset: fset, imports: map[string]string{}, pkg: pkgPath, consts: consts, allowed: map[token.Pos]bool{}, exactArg: map[*ast.CompositeLit]bool{}}
 	c.runner, c.isRunner = runnerOf(pkgPath)
 
 	for _, group := range file.Comments {
@@ -328,8 +348,10 @@ func checkFile(pkgPath, name string, src []byte, consts map[string]string) ([]Vi
 
 	for _, decl := range file.Decls {
 		c.fn = ""
+		c.fnDecl = nil
 		if fd, ok := decl.(*ast.FuncDecl); ok {
 			c.fn = fd.Name.Name
+			c.fnDecl = fd
 		}
 		ast.Inspect(decl, func(n ast.Node) bool {
 			switch n := n.(type) {
@@ -343,6 +365,7 @@ func checkFile(pkgPath, name string, src []byte, consts map[string]string) ([]Vi
 				c.pathField(n)
 			case *ast.CompositeLit:
 				c.runDir(n)
+				c.exactLit(n)
 			case *ast.AssignStmt:
 				c.assign(n)
 			case *ast.BasicLit:
@@ -360,13 +383,15 @@ func checkFile(pkgPath, name string, src []byte, consts map[string]string) ([]Vi
 
 type fileChecker struct {
 	fset     *token.FileSet
-	imports  map[string]string  // local name -> import path
-	pkg      string             // the file's import path
-	consts   map[string]string  // the package's package-level constants and their string values
-	fn       string             // the function declaration being checked; "" outside one
-	allowed  map[token.Pos]bool // selectors of the allowed hook dial, which the banned list doesn't report
-	dials    int                // allowed hook dials in the file
-	runner   runner             // the runner the file's package is, when isRunner
+	imports  map[string]string          // local name -> import path
+	pkg      string                     // the file's import path
+	consts   map[string]string          // the package's package-level constants and their string values
+	fn       string                     // the function declaration being checked; "" outside one
+	fnDecl   *ast.FuncDecl              // that declaration; nil outside one
+	exactArg map[*ast.CompositeLit]bool // []string literals checked as an exact shape's keyed args: value
+	allowed  map[token.Pos]bool         // selectors of the allowed hook dial, which the banned list doesn't report
+	dials    int                        // allowed hook dials in the file
+	runner   runner                     // the runner the file's package is, when isRunner
 	isRunner bool
 	out      []Violation
 }
@@ -886,17 +911,20 @@ func isArgsCall(e ast.Expr) bool {
 // value's Arg() follows the shape and nothing else. Outside a runner no
 // shape is allowed.
 func (c *fileChecker) shape(pos token.Pos, elts []ast.Expr) {
-	var words []string
-	for _, e := range elts {
-		w, ok := c.constWord(e)
-		if !ok {
-			break
-		}
-		words = append(words, w)
-	}
+	words := c.leadWords(elts)
 	program := c.runner.program
 	if !c.isRunner {
 		program = "a program"
+	}
+	if es, ok := c.exactShapeOf(words); ok {
+		n := len(es.words)
+		if len(elts) == n+1 {
+			if name, ok := argCall(elts[n]); ok && c.isParam(name, es.value) {
+				return
+			}
+		}
+		c.add(RuleRunnerShape, pos, fmt.Sprintf("%s command %q must be followed by exactly one Arg() of the function's unchanged %s parameter and nothing else", program, strings.Join(es.words, " "), es.value))
+		return
 	}
 	for _, s := range c.runner.shapes {
 		if len(words) < len(s) || !slices.Equal(words[:len(s)], s) {
@@ -914,6 +942,168 @@ func (c *fileChecker) shape(pos token.Pos, elts []ast.Expr) {
 		return
 	}
 	c.add(RuleRunnerShape, pos, fmt.Sprintf("%s command %q isn't one of the allowed command shapes", program, strings.Join(words, " ")))
+}
+
+// leadWords returns the leading constant words of an argument list: the
+// literals and package constants before the first other element.
+func (c *fileChecker) leadWords(elts []ast.Expr) []string {
+	var words []string
+	for _, e := range elts {
+		w, ok := c.constWord(e)
+		if !ok {
+			break
+		}
+		words = append(words, w)
+	}
+	return words
+}
+
+// exactShapeOf returns the runner's exact shape whose words lead words.
+func (c *fileChecker) exactShapeOf(words []string) (exactShape, bool) {
+	if !c.isRunner {
+		return exactShape{}, false
+	}
+	for _, es := range c.runner.exactShapes {
+		if len(words) >= len(es.words) && slices.Equal(words[:len(es.words)], es.words) {
+			return es, true
+		}
+	}
+	return exactShape{}, false
+}
+
+// exactLit checks, in a runner with exact shapes, a composite literal. A
+// literal with a keyed args: field whose value is a []string literal led by
+// an exact shape's words must also set dir: to the Arg() of the function's
+// unchanged parameter of the shape's dir type. Any other []string literal led
+// by those words, appended to, spread or in an unkeyed literal, is refused,
+// so the shape can't be reached around those checks.
+func (c *fileChecker) exactLit(lit *ast.CompositeLit) {
+	if !c.isRunner || len(c.runner.exactShapes) == 0 {
+		return
+	}
+	var args *ast.CompositeLit
+	var dir ast.Expr
+	for _, el := range lit.Elts {
+		kv, ok := el.(*ast.KeyValueExpr)
+		if !ok {
+			continue
+		}
+		switch key, _ := kv.Key.(*ast.Ident); {
+		case key == nil:
+		case key.Name == "args":
+			args, _ = kv.Value.(*ast.CompositeLit)
+		case key.Name == "dir":
+			dir = kv.Value
+		}
+	}
+	if args != nil && isStringSlice(args.Type) {
+		if es, ok := c.exactShapeOf(c.leadWords(args.Elts)); ok {
+			c.exactArg[args] = true
+			d, ok := argCall(dir)
+			if !ok || !c.isParam(d, es.dir) {
+				c.add(RuleRunDir, lit.Pos(), fmt.Sprintf("%s command %q must run from dir: set to the Arg() of the function's unchanged %s parameter", c.runner.program, strings.Join(es.words, " "), es.dir))
+			}
+		}
+	}
+	if !isStringSlice(lit.Type) || c.exactArg[lit] {
+		return
+	}
+	if es, ok := c.exactShapeOf(c.leadWords(lit.Elts)); ok {
+		c.add(RuleRunnerArgs, lit.Pos(), fmt.Sprintf("%s command %q must be the keyed args: value of an invocation literal itself, never appended to, spread or unkeyed", c.runner.program, strings.Join(es.words, " ")))
+	}
+}
+
+// isParam reports whether name is a parameter of the function being checked,
+// declared with the plain type typ, and never assigned, redeclared or has its
+// address taken in the function's body, closures included.
+func (c *fileChecker) isParam(name, typ string) bool {
+	fn := c.fnDecl
+	if fn == nil || fn.Type.Params == nil || fn.Body == nil {
+		return false
+	}
+	declared := false
+	for _, f := range fn.Type.Params.List {
+		id, ok := f.Type.(*ast.Ident)
+		if !ok || id.Name != typ {
+			continue
+		}
+		for _, n := range f.Names {
+			if n.Name == name {
+				declared = true
+			}
+		}
+	}
+	if !declared {
+		return false
+	}
+	changed := false
+	names := func(ids []*ast.Ident) {
+		for _, id := range ids {
+			if id.Name == name {
+				changed = true
+			}
+		}
+	}
+	fields := func(l *ast.FieldList) {
+		if l == nil {
+			return
+		}
+		for _, f := range l.List {
+			names(f.Names)
+		}
+	}
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.AssignStmt:
+			for _, l := range n.Lhs {
+				if id := rootIdent(l); id != nil && id.Name == name {
+					changed = true
+				}
+			}
+		case *ast.IncDecStmt:
+			if id := rootIdent(n.X); id != nil && id.Name == name {
+				changed = true
+			}
+		case *ast.RangeStmt:
+			for _, e := range []ast.Expr{n.Key, n.Value} {
+				if id := rootIdent(e); id != nil && id.Name == name {
+					changed = true
+				}
+			}
+		case *ast.ValueSpec:
+			names(n.Names)
+		case *ast.FuncLit:
+			fields(n.Type.Params)
+			fields(n.Type.Results)
+		case *ast.UnaryExpr:
+			if id := rootIdent(n.X); n.Op == token.AND && id != nil && id.Name == name {
+				changed = true
+			}
+		}
+		return true
+	})
+	return !changed
+}
+
+// rootIdent returns the name an assignable expression starts from: x for x,
+// x.f, x[i], *x and (x).
+func rootIdent(e ast.Expr) *ast.Ident {
+	for {
+		switch v := e.(type) {
+		case *ast.Ident:
+			return v
+		case *ast.SelectorExpr:
+			e = v.X
+		case *ast.IndexExpr:
+			e = v.X
+		case *ast.StarExpr:
+			e = v.X
+		case *ast.ParenExpr:
+			e = v.X
+		default:
+			return nil
+		}
+	}
 }
 
 // constWord returns the value of a string literal or a string package
@@ -960,7 +1150,7 @@ func isStringSlice(e ast.Expr) bool {
 
 // assign refuses, in a runner, any assignment to an args field after the
 // literal that set it, and to an exec.Cmd's Args. In a runner with exact
-// shapes it also refuses an assignment to a dir field after the literal,
+// shapes of either kind it also refuses an assignment to a dir field after the literal,
 // and an exec.Cmd's Dir set from anything but an invocation's dir.
 func (c *fileChecker) assign(as *ast.AssignStmt) {
 	if !c.isRunner {
@@ -974,9 +1164,9 @@ func (c *fileChecker) assign(as *ast.AssignStmt) {
 		switch {
 		case sel.Sel.Name == "args" || sel.Sel.Name == "Args":
 			c.add(RuleRunnerArgs, lhs.Pos(), c.runner.program+"'s arguments are set once, in an args literal")
-		case c.runner.exact && sel.Sel.Name == "dir":
+		case c.dirRules() && sel.Sel.Name == "dir":
 			c.add(RuleRunDir, lhs.Pos(), "an invocation's dir is set once, in its literal")
-		case c.runner.exact && sel.Sel.Name == "Dir":
+		case c.dirRules() && sel.Sel.Name == "Dir":
 			var v ast.Expr
 			if i < len(as.Rhs) {
 				v = as.Rhs[i]
@@ -986,6 +1176,13 @@ func (c *fileChecker) assign(as *ast.AssignStmt) {
 			}
 		}
 	}
+}
+
+// dirRules reports whether the runner holds an invocation's dir to its
+// literal and an exec.Cmd's Dir to an invocation's dir: one with exact
+// shapes, of either kind, does.
+func (c *fileChecker) dirRules() bool {
+	return c.runner.exact || len(c.runner.exactShapes) > 0
 }
 
 // program checks that argument i of an exec call is the literal name of

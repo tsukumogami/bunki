@@ -22,7 +22,13 @@ name: Release
 # core archives, the packages and checksums.txt, runs in jobs with a
 # read-only token. Only the release job can write; it checks out and builds
 # nothing, and it attests the build provenance of every asset before the
-# release is published. Nothing else starts this workflow.
+# release is published.
+#
+# /shirabe:release creates a draft release holding the notes, then dispatches
+# prepare-release.yml, which pushes the tag; the release job puts the assets
+# on that draft and publishes it. A tag pushed by hand runs this workflow the
+# same way, and the release job then creates the draft itself, with the tag's
+# message as its notes. Nothing else starts this workflow.
 on:
   push:
     tags:
@@ -373,9 +379,13 @@ jobs:
 
   # The one job that writes, and it runs nothing from the repository: no
   # checkout, no build. It takes the gathered assets, checks them against
-  # their checksums.txt, attests every file's provenance, and creates the
-  # release as a draft, given every file, and only then published, so nobody
-  # sees a release with half its files.
+  # their checksums.txt, attests every file's provenance, and puts every file
+  # on the tag's draft release (the one /shirabe:release made, or a new one),
+  # which is only then published, so nobody sees a release with half its
+  # files. It publishes the release itself, rather than leaving that to a
+  # finalize workflow as niwa does: the apt and homebrew jobs below need the
+  # published release, and shirabe's finalize-release.yml refuses a
+  # prerelease tag (one with a -), which this workflow releases too.
   release:
     needs: [version, assets]
     runs-on: ubuntu-latest
@@ -403,9 +413,66 @@ jobs:
         with:
           subject-path: ${{ runner.temp }}/assets/*
 
-      - name: Publish the release
+      # /shirabe:release creates a draft for the tag, holding its notes,
+      # before prepare-release.yml pushes the tag. The assets go onto that
+      # draft, so the release keeps the skill's notes and no second draft is
+      # made. A tag pushed by hand has no draft: one is created with the
+      # tag's message as its notes, as niwa's release does.
+      - name: Upload the assets to the release's draft, or create one
         env:
           ASSETS: ${{ runner.temp }}/assets
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -o pipefail
+          releases=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+            | jq -c --arg tag "$TAG" '[.[] | select(.tag_name == $tag) | {id, draft}]' \
+            | jq -cs 'add // []')
+          if [ "$(jq '[.[] | select(.draft | not)] | length' <<<"$releases")" -ne 0 ]; then
+            echo "::error::a published release for $TAG already exists"
+            exit 1
+          fi
+          drafts=$(jq 'length' <<<"$releases")
+          if [ "$drafts" -gt 1 ]; then
+            echo "::error::$drafts draft releases name $TAG; delete all but the one with the release's notes, then re-run this job"
+            exit 1
+          fi
+          if [ "$drafts" -eq 1 ]; then
+            echo "Draft release $(jq -r '.[0].id' <<<"$releases") found for $TAG; uploading the assets to it"
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "$ASSETS"/*
+          else
+            echo "No draft release for $TAG; creating one from the tag's message"
+            # The tag's message, read through the API: this job checks out
+            # nothing. A lightweight tag has no message, and gets empty notes.
+            ref=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG")
+            notes=""
+            if [ "$(jq -r '.object.type' <<<"$ref")" = tag ]; then
+              notes=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$(jq -r '.object.sha' <<<"$ref")" --jq '.message')
+            fi
+            printf '%s\n' "$notes" > "$RUNNER_TEMP/notes.md"
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md" "$ASSETS"/*
+          fi
+
+      # The draft must hold exactly the files checked above, no more: an
+      # asset left on a reused draft by an earlier attempt would be published
+      # beside them, unchecked and unattested.
+      - name: The draft holds exactly the assets
+        env:
+          ASSETS: ${{ runner.temp }}/assets
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -o pipefail
+          want=$(find "$ASSETS" -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort)
+          have=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | LC_ALL=C sort)
+          if [ "$want" != "$have" ]; then
+            echo "::error::the draft for $TAG doesn't hold exactly the built assets"
+            diff <(printf '%s\n' "$want") <(printf '%s\n' "$have") || true
+            exit 1
+          fi
+
+      - name: Publish the release
+        env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
@@ -413,8 +480,7 @@ jobs:
           if [[ "$TAG" == *-* ]]; then
             prerelease=(--prerelease)
           fi
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "$TAG" --notes "" "${prerelease[@]}" "$ASSETS"/*
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false "${prerelease[@]}"
 
   # The signed apt repository, built new from the release's deb. It stays off
   # until the repository's owner sets the variable APT_PUBLISH to true and

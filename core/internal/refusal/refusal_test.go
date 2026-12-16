@@ -6,7 +6,8 @@ import (
 )
 
 // documented are the reason words niwa v0.49.0 documents for dispatch and
-// retask refusals, each with the sentence the page shows for it.
+// retask refusals, and bunki's own session-gone, each with the sentence the
+// page shows for it.
 var documented = []struct{ word, sentence string }{
 	{"not-in-workspace", "niwa couldn't tell which workspace this belongs to."},
 	{"environment-unusable", "niwa can't use the tool search path bunki passed it."},
@@ -26,6 +27,7 @@ var documented = []struct{ word, sentence string }{
 	{"policy-tightened", "Your permission settings are now stricter than this session was started with."},
 	{"concurrency", "Another niwa command is acting on this session right now. Try again in a moment."},
 	{"build-forks", "The installed harness is too old for niwa to continue this session."},
+	{"session-gone", "This session was removed from Claude Code, so it can't be resumed or messaged."},
 }
 
 func TestEveryDocumentedWordHasItsSentence(t *testing.T) {
@@ -193,6 +195,46 @@ func TestMakeFormSentences(t *testing.T) {
 	} {
 		if c.got != c.want {
 			t.Errorf("field sentence %q, want %q", c.got, c.want)
+		}
+	}
+}
+
+// removal are the reason words a removal can be refused with, niwa's and
+// bunki's own removal-running, each with its sentence.
+var removal = []struct{ word, sentence string }{
+	{"removal-running", "This session is already being removed."},
+	{"session-running", "This session is still running, so niwa won't remove it. Stop it first."},
+	{"unpushed-work", "This session's instance holds work that isn't pushed, so niwa didn't remove the session."},
+	{"instance-shared", "Another session shares this session's instance, so niwa won't remove it."},
+	{"instance-in-use", "Something is using this session's instance folder, so niwa didn't remove the session."},
+	{"removal-gate", "niwa's removal checks stopped it, so the session wasn't removed."},
+	{"cleanup-incomplete", "niwa removed only part of this session. Try removing the session again."},
+	{"removal-record-unwritten", "niwa couldn't record this session's removal, so nothing was removed."},
+	{"short-id-shared", "niwa can't tell this session from another, so it didn't remove the session."},
+	{"ambiguous-target", "niwa can't tell this session from another, so it didn't remove the session."},
+	{"unknown-target", "niwa doesn't know this session any more. Check the session list."},
+	{"state-unknown", "niwa can't read this session's state, so it didn't remove the session."},
+	{"invalid-record", "niwa found this session's record damaged, so it didn't remove the session."},
+	{"concurrency", "niwa was busy with this session. Try removing the session again."},
+	{"agent-unsupported", "niwa can't remove a session of this kind."},
+	{"workspace-unknown", "niwa doesn't know this session's workspace."},
+	{"not-in-workspace", "niwa didn't find this session's workspace in its folder."},
+	{"usage", "bunki asked niwa to remove the session in a way niwa didn't accept."},
+	{"failed", "niwa couldn't remove the session."},
+}
+
+func TestEveryRemovalWordHasItsSentence(t *testing.T) {
+	for _, c := range removal {
+		if got := RemoveSentence(c.word); got != c.sentence {
+			t.Errorf("RemoveSentence(%q) = %q, want %q", c.word, got, c.sentence)
+		}
+	}
+	if len(removeSentences) != len(removal) {
+		t.Errorf("the table has %d words, the test %d", len(removeSentences), len(removal))
+	}
+	for _, word := range []string{"made-up-reason", "busy", "session-gone", ""} {
+		if got := RemoveSentence(word); got != "niwa refused to remove the session." {
+			t.Errorf("RemoveSentence(%q) = %q, want the general sentence", word, got)
 		}
 	}
 }

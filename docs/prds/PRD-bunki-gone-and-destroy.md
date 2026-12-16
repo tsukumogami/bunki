@@ -1,6 +1,6 @@
 ---
 schema: prd/v1
-status: In Progress
+status: Done
 problem: |
   bunki draws a session whose Claude Code job is gone exactly like one that's
   only stopped and can be resumed, and offers both a message box, so a person
@@ -22,7 +22,7 @@ absorbed:
 
 ## Status
 
-In Progress
+Done
 
 Absorbed [BRIEF-bunki-gone-and-destroy](docs/briefs/BRIEF-bunki-gone-and-destroy.md); carried in Absorbed Brief.
 

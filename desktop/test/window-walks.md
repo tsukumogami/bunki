@@ -11,7 +11,7 @@ real desktop. Walk them on each of:
 - macOS 15 or later.
 
 It names no release: a release walk follows it as it stands and records
-what it saw in that release's results file, `walks-<version>.md` beside
+what it saw in that release's results file, `walks-<version>-fv7-fv13.md` beside
 this one. The setup below
 also serves the permission checks of a release walk, P1 to P5, which are
 C1 to C5 in [permission-walks.md](permission-walks.md).

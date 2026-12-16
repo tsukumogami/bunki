@@ -296,6 +296,10 @@ func TestStraceAllowList(t *testing.T) {
 		{"workspace", "make", "--json", "--repo", "name=api,group=g,url=https://example.test/api.git", "acme", "/w/acme"},
 		{"workspace", "retry", "--json", "acme", "web"},
 		{"lineage", "list", "--json"},
+		{"cleanup", "--json", "--", "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a"},
+		// The allow-list guards the shape, not the type: one value that
+		// doesn't start with "-" passes, "+" included.
+		{"cleanup", "--json", "--", "inst+1"},
 	} {
 		if !niwaShapeAllowed(args) {
 			t.Errorf("%q refused", args)
@@ -331,6 +335,22 @@ func TestStraceAllowList(t *testing.T) {
 		{"lineage", "--json"},
 		{"lineage", "list", "--json", "/w"},
 		{"lineage", "list", "--json", "--workspace", "/w"},
+		{"cleanup", "--json", "--discard-unpushed", "--", "s1"},
+		{"cleanup", "--json", "--", "s1", "--discard-unpushed"},
+		{"cleanup", "--discard-unpushed", "--json", "--", "s1"},
+		{"cleanup", "--json", "--force", "--", "s1"},
+		{"cleanup", "--json", "--", "s1", "--force"},
+		{"cleanup", "--json", "--keep-session", "--", "s1"},
+		{"cleanup", "--json", "--", "s1", "--keep-session"},
+		{"cleanup", "--json", "--", "-s1"},
+		{"cleanup", "--json", "--", "--force"},
+		{"cleanup", "--json", "--"},
+		{"cleanup", "--json", "--", "s1", "s2"},
+		{"cleanup", "--", "s1"},
+		{"cleanup", "--json", "s1"},
+		{"cleanup", "--json", "-w", "/w", "--", "s1"},
+		{"cleanup", "-w", "/w", "--json", "--", "s1"},
+		{"workspace", "destroy", "--json"},
 		{},
 	} {
 		if niwaShapeAllowed(args) {
@@ -382,9 +402,10 @@ func TestStraceAllowList(t *testing.T) {
 		`107   execve("/tmp/bin/niwa", ["niwa", "workspace", "retry", "--json", "acme", "web"], 0xc000 /* 5 vars */) = 0`,
 		`108   execve("/tmp/koto-bin/koto", ["koto", "session", "list", "--execution-dir", "/w/inst-1"], 0xc000 /* 5 vars */) = 0`,
 		`111   execve("/tmp/bin/niwa", ["niwa", "lineage", "list", "--json"], 0xc000 /* 5 vars */) = 0`,
+		`112   execve("/tmp/bin/niwa", ["niwa", "cleanup", "--json", "--", "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a"], 0xc000 /* 5 vars */) = 0`,
 	}, "\n")
-	if problems, shapes := traceProblems(clean, rule); len(problems) != 0 || len(shapes) != 8 {
-		t.Fatalf("a clean trace gave %q, shapes %q, want no problems and the seven niwa shapes and koto's one", problems, shapes)
+	if problems, shapes := traceProblems(clean, rule); len(problems) != 0 || len(shapes) != 9 {
+		t.Fatalf("a clean trace gave %q, shapes %q, want no problems and the eight niwa shapes and koto's one", problems, shapes)
 	}
 	// A call strace split around another thread's call is read whole: the
 	// make passes, and a split start of another program is still caught.
@@ -394,7 +415,7 @@ func TestStraceAllowList(t *testing.T) {
 		`108   execve("/tmp/bin/niwa", ["niwa", "sessions", "--json"], 0xc000 /* 5 vars */) = 0`,
 		`107   <... execve resumed>)            = 0`,
 	}, "\n")
-	if problems, shapes := traceProblems(split, rule); len(problems) != 0 || len(shapes) != 8 {
+	if problems, shapes := traceProblems(split, rule); len(problems) != 0 || len(shapes) != 9 {
 		t.Fatalf("a trace with a split execve gave %q, shapes %q", problems, shapes)
 	}
 	if problems, _ := traceProblems(clean+"\n"+`109   execve("/bin/sh", ["sh"], 0xc000 /* 5 vars */ <unfinished ...>`+"\n"+`109   <... execve resumed>) = 0`, rule); len(problems) == 0 {
@@ -406,6 +427,8 @@ func TestStraceAllowList(t *testing.T) {
 		"lineage show":                          `108   execve("/tmp/bin/niwa", ["niwa", "lineage", "show", "--json", "s1"], 0xc000 /* 5 vars */) = 0`,
 		"a lineage list without --json":         `108   execve("/tmp/bin/niwa", ["niwa", "lineage", "list"], 0xc000 /* 5 vars */) = 0`,
 		"workspace destroy":                     `108   execve("/tmp/bin/niwa", ["niwa", "workspace", "destroy", "--json", "acme"], 0xc000 /* 5 vars */) = 0`,
+		"a cleanup that discards unpushed work": `108   execve("/tmp/bin/niwa", ["niwa", "cleanup", "--json", "--discard-unpushed", "--", "s1"], 0xc000 /* 5 vars */) = 0`,
+		"a cleanup of a dash-led value":         `108   execve("/tmp/bin/niwa", ["niwa", "cleanup", "--json", "--", "-s1"], 0xc000 /* 5 vars */) = 0`,
 		"a make with an extra argument":         `108   execve("/tmp/bin/niwa", ["niwa", "workspace", "make", "--json", "--repo", "https://example.test/api.git", "acme", "/w/acme", "--force"], 0xc000 /* 5 vars */) = 0`,
 		"koto next":                             `109   execve("/tmp/koto-bin/koto", ["koto", "next", "s1"], 0xc000 /* 5 vars */) = 0`,
 		"koto's listing with an extra argument": `109   execve("/tmp/koto-bin/koto", ["koto", "session", "list", "--execution-dir", "/w/inst-1", "--steps"], 0xc000 /* 5 vars */) = 0`,
@@ -447,7 +470,7 @@ func TestStraceAllowList(t *testing.T) {
 		`120   bind(4, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0`,
 		`120   listen(4, 128)                  = 0`,
 	}, "\n")
-	if problems, shapes := traceProblems(network, rule); len(problems) != 0 || len(shapes) != 8 {
+	if problems, shapes := traceProblems(network, rule); len(problems) != 0 || len(shapes) != 9 {
 		t.Fatalf("a run's own binds and listens, and niwa's connects, gave %q, shapes %q, want no problems", problems, shapes)
 	}
 	for name, planted := range map[string]string{
