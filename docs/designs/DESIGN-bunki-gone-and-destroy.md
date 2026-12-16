@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Draft
+status: Proposed
 problem: |
   bunki-core reads niwa's `exists` answer for each session but uses it only
   to tell that niwa answered, so a session whose Claude Code job is gone
@@ -9,14 +9,37 @@ problem: |
   at all: its fixed list of niwa command shapes has no removal, and the
   guards that hold that list (readonlycheck, the strace allow-list, the
   scripted session's call check) have no way to admit one exactly.
+decision: |
+  A sixth mark value, `gone`, decided in `marks` from niwa's listing (exists
+  `no`, no live process record), drawn with the design page's Session gone
+  symbol in the Not running colours, sorted last in the rail, kept out of the
+  band and home view, refused server-side with `session-gone`, and with its
+  held message handed back without running niwa. Removal is one new acting
+  route, `POST /api/tasks/{id}/remove`, that runs `niwa cleanup --json --
+  <session-id>` from the session's workspace root, one per session, within
+  five minutes and inside the existing shutdown accounting, after an in-page
+  confirmation. readonlycheck, the strace allow-list and the scripted call
+  check each admit exactly that shape, with its value and folder pinned to
+  validated types and planted violations in every self-test.
+rationale: |
+  `cleanup` is the only removal command in niwa 0.49.0 with JSON output and
+  typed refusals, and it names the session by the id retask already sends;
+  `destroy --json` is in no release. Deciding gone in `marks` lets every
+  existing reader (page, permission table, held loop, messages route) get it
+  from the mark it already reads, with nothing remembered across restarts.
+  Reusing `ActResult`, `runs` and the in-page confirm pattern keeps the
+  route and page close to what bunki already does, and the guards widen by
+  one shape held more tightly than any existing one, leaving the seven
+  shapes and the lint rules unchanged.
 upstream: docs/prds/PRD-bunki-gone-and-destroy.md
+decision_provenance: inline-resolved
 ---
 
 # DESIGN: bunki gone and removed sessions
 
 ## Status
 
-Draft
+Proposed
 
 ## Context and Problem Statement
 
