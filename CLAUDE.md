@@ -509,6 +509,24 @@ calls hidden: one control above the items, and Ctrl+O on Linux and macOS
 alike (`TOOLS_SHORTCUT` in `ui/src/Conversation.tsx`), shows and hides the
 lines of tool calls, never the permission card or the hand-off notice, and a
 conversation opened again starts hidden; `ui/test/tools.test.tsx` covers it.
+A conversation reads oldest first unless the person picks "Newest first" in
+the conversation header's order control (`ui/src/conversationOrder.ts`). The
+choice is kept in `localStorage` under `bunki.conversation.order`, which every
+window shares and the app keeps across restarts; only the exact value `newest`
+reads as newest first, and a window already open follows a choice another
+window stores through the `storage` event. Newest first puts the message box,
+then the permission card or hand-off notice, then the tool-call control under
+the header, with the items latest first below them; oldest first renders
+exactly as before. Reading newest first, the page keeps the reading position
+itself (`useScrollAnchor`, with `overflow-anchor: none` on the conversation):
+at the top of the main region new items show under the controls and the view
+stays at the top, and scrolled down into older items, the first item reaching
+below the region's top stays where it was as items, a card or a notice arrive
+above it. A change of order starts the conversation from the top, as a newly
+shown view does, and a move the page didn't make on a refresh (the window
+resized, or the page's own reset to the top) is taken as it is, never undone
+by the next refresh. `ui/test/order.test.tsx` and the newest-first cases in
+`ui/test/refresh.test.tsx` cover it.
 A refused send says its refusal sentence once, in the message box's notice
 or as the session's blocked reason, never both. The wordmark in the top bar (a
 button named "bunki, home"), Esc pressed outside a field, and a second click

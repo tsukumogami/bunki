@@ -1,4 +1,5 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode, type RefObject } from "react";
+import { useScrollAnchor, type ConversationOrder } from "./conversationOrder";
 import { Mark } from "./Mark";
 import { StepLine, type StepLineState } from "./StepLine";
 import type { Conversation as ConversationDoc, Item, Mark as MarkValue } from "./types";
@@ -28,6 +29,40 @@ interface Props {
   steps?: StepLineState | undefined;
   // toolsAtOpen shows tool calls from the start; they open hidden.
   toolsAtOpen?: boolean;
+  // order is how the conversation reads: oldest first puts the card and the
+  // footer under the items, newest first puts them, and the tool-call
+  // control, above the items, latest first. Oldest first without one.
+  order?: ConversationOrder;
+  // onOrder is the header's order control; without it there's no control.
+  onOrder?: ((order: ConversationOrder) => void) | undefined;
+  // scroller is the region the conversation scrolls in. Reading newest
+  // first, the reading position is kept there while the person reads older
+  // items (useScrollAnchor).
+  scroller?: RefObject<HTMLElement | null> | undefined;
+}
+
+// ORDER_LABELS are the order control's two parts.
+export const ORDER_LABELS: Record<ConversationOrder, string> = { oldest: "Oldest first", newest: "Newest first" };
+
+// OrderControl chooses the conversation's order, the same shape as the rail's
+// Tree or Flat control.
+function OrderControl({ order, onOrder }: { order: ConversationOrder; onOrder: (order: ConversationOrder) => void }) {
+  const part = (value: ConversationOrder) => (
+    <button
+      type="button"
+      className={order === value ? "order-part chosen" : "order-part"}
+      aria-pressed={order === value}
+      onClick={() => onOrder(value)}
+    >
+      {ORDER_LABELS[value]}
+    </button>
+  );
+  return (
+    <div className="order-control" role="group" aria-label="Message order">
+      {part("oldest")}
+      {part("newest")}
+    </div>
+  );
 }
 
 // TOOLS_SHORTCUT is the one key that shows and hides tool calls, the same on
@@ -46,7 +81,20 @@ export function isToolsShortcut(event: Pick<KeyboardEvent, "key" | "ctrlKey" | "
   return event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "o";
 }
 
-export function Conversation({ name, mark, gone, conversation, state, card, footer, steps, toolsAtOpen = false }: Props) {
+export function Conversation({
+  name,
+  mark,
+  gone,
+  conversation,
+  state,
+  card,
+  footer,
+  steps,
+  toolsAtOpen = false,
+  order = "oldest",
+  onOrder,
+  scroller,
+}: Props) {
   // A session's conversation opens with its tool calls hidden; App keys this
   // view by session, so each one opens that way. The card, the hand-off
   // notice and the permission lines aren't tool calls and always show.
@@ -62,26 +110,52 @@ export function Conversation({ name, mark, gone, conversation, state, card, foot
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, []);
+  const newest = order === "newest";
+  useScrollAnchor(scroller, newest);
+  const body = conversation !== null && (
+    <Body conversation={conversation} toolsShown={toolsShown} onToggleTools={() => setToolsShown((shown) => !shown)} newest={newest} />
+  );
   return (
-    <section className="conversation" aria-label="Conversation">
+    <section className={newest ? "conversation newest-first" : "conversation"} aria-label="Conversation">
       <header>
         <h2>{name}</h2>
         {mark !== undefined && <Mark task={gone === undefined ? { mark } : { mark, can_message: false, message_reason: gone }} />}
+        {onOrder !== undefined && <OrderControl order={order} onOrder={onOrder} />}
       </header>
       {steps !== undefined && <StepLine state={steps} />}
       {state === "gone" && <p className="notice">This session is no longer listed.</p>}
       {conversation === null && state === "loading" && <p className="notice">Loading...</p>}
-      {conversation !== null && <Body conversation={conversation} toolsShown={toolsShown} onToggleTools={() => setToolsShown((shown) => !shown)} />}
-      {card}
-      {footer}
+      {newest ? (
+        <>
+          {footer}
+          {card}
+          {body}
+        </>
+      ) : (
+        <>
+          {body}
+          {card}
+          {footer}
+        </>
+      )}
     </section>
   );
 }
 
-// Body shows the record's items. Tool-call lines show only while toolsShown;
-// the control above the items says how many there are and toggles them, as
-// TOOLS_SHORTCUT does.
-function Body({ conversation, toolsShown, onToggleTools }: { conversation: ConversationDoc; toolsShown: boolean; onToggleTools: () => void }) {
+// Body shows the record's items, oldest first or, with newest, latest first.
+// Tool-call lines show only while toolsShown; the control above the items
+// says how many there are and toggles them, as TOOLS_SHORTCUT does.
+function Body({
+  conversation,
+  toolsShown,
+  onToggleTools,
+  newest,
+}: {
+  conversation: ConversationDoc;
+  toolsShown: boolean;
+  onToggleTools: () => void;
+  newest: boolean;
+}) {
   switch (conversation.status) {
     case "nothing_recorded":
       return <p className="notice">Nothing recorded yet.</p>;
@@ -91,6 +165,7 @@ function Body({ conversation, toolsShown, onToggleTools }: { conversation: Conve
       return <p className="notice">Couldn't read this session's record: {conversation.error ?? "unknown error"}</p>;
     case "ok": {
       const bursts = conversation.items.filter((item) => item.kind === "burst").length;
+      const shown = conversation.items.filter((item) => toolsShown || item.kind !== "burst");
       return (
         <>
           {bursts > 0 && (
@@ -101,11 +176,9 @@ function Body({ conversation, toolsShown, onToggleTools }: { conversation: Conve
             </p>
           )}
           <ol className="items">
-            {conversation.items
-              .filter((item) => toolsShown || item.kind !== "burst")
-              .map((item) => (
-                <ItemView key={item.id} item={item} />
-              ))}
+            {(newest ? shown.reverse() : shown).map((item) => (
+              <ItemView key={item.id} item={item} anchored={newest} />
+            ))}
           </ol>
         </>
       );
@@ -115,11 +188,14 @@ function Body({ conversation, toolsShown, onToggleTools }: { conversation: Conve
 
 // ItemView renders one item. Everything from the record goes in as text
 // children, which React escapes, so nothing a record holds becomes HTML.
-function ItemView({ item }: { item: Item }) {
+// anchored names the element with the item's id (data-item), which the
+// newest-first scroll anchor finds it by; oldest first leaves it off.
+function ItemView({ item, anchored }: { item: Item; anchored: boolean }) {
+  const anchor = anchored ? item.id : undefined;
   switch (item.kind) {
     case "prompt":
       return (
-        <li className={item.request ? "prompt request" : "prompt"}>
+        <li data-item={anchor} className={item.request ? "prompt request" : "prompt"}>
           <p className="label">
             {item.request ? "Request" : "Prompt"}
             <Time time={item.time} />
@@ -128,10 +204,10 @@ function ItemView({ item }: { item: Item }) {
         </li>
       );
     case "burst":
-      return <li className="burst">{burstLine(item)}</li>;
+      return <li data-item={anchor} className="burst">{burstLine(item)}</li>;
     case "closing":
       return (
-        <li className="closing">
+        <li data-item={anchor} className="closing">
           <p className="label">
             Closing message
             <Time time={item.time} />
@@ -140,17 +216,17 @@ function ItemView({ item }: { item: Item }) {
         </li>
       );
     case "no_closing":
-      return <li className="no-closing">No closing message yet.</li>;
+      return <li data-item={anchor} className="no-closing">No closing message yet.</li>;
     case "permission":
       return (
-        <li className="permission-line">
+        <li data-item={anchor} className="permission-line">
           {permissionLine(item)}
           <Time time={item.time} />
         </li>
       );
     case "unknown_command":
       return (
-        <li className="notice unknown-command" role="alert">
+        <li data-item={anchor} className="notice unknown-command" role="alert">
           {unknownCommandLine(item)}
           <Time time={item.time} />
         </li>
