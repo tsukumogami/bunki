@@ -29,12 +29,11 @@ needs.
 
 ### The shirabe plugin for Claude Code
 
-bunki's check looks for the `shirabe` program, but a session runs shirabe's
-skills through shirabe's Claude Code plugin, and installing the program
-doesn't add it. Without the plugin bunki still opens, but New session's
-Run as list offers only "Plain request", and the Make a workspace form has no
-"Let sessions here run shirabe's skills" box. Add the plugin once, in a
-terminal:
+A session runs shirabe's skills through shirabe's Claude Code plugin, and
+installing the `shirabe` program doesn't add it. bunki's check looks for the
+plugin too: without it, bunki shows its tool-check page, which names the
+plugin and gives the two commands below, and starts nothing. Add the plugin
+once, in a terminal:
 
 ```bash
 claude plugin marketplace add "tsukumogami/shirabe" --scope user
@@ -45,8 +44,8 @@ The first command registers shirabe's plugin marketplace from GitHub. The
 second installs the plugin for your user, which is the install bunki reads.
 shirabe's own README installs it for one project with `--scope project`;
 bunki's sessions start in many workspaces, so install it for your user
-instead. If bunki is open, quit it and open it again: it reads the skills
-when its window opens.
+instead. Then open bunki again: it checks for the plugin when it starts, and
+reads the skills when its window opens.
 
 ## 1. Download
 

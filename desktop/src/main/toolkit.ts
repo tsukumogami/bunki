@@ -3,7 +3,9 @@
 // with the session's environment, not a terminal's, so the PATH a person set
 // in their shell startup files is missing. findToolkit reads it from their
 // login shell, adds the folders the tools install into, finds each tool as a
-// file on that PATH and checks its version against bunki's minimum.
+// file on that PATH and checks its version against bunki's minimum. It also
+// checks that Claude Code has the shirabe plugin (checkPlugin), which the
+// shirabe program doesn't install.
 //
 // This module doesn't import electron, and imports only types from other
 // local files, so its tests load it under plain Node with the types stripped.
@@ -11,10 +13,10 @@
 // namespaces or constructor parameter properties.
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { accessSync, constants, statSync } from "node:fs";
+import { accessSync, constants, readFileSync, statSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
-import { basename, join } from "node:path";
-import type { ShellRead, ToolName, ToolResult } from "../shared/toolcheck.ts";
+import { basename, isAbsolute, join } from "node:path";
+import type { PluginResult, ShellRead, ToolName, ToolResult } from "../shared/toolcheck.ts";
 
 /** The lowest version of each tool bunki works with. */
 export const MINIMUMS: Record<ToolName, string> = {
@@ -62,6 +64,8 @@ export interface Toolkit {
   shellTimeoutMs: number;
   /** niwa, koto, shirabe and claude, in that order. */
   tools: ToolResult[];
+  /** Whether Claude Code has the shirabe plugin (checkPlugin). */
+  plugin: PluginResult;
 }
 
 export interface FindOptions {
@@ -397,6 +401,65 @@ async function checkTool(name: ToolName, path: string, env: Record<string, strin
   return { ...base, version, problem: compareVersions(version, MINIMUMS[name]) < 0 ? "too-old" : "ok" };
 }
 
+/** An installed-plugins record past this is unreadable, as bunki-core's maxRecord. */
+export const PLUGIN_RECORD_CAP = 4 << 20;
+
+/**
+ * Where Claude Code keeps its installed-plugins record: under
+ * CLAUDE_CONFIG_DIR when env sets it, and ~/.claude otherwise. bunki-core
+ * runs with env and finds the harness home the same way
+ * (core/internal/transcript), so this is the record its Run as list reads.
+ */
+export function pluginRecordPath(env: Record<string, string>, home: string): string {
+  const dir = env.CLAUDE_CONFIG_DIR ? env.CLAUDE_CONFIG_DIR : join(home, ".claude");
+  return join(dir, "plugins", "installed_plugins.json");
+}
+
+/**
+ * Checks for the shirabe plugin for Claude Code, through which sessions run
+ * shirabe's skills; installing the shirabe program doesn't add it. It's
+ * there when the record lists some "shirabe@<marketplace>" key with an entry
+ * whose installPath is absolute, the entries core/internal/skills chooses
+ * from. No record, or none such, is missing; a record that can't be read,
+ * is past PLUGIN_RECORD_CAP or isn't that JSON is unreadable. It runs
+ * nothing and reads only that file.
+ */
+export function checkPlugin(env: Record<string, string>, home: string): PluginResult {
+  const record = pluginRecordPath(env, home);
+  let text: string;
+  try {
+    if (statSync(record).size > PLUGIN_RECORD_CAP) {
+      return { problem: "unreadable", record };
+    }
+    text = readFileSync(record, "utf8");
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    return { problem: code === "ENOENT" || code === "ENOTDIR" ? "missing" : "unreadable", record };
+  }
+  let plugins: unknown;
+  try {
+    const doc: unknown = JSON.parse(text);
+    plugins = typeof doc === "object" && doc !== null ? (doc as { plugins?: unknown }).plugins : undefined;
+  } catch {
+    return { problem: "unreadable", record };
+  }
+  if (typeof plugins !== "object" || plugins === null || Array.isArray(plugins)) {
+    return { problem: "unreadable", record };
+  }
+  for (const [key, entries] of Object.entries(plugins)) {
+    if (key.split("@")[0] !== "shirabe" || !key.includes("@") || !Array.isArray(entries)) {
+      continue;
+    }
+    for (const e of entries) {
+      const path: unknown = typeof e === "object" && e !== null ? (e as { installPath?: unknown }).installPath : undefined;
+      if (typeof path === "string" && isAbsolute(path)) {
+        return { problem: "ok", record };
+      }
+    }
+  }
+  return { problem: "missing", record };
+}
+
 function loginShell(launchEnv: NodeJS.ProcessEnv): string {
   try {
     const s = userInfo().shell;
@@ -411,7 +474,7 @@ function loginShell(launchEnv: NodeJS.ProcessEnv): string {
 
 /**
  * Reads the login shell, builds the environment bunki-core gets and checks
- * the four tools. launchEnv is the environment the app was started with,
+ * the four tools and the shirabe plugin. launchEnv is the environment the app was started with,
  * taken before the app changed its own; the shell and the version commands
  * run with it or with what's built from it, never with process.env.
  */
@@ -443,5 +506,5 @@ export async function findToolkit(launchEnv: NodeJS.ProcessEnv, opts: FindOption
       return checkTool(name, path, env, versionTimeout);
     }),
   );
-  return { env, shellRead: read.status, shell: basename(shell), shellTimeoutMs, tools };
+  return { env, shellRead: read.status, shell: basename(shell), shellTimeoutMs, tools, plugin: checkPlugin(env, home) };
 }

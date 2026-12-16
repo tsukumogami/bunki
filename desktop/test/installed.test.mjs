@@ -13,7 +13,10 @@
 // closing the window leaves no bunki or bunki-core process and nothing
 // written outside ~/.config/bunki. The second removes niwa and makes koto
 // too old, and checks that the tool-check page names both while no
-// bunki-core runs, and that closing it quits the app.
+// bunki-core runs, and that closing it quits the app. The third has every
+// tool fine but no shirabe plugin for Claude Code, and checks that the
+// tool-check page names the plugin and its install commands and that no
+// bunki-core runs.
 //
 // The rest check the failure cases: the main process killed with SIGKILL
 // while niwa hangs, a second launch over the task list and over the
@@ -204,6 +207,14 @@ function setUp(t, { withNiwa, kotoVersion, items, windowRecord }) {
   writeExec(join(tools, "koto"), `echo '{"version":"${kotoVersion}"}'`);
   writeExec(join(tools, "shirabe"), "echo 'shirabe 0.66.0'");
   writeExec(join(tools, "claude"), "echo '2.1.183 (Claude Code)'");
+  // The toolkit check also needs the shirabe plugin for Claude Code. A case
+  // launched with CLAUDE_CONFIG_DIR reads the fixture's record there; the
+  // others read ~/.claude, which gets the same record.
+  mkdirSync(join(home, ".claude", "plugins"), { recursive: true });
+  copyFileSync(
+    join(layout.ClaudeHome, "plugins", "installed_plugins.json"),
+    join(home, ".claude", "plugins", "installed_plugins.json"),
+  );
   // bash -l reads ~/.profile when there's no ~/.bash_profile; sh reads it
   // too, and zsh reads ~/.zprofile.
   const exports = Object.entries(SHELL_VARS)
@@ -564,6 +575,38 @@ test("with niwa missing and koto too old, the installed app shows the tool check
   }
   assert.ok(!text.includes("shirabe"), `the tool-check page lists shirabe, which is fine:\n${text}`);
   assert.equal(await app.windowCount(), 1, "the app opened more than one window");
+
+  assert.equal(pgrep("bunki-core"), "", "bunki-core is running while the tool-check page shows");
+  await sleep(1_000);
+  assert.equal(pgrep("bunki-core"), "", "bunki-core is running while the tool-check page shows");
+
+  await closeAndCheckGone(t, app, exited);
+  checkWrites(home, before);
+});
+
+test("with every tool fine but no shirabe plugin, the installed app names the plugin and starts nothing", async (t) => {
+  const { home, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0" });
+  const record = join(home, ".claude", "plugins", "installed_plugins.json");
+  rmSync(record);
+  const before = walk(home);
+  const { app, exited } = await launch(t, env);
+
+  const win = await app.firstWindow();
+  assert.match(win.url(), /^file:\/\/.*\/pages\/tool-check\.html\?/, "the window isn't the tool-check page");
+  const commands = win.locator("main pre.commands");
+  await commands.waitFor({ state: "visible", timeout: 10_000 });
+  const text = await win.locator("main").innerText();
+  for (const want of [
+    "bunki needs the shirabe plugin for Claude Code before it can start",
+    "Claude Code doesn't have the shirabe plugin",
+    record,
+    'claude plugin marketplace add "tsukumogami/shirabe" --scope user',
+    "claude plugin install shirabe@shirabe --scope user",
+    "Then open bunki again.",
+  ]) {
+    assert.ok(text.includes(want), `the tool-check page doesn't show ${JSON.stringify(want)}:\n${text}`);
+  }
+  assert.equal(await win.locator("main table").count(), 0, "the tool-check page shows a tool table though every tool is fine");
 
   assert.equal(pgrep("bunki-core"), "", "bunki-core is running while the tool-check page shows");
   await sleep(1_000);
