@@ -257,6 +257,8 @@ function openCoreWindow(address: string, origin: string): void {
     return;
   }
   const tracked = windows;
+  // The navigation callback reads id, declared below: it's safe because
+  // did-navigate fires only after loadURL starts, once openWindow returns.
   const win = openWindow(address, (own) => openOwn(own, origin), (url, inPage) => {
     const root = workspaceOf(url, origin);
     if (root !== undefined) {

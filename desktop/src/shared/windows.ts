@@ -182,11 +182,6 @@ export class OpenWindows {
     }
   }
 
-  /** The workspace window id shows, null for a chooser, undefined when it isn't tracked. */
-  rootOf(id: number): string | null | undefined {
-    return this.windows.get(id);
-  }
-
   /** The id of an open window on root, if any. */
   windowOn(root: string): number | undefined {
     for (const [id, r] of this.windows) {

@@ -610,7 +610,7 @@ a top-bar control taking its click without moving the window, a drag moving
 it, a double-click maximizing and restoring it, the window controls
 maximizing, restoring, minimizing and closing it, with GTK's button layout
 pinned to minimize, maximize and close, and every edge and a corner resizing
-it), then a task's permission
+it, under openbox, so CI can't see the GNOME on X11 left-edge gap), then a task's permission
 requests, raised by running the exact command from the data folder's
 `plugin/hooks/hooks.json` through `sh -c`: the task marked Waiting on you
 in its row and in the band (the band's count being the only count), its card
