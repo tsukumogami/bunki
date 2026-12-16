@@ -117,15 +117,20 @@ func (s *Server) withdraw(w http.ResponseWriter, r *http.Request) {
 }
 
 // addHeld adds each task's held message to the list. A held message whose
-// task isn't listed goes in HeldElsewhere, under the task's last known
-// name, in whatever state it's in: the page shows that state and offers
-// the same withdraw a listed task's message has.
+// task isn't listed, or is listed as gone, goes in HeldElsewhere, under the
+// task's last known name, in whatever state it's in: the page shows that
+// state and offers the same withdraw a listed task's message has. A gone
+// session's page shows no message box, so its held message would otherwise
+// be shown nowhere the person could take it back.
 func (s *Server) addHeld(list *pagedata.TaskList) {
 	if s.held == nil {
 		return
 	}
 	all := s.held.All()
 	for i := range list.Tasks {
+		if list.Tasks[i].Mark == pagedata.MarkGone {
+			continue
+		}
 		if m, ok := all[list.Tasks[i].ID]; ok {
 			h := heldEntry(m)
 			list.Tasks[i].Held = &h

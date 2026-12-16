@@ -27,6 +27,11 @@ export const WORDMARK_NAME = "bunki, home";
 // The top bar's control that opens another window, on the chooser.
 export const NEW_WINDOW = "New window";
 
+// SESSION_GONE stands where the message box would for a session read as
+// gone: its Claude Code job no longer exists, so nothing can take a message.
+// bunki-core gives the same sentence for its session-gone refusal.
+export const SESSION_GONE = "This session was removed from Claude Code, so it can't be resumed or messaged.";
+
 interface Props {
   // fetchFn sends the page's credential with every request.
   fetchFn: Fetch;
@@ -408,6 +413,22 @@ export function App({ fetchFn, onRefused, viewStore, orderStore, workspace }: Pr
   const selectedMark = lost ? "unknown" : selectedTask?.mark;
   const selectedGone = lost ? undefined : goneReason(selectedTask);
   const selectedName = selectedTask?.name ?? conversation?.task.name ?? "";
+  // A listed session can be removed, a gone one included, unless the
+  // connection is lost. A removal goes home and reads the list at once.
+  const removal =
+    selectedTask === undefined || lost
+      ? undefined
+      : {
+          taskId: selectedTask.id,
+          railName: selectedTask.name,
+          fetchFn,
+          onRemoved: () => {
+            goHome();
+            started();
+          },
+          onReadList: started,
+          onRefused,
+        };
 
   return (
     <div className="layout">
@@ -484,6 +505,7 @@ export function App({ fetchFn, onRefused, viewStore, orderStore, workspace }: Pr
             order={order}
             onOrder={chooseOrder}
             scroller={region}
+            removal={removal}
             card={
               conversation?.card !== undefined ? (
                 <PermissionCard
@@ -499,16 +521,21 @@ export function App({ fetchFn, onRefused, viewStore, orderStore, workspace }: Pr
               )
             }
             footer={
-              <MessageBox
-                taskId={selected}
-                fetchFn={fetchFn}
-                onRefused={onRefused}
-                mark={selectedMark}
-                held={selectedTask?.held}
-                lost={lost}
-                blocked={selectedTask?.can_message === false ? (selectedTask.message_sentence ?? "") : null}
-                onChanged={started}
-              />
+              selectedMark === "gone" ? (
+                // A standing state, not news, so no role="alert".
+                <p className="cannot-message">{SESSION_GONE}</p>
+              ) : (
+                <MessageBox
+                  taskId={selected}
+                  fetchFn={fetchFn}
+                  onRefused={onRefused}
+                  mark={selectedMark}
+                  held={selectedTask?.held}
+                  lost={lost}
+                  blocked={selectedTask?.can_message === false ? (selectedTask.message_sentence ?? "") : null}
+                  onChanged={started}
+                />
+              )
             }
           />
         )}

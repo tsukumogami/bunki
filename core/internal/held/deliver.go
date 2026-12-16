@@ -7,6 +7,7 @@ import (
 
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/refusal"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
 )
 
@@ -93,6 +94,10 @@ func (d *Deliverer) tick(ctx context.Context) {
 		if d.Mark != nil {
 			mark = d.Mark(t)
 		}
+		if mark == pagedata.MarkGone {
+			d.giveBack(id)
+			continue
+		}
 		if !due(m, mark, now) {
 			continue
 		}
@@ -114,14 +119,25 @@ func task(id string, m Message, listed []tasks.Task) tasks.Task {
 	}
 }
 
+// giveBack hands task id's waiting message back, as returned with reason
+// session-gone, through the same path a refusal takes. The session's Claude
+// Code job is gone, so niwa isn't asked.
+func (d *Deliverer) giveBack(id string) {
+	if _, ok, err := d.Store.begin(id); err != nil || !ok {
+		return
+	}
+	_ = d.Store.finish(id, niwarun.Answer{Outcome: niwarun.Refused, Reason: refusal.SessionGone})
+}
+
 // due reports whether a waiting message should be tried now: when its
 // task's turn has ended or it isn't running and Settle has passed since the
 // last attempt, or when Retry has passed since the last attempt, or since
 // it was held if there's been none. A message for a task marked Waiting is
 // never due, however long it has waited: delivering it would decline the
-// request or question the session is stopped on.
+// request or question the session is stopped on. Nor is one for a task
+// marked gone: tick hands that back instead.
 func due(m Message, mark string, now time.Time) bool {
-	if mark == pagedata.MarkWaiting {
+	if mark == pagedata.MarkWaiting || mark == pagedata.MarkGone {
 		return false
 	}
 	last, tried := parse(m.LastAttempt)

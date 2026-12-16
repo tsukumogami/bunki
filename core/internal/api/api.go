@@ -139,10 +139,15 @@ type Server struct {
 	goneMu sync.Mutex
 	gone   map[string]string
 
+	// remover removes a session through niwa; without one, every removal
+	// answers unreadable and niwa isn't run.
+	remover Remover
+
 	// mu guards reading, the task-list read in flight or nil when there's
-	// none.
-	mu      sync.Mutex
-	reading *taskRead
+	// none, and removing, the ids of the tasks a removal runs for now.
+	mu       sync.Mutex
+	reading  *taskRead
+	removing map[string]bool
 
 	// joined, when set, is called each time a request joins a read already
 	// in flight. Only tests set it, to know a request is waiting.
@@ -215,6 +220,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tasks/{id}/conversation", s.conversation)
 	mux.HandleFunc("GET /api/tasks/{id}/steps", s.taskSteps)
 	mux.HandleFunc("POST /api/tasks/{id}/messages", s.message)
+	mux.HandleFunc("POST /api/tasks/{id}/remove", s.remove)
 	mux.HandleFunc("DELETE /api/tasks/{id}/held", s.withdraw)
 	mux.HandleFunc("POST /api/tasks/{id}/requests/{request}", s.answerRequest)
 	mux.HandleFunc("GET /api/workspaces", s.workspaces)
@@ -285,6 +291,7 @@ const (
 	resultHeld       = "held"
 	resultRefused    = "refused"
 	resultUnreadable = "unreadable"
+	resultRemoved    = "removed"
 )
 
 // unnamedTool stands in for a declined call's tool when niwa gives no name.
@@ -341,6 +348,13 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 
 	task, ok := s.findTask(w, r)
 	if !ok {
+		return
+	}
+	if s.markOf(task) == pagedata.MarkGone {
+		// The session's Claude Code job is gone, so nothing can take the
+		// message: it's turned away in every mode, hold included, and niwa
+		// isn't asked.
+		writeJSON(w, ActResult{Result: resultRefused, Reason: refusal.SessionGone, Sentence: refusal.Sentence(refusal.SessionGone), Declined: []niwarun.Declined{}})
 		return
 	}
 	target, err := niwarun.NewTarget(task.Session.SessionID)
@@ -401,11 +415,19 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 // waiting reports whether bunki-core marks task Waiting now, so a send
 // to it mustn't interrupt, whatever the page last read.
 func (s *Server) waiting(task tasks.Task) bool {
+	return s.markOf(task) == pagedata.MarkWaiting
+}
+
+// markOf reads task's mark now, or "" without a marker or a reading.
+func (s *Server) markOf(task tasks.Task) string {
 	if s.marker == nil {
-		return false
+		return ""
 	}
 	read := s.marker.Read([]tasks.Task{task})
-	return len(read) == 1 && read[0].Mark == pagedata.MarkWaiting
+	if len(read) != 1 {
+		return ""
+	}
+	return read[0].Mark
 }
 
 // findTask finds the listed task the request's path names. It answers 404
@@ -585,7 +607,9 @@ func (s *Server) listTasksRead(ctx context.Context) (found []tasks.Task, list pa
 // so a starter whose client goes away doesn't end the read others wait on;
 // niwarun bounds each niwa run, and the server stopping cancels it. Once the read is
 // done it's cleared before done is closed, so a request arriving after that
-// starts a new read rather than getting an old result.
+// starts a new read rather than getting an old result. A removal detaches
+// the read in flight when niwa answers (detachRead), so a request after the
+// removal's answer doesn't join a read that started before it.
 func (s *Server) sharedRead(ctx context.Context) *taskRead {
 	s.mu.Lock()
 	if read := s.reading; read != nil {
@@ -611,8 +635,12 @@ func (s *Server) sharedRead(ctx context.Context) *taskRead {
 			if recover() != nil {
 				read.result = readFailed()
 			}
+			// A removal may have detached this read already and a newer
+			// one may be in flight; only this read is cleared.
 			s.mu.Lock()
-			s.reading = nil
+			if s.reading == read {
+				s.reading = nil
+			}
 			s.mu.Unlock()
 			close(read.done)
 		}()

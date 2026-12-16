@@ -248,6 +248,17 @@ export function newestFirst(a: TaskEntry, b: TaskEntry): number {
   return x === y ? 0 : y > x ? 1 : -1;
 }
 
+// goneLast puts every session marked gone after every other, and orders each
+// of the two groups by order. It changes only sibling order, so a gone
+// session that dispatched others keeps them under it.
+export function goneLast(order: Order): Order {
+  return (a, b) => {
+    const ga = a.mark === "gone";
+    const gb = b.mark === "gone";
+    return ga === gb ? order(a, b) : ga ? 1 : -1;
+  };
+}
+
 // parents gives each task the listed task it's drawn under. A link counts
 // only when its root's lineage is ok and it joins two different listed tasks
 // of that one root; the first link for a task wins. Tasks whose links form a

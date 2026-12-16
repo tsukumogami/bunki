@@ -494,6 +494,22 @@ test("the home view counts and lists exactly what the band does: a session under
   });
 });
 
+test("a gone session is neither listed nor counted in the home view or the band", async (t) => {
+  const core = new FakeCore();
+  core.tasks = [task("busy"), task("yours", { mark: "your_turn" }), task("retired", { mark: "gone" })];
+  await withPage(t, core, async (root) => {
+    assert.equal(part(home(root), "home-counts"), "1 working · 1 waiting on you");
+    assert.deepEqual(
+      homeEntries(root).map((e) => part(e, "home-name")),
+      ["yours"],
+    );
+    assert.deepEqual(
+      bandEntries(root).map((e) => part(e, "band-name")),
+      ["yours"],
+    );
+  });
+});
+
 test("with nothing waiting the home view says so, and with no sessions it says that in place of the counts", async (t) => {
   const quiet = new FakeCore();
   quiet.tasks = [task("busy"), task("stopped", { mark: "not_running" })];

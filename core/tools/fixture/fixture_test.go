@@ -2,6 +2,7 @@ package fixture
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
@@ -48,5 +49,37 @@ func TestWriteLongConversationRefusesAnOddCount(t *testing.T) {
 	l := Layout{ClaudeHome: t.TempDir(), Instance: t.TempDir()}
 	if err := l.WriteLongConversation(499); err == nil {
 		t.Fatal("an odd item count was accepted")
+	}
+}
+
+// A cleanup call passes only as exactly `cleanup --json -- <id>` for a
+// session the fixture answers, from the workspace folder; planted calls with
+// an extra flag, another id or another folder fail.
+func TestCheckCleanupCall(t *testing.T) {
+	root := t.TempDir()
+	l := Layout{Workspace: filepath.Join(root, "workspace")}
+	for _, id := range []string{RemovedSessionID, RefusedRemovalID} {
+		if err := CheckCleanupCall(l, Call{Args: []string{"cleanup", "--json", "--", id}, Dir: l.Workspace}); err != nil {
+			t.Errorf("the cleanup of %s failed: %v", id, err)
+		}
+	}
+	for name, c := range map[string]Call{
+		"an extra flag":       {Args: []string{"cleanup", "--json", "--discard-unpushed", "--", RemovedSessionID}, Dir: l.Workspace},
+		"a trailing flag":     {Args: []string{"cleanup", "--json", "--", RemovedSessionID, "--force"}, Dir: l.Workspace},
+		"no --json":           {Args: []string{"cleanup", "--", RemovedSessionID}, Dir: l.Workspace},
+		"another id":          {Args: []string{"cleanup", "--json", "--", "other-session"}, Dir: l.Workspace},
+		"two ids":             {Args: []string{"cleanup", "--json", "--", RemovedSessionID, RefusedRemovalID}, Dir: l.Workspace},
+		"another folder":      {Args: []string{"cleanup", "--json", "--", RemovedSessionID}, Dir: root},
+		"the instance folder": {Args: []string{"cleanup", "--json", "--", RemovedSessionID}, Dir: filepath.Join(l.Workspace, "inst-1")},
+	} {
+		err := CheckCleanupCall(l, c)
+		if err == nil {
+			t.Errorf("planted %s passed", name)
+			continue
+		}
+		if !strings.Contains(err.Error(), "cleanup") {
+			t.Errorf("planted %s: %v doesn't name the cleanup", name, err)
+		}
+		t.Logf("planted %s: %v", name, err)
 	}
 }

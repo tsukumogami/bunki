@@ -1,6 +1,7 @@
 // A session's state is drawn as a shape and its word (src/Mark.tsx). These
-// tests hold what the drawing promises: six shapes that differ without
-// colour and are the visual design's, a word a screen reader hears once, no
+// tests hold what the drawing promises: seven states whose shapes differ
+// without colour, but for gone and refused, which share the design's m-gone,
+// and are the visual design's, a word a screen reader hears once, no
 // inline style, and the stylesheet's side of it, where each shape takes its
 // state's token on the surface it sits on and the Working arc stops, still
 // drawn, under reduced motion. The tests run from ui/, as scripts/test.mjs
@@ -20,9 +21,11 @@ function entry(id: string, mark: MarkValue, over: Partial<TaskEntry> = {}): Task
   return { id, name: id, created: null, agent: "claude", workspace_root: "/ws", mark, ...over };
 }
 
-// The six states a session is drawn in, each with the class, the word and
+// The seven states a session is drawn in, each with the class, the word and
 // the design's symbol it should show. The refused one keeps the mark value
-// the core still reports for it, your_turn. Waiting is the gold diamond with
+// the core still reports for it, your_turn. Gone is a session niwa says no
+// longer exists; it shares m-gone with the refused one, whose reason says
+// the same thing. Waiting is the gold diamond with
 // an exclamation mark knocked out, the design's symbol for a session asking
 // the person something.
 const states: { state: string; task: TaskEntry; className: string; word: string; symbol: string }[] = [
@@ -38,7 +41,12 @@ const states: { state: string; task: TaskEntry; className: string; word: string;
     symbol: "m-gone",
   },
   { state: "waiting", task: entry("row-f", "waiting"), className: "mark-asks", word: "Waiting on you", symbol: "m-perm" },
+  { state: "gone", task: entry("row-g", "gone"), className: "mark-gone", word: "Session gone", symbol: "m-gone" },
 ];
+
+// SHARED is the one pair of states allowed to draw the same shape: both say
+// the session can't be resumed, and the word tells them apart.
+const SHARED = "refused and gone";
 
 const list: TaskListDoc = { schema: "bunki.task-list/v1", mode: "listing", problems: [], tasks: states.map((s) => s.task) };
 const noop = () => {};
@@ -89,12 +97,13 @@ function geometry(shape: string): string {
   return shape.replace(/\s(class|fill|stroke|opacity)="[^"]*"/g, "");
 }
 
-// sameDrawing names each pair of states whose drawings are equal.
+// sameDrawing names each pair of states whose drawings are equal, but for
+// the one pair SHARED allows.
 function sameDrawing(shapes: [string, string][]): string[] {
   const same: string[] = [];
   shapes.forEach(([a, x], i) => {
     for (const [b, y] of shapes.slice(i + 1)) {
-      if (geometry(x) === geometry(y)) {
+      if (geometry(x) === geometry(y) && `${a} and ${b}` !== SHARED) {
         same.push(`${a} and ${b}`);
       }
     }
@@ -138,12 +147,14 @@ test("each state shows its shape followed by its word, in the rail's rows and in
   }
 });
 
-test("the six shapes differ with their classes and colours taken away", () => {
+test("the seven shapes differ with their classes and colours taken away, but for gone and refused", () => {
   const shapes = states.map((s): [string, string] => [s.state, drawn(renderToStaticMarkup(<Mark task={s.task} />)).shape]);
   assert.deepEqual(sameDrawing(shapes), []);
   for (const [state, shape] of shapes) {
     assert.notEqual(geometry(shape), "", `${state} draws nothing`);
   }
+  const shape = (state: string) => geometry(shapes.find(([s]) => s === state)?.[1] ?? "");
+  assert.equal(shape("gone"), shape("refused"), "gone and refused share m-gone");
 });
 
 test("one state's drawing copied onto another is caught, whatever its class and colour", () => {
@@ -153,6 +164,13 @@ test("one state's drawing copied onto another is caught, whatever its class and 
     state === "unknown" ? [state, hollow.replace('fill="none"', 'fill="none" class="other"').replace("currentColor", "red")] : [state, shape],
   );
   assert.deepEqual(sameDrawing(copied), ["not running and unknown"]);
+  // Gone matching any state but refused is caught too.
+  for (const [target] of shapes.filter(([state]) => state !== "gone" && state !== "refused")) {
+    const [, slashed] = shapes.find(([state]) => state === "gone") as [string, string];
+    const onto = shapes.map(([state, shape]): [string, string] => [state, state === target ? slashed : shape]);
+    const caught = sameDrawing(onto);
+    assert.ok(caught.includes(`${target} and gone`) || caught.includes(`gone and ${target}`), `${target}: ${caught.join(", ")}`);
+  }
 });
 
 test("each shape is the visual design's symbol for its state", () => {
@@ -227,6 +245,10 @@ test("a session that can't take messages shows the dashed circle with a slash an
       assert.notEqual(d.shape, diamond);
     }
   }
+  // A gone session reads Session gone whatever niwa refused it with.
+  const gone = drawn(renderToStaticMarkup(<Mark task={entry("g", "gone", { can_message: false, message_reason: "instance-gone" })} />));
+  assert.equal(gone.className, "mark-gone");
+  assert.equal(gone.word, "Session gone");
   // No reason at all still counts as refused; can_message true or absent doesn't.
   assert.equal(drawn(renderToStaticMarkup(<Mark task={entry("g", "your_turn", { can_message: false })} />)).word, "Can't take messages");
   assert.equal(drawn(renderToStaticMarkup(<Mark task={entry("g", "your_turn", { can_message: true, message_reason: "instance-gone" })} />)).word, "Your turn");
@@ -280,6 +302,7 @@ const colours: Record<string, [string, string]> = {
   "mark-not-running": ["--off", "--rail-off"],
   "mark-unknown": ["--off", "--rail-off"],
   "mark-refused": ["--off", "--rail-off"],
+  "mark-gone": ["--off", "--rail-off"],
 };
 
 test("each shape takes its state's token on the main area and the rail's variant on the rail", () => {

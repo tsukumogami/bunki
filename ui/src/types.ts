@@ -7,8 +7,9 @@ export interface Problem {
 
 // Mark is what a task is doing, as bunki-core worked it out. waiting means
 // its session is stopped on a person: a permission request, a question or
-// another dialog.
-export type Mark = "working" | "waiting" | "your_turn" | "not_running" | "unknown";
+// another dialog. gone means niwa says the session's Claude Code job no
+// longer exists and no process of it is live, so it can't be resumed.
+export type Mark = "working" | "waiting" | "your_turn" | "not_running" | "unknown" | "gone";
 
 // WaitKind is what a Waiting task waits on.
 export type WaitKind = "permission" | "question" | "dialog";

@@ -800,19 +800,10 @@ func checkHookFiles(l Layout) error {
 	return nil
 }
 
-// listingWithOther is the fixture's listing with a second session, whose
-// task's id is OtherDispatchID.
+// listingWithOther is the fake niwa's current listing with one more
+// session, whose task's id is OtherDispatchID.
 func listingWithOther(l Layout) ([]byte, error) {
-	base, err := json.Marshal(sessionList(l))
-	if err != nil {
-		return nil, err
-	}
-	var doc map[string]any
-	if err := json.Unmarshal(base, &doc); err != nil {
-		return nil, err
-	}
-	rows, _ := doc["sessions"].([]any)
-	doc["sessions"] = append(rows, map[string]any{
+	return appendListed(l, map[string]any{
 		"session": map[string]any{
 			"dispatch_id":    OtherDispatchID,
 			"session_id":     "a1b2c3d4-0000-4000-8000-000000000001",
@@ -827,6 +818,21 @@ func listingWithOther(l Layout) ([]byte, error) {
 		"has_instance": true,
 		"created":      "2026-11-30T09:00:00Z",
 	})
+}
+
+// appendListed is the listing the fake niwa answers sessions with now, in
+// stdout.txt, with row added to its sessions.
+func appendListed(l Layout, row map[string]any) ([]byte, error) {
+	base, err := os.ReadFile(filepath.Join(l.NiwaDir, "stdout.txt"))
+	if err != nil {
+		return nil, err
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(base, &doc); err != nil {
+		return nil, err
+	}
+	rows, _ := doc["sessions"].([]any)
+	doc["sessions"] = append(rows, row)
 	out, err := json.Marshal(doc)
 	if err != nil {
 		return nil, err
