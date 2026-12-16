@@ -254,7 +254,7 @@ a failed read leaves the window on its workspace. A window lists only its
 workspace's sessions, names it in the top bar, and presets the new-session
 form to it; a session started in another workspace opens or brings forward
 that workspace's window. A window opened without the start code waits for
-another window's credential in `sessionStorage`'s shared store, checking every
+another window's credential in `localStorage`, which the windows share, checking every
 500 milliseconds (`CREDENTIAL_WAIT_MS` in `ui/src/Start.tsx`), and a refused
 credential is cleared only while it is still the stored one. Main keeps
 `windows.json` in the app's own folder, owner-only and written through a
@@ -269,9 +269,13 @@ top bar's colours, `desktop/src/shared/titlebar.ts`; macOS keeps its traffic
 lights, inset): the top bar is `-webkit-app-region: drag`, its buttons
 `no-drag`, and its padding keeps clear of the controls through the
 `titlebar-area-*` environment values. The controls follow the desktop's
-button layout. On GNOME on X11 the spike for this found a left-edge drag that
-didn't resize a window whose left edge was near the screen's left side
-(x=116) and did further in (x=266); that's not fixed. Otherwise it shows its bundled tool-check page,
+button layout. One known gap: on GNOME on X11 a drag on the window's left
+edge doesn't resize it, wherever the window sits, while the other edges and
+the bottom-right corner do. Electron 45 does this with the window controls overlay: the
+same window made with `frame: false` and no overlay resizes from its left
+edge there, and with the overlay it resizes from every edge on GNOME on
+Wayland and under openbox. Closing it means dropping the overlay and drawing
+the window controls in the page, so it stays open. Otherwise it shows its bundled tool-check page,
 `desktop/src/pages/tool-check`, naming the failing tools, and starts nothing.
 `desktop/src/main/core.ts` watches bunki-core: when it can't start, prints
 nothing within 25 seconds (longer than its niwa version probe and its
