@@ -1,8 +1,8 @@
 # Install bunki from the .dmg
 
 Each bunki release carries a disk image per Mac architecture. You open it,
-drag bunki into Applications, and open it from Launchpad. No terminal is
-needed except to check the download.
+drag bunki into Applications, and open it from Launchpad (Apps on macOS 26 and
+later). No terminal is needed except to check the download.
 
 The app is ad-hoc signed, not notarized: it carries no Apple developer
 certificate, so macOS asks you to confirm it once, the first time you open
@@ -84,8 +84,12 @@ it again; don't open it.
 
 ## 4. Open bunki the first time
 
-Open bunki from Launchpad (or double-click it in Applications). Because it
-isn't notarized, macOS 15 shows these prompts, in this order:
+Open bunki from Launchpad on macOS 15, or from Apps on macOS 26 and later,
+which replaced Launchpad. You can also double-click it in Applications.
+Because it isn't notarized, macOS asks you to confirm it once, and the
+prompts differ between versions.
+
+On macOS 15, in this order:
 
 1. **A dialog saying Apple could not verify bunki.** It reads
    "Apple could not verify "bunki" is free of malware that may harm your Mac or
@@ -93,20 +97,34 @@ isn't notarized, macOS 15 shows these prompts, in this order:
 2. **"Open Anyway" in System Settings.** Open Apple menu > System Settings >
    Privacy & Security and scroll down to **Security**. It says bunki was
    blocked. Click **Open Anyway**. The button stays there for about an hour
-   after step 1; if it's gone, open bunki from Launchpad again and come back.
+   after step 1; if it's gone, open bunki again and come back.
 3. **Your password or Touch ID.** macOS asks you to confirm the change. Enter
    your login password or use Touch ID.
 4. **The final "Open" confirmation.** A last dialog asks whether to open
    bunki. Click **Open**.
 
-bunki then opens and shows your session list. macOS keeps it as an exception to
-your security settings, so from then on it opens from Launchpad like any
-other app.
-
-These are macOS 15's prompts. Where macOS 26 names a button or a setting
-differently, Apple's guide
+On macOS 27, as seen on an Apple Silicon Mac, in this order (macOS 26 hasn't
+been checked, but Apple's guide
 [Open a Mac app from an unknown developer](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac),
-with macOS 26 picked as the version, has its names.
+with macOS 26 picked as the version, has its names):
+
+1. **"bunki" Not Opened.** The dialog reads "Apple could not verify "bunki" is
+   free of malware that may harm your Mac or compromise your privacy." Click
+   **Done**. Don't click **Move to Trash**.
+2. **"Open Anyway" in System Settings.** Open Apple menu > System Settings >
+   Privacy & Security and scroll down to **Security**. It says
+   `"bunki" was blocked to protect your Mac.` Click **Open Anyway**.
+3. **Open "bunki"?** A dialog says Apple is not able to verify that bunki is
+   free from malware. Click **Open Anyway**. Don't click **Move to Trash**.
+4. **An administrator's name and password.** The dialog reads "You are
+   attempting to open an app that may cause harm to your Mac or compromise
+   your privacy" and asks for a name and password to continue with Privacy &
+   Security. Enter them and click **OK**. Touch ID may be offered instead
+   when it's set up.
+
+bunki then opens and shows your session list. macOS keeps it as an exception to
+your security settings, so from then on it opens like any other app, with no
+prompt.
 
 bunki itself asks for no camera, microphone, notification or location
 permission.

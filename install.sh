@@ -301,7 +301,7 @@ install_macos() {
   mv "$staging/bunki.app" "$app"
   rmdir "$staging"
   minimums="$app/Contents/Resources/toolkit-minimums"
-  say "installed bunki from $artifact in $app. Open it from Launchpad or from Applications in your home folder."
+  say "installed bunki from $artifact in $app. Open it from Apps (Launchpad before macOS 26) or from Applications in your home folder."
 }
 
 # Stops unless this Mac runs macOS 15 or later. Runs before any download.
@@ -510,7 +510,11 @@ do_uninstall() {
     fi
   fi
   if [ "$removed" -eq 0 ]; then
-    say "bunki isn't installed here; nothing to remove."
+    if [ "$purge" = true ]; then
+      say "bunki isn't installed here; removing any of its data that's left."
+    else
+      say "bunki isn't installed here; nothing to remove."
+    fi
   fi
 
   if [ "$purge" = true ]; then
