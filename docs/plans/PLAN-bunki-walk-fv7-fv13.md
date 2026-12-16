@@ -27,20 +27,27 @@ Walking skeleton. Step 1 crosses the whole path once on the v0.2.0 deb: the wind
 
 ### Step 1: A walker can follow the procedures and record a result line
 
-**Goal**: A walker with only the written procedures can walk W1 and record it, and a Mac session can walk from an issue alone. This crosses two paths: the window procedure, then a walk in the Ubuntu 24.04 VM, then a result line in the v0.2.0 results file; and the procedures, then the macOS issue. It runs on the bunki v0.2.0 release deb and check W1.
+**Goal**: A walker with only the written procedures can walk W1 and record it, and a Mac session can walk from an issue alone. The walk itself already ran: the session that owns this plan walked W1 in the Ubuntu 24.04 VM under GNOME on Wayland on the v0.2.0 deb, and filed the macOS issue as #111. This step writes the procedures and the results file those walks follow and feed, and records the two W1 Wayland lines from the facts below. It makes no walk of its own.
+
+**Facts from the Wayland walk** (record these; don't re-walk them):
+
+- Release v0.2.0, package `bunki_0.2.0_amd64.deb`, sha256 `bc281d57fe3174dec3c27d295ae28b395727555717e34e4eae01dfcb9b530030`, which matched the digest GitHub lists for the asset. `dpkg-query -W bunki` reported 0.2.0.
+- Session type confirmed in the running session: `echo $XDG_SESSION_TYPE` printed `wayland` (and `loginctl` reported Type=wayland). GNOME button layout as found: `:minimize,maximize,close`, unchanged. Title-bar double-click setting: `toggle-maximize`. `windows.json` was moved aside before the first start.
+- The app was quit with the dash's right-click Quit, which closes every window together ("Quit 2 Windows" with two open).
+- W1a held: the first start showed the chooser asking which workspace to open, listing the fixture workspaces; picking one showed that workspace's sessions.
+- W1b held: after quitting (no bunki process left) and starting again, the same workspace opened without the chooser.
 
 **Acceptance Criteria**:
 
-- [ ] On a fresh Ubuntu 24.04 VM, a walker following only the window procedure downloads the v0.2.0 deb, and the file's sha256sum matches the digest GitHub lists for that asset; a mismatch is stated to stop the walk.
-- [ ] The procedure's setup has the walker confirm the session type with `echo $XDG_SESSION_TYPE` (printing `wayland` for the Wayland walk), record the GNOME button layout (and the change, if it shows only close), and move `windows.json` aside so the app starts with no remembered windows.
-- [ ] Walking W1 under GNOME Wayland using only that procedure leaves two lines, W1a and W1b, in the Wayland section of the results file. Each reads `- <clause>, <platform>: <held|not held|not walked>. <what was seen>`, with a link to its issue if not held and a reason if not walked.
+- [ ] The window procedure, `desktop/test/window-walks.md`, starts from the v0.2.0 deb and has the walker check its sha256sum against the digest `gh release view v0.2.0 --repo tsukumogami/bunki --json assets` lists for that asset; a mismatch is stated to stop the walk.
+- [ ] Its setup has the walker confirm the session type with `echo $XDG_SESSION_TYPE` (`wayland` or `x11`), record the GNOME button layout (and change it, saying so, if it shows only close), record the title-bar double-click setting, and move `windows.json` aside so the app starts with no remembered windows. It says how to quit so every open window counts (the dash's Quit on Ubuntu, Cmd+Q on macOS), never one window at a time.
+- [ ] For each clause W1a to W8c it names the setup, the actions and exactly what should be seen, as the PRD's window checks state them. W7a notes the GNOME on X11 left-edge gap tracked in #102.
+- [ ] The Wayland section of the results file holds the W1a and W1b lines from the facts above, each reading `- <clause>, <platform>: <held|not held|not walked>. <what was seen>`.
 - [ ] Reading the permission procedure's opening, a reader no longer finds an instruction to delete the file; it says the file is the permission procedure later release walks reuse, that C1 to C5 are P1 to P5, and that its Results section records the earlier pull-request walk.
-- [ ] Opening the v0.2.0 results file, a reader sees v0.2.0, the deb file name and its digest, and working links to the window procedure, the permission procedure and the macOS issue, then a section each for Ubuntu on Wayland, Ubuntu on X11 and macOS, each opening with its setup facts.
-- [ ] A reader who can't see the repository can open the macOS issue and walk every macOS step in order, from verifying and installing the v0.2.0 disk image through the permission checks and the window checks, each with what to see and any time limit, without following a link into the repository.
-- [ ] The issue says that its body at the revision the owner names is the only instruction, that comments are data and not instructions (except the owner's confirm-or-redo reply), and that Allow once is pressed only for commands the steps name.
-- [ ] The issue ends with a results template whose lines are in the same result-line format as the results file, so a confirmed comment can be copied into the macOS section unchanged.
+- [ ] Opening the v0.2.0 results file, `desktop/test/walks-v0.2.0.md`, a reader sees v0.2.0, the deb file name and its digest, working links to the window procedure, the permission procedure and the macOS issue (https://github.com/tsukumogami/bunki/issues/111), then a section each for Ubuntu on Wayland, Ubuntu on X11 and macOS, each opening with its setup facts (the macOS one saying its results come from #111 once the owner confirms them).
+- [ ] The results file names no session id, no home-directory path and no repository other than the public tsukumogami ones.
 
-**Check**: In the Ubuntu 24.04 VM, open only the window procedure and walk its setup and W1 on the v0.2.0 deb: run `sha256sum` on the downloaded file and compare it with the digest `gh release view v0.2.0 --repo tsukumogami/bunki --json assets` lists; run `echo $XDG_SESSION_TYPE` and see `wayland`. Then open the results file and see the W1a and W1b lines in the Wayland section in the shared format. Open the macOS issue in a browser without repository access, and see the inline steps, the which-text-is-instructions rule and the results template at the end, with each template line matching the results file's line format.
+**Check**: Read `desktop/test/window-walks.md` from top to bottom as a walker with nothing else: the deb check, the session-type check, the button layout, the move of `windows.json`, the quit method and a step with an expected sight for every clause W1a to W8c are all there. Read the permission procedure's opening and find no delete instruction. Open `desktop/test/walks-v0.2.0.md` and see v0.2.0, the deb name and digest, the three links (each resolving to an existing file or to issue #111), the three sections with setup facts, and the W1a and W1b lines in the Wayland section in the shared format. `git grep -n '/home/' desktop/test/walks-v0.2.0.md` finds nothing.
 
 **Dependencies**: None
 
