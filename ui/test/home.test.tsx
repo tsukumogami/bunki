@@ -842,6 +842,48 @@ test("a start shows its Started notice on the form before the session opens", as
   );
 });
 
+// Leaving the form while its notice holds is going somewhere else: the
+// hand-off is dropped, and the person isn't pulled to the new session.
+test("leaving the form while its Started notice holds keeps the person where they went", async (t) => {
+  const core = new FakeCore();
+  core.tasks = [task("busy")];
+  core.onStart = () => {
+    core.tasks = [...core.tasks, task("started-1", { name: "fresh", created: new Date().toISOString() })];
+  };
+  await withPage(
+    t,
+    core,
+    async (root) => {
+      await click(button(home(root), NEW_SESSION));
+      await type(byId(root, "new-task-text"), "Tidy the notes.");
+      const formEl = one(
+        elements(form(root)).filter((e) => e.localName === "form"),
+        "form",
+      );
+      await dispatch(formEl, new FakeEvent("submit"));
+      assert.ok(form(root).textContent.includes(STARTED_NOTICE), form(root).textContent);
+
+      await click(wordmark(root));
+      assert.equal(view(root), "home");
+      await tick(t, STARTED_HOLD_MS);
+      assert.equal(view(root), "home", "the hand-off doesn't pull the person away");
+      assert.deepEqual(current(root), []);
+      assert.equal(core.count("GET /api/tasks/started-1/conversation"), 0);
+
+      // Opened again, the form starts the next session at once.
+      await click(button(rail(root), NEW_SESSION));
+      assert.ok(!form(root).textContent.includes("Started."), form(root).textContent);
+      await type(byId(root, "new-task-text"), "And the next one.");
+      const start = one(
+        elements(form(root)).filter((e) => e.localName === "button" && e.getAttribute("type") === "submit"),
+        "Start",
+      );
+      assert.ok(!start.hasAttribute("disabled"), "the dropped hold leaves Start usable");
+    },
+    ["setInterval", "setTimeout"],
+  );
+});
+
 test("starting a session closes the form and shows the new session's conversation with its row selected", async (t) => {
   const core = new FakeCore();
   core.tasks = [task("busy")];

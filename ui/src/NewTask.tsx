@@ -272,9 +272,17 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
   // A start closes the form and shows the new session, so its "Started."
   // line would be read only when the form is next opened, about a session
   // started some time ago. It goes once the form is hidden; a refusal stays.
+  // A person who leaves the form while its notice holds has gone somewhere
+  // else, so the hand-off is dropped rather than pulling them to the new
+  // session; the list's next read shows it.
   useEffect(() => {
     if (hidden) {
       setNotice((n) => (n?.kind === "started" ? null : n));
+      if (handOff.current !== null) {
+        clearTimeout(handOff.current);
+        handOff.current = null;
+        setHanding(false);
+      }
     }
   }, [hidden, notice]);
   const [mode, setMode] = useState<Mode>("task");
