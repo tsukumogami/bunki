@@ -37,6 +37,27 @@ At the end of an install the script looks for niwa the way bunki does and
 says whether it's missing or too old; the install stands either way. bunki
 itself names any tool that's missing or older when it opens.
 
+### The shirabe plugin for Claude Code
+
+bunki's check looks for the `shirabe` program, but a session runs shirabe's
+skills through shirabe's Claude Code plugin, and installing the program
+doesn't add it. Without the plugin bunki still opens, but New session's
+Run as list offers only "Plain request", and the Make a workspace form has no
+"Let sessions here run shirabe's skills" box. Add the plugin once, in a
+terminal:
+
+```bash
+claude plugin marketplace add "tsukumogami/shirabe" --scope user
+claude plugin install shirabe@shirabe --scope user
+```
+
+The first command registers shirabe's plugin marketplace from GitHub. The
+second installs the plugin for your user, which is the install bunki reads.
+shirabe's own README installs it for one project with `--scope project`;
+bunki's sessions start in many workspaces, so install it for your user
+instead. If bunki is open, quit it and open it again: it reads the skills
+when its window opens.
+
 ## Install
 
 The one-line command fetches the script from the latest release and runs it:
