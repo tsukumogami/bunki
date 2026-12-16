@@ -172,11 +172,12 @@ A section per platform (Ubuntu on Wayland, Ubuntu on X11, macOS), each
 opening with its setup facts and then one list item per clause in PRD
 order. The permission clauses are walked once on Ubuntu, in a section of
 their own ahead of the two window sections, and again in the macOS
-section. The Ubuntu permission walk needs a signed-in Claude Code and
-real sessions, so it ran on a second VM whose display was Xvfb with
-openbox; permission requests are drawn by the page, not the desktop. That's how `permission-walks.md` records
+section. That's how `permission-walks.md` records
 its results, each walker fills one section, and the macOS section is the
-issue's template as confirmed.
+issue's template as confirmed. The Ubuntu permission walk needs a
+signed-in Claude Code and real sessions, so it ran on a second VM whose
+display was Xvfb with openbox; permission requests are drawn by the page,
+not the desktop.
 
 #### Alternatives Considered
 
@@ -235,7 +236,9 @@ No code changes. The deliverable is three Markdown files under
   "Delete this file once every walk has a result" becomes a note that this
   is the permission procedure later walks reuse, that C1 to C5 are the PRD's
   P1 to P5, and that its Results section is the walk of the pull request that
-  added permission requests. Nothing else changes.
+  added permission requests. C1 also says to keep the asking task in the
+  background and where its time starts, and C3 where to read a session's
+  id; nothing else changes.
 - **`desktop/test/walks-v0.3.0.md`** (new). Names the release (v0.3.0, the
   deb and disk image used, the version the app reported) and links both
   procedures and the macOS issue. Then a section per platform, in this fixed
@@ -334,8 +337,8 @@ compares the file's `sha256sum` (`shasum -a 256` on macOS) with the digest
 GitHub lists for that asset (`gh release view v0.3.0 --json assets`). A
 mismatch stops the walk. The results file records the file names, digests
 and the version the app reports, so a CI build or an old download can't pass
-for the release. The macOS app is ad-hoc signed; the procedure opens it with
-Control-click, Open, and never strips quarantine or turns Gatekeeper off.
+for the release. The macOS app is ad-hoc signed; the procedure confirms it once in System
+Settings, Privacy & Security, with Open Anyway, and never strips quarantine or turns Gatekeeper off.
 
 **The issue as an instruction channel.** The Mac session is an agent that
 acts on the issue, including pressing Allow once on commands, and anyone can

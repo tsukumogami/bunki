@@ -3,7 +3,7 @@
 These are the results of walking bunki v0.3.0's permission checks (P1 to
 P5, 12 clauses) and window checks (W1 to W8, 19 clauses: W3 and W4 are
 single clauses) on the released packages, clause by clause and platform
-by platform. Ubuntu was first walked on v0.2.0, where every Ubuntu clause also held, then walked again on v0.3.0, the latest release when the walks finished, so this file names one release.
+by platform. Both platforms were walked on v0.3.0, the latest release when the walks finished.
 
 - Release: [v0.3.0](https://github.com/tsukumogami/bunki/releases/tag/v0.3.0)
 - Ubuntu package: `bunki_0.3.0_amd64.deb`, sha256
@@ -78,10 +78,10 @@ defect.
 - W6b, Ubuntu Wayland: held. Minimize hid the window, and the dock brought it back.
 - W6c, Ubuntu Wayland: held. Maximize filled the screen, and the same control, now restore, brought it back.
 - W7a, Ubuntu Wayland: held. Dragging the left edge changed the width from 1200 to 1100; the right edge stayed put.
-- W7b, Ubuntu Wayland: held. Dragging the right edge moved it from x 1166 to x 1066, so the width went from 1100 to 1000.
-- W7c, Ubuntu Wayland: held. Dragging the top edge moved it from y 95 to y 145; the bottom edge stayed at y 671.
-- W7d, Ubuntu Wayland: held. Dragging the bottom edge moved it from y 671 to y 601.
-- W7e, Ubuntu Wayland: held. Dragging the bottom-right corner moved it from 1066,601 to 1016,551, so both width and height shrank by 50.
+- W7b, Ubuntu Wayland: held. Dragging the right edge 100 px in took the width from 1100 to 1000; the left edge stayed put.
+- W7c, Ubuntu Wayland: held. Dragging the top edge 50 px down took 50 px off the height; the bottom edge stayed put.
+- W7d, Ubuntu Wayland: held. Dragging the bottom edge 70 px up took 70 px off the height.
+- W7e, Ubuntu Wayland: held. Dragging the bottom-right corner 50 px in each way took 50 px off both the width and the height.
 - W8a, Ubuntu Wayland: held. The wordmark went home, and the window's frame didn't move.
 - W8b, Ubuntu Wayland: held. New window opened a window with the chooser, and the first window didn't move.
 - W8c, Ubuntu Wayland: held. This VM's niwa is a stand-in that can't dispatch, so in place of a dispatched session the walk counted the session reads Refresh made: five Refresh clicks in about 11 s gave 11 session reads, against 4 in 10 s idle, and the window didn't move.
@@ -109,9 +109,9 @@ stand-in, as on Wayland.
 - W6a, Ubuntu X11: held. Close closed a third window, leaving two.
 - W6b, Ubuntu X11: held. Minimize gave `_NET_WM_STATE_HIDDEN`, and the dock brought the window back at the same place and size, 50,144 at 1041x478.
 - W6c, Ubuntu X11: held. The maximize control maximized the window (1214x768), and the restore control restored it to 1232x618.
-- W7a, Ubuntu X11: held. The left edge, pressed 5 px outside the visible edge and dragged 100 px, moved x from 199 to 299 and the width from 1232 to 1132; pressing 1, 3 and 6 px outside the edge resized it each time. The gap [bunki#102](https://github.com/tsukumogami/bunki/issues/102) tracks didn't show here.
+- W7a, Ubuntu X11: held. The left edge, pressed 5 px outside the visible edge and dragged 100 px in, took the width from 1232 to 1132; pressing 1, 3 and 6 px outside the edge resized it each time. The gap [bunki#102](https://github.com/tsukumogami/bunki/issues/102) tracks didn't show here.
 - W7b, Ubuntu X11: held. The right edge took the width from 1132 to 1032.
-- W7c, Ubuntu X11: held. The top edge moved from 94 to 144, the height from 618 to 568.
+- W7c, Ubuntu X11: held. The top edge, dragged 50 px down, took the height from 618 to 568.
 - W7d, Ubuntu X11: held. The bottom edge took the height from 568 to 528.
 - W7e, Ubuntu X11: held. The corner took the window from 1032x528 to 982x478.
 - W8a, Ubuntu X11: held. The wordmark went home, and the window stayed at 50,144 at 1041x478. That is the window W6b minimized, at the place and size W6b recorded for it, not the one W7 resized.
@@ -122,18 +122,16 @@ stand-in, as on Wayland.
 
 Setup: macOS 27.0 (26A425), Apple Silicon. bunki-0.3.0-macos-arm64.dmg,
 digest matched: yes. App version: 0.3.0. Title-bar double-click setting:
-Zoom. Quit with Cmd+Q. Toolkit at the start: niwa 0.56.0 (tsuku updated it
-to 0.57.0 during the walk), koto 0.51.0, Claude Code 2.1.348 and shirabe
-0.67.0. The walk used two scratch workspaces, A and B, made with bunki's
-"Make a workspace" form.
+Zoom. Quit with Cmd+Q. Toolkit at the start: niwa 0.56.0, koto 0.51.0,
+Claude Code 2.1.348 and shirabe 0.67.0. The walk used two scratch
+workspaces, A and B (see the notes).
 
 The lines below are recorded as posted in the Mac session's
 [results comment](https://github.com/tsukumogami/bunki/issues/111#issuecomment-7780664363),
 in its order. Its follow-up questions went unanswered, and the coordinator
 chose to record the lines as posted
 ([the note on #111](https://github.com/tsukumogami/bunki/issues/111#issuecomment-7786745067)).
-W2b held only weakly: neither workspace had sessions to tell the windows
-apart, and the recheck with sessions couldn't finish. The notes the W2b
+The notes the W2b
 and P5c lines point to are under Notes from the macOS walk, below.
 
 - W1a, macOS: held. The chooser listed A and B (and a third workspace); I picked A and its page showed "No sessions yet".

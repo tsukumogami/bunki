@@ -258,7 +258,7 @@ recorded against.
   X11, so the walker confirms and records the session type on each run
   rather than assuming it from the login choice.
 - **Permission checks on one Ubuntu session.** The permission behavior
-  doesn't touch window chrome, so it's walked once on Ubuntu, under whichever
-  GNOME session is recorded, not twice.
+  doesn't touch window chrome, so it's walked once on Ubuntu, with its display
+  session recorded, not twice.
 - **A new procedure only for the window checks.** The permission checks reuse
   the existing procedure's steps, which still match v0.3.0's labels.

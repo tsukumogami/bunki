@@ -252,8 +252,8 @@ visible edge you pressed), then drag outward and back. Should see: the
 window grows and shrinks from that edge as the pointer moves, and the
 opposite edge stays put.
 
-- **W7a, the left edge.** Under GNOME on X11 the left edge is known not
-  to resize, wherever the window sits (bunki#102). If that's what you see
+- **W7a, the left edge.** Under GNOME on X11 the left edge has been seen
+  not to resize, wherever the window sits (bunki#102). If that's what you see
   there, the line reads not held and links
   [#102](https://github.com/tsukumogami/bunki/issues/102); don't file it
   again. Under Wayland and on macOS the left edge is expected to resize.
