@@ -1,12 +1,19 @@
-# bunki permission requests: the walks left for a sudo-capable Ubuntu host and a Mac
+# bunki permission requests: the walks on a sudo-capable Ubuntu host and a Mac
 
-These walks were written for the pull request that added permission
-requests, and none had been run when it was opened: they need a
-sudo-capable Ubuntu host and a Mac, which the run that built it didn't
-have. Each part says what to run and exactly what you should see. Record
-each result, by platform, in the pull request or issue that asks for the
-walk: pass, or fail with what you saw instead. Delete this file once every
-walk has a recorded result.
+This is the permission procedure that later release walks reuse. It was
+written for the pull request that added permission requests, whose run
+had no sudo-capable Ubuntu host and no Mac, so it walks that pull
+request's CI build. Each part says what to run and exactly what you should
+see.
+
+Its C1 to C5 are the release walks' P1 to P5: C1 is P1, C2 is P2, and so
+on. A release walk installs the release's package as the setup of
+[window-walks.md](window-walks.md) says, in place of Parts A and B, then
+walks C1 to C5 here and records each clause, by platform, in that
+release's results file (such as [walks-v0.2.0.md](walks-v0.2.0.md)).
+
+The Results section below records the earlier walk, of the pull request
+that added permission requests, not any release.
 
 ## Results
 
