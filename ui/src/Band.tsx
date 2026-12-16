@@ -1,5 +1,34 @@
 import { age, type Placed } from "./lineage";
-import { Mark } from "./Mark";
+import { Mark, markWord } from "./Mark";
+
+// bandLead is an entry's second line before its age: its state's word and
+// who started it, for example "Your turn · started by you". Who started it
+// is left out while its workspace's lineage can't say.
+function bandLead({ task, starter }: Placed): string {
+  if (starter === undefined) {
+    return markWord(task);
+  }
+  return `${markWord(task)} · ${starter.kind === "person" ? "started by you" : `started by ${starter.name}`}`;
+}
+
+// BandLine draws an entry's second line, the design's: bandLead, then the
+// age in a span of its own as a row's is, so a long starter name is cut
+// before the age is. The age is left out when the session has no readable
+// creation time.
+function BandLine({ entry, now }: { entry: Placed; now: number }) {
+  const ago = age(entry.task.created, now);
+  return (
+    <span className="band-line">
+      <span className="band-lead">{bandLead(entry)}</span>
+      {ago !== "" && (
+        <span className="band-tail">
+          {" · "}
+          <span className="age">{ago}</span>
+        </span>
+      )}
+    </span>
+  );
+}
 
 // The band's words.
 export const BAND_HEADING = "Waiting on you";
@@ -21,8 +50,8 @@ interface Props {
 }
 
 // Band opens the rail with what waits on the person: a heading with the
-// count, then one entry per session with its mark (Your turn or Waiting on
-// you), name, workspace and age.
+// count, then one entry per session: its mark's shape, name and workspace on
+// the first line, and BandLine's state, starter and age on the second.
 // With nothing waiting it says so and shows no count. Until it's settled it
 // says it's reading and shows neither entries nor count, so the first count
 // it draws is the one the lineage read leaves.
@@ -49,28 +78,23 @@ export function Band({ entries, settled, selected, onSelect, now }: Props) {
       {settled && !waiting && <p className="band-empty">{BAND_EMPTY}</p>}
       {waiting && (
         <ul className="band-entries">
-          {entries.map(({ task, workspace }) => {
-            const ago = age(task.created, now);
-            return (
-              <li key={task.id}>
-                <button
-                  type="button"
-                  className={task.id === selected ? "band-entry selected" : "band-entry"}
-                  aria-current={task.id === selected ? "true" : undefined}
-                  onClick={() => onSelect(task.id)}
-                >
-                  <span className="band-name">{task.name}</span> <Mark task={task} />{" "}
-                  <span className="band-workspace">{workspace}</span>
-                  {ago !== "" && (
-                    <>
-                      {" "}
-                      <span className="age">{ago}</span>
-                    </>
-                  )}
-                </button>
-              </li>
-            );
-          })}
+          {entries.map((entry) => (
+            <li key={entry.task.id}>
+              <button
+                type="button"
+                className={entry.task.id === selected ? "band-entry selected" : "band-entry"}
+                aria-current={entry.task.id === selected ? "true" : undefined}
+                onClick={() => onSelect(entry.task.id)}
+              >
+                <span className="band-title">
+                  <Mark task={entry.task} compact wordless />
+                  <span className="band-name">{entry.task.name}</span>{" "}
+                  <span className="band-workspace">{entry.workspace}</span>
+                </span>{" "}
+                <BandLine entry={entry} now={now} />
+              </button>
+            </li>
+          ))}
         </ul>
       )}
     </section>

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Mark } from "./Mark";
 import { StepLine, type StepLineState } from "./StepLine";
 import type { Conversation as ConversationDoc, Item, Mark as MarkValue } from "./types";
@@ -26,9 +26,42 @@ interface Props {
   // steps is the task's workflow step, shown under the header; none shows
   // nothing.
   steps?: StepLineState | undefined;
+  // toolsAtOpen shows tool calls from the start; they open hidden.
+  toolsAtOpen?: boolean;
 }
 
-export function Conversation({ name, mark, gone, conversation, state, card, footer, steps }: Props) {
+// TOOLS_SHORTCUT is the one key that shows and hides tool calls, the same on
+// Linux and macOS (Control, not Command, on a Mac). aria-keyshortcuts names
+// it as assistive technology expects.
+export const TOOLS_SHORTCUT = "Ctrl+O";
+const TOOLS_SHORTCUT_ARIA = "Control+O";
+
+// toolsLabel is the control's words: what pressing it does, and its key.
+export function toolsLabel(shown: boolean): string {
+  return `${shown ? "Hide" : "Show"} tool calls (${TOOLS_SHORTCUT})`;
+}
+
+// isToolsShortcut is Control and O with no other modifier.
+export function isToolsShortcut(event: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">): boolean {
+  return event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "o";
+}
+
+export function Conversation({ name, mark, gone, conversation, state, card, footer, steps, toolsAtOpen = false }: Props) {
+  // A session's conversation opens with its tool calls hidden; App keys this
+  // view by session, so each one opens that way. The card, the hand-off
+  // notice and the permission lines aren't tool calls and always show.
+  const [toolsShown, setToolsShown] = useState(toolsAtOpen);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat || !isToolsShortcut(event)) {
+        return;
+      }
+      event.preventDefault();
+      setToolsShown((shown) => !shown);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
   return (
     <section className="conversation" aria-label="Conversation">
       <header>
@@ -38,14 +71,17 @@ export function Conversation({ name, mark, gone, conversation, state, card, foot
       {steps !== undefined && <StepLine state={steps} />}
       {state === "gone" && <p className="notice">This session is no longer listed.</p>}
       {conversation === null && state === "loading" && <p className="notice">Loading...</p>}
-      {conversation !== null && <Body conversation={conversation} />}
+      {conversation !== null && <Body conversation={conversation} toolsShown={toolsShown} onToggleTools={() => setToolsShown((shown) => !shown)} />}
       {card}
       {footer}
     </section>
   );
 }
 
-function Body({ conversation }: { conversation: ConversationDoc }) {
+// Body shows the record's items. Tool-call lines show only while toolsShown;
+// the control above the items says how many there are and toggles them, as
+// TOOLS_SHORTCUT does.
+function Body({ conversation, toolsShown, onToggleTools }: { conversation: ConversationDoc; toolsShown: boolean; onToggleTools: () => void }) {
   switch (conversation.status) {
     case "nothing_recorded":
       return <p className="notice">Nothing recorded yet.</p>;
@@ -53,14 +89,27 @@ function Body({ conversation }: { conversation: ConversationDoc }) {
       return <p className="notice">This agent's conversation can't be shown yet.</p>;
     case "unreadable":
       return <p className="notice">Couldn't read this session's record: {conversation.error ?? "unknown error"}</p>;
-    case "ok":
+    case "ok": {
+      const bursts = conversation.items.filter((item) => item.kind === "burst").length;
       return (
-        <ol className="items">
-          {conversation.items.map((item) => (
-            <ItemView key={item.id} item={item} />
-          ))}
-        </ol>
+        <>
+          {bursts > 0 && (
+            <p className="tools-control">
+              <button type="button" aria-pressed={toolsShown} aria-keyshortcuts={TOOLS_SHORTCUT_ARIA} onClick={onToggleTools}>
+                {toolsLabel(toolsShown)}
+              </button>
+            </p>
+          )}
+          <ol className="items">
+            {conversation.items
+              .filter((item) => toolsShown || item.kind !== "burst")
+              .map((item) => (
+                <ItemView key={item.id} item={item} />
+              ))}
+          </ol>
+        </>
       );
+    }
   }
 }
 

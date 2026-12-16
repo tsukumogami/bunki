@@ -1,7 +1,10 @@
+import { useEffect, useRef, useState } from "react";
+import { getConversation, type Fetch } from "./api";
 import { BAND_EMPTY, BAND_HEADING, BAND_READING } from "./Band";
-import { age, arrange, type LineageByRoot, type WorkspaceNames } from "./lineage";
+import { age, arrange, type LineageByRoot, type Placed, type WorkspaceNames } from "./lineage";
 import { Mark } from "./Mark";
-import type { TaskList as TaskListDoc } from "./types";
+import { PermissionCard } from "./PermissionCard";
+import type { Conversation as ConversationDoc, TaskList as TaskListDoc } from "./types";
 
 // The home view's words.
 export const NO_SESSIONS = "No sessions yet.";
@@ -12,6 +15,81 @@ export const OR_PICK = "or pick a session on the left to read its conversation";
 // is settled, and the line then gives the working count alone.
 export function countsLine(working: number, waiting: number | null): string {
   return waiting === null ? `${working} working` : `${working} working · ${waiting} waiting on you`;
+}
+
+// closingLine is the line the home view shows under a session at its turn:
+// the last line with words in it of the conversation's last closing message,
+// which is where a session's closing message usually asks its question.
+// Empty when the conversation has no closing message with words.
+export function closingLine(conversation: ConversationDoc | undefined): string {
+  if (conversation?.status !== "ok") {
+    return "";
+  }
+  for (let i = conversation.items.length - 1; i >= 0; i--) {
+    const item = conversation.items[i];
+    if (item?.kind !== "closing") {
+      continue;
+    }
+    const lines = (item.text ?? "").split("\n").map((l) => l.trim());
+    const last = lines.filter((l) => l !== "").at(-1);
+    if (last !== undefined) {
+      return last;
+    }
+  }
+  return "";
+}
+
+// readsFor says which band entries the home view reads a conversation for:
+// a Waiting session, whose card shows in place, and a session at its turn,
+// whose closing message's line shows under its name.
+function readsFor(entries: Placed[]): string[] {
+  return entries.filter(({ task }) => task.mark === "waiting" || task.mark === "your_turn").map(({ task }) => task.id);
+}
+
+// useConversations reads the conversation of each id when the ids change
+// and again on each tick, as the open conversation is read, keeping the
+// last answer for each and dropping those no longer asked for. A read still
+// running for an id isn't started again; a failed one keeps what was read.
+function useConversations(fetchFn: Fetch | undefined, ids: string[], tick: number, onRefused?: () => void): Map<string, ConversationDoc> {
+  const [read, setRead] = useState<Map<string, ConversationDoc>>(() => new Map());
+  const running = useRef(new Set<string>());
+  // wantedNow is the ids asked for at the latest draw; an answer for an id
+  // no longer asked for is dropped.
+  const wantedNow = useRef<string[]>([]);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const key = ids.join("\n");
+  useEffect(() => {
+    const wanted = key === "" ? [] : key.split("\n");
+    wantedNow.current = wanted;
+    setRead((prev) => {
+      const kept = new Map([...prev].filter(([id]) => wanted.includes(id)));
+      return kept.size === prev.size ? prev : kept;
+    });
+    if (fetchFn === undefined) {
+      return;
+    }
+    for (const id of wanted.filter((id) => !running.current.has(id))) {
+      running.current.add(id);
+      void getConversation(fetchFn, id).then((r) => {
+        running.current.delete(id);
+        if (!mounted.current || !wantedNow.current.includes(id)) {
+          return;
+        }
+        if (r.ok) {
+          setRead((prev) => new Map(prev).set(id, r.value));
+        } else if (r.reason === "refused") {
+          onRefused?.();
+        }
+      });
+    }
+  }, [fetchFn, key, tick, onRefused]);
+  return read;
 }
 
 interface Props {
@@ -27,19 +105,36 @@ interface Props {
   // now is the time ages are counted from, in milliseconds; the time of the
   // draw when it isn't given.
   now?: number | undefined;
+  // fetchFn reads the entries' conversations and answers their cards. With
+  // none, the view reads nothing and shows only the list's entries.
+  fetchFn?: Fetch | undefined;
+  // tick is the page's refresh count; each one reads the conversations
+  // again.
+  tick?: number | undefined;
+  onRefused?: (() => void) | undefined;
+  // onAnswered is told a card was answered, so the list is read again.
+  onAnswered?: (() => void) | undefined;
 }
 
 // Home is what the main area shows while no session is selected and the
 // new-session form is closed: how many sessions are working and how many
-// wait on the person, those that wait, and the way to start one.
+// wait on the person, those that wait, and the way to start one. A Waiting
+// session's permission request shows in place, as its card, to be answered
+// here; a session at its turn shows its closing message's last line.
 //
 // Its entries and both counts come from arrange(), the function the rail's
 // band reads, so the two can't disagree about who waits on the person. The
-// heading here isn't gold: on this view the only gold is an entry's mark.
-export function Home({ list, lineage, names, lost = false, onSelect, onNew, now }: Props) {
+// heading here isn't gold: on this view the gold is an entry's mark and a
+// card's edge.
+export function Home({ list, lineage, names, lost = false, onSelect, onNew, now, fetchFn, tick = 0, onRefused, onAnswered }: Props) {
   const at = now ?? Date.now();
   const arranged = arrange(list?.tasks ?? [], lineage, names, lost);
   const listed = list !== null && list.tasks.length > 0;
+  const shown = arranged.settled ? arranged.band : [];
+  // A read answered is a tick of its own, so the card goes once it's
+  // answered without waiting on the timer.
+  const [answered, setAnswered] = useState(0);
+  const conversations = useConversations(lost ? undefined : fetchFn, lost ? [] : readsFor(shown), tick + answered, onRefused);
   return (
     <section className="home" aria-label="Home">
       {list !== null && (
@@ -56,6 +151,9 @@ export function Home({ list, lineage, names, lost = false, onSelect, onNew, now 
             <ul className="home-entries">
               {arranged.band.map(({ task, workspace }) => {
                 const ago = age(task.created, at);
+                const conversation = conversations.get(task.id);
+                const card = task.mark === "waiting" ? conversation?.card : undefined;
+                const line = task.mark === "your_turn" ? closingLine(conversation) : "";
                 return (
                   <li key={task.id}>
                     <button type="button" className="home-entry" onClick={() => onSelect(task.id)}>
@@ -67,7 +165,28 @@ export function Home({ list, lineage, names, lost = false, onSelect, onNew, now 
                           <span className="home-age">{ago}</span>
                         </>
                       )}
+                      {line !== "" && (
+                        <>
+                          {" "}
+                          <span className="home-line">{line}</span>
+                        </>
+                      )}
                     </button>
+                    {card !== undefined && fetchFn !== undefined && (
+                      <div className="home-card">
+                        <PermissionCard
+                          key={card.id}
+                          taskId={task.id}
+                          card={card}
+                          fetchFn={fetchFn}
+                          onRefused={onRefused}
+                          onAnswered={() => {
+                            setAnswered((n) => n + 1);
+                            onAnswered?.();
+                          }}
+                        />
+                      </div>
+                    )}
                   </li>
                 );
               })}

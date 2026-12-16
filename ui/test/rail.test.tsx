@@ -11,10 +11,10 @@ import { readStylesheet, type CssNode } from "../scripts/css.mjs";
 import { CREDENTIAL_KEY, type Fetch } from "../src/api";
 import { App } from "../src/App";
 import { BAND_EMPTY, BAND_HEADING, BAND_READING } from "../src/Band";
-import { age, arrange, waitsOnPerson, workspaceName, workspaceNames, type LineageByRoot, type RootLineage } from "../src/lineage";
+import { age, arrange, waitsOnPerson, workspaceName, workspaceNames, type LineageByRoot, type RootLineage, type TreeNode } from "../src/lineage";
 import { RAIL_VIEW_KEY, storedRailView, type RailView, type RailViewStore } from "../src/railView";
-import { MAX_NESTING, TREE_UNREADABLE } from "../src/SessionTree";
-import { HELD_UNREADABLE, LOST, TaskList } from "../src/TaskList";
+import { MAX_NESTING, toggleLabel, TREE_UNREADABLE } from "../src/SessionTree";
+import { foldedTitle, HELD_UNREADABLE, LOST, TaskList } from "../src/TaskList";
 import type { LineageLink, TaskEntry, TaskList as TaskListDoc, Workspaces } from "../src/types";
 import { answered } from "./answered";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
@@ -75,10 +75,19 @@ function one(found: FakeElement[], what: string): FakeElement {
   return found[0] as FakeElement;
 }
 
-// part is the text of e's child with this class, or null when it has none.
+// part is the text of the first element inside e with this class, or null
+// when it has none.
 function part(e: FakeElement, name: string): string | null {
-  const found = e.childNodes.filter((c): c is FakeElement => c instanceof FakeElement && c.hasClass(name));
+  const found = elements(e).filter((c) => c !== e && c.hasClass(name));
   return found.length === 0 ? null : (found[0] as FakeElement).textContent;
+}
+
+// itemOf is the list item a row is drawn in: the row sits in the item's node,
+// beside its collapse toggle.
+function itemOf(r: FakeElement): FakeElement {
+  const node = r.parentNode as FakeElement;
+  assert.ok(node.hasClass("tree-node"), "a row sits in its item's node");
+  return node.parentNode as FakeElement;
 }
 
 // rows are the sessions' buttons below the band, in the order drawn.
@@ -119,7 +128,19 @@ function groups(root: FakeElement): FakeElement[] {
 // drawn writes each group as "name: row[child[grandchild], child], row".
 function drawn(root: FakeElement): string[] {
   const item = (li: FakeElement): string => {
-    const name = part(one(kids(li, "button"), "button per row"), "task-name") ?? "";
+    // The row sits beside its collapse toggle, or the toggle's place.
+    const node = one(
+      kids(li, "div").filter((d) => d.hasClass("tree-node")),
+      "node per item",
+    );
+    const name =
+      part(
+        one(
+          kids(node, "button").filter((b) => b.hasClass("task")),
+          "button per row",
+        ),
+        "task-name",
+      ) ?? "";
     const nested = kids(li, "ul");
     return nested.length === 0 ? name : `${name}[${nested.flatMap((ul) => kids(ul, "li").map(item)).join(", ")}]`;
   };
@@ -235,8 +256,8 @@ test("the band holds the parentless sessions at their turn, newest first, with t
     assert.deepEqual(entryNames(root), ["new", "mid", "old"]);
     assert.deepEqual(
       entries(root).map((e) => e.textContent),
-      ["new Your turn koto 9m", "mid Your turn tsuku 3h", "old Your turn tsuku 2d"],
-      "each entry has its name, the mark's word, its workspace and its age",
+      ["new koto Your turn · started by you · 9m", "mid tsuku Your turn · started by you · 3h", "old tsuku Your turn · started by you · 2d"],
+      "each entry has its name and workspace, then the design's second line: the mark's word, who started it and its age",
     );
     for (const e of entries(root)) {
       assert.equal(one(byClass(e, "mark-your-turn"), "Your turn mark").localName, "span");
@@ -341,7 +362,7 @@ test("a session marked Waiting is in the band and its count whatever dispatched 
       assert.equal(one(byClass(band, "band-heading"), "band heading").textContent, `${BAND_HEADING} 3`);
       assert.deepEqual(
         entries(root).map((e) => e.textContent),
-        ["asks Waiting on you tsuku 9m", "alone Your turn koto 3h", "questions Waiting on you koto 2d"],
+        ["asks tsuku Waiting on you · started by parent · 9m", "alone koto Your turn · started by you · 3h", "questions koto Waiting on you · started by you · 2d"],
         `${view}: a Waiting entry shows that mark's word`,
       );
       const marks = entries(root).map((e) => one(byClass(e, "mark"), "mark per entry"));
@@ -418,7 +439,7 @@ test("the tree groups sessions by workspace and nests each under the session tha
     assert.equal(rows(root).length, tasks.length);
 
     // Each row says its depth, and the lists carry no tree role.
-    const level = (name: string) => (row(root, name).parentNode as FakeElement).getAttribute("aria-level");
+    const level = (name: string) => itemOf(row(root, name)).getAttribute("aria-level");
     assert.deepEqual([level("A"), level("B"), level("C"), level("newer")], ["1", "2", "3", "1"]);
     for (const e of elements(root)) {
       assert.ok(!["tree", "treeitem", "group"].includes(e.getAttribute("role") ?? "") || e.hasClass("rail-view"), `role ${e.getAttribute("role")}`);
@@ -655,7 +676,7 @@ test("a chain of 150 draws every row with no list nested more than 100 deep", as
       tasks.map((t) => t.id),
       "each row follows its parent, in order",
     );
-    const items = all.map((r) => r.parentNode as FakeElement);
+    const items = all.map(itemOf);
     assert.deepEqual(
       items.map((li) => li.getAttribute("aria-level")),
       tasks.map((_, i) => String(i + 1)),
@@ -690,17 +711,17 @@ test("past the hundredth level a branching family keeps each parent before its c
     assert.equal(rows(root).length, 104);
     const tail = rows(root).slice(99);
     assert.deepEqual(
-      tail.map((r) => `${part(r, "task-name")}@${(r.parentNode as FakeElement).getAttribute("aria-level")}`),
+      tail.map((r) => `${part(r, "task-name")}@${itemOf(r).getAttribute("aria-level")}`),
       ["s100@100", "s101@101", "under-last@102", "twin@101", "under-twin@102"],
     );
-    assert.ok(tail.every((r) => depth(r.parentNode as FakeElement) === 100));
+    assert.ok(tail.every((r) => depth(itemOf(r)) === 100));
   });
 });
 
 test("a chain 50 deep draws 50 levels", async () => {
   const { tasks, tree } = chain(50);
   await mounted(listOf(doc(tasks), { lineage: tree }), async (root) => {
-    const items = rows(root).map((r) => r.parentNode as FakeElement);
+    const items = rows(root).map(itemOf);
     assert.equal(items.length, 50);
     assert.deepEqual(
       items.map(depth),
@@ -983,4 +1004,205 @@ test("until a workspace's first lineage read answers, the band holds its entries
     assert.deepEqual(entryNames(root), ["asks"], "the worker under its manager stays out once read");
     assert.equal(one(byClass(bandOf(root), "band-count"), "count").textContent, "1");
   });
+});
+
+// The rail's stylesheet rules, for the layout tests below.
+type StyleRule = Extract<CssNode, { type: "rule" }>;
+const RAIL_RULES = readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css").filter(
+  (n): n is StyleRule => n.type === "rule" && n.media === null,
+);
+
+// declared is the value the stylesheet's last plain rule for selector gives
+// property, or undefined.
+function declared(selector: string, property: string): string | undefined {
+  let found: string | undefined;
+  for (const r of RAIL_RULES.filter((r) => r.selectors.includes(selector))) {
+    for (const d of r.declarations.filter((d) => d.property === property)) {
+      found = d.value;
+    }
+  }
+  return found;
+}
+
+test("a row draws its mark first, as the design's rail does, its word heard but not seen, and stays on one line", async () => {
+  const tasks = [
+    task("a-session-with-a-name-far-longer-than-the-rail-is-wide", { mark: "your_turn", created: ago(2 * DAY) }),
+    task("short", { created: ago(MINUTE), workspace_root: OTHER }),
+  ];
+  for (const view of ["tree", "flat"] as const) {
+    await mounted(listOf(doc(tasks), { viewStore: { get: () => view, set: () => {} } }), async (root) => {
+      for (const r of rows(root)) {
+        const parts = r.childNodes.filter((c): c is FakeElement => c instanceof FakeElement);
+        assert.ok(parts[0]?.hasClass("mark") === true, `${view}: the mark is the row's first part in ${r.textContent}`);
+        assert.ok(parts[0]?.hasClass("compact") === true, `${view}: a row's mark is the shape alone`);
+        assert.ok(parts[1]?.hasClass("task-name") === true, `${view}: the name follows the mark`);
+        assert.equal(parts.at(-1)?.hasClass("age"), true, `${view}: the age ends the row`);
+        // The word stays in the row's text, once, for assistive technology.
+        const word = one(byClass(parts[0] as FakeElement, "mark-word"), "mark word").textContent;
+        assert.equal(r.textContent.split(word).length - 1, 1, `${view}: ${r.textContent} holds ${word} once`);
+      }
+    });
+  }
+
+  // One line at any width: the row doesn't wrap, the name gives way with an
+  // ellipsis, and the age no longer floats onto a line of its own.
+  assert.equal(declared(".task", "white-space"), "nowrap");
+  assert.equal(declared(".task", "display"), "grid");
+  assert.equal(declared(".task", "grid-template-columns"), "auto minmax(0, 1fr)");
+  assert.equal(declared(".task-name", "text-overflow"), "ellipsis");
+  assert.equal(declared(".task-name", "overflow"), "hidden");
+  assert.equal(declared(".tasks .age", "float"), undefined, "the age isn't floated");
+  // The word is out of sight, not out of the text.
+  assert.equal(declared(".mark.compact .mark-word", "position"), "absolute");
+  assert.equal(declared(".mark.compact .mark-word", "clip-path"), "inset(50%)");
+  // A branch meets its row at the design's height.
+  const design = readFileSync("../docs/wireframes/visual-design/index.html", "utf8");
+  const top = /\n\.tree ul > li::after\{[^}]*(?:^|;)top:([0-9.]+px)/.exec(design)?.[1];
+  assert.equal(declared(".task-children > li::after", "top"), top, "the branch is drawn at the design's height");
+  assert.equal(declared(".task-children > li:last-child::before", "height"), top, "the last child's line stops at its branch");
+});
+
+test("a band entry carries the design's second line: its state, who started it and its age", async () => {
+  const tasks = [
+    task("manager", { created: ago(3 * HOUR) }),
+    task("asks", { mark: "waiting", created: ago(9 * MINUTE), wait: { kind: "permission", card: true } }),
+    task("mine", { mark: "your_turn", created: ago(2 * DAY) }),
+    task("elsewhere", { mark: "your_turn", created: null, workspace_root: OTHER }),
+  ];
+  const tree = lineage([WS, links(link("asks", "manager"))], [OTHER, { state: "unreadable" }]);
+  await mounted(listOf(doc(tasks), { lineage: tree }), async (root) => {
+    const lines = entries(root).map((e) => one(byClass(e, "band-line"), "second line").textContent);
+    assert.deepEqual(lines, [
+      "Waiting on you · started by manager · 9m",
+      "Your turn · started by you · 2d",
+      // With its workspace's lineage unreadable, the band doesn't say who
+      // started it; with no creation time, it says no age.
+      "Your turn",
+    ]);
+    for (const e of entries(root)) {
+      const title = one(byClass(e, "band-title"), "first line");
+      const parts = title.childNodes.filter((c): c is FakeElement => c instanceof FakeElement);
+      assert.ok(parts[0]?.hasClass("mark") === true, "the first line starts with the mark");
+      assert.equal(byClass(parts[0] as FakeElement, "mark-word").length, 0, "the shape alone: the second line says the word");
+      assert.ok(parts[1]?.hasClass("band-name") === true, "then the name");
+    }
+    // A long name gives way in the lead; the age, as in the design, always
+    // shows: it sits apart from the lead, which alone is cut short.
+    const first = one(byClass(entries(root)[0] as FakeElement, "band-line"), "second line");
+    assert.equal(one(byClass(first, "band-lead"), "lead").textContent, "Waiting on you · started by manager");
+    assert.equal(one(byClass(first, "band-tail"), "tail").textContent, " · 9m");
+    assert.equal(byClass(one(byClass(first, "band-tail"), "tail"), "age").length, 1);
+  });
+  assert.equal(declared(".band-line", "display"), "flex");
+  assert.equal(declared(".band-lead", "text-overflow"), "ellipsis");
+  assert.equal(declared(".band-lead", "overflow"), "hidden");
+  assert.equal(declared(".band-tail", "flex"), "none");
+});
+
+test("every tree node with children collapses and expands, and its whole subtree hides and comes back", async () => {
+  const tasks = [
+    task("A", { created: ago(3 * HOUR) }),
+    task("B", { created: ago(2 * HOUR) }),
+    task("C", { created: ago(HOUR) }),
+    task("D", { created: ago(30 * MINUTE) }),
+    task("lone", { created: ago(MINUTE) }),
+  ];
+  const tree = lineage([WS, links(link("B", "A"), link("C", "B"), link("D", "A"))]);
+  const selected: string[] = [];
+  const toggles = (root: FakeElement) => byClass(root, "tree-toggle");
+  const toggleOf = (root: FakeElement, name: string) =>
+    one(
+      toggles(root).filter((t) => [toggleLabel(name, true), toggleLabel(name, false)].includes(t.getAttribute("aria-label") ?? "")),
+      `toggle for ${name}`,
+    );
+  await mounted(listOf(doc(tasks), { lineage: tree, onSelect: (id) => selected.push(id) }), async (root, redraw) => {
+    assert.deepEqual(drawn(root), ["tsuku: lone, A[D, B[C]]"], "every node opens expanded");
+    assert.deepEqual(
+      toggles(root).map((t) => t.getAttribute("aria-label")),
+      [toggleLabel("A", true), toggleLabel("B", true)],
+      "a toggle for each node with children, none for a leaf",
+    );
+    for (const t of toggles(root)) {
+      assert.equal(t.localName, "button");
+      assert.equal(t.getAttribute("type"), "button");
+      assert.equal(t.getAttribute("aria-expanded"), "true");
+    }
+
+    // Collapsing the deeper node hides only its own subtree.
+    await click(toggleOf(root, "B"));
+    assert.deepEqual(drawn(root), ["tsuku: lone, A[D, B]"]);
+    assert.equal(toggleOf(root, "B").getAttribute("aria-expanded"), "false");
+    assert.equal(toggleOf(root, "B").getAttribute("aria-label"), toggleLabel("B", false));
+    assert.equal(part(row(root, "B"), "task-folded"), "+1", "a collapsed node counts what it hides");
+
+    // Collapsing the top hides everything under it, at every depth.
+    await click(toggleOf(root, "A"));
+    assert.deepEqual(drawn(root), ["tsuku: lone, A"]);
+    assert.deepEqual(rowNames(root), ["lone", "A"]);
+    const folded = one(byClass(row(root, "A"), "task-folded"), "count of hidden sessions");
+    assert.equal(folded.textContent, "+3");
+    assert.equal(folded.getAttribute("title"), foldedTitle(3));
+    assert.equal(selected.length, 0, "a toggle selects no session");
+
+    // A refresh keeps what's collapsed.
+    await redraw(listOf(doc([...tasks]), { lineage: tree, onSelect: (id) => selected.push(id) }));
+    assert.deepEqual(drawn(root), ["tsuku: lone, A"], "still collapsed after a refresh");
+
+    // Expanding the top brings back its subtree as it was left: B still
+    // collapsed.
+    await click(toggleOf(root, "A"));
+    assert.deepEqual(drawn(root), ["tsuku: lone, A[D, B]"]);
+    assert.equal(part(row(root, "A"), "task-folded"), null, "an expanded node counts nothing");
+    await click(toggleOf(root, "B"));
+    assert.deepEqual(drawn(root), ["tsuku: lone, A[D, B[C]]"], "and every row is back");
+  });
+
+  // The flat run has no nesting and so no toggles.
+  await mounted(listOf(doc(tasks), { lineage: tree, viewStore: { get: () => "flat", set: () => {} } }), async (root) => {
+    assert.equal(toggles(root).length, 0);
+    assert.equal(rows(root).length, tasks.length);
+  });
+  assert.equal(foldedTitle(1), "1 session hidden below");
+});
+
+test("past the hundredth level a collapsed node hides the rows that follow it in the deepest list", async () => {
+  const tasks = Array.from({ length: 120 }, (_, i) => task(`n${i}`, { created: ago((120 - i) * MINUTE) }));
+  const tree = lineage([WS, links(...tasks.slice(1).map((t, i) => link(t.id, `n${i}`)))]);
+  await mounted(listOf(doc(tasks), { lineage: tree }), async (root) => {
+    assert.equal(rows(root).length, 120);
+    const deep = one(
+      byClass(root, "tree-toggle").filter((t) => t.getAttribute("aria-label") === toggleLabel("n104", true)),
+      "toggle at level 105",
+    );
+    await click(deep);
+    assert.equal(rows(root).length, 105, "n105 to n119 are hidden");
+    assert.equal(part(row(root, "n104"), "task-folded"), "+15");
+    assert.equal(itemOf(row(root, "n104")).getAttribute("aria-level"), "105");
+  });
+});
+
+test("arrange takes the order the tree's siblings are drawn in, and the band stays newest first", () => {
+  const tasks = [
+    task("b", { mark: "your_turn", created: ago(HOUR) }),
+    task("a", { mark: "your_turn", created: ago(MINUTE) }),
+    task("c", { mark: "your_turn", created: ago(DAY) }),
+    task("c2", { created: ago(2 * HOUR) }),
+    task("c1", { created: ago(3 * HOUR) }),
+  ];
+  const tree = lineage([WS, links(link("c2", "c"), link("c1", "c"))]);
+  const names = (nodes: TreeNode[]): string => nodes.map((n) => (n.children.length > 0 ? `${n.task.name}[${names(n.children)}]` : n.task.name)).join(", ");
+  assert.equal(names(arrange(tasks, tree, NAMES).groups[0]?.nodes ?? []), "a, b, c[c2, c1]", "newest first by default");
+  const byName = arrange(tasks, tree, NAMES, false, (x, y) => x.name.localeCompare(y.name));
+  assert.equal(names(byName.groups[0]?.nodes ?? []), "a, b, c[c1, c2]", "the given order, at every level");
+  assert.deepEqual(
+    byName.band.map((e) => e.task.name),
+    ["a", "b", "c"],
+    "the band is newest first whatever order the tree takes",
+  );
+  const reversed = arrange(tasks, tree, NAMES, false, (x, y) => y.name.localeCompare(x.name));
+  assert.deepEqual(
+    reversed.band.map((e) => e.task.name),
+    ["a", "b", "c"],
+  );
+  assert.equal(names(reversed.groups[0]?.nodes ?? []), "c[c2, c1], b, a");
 });

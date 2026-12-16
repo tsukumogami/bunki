@@ -40,9 +40,12 @@ const conversation: ConversationDoc = {
 
 const noop = () => {};
 
-test("the task list shows each task as a button named by the task", () => {
+test("the task list shows each task as a button named by the task, its mark first as the design draws it", () => {
   const html = renderToStaticMarkup(<TaskList list={list} selected={null} failed={false} onSelect={noop} />);
-  assert.match(html, /<button[^>]*class="task"[^>]*><span class="task-name">fix-report-export<\/span>/);
+  assert.match(
+    html,
+    /<button[^>]*class="task"[^>]*><span class="mark compact [^"]*"><svg [^>]*>.*?<\/svg><span class="mark-word">[^<]*<\/span><\/span> <span class="task-name">fix-report-export<\/span>/,
+  );
 });
 
 test("the selected task is marked", () => {
@@ -124,7 +127,7 @@ test("a conversation shows prompts, bursts, closings and missing closings in ord
       { id: "p2:no-closing", kind: "no_closing" },
     ],
   };
-  const html = renderToStaticMarkup(<Conversation name="t" conversation={doc} state="shown" />);
+  const html = renderToStaticMarkup(<Conversation name="t" conversation={doc} state="shown" toolsAtOpen />);
   const order = [
     "Fix the export.",
     "1 tool call: Read",
@@ -154,7 +157,7 @@ test("closings and tool names from the record are rendered as text", () => {
       { id: "c1", kind: "closing", time: "<i>t</i>", text: "Done <script>alert(1)</script>" },
     ],
   };
-  const html = renderToStaticMarkup(<Conversation name="t" conversation={doc} state="shown" />);
+  const html = renderToStaticMarkup(<Conversation name="t" conversation={doc} state="shown" toolsAtOpen />);
   assert.ok(html.includes("1 tool call: &lt;img src=x&gt;"), html);
   assert.ok(html.includes("Done &lt;script&gt;alert(1)&lt;/script&gt;"), html);
   assert.ok(html.includes("&lt;i&gt;t&lt;/i&gt;"), html);

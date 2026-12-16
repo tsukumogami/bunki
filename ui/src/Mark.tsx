@@ -127,17 +127,37 @@ function rowFor(task: Marked, lost: boolean): Row {
   return Object.hasOwn(marks, task.mark) ? marks[task.mark] : marks.unknown;
 }
 
+// markWord is the word Mark gives task's state, for a line that names the
+// state in words beside a compact mark.
+export function markWord(task: Marked, lost = false): string {
+  return rowFor(task, lost).word;
+}
+
 // Mark draws a session's state: its shape, then its word. The shape is
 // hidden from assistive technology, which hears the word once. lost says the
-// last read of the session list got no answer.
-export function Mark({ task, lost = false }: { task: Marked; lost?: boolean }) {
+// last read of the session list got no answer. compact draws the shape
+// alone, as the design's rail rows do: the word stays in the text, hidden
+// from sight but heard by assistive technology. wordless leaves the word out
+// altogether, for a place whose own text already says it (a band entry's
+// second line), so it's heard once there too.
+export function Mark({
+  task,
+  lost = false,
+  compact = false,
+  wordless = false,
+}: {
+  task: Marked;
+  lost?: boolean;
+  compact?: boolean;
+  wordless?: boolean;
+}) {
   const row = rowFor(task, lost);
   return (
-    <span className={`mark ${row.className}`}>
+    <span className={compact ? `mark compact ${row.className}` : `mark ${row.className}`}>
       <svg className="mark-shape" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
         {row.shape}
       </svg>
-      <span className="mark-word">{row.word}</span>
+      {!wordless && <span className="mark-word">{row.word}</span>}
     </span>
   );
 }

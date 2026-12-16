@@ -154,7 +154,10 @@ async function withPage(
       // the row reports is the depth it's drawn at.
       const item = (li: FakeElement, depth: number): string => {
         assert.equal(li.getAttribute("aria-level"), String(depth), "a row reports the depth it's drawn at");
-        const buttons = children(li, "button");
+        // The row sits beside its collapse toggle, or the toggle's place.
+        const nodes = children(li, "div").filter((d) => d.hasClass("tree-node"));
+        assert.equal(nodes.length, 1, "one node per item");
+        const buttons = children(nodes[0] as FakeElement, "button").filter((b) => b.hasClass("task"));
         assert.equal(buttons.length, 1, "one button per row");
         const name = rowName(buttons[0] as FakeElement);
         drawn.push(name);
@@ -309,7 +312,7 @@ test("a dispatched task is drawn inside the item of the task that dispatched it"
     core.release(lineagePath(WS));
     await settle();
     assert.deepEqual(page.shape(), NESTED, "the answer is drawn without waiting for a tick");
-    assert.ok(page.text().includes("beta Working"), "a nested row keeps its mark");
+    assert.ok(page.text().includes("Working beta"), "a nested row keeps its mark");
 
     // A second workspace with no answer yet stays at the top level while the
     // first keeps its nesting, and is asked about as soon as it's listed.

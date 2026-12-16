@@ -266,7 +266,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
             {sending ? "Sending..." : "Send"}
           </button>
         )}
-        {notice !== null && <NoticeView notice={notice} />}
+        {notice !== null && <NoticeView notice={notice} shown={isBlocked ? blocked : null} />}
       </form>
     </>
   );
@@ -300,8 +300,11 @@ export function HeldView({
 }
 
 // NoticeView shows a notice. niwa's detail and the sent text are text
-// children, which React escapes.
-export function NoticeView({ notice }: { notice: Notice }) {
+// children, which React escapes. shown is a sentence the box already shows
+// in place of Send: a refusal that names the session gone is followed by a
+// list read that marks it so, with the same sentence, and the notice then
+// keeps only niwa's detail, so the sentence shows once.
+export function NoticeView({ notice, shown = null }: { notice: Notice; shown?: string | null }) {
   switch (notice.kind) {
     case "sent":
       return (
@@ -327,9 +330,12 @@ export function NoticeView({ notice }: { notice: Notice }) {
         </p>
       );
     case "refused":
+      if (notice.sentence === shown && notice.detail === "") {
+        return null;
+      }
       return (
         <div className="notice refused" role="alert">
-          <p>{notice.sentence}</p>
+          {notice.sentence !== shown && <p>{notice.sentence}</p>}
           {notice.detail !== "" && <p className="detail">{notice.detail}</p>}
         </div>
       );

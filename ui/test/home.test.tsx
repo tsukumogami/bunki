@@ -17,11 +17,11 @@ import { readStylesheet, readTokens, type CssNode } from "../scripts/css.mjs";
 import { MAKE_POLL_MS, type Fetch } from "../src/api";
 import { App, POLL_MS, WORDMARK, WORDMARK_NAME } from "../src/App";
 import { BAND_EMPTY, BAND_HEADING, BAND_READING } from "../src/Band";
-import { countsLine, Home, NEW_SESSION, NO_SESSIONS, OR_PICK } from "../src/Home";
+import { closingLine, countsLine, Home, NEW_SESSION, NO_SESSIONS, OR_PICK } from "../src/Home";
 import { age, type LineageByRoot, type RootLineage } from "../src/lineage";
 import { RETRY, STARTING_SENTENCE } from "../src/MakeView";
 import { TaskList } from "../src/TaskList";
-import type { Card, LineageLink, MakeLast, MakeRecord, MakeRepo, MakeRun, Makes, TaskEntry, TaskList as TaskListDoc, Workspaces } from "../src/types";
+import type { Card, Item, LineageLink, MakeLast, MakeRecord, MakeRepo, MakeRun, Makes, TaskEntry, TaskList as TaskListDoc, Workspaces } from "../src/types";
 import { elements, FakeElement, FakeEvent, installDom, selectedValue } from "./dom";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -76,6 +76,8 @@ class FakeCore {
   workspaces: Workspaces = READY;
   makes: Makes[] = [];
   cards = new Map<string, Card>();
+  // items are each conversation's items; none by default.
+  items = new Map<string, Item[]>();
   calls: string[] = [];
   bodies: string[] = [];
   // onStart runs when a start is asked for, before it's answered.
@@ -125,7 +127,7 @@ class FakeCore {
     if (m !== null && m[1] !== undefined) {
       const id = decodeURIComponent(m[1]);
       const card = this.cards.get(id);
-      return reply(200, { schema: "bunki.conversation/v1", task: { id, name: id }, status: "ok", items: [], ...(card === undefined ? {} : { card }) });
+      return reply(200, { schema: "bunki.conversation/v1", task: { id, name: id }, status: "ok", items: this.items.get(id) ?? [], ...(card === undefined ? {} : { card }) });
     }
     return reply(404, {});
   };
@@ -408,11 +410,13 @@ test("on opening, the main area shows the home view: the counts, who waits, and 
     assert.equal(core.changes().length, 0);
 
     // Clicking an entry shows that session's conversation and marks its row.
+    // The home view read it once already, for its closing message's line.
+    const readOnHome = core.count("GET /api/tasks/turn/conversation");
     await click(turn);
     assert.equal(view(root), "conversation");
     assert.equal(title(root), "turn");
     assert.deepEqual(current(root), ["band:turn", "row:turn"]);
-    assert.equal(core.count("GET /api/tasks/turn/conversation"), 1);
+    assert.equal(core.count("GET /api/tasks/turn/conversation"), readOnHome + 1);
   });
 });
 
@@ -1077,12 +1081,12 @@ test("Tab goes from the wordmark through the rail's button, the control, the ban
   });
 });
 
-test("a permission card shows only in its session's conversation, and Esc on one of its buttons goes home", async (t) => {
+test("a permission card shows in place on the home view and in its session's conversation, and Esc on one of its buttons goes home", async (t) => {
   const core = new FakeCore();
   core.tasks = [task("asks", { mark: "waiting" }), task("busy")];
   core.cards.set("asks", { id: "r1", tool: "Bash", text: "rm -rf build", raised_at: new Date().toISOString(), shortened: false, touches_bunki: false });
   await withPage(t, core, async (root) => {
-    assert.equal(byClass(root, "permission-card").length, 0, "not on the home view");
+    assert.equal(byClass(main(root), "permission-card").length, 1, "in place on the home view");
     assert.deepEqual(
       homeEntries(root).map((e) => [part(e, "home-name"), part(e, "mark-word")]),
       [["asks", "Waiting on you"]],
@@ -1096,7 +1100,7 @@ test("a permission card shows only in its session's conversation, and Esc on one
     );
     await esc(deny);
     assert.equal(view(root), "home");
-    assert.equal(byClass(root, "permission-card").length, 0);
+    assert.equal(byClass(main(root), "permission-card").length, 1, "home shows it in place again");
     assert.deepEqual(core.changes(), [], "Esc answers nothing");
 
     // Not beside the form either.
@@ -1276,4 +1280,59 @@ test("until the first lineage read answers, the home view holds what waits as th
     assert.equal(part(home(root), "home-empty"), BAND_EMPTY);
   });
   assert.equal(countsLine(1, null), "1 working");
+});
+
+test("the home view shows a Waiting session's permission card in place, and it goes once answered", async (t) => {
+  const core = new FakeCore();
+  core.tasks = [task("asks", { mark: "waiting", wait: { kind: "permission", card: true } }), task("asked", { mark: "waiting", wait: { kind: "question", card: false } }), task("busy")];
+  core.cards.set("asks", { id: "r1", tool: "Bash", text: "rm -rf build", raised_at: new Date().toISOString(), shortened: false, touches_bunki: false });
+  await withPage(t, core, async (root) => {
+    assert.equal(view(root), "home");
+    const cards = byClass(home(root), "permission-card");
+    assert.equal(cards.length, 1, "one card, for the session that has one");
+    const card = cards[0] as FakeElement;
+    assert.ok(card.textContent.includes("rm -rf build"), card.textContent);
+    // It sits in the entry of the session it belongs to.
+    const item = card.parentNode?.parentNode as FakeElement;
+    assert.equal(part(item, "home-name"), "asks");
+    assert.equal(core.count("GET /api/tasks/busy/conversation"), 0, "a working session's conversation isn't read");
+
+    await click(elements(card).find((e) => e.localName === "button" && e.textContent === "Allow once"));
+    assert.deepEqual(core.changes(), ["POST /api/tasks/asks/requests/r1"], "answered from the home view");
+    core.cards.delete("asks");
+    await tick(t, POLL_MS);
+    assert.equal(byClass(home(root), "permission-card").length, 0, "the card goes once the request has ended");
+    assert.equal(view(root), "home", "answering it doesn't leave home");
+  });
+});
+
+test("the home view shows each session at its turn with its closing message's last line, read again on each tick", async (t) => {
+  const core = new FakeCore();
+  core.tasks = [task("turn", { mark: "your_turn" }), task("quiet", { mark: "your_turn", created: ago(1) })];
+  core.items.set("turn", [
+    { id: "p1", kind: "prompt", text: "Write the guide.", request: true },
+    { id: "c1", kind: "closing", text: "An old answer." },
+    { id: "p2", kind: "prompt", text: "Go on." },
+    { id: "b1", kind: "burst", calls: 2, tools: ["Read"] },
+    { id: "c2", kind: "closing", text: "The first draft is pushed.\n\nTell me which of the three install paths to lead with.\n\n" },
+  ]);
+  await withPage(t, core, async (root) => {
+    const line = (name: string) => part(one(homeEntries(root).filter((e) => part(e, "home-name") === name), name), "home-line");
+    assert.equal(line("turn"), "Tell me which of the three install paths to lead with.");
+    assert.equal(line("quiet"), null, "no closing message, no line");
+
+    core.items.set("quiet", [{ id: "c1", kind: "closing", text: "Done. Merge it?" }]);
+    await tick(t, POLL_MS);
+    assert.equal(line("quiet"), "Done. Merge it?", "a new closing message shows on the next tick");
+  });
+});
+
+test("closingLine is the last line with words of the last closing message", () => {
+  const conv = (items: Item[], status: "ok" | "unreadable" = "ok") => ({ schema: "bunki.conversation/v1" as const, task: { id: "t", name: "t" }, status, items });
+  assert.equal(closingLine(undefined), "");
+  assert.equal(closingLine(conv([])), "");
+  assert.equal(closingLine(conv([{ id: "c", kind: "closing", text: "  one\n two  \n\n" }])), "two");
+  assert.equal(closingLine(conv([{ id: "c", kind: "closing", text: "first" }, { id: "n", kind: "no_closing" }])), "first", "the last closing message there is");
+  assert.equal(closingLine(conv([{ id: "c", kind: "closing", text: "first" }, { id: "d", kind: "closing", text: "  \n" }])), "first", "one with no words is passed over");
+  assert.equal(closingLine(conv([{ id: "c", kind: "closing", text: "x" }], "unreadable")), "");
 });

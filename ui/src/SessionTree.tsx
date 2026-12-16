@@ -13,36 +13,89 @@ export const MAX_NESTING = 100;
 
 // RowOf draws one session's button. The rail passes its own in, so the tree
 // and the flat run draw the same row. workspace is given where rows of
-// several workspaces share a list.
-export type RowOf = (task: TaskEntry, workspace?: string) => ReactNode;
+// several workspaces share a list. folded is the number of sessions a
+// collapsed node hides below it, and is given only for a collapsed node.
+export type RowOf = (task: TaskEntry, workspace?: string, folded?: number) => ReactNode;
 
-// below lists node's descendants, each parent before its children.
-function below(node: TreeNode): TreeNode[] {
+// Fold is which tree nodes are collapsed, by session id, and how a toggle
+// asks to change one. A node that isn't in collapsed is expanded, so every
+// node opens expanded.
+export interface Fold {
+  collapsed: ReadonlySet<string>;
+  onToggle: (id: string) => void;
+}
+
+// toggleLabel is what a node's toggle says to assistive technology.
+export function toggleLabel(name: string, open: boolean): string {
+  return `${open ? "Collapse" : "Expand"} ${name}`;
+}
+
+// below lists node's descendants, each parent before its children. With
+// collapsed given, the descendants of a collapsed node are left out, the
+// collapsed node itself kept.
+function below(node: TreeNode, collapsed?: ReadonlySet<string>): TreeNode[] {
   const out: TreeNode[] = [];
-  const pending = [...node.children].reverse();
+  const open = (n: TreeNode) => (collapsed?.has(n.task.id) === true ? [] : n.children);
+  const pending = [...open(node)].reverse();
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     out.push(next);
-    pending.push(...[...next.children].reverse());
+    pending.push(...[...open(next)].reverse());
   }
   return out;
 }
 
+// Toggle collapses and expands one node's subtree. It's an ordinary button,
+// reached with Tab, and aria-expanded says which way it stands. Its chevron
+// is drawn, not a character, so the page's font subsets need nothing new.
+function Toggle({ node, open, fold }: { node: TreeNode; open: boolean; fold: Fold }) {
+  return (
+    <button
+      type="button"
+      className="tree-toggle"
+      aria-expanded={open}
+      aria-label={toggleLabel(node.task.name, open)}
+      title={toggleLabel(node.task.name, open)}
+      onClick={() => fold.onToggle(node.task.id)}
+    >
+      <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+        <path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </button>
+  );
+}
+
+// nodeRow draws a node's row with its toggle beside it, or the toggle's
+// empty place when it has no children, so every row in the tree ends at the
+// same edge.
+function nodeRow(node: TreeNode, row: RowOf, fold: Fold): ReactNode {
+  const parent = node.children.length > 0;
+  const open = !fold.collapsed.has(node.task.id);
+  return (
+    <div className="tree-node">
+      {row(node.task, undefined, parent && !open ? below(node).length : undefined)}
+      {parent ? <Toggle node={node} open={open} fold={fold} /> : <span className="tree-toggle-place" />}
+    </div>
+  );
+}
+
 // items draws nodes as list items. A node above MAX_NESTING holds its
-// children in a list of its own; a node at it is followed by everything
-// below it as items of the same list.
-function items(nodes: TreeNode[], row: RowOf): ReactNode[] {
+// children in a list of its own, drawn only while it's expanded; a node at
+// it is followed by everything below it that no collapsed node hides, as
+// items of the same list.
+function items(nodes: TreeNode[], row: RowOf, fold: Fold): ReactNode[] {
   return nodes.flatMap((node) => {
     if (node.level >= MAX_NESTING) {
-      return [node, ...below(node)].map((n) => (
+      return [node, ...below(node, fold.collapsed)].map((n) => (
         <li key={n.task.id} aria-level={n.level}>
-          {row(n.task)}
+          {nodeRow(n, row, fold)}
         </li>
       ));
     }
+    const open = !fold.collapsed.has(node.task.id);
     return [
       <li key={node.task.id} aria-level={node.level}>
-        {row(node.task)}
-        {node.children.length > 0 && <ul className="task-children">{items(node.children, row)}</ul>}
+        {nodeRow(node, row, fold)}
+        {node.children.length > 0 && open && <ul className="task-children">{items(node.children, row, fold)}</ul>}
       </li>,
     ];
   });
@@ -50,16 +103,17 @@ function items(nodes: TreeNode[], row: RowOf): ReactNode[] {
 
 // SessionTree draws one section per workspace, named for it, with its
 // sessions nested under the sessions that dispatched them. The lists are
-// plain lists, not a tree widget: each item says its level, and each row is
-// an ordinary button reached with Tab.
-export function SessionTree({ groups, row }: { groups: Group[]; row: RowOf }) {
+// plain lists, not a tree widget: each item says its level, each row is an
+// ordinary button reached with Tab, and each node with children has a
+// toggle that hides its whole subtree and brings it back.
+export function SessionTree({ groups, row, fold }: { groups: Group[]; row: RowOf; fold: Fold }) {
   return (
     <>
       {groups.map((group) => (
         <section className="tree-group" key={group.root} aria-label={group.name}>
           <h3 className="tree-group-name">{group.name}</h3>
           {group.unreadable && <p className="tree-note">{TREE_UNREADABLE}</p>}
-          <ul className="tree">{items(group.nodes, row)}</ul>
+          <ul className="tree">{items(group.nodes, row, fold)}</ul>
         </section>
       ))}
     </>

@@ -204,12 +204,23 @@ export interface Group {
   nodes: TreeNode[];
 }
 
+// Starter is who started a session: the person, or the listed session that
+// dispatched it.
+export type Starter = { kind: "person" } | { kind: "session"; name: string };
+
 // Placed is a session with its workspace's name, for the band and the flat
-// run, which mix workspaces.
+// run, which mix workspaces. A band entry also says who started it, when its
+// root's lineage is ok; while the lineage is pending or unreadable nobody
+// can tell, and it says nothing.
 export interface Placed {
   task: TaskEntry;
   workspace: string;
+  starter?: Starter;
 }
+
+// Order compares two sibling sessions, or two top-level sessions of one
+// workspace, for the tree and the flat run: negative puts a first.
+export type Order = (a: TaskEntry, b: TaskEntry) => number;
 
 // Arranged is the rail's content. working counts the sessions whose mark
 // reads Working. settled says the band can be drawn: false while a session
@@ -227,7 +238,7 @@ export interface Arranged {
 // newestFirst orders by creation time, newest first. A session with no
 // readable creation time goes last, and ties keep the order they came in
 // (the sort is stable).
-function newestFirst(a: TaskEntry, b: TaskEntry): number {
+export function newestFirst(a: TaskEntry, b: TaskEntry): number {
   const at = (t: TaskEntry) => {
     const ms = t.created === null ? NaN : Date.parse(t.created);
     return Number.isNaN(ms) ? -Infinity : ms;
@@ -285,24 +296,42 @@ function parents(tasks: TaskEntry[], lineage: LineageByRoot | undefined): Map<st
 //
 // The tree has one group per workspace, in the order the list first names
 // each, and in it every session sits under the session that dispatched it,
-// to any depth; siblings and top-level sessions are newest first. A group
+// to any depth; siblings and top-level sessions are in order. A group
 // whose lineage is pending, unreadable or holds no usable link has every
 // session at the top level. Every listed session is in exactly one group
-// once, and once in the flat run, which is all of them newest first.
+// once, and once in the flat run, which is all of them in order.
 //
 // The band holds the sessions waitsOnPerson picks, newest first, and is
 // settled once no session it might hold waits on a lineage answer. lost says
 // the last list read got no answer: every mark then reads Unknown, so the
 // band is empty and nothing counts as working.
+//
+// order puts siblings, each group's top level and the flat run in order;
+// newest first unless the caller gives another. The band stays newest first
+// whatever order says.
 export function arrange(
   tasks: TaskEntry[],
   lineage: LineageByRoot | undefined,
   names: WorkspaceNames | undefined,
   lost = false,
+  order: Order = newestFirst,
 ): Arranged {
   const parentOf = parents(tasks, lineage);
-  const sorted = [...tasks].sort(newestFirst);
+  const sorted = [...tasks].sort(order);
+  const listed = new Map(tasks.map((t) => [t.id, t]));
   const placed = (task: TaskEntry): Placed => ({ task, workspace: workspaceName(names, task.workspace_root) });
+  // starter is who started task, when its root's lineage can say.
+  const starter = (task: TaskEntry): Starter | undefined => {
+    if (rootLineage(lineage, task.workspace_root).state !== "ok") {
+      return undefined;
+    }
+    const parent = listed.get(parentOf.get(task.id) ?? "");
+    return parent === undefined ? { kind: "person" } : { kind: "session", name: parent.name };
+  };
+  const inBand = (task: TaskEntry): Placed => {
+    const who = starter(task);
+    return who === undefined ? placed(task) : { ...placed(task), starter: who };
+  };
 
   const nodes = new Map<string, TreeNode>(sorted.map((t) => [t.id, { task: t, level: 1, children: [] }]));
   const groups = new Map<string, Group>();
@@ -316,8 +345,8 @@ export function arrange(
       });
     }
   }
-  // sorted is newest first, so each list of children and each group's top
-  // level fill in that order.
+  // sorted is in order, so each list of children and each group's top level
+  // fill in that order.
   for (const t of sorted) {
     const node = nodes.get(t.id) as TreeNode;
     const parent = parentOf.get(t.id);
@@ -339,7 +368,12 @@ export function arrange(
   }
 
   return {
-    band: lost ? [] : sorted.filter((t) => waitsOnPerson(t, parentOf.has(t.id))).map(placed),
+    band: lost
+      ? []
+      : [...tasks]
+          .sort(newestFirst)
+          .filter((t) => waitsOnPerson(t, parentOf.has(t.id)))
+          .map(inBand),
     settled: lost || !tasks.some((t) => placedByLineage(t) && rootLineage(lineage, t.workspace_root).state === "pending"),
     working: lost ? 0 : tasks.filter((t) => t.mark === "working" && t.can_message !== false).length,
     groups: [...groups.values()],

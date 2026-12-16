@@ -440,7 +440,18 @@ export function App({ fetchFn, onRefused, viewStore, workspace }: Props) {
           <Chooser workspaces={workspaces} gone={gone ? root : null} onChoose={choose} onMake={openForm} />
         )}
         {!choosing && selected === null && !formOpen && (
-          <Home list={list} lineage={lineage} names={names} lost={lost} onSelect={show} onNew={openForm} />
+          <Home
+            list={list}
+            lineage={lineage}
+            names={names}
+            lost={lost}
+            onSelect={show}
+            onNew={openForm}
+            fetchFn={fetchFn}
+            tick={tick}
+            onRefused={onRefused}
+            onAnswered={started}
+          />
         )}
         {!choosing && selected !== null && (
           <Conversation

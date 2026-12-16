@@ -38,12 +38,23 @@ export class FakeEvent {
   stopped = false;
   // key is the key of a keyboard event, as KeyboardEvent.key names it.
   readonly key: string | undefined;
+  // The modifier keys held with it.
+  readonly ctrlKey: boolean;
+  readonly metaKey: boolean;
+  readonly altKey: boolean;
+  readonly shiftKey: boolean;
+  readonly repeat: boolean;
 
   constructor(
     readonly type: string,
-    init: { key?: string } = {},
+    init: { key?: string; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean; shiftKey?: boolean; repeat?: boolean } = {},
   ) {
     this.key = init.key;
+    this.ctrlKey = init.ctrlKey ?? false;
+    this.metaKey = init.metaKey ?? false;
+    this.altKey = init.altKey ?? false;
+    this.shiftKey = init.shiftKey ?? false;
+    this.repeat = init.repeat ?? false;
   }
 
   preventDefault(): void {

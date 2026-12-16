@@ -6,6 +6,7 @@ import { test, type TestContext } from "node:test";
 import { act } from "react";
 import { FETCH_TIMEOUT_MS, type Fetch } from "../src/api";
 import { App, POLL_MS } from "../src/App";
+import { toolsLabel } from "../src/Conversation";
 import type { Conversation as ConversationDoc, Item, TaskEntry, TaskList as TaskListDoc } from "../src/types";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 
@@ -281,10 +282,12 @@ test("every 5 seconds, with no action, new tasks and new conversation items appe
     core.conversations.set("t-a", [prompt("a1", "Alpha's first prompt.", true), burst("a2", 2, ["Read", "Edit"])]);
     await page.tick(POLL_MS - 1);
     assert.ok(!page.text().includes("beta"), "nothing new before the 5 seconds are up");
-    assert.ok(!page.text().includes("2 tool calls"), "nothing new before the 5 seconds are up");
+    assert.ok(!page.text().includes(toolsLabel(false)), "nothing new before the 5 seconds are up");
 
     await page.tick(1);
     assert.ok(page.text().includes("beta"), page.text());
+    // Tool calls are hidden at open; the new one is there to show.
+    await page.click(page.button(toolsLabel(false)));
     assert.ok(page.text().includes("2 tool calls: Read, Edit"), page.text());
   });
 });
@@ -487,10 +490,10 @@ test("a refresh keeps the selected task by its identity when the list reorders a
         .map((c) => c.textContent)
         .join(" ");
     const buttons = page.byClass("task");
-    assert.deepEqual(buttons.map(nameAndMark), ["beta resumed Working", "alpha Working"]);
+    assert.deepEqual(buttons.map(nameAndMark), ["Working beta resumed", "Working alpha"]);
     const current = page.elements().filter((e) => e.getAttribute("aria-current") === "true");
     assert.equal(current.length, 1);
-    assert.equal(nameAndMark(current[0]), "beta resumed Working");
+    assert.equal(nameAndMark(current[0]), "Working beta resumed");
     assert.ok(page.text().includes("Beta's second prompt."), page.text());
     assert.ok(!page.text().includes("Alpha's first prompt."), page.text());
   });
@@ -533,6 +536,8 @@ test("a refresh keeps the reading position and the rows already shown", async (t
   core.conversations.set("t-a", [p1, b1, noClosing("a1")]);
   await withPage(t, core, async (page) => {
     await page.select("alpha");
+    // The tool-call line is one of the rows kept, so it's shown.
+    await page.click(page.button(toolsLabel(false)));
     const region = page.region();
     region.scrollTop = 240;
     const first = page.rows();
@@ -650,6 +655,7 @@ test("markup in a refreshed response is shown as text", async (t) => {
       { id: "a3", kind: "closing", time: "<i>t</i>", text: "Done <script>alert(1)</script>" },
     ]);
     await page.tick(POLL_MS);
+    await page.click(page.button(toolsLabel(false)));
 
     const text = page.text();
     for (const shown of ["<em>alpha</em>", "Fix <b>empty</b> reports.", "1 tool call: <img src=x>", "<i>t</i>", "Done <script>alert(1)</script>"]) {
