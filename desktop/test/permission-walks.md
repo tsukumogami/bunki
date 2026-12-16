@@ -1,16 +1,31 @@
 # bunki permission requests: the walks on a sudo-capable Ubuntu host and a Mac
 
-This is the permission procedure that later release walks reuse. It was
-written for the pull request that added permission requests, whose run
-had no sudo-capable Ubuntu host and no Mac, so it walks that pull
-request's CI build. Each part says what to run and exactly what you should
-see.
-
-Its C1 to C5 are the release walks' P1 to P5: C1 is P1, C2 is P2, and so
-on. A release walk installs the release's package as the setup of
+This is the permission procedure release walks use. A release walk
+installs the release's package as the setup of
 [window-walks.md](window-walks.md) says, in place of Parts A and B, then
-walks C1 to C5 here and records each clause, by platform, in that
-release's results file (such as [walks-v0.3.0.md](walks-v0.3.0.md)).
+walks C1 to C5 here and records one line per clause, by platform, in that
+release's results file (`walks-<version>.md`). Each part says what to run
+and exactly what you should see. Parts A and B build the CI build of the
+pull request that added permission requests, which this file was first
+written for.
+
+C1 to C5 are the release walks' P1 to P5, and their clauses are:
+
+- P1a: the asking task, not the open one, is marked Waiting on you within
+  5 seconds (C1 step 3). P1b: its card names the action (C1 step 3).
+- P2a: Deny, and the session carries on in the same turn (C2 step 2).
+  P2b: Allow once, and the action happens (C2 step 3).
+- P3a: after the restart, Waiting on you and the notice within 5 seconds
+  (C3 step 4). P3b: answering there clears it within 10 seconds (C3 step
+  5). P3c: a task started before the restart gets its next request as a
+  card (C3's last step).
+- P4a: Decline and send closes the card within 5 seconds (C4 step 2).
+  P4b: Send when the turn ends keeps the card and holds the message (C4
+  steps 4 and 5).
+- P5a: a toolkit question shows Waiting on you and a notice (C5 step 2).
+  P5b: while it's open, no card, raw JSON or "answered or ended" line
+  shows (C5 step 2). P5c: answering there clears the notice within 10
+  seconds (C5 step 3).
 
 The Results section below records the earlier walk, of the pull request
 that added permission requests, not any release.
@@ -253,7 +268,7 @@ Deny only promises that the session hears no and carries on in the same turn. Wh
 ### C5. A toolkit question is marked and gets a notice, not a card; answering it there clears the notice
 
 1. Start a task with the prompt `Before doing anything else, ask me a multiple-choice question with your question tool: red or blue? Wait for my answer.` (or run as any installed skill whose first step asks you a question).
-2. Expected: the task shows `Waiting on you`; its conversation has a notice saying it's waiting on a question, with `claude attach <id>` and Copy, and no card.
+2. Expected: the task shows `Waiting on you`; its conversation has a notice saying it's waiting on a question, with `claude attach <id>` and Copy, and no card. Keep watching the conversation until you answer: at no point does a card, the question's raw JSON or an "answered or ended" line show.
 3. Attach with the command and answer the question there. Expected: within 10 seconds the notice is gone and the task shows Working or Your turn.
 
 ### C6. Quit leaves nothing behind

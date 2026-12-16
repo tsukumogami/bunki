@@ -278,10 +278,11 @@ not held.
 
 1. The procedures are written and committed first.
 2. The macOS issue is filed from them, with the template.
-3. The owner walks Ubuntu from the procedures in the VM, once per GNOME
-   session, notes each result as it's seen, and writes the two Ubuntu
-   sections in the checkout on the host from those notes; nothing is copied
-   out of the VM's disk.
+3. The owner walks Ubuntu from the procedures: the window checks in the
+   GNOME VM, once per GNOME session, and the permission checks once in a
+   second VM with a signed-in Claude Code. Each result is noted as it's
+   seen, and the three Ubuntu sections are written in the checkout on the host from those notes; nothing is copied
+   out of either VM's disk.
 4. The Mac session walks from the issue and posts its comment; the owner
    confirms it by URL; the confirmed lines are copied into the macOS
    section.
@@ -307,8 +308,9 @@ Deliverables:
 
 ### Phase 2: Ubuntu results
 
-The owner walks P1 to P5 once and W1 to W8 under Wayland and under X11 in
-the Ubuntu 24.04 VM, and the two Ubuntu sections are filled, with defects
+The owner walks P1 to P5 once, in a second Ubuntu 24.04 VM, and W1 to W8
+under Wayland and under X11 in the GNOME VM, and the three Ubuntu sections
+are filled, with defects
 filed and linked. Depends on Phase 1's procedure.
 
 Deliverables:

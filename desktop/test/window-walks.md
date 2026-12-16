@@ -256,7 +256,8 @@ opposite edge stays put.
   not to resize, wherever the window sits (bunki#102). If that's what you see
   there, the line reads not held and links
   [#102](https://github.com/tsukumogami/bunki/issues/102); don't file it
-  again. Under Wayland and on macOS the left edge is expected to resize.
+  again; on v0.3.0 it didn't show, so record how far outside the edge you
+  pressed. Under Wayland and on macOS the left edge is expected to resize.
 - **W7b, the right edge.**
 - **W7c, the top edge.** Grab the very top edge, above the top bar's
   drag area. Dragging the top bar itself moves the window instead (W5a).
@@ -280,7 +281,9 @@ window with its close control.
 **W8c, Refresh.** Start a session in `walk-a` from a terminal
 (`niwa dispatch --detach "Say hello"` run in `walk-a`'s folder) and, within a
 second or two, click Refresh. Should see: the rail shows the new session
-at once, without waiting for the page's own 5-second refresh, no error
+within a second of the click, sooner than the page's own 5-second
+refresh would (if it was already listed before you clicked, dispatch
+another and click sooner), no error
 shows, and the window doesn't move.
 
 ## After the walk
