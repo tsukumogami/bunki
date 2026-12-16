@@ -283,7 +283,29 @@ Deliverables:
 
 ## Security Considerations
 
-Not written yet: a later /design phase replaces this line.
+The change is documents only and adds no dependency, so supply-chain trust
+doesn't change. Three things do apply to the walks themselves.
+
+**Walking the right build.** The walkers install and run the v0.2.0 deb and
+disk image. The procedures download them with
+`gh release download v0.2.0 --repo tsukumogami/bunki`, and the results file
+records the file names and the version the app reports, so a CI build or an
+old download shows up in the record instead of passing for the release.
+
+**Permissions on the walk machines.** The deb install needs sudo, and the
+permission checks have the walker press Allow once on a command a session
+asks to run. Ubuntu runs in a disposable VM. The procedures use throwaway
+niwa workspaces and name the harmless commands to allow; nothing else is
+allowed.
+
+**Public results.** The macOS issue, its comments and the results file are
+public, and what was seen includes workspace names, session titles and
+commands. The procedures use two neutrally named throwaway workspaces;
+result lines describe what showed without pasting session lists,
+home-directory paths or screenshots of the walker's own workspaces; and the
+owner checks the Mac session's comment for private names before confirming
+it, editing them out if any slipped in. The residual risk is a name the owner
+misses, which is low and fixed by editing the comment.
 
 ## Consequences
 
