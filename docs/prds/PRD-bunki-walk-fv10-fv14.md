@@ -14,7 +14,8 @@ goals: |
   why any clause wasn't walked and a link for every defect, plus procedures the
   next walker can follow and a macOS issue a desktop-capable session can walk
   from alone.
-upstream: docs/briefs/BRIEF-bunki-walk-fv10-fv14.md
+absorbed:
+  - docs/briefs/BRIEF-bunki-walk-fv10-fv14.md
 ---
 
 # PRD: bunki release walks for FV10 and FV14 on v0.3.0
@@ -22,6 +23,30 @@ upstream: docs/briefs/BRIEF-bunki-walk-fv10-fv14.md
 ## Status
 
 Accepted
+
+Absorbed [BRIEF-bunki-walk-fv10-fv14](docs/briefs/BRIEF-bunki-walk-fv10-fv14.md); carried in Absorbed Brief.
+
+## Absorbed Brief
+
+The brief framed this as a gap in the record, not in the product: FV10 and
+FV14 can only be shown done by someone at a real desktop on the released
+package, and nobody had walked their Evidence clauses on v0.3.0. The outcome
+it set: a reviewer who was at neither desktop opens one results file and
+reads, clause by clause on Ubuntu 24.04 and on macOS, whether each clause
+held, what was seen and why any wasn't walked, with every defect leading to
+its own issue; the Mac half gets one issue that says up front what kind of
+session can walk it; and the next walker finds procedures for both walks next
+to the earlier ones. Its four journeys, the Ubuntu walker, the Mac session
+walking from one issue, the reviewer deciding whether FV10 and FV14 are done
+and the next walker repeating the walk, are the User Stories below; its
+boundary, walk and record but fix nothing and put no credential in the VM, is
+the Requirements and Out of Scope below. It pointed to the previous walk's
+scoping pull request
+[bunki#110](https://github.com/tsukumogami/bunki/pull/110) and macOS issue
+[bunki#111](https://github.com/tsukumogami/bunki/issues/111), to
+[PRD-bunki-gone-and-destroy](PRD-bunki-gone-and-destroy.md) for what FV14's
+mark, removal and refusal look like, and to the install steps under
+[docs/install/](../install/).
 
 ## Problem Statement
 
