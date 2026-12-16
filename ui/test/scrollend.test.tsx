@@ -34,13 +34,12 @@ const { createRoot } = await import("react-dom/client");
 const STYLES = "src/styles.css";
 const sheet = readStylesheet(readFileSync(new URL(`../${STYLES}`, import.meta.url), "utf8"), STYLES) as CssNode[];
 
-// A simple selector's parts: a tag, classes, attributes, and pseudo-classes
-// or pseudo-elements, which the page's rules use only for states and for
-// ::before and ::after, drawn as part of the element they belong to.
+// A simple selector's parts: a tag and classes. The page's rules that set
+// position or overflow use nothing else, joined by descendant and child
+// combinators, with ::before or ::after on the last part.
 interface Compound {
   tag: string | null;
   classes: string[];
-  attrs: string[];
 }
 
 interface Step {
@@ -50,39 +49,44 @@ interface Step {
   combinator: " " | ">";
 }
 
-const COMPOUND = /^([a-z][a-z0-9]*)?((?:\.[a-zA-Z0-9_-]+|\[[a-z-]+\]|::?[a-z-]+(?:\([^)]*\))?)*)$/;
+// A Rule is one selector. generated says it draws a ::before or ::after box,
+// which is a child of the element the steps match, so the element itself is
+// the first box that box can be laid out against.
+interface Rule {
+  steps: Step[];
+  generated: boolean;
+}
 
-// parse reads one selector into steps, last step last. Anything outside the
-// forms above throws, so a rule this test can't read fails it instead of
-// being skipped.
-function parse(selector: string): Step[] {
+const COMPOUND = /^([a-z][a-z0-9]*)?((?:\.[a-zA-Z0-9_-]+)*)(::before|::after)?$/;
+
+// parse reads one selector. Anything outside the forms above throws, so a
+// rule this test can't read fails it instead of being skipped.
+function parse(selector: string): Rule {
   const steps: Step[] = [];
   let combinator: " " | ">" = " ";
-  for (const token of selector.replace(/\s*>\s*/g, " > ").trim().split(/\s+/)) {
+  let generated = false;
+  const tokens = selector.replace(/\s*>\s*/g, " > ").trim().split(/\s+/);
+  tokens.forEach((token, i) => {
     if (token === ">") {
       combinator = ">";
-      continue;
+      return;
     }
     const m = COMPOUND.exec(token);
-    if (m === null || token === "") {
+    if (m === null || token === "" || (m[3] !== undefined && i !== tokens.length - 1)) {
       throw new Error(`${STYLES}: the selector "${selector}" is outside what this test reads`);
     }
-    const rest = m[2] ?? "";
+    generated = m[3] !== undefined;
     steps.push({
-      compound: {
-        tag: m[1] ?? null,
-        classes: [...rest.matchAll(/\.([a-zA-Z0-9_-]+)/g)].map((c) => c[1] as string),
-        attrs: [...rest.matchAll(/\[([a-z-]+)\]/g)].map((a) => a[1] as string),
-      },
+      compound: { tag: m[1] ?? null, classes: [...(m[2] ?? "").matchAll(/\.([a-zA-Z0-9_-]+)/g)].map((c) => c[1] as string) },
       combinator,
     });
     combinator = " ";
-  }
-  return steps;
+  });
+  return { steps, generated };
 }
 
 function fits(e: FakeElement, c: Compound): boolean {
-  return (c.tag === null || e.localName === c.tag) && c.classes.every((name) => e.hasClass(name)) && c.attrs.every((a) => e.hasAttribute(a));
+  return (c.tag === null || e.localName === c.tag) && c.classes.every((name) => e.hasClass(name));
 }
 
 function parentElement(e: FakeElement): FakeElement | null {
@@ -110,10 +114,10 @@ function matches(e: FakeElement, steps: Step[], at = steps.length - 1): boolean 
   return false;
 }
 
-// rulesSetting lists the selectors of every rule that sets one of the
+// rulesSetting lists every selector of every rule that sets one of the
 // properties to one of the values.
-function rulesSetting(properties: string[], values: string[]): Step[][] {
-  const found: Step[][] = [];
+function rulesSetting(properties: string[], values: string[]): Rule[] {
+  const found: Rule[] = [];
   for (const node of sheet) {
     if (node.type !== "rule") {
       continue;
@@ -126,6 +130,8 @@ function rulesSetting(properties: string[], values: string[]): Step[][] {
   return found;
 }
 
+// The value lists name every value that has the effect, not only the ones
+// the stylesheet uses today, so a rule added with another one is still read.
 // Clipping boxes hold what's drawn inside them: a scroll region, or a box
 // that hides what overflows it.
 const CLIPPING = rulesSetting(["overflow", "overflow-x", "overflow-y"], ["auto", "scroll", "hidden", "clip"]);
@@ -136,11 +142,12 @@ const POSITIONED = rulesSetting(["position"], ["relative", "absolute", "sticky",
 // what the window scrolls.)
 const OUT_OF_FLOW = rulesSetting(["position"], ["absolute"]);
 
-const anyOf = (e: FakeElement, rules: Step[][]) => rules.some((steps) => matches(e, steps));
+const anyOf = (e: FakeElement, rules: Rule[]) => rules.some((r) => !r.generated && matches(e, r.steps));
 
-function describe(e: FakeElement): string {
+function describe(e: FakeElement, generated: boolean): string {
   const cls = e.className.trim();
-  return cls === "" ? `<${e.localName}>` : `<${e.localName} class="${cls}">`;
+  const tag = cls === "" ? `<${e.localName}>` : `<${e.localName} class="${cls}">`;
+  return generated ? `a box drawn before or after ${tag}` : tag;
 }
 
 // escapes lists every out-of-flow box under region that a clipping box at or
@@ -148,20 +155,23 @@ function describe(e: FakeElement): string {
 function escapes(region: FakeElement): string[] {
   const found: string[] = [];
   for (const e of elements(region)) {
-    if (!anyOf(e, OUT_OF_FLOW)) {
-      continue;
-    }
-    for (let p = parentElement(e); ; p = parentElement(p)) {
-      if (p === null) {
-        found.push(`${describe(e)} is laid out against the window`);
-        break;
+    for (const rule of OUT_OF_FLOW) {
+      if (!matches(e, rule.steps)) {
+        continue;
       }
-      if (anyOf(p, POSITIONED)) {
-        break;
-      }
-      if (anyOf(p, CLIPPING)) {
-        found.push(`${describe(e)} is laid out past ${describe(p)}, which doesn't hold it`);
-        break;
+      // A ::before or ::after box sits inside e, so the walk starts at e.
+      for (let p = rule.generated ? e : parentElement(e); ; p = parentElement(p)) {
+        if (p === null) {
+          found.push(`${describe(e, rule.generated)} is laid out against the window`);
+          break;
+        }
+        if (anyOf(p, POSITIONED)) {
+          break;
+        }
+        if (anyOf(p, CLIPPING)) {
+          found.push(`${describe(e, rule.generated)} is laid out past ${describe(p, false)}, which doesn't hold it`);
+          break;
+        }
       }
     }
   }
@@ -231,7 +241,10 @@ const fetchFn: Fetch = async (input) => {
     return reply({ schema: "bunki.makes/v1", current: null, last: null, records: [] });
   }
   if (input.startsWith("/api/lineage?root=")) {
-    return reply({ schema: "bunki.lineage/v1", workspace_root: WS, status: "ok", links: [] });
+    // Sessions 2 to 4 are session 1's children, so the tree draws its
+    // branch lines, the ::before and ::after boxes of .task-children rows.
+    const links = ["s2", "s3", "s4"].map((id) => ({ id, parent: "s1" }));
+    return reply({ schema: "bunki.lineage/v1", workspace_root: WS, status: "ok", links });
   }
   const m = /^\/api\/tasks\/([^/]+)\/conversation$/.exec(input);
   if (m !== null && m[1] !== undefined) {
@@ -296,6 +309,12 @@ for (const view of ["tree", "flat"] as const) {
         elements(r).some((e) => e.hasClass("band")),
         "the band is drawn above the rows",
       );
+      if (view === "tree") {
+        assert.ok(
+          elements(r).some((e) => e.localName === "li" && parentElement(e)?.hasClass("task-children") === true),
+          "the tree draws a session's children under it",
+        );
+      }
       checkEnd(r, "the rail");
     });
   });
