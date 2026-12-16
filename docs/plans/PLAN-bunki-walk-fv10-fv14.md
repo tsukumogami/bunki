@@ -76,23 +76,23 @@ from the agreed issue comment, or marks them not walked.
 
 ### Step 3: Every FV10 and FV14 clause has a macOS result
 
-**Goal**: The `## macOS` section of `desktop/test/walks-v0.3.0.md` holds a result for each of J1a to J4 and G1a to G3b, taken from the Mac session's results comment on #115 once a reply from the account that filed #115 names that comment by URL to agree it. The agreed lines, setup facts and points-of-leaving list go into the section unchanged, with a link to the results comment and a link to the agreeing reply. Each new defect the comment reports is filed in tsukumogami/bunki after a search of open issues and linked from its line and the Defects part. A macOS G3a that reads not held because niwa removed session C after the procedure's empty commit stays as posted, with #117 named as the cause. The step walks nothing itself, posts no new steps on #115, and edits no Ubuntu line, no procedure file and not the body of #115. It starts only once the results are agreed.
+**Goal**: The repository owner cut the macOS walks for this roadmap and deferred macOS testing to a later setup, and #115 was closed as not planned on 2026-12-16 with no results posted. The `## macOS` section of `desktop/test/walks-v0.3.0.md` says so: its setup paragraph says macOS wasn't walked, that the owner deferred macOS testing to a later setup, and that #115 closed as not planned with no comments; and each of J1a to J4 and G1a to G3b reads not walked with that reason. J2b, the credentialed push, therefore reads not walked on both systems. The step walks nothing, posts nothing on #115, and edits no Ubuntu line and no procedure file.
 
 **Acceptance Criteria**:
-- [ ] The macOS section holds 17 result lines, J1a, J1b, J1c, J1d, J2a, J2b, J3a, J3b, J3c, J3d, J4, G1a, G1b, G2a, G2b, G3a and G3b in that order, each `- <clause>, macOS: <held|not held|not walked>. <what was seen>` with text after the status, and none reads "to walk".
-- [ ] The section's setup links both the Mac session's results comment and the reply that agreed it (each a #115 comment URL in tsukumogami/bunki), and its lines match that comment's lines word for word.
-- [ ] Every not-held line links a bunki issue, a numbered points-of-leaving list follows the lines, J4 reads held only when that list's single entry is J3c's terminal, and the Defects part lists each linked issue with macOS named; a security defect goes through private vulnerability reporting, not the record.
-- [ ] The Ubuntu section, the G4 line, the header and both procedure files are unchanged by this step.
+- [ ] The macOS section holds 17 result lines, J1a, J1b, J1c, J1d, J2a, J2b, J3a, J3b, J3c, J3d, J4, G1a, G1b, G2a, G2b, G3a and G3b in that order, each `- <clause>, macOS: not walked. <reason>` naming the owner's deferral of macOS testing to a later setup, and none reads "to walk".
+- [ ] The section's setup says macOS wasn't walked, that the owner deferred macOS testing to a later setup, and that #115 was closed as not planned with no results posted, linking #115.
+- [ ] The Points of leaving placeholder for macOS is replaced by a line saying there is no macOS list because macOS wasn't walked.
+- [ ] The Ubuntu section, the G4 line and both procedure files are unchanged by this step; the header's sentence about #115 may say it was closed as not planned.
 - [ ] Over the diff, a grep for lowercase UUIDs, `/home/`, `/Users/`, `github.com/` URLs other than this repository's issues and pull requests, and the token prefixes `ghp_`, `gho_`, `github_pat_` and `sk-` finds nothing, and no image file is added or embedded.
 
-**Check**: Pull the macOS section out with `awk '/^## macOS/{f=1;next} /^## /{f=0} f' desktop/test/walks-v0.3.0.md` into a temporary file, then run `grep -cE '^- (J1[a-d]|J2[ab]|J3[a-d]|J4|G1[ab]|G2[ab]|G3[ab]), macOS: (held|not held|not walked)\. .+'` on it and see 17, `grep -c 'to walk'` and see 0, and `grep -nE ', macOS: not held\.' | grep -vE '(#[0-9]+|/issues/[0-9]+)'` and see nothing. Run `gh issue view 115 --repo tsukumogami/bunki --comments` and confirm the two linked comments exist and the lines match the agreed one. Run `git diff 9ebe90d.. -- desktop/test/walks-v0.3.0.md` and see changes only under `## macOS` and in the Defects part. Run `git diff main... | grep -nE '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|/home/|/Users/|ghp_|gho_|github_pat_|sk-|github\.com/'` and see no match except this repository's issue and pull request links.
+**Check**: Pull the macOS section out with `awk '/^## macOS/{f=1;next} /^## /{f=0} f' desktop/test/walks-v0.3.0.md` into a temporary file, then run `grep -cE '^- (J1[a-d]|J2[ab]|J3[a-d]|J4|G1[ab]|G2[ab]|G3[ab]), macOS: (held|not held|not walked)\. .+'` on it and see 17, `grep -c 'to walk'` and see 0, and `grep -cE ', macOS: not walked\.'` and see 17. Run `gh issue view 115 --repo tsukumogami/bunki --json state,stateReason` and see CLOSED and NOT_PLANNED. Run `git diff 2a7ce2e.. -- desktop/test/walks-v0.3.0.md` and see changes only under `## macOS` and in the header's sentence about #115. Run `git diff main... | grep -nE '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|/home/|/Users/|ghp_|gho_|github_pat_|sk-|github\.com/'` and see no match except this repository's issue and pull request links.
 
-**Dependencies**: Step 1 (the macOS issue, #115) and step 2, which landed at 9ebe90d.
+**Dependencies**: Step 1 (the macOS issue, #115) and step 2, which landed at 9ebe90d; the results file's head is 2a7ce2e.
 
 **Files**: `desktop/test/walks-v0.3.0.md`
 
 ## Implementation Sequence
 
-Step 1 comes first. Steps 2 and 3 both need only step 1, so the Ubuntu walk
-runs while the Mac session works from the issue; the pull request is ready
-once both sections are filled.
+Step 1 comes first, then step 2's Ubuntu walk, then step 3, which records
+that macOS wasn't walked after the owner deferred macOS testing to a later
+setup. The pull request is ready once both sections are filled.
