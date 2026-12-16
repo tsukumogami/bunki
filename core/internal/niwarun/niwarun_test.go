@@ -283,3 +283,147 @@ func TestCappedBufferNotesOverflow(t *testing.T) {
 		t.Fatalf("buf=%q over=%v, want %q and true", b.buf, b.over, "abcd")
 	}
 }
+
+func mustRemoveArgs(t *testing.T, root, id string) (Folder, SessionID) {
+	t.Helper()
+	f, err := NewFolder(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := NewSessionID(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f, s
+}
+
+// Remove runs exactly `cleanup --json -- <id>` from the workspace root, and
+// reads niwa's removal document as removed.
+func TestRemoveRunsFromTheWorkspaceRootWithTheFixedShape(t *testing.T) {
+	dir := fakeNiwa(t, `pwd > cwd
+for a in "$@"; do printf '%s\n' "$a"; done > args
+echo '{"schema":"niwa.cleanup/v1","records":[{"outcome":"already-gone"}]}'
+`)
+	ws := t.TempDir()
+	const id = "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a"
+	root, sid := mustRemoveArgs(t, ws, id)
+	got := Runner{SearchPath: []string{dir}}.Remove(context.Background(), root, sid)
+	if got.Outcome != Removed {
+		t.Fatalf("answer = %+v, want removed", got)
+	}
+	args, _ := os.ReadFile(filepath.Join(ws, "args"))
+	if want := "cleanup\n--json\n--\n" + id + "\n"; string(args) != want {
+		t.Fatalf("args = %q, want %q", args, want)
+	}
+	cwd, _ := os.ReadFile(filepath.Join(ws, "cwd"))
+	resolved, _ := filepath.EvalSymlinks(ws)
+	if got := strings.TrimSpace(string(cwd)); got != ws && got != resolved {
+		t.Fatalf("niwa ran in %q, want %q", got, ws)
+	}
+}
+
+func TestReadCleanup(t *testing.T) {
+	long := strings.Repeat("x", maxDetail+100)
+	cases := []struct {
+		name string
+		out  string
+		exit int
+		want Answer
+	}{
+		{"removed", `{"schema":"niwa.cleanup/v1"}`, 0, Answer{Outcome: Removed}},
+		{"refused", `{"schema":"niwa.refusal/v1","reason":"session-running","detail":"the session is running"}`, 1,
+			Answer{Outcome: Refused, Reason: "session-running", Detail: "the session is running"}},
+		{"refused with a long detail", `{"schema":"niwa.refusal/v1","reason":"unpushed-work","detail":"` + long + `"}`, 1,
+			Answer{Outcome: Refused, Reason: "unpushed-work", Detail: long[:maxDetail]}},
+		{"refusal with a malformed reason", `{"schema":"niwa.refusal/v1","reason":"Not A Word"}`, 1, Answer{Outcome: Unreadable}},
+		{"refusal with no reason", `{"schema":"niwa.refusal/v1"}`, 1, Answer{Outcome: Unreadable}},
+		{"removal document on a failing exit", `{"schema":"niwa.cleanup/v1"}`, 1, Answer{Outcome: Unreadable}},
+		{"a retask document", `{"schema":"niwa.retask/v1"}`, 0, Answer{Outcome: Unreadable}},
+		{"no document", ``, 0, Answer{Outcome: Unreadable}},
+		{"text", `removed`, 0, Answer{Outcome: Unreadable}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := readCleanup(Result{Stdout: []byte(c.out), ExitCode: c.exit})
+			if got.Outcome != c.want.Outcome || got.Reason != c.want.Reason || got.Detail != c.want.Detail {
+				t.Fatalf("got %+v, want %+v", got, c.want)
+			}
+		})
+	}
+}
+
+// A refusal niwa prints on its own exit reaches the caller as refused, with
+// the reason word and the detail.
+func TestRemoveReadsARefusal(t *testing.T) {
+	dir := fakeNiwa(t, `echo '{"schema":"niwa.refusal/v1","request":{},"reason":"instance-shared","detail":"another session uses this instance"}'
+exit 1
+`)
+	root, sid := mustRemoveArgs(t, t.TempDir(), "s1")
+	got := Runner{SearchPath: []string{dir}}.Remove(context.Background(), root, sid)
+	if got.Outcome != Refused || got.Reason != "instance-shared" || got.Detail != "another session uses this instance" {
+		t.Fatalf("answer = %+v", got)
+	}
+}
+
+func TestRemoveWithNoNiwaIsUnreadable(t *testing.T) {
+	root, sid := mustRemoveArgs(t, t.TempDir(), "s1")
+	if got := (Runner{}).Remove(context.Background(), root, sid); got.Outcome != Unreadable {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+// A run that outlives its context, by the time limit or a cancel, is
+// unreadable: niwa may or may not have removed the session.
+func TestRemoveCutShortIsUnreadable(t *testing.T) {
+	dir := fakeNiwa(t, "sleep 60\n")
+	root, sid := mustRemoveArgs(t, t.TempDir(), "s1")
+	r := Runner{SearchPath: []string{"/bin", dir}}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	if got := r.Remove(ctx, root, sid); got.Outcome != Unreadable {
+		t.Fatalf("a timed-out removal got %+v, want unreadable", got)
+	}
+
+	ctx, cancel = context.WithCancel(context.Background())
+	answered := make(chan Answer, 1)
+	go func() { answered <- r.Remove(ctx, root, sid) }()
+	time.Sleep(200 * time.Millisecond)
+	cancel()
+	select {
+	case got := <-answered:
+		if got.Outcome != Unreadable {
+			t.Fatalf("a cancelled removal got %+v, want unreadable", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the removal didn't return within 5 seconds of being cancelled")
+	}
+}
+
+func TestRemoveRefusesZeroValues(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "ran")
+	r := Runner{SearchPath: []string{fakeNiwa(t, "touch '"+marker+"'\n")}}
+	root, sid := mustRemoveArgs(t, t.TempDir(), "s1")
+	if got := r.Remove(context.Background(), Folder{}, sid); got.Outcome != Unreadable {
+		t.Fatalf("a zero folder got %+v", got)
+	}
+	if got := r.Remove(context.Background(), root, SessionID{}); got.Outcome != Unreadable {
+		t.Fatalf("a zero session id got %+v", got)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("niwa ran")
+	}
+}
+
+func TestNewSessionID(t *testing.T) {
+	for _, s := range []string{"9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a", "s1", "A.b_c-d", strings.Repeat("a", 128)} {
+		if _, err := NewSessionID(s); err != nil {
+			t.Errorf("NewSessionID(%q) refused: %v", s, err)
+		}
+	}
+	for _, s := range []string{"", "-rf", "--force", ".hidden", "_x", "a+b", "a b", "a..b", "a/b", strings.Repeat("a", 129)} {
+		if _, err := NewSessionID(s); err == nil {
+			t.Errorf("NewSessionID(%q) passed", s)
+		}
+	}
+}

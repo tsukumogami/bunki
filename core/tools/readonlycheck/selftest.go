@@ -23,6 +23,29 @@ func source(importPath, file, src string) Package {
 	}
 }
 
+// cleanupPrelude is what each planted cleanup function shares: niwarun's
+// words, its invocation, its validated types, and a run to hand the
+// invocation to.
+const cleanupPrelude = `package niwarun
+import ("context"; "os/exec")
+const (subCleanup = "cleanup"; flagJSON = "--json"; endOfOptions = "--"; flagDiscard = "--discard-unpushed"; flagForce = "--force"; flagKeep = "--keep-session")
+type invocation struct{ args []string; dir string }
+type SessionID struct{ s string }
+func (id SessionID) Arg() string { return id.s }
+type Folder struct{ s string }
+func (f Folder) Arg() string { return f.s }
+func (f Folder) Parent() string { return f.s }
+type Target struct{ s string }
+func (t Target) Arg() string { return t.s }
+type Runner struct{}
+func (Runner) run(ctx context.Context, inv invocation) error { _ = exec.CommandContext; return nil }
+`
+
+// cleanupPlant is a niwarun file holding the cleanup prelude and body.
+func cleanupPlant(file, body string) Package {
+	return source(niwaPkg, file, cleanupPrelude+body)
+}
+
 const plantPkg = Module + "/core/internal/planted"
 
 var sourcePlants = []plant{
@@ -398,6 +421,69 @@ type Runner struct{ SearchPath []string }
 func (r Runner) find() (string, error) { return filepath.Join(r.SearchPath[0], "koto"), nil }
 `)},
 
+	{"a cleanup with --discard-unpushed before --", RuleRunnerShape, cleanupPlant("cleanupdiscard.go", `func (r Runner) Remove(ctx context.Context, root Folder, id SessionID) error { return r.run(ctx, invocation{args: []string{subCleanup, flagJSON, flagDiscard, endOfOptions, id.Arg()}, dir: root.Arg()}) }
+`)},
+	{"a cleanup with --discard-unpushed after the value", RuleRunnerShape, cleanupPlant("cleanupdiscardafter.go", `func (r Runner) Remove(ctx context.Context, root Folder, id SessionID) error { return r.run(ctx, invocation{args: []string{subCleanup, flagJSON, endOfOptions, id.Arg(), flagDiscard}, dir: root.Arg()}) }
+`)},
+	{"a cleanup with --force", RuleRunnerShape, cleanupPlant("cleanupforce.go", `func (r Runner) Remove(ctx context.Context, root Folder, id SessionID) error { return r.run(ctx, invocation{args: []string{subCleanup, flagJSON, flagForce, endOfOptions, id.Arg()}, dir: root.Arg()}) }
+`)},
+	{"a cleanup with --keep-session", RuleRunnerShape, cleanupPlant("cleanupkeep.go", `func (r Runner) Remove(ctx context.Context, root Folder, id SessionID) error { return r.run(ctx, invocation{args: []string{subCleanup, flagJSON, flagKeep, endOfOptions, id.Arg()}, dir: root.Arg()}) }
+`)},
+	{"a cleanup given a flag literal as its value", RuleRunnerShape, cleanupPlant("cleanupflagvalue.go", `func (r Runner) Remove(ctx context.Context, root Folder, id SessionID) error { return r.run(ctx, invocation{args: []string{subCleanup, flagJSON, endOfOptions, "--force"}, dir: root.Arg()}) }
+`)},
+	{"a cleanup with no value", RuleRunnerShape, cleanupPlant("cleanupnovalue.go", `func (r Runner) Remove(ctx context.Context, root Folder, id SessionID) error { return r.run(ctx, invocation{args: []string{subCleanup, flagJSON, endOfOptions}, dir: root.Arg()}) }
+`)},
+	{"a cleanup with two values", RuleRunnerShape, cleanupPlant("cleanuptwo.go", `func (r Runner) Remove(ctx context.Context, root Folder, id SessionID) error { return r.run(ctx, invocation{args: []string{subCleanup, flagJSON, endOfOptions, id.Arg(), id.Arg()}, dir: root.Arg()}) }
+`)},
+	{"a cleanup without --json", RuleRunnerShape, cleanupPlant("cleanupnojson.go", `func (r Runner) Remove(ctx context.Context, root Folder, id SessionID) error { return r.run(ctx, invocation{args: []string{subCleanup, endOfOptions, id.Arg()}, dir: root.Arg()}) }
+`)},
+	{"a cleanup without --", RuleRunnerShape, cleanupPlant("cleanupnoend.go", `func (r Runner) Remove(ctx context.Context, root Folder, id SessionID) error { return r.run(ctx, invocation{args: []string{subCleanup, flagJSON, id.Arg()}, dir: root.Arg()}) }
+`)},
+	{"a cleanup of a plain string", RuleRunnerArgs, cleanupPlant("cleanupstring.go", `func (r Runner) Remove(ctx context.Context, root Folder, id string) error { return r.run(ctx, invocation{args: []string{subCleanup, flagJSON, endOfOptions, id}, dir: root.Arg()}) }
+`)},
+	{"a cleanup of a literal value", RuleRunnerShape, cleanupPlant("cleanupliteral.go", `func (r Runner) Remove(ctx context.Context, root Folder, id SessionID) error { return r.run(ctx, invocation{args: []string{subCleanup, flagJSON, endOfOptions, "s1"}, dir: root.Arg()}) }
+`)},
+	{"a cleanup of a Target", RuleRunnerShape, cleanupPlant("cleanuptarget.go", `func (r Runner) Remove(ctx context.Context, root Folder, id Target) error { return r.run(ctx, invocation{args: []string{subCleanup, flagJSON, endOfOptions, id.Arg()}, dir: root.Arg()}) }
+`)},
+	{"a cleanup appended a flag", RuleRunnerArgs, cleanupPlant("cleanupappendflag.go", `func (r Runner) Remove(ctx context.Context, root Folder, id SessionID) error { return r.run(ctx, invocation{args: append([]string{subCleanup, flagJSON, endOfOptions, id.Arg()}, flagForce), dir: root.Arg()}) }
+`)},
+	{"a cleanup appended its value", RuleRunnerArgs, cleanupPlant("cleanupappendvalue.go", `func (r Runner) Remove(ctx context.Context, root Folder, id SessionID) error { return r.run(ctx, invocation{args: append([]string{subCleanup, flagJSON, endOfOptions}, id.Arg()), dir: root.Arg()}) }
+`)},
+	{"a cleanup with no dir", RuleRunDir, cleanupPlant("cleanupnodir.go", `func (r Runner) Remove(ctx context.Context, root Folder, id SessionID) error { return r.run(ctx, invocation{args: []string{subCleanup, flagJSON, endOfOptions, id.Arg()}}) }
+`)},
+	{"a cleanup from a string dir", RuleRunDir, cleanupPlant("cleanupstringdir.go", `func (r Runner) Remove(ctx context.Context, root string, id SessionID) error { return r.run(ctx, invocation{args: []string{subCleanup, flagJSON, endOfOptions, id.Arg()}, dir: root}) }
+`)},
+	{"a cleanup from a literal dir", RuleRunDir, cleanupPlant("cleanupliteraldir.go", `func (r Runner) Remove(ctx context.Context, root Folder, id SessionID) error { return r.run(ctx, invocation{args: []string{subCleanup, flagJSON, endOfOptions, id.Arg()}, dir: "/w"}) }
+`)},
+	{"a cleanup from a dir taken from the id", RuleRunDir, cleanupPlant("cleanupiddir.go", `func (r Runner) Remove(ctx context.Context, root Folder, id SessionID) error { return r.run(ctx, invocation{args: []string{subCleanup, flagJSON, endOfOptions, id.Arg()}, dir: id.Arg()}) }
+`)},
+	{"a cleanup from the folder's parent", RuleRunDir, cleanupPlant("cleanupparentdir.go", `func (r Runner) Remove(ctx context.Context, root Folder, id SessionID) error { return r.run(ctx, invocation{args: []string{subCleanup, flagJSON, endOfOptions, id.Arg()}, dir: root.Parent()}) }
+`)},
+	{"a cleanup whose dir is reassigned", RuleRunDir, cleanupPlant("cleanupdirassigned.go", `func (r Runner) Remove(ctx context.Context, root Folder, id SessionID, other string) error { inv := invocation{args: []string{subCleanup, flagJSON, endOfOptions, id.Arg()}, dir: root.Arg()}; inv.dir = other; return r.run(ctx, inv) }
+`)},
+	{"a cleanup whose folder parameter is reassigned", RuleRunDir, cleanupPlant("cleanuprootassigned.go", `func (r Runner) Remove(ctx context.Context, root Folder, id SessionID) error { root = Folder{"/"}; return r.run(ctx, invocation{args: []string{subCleanup, flagJSON, endOfOptions, id.Arg()}, dir: root.Arg()}) }
+`)},
+	{"niwa's cmd.Dir set from elsewhere", RuleRunDir, cleanupPlant("cleanupcmddir.go", `func f(ctx context.Context, inv invocation, elsewhere string) { cmd := exec.CommandContext(ctx, "niwa", inv.args...); cmd.Dir = elsewhere }
+`)},
+	{"a cleanup of a shadowed id", RuleRunnerShape, cleanupPlant("cleanupshadow.go", `func (r Runner) Remove(ctx context.Context, root Folder, id SessionID) error { if true { id := SessionID{"--force"}; return r.run(ctx, invocation{args: []string{subCleanup, flagJSON, endOfOptions, id.Arg()}, dir: root.Arg()}) }; return nil }
+`)},
+	{"a cleanup of an id reassigned in a closure", RuleRunnerShape, cleanupPlant("cleanupclosure.go", `func (r Runner) Remove(ctx context.Context, root Folder, id SessionID) error { func() { id.s = "--force" }(); return r.run(ctx, invocation{args: []string{subCleanup, flagJSON, endOfOptions, id.Arg()}, dir: root.Arg()}) }
+`)},
+	{"a cleanup of an id changed through its address", RuleRunnerShape, cleanupPlant("cleanupaddress.go", `func (r Runner) Remove(ctx context.Context, root Folder, id SessionID) error { p := &id; p.s = "--force"; return r.run(ctx, invocation{args: []string{subCleanup, flagJSON, endOfOptions, id.Arg()}, dir: root.Arg()}) }
+`)},
+	{"a cleanup in an unkeyed invocation", RuleRunnerArgs, cleanupPlant("cleanupunkeyed.go", `func (r Runner) Remove(ctx context.Context, root Folder, id SessionID) error { return r.run(ctx, invocation{[]string{subCleanup, flagJSON, endOfOptions, id.Arg()}, root.Arg()}) }
+`)},
+	{"a literal niwa cleanup call", RuleRunnerShape, cleanupPlant("cleanupexec.go", `func f(ctx context.Context) { _ = exec.CommandContext(ctx, "niwa", "cleanup", "--json", "--", "s1") }
+`)},
+
+	{"niwarun's real Remove (control)", "", cleanupPlant("okremove.go", `func (r Runner) Remove(ctx context.Context, root Folder, id SessionID) error {
+	if root.s == "" || id.s == "" { return nil }
+	return r.run(ctx, invocation{
+		args: []string{subCleanup, flagJSON, endOfOptions, id.Arg()},
+		dir:  root.Arg(),
+	})
+}
+`)},
 	{"the runner's real niwa call (control)", "", source(niwaPkg, "ok.go", `package niwarun
 import ("context"; "os/exec"; "syscall")
 func f(ctx context.Context) *exec.Cmd {

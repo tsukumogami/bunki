@@ -539,18 +539,39 @@ func DispatchStdinWithoutPlugin(l Layout) (string, error) {
 	return string(doc), err
 }
 
+// ScriptCleanups is how many cleanups the script runs. No route runs one
+// yet, so it's none; any that runs is still held to CheckCleanupCall.
+const ScriptCleanups = 0
+
+// CheckCleanupCall reports whether c, a call whose first argument is
+// cleanup, is exactly `cleanup --json -- <id>` for one of the sessions the
+// fixture answers a cleanup for, run from the workspace folder.
+func CheckCleanupCall(l Layout, c Call) error {
+	ok := slices.ContainsFunc([]string{RemovedSessionID, RefusedRemovalID}, func(id string) bool {
+		return slices.Equal(c.Args, []string{"cleanup", "--json", "--", id})
+	})
+	if !ok {
+		return fmt.Errorf("niwa ran %q, want exactly cleanup --json -- with %s or %s", c.Args, RemovedSessionID, RefusedRemovalID)
+	}
+	if !sameDir(c.Dir, l.Workspace) {
+		return fmt.Errorf("the cleanup ran in %s, want the workspace %s", c.Dir, l.Workspace)
+	}
+	return nil
+}
+
 // checkScriptCalls reads the fake niwa's log: one lineage listing from the
 // workspace, one dispatch, of the one shape with its mode and the plugin on
 // its standard input, a retask of ScriptNow, ScriptHeld, ScriptDecline and
 // ScriptBehindCard, each from the workspace and none with --interrupt, one
-// make of acme from MadeFolder's parent and one retry of web from MadeFolder.
+// make of acme from MadeFolder's parent, one retry of web from MadeFolder,
+// and ScriptCleanups cleanups, each held to CheckCleanupCall.
 func checkScriptCalls(l Layout) error {
 	f, err := os.Open(l.CallsLog())
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	var dispatches, made, retried, lineages int
+	var dispatches, made, retried, lineages, cleanups int
 	var retasked []string
 	makeArgs := []string{"workspace", "make", "--json", "--repo", MakeLineAPI, "--repo", MakeLineWeb, MakeWorkspaceName, l.MadeFolder()}
 	retryArgs := []string{"workspace", "retry", "--json", MakeWorkspaceName, "web"}
@@ -602,6 +623,11 @@ func checkScriptCalls(l Layout) error {
 			retried++
 		case len(c.Args) > 1 && c.Args[0] == "workspace" && (c.Args[1] == "make" || c.Args[1] == "retry"):
 			return fmt.Errorf("niwa ran %q, which the script doesn't ask for", c.Args)
+		case len(c.Args) > 0 && c.Args[0] == "cleanup":
+			if err := CheckCleanupCall(l, c); err != nil {
+				return err
+			}
+			cleanups++
 		}
 	}
 	if err := s.Err(); err != nil {
@@ -616,6 +642,9 @@ func checkScriptCalls(l Layout) error {
 	}
 	if lineages != 1 {
 		return fmt.Errorf("niwa listed the workspace's lineage %d times, want once", lineages)
+	}
+	if cleanups != ScriptCleanups {
+		return fmt.Errorf("niwa ran %d cleanups, want %d", cleanups, ScriptCleanups)
 	}
 	return nil
 }

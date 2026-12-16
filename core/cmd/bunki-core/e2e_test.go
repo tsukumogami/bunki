@@ -534,7 +534,7 @@ func TestEndToEnd(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var calls, retasks, interrupts, dispatches, makes, retries, lineages int
+		var calls, retasks, interrupts, dispatches, makes, retries, lineages, cleanups int
 		for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
 			var c fixture.Call
 			if err := json.Unmarshal([]byte(line), &c); err != nil {
@@ -576,6 +576,11 @@ func TestEndToEnd(t *testing.T) {
 				if !sameDir(t, c.Dir, l.Workspace) {
 					t.Errorf("the lineage listing ran in %s, want the workspace's folder %s", c.Dir, l.Workspace)
 				}
+			} else if len(c.Args) > 0 && c.Args[0] == "cleanup" {
+				cleanups++
+				if err := fixture.CheckCleanupCall(l, c); err != nil {
+					t.Error(err)
+				}
 			} else if slices.Equal(c.Args, []string{"sessions", "--json", "bunki-version-probe"}) {
 				if c.Dir != "/" {
 					t.Errorf("the version probe ran in %s, want /", c.Dir)
@@ -604,6 +609,9 @@ func TestEndToEnd(t *testing.T) {
 		}
 		if lineages != 1 {
 			t.Fatalf("niwa listed the workspace's lineage %d times, want once, for the script's read", lineages)
+		}
+		if cleanups != fixture.ScriptCleanups {
+			t.Fatalf("niwa ran %d cleanups, want %d", cleanups, fixture.ScriptCleanups)
 		}
 		t.Logf("niwa listed the workspace's lineage once, from the workspace's folder")
 		t.Logf("niwa was called %d times: the version probe, sessions --json, workspace list --json, retask four times (sent now, delivered when held, Decline and send on a card without --interrupt, and delivered from behind a card), retask --interrupt once, dispatch once, workspace make three times (the script's and one per line order) and workspace retry once", calls)
@@ -682,9 +690,10 @@ func TestEndToEnd(t *testing.T) {
 		for _, p := range problems {
 			t.Error(p)
 		}
-		// The run exercises every shape, so each is seen under strace.
-		if len(shapes) != len(niwaShapes)+len(kotoShapes) {
-			t.Errorf("niwa and koto ran shapes %q, want all %d", shapes, len(niwaShapes)+len(kotoShapes))
+		// The run exercises every shape but unrunShapes, so each of them is
+		// seen under strace.
+		if want := len(niwaShapes) + len(kotoShapes) - len(unrunShapes); len(shapes) != want {
+			t.Errorf("niwa and koto ran shapes %q, want all %d but %q", shapes, want, unrunShapes)
 		}
 		t.Logf("programs started: bunki-core, the fake niwa and the fake koto; shapes run: %q; the core connected nowhere and bound and listened only on the hook socket and 127.0.0.1", shapes)
 	})
@@ -1094,14 +1103,15 @@ func parseExecve(line string) (string, []string, bool) {
 }
 
 // niwaShapes are the niwa command shapes bunki-core may run, the designs'
-// seven: the session listing (with the version probe's one target), the
+// eight: the session listing (with the version probe's one target), the
 // workspace list, the one dispatch shape with its optional name and skill,
 // retask with its optional --interrupt, workspace make with one or more
-// repositories, workspace retry of one repository of one workspace, and the
-// lineage listing, which takes no argument after --json.
-// "<target>", "<text>", "<name>", "<repo>"
-// and "<skill>" stand for one argument each, "[...]" words are optional
-// together, and every other word must match exactly.
+// repositories, workspace retry of one repository of one workspace, the
+// lineage listing, which takes no argument after --json, and the cleanup of
+// one session. "<target>", "<text>", "<name>", "<repo>" and "<skill>" stand
+// for one argument each, "(session)" for one argument that doesn't start
+// with "-", "[...]" words are optional together, and every other word must
+// match exactly.
 var niwaShapes = []struct {
 	name  string
 	words []string
@@ -1113,7 +1123,15 @@ var niwaShapes = []struct {
 	{"workspace make --json", []string{"workspace", "make", "--json", "{--repo <line>}+", "<name>", "<folder>"}},
 	{"workspace retry --json", []string{"workspace", "retry", "--json", "<name>", "<repo>"}},
 	{"lineage list --json", []string{"lineage", "list", "--json"}},
+	{cleanupShape, []string{"cleanup", "--json", "--", "(session)"}},
 }
+
+// cleanupShape names the removal of one session. No route runs it yet, so
+// the end-to-end run doesn't see it under strace.
+const cleanupShape = "cleanup --json -- <session-id>"
+
+// unrunShapes are the niwa shapes the end-to-end run doesn't exercise.
+var unrunShapes = []string{cleanupShape}
 
 // kotoShapes are the koto command shapes bunki-core may run: the one session
 // listing of a task's folder. "<folder>" stands for one argument.
@@ -1151,7 +1169,8 @@ func niwaShape(args []string) string {
 // brackets, may be left out; "--name <name>" and "--skill <skill>" are
 // each left out or given as a pair. A group in braces followed by "+",
 // "{--repo <line>}+", is its words given one or more times. A word in angle
-// brackets is any one argument.
+// brackets is any one argument; a word in parentheses is any one argument
+// that doesn't start with "-".
 func matchShape(words, args []string) bool {
 	if len(words) == 0 {
 		return len(args) == 0
@@ -1184,7 +1203,13 @@ func matchShape(words, args []string) bool {
 	if len(args) == 0 {
 		return false
 	}
-	if !strings.HasPrefix(w, "<") && args[0] != w {
+	switch {
+	case strings.HasPrefix(w, "<"):
+	case strings.HasPrefix(w, "("):
+		if strings.HasPrefix(args[0], "-") {
+			return false
+		}
+	case args[0] != w:
 		return false
 	}
 	return matchShape(words[1:], args[1:])
