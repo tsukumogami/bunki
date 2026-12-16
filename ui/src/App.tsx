@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getConversation, getSteps, getTasks, type Fetch } from "./api";
+import { Chooser, listedState } from "./Chooser";
 import { ContextPanel } from "./ContextPanel";
 import { Conversation, type ConversationState } from "./Conversation";
 import { HandOffNotice } from "./HandOffNotice";
@@ -12,6 +13,7 @@ import type { RailViewStore } from "./railView";
 import { lostLine, stepLineState, type StepLineState } from "./StepLine";
 import { goneReason, TaskList } from "./TaskList";
 import type { Conversation as ConversationDoc, TaskList as TaskListDoc, Workspaces } from "./types";
+import type { WindowWorkspace } from "./windowWorkspace";
 
 // The page refreshes the list and the selected conversation this often.
 export const POLL_MS = 5000;
@@ -21,6 +23,9 @@ export const POLL_MS = 5000;
 export const WORDMARK = "分岐 bunki";
 export const WORDMARK_NAME = "bunki, home";
 
+// The top bar's control that opens another window, on the chooser.
+export const NEW_WINDOW = "New window";
+
 interface Props {
   // fetchFn sends the page's credential with every request.
   fetchFn: Fetch;
@@ -28,6 +33,11 @@ interface Props {
   onRefused?: () => void;
   // viewStore keeps the rail's Tree or Flat choice across loads.
   viewStore?: RailViewStore | undefined;
+  // workspace is the window's workspace: the page lists only its sessions,
+  // and shows the chooser while it has none. main.tsx always passes one;
+  // without it (as in tests of other views) the page lists every
+  // workspace's sessions.
+  workspace?: WindowWorkspace | undefined;
 }
 
 // Selection is the selected task as the fetches see it. generation goes up on
@@ -52,8 +62,16 @@ function inHidden(element: Element): boolean {
   return false;
 }
 
-export function App({ fetchFn, onRefused, viewStore }: Props) {
-  const [list, setList] = useState<TaskListDoc | null>(null);
+export function App({ fetchFn, onRefused, viewStore, workspace }: Props) {
+  const [fullList, setList] = useState<TaskListDoc | null>(null);
+  // The window's workspace root; undefined when the page has no window
+  // workspace and lists every workspace's sessions.
+  const [root, setRoot] = useState<string | null | undefined>(workspace?.root);
+  // The window's sessions: those of its workspace, none while it has none.
+  const list = useMemo(
+    () => (fullList === null || root === undefined ? fullList : { ...fullList, tasks: fullList.tasks.filter((t) => t.workspace_root === root) }),
+    [fullList, root],
+  );
   // The main area shows one of three views: the home view (no session
   // selected, the form closed), the selected session's conversation, or the
   // new-session form. A session is never selected while the form is open.
@@ -84,7 +102,11 @@ export function App({ fetchFn, onRefused, viewStore }: Props) {
   // rail asks for none itself; until the form has read one, and for a root it
   // doesn't name, the rail shows the last element of the root's path.
   const [names, setNames] = useState<WorkspaceNames>(new Map());
-  const gotWorkspaces = useCallback((doc: Workspaces) => setNames(workspaceNames(doc)), []);
+  const [workspaces, setWorkspaces] = useState<Workspaces | null>(null);
+  const gotWorkspaces = useCallback((doc: Workspaces) => {
+    setNames(workspaceNames(doc));
+    setWorkspaces(doc);
+  }, []);
 
   const selection = useRef<Selection>({ id: null, generation: 0 });
   // The refresh in flight, if any. The timer and the Refresh control both go
@@ -291,18 +313,37 @@ export function App({ fetchFn, onRefused, viewStore }: Props) {
 
   // A start closes the form and shows the new session, whose row is selected
   // as soon as the list read that follows names it. An answer that names no
-  // session still closes the form: the list read shows what was started.
+  // session still closes the form: the list read shows what was started. A
+  // session started in another workspace shows in that workspace's window,
+  // which opens, or comes forward, for it.
   const startedSession = useCallback(
-    (id: string) => {
+    (id: string, startedIn: string) => {
       started();
+      if (root !== undefined && startedIn !== root) {
+        goHome();
+        workspace?.open(startedIn);
+        return;
+      }
       if (id !== "") {
         show(id);
       } else {
         goHome();
       }
     },
-    [started, show, goHome],
+    [started, show, goHome, root, workspace],
   );
+
+  // choose makes root the window's workspace, from the chooser.
+  const choose = useCallback(
+    (picked: string) => {
+      workspace?.choose(picked);
+      setRoot(picked);
+      goHome();
+    },
+    [workspace, goHome],
+  );
+
+  const rootName = root === undefined || root === null ? null : (names.get(root) ?? root.split("/").filter(Boolean).pop() ?? root);
 
   // Esc goes home from anywhere but a field: in a text box or a select it's
   // the person's way out of typing or of an open list, not of the view.
@@ -338,6 +379,11 @@ export function App({ fetchFn, onRefused, viewStore }: Props) {
     }
   }, [selected, formOpen]);
 
+  // The chooser shows while the window has no workspace, and when niwa has
+  // answered and no longer lists the window's.
+  const gone = root !== undefined && root !== null && listedState(workspaces, root) === "gone";
+  const choosing = root === null || gone;
+
   const selectedTask = list?.tasks.find((t) => t.id === selected);
   const lost = listFailed;
   const selectedMark = lost ? "unknown" : selectedTask?.mark;
@@ -352,6 +398,17 @@ export function App({ fetchFn, onRefused, viewStore }: Props) {
             {WORDMARK}
           </button>
         </h1>
+        {rootName !== null && (
+          <p className="topbar-workspace" title={root ?? undefined}>
+            {rootName}
+          </p>
+        )}
+        <span className="topbar-fill" />
+        {workspace !== undefined && (
+          <button type="button" className="new-window" onClick={() => workspace.open(null)}>
+            {NEW_WINDOW}
+          </button>
+        )}
         <button type="button" className="refresh" onClick={() => void refresh()}>
           Refresh
         </button>
@@ -379,7 +436,10 @@ export function App({ fetchFn, onRefused, viewStore }: Props) {
       <main className="column main" ref={region} tabIndex={-1}>
         {/* The home view shows only while nothing is selected, so an entry
             always shows its session: there's no second click to send home. */}
-        {selected === null && !formOpen && (
+        {choosing && !formOpen && (
+          <Chooser workspaces={workspaces} gone={gone ? root : null} onChoose={choose} onMake={openForm} />
+        )}
+        {!choosing && selected === null && !formOpen && (
           <Home
             list={list}
             lineage={lineage}
@@ -393,7 +453,7 @@ export function App({ fetchFn, onRefused, viewStore }: Props) {
             onAnswered={started}
           />
         )}
-        {selected !== null && (
+        {!choosing && selected !== null && (
           <Conversation
             key={selected}
             name={selectedName}
@@ -444,6 +504,7 @@ export function App({ fetchFn, onRefused, viewStore }: Props) {
             lost={lost}
             onWorkspaces={gotWorkspaces}
             hidden={!formOpen}
+            workspace={root}
           />
         </div>
       </main>

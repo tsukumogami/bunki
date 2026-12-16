@@ -4,6 +4,7 @@ import { storedCredentials, takeCode } from "./api";
 import { storedRailView } from "./railView";
 import { Start } from "./Start";
 import "./styles.css";
+import { addressWorkspace } from "./windowWorkspace";
 
 const root = document.getElementById("root");
 if (root === null) {
@@ -25,6 +26,7 @@ createRoot(root).render(
       store={storedCredentials(window.localStorage)}
       code={code}
       viewStore={storedRailView(window.localStorage)}
+      workspace={addressWorkspace(window)}
     />
   </StrictMode>,
 );

@@ -31,6 +31,34 @@ export function staysInWindow(address: string, coreOrigin: string | null): boole
 }
 
 /**
+ * The address of a window the page may have the main process open: one at
+ * bunki-core's exact origin and root path, with nothing in its query but a
+ * workspace (WORKSPACE_PARAM in shared/windows.ts) and no fragment, so a
+ * page can't hand a new window a start code or another page. Anything else
+ * gives null, and the window is refused as before. The address returned is
+ * rebuilt from its parts, not passed through.
+ */
+export function ownWindowAddress(address: string, coreOrigin: string | null): string | null {
+  if (coreOrigin === null || originOf(address) !== coreOrigin) {
+    return null;
+  }
+  const url = new URL(address);
+  if (url.pathname !== "/" || url.hash !== "" || url.username !== "" || url.password !== "") {
+    return null;
+  }
+  const keys = [...url.searchParams.keys()];
+  if (keys.some((k) => k !== "workspace") || keys.length > 1) {
+    return null;
+  }
+  const own = new URL("/", coreOrigin);
+  const root = url.searchParams.get("workspace");
+  if (root !== null) {
+    own.searchParams.set("workspace", root);
+  }
+  return own.toString();
+}
+
+/**
  * The address to hand to the default browser for a refused navigation or
  * new-window request, or null when nothing should open: an address on
  * bunki-core's own origin, or one that isn't http: or https:.

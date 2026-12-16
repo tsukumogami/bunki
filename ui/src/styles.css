@@ -99,7 +99,8 @@ time,
   display: none;
 }
 
-.refresh {
+.refresh,
+.new-window {
   padding: var(--s-1) var(--s-3);
   border: 1px solid var(--rail-line);
   border-radius: var(--r-1);
@@ -876,16 +877,42 @@ time,
 }
 
 /* The top bar is the rail's colour, so its controls take the rail's outline. */
+/*
+ * The window has no system title bar: the top bar drags it and maximizes it
+ * on a double-click, and its controls take clicks (app-region no-drag).
+ * The window controls the desktop app draws over it (Linux at the right
+ * end, macOS's traffic lights at the left) keep their room through the
+ * titlebar-area variables, which a page outside the app doesn't have.
+ */
 .topbar {
   grid-column: 1 / -1;
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: var(--s-4);
-  padding: 0 var(--s-4);
+  padding-left: calc(env(titlebar-area-x, 0px) + var(--s-4));
+  padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + var(--s-4));
   border-bottom: 1px solid var(--rail-line);
   background: var(--rail);
   color: var(--rail-ink);
+  -webkit-app-region: drag;
+  user-select: none;
+}
+
+.topbar button {
+  -webkit-app-region: no-drag;
+}
+
+.topbar-workspace {
+  margin: 0;
+  overflow: hidden;
+  color: var(--rail-ink-2);
+  font-size: var(--t-word);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.topbar-fill {
+  flex: 1;
 }
 
 .topbar :focus-visible {
@@ -1071,4 +1098,48 @@ time,
   padding: 0;
   font-size: var(--t-row);
   color: var(--ink-2);
+}
+
+/* The chooser: a window with no workspace, or one niwa no longer lists. */
+.chooser-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  margin: var(--s-4) 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chooser-choice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  width: 100%;
+  padding: var(--s-3) var(--s-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-1);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chooser-name {
+  font-weight: 600;
+}
+
+.chooser-root {
+  color: var(--ink-2);
+  font-size: var(--t-word);
+}
+
+.chooser-make {
+  padding: var(--s-1) var(--s-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-1);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
 }

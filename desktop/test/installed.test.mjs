@@ -31,6 +31,15 @@
 // 500-item conversation scrolls from its first item to its last with every
 // item drawn.
 //
+// Then the windows, one per workspace (each case writes its own windows.json
+// or none): the first start asks which workspace and the next doesn't; two
+// windows on two workspaces each list their own sessions, a SIGTERM quit
+// reopens both, and only bunki-core's own address opens a window, with the
+// same locks; a workspace niwa no longer lists opens on the chooser with its
+// sentence; and the window has no system title bar, read and driven through
+// the X server: the top bar drags, double-click maximizes, the window
+// controls work, every edge and a corner resize, and the close control quits.
+//
 // Then a task's permission requests, raised as the harness raises them (the
 // exact command from the plugin's hooks.json, run through sh -c against the
 // app's data folder): the window marks the task Waiting on you and shows a
@@ -52,8 +61,9 @@
 //
 // Linux only; CI runs it under xvfb-run, with openbox as the window
 // manager, after installing the deb. It needs the go command, to lay out the
-// fixture, pgrep, and xdotool and xwininfo for the second-launch case, which
-// minimizes the window through the window manager. The app reads the login
+// fixture, pgrep, and xdotool, xwininfo and xprop for the second-launch case,
+// which minimizes the window through the window manager, and the title-bar
+// case. The app reads the login
 // shell from the user's passwd entry, so the shell variables only arrive
 // when that shell is bash, zsh or sh, as on CI.
 import { test } from "node:test";
@@ -170,9 +180,10 @@ function writeExec(path, body) {
  * ~/.tsuku/tools/current, and returns the home, the fixture's layout and the
  * launcher environment. With withNiwa false there's no niwa; kotoVersion is
  * the version the stand-in koto prints; items, when given, is how many items
- * the fixture task's conversation holds.
+ * the fixture task's conversation holds; windowRecord, when given, is the
+ * app's record of its windows (null for none).
  */
-function setUp(t, { withNiwa, kotoVersion, items }) {
+function setUp(t, { withNiwa, kotoVersion, items, windowRecord }) {
   const work = mkdtempSync(join(tmpdir(), "bunki-desktop-test-"));
   t.after(() => rmSync(work, { recursive: true, force: true }));
   const itemArgs = items === undefined ? [] : ["-items", String(items)];
@@ -200,6 +211,15 @@ function setUp(t, { withNiwa, kotoVersion, items }) {
     .join("");
   writeFileSync(join(home, ".profile"), exports);
   writeFileSync(join(home, ".zprofile"), exports);
+  // The app keeps the workspaces its windows showed in
+  // ~/.config/bunki/windows.json. Unless a case says otherwise it opens one
+  // window on the fixture's workspace, as after a first start whose chooser
+  // picked it; null leaves the record out, as on a first start.
+  const record = windowRecord === undefined ? { version: 1, default: layout.Workspace, open: [layout.Workspace] } : windowRecord;
+  if (record !== null) {
+    mkdirSync(join(home, ".config", "bunki"), { recursive: true, mode: 0o700 });
+    writeFileSync(join(home, ".config", "bunki", "windows.json"), JSON.stringify(record), { mode: 0o600 });
+  }
 
   const env = {
     HOME: home,
@@ -271,6 +291,8 @@ async function launch(t, env, args = []) {
 function driver(browser) {
   const pages = () => browser.contexts().flatMap((c) => c.pages());
   return {
+    /** Every window's page Playwright has seen. */
+    pages,
     /** The window's page, once it's left about:blank. */
     async firstWindow() {
       const deadline = Date.now() + 30_000;
@@ -719,7 +741,7 @@ test("a healthy install whose niwa lists no tasks shows bunki-core's empty list"
 });
 
 test("the window loads the exact address bunki-core prints, its start code and query included", async (t) => {
-  const { work, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0" });
+  const { work, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0" });
   // bunki-core prints its address with a single-use start code as the
   // fragment. The stand-in runs the real bunki-core, puts a query before that
   // fragment, and records the line it prints; the rest of the output passes
@@ -739,22 +761,25 @@ test("the window loads the exact address bunki-core prints, its start code and q
   await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
   const printed = readFileSync(printedFile, "utf8").trim();
   assert.match(printed, /^http:\/\/127\.0\.0\.1:7471\/\?view=all#[A-Za-z0-9_-]{43}$/, "bunki-core didn't print its link");
-  // The page drops the spent code from the address bar and keeps the rest.
-  const kept = printed.slice(0, printed.indexOf("#"));
-  assert.equal(win.url(), kept, "the window isn't on the address bunki-core printed");
+  // The page drops the spent code from the address bar and keeps the rest,
+  // with the window's workspace added to the query.
+  const kept = new URL(printed.slice(0, printed.indexOf("#")));
+  kept.searchParams.set("workspace", layout.Workspace);
+  assert.equal(win.url(), kept.href, "the window isn't on the address bunki-core printed");
   // One refresh of the list later the page hasn't changed it, so neither has
   // the window.
   await sleep(6_000);
-  assert.equal(win.url(), kept, "the window's address changed");
+  assert.equal(win.url(), kept.href, "the window's address changed");
 
   // An address on bunki-core's origin with its own query and fragment is
   // bunki-core's too: the window goes there, and the page, finding the code
   // in it spent, carries on with the credential it already holds.
-  const again = "http://127.0.0.1:7471/?view=again#top";
+  const workspace = encodeURIComponent(layout.Workspace);
+  const again = `http://127.0.0.1:7471/?view=again&workspace=${workspace}#top`;
   await win.evaluate((href) => {
     window.location.href = href;
   }, again);
-  await win.waitForURL("http://127.0.0.1:7471/?view=again", { timeout: 10_000 });
+  await win.waitForURL(`http://127.0.0.1:7471/?view=again&workspace=${workspace}`, { timeout: 10_000 });
   await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
 
   await closeAndCheckGone(t, app, exited);
@@ -2082,4 +2107,416 @@ test("the window opens on the home view, the keyboard reaches every control with
   await cdp.detach();
 
   await closeAndCheckGone(t, app, exited);
+});
+
+// One window per workspace. A second workspace, "other", is added to the
+// fixture: niwa lists it beside the fixture's own, with one session of its
+// own, so a window on either workspace can show it lists only its own.
+const OTHER_SESSION = "other-session";
+
+/** Adds the other workspace and its session to the fake niwa's answers; returns its root. */
+function addOtherWorkspace(work, layout) {
+  const root = join(work, "other");
+  const instance = join(root, "inst-1");
+  mkdirSync(instance, { recursive: true });
+  const listing = join(layout.NiwaDir, "stdout.txt");
+  const doc = JSON.parse(readFileSync(listing, "utf8"));
+  doc.workspaces.push({ root, names: ["other"], state: "ok" });
+  doc.sessions.push({
+    session: {
+      dispatch_id: "f0e1d2c3-b4a5-4968-8776-655443322110",
+      session_id: "d1e2f3a4-0b1c-4d2e-8f3a-5b6c7d8e9f0a",
+      short_id: "d1e2f3a4",
+      session_name: OTHER_SESSION,
+      instance_name: "inst-1",
+      instance_path: instance,
+      workspace_root: root,
+      agent: "claude",
+    },
+    exists: "yes",
+    has_instance: true,
+    created: "2026-11-30T10:05:00Z",
+  });
+  writeFileSync(listing, JSON.stringify(doc));
+  const workspaces = join(layout.NiwaDir, "workspace.stdout.txt");
+  const list = JSON.parse(readFileSync(workspaces, "utf8"));
+  list.workspaces.push({ name: "other", root, state: "ok", instances: 1, repos: 1 });
+  writeFileSync(workspaces, JSON.stringify(list));
+  return root;
+}
+
+/** The app's windows on bunki-core's page, as the DevTools protocol sees them. */
+function corePages(app) {
+  return app.pages().filter((p) => p.url().startsWith("http://127.0.0.1:7471/"));
+}
+
+/** The workspace a window's address names, or null for a chooser. */
+function workspaceOfPage(page) {
+  return new URL(page.url()).searchParams.get("workspace");
+}
+
+/** The names of the sessions a window's rail lists. */
+function railNames(page) {
+  return page.evaluate(() => [...document.querySelectorAll(".task-list li button.task .task-name")].map((e) => e.textContent.trim()));
+}
+
+/** Waits until the app has a window on bunki-core's page whose workspace is root. */
+async function pageOn(app, root, ms = 10_000) {
+  let found;
+  assert.ok(
+    await waitFor(() => {
+      found = corePages(app).find((p) => workspaceOfPage(p) === root);
+      return found !== undefined;
+    }, ms),
+    `no window on ${root}: ${corePages(app).map((p) => p.url())}`,
+  );
+  return found;
+}
+
+function readWindowRecord(home) {
+  return JSON.parse(readFileSync(join(home, ".config", "bunki", "windows.json"), "utf8"));
+}
+
+test("the first start asks which workspace the window shows, and the next start opens on it without asking", async (t) => {
+  const { work, home, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0", windowRecord: null });
+  const other = addOtherWorkspace(work, layout);
+
+  const first = await launch(t, env);
+  const win = await first.app.firstWindow();
+  const chooser = win.locator(".main .chooser");
+  await chooser.waitFor({ state: "visible", timeout: 10_000 });
+  assert.equal(workspaceOfPage(win), null, "the first window's address names a workspace");
+  const choices = await chooser.locator("button.chooser-choice .chooser-root").allInnerTexts();
+  assert.deepEqual(choices.map((c) => c.trim()).sort(), [layout.Workspace, other].sort(), "the chooser doesn't offer niwa's workspaces");
+  assert.deepEqual(await railNames(win), [], "a window with no workspace lists sessions");
+
+  await chooser.locator("button.chooser-choice", { hasText: other }).click();
+  await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
+  assert.equal(workspaceOfPage(win), other, "the pick isn't in the window's address");
+  assert.deepEqual(await railNames(win), [OTHER_SESSION], "the window lists another workspace's sessions");
+  assert.equal(await win.locator(".topbar .topbar-workspace").innerText(), "other", "the top bar doesn't name the workspace");
+  assert.ok(await waitFor(() => readWindowRecord(home).default === other, 5_000), "the pick isn't the record's default");
+  const mode = statSync(join(home, ".config", "bunki", "windows.json")).mode & 0o777;
+  assert.equal(mode, 0o600, "the window record isn't owner-only");
+  await closeAndCheckGone(t, first.app, first.exited);
+  assert.deepEqual(readWindowRecord(home), { version: 1, default: other, open: [other] }, "the record after the quit");
+
+  const second = await launch(t, env);
+  const again = await second.app.firstWindow();
+  await again.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
+  assert.equal(workspaceOfPage(again), other, "the next start isn't on the picked workspace");
+  assert.equal(await again.locator(".main .chooser").count(), 0, "the next start asks again");
+  assert.deepEqual(await railNames(again), [OTHER_SESSION]);
+  await closeAndCheckGone(t, second.app, second.exited);
+});
+
+test("two windows on two workspaces each list their own sessions, a quit reopens both, and only bunki-core's page opens a window", async (t) => {
+  const { work, home, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0" });
+  const other = addOtherWorkspace(work, layout);
+  // A stand-in default browser, so a refused window.open can be seen to go
+  // nowhere else.
+  const browserDir = join(work, "browser");
+  mkdirSync(browserDir);
+  const opened = join(browserDir, "opened.log");
+  writeExec(join(browserDir, "xdg-open"), `printf '%s\\n' "$*" >> '${opened}'`);
+  const launchEnv = { ...env, PATH: `${browserDir}:${env.PATH}` };
+  const openedLines = () => (existsSync(opened) ? readFileSync(opened, "utf8").trim().split("\n") : []);
+
+  const first = await launch(t, launchEnv);
+  const win = await first.app.firstWindow();
+  await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
+  assert.equal(workspaceOfPage(win), layout.Workspace);
+
+  // New window opens a window of the app's own on the chooser; picking the
+  // other workspace there leaves each window listing only its own sessions.
+  await win.locator(".topbar button.new-window").click();
+  assert.ok(await waitFor(() => corePages(first.app).length === 2, 10_000), "New window opened no window");
+  assert.equal(await first.app.windowCount(), 2);
+  const added = corePages(first.app).find((p) => p !== win);
+  await added.locator(".main .chooser").waitFor({ state: "visible", timeout: 10_000 });
+  await added.locator("button.chooser-choice", { hasText: other }).click();
+  await added.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
+  assert.deepEqual(await railNames(win), [layout.TaskName], "the first window lists another workspace's session");
+  assert.deepEqual(await railNames(added), [OTHER_SESSION], "the second window lists another workspace's session");
+
+  // The window main opened is locked as the first is: an outside address
+  // doesn't load in it, and its own window.open to an outside address opens
+  // no window.
+  const addedAt = added.url();
+  await added.evaluate(() => {
+    window.location.href = "http://127.0.0.1:7472/";
+  });
+  await sleep(1_000);
+  assert.equal(added.url(), addedAt, "the second window went to another port");
+  await added.evaluate(() => {
+    window.open("https://example.com/bunki-test/from-second");
+  });
+  assert.ok(await waitFor(() => openedLines().includes("https://example.com/bunki-test/from-second"), 5_000), "the outside address didn't reach the default browser");
+  assert.equal(await first.app.windowCount(), 2, "the second window's window.open opened a window");
+
+  // window.open at bunki-core's root on a workspace that has a window
+  // brings that window forward and opens none. Anything else at bunki-core's
+  // origin opens nothing anywhere: another path, another query key, a
+  // fragment, credentials in the address.
+  await win.evaluate((root) => {
+    window.open(`/?workspace=${encodeURIComponent(root)}`);
+  }, other);
+  await sleep(1_000);
+  assert.equal(await first.app.windowCount(), 2, "window.open on an open workspace opened another window");
+  const refused = [
+    "/api/tasks",
+    "/index.html",
+    `/?workspace=${encodeURIComponent(other)}&view=all`,
+    "/?view=all",
+    "/#top",
+    "http://user:pass@127.0.0.1:7471/",
+    "http://localhost:7471/",
+  ];
+  for (const href of refused) {
+    await win.evaluate((to) => {
+      window.open(to);
+    }, href);
+  }
+  await sleep(1_500);
+  assert.equal(await first.app.windowCount(), 2, "a window.open the app should refuse opened a window");
+  const fromCore = openedLines().filter((line) => line.includes("127.0.0.1:7471"));
+  assert.deepEqual(fromCore, [], "an address at bunki-core's origin reached the default browser");
+
+  assert.ok(
+    await waitFor(() => {
+      const r = readWindowRecord(home);
+      return r.open.length === 2 && r.open.includes(layout.Workspace) && r.open.includes(other);
+    }, 5_000),
+    `the record doesn't hold both windows: ${JSON.stringify(readWindowRecord(home))}`,
+  );
+
+  // A quit as a session's end brings it, SIGTERM, keeps both.
+  first.proc.kill("SIGTERM");
+  const how = await Promise.race([first.exited, sleep(5_000).then(() => "timeout")]);
+  assert.notEqual(how, "timeout", "the app didn't quit within 5 seconds of SIGTERM");
+  assert.ok(await waitFor(() => pgrep("bunki") === "" && pgrep("bunki-core") === "", 5_000), "a bunki process outlived SIGTERM");
+  const kept = readWindowRecord(home);
+  assert.deepEqual([...kept.open].sort(), [layout.Workspace, other].sort(), "the record after SIGTERM");
+
+  const second = await launch(t, launchEnv);
+  await second.app.firstWindow();
+  const one = await pageOn(second.app, layout.Workspace);
+  const two = await pageOn(second.app, other);
+  await one.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
+  await two.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
+  assert.equal(await second.app.windowCount(), 2, "the next start didn't open exactly the two windows");
+  assert.deepEqual(await railNames(one), [layout.TaskName]);
+  assert.deepEqual(await railNames(two), [OTHER_SESSION]);
+  await closeAndCheckGone(t, second.app, second.exited);
+  assert.deepEqual([...readWindowRecord(home).open].sort(), [layout.Workspace, other].sort(), "closing the windows to quit dropped one from the record");
+});
+
+test("a window whose workspace niwa no longer lists opens on the chooser, saying so, and the record waits for a pick", async (t) => {
+  const { work, home, layout, env } = setUp(t, {
+    withNiwa: true,
+    kotoVersion: "0.48.0",
+    windowRecord: { version: 1, default: "/gone/workspace", open: ["/gone/workspace"] },
+  });
+  addOtherWorkspace(work, layout);
+  const { app, exited } = await launch(t, env);
+  const win = await app.firstWindow();
+  const chooser = win.locator(".main .chooser");
+  await chooser.waitFor({ state: "visible", timeout: 10_000 });
+  assert.match(await chooser.locator(".chooser-gone").innerText(), /\/gone\/workspace/, "the chooser doesn't name the folder niwa no longer lists");
+  assert.equal(workspaceOfPage(win), "/gone/workspace");
+  await sleep(1_000);
+  assert.equal(readWindowRecord(home).default, "/gone/workspace", "the record changed before a pick");
+  await chooser.locator("button.chooser-choice", { hasText: layout.Workspace }).click();
+  await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
+  assert.ok(await waitFor(() => readWindowRecord(home).default === layout.Workspace, 5_000), "the pick isn't the record's default");
+  await closeAndCheckGone(t, app, exited);
+});
+
+// The window has no system title bar: the top bar is the title bar. These
+// are read and driven through the X server, as a person's mouse would:
+// _MOTIF_WM_HINTS asks for no decorations, the window manager draws no frame
+// (_NET_FRAME_EXTENTS), a top-bar control takes its click without moving the
+// window, a drag on the top bar moves it, a double-click maximizes and
+// restores it, the window controls drawn over the top bar's right end
+// maximize, restore, minimize and close it, and every edge and a corner
+// resize it.
+function xprop(id, name) {
+  return execFileSync("xprop", ["-id", id, name], { encoding: "utf8" });
+}
+
+/** An X window's outer box on the screen. */
+function geometry(id) {
+  const out = execFileSync("xwininfo", ["-id", id], { encoding: "utf8" });
+  const n = (label) => Number(new RegExp(`${label}:\\s+(-?\\d+)`).exec(out)?.[1]);
+  return { x: n("Absolute upper-left X"), y: n("Absolute upper-left Y"), w: n("Width"), h: n("Height") };
+}
+
+/**
+ * The box the page draws in, inside the shadow a client-drawn window may
+ * keep around it (_GTK_FRAME_EXTENTS: left, right, top, bottom).
+ */
+function contentBox(id) {
+  const g = geometry(id);
+  const m = /= (\d+), (\d+), (\d+), (\d+)/.exec(xprop(id, "_GTK_FRAME_EXTENTS"));
+  const [l, r, top, b] = m === null ? [0, 0, 0, 0] : m.slice(1).map(Number);
+  return { x: g.x + l, y: g.y + top, w: g.w - l - r, h: g.h - top - b };
+}
+
+function maximized(id) {
+  const state = xprop(id, "_NET_WM_STATE");
+  return state.includes("_NET_WM_STATE_MAXIMIZED_VERT") && state.includes("_NET_WM_STATE_MAXIMIZED_HORZ");
+}
+
+function xdo(...args) {
+  execFileSync("xdotool", args.map(String));
+}
+
+/** Presses at from, moves to to in steps, and lets go, as a hand would. */
+async function xdrag(from, to) {
+  xdo("mousemove", from.x, from.y);
+  await sleep(150);
+  xdo("mousedown", 1);
+  await sleep(200);
+  for (let i = 1; i <= 4; i++) {
+    xdo("mousemove", Math.round(from.x + ((to.x - from.x) * i) / 4), Math.round(from.y + ((to.y - from.y) * i) / 4));
+    await sleep(120);
+  }
+  xdo("mouseup", 1);
+  await sleep(700);
+}
+
+async function xclick(at, repeat = 1) {
+  xdo("mousemove", at.x, at.y);
+  await sleep(150);
+  xdo("click", "--repeat", repeat, "--delay", 80, 1);
+  await sleep(900);
+}
+
+test("the window has no system title bar: the top bar drags and maximizes it, its controls and the window controls work, and every edge resizes it", async (t) => {
+  const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0", items: 4 });
+  // The window controls follow the desktop's button layout, which a GNOME
+  // session without its settings daemon leaves at close alone. Name the
+  // three this case clicks, as Ubuntu's default does.
+  mkdirSync(join(env.HOME, ".config", "gtk-3.0"), { recursive: true });
+  writeFileSync(join(env.HOME, ".config", "gtk-3.0", "settings.ini"), "[Settings]\ngtk-decoration-layout=menu:minimize,maximize,close\n");
+  const { app, proc, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
+  const win = await app.firstWindow();
+  const row = win.locator(".task-list li button.task").first();
+  await row.waitFor({ state: "visible", timeout: 10_000 });
+  const id = appWindow(proc.pid);
+
+  // No decorations asked for, none drawn.
+  const hints = /= (.*)$/m.exec(xprop(id, "_MOTIF_WM_HINTS"))?.[1].split(",").map((v) => Number(v.trim()));
+  assert.ok(hints !== undefined && (hints[0] & 2) === 2 && hints[2] === 0, `the window asks for decorations: ${hints}`);
+  const extents = /= (.*)$/m.exec(xprop(id, "_NET_FRAME_EXTENTS"))?.[1];
+  if (extents !== undefined) {
+    assert.deepEqual(extents.split(",").map((v) => Number(v.trim())), [0, 0, 0, 0], "the window manager draws a frame");
+  }
+
+  // Somewhere with room on every side, at a size smaller than the screen.
+  xdo("windowsize", id, 900, 640);
+  xdo("windowmove", id, 300, 200);
+  await sleep(800);
+
+  // A page point on the screen: the content box's corner plus the page's
+  // own coordinates.
+  const onScreen = async (selector) => {
+    const box = contentBox(id);
+    const r = await win.evaluate((sel) => {
+      const rect = document.querySelector(sel).getBoundingClientRect();
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    }, selector);
+    return { x: Math.round(box.x + r.x), y: Math.round(box.y + r.y) };
+  };
+
+  // A top-bar control takes its click and the window doesn't move: the
+  // wordmark, clicked with a session open, goes home.
+  await row.click();
+  await win.locator(".main .conversation").waitFor({ state: "visible", timeout: 10_000 });
+  const before = geometry(id);
+  await xclick(await onScreen(".topbar button.wordmark"));
+  await win.locator(".main .home").waitFor({ state: "visible", timeout: 5_000 });
+  assert.deepEqual(geometry(id), before, "clicking the wordmark moved the window");
+
+  // A drag on the top bar's empty part moves the window.
+  const grip = await onScreen(".topbar .topbar-fill");
+  await xdrag(grip, { x: grip.x + 80, y: grip.y + 50 });
+  const moved = geometry(id);
+  t.diagnostic(`a drag of 80,50 on the top bar moved the window ${moved.x - before.x},${moved.y - before.y}`);
+  // The window manager takes the start of a drag as its threshold, so the
+  // window follows for most of the way, never further.
+  const [dx, dy] = [moved.x - before.x, moved.y - before.y];
+  assert.ok(dx >= 40 && dx <= 90 && dy >= 25 && dy <= 60, `the drag moved the window ${dx},${dy}`);
+
+  // A double-click maximizes and a second restores.
+  await xclick(await onScreen(".topbar .topbar-fill"), 2);
+  assert.ok(await waitFor(() => maximized(id), 3_000), "a double-click on the top bar didn't maximize the window");
+  await xclick(await onScreen(".topbar .topbar-fill"), 2);
+  assert.ok(await waitFor(() => !maximized(id), 3_000), "a second double-click didn't restore the window");
+  await sleep(500);
+
+  // The window controls sit right of the area the page may draw in, over
+  // the top bar: minimize, maximize, close, each a third of it.
+  const controls = async () => {
+    const box = contentBox(id);
+    const area = await win.evaluate(() => {
+      const r = navigator.windowControlsOverlay.getTitlebarAreaRect();
+      return { right: r.right, height: r.height, width: window.innerWidth, visible: navigator.windowControlsOverlay.visible };
+    });
+    assert.ok(area.visible, "the window controls overlay isn't on");
+    const third = (area.width - area.right) / 3;
+    const at = (i) => ({ x: Math.round(box.x + area.right + third * (i + 0.5)), y: Math.round(box.y + area.height / 2) });
+    return { minimize: at(0), maximize: at(1), close: at(2) };
+  };
+  await xclick((await controls()).maximize);
+  assert.ok(await waitFor(() => maximized(id), 3_000), "the maximize control didn't maximize the window");
+  await xclick((await controls()).maximize);
+  assert.ok(await waitFor(() => !maximized(id), 3_000), "the maximize control didn't restore the window");
+  await xclick((await controls()).minimize);
+  assert.ok(
+    await waitFor(() => xprop(id, "_NET_WM_STATE").includes("_NET_WM_STATE_HIDDEN") || mapState(id) !== "IsViewable", 3_000),
+    "the minimize control didn't minimize the window",
+  );
+  xdo("windowactivate", id);
+  assert.ok(await waitFor(() => mapState(id) === "IsViewable", 3_000), "the window didn't come back");
+  xdo("windowsize", id, 900, 640);
+  xdo("windowmove", id, 300, 200);
+  await sleep(800);
+
+  // Every edge and a corner. The grip is just inside the page's edge, or,
+  // when the window keeps a shadow round it, just outside, where the
+  // resize border is then drawn.
+  const resize = async (name, grip, by, grew) => {
+    for (const inset of [2, -4]) {
+      const b = contentBox(id);
+      const from = grip(b, inset);
+      const was = geometry(id);
+      await xdrag(from, { x: from.x + by.x, y: from.y + by.y });
+      const now = geometry(id);
+      if (grew(was, now)) {
+        t.diagnostic(`${name}: ${was.w}x${was.h} at ${was.x},${was.y} became ${now.w}x${now.h} at ${now.x},${now.y} (grip ${inset} inside)`);
+        return;
+      }
+    }
+    assert.fail(`dragging the ${name} didn't resize the window`);
+  };
+  const midY = (b) => b.y + Math.round(b.h / 2);
+  const midX = (b) => b.x + Math.round(b.w / 2);
+  await resize("right edge", (b, i) => ({ x: b.x + b.w - 1 - i, y: midY(b) }), { x: 60, y: 0 }, (a, z) => z.w >= a.w + 40);
+  await resize("bottom edge", (b, i) => ({ x: midX(b), y: b.y + b.h - 1 - i }), { x: 0, y: 50 }, (a, z) => z.h >= a.h + 30);
+  await resize("left edge", (b, i) => ({ x: b.x + i, y: midY(b) }), { x: -60, y: 0 }, (a, z) => z.w >= a.w + 40);
+  await resize("top edge", (b, i) => ({ x: midX(b) + 100, y: b.y + i }), { x: 0, y: -50 }, (a, z) => z.h >= a.h + 30);
+  await resize(
+    "bottom-right corner",
+    (b, i) => ({ x: b.x + b.w - 1 - i, y: b.y + b.h - 1 - i }),
+    { x: 50, y: 40 },
+    (a, z) => z.w >= a.w + 30 && z.h >= a.h + 20,
+  );
+
+  // The close control closes the window, which quits the app.
+  const closedAt = Date.now();
+  await xclick((await controls()).close);
+  const how = await Promise.race([exited, sleep(5_000).then(() => "timeout")]);
+  assert.notEqual(how, "timeout", "the close control didn't quit the app within 5 seconds");
+  assert.ok(await waitFor(() => pgrep("bunki") === "" && pgrep("bunki-core") === "", Math.max(0, closedAt + 5_000 - Date.now())), "a bunki process outlived the close control");
 });

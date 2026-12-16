@@ -2,6 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { startSession, withCredential, type CredentialStore, type Fetch, type StartResult } from "./api";
 import { App } from "./App";
 import type { RailViewStore } from "./railView";
+import type { WindowWorkspace } from "./windowWorkspace";
+
+// How often a page with no working credential looks for one another window
+// of the app stored, in milliseconds.
+export const CREDENTIAL_WAIT_MS = 500;
 
 // The page's sentences for when it has no working credential.
 export const OPEN_THE_LINK = "Open the link bunki printed when it started.";
@@ -17,13 +22,17 @@ interface Props {
   // viewStore keeps the rail's Tree or Flat choice; it's handed to the page
   // as it is.
   viewStore?: RailViewStore | undefined;
+  // workspace is the window's workspace, handed to the page as it is.
+  workspace?: WindowWorkspace | undefined;
 }
 
-type State = { kind: "starting" } | StartResult | { ok: false; reason: "refused" };
+// A refusal keeps the credential that was refused, so a wait for another
+// window's credential doesn't take the same one again.
+type State = { kind: "starting" } | StartResult | { ok: false; reason: "refused"; tried: string };
 
 // Start gets the page its credential, then shows the page. It exchanges the
 // start code once per load, however often React runs its effects.
-export function Start({ fetchFn, store, code, viewStore }: Props) {
+export function Start({ fetchFn, store, code, viewStore, workspace }: Props) {
   const [state, setState] = useState<State>({ kind: "starting" });
   const started = useRef(false);
 
@@ -35,16 +44,44 @@ export function Start({ fetchFn, store, code, viewStore }: Props) {
     void startSession(fetchFn, store, code).then(setState);
   }, [fetchFn, store, code]);
 
-  const refused = useCallback(() => {
-    store.clear();
-    setState({ ok: false, reason: "refused" });
-  }, [store]);
-
   const credential = "ok" in state && state.ok ? state.credential : null;
+
+  // A refused credential is cleared only while it's still the stored one:
+  // another window of the app may have stored a newer one meanwhile, from
+  // this start's link.
+  const refused = useCallback(() => {
+    if (credential === null) {
+      return;
+    }
+    if (store.get() === credential) {
+      store.clear();
+    }
+    setState({ ok: false, reason: "refused", tried: credential });
+  }, [store, credential]);
+
+  // With no link and no working credential, the page takes the first
+  // credential another window stores. The app opens several windows at a
+  // start, and only one gets the link.
+  const waiting = !("kind" in state) && !state.ok && (state.reason === "no-link" || state.reason === "refused");
+  const tried = !("kind" in state) && !state.ok && state.reason === "refused" ? state.tried : null;
+  useEffect(() => {
+    if (!waiting) {
+      return;
+    }
+    const look = () => {
+      const stored = store.get();
+      if (stored !== null && stored !== tried) {
+        setState({ ok: true, credential: stored });
+      }
+    };
+    look();
+    const timer = setInterval(look, CREDENTIAL_WAIT_MS);
+    return () => clearInterval(timer);
+  }, [waiting, tried, store]);
   const authed = useMemo(() => (credential === null ? null : withCredential(fetchFn, credential)), [fetchFn, credential]);
 
   if (authed !== null) {
-    return <App fetchFn={authed} onRefused={refused} viewStore={viewStore} />;
+    return <App fetchFn={authed} onRefused={refused} viewStore={viewStore} workspace={workspace} />;
   }
   if ("kind" in state || state.ok) {
     return <p className="notice start">Starting...</p>;
