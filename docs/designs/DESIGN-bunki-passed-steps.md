@@ -67,8 +67,11 @@ the same form `finished_at` uses. A log cut short at its last line gives
 malformed line or a sequence gap gives the entries before it, `complete:
 false` with `malformed_event` or `sequence_gap`, and the row reads
 `unreadable`. A session whose log has no readable header gives `unreadable`
-and no entries. Anchor rows carry no `steps`. A koto older than 0.53.0 refuses
-`--steps` with exit 2 and a usage message.
+and no entries. Anchor rows carry no `steps`. koto 0.52.0 already accepts
+`--steps` and printed the same answer as 0.53.0; koto 0.51.0 and older refuse
+it, in either flag order, with exit 2, a usage text on stderr and nothing on
+stdout (measured 2026-12-16). So the floor is a behaviour, not a version
+bunki can name.
 
 Three parts of bunki stand in the way. `kotorun` builds one argument list,
 and every guard that holds the core read-only (`core/tools/readonlycheck`, the
@@ -95,8 +98,8 @@ in the bucket.
   only from the latest read for the selected task, and a read that fails shows
   a sentence, never an earlier list.
 - **The current-step line keeps working.** The line for each run stays as it
-  is on main, including with a koto older than 0.53.0, which many people will
-  still run when this ships.
+  is on main, including with a koto that refuses `--steps`, which some people
+  will still run when this ships.
 - **The guards widen by one named shape.** bunki-core still starts koto only
   through `kotorun`, and the read-only guards admit exactly the shapes this
   design names, each with planted violations.
@@ -109,24 +112,357 @@ in the bucket.
 
 ## Considered Options
 
-Not written yet: a later /design phase replaces this line.
+### Decision 1: How bunki-core reads the passed steps from koto
+
+The step line runs one koto shape, `session list --execution-dir <folder>`,
+with `KOTO_SESSION_BACKEND=local`. `--steps` adds the history to that same
+listing, but a koto that refuses the flag (0.51.0 and older) answers exit 2
+with nothing on stdout. The read has to get the history from a koto that has
+it, keep the current-step line on a koto that doesn't, and say what it shows
+for a session whose state lives in koto's cloud bucket.
+
+Key assumptions:
+
+- A session started on this host keeps its full log in this host's store
+  under the cloud backend. Measured on one live session, whose seven entries
+  all came back from the local read on a host configured for the cloud
+  backend.
+- Exit 2 from the steps shape means this koto doesn't accept `--steps`.
+  koto's other exit-2 case for the flag, `--steps` without `--execution-dir`,
+  can't come from bunki's shape.
+- The instance folders bunki reads are on this host and their agents run
+  here, so their sessions are in the local store.
+
+#### Chosen: Try `--steps` first, read again without it on exit 2, inside one read, on the local backend
+
+`steps.List` runs `koto session list --steps --execution-dir <folder>`
+first, `--steps` before the folder so the folder still ends the argument list
+as the guards require. On exit 0 one answer gives both the current step and
+the history. On exit 2, and only on exit 2, it runs today's plain shape under
+the same deadline and the same read slot, shows each run's current step as
+main does, and marks every run's history as not readable. Any other failure
+of either run is the whole line's "can't be read", as today. Nothing is
+remembered between polls, so upgrading or downgrading koto while bunki runs
+takes effect on the next read.
+
+On a koto that has `--steps` the read is one run of about 34 ms, the same as
+today. On one that refuses it, the refused run took 3 to 14 ms before the
+plain one. The guards admit exactly one more shape.
+
+The read stays on the local backend. The cloud backend's listing of the whole
+bucket took 34 to 50 seconds, far past the 3-second limit, and under
+`--execution-dir` koto leaves out rows only the bucket holds under either
+backend. A session whose log is only in the bucket (started on another host)
+has no row, so the page shows no line and no history for it, as the step line
+does today. `excluded_remote_only` stays ignored.
+
+#### Alternatives Considered
+
+- **Replace the one shape with the `--steps` shape.** Rejected: on koto 0.51.0
+  and older every read exits 2 and the whole step line reads "can't be read",
+  which breaks the current-step line for those people.
+- **Probe koto's version or the flag once and choose.** Rejected: `koto
+  version --json` is a third shape, so the guards would widen by two; a cached
+  answer goes stale when koto changes while bunki runs, since `kotorun` looks
+  koto up on every run; and the floor isn't a version (0.52.0 already accepts
+  `--steps`). Re-probing often enough to stay fresh is the per-read try again.
+- **Run both shapes on every poll.** Rejected: it doubles every read on every
+  koto and holds a read slot twice as long, and the two answers come from two
+  moments, so a run can move between them and show a current step that isn't
+  the end of its history.
+- **Let the person's backend through for this read.** Rejected: the bucket
+  listing takes 34 to 50 seconds, and `--execution-dir` drops bucket-only rows
+  under either backend, so it would cost the limit and gain no row.
+
+### Decision 2: How the history reaches the page and where it shows
+
+`bunki.steps/v1` carries `{id, state, last_activity}` per run with
+`additionalProperties: false`, and the page draws one item per run under the
+conversation header. The page keeps one step state per selection and
+replaces it whole on every answer, on a switch to another session, on a 404,
+on a failed read and when it loses its connection. Rows koto marks
+`unreadable` (`malformed_event`, `sequence_gap`, no header) already make the
+whole read unreadable, so the per-run cases left are a row with no `steps`
+and one with `complete: false` for `truncated_tail`.
+
+Key assumptions:
+
+- Decision 1 gives rows without `steps` when koto refuses the flag and rows
+  with `steps` otherwise. If that's wrong the rule still holds: any run
+  without a complete history shows the history sentence.
+- Ten runs of 500 entries come to about 350 KB, under `kotorun`'s 1 MiB cap.
+
+#### Chosen: `began` and `passed` on each run, a "Step history" under each run's line, and one sentence for any history that isn't complete
+
+The document gains two optional fields on each run, additive under v1, the
+names the step-line design reserved:
+
+```json
+{"id": "work-on-125", "state": "analysis", "last_activity": "2026-12-16T22:52:03.101Z",
+ "began": "2026-12-16T22:51:18.253Z",
+ "passed": [
+   {"state": "entry",             "entered_at": "2026-12-16T22:46:48.956Z"},
+   {"state": "context_injection", "entered_at": "2026-12-16T22:46:58.968Z"}
+ ]}
+```
+
+`passed` is every entry but the last, in koto's order with every repeat kept;
+`began` is the last entry's `entered_at`, when the run entered its current
+state. Together they are koto's entries one for one. A run still on its first
+state has `passed: []` and a `began`. The core writes both only when the row's
+`steps` is present, `complete` is true, `entries` isn't empty, every entry's
+`state` passes the name check ids and states already pass, every `entered_at`
+parses as RFC 3339, and the last entry's `state` equals the row's `state`.
+Otherwise it writes neither, and that absence means the run's history can't
+be read: a koto that refuses `--steps`, `truncated_tail`, or an answer that
+doesn't hold together. A broken history never touches the run's current-step
+line or the other runs. koto's `reason` isn't carried.
+
+On the page, each run's item keeps its line's text, unchanged, in its own
+element, followed by a `<details>` whose summary reads "Step history". It
+starts open. Its body is an `<ol>`, oldest first as koto prints them, one item
+per passed step, `<state> entered <time>`, then a last item for the current
+state, `<state> entered <began>`, so the list reads as koto's entries do. A
+run without `passed` and `began` (one without the other counts the same) shows
+the sentence "The step history can't be read." in the body and no list. The
+list has a capped height and scrolls, and it's focusable so a keyboard can
+scroll it; nothing is cut and no count, fraction, "more" link or meter
+appears. The person can fold a run's history, and the fold holds across polls
+because the item is keyed by run id.
+
+The history lives inside its run in the one step state the page already
+keeps, so every existing rule removes it with its run: a switch to another
+session, a failed read, a 404 and a lost connection each leave no list on
+the page.
+
+#### Alternatives Considered
+
+- **Closed by default.** The list one click away under a folded "Step
+  history". Rejected: the feature is that the page shows each step a run
+  passed, and a closed disclosure hides exactly that until the person finds
+  it. The capped height already keeps a long history from pushing the
+  conversation far down.
+- **A partial list for `truncated_tail`.** The entries koto read, with a
+  sentence that later steps may be missing. Rejected: it adds a second
+  sentence and a second page rule for a state that usually lasts one poll
+  (koto reading while a line is written), and it shows a history the page
+  can't vouch for.
+- **koto's `steps` object carried as is.** `steps: {complete, reason,
+  entries}` per run, the page deciding the rest. Rejected: it moves the
+  checks into the page, against the step-line design's rule that the core
+  decides everything the page shows, and it carries a `reason` nothing shows.
+- **A separate history block after the step line, or in the context
+  panel.** Rejected: it separates a history from its run, repeats ids when
+  several runs show, and puts a block between the step line and the first
+  conversation item or a column away from the header.
 
 ## Decision Outcome
 
-Not written yet: a later /design phase replaces this line.
+bunki-core tries koto's listing with `--steps` first and falls back to the
+plain listing only when koto refuses the flag with exit 2, all inside the one
+read the step line already makes, on the local backend. When the history
+comes back whole and consistent, each run in `bunki.steps/v1` carries `began`
+and `passed`; when it doesn't, the run carries neither. The page shows each
+run's line exactly as main does and, under it, an open "Step history" listing
+every state the run entered with koto's time, or the sentence "The step
+history can't be read."
+
+The two decisions meet at one contract: a run without `passed` and `began`
+is a run whose history can't be read, whatever the reason. The read decides
+it, the document carries it as absence, and the page turns it into one
+sentence. That keeps the current-step line independent of the history: an
+old koto, a log koto is still writing, or a malformed entry costs the history
+of that run and nothing else. The guards widen by exactly one shape, and the
+cost on a koto that has `--steps` is the same single run as today.
 
 ## Solution Architecture
 
-Not written yet: a later /design phase replaces this line.
+### Overview
+
+The change extends the step line's read, document and page in place. One
+more argument list in `kotorun`, the same `steps` package reading one more
+field, two optional fields in the document, and a nested list in the
+existing component. No new route, poll, program, environment variable or
+page state.
+
+### Components
+
+- **`core/internal/kotorun`.** A second method, `ListSteps(ctx, dir)`, builds
+  `session list --steps --execution-dir <dir>` from constants and the same
+  validated `Dir`, run with `dir` as its working folder, niwa's environment
+  plus `KOTO_SESSION_BACKEND=local`, the same `Timeout`, output cap and
+  process group. `List` is unchanged.
+- **`core/internal/steps`.** `Lister` gains `ListSteps`. `List` runs
+  `ListSteps`; on exit 0 it reads runs with their history, on exit 2 it runs
+  `List` under the same context and reads runs without history, and anything
+  else answers `unreadable`. `Runs` keeps every rule it has and, when asked
+  for history, reads each kept row's `steps` and fills `Began` and `Passed`
+  only when the checks above hold. A history that fails them never fails the
+  read.
+- **`core/internal/api/steps.go`.** The steps read gets one deadline of
+  `kotorun.Timeout` for its koto runs, so the retry uses what's left of the
+  3 seconds; the per-folder single flight and `StepSlots` are unchanged.
+- **`core/internal/pagedata`.** `StepRun` gains `Began string
+  json:"began,omitempty"` and `Passed *[]PassedStep json:"passed,omitempty"`;
+  `PassedStep{State, EnteredAt}`. `schema/bunki.steps.v1.json` is regenerated
+  by `core/tools/schemagen` (`entered_at` and `began` as `date-time`,
+  `additionalProperties: false` on the new item).
+- **The guards.** `core/tools/readonlycheck`'s koto runner admits
+  `{"session", "list", "--steps", "--execution-dir"}` beside today's shape,
+  both exact, with self-test plants for the flag after the folder, a
+  `--steps=` value and any other added flag. The strace allow-list test
+  (`TestStraceAllowList`) admits the second argv. `.golangci.yml`'s rules and
+  the sentinel need no change: no new package starts a program or writes.
+- **The fake koto.** `core/tools/fakeniwa`, built as `koto`, answers
+  `--steps` from its answer files and can refuse it with exit 2 and a usage
+  text on stderr, the way koto 0.51.0 does, so route and end-to-end tests
+  drive both paths.
+- **`ui/src/StepLine.tsx` and `ui/src/types.ts`.** `StepRun` gains optional
+  `began` and `passed`. Each run's `li` holds its line in a `span` (text
+  unchanged) and a `<details open>` with the summary "Step history" and either
+  the `<ol>` or the sentence `UNREADABLE_HISTORY`, "The step history can't be
+  read." The capped height and scrolling live in the step line's styles.
+- **`CLAUDE.md`.** The State section names both koto shapes, the retry on
+  exit 2, the two fields and the history sentence.
+
+### Key Interfaces
+
+**The koto reads.** Two shapes, both run from the instance folder with
+`KOTO_SESSION_BACKEND=local` and no other `KOTO_SESSION_` variable:
+
+```
+koto session list --steps --execution-dir <folder>   (first)
+koto session list --execution-dir <folder>           (only after exit 2)
+```
+
+**`bunki.steps/v1`, per run.** `id`, `state`, `last_activity` as today;
+`began` (string, date-time) and `passed` (array of `{state, entered_at}`,
+both strings, `entered_at` date-time), both present or both absent. `status`,
+`runs` and every other rule of the document are unchanged.
+
+**The page.** Per run: `<id> <state> last activity <time>` as on main; then
+"Step history", open, with `<state> entered <time>` per entry, oldest first,
+the last item the current state at `began`; or "The step history can't be
+read." Times are koto's strings, shown as text in `<time>` elements, as the
+line shows `last_activity`.
+
+### Data Flow
+
+The page asks for the selected task's steps every 5 seconds, as it does now.
+bunki-core takes the folder's single flight and a read slot, runs the steps
+shape, and on exit 2 the plain shape, both inside one 3-second deadline. It
+keeps the running root rows by the existing rules, attaches each row's
+history when it checks out, and answers `bunki.steps/v1`. The page replaces
+its step state with the answer; the history is part of each run, so it
+appears, changes and goes with the run.
 
 ## Implementation Approach
 
-Not written yet: a later /design phase replaces this line.
+One pull request, in this order, each step its own commit.
+
+### Phase 1: The second shape and its guards
+
+`kotorun.ListSteps`, the second exact shape in `readonlycheck` with its
+plants, the strace allow-list, and the fake koto's `--steps` answer and
+refusal.
+
+Deliverables:
+- `core/internal/kotorun/kotorun.go` and its test
+- `core/tools/readonlycheck/check.go` and its self-test
+- `core/cmd/bunki-core/trace_test.go`
+- `core/tools/fakeniwa/main.go`
+
+### Phase 2: The read and the document
+
+`steps.List`'s try-then-retry, `Runs` reading the history with its checks,
+`StepRun`'s two fields, the regenerated schema, the shared deadline in the
+route, and fixture and route tests: a whole history, a first-state run, no
+`steps`, `truncated_tail`, empty entries, a last entry that isn't the row's
+state, a bad time, a bad name, a koto that refuses `--steps`, and a koto that
+fails after the refusal.
+
+Deliverables:
+- `core/internal/steps/steps.go` and its tests
+- `core/internal/pagedata`, `schema/bunki.steps.v1.json`
+- `core/internal/api/steps.go`, `core/cmd/bunki-core/steps_test.go`,
+  `stepsfixtures_test.go`
+
+### Phase 3: The page
+
+The nested history in `StepLine`, its styles, and page tests: the list's
+items and times in koto's order with repeats; the sentence and no list for a
+run without history; an answer that loses a run's history swaps its list for
+the sentence; a switch, a failed read and a lost connection leave no list;
+no count; the existing line text unchanged; the new words in the words test.
+
+Deliverables:
+- `ui/src/StepLine.tsx`, `ui/src/types.ts`, the step line's styles
+- `ui/test/steps.test.tsx`, `ui/test/words.test.tsx`
+
+### Phase 4: The words that say one shape
+
+`CLAUDE.md` and the comments in `kotorun` and `readonlycheck` that say koto
+runs in one shape.
+
+Deliverables:
+- `CLAUDE.md`
 
 ## Security Considerations
 
-Not written yet: a later /design phase replaces this line.
+**External input.** The history is koto's output, read from the task's own
+session store, which the task's agent can write to. Every state name goes
+through the same check ids and states already pass (valid UTF-8, at most 200
+characters, no control or bidirectional-format character), every time must
+parse as RFC 3339, and a history that fails any check is dropped for that
+run. The page renders names and times as text children, which React escapes.
+The 1 MiB output cap and the 3-second deadline still bound what koto can
+send and how long it can take; a folder whose listing outgrows the cap reads
+as "can't be read", which costs the line, not the core.
+
+**Permissions and processes.** No new program, environment variable, file
+or connection. koto's second argument list is built from constants and the
+same validated folder, and `readonlycheck` holds it exactly, so a change that
+adds a flag or moves the folder fails CI. The local backend stays forced, so
+the read never reaches the bucket.
+
+**Supply chain.** None: no new dependency, and koto is the one already found
+on the search path's absolute directories.
+
+**Data exposure.** The page shows state names and times from the selected
+task's own workflows, which the person can already read with koto from that
+folder. Nothing leaves the host.
+
+No residual risk needs escalation.
 
 ## Consequences
 
-Not written yet: a later /design phase replaces this line.
+### Positive
+
+- A person sees every step a task's workflow passed, with koto's own time,
+  without leaving the page, and for the first time when the run entered its
+  current step.
+- The current-step line is unchanged on every koto, including ones that
+  refuse `--steps`.
+- On a koto with `--steps` the read costs one run, as today.
+- The guards widen by one exact, named shape.
+
+### Negative
+
+- On a koto that refuses `--steps`, every read runs koto twice, and every
+  run shows "The step history can't be read."
+- A read that lands while koto is writing a line shows the history sentence
+  for one poll.
+- A long history takes vertical room under its run, even with the capped
+  height.
+- A session whose log is only in the cloud bucket shows no history, as it
+  shows no line today.
+
+### Mitigations
+
+- The refused run takes a few milliseconds and both runs share one deadline;
+  upgrading koto removes the second run on the next read.
+- The next poll, 5 seconds later, replaces the sentence.
+- The list scrolls inside its capped height, and the person can fold it; the
+  fold holds across polls.
+- bunki's tasks run on this host, whose store holds their logs; a session
+  moved to another host is out of the step line's reach by design.
