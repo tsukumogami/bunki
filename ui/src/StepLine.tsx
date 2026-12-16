@@ -27,9 +27,14 @@ export function lostLine(state: StepLineState): StepLineState {
   return state.status === "running" ? { status: "unreadable" } : state;
 }
 
+// UNREADABLE_HISTORY is the sentence shown in place of a run's step history
+// when the core left it out.
+export const UNREADABLE_HISTORY = "The step history can't be read.";
+
 // StepLine shows the selected task's running workflows, one line each: its
 // id, its state's raw name and "last activity" with the time as koto gave
-// it. Everything goes in as text children, which React escapes.
+// it, then the run's step history, every state it entered with koto's time,
+// oldest first. Everything goes in as text children, which React escapes.
 export function StepLine({ state }: { state: StepLineState }) {
   switch (state.status) {
     case "none":
@@ -41,10 +46,38 @@ export function StepLine({ state }: { state: StepLineState }) {
         <ul className="step-line" aria-label="Workflow step">
           {state.runs.map((run) => (
             <li key={run.id}>
-              {run.id} {run.state} last activity <time dateTime={run.last_activity}>{run.last_activity}</time>
+              <span className="step-run">
+                {run.id} {run.state} last activity <time dateTime={run.last_activity}>{run.last_activity}</time>
+              </span>
+              <StepHistory run={run} />
             </li>
           ))}
         </ul>
       );
   }
+}
+
+// StepHistory is one run's history under its line, open from the start.
+// The details element is left uncontrolled on purpose: React sets open only
+// when the prop changes, and it never does, so a fold the person makes holds
+// across polls while the run's item stays on the page (it's keyed by run id).
+// A new item, after a switch or a read that removed the runs, starts open.
+function StepHistory({ run }: { run: StepRun }) {
+  return (
+    <details className="step-history" open>
+      <summary>Step history</summary>
+      {run.history === undefined ? (
+        <p className="step-history-unreadable">{UNREADABLE_HISTORY}</p>
+      ) : (
+        <ol className="step-history-list" tabIndex={0} aria-label={`Step history of ${run.id}`}>
+          {run.history.map((entry, i) => (
+            // Entries repeat states and times, so the position is the key.
+            <li key={i}>
+              {entry.state} entered <time dateTime={entry.entered_at}>{entry.entered_at}</time>
+            </li>
+          ))}
+        </ol>
+      )}
+    </details>
+  );
 }

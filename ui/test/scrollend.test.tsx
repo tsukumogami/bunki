@@ -223,6 +223,23 @@ function items(): Item[] {
   return out;
 }
 
+// HISTORY_SESSION's running workflow has a step history longer than its list
+// shows, so the list scrolls inside the conversation.
+const HISTORY_SESSION = "s5";
+const HISTORY_LENGTH = 300;
+
+function steps(id: string): unknown {
+  if (id !== HISTORY_SESSION) {
+    return { schema: "bunki.steps/v1", task_id: id, status: "none" };
+  }
+  const history = Array.from({ length: HISTORY_LENGTH }, (_, i) => ({
+    state: i === HISTORY_LENGTH - 1 ? "implement" : `step_${i % 7}`,
+    entered_at: new Date(Date.UTC(2026, 11, 16, 10, 0, i)).toISOString(),
+  }));
+  const last = history[history.length - 1]?.entered_at ?? "";
+  return { schema: "bunki.steps/v1", task_id: id, status: "running", runs: [{ id: "work-on-125", state: "implement", last_activity: last, history }] };
+}
+
 function reply(body: unknown): Response {
   return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
 }
@@ -245,6 +262,10 @@ const fetchFn: Fetch = async (input) => {
     // branch lines, the ::before and ::after boxes of .task-children rows.
     const links = ["s2", "s3", "s4"].map((id) => ({ id, parent: "s1" }));
     return reply({ schema: "bunki.lineage/v1", workspace_root: WS, status: "ok", links });
+  }
+  const s = /^\/api\/tasks\/([^/]+)\/steps$/.exec(input);
+  if (s !== null && s[1] !== undefined) {
+    return reply(steps(decodeURIComponent(s[1])));
   }
   const m = /^\/api\/tasks\/([^/]+)\/conversation$/.exec(input);
   if (m !== null && m[1] !== undefined) {
@@ -351,6 +372,25 @@ for (const order of ["oldest", "newest"] as const) {
       });
     });
   }
+}
+
+for (const order of ["oldest", "newest"] as const) {
+  test(`a conversation read ${order} first with a long step history stops at its last item, and so does the history`, async (t) => {
+    await withPage(t, "tree", order, async (root) => {
+      const rowFor = elements(rail(root)).find((e) => e.localName === "button" && e.hasClass("task") && e.textContent.includes("session 5"));
+      await click(rowFor, "session 5's row");
+      const m = main(root);
+      const list = one(m, (e) => e.localName === "ol" && e.hasClass("step-history-list"), "step history list");
+      assert.equal(
+        elements(list).filter((e) => e.localName === "li").length,
+        HISTORY_LENGTH,
+        "every entry is drawn",
+      );
+      checkEnd(list, "the step history");
+      checkEnd(m, `the conversation, ${order} first with a long step history`);
+      checkEnd(rail(root), "the rail beside the conversation");
+    });
+  });
 }
 
 test("a hidden mark word with no positioned box above it is caught", () => {

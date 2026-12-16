@@ -8,8 +8,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { FETCH_TIMEOUT_MS, type Fetch } from "../src/api";
 import { App, POLL_MS } from "../src/App";
 import { Conversation } from "../src/Conversation";
-import { UNREADABLE_STEP } from "../src/StepLine";
-import type { Conversation as ConversationDoc, Item, Steps, TaskEntry, TaskList as TaskListDoc } from "../src/types";
+import { UNREADABLE_HISTORY, UNREADABLE_STEP } from "../src/StepLine";
+import type { Conversation as ConversationDoc, Item, StepEntry, Steps, TaskEntry, TaskList as TaskListDoc } from "../src/types";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -53,6 +53,27 @@ const running: Steps = {
 
 function json(doc: unknown): Response {
   return new Response(JSON.stringify(doc), { status: 200, headers: { "Content-Type": "application/json" } });
+}
+
+// runLines are the lines of a step line's runs, the text of each run's line
+// alone, apart from its history.
+function runLines(line: FakeElement): string[] {
+  return runItems(line).map((li) => {
+    const span = li.childNodes.find((c): c is FakeElement => c instanceof FakeElement && c.hasClass("step-run"));
+    assert.ok(span !== undefined, `a run's line in its own span: ${li.textContent}`);
+    return span.textContent;
+  });
+}
+
+// runItems are the step line's own items, one per run, leaving out the
+// items of each run's history list.
+function runItems(line: FakeElement): FakeElement[] {
+  return line.childNodes.filter((c): c is FakeElement => c instanceof FakeElement && c.localName === "li");
+}
+
+// historyLists are the step history lists drawn under root.
+function historyLists(root: FakeElement): FakeElement[] {
+  return elements(root).filter((e) => e.localName === "ol" && e.hasClass("step-history-list"));
 }
 
 // core answers the list, the conversation and the step read; steps is what
@@ -120,7 +141,7 @@ test("selecting a task shows its running workflow's line between the header and 
     assert.equal(kinds[header + 1], "ul.step-line", `the step line comes right after the header: ${kinds.join(",")}`);
     assert.equal(kinds[header + 2], "ol.items", `and right before the first item: ${kinds.join(",")}`);
     const line = children[header + 1] as FakeElement;
-    assert.equal(line.textContent, LINE);
+    assert.deepEqual(runLines(line), [LINE]);
     assert.equal(text.split(LINE).length - 1, 1, "the line shows once");
     assert.ok(!/\d+\s*(of|\/)\s*\d+|%/.test(line.textContent), "no count of steps");
   });
@@ -167,9 +188,8 @@ test("running workflows show one line each, in the order the route gives", async
   await selected(core(doc), (children) => {
     const lines = children.filter((c) => c.hasClass("step-line"));
     assert.equal(lines.length, 1);
-    const items = elements(lines[0] as FakeElement).filter((e) => e.localName === "li");
     assert.deepEqual(
-      items.map((li) => li.textContent),
+      runLines(lines[0] as FakeElement),
       [
         "later hop_plan last activity 2026-12-13T11:00:00.5Z",
         "a-run s1 last activity 2026-12-13T10:00:00Z",
@@ -197,7 +217,7 @@ test("the conversation renders without a step line when it's given none", () => 
       steps={{ status: "running", runs: running.runs ?? [] }}
     />,
   );
-  assert.match(shown, /<\/header><ul class="step-line"[^>]*><li>scope-report-export hop_prd last activity <time/);
+  assert.match(shown, /<\/header><ul class="step-line"[^>]*><li><span class="step-run">scope-report-export hop_prd last activity <time/);
 });
 
 // The rest of the file checks that the line stays true to the selected task
@@ -328,8 +348,13 @@ class StepCore {
 
 interface StepPage {
   text(): string;
-  // line is the step line's text, or null when there's no step line.
+  // line is the step line's text, or null when there's no step line: the
+  // sentence, or each run's line without its history, one per line.
   line(): string | null;
+  // lists are the step history lists on the page, each with its items' text.
+  lists(): string[][];
+  // details are the step history disclosures on the page.
+  details(): FakeElement[];
   header(): string;
   tasksText(): string;
   itemsText(): string;
@@ -362,8 +387,14 @@ async function withSteps(
     line() {
       const lines = byClass("step-line");
       assert.ok(lines.length <= 1, `at most one step line: ${container.textContent}`);
-      return lines[0]?.textContent ?? null;
+      const line = lines[0];
+      if (line === undefined) {
+        return null;
+      }
+      return line.localName === "ul" ? runLines(line).join("\n") : line.textContent;
     },
+    lists: () => historyLists(container).map((ol) => elements(ol).filter((e) => e.localName === "li").map((li) => li.textContent)),
+    details: () => elements(container).filter((e) => e.localName === "details"),
     header() {
       const h = elements(one("conversation")).find((e) => e.localName === "header");
       assert.ok(h !== undefined, container.textContent);
@@ -666,5 +697,220 @@ test("a held step read doesn't delay or change the task list or the conversation
     }
     fake.release(stepsPath(ALPHA));
     await settle();
+  });
+});
+
+// The rest of the file checks each run's step history: koto's entries, oldest
+// first, under the run's line, or the sentence when the core left them out.
+
+// HISTORY is koto's history for alpha's run, a state entered twice among it.
+const HISTORY: StepEntry[] = [
+  { state: "entry", entered_at: "2026-12-16T22:46:48.956Z" },
+  { state: "alpha_state", entered_at: "2026-12-16T22:46:58.968Z" },
+  { state: "review", entered_at: "2026-12-16T22:51:18.253Z" },
+  { state: "alpha_state", entered_at: "2026-12-16T22:52:03.1Z" },
+];
+const HISTORY_ITEMS = [
+  "entry entered 2026-12-16T22:46:48.956Z",
+  "alpha_state entered 2026-12-16T22:46:58.968Z",
+  "review entered 2026-12-16T22:51:18.253Z",
+  "alpha_state entered 2026-12-16T22:52:03.1Z",
+];
+
+// withHistory is steps with history put on the run named run, or taken off
+// it when history is undefined.
+function withHistory(steps: Steps, run: string, history: StepEntry[] | undefined): Steps {
+  return {
+    ...steps,
+    runs: (steps.runs ?? []).map((r) => {
+      if (r.id !== run) {
+        return r;
+      }
+      const { history: _, ...rest } = r;
+      return history === undefined ? rest : { ...rest, history };
+    }),
+  };
+}
+
+const ALPHA_HISTORY = () => withHistory(runsOf(ALPHA, ["alpha-run", "alpha_state"]), "alpha-run", HISTORY);
+
+test("a run's step history lists every state it entered with koto's time, oldest first, repeats kept", async (t) => {
+  const fake = new StepCore();
+  fake.steps.set(ALPHA, ALPHA_HISTORY());
+  await withSteps(t, fake, async (page) => {
+    await page.select("alpha");
+    assert.equal(page.line(), ALPHA_LINE, "the run's line is unchanged");
+    assert.deepEqual(page.lists(), [HISTORY_ITEMS]);
+    const [details] = page.details();
+    assert.ok(details !== undefined && page.details().length === 1, page.text());
+    assert.ok(details.hasAttribute("open"), "the history starts open");
+    const summary = details.childNodes.find((c): c is FakeElement => c instanceof FakeElement && c.localName === "summary");
+    assert.equal(summary?.textContent, "Step history");
+    const [ol] = historyLists(details);
+    assert.ok(ol !== undefined);
+    assert.equal(ol.getAttribute("aria-label"), "Step history of alpha-run");
+    assert.equal(ol.getAttribute("tabindex"), "0", "a keyboard can reach the list to scroll it");
+    assert.deepEqual(
+      elements(ol)
+        .filter((e) => e.localName === "time")
+        .map((e) => [e.getAttribute("datetime"), e.textContent]),
+      HISTORY.map((h) => [h.entered_at, h.entered_at]),
+      "times are koto's strings, in time elements",
+    );
+    assert.ok(!page.text().includes(UNREADABLE_HISTORY), page.text());
+  });
+});
+
+test("a run without a history says it can't be read and lists nothing", async (t) => {
+  const fake = new StepCore();
+  await withSteps(t, fake, async (page) => {
+    await page.select("alpha");
+    assert.equal(page.line(), ALPHA_LINE);
+    assert.deepEqual(page.lists(), []);
+    const [details] = page.details();
+    assert.ok(details !== undefined && page.details().length === 1, page.text());
+    assert.ok(details.hasAttribute("open"));
+    assert.equal(details.textContent, `Step history${UNREADABLE_HISTORY}`);
+  });
+});
+
+test("each run shows its own history or the sentence, beside the others", async (t) => {
+  const fake = new StepCore();
+  const two = runsOf(ALPHA, ["alpha-run", "alpha_state"], ["other-run", "first"]);
+  fake.steps.set(ALPHA, withHistory(withHistory(two, "alpha-run", HISTORY), "other-run", undefined));
+  await withSteps(t, fake, async (page) => {
+    await page.select("alpha");
+    assert.equal(page.line(), `${ALPHA_LINE}\nother-run first last activity 2026-12-13T14:27:37.960Z`);
+    assert.deepEqual(page.lists(), [HISTORY_ITEMS]);
+    assert.deepEqual(
+      page.details().map((d) => d.textContent.endsWith(UNREADABLE_HISTORY)),
+      [false, true],
+    );
+  });
+});
+
+test("an answer that loses a run's history swaps its list for the sentence, and one that brings it back swaps again", async (t) => {
+  const fake = new StepCore();
+  fake.steps.set(ALPHA, ALPHA_HISTORY());
+  await withSteps(t, fake, async (page) => {
+    await page.select("alpha");
+    assert.deepEqual(page.lists(), [HISTORY_ITEMS]);
+    fake.steps.set(ALPHA, runsOf(ALPHA, ["alpha-run", "alpha_state"]));
+    await page.tick(POLL_MS);
+    assert.equal(page.line(), ALPHA_LINE, "the line stays");
+    assert.deepEqual(page.lists(), []);
+    assert.ok(page.text().includes(UNREADABLE_HISTORY), page.text());
+    fake.steps.set(ALPHA, ALPHA_HISTORY());
+    await page.tick(POLL_MS);
+    assert.deepEqual(page.lists(), [HISTORY_ITEMS]);
+    assert.ok(!page.text().includes(UNREADABLE_HISTORY), page.text());
+  });
+});
+
+test("a failed read, a 404, a switch and a lost connection each leave no history on the page", async (t) => {
+  const fake = new StepCore();
+  fake.steps.set(ALPHA, ALPHA_HISTORY());
+  fake.steps.set(BETA, withHistory(runsOf(BETA, ["beta-run", "beta_state"]), "beta-run", [{ state: "beta_state", entered_at: "2026-12-16T01:00:00Z" }]));
+  const none = (page: StepPage, when: string) => {
+    assert.deepEqual(page.lists(), [], when);
+    assert.deepEqual(page.details(), [], when);
+    for (const shown of ["Step history", "entered", "2026-12-16"]) {
+      assert.ok(!page.text().includes(shown), `${when}: ${shown} in ${page.text()}`);
+    }
+  };
+  await withSteps(t, fake, async (page) => {
+    await page.select("alpha");
+    assert.deepEqual(page.lists(), [HISTORY_ITEMS]);
+
+    fake.steps.set(ALPHA, 500);
+    await page.tick(POLL_MS);
+    assert.equal(page.line(), UNREADABLE_STEP);
+    none(page, "after a failed read");
+
+    fake.steps.set(ALPHA, ALPHA_HISTORY());
+    await page.tick(POLL_MS);
+    assert.deepEqual(page.lists(), [HISTORY_ITEMS]);
+    fake.steps.set(ALPHA, 404);
+    await page.tick(POLL_MS);
+    assert.equal(page.line(), null);
+    none(page, "after a 404");
+
+    fake.steps.set(ALPHA, ALPHA_HISTORY());
+    await page.tick(POLL_MS);
+    assert.deepEqual(page.lists(), [HISTORY_ITEMS]);
+    fake.hold(stepsPath(BETA));
+    await page.select("beta");
+    none(page, "after a switch, before the new read answers");
+    fake.release(stepsPath(BETA));
+    await settle();
+    assert.deepEqual(page.lists(), [["beta_state entered 2026-12-16T01:00:00Z"]]);
+
+    await page.select("alpha");
+    assert.deepEqual(page.lists(), [HISTORY_ITEMS]);
+    fake.listDown = true;
+    fake.steps.set(ALPHA, "network");
+    await page.tick(POLL_MS);
+    assert.ok(page.text().includes(LOST), page.text());
+    assert.equal(page.line(), UNREADABLE_STEP);
+    none(page, "with the connection lost");
+  });
+});
+
+test("the history shows no count of steps", async (t) => {
+  const fake = new StepCore();
+  fake.steps.set(ALPHA, ALPHA_HISTORY());
+  await withSteps(t, fake, async (page) => {
+    await page.select("alpha");
+    const line = elements(page.details()[0] as FakeElement);
+    const text = (page.details()[0] as FakeElement).textContent;
+    assert.ok(!/\d+\s*(of|\/)\s*\d+|%|\bmore\b/i.test(text.replace(/\d{4}-\d{2}-\d{2}T[\d:.]+Z/g, "")), text);
+    assert.ok(!line.some((e) => e.localName === "progress" || e.localName === "meter"), "no progress or meter");
+    assert.ok(!line.some((e) => e.localName === "a" || e.localName === "button"), "no more link");
+  });
+});
+
+test("a folded history stays folded across polls, and a switch to another session and back opens it again", async (t) => {
+  const fake = new StepCore();
+  fake.steps.set(ALPHA, ALPHA_HISTORY());
+  // Beta's run has the same id, so only the switch tells the two apart.
+  fake.steps.set(BETA, withHistory(runsOf(BETA, ["alpha-run", "beta_state"]), "alpha-run", [{ state: "beta_state", entered_at: "2026-12-16T01:00:00Z" }]));
+  await withSteps(t, fake, async (page) => {
+    await page.select("alpha");
+    const [details] = page.details();
+    assert.ok(details !== undefined && details.hasAttribute("open"));
+    // The person folds it, as a click on its summary does.
+    details.removeAttribute("open");
+
+    await page.tick(POLL_MS);
+    fake.steps.set(ALPHA, withHistory(runsOf(ALPHA, ["alpha-run", "next_state"]), "alpha-run", [...HISTORY, { state: "next_state", entered_at: "2026-12-16T23:00:00Z" }]));
+    await page.tick(POLL_MS);
+    assert.equal(page.line(), "alpha-run next_state last activity 2026-12-13T14:27:37.960Z", "the new answer shows");
+    assert.equal(page.lists()[0]?.length, HISTORY.length + 1, "with its new entry");
+    assert.equal(page.details()[0], details, "in the same disclosure");
+    assert.ok(!details.hasAttribute("open"), "which stays folded across polls");
+
+    await page.select("beta");
+    const [beta] = page.details();
+    assert.ok(beta !== undefined && beta !== details, page.text());
+    assert.ok(beta.hasAttribute("open"), "another session's history starts open");
+
+    await page.select("alpha");
+    const [again] = page.details();
+    assert.ok(again !== undefined && again.hasAttribute("open"), "and coming back opens it again");
+  });
+});
+
+test("a read that removes the runs opens the history again when they come back", async (t) => {
+  const fake = new StepCore();
+  fake.steps.set(ALPHA, ALPHA_HISTORY());
+  await withSteps(t, fake, async (page) => {
+    await page.select("alpha");
+    page.details()[0]?.removeAttribute("open");
+    fake.steps.set(ALPHA, statusOf(ALPHA, "none"));
+    await page.tick(POLL_MS);
+    assert.deepEqual(page.details(), []);
+    fake.steps.set(ALPHA, ALPHA_HISTORY());
+    await page.tick(POLL_MS);
+    assert.ok(page.details()[0]?.hasAttribute("open"), page.text());
   });
 });

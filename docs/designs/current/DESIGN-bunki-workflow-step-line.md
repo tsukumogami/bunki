@@ -643,6 +643,8 @@ the retry without `--steps` on exit 2 within one read, `began` and `passed`
 on each run in `bunki.steps/v1`, and the page's passed-step list. That
 change gets its own plan.
 
+That change is designed in `docs/designs/current/DESIGN-bunki-passed-steps.md`.
+
 ## Security Considerations
 
 **Inputs bunki-core acts on.** Two values come from outside bunki-core: the
