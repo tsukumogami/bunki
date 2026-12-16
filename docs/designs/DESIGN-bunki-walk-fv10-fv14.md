@@ -1,20 +1,41 @@
 ---
 schema: design/v1
-status: Draft
+status: Proposed
 problem: |
   Walking FV10 and FV14 on bunki v0.3.0 needs two written procedures that
   quote the app's own words, a results file holding 34 per-system lines plus
   the design-order line, a way to open bunki "from the launcher" on an Ubuntu
   VM that has only openbox and no launcher, and a macOS issue a desktop-capable
   session can walk alone, all landing in one docs pull request.
+decision: |
+  Two new release-independent procedures, desktop/test/app-walks.md for FV10
+  and desktop/test/gone-and-remove-walks.md for FV14, and a new
+  desktop/test/walks-v0.3.0.md recording v0.3.0's results by system, one list
+  item per clause in a shared line format, plus the G4 line from the merge
+  record. The Ubuntu VM opens bunki from rofi's application window, picking
+  the deb's entry by name. The FV14 states come from real state (a removed
+  job, a stopped session, an unpushed commit) and the credentialed action is
+  a dry-run push to a purpose-made repository. The macOS issue opens with the
+  desktop-control requirement, carries inline steps and a results template,
+  and is agreed by the filer's reply naming the results comment.
+rationale: |
+  Splitting procedures from results lets the next release reuse them as they
+  are, and grouping results by system lets each walker fill one section and
+  the agreed macOS comment drop in whole. rofi lists installed entries by
+  name like GNOME's app grid, where a shell launch wouldn't count and the
+  GNOME VM can't be signed in. Real state and a dry run make each result say
+  what shipped tools do without writing to anything real. The issue has to
+  stand alone because the Mac session sees nothing else, and #111 showed the
+  desktop-control check has to come first.
 upstream: docs/prds/PRD-bunki-walk-fv10-fv14.md
+decision_provenance: inline-resolved
 ---
 
 # DESIGN: bunki release walks for FV10 and FV14 on v0.3.0
 
 ## Status
 
-Draft
+Proposed
 
 ## Context and Problem Statement
 
