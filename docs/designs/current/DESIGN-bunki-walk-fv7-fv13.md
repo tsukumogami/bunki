@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Planned
+status: Current
 problem: |
   Recording a manual walk of bunki v0.3.0 across three desktops needs a place
   for a new window procedure, a results file whose 81 result lines stay
@@ -29,7 +29,7 @@ decision_provenance: inline-resolved
 
 ## Status
 
-Planned
+Current
 
 The walks moved from v0.2.0 to v0.3.0, the latest release when they finished, so the record names one release.
 

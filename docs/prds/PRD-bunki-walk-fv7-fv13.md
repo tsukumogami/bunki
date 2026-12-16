@@ -1,6 +1,6 @@
 ---
 schema: prd/v1
-status: In Progress
+status: Done
 problem: |
   bunki v0.3.0 ships permission requests and hand-off notices, with the
   question fix from #79, and one window per workspace with no system title bar
@@ -20,7 +20,7 @@ absorbed:
 
 ## Status
 
-In Progress
+Done
 
 The walks moved from v0.2.0 to v0.3.0, the latest release when they finished, so the record names one release.
 
