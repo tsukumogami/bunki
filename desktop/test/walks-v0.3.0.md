@@ -155,6 +155,11 @@ Points of leaving: from the agreed results comment on #115.
   `claude plugin marketplace add` and `claude plugin install`. So a person
   who sets up the toolkit the way FV9's guides say reaches J1b without the
   plugin, as this walk did, and has to leave the app to add it.
+  Since then, [#118](https://github.com/tsukumogami/bunki/pull/118) (merged
+  2026-12-16T16:46:22Z as d5b6e76) has every install guide set up the
+  plugin for Claude Code at user scope, so the guides now cover it. The rest
+  of #116 stays open: bunki's own toolkit check still doesn't see whether
+  the plugin is there. J4 wasn't walked again after #118.
 - [#88](https://github.com/tsukumogami/bunki/issues/88), Ubuntu: a skill session's first request shows raw command tags (J1c). Already open.
 - [#67](https://github.com/tsukumogami/bunki/issues/67), Ubuntu: inline code renders wrong in the conversation (J3b). Already open.
 - [#117](https://github.com/tsukumogami/bunki/issues/117), Ubuntu: the walk procedure's empty commit isn't unpushed work to niwa, so following it removes C (G3a). Filed by this walk.
