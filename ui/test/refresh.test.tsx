@@ -928,3 +928,40 @@ test("the header's control changes and stores the order, and a window follows th
     storedConversationOrder(win, win),
   );
 });
+
+test("changing the order starts the conversation from the top, and the next refresh leaves it there", async (t) => {
+  const win = new OrderWindow();
+  const core = seeded();
+  const items = [prompt("a1", "Alpha's first prompt.", true), closing("a2", "Alpha is done."), prompt("a3", "Alpha's second prompt.")];
+  core.conversations.set("t-a", items);
+  t.after(laidOut());
+  await withPage(
+    t,
+    core,
+    async (page) => {
+      await page.select("alpha");
+      const region = page.region();
+      region.scrollTop = 240;
+      await act(async () => {
+        region.dispatchEvent(new FakeEvent("scroll"));
+      });
+      // The browser's scroll event for the page's own reset comes later, if
+      // at all before the next refresh; the fake DOM sends none.
+      await page.click(page.button(ORDER_LABELS.newest));
+      assert.equal(region.scrollTop, 0, "the newest items show");
+      core.conversations.set("t-a", [...items, closing("a4", "Second done.")]);
+      await page.tick(POLL_MS);
+      assert.equal(page.rows()[0]?.getAttribute("data-item"), "a4");
+      assert.equal(region.scrollTop, 0, "the refresh doesn't move it back to where the old order was read");
+
+      region.scrollTop = 240;
+      await act(async () => {
+        region.dispatchEvent(new FakeEvent("scroll"));
+      });
+      await page.click(page.button(ORDER_LABELS.oldest));
+      assert.equal(region.scrollTop, 0);
+    },
+    undefined,
+    storedConversationOrder(win, win),
+  );
+});

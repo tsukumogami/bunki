@@ -522,7 +522,10 @@ itself (`useScrollAnchor`, with `overflow-anchor: none` on the conversation):
 at the top of the main region new items show under the controls and the view
 stays at the top, and scrolled down into older items, the first item reaching
 below the region's top stays where it was as items, a card or a notice arrive
-above it. `ui/test/order.test.tsx` and the newest-first cases in
+above it. A change of order starts the conversation from the top, as a newly
+shown view does, and a move the page didn't make on a refresh (the window
+resized, or the page's own reset to the top) is taken as it is, never undone
+by the next refresh. `ui/test/order.test.tsx` and the newest-first cases in
 `ui/test/refresh.test.tsx` cover it.
 A refused send says its refusal sentence once, in the message box's notice
 or as the session's blocked reason, never both. The wordmark in the top bar (a

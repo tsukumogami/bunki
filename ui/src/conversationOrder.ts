@@ -135,16 +135,32 @@ export function itemBoxes(scroller: Element): ItemBox[] {
 // scroll, and after the next commit scrolls by how far the anchor moved. At
 // the top it notes none, so new items show under the controls. Off, it does
 // nothing.
+//
+// The page keeps the position itself rather than leaving it to the browser's
+// own scroll anchoring (switched off with overflow-anchor: none on the
+// conversation), so the rule is written here and the page tests hold it: the
+// browser picks its anchor by layout rules the tests can't run without a
+// layout engine, and would move the view a second time after this does.
+//
+// A change no commit makes, such as the window resized, is taken as it is:
+// the anchor is noted again then too, so the next refresh doesn't move the
+// view back to where it was before.
 export function useScrollAnchor(scroller: RefObject<HTMLElement | null> | undefined, on: boolean): void {
   const anchor = useRef<Anchor | null>(null);
+  // notedAt is the scroller's offset when the anchor was noted.
+  const notedAt = useRef(0);
   const note = () => {
     const el = scroller?.current ?? null;
     anchor.current = on && el !== null ? chooseAnchor(el.scrollTop, itemBoxes(el)) : null;
+    notedAt.current = el?.scrollTop ?? 0;
   };
-  // Runs after every commit: no dependency list.
+  // Runs after every commit: no dependency list. An anchor noted at another
+  // offset than the scroller's now was moved by something else before its
+  // scroll event came, such as the page starting a view from the top: that
+  // move stands, and the anchor is noted again.
   useLayoutEffect(() => {
     const el = scroller?.current ?? null;
-    if (on && el !== null) {
+    if (on && el !== null && el.scrollTop === notedAt.current) {
       const shift = anchorShift(anchor.current, itemBoxes(el));
       if (shift !== 0) {
         el.scrollTop += shift;
@@ -157,8 +173,13 @@ export function useScrollAnchor(scroller: RefObject<HTMLElement | null> | undefi
     if (!on || el === null) {
       return;
     }
+    const view = el.ownerDocument.defaultView;
     el.addEventListener("scroll", note);
-    return () => el.removeEventListener("scroll", note);
+    view?.addEventListener("resize", note);
+    return () => {
+      el.removeEventListener("scroll", note);
+      view?.removeEventListener("resize", note);
+    };
     // note reads only refs and on, which this effect depends on.
   }, [scroller, on]);
 }

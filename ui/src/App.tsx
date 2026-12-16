@@ -264,13 +264,14 @@ export function App({ fetchFn, onRefused, viewStore, orderStore, workspace }: Pr
     return () => clearInterval(timer);
   }, [refresh]);
 
-  // A newly shown view is read from the top. Only a switch moves the reading
-  // position; a refresh never does.
+  // A newly shown view is read from the top, and so is a conversation whose
+  // order changed. Only a switch moves the reading position; a refresh never
+  // does.
   useLayoutEffect(() => {
     if (region.current !== null) {
       region.current.scrollTop = 0;
     }
-  }, [selected, formOpen]);
+  }, [selected, formOpen, order]);
 
   // leave drops the selected session, if any. Its conversation is unmounted,
   // and with it whatever was typed and not sent in its message box; a late
