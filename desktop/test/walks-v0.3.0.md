@@ -4,8 +4,9 @@ The first-version roadmap's FV10 and FV14 clauses, walked on bunki v0.3.0
 on Ubuntu 24.04 and on macOS. The steps are in
 [app-walks.md](app-walks.md) (J1a to J4) and
 [gone-and-remove-walks.md](gone-and-remove-walks.md) (G1a to G3b, and G4
-from the merge record). The macOS walk travels through
-[#115](https://github.com/tsukumogami/bunki/issues/115).
+from the merge record). The macOS walk was to travel through
+[#115](https://github.com/tsukumogami/bunki/issues/115), which was closed as
+not planned, so macOS wasn't walked.
 
 ## Release
 
@@ -118,27 +119,31 @@ Points of leaving:
 
 ## macOS
 
-Setup: from the agreed results comment on #115.
+Setup: macOS wasn't walked. The repository owner deferred macOS testing to a
+later setup, so this release isn't judged on a Mac, and
+[#115](https://github.com/tsukumogami/bunki/issues/115), the macOS walk, was
+closed as not planned on 2026-12-16 with no results posted; its one comment
+is the note standing it down.
 
-- J1a, macOS: to walk.
-- J1b, macOS: to walk.
-- J1c, macOS: to walk.
-- J1d, macOS: to walk.
-- J2a, macOS: to walk.
-- J2b, macOS: to walk.
-- J3a, macOS: to walk.
-- J3b, macOS: to walk.
-- J3c, macOS: to walk.
-- J3d, macOS: to walk.
-- J4, macOS: to walk.
-- G1a, macOS: to walk.
-- G1b, macOS: to walk.
-- G2a, macOS: to walk.
-- G2b, macOS: to walk.
-- G3a, macOS: to walk.
-- G3b, macOS: to walk.
+- J1a, macOS: not walked. The owner deferred macOS testing to a later setup.
+- J1b, macOS: not walked. The owner deferred macOS testing to a later setup.
+- J1c, macOS: not walked. The owner deferred macOS testing to a later setup.
+- J1d, macOS: not walked. The owner deferred macOS testing to a later setup.
+- J2a, macOS: not walked. The owner deferred macOS testing to a later setup.
+- J2b, macOS: not walked. The owner deferred macOS testing to a later setup.
+- J3a, macOS: not walked. The owner deferred macOS testing to a later setup.
+- J3b, macOS: not walked. The owner deferred macOS testing to a later setup.
+- J3c, macOS: not walked. The owner deferred macOS testing to a later setup.
+- J3d, macOS: not walked. The owner deferred macOS testing to a later setup.
+- J4, macOS: not walked. The owner deferred macOS testing to a later setup.
+- G1a, macOS: not walked. The owner deferred macOS testing to a later setup.
+- G1b, macOS: not walked. The owner deferred macOS testing to a later setup.
+- G2a, macOS: not walked. The owner deferred macOS testing to a later setup.
+- G2b, macOS: not walked. The owner deferred macOS testing to a later setup.
+- G3a, macOS: not walked. The owner deferred macOS testing to a later setup.
+- G3b, macOS: not walked. The owner deferred macOS testing to a later setup.
 
-Points of leaving: from the agreed results comment on #115.
+Points of leaving: there's no macOS list, because macOS wasn't walked.
 
 ## Design order (G4)
 
