@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Planned
+status: Current
 problem: |
   Walking FV10 and FV14 on bunki v0.3.0 needs two written procedures that
   quote the app's own words, a results file holding 34 per-system lines plus
@@ -35,7 +35,7 @@ decision_provenance: inline-resolved
 
 ## Status
 
-Planned
+Current
 
 ## Context and Problem Statement
 

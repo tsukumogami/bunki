@@ -1,6 +1,6 @@
 ---
 schema: prd/v1
-status: In Progress
+status: Done
 problem: |
   FV10 of bunki's first-version roadmap (the four journeys walked in the
   installed app on macOS and Ubuntu) and FV14 (gone sessions marked apart and a
@@ -22,7 +22,7 @@ absorbed:
 
 ## Status
 
-In Progress
+Done
 
 Absorbed [BRIEF-bunki-walk-fv10-fv14](docs/briefs/BRIEF-bunki-walk-fv10-fv14.md); carried in Absorbed Brief.
 
