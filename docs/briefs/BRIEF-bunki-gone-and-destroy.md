@@ -24,9 +24,9 @@ Draft
 bunki lists every session niwa knows about in a workspace and draws each with
 a mark: Working, Waiting on you, Your turn, Not running or Unknown. A session
 that isn't running gets Not running whether it can still be resumed or not.
-niwa already tells the two apart. Each row of `niwa sessions --json` carries
-`exists`, and it reads `no` exactly when the session's Claude Code job entry
-has been removed, by `claude rm` or by a reap. Those rows stay in niwa's
+niwa already tells the two apart: its session listing reports, for each
+session, whether its Claude Code job still exists, and says no exactly when
+the job has been removed, by `claude rm` or by a reap. Those rows stay in niwa's
 listing on purpose, sometimes for a long while: a reap keeps a record while
 its instance holds unpushed work, or while the workspace's on-reap command
 hasn't yet run. On one busy workspace, 17 of the listed sessions were gone
@@ -105,10 +105,8 @@ conversation, and the developer can go push the work and try again.
 - Destroying one session from bunki: a confirmation before anything runs, the
   session leaving the list once niwa has removed it, and niwa's refusal shown
   in niwa's words with the session left as it was.
-- Widening on purpose the fixed list of niwa commands bunki-core may run, by
-  exactly the one command a destroy needs, with every guard that holds bunki
-  to that list changed to admit it and still refuse any other write, and each
-  guard's self-test proving it.
+- bunki asking niwa to destroy a session, as the one new thing it may ask niwa
+  to change, while still being unable to ask niwa for any other change.
 - Every new word on the page saying "session", as the rest of bunki does.
 
 **OUT:**
@@ -122,10 +120,10 @@ conversation, and the developer can go push the work and try again.
 - Resuming a stopped session from bunki.
 - Any change to niwa, Claude Code or koto, or reliance on an unreleased
   version of them.
-- Any write bunki-core makes itself beyond running niwa's destroy; the file
-  writes stay as they are.
+- Any change bunki makes itself to the sessions, their folders or their
+  records. niwa does the removing; bunki only asks.
 
 Left to the design on purpose: exactly what a destroy removes (session,
 instance, job), what happens to the destroyed session's children and to a
-conversation open in another window, which niwa command and argument shape
-bunki-core runs, and how the person confirms.
+conversation open in another window, which niwa command bunki runs and how
+bunki's guards admit it and nothing else, and how the person confirms.
