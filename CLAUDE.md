@@ -275,7 +275,7 @@ the bottom-right corner do. Electron 45 does this with the window controls overl
 same window made with `frame: false` and no overlay resizes from its left
 edge there, and with the overlay it resizes from every edge on GNOME on
 Wayland and under openbox. Closing it means dropping the overlay and drawing
-the window controls in the page, so it stays open. Otherwise it shows its bundled tool-check page,
+the window controls in the page, which bunki#102 tracks; the first version's walk weighs the gap, since Ubuntu's default session is Wayland. Otherwise it shows its bundled tool-check page,
 `desktop/src/pages/tool-check`, naming the failing tools, and starts nothing.
 `desktop/src/main/core.ts` watches bunki-core: when it can't start, prints
 nothing within 25 seconds (longer than its niwa version probe and its
