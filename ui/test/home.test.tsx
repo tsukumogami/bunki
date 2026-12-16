@@ -35,6 +35,8 @@ const { createRoot } = await import("react-dom/client");
 const WS = "/work/ws";
 const OTHER = "/work/other";
 const HOUR = 60 * 60 * 1000;
+// The words a start niwa answers shows, as the walk procedure expects them.
+const STARTED_NOTICE = "Started. The session shows in the list in a moment.";
 
 // ago is the time this long before now, as the list writes times. The half
 // hour keeps the age away from the edge between two whole hours.
@@ -260,6 +262,15 @@ function main(root: FakeElement): FakeElement {
 
 function rail(root: FakeElement): FakeElement {
   return one(byClass(root, "tasks"), "rail");
+}
+
+// shownStarted is whether the main area shows a start's Started notice
+// outside the form, which is hidden once a start opens what follows it.
+function shownStarted(root: FakeElement): boolean {
+  const inForm = new Set(elements(form(root)));
+  return elements(main(root)).some(
+    (e) => !inForm.has(e) && e.getAttribute("role") === "status" && e.textContent.includes(STARTED_NOTICE),
+  );
 }
 
 function wordmark(root: FakeElement): FakeElement {
@@ -785,6 +796,72 @@ test("Esc outside a field or the wordmark closes the form; Esc in a field or a s
   });
 });
 
+// A start opens the new session at once, which hides the form and with it
+// the form's own notice, so the page carries the notice into the session it
+// opened (bunki#122): until then the person never saw that it started.
+test("a start's Started notice shows in the session it opens until the session's first update arrives", async (t) => {
+  const core = new FakeCore();
+  core.tasks = [task("busy")];
+  // niwa answers a start once the session runs, so its prompt is already
+  // in the first read of its conversation.
+  core.onStart = () => {
+    core.tasks = [...core.tasks, task("started-1", { name: "fresh", created: new Date().toISOString() })];
+    core.items.set("started-1", [{ id: "p1", kind: "prompt", text: "Tidy the notes." }]);
+  };
+  await withPage(t, core, async (root) => {
+    await click(button(home(root), NEW_SESSION));
+    await choose(byId(root, "new-task-run-as"), "shirabe:work-on");
+    await type(byId(root, "new-task-text"), "Tidy the notes.");
+    const formEl = one(
+      elements(form(root)).filter((e) => e.localName === "form"),
+      "form",
+    );
+    await dispatch(formEl, new FakeEvent("submit"));
+
+    assert.equal(view(root), "conversation");
+    assert.equal(title(root), "fresh");
+    assert.ok(shownStarted(root), `expected "${STARTED_NOTICE}" over the opened session; saw: ${main(root).textContent}`);
+
+    assert.ok(core.count("GET /api/tasks/started-1/conversation") >= 1, "the first read, holding the prompt, is in");
+
+    // A read with nothing new keeps the notice.
+    await tick(t, POLL_MS);
+    assert.ok(shownStarted(root), "the prompt the first read held keeps the notice");
+
+    // The session's first update is what replaces it.
+    core.items.set("started-1", [
+      { id: "p1", kind: "prompt", text: "Tidy the notes." },
+      { id: "b1", kind: "burst", calls: 2, tools: ["Read"] },
+    ]);
+    await tick(t, POLL_MS);
+    assert.ok(!shownStarted(root), main(root).textContent);
+    assert.deepEqual(core.changes(), ["POST /api/tasks"], "one start");
+  });
+});
+
+// The person's next move ends the notice too, wherever it takes them.
+test("going elsewhere after a start ends its Started notice", async (t) => {
+  const core = new FakeCore();
+  core.tasks = [task("busy")];
+  core.onStart = () => {
+    core.tasks = [...core.tasks, task("started-1", { name: "fresh", created: new Date().toISOString() })];
+  };
+  await withPage(t, core, async (root) => {
+    await click(button(home(root), NEW_SESSION));
+    await type(byId(root, "new-task-text"), "Tidy the notes.");
+    const formEl = one(
+      elements(form(root)).filter((e) => e.localName === "form"),
+      "form",
+    );
+    await dispatch(formEl, new FakeEvent("submit"));
+    assert.ok(shownStarted(root), main(root).textContent);
+
+    await click(wordmark(root));
+    assert.equal(view(root), "home");
+    assert.ok(!shownStarted(root), main(root).textContent);
+  });
+});
+
 test("starting a session closes the form and shows the new session's conversation with its row selected", async (t) => {
   const core = new FakeCore();
   core.tasks = [task("busy")];
@@ -838,6 +915,7 @@ test("a start whose answer names no session still closes the form, and shows the
     await dispatch(formEl, new FakeEvent("submit"));
     assert.deepEqual(core.changes(), ["POST /api/tasks"]);
     assert.equal(view(root), "home");
+    assert.ok(shownStarted(root), `expected "${STARTED_NOTICE}" over the home view; saw: ${main(root).textContent}`);
     assert.deepEqual(current(root), []);
     assert.ok(one(byClass(root, "form-view"), "form's place").hasAttribute("hidden"));
   });

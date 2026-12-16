@@ -254,7 +254,8 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
   const [notice, setNotice] = useState<StartNotice | null>(null);
   // A start closes the form and shows the new session, so its "Started."
   // line would be read only when the form is next opened, about a session
-  // started some time ago. It goes once the form is hidden; a refusal stays.
+  // started some time ago. It goes once the form is hidden, and the page
+  // says "Started." over what opens instead (App.tsx); a refusal stays.
   useEffect(() => {
     if (hidden) {
       setNotice((n) => (n?.kind === "started" ? null : n));

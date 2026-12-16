@@ -9,7 +9,7 @@ import { Home, NEW_SESSION } from "./Home";
 import { lineageRoots, useLineage, workspaceNames, type WorkspaceNames } from "./lineage";
 import { PermissionCard } from "./PermissionCard";
 import { MessageBox } from "./MessageBox";
-import { NewTask } from "./NewTask";
+import { NewTask, StartNoticeView } from "./NewTask";
 import type { RailViewStore } from "./railView";
 import { lostLine, stepLineState, type StepLineState } from "./StepLine";
 import { goneReason, TaskList } from "./TaskList";
@@ -89,6 +89,16 @@ export function App({ fetchFn, onRefused, viewStore, orderStore, workspace }: Pr
   const [formOpen, setFormOpen] = useState(false);
   const [conversation, setConversation] = useState<ConversationDoc | null>(null);
   const [conversationState, setConversationState] = useState<ConversationState>("loading");
+  // startedNotice is the start the main area still says "Started." for: the
+  // form hides the moment niwa answers, so its own notice would go unread.
+  // It holds the session the start opened ("" when the answer named none)
+  // and goes with the first update read for that session or the person's
+  // next move. niwa answers a start once the session runs, so the first
+  // read may already hold its prompt: that read's item count is the notice's
+  // baseline (seen), and only a later read holding more items ends it. With
+  // no session named, nothing is read for it, and the notice stays until
+  // the person moves.
+  const [startedNotice, setStartedNotice] = useState<{ id: string; seen: number | null } | null>(null);
   // Each flag says the last read of its resource got no answer from the core.
   // A failed list read means the connection is lost: every mark shows as
   // Unknown and nothing is started or sent until a list read answers. A
@@ -167,6 +177,16 @@ export function App({ fetchFn, onRefused, viewStore, orderStore, workspace }: Pr
       if (r.ok) {
         setConversation(r.value);
         setConversationState("shown");
+        const count = r.value.items.length;
+        setStartedNotice((n) => {
+          if (n === null || n.id !== id) {
+            return n;
+          }
+          if (n.seen === null) {
+            return { id, seen: count };
+          }
+          return count > n.seen ? null : n;
+        });
         setConversationFailed(false);
       } else if (r.reason === "refused") {
         onRefused?.();
@@ -295,6 +315,7 @@ export function App({ fetchFn, onRefused, viewStore, orderStore, workspace }: Pr
   // goHome shows the home view: no session selected and the form closed.
   const goHome = useCallback(() => {
     leave();
+    setStartedNotice(null);
     setFormOpen(false);
   }, [leave]);
 
@@ -302,6 +323,7 @@ export function App({ fetchFn, onRefused, viewStore, orderStore, workspace }: Pr
   // and the form never show together, so the selected session is left.
   const openForm = useCallback(() => {
     leave();
+    setStartedNotice(null);
     setFormOpen(true);
   }, [leave]);
 
@@ -309,6 +331,7 @@ export function App({ fetchFn, onRefused, viewStore, orderStore, workspace }: Pr
   const show = useCallback(
     (id: string) => {
       setFormOpen(false);
+      setStartedNotice(null);
       if (id === selection.current.id) {
         return;
       }
@@ -336,10 +359,12 @@ export function App({ fetchFn, onRefused, viewStore, orderStore, workspace }: Pr
   };
 
   // A start closes the form and shows the new session, whose row is selected
-  // as soon as the list read that follows names it. An answer that names no
-  // session still closes the form: the list read shows what was started. A
-  // session started in another workspace shows in that workspace's window,
-  // which opens, or comes forward, for it.
+  // as soon as the list read that follows names it, with the start's
+  // "Started." notice over it. An answer that names no session still closes
+  // the form, to the home view with the notice: the list read shows what
+  // was started. A session started in another workspace shows in that
+  // workspace's window, which opens, or comes forward, for it, and says
+  // nothing here. The notice is set after goHome and show, which clear it.
   const startedSession = useCallback(
     (id: string, startedIn: string) => {
       started();
@@ -353,6 +378,7 @@ export function App({ fetchFn, onRefused, viewStore, orderStore, workspace }: Pr
       } else {
         goHome();
       }
+      setStartedNotice({ id, seen: null });
     },
     [started, show, goHome, root, workspace],
   );
@@ -474,6 +500,7 @@ export function App({ fetchFn, onRefused, viewStore, orderStore, workspace }: Pr
         />
       </aside>
       <main className="column main" ref={region} tabIndex={-1}>
+        {startedNotice !== null && !formOpen && <StartNoticeView notice={{ kind: "started" }} />}
         {/* The home view shows only while nothing is selected, so an entry
             always shows its session: there's no second click to send home. */}
         {choosing && !formOpen && (
