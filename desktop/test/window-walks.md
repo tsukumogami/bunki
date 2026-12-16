@@ -12,7 +12,7 @@ real desktop. Walk them on each of:
 
 It names no release: a release walk follows it as it stands and records
 what it saw in that release's results file, `walks-<version>.md` beside
-this one (for v0.3.0, [walks-v0.3.0.md](walks-v0.3.0.md)). The setup below
+this one. The setup below
 also serves the permission checks of a release walk, P1 to P5, which are
 C1 to C5 in [permission-walks.md](permission-walks.md).
 
@@ -153,8 +153,9 @@ windows one at a time tests how fast you click, not W1 or W3.
 - macOS: Cmd+Q, or bunki, Quit bunki in the menu bar.
 
 Never quit by closing windows one by one. After a quit, check nothing is
-left (`pgrep -x bunki` and `pgrep -x bunki-core` print nothing; on macOS,
-`pgrep -x bunki-core`) before starting again. Record the quit method used.
+left (on Linux, `pgrep -x bunki` and `pgrep -x bunki-core` print nothing; on
+macOS, `pgrep -x bunki-core` prints nothing and bunki no longer shows in
+the Dock) before starting again. Record the quit method used.
 
 ## W1. The first start asks for a workspace, and the next one remembers it
 
@@ -245,8 +246,9 @@ it) or Ctrl+Cmd+F brings it back.
 **Setup:** one window, not maximized and not full screen, with room on
 every side.
 
-For each part, move the pointer onto the window's edge until it turns
-into a resize pointer, then drag outward and back. Should see: the
+For each part, move the pointer onto the window's edge, or just outside
+it, until it turns into a resize pointer (record how far outside the
+visible edge you pressed), then drag outward and back. Should see: the
 window grows and shrinks from that edge as the pointer moves, and the
 opposite edge stays put.
 

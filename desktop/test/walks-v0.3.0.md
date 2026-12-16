@@ -84,7 +84,7 @@ defect.
 - W7e, Ubuntu Wayland: held. Dragging the bottom-right corner moved it from 1066,601 to 1016,551, so both width and height shrank by 50.
 - W8a, Ubuntu Wayland: held. The wordmark went home, and the window's frame didn't move.
 - W8b, Ubuntu Wayland: held. New window opened a window with the chooser, and the first window didn't move.
-- W8c, Ubuntu Wayland: held. Five Refresh clicks in about 11 s gave 11 session reads, against 4 in 10 s idle, and the window didn't move.
+- W8c, Ubuntu Wayland: held. This VM's niwa is a stand-in that can't dispatch, so in place of a dispatched session the walk counted the session reads Refresh made: five Refresh clicks in about 11 s gave 11 session reads, against 4 in 10 s idle, and the window didn't move.
 
 ## Ubuntu 24.04 on X11
 
@@ -107,16 +107,16 @@ stand-in, as on Wayland.
 - W5a, Ubuntu X11: held. A top-bar drag moved the window from 57,85 to 102,175, its size unchanged at 1232x618.
 - W5b, Ubuntu X11: held. A double-click maximized the window (`_NET_WM_STATE_MAXIMIZED_HORZ` and `_VERT`, 1214x768), and another restored it to 1232x618.
 - W6a, Ubuntu X11: held. Close closed a third window, leaving two.
-- W6b, Ubuntu X11: held. Minimize gave `_NET_WM_STATE_HIDDEN`, and the dock brought the window back at the same place and size.
+- W6b, Ubuntu X11: held. Minimize gave `_NET_WM_STATE_HIDDEN`, and the dock brought the window back at the same place and size, 50,144 at 1041x478.
 - W6c, Ubuntu X11: held. The maximize control maximized the window (1214x768), and the restore control restored it to 1232x618.
 - W7a, Ubuntu X11: held. The left edge, pressed 5 px outside the visible edge and dragged 100 px, moved x from 199 to 299 and the width from 1232 to 1132; pressing 1, 3 and 6 px outside the edge resized it each time. The gap [bunki#102](https://github.com/tsukumogami/bunki/issues/102) tracks didn't show here.
 - W7b, Ubuntu X11: held. The right edge took the width from 1132 to 1032.
 - W7c, Ubuntu X11: held. The top edge moved from 94 to 144, the height from 618 to 568.
 - W7d, Ubuntu X11: held. The bottom edge took the height from 568 to 528.
 - W7e, Ubuntu X11: held. The corner took the window from 1032x528 to 982x478.
-- W8a, Ubuntu X11: held. The wordmark went home, and the window stayed at 50,144 at 1041x478, the place and size it had in W6.
+- W8a, Ubuntu X11: held. The wordmark went home, and the window stayed at 50,144 at 1041x478. That is the window W6b minimized, at the place and size W6b recorded for it, not the one W7 resized.
 - W8b, Ubuntu X11: held. New window opened a chooser window, and the first stayed at 50,144.
-- W8c, Ubuntu X11: held. Five Refresh clicks in 12 s gave 9 session reads, against 4 in 10 s idle, and the window stayed put.
+- W8c, Ubuntu X11: held. Counted as on Wayland, with the same stand-in niwa: five Refresh clicks in 12 s gave 9 session reads, against 4 in 10 s idle, and the window stayed put.
 
 ## macOS
 
@@ -134,8 +134,7 @@ chose to record the lines as posted
 ([the note on #111](https://github.com/tsukumogami/bunki/issues/111#issuecomment-7786745067)).
 W2b held only weakly: neither workspace had sessions to tell the windows
 apart, and the recheck with sessions couldn't finish. The notes the W2b
-and P5c lines point to are the comment's; the one that bears on a result
-is under Defects.
+and P5c lines point to are under Notes from the macOS walk, below.
 
 - W1a, macOS: held. The chooser listed A and B (and a third workspace); I picked A and its page showed "No sessions yet".
 - W1b, macOS: held. A opened without asking.
@@ -195,6 +194,5 @@ Noted from the Mac walk:
 
 - [bunki#113](https://github.com/tsukumogami/bunki/issues/113): macOS
   permissions granted to bunki don't carry over to the next release. While
-  macOS's "Terminal would like to access files on a removable volume"
-  prompt stood unanswered, a freshly started bunki couldn't list sessions
-  (niwa hit the 10 s limit). That is what stopped the W2b recheck.
+  macOS's removable-volume prompt stood unanswered, bunki couldn't list
+  sessions, which stopped the W2b recheck (see the notes above).

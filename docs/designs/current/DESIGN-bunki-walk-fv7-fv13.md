@@ -242,10 +242,13 @@ No code changes. The deliverable is three Markdown files under
   order so the two results phases each edit only their own sections: Ubuntu
   24.04 permission requests (setup facts, P1a to P5c), Ubuntu 24.04 on
   Wayland (setup facts, W1a to W8c), Ubuntu 24.04 on
-  X11 (setup facts, W1a to W8c), and macOS (setup facts, P1a to P5c, W1a to
-  W8c, and the links to the Mac session's comment and the owner's
-  confirmation). Then a Defects part, one line per defect linking its issue,
-  including #102 and #71 when seen.
+  X11 (setup facts, W1a to W8c), and macOS (setup facts, the links to the Mac session's comment and
+  to how it was agreed, its lines in the order the comment posted them,
+  W1a to W8c then P1a to P5c, and the comment's notes under their own
+  heading). Then a Defects part linking each defect's issue: the ones
+  behind a result not held, the others still listed, and those noted from
+  the Mac walk, with #102 and #71 named in the lines where they were
+  looked for.
 - **The macOS issue** in tsukumogami/bunki. Title names v0.3.0 and the Mac
   walks. Body: what to install, verify and record, every macOS step copied
   from the two procedures in order, the results template, which text counts
