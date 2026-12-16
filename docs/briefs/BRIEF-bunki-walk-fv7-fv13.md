@@ -1,6 +1,6 @@
 ---
 schema: brief/v1
-status: Draft
+status: Accepted
 problem: |
   bunki v0.2.0 ships permission requests with the question fix, and one window
   per workspace with no system title bar. Both only show their behavior at a
@@ -17,7 +17,7 @@ outcome: |
 
 ## Status
 
-Draft
+Accepted
 
 ## Problem Statement
 
@@ -66,7 +66,8 @@ time, and the results go into the file.
 
 ### The Mac session walks macOS through an issue
 
-The owner's Mac session can't see this repository's working tree, so it gets
+The owner works the Mac through a separate agent session on that machine,
+which can't see this repository's working tree, so it gets
 one GitHub issue listing every macOS step for both areas. It walks them on
 v0.2.0 and reports in the issue's comments; once the results are agreed
 there, they're copied into the file with a link back to the issue.
