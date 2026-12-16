@@ -1,16 +1,9 @@
 import { age, type Placed } from "./lineage";
 import { Mark, markWord } from "./Mark";
 
-// bandLine is an entry's second line, the design's: its state's word, who
-// started it and its age, for example "Your turn · started by you · 2d".
-// Who started it is left out while its workspace's lineage can't say, and
-// the age when the session has no readable creation time.
-export function bandLine(entry: Placed, now: number): string {
-  const ago = age(entry.task.created, now);
-  return ago === "" ? bandLead(entry) : `${bandLead(entry)} · ${ago}`;
-}
-
-// bandLead is the second line before its age.
+// bandLead is an entry's second line before its age: its state's word and
+// who started it, for example "Your turn · started by you". Who started it
+// is left out while its workspace's lineage can't say.
 function bandLead({ task, starter }: Placed): string {
   if (starter === undefined) {
     return markWord(task);
@@ -18,7 +11,10 @@ function bandLead({ task, starter }: Placed): string {
   return `${markWord(task)} · ${starter.kind === "person" ? "started by you" : `started by ${starter.name}`}`;
 }
 
-// BandLine draws bandLine, its age in a span of its own as a row's is.
+// BandLine draws an entry's second line, the design's: bandLead, then the
+// age in a span of its own as a row's is, so a long starter name is cut
+// before the age is. The age is left out when the session has no readable
+// creation time.
 function BandLine({ entry, now }: { entry: Placed; now: number }) {
   const ago = age(entry.task.created, now);
   return (
@@ -55,7 +51,7 @@ interface Props {
 
 // Band opens the rail with what waits on the person: a heading with the
 // count, then one entry per session: its mark's shape, name and workspace on
-// the first line, and bandLine's state, starter and age on the second.
+// the first line, and BandLine's state, starter and age on the second.
 // With nothing waiting it says so and shows no count. Until it's settled it
 // says it's reading and shows neither entries nor count, so the first count
 // it draws is the one the lineage read leaves.

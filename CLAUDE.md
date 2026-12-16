@@ -437,7 +437,7 @@ what's in the band, so a new way of waiting on the person is added there: a
 session at its turn that isn't drawn under the session that dispatched it,
 and a Waiting session whatever dispatched it, neither when niwa refused a
 message to it (its row then reads the refusal, not a wait). Each band entry
-has the design's second line, `bandLine` in `Band.tsx`: the state, who
+has the design's second line, `BandLine` in `Band.tsx`: the state, who
 started it ("started by you" or "started by" the session that dispatched it,
 left out until the root's lineage has answered) and its age. Every tree node with children has
 a toggle that collapses and expands its whole subtree; a collapsed row shows
