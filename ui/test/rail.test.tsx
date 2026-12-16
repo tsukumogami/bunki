@@ -11,7 +11,7 @@ import { readStylesheet, type CssNode } from "../scripts/css.mjs";
 import { CREDENTIAL_KEY, type Fetch } from "../src/api";
 import { App } from "../src/App";
 import { BAND_EMPTY, BAND_HEADING, BAND_READING } from "../src/Band";
-import { age, arrange, waitsOnPerson, workspaceName, workspaceNames, type LineageByRoot, type RootLineage, type TreeNode } from "../src/lineage";
+import { age, arrange, goneLast, newestFirst, waitsOnPerson, workspaceName, workspaceNames, type LineageByRoot, type RootLineage, type TreeNode } from "../src/lineage";
 import { RAIL_VIEW_KEY, storedRailView, type RailView, type RailViewStore } from "../src/railView";
 import { MAX_NESTING, toggleLabel, TREE_UNREADABLE } from "../src/SessionTree";
 import { foldedTitle, HELD_UNREADABLE, LOST, TaskList } from "../src/TaskList";
@@ -1205,4 +1205,68 @@ test("arrange takes the order the tree's siblings are drawn in, and the band sta
     ["a", "b", "c"],
   );
   assert.equal(names(reversed.groups[0]?.nodes ?? []), "c[c2, c1], b, a");
+});
+
+test("a gone session sorts after every live sibling, newest first within each, in the tree and the flat run", async () => {
+  const tasks = [
+    task("live-old", { created: ago(DAY) }),
+    task("gone-new", { mark: "gone", created: ago(MINUTE) }),
+    task("live-new", { mark: "your_turn", created: ago(HOUR) }),
+    task("gone-old", { mark: "gone", created: ago(2 * DAY) }),
+    task("gone-parent", { mark: "gone", created: ago(3 * HOUR) }),
+    task("kid-gone", { mark: "gone", created: ago(2 * HOUR) }),
+    task("kid-live", { created: ago(4 * HOUR) }),
+    task("k-gone", { mark: "gone", workspace_root: OTHER, created: ago(MINUTE) }),
+    task("k-live", { workspace_root: OTHER, created: ago(DAY) }),
+  ];
+  const tree = lineage([WS, links(link("kid-gone", "gone-parent"), link("kid-live", "gone-parent"))], [OTHER, links()]);
+  await mounted(listOf(doc(tasks), { lineage: tree }), async (root) => {
+    assert.deepEqual(
+      drawn(root),
+      ["tsuku: live-new, live-old, gone-new, gone-parent[kid-live, kid-gone], gone-old", "koto: k-live, k-gone"],
+      "gone last at every level, and a gone parent keeps its children under it",
+    );
+    assert.deepEqual(entryNames(root), ["live-new"], "no gone session in the band");
+    assert.equal(part(row(root, "gone-new"), "mark"), "Session gone");
+    assert.equal(one(byClass(row(root, "gone-new"), "mark-gone"), "gone mark").localName, "span");
+
+    await click(control(root, "flat"));
+    assert.deepEqual(rowNames(root), ["live-new", "kid-live", "live-old", "k-live", "gone-new", "k-gone", "kid-gone", "gone-parent", "gone-old"]);
+    assert.deepEqual(entryNames(root), ["live-new"]);
+  });
+  // The band and Home keep the plain order; goneLast changes nothing among
+  // sessions that aren't gone.
+  const live = tasks.filter((t) => t.mark !== "gone");
+  assert.deepEqual([...live].sort(goneLast(newestFirst)), [...live].sort(newestFirst));
+  assert.equal(waitsOnPerson(task("g", { mark: "gone" }), false), false);
+  assert.equal(arrange(tasks, tree, NAMES, false, goneLast(newestFirst)).working, 3, "a gone session isn't counted as working");
+});
+
+// BUNKI_TASK_LIST_DOC names the task list document bunki-core served in the
+// end-to-end test (BUNKI_E2E_TASK_LIST there): the fixture's task and a
+// session niwa says is gone. The rail drawn from it puts Session gone last in
+// its workspace and keeps it out of the band.
+test("the rail draws the end-to-end task list's gone session last, as Session gone, and out of the band", { skip: process.env["BUNKI_TASK_LIST_DOC"] === undefined }, async () => {
+  const served = JSON.parse(readFileSync(process.env["BUNKI_TASK_LIST_DOC"] ?? "", "utf8")) as TaskListDoc;
+  const gone = served.tasks.filter((t) => t.mark === "gone");
+  assert.equal(gone.length, 1, "the served list holds one gone session");
+  const goneTask = gone[0] as TaskEntry;
+  const others = served.tasks.filter((t) => t.mark !== "gone");
+  assert.ok(others.length > 0, "the served list holds the fixture's task too");
+  await mounted(listOf(served, { names: new Map() }), async (root) => {
+    const group = one(
+      groups(root).filter((g) => rows(g).some((r) => part(r, "task-name") === goneTask.name)),
+      "the gone session's workspace",
+    );
+    const names = rows(group).map((r) => part(r, "task-name") ?? "");
+    assert.equal(names.at(-1), goneTask.name, `the gone session is the workspace's last row: ${names.join(", ")}`);
+    for (const t of others.filter((o) => o.workspace_root === goneTask.workspace_root)) {
+      assert.ok(names.indexOf(t.name) < names.indexOf(goneTask.name), `${t.name} is above the gone session`);
+    }
+    const last = row(root, goneTask.name);
+    assert.equal(part(last, "mark"), "Session gone");
+    assert.equal(byClass(last, "mark-gone").length, 1, "the row draws the gone mark, m-gone");
+    assert.equal(entryNames(root).includes(goneTask.name), false, "the gone session isn't in the band");
+    console.log(`the served list's gone session ${goneTask.name} is the last row of its workspace: ${names.join(", ")}`);
+  });
 });

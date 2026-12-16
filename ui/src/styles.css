@@ -624,6 +624,7 @@ time,
 
 .mark-not-running .mark-shape,
 .mark-unknown .mark-shape,
+.mark-gone .mark-shape,
 .mark-refused .mark-shape {
   color: var(--off);
 }
@@ -639,6 +640,7 @@ time,
 
 .tasks .mark-not-running .mark-shape,
 .tasks .mark-unknown .mark-shape,
+.tasks .mark-gone .mark-shape,
 .tasks .mark-refused .mark-shape {
   color: var(--rail-off);
 }

@@ -97,8 +97,33 @@ func TestStatuses(t *testing.T) {
 		pagedata.MarkWorking, pagedata.MarkWorking, pagedata.MarkWaiting, pagedata.MarkWaiting,
 		pagedata.MarkYourTurn, pagedata.MarkWorking, pagedata.MarkUnknown, pagedata.MarkUnknown,
 		pagedata.MarkUnknown, pagedata.MarkUnknown,
-		pagedata.MarkNotRunning, pagedata.MarkNotRunning, pagedata.MarkUnknown, pagedata.MarkUnknown,
+		pagedata.MarkNotRunning, pagedata.MarkGone, pagedata.MarkUnknown, pagedata.MarkUnknown,
 	)
+}
+
+// TestGone pins when a session reads Gone: niwa says it no longer exists and
+// no process of it is live. A live record wins, and a reading with stray
+// records can't say no process is live.
+func TestGone(t *testing.T) {
+	t.Run("live record wins", func(t *testing.T) {
+		h := newHarness(t)
+		h.write(t, "700.json", `{"sessionId":"busy","status":"busy"}`)
+		h.write(t, "701.json", `{"sessionId":"perm","status":"waiting","waitingFor":"permission prompt"}`)
+		got := h.marker().Marks([]tasks.Task{task("busy", "no"), task("perm", "no"), task("gone", "no")})
+		want(t, got, pagedata.MarkWorking, pagedata.MarkWaiting, pagedata.MarkGone)
+	})
+
+	t.Run("stray records", func(t *testing.T) {
+		h := newHarness(t)
+		h.write(t, "702.json", `{"status":"busy"}`)
+		got := h.marker().Marks([]tasks.Task{task("gone", "no"), task("stopped", "yes")})
+		want(t, got, pagedata.MarkUnknown, pagedata.MarkUnknown)
+	})
+
+	t.Run("no sessions directory", func(t *testing.T) {
+		m := newMarker(t.TempDir(), nil, nil, time.Now)
+		want(t, m.Marks([]tasks.Task{task("gone", "no")}), pagedata.MarkGone)
+	})
 }
 
 func TestIdleSettles(t *testing.T) {

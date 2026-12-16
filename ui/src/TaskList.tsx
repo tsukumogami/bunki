@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { withdrawHeld, type Fetch } from "./api";
 import { Band } from "./Band";
-import { age, arrange, type LineageByRoot, type WorkspaceNames } from "./lineage";
+import { age, arrange, goneLast, newestFirst, type LineageByRoot, type WorkspaceNames } from "./lineage";
 import { Mark } from "./Mark";
 import { WITHDRAW_FAILED } from "./MessageBox";
 import type { RailView, RailViewStore } from "./railView";
@@ -149,7 +149,8 @@ export function TaskList({
       }),
   };
   const at = now ?? Date.now();
-  const arranged = arrange(list?.tasks ?? [], lineage, names, lost);
+  // A gone session can't be resumed, so it sorts below its live siblings.
+  const arranged = arrange(list?.tasks ?? [], lineage, names, lost, goneLast(newestFirst));
 
   // row is one session's button, the same wherever it's drawn: the mark's
   // shape first, then the name, on one line as the design draws it. The flat

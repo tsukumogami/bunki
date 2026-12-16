@@ -135,18 +135,20 @@ type TaskEntry struct {
 // Task marks. Working covers a turn in progress and background work after a
 // turn ended. Waiting means the session is stopped on a person: a permission
 // request, a question or another dialog. Your turn means the turn really
-// ended. Unknown is what any read bunki can't trust gives; it's never
-// Working.
+// ended. Gone means niwa says the session's Claude Code job no longer exists
+// and no process of it is live, so it can't be resumed. Unknown is what any
+// read bunki can't trust gives; it's never Working.
 const (
 	MarkWorking    = "working"
 	MarkWaiting    = "waiting"
 	MarkYourTurn   = "your_turn"
 	MarkNotRunning = "not_running"
 	MarkUnknown    = "unknown"
+	MarkGone       = "gone"
 )
 
 // Marks are the marks a task entry may carry.
-var Marks = []string{MarkWorking, MarkWaiting, MarkYourTurn, MarkNotRunning, MarkUnknown}
+var Marks = []string{MarkWorking, MarkWaiting, MarkYourTurn, MarkNotRunning, MarkUnknown, MarkGone}
 
 // Wait is what a Waiting task waits on: the kind of wait, and whether
 // bunki-core holds the session's permission request, so the page shows its

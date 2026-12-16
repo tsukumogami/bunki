@@ -56,12 +56,16 @@ session record files under each `--workspace-root` instead; that fallback lives 
 `core/internal/tasks/records` so it can be deleted on its own. The record reader in
 `core/internal/transcript` opens only that one file, and only when it's a regular
 file, not a symlink, under the harness's `projects/` directory. Each listed
-task carries a mark (`working`, `waiting`, `your_turn`, `not_running` or
-`unknown`) from `core/internal/marks`, which reads the harness's per-process
-status records, `<harness home>/sessions/<pid>.json`, keeping only
+task carries a mark (`working`, `waiting`, `your_turn`, `not_running`,
+`gone` or `unknown`) from `core/internal/marks`, which reads the harness's
+per-process status records, `<harness home>/sessions/<pid>.json`, keeping only
 `sessionId`, `status` and `waitingFor`, together with niwa's `exists` answer
 and the kind of the transcript's last turn-bearing line; any read it can't
-trust gives `unknown`, never `working`. A record whose `status` is `waiting`
+trust gives `unknown`, never `working`. A session with no process record
+reads `gone` when niwa's `exists` is `no` and `not_running` when it's `yes`;
+a live record wins over `exists`, and a reading with a stray record gives
+`unknown`. The rail draws `gone` as Session gone, sorted after its live
+siblings, and keeps it out of the band and the home view. A record whose `status` is `waiting`
 gives `waiting`, and the entry's `wait` names its kind from `waitingFor`:
 `permission prompt` is `permission`, `input needed` is `question`, and any
 other string, an object or none is `dialog` (a number or a list is

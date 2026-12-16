@@ -49,6 +49,11 @@ func TestEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// niwa also lists a session it says no longer exists, with no live
+	// process, which the task list marks gone.
+	if err := fixture.ListGone(l); err != nil {
+		t.Fatal(err)
+	}
 
 	env := []string{
 		"HOME=" + l.Home,
@@ -188,19 +193,41 @@ func TestEndToEnd(t *testing.T) {
 		if err := json.Unmarshal([]byte(body), &doc); err != nil {
 			t.Fatal(err)
 		}
-		if doc.Schema != "bunki.task-list/v1" || doc.Mode != "listing" || len(doc.Tasks) != 1 {
+		// The page's rail test renders the list from this document when
+		// BUNKI_E2E_TASK_LIST names a file to keep it in.
+		if path := os.Getenv("BUNKI_E2E_TASK_LIST"); path != "" {
+			if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if doc.Schema != "bunki.task-list/v1" || doc.Mode != "listing" || len(doc.Tasks) != 2 {
 			t.Fatalf("task list = %s", body)
 		}
-		if doc.Tasks[0].Name != fixture.TaskName {
-			t.Fatalf("task named %q, want %q", doc.Tasks[0].Name, fixture.TaskName)
+		byName := map[string]pagedata.TaskEntry{}
+		for _, task := range doc.Tasks {
+			byName[task.Name] = task
+		}
+		own, ok := byName[fixture.TaskName]
+		if !ok {
+			t.Fatalf("no task named %q in %s", fixture.TaskName, body)
 		}
 		// The fixture's process is idle and its transcript doesn't end
 		// with a turn's end, so the first read marks it working.
-		if doc.Tasks[0].Mark != pagedata.MarkWorking {
-			t.Fatalf("task marked %q, want %q", doc.Tasks[0].Mark, pagedata.MarkWorking)
+		if own.Mark != pagedata.MarkWorking {
+			t.Fatalf("task marked %q, want %q", own.Mark, pagedata.MarkWorking)
 		}
-		taskID = doc.Tasks[0].ID
-		t.Logf("task name: %s, mark: %s", doc.Tasks[0].Name, doc.Tasks[0].Mark)
+		taskID = own.ID
+		t.Logf("task name: %s, mark: %s", own.Name, own.Mark)
+		// niwa says the other session no longer exists and no process of it
+		// is live, so it's gone.
+		gone, ok := byName[fixture.GoneTaskName]
+		if !ok {
+			t.Fatalf("no task named %q in %s", fixture.GoneTaskName, body)
+		}
+		if gone.Mark != pagedata.MarkGone {
+			t.Fatalf("task %q marked %q, want %q", gone.Name, gone.Mark, pagedata.MarkGone)
+		}
+		t.Logf("gone session: task name: %s, mark: %s", gone.Name, gone.Mark)
 	})
 	if taskID == "" {
 		t.FailNow()

@@ -46,6 +46,58 @@ const (
 	MakeLineWeb = "https://example.test/web.git"
 )
 
+// The session ListGone adds to the fake niwa's listing: one niwa says no
+// longer exists, with no live process, so bunki-core marks it gone.
+const (
+	GoneSessionID  = "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a"
+	GoneDispatchID = "dispatch-gone-task"
+	GoneTaskName   = "retired-report-spike"
+)
+
+// ListGone adds the gone session to the listing the fake niwa answers
+// sessions with. It was created after the fixture's session, so a list sorted
+// newest first alone would put it above the fixture's task.
+func ListGone(l Layout) error {
+	listing, err := appendListed(l, map[string]any{
+		"session": map[string]any{
+			"dispatch_id":    GoneDispatchID,
+			"session_id":     GoneSessionID,
+			"short_id":       GoneSessionID[:8],
+			"session_name":   GoneTaskName,
+			"instance_name":  "inst-gone",
+			"instance_path":  filepath.Join(l.Workspace, "inst-gone"),
+			"workspace_root": l.Workspace,
+			"agent":          "claude",
+		},
+		"exists":       "no",
+		"has_instance": false,
+		"created":      "2026-11-30T10:30:00Z",
+	})
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(l.NiwaDir, "stdout.txt"), listing, 0o600)
+}
+
+// fixtureTask is the fixture's own task in ts. Besides it the list may hold
+// only the gone session ListGone adds.
+func fixtureTask(ts []scriptTask) (scriptTask, error) {
+	var own []scriptTask
+	for _, t := range ts {
+		switch t.Name {
+		case TaskName:
+			own = append(own, t)
+		case GoneTaskName:
+		default:
+			return scriptTask{}, fmt.Errorf("the task list holds %+v, want only %s and maybe %s", ts, TaskName, GoneTaskName)
+		}
+	}
+	if len(own) != 1 {
+		return scriptTask{}, fmt.Errorf("the task list holds %+v, want %s once", ts, TaskName)
+	}
+	return own[0], nil
+}
+
 // MakeLimit is how long the script waits for a make or a retry to end.
 const MakeLimit = 20 * time.Second
 
@@ -167,10 +219,11 @@ func RunScript(l Layout, c Client, logf func(format string, args ...any)) error 
 	if err != nil {
 		return err
 	}
-	if len(ts) != 1 || ts[0].Name != TaskName {
-		return fmt.Errorf("the task list holds %+v, want only %s", ts, TaskName)
+	own, err := fixtureTask(ts)
+	if err != nil {
+		return err
 	}
-	id := ts[0].ID
+	id := own.ID
 
 	// The page asks who started what in each listed workspace. The fixture's
 	// record names a parent niwa doesn't list, so the read is ok with no link.
@@ -246,7 +299,7 @@ func RunScript(l Layout, c Client, logf func(format string, args ...any)) error 
 		if err != nil {
 			return err
 		}
-		if len(ts) == 1 && ts[0].Held != nil && ts[0].Held.State == "delivered" && ts[0].Held.Text == ScriptHeld {
+		if own, err := fixtureTask(ts); err == nil && own.Held != nil && own.Held.State == "delivered" && own.Held.Text == ScriptHeld {
 			break
 		}
 		if time.Since(ended) > DeliveryLimit {
