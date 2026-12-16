@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Proposed
+status: Accepted
 problem: |
   Recording a manual walk of bunki v0.2.0 across three desktops needs a place
   for a new window procedure, a results file whose 87 result lines stay
@@ -29,7 +29,7 @@ decision_provenance: inline-resolved
 
 ## Status
 
-Proposed
+Accepted
 
 ## Context and Problem Statement
 
