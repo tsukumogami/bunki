@@ -20,11 +20,6 @@ export const PLAIN: RunAs = { id: "plain", label: "Plain request" };
 // STARTING is what the Start button says while a dispatch runs.
 export const STARTING = "Starting…";
 
-// STARTED_HOLD_MS is how long the form holds a start's "Started." notice
-// before it hands the new session to the page, which then hides the form.
-// Handing it over at once hid the notice before anyone could read it.
-export const STARTED_HOLD_MS = 1500;
-
 // The box's own sentences.
 export const NOT_READ = "bunki couldn't read niwa's list of workspaces.";
 export const NOT_FINISHED_MARK = "Not finished";
@@ -257,32 +252,13 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
   }, [workspace, workspaces, runAs]);
   const [starting, setStarting] = useState(false);
   const [notice, setNotice] = useState<StartNotice | null>(null);
-  // handing is true while the form holds a start's notice, before the new
-  // session is handed to the page; nothing else starts in that moment.
-  const [handing, setHanding] = useState(false);
-  const handOff = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(
-    () => () => {
-      if (handOff.current !== null) {
-        clearTimeout(handOff.current);
-      }
-    },
-    [],
-  );
   // A start closes the form and shows the new session, so its "Started."
   // line would be read only when the form is next opened, about a session
-  // started some time ago. It goes once the form is hidden; a refusal stays.
-  // A person who leaves the form while its notice holds has gone somewhere
-  // else, so the hand-off is dropped rather than pulling them to the new
-  // session; the list's next read shows it.
+  // started some time ago. It goes once the form is hidden, and the page
+  // says "Started." over what opens instead (App.tsx); a refusal stays.
   useEffect(() => {
     if (hidden) {
       setNotice((n) => (n?.kind === "started" ? null : n));
-      if (handOff.current !== null) {
-        clearTimeout(handOff.current);
-        handOff.current = null;
-        setHanding(false);
-      }
     }
   }, [hidden, notice]);
   const [mode, setMode] = useState<Mode>("task");
@@ -596,7 +572,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
   const submit = useCallback(
     async (e: FormEvent) => {
       e.preventDefault();
-      if (!canStart(form, starting || handing, lost, notFinished(workspaces, form.workspace))) {
+      if (!canStart(form, starting, lost, notFinished(workspaces, form.workspace))) {
         return;
       }
       // A choice Run as doesn't show for the chosen workspace isn't sent.
@@ -614,16 +590,10 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       setForm(next.form);
       setNotice(next.notice);
       if (r.result === "started") {
-        const id = r.id;
-        setHanding(true);
-        handOff.current = setTimeout(() => {
-          handOff.current = null;
-          setHanding(false);
-          onStarted?.(id, sent.workspace);
-        }, STARTED_HOLD_MS);
+        onStarted?.(r.id, sent.workspace);
       }
     },
-    [fetchFn, form, starting, handing, lost, workspaces, runAs, onRefused, onStarted],
+    [fetchFn, form, starting, lost, workspaces, runAs, onRefused, onStarted],
   );
 
   if (mode === "make-form") {
@@ -685,7 +655,6 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       runAs={runAs}
       form={form}
       starting={starting}
-      handing={handing}
       lost={lost}
       notice={notice}
       onChange={setForm}
@@ -699,8 +668,6 @@ interface ViewProps {
   runAs: RunAs[];
   form: Form;
   starting: boolean;
-  // handing is true while a start's notice holds, before the session opens.
-  handing?: boolean | undefined;
   lost?: boolean | undefined;
   notice: StartNotice | null;
   // makeNotice is how the last make ended, when it didn't finish.
@@ -722,7 +689,6 @@ export function NewTaskView({
   runAs,
   form,
   starting,
-  handing = false,
   lost = false,
   notice,
   makeNotice = null,
@@ -812,7 +778,7 @@ export function NewTaskView({
           rows={3}
           onChange={(e) => onChange({ ...form, text: e.target.value })}
         />
-        <button type="submit" disabled={!canStart(form, starting || handing, lost, unfinished)}>
+        <button type="submit" disabled={!canStart(form, starting, lost, unfinished)}>
           {starting ? STARTING : "Start"}
         </button>
       </form>
@@ -838,7 +804,7 @@ export function NewTaskView({
         </ul>
       )}
       {canOfferMake(workspaces) && (
-        <button type="button" className="make-open" disabled={starting || handing} onClick={onMake}>
+        <button type="button" className="make-open" disabled={starting} onClick={onMake}>
           Make a workspace
         </button>
       )}

@@ -37,9 +37,6 @@ const OTHER = "/work/other";
 const HOUR = 60 * 60 * 1000;
 // The words a start niwa answers shows, as the walk procedure expects them.
 const STARTED_NOTICE = "Started. The session shows in the list in a moment.";
-// How long the form holds that notice before the session opens, as
-// NewTask.tsx holds it.
-const STARTED_HOLD_MS = 1500;
 
 // ago is the time this long before now, as the list writes times. The half
 // hour keeps the age away from the edge between two whole hours.
@@ -157,18 +154,11 @@ async function settle(): Promise<void> {
 
 const timed = new WeakSet<TestContext>();
 
-// A test that starts a session mocks setTimeout too, for the moment the form
-// holds its Started notice before the session opens.
-async function withPage(
-  t: TestContext,
-  core: FakeCore,
-  body: (root: FakeElement) => Promise<void>,
-  timers: ("setInterval" | "setTimeout")[] = ["setInterval"],
-): Promise<void> {
+async function withPage(t: TestContext, core: FakeCore, body: (root: FakeElement) => Promise<void>): Promise<void> {
   // A test that draws the page twice enables the mocked timer once.
   if (!timed.has(t)) {
     timed.add(t);
-    t.mock.timers.enable({ apis: timers });
+    t.mock.timers.enable({ apis: ["setInterval"] });
   }
   await mounted(<App fetchFn={core.fetch} />, body);
 }
@@ -272,6 +262,15 @@ function main(root: FakeElement): FakeElement {
 
 function rail(root: FakeElement): FakeElement {
   return one(byClass(root, "tasks"), "rail");
+}
+
+// shownStarted is whether the main area shows a start's Started notice
+// outside the form, which is hidden once a start opens what follows it.
+function shownStarted(root: FakeElement): boolean {
+  const inForm = new Set(elements(form(root)));
+  return elements(main(root)).some(
+    (e) => !inForm.has(e) && e.getAttribute("role") === "status" && e.textContent.includes(STARTED_NOTICE),
+  );
 }
 
 function wordmark(root: FakeElement): FakeElement {
@@ -797,91 +796,62 @@ test("Esc outside a field or the wordmark closes the form; Esc in a field or a s
   });
 });
 
-// The form holds the start's notice for a moment before the session opens,
-// so a person reads that the session started where they pressed Start
-// (bunki#122): opening the session at once hid the notice before anyone saw it.
-test("a start shows its Started notice on the form before the session opens", async (t) => {
+// A start opens the new session at once, which hides the form and with it
+// the form's own notice, so the page carries the notice into the session it
+// opened (bunki#122): until then the person never saw that it started.
+test("a start's Started notice shows in the session it opens until the session's first item arrives", async (t) => {
   const core = new FakeCore();
   core.tasks = [task("busy")];
   core.onStart = () => {
     core.tasks = [...core.tasks, task("started-1", { name: "fresh", created: new Date().toISOString() })];
   };
-  await withPage(
-    t,
-    core,
-    async (root) => {
-      await click(button(home(root), NEW_SESSION));
-      await choose(byId(root, "new-task-run-as"), "shirabe:work-on");
-      await type(byId(root, "new-task-text"), "Tidy the notes.");
-      const formEl = one(
-        elements(form(root)).filter((e) => e.localName === "form"),
-        "form",
-      );
-      await dispatch(formEl, new FakeEvent("submit"));
+  await withPage(t, core, async (root) => {
+    await click(button(home(root), NEW_SESSION));
+    await choose(byId(root, "new-task-run-as"), "shirabe:work-on");
+    await type(byId(root, "new-task-text"), "Tidy the notes.");
+    const formEl = one(
+      elements(form(root)).filter((e) => e.localName === "form"),
+      "form",
+    );
+    await dispatch(formEl, new FakeEvent("submit"));
 
-      assert.deepEqual(core.changes(), ["POST /api/tasks"]);
-      const shown = view(root) === "form" ? form(root).textContent : `the ${view(root)} view`;
-      assert.ok(shown.includes(STARTED_NOTICE), `expected "${STARTED_NOTICE}" before the session opens; saw: ${shown}`);
-      assert.ok(!one(byClass(root, "form-view"), "form's place").hasAttribute("hidden"));
-      const start = one(
-        elements(form(root)).filter((e) => e.localName === "button" && e.getAttribute("type") === "submit"),
-        "Start",
-      );
-      assert.ok(start.hasAttribute("disabled"), "no second start while the notice shows");
+    assert.equal(view(root), "conversation");
+    assert.equal(title(root), "fresh");
+    assert.ok(shownStarted(root), `expected "${STARTED_NOTICE}" over the opened session; saw: ${main(root).textContent}`);
 
-      await tick(t, STARTED_HOLD_MS - 1);
-      assert.equal(view(root), "form", "the notice holds for its whole moment");
+    // A read with nothing in it yet keeps the notice.
+    await tick(t, POLL_MS);
+    assert.ok(shownStarted(root), "an empty conversation keeps the notice");
 
-      await tick(t, 1);
-      assert.equal(view(root), "conversation");
-      assert.equal(title(root), "fresh");
-      assert.ok(one(byClass(root, "form-view"), "form's place").hasAttribute("hidden"));
-      assert.deepEqual(core.changes(), ["POST /api/tasks"], "one start");
-    },
-    ["setInterval", "setTimeout"],
-  );
+    // The session's first item is the update that replaces it.
+    core.items.set("started-1", [{ id: "p1", kind: "prompt", text: "Tidy the notes." }]);
+    await tick(t, POLL_MS);
+    assert.ok(!shownStarted(root), main(root).textContent);
+    assert.deepEqual(core.changes(), ["POST /api/tasks"], "one start");
+  });
 });
 
-// Leaving the form while its notice holds is going somewhere else: the
-// hand-off is dropped, and the person isn't pulled to the new session.
-test("leaving the form while its Started notice holds keeps the person where they went", async (t) => {
+// The person's next move ends the notice too, wherever it takes them.
+test("going elsewhere after a start ends its Started notice", async (t) => {
   const core = new FakeCore();
   core.tasks = [task("busy")];
   core.onStart = () => {
     core.tasks = [...core.tasks, task("started-1", { name: "fresh", created: new Date().toISOString() })];
   };
-  await withPage(
-    t,
-    core,
-    async (root) => {
-      await click(button(home(root), NEW_SESSION));
-      await type(byId(root, "new-task-text"), "Tidy the notes.");
-      const formEl = one(
-        elements(form(root)).filter((e) => e.localName === "form"),
-        "form",
-      );
-      await dispatch(formEl, new FakeEvent("submit"));
-      assert.ok(form(root).textContent.includes(STARTED_NOTICE), form(root).textContent);
+  await withPage(t, core, async (root) => {
+    await click(button(home(root), NEW_SESSION));
+    await type(byId(root, "new-task-text"), "Tidy the notes.");
+    const formEl = one(
+      elements(form(root)).filter((e) => e.localName === "form"),
+      "form",
+    );
+    await dispatch(formEl, new FakeEvent("submit"));
+    assert.ok(shownStarted(root), main(root).textContent);
 
-      await click(wordmark(root));
-      assert.equal(view(root), "home");
-      await tick(t, STARTED_HOLD_MS);
-      assert.equal(view(root), "home", "the hand-off doesn't pull the person away");
-      assert.deepEqual(current(root), []);
-      assert.equal(core.count("GET /api/tasks/started-1/conversation"), 0);
-
-      // Opened again, the form starts the next session at once.
-      await click(button(rail(root), NEW_SESSION));
-      assert.ok(!form(root).textContent.includes("Started."), form(root).textContent);
-      await type(byId(root, "new-task-text"), "And the next one.");
-      const start = one(
-        elements(form(root)).filter((e) => e.localName === "button" && e.getAttribute("type") === "submit"),
-        "Start",
-      );
-      assert.ok(!start.hasAttribute("disabled"), "the dropped hold leaves Start usable");
-    },
-    ["setInterval", "setTimeout"],
-  );
+    await click(wordmark(root));
+    assert.equal(view(root), "home");
+    assert.ok(!shownStarted(root), main(root).textContent);
+  });
 });
 
 test("starting a session closes the form and shows the new session's conversation with its row selected", async (t) => {
@@ -890,68 +860,57 @@ test("starting a session closes the form and shows the new session's conversatio
   core.onStart = () => {
     core.tasks = [...core.tasks, task("started-1", { name: "fresh", created: new Date().toISOString() })];
   };
-  await withPage(
-    t,
-    core,
-    async (root) => {
-      await click(button(home(root), NEW_SESSION));
-      await choose(byId(root, "new-task-workspace"), OTHER);
-      await type(byId(root, "new-task-name"), "fresh");
-      await choose(byId(root, "new-task-run-as"), "shirabe:work-on");
-      await type(byId(root, "new-task-text"), "Tidy the notes.");
-      const formEl = one(
-        elements(form(root)).filter((e) => e.localName === "form"),
-        "form",
-      );
-      await dispatch(formEl, new FakeEvent("submit"));
+  await withPage(t, core, async (root) => {
+    await click(button(home(root), NEW_SESSION));
+    await choose(byId(root, "new-task-workspace"), OTHER);
+    await type(byId(root, "new-task-name"), "fresh");
+    await choose(byId(root, "new-task-run-as"), "shirabe:work-on");
+    await type(byId(root, "new-task-text"), "Tidy the notes.");
+    const formEl = one(
+      elements(form(root)).filter((e) => e.localName === "form"),
+      "form",
+    );
+    await dispatch(formEl, new FakeEvent("submit"));
 
-      assert.deepEqual(core.changes(), ["POST /api/tasks"]);
-      assert.deepEqual(core.bodies, ['{"workspace":"/work/other","run_as":"shirabe:work-on","text":"Tidy the notes.","name":"fresh"}']);
-      await tick(t, STARTED_HOLD_MS);
-      assert.equal(view(root), "conversation");
-      assert.equal(title(root), "fresh");
-      assert.deepEqual(current(root), ["row:fresh"]);
-      assert.ok(core.count("GET /api/tasks/started-1/conversation") >= 1);
-      assert.ok(one(byClass(root, "form-view"), "form's place").hasAttribute("hidden"));
+    assert.deepEqual(core.changes(), ["POST /api/tasks"]);
+    assert.deepEqual(core.bodies, ['{"workspace":"/work/other","run_as":"shirabe:work-on","text":"Tidy the notes.","name":"fresh"}']);
+    assert.equal(view(root), "conversation");
+    assert.equal(title(root), "fresh");
+    assert.deepEqual(current(root), ["row:fresh"]);
+    assert.ok(core.count("GET /api/tasks/started-1/conversation") >= 1);
+    assert.ok(one(byClass(root, "form-view"), "form's place").hasAttribute("hidden"));
 
-      // Opened again, the form is ready for the next session: the request and
-      // the name were sent, the choices stay, and the line about the start
-      // just made isn't left over.
-      await click(button(rail(root), NEW_SESSION));
-      assert.equal(view(root), "form");
-      assert.equal(Reflect.get(byId(root, "new-task-text"), "value"), "");
-      assert.equal(Reflect.get(byId(root, "new-task-name"), "value"), "");
-      assert.equal(selectedValue(byId(root, "new-task-workspace")), OTHER);
-      assert.ok(!form(root).textContent.includes("Started."), form(root).textContent);
-      assert.deepEqual(core.changes(), ["POST /api/tasks"], "one start");
-    },
-    ["setInterval", "setTimeout"],
-  );
+    // Opened again, the form is ready for the next session: the request and
+    // the name were sent, the choices stay, and the line about the start
+    // just made isn't left over.
+    await click(button(rail(root), NEW_SESSION));
+    assert.equal(view(root), "form");
+    assert.equal(Reflect.get(byId(root, "new-task-text"), "value"), "");
+    assert.equal(Reflect.get(byId(root, "new-task-name"), "value"), "");
+    assert.equal(selectedValue(byId(root, "new-task-workspace")), OTHER);
+    assert.ok(!form(root).textContent.includes("Started."), form(root).textContent);
+    assert.deepEqual(core.changes(), ["POST /api/tasks"], "one start");
+  });
 });
 
 test("a start whose answer names no session still closes the form, and shows the home view", async (t) => {
   const core = new FakeCore();
   core.tasks = [task("busy")];
   core.startId = undefined;
-  await withPage(
-    t,
-    core,
-    async (root) => {
-      await click(button(rail(root), NEW_SESSION));
-      await type(byId(root, "new-task-text"), "Tidy the notes.");
-      const formEl = one(
-        elements(form(root)).filter((e) => e.localName === "form"),
-        "form",
-      );
-      await dispatch(formEl, new FakeEvent("submit"));
-      assert.deepEqual(core.changes(), ["POST /api/tasks"]);
-      await tick(t, STARTED_HOLD_MS);
-      assert.equal(view(root), "home");
-      assert.deepEqual(current(root), []);
-      assert.ok(one(byClass(root, "form-view"), "form's place").hasAttribute("hidden"));
-    },
-    ["setInterval", "setTimeout"],
-  );
+  await withPage(t, core, async (root) => {
+    await click(button(rail(root), NEW_SESSION));
+    await type(byId(root, "new-task-text"), "Tidy the notes.");
+    const formEl = one(
+      elements(form(root)).filter((e) => e.localName === "form"),
+      "form",
+    );
+    await dispatch(formEl, new FakeEvent("submit"));
+    assert.deepEqual(core.changes(), ["POST /api/tasks"]);
+    assert.equal(view(root), "home");
+    assert.ok(shownStarted(root), `expected "${STARTED_NOTICE}" over the home view; saw: ${main(root).textContent}`);
+    assert.deepEqual(current(root), []);
+    assert.ok(one(byClass(root, "form-view"), "form's place").hasAttribute("hidden"));
+  });
 });
 
 // The bundled files hold Latin and the wordmark's two characters. A name

@@ -20,9 +20,6 @@ Reflect.set(dom.document, "oninput", null);
 const { createRoot } = await import("react-dom/client");
 
 const WS = "/work/ws";
-// How long the new-session form holds its Started notice before the hand-off,
-// as NewTask.tsx holds it.
-const STARTED_HOLD_MS = 1500;
 const OTHER = "/work/other";
 
 function task(id: string, root: string): TaskEntry {
@@ -99,13 +96,8 @@ async function settle(): Promise<void> {
   });
 }
 
-async function mounted(
-  t: TestContext,
-  ui: ReactElement,
-  body: (root: FakeElement) => Promise<void>,
-  timers: ("setInterval" | "setTimeout")[] = ["setInterval"],
-): Promise<void> {
-  t.mock.timers.enable({ apis: timers });
+async function mounted(t: TestContext, ui: ReactElement, body: (root: FakeElement) => Promise<void>): Promise<void> {
+  t.mock.timers.enable({ apis: ["setInterval"] });
   const container = dom.document.createElement("div");
   dom.document.body.appendChild(container);
   const root = createRoot(container as unknown as Element);
@@ -249,14 +241,8 @@ test("the new-session form starts in the window's workspace; a start elsewhere o
     });
     await settle();
     assert.equal(core.starts.length, 1);
-    // The form holds its Started notice for a moment before the hand-off.
-    assert.deepEqual(ws.opened, []);
-    await act(async () => {
-      t.mock.timers.tick(STARTED_HOLD_MS);
-    });
-    await settle();
     assert.deepEqual(ws.opened, [WS], "the session shows in its own workspace's window");
-  }, ["setInterval", "setTimeout"]);
+  });
 });
 
 test("the workspace travels in the address's query", () => {

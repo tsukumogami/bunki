@@ -545,10 +545,11 @@ otherwise shows
 one of three views: the home view (`ui/src/Home.tsx`) when no session is
 selected and the new-session form is closed, a session's conversation, or the
 form (`ui/src/NewTask.tsx`), opened by the rail's "New session" button or the
-home view's. A start niwa answers holds the form with "Started. The session
-shows in the list in a moment." for 1.5 seconds (`STARTED_HOLD_MS`), Start
-disabled, and only then shows the new session; leaving the form in that
-moment drops the hand-off, so the person stays where they went. The home view takes its counts and its entries from `arrange`,
+home view's. A start niwa answers hides the form at once, as it always has,
+and shows the new session (or the home view, when the answer names none)
+with the form's "Started. The session shows in the list in a moment." over
+it (`startedNotice` in `App.tsx`), until that session's first item is read
+or the person goes elsewhere. The home view takes its counts and its entries from `arrange`,
 so it lists exactly what the band does. It reads the conversation of each
 entry on the page's 5-second timer: a session with a permission request
 bunki holds shows its `PermissionCard` in place, answerable there, and a
