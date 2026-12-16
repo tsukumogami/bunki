@@ -319,6 +319,10 @@ time,
   justify-self: start;
 }
 
+.cannot-message {
+  margin-top: var(--s-5);
+}
+
 .message-box .detail {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

@@ -399,6 +399,8 @@ func TestDue(t *testing.T) {
 		{"waiting, held 10s ago", Message{Created: at(0)}, pagedata.MarkWaiting, 10 * time.Second, false},
 		{"waiting, tried an hour ago", Message{Created: at(0), LastAttempt: at(0)}, pagedata.MarkWaiting, time.Hour, false},
 		{"waiting, held unparseably", Message{Created: "not a time"}, pagedata.MarkWaiting, 0, false},
+		{"gone, never tried", Message{Created: at(0)}, pagedata.MarkGone, 0, false},
+		{"gone, tried an hour ago", Message{Created: at(0), LastAttempt: at(0)}, pagedata.MarkGone, time.Hour, false},
 	}
 	for _, c := range cases {
 		if got := due(c.m, c.mark, t0.Add(c.now)); got != c.want {
@@ -623,5 +625,43 @@ func TestHeldBehindACard(t *testing.T) {
 	dl.wg.Wait()
 	if r.count() != 1 || s.All()["d1"].State != pagedata.HeldDelivered {
 		t.Fatalf("after the card was answered: %d retasks, %+v", r.count(), s.All()["d1"])
+	}
+}
+
+// A waiting message for a session read as gone comes back on the loop's
+// next pass, returned with reason session-gone, and niwa isn't run.
+func TestDelivererHandsBackAGoneSessionsMessage(t *testing.T) {
+	d, _ := openDir(t)
+	c := &clock{t: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)}
+	s := newStore(t, d, c)
+	if _, err := s.Hold(task1, "heron"); err != nil {
+		t.Fatal(err)
+	}
+	r := &retasker{answer: niwarun.Answer{Outcome: niwarun.Delivered}}
+	var refused []string
+	dl := &Deliverer{
+		Store: s, Niwa: r, now: c.now,
+		Tasks:   func(context.Context) ([]tasks.Task, bool) { return nil, true },
+		Mark:    func(tasks.Task) string { return pagedata.MarkGone },
+		Refused: func(id, reason string) { refused = append(refused, id+" "+reason) },
+	}
+	dl.tick(context.Background())
+	dl.wg.Wait()
+	if r.count() != 0 {
+		t.Fatalf("niwa ran %d times for a gone session", r.count())
+	}
+	got := s.All()["d1"]
+	if got.State != pagedata.HeldReturned || got.Reason != "session-gone" || got.Text != "heron" {
+		t.Fatalf("held message = %+v, want returned/session-gone with its text", got)
+	}
+	if len(refused) != 0 {
+		t.Fatalf("reported as niwa's refusal: %q", refused)
+	}
+	// Returned, it's no longer waiting: later passes leave it alone.
+	c.add(time.Hour)
+	dl.tick(context.Background())
+	dl.wg.Wait()
+	if r.count() != 0 || s.All()["d1"].State != pagedata.HeldReturned {
+		t.Fatalf("a later pass acted on it: %d retasks, %+v", r.count(), s.All()["d1"])
 	}
 }

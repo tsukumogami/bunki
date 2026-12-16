@@ -13,7 +13,9 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/tsukumogami/bunki/core/internal/appdata"
 	"github.com/tsukumogami/bunki/core/internal/guard"
+	"github.com/tsukumogami/bunki/core/internal/held"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/refusal"
@@ -730,5 +732,68 @@ func TestCanMessage(t *testing.T) {
 	s.NoteRefusal("d1", "transcript-gone")
 	if e := canMessage(t, h); e.CanMessage || e.MessageReason != "transcript-gone" {
 		t.Fatalf("a held delivery's transcript-gone: %+v", e)
+	}
+}
+
+// A message to a session bunki reads as gone is turned away with
+// session-gone and its sentence in every mode, hold included: niwa isn't
+// run and nothing is held. A session read as not running or waiting is
+// sent to as before.
+func TestSendToAGoneSessionIsRefused(t *testing.T) {
+	newServer := func(t *testing.T, mark string) (*Server, *messenger, *held.Store) {
+		t.Helper()
+		m := &messenger{answer: niwarun.Answer{Outcome: niwarun.Delivered}}
+		srv := testServer(nil, &source{}, &conversations{}, m)
+		srv.SetMarks(markedAs(mark))
+		d, err := appdata.Open(filepath.Join(t.TempDir(), "data"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { d.Close() })
+		if err := d.MakeDir(held.Dir); err != nil {
+			t.Fatal(err)
+		}
+		store, err := held.Load(d, func() ([]string, error) { return []string{"/ws"}, nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		srv.SetHeld(store)
+		return srv, m, store
+	}
+	sentence := "This session was removed from Claude Code, so it can't be resumed or messaged."
+	for _, mode := range []string{"now", "interrupt", "decline", "hold"} {
+		t.Run("gone "+mode, func(t *testing.T) {
+			srv, m, store := newServer(t, pagedata.MarkGone)
+			rec := send(t, srv.Handler(), "POST", "/api/tasks/d1/messages", `{"text":"heron","mode":"`+mode+`"}`, acting)
+			if rec.Code != 200 {
+				t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+			}
+			var got ActResult
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.Result != "refused" || got.Reason != "session-gone" || got.Sentence != sentence {
+				t.Fatalf("answer %s, want refused/session-gone with its sentence", rec.Body.String())
+			}
+			if len(m.calls) != 0 {
+				t.Fatalf("niwa ran: %q", m.calls)
+			}
+			if all := store.All(); len(all) != 0 {
+				t.Fatalf("a message was held: %+v", all)
+			}
+		})
+	}
+	for _, mark := range []string{pagedata.MarkNotRunning, pagedata.MarkWaiting} {
+		t.Run(mark+" now", func(t *testing.T) {
+			srv, m, _ := newServer(t, mark)
+			rec := send(t, srv.Handler(), "POST", "/api/tasks/d1/messages", `{"text":"heron","mode":"now"}`, acting)
+			var got ActResult
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.Result != "delivered" || len(m.calls) != 1 {
+				t.Fatalf("answer %s, retask calls %q; want one delivered retask", rec.Body.String(), m.calls)
+			}
+		})
 	}
 }

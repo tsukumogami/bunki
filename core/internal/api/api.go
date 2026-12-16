@@ -343,6 +343,13 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if s.markOf(task) == pagedata.MarkGone {
+		// The session's Claude Code job is gone, so nothing can take the
+		// message: it's turned away in every mode, hold included, and niwa
+		// isn't asked.
+		writeJSON(w, ActResult{Result: resultRefused, Reason: refusal.SessionGone, Sentence: refusal.Sentence(refusal.SessionGone), Declined: []niwarun.Declined{}})
+		return
+	}
 	target, err := niwarun.NewTarget(task.Session.SessionID)
 	if err != nil {
 		writeJSON(w, ActResult{Result: resultUnreadable, Sentence: UnreadableSentence, Declined: []niwarun.Declined{}})
@@ -401,11 +408,19 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 // waiting reports whether bunki-core marks task Waiting now, so a send
 // to it mustn't interrupt, whatever the page last read.
 func (s *Server) waiting(task tasks.Task) bool {
+	return s.markOf(task) == pagedata.MarkWaiting
+}
+
+// markOf reads task's mark now, or "" without a marker or a reading.
+func (s *Server) markOf(task tasks.Task) string {
 	if s.marker == nil {
-		return false
+		return ""
 	}
 	read := s.marker.Read([]tasks.Task{task})
-	return len(read) == 1 && read[0].Mark == pagedata.MarkWaiting
+	if len(read) != 1 {
+		return ""
+	}
+	return read[0].Mark
 }
 
 // findTask finds the listed task the request's path names. It answers 404

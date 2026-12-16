@@ -6,7 +6,8 @@ import (
 )
 
 // documented are the reason words niwa v0.49.0 documents for dispatch and
-// retask refusals, each with the sentence the page shows for it.
+// retask refusals, and bunki's own session-gone, each with the sentence the
+// page shows for it.
 var documented = []struct{ word, sentence string }{
 	{"not-in-workspace", "niwa couldn't tell which workspace this belongs to."},
 	{"environment-unusable", "niwa can't use the tool search path bunki passed it."},
@@ -26,6 +27,7 @@ var documented = []struct{ word, sentence string }{
 	{"policy-tightened", "Your permission settings are now stricter than this session was started with."},
 	{"concurrency", "Another niwa command is acting on this session right now. Try again in a moment."},
 	{"build-forks", "The installed harness is too old for niwa to continue this session."},
+	{"session-gone", "This session was removed from Claude Code, so it can't be resumed or messaged."},
 }
 
 func TestEveryDocumentedWordHasItsSentence(t *testing.T) {

@@ -65,7 +65,13 @@ trust gives `unknown`, never `working`. A session with no process record
 reads `gone` when niwa's `exists` is `no` and `not_running` when it's `yes`;
 a live record wins over `exists`, and a reading with a stray record gives
 `unknown`. The rail draws `gone` as Session gone, sorted after its live
-siblings, and keeps it out of the band and the home view. A record whose `status` is `waiting`
+siblings, and keeps it out of the band and the home view. A gone session
+can't be messaged: the messages route answers `refused` with bunki's own
+reason `session-gone` in every mode, hold included, without running niwa;
+the held loop hands a waiting message for it back as `returned` with that
+reason, also without niwa; its held message is listed under
+`held_elsewhere`, not on its entry; and its conversation shows the
+`cannot-message` paragraph where the message box would be. A record whose `status` is `waiting`
 gives `waiting`, and the entry's `wait` names its kind from `waitingFor`:
 `permission prompt` is `permission`, `input needed` is `question`, and any
 other string, an object or none is `dialog` (a number or a list is

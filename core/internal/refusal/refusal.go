@@ -32,7 +32,15 @@ var sentences = map[string]string{
 	"policy-tightened": "Your permission settings are now stricter than this session was started with.",
 	"concurrency":      "Another niwa command is acting on this session right now. Try again in a moment.",
 	"build-forks":      "The installed harness is too old for niwa to continue this session.",
+
+	// bunki's own, for a session it reads as gone: niwa isn't asked.
+	SessionGone: "This session was removed from Claude Code, so it can't be resumed or messaged.",
 }
+
+// SessionGone is the reason word bunki gives a message to a session it
+// reads as gone, whose Claude Code job niwa says no longer exists. bunki
+// turns the message away itself and niwa isn't run.
+const SessionGone = "session-gone"
 
 // gone are the retask reason words that say the task can't take messages
 // any more: trying again won't help, so the page stops offering to send.
