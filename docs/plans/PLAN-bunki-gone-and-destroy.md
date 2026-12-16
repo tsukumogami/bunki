@@ -129,7 +129,27 @@ Look for the rail test that reads `BUNKI_TASK_LIST_DOC` passing: it renders `Tas
 
 ### Step 5: the conversation header's Remove session button removes the session after a confirm
 
-A confirm dialog runs the removal, goes home on removed, and shows niwa's refusal or the can't-tell sentence otherwise.
+**Goal**: The page gains the removal step 4's route serves. The conversation header of every listed session has a "Remove session" button that opens an in-page confirmation, following the forget-a-make confirm in `MakeView.tsx` (a `role="alertdialog"` with the sentence and two buttons; no `window.confirm`). Confirming posts `{}` to `POST /api/tasks/{id}/remove` through a new `removeSession` in `ui/src/api.ts`. On `removed` the window goes home and reads the session list at once; on `refused` the header shows bunki-core's sentence and niwa's detail and leaves the session as it was; on `unreadable` or a request the page can't read, it says it can't tell and reads the list. Every new word says "session".
+
+**Acceptance Criteria**:
+
+- [ ] `ui/src/api.ts` gains `removeSession(fetchFn, id): Promise<RemoveResult>`, posting `{}` with the credential and Origin rules the other acting calls use, and reading `removed`, `refused` (with `sentence` and `detail`) and `unreadable`; a network failure, a non-200 answer other than 401 or 403, or a body it can't read reads as `unreadable`, and 401 or 403 takes the existing credential-refusal path (`onRefused`).
+- [ ] `ui/src/Conversation.tsx` shows a "Remove session" button in the conversation header of every listed session, gone ones included, and hides it while the connection is lost. Its state is `idle | confirming | removing | refused | unknown`.
+- [ ] Pressing it opens a `role="alertdialog"` under the header reading "Remove <rail name>? niwa removes this session's instance folder and its Claude Code entry. Sessions it started stay. If the instance holds work that isn't pushed, niwa refuses and nothing is removed." with "Remove session" and "Cancel" buttons; Cancel and Escape close it and send no request.
+- [ ] After confirming, the dialog reads "Removing the session…" and the header's button is disabled until the answer; one confirm sends exactly one request.
+- [ ] On `removed` the window calls `goHome()` and starts a session-list read at once.
+- [ ] On `refused` a notice under the header shows the core's sentence and, under it in mono, niwa's detail as text; the session's row, mark and message box are unchanged and the button is offered again.
+- [ ] On `unreadable`, or a request that doesn't reach the core or answers something the page can't read, the notice says "bunki can't tell whether the session was removed. Check the session list." and the page starts a list read; if the session is still listed the button is offered again, and if not the conversation shows the existing "This session is no longer listed."
+- [ ] `ui/src/App.tsx` passes the conversation the session's rail name, `goHome`, a callback that reads the list now, and `onRefused`.
+- [ ] Any new colour rule uses tokens only; a refusal notice's danger colour sits on a selector listed in `DANGER_CLASSES` in `ui/scripts/css.mjs`. `npm run lint` and `npm run contrast` pass.
+- [ ] Page tests cover each answer (`removed`, `refused`, `unreadable`, a network failure, 401), Cancel, Escape, the disabled button while removing, and the hidden button while the connection is lost; `ui/test/words.test.tsx` renders the dialog and the notices and passes.
+- [ ] CLAUDE.md says the conversation header offers "Remove session" with its in-page confirm and what each answer does.
+
+**Check**: From `ui/` run `npm ci --ignore-scripts`, `npm run typecheck`, `npm run lint`, `npm run contrast` and `npm test`, and see each pass, including the new removal tests and `words.test.tsx`. Then from the repository root run `go test ./core/...` and see it pass (wordcheck reads bunki-core's sentences, which this step doesn't change).
+
+**Dependencies**: Step 4
+
+**Files**: `ui/src/api.ts`, `ui/src/types.ts`, `ui/src/Conversation.tsx`, `ui/src/App.tsx`, `ui/src/styles.css`, `ui/scripts/css.mjs`, `ui/test/`, `CLAUDE.md`
 
 ## Implementation Sequence
 
