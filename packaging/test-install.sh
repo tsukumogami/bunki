@@ -372,6 +372,7 @@ fi
 [ -f "$(app_data "$h")/kept" ] && pass "--uninstall keeps the app's data" || fail "--uninstall removed the app's data"
 if TEST_PATH=$main_path run_installer "$h" "$base" "$work/out4" --uninstall --purge; then pass "--uninstall --purge exits 0"; else fail "--uninstall --purge failed:"; cat "$work/out4" >&2; fi
 [ -e "$(app_data "$h")" ] && fail "--purge left $(app_data "$h")" || pass "--purge removes the app's data"
+grep -qF "bunki isn't installed here; removing any of its data that's left." "$work/out4" && pass "--purge after --uninstall says it's removing the data that's left" || fail "--purge after --uninstall doesn't say it's removing the data that's left"
 
 echo "== niwa too old, then new enough"
 new_case

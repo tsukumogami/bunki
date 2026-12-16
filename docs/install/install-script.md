@@ -114,12 +114,12 @@ Then open bunki from the app grid (Show Apps, then search for `bunki`).
 
 Nothing asks you anything. The script prints what it downloads and checks,
 then
-`bunki: installed bunki from bunki-<version>-macos-<arch>.zip in /Users/<you>/Applications/bunki.app. Open it from Launchpad or from Applications in your home folder.`
+`bunki: installed bunki from bunki-<version>-macos-<arch>.zip in /Users/<you>/Applications/bunki.app. Open it from Apps (Launchpad before macOS 26) or from Applications in your home folder.`
 The script downloads the zip itself rather than through a browser, so macOS
 doesn't hold the app back for confirmation, and the script checks the app's
 signature before installing it.
 
-Open bunki from Launchpad.
+Open bunki from Apps on macOS 26 and later, or from Launchpad on macOS 15.
 
 ## Upgrade
 
@@ -141,7 +141,9 @@ also removes an earlier per-user copy if one is left. On macOS it removes
 `~/Applications/bunki.app`.
 
 `--uninstall` keeps bunki's data and says where it is. Add `--purge` to
-remove that too (`--purge` works only with `--uninstall`):
+remove that too (`--purge` works only with `--uninstall`). Run after a plain
+`--uninstall`, it says bunki isn't installed and then removes the data that's
+left:
 
 ```bash
 curl -fsSL https://github.com/tsukumogami/bunki/releases/latest/download/install.sh | bash -s -- --uninstall --purge
