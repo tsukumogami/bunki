@@ -7,6 +7,28 @@
       "items": {
         "additionalProperties": false,
         "properties": {
+          "history": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "entered_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "entered_at",
+                "state"
+              ],
+              "type": "object"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "type": "array"
+          },
           "id": {
             "type": "string"
           },

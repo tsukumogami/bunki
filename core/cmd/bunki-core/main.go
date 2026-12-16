@@ -2,10 +2,11 @@
 // niwa knows about, shows each one's conversation, reading what niwa and the
 // harness already record, starts tasks and sends them messages through niwa,
 // and makes a niwa workspace when the person asks. It reads each task's
-// running workflow step through koto. It writes files only under the data
+// running workflow step, and the steps the workflow entered, through koto. It writes files only under the data
 // directory it's given (core/internal/appdata) and never starts any program
-// but niwa (core/internal/niwarun) and koto, in its one shape `koto session
-// list --execution-dir <folder>` run from that folder
+// but niwa (core/internal/niwarun) and koto, in its two shapes `koto
+// session list --steps --execution-dir <folder>` and `koto session list
+// --execution-dir <folder>`, each run from that folder
 // (core/internal/kotorun), both found on the absolute entries of its PATH
 // that exist as directories (core/internal/appenv).
 //

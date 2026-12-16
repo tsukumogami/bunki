@@ -103,23 +103,50 @@ func newStepsEnv(t *testing.T) stepsEnv {
 	return stepsEnv{l: l, s: s, cred: cred, ids: ids}
 }
 
-// koto has the fake koto answer every listing with stdout and exit code,
-// and, when set, wait sleep seconds first and ignore SIGTERM. The files go
-// when the subtest ends, leaving the fixture's own answer.
+// koto has the fake koto answer both listings, with --steps and without,
+// with stdout and exit code, and, when set, wait sleep seconds first and
+// ignore SIGTERM. A read then runs koto once, with --steps, unless that run
+// exits 2 or prints too much. The files go when the subtest ends, leaving
+// the fixture's own answer, which refuses --steps.
 func (e stepsEnv) koto(t *testing.T, stdout string, exit, sleep int, ignoreTerm bool) {
 	t.Helper()
+	e.plainKoto(t, stdout, exit, sleep, ignoreTerm)
+	e.stepsKoto(t, stdout, exit, sleep, ignoreTerm)
+}
+
+// plainKoto has the fake koto answer the listing without --steps as koto
+// does, leaving its answer to --steps as it was: the fixture's refusal,
+// unless stepsKoto set one.
+func (e stepsEnv) plainKoto(t *testing.T, stdout string, exit, sleep int, ignoreTerm bool) {
+	t.Helper()
+	e.kotoFiles(t, "", stdout, exit, sleep, ignoreTerm)
+	stdoutPath := filepath.Join(e.l.KotoDir, "stdout.txt")
+	t.Cleanup(func() { _ = os.WriteFile(stdoutPath, []byte(fixture.KotoList+"\n"), 0o600) })
+}
+
+// stepsKoto has the fake koto answer the listing with --steps as koto
+// does, from its steps. files, which go when the subtest ends.
+func (e stepsEnv) stepsKoto(t *testing.T, stdout string, exit, sleep int, ignoreTerm bool) {
+	t.Helper()
+	e.kotoFiles(t, "steps.", stdout, exit, sleep, ignoreTerm)
+	stdoutPath := filepath.Join(e.l.KotoDir, "steps.stdout.txt")
+	t.Cleanup(func() { _ = os.Remove(stdoutPath) })
+}
+
+// kotoFiles writes the fake koto's answer files named with prefix. Every
+// file but stdout goes when the subtest ends; the callers put stdout back.
+func (e stepsEnv) kotoFiles(t *testing.T, prefix, stdout string, exit, sleep int, ignoreTerm bool) {
+	t.Helper()
 	write := func(name, data string) {
-		path := filepath.Join(e.l.KotoDir, name)
+		path := filepath.Join(e.l.KotoDir, prefix+name)
 		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = os.Remove(path) })
 	}
-	stdoutPath := filepath.Join(e.l.KotoDir, "stdout.txt")
-	if err := os.WriteFile(stdoutPath, []byte(stdout), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(e.l.KotoDir, prefix+"stdout.txt"), []byte(stdout), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.WriteFile(stdoutPath, []byte(fixture.KotoList+"\n"), 0o600) })
 	if exit != 0 {
 		write("exit.txt", jsonInt(exit))
 	}
@@ -128,6 +155,25 @@ func (e stepsEnv) koto(t *testing.T, stdout string, exit, sleep int, ignoreTerm 
 	}
 	if ignoreTerm {
 		write("ignore-term.txt", "")
+	}
+}
+
+// The argument lists of koto's two listings of a folder.
+func stepsArgs(folder string) []string {
+	return []string{"session", "list", "--steps", "--execution-dir", folder}
+}
+
+func plainArgs(folder string) []string {
+	return []string{"session", "list", "--execution-dir", folder}
+}
+
+// refusedThenPlain fails unless calls are the steps listing of folder and
+// then the plain one, both run from it.
+func refusedThenPlain(t *testing.T, calls []fixture.Call, folder string) {
+	t.Helper()
+	if len(calls) != 2 || !reflect.DeepEqual(calls[0].Args, stepsArgs(folder)) || !reflect.DeepEqual(calls[1].Args, plainArgs(folder)) ||
+		!sameDir(t, calls[0].Dir, folder) || !sameDir(t, calls[1].Dir, folder) {
+		t.Fatalf("koto calls = %+v, want the steps listing of %s and then the plain one, both from it", calls, folder)
 	}
 }
 
@@ -202,8 +248,8 @@ func TestStepsFixtures(t *testing.T) {
 		if doc.Status != pagedata.StepsRunning || !reflect.DeepEqual(doc.Runs, want) {
 			t.Fatalf("steps = %+v, want running with %+v", doc, want)
 		}
-		if len(calls) != 1 || !reflect.DeepEqual(calls[0].Args, []string{"session", "list", "--execution-dir", e.l.Instance}) {
-			t.Fatalf("koto calls = %+v, want one listing of %s", calls, e.l.Instance)
+		if len(calls) != 1 || !reflect.DeepEqual(calls[0].Args, stepsArgs(e.l.Instance)) {
+			t.Fatalf("koto calls = %+v, want one steps listing of %s", calls, e.l.Instance)
 		}
 	}
 	unreadable := func(t *testing.T, doc pagedata.Steps) {
@@ -275,22 +321,24 @@ func TestStepsFixtures(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = os.Remove(path) })
-		e.koto(t, stdout, 0, 0, false)
+		// koto 0.51.0 has no --steps: only the plain answer is written, so
+		// the fake refuses the steps listing as koto 0.51.0 does.
+		e.plainKoto(t, stdout, 0, 0, false)
 		doc, calls := e.steps(t, task)
-		if len(calls) != 1 {
-			t.Fatalf("koto calls = %+v, want one listing", calls)
-		}
-		// Names only in the message: a setting's value can be a credential.
-		var names []string
-		local := false
-		for _, kv := range calls[0].Env {
-			if name, value, _ := strings.Cut(kv, "="); strings.HasPrefix(name, "KOTO_SESSION_") {
-				names = append(names, name)
-				local = local || (name == "KOTO_SESSION_BACKEND" && value == "local")
+		refusedThenPlain(t, calls, e.l.Instance)
+		for _, c := range calls {
+			// Names only in the message: a setting's value can be a credential.
+			var names []string
+			local := false
+			for _, kv := range c.Env {
+				if name, value, _ := strings.Cut(kv, "="); strings.HasPrefix(name, "KOTO_SESSION_") {
+					names = append(names, name)
+					local = local || (name == "KOTO_SESSION_BACKEND" && value == "local")
+				}
 			}
-		}
-		if len(names) != 1 || !local {
-			t.Errorf("koto got the session settings %q, want only KOTO_SESSION_BACKEND, set to local", names)
+			if len(names) != 1 || !local {
+				t.Errorf("koto %q got the session settings %q, want only KOTO_SESSION_BACKEND, set to local", c.Args, names)
+			}
 		}
 		return doc, calls
 	}
@@ -380,26 +428,131 @@ func TestStepsFixtures(t *testing.T) {
 	for _, c := range []struct {
 		name, stdout string
 		exit         int
+		// fallsBack is set where the steps listing's answer has the read
+		// run the plain listing, which then fails the same way.
+		fallsBack bool
 	}{
-		{"exit 3", sessions(scopeX), 3},
-		{"exit 2", sessions(scopeX), 2},
-		{"not json", "not json\n", 0},
-		{"an object without a sessions array", `{"excluded_remote_only":0}` + "\n", 0},
-		{"2 MiB", big, 0},
-		{"a kept row without id", sessions(`{"state":"hop_prd","status":"running","kind":"workflow","parent_workflow":null,"finished_at":"2026-12-13T14:27:37.960Z"}`), 0},
-		{"a kept row without state", sessions(`{"id":"scope-y","status":"running","kind":"workflow","parent_workflow":null,"finished_at":"2026-12-13T14:27:37.960Z"}`), 0},
-		{"a kept row without finished_at", sessions(`{"id":"scope-y","state":"hop_prd","status":"running","kind":"workflow","parent_workflow":null}`), 0},
-		{"an unreadable root row", sessions(scopeX, `{"id":"scope-bad","status":"unreadable","kind":"workflow","parent_workflow":null}`), 0},
+		{"exit 3", sessions(scopeX), 3, false},
+		{"exit 2", sessions(scopeX), 2, true},
+		{"not json", "not json\n", 0, false},
+		{"an object without a sessions array", `{"excluded_remote_only":0}` + "\n", 0, false},
+		{"2 MiB", big, 0, true},
+		{"a kept row without id", sessions(`{"state":"hop_prd","status":"running","kind":"workflow","parent_workflow":null,"finished_at":"2026-12-13T14:27:37.960Z"}`), 0, false},
+		{"a kept row without state", sessions(`{"id":"scope-y","status":"running","kind":"workflow","parent_workflow":null,"finished_at":"2026-12-13T14:27:37.960Z"}`), 0, false},
+		{"a kept row without finished_at", sessions(`{"id":"scope-y","state":"hop_prd","status":"running","kind":"workflow","parent_workflow":null}`), 0, false},
+		{"an unreadable root row", sessions(scopeX, `{"id":"scope-bad","status":"unreadable","kind":"workflow","parent_workflow":null}`), 0, false},
 	} {
 		t.Run("unreadable for "+c.name, func(t *testing.T) {
 			e.koto(t, c.stdout, c.exit, 0, false)
 			doc, calls := e.steps(t, task)
 			unreadable(t, doc)
-			if len(calls) != 1 {
-				t.Fatalf("koto calls = %d, want 1", len(calls))
+			if c.fallsBack {
+				refusedThenPlain(t, calls, e.l.Instance)
+			} else if len(calls) != 1 || !reflect.DeepEqual(calls[0].Args, stepsArgs(e.l.Instance)) {
+				t.Fatalf("koto calls = %+v, want the steps listing alone", calls)
 			}
 		})
 	}
+
+	// The history each run carries, from koto 0.53.0's steps listing.
+	withSteps := func(row, steps string) string {
+		return strings.TrimSuffix(row, "}") + `,"steps":` + steps + "}"
+	}
+	entry := func(state, at string) string { return `{"state":"` + state + `","entered_at":"` + at + `"}` }
+	complete := func(entries ...string) string {
+		return `{"complete":true,"reason":null,"entries":[` + strings.Join(entries, ",") + `]}`
+	}
+	history := []pagedata.StepEntry{
+		{State: "entry", EnteredAt: "2026-12-13T14:00:00.100Z"},
+		{State: "hop_brief", EnteredAt: "2026-12-13T14:05:00.200Z"},
+		{State: "hop_prd", EnteredAt: "2026-12-13T14:10:00.300Z"},
+		{State: "hop_brief", EnteredAt: "2026-12-13T14:15:00.400Z"},
+		{State: "hop_prd", EnteredAt: "2026-12-13T14:20:00Z"},
+	}
+	var whole []string
+	for _, h := range history {
+		whole = append(whole, entry(h.State, h.EnteredAt))
+	}
+	withHistory := scopeXRun
+	withHistory.History = history
+	t.Run("history: the whole history, repeats kept, in koto's order", func(t *testing.T) {
+		running(t, sessions(withSteps(scopeX, complete(whole...)), anchorRow), withHistory)
+	})
+	t.Run("history: a run on its first state has one entry", func(t *testing.T) {
+		first := scopeXRun
+		first.History = []pagedata.StepEntry{{State: "hop_prd", EnteredAt: "2026-12-13T14:27:37.960Z"}}
+		running(t, sessions(withSteps(scopeX, complete(entry("hop_prd", "2026-12-13T14:27:37.960Z")))), first)
+	})
+	t.Run("history: each run's history stands on its own", func(t *testing.T) {
+		other := root("other-run", "s2", "running", "workflow", "2026-12-13T14:00:00Z")
+		running(t, sessions(withSteps(scopeX, complete(whole...)),
+			withSteps(other, `{"complete":false,"reason":"truncated_tail","entries":[`+entry("s1", "2026-12-13T13:00:00Z")+`]}`)),
+			withHistory, pagedata.StepRun{ID: "other-run", State: "s2", LastActivity: "2026-12-13T14:00:00Z"})
+	})
+	var many []string
+	for i := 0; i < 1001; i++ {
+		many = append(many, entry("hop_prd", "2026-12-13T14:27:37.960Z"))
+	}
+	for _, c := range []struct{ name, row string }{
+		{"no steps", scopeX},
+		{"truncated_tail", withSteps(scopeX, `{"complete":false,"reason":"truncated_tail","entries":[`+entry("hop_prd", "2026-12-13T14:27:37.960Z")+`]}`)},
+		{"empty entries", withSteps(scopeX, complete())},
+		{"over 1000 entries", withSteps(scopeX, complete(many...))},
+		{"a last entry that isn't the run's state", withSteps(scopeX, complete(entry("hop_prd", "2026-12-13T14:00:00Z"), entry("hop_design", "2026-12-13T14:27:37.960Z")))},
+		{"a bad time", withSteps(scopeX, complete(entry("hop_prd", "13 December 2026")))},
+		{"an overlong time", withSteps(scopeX, complete(entry("hop_prd", "2026-12-13T14:27:37.96000000000000000000Z")))},
+		{"a bad name", withSteps(scopeX, complete(entry("hop"+"\u202e"+"prd", "2026-12-13T14:00:00Z"), entry("hop_prd", "2026-12-13T14:27:37.960Z")))},
+	} {
+		t.Run("history: none for "+c.name+", the run still shown", func(t *testing.T) {
+			running(t, sessions(c.row), scopeXRun)
+		})
+	}
+
+	// koto refusing --steps, or a steps answer over the cap, has the read
+	// list again without --steps, inside the same 3 seconds.
+	t.Run("a refusal, then the plain listing", func(t *testing.T) {
+		e.plainKoto(t, sessions(scopeX, anchorRow), 0, 0, false)
+		doc, calls := e.steps(t, task)
+		if doc.Status != pagedata.StepsRunning || !reflect.DeepEqual(doc.Runs, []pagedata.StepRun{scopeXRun}) {
+			t.Fatalf("steps = %+v, want running with %+v and no history", doc, scopeXRun)
+		}
+		refusedThenPlain(t, calls, e.l.Instance)
+	})
+	t.Run("a refusal, then a plain listing past the deadline, unreadable within 4 seconds", func(t *testing.T) {
+		e.plainKoto(t, sessions(scopeX), 0, 10, false)
+		began := time.Now()
+		doc, calls := e.steps(t, task)
+		took := time.Since(began)
+		unreadable(t, doc)
+		refusedThenPlain(t, calls, e.l.Instance)
+		if took > 4*time.Second {
+			t.Fatalf("the read took %s, want at most 4s", took)
+		}
+	})
+	t.Run("a steps answer over the cap, then a plain listing that fits", func(t *testing.T) {
+		e.plainKoto(t, sessions(scopeX), 0, 0, false)
+		e.stepsKoto(t, big, 0, 0, false)
+		doc, calls := e.steps(t, task)
+		if doc.Status != pagedata.StepsRunning || !reflect.DeepEqual(doc.Runs, []pagedata.StepRun{scopeXRun}) {
+			t.Fatalf("steps = %+v, want running with %+v and no history", doc, scopeXRun)
+		}
+		refusedThenPlain(t, calls, e.l.Instance)
+	})
+	t.Run("a refusal, then koto failing", func(t *testing.T) {
+		e.plainKoto(t, sessions(scopeX), 3, 0, false)
+		doc, calls := e.steps(t, task)
+		unreadable(t, doc)
+		refusedThenPlain(t, calls, e.l.Instance)
+	})
+	t.Run("a steps listing failing otherwise isn't read again", func(t *testing.T) {
+		e.plainKoto(t, sessions(scopeX), 0, 0, false)
+		e.stepsKoto(t, sessions(scopeX), 1, 0, false)
+		doc, calls := e.steps(t, task)
+		unreadable(t, doc)
+		if len(calls) != 1 || !reflect.DeepEqual(calls[0].Args, stepsArgs(e.l.Instance)) {
+			t.Fatalf("koto calls = %+v, want the steps listing alone", calls)
+		}
+	})
 
 	t.Run("unreadable within 4 seconds for a koto that sleeps 10", func(t *testing.T) {
 		e.koto(t, sessions(scopeX), 0, 10, false)

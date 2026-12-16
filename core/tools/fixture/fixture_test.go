@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
@@ -81,5 +82,41 @@ func TestCheckCleanupCall(t *testing.T) {
 			t.Errorf("planted %s: %v doesn't name the cleanup", name, err)
 		}
 		t.Logf("planted %s: %v", name, err)
+	}
+}
+
+// The koto call check admits the steps listing and the plain one only, and
+// a plain one only right after a steps one from the same folder.
+func TestKotoCallsProblem(t *testing.T) {
+	const inst = "/w/inst-1"
+	steps := Call{Args: []string{"session", "list", "--steps", "--execution-dir", inst}, Dir: inst, At: time.Now()}
+	plain := Call{Args: []string{"session", "list", "--execution-dir", inst}, Dir: inst, At: time.Now()}
+	other := plain
+	other.Dir = "/w/inst-2"
+	stepsElsewhere := steps
+	stepsElsewhere.Dir = "/w/inst-2"
+	stepsAfter := Call{Args: []string{"session", "list", "--execution-dir", inst, "--steps"}, Dir: inst}
+	for name, calls := range map[string][]Call{
+		"one read":          {steps, plain},
+		"two reads":         {steps, plain, steps, plain},
+		"a steps read kept": {steps, steps, plain},
+	} {
+		if err := kotoCallsProblem(calls, inst); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for name, calls := range map[string][]Call{
+		"no call":                        nil,
+		"no plain listing":               {steps},
+		"a plain listing alone":          {plain},
+		"a plain listing first":          {plain, steps},
+		"two plain listings in a row":    {steps, plain, plain},
+		"a plain listing from elsewhere": {steps, other},
+		"a steps listing from elsewhere": {stepsElsewhere, plain},
+		"--steps after the folder":       {stepsAfter, plain},
+	} {
+		if err := kotoCallsProblem(calls, inst); err == nil {
+			t.Errorf("%s: no problem reported", name)
+		}
 	}
 }

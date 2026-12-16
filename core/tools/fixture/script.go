@@ -194,7 +194,7 @@ func (c Client) send(id, text, mode string) (string, error) {
 
 // RunScript runs the scripted session against a bunki-core started on l,
 // through c: it reads the workspace's lineage and the listed task's workflow
-// step, which the fake koto answers, then starts a task, sends a message now,
+// step, which the fake koto answers after refusing --steps, then starts a task, sends a message now,
 // holds one while the
 // task works and withdraws it, holds another and lets it be delivered once
 // the turn ends, then clears the delivered notice as the page does. Then the
@@ -213,7 +213,7 @@ func (c Client) send(id, text, mode string) (string, error) {
 // the second hold, writing only the files ScriptWrites names. Then it
 // checks the fake niwa ran exactly one dispatch, the retasks, the make, the
 // retry and the two cleanups the script expects, and the fake koto only
-// listings of the instance. logf, when set, is told each step.
+// listings of the instance, each plain one right after a steps one. logf, when set, is told each step.
 func RunScript(l Layout, c Client, logf func(format string, args ...any)) error {
 	if logf == nil {
 		logf = func(string, ...any) {}
@@ -335,7 +335,9 @@ func RunScript(l Layout, c Client, logf func(format string, args ...any)) error 
 }
 
 // readSteps reads task id's workflow step and fails unless it's the one
-// running workflow the fake koto lists.
+// running workflow the fake koto lists, with no history: the fake koto has
+// no steps answer, so it refuses --steps and the read lists again without
+// it.
 func (c Client) readSteps(id string) error {
 	var doc pagedata.Steps
 	if err := c.Do("GET", "api/tasks/"+id+"/steps", "", &doc); err != nil {
@@ -349,22 +351,44 @@ func (c Client) readSteps(id string) error {
 	return nil
 }
 
-// checkKotoCalls reads the fake koto's log: at least the script's one call,
-// and every call `session list --execution-dir <instance>`, run from the
-// instance. A caller that read the step before the script adds its own.
+// checkKotoCalls reads the fake koto's log and checks it with
+// kotoCallsProblem. A caller that read the step before the script adds its
+// own calls.
 func checkKotoCalls(l Layout) error {
 	calls, err := ReadCalls(l.KotoLog())
 	if err != nil {
 		return err
 	}
-	want := []string{"session", "list", "--execution-dir", l.Instance}
-	if len(calls) == 0 {
-		return fmt.Errorf("koto never ran, want %q from %s", want, l.Instance)
-	}
-	for _, c := range calls {
-		if !slices.Equal(c.Args, want) || !sameDir(c.Dir, l.Instance) {
-			return fmt.Errorf("koto ran %q from %s, want %q from %s", c.Args, c.Dir, want, l.Instance)
+	return kotoCallsProblem(calls, l.Instance)
+}
+
+// kotoCallsProblem fails unless calls hold at least the script's read, a
+// steps listing and the plain one after it, and every call is `session list
+// --steps --execution-dir <instance>` or `session list --execution-dir
+// <instance>`, run from the instance, each plain one coming right after a
+// steps one from the same folder: the read lists without --steps only when
+// koto has just refused it.
+func kotoCallsProblem(calls []Call, instance string) error {
+	steps := []string{"session", "list", "--steps", "--execution-dir", instance}
+	plain := []string{"session", "list", "--execution-dir", instance}
+	plains := 0
+	for i, c := range calls {
+		switch {
+		case slices.Equal(c.Args, steps):
+		case slices.Equal(c.Args, plain):
+			if i == 0 || !slices.Equal(calls[i-1].Args, steps) || calls[i-1].Dir != c.Dir {
+				return fmt.Errorf("koto ran %q from %s without a steps listing from there right before it", c.Args, c.Dir)
+			}
+			plains++
+		default:
+			return fmt.Errorf("koto ran %q from %s, want %q or %q from %s", c.Args, c.Dir, steps, plain, instance)
 		}
+		if !sameDir(c.Dir, instance) {
+			return fmt.Errorf("koto ran %q from %s, want it run from %s", c.Args, c.Dir, instance)
+		}
+	}
+	if plains == 0 {
+		return fmt.Errorf("koto ran %d times with no plain listing after a refused steps listing, want %q then %q from %s", len(calls), steps, plain, instance)
 	}
 	return nil
 }

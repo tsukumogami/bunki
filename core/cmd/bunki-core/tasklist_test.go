@@ -674,7 +674,7 @@ func checkSchema(t *testing.T, body []byte) {
 // validateSchema checks v against the parts of JSON Schema the committed
 // schemas use: type (integer meaning a number with no fractional part),
 // const, enum, format date-time, properties, required, additionalProperties
-// false and items.
+// false, items, minItems and maxItems.
 func validateSchema(s map[string]any, v any, at string) error {
 	if c, ok := s["const"]; ok && !reflect.DeepEqual(c, v) {
 		return fmt.Errorf("%s: %v isn't %v", at, v, c)
@@ -738,6 +738,12 @@ func validateSchema(s map[string]any, v any, at string) error {
 			}
 		}
 	case []any:
+		if n, ok := s["minItems"].(float64); ok && float64(len(v)) < n {
+			return fmt.Errorf("%s: %d items, fewer than %v", at, len(v), n)
+		}
+		if n, ok := s["maxItems"].(float64); ok && float64(len(v)) > n {
+			return fmt.Errorf("%s: %d items, more than %v", at, len(v), n)
+		}
 		if items, ok := s["items"].(map[string]any); ok {
 			for i, item := range v {
 				if err := validateSchema(items, item, fmt.Sprintf("%s[%d]", at, i)); err != nil {
