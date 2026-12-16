@@ -57,7 +57,8 @@ Mac walk issue has to say first what kind of session can walk it.
   wasn't walked, and can tell from that alone whether FV10 and FV14 are done.
 - Every defect the walks find leads to its own bunki issue; a gap already
   tracked reads as tracked, not as new.
-- The Mac half either gets walked or says plainly why not, in one round trip.
+- The Mac half either gets walked or comes back as one issue comment giving
+  every macOS line as not walked with its reason.
 - The next walker repeats both walks from written procedures.
 
 ## User Stories
@@ -91,38 +92,50 @@ sub-clause is the unit a result is recorded against.
   asset installed (`bunki_0.3.0_amd64.deb` on Ubuntu; on macOS the dmg for the
   Mac's chip, `bunki-0.3.0-macos-arm64.dmg` or `bunki-0.3.0-macos-x64.dmg`),
   that its sha256 matched the digest the release lists, and the version the
-  system reports for the installed app. A walk on any other version isn't
-  recorded as a v0.3.0 result.
+  system reports for the installed app. If the checksum doesn't match or the
+  app reports another version, that system's lines all read not walked with
+  that reason.
 - **R2. Toolkit recorded.** Each system's setup records the niwa, koto,
-  shirabe and Claude Code versions. niwa is 0.56.0 or newer; a walk on an
-  older niwa isn't recorded.
+  shirabe and Claude Code versions. niwa is 0.56.0 or newer: 0.56.0 is the
+  newest niwa the gone-and-remove design checked its removal command against,
+  and the one on the Ubuntu VM. If niwa is older and can't be upgraded, that
+  system's lines all read not walked with that reason.
 - **R3. FV10 clauses**, each walked on Ubuntu 24.04 and on macOS:
   - J1a. The app installed by FV9's steps for that system opens from the
     system's launcher (R7 says what counts on each).
-  - J1b. The walker makes a workspace from bunki's Make a workspace form, and
-    it becomes usable for sessions.
+  - J1b. The walker makes a workspace from bunki's Make a workspace form,
+    and the workspace is then offered in the New session form's Workspace
+    list without a Not finished note.
   - J1c. The walker starts a session in that workspace, from the New session
-    form, with Run as set to a shirabe skill.
-  - J1d. The walker sees that session's workflow step under its header.
-  - J2a. The walker denies one permission request from the page; the session
-    hears no and carries on.
-  - J2b. The walker allows the next request, whose action needs the walker's
-    git or GitHub credential, and sees the action succeed.
-  - J3a. At a turn's end (Your turn), the walker sends a reply and sees the
-    session act on it.
-  - J3b. While the session works, the walker sends it a message and sees the
-    session act on it.
-  - J3c. A toolkit question shows a notice; the walker follows it and answers
-    where it says.
-  - J3d. Back in the app, the notice is gone and the session is working (or
-    has moved on to Your turn).
-  - J4. The walker's list of every point where they had to leave the app
-    during J1b to J3d holds only the hand-off J3c names.
+    form, with Run as set to a shirabe skill name, and bunki says the session
+    started.
+  - J1d. The walker sees that session's workflow step line (workflow, state
+    and last activity) under its header.
+  - J2a. The walker presses Deny on one permission card; the card goes, the
+    conversation shows the request as denied, and the session's next action
+    isn't the denied one.
+  - J2b. The walker presses Allow once on the next card, whose action needs
+    the walker's git or GitHub credential (for example a push or a `gh`
+    call), and the conversation shows that action succeeding.
+  - J3a. At Your turn, the walker sends a reply from the message box and the
+    session's next turn answers it.
+  - J3b. While the session is Working, the walker sends a message with the
+    box's default, Send when the turn ends; bunki shows it held, delivers it
+    when the turn ends, and the session's next turn answers it. Interrupt and
+    send isn't part of J3b.
+  - J3c. A toolkit question shows the waiting-on-a-question notice with its
+    attach command; the walker runs that command in a terminal and answers
+    the question there.
+  - J3d. Back in the app, within 30 seconds of answering, the notice is gone
+    and the session's mark reads Working or Your turn.
+  - J4. The walker's list of points of leaving (R8) for J1b to J3d holds only
+    the terminal J3c names.
 - **R4. FV14 clauses**, each walked on Ubuntu 24.04 and on macOS:
   - G1a. With a session whose Claude Code job is gone and a Not running
-    session that can be resumed listed together, the gone one is marked
-    differently from the Not running mark.
-  - G1b. Opening the gone one shows no message box.
+    session that can be resumed listed together, the gone one carries a mark
+    whose word differs from Not running (v0.3.0 says Session gone).
+  - G1b. Opening the gone one shows a sentence saying it can't be resumed or
+    messaged, and no message box or Send button.
   - G2a. The walker removes a session from bunki and confirms when asked.
   - G2b. The removed session leaves the list.
   - G3a. With niwa made to refuse a removal, the walker removes a session and
@@ -131,41 +144,55 @@ sub-clause is the unit a result is recorded against.
     conversation and message box.
   - G4. The design for removing a session from bunki was accepted before the
     removal was built. This one is checked once, from the repository's
-    record, and needs neither system.
+    record, and needs neither system. It holds when #108, which carried the
+    design, merged before #109, which built the removal, and the design's
+    status at #108's merge commit is Accepted or a later status (Planned,
+    Current).
 - **R5. Results per clause.** Each sub-clause in R3 and R4 has one line per
   system reading held, not held or not walked, with what was seen. A
   not-walked line says why. G4 has one line, under its own heading.
 - **R6. Credentials stay where they are.** J2b uses only a git or GitHub
   credential already present where the walk runs. On the Mac that is the
   person's own sign-in. On Ubuntu, the walker checks whether the VM has one
-  without reading any credential; if it has none, J2b reads not walked there
-  with that reason. No credential is ever put into the VM.
+  with commands that report presence without printing a secret (for example
+  `gh auth status`, or a dry-run push), and the setup records the commands
+  and what they said. If there is none, J2b reads not walked there with that
+  reason. No credential is ever put into the VM, and the setup says none was
+  added.
 - **R7. Launcher.** On macOS, J1a counts when bunki opens from Launchpad or
-  from Applications in Finder, with the first-open prompts recorded. On
-  Ubuntu, J1a counts only when bunki opens through the desktop entry the
-  `.deb` installed, from a launcher a person would use; running the binary
-  from a shell doesn't count. The design settles how the VM, which has no
-  graphical launcher as it stands, meets this, and the results file records
-  what was used.
-- **R8. Points of leaving.** The results file lists, per system, every point
-  where the walker had to leave the app during J1b to J3d, in order, with what
-  they did there. Points before the app is first opened (download, checksum,
+  from Applications in Finder, and the setup records each first-open prompt
+  and what was pressed. On Ubuntu, J1a counts only when bunki opens through
+  the desktop entry the `.deb` installed, picked by name from a launcher
+  window that lists installed desktop entries; running the binary or the
+  entry from a shell doesn't count. The design settles which launcher the VM,
+  which has no graphical launcher as it stands, uses, and the results file
+  names it.
+- **R8. Points of leaving.** Leaving the app means switching to any window or
+  tool other than bunki's windows to get a step done: a terminal, a browser,
+  a file manager or a system dialog or settings pane. The results file lists,
+  per system, every such point during J1b to J3d, in order, each with what
+  was done there. Points before the app is first opened (download, checksum,
   install, first-open prompts) are recorded in setup and aren't part of J4.
 - **R9. Gone and refusal setup.** The procedure says how a walker brings
-  about a gone session (its Claude Code job removed while niwa keeps listing
-  it) and a resumable Not running one, and how to make niwa refuse a removal
-  without bunki doing anything unusual (for example a session whose instance
-  holds a commit nobody pushed). Setup records the method used.
-- **R10. Procedures.** Release-independent procedures for the FV10 walk and
-  the FV14 walk are committed under `desktop/test/`, next to the earlier walk
-  procedures. For each sub-clause they name the setup, the actions and exactly
-  what should be seen, in bunki v0.3.0's own words.
+  about a gone session (its Claude Code job removed, for example with Claude
+  Code's own remove command on a stopped session, while niwa keeps listing
+  it) and a resumable Not running one (a stopped session whose job is kept).
+  It makes niwa refuse a removal with real state only, a session whose
+  instance holds a commit nobody pushed, with no change to bunki's settings,
+  build or niwa. The setup records the method used on each system.
+- **R10. Procedures.** Procedures for the FV10 walk and the FV14 walk are
+  committed under `desktop/test/`, next to the earlier walk procedures. For
+  each sub-clause they name the setup, the actions and what should be seen,
+  quoting bunki's on-screen words as the current source has them. They name
+  no release number; a walker on a later release whose wording differs
+  records what was shown.
 - **R11. macOS by one issue.** One GitHub issue in tsukumogami/bunki carries
   the whole macOS walk on its own: release v0.3.0, the asset names and sha256
   digests for both chips, exact steps, a pass condition per sub-clause, and a
-  results template in the results file's line format. It relies on nothing on
-  this host or in this branch. Its body is never edited once its link is
-  sent.
+  results template in the results file's line format. It links nothing in
+  this branch and relies on nothing on this host: every step a Mac session
+  needs is in its body. Its body is never edited once its link is sent; the
+  results file records when the link was sent.
 - **R12. Desktop control stated first.** The issue's setup opens by saying the
   walk needs a session that can see and operate the GUI (computer use) or a
   person at the Mac, and what to post if the session has neither: one comment
@@ -173,14 +200,18 @@ sub-clause is the unit a result is recorded against.
 - **R13. Agreement in comments.** The Mac session posts its results in the
   issue; the results are agreed with it in the issue's comments, and only
   agreed lines are copied into the results file, unchanged, with links to the
-  results comment and the agreeing comment.
+  results comment and the agreeing comment. If the issue gets no results by
+  the time the pull request is otherwise ready, the macOS lines read not
+  walked with the reason "no results posted on the issue", and the issue
+  stays open.
 - **R14. Defects.** Each new defect is filed as its own bunki issue saying
   what was seen, on which system and how to reproduce it, and the line it
-  broke links it. A finding an open issue already tracks links that issue and
+  broke links it. Before filing, the walker searches bunki's open issues for
+  the symptom; a finding an open issue already tracks links that issue and
   isn't filed again (for example #71 for niwa's retask notice, #88 for raw
-  command tags in a skill session's first request). A linked known issue
-  alone doesn't make a clause not held unless it breaks what the clause
-  checks.
+  command tags in a skill session's first request). A line reads not held
+  only when what its sub-clause says should be seen wasn't seen; a known
+  issue the walker saw but that didn't stop that is linked on a held line.
 - **R15. Results home.** The results land in one file under `desktop/test/`,
   with a section per system and a section for G4, in the same docs pull
   request as the procedures.
@@ -194,54 +225,71 @@ sub-clause is the unit a result is recorded against.
   are the only prose.
 - **R18. Public record.** Nothing in the committed documents, the macOS issue
   or the pull request names a private repository or a path in one, or holds a
-  session id, a home-directory path, an account name, a token or a
-  screenshot. The roadmap is named only as the first-version roadmap and its
+  session id (a lowercase UUID), a home-directory path, an account name, a
+  token or a screenshot. The roadmap is named only as the first-version roadmap and its
   milestones as FV9, FV10 and FV14.
 
 ## Acceptance Criteria
 
 - [ ] The results file names v0.3.0 and, per system, the asset installed,
-      that its sha256 matched the listed digest, and an app version of 0.3.0
-      (R1).
+      that its sha256 matched the listed digest, and an app version of 0.3.0;
+      a system where either failed has every line not walked with that
+      reason (R1).
 - [ ] Each system's setup gives the niwa, koto, shirabe and Claude Code
-      versions, with niwa at 0.56.0 or newer (R2).
+      versions, with niwa at 0.56.0 or newer, or every line of that system
+      not walked with the old niwa as the reason (R2).
 - [ ] The Ubuntu section and the macOS section each hold 11 J lines (J1a,
       J1b, J1c, J1d, J2a, J2b, J3a, J3b, J3c, J3d, J4) and 6 G lines (G1a,
       G1b, G2a, G2b, G3a, G3b), 34 lines in all, each reading held, not held
       or not walked with what was seen (R3, R4, R5).
 - [ ] G4 has one line under its own heading, citing #108's and #109's merge
-      commits and times and the design's status at #108's merge (R4).
+      commits and times and the design's status at #108's merge commit, and
+      reads held only if #108 merged first and that status is Accepted,
+      Planned or Current (R4).
 - [ ] Every not-walked line gives a reason (R5).
-- [ ] The J2b lines name the action allowed without naming an account; a
-      not-walked Ubuntu J2b says the VM had no credential, and nothing in the
-      record or the VM's history shows a credential added (R6).
-- [ ] The J1a lines say what was clicked or typed to open bunki; the Ubuntu
-      setup names the launcher and the desktop entry it opened, and doesn't
-      read held for a shell run of the binary (R7).
-- [ ] Each system's section has a points-of-leaving list for J1b to J3d, and
-      a J4 reading held names only the J3c hand-off in it (R8).
-- [ ] The setup says how the gone session, the Not running session and the
-      refused removal were brought about (R9).
+- [ ] The Ubuntu setup names the commands used to check for a credential and
+      what they reported, and says no credential was added; the J2b lines
+      name the action allowed without naming an account, and a not-walked
+      Ubuntu J2b gives the missing credential as its reason (R6).
+- [ ] The Ubuntu J1a line and setup name the launcher window and the desktop
+      entry picked in it; a J1a line that reports a shell launch doesn't read
+      held. The macOS J1a line names Launchpad or Finder, and the macOS setup
+      lists each first-open prompt and what was pressed (R7).
+- [ ] Each system's section has a numbered points-of-leaving list for J1b to
+      J3d, each entry naming the window or tool and what was done there; a
+      J4 reading held has exactly one entry, the J3c terminal (R8).
+- [ ] Each system's setup names how the gone session, the Not running
+      session and the refused removal were brought about, and the G3a line
+      quotes the refusal bunki showed (R9).
 - [ ] Procedures for FV10 and FV14 are committed under `desktop/test/`, each
-      sub-clause with setup, actions and expected sight, and neither names a
-      release in its steps (R10).
+      sub-clause with setup, actions and what should be seen;
+      `grep -nE '0\.3\.0' <procedure files>` finds nothing (R10).
 - [ ] The macOS issue exists in tsukumogami/bunki with v0.3.0, both dmg names
       and digests, steps and a pass condition for every sub-clause, and a
-      template in the results file's format; its body shows no edit after
-      its link was sent (R11).
+      template in the results file's format; its body links no file in this
+      repository's branches (R11).
+- [ ] The results file records when the issue's link was sent, and the
+      issue's edit history shows no body edit after that time (R11).
 - [ ] The issue's setup opens with the desktop-control requirement and the
       no-control comment to post (R12).
 - [ ] The macOS section's lines match, word for word, the issue comment they
-      were agreed in, and link that comment and the agreeing one (R13).
-- [ ] Every not-held line links an issue; each new one says what was seen, on
-      which system and how to reproduce it; no new issue duplicates an open
-      one (R14).
+      were agreed in, and link that comment and the agreeing one; or every
+      macOS line reads not walked with the reason the issue gave (no desktop
+      control) or "no results posted on the issue" (R12, R13).
+- [ ] Every not-held line links an issue; each new issue says what was seen,
+      on which system and how to reproduce it, and names the search of open
+      bunki issues made before filing it (R14).
+- [ ] A held line that links a known issue says what of the issue was seen
+      and that the sub-clause's expected sight was still seen (R14).
 - [ ] The results are in one file under `desktop/test/` with Ubuntu, macOS
-      and G4 sections, and the pull request touches only `.md` files under
-      `docs/` and `desktop/test/` (R15, R16).
+      and G4 sections, and `git diff --name-only main...` lists only `.md`
+      files under `docs/` and `desktop/test/` (R15, R16).
 - [ ] Each result is one list item (R17).
-- [ ] `git grep -nE '/home/|/Users/'` over the new files finds nothing, and no
-      committed file, issue or PR body names a private repository (R18).
+- [ ] Over the new files, the issue body and the PR body:
+      `grep -nE '/home/|/Users/'` finds nothing, a search for a lowercase
+      UUID pattern finds nothing, no image file is in the diff and no image
+      is embedded, and none names a private repository of the organization
+      (R18).
 
 ## Out of Scope
 
@@ -277,17 +325,17 @@ sub-clause is the unit a result is recorded against.
 - **G4 once, from the record.** The design-order clause is about the
   repository's history, not the app, so it's one line, checked from #108's and
   #109's merges. The design reached Planned inside #108, past its acceptance
-  commit, which counts as accepted; the line says so.
+  commit, so R4 counts Accepted and every later status as accepted.
 - **Message while working.** J3b uses the message box's default while the
-  session works, Send when the turn ends, and judges the session acting on the
-  held message once delivered. Interrupt and send is the other choice; the
-  procedure may walk it too but J3b doesn't depend on it.
+  session works, Send when the turn ends, because it is what a person who
+  doesn't want to stop the session gets without choosing. Interrupt and send
+  is left out of the record.
 - **Credential on Ubuntu.** The brief's boundary keeps credentials out of the
   VM, so a missing credential costs J2b on Ubuntu rather than adding one.
 - **Refusal by unpushed work.** niwa refuses a removal of a session whose
   instance holds an unpushed commit, which is the refusal FV14's PRD names and
   needs no change to niwa or bunki. A running session would also be refused,
   but that doesn't show the protection that matters.
-- **The launcher on the VM.** Left to the design, which has to choose between
-  giving the VM a launcher that reads installed desktop entries and launching
-  the `.deb`'s entry by command as a recorded qualification.
+- **The launcher on the VM.** R7 fixes what counts: an installed desktop
+  entry picked by name from a launcher window. Which launcher program the VM
+  uses is left to the design.
