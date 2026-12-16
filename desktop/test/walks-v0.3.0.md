@@ -147,6 +147,14 @@ Points of leaving: from the agreed results comment on #115.
 ## Defects
 
 - [#116](https://github.com/tsukumogami/bunki/issues/116), Ubuntu: without the shirabe Claude Code plugin the page offers no skills, and only a terminal can add it (J1b, J4). Filed by this walk.
+  Is the plugin part of the toolkit FV10 assumes? Not as FV9 documents it. Every
+  install guide in `docs/install/` lists shirabe 0.66.0 among the tools bunki
+  needs, and bunki checks that by the shirabe binary's version, but no guide
+  mentions the Claude Code plugin. tsuku's shirabe recipe installs only the
+  `shirabe` binary. Only shirabe's own README installs the plugin, with
+  `claude plugin marketplace add` and `claude plugin install`. So a person
+  who sets up the toolkit the way FV9's guides say reaches J1b without the
+  plugin, as this walk did, and has to leave the app to add it.
 - [#88](https://github.com/tsukumogami/bunki/issues/88), Ubuntu: a skill session's first request shows raw command tags (J1c). Already open.
 - [#67](https://github.com/tsukumogami/bunki/issues/67), Ubuntu: inline code renders wrong in the conversation (J3b). Already open.
 - [#117](https://github.com/tsukumogami/bunki/issues/117), Ubuntu: the walk procedure's empty commit isn't unpushed work to niwa, so following it removes C (G3a). Filed by this walk.
