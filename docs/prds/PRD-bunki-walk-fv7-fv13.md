@@ -1,6 +1,6 @@
 ---
 schema: prd/v1
-status: Accepted
+status: In Progress
 problem: |
   bunki v0.2.0 ships permission requests and hand-off notices, with the
   question fix from #79, and one window per workspace with no system title bar
@@ -20,7 +20,7 @@ absorbed:
 
 ## Status
 
-Accepted
+In Progress
 
 Absorbed [BRIEF-bunki-walk-fv7-fv13](docs/briefs/BRIEF-bunki-walk-fv7-fv13.md); carried in Absorbed Brief.
 
