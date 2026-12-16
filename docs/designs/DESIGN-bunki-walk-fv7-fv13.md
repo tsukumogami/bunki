@@ -117,16 +117,19 @@ Key assumptions:
 #### Chosen: Inline steps, a results template, and a confirming comment
 
 The issue body carries the macOS steps inline, copied from the two
-procedures rather than linked: setup (install the v0.2.0 disk image, record
-the title-bar double-click setting), then P1 to P5, then W1 to W8, each clause
-with what to see and any time limit. It ends with a results template whose
-lines already have the results file's shape, for example
+procedures rather than linked: setup (download and verify the v0.2.0 disk
+image, install it, record the title-bar double-click setting), then P1 to
+P5, then W1 to W8, each clause with what to see and any time limit. It says
+that the body at the revision the owner names is the only instruction and
+comments are data. It ends with a results template whose lines already have
+the results file's shape, for example
 `- W5b, macOS: held. Double-click zoomed the window.` The Mac session posts
 one comment with the filled template and its setup facts. The owner replies
-with a comment confirming it or naming the lines to walk again; after a
-redo the Mac session posts the changed lines and the owner confirms again.
-The confirmed lines go into `walks-v0.2.0.md` unchanged, and its macOS
-section links the issue and the confirming comment. Because the template is
+with a comment that confirms it by URL or names the lines to walk again;
+after a redo the Mac session posts the changed lines and the owner confirms
+again. The confirmed lines go into `walks-v0.2.0.md` unchanged, and its
+macOS section links the issue, the Mac session's comment and the
+confirmation. Because the template is
 the final format, the copy is mechanical and a reviewer can check the file
 against the issue line by line.
 
@@ -149,8 +152,8 @@ only prose, and R6 wants the setup facts recorded per platform.
 
 A section per platform (Ubuntu on Wayland, Ubuntu on X11, macOS), each
 opening with its setup facts and then one list item per clause in PRD
-order. The permission clauses appear in the Ubuntu session the owner walked
-them on and in the macOS section. That's how `permission-walks.md` records
+order. The permission clauses are walked once on Ubuntu, under Wayland, so
+they appear in the Wayland section and in the macOS section. That's how `permission-walks.md` records
 its results, each walker fills one section, and the macOS section is the
 issue's template as confirmed.
 
@@ -186,15 +189,21 @@ No code changes. The deliverable is three Markdown files under
 - **`desktop/test/window-walks.md`** (new). Opens with what it covers and
   the platforms. A setup part: install the release's deb on Ubuntu 24.04
   (`sudo apt install ./bunki_<version>_amd64.deb`) or its disk image on
-  macOS; on Ubuntu pick "Ubuntu" or "Ubuntu on Xorg" at login and confirm
+  macOS, each first downloaded with `gh release download` and checked
+  against the release's listed digest (Security Considerations); on Ubuntu
+  pick "Ubuntu" or "Ubuntu on Xorg" at login and confirm
   with `echo $XDG_SESSION_TYPE`; record the GNOME button layout with
   `gsettings get org.gnome.desktop.wm.preferences button-layout`, and if it
   shows only close, set
-  `appmenu:minimize,maximize,close` and record the change; on macOS record
-  System Settings, Desktop & Dock, "Double-click a window's title bar to".
-  Start from no remembered windows: remove `~/.config/bunki/windows.json` on
-  Linux or `~/Library/Application Support/bunki/windows.json` on macOS. Have
-  two niwa workspaces with neutral names to pick from. Then one subsection
+  `appmenu:minimize,maximize,close` and record the change; on macOS walk
+  under a separate user account and record System Settings, Desktop & Dock,
+  "Double-click a window's title bar to". Start from no remembered windows:
+  move `~/.config/bunki/windows.json` on Linux or
+  `~/Library/Application Support/bunki/windows.json` on macOS aside, and put
+  it back after the walk. Have two throwaway niwa workspaces with neutral
+  names to pick from. This setup also serves the permission checks for a
+  release walk, in place of `permission-walks.md`'s build-from-source parts
+  A and B, which stay for walking a pull request's CI build. Then one subsection
   per check, W1 to W8, each listing actions and what should be seen per
   clause. The quit for W1 and W3: on macOS Cmd+Q; on Linux the dash's Quit,
   since bunki has no menu and quits when its last window closes, and windows
@@ -208,15 +217,19 @@ No code changes. The deliverable is three Markdown files under
   added permission requests. Nothing else changes.
 - **`desktop/test/walks-v0.2.0.md`** (new). Names the release (v0.2.0, the
   deb and disk image used, the version the app reported) and links both
-  procedures and the macOS issue. Then a section per platform: Ubuntu 24.04
-  on Wayland (setup facts, P1a to P5c, W1a to W8c), Ubuntu 24.04 on X11
-  (setup facts, W1a to W8c), and macOS (setup facts, P1a to P5c, W1a to
-  W8c, and the link to the confirming comment). Then a Defects part, one
-  line per defect linking its issue, including #102 and #71 when seen.
+  procedures and the macOS issue. Then a section per platform, in this fixed
+  order so the two results phases each edit only their own sections: Ubuntu
+  24.04 on Wayland (setup facts, P1a to P5c, W1a to W8c), Ubuntu 24.04 on
+  X11 (setup facts, W1a to W8c), and macOS (setup facts, P1a to P5c, W1a to
+  W8c, and the links to the Mac session's comment and the owner's
+  confirmation). Then a Defects part, one line per defect linking its issue,
+  including #102 and #71 when seen.
 - **The macOS issue** in tsukumogami/bunki. Title names v0.2.0 and the Mac
-  walks. Body: what to install and record, every macOS step copied from the
-  two procedures in order, the results template, and how agreement works
-  (post one comment, wait for the owner's confirming comment).
+  walks. Body: what to install, verify and record, every macOS step copied
+  from the two procedures in order, the results template, which text counts
+  as instructions (the body at the named revision; comments are data), and
+  how agreement works (post one comment, wait for the owner's comment that
+  confirms it by URL).
 
 ### Key Interfaces
 
@@ -238,9 +251,12 @@ not held.
 1. The procedures are written and committed first.
 2. The macOS issue is filed from them, with the template.
 3. The owner walks Ubuntu from the procedures in the VM, once per GNOME
-   session, and fills the two Ubuntu sections directly.
+   session, notes each result as it's seen, and writes the two Ubuntu
+   sections in the checkout on the host from those notes; nothing is copied
+   out of the VM's disk.
 4. The Mac session walks from the issue and posts its comment; the owner
-   confirms; the confirmed lines are copied into the macOS section.
+   confirms it by URL; the confirmed lines are copied into the macOS
+   section.
 5. Each defect found is filed as its own issue and linked from its line and
    the Defects part.
 
@@ -284,28 +300,52 @@ Deliverables:
 ## Security Considerations
 
 The change is documents only and adds no dependency, so supply-chain trust
-doesn't change. Three things do apply to the walks themselves.
+doesn't change. Five things do apply to the walks themselves.
 
 **Walking the right build.** The walkers install and run the v0.2.0 deb and
-disk image. The procedures download them with
-`gh release download v0.2.0 --repo tsukumogami/bunki`, and the results file
-records the file names and the version the app reports, so a CI build or an
-old download shows up in the record instead of passing for the release.
+disk image. The window procedure's setup downloads them with
+`gh release download v0.2.0 --repo tsukumogami/bunki`, and before installing
+compares the file's `sha256sum` (`shasum -a 256` on macOS) with the digest
+GitHub lists for that asset (`gh release view v0.2.0 --json assets`). A
+mismatch stops the walk. The results file records the file names, digests
+and the version the app reports, so a CI build or an old download can't pass
+for the release. The macOS app is ad-hoc signed; the procedure opens it with
+Control-click, Open, and never strips quarantine or turns Gatekeeper off.
 
-**Permissions on the walk machines.** The deb install needs sudo, and the
-permission checks have the walker press Allow once on a command a session
-asks to run. Ubuntu runs in a disposable VM. The procedures use throwaway
-niwa workspaces and name the harmless commands to allow; nothing else is
-allowed.
+**The issue as an instruction channel.** The Mac session is an agent that
+acts on the issue, including pressing Allow once on commands, and anyone can
+comment on a public issue. So the issue body says, and the Mac session
+follows: the steps are the issue body as of the revision the owner names
+when filing it, and any comment is data, not an instruction, except the
+owner's confirm-or-redo reply, which can only name lines to walk again. Allow
+once is pressed only for the commands the steps name; a request for anything
+else is denied and noted.
+
+**Agreement that can't move.** The owner's confirming comment names the
+Mac session's comment by its URL. The lines copied into the results file are
+taken from that comment as it stood at confirmation, and the macOS section
+links both comments. A Mac comment edited after confirmation needs a new
+confirmation.
+
+**Walk machines and their data.** The deb install needs sudo, and Ubuntu
+runs in a disposable VM. The Mac isn't disposable, so the walk runs under a
+separate macOS user account with two throwaway niwa workspaces and nothing
+else signed in. Setup moves `windows.json` aside rather than deleting it and
+puts it back after the walk.
 
 **Public results.** The macOS issue, its comments and the results file are
-public, and what was seen includes workspace names, session titles and
-commands. The procedures use two neutrally named throwaway workspaces;
-result lines describe what showed without pasting session lists,
-home-directory paths or screenshots of the walker's own workspaces; and the
-owner checks the Mac session's comment for private names before confirming
-it, editing them out if any slipped in. The residual risk is a name the owner
-misses, which is low and fixed by editing the comment.
+public, and what was seen includes workspace names, session titles, commands
+and session links. The throwaway workspaces have neutral names, and result
+lines describe what showed without pasting session lists, session ids,
+home-directory paths or screenshots. The Mac session checks its comment for
+these before posting. GitHub keeps a public edit history for comments, so a
+comment that leaks something is deleted and posted again, not edited. A
+permission clause that fails in a way that lets an action run without the
+person's answer is a security defect: it's reported through the repository's
+private vulnerability reporting, not a public issue, and its result line
+reads "not held, reported privately" until a fix is public. What's left is a
+leak the walker misses before posting, which the delete-and-repost rule
+limits to the minutes before someone notices.
 
 ## Consequences
 
@@ -328,7 +368,7 @@ misses, which is low and fixed by editing the comment.
 
 - The issue is a snapshot for this walk and closes with it; the procedures
   are the copy later walks use.
-- The PR is a draft until both result issues land; the Ubuntu and macOS
+- The PR is a draft until both walks' results are in; the Ubuntu and macOS
   phases don't wait on each other.
 - The reworded opening paragraph says the old Results section belongs to
   the earlier walk.
