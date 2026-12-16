@@ -94,8 +94,9 @@ bunki can name.
 
 Three parts of bunki stand in the way. `kotorun` builds one argument list,
 and every guard that holds the core read-only (`core/tools/readonlycheck`, the
-lint rules in `.golangci.yml`, the strace allow-list test, the sentinel)
-admits that one shape exactly. `bunki.steps/v1` carries `{id, state,
+strace allow-list `kotoShapes` in the end-to-end test, and the scripted
+session in `core/tools/fixture/script.go` that the end-to-end test and the
+sentinel share) admits that one shape exactly. `bunki.steps/v1` carries `{id, state,
 last_activity}` per run, with `additionalProperties: false`. The page has one
 line per run and nothing to put a history in.
 
@@ -224,7 +225,11 @@ Key assumptions:
 #### Chosen: `began` and `passed` on each run, a "Step history" under each run's line, and one sentence for any history that isn't complete
 
 The document gains two optional fields on each run, additive under v1, the
-names the step-line design reserved:
+names the step-line design reserved. That design also said the later part
+would replace the line's `last activity` time with `began`; this design
+doesn't. The line keeps `last activity` as main shows it, so the
+current-step line stays exactly as it is on every koto, and `began` appears
+only as the time on the history's last item:
 
 ```json
 {"id": "work-on-125", "state": "analysis", "last_activity": "2026-12-16T22:52:03.101Z",
@@ -264,7 +269,8 @@ the sentence "The step history can't be read." in the body and no list. The
 list has a capped height and scrolls, and it's focusable so a keyboard can
 scroll it; nothing is cut and no count, fraction, "more" link or meter
 appears. The person can fold a run's history, and the fold holds across polls
-because the item is keyed by run id.
+while the run stays on the page, because the item is keyed by run id; a
+switch to another session or a read that removes the runs reopens it.
 
 The history lives inside its run in the one step state the page already
 keeps, so every existing rule removes it with its run: a switch to another
@@ -295,7 +301,8 @@ the page.
 ## Decision Outcome
 
 bunki-core tries koto's listing with `--steps` first and falls back to the
-plain listing only when koto refuses the flag with exit 2, all inside the one
+plain listing only when koto refuses the flag with exit 2 or the answer is
+over the 1 MiB cap, all inside the one
 read the step line already makes, on the local backend. When the history
 comes back whole and consistent, each run in `bunki.steps/v1` carries `began`
 and `passed`; when it doesn't, the run carries neither. The page shows each
@@ -340,36 +347,58 @@ page state.
   history argument true it also reads each kept row's `steps` and fills
   `Began` and `Passed` only when the checks above hold. A history that fails
   them never fails the read.
-- **`core/internal/api/steps.go`.** The steps read wraps its koto runs in one
-  `context.WithTimeout(kotorun.Timeout)`, so the fallback run gets only what
-  is left of the 3 seconds; each run keeps its own `Timeout` inside `kotorun`
-  as well, and the earlier of the two ends it. The per-folder single flight
-  and `StepSlots` are unchanged, so a fallback holds the slot it already has
-  and takes no second one.
+- **`core/internal/api/steps.go`.** No change. `sharedSteps` already wraps
+  `steps.List` in one `context.WithTimeout(ctx, kotorun.Timeout)`, and
+  `kotorun` derives each run's limit from that context, so the fallback run
+  gets only what is left of the 3 seconds; no second wrapper is added. The
+  per-folder single flight and `StepSlots` are unchanged, so a fallback holds
+  the slot it already has and takes no second one.
 - **`core/internal/pagedata`.** `StepRun` gains `Began string
   json:"began,omitempty"` and `Passed *[]PassedStep json:"passed,omitempty"`;
   `PassedStep{State, EnteredAt}`. `schema/bunki.steps.v1.json` is regenerated
   by `core/tools/schemagen` (`entered_at` and `began` as `date-time`,
   `additionalProperties: false` on the new item). The schema can't say that
   the two fields come together; the core writes both or neither, and the
-  page treats a run with only one as a run without history.
-- **The guards.** `core/tools/readonlycheck`'s koto runner admits
-  `{"session", "list", "--steps", "--execution-dir"}` beside today's shape,
-  both exact, with self-test plants for the flag after the folder, a
-  `--steps=` value and any other added flag. The strace allow-list test
-  (`TestStraceAllowList`) admits the second argv. `.golangci.yml`'s rules and
-  the sentinel need no change: no new package starts a program or writes.
-- **The fake koto.** `core/tools/fakeniwa`, built as `koto`, answers
-  `--steps` from its answer files and can refuse it with exit 2 and a usage
-  text on stderr, the way koto 0.51.0 does, so route and end-to-end tests
-  drive both paths.
+  page treats a run with only one as a run without history. The pointer is
+  what keeps `passed: []` in the document for a run on its first state; a
+  comment on the field says so, and a fixture pins it.
+- **The guards.** Each guard that names koto's shape admits the second one,
+  `session list --steps --execution-dir <folder>`, and nothing else:
+  - `core/tools/readonlycheck`'s koto runner gains
+    `{"session", "list", "--steps", "--execution-dir"}` beside today's
+    shape, both exact, with self-test plants for the flag after the folder,
+    a `--steps=` value and any other added flag.
+  - `kotoShapes` in `core/cmd/bunki-core/e2e_test.go`, the strace
+    allow-list, gains the second shape. Its self-test,
+    `TestStraceAllowList` in `send_test.go`, today plants `session list
+    --execution-dir <folder> --steps` as refused; that plant stays (the flag
+    after the folder is still no shape) and `--steps` before the folder
+    moves to the allowed list. `TestEndToEnd` requires the run to use every
+    shape in the list, which the fake koto's default refusal below gives it.
+  - `core/tools/fixture/script.go`, the scripted session the end-to-end test
+    and the sentinel share: `checkKotoCalls` admits each call as either
+    shape, and requires the steps shape first in each read; `readSteps`
+    expects the document the fake koto's answers give. The end-to-end test's
+    own call check (`e2e_test.go`, the two reads it counts) changes the same
+    way.
+  `.golangci.yml`'s rules need no change: no new package starts a program or
+  writes.
+- **The fake koto.** `core/tools/fakeniwa`, built as `koto`, picks its answer
+  files by argument words today. Given `--steps`, it answers from files
+  named `steps.<name>` (for example `steps.stdout.json`) when its directory
+  has them, and when it has none it refuses as koto 0.51.0 does: exit 2, a
+  usage text on stderr, nothing on stdout. So every existing fixture drives
+  the refusal and the plain listing, and the end-to-end and sentinel runs see
+  both shapes with no new files; the route and fixture tests that check the
+  history add `steps.` files.
 - **`ui/src/StepLine.tsx` and `ui/src/types.ts`.** `StepRun` gains optional
   `began` and `passed`. Each run's `li` holds its line in a `span` (text
   unchanged) and a `<details open>` with the summary "Step history" and either
   the `<ol>` or the sentence `UNREADABLE_HISTORY`, "The step history can't be
   read." The capped height and scrolling live in the step line's styles.
 - **`CLAUDE.md`.** The State section names both koto shapes, the retry on
-  exit 2, the two fields and the history sentence.
+  exit 2, the two fields and the history sentence; Build and test's strace
+  paragraph, which names koto's one allowed shape, names both.
 
 ### Key Interfaces
 
@@ -412,21 +441,27 @@ can't show fields the document doesn't carry yet.
 ### Phase 1: The second shape and its guards
 
 `kotorun.ListSteps`, the second exact shape in `readonlycheck` with its
-plants, the strace allow-list, the fake koto's `--steps` answer and refusal,
-and the comments in `kotorun` and `readonlycheck` that say koto runs in one
-shape.
+plants, the strace allow-list and its self-test, the fake koto's `steps.`
+answer files and default refusal, the scripted session's koto checks, and the
+comments in `kotorun`, `readonlycheck` and the `steps` package that say koto
+runs in one shape. With the fake koto refusing by default, the end-to-end and
+sentinel runs drive the refusal and the plain listing in every steps read, so
+both shapes reach strace.
 
 Deliverables:
 - `core/internal/kotorun/kotorun.go` and its test
 - `core/tools/readonlycheck/check.go` and its self-test
-- `core/cmd/bunki-core/trace_test.go`
+- `core/cmd/bunki-core/e2e_test.go` (`kotoShapes`, the end-to-end koto call
+  check) and `send_test.go` (`TestStraceAllowList`)
+- `core/tools/fixture/script.go` (`checkKotoCalls`, `readSteps`)
 - `core/tools/fakeniwa/main.go`
+- the package and `Lister` comments in `core/internal/steps/steps.go`
 
 ### Phase 2: The read and the document
 
 `steps.List`'s try-then-fall-back, `Runs` reading the history with its
-checks, `StepRun`'s two fields, the regenerated schema, the shared deadline
-in the route, and fixture and route tests: a whole history, a first-state
+checks, `StepRun`'s two fields, the regenerated schema (confirming
+`schemagen` handles the pointer to a slice), and fixture and route tests: a whole history, a first-state
 run, no `steps`, `truncated_tail`, empty entries, a history over the entry
 cap, a last entry that isn't the row's state, a bad or overlong time, a bad
 name, a koto that refuses `--steps`, a steps answer over the output cap
@@ -435,8 +470,7 @@ whose plain listing fits, and a koto that fails after the refusal.
 Deliverables:
 - `core/internal/steps/steps.go` and its tests
 - `core/internal/pagedata`, `schema/bunki.steps.v1.json`
-- `core/internal/api/steps.go`, `core/cmd/bunki-core/steps_test.go`,
-  `stepsfixtures_test.go`
+- `core/cmd/bunki-core/steps_test.go`, `stepsfixtures_test.go`
 
 ### Phase 3: The page and the record
 
@@ -444,8 +478,10 @@ The nested history in `StepLine`, its styles, and page tests: the list's
 items and times in koto's order with repeats; the sentence and no list for a
 run without history; an answer that loses a run's history swaps its list for
 the sentence; a switch, a failed read and a lost connection leave no list;
-no count; the existing line text unchanged; the new words in the words test.
-`CLAUDE.md`'s State section then describes the finished read and page.
+no count; the existing line text unchanged, its assertion moving from the
+whole `.step-line` to the line's `span` and item counts scoped to the outer
+list; the new words in the words test. `CLAUDE.md`'s State section and Build
+and test's strace paragraph then describe the finished read and page.
 
 Deliverables:
 - `ui/src/StepLine.tsx`, `ui/src/types.ts`, the step line's styles
