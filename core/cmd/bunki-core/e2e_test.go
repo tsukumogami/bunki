@@ -614,7 +614,7 @@ func TestEndToEnd(t *testing.T) {
 			t.Fatalf("niwa ran %d cleanups, want %d", cleanups, fixture.ScriptCleanups)
 		}
 		t.Logf("niwa listed the workspace's lineage once, from the workspace's folder")
-		t.Logf("niwa was called %d times: the version probe, sessions --json, workspace list --json, retask four times (sent now, delivered when held, Decline and send on a card without --interrupt, and delivered from behind a card), retask --interrupt once, dispatch once, workspace make three times (the script's and one per line order) and workspace retry once", calls)
+		t.Logf("niwa was called %d times: the version probe, sessions --json, workspace list --json, retask four times (sent now, delivered when held, Decline and send on a card without --interrupt, and delivered from behind a card), retask --interrupt once, dispatch once, workspace make three times (the script's and one per line order), workspace retry once and cleanup twice (one session removed, one refused), each in the workspace's folder", calls)
 		entries, err := os.ReadDir(l.DataDir())
 		if err != nil {
 			t.Fatal(err)
@@ -690,10 +690,10 @@ func TestEndToEnd(t *testing.T) {
 		for _, p := range problems {
 			t.Error(p)
 		}
-		// The run exercises every shape but unrunShapes, so each of them is
-		// seen under strace.
-		if want := len(niwaShapes) + len(kotoShapes) - len(unrunShapes); len(shapes) != want {
-			t.Errorf("niwa and koto ran shapes %q, want all %d but %q", shapes, want, unrunShapes)
+		// The run exercises every shape, so each of them is seen under
+		// strace.
+		if want := len(niwaShapes) + len(kotoShapes); len(shapes) != want {
+			t.Errorf("niwa and koto ran shapes %q, want all %d", shapes, want)
 		}
 		t.Logf("programs started: bunki-core, the fake niwa and the fake koto; shapes run: %q; the core connected nowhere and bound and listened only on the hook socket and 127.0.0.1", shapes)
 	})
@@ -1126,12 +1126,9 @@ var niwaShapes = []struct {
 	{cleanupShape, []string{"cleanup", "--json", "--", "(session)"}},
 }
 
-// cleanupShape names the removal of one session. No route runs it yet, so
-// the end-to-end run doesn't see it under strace.
+// cleanupShape names the removal of one session, which the script runs
+// twice.
 const cleanupShape = "cleanup --json -- <session-id>"
-
-// unrunShapes are the niwa shapes the end-to-end run doesn't exercise.
-var unrunShapes = []string{cleanupShape}
 
 // kotoShapes are the koto command shapes bunki-core may run: the one session
 // listing of a task's folder. "<folder>" stands for one argument.

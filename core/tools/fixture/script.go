@@ -19,6 +19,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/api"
 	"github.com/tsukumogami/bunki/core/internal/makes"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/refusal"
 	"github.com/tsukumogami/bunki/core/internal/transcript"
 )
 
@@ -205,12 +206,14 @@ func (c Client) send(id, text, mode string) (string, error) {
 // makes the workspace acme of two repositories at MadeFolder, with the fake
 // niwa replaying the recorded make that fails web, retries web with the
 // recorded retry that clones it, and polls GET /api/makes as the page does
-// until bunki's record of the make is gone. The fixture plays the harness:
+// until bunki's record of the make is gone. Last it removes the gone
+// session, which niwa removes, and the fixture's own, which niwa refuses to
+// remove while it runs. The fixture plays the harness:
 // it marks the session busy after the first send and ends the turn after
-// the second hold, writing only the files ScriptWrites names. Last it
-// checks the fake niwa ran exactly one dispatch, the two retasks, the make
-// and the retry the script expects, and the fake koto only listings of the
-// instance. logf, when set, is told each step.
+// the second hold, writing only the files ScriptWrites names. Then it
+// checks the fake niwa ran exactly one dispatch, the retasks, the make, the
+// retry and the two cleanups the script expects, and the fake koto only
+// listings of the instance. logf, when set, is told each step.
 func RunScript(l Layout, c Client, logf func(format string, args ...any)) error {
 	if logf == nil {
 		logf = func(string, ...any) {}
@@ -320,6 +323,9 @@ func RunScript(l Layout, c Client, logf func(format string, args ...any)) error 
 		return err
 	}
 	if err := makeAndRetry(l, c, logf); err != nil {
+		return err
+	}
+	if err := removeSessions(l, c, logf); err != nil {
 		return err
 	}
 	if err := checkScriptCalls(l); err != nil {
@@ -539,9 +545,55 @@ func DispatchStdinWithoutPlugin(l Layout) (string, error) {
 	return string(doc), err
 }
 
-// ScriptCleanups is how many cleanups the script runs. No route runs one
-// yet, so it's none; any that runs is still held to CheckCleanupCall.
-const ScriptCleanups = 0
+// ScriptCleanups is how many cleanups the script runs: the gone session's,
+// which niwa removes, and the fixture's own, which niwa refuses. Each is
+// held to CheckCleanupCall.
+const ScriptCleanups = 2
+
+// removeSessions is the script's removals, as the page's Remove session
+// asks for them: the gone session, listed first when the caller didn't
+// list it, answers removed, and the fixture's own running session answers
+// refused with niwa's session-running. The fake niwa removes nothing, so
+// both stay listed.
+func removeSessions(l Layout, c Client, logf func(format string, args ...any)) error {
+	ts, err := c.tasks()
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(ts, func(t scriptTask) bool { return t.Name == GoneTaskName }) {
+		if err := ListGone(l); err != nil {
+			return err
+		}
+		if ts, err = c.tasks(); err != nil {
+			return err
+		}
+	}
+	own, err := fixtureTask(ts)
+	if err != nil {
+		return err
+	}
+	gone := slices.IndexFunc(ts, func(t scriptTask) bool { return t.Name == GoneTaskName })
+	if gone < 0 {
+		return fmt.Errorf("the task list holds %+v, without %s", ts, GoneTaskName)
+	}
+	var removed api.ActResult
+	if err := c.Do("POST", "api/tasks/"+ts[gone].ID+"/remove", "{}", &removed); err != nil {
+		return err
+	}
+	if removed.Result != "removed" {
+		return fmt.Errorf("removing %s answered %+v, want removed", GoneTaskName, removed)
+	}
+	logf("removed %s: removed", GoneTaskName)
+	var refused api.ActResult
+	if err := c.Do("POST", "api/tasks/"+own.ID+"/remove", "{}", &refused); err != nil {
+		return err
+	}
+	if refused.Result != "refused" || refused.Reason != "session-running" || refused.Sentence != refusal.RemoveSentence("session-running") {
+		return fmt.Errorf("removing %s answered %+v, want refused with session-running", TaskName, refused)
+	}
+	logf("removed %s: refused, %s", TaskName, refused.Reason)
+	return nil
+}
 
 // CheckCleanupCall reports whether c, a call whose first argument is
 // cleanup, is exactly `cleanup --json -- <id>` for one of the sessions the

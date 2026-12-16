@@ -198,3 +198,43 @@ func TestMakeFormSentences(t *testing.T) {
 		}
 	}
 }
+
+// removal are the reason words a removal can be refused with, niwa's and
+// bunki's own removal-running, each with its sentence.
+var removal = []struct{ word, sentence string }{
+	{"removal-running", "This session is already being removed."},
+	{"session-running", "This session is still running, so niwa won't remove it. Stop it first."},
+	{"unpushed-work", "This session's instance holds work that isn't pushed, so niwa didn't remove the session."},
+	{"instance-shared", "Another session shares this session's instance, so niwa won't remove it."},
+	{"instance-in-use", "Something is using this session's instance folder, so niwa didn't remove the session."},
+	{"removal-gate", "niwa's removal checks stopped it, so the session wasn't removed."},
+	{"cleanup-incomplete", "niwa removed only part of this session. Try removing the session again."},
+	{"removal-record-unwritten", "niwa couldn't record this session's removal, so nothing was removed."},
+	{"short-id-shared", "niwa can't tell this session from another, so it didn't remove the session."},
+	{"ambiguous-target", "niwa can't tell this session from another, so it didn't remove the session."},
+	{"unknown-target", "niwa doesn't know this session any more. Check the session list."},
+	{"state-unknown", "niwa can't read this session's state, so it didn't remove the session."},
+	{"invalid-record", "niwa found this session's record damaged, so it didn't remove the session."},
+	{"concurrency", "niwa was busy with this session. Try removing the session again."},
+	{"agent-unsupported", "niwa can't remove a session of this kind."},
+	{"workspace-unknown", "niwa doesn't know this session's workspace."},
+	{"not-in-workspace", "niwa didn't find this session's workspace in its folder."},
+	{"usage", "bunki asked niwa to remove the session in a way niwa didn't accept."},
+	{"failed", "niwa couldn't remove the session."},
+}
+
+func TestEveryRemovalWordHasItsSentence(t *testing.T) {
+	for _, c := range removal {
+		if got := RemoveSentence(c.word); got != c.sentence {
+			t.Errorf("RemoveSentence(%q) = %q, want %q", c.word, got, c.sentence)
+		}
+	}
+	if len(removeSentences) != len(removal) {
+		t.Errorf("the table has %d words, the test %d", len(removeSentences), len(removal))
+	}
+	for _, word := range []string{"made-up-reason", "busy", "session-gone", ""} {
+		if got := RemoveSentence(word); got != "niwa refused to remove the session." {
+			t.Errorf("RemoveSentence(%q) = %q, want the general sentence", word, got)
+		}
+	}
+}

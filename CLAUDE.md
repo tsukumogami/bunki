@@ -117,7 +117,22 @@ is kept in memory only, so the data directory still holds just `lock`,
 bunki-core runs. The page then shows that reason in place of the task's
 mark (Instance gone, say), in the list and the conversation header, since
 the harness process may still read idle and the mark alone would say Your
-turn. For each workspace root the page asks about, `GET /api/lineage?root=`
+turn. `POST /api/tasks/{id}/remove` (`core/internal/api/remove.go`) removes a
+listed session: its body is empty or `{}`, at most 64 bytes (anything else is
+400), an unlisted id is 404, and the session id and workspace root come from
+the listed task only, as a `niwarun.SessionID` and `Folder` (one that doesn't
+validate answers `unreadable` without running niwa). It runs `niwa cleanup
+--json -- <session-id>` from the workspace root through `Remover`, counted in
+the same runs as a send, so shutdown cuts it off inside `ShutdownLimit`, and
+niwarun stops it after `RemoveTimeout` (five minutes); both answer
+`unreadable`. It answers `removed`, `refused` with niwa's reason, the
+sentence from `refusal.RemoveSentence` and niwa's detail, or `unreadable`.
+One removal per session runs at a time: a second answers `refused` with
+bunki's own `removal-running`. When niwa answers, the task-list read in
+flight is detached so the next list request reads niwa afresh, and on
+`removed` the in-memory `can_message: false` entry for the task is dropped; a
+held message for it is left alone and shows under `held_elsewhere` once the
+session isn't listed. For each workspace root the page asks about, `GET /api/lineage?root=`
 runs `niwa lineage list --json` from that root and answers which listed task
 dispatched which (`core/internal/lineage` joins niwa's entries to the listed
 tasks: the latest entry per session, no link to or from a task that isn't
@@ -617,8 +632,9 @@ one place it's built, as a keyed `args:` literal of exactly those words and
 one `SessionID` parameter's `Arg()`, with `dir:` the `Folder` parameter's
 `Arg()`, the session's workspace root, and a planted `--discard-unpushed`,
 `--force`, `--keep-session`, second value, appended word, unkeyed literal or
-other `dir` fails it. No route runs `cleanup` yet, so the end-to-end run
-doesn't see it under strace. `TestStraceAllowList`
+other `dir` fails it. The scripted session removes two sessions, one
+removed and one refused, so the end-to-end run sees `cleanup` under strace
+twice, from the workspace's folder. `TestStraceAllowList`
 is that check's self-test, planting among its cases a connect, a bind and
 a listen the core's own process mustn't make. `TestPromptness` lists 26
 tasks in four workspaces, reads each one's 200-entry lineage every second,

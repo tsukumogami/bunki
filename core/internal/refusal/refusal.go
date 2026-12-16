@@ -1,6 +1,6 @@
 // Package refusal holds the sentence bunki shows for each reason word niwa
-// v0.49.0 documents for `niwa dispatch`, `niwa retask`, `niwa workspace make`
-// and `niwa workspace retry` refusals, for each clone reason niwa gives a
+// v0.49.0 documents for `niwa dispatch`, `niwa retask`, `niwa workspace make`,
+// `niwa workspace retry` and `niwa cleanup` refusals, for each clone reason niwa gives a
 // repository that didn't clone, and for each make form field bunki refuses
 // before niwa runs. A sentence
 // is chosen by the reason word alone, never by niwa's wording; niwa's detail
@@ -173,4 +173,47 @@ func CloneSentence(reason string) string {
 		return s
 	}
 	return "This repository didn't clone (reason: `" + reason + "`)."
+}
+
+// RemovalRunning is the reason word bunki gives a removal of a session it is
+// already removing: the second request is turned away and niwa isn't run.
+const RemovalRunning = "removal-running"
+
+// removeSentences maps each reason word a `niwa cleanup` refusal can carry,
+// and bunki's own removal-running, to its sentence. The removal has its own
+// table because several of its words (unknown-target, concurrency,
+// invalid-record, usage) already carry message sentences in the shared one.
+var removeSentences = map[string]string{
+	RemovalRunning:             "This session is already being removed.",
+	"session-running":          "This session is still running, so niwa won't remove it. Stop it first.",
+	"unpushed-work":            "This session's instance holds work that isn't pushed, so niwa didn't remove the session.",
+	"instance-shared":          "Another session shares this session's instance, so niwa won't remove it.",
+	"instance-in-use":          "Something is using this session's instance folder, so niwa didn't remove the session.",
+	"removal-gate":             "niwa's removal checks stopped it, so the session wasn't removed.",
+	"cleanup-incomplete":       "niwa removed only part of this session. Try removing the session again.",
+	"removal-record-unwritten": "niwa couldn't record this session's removal, so nothing was removed.",
+	"short-id-shared":          "niwa can't tell this session from another, so it didn't remove the session.",
+	"ambiguous-target":         "niwa can't tell this session from another, so it didn't remove the session.",
+	"unknown-target":           "niwa doesn't know this session any more. Check the session list.",
+	"state-unknown":            "niwa can't read this session's state, so it didn't remove the session.",
+	"invalid-record":           "niwa found this session's record damaged, so it didn't remove the session.",
+	"concurrency":              "niwa was busy with this session. Try removing the session again.",
+	"agent-unsupported":        "niwa can't remove a session of this kind.",
+	"workspace-unknown":        "niwa doesn't know this session's workspace.",
+	"not-in-workspace":         "niwa didn't find this session's workspace in its folder.",
+	"usage":                    "bunki asked niwa to remove the session in a way niwa didn't accept.",
+	"failed":                   "niwa couldn't remove the session.",
+}
+
+// RemoveGeneral is the sentence for a removal refused with a word the table
+// doesn't hold.
+const RemoveGeneral = "niwa refused to remove the session."
+
+// RemoveSentence returns the sentence for a removal refusal's reason, or
+// RemoveGeneral when the table has none.
+func RemoveSentence(reason string) string {
+	if s, ok := removeSentences[reason]; ok {
+		return s
+	}
+	return RemoveGeneral
 }

@@ -139,10 +139,15 @@ type Server struct {
 	goneMu sync.Mutex
 	gone   map[string]string
 
+	// remover removes a session through niwa; without one, every removal
+	// answers unreadable and niwa isn't run.
+	remover Remover
+
 	// mu guards reading, the task-list read in flight or nil when there's
-	// none.
-	mu      sync.Mutex
-	reading *taskRead
+	// none, and removing, the ids of the tasks a removal runs for now.
+	mu       sync.Mutex
+	reading  *taskRead
+	removing map[string]bool
 
 	// joined, when set, is called each time a request joins a read already
 	// in flight. Only tests set it, to know a request is waiting.
@@ -215,6 +220,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tasks/{id}/conversation", s.conversation)
 	mux.HandleFunc("GET /api/tasks/{id}/steps", s.taskSteps)
 	mux.HandleFunc("POST /api/tasks/{id}/messages", s.message)
+	mux.HandleFunc("POST /api/tasks/{id}/remove", s.remove)
 	mux.HandleFunc("DELETE /api/tasks/{id}/held", s.withdraw)
 	mux.HandleFunc("POST /api/tasks/{id}/requests/{request}", s.answerRequest)
 	mux.HandleFunc("GET /api/workspaces", s.workspaces)
@@ -285,6 +291,7 @@ const (
 	resultHeld       = "held"
 	resultRefused    = "refused"
 	resultUnreadable = "unreadable"
+	resultRemoved    = "removed"
 )
 
 // unnamedTool stands in for a declined call's tool when niwa gives no name.
@@ -600,7 +607,9 @@ func (s *Server) listTasksRead(ctx context.Context) (found []tasks.Task, list pa
 // so a starter whose client goes away doesn't end the read others wait on;
 // niwarun bounds each niwa run, and the server stopping cancels it. Once the read is
 // done it's cleared before done is closed, so a request arriving after that
-// starts a new read rather than getting an old result.
+// starts a new read rather than getting an old result. A removal detaches
+// the read in flight when niwa answers (detachRead), so a request after the
+// removal's answer doesn't join a read that started before it.
 func (s *Server) sharedRead(ctx context.Context) *taskRead {
 	s.mu.Lock()
 	if read := s.reading; read != nil {
@@ -626,8 +635,12 @@ func (s *Server) sharedRead(ctx context.Context) *taskRead {
 			if recover() != nil {
 				read.result = readFailed()
 			}
+			// A removal may have detached this read already and a newer
+			// one may be in flight; only this read is cleared.
 			s.mu.Lock()
-			s.reading = nil
+			if s.reading == read {
+				s.reading = nil
+			}
 			s.mu.Unlock()
 			close(read.done)
 		}()
