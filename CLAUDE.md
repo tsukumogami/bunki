@@ -487,7 +487,8 @@ conversation's header alike: a 14 pixel inline SVG, hidden from assistive
 technology, then the state's word. One table there maps each mark value to
 its shape, word and class, so a new mark value is one row and one colour rule
 in the mark block at the end of `styles.css`; a session that can't take
-messages is drawn as refused whatever its mark. Gold is on the Your turn
+messages is drawn as refused whatever its mark, but for a `gone` one, which
+reads Session gone whatever niwa refused it with. Gold is on the Your turn
 diamond and the Waiting one (`mark-your-turn` and `mark-asks`, the classes
 `ui/scripts/css.mjs` lets take a gold token beside the band's and the
 permission card's); Waiting's knocked-out parts (`mark-knock`) take the
@@ -495,9 +496,9 @@ surface the mark sits on. On a rail row and a band entry the mark is
 `compact`: the shape alone is seen and its word is kept only for screen
 readers, so the row reads shape, name, workspace and age on one line, and a
 band entry, whose second line says the state, draws it `wordless`.
-`ui/test/mark.test.tsx` fails when two of the six states' drawings are equal
-once class and colour are taken away, or differ from the design page's
-symbols.
+`ui/test/mark.test.tsx` fails when two of the seven drawings (the six marks and refused) are equal
+once class and colour are taken away, but for gone and refused, which both
+draw the design's `m-gone`, or differ from the design page's symbols.
 
 The rail's list opens with a band, "Waiting on you" (`ui/src/Band.tsx`), then
 shows every listed session once: grouped by workspace, each under the session
