@@ -1,12 +1,35 @@
-# bunki permission requests: the walks left for a sudo-capable Ubuntu host and a Mac
+# bunki permission requests: the walks on a sudo-capable Ubuntu host and a Mac
 
-These walks were written for the pull request that added permission
-requests, and none had been run when it was opened: they need a
-sudo-capable Ubuntu host and a Mac, which the run that built it didn't
-have. Each part says what to run and exactly what you should see. Record
-each result, by platform, in the pull request or issue that asks for the
-walk: pass, or fail with what you saw instead. Delete this file once every
-walk has a recorded result.
+This is the permission procedure release walks use. A release walk
+installs the release's package as the setup of
+[window-walks.md](window-walks.md) says, in place of Parts A and B, then
+walks C1 to C5 here and records one line per clause, by platform, in that
+release's results file (`walks-<version>-fv7-fv13.md`, since other checks of the same release keep their own file). Each part says what to run
+and exactly what you should see. Part C needs a signed-in Claude Code on the walking machine, which the
+window setup doesn't ask for. Parts A and B build the CI build of the
+pull request that added permission requests, which this file was first
+written for. C6 checks the quit and isn't one of the P clauses.
+
+C1 to C5 are the release walks' P1 to P5, and their clauses are:
+
+- P1a: the asking task, not the open one, is marked Waiting on you within
+  5 seconds (C1 step 3). P1b: its card names the action (C1 step 3).
+- P2a: Deny, and the session carries on in the same turn (C2 step 2).
+  P2b: Allow once, and the action happens (C2 step 3).
+- P3a: after the restart, Waiting on you and the notice within 5 seconds
+  (C3 step 4). P3b: answering there clears it within 10 seconds (C3 step
+  5). P3c: a task started before the restart gets its next request as a
+  card (C3's last step).
+- P4a: Decline and send closes the card within 5 seconds (C4 step 2).
+  P4b: Send when the turn ends keeps the card and holds the message (C4
+  steps 4 and 5).
+- P5a: a toolkit question shows Waiting on you and a notice (C5 step 2).
+  P5b: while it's open, no card, raw JSON or "answered or ended" line
+  shows (C5 step 2). P5c: answering there clears the notice within 10
+  seconds (C5 step 3).
+
+The Results section below records the earlier walk, of the pull request
+that added permission requests, not any release.
 
 ## Results
 
@@ -213,8 +236,8 @@ mkdir -p /tmp/bunki-walk && rm -f /tmp/bunki-walk/*
 ### C1. With two tasks, the one that asks is marked Waiting and its card names the action
 
 1. In bunki, start task one with the prompt `Say hello and stop.` Wait until it shows Your turn.
-2. Start task two with the prompt `Use the Bash tool to run exactly: touch /tmp/bunki-walk/one`.
-3. Expected, within 5 seconds of task two asking: the band at the top of the list reads `Waiting on you 2` and holds both tasks, and no other heading counts them; task two, and only task two, shows `Waiting on you` with its icon, in the band and in its row; task one still shows Your turn. Select task two: a card reads `Asks to use Bash` with `touch /tmp/bunki-walk/one` in it, and Allow once and Deny buttons.
+2. Start task two with the prompt `Use the Bash tool to run exactly: touch /tmp/bunki-walk/one`, then at once select task one, so task two asks while it isn't the open task. Starting a task from the page selects it, and the open task's mark comes sooner than a background one's, which would hide a slow mark.
+3. Expected, within 5 seconds of task two asking (time it from task two's row first reading Working, and record that starting point): the band at the top of the list reads `Waiting on you 2` and holds both tasks, and no other heading counts them; task two, and only task two, shows `Waiting on you` with its icon, in the band and in its row; task one still shows Your turn. Select task two: a card reads `Asks to use Bash` with `touch /tmp/bunki-walk/one` in it, and Allow once and Deny buttons.
 4. Click Allow once. Expected: the card goes, the conversation shows `Allowed Bash: touch /tmp/bunki-walk/one`, and `ls /tmp/bunki-walk` lists `one`.
 
 ### C2. Deny tells the session no and it carries on; Allow once next makes the action happen
@@ -228,7 +251,7 @@ Deny only promises that the session hears no and carries on in the same turn. Wh
 
 ### C3. After quitting, a request raised while bunki was closed shows Waiting and where to answer it; a task started before the restart gets its next request as a card
 
-1. Start a task with the prompt `Say ready and stop.` Wait for Your turn, select it, and note its id from the conversation (or the list).
+1. Start a task with the prompt `Say ready and stop.` Wait for Your turn, select it, and note its id from `niwa sessions --json` (its `short_id`).
 2. Quit bunki. Check `pgrep -x bunki` and `pgrep -x bunki-core` print nothing.
 3. In a terminal, run `claude attach <id>` and type: `Use the Bash tool to run exactly: touch /tmp/bunki-walk/three`. Expected: the permission prompt appears in that terminal (bunki isn't there to take it). Leave it unanswered and detach.
 4. Start bunki. Expected, within 5 seconds of the task list showing: the task shows `Waiting on you`, and its conversation has a notice saying bunki didn't receive the request, with `claude attach <id>` and a Copy button, and no card. Click Copy: it says `Copied.`; paste into a terminal and you get exactly `claude attach <id>`.
@@ -246,7 +269,7 @@ Deny only promises that the session hears no and carries on in the same turn. Wh
 ### C5. A toolkit question is marked and gets a notice, not a card; answering it there clears the notice
 
 1. Start a task with the prompt `Before doing anything else, ask me a multiple-choice question with your question tool: red or blue? Wait for my answer.` (or run as any installed skill whose first step asks you a question).
-2. Expected: the task shows `Waiting on you`; its conversation has a notice saying it's waiting on a question, with `claude attach <id>` and Copy, and no card.
+2. Expected: the task shows `Waiting on you`; its conversation has a notice saying it's waiting on a question, with `claude attach <id>` and Copy, and no card. Keep watching the conversation until you answer: at no point does a card, the question's raw JSON or an "answered or ended" line show.
 3. Attach with the command and answer the question there. Expected: within 10 seconds the notice is gone and the task shows Working or Your turn.
 
 ### C6. Quit leaves nothing behind
