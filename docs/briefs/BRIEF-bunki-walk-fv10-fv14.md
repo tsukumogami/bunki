@@ -1,6 +1,6 @@
 ---
 schema: brief/v1
-status: Draft
+status: Accepted
 problem: |
   FV10 (the four journeys walked in the installed app) and FV14 (gone sessions
   marked and a session removed from bunki) can only be shown done by someone at
@@ -17,7 +17,7 @@ outcome: |
 
 ## Status
 
-Draft
+Accepted
 
 ## Problem Statement
 
@@ -120,17 +120,6 @@ same steps.
 - Re-walking FV7 to FV13's other checks, or any release other than v0.3.0.
 - Windows, Ubuntu versions other than 24.04, and desktops other than the ones
   the walks use.
-
-## Open Questions
-
-- How "opened from the launcher" is met on the VM, which has an X11 display
-  from Xvfb with openbox and no graphical launcher as it stands. The PRD or
-  design settles it and says why.
-- Whether the VM holds a git or GitHub credential for a push. The walker finds
-  out without reading any credential; the PRD fixes how either answer is
-  recorded.
-
-None of these block the brief.
 
 ## References
 
