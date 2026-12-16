@@ -1,19 +1,35 @@
 ---
 schema: design/v1
-status: Draft
+status: Proposed
 problem: |
   Recording a manual walk of bunki v0.2.0 across three desktops needs a place
   for a new window procedure, a results file whose 87 result lines stay
   readable, and a route for the Mac session's results through a GitHub issue
   into the same file, all in one docs pull request.
+decision: |
+  A new desktop/test/window-walks.md holds the release-independent W1 to W8
+  procedure, permission-walks.md stays as the permission procedure, and a new
+  desktop/test/walks-v0.2.0.md records v0.2.0's results by platform, one
+  list item per clause in a shared line format. The macOS issue carries the
+  steps inline and a results template in that format; the owner's comment
+  confirming the Mac session's comment by URL is the agreement, and the
+  confirmed lines are copied unchanged.
+rationale: |
+  Splitting procedure from results lets the next release reuse the procedure
+  without stripping old results. The Mac session can only see the issue, so
+  it has to stand alone, and a template in the final format makes the copy
+  mechanical and checkable. Grouping by platform lets each walker fill one
+  section. A ticked checklist or a push from the Mac session were rejected:
+  one can't carry what was seen, the other has no checkout to push from.
 upstream: docs/prds/PRD-bunki-walk-fv7-fv13.md
+decision_provenance: inline-resolved
 ---
 
 # DESIGN: bunki release walks for v0.2.0
 
 ## Status
 
-Draft
+Proposed
 
 ## Context and Problem Statement
 
