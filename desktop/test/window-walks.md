@@ -256,8 +256,7 @@ opposite edge stays put.
   not to resize, wherever the window sits (bunki#102). If that's what you see
   there, the line reads not held and links
   [#102](https://github.com/tsukumogami/bunki/issues/102); don't file it
-  again; on v0.3.0 it didn't show, so record how far outside the edge you
-  pressed. Under Wayland and on macOS the left edge is expected to resize.
+  again. Under Wayland and on macOS the left edge is expected to resize.
 - **W7b, the right edge.**
 - **W7c, the top edge.** Grab the very top edge, above the top bar's
   drag area. Dragging the top bar itself moves the window instead (W5a).

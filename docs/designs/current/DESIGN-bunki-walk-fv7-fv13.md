@@ -236,9 +236,10 @@ No code changes. The deliverable is three Markdown files under
   "Delete this file once every walk has a result" becomes a note that this
   is the permission procedure later walks reuse, that C1 to C5 are the PRD's
   P1 to P5, and that its Results section is the walk of the pull request that
-  added permission requests. C1 also says to keep the asking task in the
-  background and where its time starts, and C3 where to read a session's
-  id; nothing else changes.
+  added permission requests, followed by a list mapping each P clause to
+  the C step that walks it. C1 also says to keep the asking task in the
+  background and where its time starts, C3 where to read a session's
+  id, and C5 to watch for P5b; nothing else changes.
 - **`desktop/test/walks-v0.3.0.md`** (new). Names the release (v0.3.0, the
   deb and disk image used, the version the app reported) and links both
   procedures and the macOS issue. Then a section per platform, in this fixed

@@ -191,6 +191,5 @@ Still listed:
 Noted from the Mac walk:
 
 - [bunki#113](https://github.com/tsukumogami/bunki/issues/113): macOS
-  permissions granted to bunki don't carry over to the next release. While
-  macOS's removable-volume prompt stood unanswered, bunki couldn't list
-  sessions, which stopped the W2b recheck (see the notes above).
+  permissions granted to bunki don't carry over to the next release (see
+  the notes above).
