@@ -12,7 +12,8 @@ goals: |
   clause by clause and platform by platform, with what was seen, the timings the
   clauses name and a link for every defect, plus a procedure the next release's
   walker can follow for the window checks.
-upstream: docs/briefs/BRIEF-bunki-walk-fv7-fv13.md
+absorbed:
+  - docs/briefs/BRIEF-bunki-walk-fv7-fv13.md
 ---
 
 # PRD: bunki release walks for v0.2.0
@@ -20,6 +21,23 @@ upstream: docs/briefs/BRIEF-bunki-walk-fv7-fv13.md
 ## Status
 
 Accepted
+
+Absorbed [BRIEF-bunki-walk-fv7-fv13](docs/briefs/BRIEF-bunki-walk-fv7-fv13.md); carried in Absorbed Brief.
+
+## Absorbed Brief
+
+The brief framed this as a gap in the record, not in the product: two v0.2.0
+changes, permission requests with the question fix and one window per
+workspace, only show their behavior at a real desktop, and nobody had walked
+them on the released package, so nobody could say whether the release holds
+what they promised. The outcome it set: a reviewer opens one results file
+next to the earlier walk record and reads, check by check and platform by
+platform, whether each promise held, what was seen and how long timed steps
+took, with every defect linked to its issue, and the next walker has a
+procedure for the window checks. Its three journeys, the owner walking
+Ubuntu, the Mac session walking from one issue and a reviewer reading the
+record, are the User Stories below; its boundary, walk and record but fix
+nothing, is the Requirements and Out of Scope below.
 
 ## Problem Statement
 
