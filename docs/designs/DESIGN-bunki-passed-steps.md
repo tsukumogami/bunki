@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Draft
+status: Accepted
 problem: |
   The step line shows each running koto workflow's current state with its
   last-activity time, but not the steps the workflow already passed or when
@@ -9,13 +9,32 @@ problem: |
   session list --execution-dir <dir> --steps`; bunki-core admits only the
   listing without `--steps`, its steps document has nowhere to carry the
   history, and the page has nowhere to show it.
+decision: |
+  bunki-core runs `koto session list --steps --execution-dir <folder>`
+  first and, only on exit 2 or an answer over the 1 MiB cap, today's plain
+  listing inside the same 3-second read, always on koto's local backend.
+  Each run in bunki.steps/v1 gains optional `began` and `passed`, written
+  only when koto's history for the row is complete, at most 1,000 entries,
+  well formed and ending at the row's state. The page keeps each run's
+  current-step line as on main and adds an open, scrolling "Step history"
+  under it listing every state entered with koto's time, or "The step
+  history can't be read." The guards admit exactly that one more shape.
+rationale: |
+  Trying the flag and falling back keeps the current-step line on koto
+  0.51.0 and older while costing one run, as today, on a koto that has it;
+  a version probe would add a third shape and go stale, and running both
+  shapes would double every read. Carrying the history inside each run
+  reuses every never-stale rule the step line already has, and one
+  sentence for any history bunki can't vouch for avoids showing a partial
+  list. Bucket-only sessions stay out of reach, as they are for the step
+  line, because the cloud listing takes 34 to 50 seconds.
 ---
 
 # DESIGN: bunki passed steps
 
 ## Status
 
-Draft
+Accepted
 
 ## Context and Problem Statement
 
