@@ -737,8 +737,26 @@ test "$(find dist -mindepth 2 -type f -name bunki-core -exec go version -m {} \;
 
 ### Releases
 
+A release is cut with `/shirabe:release`, never by pushing a tag by hand. The
+skill reads `.claude/shirabe-extensions/release.md` (its release check,
+`scripts/release-preflight.sh`, and the tsuku update and checks it runs on
+the releaser's machine afterwards), creates a draft release with the notes,
+and dispatches `.github/workflows/prepare-release.yml`. That calls shirabe's
+reusable release workflow, which refuses unless every job of `ci.yml` is
+green on the release commit (the `required-checks` list), then tags the
+commit `v<version>` with the notes as the tag's message and pushes the tag
+with the secret `RELEASE_PAT` (a tag pushed with github.token starts no
+workflow). bunki has no `.release/set-version.sh`: the version lives only in
+the tag, so the push carries no commit, which main's branch protection would
+refuse. `release-required-checks.yml` runs
+`scripts/check-release-required-checks.sh` on any pull request that changes
+a workflow, so a renamed `ci.yml` job can't silently refuse every release,
+and tests it and the preflight. The dispatch takes `dry-run: true` to check
+everything and tag nothing.
+
 Pushing a version tag (`v<major>.<minor>.<patch>`, optionally `-suffix`) runs
-`.github/workflows/release.yml`. Its `linux` and `macos` jobs build, check and
+`.github/workflows/release.yml`; a prerelease tag, which the skill doesn't
+cut, is still pushed by hand. Its `linux` and `macos` jobs build, check and
 install-test the deb, the Linux tarball and the two macOS zips, and build
 and check the two macOS disk images, from the tagged commit, as above, with
 a read-only token. So does the `core` job,
@@ -749,8 +767,10 @@ its own page build (`--skip=publish,before`) so the archives embed the same
 archives, the packages and `install.sh` in one folder and writes one
 `checksums.txt` over them with `packaging/checksums.sh`. Only the `release`
 job can write, and it checks out and builds nothing: it checks the assets
-against `checksums.txt`, attests every file's build provenance, and
-publishes the release from a draft. Nothing is code-signed beyond the macOS
+against `checksums.txt`, attests every file's build provenance, puts the
+files on the tag's draft (the skill's, or one it creates from the tag's
+message when there is none, failing on two drafts or leftover files), and
+publishes it. Nothing is code-signed beyond the macOS
 apps' ad-hoc signature.
 
 The release feeds six install routes, one procedure each under

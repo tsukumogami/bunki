@@ -30,6 +30,7 @@ jobs:
         run: |
           status=0
           for f in LICENSE README.md CLAUDE.md .gitignore .github/dependabot.yml .goreleaser.yaml .github/workflows/release.yml \
+            .github/workflows/prepare-release.yml .claude/shirabe-extensions/release.md scripts/release-preflight.sh \
             install.sh packaging/checksums.sh packaging/test-install.sh \
             packaging/homebrew/bunki.rb packaging/homebrew/update-cask.sh packaging/homebrew/test-update-cask.sh \
             packaging/homebrew/publish-cask.sh packaging/homebrew/test-publish-cask.sh packaging/homebrew/test-cask-install.sh \
