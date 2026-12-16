@@ -72,6 +72,12 @@ time,
  * The window (App.tsx): a top bar over two regions, the rail and the main
  * area. The main area takes all the width the rail leaves, up to the
  * window's right edge. Each region scrolls on its own under the bar.
+ *
+ * A region is positioned so it holds every box drawn in it, the
+ * absolutely positioned ones too (the rail's hidden mark words). A box laid
+ * out against the window instead would make the window as tall as the
+ * region's content, and a scroll that reached the region's end would run on
+ * until the window showed nothing (ui/test/scrollend.test.tsx).
  */
 .layout {
   display: grid;
@@ -81,6 +87,7 @@ time,
 }
 
 .column {
+  position: relative;
   padding: var(--s-4);
   overflow-y: auto;
   min-height: 0;

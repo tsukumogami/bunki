@@ -529,7 +529,15 @@ the exact value `flat` reads as Flat. `ui/test/rail.test.tsx` covers these.
 
 The window is a top bar over two regions, the rail and the main area, which
 takes all the width the rail leaves (`ui/src/App.tsx`); the empty third
-column is still in the markup, with `display: none`. The top bar also names
+column is still in the markup, with `display: none`. The window itself never
+scrolls: each region scrolls on its own and is positioned (`.column` in
+`ui/src/styles.css`), so a box drawn out of the flow in it, such as the
+rail's hidden mark words, stays inside it. A box laid out against the window
+instead makes the window as tall as the region's content, and a scroll that
+reaches the region's end runs on until the window is empty.
+`ui/test/scrollend.test.tsx` checks every region holds what it draws: the
+rail with its band in both views, the home view, and a conversation in both
+orders with its tool calls hidden and shown. The top bar also names
 the window's workspace and, in the app, has "New window", which opens a
 window on the chooser. While the window chooses its workspace the main area
 shows the chooser instead of the home view or a conversation. The main area
