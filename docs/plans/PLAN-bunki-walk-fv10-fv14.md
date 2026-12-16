@@ -76,7 +76,20 @@ from the agreed issue comment, or marks them not walked.
 
 ### Step 3: Every FV10 and FV14 clause has a macOS result
 
-The macOS section carries the agreed comment's lines with both links, or reads not walked with "no results posted on the issue" for every clause.
+**Goal**: The `## macOS` section of `desktop/test/walks-v0.3.0.md` holds a result for each of J1a to J4 and G1a to G3b, taken from the Mac session's results comment on #115 once a reply from the account that filed #115 names that comment by URL to agree it. The agreed lines, setup facts and points-of-leaving list go into the section unchanged, with a link to the results comment and a link to the agreeing reply. Each new defect the comment reports is filed in tsukumogami/bunki after a search of open issues and linked from its line and the Defects part. A macOS G3a that reads not held because niwa removed session C after the procedure's empty commit stays as posted, with #117 named as the cause. The step walks nothing itself, posts no new steps on #115, and edits no Ubuntu line, no procedure file and not the body of #115. It starts only once the results are agreed.
+
+**Acceptance Criteria**:
+- [ ] The macOS section holds 17 result lines, J1a, J1b, J1c, J1d, J2a, J2b, J3a, J3b, J3c, J3d, J4, G1a, G1b, G2a, G2b, G3a and G3b in that order, each `- <clause>, macOS: <held|not held|not walked>. <what was seen>` with text after the status, and none reads "to walk".
+- [ ] The section's setup links both the Mac session's results comment and the reply that agreed it (each a #115 comment URL in tsukumogami/bunki), and its lines match that comment's lines word for word.
+- [ ] Every not-held line links a bunki issue, a numbered points-of-leaving list follows the lines, J4 reads held only when that list's single entry is J3c's terminal, and the Defects part lists each linked issue with macOS named; a security defect goes through private vulnerability reporting, not the record.
+- [ ] The Ubuntu section, the G4 line, the header and both procedure files are unchanged by this step.
+- [ ] Over the diff, a grep for lowercase UUIDs, `/home/`, `/Users/`, `github.com/` URLs other than this repository's issues and pull requests, and the token prefixes `ghp_`, `gho_`, `github_pat_` and `sk-` finds nothing, and no image file is added or embedded.
+
+**Check**: Pull the macOS section out with `awk '/^## macOS/{f=1;next} /^## /{f=0} f' desktop/test/walks-v0.3.0.md` into a temporary file, then run `grep -cE '^- (J1[a-d]|J2[ab]|J3[a-d]|J4|G1[ab]|G2[ab]|G3[ab]), macOS: (held|not held|not walked)\. .+'` on it and see 17, `grep -c 'to walk'` and see 0, and `grep -nE ', macOS: not held\.' | grep -vE '(#[0-9]+|/issues/[0-9]+)'` and see nothing. Run `gh issue view 115 --repo tsukumogami/bunki --comments` and confirm the two linked comments exist and the lines match the agreed one. Run `git diff 9ebe90d.. -- desktop/test/walks-v0.3.0.md` and see changes only under `## macOS` and in the Defects part. Run `git diff main... | grep -nE '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|/home/|/Users/|ghp_|gho_|github_pat_|sk-|github\.com/'` and see no match except this repository's issue and pull request links.
+
+**Dependencies**: Step 1 (the macOS issue, #115) and step 2, which landed at 9ebe90d.
+
+**Files**: `desktop/test/walks-v0.3.0.md`
 
 ## Implementation Sequence
 
