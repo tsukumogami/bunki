@@ -1,7 +1,7 @@
 # bunki v0.3.0 walks: FV10 and FV14 results
 
 The first-version roadmap's FV10 and FV14 clauses, walked on bunki v0.3.0
-on Ubuntu 24.04 and on macOS. The steps are in
+on Ubuntu 24.04; macOS was deferred (below). The steps are in
 [app-walks.md](app-walks.md) (J1a to J4) and
 [gone-and-remove-walks.md](gone-and-remove-walks.md) (G1a to G3b, and G4
 from the merge record). The macOS walk was to travel through
@@ -120,7 +120,7 @@ Points of leaving:
 ## macOS
 
 Setup: macOS wasn't walked. The repository owner deferred macOS testing to a
-later setup, so this release isn't judged on a Mac, and
+later setup, and
 [#115](https://github.com/tsukumogami/bunki/issues/115), the macOS walk, was
 closed as not planned on 2026-12-16 with no results posted; its one comment
 is the note standing it down.
