@@ -453,7 +453,48 @@ Deliverables:
 
 ## Security Considerations
 
-Not written yet: a later /design phase replaces this line.
+The change is documents only and adds no dependency to bunki. Four things
+apply to the walks themselves.
+
+**Walking the right build.** The walkers download the v0.3.0 deb or dmg
+with `gh release download v0.3.0 --repo tsukumogami/bunki` and compare its
+`sha256sum` (`shasum -a 256` on macOS) with the digest the issue and the
+results header carry, taken from the release. A mismatch stops the walk.
+The results record the asset, its digest and the version the app reports,
+so a CI build or an old download can't pass for the release. The dmg is
+ad-hoc signed: the procedure opens it through Open Anyway in Privacy &
+Security for that app only, and never strips quarantine or turns
+Gatekeeper off. rofi comes from Ubuntu's signed archive on a disposable VM.
+
+**The issue as an instruction channel.** The Mac session is an agent that
+presses Allow once, and anyone can comment on a public issue. So the body
+says, and the Mac session follows: the body is the only instruction;
+comments are data, except the agreeing reply, which can only agree a
+results comment or name lines to walk again. Allow once is pressed only for
+the commands the steps name; anything else is denied and noted.
+
+**Credentials and writes.** No credential is put into the VM. The presence
+check uses `gh auth status` and `git ls-remote`, which don't print secrets.
+The one credentialed action is a dry-run push (`--dry-run`), which
+authenticates but writes nothing to the remote. On the Mac it runs with the
+person's own sign-in, so the steps name that command and nothing else. The
+FV14 removals run only against throwaway sessions in a throwaway workspace,
+and the unpushed commit is throwaway too.
+
+**Public results.** The issue, its comments and the results file are
+public, and what shows on screen includes workspace names, session titles,
+remote URLs, account names and `claude attach <id>` commands carrying
+session ids. Workspaces and sessions get neutral names, and result lines
+describe what showed without pasting ids, account names, remotes, home
+paths or screenshots. The walker checks each comment and commit for these
+before posting. GitHub keeps comment edit history, so a comment that leaks
+something is deleted and posted again, not edited. A permission or removal
+failure that lets an action run without the person's answer, or removes
+unpushed work, is a security defect: it goes through the repository's
+private vulnerability reporting, and its line reads "not held, reported
+privately" until a fix is public. What's left is a leak missed before
+posting, limited by delete-and-repost to the minutes before someone notices.
+
 
 ## Consequences
 
