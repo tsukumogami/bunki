@@ -44,9 +44,10 @@ for J1a.
 Credential check, recording only present or absent: `gh auth status` couldn't
 run because gh isn't installed, and there's no git credential helper and no
 ssh agent, so a credential is absent. No credential was added, so J2b reads
-not walked. The FV10 walk repository was a local bare repository on the guest,
-whose remote takes no credential; FV14's removals were walked again against a
-public GitHub repository (below).
+not walked. `git ls-remote` against the walk repository's remote succeeded
+without one only because the FV10 walk repository was a local bare repository
+on the guest, whose remote takes no credential; FV14's removals were walked
+again against a public GitHub repository (below).
 
 The shirabe binary was installed but shirabe wasn't installed as a Claude Code
 plugin, so the first pass at J1b showed no "Let sessions here run shirabe's
@@ -88,7 +89,7 @@ were then walked on a new session C whose clone got a commit adding a file,
 which `git status -sb` showed one ahead of its remote branch. Before each bunki
 step `niwa sessions --json` read `exists: yes` for the sessions it acted on.
 
-Cleanup: C's commit was reset away, every session made for the walk was
+Cleanup: the commits made for C were reset away, every session made for the walk was
 removed (`claude stop`, `claude rm`, then `niwa cleanup`), all three walk
 workspaces were removed with `niwa destroy --workspace`, and bunki was quit.
 
