@@ -46,18 +46,11 @@ treats `not_running` as due at once and retries a mark it doesn't know every
 10 seconds. And `marks.Read` tells the permission-request table which
 readings mean the session is out of a wait, by listing the marks.
 
-The PRD asks that a session with `exists` `no` and no live process record
-read a mark of its own, `gone`, on every read from niwa's current listing
-(R1); that the page draw it as "Session gone" in the Not running colours
-wherever a mark is drawn (R2); that it never appear in, or be counted by,
-the band or the home view (R3); that the rail list it after the sessions
-that aren't gone, at every tree level and in the flat list, with a gone
-parent of live children still shown (R4); that its page show no message
-box, send controls or held message, but the sentence "This session was
-removed from Claude Code, so it can't be resumed or messaged." (R5); that
-bunki-core refuse a message or held message to it with reason
-`session-gone`, without running niwa (R6); and that a held message waiting
-for it be handed back on the held loop's next pass (R7).
+The PRD (R1 to R7) asks for a `gone` mark of its own for a session with
+`exists` `no` and no live process record, drawn as Session gone, kept out of
+the band and the home view, sorted last in the rail, shown with no message
+box, refused server-side with `session-gone`, and with any held message
+handed back without niwa being run.
 
 **What removing a session takes.** bunki-core runs niwa only through typed
 functions in `core/internal/niwarun`, each building one of seven fixed
@@ -87,49 +80,19 @@ and refuses with typed reason words (`session-running`, `unpushed-work`,
 `instance-shared`, `concurrency` and others), printing `niwa.cleanup/v1` on
 success and `niwa.refusal/v1` on a refusal.
 
-The PRD asks that a session's page offer the removal for every listed
-session, gone included, except while the connection is lost (R8), behind an
-in-page confirmation that names the session by its rail name and says that
-its instance folder and Claude Code entry go, that sessions it started stay,
-and that niwa refuses rather than lose unpushed work (R9). Once confirmed
-the page shows the removal under way and offers no second one (R10). On
-success the window that asked moves to the workspace's home view, and its
-next list read is a fresh read of niwa's listing started after the removal
-answered (R11). On a refusal the page shows bunki's sentence for niwa's
-reason word, a sentence for every reason word the chosen command documents
-plus a general one, followed by niwa's `detail` verbatim, and leaves the
-session as it was (R12). When niwa's answer can't be read, the run outlasts
-a time limit this design sets, or bunki-core stops mid-run, the page says it
-can't tell whether the session was removed and offers the removal again if
-the session is still listed (R13). Other windows learn of the removal on
-their next poll (R14); started sessions stay (R15); a held message for the
-removed session is shown with held messages for sessions no longer listed
-(R16). A second removal of a session while one runs is refused with
-`removal-running` (R17). bunki never asks niwa to force, discard or keep
-anything, and refuses any request body other than empty or `{}` with 400
-(R18). The session is named from bunki-core's current listing, never from
-the request (R19).
+The PRD's removal requirements (R8 to R19) ask for an in-page confirmation,
+an under-way state, a move home with a fresh list read on success, a
+sentence per refusal reason with niwa's detail, a can't-tell answer, one
+removal per session at a time (`removal-running`), no force or discard
+option, a request body of empty or `{}` only, and the session named from
+bunki-core's own listing.
 
-The non-functional requirements set the guard work. bunki-core's list of
-niwa shapes grows by exactly one, with fixed words and validated values
-only, and the seven existing shapes don't change (R20). readonlycheck, the
-strace allow-list and the scripted call check each admit the new shape
-exactly and carry planted violations that fail it: a force, discard or
-keep-session flag, no value or two values, no JSON output, an unvalidated
-value, an appended list, and (for readonlycheck and the call check) another
-working folder; the strace list also refuses a value starting with `-`. The
-existing planted `workspace destroy` still fails both static and run-time
-checks, and the lint rules don't change (R21). bunki-core still writes only
-under its data directory, and the sentinel's scripted session removes a
-session through the fake niwa with nothing changed outside it and the data
-directory holding exactly `held`, `hook-path`, `lock`, `makes` and `plugin`
-(R22). The removal works with niwa 0.49.0 and the desktop app's minimum
-stays (R23). The route is an acting route under `/api/`, needing the
-credential, the exact Origin and same-origin fetch metadata (R24). A removal
-in flight when bunki-core stops ends within `ShutdownLimit`, 3 seconds
-(R25). New page words say "session" and the word checks pass (R26). The
-task list document's mark enum gains `gone`, CLAUDE.md is updated, and each
-pull request passes the pr-body check (R27).
+Its non-functional requirements set the guard work: one new shape and no
+change to the seven (R20); each guard admitting exactly that shape, with
+planted violations (R21); no new writes outside the data directory, proved
+by the sentinel (R22); niwa 0.49.0 (R23); the acting-route checks (R24); an
+end within `ShutdownLimit` at shutdown (R25); "session" in new page words
+(R26); and the schema, CLAUDE.md and pull-request checks (R27).
 
 ## Decision Drivers
 
@@ -193,6 +156,11 @@ Key assumptions:
 - The listing's `workspace_root` is the root niwa finds from that folder. If
   not, niwa refuses with `not-in-workspace` or `unknown-target` and removes
   nothing.
+- `cleanup` removes a gone session too. niwa's source plans the Claude Code
+  entry of such a session as `already-gone` in its success document's
+  per-record outcomes and removes the instance folder and session record as
+  usual, so R8's offer for a gone session leads somewhere. bunki reads only
+  the schema of the success document, not those per-record outcomes.
 
 #### Chosen: `niwa cleanup --json -- <session-id>`, run from the workspace root
 
@@ -536,8 +504,8 @@ their validated types, the strace list gains a placeholder that refuses a
 dash-led value, and the call check holds the exact arguments and folder.
 Each guard's self-test plants the violations the PRD lists. The two halves
 meet at the gone mark: a session whose Claude Code entry is already gone can
-still be removed, and niwa answers that removal as `already-gone` for the
-parts it finds missing.
+still be removed, since niwa skips the missing entry and removes the
+instance folder and session record.
 
 ## Solution Architecture
 
@@ -585,7 +553,9 @@ command list by that one shape.
 - `ui/src/lineage.ts`: `goneLast(order)`. `ui/src/TaskList.tsx`, which
   calls `arrange` for the rail, passes `goneLast(newestFirst)`; the band it
   also gets never holds a gone session, so its order doesn't change.
-  `ui/src/Home.tsx` keeps the default order.
+  `ui/src/Home.tsx` keeps the default order. Home lists only the band and
+  counts only working sessions and the band, so a gone session is neither
+  listed nor counted there; a Home test pins that.
 - `ui/src/App.tsx`: for a selected `gone` session, a `<p
   className="cannot-message">` with the R5 sentence where `MessageBox` would
   be.
@@ -638,8 +608,8 @@ command list by that one shape.
 - `core/tools/sentinel`: runs the longer script unchanged and still checks
   that the data directory holds exactly `held`, `hook-path`, `lock`,
   `makes` and `plugin`.
-- `CLAUDE.md`: the niwa shapes list gains `cleanup --json -- <session-id>`,
-  and the marks list gains `gone`.
+- `CLAUDE.md`: the niwa shapes list gains `cleanup --json -- <session-id>`
+  (phase 3), and the marks list gains `gone` (phase 1).
 
 ### Key Interfaces
 
@@ -723,6 +693,7 @@ Deliverables:
 - `marks` rule and tests
 - `held` due rule and hand-back, `addHeld` change
 - messages route refusal, `refusal` sentence, tests
+- CLAUDE.md's list of marks
 
 ### Phase 2: Gone on the page
 
@@ -791,7 +762,16 @@ that got past validation reaches niwa as a target, which niwa refuses as
 resolves the id itself, ids are unique, and an id niwa no longer knows gets
 `unknown-target`. niwa's own checks refuse a running session, a shared
 instance and an instance with unpushed work; bunki never asks it to skip
-them.
+them. A message sent to the session while its removal runs isn't blocked by
+bunki: niwa answers whichever command comes second with its own refusal
+(`concurrency`, `session-running` or, once the session is gone,
+`job-entry-gone`). The confirmation names the session by its rail name, which
+another session can share; it's shown on the session's own page and the
+request carries that page's id, so a shared name can't redirect it.
+
+The strace placeholder accepts any one argument that doesn't start with
+`-`, `+` included, because it guards the shape rather than the type; the
+`SessionID` type is narrower and is what the static check pins.
 
 **What bunki runs.** One more niwa command shape, fixed, with the value and
 folder pinned to their validated types by readonlycheck, the value refused
@@ -800,7 +780,15 @@ folder held by the call check, each with planted violations. bunki-core
 itself writes nothing new; the sentinel still fails on any write outside the
 data directory and checks that directory's contents after the scripted
 removal. A run is limited to five minutes, one per session, and shutdown
-cancels it and kills niwa's process group within `ShutdownLimit`. On Linux
+cancels it and kills niwa's process group within `ShutdownLimit`, with
+`SIGKILL` as every niwa run is ended today. A kill can come after niwa's
+checks passed and while it is deleting. niwa runs every check (the running
+session, the process listings, the unpushed-work scan) before it removes
+anything, so what a killed run leaves half-deleted is an instance niwa had
+already found free of unpushed work. Running the removal again either
+finishes it or gets niwa's refusal saying what stops it, which the page
+shows. A graceful stop first would
+add a step niwa doesn't document handling, inside a 3-second limit. On Linux
 the parent-death signal also ends niwa if the core dies; on macOS a
 hard-killed core can leave niwa finishing a removal, whose result the next
 listing shows.
@@ -808,8 +796,8 @@ listing shows.
 **What bunki reads and shows.** niwa's answer is capped in size, read by
 schema name, and its reason word must match the reason pattern; `detail` is
 cut at 4 KiB and shown as text, never as HTML, under the page's existing
-content policy. The detail may name a folder or branch; it's shown only to
-the credentialed page and isn't logged. The gone mark comes from a field the
+content policy. The detail may name a folder or branch; it goes only to the
+credentialed page, as retask's detail does. The gone mark comes from a field the
 listing already carries, so it exposes nothing new.
 
 ### Residual risks
@@ -817,11 +805,13 @@ listing already carries, so it exposes nothing new.
 - A credential holder can remove any session niwa's checks allow, from one
   confirmed click.
 - bunki trusts the installed niwa's `cleanup` to keep its refusals. A niwa
-  that dropped its unpushed-work check would remove such a session; the
-  minimum stays 0.49.0, whose behaviour this design records.
+  that dropped its unpushed-work check would remove such a session. The
+  minimum stays 0.49.0, whose behaviour this design records; bunki accepts
+  newer releases without checking their `cleanup` again.
 - A removal cut off by the five-minute limit or by shutdown may have
-  partly run. bunki says it can't tell, and niwa's next run or the next
-  listing settles it.
+  partly run, deleting part of an instance niwa had already cleared. bunki
+  says it can't tell; running the removal again, from bunki or niwa,
+  finishes it or says what stops it.
 
 ## Consequences
 
@@ -830,7 +820,8 @@ listing already carries, so it exposes nothing new.
 - A gone session reads as gone from the first listing after Claude Code
   drops it, across restarts, with no remembered state.
 - No niwa run is spent on a session bunki already knows can't take a
-  message, and its held message comes back at once instead of retrying.
+  message, and its held message comes back on the held loop's next pass
+  instead of retrying.
 - A person can clear a finished session from bunki without a terminal, and
   niwa's own checks still stand between the click and lost work.
 - The new shape is held more tightly than any existing niwa shape: its value
