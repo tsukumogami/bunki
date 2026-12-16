@@ -772,7 +772,56 @@ Deliverables:
 
 ## Security Considerations
 
-Not written yet: a later /design phase replaces this line.
+**Who can remove a session.** Removal deletes an instance folder and a
+Claude Code entry, so it's the most destructive thing the page can ask for.
+The route is an Act under `/api/`: it needs the start-and-talk credential,
+the exact Origin and same-origin fetch metadata, the checks that already keep
+another page in the browser, a DNS-rebinding page and another local user from
+sending a message or starting a task. The in-page confirmation guards against
+a slip, not an attacker: anyone holding the credential can remove any listed
+session niwa agrees to remove.
+
+**What reaches niwa.** The request carries nothing bunki uses: the body must
+be empty or `{}`, at most 64 bytes, and `{id}` only picks a task from
+bunki-core's current listing. The session id and working folder come from
+that listing row, as a `SessionID` that never starts with `-` and a `Folder`
+that is absolute, cleaned and not `/`. The id follows `--`, so even a value
+that got past validation reaches niwa as a target, which niwa refuses as
+`usage`. A stale listing can't aim the removal at another session: niwa
+resolves the id itself, ids are unique, and an id niwa no longer knows gets
+`unknown-target`. niwa's own checks refuse a running session, a shared
+instance and an instance with unpushed work; bunki never asks it to skip
+them.
+
+**What bunki runs.** One more niwa command shape, fixed, with the value and
+folder pinned to their validated types by readonlycheck, the value refused
+when it starts with `-` by the strace allow-list, and the exact arguments and
+folder held by the call check, each with planted violations. bunki-core
+itself writes nothing new; the sentinel still fails on any write outside the
+data directory and checks that directory's contents after the scripted
+removal. A run is limited to five minutes, one per session, and shutdown
+cancels it and kills niwa's process group within `ShutdownLimit`. On Linux
+the parent-death signal also ends niwa if the core dies; on macOS a
+hard-killed core can leave niwa finishing a removal, whose result the next
+listing shows.
+
+**What bunki reads and shows.** niwa's answer is capped in size, read by
+schema name, and its reason word must match the reason pattern; `detail` is
+cut at 4 KiB and shown as text, never as HTML, under the page's existing
+content policy. The detail may name a folder or branch; it's shown only to
+the credentialed page and isn't logged. The gone mark comes from a field the
+listing already carries, so it exposes nothing new.
+
+### Residual risks
+
+- A credential holder can remove any session niwa's checks allow, from one
+  confirmed click.
+- bunki trusts the installed niwa's `cleanup` to keep its refusals. A niwa
+  that dropped its unpushed-work check would remove such a session; the
+  minimum stays 0.49.0, whose behaviour this design records.
+- A removal cut off by the five-minute limit or by shutdown may have
+  partly run. bunki says it can't tell, and niwa's next run or the next
+  listing settles it.
 
 ## Consequences
 
