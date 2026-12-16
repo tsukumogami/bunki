@@ -240,8 +240,9 @@ type exactShape struct {
 
 // runners are the packages that start programs. niwarun runs niwa in the
 // designs' seven shapes and the one exact removal, `cleanup --json --
-// <session-id>` from the session's workspace root; kotorun runs koto in one,
-// `session list --execution-dir <folder>`, from that same folder.
+// <session-id>` from the session's workspace root; kotorun runs koto in two,
+// `session list --steps --execution-dir <folder>` and `session list
+// --execution-dir <folder>`, each from that same folder.
 var runners = []runner{
 	{pkg: niwaPkg, program: "niwa", shapes: [][]string{
 		{"sessions", "--json"},
@@ -255,6 +256,7 @@ var runners = []runner{
 		{words: []string{"cleanup", "--json", "--"}, value: "SessionID", dir: "Folder"},
 	}},
 	{pkg: kotoPkg, program: "koto", exact: true, shapes: [][]string{
+		{"session", "list", "--steps", "--execution-dir"},
 		{"session", "list", "--execution-dir"},
 	}},
 }

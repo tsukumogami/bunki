@@ -11,7 +11,8 @@
 // Arg() (or the spread of RepoLines.Args()), on arguments whose leading words
 // aren't one of the runner's shapes (for niwa: sessions --json, workspace
 // list --json, dispatch, retask --json, workspace make --json, workspace retry --json
-// and lineage list --json; for koto only session list --execution-dir followed by
+// and lineage list --json; for koto only session list --steps
+// --execution-dir and session list --execution-dir, each followed by
 // exactly one validated folder, which must also be the run's working
 // folder), on an exec.Cmd's Path set from anything but the runner's own
 // lookup of its program, on an outbound network client, on os/exec, syscall, unsafe,

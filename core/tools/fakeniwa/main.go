@@ -21,6 +21,15 @@
 // cloud.sleep.txt is beside it, it first waits the seconds written there,
 // as koto 0.51.0's cloud backend does while it lists the whole bucket.
 //
+// As koto, a run whose arguments hold --steps answers the steps listing:
+// when steps.stdout.txt is beside it, from steps.stdout.txt,
+// steps.stderr.txt, steps.exit.txt, steps.sleep.txt and
+// steps.ignore-term.txt only, with the meanings the plain files have
+// (cloud.sleep.txt still applies); without it, it refuses the flag as koto
+// 0.51.0 does, at once, after logging the call and before any wait or other
+// file: exit 2, a usage text on standard error and nothing on standard
+// output. The fake niwa never reads its arguments this way.
+//
 // When a pauses.txt is found the same way (workspace.make.pauses.txt for
 // `workspace make ...`), standard output is replayed one line at a time: it
 // waits the i-th Go duration listed there before the i-th line, the last
@@ -157,6 +166,13 @@ func main() {
 		file = func(name string) string { return filepath.Join(own, name) }
 	}
 
+	if logName == "koto-calls.log" && slices.Contains(os.Args[1:], "--steps") {
+		if _, err := os.Stat(filepath.Join(dir, "steps.stdout.txt")); err != nil {
+			refuseSteps()
+		}
+		file = func(name string) string { return filepath.Join(dir, "steps."+name) }
+	}
+
 	if _, err := os.Stat(file("ignore-term.txt")); err == nil {
 		signal.Ignore(syscall.SIGTERM)
 	}
@@ -253,6 +269,24 @@ func replay(out, pauses []byte, logPath string) {
 			fail(err)
 		}
 	}
+}
+
+// stepsUsage is what koto 0.51.0, which has no --steps, prints on standard
+// error when it's given the flag.
+const stepsUsage = `error: unexpected argument '--steps' found
+
+Usage: koto session list [OPTIONS]
+
+For more information, try '--help'.
+`
+
+// refuseSteps answers as koto 0.51.0 does to --steps: the usage text on
+// standard error, nothing on standard output, exit 2.
+func refuseSteps() {
+	if _, err := os.Stderr.WriteString(stepsUsage); err != nil {
+		fail(err)
+	}
+	os.Exit(2)
 }
 
 func fail(err error) {
