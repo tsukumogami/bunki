@@ -106,7 +106,26 @@ Look for the rail test that reads `BUNKI_TASK_LIST_DOC` passing: it renders `Tas
 
 ### Step 4: POST /api/tasks/{id}/remove removes a session or reports niwa's refusal
 
-The removal route answers removed, refused with its sentence, or unreadable, one removal per session at a time, proven end to end against the scripted niwa.
+**Goal**: bunki-core gains the route `POST /api/tasks/{id}/remove`. It looks the id up in the task list, calls `niwarun.Runner.Remove` through a `Remover` interface with the session's workspace root and `SessionID`, and answers removed, refused with a sentence from `refusal.RemoveSentence`, or unreadable. Only one removal per session runs at a time. Step 3 already landed `Remove`, `SessionID`/`NewSessionID`, `RemoveTimeout`, the `Removed` outcome, the readonlycheck `exactShapes` rule, the strace `cleanup --json -- (session)` shape, the fixture's cleanup answer files (`RemovedSessionID` removed, `RefusedRemovalID` refused with reason `session-running`), `fixture.CheckCleanupCall`, and the stand-ins `fixture.ScriptCleanups = 0` and e2e `unrunShapes = {cleanupShape}`. This step replaces both stand-ins.
+
+**Acceptance Criteria**:
+
+- [ ] `core/internal/api/remove.go` adds the route and a `Remover` interface (`Remove(ctx, root niwarun.Folder, id niwarun.SessionID) niwarun.Answer`) that `niwarun.Runner` satisfies. The handler calls nothing else in niwarun to remove.
+- [ ] The body must be empty or `{}` and at most 64 bytes; anything else is 400 bad-request. An id the task list doesn't hold is 404, and niwa does not run.
+- [ ] A 200 answer is `{"result":"removed","declined":[]}`, or `refused` with reason, sentence and detail, or `unreadable` with `UnreadableSentence`. A run cut off by `RemoveTimeout`, or by shutdown inside `ShutdownLimit`, answers unreadable.
+- [ ] A listed task whose session id or workspace root doesn't validate as a `SessionID` or `Folder` answers `unreadable` with no niwa run, as the messages route does.
+- [ ] On `removed`, the server's memory-only `gone` map entry for the id is dropped; a held message for the id is left alone and shows under `held_elsewhere` once the session isn't listed.
+- [ ] A second removal of a session while one is running is refused with reason `removal-running` and doesn't run niwa again. The removing set is cleared when the run ends, whatever the outcome.
+- [ ] After any answer, the next task-list read is fresh. The cached `sharedRead` result is cleared only if it started before the removal ended.
+- [ ] `refusal.RemoveSentence` maps each reason word in the design's table (removal-running, session-running, unpushed-work, instance-shared, instance-in-use, removal-gate, cleanup-incomplete, removal-record-unwritten, short-id-shared, ambiguous-target, unknown-target, state-unknown, invalid-record, concurrency, agent-unsupported, workspace-unknown, not-in-workspace, usage) to its sentence. An unknown word gets the general sentence. A test pins each one.
+- [ ] `fixture.RunScript` ends by removing one session (removed) and one more (refused). `fixture.ScriptCleanups` becomes 2, `cleanupShape` leaves e2e `unrunShapes`, and the end-to-end "niwa calls" subtest and the strace run see exactly two cleanup calls in the exact shape from the workspace folder.
+- [ ] The sentinel run still passes. `go run ./core/tools/readonlycheck` still reports no violation, and `-self-test` still catches every plant.
+
+**Check**: From the repository root, run `go test ./core/...` and see it pass. That includes the api route tests for body limits, 404, removal-running, shutdown, timeout-as-unreadable and a fresh list read, and the end-to-end run with two cleanups. Then run `go run ./core/tools/readonlycheck`, `-self-test` and `-self-test-deps`, and see each pass.
+
+**Dependencies**: Step 3
+
+**Files**: `core/internal/api/remove.go`, `core/internal/api/remove_test.go`, `core/internal/api/api.go`, `core/internal/refusal/refusal.go`, `core/internal/refusal/refusal_test.go`, `core/tools/fixture/script.go`, `core/cmd/bunki-core/e2e_test.go`, `core/cmd/bunki-core/main.go`
 
 ### Step 5: the conversation header's Remove session button removes the session after a confirm
 
