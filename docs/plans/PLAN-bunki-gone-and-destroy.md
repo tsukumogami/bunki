@@ -86,7 +86,23 @@ Look for the rail test that reads `BUNKI_TASK_LIST_DOC` passing: it renders `Tas
 
 ### Step 3: bunki-core can run niwa cleanup for one session, and the guards admit only that shape
 
-Removal runs `niwa cleanup --json -- <session-id>` from the workspace root, and readonlycheck, the strace allow-list and the scripted call check accept exactly that shape while their planted violations fail.
+**Goal**: bunki-core's niwarun gains `Remove(ctx, root Folder, id SessionID) Answer`, which runs exactly `niwa cleanup --json -- <session-id>` from the session's workspace root and reads niwa's answer by schema (`niwa.cleanup/v1` is removed, `niwa.refusal/v1` with a reason word is refused, anything else unreadable). readonlycheck, the strace allow-list and the scripted call check admit exactly that shape and fail on every planted widening. No route calls `Remove` yet; step 4 adds it.
+
+**Acceptance Criteria**:
+
+- [ ] `core/internal/niwarun/remove.go` defines `SessionID`/`NewSessionID` (accepts `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$` without `..`, so a lowercase UUID passes and a dash-led value, `+`, or an empty value is refused), `RemoveTimeout = 5 * time.Minute`, `Removed Outcome = "removed"`, and `Remove`, which builds one keyed `invocation` literal with args `cleanup --json -- <id.Arg()>` and `dir: root.Arg()`
+- [ ] `Remove` answers `Unreadable` without running niwa for a zero `Folder` or `SessionID`; a fake niwa printing `niwa.cleanup/v1` on exit 0 reads `removed`; a `niwa.refusal/v1` with a reason word reads `refused` with that word and the detail cut at `maxDetail`; any other output, a timeout, or a cancelled run reads `unreadable`; niwarun tests pin each, and the run's working folder and argv
+- [ ] `Target`, retask and the seven existing niwa shapes are unchanged
+- [ ] readonlycheck gains `exactShapes` with niwarun's one entry (`cleanup --json --`, one value from a `SessionID` parameter, `dir` from a `Folder` parameter, a keyed literal, no append, no reassignment); `go run ./core/tools/readonlycheck` passes on the tree and `-self-test` fails every planted violation the design lists (`--discard-unpushed`, `--force`, `--keep-session`, no or two values, no `--json`, a string or `Target` value, appended flag or value, a missing, string or derived `dir`, an unkeyed literal, a literal `exec.CommandContext(ctx, "niwa", "cleanup", ...)`), with the real `Remove` as the passing control and `workspace destroy` still failing
+- [ ] The strace matcher gains a `(...)` placeholder matching one argument that doesn't start with `-`, and `niwaShapes` gains `{"cleanup", "--json", "--", "(session)"}`; TestStraceAllowList accepts a UUID and a value holding `+`, refuses `--discard-unpushed`, `--force`, `--keep-session`, a dash-led value, no value, two values, no `--json`, no `--` and `-w /w`, still refuses `workspace destroy --json`, and its clean-trace count goes from eight to nine
+- [ ] The fixture writes cleanup answer files for one removed and one refused session; `checkScriptCalls` and the end-to-end "niwa calls" subtest hold every `cleanup` call to exactly `cleanup --json -- <expected id>` in the workspace folder, with a count, and planted call logs with an extra flag or another folder fail
+- [ ] CLAUDE.md's niwa shapes list names `cleanup --json -- <session-id>`
+
+**Check**: From the repository root run `go test ./core/...` and see it pass, including the niwarun `Remove` tests and `TestStraceAllowList` with nine clean-trace shapes. Then run `go run ./core/tools/readonlycheck`, `go run ./core/tools/readonlycheck -self-test` and `go run ./core/tools/readonlycheck -self-test-deps` and see each pass, the self-test reporting every planted cleanup violation as caught and the real `Remove` as accepted.
+
+**Dependencies**: Step 2
+
+**Files**: `core/internal/niwarun/remove.go`, `core/internal/niwarun/niwarun_test.go`, `core/tools/readonlycheck/check.go`, `core/tools/readonlycheck/selftest.go`, `core/cmd/bunki-core/e2e_test.go`, `core/cmd/bunki-core/send_test.go`, `core/tools/fixture/`, `CLAUDE.md`
 
 ### Step 4: POST /api/tasks/{id}/remove removes a session or reports niwa's refusal
 
