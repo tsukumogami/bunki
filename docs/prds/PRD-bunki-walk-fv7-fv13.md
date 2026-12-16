@@ -24,7 +24,7 @@ Done
 
 The walks moved from v0.2.0 to v0.3.0, the latest release when they finished, so the record names one release.
 
-Absorbed [BRIEF-bunki-walk-fv7-fv13](docs/briefs/BRIEF-bunki-walk-fv7-fv13.md); carried in Absorbed Brief.
+Absorbed the brief for this walk, which was never committed on its own; it is carried in Absorbed Brief.
 
 ## Absorbed Brief
 
@@ -100,8 +100,8 @@ recorded against.
   whichever of the dmg or zip was used, with its architecture) and the
   version the system reports for the installed app. A walk on any other
   version is not recorded as a v0.3.0 result.
-- **R2. Permission checks**, each walked on Ubuntu 24.04 (either GNOME
-  session, recorded) and on macOS:
+- **R2. Permission checks**, each walked on Ubuntu 24.04 (the display
+  session recorded) and on macOS:
   - P1. (a) With two tasks started from the page and the asking one not open,
     the asking task is marked in the list as waiting on the person within 5
     seconds of asking. (b) Opening it shows a card naming the action.
@@ -190,8 +190,8 @@ recorded against.
       not walked with what was seen (R2, R4).
 - [ ] The P5b lines say, per platform, whether a permission card, raw JSON or
       an "answered or ended" line showed while the question was open (R2).
-- [ ] The results file has a line for each of the 21 window clauses (W1a to
-      W8c) on GNOME Wayland, GNOME X11 and macOS, 63 lines, each reading held,
+- [ ] The results file has a line for each of the 19 window clauses (W1a to
+      W8c) on GNOME Wayland, GNOME X11 and macOS, 57 lines, each reading held,
       not held or not walked with what was seen (R3, R4).
 - [ ] Every not-walked line gives a reason (R4).
 - [ ] The P1a, P3a, P3b, P4a and P5c lines each give a measured time or a

@@ -170,8 +170,11 @@ only prose, and R6 wants the setup facts recorded per platform.
 
 A section per platform (Ubuntu on Wayland, Ubuntu on X11, macOS), each
 opening with its setup facts and then one list item per clause in PRD
-order. The permission clauses are walked once on Ubuntu, under Wayland, so
-they appear in the Wayland section and in the macOS section. That's how `permission-walks.md` records
+order. The permission clauses are walked once on Ubuntu, in a section of
+their own ahead of the two window sections, and again in the macOS
+section. The Ubuntu permission walk needs a signed-in Claude Code and
+real sessions, so it ran on a second VM whose display was Xvfb with
+openbox; permission requests are drawn by the page, not the desktop. That's how `permission-walks.md` records
 its results, each walker fills one section, and the macOS section is the
 issue's template as confirmed.
 
@@ -237,7 +240,8 @@ No code changes. The deliverable is three Markdown files under
   deb and disk image used, the version the app reported) and links both
   procedures and the macOS issue. Then a section per platform, in this fixed
   order so the two results phases each edit only their own sections: Ubuntu
-  24.04 on Wayland (setup facts, P1a to P5c, W1a to W8c), Ubuntu 24.04 on
+  24.04 permission requests (setup facts, P1a to P5c), Ubuntu 24.04 on
+  Wayland (setup facts, W1a to W8c), Ubuntu 24.04 on
   X11 (setup facts, W1a to W8c), and macOS (setup facts, P1a to P5c, W1a to
   W8c, and the links to the Mac session's comment and the owner's
   confirmation). Then a Defects part, one line per defect linking its issue,

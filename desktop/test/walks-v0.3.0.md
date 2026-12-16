@@ -78,10 +78,10 @@ defect.
 - W6b, Ubuntu Wayland: held. Minimize hid the window, and the dock brought it back.
 - W6c, Ubuntu Wayland: held. Maximize filled the screen, and the same control, now restore, brought it back.
 - W7a, Ubuntu Wayland: held. Dragging the left edge changed the width from 1200 to 1100; the right edge stayed put.
-- W7b, Ubuntu Wayland: held. Dragging the right edge moved it from 1166 to 1066.
-- W7c, Ubuntu Wayland: held. Dragging the top edge moved it from 95 to 145.
-- W7d, Ubuntu Wayland: held. Dragging the bottom edge moved it from 671 to 601.
-- W7e, Ubuntu Wayland: held. Dragging the corner took the window from 1066x601 to 1016x551.
+- W7b, Ubuntu Wayland: held. Dragging the right edge moved it from x 1166 to x 1066, so the width went from 1100 to 1000.
+- W7c, Ubuntu Wayland: held. Dragging the top edge moved it from y 95 to y 145; the bottom edge stayed at y 671.
+- W7d, Ubuntu Wayland: held. Dragging the bottom edge moved it from y 671 to y 601.
+- W7e, Ubuntu Wayland: held. Dragging the bottom-right corner moved it from 1066,601 to 1016,551, so both width and height shrank by 50.
 - W8a, Ubuntu Wayland: held. The wordmark went home, and the window's frame didn't move.
 - W8b, Ubuntu Wayland: held. New window opened a window with the chooser, and the first window didn't move.
 - W8c, Ubuntu Wayland: held. Five Refresh clicks in about 11 s gave 11 session reads, against 4 in 10 s idle, and the window didn't move.
@@ -114,7 +114,7 @@ stand-in, as on Wayland.
 - W7c, Ubuntu X11: held. The top edge moved from 94 to 144, the height from 618 to 568.
 - W7d, Ubuntu X11: held. The bottom edge took the height from 568 to 528.
 - W7e, Ubuntu X11: held. The corner took the window from 1032x528 to 982x478.
-- W8a, Ubuntu X11: held. The wordmark went home, and the window stayed at 50,144 at 1041x478.
+- W8a, Ubuntu X11: held. The wordmark went home, and the window stayed at 50,144 at 1041x478, the place and size it had in W6.
 - W8b, Ubuntu X11: held. New window opened a chooser window, and the first stayed at 50,144.
 - W8c, Ubuntu X11: held. Five Refresh clicks in 12 s gave 9 session reads, against 4 in 10 s idle, and the window stayed put.
 
@@ -172,7 +172,7 @@ is under Defects.
 ### Notes from the macOS walk
 
 - A and B were two scratch workspaces made with bunki's "Make a workspace" form, both trusted for sessions. The form took the repository only as a full `https://` address; a bare `github.com/org/repo` address failed with "repository does not exist".
-- Toolkit at the start: niwa 0.56.0, koto 0.51.0, Claude Code 2.1.348 and shirabe 0.67.0. tsuku updated niwa to 0.57.0 in the background during the walk, so by the end bunki's niwa calls ran 0.57.0.
+- tsuku updated niwa to 0.57.0 in the background during the walk, so by the end bunki's niwa calls ran 0.57.0.
 - This build of v0.3.0 had already been granted removable-volume access on that Mac, so sessions started without a prompt. [bunki#113](https://github.com/tsukumogami/bunki/issues/113) is about having to grant that again for every release.
 - After the P3 attach, macOS asked "Terminal would like to access files on a removable volume", and the prompt was left unanswered. While it stood, a freshly started bunki couldn't list sessions: its `niwa sessions --json` calls hit the 10 s limit with a thread blocked in `open()`, though the same command from a shell took 1.7 s. That stopped the W2b recheck. In that state the windows for A and B both showed a held message addressed to a session in a third workspace, under "Messages for sessions no longer listed", with "bunki couldn't tell whether niwa got this held message, so it gave it back".
 - Closing messages show markdown raw: `**` shows literally, and backticks around a path come out as accent marks on the neighbouring letters.

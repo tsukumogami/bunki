@@ -34,11 +34,12 @@ fact marked "record" for the platform's setup notes in the results file.
 
 ### 1. Download the release and check it
 
-Set the release under walk, here v0.3.0:
+Set the release under walk, putting its version in place of `<version>`
+(for example `0.3.0`):
 
 ```bash
-TAG=v0.3.0
-VERSION=0.3.0
+VERSION=<version>
+TAG="v$VERSION"
 ```
 
 On Ubuntu, download the deb and print the digest GitHub lists for it:
@@ -50,8 +51,7 @@ gh release view "$TAG" --repo tsukumogami/bunki --json assets \
   --jq ".assets[] | select(.name == \"bunki_${VERSION}_amd64.deb\") | .digest"
 ```
 
-For v0.3.0 the last command is `gh release view v0.3.0 --repo
-tsukumogami/bunki --json assets`, filtered to the deb. It prints
+The last command prints
 `sha256:` and a digest. The digest `sha256sum` printed must be the same
 64 characters. **If they differ, stop: don't install it and don't walk.**
 Download it again, and if it still differs, record that and walk nothing.
@@ -73,8 +73,7 @@ sudo apt install "./bunki_${VERSION}_amd64.deb"
 dpkg-query -W bunki
 ```
 
-`dpkg-query` must print `bunki` and the release's version (for v0.3.0,
-`0.3.0`). Record it. Anything else isn't the release: stop.
+`dpkg-query` must print `bunki` and the release's version, `$VERSION`. Record it. Anything else isn't the release: stop.
 
 On macOS, install from the image as [the .dmg route](../../docs/install/dmg.md)
 says: drag bunki into Applications and confirm it once in System Settings,
