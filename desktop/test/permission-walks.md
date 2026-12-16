@@ -10,7 +10,7 @@ Its C1 to C5 are the release walks' P1 to P5: C1 is P1, C2 is P2, and so
 on. A release walk installs the release's package as the setup of
 [window-walks.md](window-walks.md) says, in place of Parts A and B, then
 walks C1 to C5 here and records each clause, by platform, in that
-release's results file (such as [walks-v0.2.0.md](walks-v0.2.0.md)).
+release's results file (such as [walks-v0.3.0.md](walks-v0.3.0.md)).
 
 The Results section below records the earlier walk, of the pull request
 that added permission requests, not any release.

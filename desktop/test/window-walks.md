@@ -12,7 +12,7 @@ real desktop. Walk them on each of:
 
 It names no release: a release walk follows it as it stands and records
 what it saw in that release's results file, `walks-<version>.md` beside
-this one (for v0.2.0, [walks-v0.2.0.md](walks-v0.2.0.md)). The setup below
+this one (for v0.3.0, [walks-v0.3.0.md](walks-v0.3.0.md)). The setup below
 also serves the permission checks of a release walk, P1 to P5, which are
 C1 to C5 in [permission-walks.md](permission-walks.md).
 
@@ -34,11 +34,11 @@ fact marked "record" for the platform's setup notes in the results file.
 
 ### 1. Download the release and check it
 
-Set the release under walk. The first walk of this procedure was v0.2.0:
+Set the release under walk, here v0.3.0:
 
 ```bash
-TAG=v0.2.0
-VERSION=0.2.0
+TAG=v0.3.0
+VERSION=0.3.0
 ```
 
 On Ubuntu, download the deb and print the digest GitHub lists for it:
@@ -50,7 +50,7 @@ gh release view "$TAG" --repo tsukumogami/bunki --json assets \
   --jq ".assets[] | select(.name == \"bunki_${VERSION}_amd64.deb\") | .digest"
 ```
 
-For v0.2.0 the last command is `gh release view v0.2.0 --repo
+For v0.3.0 the last command is `gh release view v0.3.0 --repo
 tsukumogami/bunki --json assets`, filtered to the deb. It prints
 `sha256:` and a digest. The digest `sha256sum` printed must be the same
 64 characters. **If they differ, stop: don't install it and don't walk.**
@@ -73,8 +73,8 @@ sudo apt install "./bunki_${VERSION}_amd64.deb"
 dpkg-query -W bunki
 ```
 
-`dpkg-query` must print `bunki` and the release's version (for v0.2.0,
-`0.2.0`). Record it. Anything else isn't the release: stop.
+`dpkg-query` must print `bunki` and the release's version (for v0.3.0,
+`0.3.0`). Record it. Anything else isn't the release: stop.
 
 On macOS, install from the image as [the .dmg route](../../docs/install/dmg.md)
 says: drag bunki into Applications and confirm it once in System Settings,

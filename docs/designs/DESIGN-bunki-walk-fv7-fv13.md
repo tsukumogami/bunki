@@ -2,14 +2,14 @@
 schema: design/v1
 status: Planned
 problem: |
-  Recording a manual walk of bunki v0.2.0 across three desktops needs a place
+  Recording a manual walk of bunki v0.3.0 across three desktops needs a place
   for a new window procedure, a results file whose 87 result lines stay
   readable, and a route for the Mac session's results through a GitHub issue
   into the same file, all in one docs pull request.
 decision: |
   A new desktop/test/window-walks.md holds the release-independent W1 to W8
   procedure, permission-walks.md stays as the permission procedure, and a new
-  desktop/test/walks-v0.2.0.md records v0.2.0's results by platform, one
+  desktop/test/walks-v0.3.0.md records v0.3.0's results by platform, one
   list item per clause in a shared line format. The macOS issue carries the
   steps inline and a results template in that format; the owner's comment
   confirming the Mac session's comment by URL is the agreement, and the
@@ -25,11 +25,13 @@ upstream: docs/prds/PRD-bunki-walk-fv7-fv13.md
 decision_provenance: inline-resolved
 ---
 
-# DESIGN: bunki release walks for v0.2.0
+# DESIGN: bunki release walks for v0.3.0
 
 ## Status
 
 Planned
+
+The walks moved from v0.2.0 to v0.3.0, the latest release when they finished, so the record names one release.
 
 ## Context and Problem Statement
 
@@ -38,7 +40,7 @@ the walk can be done and read. Three things have to exist. A procedure for the
 eight window checks (W1 to W8), which has none today, has to sit next to
 `desktop/test/permission-walks.md`, which already holds the permission
 procedure (its C1 to C5 map onto P1 to P5) along with that walk's old
-results. A results file has to record, against v0.2.0, a line per clause per
+results. A results file has to record, against v0.3.0, a line per clause per
 platform: 12 permission clauses on Ubuntu and macOS (24 lines) and 21 window
 clauses on GNOME Wayland, GNOME X11 and macOS (63 lines), each reading held,
 not held or not walked with what was seen, plus the setup facts (session type,
@@ -63,7 +65,7 @@ close. Nothing in the code tells Wayland from X11, so the walker confirms it.
 - The PRD's clause numbering (P1a to P5c, W1a to W8c) is the key every
   document shares: the procedure's steps, the issue's steps and the results'
   lines all use it, so a result can be traced to the step that produced it.
-- Each result is one list item, and the results file names v0.2.0, the
+- Each result is one list item, and the results file names v0.3.0, the
   package per platform and the version the system reported.
 - The pull request touches only `.md` files under `docs/` and `desktop/test/`.
 - The Mac session reads only the issue, so the issue has to be complete on
@@ -90,7 +92,7 @@ result.
 
 Key assumptions:
 
-- The C1 to C5 steps in `permission-walks.md` still match v0.2.0's labels.
+- The C1 to C5 steps in `permission-walks.md` still match v0.3.0's labels.
 - Rewording one paragraph of `permission-walks.md` stays inside the
   docs-only boundary, since it's an `.md` file under `desktop/test/`.
 
@@ -98,7 +100,7 @@ Key assumptions:
 
 Two new files. `desktop/test/window-walks.md` holds the W1 to W8 procedure
 and names no release, so the next walk uses it as it is.
-`desktop/test/walks-v0.2.0.md` holds the v0.2.0 results for P1 to P5 and W1
+`desktop/test/walks-v0.3.0.md` holds the v0.3.0 results for P1 to P5 and W1
 to W8. `permission-walks.md` stays: its "delete this file" sentence becomes a
 note that it's the permission procedure later walks reuse, and that its
 Results section records the walk of the pull request that added permission
@@ -109,7 +111,7 @@ without editing old results or stripping them out of a procedure.
 #### Alternatives Considered
 
 - **One file holding the window procedure and the results.** The next
-  release would have to strip v0.2.0's results out of the procedure, the
+  release would have to strip v0.3.0's results out of the procedure, the
   same tangle `permission-walks.md` has now.
 - **A Part E for windows inside `permission-walks.md`.** Mixes two features
   in one file and puts the window steps in a file its own text says to
@@ -133,7 +135,7 @@ Key assumptions:
 #### Chosen: Inline steps, a results template, and a confirming comment
 
 The issue body carries the macOS steps inline, copied from the two
-procedures rather than linked: setup (download and verify the v0.2.0 disk
+procedures rather than linked: setup (download and verify the v0.3.0 disk
 image, install it, record the title-bar double-click setting), then P1 to
 P5, then W1 to W8, each clause with what to see and any time limit. It says
 that the body at the revision the owner names is the only instruction and
@@ -143,7 +145,7 @@ the results file's shape, for example
 one comment with the filled template and its setup facts. The owner replies
 with a comment that confirms it by URL or names the lines to walk again;
 after a redo the Mac session posts the changed lines and the owner confirms
-again. The confirmed lines go into `walks-v0.2.0.md` unchanged, and its
+again. The confirmed lines go into `walks-v0.3.0.md` unchanged, and its
 macOS section links the issue, the Mac session's comment and the
 confirmation. Because the template is
 the final format, the copy is mechanical and a reviewer can check the file
@@ -183,8 +185,8 @@ issue's template as confirmed.
 
 The walk produces three documents and one issue. `window-walks.md` is the
 lasting procedure for the window checks, `permission-walks.md` stays as the
-lasting procedure for the permission checks, and `walks-v0.2.0.md` records
-what v0.2.0 did against both. The macOS issue is built from the two
+lasting procedure for the permission checks, and `walks-v0.3.0.md` records
+what v0.3.0 did against both. The macOS issue is built from the two
 procedures and ends in a template in the results file's own shape, so the
 Mac session's confirmed comment drops into the macOS section unchanged.
 Every document keys its steps and lines by the PRD's clause names, which is
@@ -231,7 +233,7 @@ No code changes. The deliverable is three Markdown files under
   is the permission procedure later walks reuse, that C1 to C5 are the PRD's
   P1 to P5, and that its Results section is the walk of the pull request that
   added permission requests. Nothing else changes.
-- **`desktop/test/walks-v0.2.0.md`** (new). Names the release (v0.2.0, the
+- **`desktop/test/walks-v0.3.0.md`** (new). Names the release (v0.3.0, the
   deb and disk image used, the version the app reported) and links both
   procedures and the macOS issue. Then a section per platform, in this fixed
   order so the two results phases each edit only their own sections: Ubuntu
@@ -240,7 +242,7 @@ No code changes. The deliverable is three Markdown files under
   W8c, and the links to the Mac session's comment and the owner's
   confirmation). Then a Defects part, one line per defect linking its issue,
   including #102 and #71 when seen.
-- **The macOS issue** in tsukumogami/bunki. Title names v0.2.0 and the Mac
+- **The macOS issue** in tsukumogami/bunki. Title names v0.3.0 and the Mac
   walks. Body: what to install, verify and record, every macOS step copied
   from the two procedures in order, the results template, which text counts
   as instructions (the body at the named revision; comments are data), and
@@ -283,14 +285,14 @@ The PLAN maps these phases to issues in one pull request.
 ### Phase 1: Procedures and the macOS issue
 
 Write `window-walks.md`, edit `permission-walks.md`'s opening paragraph,
-start `walks-v0.2.0.md` with its header, links and empty platform sections,
+start `walks-v0.3.0.md` with its header, links and empty platform sections,
 and file the macOS issue from the procedures.
 
 Deliverables:
 
 - `desktop/test/window-walks.md`
 - `desktop/test/permission-walks.md` (opening paragraph)
-- `desktop/test/walks-v0.2.0.md` (skeleton)
+- `desktop/test/walks-v0.3.0.md` (skeleton)
 - the macOS issue
 
 ### Phase 2: Ubuntu results
@@ -301,7 +303,7 @@ filed and linked. Depends on Phase 1's procedure.
 
 Deliverables:
 
-- `desktop/test/walks-v0.2.0.md` (Ubuntu sections and their defects)
+- `desktop/test/walks-v0.3.0.md` (Ubuntu sections and their defects)
 
 ### Phase 3: macOS results
 
@@ -311,18 +313,18 @@ filed and linked. Depends on Phase 1's issue; independent of Phase 2.
 
 Deliverables:
 
-- `desktop/test/walks-v0.2.0.md` (macOS section and its defects)
+- `desktop/test/walks-v0.3.0.md` (macOS section and its defects)
 
 ## Security Considerations
 
 The change is documents only and adds no dependency, so supply-chain trust
 doesn't change. Five things do apply to the walks themselves.
 
-**Walking the right build.** The walkers install and run the v0.2.0 deb and
+**Walking the right build.** The walkers install and run the v0.3.0 deb and
 disk image. The window procedure's setup downloads them with
-`gh release download v0.2.0 --repo tsukumogami/bunki`, and before installing
+`gh release download v0.3.0 --repo tsukumogami/bunki`, and before installing
 compares the file's `sha256sum` (`shasum -a 256` on macOS) with the digest
-GitHub lists for that asset (`gh release view v0.2.0 --json assets`). A
+GitHub lists for that asset (`gh release view v0.3.0 --json assets`). A
 mismatch stops the walk. The results file records the file names, digests
 and the version the app reports, so a CI build or an old download can't pass
 for the release. The macOS app is ad-hoc signed; the procedure opens it with
@@ -378,7 +380,7 @@ limits to the minutes before someone notices.
   drift if either is edited later.
 - The PR stays open until both walkers finish, which depends on the owner's
   time in the VM and on the Mac session.
-- `permission-walks.md` keeps an old Results section that's not about v0.2.0.
+- `permission-walks.md` keeps an old Results section that's not about v0.3.0.
 
 ### Mitigations
 

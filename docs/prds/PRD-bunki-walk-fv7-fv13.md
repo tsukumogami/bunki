@@ -2,13 +2,13 @@
 schema: prd/v1
 status: In Progress
 problem: |
-  bunki v0.2.0 ships permission requests and hand-off notices, with the
+  bunki v0.3.0 ships permission requests and hand-off notices, with the
   question fix from #79, and one window per workspace with no system title bar
   from #101. Both only show their behavior on a real desktop, CI covers neither
   on GNOME or macOS, and nobody has walked them on the released build, so a
   reviewer can't say whether the release holds what those changes promised.
 goals: |
-  The repository holds a record of every promised behavior walked on v0.2.0,
+  The repository holds a record of every promised behavior walked on v0.3.0,
   clause by clause and platform by platform, with what was seen, the timings the
   clauses name and a link for every defect, plus a procedure the next release's
   walker can follow for the window checks.
@@ -16,17 +16,19 @@ absorbed:
   - docs/briefs/BRIEF-bunki-walk-fv7-fv13.md
 ---
 
-# PRD: bunki release walks for v0.2.0
+# PRD: bunki release walks for v0.3.0
 
 ## Status
 
 In Progress
 
+The walks moved from v0.2.0 to v0.3.0, the latest release when they finished, so the record names one release.
+
 Absorbed [BRIEF-bunki-walk-fv7-fv13](docs/briefs/BRIEF-bunki-walk-fv7-fv13.md); carried in Absorbed Brief.
 
 ## Absorbed Brief
 
-The brief framed this as a gap in the record, not in the product: two v0.2.0
+The brief framed this as a gap in the record, not in the product: two v0.3.0
 changes, permission requests with the question fix and one window per
 workspace, only show their behavior at a real desktop, and nobody had walked
 them on the released package, so nobody could say whether the release holds
@@ -41,7 +43,7 @@ nothing, is the Requirements and Out of Scope below.
 
 ## Problem Statement
 
-bunki v0.2.0 carries two changes whose behavior lives in a desktop window.
+bunki v0.3.0 carries two changes whose behavior lives in a desktop window.
 Permission requests and hand-off notices mark a task that asks to run
 something as waiting on the person and show a card for it; a request bunki
 couldn't take shows where to answer it instead, and a toolkit question gets a
@@ -59,7 +61,7 @@ Claude Code session asking for permission only shows its behavior at a real
 desktop. The permission walk procedure in `desktop/test/permission-walks.md`
 (from #72) was walked on pre-release builds; the window checks have no
 written procedure at all. Nobody has walked either area on the released
-v0.2.0 package, so whether the release holds what these changes promised
+v0.3.0 package, so whether the release holds what these changes promised
 isn't written down anywhere.
 
 ## Goals
@@ -78,7 +80,7 @@ isn't written down anywhere.
   Wayland and X11, and write down what I saw.
 - As the Mac-side agent session, which can't see this repository's working
   tree, I want one GitHub issue listing every macOS step in order, so that I
-  can walk them on v0.2.0 and post what I saw there.
+  can walk them on v0.3.0 and post what I saw there.
 - As a reviewer who wasn't at either desktop, I want one results file next to
   the earlier walk record, so that I can tell which clauses held on which
   platform and follow any defect to its issue.
@@ -93,11 +95,11 @@ recorded against.
 
 ### Functional
 
-- **R1. Release named.** The results file names the release walked, v0.2.0,
+- **R1. Release named.** The results file names the release walked, v0.3.0,
   and per platform the package installed (the `.deb` on Ubuntu; on macOS
   whichever of the dmg or zip was used, with its architecture) and the
   version the system reports for the installed app. A walk on any other
-  version is not recorded as a v0.2.0 result.
+  version is not recorded as a v0.3.0 result.
 - **R2. Permission checks**, each walked on Ubuntu 24.04 (either GNOME
   session, recorded) and on macOS:
   - P1. (a) With two tasks started from the page and the asking one not open,
@@ -181,8 +183,8 @@ recorded against.
 
 ## Acceptance Criteria
 
-- [ ] The results file names v0.2.0 and, per platform, the package installed
-      and the version the system reported, and that version is 0.2.0 (R1).
+- [ ] The results file names v0.3.0 and, per platform, the package installed
+      and the version the system reported, and that version is 0.3.0 (R1).
 - [ ] The results file has a line for each of the 12 permission clauses (P1a
       to P5c) on Ubuntu and on macOS, 24 lines, each reading held, not held or
       not walked with what was seen (R2, R4).
@@ -219,8 +221,8 @@ recorded against.
 - Fixing anything the walks find. Each defect gets its own issue and its own
   change later.
 - Any code or test change, including making CI cover GNOME or macOS.
-- Re-walking after fixes, and builds other than v0.2.0.
-- Other v0.2.0 changes, such as the visual design layout and the
+- Re-walking after fixes, and builds other than v0.3.0.
+- Other v0.3.0 changes, such as the visual design layout and the
   newest-first reading setting.
 - Windows, desktops other than GNOME, Ubuntu versions other than 24.04, and
   multi-monitor or display-scaling variants.
@@ -259,4 +261,4 @@ recorded against.
   doesn't touch window chrome, so it's walked once on Ubuntu, under whichever
   GNOME session is recorded, not twice.
 - **A new procedure only for the window checks.** The permission checks reuse
-  the existing procedure's steps, which still match v0.2.0's labels.
+  the existing procedure's steps, which still match v0.3.0's labels.
