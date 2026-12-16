@@ -413,6 +413,22 @@ export function App({ fetchFn, onRefused, viewStore, orderStore, workspace }: Pr
   const selectedMark = lost ? "unknown" : selectedTask?.mark;
   const selectedGone = lost ? undefined : goneReason(selectedTask);
   const selectedName = selectedTask?.name ?? conversation?.task.name ?? "";
+  // A listed session can be removed, a gone one included, unless the
+  // connection is lost. A removal goes home and reads the list at once.
+  const removal =
+    selectedTask === undefined || lost
+      ? undefined
+      : {
+          taskId: selectedTask.id,
+          railName: selectedTask.name,
+          fetchFn,
+          onRemoved: () => {
+            goHome();
+            started();
+          },
+          onReadList: started,
+          onRefused,
+        };
 
   return (
     <div className="layout">
@@ -489,6 +505,7 @@ export function App({ fetchFn, onRefused, viewStore, orderStore, workspace }: Pr
             order={order}
             onOrder={chooseOrder}
             scroller={region}
+            removal={removal}
             card={
               conversation?.card !== undefined ? (
                 <PermissionCard

@@ -1127,6 +1127,40 @@ time,
 }
 
 /*
+ * The conversation header's Remove session button, its confirmation and the
+ * notice an answer leaves (Conversation.tsx). A refusal takes its danger
+ * colour from .refused and .unreadable.
+ */
+.remove-session {
+  margin: var(--s-2) 0 var(--s-3) var(--s-2);
+}
+
+.remove-confirm,
+.remove-notice {
+  margin: 0 0 var(--s-3);
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+}
+
+.remove-confirm p,
+.remove-notice p {
+  margin: 0 0 var(--s-2);
+}
+
+.remove-confirm button {
+  margin-right: var(--s-2);
+}
+
+.remove-notice .detail {
+  font-family: var(--f-mono);
+  font-size: var(--t-mono);
+  line-height: var(--lh-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/*
  * Reading newest first, the page keeps the reading position itself
  * (useScrollAnchor in conversationOrder.ts), so the browser's own scroll
  * anchoring doesn't move it a second time.

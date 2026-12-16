@@ -1,4 +1,5 @@
-import { useEffect, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { removeSession, type Fetch } from "./api";
 import { useScrollAnchor, type ConversationOrder } from "./conversationOrder";
 import { Mark } from "./Mark";
 import { StepLine, type StepLineState } from "./StepLine";
@@ -39,6 +40,191 @@ interface Props {
   // first, the reading position is kept there while the person reads older
   // items (useScrollAnchor).
   scroller?: RefObject<HTMLElement | null> | undefined;
+  // removal offers the header's Remove session button; without it, as for a
+  // session no longer listed or while the connection is lost, there's none.
+  removal?: Removal | undefined;
+}
+
+// Removal is what the header's Remove session button needs: the listed
+// session, the name the rail gives it, and what to do with each answer.
+export interface Removal {
+  taskId: string;
+  railName: string;
+  fetchFn: Fetch;
+  // onRemoved runs once the core answers removed: the window goes home and
+  // reads the session list at once.
+  onRemoved: () => void;
+  // onReadList reads the session list now.
+  onReadList: () => void;
+  // onRefused runs when the core no longer takes the page's credential.
+  onRefused?: (() => void) | undefined;
+}
+
+// RemoveState is where a removal stands. "refused" and "unknown" show a
+// notice under the header and offer the button again.
+export type RemoveState = "idle" | "confirming" | "removing" | "refused" | "unknown";
+
+// The removal's words.
+export const REMOVE_SESSION = "Remove session";
+export const REMOVE_CANCEL = "Cancel";
+export const REMOVING = "Removing the session…";
+export const REMOVE_UNKNOWN = "bunki can't tell whether the session was removed. Check the session list.";
+
+// removeConfirm is the confirmation's sentence for the session the rail
+// names railName.
+export function removeConfirm(railName: string): string {
+  return `Remove ${railName}? niwa removes this session's instance folder and its Claude Code entry. Sessions it started stay. If the instance holds work that isn't pushed, niwa refuses and nothing is removed.`;
+}
+
+// RemoveRefusal is the core's sentence for niwa's refusal and niwa's detail.
+export interface RemoveRefusal {
+  sentence: string;
+  detail: string;
+}
+
+interface RemoveViewProps {
+  state: RemoveState;
+  railName: string;
+  refusal: RemoveRefusal | null;
+  onConfirm: () => void;
+  onCancel: () => void;
+  cancelRef?: RefObject<HTMLButtonElement | null> | undefined;
+}
+
+// RemoveView is what shows under the header for a removal: the confirmation,
+// which reads "Removing the session…" once confirmed, or the notice an
+// answer left. Idle shows nothing.
+export function RemoveView({ state, railName, refusal, onConfirm, onCancel, cancelRef }: RemoveViewProps) {
+  switch (state) {
+    case "confirming":
+      return (
+        <div className="remove-confirm" role="alertdialog" aria-label={REMOVE_SESSION}>
+          <p>{removeConfirm(railName)}</p>
+          <button type="button" onClick={onConfirm}>
+            {REMOVE_SESSION}
+          </button>
+          <button type="button" ref={cancelRef} onClick={onCancel}>
+            {REMOVE_CANCEL}
+          </button>
+        </div>
+      );
+    case "removing":
+      return (
+        <div className="remove-confirm" role="alertdialog" aria-label={REMOVE_SESSION} aria-busy="true">
+          <p>{REMOVING}</p>
+        </div>
+      );
+    case "refused":
+      return (
+        <div className="notice refused remove-notice" role="alert">
+          <p>{refusal?.sentence ?? ""}</p>
+          {refusal !== null && refusal.detail !== "" && <p className="detail">{refusal.detail}</p>}
+        </div>
+      );
+    case "unknown":
+      return (
+        <p className="notice unreadable remove-notice" role="alert">
+          {REMOVE_UNKNOWN}
+        </p>
+      );
+    case "idle":
+      return null;
+  }
+}
+
+// useRemoval holds a removal's state and gives the header's button and what
+// shows under the header. One confirm sends one request; the answer is
+// handled with the latest props the conversation had.
+function useRemoval(removal: Removal | undefined): { button: ReactNode; below: ReactNode } {
+  const [state, setState] = useState<RemoveState>("idle");
+  const [refusal, setRefusal] = useState<RemoveRefusal | null>(null);
+  const latest = useRef(removal);
+  if (removal !== undefined) {
+    latest.current = removal;
+  }
+  const sending = useRef(false);
+  const cancelRef = useRef<HTMLButtonElement | null>(null);
+  const confirming = state === "confirming";
+
+  // The confirmation takes focus, so Tab and Esc reach it at once.
+  useEffect(() => {
+    if (confirming) {
+      cancelRef.current?.focus();
+    }
+  }, [confirming]);
+
+  // Esc closes the confirmation and sends nothing. It's taken on the way
+  // down, before the page's own Esc, which would otherwise go home.
+  useEffect(() => {
+    if (!confirming) {
+      return;
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) {
+        return;
+      }
+      event.preventDefault();
+      setState("idle");
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, [confirming]);
+
+  const confirm = () => {
+    const r = latest.current;
+    if (r === undefined || sending.current) {
+      return;
+    }
+    sending.current = true;
+    setState("removing");
+    void removeSession(r.fetchFn, r.taskId).then((answer) => {
+      sending.current = false;
+      const now = latest.current ?? r;
+      switch (answer.result) {
+        case "removed":
+          setState("idle");
+          now.onRemoved();
+          return;
+        case "refused":
+          setRefusal({ sentence: answer.sentence, detail: answer.detail });
+          setState("refused");
+          return;
+        case "credential":
+          setState("idle");
+          now.onRefused?.();
+          return;
+        case "unreadable":
+          setState("unknown");
+          now.onReadList();
+          return;
+      }
+    });
+  };
+
+  const button =
+    removal === undefined ? null : (
+      <button
+        type="button"
+        className="remove-session"
+        disabled={state === "removing"}
+        aria-expanded={confirming}
+        onClick={() => setState(confirming ? "idle" : "confirming")}
+      >
+        {REMOVE_SESSION}
+      </button>
+    );
+  const below =
+    removal === undefined && state !== "removing" ? null : (
+      <RemoveView
+        state={state}
+        railName={removal?.railName ?? latest.current?.railName ?? ""}
+        refusal={refusal}
+        onConfirm={confirm}
+        onCancel={() => setState("idle")}
+        cancelRef={cancelRef}
+      />
+    );
+  return { button, below };
 }
 
 // ORDER_LABELS are the order control's two parts.
@@ -94,7 +280,9 @@ export function Conversation({
   order = "oldest",
   onOrder,
   scroller,
+  removal,
 }: Props) {
+  const removing = useRemoval(removal);
   // A session's conversation opens with its tool calls hidden; App keys this
   // view by session, so each one opens that way. The card, the hand-off
   // notice and the permission lines aren't tool calls and always show.
@@ -121,7 +309,9 @@ export function Conversation({
         <h2>{name}</h2>
         {mark !== undefined && <Mark task={gone === undefined ? { mark } : { mark, can_message: false, message_reason: gone }} />}
         {onOrder !== undefined && <OrderControl order={order} onOrder={onOrder} />}
+        {removing.button}
       </header>
+      {removing.below}
       {steps !== undefined && <StepLine state={steps} />}
       {state === "gone" && <p className="notice">This session is no longer listed.</p>}
       {conversation === null && state === "loading" && <p className="notice">Loading...</p>}

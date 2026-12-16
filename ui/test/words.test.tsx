@@ -21,7 +21,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 import { App } from "../src/App";
 import { ContextPanel } from "../src/ContextPanel";
-import { Conversation } from "../src/Conversation";
+import { Conversation, RemoveView, type RemoveState } from "../src/Conversation";
 import { Home } from "../src/Home";
 import { MakeFormView, MakeNoticeView, type MakeNotice } from "../src/MakeForm";
 import { MakeView, RecordView } from "../src/MakeView";
@@ -280,6 +280,26 @@ const views: [string, ReactElement][] = [
       order={order}
       onOrder={() => {}}
       footer={<MessageBox taskId="dispatch-0" fetchFn={noFetch} mark="your_turn" />}
+    />,
+  ]),
+  [
+    "a conversation with its Remove session button",
+    <Conversation
+      name="fix-report-0"
+      mark="your_turn"
+      conversation={conversation("ok")}
+      state="shown"
+      removal={{ taskId: "fix-report-0", railName: "fix-report-0", fetchFn: noFetch, onRemoved: noop, onReadList: noop }}
+    />,
+  ],
+  ...(["idle", "confirming", "removing", "refused", "unknown"] as RemoveState[]).map((state): [string, ReactElement] => [
+    `a removal, ${state}`,
+    <RemoveView
+      state={state}
+      railName="fix-report-0"
+      refusal={{ sentence: "niwa didn't remove the session: its instance holds work that isn't pushed.", detail: "branch main is ahead" }}
+      onConfirm={noop}
+      onCancel={noop}
     />,
   ]),
   ...Object.keys(goneLabels).map((reason): [string, ReactElement] => [

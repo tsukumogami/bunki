@@ -132,7 +132,19 @@ bunki's own `removal-running`. When niwa answers, the task-list read in
 flight is detached so the next list request reads niwa afresh, and on
 `removed` the in-memory `can_message: false` entry for the task is dropped; a
 held message for it is left alone and shows under `held_elsewhere` once the
-session isn't listed. For each workspace root the page asks about, `GET /api/lineage?root=`
+session isn't listed. The page asks for it from the conversation header,
+whose "Remove session" button every listed session has, gone ones included,
+and none while the connection is lost (`ui/src/Conversation.tsx`). It opens
+an in-page confirm (a `role="alertdialog"` naming the session as the rail
+does; Cancel and Esc close it and send nothing), and confirming posts `{}`
+once through `removeSession` in `ui/src/api.ts`, the dialog reading
+"Removing the session…" and the button disabled until the answer. `removed`
+goes home and reads the list at once; `refused` shows bunki-core's sentence
+and niwa's detail under the header and leaves the session as it was;
+`unreadable`, a request that doesn't reach bunki-core or an answer the page
+can't read says bunki can't tell whether the session was removed and reads
+the list; 401 and 403 take the credential path. `ui/test/remove.test.tsx`
+covers each. For each workspace root the page asks about, `GET /api/lineage?root=`
 runs `niwa lineage list --json` from that root and answers which listed task
 dispatched which (`core/internal/lineage` joins niwa's entries to the listed
 tasks: the latest entry per session, no link to or from a task that isn't
