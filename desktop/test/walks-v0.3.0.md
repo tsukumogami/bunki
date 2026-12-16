@@ -22,8 +22,8 @@ checked equal to that asset's line in the release's `checksums.txt`.
 Each system's setup records the app's version (0.3.0) and the niwa, koto,
 shirabe and Claude Code versions, with niwa at 0.56.0 or newer.
 
-The macOS issue was filed at 2026-12-16T13:44:07Z. Its link sent to the Mac
-side: not yet sent.
+The macOS issue was filed at 2026-12-16T13:44:07Z, and its body hasn't
+changed since. Its link went to the Mac side at 2026-12-16T13:59Z.
 
 ## Ubuntu 24.04
 
