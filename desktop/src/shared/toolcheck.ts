@@ -37,6 +37,37 @@ export interface ToolCheckReport {
   /** How long the login shell had to print its environment, in milliseconds. */
   shellTimeoutMs: number;
   tools: ToolResult[];
+  /**
+   * Whether Claude Code has the shirabe plugin, through which sessions run
+   * shirabe's skills. Absent in a report from before the check existed.
+   */
+  plugin?: PluginResult;
+}
+
+/**
+ * The shirabe plugin for Claude Code: "ok" when the harness's
+ * installed-plugins record lists a shirabe install, "missing" when it lists
+ * none or there's no record, "unreadable" when the record can't be read.
+ */
+export interface PluginResult {
+  problem: "ok" | "missing" | "unreadable";
+  /** The record read, for the page to name. */
+  record: string;
+}
+
+/** The commands the install guides give for the plugin, user scope. */
+export const PLUGIN_COMMANDS: readonly string[] = [
+  'claude plugin marketplace add "tsukumogami/shirabe" --scope user',
+  "claude plugin install shirabe@shirabe --scope user",
+];
+
+export interface PluginText {
+  /** What's wrong and why it matters. */
+  note: string;
+  /** The commands to run in a terminal, one per line. */
+  commands: readonly string[];
+  /** What to do once they've run. */
+  after: string;
 }
 
 export interface ToolCheckRow {
@@ -52,6 +83,8 @@ export interface ToolCheckText {
   heading: string;
   shellNote: string | null;
   rows: ToolCheckRow[];
+  /** Set only when the shirabe plugin isn't fine. */
+  plugin: PluginText | null;
 }
 
 const DISPLAY_NAMES: Record<ToolName, string> = {
@@ -87,6 +120,21 @@ function shellNote(report: ToolCheckReport): string | null {
   }
 }
 
+function pluginText(plugin: PluginResult | undefined): PluginText | null {
+  if (plugin === undefined || plugin.problem === "ok") {
+    return null;
+  }
+  const found =
+    plugin.problem === "missing"
+      ? `Claude Code doesn't have the shirabe plugin (no shirabe install is listed in ${plugin.record}).`
+      : `bunki couldn't read Claude Code's list of installed plugins (${plugin.record}), so it can't tell whether the shirabe plugin is there.`;
+  return {
+    note: `${found} Sessions run shirabe's skills through that plugin, and installing the shirabe program doesn't add it. Add it once, in a terminal:`,
+    commands: PLUGIN_COMMANDS,
+    after: "Then open bunki again.",
+  };
+}
+
 /** Turns the report into the plain strings the page shows. Only tools with a problem get a row. */
 export function describeToolCheck(report: ToolCheckReport): ToolCheckText {
   const rows = report.tools
@@ -109,9 +157,14 @@ export function describeToolCheck(report: ToolCheckReport): ToolCheckText {
         problem: PROBLEMS[t.problem] ?? t.problem,
       };
     });
+  const plugin = pluginText(report.plugin);
+  // The plugin counts as one more thing bunki needs.
+  const needed = rows.length + (plugin === null ? 0 : 1);
   const heading =
-    rows.length === 1
-      ? "bunki needs one more tool before it can start"
+    needed === 1
+      ? rows.length === 1
+        ? "bunki needs one more tool before it can start"
+        : "bunki needs the shirabe plugin for Claude Code before it can start"
       : "bunki needs these tools before it can start";
-  return { heading, shellNote: shellNote(report), rows };
+  return { heading, shellNote: shellNote(report), rows, plugin };
 }

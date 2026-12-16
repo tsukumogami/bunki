@@ -45,6 +45,17 @@ td.install {
   word-break: break-all;
 }
 
+pre.commands {
+  font-family: ui-monospace, monospace;
+  font-size: 13px;
+  padding: 8px 12px;
+  background: #f6f8fa;
+  border: 1px solid #d0d7de;
+  white-space: pre-wrap;
+  word-break: break-all;
+  user-select: text;
+}
+
 /* The window has no system title bar: this strip, in the top bar's colours
    (shared/titlebar.ts), drags it and maximizes it on a double-click, and
    the window controls are drawn over it. */

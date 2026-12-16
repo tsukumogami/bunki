@@ -128,6 +128,7 @@ function toReport(toolkit: Toolkit): ToolCheckReport {
     shell: toolkit.shell,
     shellTimeoutMs: toolkit.shellTimeoutMs,
     tools: toolkit.tools,
+    plugin: toolkit.plugin,
   };
 }
 
@@ -167,7 +168,7 @@ async function start(toolkitPromise: Promise<Toolkit>): Promise<void> {
     app.quit();
     return;
   }
-  if (!toolkit.tools.every((t) => t.problem === "ok")) {
+  if (!toolkit.tools.every((t) => t.problem === "ok") || toolkit.plugin.problem !== "ok") {
     // Nothing else starts. Closing this window quits the app through
     // window-all-closed, and will-quit has no bunki-core to stop.
     openToolCheckWindow(toReport(toolkit));

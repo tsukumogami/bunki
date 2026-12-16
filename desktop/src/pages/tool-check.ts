@@ -21,6 +21,15 @@ function render(main: HTMLElement, report: ToolCheckReport): void {
   if (text.shellNote !== null) {
     main.append(el("p", text.shellNote, "shell-note"));
   }
+  if (text.plugin !== null) {
+    // The commands are text in a <pre>, to select and copy; nothing runs them.
+    const section = el("section", undefined, "plugin");
+    section.append(el("p", text.plugin.note), el("pre", text.plugin.commands.join("\n"), "commands"), el("p", text.plugin.after));
+    main.append(section);
+  }
+  if (text.rows.length === 0) {
+    return;
+  }
   const table = el("table");
   const head = el("tr");
   for (const label of ["Tool", "Problem", "Found", "Version", "Needed", "Install from"]) {

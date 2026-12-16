@@ -276,8 +276,15 @@ main process finds the toolkit (niwa, koto, shirabe and Claude Code) with
 `desktop/src/main/toolkit.ts`: it reads the login shell's environment (bash,
 zsh or sh only, killed after 5 seconds), builds PATH from it plus a fixed list
 of install folders, and checks each tool's version against bunki's minimum.
+It also checks for the shirabe plugin for Claude Code (`checkPlugin`), which
+the shirabe program doesn't install: it reads the installed-plugins record
+under the built environment's `CLAUDE_CONFIG_DIR`, or `~/.claude`, as
+bunki-core does, and the plugin is there when some `shirabe@<marketplace>`
+key has an entry with an absolute `installPath`, the entries
+`core/internal/skills` chooses from; no record or none such is missing, and
+a record it can't read or parse, or past 4 MiB, is unreadable.
 That module doesn't import `electron`, so its tests run under plain Node. With
-every tool in order the app starts bunki-core from its resources with that
+every tool and the plugin in order the app starts bunki-core from its resources with that
 environment, `--data-dir` set to the `core` folder inside the app's own
 folder (`app.getPath('userData')`), and `--exit-with-stdin`, holding the other
 end of that pipe so bunki-core never outlives the app, and shows the page in
@@ -313,7 +320,9 @@ same window made with `frame: false` and no overlay resizes from its left
 edge there, and with the overlay it resizes from every edge on GNOME on
 Wayland and under openbox. Closing it means dropping the overlay and drawing
 the window controls in the page, which bunki#102 tracks; the first version's walk weighs the gap, since Ubuntu's default session is Wayland. Otherwise it shows its bundled tool-check page,
-`desktop/src/pages/tool-check`, naming the failing tools, and starts nothing.
+`desktop/src/pages/tool-check`, naming the failing tools, and starts nothing;
+a missing or unreadable plugin there gets a note with the install guides'
+two user-scope `claude plugin` commands and "Then open bunki again."
 `desktop/src/main/core.ts` watches bunki-core: when it can't start, prints
 nothing within 25 seconds (longer than its niwa version probe and its
 `niwa workspace list`, 10 seconds each, which can run back to back before it
@@ -672,9 +681,12 @@ build). `npm ci --ignore-scripts` leaves out the Electron runtime, so the next
 line fetches it; it checks the download against the SHA-256 list the electron
 package ships. The installed-app test then runs `/opt/bunki/bunki` (or the app
 `BUNKI_APP` names) as a launcher would, with `PATH=/usr/bin:/bin` and the
-tools in `~/.tsuku/tools/current`: with a fake niwa, where the window shows
+tools in `~/.tsuku/tools/current` and the fixture's installed-plugins record
+in `~/.claude`: with a fake niwa, where the window shows
 the task list; with niwa missing and koto too old, where it shows the
-tool-check page and no bunki-core runs; and through the failure cases (the
+tool-check page and no bunki-core runs; with that record removed, where the
+tool-check page names the shirabe plugin and its commands and no bunki-core
+runs; and through the failure cases (the
 main process killed, a second launch, port 7471 taken, bunki-core exiting,
 silent or killed, and an empty task list), then the window itself (the exact
 link bunki-core prints, its start code and an added query included; outside links reaching a

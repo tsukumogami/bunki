@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   buildPath,
+  checkPlugin,
   compareVersions,
   findToolkit,
   INSTALL_URLS,
@@ -314,5 +315,93 @@ describe("findToolkit", { concurrency: true }, () => {
     assert.equal(tools.shirabe.problem, "unreadable");
     assert.equal(tools.shirabe.detail, "exit status 3");
     assert.equal(tools.claude.problem, "ok");
+  });
+});
+
+/** Writes an installed-plugins record into the harness home dir. */
+function writeRecord(dir, doc) {
+  mkdirSync(join(dir, "plugins"), { recursive: true });
+  writeFileSync(join(dir, "plugins", "installed_plugins.json"), typeof doc === "string" ? doc : JSON.stringify(doc));
+}
+
+const shirabeRecord = (installPath, key = "shirabe@shirabe") => ({
+  version: 2,
+  plugins: { [key]: [{ scope: "user", version: "0.67.0", installPath }] },
+});
+
+describe("checkPlugin", () => {
+  test("a user-scope shirabe install in ~/.claude is fine", (t) => {
+    const home = newHome(t);
+    writeRecord(join(home, ".claude"), shirabeRecord(join(home, ".claude", "plugins", "cache", "shirabe")));
+    assert.deepEqual(checkPlugin({}, home), {
+      problem: "ok",
+      record: join(home, ".claude", "plugins", "installed_plugins.json"),
+    });
+  });
+
+  test("any marketplace and any scope count, as bunki-core's Run as list reads them", (t) => {
+    const home = newHome(t);
+    const doc = shirabeRecord("/opt/shirabe", "shirabe@mine");
+    doc.plugins["shirabe@mine"][0].scope = "project";
+    writeRecord(join(home, ".claude"), doc);
+    assert.equal(checkPlugin({}, home).problem, "ok");
+  });
+
+  test("no record, no shirabe key, or only a relative install path is missing", (t) => {
+    const home = newHome(t);
+    assert.equal(checkPlugin({}, home).problem, "missing");
+    writeRecord(join(home, ".claude"), { version: 2, plugins: { "other@shirabe": [{ installPath: "/opt/other" }], shirabe: [{ installPath: "/opt/s" }] } });
+    assert.equal(checkPlugin({}, home).problem, "missing");
+    writeRecord(join(home, ".claude"), shirabeRecord("relative/shirabe"));
+    assert.equal(checkPlugin({}, home).problem, "missing");
+  });
+
+  test("a record that isn't the expected JSON is unreadable", (t) => {
+    const home = newHome(t);
+    writeRecord(join(home, ".claude"), "{not json");
+    assert.equal(checkPlugin({}, home).problem, "unreadable");
+    writeRecord(join(home, ".claude"), { version: 2, plugins: [] });
+    assert.equal(checkPlugin({}, home).problem, "unreadable");
+  });
+
+  test("CLAUDE_CONFIG_DIR is the harness home when set, as for bunki-core", (t) => {
+    const home = newHome(t);
+    const config = join(home, "claude-config");
+    writeRecord(config, shirabeRecord("/opt/shirabe"));
+    const r = checkPlugin({ CLAUDE_CONFIG_DIR: config }, home);
+    assert.equal(r.problem, "ok");
+    assert.equal(r.record, join(config, "plugins", "installed_plugins.json"));
+    // ~/.claude isn't read then, even with shirabe in it.
+    writeRecord(join(home, ".claude"), shirabeRecord("/opt/shirabe"));
+    assert.equal(checkPlugin({ CLAUDE_CONFIG_DIR: join(home, "empty") }, home).problem, "missing");
+  });
+});
+
+describe("findToolkit and the shirabe plugin", { concurrency: true }, () => {
+  test("every tool fine and the plugin missing: the toolkit says so", async (t) => {
+    const home = newHome(t);
+    writeTools(current(home));
+    const kit = await findToolkit(launchEnv(home), { shell: "/bin/sh", home, platform, systemDirs: [] });
+    assert.ok(kit.tools.every((r) => r.problem === "ok"));
+    assert.equal(kit.plugin.problem, "missing");
+  });
+
+  test("every tool fine and the plugin present: nothing is missing", async (t) => {
+    const home = newHome(t);
+    writeTools(current(home));
+    writeRecord(join(home, ".claude"), shirabeRecord("/opt/shirabe"));
+    const kit = await findToolkit(launchEnv(home), { shell: "/bin/sh", home, platform, systemDirs: [] });
+    assert.ok(kit.tools.every((r) => r.problem === "ok"));
+    assert.equal(kit.plugin.problem, "ok");
+  });
+
+  test("CLAUDE_CONFIG_DIR from the login shell is the one read", async (t) => {
+    const home = newHome(t);
+    writeTools(current(home));
+    writeRecord(join(home, "cfg"), shirabeRecord("/opt/shirabe"));
+    writeFileSync(join(home, ".profile"), 'CLAUDE_CONFIG_DIR="$HOME/cfg"; export CLAUDE_CONFIG_DIR\n');
+    const kit = await findToolkit(launchEnv(home), { shell: "/bin/sh", home, platform, systemDirs: [] });
+    assert.equal(kit.plugin.problem, "ok");
+    assert.equal(kit.plugin.record, join(home, "cfg", "plugins", "installed_plugins.json"));
   });
 });
