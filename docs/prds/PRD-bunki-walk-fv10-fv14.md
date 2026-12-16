@@ -1,6 +1,6 @@
 ---
 schema: prd/v1
-status: Draft
+status: Accepted
 problem: |
   FV10 of bunki's first-version roadmap (the four journeys walked in the
   installed app on macOS and Ubuntu) and FV14 (gone sessions marked apart and a
@@ -21,7 +21,7 @@ upstream: docs/briefs/BRIEF-bunki-walk-fv10-fv14.md
 
 ## Status
 
-Draft
+Accepted
 
 ## Problem Statement
 
