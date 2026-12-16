@@ -1,13 +1,16 @@
-// The app's one window, in a sandboxed renderer that has no Node access and
-// no preload script, with no address bar. It shows bunki-core's page, the
-// tool-check page the app ships when a tool is missing or too old, or the
-// stopped-core page when bunki-core can't start or stops.
+// The app's windows, each in a sandboxed renderer that has no Node access and
+// no preload script, with no address bar and no system title bar. Each shows
+// bunki-core's page on one workspace, the tool-check page the app ships when
+// a tool is missing or too old, or the stopped-core page when bunki-core
+// can't start or stops.
 //
-// Page content can't take the window anywhere but bunki-core's origin:
-// navigations elsewhere are cancelled, no second window opens, and an
-// outside http: or https: link goes to the default browser instead. The
-// bundled pages are loaded only by the main process, whose loadFile doesn't
-// pass through the navigation events.
+// Page content can't take a window anywhere but bunki-core's origin:
+// navigations elsewhere are cancelled and an outside http: or https: link
+// goes to the default browser instead. Every window the page asks for is
+// refused; one asked for at bunki-core's exact origin and root path is
+// handed to the main process, which opens a window of its own, built and
+// locked as this one is (openOwn). The bundled pages are loaded only by the
+// main process, whose loadFile doesn't pass through the navigation events.
 //
 // The app has no developer tools or reload in its menus: on Linux it has no
 // menu at all, and on macOS only the app, Edit and Window menus.
@@ -16,7 +19,8 @@ import { join } from "node:path";
 import { BrowserWindow, Menu, shell, type WebContents } from "electron";
 import type { CoreStoppedReport } from "../shared/corestopped.ts";
 import type { ToolCheckReport } from "../shared/toolcheck.ts";
-import { browserAddress, browserEnv, staysInWindow } from "./navigation.ts";
+import { titleBarOverlay, TRAFFIC_LIGHTS } from "../shared/titlebar.ts";
+import { browserAddress, browserEnv, ownWindowAddress, staysInWindow } from "./navigation.ts";
 
 /** The environment the app was started with, before it changed its own; see setLaunchEnv. */
 let launchEnv: NodeJS.ProcessEnv = process.env;
@@ -76,7 +80,7 @@ export function setAppMenu(): void {
  * redirect elsewhere is only cancelled. Every new-window request is denied,
  * its address handed to the browser by the same rule.
  */
-function lockNavigation(contents: WebContents, coreOrigin: string | null): void {
+function lockNavigation(contents: WebContents, coreOrigin: string | null, openOwn: OpenOwn | null): void {
   contents.on("will-navigate", (event) => {
     if (!staysInWindow(event.url, coreOrigin)) {
       event.preventDefault();
@@ -96,17 +100,56 @@ function lockNavigation(contents: WebContents, coreOrigin: string | null): void 
     }
   });
   contents.setWindowOpenHandler(({ url }) => {
-    openOutside(url, coreOrigin);
+    const own = ownWindowAddress(url, coreOrigin);
+    if (own !== null) {
+      openOwn?.(own);
+    } else {
+      openOutside(url, coreOrigin);
+    }
     return { action: "deny" };
   });
 }
 
-function newWindow(width: number, height: number, coreOrigin: string | null): BrowserWindow {
+/**
+ * Called with an address at bunki-core's own origin and root path that the
+ * page asked a window for. The main process opens its own window there, or
+ * brings forward the one already on that workspace.
+ */
+export type OpenOwn = (address: string) => void;
+
+/** Whether the system draws in dark mode, which the top bar's colours follow. */
+let darkMode = false;
+
+/**
+ * Sets the window controls' colours for the system's light or dark mode, on
+ * every window. macOS draws its own traffic lights and takes no colours.
+ */
+export function followTheme(dark: boolean): void {
+  darkMode = dark;
+  if (process.platform === "darwin") {
+    return;
+  }
+  for (const win of BrowserWindow.getAllWindows()) {
+    win.setTitleBarOverlay(titleBarOverlay(dark));
+  }
+}
+
+function newWindow(width: number, height: number, coreOrigin: string | null, openOwn: OpenOwn | null): BrowserWindow {
   const win = new BrowserWindow({
     title: "bunki",
     width,
     height,
+    minWidth: 480,
+    minHeight: 320,
     autoHideMenuBar: true,
+    // No system title bar: the page's top bar drags the window and
+    // maximizes it on a double-click. Linux draws the desktop's window
+    // controls over the top bar's right end, in its colours; macOS insets
+    // the traffic lights at its left end.
+    titleBarStyle: "hidden",
+    ...(process.platform === "darwin"
+      ? { titleBarOverlay: true, trafficLightPosition: TRAFFIC_LIGHTS }
+      : { titleBarOverlay: titleBarOverlay(darkMode) }),
     webPreferences: {
       sandbox: true,
       contextIsolation: true,
@@ -116,14 +159,30 @@ function newWindow(width: number, height: number, coreOrigin: string | null): Br
   });
   // The page sets its own title; keep the window named after the app.
   win.on("page-title-updated", (event) => event.preventDefault());
-  lockNavigation(win.webContents, coreOrigin);
+  lockNavigation(win.webContents, coreOrigin, openOwn);
   return win;
 }
 
-/** Opens the window on url, the address bunki-core printed, exactly as printed. */
-export function openWindow(url: string): BrowserWindow {
-  const win = newWindow(1200, 800, new URL(url).origin);
-  void win.loadURL(url);
+/**
+ * Opens a window on address, bunki-core's page: the address bunki-core
+ * printed, exactly as printed but for the workspace in its query, or an
+ * address the page asked for at its own origin. onWorkspace hears each
+ * main-frame address the window shows at bunki-core's origin, with whether
+ * the page changed it in place (as its chooser does) rather than loading it.
+ */
+export function openWindow(
+  address: string,
+  openOwn: OpenOwn,
+  onAddress: (address: string, inPage: boolean) => void,
+): BrowserWindow {
+  const win = newWindow(1200, 800, new URL(address).origin, openOwn);
+  win.webContents.on("did-navigate", (_event, url) => onAddress(url, false));
+  win.webContents.on("did-navigate-in-page", (_event, url, isMainFrame) => {
+    if (isMainFrame) {
+      onAddress(url, true);
+    }
+  });
+  void win.loadURL(address);
   return win;
 }
 
@@ -133,7 +192,7 @@ export function openWindow(url: string): BrowserWindow {
  * which can carry tokens.
  */
 export function openToolCheckWindow(report: ToolCheckReport): BrowserWindow {
-  const win = newWindow(900, 600, null);
+  const win = newWindow(900, 600, null, null);
   // main.js is bundled into dist/, and the page is built into dist/pages/
   // beside it, inside the app's asar archive when packaged.
   void win.loadFile(join(__dirname, "pages", "tool-check.html"), { query: { report: JSON.stringify(report) } });
@@ -151,7 +210,7 @@ export function showCoreStopped(win: BrowserWindow, report: CoreStoppedReport): 
 
 /** Opens a window on the stopped-core page, for a bunki-core that never started. */
 export function openCoreStoppedWindow(report: CoreStoppedReport): BrowserWindow {
-  const win = newWindow(900, 600, null);
+  const win = newWindow(900, 600, null, null);
   showCoreStopped(win, report);
   return win;
 }

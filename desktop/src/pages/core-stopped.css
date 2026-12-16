@@ -27,3 +27,18 @@ pre.error-line {
   white-space: pre-wrap;
   word-break: break-all;
 }
+
+/* The window has no system title bar: this strip, in the top bar's colours
+   (shared/titlebar.ts), drags it and maximizes it on a double-click, and
+   the window controls are drawn over it. */
+.titlebar {
+  height: 44px;
+  background: #17274D;
+  -webkit-app-region: drag;
+}
+
+@media (prefers-color-scheme: dark) {
+  .titlebar {
+    background: #101831;
+  }
+}

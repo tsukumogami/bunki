@@ -243,9 +243,39 @@ That module doesn't import `electron`, so its tests run under plain Node. With
 every tool in order the app starts bunki-core from its resources with that
 environment, `--data-dir` set to the `core` folder inside the app's own
 folder (`app.getPath('userData')`), and `--exit-with-stdin`, holding the other
-end of that pipe so bunki-core never outlives the app, and shows the page in a
-sandboxed window of its own, loading the exact link bunki-core prints so the
-start code in its fragment reaches the page. Otherwise it shows its bundled tool-check page,
+end of that pipe so bunki-core never outlives the app, and shows the page in
+sandboxed windows, one per workspace, all on that one bunki-core. The first
+window loads the exact link bunki-core prints, so the start code in its
+fragment reaches the page; each window's workspace is the page's
+`?workspace=<root>` query (`desktop/src/shared/windows.ts`, `ui/src/windowWorkspace.ts`).
+A window with no workspace, or one niwa's ready or empty answer no longer
+lists, shows the chooser (`ui/src/Chooser.tsx`), saying so in the second case;
+a failed read leaves the window on its workspace. A window lists only its
+workspace's sessions, names it in the top bar, and presets the new-session
+form to it; a session started in another workspace opens or brings forward
+that workspace's window. A window opened without the start code waits for
+another window's credential in `localStorage`, which the windows share, checking every
+500 milliseconds (`CREDENTIAL_WAIT_MS` in `ui/src/Start.tsx`), and a refused
+credential is cleared only while it is still the stored one. Main keeps
+`windows.json` in the app's own folder, owner-only and written through a
+temporary file: `{version: 1, default, open}`, the workspace the person last
+picked and the windows open (at most 20). Only a pick in a chooser sets
+`default`; a window counts as open for 1.5 seconds after it closes
+(`CLOSE_GRACE_MS`), so closing the last window and quitting keeps it, and a
+quit keeps every window. The next start reopens each open window, or one on
+`default`, or one chooser. The windows have no system title bar
+(`titleBarStyle: 'hidden'` with the window controls overlay, 44 pixels in the
+top bar's colours, `desktop/src/shared/titlebar.ts`; macOS keeps its traffic
+lights, inset): the top bar is `-webkit-app-region: drag`, its buttons
+`no-drag`, and its padding keeps clear of the controls through the
+`titlebar-area-*` environment values. The controls follow the desktop's
+button layout. One known gap: on GNOME on X11 a drag on the window's left
+edge doesn't resize it, wherever the window sits, while the other edges and
+the bottom-right corner do. Electron 45 does this with the window controls overlay: the
+same window made with `frame: false` and no overlay resizes from its left
+edge there, and with the overlay it resizes from every edge on GNOME on
+Wayland and under openbox. Closing it means dropping the overlay and drawing
+the window controls in the page, which bunki#102 tracks; the first version's walk weighs the gap, since Ubuntu's default session is Wayland. Otherwise it shows its bundled tool-check page,
 `desktop/src/pages/tool-check`, naming the failing tools, and starts nothing.
 `desktop/src/main/core.ts` watches bunki-core: when it can't start, prints
 nothing within 25 seconds (longer than its niwa version probe and its
@@ -254,12 +284,17 @@ prints), finds port 7471 taken, or exits while its page
 shows, the window shows the other bundled page, `desktop/src/pages/core-stopped`,
 with its exit status and last error line, and nothing else starts. Only one
 copy of the app runs: the single-instance lock is taken before the toolkit
-check, and a second launch brings the first window forward and exits. Each
+check, and a second launch brings the focused window, else the first,
+forward and exits. Each
 page's words come from a pure function in `desktop/src/shared/` that `npm test`
-covers. The window stays on bunki-core's origin (`desktop/src/main/navigation.ts`,
-also tested under plain Node): page content can't navigate it anywhere else or
-open a second window, an outside `http:` or `https:` link goes to the default
-browser, and every permission request and check is denied but one:
+covers. Each window stays on bunki-core's origin (`desktop/src/main/navigation.ts`,
+also tested under plain Node): page content can't navigate it anywhere else,
+an outside `http:` or `https:` link goes to the default browser, and a
+`window.open` is always refused. Only a refused `window.open` of bunki-core's
+exact origin, path `/`, no fragment and at most a `workspace` query
+(`ownWindowAddress`) makes main open a window itself, with the same locks, or
+bring forward the one already on that workspace; nothing at bunki-core's
+origin goes to the browser. Every permission request and check is denied but one:
 bunki-core's own page may write text to the clipboard
 (`clipboard-sanitized-write`, `permissionGranted` in navigation.ts), which
 the hand-off notice's Copy needs. On Linux the app
@@ -444,7 +479,11 @@ the exact value `flat` reads as Flat. `ui/test/rail.test.tsx` covers these.
 
 The window is a top bar over two regions, the rail and the main area, which
 takes all the width the rail leaves (`ui/src/App.tsx`); the empty third
-column is still in the markup, with `display: none`. The main area shows
+column is still in the markup, with `display: none`. The top bar also names
+the window's workspace and, in the app, has "New window", which opens a
+window on the chooser. While the window chooses its workspace the main area
+shows the chooser instead of the home view or a conversation. The main area
+otherwise shows
 one of three views: the home view (`ui/src/Home.tsx`) when no session is
 selected and the new-session form is closed, a session's conversation, or the
 form (`ui/src/NewTask.tsx`), opened by the rail's "New session" button or the
@@ -560,7 +599,18 @@ area's right edge at the window's, Tab reaching the wordmark, the rail's
 controls and rows and the home view's with a 2 pixel outline of `--rail-ink`
 on the rail and `--accent` in the main area, the wordmark, Esc and a second
 click going home, and the form in the main area; the type scale's sizes and
-the wordmark drawn in Shippori Mincho B1 alone), then a task's permission
+the wordmark drawn in Shippori Mincho B1 alone), then the windows (the
+first start on the chooser and the next on the picked workspace, two windows
+on two workspaces each listing their own sessions and both reopened after a
+quit, a second window opened only for bunki-core's exact origin and with the
+same locks while every other `window.open` opens nothing, a workspace niwa no
+longer lists opening on the chooser with its sentence and the record kept
+until a pick, and, driven through the X server, no decorations and no frame,
+a top-bar control taking its click without moving the window, a drag moving
+it, a double-click maximizing and restoring it, the window controls
+maximizing, restoring, minimizing and closing it, with GTK's button layout
+pinned to minimize, maximize and close, and every edge and a corner resizing
+it, under openbox, so CI can't see the GNOME on X11 left-edge gap), then a task's permission
 requests, raised by running the exact command from the data folder's
 `plugin/hooks/hooks.json` through `sh -c`: the task marked Waiting on you
 in its row and in the band (the band's count being the only count), its card
@@ -579,10 +629,11 @@ protocol; it can't reach the main process. The cases that need a failing or
 altered bunki-core swap a stand-in into the app's resources and put the real
 one back, using `sudo -n` when the file isn't writable, as under `/opt/bunki`.
 It needs a display with a window manager (`xvfb-run` with openbox in CI),
-`xdotool` and `xwininfo`, through which the second-launch case minimizes the
-window and reads it back, and port 7471 free. Without a display,
+`xdotool`, `xwininfo` and `xprop`, through which the second-launch case
+minimizes the window and reads it back and the title-bar case drives the
+window as a mouse would, and port 7471 free. Without a display,
 `BUNKI_APP_ARGS="--ozone-platform=headless --ozone-override-screen-size=1600,1000"`
-runs every case but that one, with the windows at their real size.
+runs every case but those two, with the windows at their real size.
 
 Every package but the deb is named by `BUNKI_VERSION`: the short commit on a
 pull request or a push to `main`, the tag without its `v` in a release (which

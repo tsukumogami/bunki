@@ -206,7 +206,12 @@ interface Props {
   onRefused?: (() => void) | undefined;
   // onStarted is called with the new session's id once niwa has started it,
   // so the list can be read again at once and the session shown.
-  onStarted?: ((id: string) => void) | undefined;
+  // The root it was started in comes with it, since it may not be the
+  // window's workspace.
+  onStarted?: ((id: string, root: string) => void) | undefined;
+  // workspace is the root the window shows, if any: the form chooses it
+  // once the workspaces document lists it, and again when it changes.
+  workspace?: string | null | undefined;
   // hidden says the page isn't showing the form. It stays mounted then, so
   // its fields, a make's progress and the workspaces it reads carry on.
   hidden?: boolean | undefined;
@@ -221,7 +226,7 @@ interface Props {
 // NewTask is the new-session form, which the page shows in its main area and
 // keeps mounted while hidden: it reads the workspaces and run-as choices
 // once, then starts a task with one niwa dispatch.
-export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspaces, hidden = false }: Props) {
+export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspaces, hidden = false, workspace }: Props) {
   const [workspaces, setWorkspaces] = useState<Workspaces | "failed" | null>(null);
   useEffect(() => {
     if (workspaces !== null && workspaces !== "failed") {
@@ -230,6 +235,21 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
   }, [workspaces, onWorkspaces]);
   const [runAs, setRunAs] = useState<RunAs[]>([PLAIN]);
   const [form, setForm] = useState<Form>({ workspace: "", runAs: PLAIN.id, name: "", text: "" });
+  // The window's workspace is chosen once per root, as soon as the
+  // workspaces document lists it; a later choice in the form (a workspace
+  // just made, say) stands until the window's workspace changes.
+  const presetFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (workspace === undefined || workspace === null || presetFor.current === workspace) {
+      return;
+    }
+    if (workspaces === null || workspaces === "failed" || !workspaces.workspaces.some((w) => w.root === workspace)) {
+      return;
+    }
+    presetFor.current = workspace;
+    const rows = workspaces.workspaces;
+    setForm((f) => chooseWorkspace(f, workspace, rows, runAs));
+  }, [workspace, workspaces, runAs]);
   const [starting, setStarting] = useState(false);
   const [notice, setNotice] = useState<StartNotice | null>(null);
   // A start closes the form and shows the new session, so its "Started."
@@ -569,7 +589,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       setForm(next.form);
       setNotice(next.notice);
       if (r.result === "started") {
-        onStarted?.(r.id);
+        onStarted?.(r.id, sent.workspace);
       }
     },
     [fetchFn, form, starting, lost, workspaces, runAs, onRefused, onStarted],
