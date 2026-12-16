@@ -103,8 +103,8 @@ same steps.
 - Walking every FV10 and FV14 Evidence clause on the released v0.3.0, on
   Ubuntu 24.04 and on macOS, with a result line per clause per system.
 - Checking FV14's design-order clause from the repository's merge record.
-- Written, release-independent procedures for the journey walk and for the
-  gone-and-remove walk.
+- Written, release-independent procedures for the FV10 walk in the installed
+  app and for the FV14 gone-and-remove walk.
 - One results file for v0.3.0, with a section per system.
 - One self-contained macOS issue, and the agreement of its results in comments.
 - Filing each defect found as its own bunki issue, linked from its line.
