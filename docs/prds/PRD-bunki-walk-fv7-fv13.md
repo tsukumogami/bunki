@@ -1,6 +1,6 @@
 ---
 schema: prd/v1
-status: Draft
+status: Accepted
 problem: |
   bunki v0.2.0 ships permission requests and hand-off notices, with the
   question fix from #79, and one window per workspace with no system title bar
@@ -19,7 +19,7 @@ upstream: docs/briefs/BRIEF-bunki-walk-fv7-fv13.md
 
 ## Status
 
-Draft
+Accepted
 
 ## Problem Statement
 
