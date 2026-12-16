@@ -548,8 +548,10 @@ form (`ui/src/NewTask.tsx`), opened by the rail's "New session" button or the
 home view's. A start niwa answers hides the form at once, as it always has,
 and shows the new session (or the home view, when the answer names none)
 with the form's "Started. The session shows in the list in a moment." over
-it (`startedNotice` in `App.tsx`), until that session's first item is read
-or the person goes elsewhere. The home view takes its counts and its entries from `arrange`,
+it (`startedNotice` in `App.tsx`), until a read of that session holds more
+items than the first read after the start, or the person goes elsewhere;
+with no session named it stays until the person moves, and a start in
+another workspace's window says nothing in this one. The home view takes its counts and its entries from `arrange`,
 so it lists exactly what the band does. It reads the conversation of each
 entry on the page's 5-second timer: a session with a permission request
 bunki holds shows its `PermissionCard` in place, answerable there, and a

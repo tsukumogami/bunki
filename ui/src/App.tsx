@@ -92,9 +92,13 @@ export function App({ fetchFn, onRefused, viewStore, orderStore, workspace }: Pr
   // startedNotice is the start the main area still says "Started." for: the
   // form hides the moment niwa answers, so its own notice would go unread.
   // It holds the session the start opened ("" when the answer named none)
-  // and goes with the first item read for that session or the person's
-  // next move.
-  const [startedNotice, setStartedNotice] = useState<{ id: string } | null>(null);
+  // and goes with the first update read for that session or the person's
+  // next move. niwa answers a start once the session runs, so the first
+  // read may already hold its prompt: that read's item count is the notice's
+  // baseline (seen), and only a later read holding more items ends it. With
+  // no session named, nothing is read for it, and the notice stays until
+  // the person moves.
+  const [startedNotice, setStartedNotice] = useState<{ id: string; seen: number | null } | null>(null);
   // Each flag says the last read of its resource got no answer from the core.
   // A failed list read means the connection is lost: every mark shows as
   // Unknown and nothing is started or sent until a list read answers. A
@@ -173,9 +177,16 @@ export function App({ fetchFn, onRefused, viewStore, orderStore, workspace }: Pr
       if (r.ok) {
         setConversation(r.value);
         setConversationState("shown");
-        if (r.value.items.length > 0) {
-          setStartedNotice((n) => (n?.id === id ? null : n));
-        }
+        const count = r.value.items.length;
+        setStartedNotice((n) => {
+          if (n === null || n.id !== id) {
+            return n;
+          }
+          if (n.seen === null) {
+            return { id, seen: count };
+          }
+          return count > n.seen ? null : n;
+        });
         setConversationFailed(false);
       } else if (r.reason === "refused") {
         onRefused?.();
@@ -367,7 +378,7 @@ export function App({ fetchFn, onRefused, viewStore, orderStore, workspace }: Pr
       } else {
         goHome();
       }
-      setStartedNotice({ id });
+      setStartedNotice({ id, seen: null });
     },
     [started, show, goHome, root, workspace],
   );

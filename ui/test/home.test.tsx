@@ -799,11 +799,14 @@ test("Esc outside a field or the wordmark closes the form; Esc in a field or a s
 // A start opens the new session at once, which hides the form and with it
 // the form's own notice, so the page carries the notice into the session it
 // opened (bunki#122): until then the person never saw that it started.
-test("a start's Started notice shows in the session it opens until the session's first item arrives", async (t) => {
+test("a start's Started notice shows in the session it opens until the session's first update arrives", async (t) => {
   const core = new FakeCore();
   core.tasks = [task("busy")];
+  // niwa answers a start once the session runs, so its prompt is already
+  // in the first read of its conversation.
   core.onStart = () => {
     core.tasks = [...core.tasks, task("started-1", { name: "fresh", created: new Date().toISOString() })];
+    core.items.set("started-1", [{ id: "p1", kind: "prompt", text: "Tidy the notes." }]);
   };
   await withPage(t, core, async (root) => {
     await click(button(home(root), NEW_SESSION));
@@ -819,12 +822,17 @@ test("a start's Started notice shows in the session it opens until the session's
     assert.equal(title(root), "fresh");
     assert.ok(shownStarted(root), `expected "${STARTED_NOTICE}" over the opened session; saw: ${main(root).textContent}`);
 
-    // A read with nothing in it yet keeps the notice.
-    await tick(t, POLL_MS);
-    assert.ok(shownStarted(root), "an empty conversation keeps the notice");
+    assert.ok(core.count("GET /api/tasks/started-1/conversation") >= 1, "the first read, holding the prompt, is in");
 
-    // The session's first item is the update that replaces it.
-    core.items.set("started-1", [{ id: "p1", kind: "prompt", text: "Tidy the notes." }]);
+    // A read with nothing new keeps the notice.
+    await tick(t, POLL_MS);
+    assert.ok(shownStarted(root), "the prompt the first read held keeps the notice");
+
+    // The session's first update is what replaces it.
+    core.items.set("started-1", [
+      { id: "p1", kind: "prompt", text: "Tidy the notes." },
+      { id: "b1", kind: "burst", calls: 2, tools: ["Read"] },
+    ]);
     await tick(t, POLL_MS);
     assert.ok(!shownStarted(root), main(root).textContent);
     assert.deepEqual(core.changes(), ["POST /api/tasks"], "one start");
