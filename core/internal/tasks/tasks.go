@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/tsukumogami/bunki/core/internal/fsread"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
@@ -26,6 +28,12 @@ type Session struct {
 	// ShortID is niwa's short id for the session, the one `claude attach`
 	// takes; empty when the source doesn't give one.
 	ShortID string
+
+	// CurrentName is the name the session carries in its agent now, which a
+	// person may have changed after dispatch (Claude Code's /rename), while
+	// SessionName stays the dispatch-time name. niwa v0.57.0 and later report
+	// it as current_name; it's empty when niwa leaves it out or predates it.
+	CurrentName string
 
 	// Exists is niwa's answer to whether the session still exists: "yes",
 	// "no", or anything else, such as "unknown" or nothing at all, when niwa
@@ -215,6 +223,7 @@ func Shape(r SourceResult, roots Roots) ([]Task, pagedata.TaskList) {
 			Entry: pagedata.TaskEntry{
 				ID:            key,
 				Name:          name(s),
+				CurrentName:   currentName(s),
 				Created:       s.Created,
 				Agent:         s.Agent,
 				WorkspaceRoot: s.WorkspaceRoot,
@@ -296,8 +305,14 @@ func subject(s Session) string {
 	return "session " + strconv.QuoteToASCII(id)
 }
 
+// name is what the task is called: the session's current name when niwa
+// reports one bunki accepts, so a session renamed after dispatch shows under
+// its new name, else the dispatch-time session name, the instance name or the
+// start of the session id.
 func name(s Session) string {
 	switch {
+	case usableCurrentName(s.CurrentName):
+		return s.CurrentName
 	case s.SessionName != "":
 		return s.SessionName
 	case s.InstanceName != "":
@@ -307,6 +322,52 @@ func name(s Session) string {
 	default:
 		return s.SessionID
 	}
+}
+
+// currentName is the session's current name when name shows it, else "".
+func currentName(s Session) string {
+	if usableCurrentName(s.CurrentName) {
+		return s.CurrentName
+	}
+	return ""
+}
+
+// maxCurrentName is the most characters a current name may have; a longer one
+// is ignored, as niwa caps the session names it makes at the same length.
+const maxCurrentName = 128
+
+// usableCurrentName reports whether n can be shown as a task's name. niwa
+// passes the agent's name through its display-text cleaning, which leaves out
+// a name holding a control character, invalid UTF-8 or a bidirectional
+// formatting character, but sets no length and allows any other character.
+// bunki checks the same again, since the name is what a person typed, and
+// adds the length cap and a name that isn't only spaces. A name that fails
+// isn't a reason to drop the session: the task keeps its dispatch name.
+func usableCurrentName(n string) bool {
+	if strings.TrimSpace(n) == "" || !utf8.ValidString(n) || utf8.RuneCountInString(n) > maxCurrentName {
+		return false
+	}
+	for _, r := range n {
+		if unicode.IsControl(r) || isBidiControl(r) {
+			return false
+		}
+	}
+	return true
+}
+
+// isBidiControl reports whether r changes the direction text is shown in:
+// the Arabic letter mark, the left-to-right and right-to-left marks, the
+// embeddings, pop and overrides, and the isolates.
+func isBidiControl(r rune) bool {
+	switch {
+	case r == 0x061c, r == 0x200e, r == 0x200f:
+		return true
+	case r >= 0x202a && r <= 0x202e:
+		return true
+	case r >= 0x2066 && r <= 0x2069:
+		return true
+	}
+	return false
 }
 
 // newer reports whether a was created after b; a session with no creation

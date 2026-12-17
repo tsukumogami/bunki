@@ -3,6 +3,8 @@ package listing
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -42,6 +44,52 @@ func TestListingDocument(t *testing.T) {
 	if len(r.Problems) != 1 || r.Problems[0].Subject != "/broken" || !r.Problems[0].Workspace ||
 		!strings.Contains(r.Problems[0].Error, "unreadable") {
 		t.Fatalf("problems = %+v, want one naming /broken as unreadable", r.Problems)
+	}
+}
+
+// TestListingWithCurrentName parses what niwa v0.59.1 printed for a workspace
+// holding a session renamed after dispatch, one never renamed, one whose job
+// entry is gone and one whose new name niwa left out (testdata/niwa's
+// v0.59.1-current-name, whose README says how it was made).
+func TestListingWithCurrentName(t *testing.T) {
+	out, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "testdata", "niwa", "v0.59.1-current-name", "stdout.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := printing(string(out), 0).Sessions(context.Background(), tasks.Roots{})
+	if r.Unread || len(r.Problems) != 0 {
+		t.Fatalf("unread %v, problems %+v", r.Unread, r.Problems)
+	}
+	want := []struct{ session, current string }{
+		{"report-export", "Report export – take 2"},
+		{"flaky-retry", "flaky-retry"},
+		{"gone-task", ""},
+		{"bidi-task", ""},
+	}
+	if len(r.Sessions) != len(want) {
+		t.Fatalf("got %d sessions, want %d", len(r.Sessions), len(want))
+	}
+	for i, w := range want {
+		if s := r.Sessions[i]; s.SessionName != w.session || s.CurrentName != w.current {
+			t.Fatalf("session %d: session_name %q current_name %q, want %q and %q", i, s.SessionName, s.CurrentName, w.session, w.current)
+		}
+	}
+	_, list := tasks.Shape(r, tasks.Roots{})
+	names := []string{}
+	for _, e := range list.Tasks {
+		names = append(names, e.Name)
+	}
+	if strings.Join(names, ",") != "Report export – take 2,flaky-retry,gone-task,bidi-task" {
+		t.Fatalf("task names = %q", names)
+	}
+}
+
+// A niwa that predates current_name (before v0.57.0) leaves the field out,
+// and the session reads with none.
+func TestListingWithoutCurrentName(t *testing.T) {
+	r := printing(oneSession, 0).Sessions(context.Background(), tasks.Roots{})
+	if s := r.Sessions[0]; s.CurrentName != "" {
+		t.Fatalf("current name = %q, want none", s.CurrentName)
 	}
 }
 

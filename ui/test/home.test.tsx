@@ -129,7 +129,8 @@ class FakeCore {
     if (m !== null && m[1] !== undefined) {
       const id = decodeURIComponent(m[1]);
       const card = this.cards.get(id);
-      return reply(200, { schema: "bunki.conversation/v1", task: { id, name: id }, status: "ok", items: this.items.get(id) ?? [], ...(card === undefined ? {} : { card }) });
+      const name = this.tasks.find((t) => t.id === id)?.name ?? id;
+      return reply(200, { schema: "bunki.conversation/v1", task: { id, name }, status: "ok", items: this.items.get(id) ?? [], ...(card === undefined ? {} : { card }) });
     }
     return reply(404, {});
   };
@@ -555,6 +556,31 @@ test("with nothing waiting the home view says so, and with no sessions it says t
   await mounted(<Home list={doc(mixed())} lost={true} onSelect={noop} onNew={noop} />, async (root) => {
     assert.equal(part(root, "home-counts"), "0 working · 0 waiting on you");
     assert.equal(byClass(root, "home-entry").length, 0);
+  });
+});
+
+test("a session renamed after dispatch shows its current name in the tree row, band entry, home entry and conversation header", async (t) => {
+  // The entry as bunki-core sends it for a session niwa reports with a
+  // current_name: name is the current name, never the dispatch name.
+  const renamed = "Report export – take 2";
+  const core = new FakeCore();
+  core.tasks = [
+    task("aaaaaaaa", { name: renamed, current_name: renamed, mark: "your_turn" }),
+    task("bbbbbbbb", { name: "flaky-retry", mark: "your_turn", created: ago(4) }),
+  ];
+  await withPage(t, core, async (root) => {
+    assert.ok(!root.textContent.includes("report-export"), "the dispatch name is never shown");
+    assert.equal(part(row(root, renamed), "task-name"), renamed);
+    assert.equal(part(bandEntry(root, renamed), "band-name"), renamed);
+    assert.deepEqual(
+      homeEntries(root).map((e) => part(e, "home-name")),
+      [renamed, "flaky-retry"],
+    );
+    await click(row(root, renamed));
+    assert.equal(view(root), "conversation");
+    assert.equal(title(root), renamed);
+    assert.deepEqual(current(root), [`band:${renamed}`, `row:${renamed}`]);
+    assert.equal(core.count("GET /api/tasks/aaaaaaaa/conversation") >= 1, true, "the conversation is read by id");
   });
 });
 

@@ -115,6 +115,11 @@ type TaskEntry struct {
 	Agent         string     `json:"agent"`
 	WorkspaceRoot string     `json:"workspace_root"`
 
+	// CurrentName is the name the session carries in its agent now, when
+	// niwa reports one bunki accepts; Name is then the same name. It's absent
+	// when niwa leaves it out or predates it, and Name is the dispatch name.
+	CurrentName string `json:"current_name,omitempty"`
+
 	// Mark is what the task is doing: one of the Mark constants.
 	Mark string `json:"mark"`
 

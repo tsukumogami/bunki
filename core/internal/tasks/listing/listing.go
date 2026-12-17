@@ -53,6 +53,7 @@ type row struct {
 		SessionID     string `json:"session_id"`
 		ShortID       string `json:"short_id"`
 		SessionName   string `json:"session_name"`
+		CurrentName   string `json:"current_name"`
 		InstanceName  string `json:"instance_name"`
 		InstancePath  string `json:"instance_path"`
 		WorkspaceRoot string `json:"workspace_root"`
@@ -123,6 +124,7 @@ func fromListing(doc sessionList) tasks.SourceResult {
 			SessionID:     r.Session.SessionID,
 			ShortID:       r.Session.ShortID,
 			SessionName:   r.Session.SessionName,
+			CurrentName:   r.Session.CurrentName,
 			InstanceName:  r.Session.InstanceName,
 			InstancePath:  r.Session.InstancePath,
 			WorkspaceRoot: r.Session.WorkspaceRoot,

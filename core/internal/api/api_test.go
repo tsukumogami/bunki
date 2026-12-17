@@ -82,6 +82,10 @@ type source struct {
 	sessionID string
 	roots     tasks.Roots
 
+	// currentName is the session's current_name, as niwa reports it for a
+	// session renamed after dispatch; empty for none.
+	currentName string
+
 	mu      sync.Mutex
 	calls   int
 	running int
@@ -120,8 +124,8 @@ func (s *source) Sessions(ctx context.Context, roots tasks.Roots) tasks.SourceRe
 		id = "s1"
 	}
 	return tasks.SourceResult{Mode: tasks.ModeListing, Sessions: []tasks.Session{{
-		DispatchID: "d1", SessionID: id, SessionName: "fix the report", InstancePath: "/ws/inst",
-		WorkspaceRoot: "/ws", Agent: "claude",
+		DispatchID: "d1", SessionID: id, SessionName: "fix the report", CurrentName: s.currentName,
+		InstancePath: "/ws/inst", WorkspaceRoot: "/ws", Agent: "claude",
 	}}}
 }
 
@@ -348,6 +352,30 @@ func TestSendMessage(t *testing.T) {
 				t.Fatalf("retask calls %q, want one for s1 from /ws", m.calls)
 			}
 		})
+	}
+}
+
+// A session renamed after dispatch is listed under its new name, and a
+// message to it still goes to its session id: the name never picks the
+// target.
+func TestSendToARenamedSessionTargetsItsID(t *testing.T) {
+	own := map[string]string{"Origin": "http://" + addr}
+	m := &messenger{answer: niwarun.Answer{Outcome: niwarun.Delivered}}
+	h := testServer(nil, &source{currentName: "heron watch"}, &conversations{}, m).Handler()
+	rec := get(t, h, "GET", "/api/tasks", own)
+	var list pagedata.TaskList
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Tasks) != 1 || list.Tasks[0].Name != "heron watch" || list.Tasks[0].ID != "d1" {
+		t.Fatalf("tasks = %+v, want d1 named heron watch", list.Tasks)
+	}
+	rec = send(t, h, "POST", "/api/tasks/d1/messages", `{"text":"heron","mode":"now"}`, own)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"delivered"`) {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	if len(m.calls) != 1 || m.calls[0] != "/ws s1 heron" {
+		t.Fatalf("retask calls %q, want one for s1 from /ws", m.calls)
 	}
 }
 

@@ -167,6 +167,37 @@ func TestTaskListFixtures(t *testing.T) {
 		wantTasks(t, list, nil, nil)
 	})
 
+	t.Run("niwa v0.59.1 lists a renamed session under its current name", func(t *testing.T) {
+		list := taskList(t, scenario(t, fake, "v0.59.1-current-name"), nil)
+		wantMode(t, list, "listing")
+		wantProblems(t, list)
+		wantTasks(t, list,
+			[]string{
+				"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+				"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+				"cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+				"dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+			},
+			[]string{"Report export – take 2", "flaky-retry", "gone-task", "bidi-task"})
+		current := []string{}
+		for _, e := range list.Tasks {
+			current = append(current, e.CurrentName)
+		}
+		if strings.Join(current, ",") != "Report export – take 2,flaky-retry,," {
+			t.Fatalf("current names = %q", current)
+		}
+	})
+
+	t.Run("a listing from a niwa before current_name names tasks by session name", func(t *testing.T) {
+		list := taskList(t, listing, nil)
+		for _, e := range list.Tasks {
+			if e.CurrentName != "" {
+				t.Fatalf("task %s has current_name %q from a listing without the field", e.ID, e.CurrentName)
+			}
+		}
+		wantTasks(t, list, allIDs, allNames)
+	})
+
 	t.Run("niwa output over 32 MB is a failed listing", func(t *testing.T) {
 		big := append(bytes.Repeat([]byte(" "), 32<<20), listingFor(t, all)...)
 		list := taskList(t, niwaDir(t, fake, big, nil, 0), nil)

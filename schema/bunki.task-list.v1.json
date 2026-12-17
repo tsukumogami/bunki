@@ -136,6 +136,9 @@
               "null"
             ]
           },
+          "current_name": {
+            "type": "string"
+          },
           "held": {
             "additionalProperties": false,
             "properties": {

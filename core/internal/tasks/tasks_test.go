@@ -118,6 +118,65 @@ func TestShapeNamesFallBack(t *testing.T) {
 	}
 }
 
+// A session renamed after dispatch is listed under the name niwa reports as
+// current_name; the dispatch-time session name stays for one niwa leaves out.
+func TestShapeNamesARenamedSessionByItsCurrentName(t *testing.T) {
+	renamed := sess("aaaaaaaa-1111")
+	renamed.SessionName = "report-export"
+	renamed.CurrentName = "Report export – take 2"
+	plain := sess("bbbbbbbb-2222")
+	plain.SessionName = "flaky-retry"
+	unnamed := sess("cccccccc-3333")
+	unnamed.CurrentName = "only a current name"
+	_, list := Shape(SourceResult{Sessions: []Session{renamed, plain, unnamed}}, Roots{})
+	if len(list.Tasks) != 3 {
+		t.Fatalf("tasks = %+v, want 3", list.Tasks)
+	}
+	want := []struct{ name, current string }{
+		{"Report export – take 2", "Report export – take 2"},
+		{"flaky-retry", ""},
+		{"only a current name", "only a current name"},
+	}
+	for i, w := range want {
+		if e := list.Tasks[i]; e.Name != w.name || e.CurrentName != w.current {
+			t.Fatalf("task %d: name %q current_name %q, want %q and %q", i, e.Name, e.CurrentName, w.name, w.current)
+		}
+	}
+}
+
+// A current name bunki won't show is ignored, and the task keeps its
+// dispatch name: the session itself is never dropped or made a problem.
+func TestShapeIgnoresACurrentNameItWontShow(t *testing.T) {
+	for _, bad := range []string{
+		"   ",
+		"tab\there",
+		"line\nbreak",
+		"evil\u202ename",
+		"mark\u200fhere",
+		"isolate\u2066x",
+		string([]byte{'a', 0xff, 'b'}),
+		strings.Repeat("x", 129),
+	} {
+		s := sess("aaaaaaaa-1111")
+		s.SessionName = "report-export"
+		s.CurrentName = bad
+		_, list := Shape(SourceResult{Sessions: []Session{s}}, Roots{})
+		if len(list.Problems) != 0 || len(list.Tasks) != 1 {
+			t.Fatalf("current name %q: problems %+v, tasks %+v, want the task and no problem", bad, list.Problems, list.Tasks)
+		}
+		if e := list.Tasks[0]; e.Name != "report-export" || e.CurrentName != "" {
+			t.Fatalf("current name %q: name %q current_name %q, want report-export and none", bad, e.Name, e.CurrentName)
+		}
+	}
+	long := sess("aaaaaaaa-1111")
+	long.SessionName = "report-export"
+	long.CurrentName = strings.Repeat("é", 128)
+	_, list := Shape(SourceResult{Sessions: []Session{long}}, Roots{})
+	if list.Tasks[0].Name != long.CurrentName {
+		t.Fatalf("a 128-character current name gave %q, want it shown", list.Tasks[0].Name)
+	}
+}
+
 func TestShapeKeepsOnlyTheNamedRoots(t *testing.T) {
 	inA, inB := sess("a1"), sess("b1")
 	inA.WorkspaceRoot, inB.WorkspaceRoot = "/roots/a", "/roots/b"
