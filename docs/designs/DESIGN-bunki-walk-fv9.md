@@ -261,7 +261,8 @@ results file is one the notes hold or is written as not read.
 - The privacy rule allows `github.com` links to issues and pull requests in
   tsukumogami's public repositories instead of bunki's only.
 - A new `## J6: FV9, installing and opening on Ubuntu` section, after J5:
-  - Setup for J6: a machine that didn't build the package, the four tools
+  - Setup for J6: a machine kept for walks that didn't build the package
+    (J6 changes sudo and niwa and puts both back), the four tools
     and tsuku installed, sudo set to ask for a password, rofi started with
     an empty environment and `PATH=/usr/bin:/bin` as the launcher. Before
     the first route and between routes: no bunki process, the package
@@ -400,7 +401,31 @@ Both phases land in one docs pull request with the chain's documents.
 
 ## Security Considerations
 
-Not written yet: a later /design phase replaces this line.
+The change adds and edits Markdown only: it downloads, runs and parses
+nothing, so there's no artifact handling to secure. Three things still
+matter.
+
+**The public record.** The walker's notes hold the VM user's name, home
+paths, temporary folder names and process ids, and the record is public.
+Decision 4 rewrites home paths to their `~/` form, drops the user name and
+temporary names, and leaves out process ids. Before the pull request opens,
+the privacy greps from `app-walks.md` (home paths, UUIDs, token prefixes,
+the VM's user name) run over the added lines and the pull request body,
+every link points into a tsukumogami public repository, and no screenshot
+is added. A grep can't catch a private detail that has no pattern, so the
+author also reads the diff once before pushing.
+
+**The digests.** The record tells a reader which files were checked. A
+wrong digest would point them at the wrong file, so each is compared with
+the digest `gh release view v0.6.0 --json assets` gives. The record also
+says tsuku's "declares no upstream checksum" note is wrong for this recipe
+(tsuku#2871), since the recipe checks `checksums.txt`, so no reader takes
+the note for a missing check.
+
+**The procedure's own changes to a machine.** J6 has the walker set sudo to
+ask for a password, purge packages, and move niwa off the path, then put
+each back. J6 says to do this on a machine kept for walks and to restore
+sudo and niwa afterwards, and the results file says both were restored.
 
 ## Consequences
 
