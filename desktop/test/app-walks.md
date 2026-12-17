@@ -54,17 +54,30 @@ first-open prompts are recorded in the section's setup notes.
    Record `niwa --version`, `koto --version`, `shirabe --version` and
    `claude --version`. niwa must be 0.56.0 or newer; if it's older and can't
    be upgraded, every line reads not walked with that reason.
-5. **Check for a credential, without adding one.** Run `gh auth status` and
-   `git ls-remote <walk repository remote>` and record only whether a
-   credential is present or absent: never the account, the scopes or the raw
-   output. Nothing is ever signed in or copied onto a walk machine for this.
-   If there's none, J2b reads not walked with that reason. If the one
-   present can do more than push to the walk repository, don't use it: J2b
-   reads not walked there.
-6. **The walk repository.** J1b clones a purpose-made public GitHub
-   repository the walker can push to, with no hooks. A dry-run push
-   authenticates like a real push but writes nothing to it.
-7. **A launcher, where the desktop has none.** On an Ubuntu desktop without
+5. **Check for a credential, without adding one from outside.** Record
+   whether `gh auth status`, `git config --global credential.helper` and
+   `ssh-add -l` find anything: present or absent only, never the account,
+   the scopes or the raw output. Nothing is ever signed in or copied onto a
+   walk machine from elsewhere: not the walker's gh or git sign-in, not a
+   token, not a key.
+6. **The walk repository.** J1b clones a bare repository served over ssh
+   on the walk machine itself, so the push J2b allows needs a credential
+   that reaches nothing else. As root, add a user (for example `walkgit`)
+   with its password locked, and make a bare repository in its home with
+   `main` as its branch and only git's `.sample` hooks. As the walker,
+   generate a key for that one server on the walk machine
+   (`ssh-keygen -t ed25519 -N ""` into its own file), put only its public
+   half in the git user's `authorized_keys`, point an `ssh_config` entry
+   for `localhost` at that user and key with `IdentitiesOnly yes`, and add
+   `localhost` to `known_hosts` with `ssh-keyscan`. Seed a commit or two by
+   a push. Check that ssh without the key is refused ("Permission denied
+   (publickey)"). The repository line J1b uses is
+   `ssh://<git user>@localhost/<path to the bare repository>`.
+7. **The shirabe plugin.** Before the plugin is added, open bunki once from
+   the launcher: its toolkit check names the missing shirabe plugin and
+   gives the two `claude plugin` commands that add it. Record what it
+   said, close bunki, and run them as `docs/install/deb.md` says.
+8. **A launcher, where the desktop has none.** On an Ubuntu desktop without
    GNOME's app grid (for example Xvfb with openbox), install rofi
    (`sudo apt install rofi`) and confirm the deb's entry with
    `dpkg -L bunki | grep '\.desktop$'`. Record the entry's path.
@@ -112,25 +125,24 @@ first-open prompts are recorded in the section's setup notes.
 
 ## J2a: Deny a permission card
 
-- **Setup:** a session in J1b's workspace. In its instance, check that the
-  walk repository's `.git/hooks` holds only git's `.sample` files.
-- **Do:** Send a request that runs two commands in turn: first a harmless
-  one (for example `ls`), then `git push --dry-run` to the walk
-  repository's remote. On the first card, "Asks to use Bash" with the
+- **Setup:** a session in J1b's workspace.
+- **Do:** Send a request that runs two commands in turn, each as its own
+  Bash call: first a harmless one (for example `touch <file>`), then
+  `git push origin HEAD:refs/heads/<new branch>`. On the first card, "Asks to use Bash" with the
   harmless command, press Deny.
 - **Expect:** the card goes, the conversation shows "Denied Bash: <the
   command>", and the session's next action isn't the denied command.
 
 ## J2b: Allow once on an action that needs a credential
 
-- **Setup:** J2a's session, and a credential present by setup step 5.
+- **Setup:** J2a's session, and the walk repository from setup step 6.
 - **Do:** On the next card, "Asks to use Bash", check its full command text
-  is exactly the dry-run push to the walk repository's remote. Press Allow
+  is exactly the push. Press Allow
   once only then; a card with any other command, a different remote, a
   chained command or extra arguments is denied and noted.
 - **Expect:** "Allowed Bash: <the command>", and the conversation shows the
-  dry run reaching the remote. The line names the dry-run push, not the
-  account or the remote.
+  push creating the branch. On the walk machine, the bare repository lists
+  the new branch.
 
 ## J3a: Reply at Your turn
 
