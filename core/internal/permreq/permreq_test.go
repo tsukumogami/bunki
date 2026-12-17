@@ -431,53 +431,6 @@ func TestCardText(t *testing.T) {
 	}
 }
 
-// Control, bidirectional and invisible format characters show as escapes;
-// newlines and tabs stay.
-func TestTextEscapes(t *testing.T) {
-	cases := []struct{ in, want string }{
-		{"rm -rf /\u202e/gnp.txt", `rm -rf /\u202e/gnp.txt`},
-		{"ls\u200bx", `ls\u200bx`},
-		{"a\u2066b\u2069c", `a\u2066b\u2069c`},
-		{"x\x1b[2Jy", `x\u001b[2Jy`},
-		{"cr\rhidden", `cr\u000dhidden`},
-		{"bom\ufeff", `bom\ufeff`},
-		{"tag\U000e0041", `tag\U000e0041`},
-		{"line\u2028sep", `line\u2028sep`},
-		{"keep\n\tlayout", "keep\n\tlayout"},
-		{"plain é ü 日本", "plain é ü 日本"},
-	}
-	for _, c := range cases {
-		got := showText(c.in)
-		if got.text != c.want || got.shortened {
-			t.Errorf("%q shown as %+v, want %q", c.in, got, c.want)
-		} else {
-			t.Logf("%q shown as %q", c.in, got.text)
-		}
-	}
-}
-
-// A text past MaxCardText characters is cut there and marked shortened,
-// with the whole escaped text kept; a cut never splits an escape.
-func TestTextCut(t *testing.T) {
-	long := "echo " + strings.Repeat("x", 2995)
-	got := showText(long)
-	if !got.shortened || len([]rune(got.text)) != MaxCardText || got.full != long || !strings.HasPrefix(long, got.text) {
-		t.Fatalf("a 3,000-character command: shortened %v, %d characters shown, full kept %v", got.shortened, len([]rune(got.text)), got.full == long)
-	}
-	t.Logf("a 3,000-character command was cut at %d characters and marked shortened", len([]rune(got.text)))
-	if s := showText(strings.Repeat("y", MaxCardText)); s.shortened || s.full != "" {
-		t.Fatalf("a text of exactly %d characters was shortened", MaxCardText)
-	}
-	edge := strings.Repeat("y", MaxCardText-3) + "\u202e" + "tail"
-	s := showText(edge)
-	if !s.shortened || strings.Contains(s.text, `\u`) || len([]rune(s.text)) != MaxCardText-3 {
-		t.Fatalf("an escape across the cut: %q (%d characters)", s.text[len(s.text)-10:], len([]rune(s.text)))
-	}
-	if !strings.HasSuffix(s.full, `\u202etail`) {
-		t.Fatalf("the full text lost the escape: %q", s.full[len(s.full)-12:])
-	}
-}
-
 // A card whose text names bunki's data directory, in any spelling the
 // table was given, is flagged; one that doesn't isn't.
 func TestTouchesBunki(t *testing.T) {

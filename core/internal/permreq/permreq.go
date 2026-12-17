@@ -61,6 +61,7 @@ import (
 
 	"github.com/tsukumogami/bunki/core/internal/hookclient"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/shown"
 )
 
 // Limits.
@@ -134,7 +135,7 @@ type request struct {
 	session string
 	task    string
 	tool    string
-	shown   shown
+	shown   shown.Text
 	touches bool
 	raised  time.Time
 	conn    net.Conn
@@ -346,7 +347,7 @@ func (t *Table) handle(ctx context.Context, conn net.Conn) {
 		session: in.SessionID,
 		task:    task,
 		tool:    in.ToolName,
-		shown:   showText(raw),
+		shown:   shown.Show(raw),
 		touches: touchesBunki(raw, t.dirs),
 		raised:  time.Now().UTC(),
 		conn:    conn,
@@ -410,7 +411,7 @@ func (t *Table) addLine(r *request, outcome string) {
 		}
 		delete(t.lines, oldest)
 	}
-	ls := append(t.lines[r.task], line{id: r.id, tool: r.tool, text: r.shown.text, outcome: outcome, at: time.Now().UTC()})
+	ls := append(t.lines[r.task], line{id: r.id, tool: r.tool, text: r.shown.Text, outcome: outcome, at: time.Now().UTC()})
 	if len(ls) > maxLines {
 		ls = ls[len(ls)-maxLines:]
 	}
@@ -559,9 +560,9 @@ func (t *Table) Card(taskID string) *pagedata.Card {
 			return &pagedata.Card{
 				ID:           r.id,
 				Tool:         r.tool,
-				Text:         r.shown.text,
-				Shortened:    r.shown.shortened,
-				FullText:     r.shown.full,
+				Text:         r.shown.Text,
+				Shortened:    r.shown.Shortened,
+				FullText:     r.shown.Full,
 				TouchesBunki: r.touches,
 				RaisedAt:     r.raised.Format(time.RFC3339),
 			}
