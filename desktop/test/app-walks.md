@@ -213,3 +213,129 @@ numbered list under the section's result lines:
 ```
 
 J4 reads held only when the list's single entry is the terminal J3c names.
+
+## J5: A long conversation in either order (FV15 clause 1)
+
+J5a to J5e walk FV15 clause 1, the Oldest first / Newest first control in
+the conversation header (the group labelled "Message order"), and the three
+ways a long conversation reads: every agent message shows (J5c), agent
+messages render as Markdown (J5d) and Earlier messages loads the window
+before the one shown (J5e). Each gets a result line, as above, in the
+results file's section for the system.
+
+### J5 setup
+
+1. **Install and open.** Close every bunki window left from an earlier
+   walk with its close button and check no bunki process is left. Download,
+   check and install the release's package as setup steps 1 to 4 say,
+   quoting the install command run, and open bunki from the launcher as J1a
+   does, naming the entry picked. Record whether a default web browser is
+   set (`xdg-settings get default-web-browser`), and run setup step 5's
+   checks, recording what each printed. No credential is brought in: the
+   conversation needs none, and the session runs on the Claude Code
+   sign-in the walk machine already holds.
+2. **Make the long conversation.** Press New session, pick a workspace,
+   leave Run as on a Plain request, and ask for numbered notes, each a
+   message of its own followed by one tool call that changes nothing, for
+   example: "Write 30 short notes, 'Note 1 of 30' to 'Note 30 of 30', each
+   as its own message, and after each one call Read on CLAUDE.md with a
+   limit of 3. Then write a one-paragraph summary." When the session's
+   turn ends, send the next batch through the Message box, numbering on
+   from where it stopped, until at least 60 notes are written across at
+   least two turns. A Read the session can't run, or one denied, still
+   counts as a tool call. If the session has no tool the request names,
+   ask again with one it has before any note is written. Allow each
+   permission card once, or Deny it; both leave a tool call in the record.
+3. **The Markdown message.** In the last turn, ask the session to end with
+   one message holding a level-two heading, a bulleted list, bold text,
+   inline code, a fenced code block, a small table, an https link (for
+   example `[example](https://example.com)`) and the HTML tag
+   `<kbd>Enter</kbd>`.
+4. **Count from the record.** In the session's own record (its transcript
+   file, not bunki), count the turns, the distinct numbered notes and the
+   tool calls, and find a note written between two tool calls of one turn.
+   Record the counts and that note's number, and any number skipped or asked
+   for again.
+5. **The order control.** Open the conversation and record what the order
+   control shows. A reused install may open on Newest first, the stored
+   choice; pick Oldest first before J5a and say so. Record that Earlier
+   messages shows at the old end, since the conversation is longer than
+   the window bunki sends.
+6. **The DevTools port, after the launcher checks.** J5a, J5d and the
+   visual part of J5b are read in the window opened from the launcher.
+   Then close it and start `/opt/bunki/bunki` from a shell with only the
+   launcher's environment (`env -i` with `HOME`, `USER`, `LOGNAME`,
+   `DISPLAY` and `PATH=/usr/bin:/bin`) plus `--remote-debugging-port=<port>`,
+   and read the page over the DevTools protocol on the walk machine itself.
+   J5b's scroll position and J5e's positions are read there. If no port
+   listens, J5b reads not walked with that reason.
+
+Before each order is checked, open the conversation afresh: select another
+session, then this one again, so it starts on the latest window.
+
+### J5a: The setting off
+
+- **Setup:** the long conversation, opened afresh, with Oldest first
+  chosen.
+- **Expect:** from the top, Show tool calls, Earlier messages, then the
+  numbered notes running from the oldest in the window down to the newest,
+  the closing message, and the Message box with Send at the foot. The line
+  names the first and last note in the window and where the Message box,
+  Show tool calls and Earlier messages sat. It reads held only when the
+  items run oldest to newest downward, the Message box is below them and
+  Earlier messages is above them.
+
+### J5b: The setting on
+
+- **Do:** On the same conversation, press Newest first. In the DevTools
+  run, open the conversation Oldest first, scroll one wheel step, press
+  Newest first, and read the conversation region's `scrollTop` right after
+  the switch and again a second later.
+- **Expect:** from the top under the header, the Message box and Send,
+  then any permission card or hand-off notice, then Show tool calls, then
+  the items with the newest at the top, and Earlier messages below them;
+  `scrollTop` reads 0. The line gives the order from the top, names the
+  first and last note, says whether a card or notice showed, and gives the
+  scroll position. It reads held only when the Message box comes first,
+  the items run newest to oldest downward, Earlier messages is below them
+  and the scroll position is 0.
+
+### J5c: Every agent message shows
+
+- **Do:** Press Earlier messages until it's gone and the record's first
+  request shows, in either order.
+- **Expect:** every numbered note from 1 to the last written, in order,
+  the one written between two tool calls included. The line gives how many
+  notes were written (from the record), how many showed and which, if any,
+  were missing. It reads held only if none was missing.
+
+### J5d: Markdown renders
+
+- **Setup:** the Markdown message from J5 setup step 3.
+- **Do:** Look at each element, then click the link.
+- **Expect:** the heading as larger text with no `#`, the list as bullets
+  with no leading `-`, bold text without asterisks, inline code in the code
+  face without backticks, the code block as a block without its fences, the
+  table as a grid without pipes, and the link as its text without brackets
+  or parentheses; `<kbd>Enter</kbd>` as literal text. After the click,
+  bunki's window stays on the conversation; record what the system did with
+  the link (a browser opened, or nothing opened because none is set). It
+  reads held only if no element shows its marks, the tag shows as literal
+  text and the window stays on the conversation.
+
+### J5e: Earlier messages in both orders
+
+- **Do:** For each order in turn, open the conversation afresh, choose the
+  order, and press Earlier messages until it's gone. Note the numbers on
+  either side of each seam, where the loaded items meet the ones already
+  shown.
+- **Expect:** each press loads the window before the one shown, at the old
+  end: above the items reading oldest first, below them reading newest
+  first, and the numbers across each seam run on with no gap or repeat.
+  The line gives, for each order, where the loaded items went and the
+  numbers either side of the seam. It reads held only if both orders do.
+
+The FV15 clause 1 line under the results file's clause quote reads held
+when J5a and J5b both held, not walked when either was not walked and
+neither was not held, and not held otherwise, naming the sub-clause. Under
+it go one line each for #140, #141 and #142, from J5c, J5d and J5e.
