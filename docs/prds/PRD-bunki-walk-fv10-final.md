@@ -1,6 +1,6 @@
 ---
 schema: prd/v1
-status: Accepted
+status: In Progress
 problem: |
   The reviewer deciding whether FV10 of bunki's first-version roadmap is done
   has only the v0.3.2 walk, which found two of FV10's four Evidence clauses not
@@ -20,7 +20,7 @@ absorbed:
 
 ## Status
 
-Accepted
+In Progress
 
 Absorbed [BRIEF-bunki-walk-fv10-final](docs/briefs/BRIEF-bunki-walk-fv10-final.md); carried in Absorbed Brief.
 
