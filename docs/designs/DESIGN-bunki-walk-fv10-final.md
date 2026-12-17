@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Proposed
+status: Accepted
 problem: |
   FV10's only walk on file, on v0.3.2, found the Started notice missing for a
   start made from the window that made the workspace, and a reply to a
@@ -32,7 +32,7 @@ decision_provenance: inline-resolved
 
 ## Status
 
-Proposed
+Accepted
 
 ## Context and Problem Statement
 
