@@ -1,6 +1,6 @@
 ---
 schema: prd/v1
-status: Draft
+status: Accepted
 problem: |
   The reviewer deciding whether FV15 clause 1 of bunki's first-version
   roadmap holds has no record of it on a real desktop. v0.5.0 ships the
@@ -21,7 +21,7 @@ upstream: docs/briefs/BRIEF-bunki-walk-fv15.md
 
 ## Status
 
-Draft
+Accepted
 
 ## Problem Statement
 
