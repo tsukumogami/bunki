@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/tsukumogami/bunki/core/internal/guard"
@@ -14,8 +15,10 @@ import (
 
 // TestStepsRoute runs bunki-core in this process against the fixture, with
 // the fake koto second on PATH, and reads the listed task's workflow step:
-// the one running root workflow the fake lists, read by running koto once
-// in the task's instance.
+// the one running root workflow the fake lists. The fixture's koto has no
+// steps answer, so it refuses --steps as koto 0.51.0 does and the read runs
+// the plain listing next, both in the task's instance; the run then has no
+// history.
 func TestStepsRoute(t *testing.T) {
 	l, err := fixture.Create(t.TempDir())
 	if err != nil {
@@ -44,8 +47,11 @@ func TestStepsRoute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(calls) != 1 || !reflect.DeepEqual(calls[0].Args, []string{"session", "list", "--execution-dir", l.Instance}) || !sameDir(t, calls[0].Dir, l.Instance) {
-		t.Fatalf("koto calls = %+v, want one listing of %s from it", calls, l.Instance)
+	if len(calls) != 2 ||
+		!reflect.DeepEqual(calls[0].Args, []string{"session", "list", "--steps", "--execution-dir", l.Instance}) ||
+		!reflect.DeepEqual(calls[1].Args, []string{"session", "list", "--execution-dir", l.Instance}) ||
+		!sameDir(t, calls[0].Dir, l.Instance) || !sameDir(t, calls[1].Dir, l.Instance) {
+		t.Fatalf("koto calls = %+v, want the steps listing of %s and then the plain one, both from it", calls, l.Instance)
 	}
 
 	status, _ = do(t, "GET", s.base+"api/tasks/not-a-listed-task/steps", "", map[string]string{guard.CredentialHeader: cred})
@@ -56,7 +62,9 @@ func TestStepsRoute(t *testing.T) {
 
 // checkStepsSchema validates a response against schema/bunki.steps.v1.json,
 // and checks the schema refuses the same response with its status taken
-// out, and with a run's time taken out.
+// out, with a run's time taken out and, for a run with a history, with that
+// history emptied, grown past 1,000 entries, or holding an entry with no
+// time or a time that isn't one.
 func checkStepsSchema(t *testing.T, body []byte) {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(repoRoot(t), "schema", "bunki.steps.v1.json"))
@@ -87,6 +95,30 @@ func checkStepsSchema(t *testing.T, body []byte) {
 		delete(runs[0].(map[string]any), "last_activity")
 		if validateSchema(schema, again, "$") == nil {
 			t.Fatal("the schema accepted a run with no last_activity")
+		}
+	}
+	runs, _ := doc["runs"].([]any)
+	for i, r := range runs {
+		history, ok := r.(map[string]any)["history"].([]any)
+		if !ok {
+			continue
+		}
+		entry := history[len(history)-1].(map[string]any)
+		for name, changed := range map[string]any{
+			"an empty history":              []any{},
+			"a history of 1,001 entries":    slices.Repeat([]any{entry}, 1001),
+			"an entry with no time":         []any{map[string]any{"state": entry["state"]}},
+			"an entry whose time isn't one": []any{map[string]any{"state": entry["state"], "entered_at": "yesterday"}},
+			"an entry with another field":   []any{map[string]any{"state": entry["state"], "entered_at": entry["entered_at"], "reason": nil}},
+		} {
+			var again map[string]any
+			if err := json.Unmarshal(body, &again); err != nil {
+				t.Fatal(err)
+			}
+			again["runs"].([]any)[i].(map[string]any)["history"] = changed
+			if validateSchema(schema, again, "$") == nil {
+				t.Fatalf("the schema accepted %s", name)
+			}
 		}
 	}
 }

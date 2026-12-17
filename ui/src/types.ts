@@ -158,12 +158,21 @@ export interface Lineage {
 // folder to read), running workflows, or a read that failed.
 export type StepsStatus = "none" | "running" | "unreadable";
 
+// StepEntry is one state a run entered and when, as koto gave them.
+export interface StepEntry {
+  state: string;
+  entered_at: string;
+}
+
 // StepRun is one running root workflow: its id, its state's raw name and the
-// time of its last activity, as koto gave them.
+// time of its last activity, as koto gave them. history is every state it
+// entered, oldest first, the last its current state; the core leaves it out
+// when the run's history can't be read.
 export interface StepRun {
   id: string;
   state: string;
   last_activity: string;
+  history?: StepEntry[];
 }
 
 export interface Steps {

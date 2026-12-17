@@ -1185,6 +1185,32 @@ time,
   color: var(--ink-2);
 }
 
+/*
+ * A run's step history, open under its line. The list keeps a capped height
+ * and scrolls; it takes focus so a keyboard can scroll it, with the main
+ * area's outline. It's positioned so anything drawn out of the flow in it
+ * stays inside it, as in the regions.
+ */
+.step-history {
+  margin: var(--s-1) 0 var(--s-2);
+}
+
+.step-history summary {
+  cursor: pointer;
+}
+
+.step-history-list {
+  position: relative;
+  max-height: 12rem;
+  overflow-y: auto;
+  margin: var(--s-1) 0 0;
+  padding: 0 0 0 var(--s-5);
+}
+
+.step-history-unreadable {
+  margin: var(--s-1) 0 0;
+}
+
 /* The chooser: a window with no workspace, or one niwa no longer lists. */
 .chooser-list {
   display: flex;

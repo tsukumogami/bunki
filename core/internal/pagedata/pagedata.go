@@ -316,9 +316,21 @@ type Steps struct {
 }
 
 // StepRun is one running workflow: its id, its current state's raw name and
-// the time of its last event of any kind, as koto gave them.
+// the time of its last event of any kind, as koto gave them. History is
+// every state the workflow entered, oldest first as koto printed them, the
+// last being its current state; it's present only when koto's history for
+// the workflow is complete and holds together, and its absence means the
+// history can't be read.
 type StepRun struct {
-	ID           string `json:"id"`
-	State        string `json:"state"`
-	LastActivity string `json:"last_activity"`
+	ID           string      `json:"id"`
+	State        string      `json:"state"`
+	LastActivity string      `json:"last_activity"`
+	History      []StepEntry `json:"history,omitempty"`
+}
+
+// StepEntry is one state a workflow entered and the time koto recorded for
+// it, as koto gave them.
+type StepEntry struct {
+	State     string `json:"state"`
+	EnteredAt string `json:"entered_at"`
 }

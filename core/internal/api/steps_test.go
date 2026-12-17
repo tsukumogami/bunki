@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -30,9 +31,11 @@ func (f folderSource) Sessions(context.Context, tasks.Roots) tasks.SourceResult 
 	return tasks.SourceResult{Mode: tasks.ModeListing, Sessions: ss}
 }
 
-// heldKoto stands in for koto: each listing signals on started with its
-// folder and waits until that folder's hold is released, then answers one
-// running workflow. It counts the listings per folder, notes whether two
+// heldKoto stands in for a koto that has --steps: each steps listing
+// signals on started with its folder and waits until that folder's hold is
+// released, then answers one running workflow. The plain listing, which a
+// read runs only after a refusal, fails, so a read that runs it answers
+// unreadable. It counts the listings per folder, notes whether two
 // for one folder, or more than StepSlots in all, were ever in flight at
 // once, and keeps the error each listing's context had once released.
 type heldKoto struct {
@@ -68,7 +71,15 @@ func (k *heldKoto) hold(dir string) chan struct{} {
 // release lets dir's listings in flight, and any later one, answer.
 func (k *heldKoto) release(dir string) { close(k.hold(dir)) }
 
-func (k *heldKoto) List(ctx context.Context, dir kotorun.Dir) (kotorun.Result, error) {
+// errPlainListing is the plain listing's answer: a koto that has --steps
+// is never asked for it.
+var errPlainListing = errors.New("the plain listing ran after a steps listing koto answered")
+
+func (k *heldKoto) List(context.Context, kotorun.Dir) (kotorun.Result, error) {
+	return kotorun.Result{}, errPlainListing
+}
+
+func (k *heldKoto) ListSteps(ctx context.Context, dir kotorun.Dir) (kotorun.Result, error) {
 	d := dir.Arg()
 	k.mu.Lock()
 	k.calls[d]++
@@ -373,13 +384,18 @@ func TestStopRunsWaitsForTheStepsRead(t *testing.T) {
 	}
 }
 
-// panickingKoto stands in for a koto lister that panics, counting its calls.
+// panickingKoto stands in for a koto lister whose steps listing panics,
+// counting its calls.
 type panickingKoto struct {
 	mu    sync.Mutex
 	calls int
 }
 
 func (k *panickingKoto) List(context.Context, kotorun.Dir) (kotorun.Result, error) {
+	return kotorun.Result{}, errPlainListing
+}
+
+func (k *panickingKoto) ListSteps(context.Context, kotorun.Dir) (kotorun.Result, error) {
 	k.mu.Lock()
 	k.calls++
 	k.mu.Unlock()

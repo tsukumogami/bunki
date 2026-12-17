@@ -169,10 +169,28 @@ lists for its instance folder, each with its id, state and last activity,
 latest first (`core/internal/steps`), `none` when there's nothing to show and
 `unreadable` when the read fails, which the page's step line
 (`ui/src/StepLine.tsx`, under the conversation header) shows as "The workflow
-step can't be read." bunki-core reads it by running `koto session list
---execution-dir <folder>` from that folder, through `core/internal/kotorun`,
-which bounds each run by `kotorun.Timeout` (3 seconds) and kills koto's
-process group when it's cut short. koto runs on its local session backend
+step can't be read." Each run may also carry `history`, every state koto
+recorded it entering with koto's `entered_at`, oldest first and repeats
+kept, as koto's `steps.entries` give them; it's written only when the row's
+`steps` has `complete: true` and 1 to 1,000 entries, each state passing the
+name check ids and states pass, each `entered_at` at most 40 bytes and an
+RFC 3339 time, and the last entry's state the row's state. Otherwise it's
+left out, which means the run's history can't be read; that costs only that
+run's history, never the read. Under each run's line the step line shows an
+open "Step history" fold listing every entry oldest first as "<state> entered
+<time>", in a scrolling list of capped height, or, when the run has no
+`history`, "The step history can't be read." and no list; a failed read, a
+switch and a lost connection leave no list, and `ui/test/steps.test.tsx`
+covers each. bunki-core reads it by running `koto session
+list --steps --execution-dir <folder>` from that folder, through
+`core/internal/kotorun`, and, only when that run exits 2 (koto 0.51.0 and
+older refuse `--steps` so) or prints more than 1 MiB
+(`kotorun.ErrAnswerTooLarge`), `koto session list --execution-dir <folder>`
+under the same deadline and slot, whose runs then carry no history; any
+other failure of either run is `unreadable`, koto's stderr is never read,
+and nothing is remembered between reads. `kotorun` bounds each run by
+`kotorun.Timeout` (3 seconds), within the one 3-second deadline of the
+read, and kills koto's process group when it's cut short. koto runs on its local session backend
 (`KOTO_SESSION_BACKEND=local`, and no other `KOTO_SESSION_` variable reaches it):
 under `--execution-dir` koto leaves out every row only the cloud bucket holds,
 so a folder's rows come from this host's session store whichever backend the
@@ -412,9 +430,10 @@ Without the plugin a session started as a skill there records only
 "Unknown command". bunki-core opens no outbound
 connection but the hook's dial of `hook.sock`, and runs no program but niwa
 and koto, both found on the absolute entries of its PATH that exist as
-directories (niwa refuses a search path holding any other). koto runs in one
-shape only, `koto session list --execution-dir <folder>` run from that
-folder, with niwa's environment plus `KOTO_SESSION_BACKEND=local` and no other
+directories (niwa refuses a search path holding any other). koto runs in two
+shapes only, `koto session list --steps --execution-dir <folder>` and `koto
+session list --execution-dir <folder>`, each run from that folder, with
+niwa's environment plus `KOTO_SESSION_BACKEND=local` and no other
 `KOTO_SESSION_` variable. That's enforced, not just stated.
 `.golangci.yml` bans write calls, network clients and process starts (only
 `core/internal/fsread` may open files to read, only `core/internal/appdata` may
@@ -422,8 +441,9 @@ write, and only under the data directory, `core/internal/wstrust` aside, only `c
 dial, only `core/internal/niwarun` may
 run niwa and only `core/internal/kotorun` may run koto), `core/tools/readonlycheck` checks the whole dependency graph of the
 binary the same way and holds niwa's arguments to constants and validated
-values and koto's to its one shape, with the folder it names as its working
-folder, the hook to one `net.DialTimeout("unix", "hook.sock", ...)`, a unix
+values and koto's to its two exact shapes, with the folder it names as its
+working folder (a planted `--steps` after the folder, `--steps=` value or
+added flag fails it), the hook to one `net.DialTimeout("unix", "hook.sock", ...)`, a unix
 listen to `appdata`, and `ApplyAnswer`, which answers a permission request,
 to the answer endpoint's handler in `core/internal/api`, and koto's session
 settings to `kotorun`'s one `KOTO_SESSION_BACKEND=local`, and `wstrust`'s
@@ -630,7 +650,7 @@ Set `RUNNER_TEMP` to any scratch directory when running these locally. The
 sentinel and the end-to-end test run the same scripted session
 (`core/tools/fixture/script.go`): a lineage read, a read of the fixture
 task's workflow step (answered by the fake niwa built as `koto` in a folder
-of its own), a start, a message sent now, a held message
+of its own, which refuses `--steps` so the read runs both koto shapes), a start, a message sent now, a held message
 withdrawn before delivery and another delivered once the fixture's turn ends,
 two Bash permission requests, raised by running the exact command from
 `hooks.json` through `sh -c` from the test process, one denied (after an
@@ -648,7 +668,15 @@ make in both orders niwa may report the repositories in.
 The fake niwa logs each run to `calls.log` beside it, and as `koto` to
 `koto-calls.log`, one JSON line per run with its arguments and `at`, the
 time it started; the steps route tests read `at` to check that no two koto
-runs for one folder overlap.
+runs for one folder overlap. As `koto`, a run with `--steps` answers from
+the `steps.`-prefixed files beside it (`steps.stdout.txt`, `steps.exit.txt`,
+`steps.stderr.txt`, `steps.sleep.txt`, `steps.ignore-term.txt`) when
+`steps.stdout.txt` is there, and otherwise refuses it as koto 0.51.0 does:
+exit 2, a usage text on stderr and nothing on stdout, at once, after logging
+the call. The fixture writes no `steps.` files, so the end-to-end test and
+the sentinel see every steps read run both shapes, and both they and the
+scripted session require each plain listing to come right after a steps
+listing from the same folder.
 On Linux, CI also sets `BUNKI_E2E_STRACE=1` for the end-to-end test, which then
 runs the binary under `strace` and fails if it starts any program but niwa
 and koto, if its own process makes any connect, or a bind or listen on anything but
@@ -660,7 +688,9 @@ runs niwa with a shape other than the eight on its allow-list
 `workspace make --json --repo <line> [--repo <line> ...] <name> <folder>`,
 `workspace retry --json <name> <repo>`, `lineage list --json` and
 `cleanup --json -- <session-id>`, whose one value mustn't start with `-`), or koto
-with any shape but `session list --execution-dir <folder>`;
+with any shape but the two, `session list --steps --execution-dir <folder>`
+and `session list --execution-dir <folder>`, and fails unless the run uses
+every shape on both lists;
 `readonlycheck` holds the source to the same words, so a planted
 `workspace destroy`, `lineage show` or `lineage list` without `--json` fails
 it. It holds `cleanup` tighter, as an exact shape: niwarun's `Remove` is the

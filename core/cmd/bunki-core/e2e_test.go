@@ -32,7 +32,7 @@ import (
 // fixture: a fake niwa first on PATH, a fake koto second, and a fixture
 // harness home. With BUNKI_E2E_STRACE=1 (Linux) it records every program the
 // core starts, with its arguments, and allows only niwa runs whose arguments
-// have a shape in niwaShapes and koto runs with the shape in kotoShapes; it
+// have a shape in niwaShapes and koto runs with a shape in kotoShapes; it
 // also records every connect, bind and listen, and fails any connect by the
 // core's own threads and any bind or listen but the hook socket's and the
 // page's on 127.0.0.1.
@@ -629,21 +629,31 @@ func TestEndToEnd(t *testing.T) {
 	})
 
 	// koto runs only to read the step: the steps subtest's read and the
-	// script's, each `session list --execution-dir <instance>` from the
-	// instance, with niwa's environment and koto's local backend: no
-	// KOTO_SESSION_ variable of bunki-core's own reaches it.
+	// script's, each `session list --steps --execution-dir <instance>`,
+	// which the fake koto refuses as koto 0.51.0 does, and then `session
+	// list --execution-dir <instance>`, all from the instance, with niwa's
+	// environment and koto's local backend: no KOTO_SESSION_ variable of
+	// bunki-core's own reaches it. A plain listing comes only right after a
+	// steps listing of the same folder.
 	t.Run("koto calls", func(t *testing.T) {
 		calls, err := fixture.ReadCalls(l.KotoLog())
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(calls) != 2 {
-			t.Fatalf("koto was called %d times, want 2 (the steps subtest's read and the script's): %+v", len(calls), calls)
+		if len(calls) != 4 {
+			t.Fatalf("koto was called %d times, want 4 (the steps subtest's read and the script's, each refused and listed again): %+v", len(calls), calls)
 		}
-		want := []string{"session", "list", "--execution-dir", l.Instance}
-		for _, c := range calls {
-			if !slices.Equal(c.Args, want) {
-				t.Errorf("koto called with %q, want %q", c.Args, want)
+		stepsArgs := []string{"session", "list", "--steps", "--execution-dir", l.Instance}
+		plainArgs := []string{"session", "list", "--execution-dir", l.Instance}
+		for i, c := range calls {
+			switch {
+			case slices.Equal(c.Args, stepsArgs):
+			case slices.Equal(c.Args, plainArgs):
+				if i == 0 || !slices.Equal(calls[i-1].Args, stepsArgs) || calls[i-1].Dir != c.Dir {
+					t.Errorf("koto call %d is the plain listing without a steps listing of %s right before it", i, c.Dir)
+				}
+			default:
+				t.Errorf("koto called with %q, want %q or %q", c.Args, stepsArgs, plainArgs)
 			}
 			if !sameDir(t, c.Dir, l.Instance) {
 				t.Errorf("koto ran in %s, want the instance %s", c.Dir, l.Instance)
@@ -673,7 +683,7 @@ func TestEndToEnd(t *testing.T) {
 				t.Error("koto didn't get KOTO_SESSION_BACKEND")
 			}
 		}
-		t.Logf("koto was called %d times, each `session list --execution-dir <instance>` from the instance", len(calls))
+		t.Logf("koto was called %d times, each `session list --steps --execution-dir <instance>` then `session list --execution-dir <instance>` from the instance", len(calls))
 	})
 
 	t.Run("programs started", func(t *testing.T) {
@@ -1130,12 +1140,14 @@ var niwaShapes = []struct {
 // twice.
 const cleanupShape = "cleanup --json -- <session-id>"
 
-// kotoShapes are the koto command shapes bunki-core may run: the one session
-// listing of a task's folder. "<folder>" stands for one argument.
+// kotoShapes are the koto command shapes bunki-core may run: the two
+// session listings of a task's folder, with each row's steps and without.
+// "<folder>" stands for one argument.
 var kotoShapes = []struct {
 	name  string
 	words []string
 }{
+	{"koto session list --steps --execution-dir <folder>", []string{"session", "list", "--steps", "--execution-dir", "<folder>"}},
 	{"koto session list --execution-dir <folder>", []string{"session", "list", "--execution-dir", "<folder>"}},
 }
 

@@ -102,6 +102,15 @@ var overrides = map[string]map[string]any{
 	"Steps.schema":          {"const": pagedata.StepsSchema, "type": "string"},
 	"Steps.status":          {"enum": pagedata.StepStatuses, "type": "string"},
 	"StepRun.last_activity": {"format": "date-time", "type": "string"},
+	"StepEntry.entered_at":  {"format": "date-time", "type": "string"},
+}
+
+// extras add keywords to the generated schema of a field, keyed as
+// overrides are, where the Go type gives the shape but not its bounds. An
+// override replaces a field's whole schema, so a field that needs both its
+// generated schema and a bound is named here instead.
+var extras = map[string]map[string]any{
+	"StepRun.history": {"maxItems": 1000, "minItems": 1},
 }
 
 // conversationStatuses are the statuses a conversation document may have.
@@ -149,6 +158,9 @@ func object(t reflect.Type) (map[string]any, error) {
 			s, err := value(f.Type)
 			if err != nil {
 				return nil, fmt.Errorf("%s.%s: %w", t.Name(), f.Name, err)
+			}
+			for k, v := range extras[t.Name()+"."+name] {
+				s[k] = v
 			}
 			props[name] = s
 		}

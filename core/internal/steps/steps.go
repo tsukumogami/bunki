@@ -1,14 +1,19 @@
 // Package steps reads one task's workflow steps: the running root koto
-// workflows of its instance folder, through `koto session list
+// workflows of its instance folder, each with the states it entered, through
+// `koto session list --steps --execution-dir <folder>` and, when koto
+// refuses --steps or that answer is too large, `koto session list
 // --execution-dir <folder>` (core/internal/kotorun). It starts no process
 // and opens no file of its own; it decides what the page shows from the
 // folder and koto's answer, and every way the read can fail becomes
-// unreadable, so the page never shows a step that isn't from this read.
+// unreadable, so the page never shows a step that isn't from this read. A
+// run's history that can't be trusted is left out, costing only that
+// history.
 package steps
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"sort"
 	"strings"
 	"time"
@@ -20,14 +25,26 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 )
 
-// Lister runs koto's folder listing. kotorun.Runner is the real one.
+// Lister runs koto's two folder listings, the plain one and the one with
+// each row's steps. kotorun.Runner is the real one.
 type Lister interface {
 	List(ctx context.Context, dir kotorun.Dir) (kotorun.Result, error)
+	ListSteps(ctx context.Context, dir kotorun.Dir) (kotorun.Result, error)
 }
 
 // maxName is the longest id or state name shown. koto never writes longer
 // names, so a longer one means the answer isn't koto's.
 const maxName = 200
+
+// maxHistory is the most entries a run's history may hold. A real run has
+// tens; a longer history is left out rather than shown cut.
+const maxHistory = 1000
+
+// maxTime is the longest entered_at kept, in bytes. koto's times are 24.
+const maxTime = 40
+
+// exitRefused is how a koto without --steps (0.51.0 and older) answers it.
+const exitRefused = 2
 
 // Row statuses and kinds the rules below name.
 const (
@@ -50,6 +67,21 @@ type row struct {
 	Kind           *string         `json:"kind"`
 	ParentWorkflow json.RawMessage `json:"parent_workflow"`
 	FinishedAt     *string         `json:"finished_at"`
+	// Steps is read on its own, so a steps object that isn't what koto
+	// writes costs only its run's history, never the read.
+	Steps json.RawMessage `json:"steps"`
+}
+
+// rowSteps is the part of a row's steps object the history rules read.
+type rowSteps struct {
+	Complete *bool        `json:"complete"`
+	Entries  *[]stepEntry `json:"entries"`
+}
+
+// stepEntry is one entry of a row's steps.
+type stepEntry struct {
+	State     *string `json:"state"`
+	EnteredAt *string `json:"entered_at"`
 }
 
 // listing is koto's answer: an object with a sessions array.
@@ -90,15 +122,24 @@ func Folder(instancePath string) (kotorun.Dir, Answer, bool) {
 	return dir, Answer{}, true
 }
 
-// List runs koto's listing of dir and answers from it: the running root
-// workflows, none when there are none, and unreadable when koto fails or
-// its answer can't be trusted.
+// List runs koto's listing of dir with each row's steps and answers from
+// it: the running root workflows with their histories, none when there are
+// none, and unreadable when koto fails or its answer can't be trusted. When
+// koto refuses --steps (exit 2) or its answer is over kotorun's cap, it
+// runs the plain listing under the same ctx and answers from that, with no
+// history. koto's stderr is never read; nothing is remembered between
+// reads.
 func List(ctx context.Context, koto Lister, dir kotorun.Dir) Answer {
-	res, err := koto.List(ctx, dir)
+	res, err := koto.ListSteps(ctx, dir)
+	history := true
+	if errors.Is(err, kotorun.ErrAnswerTooLarge) || (err == nil && res.ExitCode == exitRefused) {
+		res, err = koto.List(ctx, dir)
+		history = false
+	}
 	if err != nil || res.ExitCode != 0 {
 		return Answer{Status: pagedata.StepsUnreadable}
 	}
-	runs, ok := Runs(res.Stdout)
+	runs, ok := Runs(res.Stdout, history)
 	if !ok {
 		return Answer{Status: pagedata.StepsUnreadable}
 	}
@@ -125,8 +166,10 @@ func Read(ctx context.Context, koto Lister, taskID, instancePath string) pagedat
 // kept when its status is running, it has no parent workflow, its kind
 // isn't anchor and its state isn't open. A kept row missing its id, state or
 // time, a name koto wouldn't write, or a root, non-anchor row whose status
-// is unreadable makes the whole answer unreadable.
-func Runs(answer []byte) ([]pagedata.StepRun, bool) {
+// is unreadable makes the whole answer unreadable. With history, each kept
+// run also carries its row's steps as History when they hold together (see
+// historyOf); a history that doesn't is left out and never fails the read.
+func Runs(answer []byte, history bool) ([]pagedata.StepRun, bool) {
 	var l listing
 	if err := json.Unmarshal(answer, &l); err != nil || l.Sessions == nil {
 		return nil, false
@@ -155,7 +198,11 @@ func Runs(answer []byte) ([]pagedata.StepRun, bool) {
 		if err != nil {
 			return nil, false
 		}
-		out = append(out, kept{pagedata.StepRun{ID: *r.ID, State: *r.State, LastActivity: *r.FinishedAt}, at})
+		run := pagedata.StepRun{ID: *r.ID, State: *r.State, LastActivity: *r.FinishedAt}
+		if history {
+			run.History = historyOf(r.Steps, *r.State)
+		}
+		out = append(out, kept{run, at})
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if !out[i].at.Equal(out[j].at) {
@@ -168,6 +215,43 @@ func Runs(answer []byte) ([]pagedata.StepRun, bool) {
 		runs = append(runs, k.run)
 	}
 	return runs, true
+}
+
+// historyOf returns a row's steps as a history, or nil when they can't be
+// shown: none at all, not complete, no entries or more than maxHistory, an
+// entry whose state isn't a name koto would write or whose entered_at is
+// over maxTime bytes or isn't an RFC 3339 time, or a last entry that isn't
+// the row's state. The entries are kept as koto gave them, in its order,
+// repeats included.
+func historyOf(raw json.RawMessage, state string) []pagedata.StepEntry {
+	if isNull(raw) {
+		return nil
+	}
+	var st rowSteps
+	if err := json.Unmarshal(raw, &st); err != nil {
+		return nil
+	}
+	if st.Complete == nil || !*st.Complete || st.Entries == nil {
+		return nil
+	}
+	entries := *st.Entries
+	if len(entries) == 0 || len(entries) > maxHistory {
+		return nil
+	}
+	out := make([]pagedata.StepEntry, 0, len(entries))
+	for _, e := range entries {
+		if e.State == nil || e.EnteredAt == nil || !shownName(*e.State) || len(*e.EnteredAt) > maxTime {
+			return nil
+		}
+		if _, err := time.Parse(time.RFC3339Nano, *e.EnteredAt); err != nil {
+			return nil
+		}
+		out = append(out, pagedata.StepEntry{State: *e.State, EnteredAt: *e.EnteredAt})
+	}
+	if out[len(out)-1].State != state {
+		return nil
+	}
+	return out
 }
 
 // isNull reports whether a parent_workflow value is absent or null.

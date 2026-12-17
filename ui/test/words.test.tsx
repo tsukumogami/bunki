@@ -283,6 +283,31 @@ const views: [string, ReactElement][] = [
     />,
   ]),
   [
+    "a conversation with its step line, a step history and one that can't be read",
+    <Conversation
+      name="fix-report-0"
+      mark="working"
+      conversation={conversation("ok")}
+      state="shown"
+      steps={{
+        status: "running",
+        runs: [
+          {
+            id: "work-on-125",
+            state: "analysis",
+            last_activity: "2026-12-16T22:52:03.101Z",
+            history: [
+              { state: "entry", entered_at: "2026-12-16T22:46:48.956Z" },
+              { state: "analysis", entered_at: "2026-12-16T22:51:18.253Z" },
+            ],
+          },
+          { id: "release-0", state: "draft", last_activity: "2026-12-16T22:00:00Z" },
+        ],
+      }}
+    />,
+  ],
+  ["a conversation whose step can't be read", <Conversation name="fix-report-0" mark="working" conversation={conversation("ok")} state="shown" steps={{ status: "unreadable" }} />],
+  [
     "a conversation with its Remove session button",
     <Conversation
       name="fix-report-0"

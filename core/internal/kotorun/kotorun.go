@@ -1,6 +1,7 @@
 // Package kotorun is the only package in bunki-core that starts koto, and it
-// starts it in one shape only: `koto session list --execution-dir <folder>`,
-// run with <folder> as its working folder. koto is looked up only on the
+// starts it in two shapes only, `koto session list --steps --execution-dir
+// <folder>` and `koto session list --execution-dir <folder>`, each run with
+// <folder> as its working folder. koto is looked up only on the
 // absolute directories of the search path the appenv seam resolved, never in
 // the working folder, which the task's agent can write to. The argument
 // list is built from constants and one validated Dir, whose same Arg() is the
@@ -40,10 +41,11 @@ var ErrNotFound = errors.New(`"koto" not found in any absolute directory of PATH
 // ErrAnswerTooLarge is returned when koto prints more than MaxAnswer bytes.
 var ErrAnswerTooLarge = errors.New("koto printed more than 1 MiB")
 
-// The argument words of the one command.
+// The argument words of the two commands.
 const (
 	subSession       = "session"
 	subList          = "list"
+	flagSteps        = "--steps"
 	flagExecutionDir = "--execution-dir"
 )
 
@@ -105,6 +107,15 @@ type invocation struct {
 // printed too much.
 func (r Runner) List(ctx context.Context, dir Dir) (Result, error) {
 	return r.run(ctx, invocation{args: []string{subSession, subList, flagExecutionDir, dir.Arg()}, dir: dir.Arg()})
+}
+
+// ListSteps runs `koto session list --steps --execution-dir <dir>` from
+// dir: the same listing as List, each row also carrying the states its
+// workflow entered. --steps comes before the folder, so the folder still
+// ends the argument list. It returns what List does, the same way; a koto
+// that doesn't accept --steps exits 2, which the caller reads.
+func (r Runner) ListSteps(ctx context.Context, dir Dir) (Result, error) {
+	return r.run(ctx, invocation{args: []string{subSession, subList, flagSteps, flagExecutionDir, dir.Arg()}, dir: dir.Arg()})
 }
 
 // run starts koto as inv says and waits for it.

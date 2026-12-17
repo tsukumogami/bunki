@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Accepted
+status: Current
 problem: |
   The step line shows each running koto workflow's current state with its
   last-activity time, but not the steps the workflow already passed or when
@@ -34,7 +34,7 @@ rationale: |
 
 ## Status
 
-Accepted
+Current
 
 ## Context and Problem Statement
 

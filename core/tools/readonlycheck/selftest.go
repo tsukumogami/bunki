@@ -353,12 +353,40 @@ type Dir struct{ s string }
 func (d Dir) Arg() string { return d.s }
 func f(d Dir) invocation { return invocation{args: []string{subNext, d.Arg()}, dir: d.Arg()} }
 `)},
-	{"an extra argument after the folder", RuleRunnerShape, source(kotoPkg, "extra.go", `package kotorun
+	{"--steps after the folder", RuleRunnerShape, source(kotoPkg, "extra.go", `package kotorun
 const (subSession = "session"; subList = "list"; flagExecutionDir = "--execution-dir"; flagSteps = "--steps")
 type invocation struct{ args []string; dir string }
 type Dir struct{ s string }
 func (d Dir) Arg() string { return d.s }
 func f(d Dir) invocation { return invocation{args: []string{subSession, subList, flagExecutionDir, d.Arg(), flagSteps}, dir: d.Arg()} }
+`)},
+	{"--steps given a value", RuleRunnerShape, source(kotoPkg, "stepsvalue.go", `package kotorun
+const (subSession = "session"; subList = "list"; flagExecutionDir = "--execution-dir"; flagSteps = "--steps=all")
+type invocation struct{ args []string; dir string }
+type Dir struct{ s string }
+func (d Dir) Arg() string { return d.s }
+func f(d Dir) invocation { return invocation{args: []string{subSession, subList, flagSteps, flagExecutionDir, d.Arg()}, dir: d.Arg()} }
+`)},
+	{"a flag added to the steps shape", RuleRunnerShape, source(kotoPkg, "stepsflag.go", `package kotorun
+const (subSession = "session"; subList = "list"; flagExecutionDir = "--execution-dir"; flagSteps = "--steps"; flagJSON = "--json")
+type invocation struct{ args []string; dir string }
+type Dir struct{ s string }
+func (d Dir) Arg() string { return d.s }
+func f(d Dir) invocation { return invocation{args: []string{subSession, subList, flagSteps, flagJSON, flagExecutionDir, d.Arg()}, dir: d.Arg()} }
+`)},
+	{"a flag between the steps shape and the folder", RuleRunnerShape, source(kotoPkg, "stepsflagdir.go", `package kotorun
+const (subSession = "session"; subList = "list"; flagExecutionDir = "--execution-dir"; flagSteps = "--steps"; flagAll = "--all")
+type invocation struct{ args []string; dir string }
+type Dir struct{ s string }
+func (d Dir) Arg() string { return d.s }
+func f(d Dir) invocation { return invocation{args: []string{subSession, subList, flagSteps, flagExecutionDir, flagAll, d.Arg()}, dir: d.Arg()} }
+`)},
+	{"an extra argument after the steps shape's folder", RuleRunnerShape, source(kotoPkg, "stepsextra.go", `package kotorun
+const (subSession = "session"; subList = "list"; flagExecutionDir = "--execution-dir"; flagSteps = "--steps")
+type invocation struct{ args []string; dir string }
+type Dir struct{ s string }
+func (d Dir) Arg() string { return d.s }
+func f(d Dir) invocation { return invocation{args: []string{subSession, subList, flagSteps, flagExecutionDir, d.Arg(), flagSteps}, dir: d.Arg()} }
 `)},
 	{"--execution-dir given a plain string", RuleRunnerShape, source(kotoPkg, "plaindir.go", `package kotorun
 const (subSession = "session"; subList = "list"; flagExecutionDir = "--execution-dir")
@@ -529,13 +557,16 @@ func f(ctx context.Context, inst, repo Value) {
 `)},
 	{"kotorun's real koto call (control)", "", source(kotoPkg, "ok.go", `package kotorun
 import ("context"; "os/exec"; "path/filepath"; "syscall")
-const (subSession = "session"; subList = "list"; flagExecutionDir = "--execution-dir")
+const (subSession = "session"; subList = "list"; flagSteps = "--steps"; flagExecutionDir = "--execution-dir")
 type Dir struct{ s string }
 func (d Dir) Arg() string { return d.s }
 type invocation struct{ args []string; dir string }
 type Runner struct{ SearchPath []string }
 func (r Runner) List(ctx context.Context, dir Dir) error {
 	return r.run(ctx, invocation{args: []string{subSession, subList, flagExecutionDir, dir.Arg()}, dir: dir.Arg()})
+}
+func (r Runner) ListSteps(ctx context.Context, dir Dir) error {
+	return r.run(ctx, invocation{args: []string{subSession, subList, flagSteps, flagExecutionDir, dir.Arg()}, dir: dir.Arg()})
 }
 func (r Runner) run(ctx context.Context, inv invocation) error {
 	path, err := r.find()

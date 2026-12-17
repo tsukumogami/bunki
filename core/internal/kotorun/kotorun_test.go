@@ -74,85 +74,116 @@ func cleanTemp(t *testing.T) string {
 	return p
 }
 
-func TestListRunsTheOneShapeFromTheFolder(t *testing.T) {
-	folder := cleanTemp(t)
-	bin := fakeKoto(t, "printf '%s|' \"$@\"; printf '%s|' \"$(pwd -P)\"; cat; exit 4\n")
-	res, err := Runner{SearchPath: []string{bin, "/usr/bin", "/bin"}}.List(context.Background(), mustDir(t, folder))
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := "session|list|--execution-dir|" + folder + "|" + folder + "|"
-	if string(res.Stdout) != want || res.ExitCode != 4 {
-		t.Fatalf("koto printed %q and exited %d, want %q and 4", res.Stdout, res.ExitCode, want)
+// reads are the two ways the package runs koto, each with the arguments it
+// gives koto before the folder.
+var reads = []struct {
+	name  string
+	run   func(Runner, context.Context, Dir) (Result, error)
+	words string
+}{
+	{"List", Runner.List, "session|list|--execution-dir|"},
+	{"ListSteps", Runner.ListSteps, "session|list|--steps|--execution-dir|"},
+}
+
+func TestEachReadRunsItsOneShapeFromTheFolder(t *testing.T) {
+	for _, read := range reads {
+		t.Run(read.name, func(t *testing.T) {
+			folder := cleanTemp(t)
+			bin := fakeKoto(t, "printf '%s|' \"$@\"; printf '%s|' \"$(pwd -P)\"; cat; exit 4\n")
+			res, err := read.run(Runner{SearchPath: []string{bin, "/usr/bin", "/bin"}}, context.Background(), mustDir(t, folder))
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := read.words + folder + "|" + folder + "|"
+			if string(res.Stdout) != want || res.ExitCode != 4 {
+				t.Fatalf("koto printed %q and exited %d, want %q and 4", res.Stdout, res.ExitCode, want)
+			}
+		})
 	}
 }
 
-func TestListRunsKotoOnTheLocalBackend(t *testing.T) {
+func TestEachReadRunsKotoOnTheLocalBackend(t *testing.T) {
 	t.Setenv("KOTO_SESSION_BACKEND", "cloud")
 	t.Setenv("KOTO_SESSION_CANARY", "reaches-nobody")
 	t.Setenv("BUNKI_CANARY", "reaches-nobody")
-	// Only the names are printed: a host's own settings can be credentials.
-	bin := fakeKoto(t, "env | cut -d= -f1 | grep -E '^(KOTO_SESSION_|BUNKI_)'; printf 'backend=%s\\n' \"$KOTO_SESSION_BACKEND\"\n")
-	res, err := Runner{SearchPath: []string{bin, "/usr/bin", "/bin"}}.List(context.Background(), mustDir(t, cleanTemp(t)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if out := string(res.Stdout); out != "KOTO_SESSION_BACKEND\nbackend=local\n" {
-		t.Fatalf("koto got the variables and backend %q, want only KOTO_SESSION_BACKEND, set to local", out)
-	}
-}
-
-func TestListFindsKotoOnlyOnAbsoluteEntries(t *testing.T) {
-	folder := cleanTemp(t)
-	marker := filepath.Join(t.TempDir(), "ran")
-	// A koto in the working folder, and the folder named relatively, must
-	// never run.
-	if err := os.WriteFile(filepath.Join(folder, "koto"), []byte("#!/bin/sh\ntouch "+marker+"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(folder)
-	_, err := Runner{SearchPath: []string{".", "relative"}}.List(context.Background(), mustDir(t, folder))
-	if !errors.Is(err, ErrNotFound) {
-		t.Fatalf("List = %v, want ErrNotFound", err)
-	}
-	if _, err := os.Stat(marker); err == nil {
-		t.Fatal("the koto in the working folder ran")
+	for _, read := range reads {
+		t.Run(read.name, func(t *testing.T) {
+			// Only the names are printed: a host's own settings can be credentials.
+			bin := fakeKoto(t, "env | cut -d= -f1 | grep -E '^(KOTO_SESSION_|BUNKI_)'; printf 'backend=%s\\n' \"$KOTO_SESSION_BACKEND\"\n")
+			res, err := read.run(Runner{SearchPath: []string{bin, "/usr/bin", "/bin"}}, context.Background(), mustDir(t, cleanTemp(t)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if out := string(res.Stdout); out != "KOTO_SESSION_BACKEND\nbackend=local\n" {
+				t.Fatalf("koto got the variables and backend %q, want only KOTO_SESSION_BACKEND, set to local", out)
+			}
+		})
 	}
 }
 
-func TestListKillsTheGroupAtTheTimeLimit(t *testing.T) {
-	pidFile := filepath.Join(t.TempDir(), "pid")
-	bin := fakeKoto(t, "trap '' TERM\nsleep 30 &\necho $! > "+pidFile+"\nwait\n")
-	began := time.Now()
-	_, err := Runner{SearchPath: []string{bin, "/usr/bin", "/bin"}}.List(context.Background(), mustDir(t, cleanTemp(t)))
-	if err == nil {
-		t.Fatal("a koto that never ends returned no error")
-	}
-	if took := time.Since(began); took > Timeout+2*time.Second {
-		t.Fatalf("List took %v, past its %v limit", took, Timeout)
-	}
-	b, err := os.ReadFile(pidFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		if err := syscall.Kill(pid, 0); errors.Is(err, syscall.ESRCH) {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("koto's child %d outlived the run", pid)
-		}
+func TestEachReadFindsKotoOnlyOnAbsoluteEntries(t *testing.T) {
+	for _, read := range reads {
+		t.Run(read.name, func(t *testing.T) {
+			folder := cleanTemp(t)
+			marker := filepath.Join(t.TempDir(), "ran")
+			// A koto in the working folder, and the folder named relatively, must
+			// never run.
+			if err := os.WriteFile(filepath.Join(folder, "koto"), []byte("#!/bin/sh\ntouch "+marker+"\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Chdir(folder)
+			_, err := read.run(Runner{SearchPath: []string{".", "relative"}}, context.Background(), mustDir(t, folder))
+			if !errors.Is(err, ErrNotFound) {
+				t.Fatalf("%s = %v, want ErrNotFound", read.name, err)
+			}
+			if _, err := os.Stat(marker); err == nil {
+				t.Fatal("the koto in the working folder ran")
+			}
+		})
 	}
 }
 
-func TestListRefusesAnAnswerOverTheCap(t *testing.T) {
-	bin := fakeKoto(t, "head -c "+strconv.Itoa(MaxAnswer+1)+" /dev/zero\n")
-	_, err := Runner{SearchPath: []string{bin, "/usr/bin", "/bin"}}.List(context.Background(), mustDir(t, cleanTemp(t)))
-	if !errors.Is(err, ErrAnswerTooLarge) {
-		t.Fatalf("List = %v, want ErrAnswerTooLarge", err)
+func TestEachReadKillsTheGroupAtTheTimeLimit(t *testing.T) {
+	for _, read := range reads {
+		t.Run(read.name, func(t *testing.T) {
+			pidFile := filepath.Join(t.TempDir(), "pid")
+			bin := fakeKoto(t, "trap '' TERM\nsleep 30 &\necho $! > "+pidFile+"\nwait\n")
+			began := time.Now()
+			_, err := read.run(Runner{SearchPath: []string{bin, "/usr/bin", "/bin"}}, context.Background(), mustDir(t, cleanTemp(t)))
+			if err == nil {
+				t.Fatal("a koto that never ends returned no error")
+			}
+			if took := time.Since(began); took > Timeout+2*time.Second {
+				t.Fatalf("%s took %v, past its %v limit", read.name, took, Timeout)
+			}
+			b, err := os.ReadFile(pidFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+				if err := syscall.Kill(pid, 0); errors.Is(err, syscall.ESRCH) {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("koto's child %d outlived the run", pid)
+				}
+			}
+		})
+	}
+}
+
+func TestEachReadRefusesAnAnswerOverTheCap(t *testing.T) {
+	for _, read := range reads {
+		t.Run(read.name, func(t *testing.T) {
+			bin := fakeKoto(t, "head -c "+strconv.Itoa(MaxAnswer+1)+" /dev/zero\n")
+			_, err := read.run(Runner{SearchPath: []string{bin, "/usr/bin", "/bin"}}, context.Background(), mustDir(t, cleanTemp(t)))
+			if !errors.Is(err, ErrAnswerTooLarge) {
+				t.Fatalf("%s = %v, want ErrAnswerTooLarge", read.name, err)
+			}
+		})
 	}
 }

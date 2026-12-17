@@ -65,6 +65,9 @@ const (
 // KotoList is the fake koto's answer to `session list --execution-dir
 // <instance>`, in koto's shape: the running root workflow bunki-core shows,
 // beside a child of it, an anchor and a finished workflow it leaves out.
+// The fixture writes no steps. answer, so the fake koto refuses `session
+// list --steps --execution-dir <instance>` as koto 0.51.0 does, and every
+// steps read runs both shapes.
 const KotoList = `{"sessions":[` +
 	`{"id":"` + StepRunID + `","state":"` + StepRunState + `","status":"running","kind":"workflow","parent_workflow":null,"finished_at":"` + StepLastActivity + `"},` +
 	`{"id":"` + StepRunID + `.prd","state":"draft","status":"running","kind":"workflow","parent_workflow":"` + StepRunID + `","finished_at":"2026-12-13T14:28:00Z"},` +
