@@ -352,11 +352,11 @@ func (r *reader) line(raw []byte) bool {
 }
 
 // tool adds one call to the open burst, opening one if needed. Text said
-// before it was said mid-turn, not as the turn's closing message, so it's
-// dropped.
+// before it was said mid-turn, so it shows as a message, not as the turn's
+// closing message.
 func (r *reader) tool(id, name string) {
 	r.turn.events = true
-	r.turn.pending = nil
+	r.flushPending()
 	if r.turn.burst == nil {
 		r.turn.burst = &burst{id: id}
 	}
@@ -371,11 +371,25 @@ func (r *reader) tool(id, name string) {
 }
 
 // text closes the open burst and holds the text as the turn's closing
-// message until a later call drops it or later text replaces it.
+// message. Text held before it was said mid-turn, so it shows as a message.
+// Nothing the agent writes is dropped.
 func (r *reader) text(id, at, text string) {
 	r.turn.events = true
 	r.flushBurst()
+	r.flushPending()
 	r.turn.pending = &pagedata.Item{ID: id, Kind: pagedata.KindClosing, Time: at, Text: text}
+}
+
+// flushPending shows the held text as a message: something came after it
+// in the same turn, so it isn't the turn's closing message.
+func (r *reader) flushPending() {
+	p := r.turn.pending
+	if p == nil {
+		return
+	}
+	p.Kind = pagedata.KindMessage
+	r.items = append(r.items, *p)
+	r.turn.pending = nil
 }
 
 func (r *reader) flushBurst() {

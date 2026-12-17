@@ -16,7 +16,8 @@ decision: |
   separate, deletable package that reads niwa's session record files from named
   roots; both feed one pure shaping function. The conversation reader opens only
   the selected task's harness record, classifies lines with a whitelist and
-  assembles prompts, tool bursts and closing messages with a small state machine.
+  assembles prompts, tool bursts, messages and closing messages with a small
+  state machine.
   "Writes no files, runs only niwa" is enforced by lint bans, an AST test, a
   dependency allowlist and a sentinel-home run, each shown failing on purpose.
 rationale: |
@@ -103,8 +104,9 @@ almost all bookkeeping. What matters:
 From that the page shows: every prompt (the first marked as the request), one line
 per burst of tool calls with no assistant text between them, reading
 `<n> tool call(s): <tools named once, in order of first use>`, and each turn's
-closing message, the last assistant text before the next prompt. Text followed by
-more tool calls in the same turn is dropped. A turn without closing text ends with
+closing message, the last assistant text before the next prompt. Text that tool
+calls or more text follow in the same turn shows too, as a message. A turn whose
+last event is a tool call ends with
 "No closing message yet." Prompts and closing messages carry their time, rendered
 as plain text. A missing or empty record, or one for another session id, shows
 "Nothing recorded yet."; a non-Claude agent shows "This agent's conversation can't
@@ -387,13 +389,15 @@ unknown).
 
 A small state machine turns events into items. It holds the open burst (a call
 count and the tool names in first-use order) and the pending text. A tool event
-throws away pending text, since text followed by more calls was said mid-turn,
-and joins the burst. A text event closes any open burst into a burst item and
-becomes the pending text. A prompt, or the end of the record, closes the turn: an
+turns pending text into a message item, since text followed by more calls was
+said mid-turn, and joins the burst. A text event closes any open burst into a
+burst item, turns any earlier pending text into a message item, and becomes the
+pending text. A prompt, or the end of the record, closes the turn: an
 open burst becomes an item, then the pending text becomes the closing message, or
 the turn gets a "no closing message yet" item. Events before the first prompt form
 a turn with no prompt. Prompts and closing messages carry the time of the line
-they came from. Every item has a stable id: a prompt's or closing message's line
+they came from, and so do messages. Every item has a stable id: a prompt's,
+message's or closing message's line
 `uuid`, a burst's first tool line `uuid`, and for a "no closing message yet" item
 the id of its turn's prompt (or `start` for the turn before the first prompt)
 with `:no-closing` appended.
@@ -707,10 +711,13 @@ bunki.conversation/v1
   task      { id, name }
   status    "ok" | "nothing_recorded" | "other_agent" | "unreadable"
   error     string, set only when status is "unreadable" (names the path)
-  items     [{ id, kind: "prompt" | "burst" | "closing" | "no_closing",
-               time (RFC 3339, prompt and closing only),
-               text (prompt and closing), request (prompt; true for the first),
-               calls, tools (burst) }]
+  items     [{ id, kind: "prompt" | "burst" | "message" | "closing" |
+                         "no_closing" | "permission" | "unknown_command",
+               time (RFC 3339; prompt, message, closing, permission and
+                     unknown_command),
+               text (prompt, message, closing, permission and
+                     unknown_command), request (prompt; true for the first),
+               calls, tools (burst), tool, outcome (permission) }]
 ```
 
 Routes: `GET /` and `GET /assets/*` serve the embedded page; `GET /api/tasks`

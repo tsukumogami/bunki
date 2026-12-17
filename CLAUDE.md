@@ -51,8 +51,9 @@ niwa refuses the make; a make is ended after 60 minutes and a retry after 30,
 and reads as unreadable; a record found still running at start, or a run bunki
 ends because it is quitting, reads as cut off; at most 100 records are read, any that
 doesn't parse shown by its file name with dismiss only), and shows a task's conversation from the
-agent's own record: every prompt, one line per burst of tool calls, each turn's
-closing message, and the harness's "Unknown command: /<command>" line (item kind
+agent's own record: every prompt, one line per burst of tool calls, every text
+the agent writes (item kind `message` for text something else in the same turn
+follows, `closing` for the turn's last text), and the harness's "Unknown command: /<command>" line (item kind
 `unknown_command`, which the page shows as a notice that nothing ran: a session
 started with a command its workspace doesn't have records nothing else). Once at start it runs `niwa sessions --json bunki-version-probe`
 from `/`: a `usage` refusal means niwa is older than v0.49.0, and the page then

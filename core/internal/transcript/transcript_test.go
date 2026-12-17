@@ -75,8 +75,8 @@ func brief(items []pagedata.Item) []string {
 			out = append(out, fmt.Sprintf("prompt %s request=%v %s %q", it.ID, request, it.Time, it.Text))
 		case pagedata.KindBurst:
 			out = append(out, fmt.Sprintf("burst %s %d %s", it.ID, it.Calls, strings.Join(it.Tools, ",")))
-		case pagedata.KindClosing:
-			out = append(out, fmt.Sprintf("closing %s %s %q", it.ID, it.Time, it.Text))
+		case pagedata.KindClosing, pagedata.KindMessage:
+			out = append(out, fmt.Sprintf("%s %s %s %q", it.Kind, it.ID, it.Time, it.Text))
 		default:
 			out = append(out, it.Kind+" "+it.ID)
 		}
@@ -106,6 +106,7 @@ func TestConversationTwoTurns(t *testing.T) {
 		`closing a0000000-0000-4000-8000-000000000006 2026-11-30T10:01:00Z "The export now handles empty reports, and a test covers it."`,
 		`prompt a0000000-0000-4000-8000-000000000008 request=false 2026-11-30T10:03:00Z "Also note the fix in the changelog."`,
 		`burst a0000000-0000-4000-8000-000000000010 3 Grep,Edit`,
+		`message a0000000-0000-4000-8000-000000000016 2026-11-30T10:03:20Z "Running the tests before I finish."`,
 		`burst a0000000-0000-4000-8000-000000000017 1 Bash`,
 		`closing a0000000-0000-4000-8000-000000000020 2026-11-30T10:05:00Z "The changelog now notes the export fix."`,
 	})
@@ -124,6 +125,7 @@ func TestConversationTurnBeforeTheFirstPrompt(t *testing.T) {
 	}
 	wantItems(t, doc.Items, []string{
 		`burst c0000000-0000-4000-8000-000000000001 2 Read`,
+		`message c0000000-0000-4000-8000-000000000005 2026-11-30T12:00:05Z "Text said mid-turn, before more calls."`,
 		`burst c0000000-0000-4000-8000-000000000006 1 Glob`,
 		`no_closing start:no-closing`,
 		`prompt c0000000-0000-4000-8000-000000000008 request=true 2026-11-30T12:00:08Z "Now write the summary."`,
@@ -179,7 +181,7 @@ func TestTurnAssembler(t *testing.T) {
 			want:  []string{`prompt p1 request=true  "go"`, `no_closing p1:no-closing`},
 		},
 		{
-			name: "the last text before the next prompt is the closing message",
+			name: "the last text before the next prompt is the closing message, earlier text a message",
 			lines: []string{
 				userLine("p1", `"go"`),
 				assistantLine("t1", `[{"type":"text","text":"first"}]`),
@@ -188,20 +190,21 @@ func TestTurnAssembler(t *testing.T) {
 			},
 			want: []string{
 				`prompt p1 request=true  "go"`,
+				`message t1  "first"`,
 				`closing t2  "second"`,
 				`prompt p2 request=false  "next"`,
 				`no_closing p2:no-closing`,
 			},
 		},
 		{
-			name: "text followed by more calls is dropped and splits the bursts",
+			name: "text followed by more calls is a message and splits the bursts",
 			lines: []string{
 				userLine("p1", `"go"`),
 				assistantLine("c1", `[{"type":"tool_use","name":"Read"}]`),
 				assistantLine("t1", `[{"type":"text","text":"mid-turn"}]`),
 				assistantLine("c2", `[{"type":"tool_use","name":"Edit"}]`),
 			},
-			want: []string{`prompt p1 request=true  "go"`, `burst c1 1 Read`, `burst c2 1 Edit`, `no_closing p1:no-closing`},
+			want: []string{`prompt p1 request=true  "go"`, `burst c1 1 Read`, `message t1  "mid-turn"`, `burst c2 1 Edit`, `no_closing p1:no-closing`},
 		},
 		{
 			name: "a call with no name counts as unknown",
