@@ -112,10 +112,10 @@ test("the conversation names the task and shows its request as text", () => {
   assert.ok(!html.includes("<b>empty</b>"), "the request must be rendered as text, not HTML");
   const request = html.indexOf("Request");
   const prompt = html.indexOf("Also note the fix");
-  assert.ok(request >= 0 && prompt > request, "the request comes first, marked as the request");
+  assert.ok(prompt >= 0 && request > prompt, "the request, the oldest item, comes last, marked as the request");
 });
 
-test("a conversation shows prompts, bursts, messages, closings and missing closings in order", () => {
+test("a conversation shows prompts, bursts, messages, closings and missing closings, newest first", () => {
   const doc: ConversationDoc = {
     ...conversation,
     items: [
@@ -130,13 +130,13 @@ test("a conversation shows prompts, bursts, messages, closings and missing closi
   };
   const html = renderToStaticMarkup(<Conversation name="t" conversation={doc} state="shown" toolsAtOpen />);
   const order = [
-    "Fix the export.",
-    "Reading the export code first.",
-    "1 tool call: Read",
-    "The export is fixed.",
-    "Note it in the changelog.",
-    "3 tool calls: Grep, Edit",
     "No closing message yet.",
+    "3 tool calls: Grep, Edit",
+    "Note it in the changelog.",
+    "The export is fixed.",
+    "1 tool call: Read",
+    "Reading the export code first.",
+    "Fix the export.",
   ];
   let at = -1;
   for (const text of order) {
@@ -144,11 +144,11 @@ test("a conversation shows prompts, bursts, messages, closings and missing closi
     assert.ok(next > at, `${text} should follow the item before it: ${html}`);
     at = next;
   }
-  assert.match(html, /<li class="burst">1 tool call: Read<\/li>/);
+  assert.match(html, /<li data-item="b1" class="burst">1 tool call: Read<\/li>/);
   assert.match(html, /<time datetime="2026-11-30T10:01:00Z">2026-11-30T10:01:00Z<\/time>/i);
   assert.match(html, /<time datetime="2026-11-30T10:00:05\.12Z">/i);
   assert.ok(html.includes("Closing message"), html);
-  assert.match(html, /<li class="message"><p class="label">Message <time datetime="2026-11-30T10:00:20Z">/i);
+  assert.match(html, /<li data-item="m1" class="message"><p class="label">Message <time datetime="2026-11-30T10:00:20Z">/i);
 });
 
 test("closings and tool names from the record are rendered as text", () => {

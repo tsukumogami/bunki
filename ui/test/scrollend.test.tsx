@@ -1,7 +1,7 @@
 // The end of each scroll area: the rail with its band, the home view and a
-// conversation, read oldest first and newest first with its tool calls
-// hidden and shown. The window itself never scrolls; each region under the
-// top bar scrolls on its own and stops at its last item.
+// conversation with its tool calls hidden and shown. The window itself never
+// scrolls; each region under the top bar scrolls on its own and stops at its
+// last item.
 //
 // A box the stylesheet takes out of the flow (position: absolute) is laid
 // out against its nearest positioned ancestor. When none sits between it and
@@ -21,7 +21,6 @@ import { act } from "react";
 import { readStylesheet, type CssNode } from "../scripts/css.mjs";
 import type { Fetch } from "../src/api";
 import { App } from "../src/App";
-import type { ConversationOrder, ConversationOrderStore } from "../src/conversationOrder";
 import type { RailView, RailViewStore } from "../src/railView";
 import type { Item, TaskEntry } from "../src/types";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
@@ -300,15 +299,14 @@ function one(root: FakeElement, pick: (e: FakeElement) => boolean, what: string)
 const rail = (root: FakeElement) => one(root, (e) => e.localName === "aside" && e.hasClass("tasks"), "rail");
 const main = (root: FakeElement) => one(root, (e) => e.localName === "main", "main area");
 
-async function withPage(t: TestContext, view: RailView, order: ConversationOrder, body: (root: FakeElement) => Promise<void>): Promise<void> {
+async function withPage(t: TestContext, view: RailView, body: (root: FakeElement) => Promise<void>): Promise<void> {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const viewStore: RailViewStore = { get: () => view, set: () => {} };
-  const orderStore: ConversationOrderStore = { get: () => order, set: () => {}, subscribe: () => () => {} };
   const container = dom.document.createElement("div");
   dom.document.body.appendChild(container);
   const root = createRoot(container as unknown as Element);
   await act(async () => {
-    root.render(<App fetchFn={fetchFn} viewStore={viewStore} orderStore={orderStore} />);
+    root.render(<App fetchFn={fetchFn} viewStore={viewStore} />);
   });
   await settle();
   try {
@@ -323,7 +321,7 @@ async function withPage(t: TestContext, view: RailView, order: ConversationOrder
 
 for (const view of ["tree", "flat"] as const) {
   test(`the rail, drawn as ${view === "tree" ? "a tree" : "one flat run"} with its band, stops at its last row`, async (t) => {
-    await withPage(t, view, "oldest", async (root) => {
+    await withPage(t, view, async (root) => {
       const r = rail(root);
       assert.equal(elements(r).filter((e) => e.localName === "button" && e.hasClass("task")).length, SESSIONS, "every session has its row");
       assert.ok(
@@ -342,7 +340,7 @@ for (const view of ["tree", "flat"] as const) {
 }
 
 test("the home view stops at its last entry", async (t) => {
-  await withPage(t, "tree", "oldest", async (root) => {
+  await withPage(t, "tree", async (root) => {
     const m = main(root);
     assert.ok(
       elements(m).some((e) => e.hasClass("home")),
@@ -352,46 +350,41 @@ test("the home view stops at its last entry", async (t) => {
   });
 });
 
-for (const order of ["oldest", "newest"] as const) {
-  for (const tools of ["hidden", "shown"] as const) {
-    test(`a conversation read ${order} first with its tool calls ${tools} stops at its last item`, async (t) => {
-      await withPage(t, "tree", order, async (root) => {
-        const rowFor = elements(rail(root)).find((e) => e.localName === "button" && e.hasClass("task") && e.textContent.includes("session 3"));
-        await click(rowFor, "session 3's row");
-        const m = main(root);
-        const conversation = one(m, (e) => e.hasClass("conversation"), "conversation");
-        assert.equal(conversation.hasClass("newest-first"), order === "newest", `the conversation reads ${order} first`);
-        if (tools === "shown") {
-          const control = elements(m).find((e) => e.localName === "button" && e.getAttribute("aria-pressed") === "false" && e.textContent.includes("Ctrl+O"));
-          await click(control, "the tool-call control");
-        }
-        const bursts = elements(m).filter((e) => e.hasClass("burst"));
-        assert.equal(bursts.length > 0, tools === "shown", `the tool calls are ${tools}`);
-        checkEnd(m, `the conversation, ${order} first with tool calls ${tools}`);
-        checkEnd(rail(root), "the rail beside the conversation");
-      });
-    });
-  }
-}
-
-for (const order of ["oldest", "newest"] as const) {
-  test(`a conversation read ${order} first with a long step history stops at its last item, and so does the history`, async (t) => {
-    await withPage(t, "tree", order, async (root) => {
-      const rowFor = elements(rail(root)).find((e) => e.localName === "button" && e.hasClass("task") && e.textContent.includes("session 5"));
-      await click(rowFor, "session 5's row");
+for (const tools of ["hidden", "shown"] as const) {
+  test(`a conversation with its tool calls ${tools} stops at its last item`, async (t) => {
+    await withPage(t, "tree", async (root) => {
+      const rowFor = elements(rail(root)).find((e) => e.localName === "button" && e.hasClass("task") && e.textContent.includes("session 3"));
+      await click(rowFor, "session 3's row");
       const m = main(root);
-      const list = one(m, (e) => e.localName === "ol" && e.hasClass("step-history-list"), "step history list");
-      assert.equal(
-        elements(list).filter((e) => e.localName === "li").length,
-        HISTORY_LENGTH,
-        "every entry is drawn",
-      );
-      checkEnd(list, "the step history");
-      checkEnd(m, `the conversation, ${order} first with a long step history`);
+      one(m, (e) => e.hasClass("conversation"), "conversation");
+      if (tools === "shown") {
+        const control = elements(m).find((e) => e.localName === "button" && e.getAttribute("aria-pressed") === "false" && e.textContent.includes("Ctrl+O"));
+        await click(control, "the tool-call control");
+      }
+      const bursts = elements(m).filter((e) => e.hasClass("burst"));
+      assert.equal(bursts.length > 0, tools === "shown", `the tool calls are ${tools}`);
+      checkEnd(m, `the conversation with tool calls ${tools}`);
       checkEnd(rail(root), "the rail beside the conversation");
     });
   });
 }
+
+test("a conversation with a long step history stops at its last item, and so does the history", async (t) => {
+  await withPage(t, "tree", async (root) => {
+    const rowFor = elements(rail(root)).find((e) => e.localName === "button" && e.hasClass("task") && e.textContent.includes("session 5"));
+    await click(rowFor, "session 5's row");
+    const m = main(root);
+    const list = one(m, (e) => e.localName === "ol" && e.hasClass("step-history-list"), "step history list");
+    assert.equal(
+      elements(list).filter((e) => e.localName === "li").length,
+      HISTORY_LENGTH,
+      "every entry is drawn",
+    );
+    checkEnd(list, "the step history");
+    checkEnd(m, "the conversation with a long step history");
+    checkEnd(rail(root), "the rail beside the conversation");
+  });
+});
 
 test("a hidden mark word with no positioned box above it is caught", () => {
   // A compact mark in a plain div: nothing above the word is positioned or

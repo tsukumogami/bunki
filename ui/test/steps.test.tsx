@@ -132,14 +132,18 @@ async function selected(fake: { fetch: Fetch }, body: (section: FakeElement[], t
   }
 }
 
-test("selecting a task shows its running workflow's line between the header and the first item", async () => {
+test("selecting a task shows its running workflow's line between the header and the items", async () => {
   const fake = core(running);
   await selected(fake, (children, text) => {
     const kinds = children.map((c) => c.localName + (c.hasClass("step-line") ? ".step-line" : c.hasClass("items") ? ".items" : ""));
     const header = kinds.indexOf("header");
     assert.ok(header >= 0, `a header: ${kinds.join(",")}`);
     assert.equal(kinds[header + 1], "ul.step-line", `the step line comes right after the header: ${kinds.join(",")}`);
-    assert.equal(kinds[header + 2], "ol.items", `and right before the first item: ${kinds.join(",")}`);
+    assert.deepEqual(
+      kinds.slice(header, header + 4),
+      ["header", "ul.step-line", "form", "ol.items"],
+      `newest first, the message box sits between the step line and the first item, and nothing else does: ${kinds.join(",")}`,
+    );
     const line = children[header + 1] as FakeElement;
     assert.deepEqual(runLines(line), [LINE]);
     assert.equal(text.split(LINE).length - 1, 1, "the line shows once");

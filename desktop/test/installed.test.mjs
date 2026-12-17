@@ -1038,11 +1038,11 @@ test("a 500-item conversation scrolls from its first item to its last with every
   assert.equal((await task.locator(".task-name").textContent())?.trim(), layout.TaskName);
   await task.click();
   const shown = win.locator(".conversation ol.items > li");
-  // The conversation opens on its latest window, the record's last items,
-  // with Earlier messages above them. Each press loads the window before
-  // the earliest one shown, until the record's start, where the control
-  // goes.
-  await shown.last().filter({ hasText: `Item ${String(items).padStart(4, "0")} of ${String(items).padStart(4, "0")}` }).waitFor({ state: "attached", timeout: 15_000 });
+  // The conversation reads newest first: it opens on its latest window, the
+  // record's last items with the latest at the top, and Earlier messages
+  // under them. Each press loads the window before the earliest one shown,
+  // below it, until the record's start, where the control goes.
+  await shown.first().filter({ hasText: `Item ${String(items).padStart(4, "0")} of ${String(items).padStart(4, "0")}` }).waitFor({ state: "attached", timeout: 15_000 });
   const opened = await shown.count();
   assert.ok(opened < items, `the page opened on all ${opened} items, not a recent window`);
   const earlier = win.locator(".conversation .earlier-control button");
@@ -1071,7 +1071,7 @@ test("a 500-item conversation scrolls from its first item to its last with every
     const found = [];
     for (let i = 0; i < lis.length; i++) {
       const li = lis[i];
-      const want = `Item ${pad(i + 1)} of ${pad(n)}`;
+      const want = `Item ${pad(n - i)} of ${pad(n)}`;
       li.scrollIntoView({ block: "nearest" });
       await nextFrame();
       const box = li.getBoundingClientRect();

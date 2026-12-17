@@ -1224,8 +1224,8 @@ time,
 }
 
 /*
- * Earlier messages (Conversation.tsx), at the conversation's old end: above
- * the items oldest first, under them newest first.
+ * Earlier messages (Conversation.tsx), at the conversation's old end, under
+ * the items.
  */
 .earlier-control {
   margin: var(--s-3) 0;
@@ -1235,35 +1235,6 @@ time,
   font-size: var(--t-word);
   line-height: var(--lh-word);
   color: var(--ink-2);
-}
-
-/*
- * The conversation header's order control (Conversation.tsx): oldest or
- * newest first, the same shape as the rail's Tree or Flat control.
- */
-.order-control {
-  display: inline-flex;
-  overflow: hidden;
-  margin: var(--s-2) 0 var(--s-3);
-  border: 1px solid var(--line);
-  border-radius: var(--r-2);
-}
-
-.order-part {
-  padding: var(--s-1) var(--s-3);
-  border: 0;
-  background: none;
-  color: var(--ink-2);
-  font: inherit;
-  font-size: var(--t-word);
-  line-height: var(--lh-word);
-  cursor: pointer;
-}
-
-.order-part.chosen {
-  background: var(--sunken);
-  color: var(--ink);
-  font-weight: 700;
 }
 
 /*
@@ -1301,11 +1272,11 @@ time,
 }
 
 /*
- * Reading newest first, the page keeps the reading position itself
- * (useScrollAnchor in conversationOrder.ts), so the browser's own scroll
- * anchoring doesn't move it a second time.
+ * The page keeps the conversation's reading position itself (useScrollAnchor
+ * in conversationOrder.ts), so the browser's own scroll anchoring doesn't
+ * move it a second time.
  */
-.newest-first {
+.conversation {
   overflow-anchor: none;
 }
 
