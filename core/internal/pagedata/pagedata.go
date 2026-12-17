@@ -134,6 +134,12 @@ type TaskEntry struct {
 	// Wait says what a Waiting task waits on; absent for any other mark.
 	Wait *Wait `json:"wait,omitempty"`
 
+	// DialogNeeds are the koto need identities tagged `[need <identity>]` in
+	// the question dialog a task Waiting with kind question stands on, at
+	// most 16, each in koto's identity grammar; absent for any other mark
+	// or kind of wait, and when the dialog has none.
+	DialogNeeds []string `json:"dialog_needs,omitempty"`
+
 	// Held is the task's held message; absent when it has none.
 	Held *Held `json:"held,omitempty"`
 

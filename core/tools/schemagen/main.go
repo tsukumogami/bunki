@@ -24,6 +24,7 @@ import (
 
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
+	"github.com/tsukumogami/bunki/core/internal/transcript"
 )
 
 // idBase is what each schema's $id starts with; its path follows.
@@ -87,10 +88,17 @@ var overrides = map[string]map[string]any{
 	"TaskList.mode":           {"enum": []string{string(tasks.ModeListing), string(tasks.ModeRecords)}, "type": "string"},
 	"TaskEntry.mark":          {"enum": pagedata.Marks, "type": "string"},
 	"TaskEntry.dispatch_role": {"enum": pagedata.DispatchRoles, "type": "string"},
-	"Wait.kind":               {"enum": pagedata.WaitKinds, "type": "string"},
-	"Held.state":              {"enum": pagedata.HeldStates, "type": "string"},
-	"Held.created":            {"format": "date-time", "type": "string"},
-	"Held.last_attempt":       {"format": "date-time", "type": "string"},
+	"TaskEntry.dialog_needs": {
+		"type":        "array",
+		"items":       map[string]any{"type": "string", "pattern": transcript.NeedIdentityPattern},
+		"minItems":    1,
+		"maxItems":    transcript.MaxDialogTags,
+		"uniqueItems": true,
+	},
+	"Wait.kind":         {"enum": pagedata.WaitKinds, "type": "string"},
+	"Held.state":        {"enum": pagedata.HeldStates, "type": "string"},
+	"Held.created":      {"format": "date-time", "type": "string"},
+	"Held.last_attempt": {"format": "date-time", "type": "string"},
 
 	"Conversation.schema": {"const": pagedata.ConversationSchema, "type": "string"},
 	"Conversation.status": {"enum": conversationStatuses, "type": "string"},

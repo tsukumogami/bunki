@@ -320,6 +320,35 @@ func (m markedAs) Read(ts []tasks.Task) []marks.Mark {
 	return out
 }
 
+// questionMarker marks every task Waiting on a question tagged with needs.
+type questionMarker []string
+
+func (m questionMarker) Read(ts []tasks.Task) []marks.Mark {
+	out := make([]marks.Mark, len(ts))
+	for i := range ts {
+		out[i] = marks.Mark{Mark: pagedata.MarkWaiting, Wait: &pagedata.Wait{Kind: pagedata.WaitQuestion}, DialogNeeds: m}
+	}
+	return out
+}
+
+// The task list carries a mark's dialog needs as dialog_needs, and leaves
+// the field out when there are none.
+func TestTaskListDialogNeeds(t *testing.T) {
+	list := func(m Marker) string {
+		srv := testServer(nil, &source{}, &conversations{}, nil)
+		srv.SetMarks(m)
+		return get(t, srv.Handler(), "GET", "/api/tasks", nil).Body.String()
+	}
+	if body := list(questionMarker{"s1/000000000001", "s1/000000000002"}); !strings.Contains(body, `"dialog_needs":["s1/000000000001","s1/000000000002"]`) {
+		t.Fatalf("tagged question: %s", body)
+	}
+	for name, m := range map[string]Marker{"untagged question": questionMarker(nil), "your turn": markedAs(pagedata.MarkYourTurn)} {
+		if body := list(m); strings.Contains(body, "dialog_needs") {
+			t.Fatalf("%s: %s", name, body)
+		}
+	}
+}
+
 // "Decline and send" runs retask without --interrupt; so does an interrupt
 // for a task bunki-core marks Waiting or holds a request for, while one
 // for a Working task still interrupts. A delivered send declines the

@@ -521,6 +521,7 @@ func (s *Server) taskList(w http.ResponseWriter, r *http.Request) {
 			if i < len(read) {
 				list.Tasks[i].Mark = read[i].Mark
 				list.Tasks[i].Wait = read[i].Wait
+				list.Tasks[i].DialogNeeds = read[i].DialogNeeds
 			}
 		}
 	}

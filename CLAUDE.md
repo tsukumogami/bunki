@@ -111,7 +111,15 @@ reason, also without niwa; its held message is listed under
 gives `waiting`, and the entry's `wait` names its kind from `waitingFor`:
 `permission prompt` is `permission`, `input needed` is `question`, and any
 other string, an object or none is `dialog` (a number or a list is
-`unknown`); `waitingFor` beside any other status is ignored. A task whose
+`unknown`); `waitingFor` beside any other status is ignored. A task marked
+`waiting` with kind `question`, and no other, carries `dialog_needs`
+(left out when empty): the koto need identities tagged `[need <identity>]`
+in its question dialog, which `transcript.DialogTags` reads from the
+session's record, backward to its last assistant line that isn't a
+sidechain's, from an `AskUserQuestion` call whose input is at most 64 KiB,
+keeping the first 16 distinct ones that match koto's identity grammar
+(`transcript.NeedIdentityPattern`: the raiser's session id, a slash and a
+12-digit decision id). A task whose
 permission request bunki holds is `waiting` with kind `permission` and
 `card: true` whatever its record says. A Waiting task with no card has a
 hand-off notice in its conversation (`notice`: the kind, for a permission
