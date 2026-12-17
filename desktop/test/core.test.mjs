@@ -122,9 +122,12 @@ test("a running bunki-core that is killed is reported once, and a stopped one is
   const pidFile = join(mkdtempSync(join(tmpdir(), "bunki-core-test-")), "pid");
   t.after(() => rmSync(join(pidFile, ".."), { recursive: true, force: true }));
   // exec keeps the shell's pid, so the pid written is the one that sleeps.
+  // The error line goes out before the address: startCore resolves on the
+  // address and the kill follows at once, so a line written after it could
+  // still be unwritten when the shell dies.
   const binary = standIn(
     t,
-    `echo $$ > '${pidFile}'\necho "http://127.0.0.1:7471/"\necho "bunki-core: dying" >&2\nexec sleep 30`,
+    `echo $$ > '${pidFile}'\necho "bunki-core: dying" >&2\necho "http://127.0.0.1:7471/"\nexec sleep 30`,
   );
   const core = await startCore({ binary, env, dataDir });
   const exited = new Promise((resolve) => core.onExit(resolve));
