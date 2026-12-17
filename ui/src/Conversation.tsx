@@ -356,7 +356,9 @@ export function Conversation({
     return () => document.removeEventListener("keydown", onKey);
   }, []);
   const newest = order === "newest";
-  useScrollAnchor(scroller, newest);
+  // Reading oldest first, the view holds still only while Earlier messages
+  // loads, since its items go above the ones shown.
+  useScrollAnchor(scroller, newest, !newest && earlier?.state === "loading");
   const body = conversation !== null && (
     <Body
       conversation={conversation}

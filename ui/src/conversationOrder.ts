@@ -74,24 +74,32 @@ export function storedConversationOrder(
 // a redraw.
 export const ITEM_ATTRIBUTE = "data-item";
 
+// ItemKey is how the anchor finds an item again after a redraw: its item id
+// (data-item) reading newest first, or the item's element itself reading
+// oldest first, whose items carry no data-item. React keeps a keyed item's
+// element when items are put before it, so the element is the same item.
+export type ItemKey = string | Element;
+
 // ItemBox is where one item sits, as offsets from the scroller's top edge.
 export interface ItemBox {
-  id: string;
+  id: ItemKey;
   top: number;
   bottom: number;
 }
 
 // Anchor is the item the reader is looking at and where it sat.
 export interface Anchor {
-  id: string;
+  id: ItemKey;
   top: number;
 }
 
 // chooseAnchor picks the first item, in the order shown, that reaches below
-// the scroller's top edge. At the top of the view there is none: there the
-// person reads the newest items and should see new ones arrive.
-export function chooseAnchor(scrollTop: number, boxes: readonly ItemBox[]): Anchor | null {
-  if (scrollTop <= 0) {
+// the scroller's top edge. At the top of the view there is none, unless
+// atTop: reading newest first, the person there reads the newest items and
+// should see new ones arrive. atTop is for an Earlier messages load reading
+// oldest first, whose older items go above the first item shown.
+export function chooseAnchor(scrollTop: number, boxes: readonly ItemBox[], atTop = false): Anchor | null {
+  if (scrollTop <= 0 && !atTop) {
     return null;
   }
   const box = boxes.find((b) => b.bottom > 0);
@@ -108,17 +116,25 @@ export function anchorShift(anchor: Anchor | null, boxes: readonly ItemBox[]): n
   return box === undefined ? 0 : box.top - anchor.top;
 }
 
-// itemBoxes measures every item under the scroller. An element that can't be
-// measured, as under a DOM that lays nothing out, gives no boxes, and with
-// none nothing moves.
-export function itemBoxes(scroller: Element): ItemBox[] {
+// inItems says the element is one of the conversation's items: a child of its
+// list, the ol with the class items (Conversation.tsx).
+function inItems(el: Element): boolean {
+  const list = el.parentNode as Element | null;
+  return list !== null && typeof list.className === "string" && list.className.split(/\s+/).includes("items");
+}
+
+// itemBoxes measures every item under the scroller: each item named with
+// data-item, or with byElement each item of the conversation's list, keyed by
+// its element. An element that can't be measured, as under a DOM that lays
+// nothing out, gives no boxes, and with none nothing moves.
+export function itemBoxes(scroller: Element, byElement = false): ItemBox[] {
   if (typeof scroller.getBoundingClientRect !== "function") {
     return [];
   }
   const edge = scroller.getBoundingClientRect().top;
   const boxes: ItemBox[] = [];
   for (const el of Array.from(scroller.querySelectorAll("li"))) {
-    const id = el.getAttribute(ITEM_ATTRIBUTE);
+    const id = !byElement ? el.getAttribute(ITEM_ATTRIBUTE) : inItems(el) ? el : null;
     if (id === null || typeof el.getBoundingClientRect !== "function") {
       continue;
     }
@@ -145,13 +161,32 @@ export function itemBoxes(scroller: Element): ItemBox[] {
 // A change no commit makes, such as the window resized, is taken as it is:
 // the anchor is noted again then too, so the next refresh doesn't move the
 // view back to where it was before.
-export function useScrollAnchor(scroller: RefObject<HTMLElement | null> | undefined, on: boolean): void {
+//
+// Reading oldest first, on is off and holding says an Earlier messages load
+// is running. Its older items go above the items shown, where the person
+// stands, often at the very top since the control is there. While it runs,
+// and on the commit that ends it, the first item reaching below the
+// scroller's top stays where it was, at the top too; the item is found by its
+// element, as oldest-first items carry no data-item. Nothing else moves the
+// view oldest first: items a poll appends go below the anchor.
+export function useScrollAnchor(
+  scroller: RefObject<HTMLElement | null> | undefined,
+  on: boolean,
+  holding = false,
+): void {
   const anchor = useRef<Anchor | null>(null);
   // notedAt is the scroller's offset when the anchor was noted.
   const notedAt = useRef(0);
+  // forHold says the anchor was noted for an oldest-first hold, so the next
+  // commit, which may be the one that ends the hold, still keeps it put.
+  const forHold = useRef(false);
   const note = () => {
     const el = scroller?.current ?? null;
-    anchor.current = on && el !== null ? chooseAnchor(el.scrollTop, itemBoxes(el)) : null;
+    forHold.current = !on && holding;
+    anchor.current =
+      (on || forHold.current) && el !== null
+        ? chooseAnchor(el.scrollTop, itemBoxes(el, forHold.current), forHold.current)
+        : null;
     notedAt.current = el?.scrollTop ?? 0;
   };
   // Runs after every commit: no dependency list. An anchor noted at another
@@ -160,8 +195,8 @@ export function useScrollAnchor(scroller: RefObject<HTMLElement | null> | undefi
   // move stands, and the anchor is noted again.
   useLayoutEffect(() => {
     const el = scroller?.current ?? null;
-    if (on && el !== null && el.scrollTop === notedAt.current) {
-      const shift = anchorShift(anchor.current, itemBoxes(el));
+    if ((on || forHold.current) && el !== null && el.scrollTop === notedAt.current) {
+      const shift = anchorShift(anchor.current, itemBoxes(el, forHold.current));
       if (shift !== 0) {
         el.scrollTop += shift;
       }
@@ -170,7 +205,7 @@ export function useScrollAnchor(scroller: RefObject<HTMLElement | null> | undefi
   });
   useEffect(() => {
     const el = scroller?.current ?? null;
-    if (!on || el === null) {
+    if ((!on && !holding) || el === null) {
       return;
     }
     const view = el.ownerDocument.defaultView;
@@ -180,6 +215,6 @@ export function useScrollAnchor(scroller: RefObject<HTMLElement | null> | undefi
       el.removeEventListener("scroll", note);
       view?.removeEventListener("resize", note);
     };
-    // note reads only refs and on, which this effect depends on.
-  }, [scroller, on]);
+    // note reads only refs, on and holding, which this effect depends on.
+  }, [scroller, on, holding]);
 }

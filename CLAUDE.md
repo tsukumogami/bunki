@@ -640,7 +640,13 @@ above it. A change of order starts the conversation from the top, as a newly
 shown view does, and a move the page didn't make on a refresh (the window
 resized, or the page's own reset to the top) is taken as it is, never undone
 by the next refresh. `ui/test/order.test.tsx` and the newest-first cases in
-`ui/test/refresh.test.tsx` cover it.
+`ui/test/refresh.test.tsx` cover it. Reading oldest first, the same anchor
+holds only while Earlier messages loads and on the update that lands it: the
+first item reaching below the region's top, at the very top too, stays where
+it was as the older window goes above it, found by its element since
+oldest-first items carry no `data-item`; items a poll appends go below it and
+move nothing, and the oldest-first cases in `ui/test/earlier.test.tsx` cover
+it.
 A refused send says its refusal sentence once, in the message box's notice
 or as the session's blocked reason, never both. The wordmark in the top bar (a
 button named "bunki, home"), Esc pressed outside a field, and a second click

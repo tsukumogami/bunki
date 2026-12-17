@@ -121,6 +121,16 @@ test("the anchor is the first item reaching below the top, and none at the top o
   assert.equal(chooseAnchor(240, boxes.slice(0, 2)), null, "everything above the view");
 });
 
+test("an Earlier messages load oldest first takes an anchor at the top of the view too", () => {
+  const boxes = [
+    { id: "a", top: 200, bottom: 300 },
+    { id: "b", top: 300, bottom: 400 },
+  ];
+  assert.deepEqual(chooseAnchor(0, boxes, true), { id: "a", top: 200 });
+  assert.deepEqual(chooseAnchor(150, [{ id: "a", top: 50, bottom: 150 }], true), { id: "a", top: 50 });
+  assert.equal(chooseAnchor(0, [], true), null, "nothing measured");
+});
+
 test("the shift is how far the anchor moved, and nothing once it's gone", () => {
   const anchor = { id: "c", top: -40 };
   assert.equal(anchorShift(anchor, [{ id: "c", top: 60, bottom: 160 }]), 100, "something above it grew by 100");
