@@ -1,6 +1,6 @@
 ---
 schema: brief/v1
-status: Draft
+status: Accepted
 problem: |
   The last FV10 walk, on v0.3.2, found two of its four Evidence clauses not
   held on Ubuntu (bunki#134, bunki#135). v0.4.1 carries the fixes, but nobody
@@ -17,7 +17,7 @@ outcome: |
 
 ## Status
 
-Draft
+Accepted
 
 ## Problem Statement
 
