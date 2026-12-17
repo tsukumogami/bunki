@@ -184,8 +184,11 @@ first-open prompts are recorded in the section's setup notes.
 
 ## J3e: A reply to a session niwa reads as busy
 
-- **Setup:** J2b's session, after it ran a git command and niwa moved it into
-  a niwa worktree, with its mark reading "Your turn".
+- **Setup:** J2b's session, in a niwa worktree, with its mark reading "Your
+  turn". When niwa hasn't moved it into one after its git command, send it,
+  from the Message box, a request to use its EnterWorktree tool to move into
+  a new worktree of the walk repository, and wait for its answer; the result
+  line says which route was taken.
 - **Do:** Write a first reply in the Message box and press Send. Let the
   turn it starts end, until the mark reads "Your turn" again. Then write a
   second reply, press Send, and time it from that send.

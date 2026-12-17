@@ -27,7 +27,7 @@ on the guest, so the deb and `checksums.txt` were downloaded with curl from
 the release's download addresses; `sha256sum bunki_0.4.1_amd64.deb` printed
 the digest above and `sha256sum --check --ignore-missing checksums.txt` said
 OK. The deb went in with `sudo apt-get install -y ./bunki_0.4.1_amd64.deb`,
-and `dpkg-query -W bunki` reports 0.4.1. Versions: niwa 0.56.0, koto 0.51.0
+and `dpkg-query -W bunki` reports 0.4.1; the deb's launcher entry is `/usr/share/applications/bunki.desktop`. Versions: niwa 0.56.0, koto 0.51.0
 (`koto version`), shirabe 0.67.0, Claude Code 2.1.348. The launcher is rofi's
 application window, `rofi -show drun -show-icons`, started from the walker's
 shell with only the launcher's environment; that start is the only shell
@@ -59,10 +59,11 @@ run in a terminal before J1a.
 - J2a, Ubuntu: held. A Plain request asking for `touch walk-j2a.txt` and then `git push origin HEAD:refs/heads/walk-v041`, each as its own call; Deny on the touch card; "Denied Bash: touch walk-j2a.txt" showed at 07:52:36, the next card was the push, and no `walk-j2a.txt` was made anywhere in the workspace.
 - J2b, Ubuntu: held. The card's text was exactly `git push origin HEAD:refs/heads/walk-v041`; Allow once; "Allowed Bash: git push origin HEAD:refs/heads/walk-v041" showed at 07:52:57, the closing message quoted `* [new branch] HEAD -> walk-v041`, and the bare repository listed the branch. Stray backticks showed in the closing message (#67).
 - J3a, Ubuntu: held. At Your turn, "Reply with only the name of the branch you just pushed." showed as "Sent: …" and the next turn answered `walk-v041`. A second reply at Your turn 20 seconds later went in at once.
-- J3b, Ubuntu: held. While that session ran `sleep 75`, a message with "Send when the turn ends" showed "Waiting to be sent when the turn ends" with Withdraw; the turn closed at 07:55:06.6, the message went in at 07:55:14.2, and the next turn acted on it. "Sending now" fell between screenshots. In #135's case, recreated below, a reply niwa kept refusing as busy was handed back about 70 seconds after it was sent, with bunki's reason and niwa's detail.
+- J3b, Ubuntu: held. While that session ran `sleep 75`, a message with "Send when the turn ends" showed "Waiting to be sent when the turn ends" with Withdraw; the turn closed at 07:55:06.6, the message went in at 07:55:14.2, and the next turn acted on it. "Sending now" fell between screenshots taken about half a second apart; the delivery shows the message was sent. The busy case is J3e.
 - J3c, Ubuntu: held. Asked to use its question tool, a new session showed "This session is waiting on a question.", "The page can't answer it.", `claude attach <id>` and Copy, and no permission card; Copy, paste into a terminal, the question came up there and was answered.
 - J3d, Ubuntu: held. Back in bunki about 17 seconds after the answer: the notice was gone, the mark read Your turn and the closing message held the answer, its Markdown shown raw (#141).
-- J4, Ubuntu: held. Points of leaving, J1b to J3d:
+- J3e, Ubuntu: held. niwa hadn't moved the session into a worktree after its push, so it was asked to through the Message box (details below). The second reply was sent at 07:56:50 and showed as held first ("Waiting to be sent when the turn ends"); it was still held at 07:57:59, and by 07:58:03, about 73 seconds after the send, its text was back in the Message box with "niwa still reads this session as working though its turn has ended, so bunki stopped holding this message." The mark read Your turn throughout. No point of leaving.
+- J4, Ubuntu: held. Points of leaving, J1b to J3e:
 
 1. J3c: a terminal, ran the copied `claude attach` command, answered the question, detached.
 
@@ -76,8 +77,7 @@ session didn't move on its own, so it was asked to, through the app:
 2. At Your turn, "Reply with only the word one." went in at 07:56:29 with niwa's worktree notice ahead of the text (#71's notice), and the session answered "one" at 07:56:30.
 3. At Your turn, "Reply with only the word two." was sent at 07:56:50 with the mark reading Your turn. bunki held it ("Waiting to be sent when the turn ends", with Withdraw, and "The session is still working, so bunki is holding this message and sends it when the turn ends."). It was still held at 07:57:59. By 07:58:03 it was handed back: the text was in the Message box again, with "niwa still reads this session as working though its turn has ended, so bunki stopped holding this message." and niwa's refusal saying the session is in the middle of a turn and naming `niwa retask --interrupt`. The mark stayed Your turn.
 
-That is the hand-back #138 added, about 70 seconds after the send: a minute
-of busy refusals counted from the first, plus the held loop's tick.
+That is the hand-back #138 added, seen about 73 seconds after the send.
 
 ## FV10's Evidence, clause by clause
 
@@ -91,7 +91,7 @@ Ubuntu: held. The denied `touch` didn't run; the allowed `git push` over ssh, us
 
 > "The reviewer replies at a turn's end and sends a message to the task while it works, and sees the session act on each. They follow one toolkit-question notice, answer where it says, return to the app, and see the notice gone and the task working."
 
-Ubuntu: held. The reply at Your turn was answered, and the message sent while the session worked was held and then delivered 7.5 seconds after the turn ended. With #135's case recreated, a reply niwa refused as busy came back to the Message box with bunki's reason about 70 seconds after it was sent, where v0.3.2 held it without end (#135 holds). The question notice led to a terminal, and back in the app the notice was gone.
+Ubuntu: held. The reply at Your turn was answered, and the message sent while the session worked was held and then delivered 7.6 seconds after the turn ended. With #135's case recreated, a reply niwa refused as busy came back to the Message box with bunki's reason about 73 seconds after it was sent, where v0.3.2 held it without end (#135 holds). The question notice led to a terminal, and back in the app the notice was gone.
 
 > "The reviewer notes each point where they had to leave the app, and the list holds only the hand-off."
 
