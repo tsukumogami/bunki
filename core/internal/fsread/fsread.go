@@ -39,25 +39,75 @@ var ErrNotRegular = errors.New("not a regular file")
 //
 // A missing file returns an error that matches fs.ErrNotExist.
 func Lines(path string, c Caps, fn func(line []byte) bool) error {
+	_, err := LinesFrom(path, c, 0, func(line []byte, _ int64) bool { return fn(line) })
+	return err
+}
+
+// ErrNotLineStart is returned by LinesFrom and LinesBack for an offset that
+// isn't the start of a line in the file: past its end, or not just after a
+// newline.
+var ErrNotLineStart = errors.New("the offset isn't the start of a line")
+
+// openRecord opens the file at path read-only, without following a final
+// symlink or blocking on a FIFO, and checks it's a regular file.
+func openRecord(path string) (*os.File, fs.FileInfo, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
-	defer f.Close()
-
 	info, err := f.Stat()
 	if err != nil {
-		return err
+		f.Close()
+		return nil, nil, err
 	}
 	if !info.Mode().IsRegular() {
-		return fmt.Errorf("%s: %w", path, ErrNotRegular)
+		f.Close()
+		return nil, nil, fmt.Errorf("%s: %w", path, ErrNotRegular)
+	}
+	return f, info, nil
+}
+
+// lineStart checks that offset at is the start of a line of f, whose size is
+// size: 0, or just after a newline, and not past the end.
+func lineStart(f *os.File, size, at int64) error {
+	if at < 0 || at > size {
+		return ErrNotLineStart
+	}
+	if at == 0 {
+		return nil
+	}
+	var b [1]byte
+	if _, err := f.ReadAt(b[:], at-1); err != nil {
+		return err
+	}
+	if b[0] != '\n' {
+		return ErrNotLineStart
+	}
+	return nil
+}
+
+// LinesFrom is Lines starting at offset start, which must be the start of a
+// line (ErrNotLineStart otherwise). fn also gets the offset each line starts
+// at. c.MaxBytes bounds what's read from start on. It returns the offset just
+// past the last complete line it read or skipped, which is start when there
+// was none.
+func LinesFrom(path string, c Caps, start int64, fn func(line []byte, at int64) bool) (int64, error) {
+	f, info, err := openRecord(path)
+	if err != nil {
+		return start, err
+	}
+	defer f.Close()
+	if err := lineStart(f, info.Size(), start); err != nil {
+		return start, err
 	}
 
-	r := bufio.NewReaderSize(io.LimitReader(f, c.MaxBytes), 64<<10)
+	r := bufio.NewReaderSize(io.NewSectionReader(f, start, c.MaxBytes), 64<<10)
 	var line []byte
 	skipping := false
+	at, pos := start, start
 	for {
 		chunk, err := r.ReadSlice('\n')
+		pos += int64(len(chunk))
 		if len(chunk) > 0 && !skipping {
 			if len(line)+len(chunk) > c.MaxLine+1 {
 				skipping = true
@@ -68,9 +118,11 @@ func Lines(path string, c Caps, fn func(line []byte) bool) error {
 		}
 		switch {
 		case err == nil:
+			lineAt := at
+			at = pos
 			if !skipping {
-				if !fn(bytes.TrimRight(line, "\r\n")) {
-					return nil
+				if !fn(bytes.TrimRight(line, "\r\n"), lineAt) {
+					return at, nil
 				}
 			}
 			line = line[:0]
@@ -79,11 +131,103 @@ func Lines(path string, c Caps, fn func(line []byte) bool) error {
 			// The line goes on past the buffer; keep collecting it.
 		case errors.Is(err, io.EOF):
 			// Whatever is left has no newline yet and is held back.
-			return nil
+			return at, nil
 		default:
-			return err
+			return at, err
 		}
 	}
+}
+
+// backChunk is how much LinesBack reads at a time.
+const backChunk = 64 << 10
+
+// LinesBack reads the file at path backward and calls fn with each complete
+// line before offset end, last line first, with the offset it starts at. A
+// negative end means the file's end, where a last line with no newline is
+// held back; any other end must be the start of a line (ErrNotLineStart
+// otherwise). A line longer than c.MaxLine is skipped, and reading stops
+// after c.MaxBytes, leaving out the line that cut short. Returning false from
+// fn stops the read. fn may keep the slice it receives.
+//
+// A missing file returns an error that matches fs.ErrNotExist.
+func LinesBack(path string, c Caps, end int64, fn func(line []byte, at int64) bool) error {
+	f, info, err := openRecord(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if end < 0 {
+		end = info.Size()
+	} else if err := lineStart(f, info.Size(), end); err != nil {
+		return err
+	}
+
+	buf := make([]byte, backChunk)
+	// parts hold the line being collected, last part first: what lies
+	// between the newline found last and the one before it, which isn't
+	// found yet. started says a newline has been found, so the bytes after
+	// it, the held-back last line, are behind.
+	var parts [][]byte
+	held := 0
+	started, skipping := false, false
+	emit := func(at int64) bool {
+		if skipping {
+			return true
+		}
+		line := make([]byte, 0, held)
+		for i := len(parts) - 1; i >= 0; i-- {
+			line = append(line, parts[i]...)
+		}
+		return fn(bytes.TrimRight(line, "\r\n"), at)
+	}
+	keep := func(b []byte) {
+		if skipping || len(b) == 0 {
+			return
+		}
+		if held+len(b) > c.MaxLine {
+			skipping = true
+			parts, held = nil, 0
+			return
+		}
+		parts = append(parts, bytes.Clone(b))
+		held += len(b)
+	}
+	pos, read := end, int64(0)
+	for pos > 0 {
+		n := min(int64(backChunk), pos, c.MaxBytes-read)
+		if n <= 0 {
+			return nil
+		}
+		pos -= n
+		read += n
+		data := buf[:n]
+		if _, err := f.ReadAt(data, pos); err != nil {
+			return err
+		}
+		i := len(data)
+		for {
+			j := bytes.LastIndexByte(data[:i], '\n')
+			if j < 0 {
+				if started {
+					keep(data[:i])
+				}
+				break
+			}
+			if started {
+				keep(data[j+1 : i])
+				if !emit(pos + int64(j) + 1) {
+					return nil
+				}
+			}
+			started = true
+			parts, held, skipping = nil, 0, false
+			i = j
+		}
+	}
+	if started {
+		emit(0)
+	}
+	return nil
 }
 
 // Resolve returns path with every symlink in it resolved. A missing path
