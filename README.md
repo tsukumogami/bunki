@@ -13,7 +13,9 @@ There's no release yet. What exists is bunki-core, a small local server that sho
 a page of the sessions niwa knows about, each marked Working, Your turn, Not
 running or Unknown, and, for a selected session, its conversation: every prompt,
 one line per burst of tool calls, and every message the agent writes, the
-last one in each turn marked as its closing message. From the page you can start a session in one of niwa's
+last one in each turn marked as its closing message. A long conversation opens
+on its latest few dozen items, read from the end of the record, and "Earlier
+messages" loads the ones before them. From the page you can start a session in one of niwa's
 workspaces, as a plain request or as a shirabe skill, which bunki hands to
 `niwa dispatch`, and send a message to a session, which it hands to `niwa retask`.
 When the workspace you want doesn't exist yet, "Make a workspace" takes a name,

@@ -369,11 +369,32 @@ by "-">/<session id>.jsonl`, where the harness home is `$CLAUDE_CONFIG_DIR` when
 that's set and `~/.claude` otherwise. It opens only that path. A missing file or
 directory means "Nothing recorded yet."
 
-Every request reads the file from the start with a buffered line reader. A last
-line with no newline is held back as possibly half-written, and a line that isn't
+A request reads a window of the record, not all of it (bunki#142). A last line
+with no newline is held back as possibly half-written, and a line that isn't
 valid JSON is skipped. The first conversation line's `sessionId` must equal the
 requested id; if it doesn't, the record belongs to some other session that maps to
 the same directory, and the page shows "Nothing recorded yet."
+
+A window starts only at a cut, a line where the state machine below can start
+without anything before it: offset 0, a person's prompt, an unknown command
+line, or an assistant line whose first block that makes an item is text. The
+latest window is found by reading the record backward from its end in 64 KB
+chunks, counting the items each line would make, to the first cut with at least
+the window's limit counted (40 by default, at most 500), and is then assembled
+reading forward from that cut to the end. A window that starts past 0 also
+reads forward from the record's start up to its first prompt or the window,
+whichever comes first: that's the session check above, and it says whether the
+window's first prompt is the request. Each window is named by byte offsets into
+the record: `start`, its first line, and `end`, where its items stop. A poll
+(`from=<start>`) assembles from that cut to the end, so new items follow the
+ones the page holds; Earlier messages (`before=<start>`) finds the window that
+ends at the earliest start the page holds by reading backward from there, and
+assembles up to that line, ending the turn as that line would: a prompt or an
+unknown command closes it, a text line shows the open burst and turns the held
+text into a message. A cursor that isn't a cut of the record (past its end, or
+inside or at another kind of line, as after the record was replaced) is
+answered with the latest window, whose `start` or `end` tells the page to
+replace what it holds.
 
 Classification is a whitelist. Only `user` and `assistant` lines count, and lines
 marked `isSidechain`, `isMeta` or `isCompactSummary` are ignored. A `user` line is
@@ -400,14 +421,22 @@ they came from, and so do messages. Every item has a stable id: a prompt's,
 message's or closing message's line
 `uuid`, a burst's first tool line `uuid`, and for a "no closing message yet" item
 the id of its turn's prompt (or `start` for the turn before the first prompt)
-with `:no-closing` appended.
+with `:no-closing` appended. A line with no `uuid` is named `line@<offset>`, its
+byte offset, which every window reads the same. The items from a cut to the
+end are the whole record's items from that line on, but for one: a window that
+opens at a text cut opens in the middle of a turn whose prompt it doesn't hold,
+so if that turn ends with no closing text its "no closing message yet" item is
+named by the cut line's id instead.
 
 A whitelist is the only safe shape for a format that changes underneath the
 reader. The person marker was the one clean test for a prompt in real records (8
 of 61 string user lines in one sampled session were prompts), and the tag
-fallback covers older records. A full re-read keeps the core free of caches that
-could disagree with the file; a 20 MB file is one sequential read, well inside the
-2-second budget. The state machine holds every turn rule in one place, which is
+fallback covers older records. Re-reading the window on every request keeps the
+core free of caches that could disagree with the file. The latest window reads
+the record's end and its first lines only: about 270 KB of a 22 MB record in
+the reader's test, a few milliseconds where the whole 20 MB record takes about
+150. Only a page that has loaded every window back to the start polls the whole
+record, still one sequential read inside the 2-second budget. The state machine holds every turn rule in one place, which is
 where the tests point.
 
 #### Alternatives Considered
@@ -562,7 +591,8 @@ session record files from the roots the developer named. Both paths feed one
 shaping function that keys, names and orders tasks, so they can't disagree. The
 conversation reader opens exactly one harness record, classifies its lines with a
 whitelist that ignores anything it doesn't know, and runs a small state machine
-that emits prompts, bursts and closing messages. A later hook-fed event log
+that emits prompts, bursts and closing messages, over a recent window of the
+record read backward from its end. A later hook-fed event log
 replaces it behind the same interface, and the fallback package is deleted once
 bunki requires the first niwa release that ships the listing, expected to be
 v0.46.0.
@@ -718,11 +748,21 @@ bunki.conversation/v1
                text (prompt, message, closing, permission and
                      unknown_command), request (prompt; true for the first),
                calls, tools (burst), tool, outcome (permission) }]
+  start     string, the window's first line as a byte offset (status "ok")
+  end       string, the byte offset where the window's items stop (status "ok")
+  earlier   true when the record holds lines before start, absent otherwise
 ```
 
 Routes: `GET /` and `GET /assets/*` serve the embedded page; `GET /api/tasks`
-returns the task list; `GET /api/tasks/{id}/conversation` returns a conversation
-(404 for an unknown id, which the page treats as "no longer listed"). Every other
+returns the task list; `GET /api/tasks/{id}/conversation` returns a window of a
+conversation (404 for an unknown id, which the page treats as "no longer
+listed"). Its query takes `limit` (1 to 500 items, 40 when absent) and at most
+one of `from` and `before`, each a `start` an earlier answer gave; with neither
+it's the latest window, with `from` the window from that start to the record's
+end, and with `before` the window that ends at that start. Any other query is
+400. Permission lines merge into the window whose time range holds them: from
+the time of its first line (unbounded at the record's start) to the time of
+the line at its `end` when it ends before the record's end. Every other
 method gets 405. The guard runs before routing: besides the Host and Origin
 checks, it answers 403 to an `/api/` request whose `Sec-Fetch-Site` is
 `cross-site`, since a cross-site request made without CORS carries no Origin.
@@ -750,7 +790,12 @@ treats it like any failed refresh.
 5. `transcript` reads the one record, classifies lines, assembles items and
    returns a `bunki.conversation/v1` document.
 6. Every 5 seconds, and on the refresh control, the page repeats steps 1 to 5 for
-   the list and the selected task, merges by id and keeps the scroll offset. A
+   the list and the selected task, asking for the conversation from the latest
+   window's `start`, so new items follow what it holds, and keeps the scroll
+   offset. "Earlier messages", at the old end of the items, asks for the window
+   before the earliest `start` it holds and puts its items before the others.
+   An answer whose `start` (for a poll) or `end` (for Earlier messages) isn't
+   the cursor asked for replaces what the page holds. A
    failed request leaves the last data on screen with "bunki isn't responding."
 
 The page renders every string as text through React, never as HTML, and shows an

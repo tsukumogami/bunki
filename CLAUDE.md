@@ -55,7 +55,20 @@ agent's own record: every prompt, one line per burst of tool calls, every text
 the agent writes (item kind `message` for text something else in the same turn
 follows, `closing` for the turn's last text), and the harness's "Unknown command: /<command>" line (item kind
 `unknown_command`, which the page shows as a notice that nothing ran: a session
-started with a command its workspace doesn't have records nothing else). Once at start it runs `niwa sessions --json bunki-version-probe`
+started with a command its workspace doesn't have records nothing else). It
+sends a window of that conversation, not the whole record: the latest 40 items
+(`pagedata.DefaultWindow`, `limit` up to 500), found by reading the record
+backward from its end (`fsread.LinesBack`) to a line a window can start at
+(offset 0, a prompt, an unknown command line, or an assistant line whose first
+block that makes an item is text), plus a forward read from the start only to
+the first prompt, for the session check and the request flag. The answer's
+`start`, `end` and `earlier` name the window; the page polls with
+`?from=<start>`, which reads from there to the end so new items append, and
+its "Earlier messages" control, at the old end of the items in either order,
+asks `?before=<earliest start>` for the window before; a cursor that isn't a
+window start of the record gets the latest window, which the page takes in
+place of what it holds. Permission lines go into the window whose time range
+holds them. Once at start it runs `niwa sessions --json bunki-version-probe`
 from `/`: a `usage` refusal means niwa is older than v0.49.0, and the page then
 offers no start, as it does when niwa isn't on the search path. With a niwa that has no session listing, it reads niwa's
 session record files under each `--workspace-root` instead; that fallback lives in
