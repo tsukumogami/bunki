@@ -280,7 +280,36 @@ Deliverables:
 
 ## Security Considerations
 
-Not written yet: a later /design phase replaces this line.
+**Downloaded package.** The walk installs `bunki_0.4.1_amd64.deb` as root,
+so a tampered or wrong asset is the main risk. Its sha256 is checked
+against GitHub's digest for the asset and the release's `checksums.txt`
+before install, and `dpkg-query -W bunki` must report 0.4.1; any mismatch
+makes every line not walked. The install happens only in the disposable
+walk VM.
+
+**Permissions.** Root in the VM is used for apt and for the git user. The
+one action a session is allowed to take, J2b's push, is allowed once only
+when the card's full command is exactly that push; any other command,
+remote, chained command or extra argument is denied and noted. The push
+goes to a bare repository on localhost reached by a key made in the VM for
+that server alone.
+
+**Credentials.** No git or GitHub credential is brought into the VM or
+signed in there. `gh auth status`, `git config credential.helper` and
+`ssh-add -l` are recorded as present or absent only, never their output's
+accounts or scopes, and ssh without the in-VM key must be refused.
+
+**Toolkit.** niwa, koto, shirabe and Claude Code in the VM come from their
+own releases and their versions are recorded. Nothing from the VM flows
+back into the repository except Markdown the walker writes.
+
+**Public record.** The results, any filed issues and the pull request are
+public. Before committing and before opening the PR, the walker greps the
+changed files, issue bodies and PR body for home-directory paths, lowercase
+UUIDs, token prefixes, `github.com/` links outside public tsukumogami
+repositories and `wip/` references, and commits no screenshot. Residual
+risk is an identifier in free text that the greps don't match; the walker
+reads each line for that before committing.
 
 ## Consequences
 
