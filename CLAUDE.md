@@ -64,7 +64,7 @@ block that makes an item is text), plus a forward read from the start only to
 the first prompt, for the session check and the request flag. The answer's
 `start`, `end` and `earlier` name the window; the page polls with
 `?from=<start>`, which reads from there to the end so new items append, and
-its "Earlier messages" control, at the old end of the items in either order,
+its "Earlier messages" control, at the old end of the items, under them,
 asks `?before=<earliest start>` for the window before; a cursor that isn't a
 window start of the record gets the latest window, which the page takes in
 place of what it holds. Permission lines go into the window whose time range
@@ -632,30 +632,21 @@ calls hidden: one control above the items, and Ctrl+O on Linux and macOS
 alike (`TOOLS_SHORTCUT` in `ui/src/Conversation.tsx`), shows and hides the
 lines of tool calls, never the permission card or the hand-off notice, and a
 conversation opened again starts hidden; `ui/test/tools.test.tsx` covers it.
-A conversation reads oldest first unless the person picks "Newest first" in
-the conversation header's order control (`ui/src/conversationOrder.ts`). The
-choice is kept in `localStorage` under `bunki.conversation.order`, which every
-window shares and the app keeps across restarts; only the exact value `newest`
-reads as newest first, and a window already open follows a choice another
-window stores through the `storage` event. Newest first puts the message box,
-then the permission card or hand-off notice, then the tool-call control under
-the header, with the items latest first below them; oldest first renders
-exactly as before. Reading newest first, the page keeps the reading position
-itself (`useScrollAnchor`, with `overflow-anchor: none` on the conversation):
-at the top of the main region new items show under the controls and the view
-stays at the top, and scrolled down into older items, the first item reaching
-below the region's top stays where it was as items, a card or a notice arrive
-above it. A change of order starts the conversation from the top, as a newly
-shown view does, and a move the page didn't make on a refresh (the window
-resized, or the page's own reset to the top) is taken as it is, never undone
-by the next refresh. `ui/test/order.test.tsx` and the newest-first cases in
-`ui/test/refresh.test.tsx` cover it. Reading oldest first, the same anchor
-holds only while Earlier messages loads and on the update that lands it: the
-first item reaching below the region's top, at the very top too, stays where
-it was as the older window goes above it, found by its element since
-oldest-first items carry no `data-item`; items a poll appends go below it and
-move nothing, and the oldest-first cases in `ui/test/earlier.test.tsx` cover
-it.
+A conversation reads newest first, with no setting and no other order: the
+message box, then the permission card or hand-off notice, then the tool-call
+control under the header, with the items latest first below them and
+Earlier messages under the items. The page keeps the reading position itself
+(`useScrollAnchor` in `ui/src/conversationOrder.ts`, with `overflow-anchor:
+none` on the conversation): at the top of the main region new items show
+under the controls and the view stays at the top, and scrolled down into
+older items, the first item reaching below the region's top stays where it
+was as items, a card or a notice arrive above it. An Earlier messages load
+puts the older window under the items, below that item, so it moves nothing.
+A newly shown view starts from the top, and a move the page didn't make on a
+refresh (the window resized, or the page's own reset to the top) is taken as
+it is, never undone by the next refresh. `ui/test/order.test.tsx`,
+`ui/test/refresh.test.tsx` and the reading-position cases in
+`ui/test/earlier.test.tsx` cover it.
 A refused send says its refusal sentence once, in the message box's notice
 or as the session's blocked reason, never both. The wordmark in the top bar (a
 button named "bunki, home"), Esc pressed outside a field, and a second click

@@ -3,7 +3,6 @@ import { getConversation, getSteps, getTasks, type Fetch } from "./api";
 import { Chooser, listedState } from "./Chooser";
 import { ContextPanel } from "./ContextPanel";
 import { Conversation, type ConversationState, type EarlierState } from "./Conversation";
-import type { ConversationOrder, ConversationOrderStore } from "./conversationOrder";
 import { HandOffNotice } from "./HandOffNotice";
 import { Home, NEW_SESSION } from "./Home";
 import { lineageRoots, useLineage, workspaceNames, type WorkspaceNames } from "./lineage";
@@ -39,10 +38,6 @@ interface Props {
   onRefused?: () => void;
   // viewStore keeps the rail's Tree or Flat choice across loads.
   viewStore?: RailViewStore | undefined;
-  // orderStore keeps the conversation's order, oldest or newest first,
-  // across loads and windows. Without one every conversation reads oldest
-  // first and the choice lasts for this load.
-  orderStore?: ConversationOrderStore | undefined;
   // workspace is the window's workspace: the page lists only its sessions,
   // and shows the chooser while it has none. main.tsx always passes one;
   // without it (as in tests of other views) the page lists every
@@ -99,7 +94,7 @@ function inHidden(element: Element): boolean {
   return false;
 }
 
-export function App({ fetchFn, onRefused, viewStore, orderStore, workspace }: Props) {
+export function App({ fetchFn, onRefused, viewStore, workspace }: Props) {
   const [fullList, setList] = useState<TaskListDoc | null>(null);
   // The window's workspace root; undefined when the page has no window
   // workspace and lists every workspace's sessions.
@@ -172,19 +167,6 @@ export function App({ fetchFn, onRefused, viewStore, orderStore, workspace }: Pr
   // one for the same selection runs is skipped.
   const stepsInFlight = useRef<number | null>(null);
   const region = useRef<HTMLElement>(null);
-
-  // order is how every conversation in this window reads. It's read once
-  // from the store, follows a choice another window stores, and the
-  // conversation header's control changes and stores it.
-  const [order, setOrder] = useState<ConversationOrder>(() => orderStore?.get() ?? "oldest");
-  useEffect(() => orderStore?.subscribe(setOrder), [orderStore]);
-  const chooseOrder = useCallback(
-    (next: ConversationOrder) => {
-      setOrder(next);
-      orderStore?.set(next);
-    },
-    [orderStore],
-  );
 
   const loadList = useCallback(async () => {
     const r = await getTasks(fetchFn);
@@ -385,14 +367,13 @@ export function App({ fetchFn, onRefused, viewStore, orderStore, workspace }: Pr
     return () => clearInterval(timer);
   }, [refresh]);
 
-  // A newly shown view is read from the top, and so is a conversation whose
-  // order changed. Only a switch moves the reading position; a refresh never
-  // does.
+  // A newly shown view is read from the top. Only a switch moves the reading
+  // position; a refresh never does.
   useLayoutEffect(() => {
     if (region.current !== null) {
       region.current.scrollTop = 0;
     }
-  }, [selected, formOpen, order]);
+  }, [selected, formOpen]);
 
   // leave drops the selected session, if any. Its conversation is unmounted,
   // and with it whatever was typed and not sent in its message box; a late
@@ -648,8 +629,6 @@ export function App({ fetchFn, onRefused, viewStore, orderStore, workspace }: Pr
             state={conversationState}
             earlier={{ state: earlierState, onLoad: () => void loadEarlier() }}
             steps={steps}
-            order={order}
-            onOrder={chooseOrder}
             scroller={region}
             removal={removal}
             card={

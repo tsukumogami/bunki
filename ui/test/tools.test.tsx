@@ -97,15 +97,15 @@ for (const [what, waiting] of [
       assert.equal(control(root).getAttribute("aria-keyshortcuts"), "Control+O");
 
       assert.equal(await press(ctrlO), true, "the page takes Ctrl+O");
-      assert.deepEqual(bursts(root), ["2 tool calls: Read, Grep", "1 tool call: Edit"]);
+      assert.deepEqual(bursts(root), ["1 tool call: Edit", "2 tool calls: Read, Grep"]);
       assert.equal(control(root).textContent, toolsLabel(true));
       assert.equal(control(root).getAttribute("aria-pressed"), "true");
       assert.ok(waitShown(), `${what} shows with tool calls shown`);
-      // In order: each tool call is back where it was.
+      // In order, newest first: each tool call is back where it was.
       const order = elements(root)
         .filter((e) => e.parentNode instanceof FakeElement && e.parentNode.hasClass("items"))
         .map((e) => e.getAttribute("class"));
-      assert.deepEqual(order, ["prompt request", "burst", "permission-line", "burst", "closing"]);
+      assert.deepEqual(order, ["closing", "burst", "permission-line", "burst", "prompt request"]);
 
       // A capital O, from Caps Lock, is the same key.
       await press({ key: "O", ctrlKey: true });

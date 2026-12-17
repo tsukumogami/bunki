@@ -6,8 +6,7 @@ import { test, type TestContext } from "node:test";
 import { act } from "react";
 import { FETCH_TIMEOUT_MS, type Fetch } from "../src/api";
 import { App, POLL_MS } from "../src/App";
-import { ORDER_LABELS, toolsLabel } from "../src/Conversation";
-import { CONVERSATION_ORDER_KEY, storedConversationOrder, type ConversationOrderStore } from "../src/conversationOrder";
+import { toolsLabel } from "../src/Conversation";
 import type { Conversation as ConversationDoc, Item, TaskEntry, TaskList as TaskListDoc } from "../src/types";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 
@@ -201,14 +200,13 @@ async function withPage(
   core: FakeCore,
   body: (page: Page) => Promise<void>,
   timers: MockedTimer[] = ["setInterval"],
-  orderStore?: ConversationOrderStore,
 ): Promise<void> {
   t.mock.timers.enable({ apis: timers });
   const container = dom.document.createElement("div");
   dom.document.body.appendChild(container);
   const root = createRoot(container as unknown as Element);
   await act(async () => {
-    root.render(<App fetchFn={core.fetch} orderStore={orderStore} />);
+    root.render(<App fetchFn={core.fetch} />);
   });
   await settle();
 
@@ -553,21 +551,21 @@ test("a refresh keeps the reading position and the rows already shown", async (t
     assert.equal(same.length, 3);
     first.forEach((row, i) => assert.strictEqual(same[i], row, `row ${i} is the same node`));
 
-    // A closing message arrives where "No closing message yet." stood: that
-    // one row is replaced in place.
+    // A closing message arrives where "No closing message yet." stood, at
+    // the top as the latest item: that one row is replaced in place.
     const c1 = closing("a3", "Alpha is done.");
     core.conversations.set("t-a", [p1, b1, c1]);
     await page.tick(POLL_MS);
     assert.equal(region.scrollTop, 240);
     const closed = page.rows();
     assert.equal(closed.length, 3);
-    assert.strictEqual(closed[0], first[0]);
+    assert.notStrictEqual(closed[0], first[0]);
     assert.strictEqual(closed[1], first[1]);
-    assert.notStrictEqual(closed[2], first[2]);
-    assert.ok(closed[2]?.hasClass("closing"), closed[2]?.className);
-    assert.ok(closed[2]?.textContent.includes("Alpha is done."));
+    assert.strictEqual(closed[2], first[2]);
+    assert.ok(closed[0]?.hasClass("closing"), closed[0]?.className);
+    assert.ok(closed[0]?.textContent.includes("Alpha is done."));
 
-    // New items come after the old ones, on the timer and on the control.
+    // New items come above the old ones, on the timer and on the control.
     core.conversations.set("t-a", [p1, b1, c1, prompt("a4", "Alpha's second prompt."), burst("a5", 2, ["Grep"])]);
     await page.tick(POLL_MS);
     core.conversations.set("t-a", [
@@ -582,11 +580,11 @@ test("a refresh keeps the reading position and the rows already shown", async (t
     assert.equal(region.scrollTop, 240);
     const grown = page.rows();
     assert.equal(grown.length, 6);
-    closed.forEach((row, i) => assert.strictEqual(grown[i], row, `row ${i} is the same node`));
-    const added = ["Alpha's second prompt.", "2 tool calls: Grep", "No closing message yet."];
+    closed.forEach((row, i) => assert.strictEqual(grown[3 + i], row, `row ${3 + i} is the same node`));
+    const added = ["No closing message yet.", "2 tool calls: Grep", "Alpha's second prompt."];
     added.forEach((text, i) => {
-      const row = grown[3 + i];
-      assert.ok(row?.textContent.includes(text), `row ${3 + i} holds ${text}: ${row?.textContent}`);
+      const row = grown[i];
+      assert.ok(row?.textContent.includes(text), `row ${i} holds ${text}: ${row?.textContent}`);
     });
   });
 });
@@ -673,37 +671,6 @@ test("markup in a refreshed response is shown as text", async (t) => {
   });
 });
 
-// OrderWindow is the storage every window shares and the storage events one
-// window gets when another writes to it.
-class OrderWindow {
-  values = new Map<string, string>();
-  listeners = new Set<(event: Event) => void>();
-  getItem(key: string): string | null {
-    return this.values.get(key) ?? null;
-  }
-  setItem(key: string, value: string): void {
-    this.values.set(key, value);
-  }
-  addEventListener(_type: string, fn: (event: Event) => void): void {
-    this.listeners.add(fn);
-  }
-  removeEventListener(_type: string, fn: (event: Event) => void): void {
-    this.listeners.delete(fn);
-  }
-  // another is a write made in another window.
-  another(value: string): void {
-    this.values.set(CONVERSATION_ORDER_KEY, value);
-    for (const fn of this.listeners) {
-      fn({ type: "storage", key: CONVERSATION_ORDER_KEY, newValue: value } as unknown as Event);
-    }
-  }
-}
-
-// rowTexts is each shown item's first words, in the order shown.
-function rowTexts(page: Page): string[] {
-  return page.rows().map((row) => row.textContent);
-}
-
 // above says whether the element with class a comes before the one with
 // class b in the conversation.
 function above(page: Page, a: string, b: string): boolean {
@@ -714,30 +681,7 @@ function above(page: Page, a: string, b: string): boolean {
   return i < j;
 }
 
-test("with no order stored a conversation reads oldest first, the message box under the items", async (t) => {
-  const win = new OrderWindow();
-  const core = seeded();
-  core.conversations.set("t-a", [prompt("a1", "Alpha's first prompt.", true), closing("a2", "Alpha is done.")]);
-  await withPage(
-    t,
-    core,
-    async (page) => {
-      await page.select("alpha");
-      assert.ok(above(page, "items", "message-box"), "the message box is at the foot");
-      assert.ok(!above(page, "message-box", "items"));
-      const texts = rowTexts(page);
-      assert.ok(texts[0]?.includes("Alpha's first prompt."), texts.join(" | "));
-      assert.ok(texts[1]?.includes("Alpha is done."), texts.join(" | "));
-      assert.equal(page.button(ORDER_LABELS.oldest).getAttribute("aria-pressed"), "true");
-    },
-    undefined,
-    storedConversationOrder(win, win),
-  );
-});
-
-test("newest first: the message box on top, the latest item next, and new items arrive at the top", async (t) => {
-  const win = new OrderWindow();
-  win.values.set(CONVERSATION_ORDER_KEY, "newest");
+test("a conversation reads newest first: the message box on top, the latest item next, and new items arrive at the top", async (t) => {
   const core = seeded();
   const p1 = prompt("a1", "Alpha's first prompt.", true);
   const c1 = closing("a2", "Alpha is done.");
@@ -747,7 +691,6 @@ test("newest first: the message box on top, the latest item next, and new items 
     core,
     async (page) => {
       await page.select("alpha");
-      assert.equal(page.button(ORDER_LABELS.newest).getAttribute("aria-pressed"), "true");
       assert.ok(above(page, "message-box", "items"), "the message box is above the items");
       const first = page.rows();
       assert.deepEqual(
@@ -770,8 +713,6 @@ test("newest first: the message box on top, the latest item next, and new items 
       assert.strictEqual(grown[2], first[1]);
       assert.equal(region.scrollTop, 0);
     },
-    undefined,
-    storedConversationOrder(win, win),
   );
 });
 
@@ -802,9 +743,7 @@ function laidOut(): () => void {
   };
 }
 
-test("newest first, scrolled down into older items, the view stays put as new items arrive above", async (t) => {
-  const win = new OrderWindow();
-  win.values.set(CONVERSATION_ORDER_KEY, "newest");
+test("scrolled down into older items, the view stays put as new items arrive above", async (t) => {
   const core = seeded();
   const items = [prompt("a1", "Alpha's first prompt.", true), closing("a2", "Alpha is done."), prompt("a3", "Alpha's second prompt.")];
   core.conversations.set("t-a", items);
@@ -859,109 +798,31 @@ test("newest first, scrolled down into older items, the view stays put as new it
       assert.equal(page.rows()[0]?.getAttribute("data-item"), "a7");
       assert.equal(region.scrollTop, 0);
     },
-    undefined,
-    storedConversationOrder(win, win),
   );
 });
 
-test("oldest first keeps the reading position as it always did, laid out or not", async (t) => {
-  const win = new OrderWindow();
-  const core = seeded();
-  const items = [prompt("a1", "Alpha's first prompt.", true), closing("a2", "Alpha is done.")];
-  core.conversations.set("t-a", items);
-  t.after(laidOut());
-  await withPage(
-    t,
-    core,
-    async (page) => {
-      await page.select("alpha");
-      const region = page.region();
-      region.scrollTop = 240;
-      await act(async () => {
-        region.dispatchEvent(new FakeEvent("scroll"));
-      });
-      core.conversations.set("t-a", [...items, prompt("a3", "Alpha's second prompt.")]);
-      await page.tick(POLL_MS);
-      assert.equal(region.scrollTop, 240);
-      assert.equal(page.rows()[2]?.textContent.includes("Alpha's second prompt."), true);
-      assert.equal(page.rows()[0]?.getAttribute("data-item"), null);
-    },
-    undefined,
-    storedConversationOrder(win, win),
-  );
-});
-
-test("the header's control changes and stores the order, and a window follows the order another window stores", async (t) => {
-  const win = new OrderWindow();
-  const core = seeded();
-  core.conversations.set("t-a", [prompt("a1", "Alpha's first prompt.", true), closing("a2", "Alpha is done.")]);
-  await withPage(
-    t,
-    core,
-    async (page) => {
-      await page.select("alpha");
-      await page.click(page.button(ORDER_LABELS.newest));
-      assert.equal(win.values.get(CONVERSATION_ORDER_KEY), "newest");
-      assert.ok(above(page, "message-box", "items"));
-      assert.ok(rowTexts(page)[0]?.includes("Alpha is done."), rowTexts(page).join(" | "));
-
-      await page.click(page.button(ORDER_LABELS.oldest));
-      assert.equal(win.values.get(CONVERSATION_ORDER_KEY), "oldest");
-      assert.ok(above(page, "items", "message-box"));
-      assert.ok(rowTexts(page)[0]?.includes("Alpha's first prompt."), rowTexts(page).join(" | "));
-
-      // Another window chooses newest first: this one follows at once.
-      await act(async () => {
-        win.another("newest");
-      });
-      assert.ok(above(page, "message-box", "items"));
-      assert.equal(page.button(ORDER_LABELS.newest).getAttribute("aria-pressed"), "true");
-
-      // A session opened afterwards reads the same way.
-      core.tasks = [...core.tasks, task("t-b", "beta")];
-      core.conversations.set("t-b", [prompt("b1", "Beta's first prompt.", true), closing("b2", "Beta is done.")]);
-      await page.tick(POLL_MS);
-      await page.select("beta");
-      assert.ok(rowTexts(page)[0]?.includes("Beta is done."), rowTexts(page).join(" | "));
-    },
-    undefined,
-    storedConversationOrder(win, win),
-  );
-});
-
-test("changing the order starts the conversation from the top, and the next refresh leaves it there", async (t) => {
-  const win = new OrderWindow();
-  const core = seeded();
+test("switching sessions starts the conversation from the top, and the next refresh leaves it there", async (t) => {
+  const core = new FakeCore();
+  core.tasks = [task("t-a", "alpha"), task("t-b", "beta")];
   const items = [prompt("a1", "Alpha's first prompt.", true), closing("a2", "Alpha is done."), prompt("a3", "Alpha's second prompt.")];
   core.conversations.set("t-a", items);
+  const beta = [prompt("b1", "Beta's first prompt.", true), closing("b2", "Beta is done."), prompt("b3", "Beta's second prompt.")];
+  core.conversations.set("t-b", beta);
   t.after(laidOut());
-  await withPage(
-    t,
-    core,
-    async (page) => {
-      await page.select("alpha");
-      const region = page.region();
-      region.scrollTop = 240;
-      await act(async () => {
-        region.dispatchEvent(new FakeEvent("scroll"));
-      });
-      // The browser's scroll event for the page's own reset comes later, if
-      // at all before the next refresh; the fake DOM sends none.
-      await page.click(page.button(ORDER_LABELS.newest));
-      assert.equal(region.scrollTop, 0, "the newest items show");
-      core.conversations.set("t-a", [...items, closing("a4", "Second done.")]);
-      await page.tick(POLL_MS);
-      assert.equal(page.rows()[0]?.getAttribute("data-item"), "a4");
-      assert.equal(region.scrollTop, 0, "the refresh doesn't move it back to where the old order was read");
-
-      region.scrollTop = 240;
-      await act(async () => {
-        region.dispatchEvent(new FakeEvent("scroll"));
-      });
-      await page.click(page.button(ORDER_LABELS.oldest));
-      assert.equal(region.scrollTop, 0);
-    },
-    undefined,
-    storedConversationOrder(win, win),
-  );
+  await withPage(t, core, async (page) => {
+    await page.select("alpha");
+    const region = page.region();
+    region.scrollTop = 240;
+    await act(async () => {
+      region.dispatchEvent(new FakeEvent("scroll"));
+    });
+    // The browser's scroll event for the page's own reset comes later, if
+    // at all before the next refresh; the fake DOM sends none.
+    await page.select("beta");
+    assert.equal(region.scrollTop, 0, "the newest items show");
+    core.conversations.set("t-b", [...beta, closing("b4", "Second done.")]);
+    await page.tick(POLL_MS);
+    assert.equal(page.rows()[0]?.getAttribute("data-item"), "b4");
+    assert.equal(region.scrollTop, 0, "the refresh doesn't move it back to where alpha was read");
+  });
 });

@@ -9,7 +9,6 @@ import { act } from "react";
 import type { Fetch } from "../src/api";
 import { App, POLL_MS } from "../src/App";
 import { EARLIER_FAILED, EARLIER_LOADING, EARLIER_MESSAGES } from "../src/Conversation";
-import type { ConversationOrder, ConversationOrderStore } from "../src/conversationOrder";
 import type { Conversation as ConversationDoc, Item, TaskEntry, TaskList as TaskListDoc } from "../src/types";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 
@@ -125,17 +124,13 @@ interface Page {
   text(): string;
 }
 
-function fixedOrder(order: ConversationOrder): ConversationOrderStore {
-  return { get: () => order, set: () => {}, subscribe: () => () => {} };
-}
-
-async function withPage(t: TestContext, core: WindowCore, order: ConversationOrder, body: (page: Page) => Promise<void>): Promise<void> {
+async function withPage(t: TestContext, core: WindowCore, body: (page: Page) => Promise<void>): Promise<void> {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const container = dom.document.createElement("div");
   dom.document.body.appendChild(container);
   const root = createRoot(container as unknown as Element);
   await act(async () => {
-    root.render(<App fetchFn={core.fetch} orderStore={fixedOrder(order)} />);
+    root.render(<App fetchFn={core.fetch} />);
   });
   await settle();
   const all = () => elements(container);
@@ -187,9 +182,10 @@ async function withPage(t: TestContext, core: WindowCore, order: ConversationOrd
   }
 }
 
+// range is the items from..to-1 as the page shows them, newest first.
 function range(from: number, to: number): string[] {
   const out: string[] = [];
-  for (let i = from; i < to; i++) {
+  for (let i = to - 1; i >= from; i--) {
     out.push(`Item ${i}`);
   }
   return out;
@@ -197,10 +193,10 @@ function range(from: number, to: number): string[] {
 
 test("a long conversation opens on its latest window, and Earlier messages walks back to its start with no gap or repeat", async (t) => {
   const core = new WindowCore(95, 40);
-  await withPage(t, core, "oldest", async (page) => {
+  await withPage(t, core, async (page) => {
     assert.deepEqual(page.texts(), range(55, 95), "only the latest window is shown");
     assert.ok(core.calls.includes(PATH), "the first read names no cursor");
-    assert.ok(page.control() !== undefined && page.controlBeforeItems(), "oldest first, the control is above the items");
+    assert.ok(page.control() !== undefined && !page.controlBeforeItems(), "the control is under the items");
     assert.ok(page.text().includes(EARLIER_MESSAGES));
 
     await page.earlier();
@@ -214,20 +210,20 @@ test("a long conversation opens on its latest window, and Earlier messages walks
   });
 });
 
-test("newest first, the Earlier messages control is under the items, at their old end", async (t) => {
+test("the Earlier messages control is under the items, at their old end", async (t) => {
   const core = new WindowCore(60, 40);
-  await withPage(t, core, "newest", async (page) => {
-    assert.deepEqual(page.texts(), range(20, 60).reverse());
-    assert.ok(page.control() !== undefined && !page.controlBeforeItems(), "newest first, the control is under the items");
+  await withPage(t, core, async (page) => {
+    assert.deepEqual(page.texts(), range(20, 60));
+    assert.ok(page.control() !== undefined && !page.controlBeforeItems(), "the control is under the items");
     await page.earlier();
-    assert.deepEqual(page.texts(), range(0, 60).reverse());
+    assert.deepEqual(page.texts(), range(0, 60));
     assert.equal(page.control(), undefined);
   });
 });
 
-test("a poll reads from the latest window's start and appends new items, keeping the earlier ones loaded", async (t) => {
+test("a poll reads from the latest window's start and adds new items, keeping the earlier ones loaded", async (t) => {
   const core = new WindowCore(95, 40);
-  await withPage(t, core, "oldest", async (page) => {
+  await withPage(t, core, async (page) => {
     await page.earlier();
     assert.deepEqual(page.texts(), range(15, 95));
 
@@ -236,13 +232,13 @@ test("a poll reads from the latest window's start and appends new items, keeping
     await page.tick(POLL_MS);
     const polls = core.calls.slice(before).filter((c) => c.startsWith(PATH));
     assert.deepEqual(polls, [`${PATH}?from=55`], "the poll reads from the window's start");
-    assert.deepEqual(page.texts(), range(15, 98), "the new items follow, the earlier ones stay");
+    assert.deepEqual(page.texts(), range(15, 98), "the new items show at the top, the earlier ones stay");
   });
 });
 
 test("a poll the core answers with another window replaces what the page holds", async (t) => {
   const core = new WindowCore(95, 40);
-  await withPage(t, core, "oldest", async (page) => {
+  await withPage(t, core, async (page) => {
     await page.earlier();
     assert.deepEqual(page.texts(), range(15, 95));
 
@@ -258,7 +254,7 @@ test("a poll the core answers with another window replaces what the page holds",
 
 test("Earlier messages says it's loading while the read runs, and says so when the read fails", async (t) => {
   const core = new WindowCore(95, 40);
-  await withPage(t, core, "oldest", async (page) => {
+  await withPage(t, core, async (page) => {
     core.holding = true;
     await page.earlier();
     assert.ok(page.text().includes(EARLIER_LOADING), page.text());
@@ -331,95 +327,89 @@ async function scrollTo(top: number): Promise<void> {
   });
 }
 
-const KEPT = "the item that was at the top of the view before the click stays where it was";
+const KEPT = "the item being read before the click stays where it was";
 
-test("oldest first, Earlier messages keeps the item at the top of the view where it was", async (t) => {
+// Earlier messages puts the older window under the items shown, below the
+// item the person reads, so a load moves nothing; items a poll adds go above
+// it, and the view moves with them.
+test("Earlier messages keeps the reading position, at the top of the view and scrolled down", async (t) => {
   t.after(laidOut());
   const core = new WindowCore(95, 40);
-  await withPage(t, core, "oldest", async (page) => {
+  await withPage(t, core, async (page) => {
     assert.equal(region().scrollTop, 0);
-    assert.equal(topOf("Item 55"), 200);
+    assert.equal(topOf("Item 94"), 200);
 
-    // At the top, Item 55 is the first item shown. The older window goes
-    // above it, out of view, and Item 55 stays put.
+    // At the top the latest item stays first: the older window goes under
+    // the items, out of view.
     await page.earlier();
     assert.deepEqual(page.texts(), range(15, 95));
-    assert.equal(topOf("Item 55"), 200, KEPT);
-    assert.equal(region().scrollTop, 4000);
+    assert.equal(region().scrollTop, 0);
+    assert.equal(topOf("Item 94"), 200, KEPT);
 
-    // Reading back a little, Item 51 is the first item reaching below the
-    // top, at 0. The next load keeps it there too.
+    // Reading back, scrolled 3,800 pixels down, Item 58 is the first item
+    // reaching below the top, at 0. The next load keeps it there.
     await scrollTo(3800);
-    assert.equal(topOf("Item 51"), 0);
+    assert.equal(topOf("Item 58"), 0);
     await page.earlier();
     assert.deepEqual(page.texts(), range(0, 95));
-    assert.equal(topOf("Item 51"), 0, KEPT);
+    assert.equal(topOf("Item 58"), 0, KEPT);
+    assert.equal(region().scrollTop, 3800);
   });
 });
 
-test("oldest first, items a poll appends during or right after an Earlier load don't move the view", async (t) => {
+test("reading back when a poll adds items during and after an Earlier load, the item being read stays put", async (t) => {
   t.after(laidOut());
   const core = new WindowCore(95, 40);
-  await withPage(t, core, "oldest", async (page) => {
+  await withPage(t, core, async (page) => {
+    // Scrolled 500 pixels down, Item 91 is the first item reaching below the
+    // top, at 0.
+    await scrollTo(500);
+    assert.equal(topOf("Item 91"), 0);
     core.holding = true;
     await page.earlier();
     assert.ok(page.text().includes(EARLIER_LOADING), page.text());
 
-    // New items land at the bottom while the read runs: nothing above
-    // Item 55 changed, so the view stays at the top.
+    // Three new items land at the top while the read runs: the view moves
+    // down by their 300 pixels, so Item 91 stays where it was.
+    core.n = 98;
+    await page.tick(POLL_MS);
+    assert.deepEqual(page.texts(), range(55, 98));
+    assert.equal(region().scrollTop, 800);
+    assert.equal(topOf("Item 91"), 0, KEPT);
+
+    // The older window lands under the items: nothing moves.
+    core.release();
+    await page.tick(0);
+    assert.deepEqual(page.texts(), range(15, 98));
+    assert.equal(region().scrollTop, 800);
+    assert.equal(topOf("Item 91"), 0, KEPT);
+
+    // Right after the load, more items land at the top and Item 91 still
+    // stays put.
+    core.n = 100;
+    await page.tick(POLL_MS);
+    assert.deepEqual(page.texts(), range(15, 100));
+    assert.equal(region().scrollTop, 1000);
+    assert.equal(topOf("Item 91"), 0, KEPT);
+  });
+});
+
+test("at the top of the view, items a poll adds during an Earlier load show at the top and the view stays there", async (t) => {
+  t.after(laidOut());
+  const core = new WindowCore(95, 40);
+  await withPage(t, core, async (page) => {
+    core.holding = true;
+    await page.earlier();
     core.n = 98;
     await page.tick(POLL_MS);
     assert.deepEqual(page.texts(), range(55, 98));
     assert.equal(region().scrollTop, 0);
-    assert.equal(topOf("Item 55"), 200);
+    assert.equal(topOf("Item 97"), 200, "the newest item shows first");
 
-    // The older window lands above: Item 55 stays put, not an appended item.
     core.release();
     await page.tick(0);
     assert.deepEqual(page.texts(), range(15, 98));
-    assert.equal(topOf("Item 55"), 200, KEPT);
-
-    // Right after the load, more items land at the bottom and the view
-    // doesn't move.
-    const kept = region().scrollTop;
-    core.n = 100;
-    await page.tick(POLL_MS);
-    assert.deepEqual(page.texts(), range(15, 100));
-    assert.equal(region().scrollTop, kept);
-
-    // At the bottom, as before, appended items show below and the view
-    // doesn't move.
-    await scrollTo(8000);
-    core.n = 102;
-    await page.tick(POLL_MS);
-    assert.deepEqual(page.texts(), range(15, 102));
-    assert.equal(region().scrollTop, 8000);
-  });
-});
-
-test("oldest first, reading back when a poll appends during an Earlier load, the item being read stays put", async (t) => {
-  t.after(laidOut());
-  const core = new WindowCore(95, 40);
-  await withPage(t, core, "oldest", async (page) => {
-    // Scrolled 500 pixels down, Item 58 is the first item reaching below the
-    // top, at 0.
-    await scrollTo(500);
-    assert.equal(topOf("Item 58"), 0);
-    core.holding = true;
-    await page.earlier();
-
-    // An append lands while the read runs and moves nothing.
-    core.n = 98;
-    await page.tick(POLL_MS);
-    assert.deepEqual(page.texts(), range(55, 98));
-    assert.equal(region().scrollTop, 500);
-    assert.equal(topOf("Item 58"), 0);
-
-    // The older window lands above: Item 58 stays where it was.
-    core.release();
-    await page.tick(0);
-    assert.deepEqual(page.texts(), range(15, 98));
-    assert.equal(topOf("Item 58"), 0, KEPT);
-    assert.equal(region().scrollTop, 4500);
+    assert.equal(region().scrollTop, 0);
+    assert.equal(topOf("Item 97"), 200);
   });
 });
