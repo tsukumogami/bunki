@@ -21,7 +21,11 @@ before the app check when the update didn't land the new release (tsuku
 hasn't seen it yet, say).
 
 - `tsuku update bunki`: update the installed bunki to the newest release.
-- `tsuku info bunki | grep -F "Installed (v$RELEASE_VERSION)"`: fail unless
-  tsuku reports the released version as installed.
+- `tsuku list | awk -v v="$RELEASE_VERSION" '$1 == "bunki" && $2 == v && $3 == "(active)" { found = 1 } END { exit !found }'`:
+  fail unless tsuku lists the released version as bunki's active one. It
+  reads `tsuku list`, not `tsuku info`: with more than one version installed,
+  `tsuku info` reports the oldest (tsukumogami/tsuku#2867), while `tsuku
+  list` marks the active version `(active)`. awk compares whole fields, so
+  0.3.1 doesn't match 0.3.10.
 - `[ "$(uname -s)" != Darwin ] || test -d "${TSUKU_HOME:-$HOME/.tsuku}/apps/bunki-$RELEASE_VERSION.app"`:
   on macOS, fail unless the new app is in place under tsuku's apps folder.
