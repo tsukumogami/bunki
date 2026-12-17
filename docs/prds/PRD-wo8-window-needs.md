@@ -15,7 +15,8 @@ goals: |
   waits. Its one count is the sum of those items, follows needs as they open
   and settle without a reload, and never reads as complete when koto can't
   be read.
-upstream: docs/briefs/BRIEF-wo8-window-needs.md
+absorbed:
+  - docs/briefs/BRIEF-wo8-window-needs.md
 ---
 
 # PRD: the window shows every open need per session tree
@@ -23,6 +24,25 @@ upstream: docs/briefs/BRIEF-wo8-window-needs.md
 ## Status
 
 Accepted
+
+Absorbed [BRIEF-wo8-window-needs](docs/briefs/BRIEF-wo8-window-needs.md); carried in Absorbed Brief.
+
+## Absorbed Brief
+
+The feature frames one gap: the window's "Waiting on you" band guesses from
+session state, one entry per session, so a need a session records in koto
+while it keeps working shows nowhere until the session runs out of work and
+stops, the latest moment to be asked. The outcome is a band that, under each
+top session the window shows, lists every need open in that session's tree in
+koto's own words with its choices, from working and stopped sessions alike,
+beside the permission requests the harness holds, under one count that is
+what is asked of the person and nothing else. Five journeys exercise it (three
+trees seen at once, a need settled from a terminal, a need from a tree the
+window doesn't show, a question asked only in prose, and an unreadable koto
+store); the User Stories below carry them. The boundary holds settling a need
+in the window, what a stopped session waits for, notifications, inference
+from prose or state, and any change to the permission card outside, and asks
+that room be left for settling and for wait display without building either.
 
 ## Problem Statement
 
