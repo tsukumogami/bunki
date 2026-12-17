@@ -1,6 +1,6 @@
 ---
 schema: brief/v1
-status: Draft
+status: Accepted
 problem: |
   The reviewer deciding whether FV15 clause 1 holds has no record of it on a
   real desktop. v0.5.0 ships the conversation order setting and three
@@ -17,7 +17,7 @@ outcome: |
 
 ## Status
 
-Draft
+Accepted
 
 ## Problem Statement
 
