@@ -16,7 +16,8 @@ decision: |
   separate, deletable package that reads niwa's session record files from named
   roots; both feed one pure shaping function. The conversation reader opens only
   the selected task's harness record, classifies lines with a whitelist and
-  assembles prompts, tool bursts and closing messages with a small state machine.
+  assembles prompts, tool bursts, messages and closing messages with a small
+  state machine.
   "Writes no files, runs only niwa" is enforced by lint bans, an AST test, a
   dependency allowlist and a sentinel-home run, each shown failing on purpose.
 rationale: |
@@ -710,10 +711,13 @@ bunki.conversation/v1
   task      { id, name }
   status    "ok" | "nothing_recorded" | "other_agent" | "unreadable"
   error     string, set only when status is "unreadable" (names the path)
-  items     [{ id, kind: "prompt" | "burst" | "closing" | "no_closing",
-               time (RFC 3339, prompt and closing only),
-               text (prompt and closing), request (prompt; true for the first),
-               calls, tools (burst) }]
+  items     [{ id, kind: "prompt" | "burst" | "message" | "closing" |
+                         "no_closing" | "permission" | "unknown_command",
+               time (RFC 3339; prompt, message, closing, permission and
+                     unknown_command),
+               text (prompt, message, closing, permission and
+                     unknown_command), request (prompt; true for the first),
+               calls, tools (burst), tool, outcome (permission) }]
 ```
 
 Routes: `GET /` and `GET /assets/*` serve the embedded page; `GET /api/tasks`
