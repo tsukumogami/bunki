@@ -21,6 +21,12 @@ const (
 	// Retry is how long after the last attempt a message is tried whatever
 	// the task's mark.
 	Retry = 10 * time.Second
+	// BusyTurnEnded is how long niwa may go on refusing a message as busy
+	// while bunki reads the task's turn as ended before the message is
+	// handed back. niwa can read a session busy from a stale harness record
+	// after its turn has ended, and holding the message then would never
+	// end.
+	BusyTurnEnded = time.Minute
 )
 
 // Retasker sends a prompt to a session. niwarun.Runner is the real one.
@@ -101,7 +107,7 @@ func (d *Deliverer) tick(ctx context.Context) {
 		if !due(m, mark, now) {
 			continue
 		}
-		d.attempt(ctx, id)
+		d.attempt(ctx, id, mark == pagedata.MarkYourTurn || mark == pagedata.MarkNotRunning)
 	}
 }
 
@@ -172,8 +178,9 @@ func (d *Deliverer) busy(id string) bool {
 }
 
 // attempt marks the message sending and runs one retask for it in the
-// background; the task's mutex isn't held while niwa runs.
-func (d *Deliverer) attempt(ctx context.Context, id string) {
+// background; the task's mutex isn't held while niwa runs. turnEnded says
+// the task's mark read its turn as ended when the attempt was made.
+func (d *Deliverer) attempt(ctx context.Context, id string, turnEnded bool) {
 	m, ok, err := d.Store.begin(id)
 	if err != nil || !ok {
 		return
@@ -193,7 +200,7 @@ func (d *Deliverer) attempt(ctx context.Context, id string) {
 			d.mu.Unlock()
 		}()
 		answer := d.send(ctx, m)
-		_ = d.Store.finish(id, answer)
+		_ = d.Store.finishAt(id, answer, turnEnded)
 		if answer.Outcome == niwarun.Refused && d.Refused != nil {
 			d.Refused(id, answer.Reason)
 		}

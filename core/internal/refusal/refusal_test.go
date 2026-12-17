@@ -28,6 +28,8 @@ var documented = []struct{ word, sentence string }{
 	{"concurrency", "Another niwa command is acting on this session right now. Try again in a moment."},
 	{"build-forks", "The installed harness is too old for niwa to continue this session."},
 	{"session-gone", "This session was removed from Claude Code, so it can't be resumed or messaged."},
+	// bunki's own, for a held message niwa kept refusing as busy at the turn's end.
+	{"busy-at-turn-end", "niwa still reads this session as working though its turn has ended, so bunki stopped holding this message."},
 }
 
 func TestEveryDocumentedWordHasItsSentence(t *testing.T) {

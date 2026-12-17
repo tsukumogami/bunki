@@ -34,7 +34,12 @@ task's turn end in `core/internal/held` (one owner-only file per task under
 `<data dir>/held/`, written through `appdata`, delivered by a loop that ticks
 every second and computes the task's mark through the same `marks.Marker` the
 task list uses; an attempt bunki can't read the answer to, or one a crash cut
-short, hands the text back rather than retrying), makes a workspace when the
+short, hands the text back rather than retrying; so does a message niwa has
+refused as `busy` for a minute (`held.BusyTurnEnded`) while every attempt
+was made with the mark reading `your_turn` or `not_running`, returned with
+bunki's reason `busy-at-turn-end` and niwa's detail, since niwa can read a
+session busy from a stale harness record after its turn ends, and a `busy`
+while the mark reads anything else starts that minute again), makes a workspace when the
 person asks, with `niwa workspace make --json --repo <line> [--repo <line> ...]
 <name> <folder>` run from the folder's parent, and retries a repository a make
 didn't clone with `niwa workspace retry --json <name> <repo>` run from the
