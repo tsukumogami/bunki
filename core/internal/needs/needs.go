@@ -14,9 +14,7 @@ package needs
 import (
 	"context"
 	"encoding/json"
-	"regexp"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/tsukumogami/bunki/core/internal/kotorun"
@@ -229,8 +227,11 @@ func parse(stdout []byte) Answer {
 	return out
 }
 
-// need is a kept item as the page gets it, or false when a part the page
-// shows is missing or isn't koto's.
+// need is a kept item as the page gets it, or false when it isn't koto's:
+// raised_by must be there and a shown name, age_seconds there and not
+// negative, and every choice must carry both its label and its meaning.
+// The question and the options may be left out; a need without them shows
+// an empty question and no choices.
 func need(it item) (pagedata.Need, bool) {
 	if it.RaisedBy == nil || !shownName(*it.RaisedBy) || it.AgeSeconds == nil || *it.AgeSeconds < 0 {
 		return pagedata.Need{}, false
@@ -277,28 +278,18 @@ func needKind(k *string) string {
 	return pagedata.NeedAsk
 }
 
-// laterAnchor matches the name koto gives a later anchor of a family:
-// anchor-<id>-s<n>, with n a number of 2 or more written without a leading
-// zero.
-var laterAnchor = regexp.MustCompile(`^(.+)-s([2-9]|[1-9][0-9]+)$`)
-
 // raiserTask is the id of the listed task a need's raiser is, or "" when
 // it's none of them. A raiser named anchor-<id>, or anchor-<id>-s<n> for a
 // later anchor of the same family, is the listed task whose harness session
-// id is <id>, when just one listed task has it; a session id that is itself
-// the whole rest of the name wins over one read as a later anchor's.
-// Nothing else matches, a session's display name least of all, so a session
-// can't borrow another's mark.
+// id is <id>, when just one listed task has it; kotorun.AnchorSessions reads
+// the name, and a session id that is itself the whole rest of the name wins
+// over one read as a later anchor's. Nothing else matches, a session's
+// display name least of all, so a session can't borrow another's mark.
 func raiserTask(name string, listed []tasks.Task) string {
-	rest, ok := strings.CutPrefix(name, "anchor-")
-	if !ok || rest == "" {
-		return ""
-	}
-	if id := taskWithSession(rest, listed); id != "" {
-		return id
-	}
-	if m := laterAnchor.FindStringSubmatch(rest); m != nil {
-		return taskWithSession(m[1], listed)
+	for _, sid := range kotorun.AnchorSessions(name) {
+		if id := taskWithSession(sid, listed); id != "" {
+			return id
+		}
 	}
 	return ""
 }
@@ -329,13 +320,11 @@ func isNull(raw json.RawMessage) bool {
 }
 
 // shownName reports whether s may be shown as an identity or a session
-// name: not empty, valid UTF-8, at most maxName characters, and holding no
-// control, format or line-separating character.
+// name: not empty, valid UTF-8, at most maxName characters, and plain
+// (shown.Plain), so it gets the same escaping rules as the question text.
 func shownName(s string) bool {
 	if s == "" || !utf8.ValidString(s) || utf8.RuneCountInString(s) > maxName {
 		return false
 	}
-	return !strings.ContainsFunc(s, func(r rune) bool {
-		return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || unicode.In(r, unicode.Zl, unicode.Zp)
-	})
+	return shown.Plain(s)
 }

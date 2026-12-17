@@ -258,19 +258,24 @@ carries `covered` is `ok`, with the items whose `waiting_on` is
 `unread` is true when koto's unread list isn't empty. An answer without
 `covered`, or exit 2, is `update_koto`: the koto there can't read the tree
 whole. Exit 1 refusing with `unknown_session` or `no_anchor` is `ok` with no
-needs, as is a task with no harness session id, which runs no koto. Exit 3,
-any other exit or refusal, the 3-second cut, an answer past the cap and an
+needs, as is a task with no harness session id, which runs no koto; a
+listed task whose session id fails niwarun's check (`NewSessionID`) answers
+`unreadable` without running koto. Exit 3, any other exit or refusal, the 3-second cut, an answer past the cap and an
 answer out of shape are `unreadable`. Each need carries its identity, its
 `need_kind` (a missing or unknown one reads `ask`), the question and each
 choice's label and meaning passed through `shown.Show` as a permission
 request's text is, its age in seconds, and `raised_by`: koto's name for the
-raiser and, when that name is `anchor-<id>` or a later anchor of the same
+raiser and, read back by `kotorun.AnchorSessions` beside `AnchorFor`, when that name is `anchor-<id>` or a later anchor of the same
 family, `anchor-<id>-s<n>` with n of 2 or more and no leading zero, and just
 one listed task has harness session id `<id>`, that task's id. A raiser is
-never matched by a display name. An anchor has at most one koto read at a
+never matched by a display name. An identity or a raiser name holding any
+character `shown.Show` would escape, or a newline or tab (`shown.Plain`, the
+same check the steps read holds ids and states to), makes the answer
+`unreadable`. An anchor has at most one koto read at a
 time, shared by every request made while it runs, and nothing is kept once
 it's answered. At most two needs reads start koto at once (`NeedsSlots` in
-`core/internal/api/needs.go`), counted apart from `StepSlots`; a read that
+`core/internal/api/needs.go`), counted apart from `StepSlots`, the two
+routes each one `sharedReads` (`core/internal/api/shared.go`); a read that
 finds both taken answers 503 at once. The task list,
 conversation, lineage, steps and needs documents' schemas, `schema/bunki.task-list.v1.json`,
 `schema/bunki.conversation.v1.json`, `schema/bunki.lineage.v1.json`,
@@ -299,8 +304,9 @@ it as the conversation document's `card`. The card's text is a Bash call's
 command, after a "Runs outside the sandbox." line when the call sets
 `dangerouslyDisableSandbox`; an `Edit`, `Write` or `NotebookEdit` call's file
 path, then its new content; and any other call's input as indented JSON.
-Control, bidirectional, zero-width and other invisible format characters
-show as escapes (`\u202e`), newlines and tabs excepted; a text past 2,000
+`core/internal/shown` owns the escaping and the cut, for the card and for a
+need's question and choices alike: control, bidirectional, zero-width and
+other invisible format characters show as escapes (`\u202e`), newlines and tabs excepted; a text past 2,000
 characters is cut there, never inside an escape, with `shortened` set and
 the whole escaped text in `full_text`; `touches_bunki` is set when the text
 names the data directory as given, symlinks resolved, or under `~/` or
@@ -518,19 +524,25 @@ write, and only under the data directory, `core/internal/wstrust` aside, only `c
 dial, only `core/internal/niwarun` may
 run niwa and only `core/internal/kotorun` may run koto), `core/tools/readonlycheck` checks the whole dependency graph of the
 binary the same way and holds niwa's arguments to constants and validated
-values and koto's to its two exact listing shapes, with the folder it names as its
-working folder (a planted `--steps` after the folder, `--steps=` value or
-added flag fails it), and its needs read to `decisions open --person owner
---at`, one unchanged `Anchor` parameter's `Arg()` and `--format v1`, with
-`dir:` the constant `RootDir`, `/` (a planted added flag, changed word,
-unvalidated `--at` value, other run folder or added `KOTO_SESSION_` variable
-fails it), the hook to one `net.DialTimeout("unix", "hook.sock", ...)`, a unix
-listen to `appdata`, and `ApplyAnswer`, which answers a permission request,
+values and koto's to three exact shapes: the two listings, each ending in
+one unchanged `Dir` parameter's `Arg()` with `dir:` that same parameter's
+`Arg()` (a planted `--steps` after the folder, `--steps=` value, added flag,
+`Anchor`'s `Arg()` as the folder or other run folder fails it), and the
+needs read, `decisions open --person owner --at`, one unchanged `Anchor`
+parameter's `Arg()` and `--format v1`, with `dir:` the constant `RootDir`,
+`/` (a planted added flag, changed word, unvalidated `--at` value, other run
+folder or added `KOTO_SESSION_` variable fails it). A literal of a runner's
+validated type holding a value, `kotorun.Anchor` and `kotorun.Dir`,
+`niwarun.SessionID` and `niwarun.Folder`, may appear only in that type's
+constructor, `AnchorFor`, `NewDir`, `NewSessionID` or `NewFolder` (rule
+`validated-literal`; the empty literal, the zero value, is allowed), so no
+value reaches a shape unchecked. It also holds the hook to one
+`net.DialTimeout("unix", "hook.sock", ...)`, a unix listen to `appdata`, and `ApplyAnswer`, which answers a permission request,
 to the answer endpoint's handler in `core/internal/api`, and koto's session
 settings to `kotorun`'s one `KOTO_SESSION_BACKEND=local`, and `wstrust`'s
 write to one `WriteString` of its `block` function, which makes no call,
 with the plugin key a validated value's `Arg()` and no writer from `io` or
-`fmt` (rule `trust-write`), and the sentinel runs the built binary and fails if any file under its
+`fmt` (rule `trust-write`). The sentinel runs the built binary and fails if any file under its
 home, harness home or workspace changes. Each guard has a self-test with planted
 violations, so a guard that stops catching things fails CI too.
 
@@ -790,7 +802,7 @@ runs niwa with a shape other than the eight on its allow-list
 `cleanup --json -- <session-id>`, whose one value mustn't start with `-`), or koto
 with any shape but the three, `session list --steps --execution-dir <folder>`,
 `session list --execution-dir <folder>` and `decisions open --person owner
---at <anchor> --format v1`, whose anchor mustn't start with `-`, and fails unless the run uses
+--at <anchor> --format v1`, whose anchor must be `anchor-` and a session id (`^anchor-[A-Za-z0-9][A-Za-z0-9._-]*$`), and fails unless the run uses
 every shape on both lists;
 `readonlycheck` holds the source to the same words, so a planted
 `workspace destroy`, `lineage show` or `lineage list` without `--json` fails

@@ -1186,7 +1186,7 @@ const cleanupShape = "cleanup --json -- <session-id>"
 // session listings of a task's folder, with each row's steps and without,
 // and the read of the open needs waiting on the person under one anchor.
 // "<folder>" stands for one argument, "(anchor)" for one argument that
-// doesn't start with "-".
+// reads as an anchor name, anchor- and a session id (anchorArg).
 var kotoShapes = []struct {
 	name  string
 	words []string
@@ -1195,6 +1195,10 @@ var kotoShapes = []struct {
 	{"koto session list --execution-dir <folder>", []string{"session", "list", "--execution-dir", "<folder>"}},
 	{needsShape, []string{"decisions", "open", "--person", "owner", "--at", "(anchor)", "--format", "v1"}},
 }
+
+// anchorArg is the one form "(anchor)" stands for: anchor- and a session
+// id, which starts with a letter or digit.
+var anchorArg = regexp.MustCompile(`^anchor-[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
 // needsShape names the needs read of one anchor.
 const needsShape = "koto decisions open --person owner --at <anchor> --format v1"
@@ -1262,6 +1266,10 @@ func matchShape(words, args []string) bool {
 	}
 	switch {
 	case strings.HasPrefix(w, "<"):
+	case w == "(anchor)":
+		if !anchorArg.MatchString(args[0]) {
+			return false
+		}
 	case strings.HasPrefix(w, "("):
 		if strings.HasPrefix(args[0], "-") {
 			return false

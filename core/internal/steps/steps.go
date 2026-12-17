@@ -17,12 +17,12 @@ import (
 	"sort"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/tsukumogami/bunki/core/internal/fsread"
 	"github.com/tsukumogami/bunki/core/internal/kotorun"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/shown"
 )
 
 // Lister runs koto's two folder listings, the plain one and the one with
@@ -43,8 +43,9 @@ const maxHistory = 1000
 // maxTime is the longest entered_at kept, in bytes. koto's times are 24.
 const maxTime = 40
 
-// exitRefused is how a koto without --steps (0.51.0 and older) answers it.
-const exitRefused = 2
+// exitUsage is koto's usage-error exit, how a koto without --steps (0.51.0
+// and older) answers it.
+const exitUsage = 2
 
 // Row statuses and kinds the rules below name.
 const (
@@ -132,7 +133,7 @@ func Folder(instancePath string) (kotorun.Dir, Answer, bool) {
 func List(ctx context.Context, koto Lister, dir kotorun.Dir) Answer {
 	res, err := koto.ListSteps(ctx, dir)
 	history := true
-	if errors.Is(err, kotorun.ErrAnswerTooLarge) || (err == nil && res.ExitCode == exitRefused) {
+	if errors.Is(err, kotorun.ErrAnswerTooLarge) || (err == nil && res.ExitCode == exitUsage) {
 		res, err = koto.List(ctx, dir)
 		history = false
 	}
@@ -254,19 +255,17 @@ func historyOf(raw json.RawMessage, state string) []pagedata.StepEntry {
 	return out
 }
 
-// isNull reports whether a parent_workflow value is absent or null.
+// isNull reports whether a raw JSON value is absent or null.
 func isNull(raw json.RawMessage) bool {
 	return len(raw) == 0 || strings.TrimSpace(string(raw)) == "null"
 }
 
 // shownName reports whether s may be shown as an id or a state: not empty,
-// valid UTF-8, at most maxName characters, and holding no control or
-// bidirectional-format character.
+// valid UTF-8, at most maxName characters, and plain (shown.Plain), so it
+// holds nothing the page would have to escape.
 func shownName(s string) bool {
 	if s == "" || !utf8.ValidString(s) || utf8.RuneCountInString(s) > maxName {
 		return false
 	}
-	return !strings.ContainsFunc(s, func(r rune) bool {
-		return unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r)
-	})
+	return shown.Plain(s)
 }

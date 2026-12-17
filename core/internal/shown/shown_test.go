@@ -36,9 +36,9 @@ func TestTextCut(t *testing.T) {
 	long := "echo " + strings.Repeat("x", 2995)
 	got := Show(long)
 	if !got.Shortened || len([]rune(got.Text)) != MaxText || got.Full != long || !strings.HasPrefix(long, got.Text) {
-		t.Fatalf("a 3,000-character command: shortened %v, %d characters shown, full kept %v", got.Shortened, len([]rune(got.Text)), got.Full == long)
+		t.Fatalf("a 3,000-character text: shortened %v, %d characters shown, full kept %v", got.Shortened, len([]rune(got.Text)), got.Full == long)
 	}
-	t.Logf("a 3,000-character command was cut at %d characters and marked shortened", len([]rune(got.Text)))
+	t.Logf("a 3,000-character text was cut at %d characters and marked shortened", len([]rune(got.Text)))
 	if s := Show(strings.Repeat("y", MaxText)); s.Shortened || s.Full != "" {
 		t.Fatalf("a text of exactly %d characters was shortened", MaxText)
 	}
@@ -50,4 +50,48 @@ func TestTextCut(t *testing.T) {
 	if !strings.HasSuffix(s.Full, `\u202etail`) {
 		t.Fatalf("the full text lost the escape: %q", s.Full[len(s.Full)-12:])
 	}
+}
+
+// A plain string holds no character Show would escape and no newline or
+// tab; one planted character of each class makes it not plain.
+func TestPlain(t *testing.T) {
+	for _, s := range []string{"", "plan", "review_done", "anchor-s1-s2", "plain é ü 日本", "a b.c:d/e"} {
+		if !Plain(s) {
+			t.Errorf("%q isn't plain", s)
+		}
+	}
+	plants := []struct{ class, s string }{
+		{"a C0 control", "a\x1bb"},
+		{"a newline", "a\nb"},
+		{"a tab", "a\tb"},
+		{"a C1 control", "a\u0085b"},
+		{"a bidirectional override", "a\u202eb"},
+		{"a bidirectional isolate", "a\u2066b"},
+		{"a zero-width space", "a\u200bb"},
+		{"a zero-width joiner", "a\u200db"},
+		{"a byte-order mark", "a\ufeffb"},
+		{"a tag character", "a\U000e0041b"},
+		{"a line separator", "a\u2028b"},
+		{"a paragraph separator", "a\u2029b"},
+		{"the replacement character", "a\ufffdb"},
+		{"a byte that isn't UTF-8", "a\xffb"},
+		{"a variation selector", "a\ufe0fb"},
+		{"a supplementary variation selector", "a\U000e0100b"},
+		{"the Hangul choseong filler", "a\u115fb"},
+		{"the Hangul jungseong filler", "a\u1160b"},
+		{"the Hangul filler", "a\u3164b"},
+		{"the halfwidth Hangul filler", "a\uffa0b"},
+		{"the combining grapheme joiner", "a\u034fb"},
+		{"the Mongolian vowel separator", "a\u180eb"},
+		{"the braille blank", "a\u2800b"},
+	}
+	for _, p := range plants {
+		if Plain(p.s) {
+			t.Errorf("%s (%q) reads as plain", p.class, p.s)
+		}
+		if p.s != "a\nb" && p.s != "a\tb" && Show(p.s).Text == p.s {
+			t.Errorf("%s (%q) isn't escaped by Show, so Plain and Show disagree", p.class, p.s)
+		}
+	}
+	t.Logf("%d planted characters, one per class, each made a string not plain", len(plants))
 }

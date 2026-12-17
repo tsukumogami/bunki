@@ -20,6 +20,7 @@ import (
 	"io"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -83,7 +84,9 @@ const localBackend = "KOTO_SESSION_BACKEND=local"
 // control character.
 type Dir struct{ s string }
 
-// NewDir accepts p only when it's a clean absolute path other than /, with
+// NewDir is the only way to make a Dir that isn't empty
+// (core/tools/readonlycheck refuses a Dir literal with a value anywhere
+// else). It accepts p only when it's a clean absolute path other than /, with
 // no control character, so it can't read as a flag and names the folder it
 // says.
 func NewDir(p string) (Dir, error) {
@@ -105,7 +108,8 @@ const anchorPrefix = "anchor-"
 // Anchor is the koto anchor of one harness session: "anchor-" and a session
 // id that passed niwarun.SessionID's check, so it starts with a letter and
 // can't read as a flag. AnchorFor is the only way to make one that isn't
-// empty, and Needs refuses an empty one.
+// empty (core/tools/readonlycheck refuses an Anchor literal with a value
+// anywhere else), and Needs refuses an empty one.
 type Anchor struct{ s string }
 
 // AnchorFor is the anchor of the session id, or an empty Anchor when the id
@@ -119,6 +123,30 @@ func AnchorFor(id niwarun.SessionID) Anchor {
 
 // Arg is the anchor as koto gets it.
 func (a Anchor) Arg() string { return a.s }
+
+// laterAnchor matches what follows anchorPrefix in the name koto gives a
+// later anchor of a family: <id>-s<n>, with n a number of 2 or more written
+// without a leading zero.
+var laterAnchor = regexp.MustCompile(`^(.+)-s([2-9]|[1-9][0-9]+)$`)
+
+// AnchorSessions reads a session name koto gave back, such as a need's
+// raiser, as AnchorFor names anchors: for anchor-<id>, the session id <id>
+// first, then, when the name also reads as a later anchor of the same
+// family, anchor-<id>-s<n>, that family's <id>. The whole rest comes first
+// because a session id may itself end in -s<n>. A name that isn't an
+// anchor gives none. The ids are unchecked; the caller matches them only
+// against session ids it already holds.
+func AnchorSessions(name string) []string {
+	rest, ok := strings.CutPrefix(name, anchorPrefix)
+	if !ok || rest == "" {
+		return nil
+	}
+	ids := []string{rest}
+	if m := laterAnchor.FindStringSubmatch(rest); m != nil {
+		ids = append(ids, m[1])
+	}
+	return ids
+}
 
 // ErrNoAnchor is returned by Needs for an empty Anchor, without running
 // koto.

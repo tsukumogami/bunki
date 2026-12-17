@@ -54,7 +54,19 @@ const (
 	RuleTestEnv        = "test-env"
 	RuleKotoBackend    = "koto-backend"
 	RuleTrustWrite     = "trust-write"
+	RuleValidatedLit   = "validated-literal"
 )
+
+// validatedTypes are the runners' validated argument types, each with the
+// one function that may build one with a value: an Anchor, a Dir, a
+// SessionID or a Folder holds only what its constructor checked, so a
+// literal with a value anywhere else would pass the shape and dir rules
+// unchecked. An empty literal is the zero value, which every runner
+// refuses or treats as nothing to run, and is allowed.
+var validatedTypes = map[string]map[string]string{
+	kotoPkg: {"Anchor": "AnchorFor", "Dir": "NewDir"},
+	niwaPkg: {"SessionID": "NewSessionID", "Folder": "NewFolder"},
+}
 
 // The one outbound connection bunki-core's binary makes: the permission
 // hook's dial of the hook socket, by its fixed name, relative to the data
@@ -212,9 +224,11 @@ func CheckSources(pkgs []Package) []Violation {
 // words of an argument list. Every args value in the package, and every
 // literal argument list an exec call there passes, must start with one of its
 // shapes. With exact, the shape must be followed by exactly one validated
-// value's Arg() and nothing else; otherwise the validated values that follow
-// are held to their shape at run time by the strace test. exactShapes are
-// checked before shapes; see exactShape.
+// value's Arg() and nothing else, and an args value must be one []string
+// literal; otherwise the validated values that follow are held to their
+// shape at run time by the strace test. exactShapes are checked before
+// shapes; see exactShape. kotorun has exact and exact shapes only, so every
+// koto run is one of them.
 type runner struct {
 	pkg         string
 	program     string
@@ -227,29 +241,33 @@ type runner struct {
 // exactly one value, the Arg() of a parameter declared with the type named
 // value, then the constant words of after and nothing else, in a keyed args:
 // literal of an invocation (never appended to or spread). The invocation's
-// dir: is either the Arg() of a parameter declared with the type named dir
-// or, with dirConst set, the package constant named dirConst, which must
-// hold dirValue and not be shadowed in the function. No such parameter may
+// dir: is the Arg() of a parameter declared with the type named dir; with
+// dirIsValue, the Arg() of the very parameter whose Arg() is the value, so
+// the folder koto is told about and the one it runs in can't differ; or,
+// with dirConst set, the package constant named dirConst, which must hold
+// dirValue and not be shadowed in the function. No such parameter may
 // be assigned, redeclared or have its address taken in the function,
 // closures included. A runner with exact shapes also takes the dir rules of
 // a runner with exact: an invocation's dir is set only in its literal and an
 // exec.Cmd's Dir only from an invocation's dir.
 type exactShape struct {
-	words    []string
-	value    string
-	after    []string
-	dir      string
-	dirConst string
-	dirValue string
+	words      []string
+	value      string
+	after      []string
+	dir        string
+	dirIsValue bool
+	dirConst   string
+	dirValue   string
 }
 
 // runners are the packages that start programs. niwarun runs niwa in the
 // designs' seven shapes and the one exact removal, `cleanup --json --
 // <session-id>` from the session's workspace root; kotorun runs koto in
-// three, `session list --steps --execution-dir <folder>` and `session list
-// --execution-dir <folder>`, each from that same folder, and the one exact
-// needs read, `decisions open --person owner --at <anchor> --format v1`,
-// from RootDir, which is "/".
+// three exact shapes only, `session list --steps --execution-dir <folder>`
+// and `session list --execution-dir <folder>`, each with <folder> a Dir
+// parameter's Arg() and run from that same Arg(), and the needs read,
+// `decisions open --person owner --at <anchor> --format v1`, with <anchor>
+// an Anchor parameter's Arg(), from RootDir, which is "/".
 var runners = []runner{
 	{pkg: niwaPkg, program: "niwa", shapes: [][]string{
 		{"sessions", "--json"},
@@ -262,10 +280,9 @@ var runners = []runner{
 	}, exactShapes: []exactShape{
 		{words: []string{"cleanup", "--json", "--"}, value: "SessionID", dir: "Folder"},
 	}},
-	{pkg: kotoPkg, program: "koto", exact: true, shapes: [][]string{
-		{"session", "list", "--steps", "--execution-dir"},
-		{"session", "list", "--execution-dir"},
-	}, exactShapes: []exactShape{
+	{pkg: kotoPkg, program: "koto", exact: true, exactShapes: []exactShape{
+		{words: []string{"session", "list", "--steps", "--execution-dir"}, value: "Dir", dirIsValue: true},
+		{words: []string{"session", "list", "--execution-dir"}, value: "Dir", dirIsValue: true},
 		{words: []string{"decisions", "open", "--person", "owner", "--at"}, value: "Anchor",
 			after: []string{"--format", "v1"}, dirConst: "RootDir", dirValue: "/"},
 	}},
@@ -378,6 +395,7 @@ func checkFile(pkgPath, name string, src []byte, consts map[string]string) ([]Vi
 			case *ast.CompositeLit:
 				c.runDir(n)
 				c.exactLit(n)
+				c.validatedLit(n)
 			case *ast.AssignStmt:
 				c.assign(n)
 			case *ast.BasicLit:
@@ -707,12 +725,12 @@ func argCall(e ast.Expr) (string, bool) {
 	return id.Name, true
 }
 
-// runDir checks, in a runner with exact shapes, a literal holding an args:
-// or a dir: field: it must hold both, and dir must be the same value's Arg()
-// as the one that ends args, so the folder koto is told to list and the one
-// it runs in can't differ. A literal whose args are led by one of the
+// runDir checks, in a runner with exact, a literal holding an args: or a
+// dir: field: it must hold both, and dir must be the same value's Arg() as
+// the one that ends args. A literal whose args are led by one of the
 // runner's exact shapes is left to exactLit, which holds its dir to that
-// shape's own rule.
+// shape's own rule; every koto run is one, so here that leaves a literal
+// that sets dir with no args, or args led by no allowed shape.
 func (c *fileChecker) runDir(lit *ast.CompositeLit) {
 	if !c.isRunner || !c.runner.exact {
 		return
@@ -1023,12 +1041,23 @@ func (c *fileChecker) exactLit(lit *ast.CompositeLit) {
 	if args != nil && isStringSlice(args.Type) {
 		if es, ok := c.exactShapeOf(c.leadWords(args.Elts)); ok {
 			c.exactArg[args] = true
-			if es.dirConst != "" {
+			switch {
+			case es.dirConst != "":
 				if !c.isPinnedDir(dir, es) {
 					c.add(RuleRunDir, lit.Pos(), fmt.Sprintf("%s command %q must run from dir: set to the package constant %s, %q", c.runner.program, strings.Join(es.words, " "), es.dirConst, es.dirValue))
 				}
-			} else if d, ok := argCall(dir); !ok || !c.isParam(d, es.dir) {
-				c.add(RuleRunDir, lit.Pos(), fmt.Sprintf("%s command %q must run from dir: set to the Arg() of the function's unchanged %s parameter", c.runner.program, strings.Join(es.words, " "), es.dir))
+			case es.dirIsValue:
+				value := ""
+				if n := len(es.words); len(args.Elts) > n {
+					value, _ = argCall(args.Elts[n])
+				}
+				if d, ok := argCall(dir); !ok || d != value || !c.isParam(d, es.value) {
+					c.add(RuleRunDir, lit.Pos(), fmt.Sprintf("%s command %q must run from dir: set to the Arg() of the same unchanged %s parameter whose Arg() is its value", c.runner.program, strings.Join(es.words, " "), es.value))
+				}
+			default:
+				if d, ok := argCall(dir); !ok || !c.isParam(d, es.dir) {
+					c.add(RuleRunDir, lit.Pos(), fmt.Sprintf("%s command %q must run from dir: set to the Arg() of the function's unchanged %s parameter", c.runner.program, strings.Join(es.words, " "), es.dir))
+				}
 			}
 		}
 	}
@@ -1038,6 +1067,71 @@ func (c *fileChecker) exactLit(lit *ast.CompositeLit) {
 	if es, ok := c.exactShapeOf(c.leadWords(lit.Elts)); ok {
 		c.add(RuleRunnerArgs, lit.Pos(), fmt.Sprintf("%s command %q must be the keyed args: value of an invocation literal itself, never appended to, spread or unkeyed", c.runner.program, strings.Join(es.words, " ")))
 	}
+}
+
+// validatedType returns the validated type e names and the constructor
+// that alone may build one with a value: the type's plain name inside its
+// own package, or its qualified name in any other.
+func (c *fileChecker) validatedType(e ast.Expr) (string, string, bool) {
+	if id, ok := e.(*ast.Ident); ok {
+		ctor, ok := validatedTypes[c.pkg][id.Name]
+		return id.Name, ctor, ok
+	}
+	if p, name, ok := c.qualified(e); ok {
+		ctor, ok := validatedTypes[p][name]
+		return name, ctor, ok
+	}
+	return "", "", false
+}
+
+// validatedLit refuses a composite literal of a validated type that holds
+// a value outside the type's own constructor, in its own package or any
+// other, the elided literals in an array, slice or map of the type
+// included.
+func (c *fileChecker) validatedLit(lit *ast.CompositeLit) {
+	check := func(l *ast.CompositeLit, typ ast.Expr) {
+		name, ctor, ok := c.validatedType(typ)
+		if !ok || len(l.Elts) == 0 || (c.fn == ctor && c.fnDecl != nil && c.fnDecl.Recv == nil && validatedTypes[c.pkg][name] == ctor) {
+			return
+		}
+		c.add(RuleValidatedLit, l.Pos(), fmt.Sprintf("a %s literal with a value is built outside %s, so its value skips the check", name, ctor))
+	}
+	if lit.Type != nil {
+		check(lit, lit.Type)
+	}
+	// elided checks an element whose type the container gives, written
+	// with its type left out, as {"x"} or &{"x"}.
+	elided := func(e, typ ast.Expr) {
+		if u, ok := e.(*ast.UnaryExpr); ok && u.Op == token.AND {
+			e = u.X
+		}
+		if inner, ok := e.(*ast.CompositeLit); ok && inner.Type == nil {
+			check(inner, derefType(typ))
+		}
+	}
+	for _, el := range lit.Elts {
+		kv, isKV := el.(*ast.KeyValueExpr)
+		switch t := lit.Type.(type) {
+		case *ast.ArrayType:
+			if isKV {
+				el = kv.Value
+			}
+			elided(el, t.Elt)
+		case *ast.MapType:
+			if isKV {
+				elided(kv.Key, t.Key)
+				elided(kv.Value, t.Value)
+			}
+		}
+	}
+}
+
+// derefType is typ without a leading pointer.
+func derefType(typ ast.Expr) ast.Expr {
+	if star, ok := typ.(*ast.StarExpr); ok {
+		return star.X
+	}
+	return typ
 }
 
 // isPinnedDir reports whether dir is the plain name of the exact shape's

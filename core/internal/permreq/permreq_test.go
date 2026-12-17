@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/hookclient"
+	"github.com/tsukumogami/bunki/core/internal/shown"
 )
 
 // table serves a table on a fresh socket whose lookup knows session s1 as
@@ -463,7 +464,7 @@ func TestCardShortened(t *testing.T) {
 	raise(t, path, "s1", "Bash", `{"command":"`+strings.Repeat("z", 3000)+`"}`)
 	waitCard(t, tb, "d1")
 	c := tb.Card("d1")
-	if !c.Shortened || len(c.Text) != MaxCardText || len(c.FullText) != 3000 {
+	if !c.Shortened || len(c.Text) != shown.MaxText || len(c.FullText) != 3000 {
 		t.Fatalf("card shortened %v, text %d, full %d", c.Shortened, len(c.Text), len(c.FullText))
 	}
 }

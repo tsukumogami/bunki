@@ -43,6 +43,15 @@ func Show(s string) Text {
 	return Text{Text: f[:cut], Shortened: true, Full: f}
 }
 
+// Plain reports whether s shows as itself: no character in it is a control
+// character, newlines and tabs included, or one Show would escape. A string
+// that isn't UTF-8 isn't plain either, since its bad bytes read as U+FFFD.
+// Names the page shows without escaping, such as a workflow state or a
+// need's raiser, must be plain.
+func Plain(s string) bool {
+	return !strings.ContainsFunc(s, invisible)
+}
+
 // escapeRune is r as the page shows it: itself, or a visible escape for a
 // character that would hide or reorder what's shown. Newlines and tabs stay,
 // since commands and file contents are laid out with them.

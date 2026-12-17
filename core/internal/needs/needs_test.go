@@ -2,6 +2,7 @@ package needs
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"reflect"
 	"strings"
@@ -68,7 +69,7 @@ func read(t *testing.T, k *fakeKoto, listed ...tasks.Task) pagedata.Needs {
 }
 
 // TestReadMapsEachRowOfTheTable runs one fixture for each way koto can
-// answer, in the order of the mapping table.
+// answer, in the order of the table in Run's doc.
 func TestReadMapsEachRowOfTheTable(t *testing.T) {
 	big := okAnswer(openNeed)
 	for _, c := range []struct {
@@ -356,4 +357,41 @@ func TestReadOutOfShapeIsUnreadable(t *testing.T) {
 			t.Fatalf("Read = %+v, want ok with none", doc)
 		}
 	})
+}
+
+// unplain holds one character of each class shown.Plain refuses, the ones
+// Show escapes beyond control and format characters included.
+var unplain = map[string]string{
+	"a control":                     "\u0007",
+	"a bidirectional override":      "\u202e",
+	"a zero-width space":            "\u200b",
+	"a line separator":              "\u2028",
+	"the replacement character":     "\ufffd",
+	"a variation selector":          "\ufe0f",
+	"a Hangul choseong filler":      "\u115f",
+	"a Hangul jungseong filler":     "\u1160",
+	"the Hangul filler":             "\u3164",
+	"the halfwidth Hangul filler":   "\uffa0",
+	"the combining grapheme joiner": "\u034f",
+	"the braille blank":             "\u2800",
+}
+
+// An identity or raiser name holding any character the question text would
+// show escaped makes the answer unreadable, since names are shown as they
+// are.
+func TestNamesMustBePlain(t *testing.T) {
+	for class, r := range unplain {
+		for _, field := range []string{"identity", "raised_by"} {
+			t.Run(field+" with "+class, func(t *testing.T) {
+				name, err := json.Marshal("anchor-" + topSession + r)
+				if err != nil {
+					t.Fatal(err)
+				}
+				doc := readItems(t, `[]`, kotoItem(map[string]string{field: string(name)}))
+				if doc.Status != pagedata.NeedsUnreadable || len(doc.Needs) != 0 {
+					t.Fatalf("Read = %+v, want unreadable with no needs", doc)
+				}
+			})
+		}
+	}
 }

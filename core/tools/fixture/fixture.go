@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/transcript"
@@ -87,9 +88,9 @@ const (
 // --at anchor-<session> --format v1`, in koto's shape: the open need
 // bunki-core keeps, beside a settled one and one waiting on a session that
 // it leaves out, with the anchor covered and nothing unread.
-const NeedsAnswer = `{"v":1,"items":[` +
+var NeedsAnswer = `{"v":1,"items":[` +
 	`{"identity":"` + NeedIdentity + `","question":"` + NeedQuestion + `","need_kind":"ask","options":[{"label":"Ship","meaning":"confirmed"},{"label":"Hold","meaning":"declined"}],` +
-	`"raised_by":"anchor-` + SessionID + `","machine":"fixture","age_seconds":95,"waiting_on":"person:owner","kind":"open","raiser_ended":false,"key":null,"links":[],"anomalies":[]},` +
+	`"raised_by":"anchor-` + SessionID + `","machine":"fixture","age_seconds":` + strconv.Itoa(NeedAge) + `,"waiting_on":"person:owner","kind":"open","raiser_ended":false,"key":null,"links":[],"anomalies":[]},` +
 	`{"identity":"anchor-` + SessionID + `/old","question":"Earlier?","need_kind":"ask","options":[],` +
 	`"raised_by":"anchor-` + SessionID + `","machine":"fixture","age_seconds":900,"waiting_on":"person:owner","kind":"settled","raiser_ended":false,"key":null,"links":[],"anomalies":[]},` +
 	`{"identity":"anchor-` + SessionID + `/child","question":"Child?","need_kind":"ask","options":[],` +

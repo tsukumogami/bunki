@@ -11,12 +11,14 @@
 // Arg() (or the spread of RepoLines.Args()), on arguments whose leading words
 // aren't one of the runner's shapes (for niwa: sessions --json, workspace
 // list --json, dispatch, retask --json, workspace make --json, workspace retry --json
-// and lineage list --json; for koto only session list --steps
-// --execution-dir and session list --execution-dir, each followed by
-// exactly one validated folder, which must also be the run's working
-// folder, and decisions open --person owner --at, followed by exactly one
-// validated anchor and then --format v1, run from the pinned constant
-// RootDir, "/"), on an exec.Cmd's Path set from anything but the runner's own
+// and lineage list --json; for koto only three exact shapes: session list
+// --steps --execution-dir and session list --execution-dir, each followed
+// by exactly one unchanged Dir parameter's Arg(), which must also be the
+// run's working folder, and decisions open --person owner --at, followed by
+// exactly one unchanged Anchor parameter's Arg() and then --format v1, run
+// from the pinned constant RootDir, "/"), on a literal of a runner's
+// validated type (kotorun's Anchor and Dir, niwarun's SessionID and Folder)
+// holding a value outside the type's own constructor, on an exec.Cmd's Path set from anything but the runner's own
 // lookup of its program, on an outbound network client, on os/exec, syscall, unsafe,
 // plugin or cgo imports where they aren't allowed, on assembly, and on
 // //nolint and //go:linkname comments, and on a string literal naming a

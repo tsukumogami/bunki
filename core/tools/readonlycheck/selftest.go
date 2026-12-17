@@ -52,6 +52,7 @@ func cleanupPlant(file, body string) Package {
 const needsPrelude = `package kotorun
 import ("context"; "os/exec")
 const (subDecisions = "decisions"; subOpen = "open"; flagPerson = "--person"; personOwner = "owner"; flagAt = "--at"; flagFormat = "--format"; formatV1 = "v1"; flagAll = "--all"; RootDir = "/"; Elsewhere = "/home")
+const (subSession = "session"; subList = "list"; flagSteps = "--steps"; flagExecutionDir = "--execution-dir")
 type invocation struct{ args []string; dir string }
 type Anchor struct{ s string }
 func (a Anchor) Arg() string { return a.s }
@@ -61,7 +62,9 @@ type Runner struct{}
 func (Runner) run(ctx context.Context, inv invocation) error { _ = exec.CommandContext; return nil }
 `
 
-// needsPlant is a kotorun file holding the needs prelude and body.
+// needsPlant is a kotorun file holding the needs prelude and body. The
+// prelude also holds the listings' words, for the plants that give a
+// listing the wrong value.
 func needsPlant(file, body string) Package {
 	return source(kotoPkg, file, needsPrelude+body)
 }
@@ -562,6 +565,45 @@ func (r Runner) find() (string, error) { return filepath.Join(r.SearchPath[0], "
 	{"a literal koto needs call", RuleRunnerShape, needsPlant("needsexec.go", `func f(ctx context.Context) { _ = exec.CommandContext(ctx, "koto", "decisions", "open", "--person", "owner", "--at", "anchor-x", "--format", "v1") }
 `)},
 	{"kotorun passing koto another session variable", RuleKotoBackend, needsPlant("needsenv.go", `const sessionRoot = "KOTO_SESSION_ROOT=/tmp"
+`)},
+	{"a listing given an Anchor's Arg()", RuleRunnerShape, needsPlant("listanchor.go", `func (r Runner) List(ctx context.Context, a Anchor) error { return r.run(ctx, invocation{args: []string{subSession, subList, flagExecutionDir, a.Arg()}, dir: a.Arg()}) }
+`)},
+	{"a steps listing given an Anchor's Arg()", RuleRunnerShape, needsPlant("stepsanchor.go", `func (r Runner) ListSteps(ctx context.Context, a Anchor) error { return r.run(ctx, invocation{args: []string{subSession, subList, flagSteps, flagExecutionDir, a.Arg()}, dir: a.Arg()}) }
+`)},
+	{"a listing run from an Anchor's Arg()", RuleRunDir, needsPlant("listdiranchor.go", `func (r Runner) List(ctx context.Context, d Dir, a Anchor) error { return r.run(ctx, invocation{args: []string{subSession, subList, flagExecutionDir, d.Arg()}, dir: a.Arg()}) }
+`)},
+	{"a listing run from RootDir", RuleRunDir, needsPlant("listroot.go", `func (r Runner) List(ctx context.Context, d Dir) error { return r.run(ctx, invocation{args: []string{subSession, subList, flagExecutionDir, d.Arg()}, dir: RootDir}) }
+`)},
+	{"a listing of a reassigned Dir", RuleRunnerShape, needsPlant("listassigned.go", `func (r Runner) List(ctx context.Context, d, other Dir) error { d = other; return r.run(ctx, invocation{args: []string{subSession, subList, flagExecutionDir, d.Arg()}, dir: d.Arg()}) }
+`)},
+	{"an Anchor built with a value outside AnchorFor", RuleValidatedLit, needsPlant("evilanchor.go", `func Evil() Anchor { return Anchor{"--all"} }
+`)},
+	{"an Anchor built in a method named AnchorFor", RuleValidatedLit, needsPlant("methodanchor.go", `func (Runner) AnchorFor() Anchor { return Anchor{"--all"} }
+`)},
+	{"an Anchor built with a keyed value outside AnchorFor", RuleValidatedLit, needsPlant("keyedanchor.go", `func Evil() *Anchor { return &Anchor{s: "--all"} }
+`)},
+	{"Anchors built in a slice outside AnchorFor", RuleValidatedLit, needsPlant("sliceanchor.go", `var evil = []Anchor{{"--all"}}
+`)},
+	{"Anchors built in a map outside AnchorFor", RuleValidatedLit, needsPlant("mapanchor.go", `var evil = map[string]*Anchor{"x": {"--all"}}
+`)},
+	{"a Dir built with a value outside NewDir", RuleValidatedLit, needsPlant("evildir.go", `func Evil() Dir { return Dir{"/etc"} }
+`)},
+	{"a Dir built in AnchorFor", RuleValidatedLit, needsPlant("anchorfordir.go", `func AnchorFor() Dir { return Dir{"/etc"} }
+`)},
+	{"a kotorun Anchor built with a value in another package", RuleValidatedLit, source(plantPkg, "otheranchor.go", `package planted
+import "github.com/tsukumogami/bunki/core/internal/kotorun"
+var evil = kotorun.Anchor{"--all"}
+`)},
+	{"a SessionID built with a value outside NewSessionID", RuleValidatedLit, cleanupPlant("evilsession.go", `func Evil() SessionID { return SessionID{"--force"} }
+`)},
+	{"a Folder built with a value outside NewFolder", RuleValidatedLit, cleanupPlant("evilfolder.go", `func Evil() Folder { return Folder{"/"} }
+`)},
+	{"kotorun's real constructors (control)", "", needsPlant("okctor.go", `func AnchorFor(id string) Anchor { if id == "" { return Anchor{} }; return Anchor{"anchor-" + id} }
+func NewDir(p string) (Dir, error) { if p == "/" { return Dir{}, nil }; return Dir{p}, nil }
+func zero() (Anchor, Dir) { return Anchor{}, Dir{} }
+`)},
+	{"niwarun's real constructors (control)", "", cleanupPlant("okctor.go", `func NewSessionID(s string) (SessionID, error) { if s == "" { return SessionID{}, nil }; return SessionID{s}, nil }
+func NewFolder(s string) (Folder, error) { return Folder{s}, nil }
 `)},
 
 	{"niwarun's real Remove (control)", "", cleanupPlant("okremove.go", `func (r Runner) Remove(ctx context.Context, root Folder, id SessionID) error {

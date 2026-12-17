@@ -4,13 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"strings"
-
-	"github.com/tsukumogami/bunki/core/internal/shown"
 )
-
-// MaxCardText is how many characters of a card's text the card shows; a
-// longer text is cut there and the card marked shortened.
-const MaxCardText = shown.MaxText
 
 // OutsideSandbox is the line a Bash card's text starts with when the call
 // asks to run outside the sandbox.

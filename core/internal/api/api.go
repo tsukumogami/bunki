@@ -99,38 +99,22 @@ type Server struct {
 	// terminal.
 	requestsInTerminal bool
 
-	// koto reads a task's workflow steps; without it, every steps read is
-	// unreadable. stepSlots bounds the reads that start koto at once.
-	koto      steps.Lister
-	stepSlots chan struct{}
-
-	// stepsMu guards stepReads, the koto read in flight for each instance
-	// folder (see sharedSteps), and stepsStopping, set once StopRuns has
-	// begun ending them, after which no new one starts. stepsRunning
-	// counts the reads in flight, for StopRuns to wait on.
-	stepsMu       sync.Mutex
-	stepReads     map[string]*stepRead
-	stepsStopping bool
-	stepsRunning  sync.WaitGroup
+	// stepsKoto reads a task's workflow steps; without it, every steps read
+	// is unreadable. stepReads shares each instance folder's read among the
+	// requests for it and bounds the reads that start koto at once.
+	stepsKoto steps.Lister
+	stepReads sharedReads[steps.Answer]
 
 	// stepJoined, when set, is called each time a request joins a steps
 	// read in flight. Only tests set it, before any request is served.
 	stepJoined func()
 
-	// needs reads a task's tree's open needs through koto; without it,
-	// every needs read is unreadable. needSlots bounds the reads that start
-	// koto at once, apart from stepSlots.
-	needs     needs.Reader
-	needSlots chan struct{}
-
-	// needsMu guards needReads, the koto read in flight for each anchor
-	// (see sharedNeeds), and needsStopping, set once StopRuns has begun
-	// ending them, after which no new one starts. needsRunning counts the
-	// reads in flight, for StopRuns to wait on.
-	needsMu       sync.Mutex
-	needReads     map[string]*needRead
-	needsStopping bool
-	needsRunning  sync.WaitGroup
+	// needsKoto reads a task's tree's open needs through koto; without it,
+	// every needs read is unreadable. needReads shares each anchor's read
+	// among the requests for it and bounds the reads that start koto at
+	// once, apart from stepReads.
+	needsKoto needs.Reader
+	needReads sharedReads[needs.Answer]
 
 	// needJoined, when set, is called each time a request joins a needs
 	// read in flight. Only tests set it, before any request is served.
@@ -201,8 +185,8 @@ func New(g *guard.Guard, roots []string, ts tasks.TaskSource, cs ConversationSou
 		conversations: cs,
 		page:          page,
 		convSlots:     make(chan struct{}, ConversationSlots),
-		stepSlots:     make(chan struct{}, StepSlots),
-		needSlots:     make(chan struct{}, NeedsSlots),
+		stepReads:     newSharedReads(StepSlots, steps.Answer{Status: pagedata.StepsUnreadable}),
+		needReads:     newSharedReads(NeedsSlots, needs.Answer{Status: pagedata.NeedsUnreadable}),
 	}
 }
 

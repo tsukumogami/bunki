@@ -137,6 +137,26 @@ func TestAnchorForIsAnchorAndTheSessionID(t *testing.T) {
 	}
 }
 
+// AnchorSessions reads back what AnchorFor names, and a later anchor's
+// family, the whole rest first.
+func TestAnchorSessionsReadsAnchorNamesBack(t *testing.T) {
+	for name, want := range map[string][]string{
+		AnchorFor(mustSession(t, testSession)).Arg(): {testSession},
+		"anchor-" + testSession + "-s2":              {testSession + "-s2", testSession},
+		"anchor-x-s10":                               {"x-s10", "x"},
+		"anchor-x-s1":                                {"x-s1"},
+		"anchor-x-s02":                               {"x-s02"},
+		"anchor-":                                    nil,
+		"anchor":                                     nil,
+		testSession:                                  nil,
+		"Anchor-x":                                   nil,
+	} {
+		if got := AnchorSessions(name); !slices.Equal(got, want) {
+			t.Errorf("AnchorSessions(%q) = %q, want %q", name, got, want)
+		}
+	}
+}
+
 func TestNeedsRefusesAnEmptyAnchorWithoutRunningKoto(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "ran")
 	bin := fakeKoto(t, "touch "+marker+"\n")

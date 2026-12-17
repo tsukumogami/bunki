@@ -127,12 +127,12 @@ func (s *Server) StopRuns(grace time.Duration) {
 	stepsDone := make(chan struct{})
 	go func() {
 		defer close(stepsDone)
-		s.stopSteps()
+		s.stepReads.stop()
 	}()
 	needsDone := make(chan struct{})
 	go func() {
 		defer close(needsDone)
-		s.stopNeeds()
+		s.needReads.stop()
 	}()
 	s.runs.stop(grace)
 	<-stepsDone
