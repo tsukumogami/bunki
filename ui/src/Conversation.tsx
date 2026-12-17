@@ -411,11 +411,15 @@ function ItemView({ item, anchored }: { item: Item; anchored: boolean }) {
       );
     case "burst":
       return <li data-item={anchor} className="burst">{burstLine(item)}</li>;
+    // A message is text the session wrote before something else in the same
+    // turn; the closing message is the turn's last text. Both show their
+    // text the same way.
+    case "message":
     case "closing":
       return (
-        <li data-item={anchor} className="closing">
+        <li data-item={anchor} className={item.kind}>
           <p className="label">
-            Closing message
+            {item.kind === "message" ? "Message" : "Closing message"}
             <Time time={item.time} />
           </p>
           <p className="text">{item.text ?? ""}</p>

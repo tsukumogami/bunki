@@ -99,7 +99,7 @@ export type PermissionOutcome = "allowed" | "denied" | "ended_in_session" | "dec
 // a slash command it doesn't know: text is the command, slash included.
 export interface Item {
   id: string;
-  kind: "prompt" | "burst" | "closing" | "no_closing" | "permission" | "unknown_command";
+  kind: "prompt" | "burst" | "message" | "closing" | "no_closing" | "permission" | "unknown_command";
   time?: string;
   text?: string;
   request?: boolean;

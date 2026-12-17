@@ -229,6 +229,7 @@ time,
   border-left-color: var(--accent);
 }
 
+.message,
 .closing {
   margin-bottom: var(--s-4);
   padding: var(--s-2) var(--s-3);
@@ -245,6 +246,7 @@ time,
 }
 
 .prompt .label,
+.message .label,
 .closing .label {
   margin: 0 0 var(--s-1);
   font-size: var(--t-band);
@@ -258,6 +260,7 @@ time,
 }
 
 .prompt .text,
+.message .text,
 .closing .text {
   margin: 0;
   white-space: pre-wrap;

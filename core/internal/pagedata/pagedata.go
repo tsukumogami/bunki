@@ -208,6 +208,10 @@ const (
 	KindBurst     = "burst"
 	KindClosing   = "closing"
 	KindNoClosing = "no_closing"
+	// KindMessage is text the agent wrote in a turn that something else
+	// followed in the same turn: a tool call or more text. The turn's last
+	// text, with nothing after it, is its closing message.
+	KindMessage = "message"
 	// KindPermission is the line a permission request bunki held leaves
 	// once it ends: allowed or denied from the page, declined by a message
 	// the person sent, or answered or ended in the session.
@@ -276,10 +280,10 @@ type ConversationTask struct {
 
 // Item is one entry in a conversation. A prompt carries Time, Text and
 // Request, which is true for the first prompt only. A burst carries Calls and
-// Tools, the tool names in order of first use. A closing message carries Time
-// and Text. A no_closing item carries only its id and kind. A permission
-// line carries Time, Tool, Text (the card's text, shortened as it was) and
-// Outcome, one of the Outcome constants. An unknown_command item carries Time
+// Tools, the tool names in order of first use. A closing message and a
+// message carry Time and Text. A no_closing item carries only its id and
+// kind. A permission line carries Time, Tool, Text (the card's text,
+// shortened as it was) and Outcome, one of the Outcome constants. An unknown_command item carries Time
 // and Text, the command, slash included.
 type Item struct {
 	ID      string   `json:"id"`

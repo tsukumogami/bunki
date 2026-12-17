@@ -55,6 +55,7 @@
             "enum": [
               "prompt",
               "burst",
+              "message",
               "closing",
               "no_closing",
               "permission",

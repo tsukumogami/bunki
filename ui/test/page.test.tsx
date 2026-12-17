@@ -115,11 +115,12 @@ test("the conversation names the task and shows its request as text", () => {
   assert.ok(request >= 0 && prompt > request, "the request comes first, marked as the request");
 });
 
-test("a conversation shows prompts, bursts, closings and missing closings in order", () => {
+test("a conversation shows prompts, bursts, messages, closings and missing closings in order", () => {
   const doc: ConversationDoc = {
     ...conversation,
     items: [
       { id: "p1", kind: "prompt", time: "2026-11-30T10:00:05.12Z", text: "Fix the export.", request: true },
+      { id: "m1", kind: "message", time: "2026-11-30T10:00:20Z", text: "Reading the export code first." },
       { id: "b1", kind: "burst", calls: 1, tools: ["Read"] },
       { id: "c1", kind: "closing", time: "2026-11-30T10:01:00Z", text: "The export is fixed." },
       { id: "p2", kind: "prompt", time: "2026-11-30T10:03:00Z", text: "Note it in the changelog.", request: false },
@@ -130,6 +131,7 @@ test("a conversation shows prompts, bursts, closings and missing closings in ord
   const html = renderToStaticMarkup(<Conversation name="t" conversation={doc} state="shown" toolsAtOpen />);
   const order = [
     "Fix the export.",
+    "Reading the export code first.",
     "1 tool call: Read",
     "The export is fixed.",
     "Note it in the changelog.",
@@ -146,6 +148,7 @@ test("a conversation shows prompts, bursts, closings and missing closings in ord
   assert.match(html, /<time datetime="2026-11-30T10:01:00Z">2026-11-30T10:01:00Z<\/time>/i);
   assert.match(html, /<time datetime="2026-11-30T10:00:05\.12Z">/i);
   assert.ok(html.includes("Closing message"), html);
+  assert.match(html, /<li class="message"><p class="label">Message <time datetime="2026-11-30T10:00:20Z">/i);
 });
 
 test("closings and tool names from the record are rendered as text", () => {
@@ -154,10 +157,12 @@ test("closings and tool names from the record are rendered as text", () => {
     items: [
       { id: "p1", kind: "prompt", text: "go", request: true },
       { id: "b1", kind: "burst", calls: 1, tools: ["<img src=x>"] },
+      { id: "m1", kind: "message", text: "Said <b>mid-turn</b>" },
       { id: "c1", kind: "closing", time: "<i>t</i>", text: "Done <script>alert(1)</script>" },
     ],
   };
   const html = renderToStaticMarkup(<Conversation name="t" conversation={doc} state="shown" toolsAtOpen />);
+  assert.ok(html.includes("Said &lt;b&gt;mid-turn&lt;/b&gt;"), html);
   assert.ok(html.includes("1 tool call: &lt;img src=x&gt;"), html);
   assert.ok(html.includes("Done &lt;script&gt;alert(1)&lt;/script&gt;"), html);
   assert.ok(html.includes("&lt;i&gt;t&lt;/i&gt;"), html);
