@@ -15,7 +15,7 @@ import { age, arrange, goneLast, newestFirst, waitsOnPerson, workspaceName, work
 import { RAIL_VIEW_KEY, storedRailView, type RailView, type RailViewStore } from "../src/railView";
 import { MAX_NESTING, toggleLabel, TREE_UNREADABLE } from "../src/SessionTree";
 import { foldedTitle, HELD_UNREADABLE, LOST, TaskList } from "../src/TaskList";
-import type { LineageLink, TaskEntry, TaskList as TaskListDoc, Workspaces } from "../src/types";
+import type { DispatchRole, LineageLink, TaskEntry, TaskList as TaskListDoc, Workspaces } from "../src/types";
 import { answered } from "./answered";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 
@@ -1268,5 +1268,151 @@ test("the rail draws the end-to-end task list's gone session last, as Session go
     assert.equal(byClass(last, "mark-gone").length, 1, "the row draws the gone mark, m-gone");
     assert.equal(entryNames(root).includes(goneTask.name), false, "the gone session isn't in the band");
     console.log(`the served list's gone session ${goneTask.name} is the last row of its workspace: ${names.join(", ")}`);
+  });
+});
+
+// The rows of `niwa sessions --json` from a niwa built from main at
+// f506ff840, the first with dispatch_role (testdata/niwa's
+// main-f506ff840-dispatch-role, whose README says how it was made), as task
+// entries: each row's name, creation time and role as niwa gave them. Which
+// session dispatched which comes from lineage, and whether one runs from the
+// harness, so the tests below give those.
+const ROLE_FIXTURE = (() => {
+  type Row = { session: { session_name: string }; created: string; dispatch_role: string };
+  const listing = JSON.parse(readFileSync(new URL("../../testdata/niwa/main-f506ff840-dispatch-role/stdout.txt", import.meta.url), "utf8")) as { sessions: Row[] };
+  return listing.sessions.map(
+    (r): TaskEntry => ({
+      id: r.session.session_name,
+      name: r.session.session_name,
+      created: r.created,
+      agent: "claude",
+      workspace_root: WS,
+      mark: r.session.session_name.startsWith("stopped-") ? "not_running" : "your_turn",
+      dispatch_role: r.dispatch_role as DispatchRole,
+    }),
+  );
+})();
+
+const ROLE_TREE = lineage([WS, links(link("lane-manager", "lead-director"), link("lane-unit", "lane-manager"), link("solo-manager-unit", "solo-manager"))]);
+
+// topOf is the names of a workspace's top level as arrange orders it.
+function topOf(tasks: TaskEntry[], tree: LineageByRoot = lineage([WS, links()])): string[] {
+  return arrange(tasks, tree, NAMES).groups[0]?.nodes.map((n) => n.task.name) ?? [];
+}
+
+test("the role fixture is niwa's listing with a session of each role, none among them", () => {
+  assert.equal(ROLE_FIXTURE.length, 11);
+  assert.deepEqual(Object.fromEntries(ROLE_FIXTURE.map((t) => [t.name, t.dispatch_role])), {
+    "lead-director": "director",
+    "stopped-director": "director",
+    "lane-manager": "manager",
+    "solo-manager": "manager",
+    "stopped-manager": "manager",
+    "lane-unit": "worker",
+    "solo-manager-unit": "worker",
+    "lone-worker": "worker",
+    "stopped-worker": "worker",
+    "no-role-dispatch": "none",
+    "hook-session": "none",
+  });
+});
+
+test("the tree's top level is directors, managers with no director, workers, then every Not running session in the same order", async () => {
+  await mounted(listOf(doc(ROLE_FIXTURE), { lineage: ROLE_TREE }), async (root) => {
+    assert.deepEqual(drawn(root), [
+      "tsuku: lead-director[lane-manager[lane-unit]], solo-manager[solo-manager-unit], hook-session, no-role-dispatch, lone-worker, stopped-director, stopped-manager, stopped-worker",
+    ]);
+  });
+});
+
+test("a Not running director comes after a running worker", () => {
+  const tasks = [
+    task("stopped-director", { mark: "not_running", dispatch_role: "director", created: ago(MINUTE) }),
+    task("old-worker", { mark: "working", dispatch_role: "worker", created: ago(DAY) }),
+  ];
+  assert.deepEqual(topOf(tasks), ["old-worker", "stopped-director"]);
+});
+
+test("each role group and each Not running group is newest first", () => {
+  const tasks = [
+    task("w-old", { dispatch_role: "worker", created: ago(DAY) }),
+    task("d-old", { dispatch_role: "director", created: ago(DAY) }),
+    task("m-new", { dispatch_role: "manager", created: ago(MINUTE) }),
+    task("w-new", { dispatch_role: "worker", created: ago(MINUTE) }),
+    task("d-new", { dispatch_role: "director", created: ago(MINUTE) }),
+    task("m-old", { dispatch_role: "manager", created: ago(DAY) }),
+    task("sd-old", { mark: "not_running", dispatch_role: "director", created: ago(2 * DAY) }),
+    task("sd-new", { mark: "not_running", dispatch_role: "director", created: ago(2 * MINUTE) }),
+    task("sm", { mark: "not_running", dispatch_role: "manager", created: ago(3 * DAY) }),
+    task("sw-old", { mark: "not_running", dispatch_role: "worker", created: ago(2 * DAY) }),
+    task("sw-new", { mark: "not_running", dispatch_role: "worker", created: ago(30 * SECOND) }),
+  ];
+  assert.deepEqual(topOf(tasks), ["d-new", "d-old", "m-new", "m-old", "w-new", "w-old", "sd-new", "sd-old", "sm", "sw-new", "sw-old"]);
+});
+
+test("a session with role none, or with no role beside sessions that have one, sits with the workers", () => {
+  const tasks = [
+    task("no-field", { created: ago(MINUTE) }),
+    task("none", { dispatch_role: "none", created: ago(2 * MINUTE) }),
+    task("worker", { dispatch_role: "worker", created: ago(3 * MINUTE) }),
+    task("manager", { dispatch_role: "manager", created: ago(DAY) }),
+    task("stopped-none", { mark: "not_running", dispatch_role: "none", created: ago(30 * SECOND) }),
+  ];
+  assert.deepEqual(topOf(tasks), ["manager", "no-field", "none", "worker", "stopped-none"]);
+});
+
+test("the role comes only from dispatch_role, never from a name or children", () => {
+  const tasks = [
+    task("director-by-name", { dispatch_role: "worker", created: ago(MINUTE) }),
+    task("has-children", { dispatch_role: "none", created: ago(2 * MINUTE) }),
+    task("child", { dispatch_role: "worker", created: ago(3 * MINUTE) }),
+    task("manager", { dispatch_role: "manager", created: ago(DAY) }),
+  ];
+  assert.deepEqual(topOf(tasks, lineage([WS, links(link("child", "has-children"))])), ["manager", "director-by-name", "has-children"]);
+});
+
+test("with a niwa that reports no role the tree is as it was: Not running sessions keep their place", async () => {
+  const tasks = [
+    task("stopped-new", { mark: "not_running", created: ago(MINUTE) }),
+    task("running-old", { mark: "working", created: ago(DAY) }),
+    task("gone-newest", { mark: "gone", created: ago(SECOND) }),
+  ];
+  await mounted(listOf(doc(tasks), { lineage: lineage([WS, links()]) }), async (root) => {
+    assert.deepEqual(drawn(root), ["tsuku: stopped-new, running-old, gone-newest"]);
+  });
+  assert.deepEqual(topOf(tasks), ["gone-newest", "stopped-new", "running-old"], "newest first by default, as before");
+});
+
+test("grouping by role leaves subtrees, collapse, the flat run, the band and gone sessions as they were", async () => {
+  const tasks = [...ROLE_FIXTURE, task("gone-director", { mark: "gone", dispatch_role: "director", created: "2026-12-17T11:00:00Z" })];
+  const toggleOf = (root: FakeElement, name: string) =>
+    one(
+      byClass(root, "tree-toggle").filter((t) => [toggleLabel(name, true), toggleLabel(name, false)].includes(t.getAttribute("aria-label") ?? "")),
+      `toggle for ${name}`,
+    );
+  await mounted(listOf(doc(tasks), { lineage: ROLE_TREE }), async (root) => {
+    assert.deepEqual(drawn(root), [
+      "tsuku: lead-director[lane-manager[lane-unit]], solo-manager[solo-manager-unit], hook-session, no-role-dispatch, lone-worker, stopped-director, stopped-manager, stopped-worker, gone-director",
+    ]);
+    await click(toggleOf(root, "lead-director"));
+    assert.deepEqual(drawn(root), [
+      "tsuku: lead-director, solo-manager[solo-manager-unit], hook-session, no-role-dispatch, lone-worker, stopped-director, stopped-manager, stopped-worker, gone-director",
+    ]);
+    assert.equal(part(row(root, "lead-director"), "task-folded"), "+2");
+    await click(control(root, "flat"));
+    assert.deepEqual(rowNames(root), [...tasks].sort(goneLast(newestFirst)).map((t) => t.name), "the flat run isn't grouped");
+  });
+  assert.deepEqual(
+    arrange(tasks, ROLE_TREE, NAMES).band.map((e) => e.task.name),
+    ["hook-session", "no-role-dispatch", "lone-worker", "solo-manager", "lead-director"],
+    "the band stays newest first, sessions under a parent out of it",
+  );
+});
+
+test("with lineage unreadable every session is at the top level, still grouped by role", async () => {
+  await mounted(listOf(doc(ROLE_FIXTURE), { lineage: lineage([WS, { state: "unreadable" }]) }), async (root) => {
+    assert.deepEqual(drawn(root), [
+      "tsuku: lead-director, solo-manager, lane-manager, hook-session, no-role-dispatch, lone-worker, solo-manager-unit, lane-unit, stopped-director, stopped-manager, stopped-worker",
+    ]);
   });
 });

@@ -35,6 +35,11 @@ type Session struct {
 	// it as current_name; it's empty when niwa leaves it out or predates it.
 	CurrentName string
 
+	// DispatchRole is the dispatch_role niwa reports for the session, as
+	// niwa wrote it; nil when the source doesn't give one, which is what a
+	// niwa from before the field, or the records fallback, gives.
+	DispatchRole *string
+
 	// Exists is niwa's answer to whether the session still exists: "yes",
 	// "no", or anything else, such as "unknown" or nothing at all, when niwa
 	// couldn't tell or a source doesn't say.
@@ -224,6 +229,7 @@ func Shape(r SourceResult, roots Roots) ([]Task, pagedata.TaskList) {
 				ID:            key,
 				Name:          name(s),
 				CurrentName:   currentName(s),
+				DispatchRole:  dispatchRole(s),
 				Created:       s.Created,
 				Agent:         s.Agent,
 				WorkspaceRoot: s.WorkspaceRoot,
@@ -321,6 +327,22 @@ func name(s Session) string {
 		return s.SessionID[:8]
 	default:
 		return s.SessionID
+	}
+}
+
+// dispatchRole is the role the task entry carries: director, manager or
+// worker as niwa gives it, none for any other value niwa gives, and "" (left
+// out of the entry) when the source gives no role at all. The role is never
+// worked out from anything else about the session.
+func dispatchRole(s Session) string {
+	if s.DispatchRole == nil {
+		return ""
+	}
+	switch r := *s.DispatchRole; r {
+	case pagedata.DispatchRoleDirector, pagedata.DispatchRoleManager, pagedata.DispatchRoleWorker:
+		return r
+	default:
+		return pagedata.DispatchRoleNone
 	}
 }
 

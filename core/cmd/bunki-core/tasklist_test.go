@@ -188,6 +188,34 @@ func TestTaskListFixtures(t *testing.T) {
 		}
 	})
 
+	t.Run("niwa from main at f506ff840 gives each task its dispatch role", func(t *testing.T) {
+		list := taskList(t, scenario(t, fake, "main-f506ff840-dispatch-role"), nil)
+		wantMode(t, list, "listing")
+		wantProblems(t, list)
+		got := map[string]string{}
+		for _, e := range list.Tasks {
+			got[e.Name] = e.DispatchRole
+		}
+		want := map[string]string{
+			"lead-director": "director", "stopped-director": "director",
+			"lane-manager": "manager", "solo-manager": "manager", "stopped-manager": "manager",
+			"lane-unit": "worker", "solo-manager-unit": "worker", "lone-worker": "worker", "stopped-worker": "worker",
+			"no-role-dispatch": "none", "hook-session": "none",
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("dispatch roles = %v, want %v", got, want)
+		}
+	})
+
+	t.Run("a listing from a niwa before dispatch_role gives no task a role", func(t *testing.T) {
+		list := taskList(t, listing, nil)
+		for _, e := range list.Tasks {
+			if e.DispatchRole != "" {
+				t.Fatalf("task %s has dispatch_role %q from a listing without the field", e.ID, e.DispatchRole)
+			}
+		}
+	})
+
 	t.Run("a listing from a niwa before current_name names tasks by session name", func(t *testing.T) {
 		list := taskList(t, listing, nil)
 		for _, e := range list.Tasks {

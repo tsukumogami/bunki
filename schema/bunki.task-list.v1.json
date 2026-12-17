@@ -139,6 +139,15 @@
           "current_name": {
             "type": "string"
           },
+          "dispatch_role": {
+            "enum": [
+              "director",
+              "manager",
+              "worker",
+              "none"
+            ],
+            "type": "string"
+          },
           "held": {
             "additionalProperties": false,
             "properties": {

@@ -93,6 +93,60 @@ func TestListingWithoutCurrentName(t *testing.T) {
 	}
 }
 
+// TestListingWithDispatchRole parses what a niwa built from main at
+// f506ff840 (niwa#1173, the first niwa with dispatch_role) printed for a
+// workspace holding a session of each role, one dispatched without a role
+// and one a hook wrote (testdata/niwa's main-f506ff840-dispatch-role, whose
+// README says how it was made). Each task entry carries the role niwa gave.
+func TestListingWithDispatchRole(t *testing.T) {
+	out, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "testdata", "niwa", "main-f506ff840-dispatch-role", "stdout.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := printing(string(out), 0).Sessions(context.Background(), tasks.Roots{})
+	if r.Unread || len(r.Problems) != 0 {
+		t.Fatalf("unread %v, problems %+v", r.Unread, r.Problems)
+	}
+	want := map[string]string{
+		"lead-director":     "director",
+		"stopped-director":  "director",
+		"lane-manager":      "manager",
+		"solo-manager":      "manager",
+		"stopped-manager":   "manager",
+		"lane-unit":         "worker",
+		"solo-manager-unit": "worker",
+		"lone-worker":       "worker",
+		"stopped-worker":    "worker",
+		"no-role-dispatch":  "none",
+		"hook-session":      "none",
+	}
+	if len(r.Sessions) != len(want) {
+		t.Fatalf("got %d sessions, want %d", len(r.Sessions), len(want))
+	}
+	_, list := tasks.Shape(r, tasks.Roots{})
+	if len(list.Tasks) != len(want) {
+		t.Fatalf("got %d tasks, want %d", len(list.Tasks), len(want))
+	}
+	for _, e := range list.Tasks {
+		if w, ok := want[e.Name]; !ok || e.DispatchRole != w {
+			t.Errorf("task %q: dispatch_role %q, want %q", e.Name, e.DispatchRole, w)
+		}
+	}
+}
+
+// A niwa that predates dispatch_role leaves the key out, and the task entry
+// carries no role, so the page keeps the tree it drew before.
+func TestListingWithoutDispatchRole(t *testing.T) {
+	r := printing(oneSession, 0).Sessions(context.Background(), tasks.Roots{})
+	if s := r.Sessions[0]; s.DispatchRole != nil {
+		t.Fatalf("dispatch role = %q, want none given", *s.DispatchRole)
+	}
+	_, list := tasks.Shape(r, tasks.Roots{})
+	if e := list.Tasks[0]; e.DispatchRole != "" {
+		t.Fatalf("task dispatch_role = %q, want it left out", e.DispatchRole)
+	}
+}
+
 func TestRefusal(t *testing.T) {
 	r := printing(`{"schema":"niwa.refusal/v1","command":"sessions","request":{},"reason":"failed","detail":"registry unreadable"}`, 1).
 		Sessions(context.Background(), tasks.Roots{})

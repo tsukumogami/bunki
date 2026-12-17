@@ -47,6 +47,11 @@ export interface Held {
   last_attempt?: string;
 }
 
+// DispatchRole is the role niwa reports a session was dispatched in, as
+// `niwa sessions --json` gives it in dispatch_role. none is a session
+// dispatched without a role, or one niwa didn't dispatch.
+export type DispatchRole = "director" | "manager" | "worker" | "none";
+
 export interface TaskEntry {
   id: string;
   // name is what the session is called: its current name when niwa reports
@@ -55,6 +60,9 @@ export interface TaskEntry {
   // current_name is niwa's current name for the session, when it reports one
   // bunki accepts; name is then the same.
   current_name?: string;
+  // dispatch_role is the role niwa reports the session was dispatched in.
+  // It's absent when niwa predates the field; the page then groups nothing.
+  dispatch_role?: DispatchRole;
   created: string | null;
   agent: string;
   workspace_root: string;

@@ -120,6 +120,12 @@ type TaskEntry struct {
 	// when niwa leaves it out or predates it, and Name is the dispatch name.
 	CurrentName string `json:"current_name,omitempty"`
 
+	// DispatchRole is the role niwa reports the session was dispatched in:
+	// one of the DispatchRole constants. It's absent when niwa leaves the
+	// field out because it predates it, which the page reads as a listing
+	// with no roles at all.
+	DispatchRole string `json:"dispatch_role,omitempty"`
+
 	// Mark is what the task is doing: one of the Mark constants.
 	Mark string `json:"mark"`
 
@@ -154,6 +160,20 @@ const (
 
 // Marks are the marks a task entry may carry.
 var Marks = []string{MarkWorking, MarkWaiting, MarkYourTurn, MarkNotRunning, MarkUnknown, MarkGone}
+
+// The roles niwa reports a session was dispatched in, as `niwa sessions
+// --json` gives them in dispatch_role (niwa#1173). None is a session
+// dispatched without a role, one niwa didn't dispatch, a record written
+// before niwa recorded roles, or any value bunki doesn't know.
+const (
+	DispatchRoleDirector = "director"
+	DispatchRoleManager  = "manager"
+	DispatchRoleWorker   = "worker"
+	DispatchRoleNone     = "none"
+)
+
+// DispatchRoles are the roles a task entry may carry.
+var DispatchRoles = []string{DispatchRoleDirector, DispatchRoleManager, DispatchRoleWorker, DispatchRoleNone}
 
 // Wait is what a Waiting task waits on: the kind of wait, and whether
 // bunki-core holds the session's permission request, so the page shows its
