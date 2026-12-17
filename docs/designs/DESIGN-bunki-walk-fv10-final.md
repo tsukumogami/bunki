@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Draft
+status: Proposed
 problem: |
   FV10's only walk on file, on v0.3.2, found the Started notice missing for a
   start made from the window that made the workspace, and a reply to a
@@ -8,14 +8,31 @@ problem: |
   against a fake niwa. The walk has to be repeated on the Ubuntu walk VM with
   the real toolkit, with the two short-lived outcomes observed precisely
   enough to call, and its results and the procedure change landed as docs.
+decision: |
+  Walk FV10 on the same Ubuntu 24.04 VM with the checked v0.4.1 deb,
+  observing J1c's Started notice and J3e's busy-case reply through stamped
+  screenshot bursts with DevTools reads where text is in doubt. Gather
+  defects during the walk and link or file them before writing the results.
+  Record the results in walks-v0.4.1.md in walks-v0.3.2.md's shape (done),
+  amend app-walks.md's J1c and add a J3e step, and land both in one docs
+  pull request.
+rationale: |
+  Screenshots keep each line about what a person would see, and stamped
+  captures plus DevTools text make the notice count and the 90-second
+  timing exact; DevTools alone could count hidden nodes and watching live
+  leaves no record. Amending the procedure in place keeps it in walk order
+  for the next walker, where an appendix would be missed. Filing defects
+  after the walk keeps timed steps uninterrupted and lets the results be
+  written once with every link.
 upstream: docs/prds/PRD-bunki-walk-fv10-final.md
+decision_provenance: inline-resolved
 ---
 
 # DESIGN: bunki FV10 walk on v0.4.1
 
 ## Status
 
-Draft
+Proposed
 
 ## Context and Problem Statement
 
