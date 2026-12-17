@@ -28,6 +28,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/appdata"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/refusal"
 )
 
 // Dir is the subdirectory of the data directory the files live in.
@@ -85,6 +86,10 @@ type Message struct {
 	Declined    []niwarun.Declined `json:"declined"`
 	Created     string             `json:"created"`
 	LastAttempt string             `json:"last_attempt"`
+	// BusySince is when niwa first refused the message as busy while bunki
+	// read the session's turn as ended, kept through every such refusal
+	// since. It's empty when the last answer wasn't one.
+	BusySince string `json:"busy_since,omitempty"`
 }
 
 // Task is what holding a message needs to know of its task.
@@ -487,6 +492,16 @@ func (s *Store) begin(id string) (Message, bool, error) {
 // returns it as unreadable. Pending text becomes the held text after a
 // delivery and is appended after any other answer.
 func (s *Store) finish(id string, a niwarun.Answer) error {
+	return s.finishAt(id, a, false)
+}
+
+// finishAt is finish for an attempt made while bunki read the session's
+// turn as ended, when turnEnded is set. A busy refusal then contradicts
+// bunki's reading: the first one starts BusySince, and one BusyTurnEnded or
+// more after it returns the message with reason refusal.BusyAtTurnEnd and
+// niwa's detail, so the message isn't held without end. A busy refusal
+// while the turn reads as running, and any other answer, clear BusySince.
+func (s *Store) finishAt(id string, a niwarun.Answer, turnEnded bool) error {
 	unlock := s.lock(id)
 	defer unlock()
 	cur, ok, _ := s.get(id)
@@ -495,6 +510,8 @@ func (s *Store) finish(id string, a niwarun.Answer) error {
 	}
 	m := cur
 	m.Reason, m.Detail = "", ""
+	busySince := m.BusySince
+	m.BusySince = ""
 	switch {
 	case a.Outcome == niwarun.Delivered:
 		m.State = pagedata.HeldDelivered
@@ -505,6 +522,19 @@ func (s *Store) finish(id string, a niwarun.Answer) error {
 			m.Text, m.Pending = m.Pending, ""
 			m.State = pagedata.HeldWaiting
 		}
+	case a.Outcome == niwarun.Refused && a.Reason == "busy" && turnEnded:
+		now := s.now()
+		since, ok := parse(busySince)
+		if !ok {
+			since = now
+		}
+		if now.Sub(since) >= BusyTurnEnded {
+			m.State = pagedata.HeldReturned
+			m.Reason, m.Detail = refusal.BusyAtTurnEnd, a.Detail
+			break
+		}
+		m.State = pagedata.HeldWaiting
+		m.BusySince = since.UTC().Format(time.RFC3339Nano)
 	case a.Outcome == niwarun.Refused && a.Reason == "busy":
 		m.State = pagedata.HeldWaiting
 	case a.Outcome == niwarun.Refused:
