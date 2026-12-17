@@ -155,6 +155,35 @@ func TestIdleSettles(t *testing.T) {
 	want(t, m.Marks(ts), pagedata.MarkWorking)
 }
 
+// TestColdReadUsesTheRecordsIdleTime pins the first read of a marker that has
+// seen nothing yet, as on a cold bunki-core: a process the record says went
+// idle long ago is Your turn on that read, the same as on the next one, even
+// when its transcript doesn't end with turn_duration (#82).
+func TestColdReadUsesTheRecordsIdleTime(t *testing.T) {
+	h := newHarness(t)
+	nowMs := h.clock.t.UnixMilli()
+	h.write(t, "250.json", `{"sessionId":"long","status":"idle","statusUpdatedAt":`+strconv.FormatInt(nowMs-60_000, 10)+`}`)
+	h.write(t, "251.json", `{"sessionId":"just","status":"idle","statusUpdatedAt":`+strconv.FormatInt(nowMs-time.Second.Milliseconds(), 10)+`}`)
+	h.write(t, "252.json", `{"sessionId":"future","status":"idle","statusUpdatedAt":`+strconv.FormatInt(nowMs+60_000, 10)+`}`)
+	h.write(t, "253.json", `{"sessionId":"odd","status":"idle","statusUpdatedAt":"yesterday"}`)
+	m := h.marker()
+	ts := []tasks.Task{task("long", "yes"), task("just", "yes"), task("future", "yes"), task("odd", "yes")}
+
+	first := m.Marks(ts)
+	if first[0] == pagedata.MarkWorking {
+		t.Fatalf("the first session list marks idle sessions as Working: %q", first)
+	}
+	want(t, first, pagedata.MarkYourTurn, pagedata.MarkWorking, pagedata.MarkWorking, pagedata.MarkWorking)
+
+	// The process that went idle a second ago settles on the record's time,
+	// not on when bunki first saw it; one with no usable time settles from
+	// the first read.
+	h.clock.t = h.clock.t.Add(IdleSettle - time.Second)
+	want(t, m.Marks(ts), pagedata.MarkYourTurn, pagedata.MarkYourTurn, pagedata.MarkWorking, pagedata.MarkWorking)
+	h.clock.t = h.clock.t.Add(time.Second)
+	want(t, m.Marks(ts), pagedata.MarkYourTurn, pagedata.MarkYourTurn, pagedata.MarkYourTurn, pagedata.MarkYourTurn)
+}
+
 func TestTheTableIsShared(t *testing.T) {
 	h := newHarness(t)
 	h.write(t, "300.json", `{"sessionId":"s","status":"idle"}`)

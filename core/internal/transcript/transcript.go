@@ -61,19 +61,24 @@ var harnessTags = []string{
 type Source struct {
 	Home    string
 	HomeErr error
+
+	// polls keeps what the page's polls have read, so each reads only the
+	// lines written since the last; nil reads every poll from its window's
+	// start.
+	polls *pollCache
 }
 
 // NewSource finds the harness home: $CLAUDE_CONFIG_DIR when it's set, and
 // ~/.claude otherwise.
 func NewSource() Source {
 	if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" {
-		return Source{Home: dir}
+		return Source{Home: dir, polls: newPollCache()}
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return Source{HomeErr: err}
 	}
-	return Source{Home: filepath.Join(home, ".claude")}
+	return Source{Home: filepath.Join(home, ".claude"), polls: newPollCache()}
 }
 
 // RecordPath is where the harness writes the record of sessionID started in
@@ -117,7 +122,7 @@ func (s Source) Conversation(_ context.Context, t tasks.Task, w pagedata.Convers
 	}
 	path := RecordPath(s.Home, t.Session.InstancePath, t.Session.SessionID)
 
-	win, err := readWindow(real, t.Session.SessionID, w)
+	win, err := s.polls.readWindow(real, t.Session.SessionID, w)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		doc.Status = pagedata.StatusNothingRecorded
@@ -161,19 +166,21 @@ type window struct {
 // counting the items each line makes, to the first cut with at least the
 // window's limit counted, then assembled reading forward from there. A From
 // window is assembled from its cursor to the end; a Before window is found
-// backward from its cursor and assembled up to it. A window that starts
+// backward from its cursor and assembled up to it. A From window the page
+// polled before reads on from where the last poll of it stopped, with the
+// reader that poll left (pollCache). A window that starts
 // past 0 also reads forward from 0 up to the first prompt or the window,
 // whichever comes first, to check the record is the session's and whether
 // the window's first prompt is the request. A cursor that isn't a cut of
 // the record gives the latest window.
-func readWindow(path, sessionID string, w pagedata.ConversationWindow) (window, error) {
+func (c *pollCache) readWindow(path, sessionID string, w pagedata.ConversationWindow) (window, error) {
 	limit := w.Limit
 	if limit <= 0 {
 		limit = pagedata.DefaultWindow
 	}
 	switch w.Mode {
 	case pagedata.WindowFrom:
-		win, ok, err := assemble(path, sessionID, w.At, 0)
+		win, ok, err := c.window(path, sessionID, w.At)
 		if ok || !stale(err) {
 			return win, err
 		}
@@ -323,20 +330,13 @@ func findStart(path string, end int64, limit int) (int64, error) {
 // or before isn't a cut of the record.
 func assemble(path, sessionID string, start, before int64) (window, bool, error) {
 	win := window{start: start}
-	r := reader{sessionID: sessionID, startAt: start, stopAt: before, startSeen: start == 0}
-	if start > 0 {
-		other, prompted, err := beforeWindow(path, sessionID, start)
-		if err != nil {
-			return win, false, err
-		}
-		if other {
-			win.otherSession = true
-			return win, true, nil
-		}
-		r.checked = true
-		if prompted {
-			r.prompts = 1
-		}
+	r, other, err := openReader(path, sessionID, start, before)
+	switch {
+	case err != nil:
+		return win, false, err
+	case other:
+		win.otherSession = true
+		return win, true, nil
 	}
 	end, err := fsread.LinesFrom(path, fsread.RecordCaps, start, r.line)
 	switch {
@@ -358,6 +358,25 @@ func assemble(path, sessionID string, start, before int64) (window, bool, error)
 	win.startTime = r.startTime
 	win.endTime = r.stopTime
 	return win, true, nil
+}
+
+// openReader returns the reader for a window of the record at path from
+// the cut at start, up to the line at before when it's above 0, set up as
+// the whole record's reader would be at start; true when the record is
+// another session's.
+func openReader(path, sessionID string, start, before int64) (reader, bool, error) {
+	r := reader{sessionID: sessionID, startAt: start, stopAt: before, startSeen: start == 0}
+	if start > 0 {
+		other, prompted, err := beforeWindow(path, sessionID, start)
+		if err != nil || other {
+			return r, other, err
+		}
+		r.checked = true
+		if prompted {
+			r.prompts = 1
+		}
+	}
+	return r, false, nil
 }
 
 // beforeWindow reads the record forward from its start up to its first
@@ -829,7 +848,49 @@ func promptText(l line) (string, bool) {
 			}
 		}
 	}
+	if command, ok := commandInvocation(text); ok {
+		return command, true
+	}
 	return text, true
+}
+
+// commandInvocation reads the line the harness writes for a slash command a
+// person ran, a session started as a skill among them: <command-message>,
+// <command-name> and <command-args> elements and nothing else. It returns the
+// command as the person would have typed it, "/<name>" and then the args when
+// there are any, and false for any other text, which is shown as written.
+func commandInvocation(text string) (string, bool) {
+	rest := strings.TrimSpace(text)
+	fields := map[string]string{}
+	for rest != "" {
+		var found bool
+		for _, tag := range []string{"command-message", "command-name", "command-args"} {
+			open, end := "<"+tag+">", "</"+tag+">"
+			if !strings.HasPrefix(rest, open) {
+				continue
+			}
+			value, after, ok := strings.Cut(rest[len(open):], end)
+			if _, seen := fields[tag]; !ok || seen {
+				return "", false
+			}
+			fields[tag] = value
+			rest = strings.TrimSpace(after)
+			found = true
+			break
+		}
+		if !found {
+			return "", false
+		}
+	}
+	name := fields["command-name"]
+	if !strings.HasPrefix(name, "/") || len(name) < 2 ||
+		strings.IndexFunc(name, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
+		return "", false
+	}
+	if args := strings.TrimSpace(fields["command-args"]); args != "" {
+		return name + " " + args, true
+	}
+	return name, true
 }
 
 // timestamp passes on a valid RFC 3339 time and drops anything else.

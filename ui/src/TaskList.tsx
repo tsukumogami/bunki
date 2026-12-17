@@ -35,8 +35,12 @@ export { GONE_FALLBACK, goneLabels, goneReason } from "./Mark";
 // SESSIONS heads the list of every session, below the band.
 export const SESSIONS = "Sessions";
 
-// foldedTitle says what a collapsed node's "+n" counts.
-export function foldedTitle(n: number): string {
+// foldedTitle says what a collapsed node's "+n" counts, and, when holds is
+// set, that the selected session is among them.
+export function foldedTitle(n: number, holds = false): string {
+  if (holds) {
+    return n === 1 ? "1 session hidden below, the selected session" : `${n} sessions hidden below, the selected session among them`;
+  }
   return n === 1 ? "1 session hidden below" : `${n} sessions hidden below`;
 }
 
@@ -139,6 +143,7 @@ export function TaskList({
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
   const fold = {
     collapsed,
+    selected,
     onToggle: (id: string) =>
       setCollapsed((prev) => {
         const next = new Set(prev);
@@ -155,13 +160,15 @@ export function TaskList({
   // row is one session's button, the same wherever it's drawn: the mark's
   // shape first, then the name, on one line as the design draws it. The flat
   // run gives the workspace's name, since its rows sit under no group, and a
-  // collapsed tree node says how many sessions it hides.
-  const row = (t: TaskEntry, workspace?: string, folded?: number) => {
+  // collapsed tree node says how many sessions it hides. One that hides the
+  // selected session is marked, so the selection doesn't vanish without a
+  // trace when its row is folded away.
+  const row = (t: TaskEntry, workspace?: string, folded?: number, holds = false) => {
     const ago = age(t.created, at);
     return (
       <button
         type="button"
-        className={t.id === selected ? "task selected" : "task"}
+        className={t.id === selected ? "task selected" : holds ? "task holds-selected" : "task"}
         aria-current={t.id === selected ? "true" : undefined}
         onClick={() => onSelect(t.id)}
       >
@@ -175,7 +182,7 @@ export function TaskList({
         {folded !== undefined && (
           <>
             {" "}
-            <span className="task-folded" title={foldedTitle(folded)}>
+            <span className="task-folded" title={foldedTitle(folded, holds)}>
               +{folded}
             </span>
           </>

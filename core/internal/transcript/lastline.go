@@ -26,14 +26,38 @@ func (k LineKind) TurnEnded() bool {
 // turn-bearing line of the session, or doesn't exist yet.
 var ErrNoTurnLine = errors.New("the record has no turn-bearing line")
 
-// ErrRecordTooLarge is returned by LastTurnLine for a record larger than the
-// read cap: the line read last wouldn't be the record's last line.
-var ErrRecordTooLarge = errors.New("the record is larger than bunki reads")
+// turnLine is the part of a record line LastTurnLine looks at.
+type turnLine struct {
+	Type        string `json:"type"`
+	Subtype     string `json:"subtype"`
+	SessionID   string `json:"sessionId"`
+	IsSidechain bool   `json:"isSidechain"`
+}
+
+// parseTurnLine reads raw as a record line, and false for one that doesn't
+// parse or isn't a user, assistant or system line.
+func parseTurnLine(raw []byte) (turnLine, bool) {
+	var l turnLine
+	if json.Unmarshal(raw, &l) != nil {
+		return l, false
+	}
+	switch l.Type {
+	case "user", "assistant", "system":
+		return l, true
+	}
+	return l, false
+}
 
 // LastTurnLine returns the kind of the last turn-bearing line in the record
 // of the session t points at: the last user, assistant or system line that
 // isn't a sidechain's. The record is found and checked as Conversation finds
 // it, and a record that begins with another session's line has none.
+//
+// The task list reads every listed session's mark every few seconds, so the
+// read doesn't grow with the record: it goes backward from the record's end
+// to the first turn-bearing line, and the session check reads forward from
+// the start only to the record's first user or assistant line, never past
+// the line the backward read found. Each read keeps the read cap.
 func (s Source) LastTurnLine(t tasks.Task) (LineKind, error) {
 	if t.Session.Agent != "" && t.Session.Agent != claudeAgent {
 		return LineKind{}, fmt.Errorf("agent %q keeps no harness record", t.Session.Agent)
@@ -48,56 +72,62 @@ func (s Source) LastTurnLine(t tasks.Task) (LineKind, error) {
 	case pagedata.StatusUnreadable:
 		return LineKind{}, errors.New(problem)
 	}
-	info, err := fsread.Lstat(real)
-	if err != nil {
-		return LineKind{}, err
-	}
-	if info.Size() > fsread.RecordCaps.MaxBytes {
-		return LineKind{}, ErrRecordTooLarge
-	}
 
+	// The backward read also keeps the session of the earliest user or
+	// assistant line it passed, a sidechain's, so the session check needn't
+	// read past the line it found: when no user or assistant line comes
+	// before that one, the earliest after it is the record's first.
 	var (
-		last    LineKind
-		found   bool
-		checked bool
-		other   bool
+		last       LineKind
+		found      bool
+		at         int64
+		laterOther bool
+		laterSeen  bool
 	)
-	err = fsread.Lines(real, fsread.RecordCaps, func(raw []byte) bool {
-		var l struct {
-			Type        string `json:"type"`
-			Subtype     string `json:"subtype"`
-			SessionID   string `json:"sessionId"`
-			IsSidechain bool   `json:"isSidechain"`
-		}
-		if json.Unmarshal(raw, &l) != nil {
+	err := fsread.LinesBack(real, fsread.RecordCaps, -1, func(raw []byte, lineAt int64) bool {
+		l, ok := parseTurnLine(raw)
+		if !ok {
 			return true
-		}
-		switch l.Type {
-		case "user", "assistant", "system":
-		default:
-			return true
-		}
-		if !checked && l.Type != "system" {
-			checked = true
-			if l.SessionID != t.Session.SessionID {
-				other = true
-				return false
-			}
 		}
 		if l.IsSidechain {
+			if l.Type != "system" {
+				laterSeen, laterOther = true, l.SessionID != t.Session.SessionID
+			}
 			return true
 		}
 		last = LineKind{Type: l.Type}
 		if l.Type == "system" {
 			last.Subtype = l.Subtype
 		}
-		found = true
-		return true
+		found, at = true, lineAt
+		return false
 	})
 	switch {
 	case err != nil:
 		return LineKind{}, err
-	case other || !found:
+	case !found:
+		return LineKind{}, ErrNoTurnLine
+	}
+
+	checked, other := false, false
+	_, err = fsread.LinesFrom(real, fsread.RecordCaps, 0, func(raw []byte, lineAt int64) bool {
+		if lineAt > at {
+			return false
+		}
+		l, ok := parseTurnLine(raw)
+		if !ok || l.Type == "system" {
+			return true
+		}
+		checked, other = true, l.SessionID != t.Session.SessionID
+		return false
+	})
+	if err != nil {
+		return LineKind{}, err
+	}
+	if !checked && laterSeen {
+		other = laterOther
+	}
+	if other {
 		return LineKind{}, ErrNoTurnLine
 	}
 	return last, nil

@@ -1,7 +1,8 @@
 // Package marks works out what each listed task is doing: Working, Waiting,
 // Your turn, Not running, Gone or Unknown. It reads the harness's per-process
 // status records, <harness home>/sessions/<pid>.json, through fsread, and
-// keeps only each record's sessionId, status and waitingFor. It combines a
+// keeps only each record's sessionId, status, waitingFor and
+// statusUpdatedAt. It combines a
 // session's record with niwa's exists answer, the kind of the last
 // turn-bearing line of the session's transcript, and whether bunki-core
 // holds a permission request for the task.
@@ -29,9 +30,12 @@
 // The records aren't a documented contract, so every read bunki can't trust
 // gives Unknown, never Working. Marks starts no program and writes no file.
 //
-// One Marker is shared by every caller, so its "idle since" table, the time
-// it first saw each process idle, is the same whether the task list or
-// another caller asks.
+// One Marker is shared by every caller, so its "idle since" table is the
+// same whether the task list or another caller asks. A process enters the
+// table at the time its record says its status last changed, statusUpdatedAt,
+// so the first read of a cold bunki-core judges an idle process the way a
+// later read does. A record with no usable time, or one later than now,
+// enters at the time the marker first saw it idle.
 package marks
 
 import (
@@ -177,9 +181,10 @@ func (m *Marker) SetObserve(observe Observe) {
 // decoded on its own, so a record whose session id reads but whose other
 // fields don't match the known shape still counts as that session's.
 type record struct {
-	SessionID  json.RawMessage `json:"sessionId"`
-	Status     json.RawMessage `json:"status"`
-	WaitingFor json.RawMessage `json:"waitingFor"`
+	SessionID       json.RawMessage `json:"sessionId"`
+	Status          json.RawMessage `json:"status"`
+	WaitingFor      json.RawMessage `json:"waitingFor"`
+	StatusUpdatedAt json.RawMessage `json:"statusUpdatedAt"`
 }
 
 // live is one record read and attributed to a session.
@@ -188,6 +193,9 @@ type live struct {
 	status string
 	wait   string // the kind of wait, for status waiting
 	known  bool   // the record matched the known shape
+	// since is when the status last changed, in milliseconds since the
+	// epoch; 0 when the record gives no usable time.
+	since int64
 }
 
 // reading is one read of the sessions directory.
@@ -321,7 +329,12 @@ func (m *Marker) mark(t tasks.Task, r reading, now time.Time, seen map[process]b
 	since, ok := m.idleSince[p]
 	if !ok {
 		since = now
-		m.idleSince[p] = now
+		if rec.since > 0 {
+			if at := time.UnixMilli(rec.since); at.Before(now) {
+				since = at
+			}
+		}
+		m.idleSince[p] = since
 	}
 	if now.Sub(since) >= IdleSettle {
 		return plain(pagedata.MarkYourTurn)
@@ -407,6 +420,9 @@ func (m *Marker) read() reading {
 		if json.Unmarshal(rec.Status, &l.status) == nil {
 			l.wait, l.known = waitKind(rec.WaitingFor)
 		}
+		// A time that doesn't read leaves since 0: the marker falls back
+		// to when it first saw the process idle.
+		_ = json.Unmarshal(rec.StatusUpdatedAt, &l.since)
 		r.bySession[session] = append(r.bySession[session], l)
 	}
 	return r
