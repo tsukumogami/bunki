@@ -53,7 +53,9 @@ changing any code. Three things are hard:
 - **Reading order and placement exactly.** The newest-first layout puts,
   from the top, the header, the message box, then any permission card or
   hand-off notice, then the tool-call control, then the items newest
-  first, with Earlier messages below them; oldest first reverses that. The
+  first, with Earlier messages below them. Oldest first puts the header,
+  the tool-call control, Earlier messages, the items oldest first, any card
+  or notice, and the message box at the foot. The
   PRD's J5b check also needs the conversation's scroll position, read
   through DevTools, to be 0 right after the switch. A screenshot shows
   order but not the scroll offset, and the app has to be opened from the
@@ -160,7 +162,10 @@ message, so every message sits between two tool calls except the first
 and last. When the turn ends, a second prompt asks for messages 31 to 60
 the same way, and for one closing message holding a heading, a bulleted
 list, bold text, inline code, a fenced code block, a table, an https link
-and an HTML tag. Two turns of 30 messages and 30 tool calls give about 120
+and an inert HTML tag, `<kbd>Ctrl</kbd>`. Before the first prompt the
+walker records the session's permission mode and goes on only in the
+default mode, where a read-only Glob needs no card. Two turns of 30
+messages and 30 tool calls give about 120
 items, about three 40-item windows, so Earlier messages shows on open and
 J5c has to load twice to reach the start.
 
@@ -347,8 +352,8 @@ stay in scratch space outside the repository.
   expect from the top the header, the message box, any card or notice, the
   tool-call control, the items newest first, then Earlier messages; and
   `scrollTop` 0 read right after the switch.
-- **J5c, #140:** Earlier messages pressed until the start of the record
-  shows; expect every number from 1 to the last written, in order,
+- **J5c, #140:** with Oldest first chosen, Earlier messages pressed until
+  the start of the record shows; expect every number from 1 to the last written, in order,
   including the ones written between tool calls; compare against the count
   from the session's record.
 - **J5d, #141:** the closing Markdown message; expect each of the seven
@@ -378,7 +383,8 @@ like.
 4. Walk J5a, J5b, J5c, J5d and J5e, a screenshot and a DevTools read for
    each reading, noting defects with their step.
 5. Search open bunki issues per defect; link a match or file a new issue.
-6. Write walks-v0.5.0.md and the J5 section of app-walks.md.
+6. Write walks-v0.5.0.md (Phase 1), then the J5 section of app-walks.md
+   from what the walk did (Phase 2).
 7. Run the public-record greps over the changed files, the filed issue
    bodies and the PR body, and open one docs pull request.
 
@@ -415,15 +421,21 @@ against GitHub's digest for the asset and the release's `checksums.txt`
 before install, and `dpkg-query -W bunki` must report 0.5.0; any mismatch
 makes every line not walked. The install happens only in the walk VM.
 
-**Permissions.** Root in the VM is used for apt only. The session's tool
-calls are read-only Glob or Read calls inside the workspace, which need no
-card; if a permission card shows anyway, it is denied and noted, never
-allowed, so the session gets no write, network or credentialed action.
+**Permissions.** Root in the VM is used for apt only. The walker records
+the session's permission mode before the first prompt and starts only in
+the default mode. The session's tool calls are read-only Glob calls inside
+the workspace, which need no card there; if a permission card shows
+anyway, it is denied and noted, never allowed, so the session gets no
+write, network or credentialed action. The workspace holds only the
+earlier walks' localhost repository, so what the agent reads is the walks'
+own seeded files.
 
 **The DevTools port.** Whoever reaches the port controls the page, so it
 listens on the VM's loopback only, on a port the system picks, and is
-reached through a local forward on the walker's ssh connection, never
-exposed on another interface. It closes with bunki, and
+reached through a local forward on the walker's ssh connection bound to
+127.0.0.1 at both ends, never exposed on another interface. The walker
+uses it only to read the page (element order, text and `scrollTop`);
+every click and keystroke goes through xdotool, as a person's would. It closes with bunki, and
 `DevToolsActivePort` is deleted before the launch and after the close. The
 walk VM has one login user.
 
@@ -432,27 +444,39 @@ signed in there; the conversation needs none. `gh auth status`,
 `git config credential.helper` and `ssh-add -l` are recorded with what each
 printed when that names no account, and as present otherwise. The
 walker's ssh connection forwards no agent. Claude Code runs on the sign-in
-the VM already holds; the walk neither reads nor copies it.
+the VM already holds; the walk neither reads nor copies it. That sign-in is the one valuable
+thing on the VM, and a package installed as root could reach it: the
+release checks below are what protects it, and the residual risk is
+stated there. The VM is not reset after the walk, since later walks reuse
+it as the owner asked; the downloaded deb and `checksums.txt` are deleted
+once installed.
 
 **Content in the conversation.** The prompts ask for numbered lines and a
 fixed Markdown sample whose link points at bunki's public repository, so
-the conversation carries nothing private. The HTML tag is a harmless tag
-the walk expects shown as text; it is never a script.
+the conversation carries nothing private. The HTML tag is the inert
+`<kbd>Ctrl</kbd>`, expected shown as text; it is never a script or a tag
+that loads anything. Clicking the link hands it to the system's handler,
+which opens that public page or nothing.
 
 **Release checks.** GitHub's asset digest and `checksums.txt` come from the
 same release, so together they catch a corrupted or swapped download but
 not a compromised release; the walk trusts the release as published, which
-is what it is testing.
+is what it is testing. A compromised release installed as root could reach
+the VM's Claude Code sign-in; that residual risk is accepted for a release
+the project itself published, and the owner can revoke the sign-in if a
+release is ever found compromised.
 
 **Public record.** The results, any filed issues and the pull request are
 public. Only counts and message numbers come from the session's record,
 never its path or ids. Before committing and before opening the pull
 request, the walker greps the added lines, issue bodies and PR body for
-home-directory paths, UUIDs, token prefixes, the VM's user name,
+home-directory paths, UUIDs, token prefixes, email addresses, IP
+addresses, the VM's user name,
 `github.com/` links outside tsukumogami's public repositories and `wip/`
 references, and commits no screenshot. Residual risk is an identifier the
-greps don't match, such as a host or account name in quoted app text; the
-walker reads each line for that before the pull request opens.
+greps don't match, such as a host or account name in quoted app text or a
+path shown in a tool call; the walker reads each line for that, and quotes
+no tool-call path, before the pull request opens.
 
 ## Consequences
 
