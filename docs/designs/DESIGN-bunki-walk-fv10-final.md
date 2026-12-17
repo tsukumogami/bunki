@@ -246,6 +246,10 @@ results file describes.
   its turn has ended, so bunki stopped holding this message."; the line
   says which, the seconds, and whether the reply was held first.
 
+The procedure text in app-walks.md uses bunki's own words for the notice
+and the hand-back sentence, and the same wording walks-v0.4.1.md records,
+so the next walker compares like with like.
+
 ### Data Flow
 
 1. Check and install v0.4.1, record toolkit versions and the credential
@@ -297,7 +301,22 @@ that server alone.
 **Credentials.** No git or GitHub credential is brought into the VM or
 signed in there. `gh auth status`, `git config credential.helper` and
 `ssh-add -l` are recorded as present or absent only, never their output's
-accounts or scopes, and ssh without the in-VM key must be refused.
+accounts or scopes, and ssh without the in-VM key must be refused. The
+walker's own ssh connection to the VM forwards no agent, so no outside key
+is reachable from inside. Claude Code in the VM runs on the sign-in the
+walk VM already holds for its sessions; the walk adds none, and since a
+session acts with that sign-in, the only repository its workspace clones is
+the localhost one.
+
+**Observation channel.** The app's DevTools port listens on the VM's
+loopback only and is reached through the walker's ssh connection, never
+exposed on another interface. Captures and notes stay in scratch space
+outside the repository and are deleted once the results are written.
+
+**Release checks.** GitHub's asset digest and `checksums.txt` come from the
+same release, so together they catch a corrupted or swapped download but
+not a compromised release; the walk trusts the release as published, which
+is what it is testing.
 
 **Toolkit.** niwa, koto, shirabe and Claude Code in the VM come from their
 own releases and their versions are recorded. Nothing from the VM flows
@@ -305,11 +324,13 @@ back into the repository except Markdown the walker writes.
 
 **Public record.** The results, any filed issues and the pull request are
 public. Before committing and before opening the PR, the walker greps the
-changed files, issue bodies and PR body for home-directory paths, lowercase
-UUIDs, token prefixes, `github.com/` links outside public tsukumogami
-repositories and `wip/` references, and commits no screenshot. Residual
-risk is an identifier in free text that the greps don't match; the walker
-reads each line for that before committing.
+changed files, issue bodies and PR body for home-directory paths, UUIDs in
+either case, token prefixes, email addresses, IP addresses, `github.com/`
+links outside public tsukumogami repositories and `wip/` references, and
+commits no screenshot. That includes the results file already committed on
+the branch. Residual risk is an identifier the greps don't match, such as
+an account or host name in quoted app text; the walker reads each line for
+that before the pull request opens.
 
 ## Consequences
 
