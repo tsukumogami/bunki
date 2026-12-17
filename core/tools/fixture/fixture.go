@@ -75,6 +75,32 @@ const KotoList = `{"sessions":[` +
 	`{"id":"older-run","state":"done","status":"done","kind":"workflow","parent_workflow":null,"finished_at":"2026-12-13T14:30:00Z"}` +
 	`],"excluded_remote_only":0}`
 
+// The one open need the fake koto's needs answer holds waiting on the
+// person, raised by the fixture session's own anchor.
+const (
+	NeedIdentity = "anchor-" + SessionID + "/ship-report"
+	NeedQuestion = "Ship the report?"
+	NeedAge      = 95
+)
+
+// NeedsAnswer is the fake koto's answer to `decisions open --person owner
+// --at anchor-<session> --format v1`, in koto's shape: the open need
+// bunki-core keeps, beside a settled one and one waiting on a session that
+// it leaves out, with the anchor covered and nothing unread.
+const NeedsAnswer = `{"v":1,"items":[` +
+	`{"identity":"` + NeedIdentity + `","question":"` + NeedQuestion + `","need_kind":"ask","options":[{"label":"Ship","meaning":"confirmed"},{"label":"Hold","meaning":"declined"}],` +
+	`"raised_by":"anchor-` + SessionID + `","machine":"fixture","age_seconds":95,"waiting_on":"person:owner","kind":"open","raiser_ended":false,"key":null,"links":[],"anomalies":[]},` +
+	`{"identity":"anchor-` + SessionID + `/old","question":"Earlier?","need_kind":"ask","options":[],` +
+	`"raised_by":"anchor-` + SessionID + `","machine":"fixture","age_seconds":900,"waiting_on":"person:owner","kind":"settled","raiser_ended":false,"key":null,"links":[],"anomalies":[]},` +
+	`{"identity":"anchor-` + SessionID + `/child","question":"Child?","need_kind":"ask","options":[],` +
+	`"raised_by":"anchor-` + SessionID + `","machine":"fixture","age_seconds":10,"waiting_on":"session:anchor-` + SessionID + `.child","kind":"open","raiser_ended":false,"key":null,"links":[],"anomalies":[]}` +
+	`],"unread":[],"limits":[],"covered":["anchor-` + SessionID + `"]}`
+
+// NeedsArgs are koto's arguments for the fixture session's needs read.
+func NeedsArgs() []string {
+	return []string{"decisions", "open", "--person", "owner", "--at", "anchor-" + SessionID, "--format", "v1"}
+}
+
 // Path is the PATH that finds both fakes, niwa's folder first.
 func (l Layout) Path() string { return l.NiwaDir + string(os.PathListSeparator) + l.KotoDir }
 
@@ -200,8 +226,11 @@ func Create(root string) (Layout, error) {
 		return l, err
 	}
 	// The fake koto is the fake niwa under koto's name, in its own folder
-	// with its own answer, logging to koto-calls.log.
+	// with its own answers, logging to koto-calls.log.
 	if err := os.WriteFile(filepath.Join(l.KotoDir, "stdout.txt"), []byte(KotoList+"\n"), 0o600); err != nil {
+		return l, err
+	}
+	if err := os.WriteFile(filepath.Join(l.KotoDir, "needs.stdout.txt"), []byte(NeedsAnswer+"\n"), 0o600); err != nil {
 		return l, err
 	}
 	if err := BuildFakeNiwa(filepath.Join(l.KotoDir, "koto")); err != nil {

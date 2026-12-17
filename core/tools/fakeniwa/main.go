@@ -30,6 +30,12 @@
 // file: exit 2, a usage text on standard error and nothing on standard
 // output. The fake niwa never reads its arguments this way.
 //
+// As koto, a `decisions open ...` run answers the needs read from
+// needs.stdout.txt, needs.stderr.txt, needs.exit.txt, needs.sleep.txt and
+// needs.ignore-term.txt only, with the meanings the plain files have
+// (cloud.sleep.txt still applies); a missing needs.stdout.txt prints
+// nothing, never the plain stdout.txt meant for the session listing.
+//
 // When a pauses.txt is found the same way (workspace.make.pauses.txt for
 // `workspace make ...`), standard output is replayed one line at a time: it
 // waits the i-th Go duration listed there before the i-th line, the last
@@ -171,6 +177,9 @@ func main() {
 			refuseSteps()
 		}
 		file = func(name string) string { return filepath.Join(dir, "steps."+name) }
+	}
+	if logName == "koto-calls.log" && sub == "decisions" && second == "open" {
+		file = func(name string) string { return filepath.Join(dir, "needs."+name) }
 	}
 
 	if _, err := os.Stat(file("ignore-term.txt")); err == nil {

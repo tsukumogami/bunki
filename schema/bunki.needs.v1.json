@@ -1,0 +1,125 @@
+{
+  "$id": "https://github.com/tsukumogami/bunki/schema/bunki.needs.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "needs": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "age_seconds": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "choices": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "label_full_text": {
+                  "type": "string"
+                },
+                "label_shortened": {
+                  "type": "boolean"
+                },
+                "meaning": {
+                  "type": "string"
+                },
+                "meaning_full_text": {
+                  "type": "string"
+                },
+                "meaning_shortened": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "label",
+                "label_shortened",
+                "meaning",
+                "meaning_shortened"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "full_text": {
+            "type": "string"
+          },
+          "identity": {
+            "type": "string"
+          },
+          "need_kind": {
+            "enum": [
+              "ask",
+              "action",
+              "check",
+              "review"
+            ],
+            "type": "string"
+          },
+          "raised_by": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "task_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "type": "object"
+          },
+          "shortened": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "age_seconds",
+          "choices",
+          "identity",
+          "need_kind",
+          "raised_by",
+          "shortened",
+          "text"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "schema": {
+      "const": "bunki.needs/v1",
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "ok",
+        "update_koto",
+        "unreadable"
+      ],
+      "type": "string"
+    },
+    "task_id": {
+      "type": "string"
+    },
+    "unread": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "needs",
+    "schema",
+    "status",
+    "task_id",
+    "unread"
+  ],
+  "title": "bunki.needs/v1",
+  "type": "object"
+}

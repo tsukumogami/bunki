@@ -251,6 +251,11 @@ func RunScript(l Layout, c Client, logf func(format string, args ...any)) error 
 	}
 	logf("read the task's step: %s %s", StepRunID, StepRunState)
 
+	if err := c.readNeeds(id); err != nil {
+		return err
+	}
+	logf("read the task's needs: %s", NeedIdentity)
+
 	start, err := json.Marshal(map[string]string{"workspace": l.Workspace, "run_as": ScriptRunAs, "text": ScriptStartText, "name": ScriptStartName})
 	if err != nil {
 		return err
@@ -351,6 +356,31 @@ func (c Client) readSteps(id string) error {
 	return nil
 }
 
+// readNeeds reads task id's needs and fails unless they're the one open
+// need waiting on the person the fake koto lists, raised by the task's own
+// anchor.
+func (c Client) readNeeds(id string) error {
+	var doc pagedata.Needs
+	if err := c.Do("GET", "api/tasks/"+id+"/needs", "", &doc); err != nil {
+		return err
+	}
+	if want := WantNeeds(id); !reflect.DeepEqual(doc, want) {
+		return fmt.Errorf("the task's needs read %+v, want %+v", doc, want)
+	}
+	return nil
+}
+
+// WantNeeds is the needs document of the fixture task id, listed under
+// that id, made from NeedsAnswer.
+func WantNeeds(id string) pagedata.Needs {
+	return pagedata.Needs{Schema: pagedata.NeedsSchema, TaskID: id, Status: pagedata.NeedsOK, Needs: []pagedata.Need{{
+		Identity: NeedIdentity, NeedKind: pagedata.NeedAsk, Text: NeedQuestion,
+		Choices:    []pagedata.Choice{{Label: "Ship", Meaning: "confirmed"}, {Label: "Hold", Meaning: "declined"}},
+		RaisedBy:   pagedata.NeedRaiser{Name: "anchor-" + SessionID, TaskID: id},
+		AgeSeconds: NeedAge,
+	}}}
+}
+
 // checkKotoCalls reads the fake koto's log and checks it with
 // kotoCallsProblem. A caller that read the step before the script adds its
 // own calls.
@@ -362,18 +392,26 @@ func checkKotoCalls(l Layout) error {
 	return kotoCallsProblem(calls, l.Instance)
 }
 
-// kotoCallsProblem fails unless calls hold at least the script's read, a
-// steps listing and the plain one after it, and every call is `session list
-// --steps --execution-dir <instance>` or `session list --execution-dir
-// <instance>`, run from the instance, each plain one coming right after a
-// steps one from the same folder: the read lists without --steps only when
-// koto has just refused it.
+// kotoCallsProblem fails unless calls hold at least the script's reads: a
+// steps listing and the plain one after it, and a needs read. Every call
+// is `session list --steps --execution-dir <instance>` or `session list
+// --execution-dir <instance>`, run from the instance, each plain one coming
+// right after a steps one from the same folder, as the read lists without
+// --steps only when koto has just refused it; or the fixture session's
+// needs read, NeedsArgs, run from /.
 func kotoCallsProblem(calls []Call, instance string) error {
 	steps := []string{"session", "list", "--steps", "--execution-dir", instance}
 	plain := []string{"session", "list", "--execution-dir", instance}
-	plains := 0
+	needs := NeedsArgs()
+	plains, reads := 0, 0
 	for i, c := range calls {
 		switch {
+		case slices.Equal(c.Args, needs):
+			if c.Dir != "/" {
+				return fmt.Errorf("koto ran %q from %s, want it run from /", c.Args, c.Dir)
+			}
+			reads++
+			continue
 		case slices.Equal(c.Args, steps):
 		case slices.Equal(c.Args, plain):
 			if i == 0 || !slices.Equal(calls[i-1].Args, steps) || calls[i-1].Dir != c.Dir {
@@ -381,7 +419,7 @@ func kotoCallsProblem(calls []Call, instance string) error {
 			}
 			plains++
 		default:
-			return fmt.Errorf("koto ran %q from %s, want %q or %q from %s", c.Args, c.Dir, steps, plain, instance)
+			return fmt.Errorf("koto ran %q from %s, want %q or %q from %s, or %q from /", c.Args, c.Dir, steps, plain, instance, needs)
 		}
 		if !sameDir(c.Dir, instance) {
 			return fmt.Errorf("koto ran %q from %s, want it run from %s", c.Args, c.Dir, instance)
@@ -389,6 +427,9 @@ func kotoCallsProblem(calls []Call, instance string) error {
 	}
 	if plains == 0 {
 		return fmt.Errorf("koto ran %d times with no plain listing after a refused steps listing, want %q then %q from %s", len(calls), steps, plain, instance)
+	}
+	if reads == 0 {
+		return fmt.Errorf("koto ran %d times with no needs read, want %q from /", len(calls), needs)
 	}
 	return nil
 }

@@ -14,7 +14,9 @@
 // and lineage list --json; for koto only session list --steps
 // --execution-dir and session list --execution-dir, each followed by
 // exactly one validated folder, which must also be the run's working
-// folder), on an exec.Cmd's Path set from anything but the runner's own
+// folder, and decisions open --person owner --at, followed by exactly one
+// validated anchor and then --format v1, run from the pinned constant
+// RootDir, "/"), on an exec.Cmd's Path set from anything but the runner's own
 // lookup of its program, on an outbound network client, on os/exec, syscall, unsafe,
 // plugin or cgo imports where they aren't allowed, on assembly, and on
 // //nolint and //go:linkname comments, and on a string literal naming a

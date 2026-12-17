@@ -244,10 +244,37 @@ the read ignores. A folder has at most one koto read at a
 time: a request made while one runs waits for its answer. At most two reads
 start koto at once (`StepSlots` in `core/internal/api/steps.go`); a read that
 finds both taken answers 503 at once, while one that runs no koto (no folder,
-or one that's missing) takes no slot. The task list,
-conversation, lineage and steps documents' schemas, `schema/bunki.task-list.v1.json`,
-`schema/bunki.conversation.v1.json`, `schema/bunki.lineage.v1.json` and
-`schema/bunki.steps.v1.json`, are
+or one that's missing) takes no slot. `GET /api/tasks/{id}/needs` answers the
+`bunki.needs/v1` document of a listed task: the open needs waiting on the
+person in the session tree under the task's koto anchor, `anchor-<harness
+session id>`, built from the listed task's own session id, never from the
+request (`core/internal/needs`). bunki-core reads it by running `koto
+decisions open --person owner --at <anchor> --format v1` from `/`
+(`kotorun.RootDir`), through `kotorun`'s `Needs`, under the same environment
+rule, 3-second `Timeout` and process-group kill as the listings, with an
+answer cap of 4 MiB (`kotorun.NeedsMaxAnswer`). An answer in shape that
+carries `covered` is `ok`, with the items whose `waiting_on` is
+`person:owner` and whose kind is `open` or `carried`, in koto's order;
+`unread` is true when koto's unread list isn't empty. An answer without
+`covered`, or exit 2, is `update_koto`: the koto there can't read the tree
+whole. Exit 1 refusing with `unknown_session` or `no_anchor` is `ok` with no
+needs, as is a task with no harness session id, which runs no koto. Exit 3,
+any other exit or refusal, the 3-second cut, an answer past the cap and an
+answer out of shape are `unreadable`. Each need carries its identity, its
+`need_kind` (a missing or unknown one reads `ask`), the question and each
+choice's label and meaning passed through `shown.Show` as a permission
+request's text is, its age in seconds, and `raised_by`: koto's name for the
+raiser and, when that name is `anchor-<id>` or a later anchor of the same
+family, `anchor-<id>-s<n>` with n of 2 or more and no leading zero, and just
+one listed task has harness session id `<id>`, that task's id. A raiser is
+never matched by a display name. An anchor has at most one koto read at a
+time, shared by every request made while it runs, and nothing is kept once
+it's answered. At most two needs reads start koto at once (`NeedsSlots` in
+`core/internal/api/needs.go`), counted apart from `StepSlots`; a read that
+finds both taken answers 503 at once. The task list,
+conversation, lineage, steps and needs documents' schemas, `schema/bunki.task-list.v1.json`,
+`schema/bunki.conversation.v1.json`, `schema/bunki.lineage.v1.json`,
+`schema/bunki.steps.v1.json` and `schema/bunki.needs.v1.json`, are
 generated from the Go types by
 `core/tools/schemagen`; rerun it after changing them.
 
@@ -424,7 +451,7 @@ waiting on niwa gets 2 seconds (`RunGrace`, beside it)
 before bunki-core kills that niwa run's process group and waits up to half a
 second for it (`KillWait` in `core/internal/niwarun/niwarun.go`), so no niwa
 run outlives it; a send cut off that way is kept as a returned held message,
-shown after the next start. The steps reads in flight are cancelled and
+shown after the next start. The steps and needs reads in flight are cancelled and
 waited for in the same shutdown: the cancel kills each koto's process group
 and `kotorun` stops waiting for it soon after, well inside `ShutdownLimit`,
 so no koto run outlives bunki-core either. All four fit inside the 5 seconds the PRD gives a
@@ -479,9 +506,10 @@ Without the plugin a session started as a skill there records only
 "Unknown command". bunki-core opens no outbound
 connection but the hook's dial of `hook.sock`, and runs no program but niwa
 and koto, both found on the absolute entries of its PATH that exist as
-directories (niwa refuses a search path holding any other). koto runs in two
+directories (niwa refuses a search path holding any other). koto runs in three
 shapes only, `koto session list --steps --execution-dir <folder>` and `koto
-session list --execution-dir <folder>`, each run from that folder, with
+session list --execution-dir <folder>`, each run from that folder, and `koto
+decisions open --person owner --at <anchor> --format v1`, run from `/`, with
 niwa's environment plus `KOTO_SESSION_BACKEND=local` and no other
 `KOTO_SESSION_` variable. That's enforced, not just stated.
 `.golangci.yml` bans write calls, network clients and process starts (only
@@ -490,9 +518,13 @@ write, and only under the data directory, `core/internal/wstrust` aside, only `c
 dial, only `core/internal/niwarun` may
 run niwa and only `core/internal/kotorun` may run koto), `core/tools/readonlycheck` checks the whole dependency graph of the
 binary the same way and holds niwa's arguments to constants and validated
-values and koto's to its two exact shapes, with the folder it names as its
+values and koto's to its two exact listing shapes, with the folder it names as its
 working folder (a planted `--steps` after the folder, `--steps=` value or
-added flag fails it), the hook to one `net.DialTimeout("unix", "hook.sock", ...)`, a unix
+added flag fails it), and its needs read to `decisions open --person owner
+--at`, one unchanged `Anchor` parameter's `Arg()` and `--format v1`, with
+`dir:` the constant `RootDir`, `/` (a planted added flag, changed word,
+unvalidated `--at` value, other run folder or added `KOTO_SESSION_` variable
+fails it), the hook to one `net.DialTimeout("unix", "hook.sock", ...)`, a unix
 listen to `appdata`, and `ApplyAnswer`, which answers a permission request,
 to the answer endpoint's handler in `core/internal/api`, and koto's session
 settings to `kotorun`'s one `KOTO_SESSION_BACKEND=local`, and `wstrust`'s
@@ -699,6 +731,7 @@ go test -run 'TestConversationFixtures|TestConversationSpeed' -v ./core/cmd/bunk
 go test -run TestPromptness -v ./core/cmd/bunki-core
 go test -run TestStraceAllowList -v ./core/cmd/bunki-core
 go test -run 'TestStepsFixtures|TestStepsRoute' -v ./core/cmd/bunki-core
+go test -run 'TestNeedsFixtures|TestNeedsRoute' -v ./core/cmd/bunki-core
 CGO_ENABLED=0 go build -tags embedui -o "$RUNNER_TEMP/bunki-core" ./core/cmd/bunki-core
 BUNKI_CORE_BIN="$RUNNER_TEMP/bunki-core" go test -run TestEndToEnd -v ./core/cmd/bunki-core
 go run ./core/tools/sentinel -bin "$RUNNER_TEMP/bunki-core"
@@ -710,7 +743,9 @@ Set `RUNNER_TEMP` to any scratch directory when running these locally. The
 sentinel and the end-to-end test run the same scripted session
 (`core/tools/fixture/script.go`): a lineage read, a read of the fixture
 task's workflow step (answered by the fake niwa built as `koto` in a folder
-of its own, which refuses `--steps` so the read runs both koto shapes), a start, a message sent now, a held message
+of its own, which refuses `--steps` so the read runs both koto listing
+shapes), a read of the task's needs (the one open need the fake koto's
+`needs.stdout.txt` holds, raised by the task's own anchor), a start, a message sent now, a held message
 withdrawn before delivery and another delivered once the fixture's turn ends,
 two Bash permission requests, raised by running the exact command from
 `hooks.json` through `sh -c` from the test process, one denied (after an
@@ -736,7 +771,12 @@ exit 2, a usage text on stderr and nothing on stdout, at once, after logging
 the call. The fixture writes no `steps.` files, so the end-to-end test and
 the sentinel see every steps read run both shapes, and both they and the
 scripted session require each plain listing to come right after a steps
-listing from the same folder.
+listing from the same folder. As `koto`, a `decisions open` run answers
+from the `needs.`-prefixed files only (`needs.stdout.txt`, `needs.exit.txt`,
+`needs.stderr.txt`, `needs.sleep.txt`, `needs.ignore-term.txt`), printing
+nothing when `needs.stdout.txt` is missing; the scripted session requires
+the needs read, from `/`, and the needs route tests read `at` to check that
+an anchor's requests share one koto run.
 On Linux, CI also sets `BUNKI_E2E_STRACE=1` for the end-to-end test, which then
 runs the binary under `strace` and fails if it starts any program but niwa
 and koto, if its own process makes any connect, or a bind or listen on anything but
@@ -748,8 +788,9 @@ runs niwa with a shape other than the eight on its allow-list
 `workspace make --json --repo <line> [--repo <line> ...] <name> <folder>`,
 `workspace retry --json <name> <repo>`, `lineage list --json` and
 `cleanup --json -- <session-id>`, whose one value mustn't start with `-`), or koto
-with any shape but the two, `session list --steps --execution-dir <folder>`
-and `session list --execution-dir <folder>`, and fails unless the run uses
+with any shape but the three, `session list --steps --execution-dir <folder>`,
+`session list --execution-dir <folder>` and `decisions open --person owner
+--at <anchor> --format v1`, whose anchor mustn't start with `-`, and fails unless the run uses
 every shape on both lists;
 `readonlycheck` holds the source to the same words, so a planted
 `workspace destroy`, `lineage show` or `lineage list` without `--json` fails

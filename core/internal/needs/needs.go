@@ -1,0 +1,341 @@
+// Package needs reads the open needs of the session tree a listed task tops:
+// the questions waiting on the person anywhere under the task's koto anchor,
+// through `koto decisions open --person owner --at anchor-<session id>
+// --format v1` (core/internal/kotorun). It starts no process and opens no
+// file of its own. It decides what the page shows from koto's exit code and
+// answer, and every way the read can fail becomes unreadable, so a tree
+// whose needs couldn't be read is never shown as having none. The question
+// text and each choice come from whichever session raised the need, so they
+// pass through core/internal/shown, and a need's raiser is matched to a
+// listed task only by the session id in its anchor name, never by a name a
+// session chose.
+package needs
+
+import (
+	"context"
+	"encoding/json"
+	"regexp"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/tsukumogami/bunki/core/internal/kotorun"
+	"github.com/tsukumogami/bunki/core/internal/niwarun"
+	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/shown"
+	"github.com/tsukumogami/bunki/core/internal/tasks"
+)
+
+// Reader runs koto's read of one anchor's open needs. kotorun.Runner is the
+// real one.
+type Reader interface {
+	Needs(ctx context.Context, a kotorun.Anchor) (kotorun.Result, error)
+}
+
+// koto's exit codes for the read that aren't unreadable outright: 1 is a
+// refusal of the read's position, which may say the tree has nothing in
+// koto yet, and 2 is a usage error, how a koto without the tree read
+// answers its arguments. A store koto couldn't read exits 3, which is
+// unreadable like any other code.
+const (
+	exitRefused = 1
+	exitUsage   = 2
+)
+
+// The refusal codes that mean the tree has nothing in koto yet: the session
+// never raised a need, so koto holds no session or anchor for it.
+const (
+	codeUnknownSession = "unknown_session"
+	codeNoAnchor       = "no_anchor"
+)
+
+// formatVersion is the v koto writes in a --format v1 answer.
+const formatVersion = 1
+
+// owner is the waiting_on of a need waiting on the person.
+const owner = "person:owner"
+
+// The lifecycle kinds of an item that still waits: raised and open, or
+// carried up the tree. A settled one, settled-on-intent among them, is left
+// out.
+const (
+	kindOpen    = "open"
+	kindCarried = "carried"
+)
+
+// maxName is the longest identity or raiser name kept. koto never writes
+// longer names, so a longer one means the answer isn't koto's.
+const maxName = 200
+
+// answer is koto's answer under --format v1. A field left out stays nil.
+type answer struct {
+	V       *int            `json:"v"`
+	Items   *[]item         `json:"items"`
+	Unread  *[]any          `json:"unread"`
+	Covered json.RawMessage `json:"covered"`
+}
+
+// refusal is koto's answer when it refuses the read.
+type refusal struct {
+	V     *int `json:"v"`
+	Error *struct {
+		Code *string `json:"code"`
+	} `json:"error"`
+}
+
+// item is the part of one koto item the rules read.
+type item struct {
+	Identity   *string   `json:"identity"`
+	Question   *string   `json:"question"`
+	NeedKind   *string   `json:"need_kind"`
+	Options    *[]option `json:"options"`
+	RaisedBy   *string   `json:"raised_by"`
+	WaitingOn  *string   `json:"waiting_on"`
+	Kind       *string   `json:"kind"`
+	AgeSeconds *int64    `json:"age_seconds"`
+}
+
+// option is one of an item's choices.
+type option struct {
+	Label   *string `json:"label"`
+	Meaning *string `json:"meaning"`
+}
+
+// Answer is what one read of an anchor found: a status, whether koto said
+// part of the tree went unread, and, with NeedsOK, the needs to show, each
+// raiser named as koto named it. Tasks whose reads share an anchor share
+// one Answer, each getting its own document from Doc.
+type Answer struct {
+	Status string
+	Unread bool
+	Needs  []pagedata.Need
+}
+
+// Doc is the needs document of the task with id taskID, each need's raiser
+// matched against the tasks listed now (see raiserTask).
+func (a Answer) Doc(taskID string, listed []tasks.Task) pagedata.Needs {
+	doc := pagedata.Needs{Schema: pagedata.NeedsSchema, TaskID: taskID, Status: a.Status, Unread: a.Unread, Needs: []pagedata.Need{}}
+	for _, n := range a.Needs {
+		n.Choices = append([]pagedata.Choice{}, n.Choices...)
+		n.RaisedBy.TaskID = raiserTask(n.RaisedBy.Name, listed)
+		doc.Needs = append(doc.Needs, n)
+	}
+	return doc
+}
+
+// AnchorOf decides what it can of a read without koto, for a listed task.
+// A task with no harness session id has nothing in koto to read, and one
+// whose id doesn't pass niwarun's check can't be named to koto; the first
+// answers ok with no needs, the second unreadable. Either way it returns
+// false, and koto mustn't run. Otherwise it returns the task's anchor and
+// true, and Run decides.
+func AnchorOf(task tasks.Task) (kotorun.Anchor, Answer, bool) {
+	if task.Session.SessionID == "" {
+		return kotorun.Anchor{}, Answer{Status: pagedata.NeedsOK}, false
+	}
+	id, err := niwarun.NewSessionID(task.Session.SessionID)
+	if err != nil {
+		return kotorun.Anchor{}, Answer{Status: pagedata.NeedsUnreadable}, false
+	}
+	return kotorun.AnchorFor(id), Answer{}, true
+}
+
+// Run reads the open needs under anchor a and answers from koto's exit code
+// and answer:
+//
+//   - exit 0 with an answer in shape that carries covered: ok, with the
+//     items waiting on the person that are open or carried;
+//   - exit 0 with an answer that carries no covered, or exit 2: a koto that
+//     can't read the tree whole, update_koto;
+//   - exit 1 refusing with unknown_session or no_anchor: ok with no needs;
+//   - anything else, a run that failed, was cut at the time limit or printed
+//     past the cap included: unreadable.
+//
+// koto's stderr is never read; nothing is remembered between reads.
+func Run(ctx context.Context, koto Reader, a kotorun.Anchor) Answer {
+	res, err := koto.Needs(ctx, a)
+	if err != nil {
+		return Answer{Status: pagedata.NeedsUnreadable}
+	}
+	switch {
+	case res.ExitCode == 0:
+		return parse(res.Stdout)
+	case res.ExitCode == exitUsage:
+		return Answer{Status: pagedata.NeedsUpdateKoto}
+	case res.ExitCode == exitRefused && nothingYet(res.Stdout):
+		return Answer{Status: pagedata.NeedsOK}
+	}
+	return Answer{Status: pagedata.NeedsUnreadable}
+}
+
+// Read answers the needs document of task, with raisers matched against
+// listed: AnchorOf, then Run when AnchorOf says koto runs. The server
+// shares one Run among the requests for an anchor instead
+// (core/internal/api); Read is the same rules for one request.
+func Read(ctx context.Context, koto Reader, task tasks.Task, listed []tasks.Task) pagedata.Needs {
+	a, ans, run := AnchorOf(task)
+	if run {
+		ans = Run(ctx, koto, a)
+	}
+	return ans.Doc(task.Entry.ID, listed)
+}
+
+// nothingYet reports whether a refusal is koto saying it holds no session
+// or anchor by that name.
+func nothingYet(stdout []byte) bool {
+	var r refusal
+	if err := json.Unmarshal(stdout, &r); err != nil || r.V == nil || *r.V != formatVersion || r.Error == nil || r.Error.Code == nil {
+		return false
+	}
+	return *r.Error.Code == codeUnknownSession || *r.Error.Code == codeNoAnchor
+}
+
+// parse reads an exit-0 answer. One that isn't a JSON object is unreadable;
+// one without covered is from a koto that can't read the tree whole.
+// Otherwise every part the rules read must be in shape, or it's unreadable.
+func parse(stdout []byte) Answer {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(stdout, &raw); err != nil || raw == nil {
+		return Answer{Status: pagedata.NeedsUnreadable}
+	}
+	if c, ok := raw["covered"]; !ok || isNull(c) {
+		return Answer{Status: pagedata.NeedsUpdateKoto}
+	}
+	var a answer
+	if err := json.Unmarshal(stdout, &a); err != nil {
+		return Answer{Status: pagedata.NeedsUnreadable}
+	}
+	var covered []string
+	if err := json.Unmarshal(a.Covered, &covered); err != nil || covered == nil {
+		return Answer{Status: pagedata.NeedsUnreadable}
+	}
+	if a.V == nil || *a.V != formatVersion || a.Items == nil || a.Unread == nil {
+		return Answer{Status: pagedata.NeedsUnreadable}
+	}
+	out := Answer{Status: pagedata.NeedsOK, Unread: len(*a.Unread) > 0, Needs: []pagedata.Need{}}
+	for _, it := range *a.Items {
+		if it.Identity == nil || it.WaitingOn == nil || !shownName(*it.Identity) {
+			return Answer{Status: pagedata.NeedsUnreadable}
+		}
+		if *it.WaitingOn != owner || it.Kind == nil || (*it.Kind != kindOpen && *it.Kind != kindCarried) {
+			continue
+		}
+		n, ok := need(it)
+		if !ok {
+			return Answer{Status: pagedata.NeedsUnreadable}
+		}
+		out.Needs = append(out.Needs, n)
+	}
+	return out
+}
+
+// need is a kept item as the page gets it, or false when a part the page
+// shows is missing or isn't koto's.
+func need(it item) (pagedata.Need, bool) {
+	if it.RaisedBy == nil || !shownName(*it.RaisedBy) || it.AgeSeconds == nil || *it.AgeSeconds < 0 {
+		return pagedata.Need{}, false
+	}
+	question := ""
+	if it.Question != nil {
+		question = *it.Question
+	}
+	text := shown.Show(question)
+	n := pagedata.Need{
+		Identity:   *it.Identity,
+		NeedKind:   needKind(it.NeedKind),
+		Text:       text.Text,
+		Shortened:  text.Shortened,
+		FullText:   text.Full,
+		Choices:    []pagedata.Choice{},
+		RaisedBy:   pagedata.NeedRaiser{Name: *it.RaisedBy},
+		AgeSeconds: int(*it.AgeSeconds),
+	}
+	if it.Options != nil {
+		for _, o := range *it.Options {
+			if o.Label == nil || o.Meaning == nil {
+				return pagedata.Need{}, false
+			}
+			label, meaning := shown.Show(*o.Label), shown.Show(*o.Meaning)
+			n.Choices = append(n.Choices, pagedata.Choice{
+				Label: label.Text, LabelShortened: label.Shortened, LabelFullText: label.Full,
+				Meaning: meaning.Text, MeaningShortened: meaning.Shortened, MeaningFullText: meaning.Full,
+			})
+		}
+	}
+	return n, true
+}
+
+// needKind is the kind of need koto gave, or ask when it gave none or one
+// this version doesn't know, as koto itself reads such a need.
+func needKind(k *string) string {
+	if k != nil {
+		switch *k {
+		case pagedata.NeedAction, pagedata.NeedCheck, pagedata.NeedReview:
+			return *k
+		}
+	}
+	return pagedata.NeedAsk
+}
+
+// laterAnchor matches the name koto gives a later anchor of a family:
+// anchor-<id>-s<n>, with n a number of 2 or more written without a leading
+// zero.
+var laterAnchor = regexp.MustCompile(`^(.+)-s([2-9]|[1-9][0-9]+)$`)
+
+// raiserTask is the id of the listed task a need's raiser is, or "" when
+// it's none of them. A raiser named anchor-<id>, or anchor-<id>-s<n> for a
+// later anchor of the same family, is the listed task whose harness session
+// id is <id>, when just one listed task has it; a session id that is itself
+// the whole rest of the name wins over one read as a later anchor's.
+// Nothing else matches, a session's display name least of all, so a session
+// can't borrow another's mark.
+func raiserTask(name string, listed []tasks.Task) string {
+	rest, ok := strings.CutPrefix(name, "anchor-")
+	if !ok || rest == "" {
+		return ""
+	}
+	if id := taskWithSession(rest, listed); id != "" {
+		return id
+	}
+	if m := laterAnchor.FindStringSubmatch(rest); m != nil {
+		return taskWithSession(m[1], listed)
+	}
+	return ""
+}
+
+// taskWithSession is the id of the one listed task whose harness session id
+// is sid and passes niwarun's check, or "" when there's none, or more than
+// one, so the match never depends on the order tasks are listed in.
+func taskWithSession(sid string, listed []tasks.Task) string {
+	if _, err := niwarun.NewSessionID(sid); err != nil {
+		return ""
+	}
+	found := ""
+	for _, t := range listed {
+		if t.Session.SessionID != sid {
+			continue
+		}
+		if found != "" {
+			return ""
+		}
+		found = t.Entry.ID
+	}
+	return found
+}
+
+// isNull reports whether a raw value is absent or null.
+func isNull(raw json.RawMessage) bool {
+	return len(raw) == 0 || strings.TrimSpace(string(raw)) == "null"
+}
+
+// shownName reports whether s may be shown as an identity or a session
+// name: not empty, valid UTF-8, at most maxName characters, and holding no
+// control, format or line-separating character.
+func shownName(s string) bool {
+	if s == "" || !utf8.ValidString(s) || utf8.RuneCountInString(s) > maxName {
+		return false
+	}
+	return !strings.ContainsFunc(s, func(r rune) bool {
+		return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || unicode.In(r, unicode.Zl, unicode.Zp)
+	})
+}

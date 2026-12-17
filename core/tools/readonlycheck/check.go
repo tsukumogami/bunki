@@ -225,24 +225,31 @@ type runner struct {
 
 // exactShape is a command a runner may run only one way: its words, then
 // exactly one value, the Arg() of a parameter declared with the type named
-// value, in a keyed args: literal of an invocation (never appended to or
-// spread) whose dir: is the Arg() of a parameter declared with the type
-// named dir. Neither parameter may be assigned, redeclared or have its
-// address taken in the function, closures included. A runner with exact
-// shapes also takes the dir rules of a runner with exact: an invocation's dir
-// is set only in its literal and an exec.Cmd's Dir only from an invocation's
-// dir.
+// value, then the constant words of after and nothing else, in a keyed args:
+// literal of an invocation (never appended to or spread). The invocation's
+// dir: is either the Arg() of a parameter declared with the type named dir
+// or, with dirConst set, the package constant named dirConst, which must
+// hold dirValue and not be shadowed in the function. No such parameter may
+// be assigned, redeclared or have its address taken in the function,
+// closures included. A runner with exact shapes also takes the dir rules of
+// a runner with exact: an invocation's dir is set only in its literal and an
+// exec.Cmd's Dir only from an invocation's dir.
 type exactShape struct {
-	words []string
-	value string
-	dir   string
+	words    []string
+	value    string
+	after    []string
+	dir      string
+	dirConst string
+	dirValue string
 }
 
 // runners are the packages that start programs. niwarun runs niwa in the
 // designs' seven shapes and the one exact removal, `cleanup --json --
-// <session-id>` from the session's workspace root; kotorun runs koto in two,
-// `session list --steps --execution-dir <folder>` and `session list
-// --execution-dir <folder>`, each from that same folder.
+// <session-id>` from the session's workspace root; kotorun runs koto in
+// three, `session list --steps --execution-dir <folder>` and `session list
+// --execution-dir <folder>`, each from that same folder, and the one exact
+// needs read, `decisions open --person owner --at <anchor> --format v1`,
+// from RootDir, which is "/".
 var runners = []runner{
 	{pkg: niwaPkg, program: "niwa", shapes: [][]string{
 		{"sessions", "--json"},
@@ -258,6 +265,9 @@ var runners = []runner{
 	{pkg: kotoPkg, program: "koto", exact: true, shapes: [][]string{
 		{"session", "list", "--steps", "--execution-dir"},
 		{"session", "list", "--execution-dir"},
+	}, exactShapes: []exactShape{
+		{words: []string{"decisions", "open", "--person", "owner", "--at"}, value: "Anchor",
+			after: []string{"--format", "v1"}, dirConst: "RootDir", dirValue: "/"},
 	}},
 }
 
@@ -700,7 +710,9 @@ func argCall(e ast.Expr) (string, bool) {
 // runDir checks, in a runner with exact shapes, a literal holding an args:
 // or a dir: field: it must hold both, and dir must be the same value's Arg()
 // as the one that ends args, so the folder koto is told to list and the one
-// it runs in can't differ.
+// it runs in can't differ. A literal whose args are led by one of the
+// runner's exact shapes is left to exactLit, which holds its dir to that
+// shape's own rule.
 func (c *fileChecker) runDir(lit *ast.CompositeLit) {
 	if !c.isRunner || !c.runner.exact {
 		return
@@ -721,6 +733,11 @@ func (c *fileChecker) runDir(lit *ast.CompositeLit) {
 	}
 	if args == nil && dir == nil {
 		return
+	}
+	if a, ok := args.(*ast.CompositeLit); ok && isStringSlice(a.Type) {
+		if _, ok := c.exactShapeOf(c.leadWords(a.Elts)); ok {
+			return
+		}
 	}
 	last := ""
 	if a, ok := args.(*ast.CompositeLit); ok && len(a.Elts) > 0 {
@@ -920,12 +937,16 @@ func (c *fileChecker) shape(pos token.Pos, elts []ast.Expr) {
 	}
 	if es, ok := c.exactShapeOf(words); ok {
 		n := len(es.words)
-		if len(elts) == n+1 {
+		if len(elts) == n+1+len(es.after) && slices.Equal(c.leadWords(elts[n+1:]), es.after) {
 			if name, ok := argCall(elts[n]); ok && c.isParam(name, es.value) {
 				return
 			}
 		}
-		c.add(RuleRunnerShape, pos, fmt.Sprintf("%s command %q must be followed by exactly one Arg() of the function's unchanged %s parameter and nothing else", program, strings.Join(es.words, " "), es.value))
+		then := "nothing else"
+		if len(es.after) > 0 {
+			then = fmt.Sprintf("%q and nothing else", strings.Join(es.after, " "))
+		}
+		c.add(RuleRunnerShape, pos, fmt.Sprintf("%s command %q must be followed by exactly one Arg() of the function's unchanged %s parameter, then %s", program, strings.Join(es.words, " "), es.value, then))
 		return
 	}
 	for _, s := range c.runner.shapes {
@@ -976,7 +997,8 @@ func (c *fileChecker) exactShapeOf(words []string) (exactShape, bool) {
 // exactLit checks, in a runner with exact shapes, a composite literal. A
 // literal with a keyed args: field whose value is a []string literal led by
 // an exact shape's words must also set dir: to the Arg() of the function's
-// unchanged parameter of the shape's dir type. Any other []string literal led
+// unchanged parameter of the shape's dir type, or to the shape's unshadowed
+// package constant holding its pinned folder. Any other []string literal led
 // by those words, appended to, spread or in an unkeyed literal, is refused,
 // so the shape can't be reached around those checks.
 func (c *fileChecker) exactLit(lit *ast.CompositeLit) {
@@ -1001,8 +1023,11 @@ func (c *fileChecker) exactLit(lit *ast.CompositeLit) {
 	if args != nil && isStringSlice(args.Type) {
 		if es, ok := c.exactShapeOf(c.leadWords(args.Elts)); ok {
 			c.exactArg[args] = true
-			d, ok := argCall(dir)
-			if !ok || !c.isParam(d, es.dir) {
+			if es.dirConst != "" {
+				if !c.isPinnedDir(dir, es) {
+					c.add(RuleRunDir, lit.Pos(), fmt.Sprintf("%s command %q must run from dir: set to the package constant %s, %q", c.runner.program, strings.Join(es.words, " "), es.dirConst, es.dirValue))
+				}
+			} else if d, ok := argCall(dir); !ok || !c.isParam(d, es.dir) {
 				c.add(RuleRunDir, lit.Pos(), fmt.Sprintf("%s command %q must run from dir: set to the Arg() of the function's unchanged %s parameter", c.runner.program, strings.Join(es.words, " "), es.dir))
 			}
 		}
@@ -1013,6 +1038,66 @@ func (c *fileChecker) exactLit(lit *ast.CompositeLit) {
 	if es, ok := c.exactShapeOf(c.leadWords(lit.Elts)); ok {
 		c.add(RuleRunnerArgs, lit.Pos(), fmt.Sprintf("%s command %q must be the keyed args: value of an invocation literal itself, never appended to, spread or unkeyed", c.runner.program, strings.Join(es.words, " ")))
 	}
+}
+
+// isPinnedDir reports whether dir is the plain name of the exact shape's
+// package constant, holding its pinned folder, and no name declared in the
+// function being checked, closures included, shadows it.
+func (c *fileChecker) isPinnedDir(dir ast.Expr, es exactShape) bool {
+	id, ok := dir.(*ast.Ident)
+	if !ok || id.Name != es.dirConst || c.consts[es.dirConst] != es.dirValue || c.fnDecl == nil {
+		return false
+	}
+	shadowed := false
+	names := func(ids []*ast.Ident) {
+		for _, n := range ids {
+			if n.Name == es.dirConst {
+				shadowed = true
+			}
+		}
+	}
+	fields := func(l *ast.FieldList) {
+		if l == nil {
+			return
+		}
+		for _, f := range l.List {
+			names(f.Names)
+		}
+	}
+	if c.fnDecl.Recv != nil {
+		fields(c.fnDecl.Recv)
+	}
+	fields(c.fnDecl.Type.Params)
+	fields(c.fnDecl.Type.Results)
+	ast.Inspect(c.fnDecl, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.AssignStmt:
+			if n.Tok == token.DEFINE {
+				for _, l := range n.Lhs {
+					if lid, ok := l.(*ast.Ident); ok {
+						names([]*ast.Ident{lid})
+					}
+				}
+			}
+		case *ast.RangeStmt:
+			if n.Tok == token.DEFINE {
+				for _, e := range []ast.Expr{n.Key, n.Value} {
+					if lid, ok := e.(*ast.Ident); ok {
+						names([]*ast.Ident{lid})
+					}
+				}
+			}
+		case *ast.ValueSpec:
+			names(n.Names)
+		case *ast.TypeSpec:
+			names([]*ast.Ident{n.Name})
+		case *ast.FuncLit:
+			fields(n.Type.Params)
+			fields(n.Type.Results)
+		}
+		return true
+	})
+	return !shadowed
 }
 
 // isParam reports whether name is a parameter of the function being checked,

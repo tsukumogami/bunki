@@ -24,6 +24,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/guard"
 	"github.com/tsukumogami/bunki/core/internal/held"
 	"github.com/tsukumogami/bunki/core/internal/marks"
+	"github.com/tsukumogami/bunki/core/internal/needs"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/refusal"
@@ -77,7 +78,7 @@ type Server struct {
 	convSlots     chan struct{}
 
 	// life is the context the server runs under, set by HTTPServer. When it
-	// ends, every request and every task-list and steps read in flight is
+	// ends, every request and every task-list, steps and needs read in flight is
 	// cancelled, but for the niwa runs that start a task or send a message,
 	// which runs tracks and StopRuns ends. nil means the server never stops
 	// the reads.
@@ -115,6 +116,25 @@ type Server struct {
 	// stepJoined, when set, is called each time a request joins a steps
 	// read in flight. Only tests set it, before any request is served.
 	stepJoined func()
+
+	// needs reads a task's tree's open needs through koto; without it,
+	// every needs read is unreadable. needSlots bounds the reads that start
+	// koto at once, apart from stepSlots.
+	needs     needs.Reader
+	needSlots chan struct{}
+
+	// needsMu guards needReads, the koto read in flight for each anchor
+	// (see sharedNeeds), and needsStopping, set once StopRuns has begun
+	// ending them, after which no new one starts. needsRunning counts the
+	// reads in flight, for StopRuns to wait on.
+	needsMu       sync.Mutex
+	needReads     map[string]*needRead
+	needsStopping bool
+	needsRunning  sync.WaitGroup
+
+	// needJoined, when set, is called each time a request joins a needs
+	// read in flight. Only tests set it, before any request is served.
+	needJoined func()
 
 	// held keeps the messages held for a turn's end; without it, a busy
 	// task's answer is a refusal and nothing can be held.
@@ -182,6 +202,7 @@ func New(g *guard.Guard, roots []string, ts tasks.TaskSource, cs ConversationSou
 		page:          page,
 		convSlots:     make(chan struct{}, ConversationSlots),
 		stepSlots:     make(chan struct{}, StepSlots),
+		needSlots:     make(chan struct{}, NeedsSlots),
 	}
 }
 
@@ -221,6 +242,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/lineage", s.lineageDoc)
 	mux.HandleFunc("GET /api/tasks/{id}/conversation", s.conversation)
 	mux.HandleFunc("GET /api/tasks/{id}/steps", s.taskSteps)
+	mux.HandleFunc("GET /api/tasks/{id}/needs", s.taskNeeds)
 	mux.HandleFunc("POST /api/tasks/{id}/messages", s.message)
 	mux.HandleFunc("POST /api/tasks/{id}/remove", s.remove)
 	mux.HandleFunc("DELETE /api/tasks/{id}/held", s.withdraw)
@@ -435,18 +457,25 @@ func (s *Server) markOf(task tasks.Task) string {
 // findTask finds the listed task the request's path names. It answers 404
 // itself when there's none, and nothing when the request ended first.
 func (s *Server) findTask(w http.ResponseWriter, r *http.Request) (tasks.Task, bool) {
+	t, _, ok := s.findListed(w, r)
+	return t, ok
+}
+
+// findListed is findTask that also returns every task listed in the same
+// read.
+func (s *Server) findListed(w http.ResponseWriter, r *http.Request) (tasks.Task, []tasks.Task, bool) {
 	found, _, ok := s.listTasks(r.Context())
 	if !ok {
-		return tasks.Task{}, false
+		return tasks.Task{}, nil, false
 	}
 	id := r.PathValue("id")
 	for _, t := range found {
 		if t.Entry.ID == id {
-			return t, true
+			return t, found, true
 		}
 	}
 	http.Error(w, "no session with that id is listed", http.StatusNotFound)
-	return tasks.Task{}, false
+	return tasks.Task{}, nil, false
 }
 
 func actResult(a niwarun.Answer) ActResult {

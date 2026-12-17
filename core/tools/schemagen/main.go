@@ -1,6 +1,7 @@
 // Command schemagen writes the JSON Schemas of the documents bunki-core
 // serves, schema/bunki.task-list.v1.json, schema/bunki.conversation.v1.json,
-// schema/bunki.lineage.v1.json and schema/bunki.steps.v1.json, from the Go
+// schema/bunki.lineage.v1.json, schema/bunki.steps.v1.json and
+// schema/bunki.needs.v1.json, from the Go
 // types bunki-core encodes them with, so the committed schemas can't drift
 // from what the core serves.
 //
@@ -42,6 +43,7 @@ var Documents = []Document{
 	{Path: "schema/bunki.conversation.v1.json", Title: pagedata.ConversationSchema, Type: reflect.TypeOf(pagedata.Conversation{})},
 	{Path: "schema/bunki.lineage.v1.json", Title: pagedata.LineageSchema, Type: reflect.TypeOf(pagedata.Lineage{})},
 	{Path: "schema/bunki.steps.v1.json", Title: pagedata.StepsSchema, Type: reflect.TypeOf(pagedata.Steps{})},
+	{Path: "schema/bunki.needs.v1.json", Title: pagedata.NeedsSchema, Type: reflect.TypeOf(pagedata.Needs{})},
 }
 
 func main() {
@@ -104,6 +106,10 @@ var overrides = map[string]map[string]any{
 	"Steps.status":          {"enum": pagedata.StepStatuses, "type": "string"},
 	"StepRun.last_activity": {"format": "date-time", "type": "string"},
 	"StepEntry.entered_at":  {"format": "date-time", "type": "string"},
+
+	"Needs.schema":   {"const": pagedata.NeedsSchema, "type": "string"},
+	"Needs.status":   {"enum": pagedata.NeedsStatuses, "type": "string"},
+	"Need.need_kind": {"enum": pagedata.NeedKinds, "type": "string"},
 }
 
 // extras add keywords to the generated schema of a field, keyed as
@@ -111,7 +117,8 @@ var overrides = map[string]map[string]any{
 // override replaces a field's whole schema, so a field that needs both its
 // generated schema and a bound is named here instead.
 var extras = map[string]map[string]any{
-	"StepRun.history": {"maxItems": 1000, "minItems": 1},
+	"StepRun.history":  {"maxItems": 1000, "minItems": 1},
+	"Need.age_seconds": {"minimum": 0},
 }
 
 // conversationStatuses are the statuses a conversation document may have.
