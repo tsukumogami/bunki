@@ -247,6 +247,6 @@ test("an ended permission request is one line saying how it ended", () => {
         state="shown"
       />,
     );
-    assert.ok(html.includes(`<li class="permission-line">${sentence} <time dateTime="2026-12-01T10:05:00Z">`), html);
+    assert.ok(html.includes(`<li data-item="p1" class="permission-line">${sentence} <time dateTime="2026-12-01T10:05:00Z">`), html);
   }
 });

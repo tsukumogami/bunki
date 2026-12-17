@@ -270,18 +270,16 @@ const views: [string, ReactElement][] = [
     `a conversation, ${status}`,
     <Conversation name="fix-report-0" mark="working" conversation={conversation(status)} state="shown" />,
   ]),
-  ...(["oldest", "newest"] as const).map((order): [string, ReactElement] => [
-    `a conversation read ${order} first, with its order control`,
+  [
+    "a conversation with its message box",
     <Conversation
       name="fix-report-0"
       mark="working"
       conversation={conversation("ok")}
       state="shown"
-      order={order}
-      onOrder={() => {}}
       footer={<MessageBox taskId="dispatch-0" fetchFn={noFetch} mark="your_turn" />}
     />,
-  ]),
+  ],
   [
     "a conversation with its step line, a step history and one that can't be read",
     <Conversation

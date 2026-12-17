@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { startSession, withCredential, type CredentialStore, type Fetch, type StartResult } from "./api";
 import { App } from "./App";
-import type { ConversationOrderStore } from "./conversationOrder";
 import type { RailViewStore } from "./railView";
 import type { WindowWorkspace } from "./windowWorkspace";
 
@@ -23,9 +22,6 @@ interface Props {
   // viewStore keeps the rail's Tree or Flat choice; it's handed to the page
   // as it is.
   viewStore?: RailViewStore | undefined;
-  // orderStore keeps the conversation's order; it's handed to the page as it
-  // is.
-  orderStore?: ConversationOrderStore | undefined;
   // workspace is the window's workspace, handed to the page as it is.
   workspace?: WindowWorkspace | undefined;
 }
@@ -36,7 +32,7 @@ type State = { kind: "starting" } | StartResult | { ok: false; reason: "refused"
 
 // Start gets the page its credential, then shows the page. It exchanges the
 // start code once per load, however often React runs its effects.
-export function Start({ fetchFn, store, code, viewStore, orderStore, workspace }: Props) {
+export function Start({ fetchFn, store, code, viewStore, workspace }: Props) {
   const [state, setState] = useState<State>({ kind: "starting" });
   const started = useRef(false);
 
@@ -85,7 +81,7 @@ export function Start({ fetchFn, store, code, viewStore, orderStore, workspace }
   const authed = useMemo(() => (credential === null ? null : withCredential(fetchFn, credential)), [fetchFn, credential]);
 
   if (authed !== null) {
-    return <App fetchFn={authed} onRefused={refused} viewStore={viewStore} orderStore={orderStore} workspace={workspace} />;
+    return <App fetchFn={authed} onRefused={refused} viewStore={viewStore} workspace={workspace} />;
   }
   if ("kind" in state || state.ok) {
     return <p className="notice start">Starting...</p>;

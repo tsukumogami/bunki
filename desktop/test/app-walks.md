@@ -215,14 +215,14 @@ numbered list under the section's result lines:
 
 J4 reads held only when the list's single entry is the terminal J3c names.
 
-## J5: A long conversation in either order (FV15 clause 1)
+## J5: A long conversation, newest first (FV15 clause 1)
 
-J5a to J5e walk FV15 clause 1, the Oldest first / Newest first control in
-the conversation header (the group labelled "Message order"), and the three
-ways a long conversation reads: every agent message shows (J5c), agent
-messages render as Markdown (J5d) and Earlier messages loads the window
-before the one shown (J5e). Each gets a result line, as above, in the
-results file's section for the system.
+J5a to J5e walk FV15 clause 1 as it stands since #157: a conversation reads
+newest first, with no order control in its header, and the three ways a
+long conversation reads: every agent message shows (J5c), agent messages
+render as Markdown (J5d) and Earlier messages loads the window before the
+one shown (J5e). Each gets a result line, as above, in the results file's
+section for the system.
 
 ### J5 setup
 
@@ -260,11 +260,9 @@ results file's section for the system.
    tool calls, and find a note written between two tool calls of one turn.
    Record the counts and that note's number, and any number skipped or asked
    for again.
-5. **The order control.** Open the conversation and record what the order
-   control shows. A reused install may open on Newest first, the stored
-   choice; pick Oldest first before J5a and say so. Record that Earlier
-   messages shows at the old end, since the conversation is longer than
-   the window bunki sends.
+5. **The header.** Open the conversation and record what its header holds.
+   Record that Earlier messages shows at the old end, since the
+   conversation is longer than the window bunki sends.
 6. **The DevTools port, after the launcher checks.** J5a, J5d and the
    visual part of J5b are read in the window opened from the launcher.
    Then close it and start `/opt/bunki/bunki` from a shell with only the
@@ -274,43 +272,36 @@ results file's section for the system.
    J5b's scroll position and J5e's positions are read there. If no port
    listens, J5b reads not walked with that reason.
 
-Before each order is checked, open the conversation afresh: select another
-session, then this one again, so it starts on the latest window.
+Before each check, open the conversation afresh: select another session,
+then this one again, so it starts on the latest window.
 
-### J5a: The setting off
+### J5a: Newest first, with no order control
 
-- **Setup:** the long conversation, opened afresh, with Oldest first
-  chosen.
-- **Expect:** from the top, Show tool calls, Earlier messages, then the
-  numbered notes running from the oldest in the window down to the newest,
-  the closing message, and the Message box with Send at the foot. The line
-  names the first and last note in the window and where the Message box,
-  Show tool calls and Earlier messages sat. It reads held only when the
-  items run oldest to newest downward, the Message box is below them and
-  Earlier messages is above them.
-
-### J5b: The setting on
-
-- **Do:** On the same conversation, press Newest first. In the DevTools
-  run, open the conversation Oldest first, scroll the main region (the
-  column the conversation sits in) one wheel step, press Newest first, and
-  read that region's `scrollTop` over the DevTools protocol right after
-  the switch and again a second later. The visual reading above comes
-  from the launcher's window.
+- **Setup:** the long conversation, opened afresh.
 - **Expect:** from the top under the header, the Message box and Send,
   then any permission card or hand-off notice, then Show tool calls, then
-  the items with the newest at the top, and Earlier messages below them;
-  `scrollTop` reads 0. The line gives the order from the top, names the
-  first and last note, says whether a card or notice showed, and gives the
-  scroll position. It reads held only when the Message box comes first,
-  the items run newest to oldest downward, Earlier messages is below them
-  and the scroll position is 0.
+  the items with the newest at the top, and Earlier messages below them.
+  The header holds no Oldest first / Newest first control. The line gives
+  the order from the top, names the first and last note in the window and
+  says whether a card or notice showed. It reads held only when the Message
+  box comes first, the items run newest to oldest downward, Earlier
+  messages is below them and the header has no order control.
+
+### J5b: A conversation opens at the top
+
+- **Do:** In the DevTools run, open another session, scroll the main region
+  (the column the conversation sits in) one wheel step, select the long
+  conversation, and read that region's `scrollTop` over the DevTools
+  protocol right after the switch and again a second later. The visual
+  reading comes from the launcher's window.
+- **Expect:** `scrollTop` reads 0 both times, with the Message box and the
+  newest note in view. The line gives both readings. It reads held only
+  when both are 0.
 
 ### J5c: Every agent message shows
 
 - **Do:** Press Earlier messages until it's gone and the record's first
-  request shows, with Oldest first chosen; do it again with Newest first
-  when J5e is walked, and record both.
+  request shows at the bottom.
 - **Expect:** every numbered note from 1 to the last written, in order,
   the one written between two tool calls included. The line gives how many
   notes were written (from the record), how many showed and which, if any,
@@ -330,22 +321,23 @@ session, then this one again, so it starts on the latest window.
   reads held only if no element shows its marks, the tag shows as literal
   text and the window stays on the conversation.
 
-### J5e: Earlier messages in both orders
+### J5e: Earlier messages
 
-- **Do:** For each order in turn, open the conversation afresh, choose the
-  order, and press Earlier messages until it's gone. Note the numbers on
-  either side of each seam, where the loaded items meet the ones already
-  shown.
+- **Do:** Open the conversation afresh and press Earlier messages until
+  it's gone. Note the numbers on either side of each seam, where the loaded
+  items meet the ones already shown. In the DevTools run, read the main
+  region's `scrollTop` right before and right after one press.
 - **Expect:** each press loads the window before the one shown, at the old
-  end: above the items reading oldest first, below them reading newest
-  first, and the numbers across each seam run on with no gap or repeat.
-  The line gives, for each order, where the loaded items went and the
-  numbers either side of the seam. It reads held only if both orders do.
-  Where the view sits after a load (the reading position) isn't part of
-  J5e: a defect there is filed and linked from the line, and doesn't make
-  it not held.
+  end below the items, and the numbers across each seam run on with no gap
+  or repeat. The view doesn't move: `scrollTop` reads the same before and
+  after the press. The line gives where the loaded items went, the numbers
+  either side of the seam and both `scrollTop` readings. It reads held only
+  if the loaded items went below, no seam has a gap or repeat and the view
+  didn't move.
 
 The FV15 clause 1 line under the results file's clause quote reads held
 when J5a and J5b both held, not walked when either was not walked and
-neither was not held, and not held otherwise, naming the sub-clause. Under
+neither was not held, and not held otherwise, naming the sub-clause. FV15
+clause 1 asked for a setting; since #157 the clause is read as newest first
+being the only order, which J5a checks. Under
 it go one line each for #140, #141 and #142, from J5c, J5d and J5e.
