@@ -63,7 +63,10 @@ backward from its end (`fsread.LinesBack`) to a line a window can start at
 block that makes an item is text), plus a forward read from the start only to
 the first prompt, for the session check and the request flag. The answer's
 `start`, `end` and `earlier` name the window; the page polls with
-`?from=<start>`, which reads from there to the end so new items append, and
+`?from=<start>`, which answers from there to the end so new items append
+(bunki-core keeps the reader where the last poll of that window stopped, at
+most 32 windows, and reads on from there; a record that was replaced or got
+shorter is read again from the window's start), and
 its "Earlier messages" control, at the old end of the items, under them,
 asks `?before=<earliest start>` for the window before; a cursor that isn't a
 window start of the record gets the latest window, which the page takes in
@@ -84,7 +87,9 @@ task carries a mark (`working`, `waiting`, `your_turn`, `not_running`,
 `gone` or `unknown`) from `core/internal/marks`, which reads the harness's
 per-process status records, `<harness home>/sessions/<pid>.json`, keeping only
 `sessionId`, `status` and `waitingFor`, together with niwa's `exists` answer
-and the kind of the transcript's last turn-bearing line; any read it can't
+and the kind of the transcript's last turn-bearing line (read backward from
+the record's end, with the session check reading forward only to its first
+user or assistant line); any read it can't
 trust gives `unknown`, never `working`. A session with no process record
 reads `gone` when niwa's `exists` is `no` and `not_running` when it's `yes`;
 a live record wins over `exists`, and a reading with a stray record gives
