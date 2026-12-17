@@ -74,7 +74,12 @@ offers no start, as it does when niwa isn't on the search path. With a niwa that
 session record files under each `--workspace-root` instead; that fallback lives in
 `core/internal/tasks/records` so it can be deleted on its own. The record reader in
 `core/internal/transcript` opens only that one file, and only when it's a regular
-file, not a symlink, under the harness's `projects/` directory. Each listed
+file, not a symlink, under the harness's `projects/` directory. A task is
+named by the `current_name` niwa v0.57.0 and later report for a session a
+person renamed after dispatch, when it passes niwa's display-text checks again
+and holds at most 128 characters, and by its `session_name` otherwise
+(`tasks.Shape`); the entry carries that `current_name` too, and a message
+still goes to the session id, never to a name. Each listed
 task carries a mark (`working`, `waiting`, `your_turn`, `not_running`,
 `gone` or `unknown`) from `core/internal/marks`, which reads the harness's
 per-process status records, `<harness home>/sessions/<pid>.json`, keeping only

@@ -49,7 +49,12 @@ export interface Held {
 
 export interface TaskEntry {
   id: string;
+  // name is what the session is called: its current name when niwa reports
+  // one (a person renamed it after dispatch), else its dispatch name.
   name: string;
+  // current_name is niwa's current name for the session, when it reports one
+  // bunki accepts; name is then the same.
+  current_name?: string;
   created: string | null;
   agent: string;
   workspace_root: string;

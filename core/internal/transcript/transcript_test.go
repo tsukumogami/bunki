@@ -117,6 +117,25 @@ func TestConversationTwoTurns(t *testing.T) {
 	}
 }
 
+// The conversation's task name is the one the task list shows, so a session
+// renamed after dispatch carries its current name in the header too.
+func TestConversationNamesARenamedSessionByItsCurrentName(t *testing.T) {
+	src, task, _ := setup(t)
+	s := task.Session
+	s.DispatchID = "d1"
+	s.WorkspaceRoot = "/ws"
+	s.SessionName = "fix-report-export"
+	s.CurrentName = "Report export – take 2"
+	shaped, _ := tasks.Shape(tasks.SourceResult{Sessions: []tasks.Session{s}}, tasks.Roots{})
+	if len(shaped) != 1 {
+		t.Fatalf("shaped %d tasks, want 1", len(shaped))
+	}
+	doc := src.Conversation(t.Context(), shaped[0], pagedata.ConversationWindow{})
+	if doc.Status != "ok" || doc.Task.ID != "d1" || doc.Task.Name != "Report export – take 2" {
+		t.Fatalf("status %q task %+v, want ok and d1 named Report export – take 2", doc.Status, doc.Task)
+	}
+}
+
 func TestConversationTurnBeforeTheFirstPrompt(t *testing.T) {
 	src, task, _ := setupRecord(t, "before-prompt.jsonl")
 	doc := src.Conversation(t.Context(), task, pagedata.ConversationWindow{})
