@@ -1430,3 +1430,39 @@ test("closingLine is the last line with words of the last closing message", () =
   assert.equal(closingLine(conv([{ id: "c", kind: "closing", text: "first" }, { id: "d", kind: "closing", text: "  \n" }])), "first", "one with no words is passed over");
   assert.equal(closingLine(conv([{ id: "c", kind: "closing", text: "x" }], "unreadable")), "");
 });
+
+// The line reads as the conversation shows the message, not as the agent
+// typed it: whatever Markdown ends the message, its marks don't show. Each
+// ending is its own test, so each shows failing or passing on its own.
+const MARKED_ENDINGS: { what: string; text: string; line: string }[] = [
+  {
+    what: "a table row shows its cells, not its pipes",
+    text: "The sweep is done.\n\n| Range | Result |\n|---|---|\n| 40–50 | all succeeded |\n| 51–62 | 0 of 12 succeeded |\n",
+    line: "51–62 · 0 of 12 succeeded",
+  },
+  { what: "a table with no rows shows its head", text: "| Only | Head |\n|:--|--:|", line: "Only · Head" },
+  { what: "a list item shows without its marker", text: "Two ways on:\n\n- Merge the first one\n- Tell me which path to lead with", line: "Tell me which path to lead with" },
+  { what: "an ordered item shows without its number", text: "Next:\n\n1. Rebase\n2. Merge it?", line: "Merge it?" },
+  { what: "emphasis shows without its marks", text: "Done.\n**Merge it?** Or _wait_ for ~~CI~~ review.", line: "Merge it? Or wait for CI review." },
+  { what: "a code span shows without its backticks", text: "Run `make test` and tell me what it says.", line: "Run make test and tell me what it says." },
+  { what: "a code block shows its last line, not the closing fence", text: "Here it is:\n\n```sh\nmake test\ngo vet ./...\n```\n", line: "go vet ./..." },
+  { what: "a link shows its words", text: "Read [the guide](https://example.com/guide) first.", line: "Read the guide first." },
+  { what: "a quote shows without its mark", text: "> Ship it?", line: "Ship it?" },
+  { what: "a heading shows without its hashes", text: "## Merge it?", line: "Merge it?" },
+  { what: "a rule has no words and is passed over", text: "Merge it?\n\n---\n", line: "Merge it?" },
+];
+
+for (const { what, text, line } of MARKED_ENDINGS) {
+  test(`closingLine reads as text: ${what}`, () => {
+    assert.equal(closingLine({ schema: "bunki.conversation/v1", task: { id: "t", name: "t" }, status: "ok", items: [{ id: "c", kind: "closing", text }] }), line);
+  });
+}
+
+test("the home view shows a closing message's last table row as text", async (t) => {
+  const core = new FakeCore();
+  core.tasks = [task("turn", { mark: "your_turn" })];
+  core.items.set("turn", [{ id: "c1", kind: "closing", text: "| Range | Result |\n| --- | --- |\n| 51–62 | 0 of 12 succeeded |" }]);
+  await withPage(t, core, async (root) => {
+    assert.equal(part(one(homeEntries(root), "turn"), "home-line"), "51–62 · 0 of 12 succeeded");
+  });
+});
