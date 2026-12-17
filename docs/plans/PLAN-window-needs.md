@@ -12,7 +12,7 @@ split_rationale: |
   doesn't wait on a koto release to merge, but koto's lands first. Each
   repository lands as one pull request, the coarsest legal grouping.
 tracking_level: none
-upstream: docs/designs/DESIGN-wo8-window-needs.md
+upstream: docs/designs/DESIGN-window-needs.md
 milestone: "The window shows every open need per session tree"
 issue_count: 8
 ---

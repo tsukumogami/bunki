@@ -30,7 +30,7 @@ rationale: |
   answers, a server-side tree rule and matching dialog text against need
   text were rejected: each either adds a second source of truth, lets a
   stale read stand in for a failed one, or infers needs from prose.
-upstream: docs/prds/PRD-wo8-window-needs.md
+upstream: docs/prds/PRD-window-needs.md
 decision_provenance: inline-resolved
 ---
 

@@ -16,7 +16,7 @@ goals: |
   and settle without a reload, and never reads as complete when koto can't
   be read.
 absorbed:
-  - docs/briefs/BRIEF-wo8-window-needs.md
+  - docs/briefs/BRIEF-window-needs.md
 ---
 
 # PRD: the window shows every open need per session tree
@@ -25,7 +25,7 @@ absorbed:
 
 In Progress
 
-Absorbed [BRIEF-wo8-window-needs](docs/briefs/BRIEF-wo8-window-needs.md); carried in Absorbed Brief.
+Absorbed [BRIEF-window-needs](docs/briefs/BRIEF-window-needs.md); carried in Absorbed Brief.
 
 ## Absorbed Brief
 
