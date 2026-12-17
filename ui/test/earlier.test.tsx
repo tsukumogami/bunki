@@ -347,13 +347,13 @@ test("oldest first, Earlier messages keeps the item at the top of the view where
     assert.equal(topOf("Item 55"), 200, KEPT);
     assert.equal(region().scrollTop, 4000);
 
-    // Reading back a little, Item 53 is the first item reaching below the
+    // Reading back a little, Item 51 is the first item reaching below the
     // top, at 0. The next load keeps it there too.
     await scrollTo(3800);
-    assert.equal(topOf("Item 53"), 0);
+    assert.equal(topOf("Item 51"), 0);
     await page.earlier();
     assert.deepEqual(page.texts(), range(0, 95));
-    assert.equal(topOf("Item 53"), 0, KEPT);
+    assert.equal(topOf("Item 51"), 0, KEPT);
   });
 });
 
