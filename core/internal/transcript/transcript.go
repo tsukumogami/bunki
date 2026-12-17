@@ -89,10 +89,10 @@ func RecordPath(home, instancePath, sessionID string) string {
 	return filepath.Join(home, "projects", dir, sessionID+".jsonl")
 }
 
-// Conversation reads the record of the session t points at. It never fails:
-// whatever went wrong is in the returned document's status. The record is
-// found and checked by locate.
-func (s Source) Conversation(_ context.Context, t tasks.Task) pagedata.Conversation {
+// Conversation reads window w of the record of the session t points at. It
+// never fails: whatever went wrong is in the returned document's status. The
+// record is found and checked by locate, then read as readWindow says.
+func (s Source) Conversation(_ context.Context, t tasks.Task, w pagedata.ConversationWindow) pagedata.Conversation {
 	doc := pagedata.Conversation{
 		Schema: pagedata.ConversationSchema,
 		Task:   pagedata.ConversationTask{ID: t.Entry.ID, Name: t.Entry.Name},
@@ -117,21 +117,277 @@ func (s Source) Conversation(_ context.Context, t tasks.Task) pagedata.Conversat
 	}
 	path := RecordPath(s.Home, t.Session.InstancePath, t.Session.SessionID)
 
-	r := reader{sessionID: t.Session.SessionID}
-	err := fsread.Lines(real, fsread.RecordCaps, r.line)
+	win, err := readWindow(real, t.Session.SessionID, w)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		doc.Status = pagedata.StatusNothingRecorded
 		return doc
 	case err != nil:
 		return unreadable(doc, path+": "+err.Error())
-	case r.otherSession:
+	case win.otherSession:
 		doc.Status = pagedata.StatusNothingRecorded
 		return doc
 	}
-	r.closeTurn()
-	doc.Items = append(doc.Items, r.items...)
+	doc.Items = append(doc.Items, win.items...)
+	doc.Start = strconv.FormatInt(win.start, 10)
+	doc.End = strconv.FormatInt(win.end, 10)
+	doc.Earlier = win.start > 0
+	if win.start > 0 {
+		doc.StartTime = win.startTime
+	}
+	doc.EndTime = win.endTime
 	return doc
+}
+
+// window is the part of a record one read assembled.
+type window struct {
+	items              []pagedata.Item
+	start, end         int64
+	startTime, endTime string
+	otherSession       bool
+}
+
+// readWindow reads window w of the record at path.
+//
+// A window starts only at a cut: offset 0, a person's prompt, an unknown
+// command line, or an assistant line whose first block that makes an item is
+// text. The turn assembler's state there is known without reading anything
+// before it, so the items from a cut on are the whole record's items from
+// that line on, ids included, but one: a turn the window opens in the middle
+// of, at a text cut, that ends with no closing text gets the no_closing id
+// "<cut line id>:no-closing", its prompt being before the window.
+//
+// The latest window is found by reading backward from the record's end,
+// counting the items each line makes, to the first cut with at least the
+// window's limit counted, then assembled reading forward from there. A From
+// window is assembled from its cursor to the end; a Before window is found
+// backward from its cursor and assembled up to it. A window that starts
+// past 0 also reads forward from 0 up to the first prompt or the window,
+// whichever comes first, to check the record is the session's and whether
+// the window's first prompt is the request. A cursor that isn't a cut of
+// the record gives the latest window.
+func readWindow(path, sessionID string, w pagedata.ConversationWindow) (window, error) {
+	limit := w.Limit
+	if limit <= 0 {
+		limit = pagedata.DefaultWindow
+	}
+	switch w.Mode {
+	case pagedata.WindowFrom:
+		win, ok, err := assemble(path, sessionID, w.At, 0)
+		if ok || !stale(err) {
+			return win, err
+		}
+	case pagedata.WindowBefore:
+		if w.At > 0 {
+			start, err := findStart(path, w.At, limit)
+			if err == nil {
+				var win window
+				var ok bool
+				win, ok, err = assemble(path, sessionID, start, w.At)
+				if ok {
+					return win, err
+				}
+			}
+			if !stale(err) {
+				return window{}, err
+			}
+		}
+	}
+	start, err := findStart(path, -1, limit)
+	if err != nil {
+		return window{}, err
+	}
+	win, ok, err := assemble(path, sessionID, start, 0)
+	if err == nil && !ok {
+		// The record changed under the read: the cut found going backward
+		// is no longer one. Read the whole record rather than guess.
+		win, _, err = assemble(path, sessionID, 0, 0)
+	}
+	return win, err
+}
+
+// stale reports whether a window read failed only because its cursor wasn't
+// a line start, or (err nil) wasn't a cut.
+func stale(err error) bool {
+	return err == nil || errors.Is(err, fsread.ErrNotLineStart)
+}
+
+// cut is the kind of cut a record line is.
+type cut int
+
+const (
+	notCut cut = iota
+	promptCut
+	commandCut
+	textCut
+)
+
+// classify returns what the reader looks at in a record line, and false for
+// a line it leaves out whatever it holds: one that doesn't parse, isn't a
+// user, assistant or system line, or is a sidechain's, meta or a compact
+// summary.
+func classify(raw []byte) (line, bool) {
+	var l line
+	if err := json.Unmarshal(raw, &l); err != nil {
+		return l, false
+	}
+	switch l.Type {
+	case "user", "assistant", "system":
+	default:
+		return l, false
+	}
+	return l, true
+}
+
+// countLine says what line l makes, for the backward count. A run of tool
+// calls is one burst, so a call counts only when the next thing after it
+// (later), within the line or in a later line, isn't a call; later says
+// whether that next thing is a call.
+func countLine(l line, later bool) (c cut, items int, laterNow bool) {
+	if l.IsSidechain || l.IsMeta || l.IsCompactSummary {
+		return notCut, 0, later
+	}
+	switch l.Type {
+	case "system":
+		if _, ok := unknownCommand(l); ok {
+			return commandCut, 1, false
+		}
+	case "user":
+		if _, ok := promptText(l); ok {
+			return promptCut, 1, false
+		}
+	case "assistant":
+		blocks := assistantBlocks(l.Message.Content)
+		first := notCut
+		found := false
+		for i := len(blocks) - 1; i >= 0; i-- {
+			switch b := blocks[i]; {
+			case b.Type == "text" && strings.TrimSpace(b.Text) != "":
+				items++
+				later = false
+				first, found = textCut, true
+			case b.Type == "tool_use":
+				if !later {
+					items++
+				}
+				later = true
+				first, found = notCut, true
+			}
+		}
+		if found {
+			return first, items, later
+		}
+	}
+	return notCut, 0, later
+}
+
+// findStart reads the record backward from end (its end when negative) and
+// returns the first cut before which at least limit items are counted, or 0
+// when the record holds fewer.
+func findStart(path string, end int64, limit int) (int64, error) {
+	count := 0
+	later := false
+	start := int64(-1)
+	first := int64(-1)
+	err := fsread.LinesBack(path, fsread.RecordCaps, end, func(raw []byte, at int64) bool {
+		first = at
+		l, ok := classify(raw)
+		if !ok {
+			return true
+		}
+		c, n, now := countLine(l, later)
+		later = now
+		count += n
+		if c != notCut {
+			start = at
+			if count >= limit {
+				return false
+			}
+		}
+		return true
+	})
+	switch {
+	case err != nil:
+		return 0, err
+	case first == 0 || start < 0:
+		// The read reached the record's first line, or the record is
+		// longer than the read cap and holds no cut within it.
+		return 0, nil
+	}
+	return start, nil
+}
+
+// assemble reads the record at path forward from the cut at start and
+// assembles its items, up to the line at before when it's above 0 and to
+// the record's end otherwise. It returns false, with no error, when start
+// or before isn't a cut of the record.
+func assemble(path, sessionID string, start, before int64) (window, bool, error) {
+	win := window{start: start}
+	r := reader{sessionID: sessionID, startAt: start, stopAt: before, startSeen: start == 0}
+	if start > 0 {
+		other, prompted, err := beforeWindow(path, sessionID, start)
+		if err != nil {
+			return win, false, err
+		}
+		if other {
+			win.otherSession = true
+			return win, true, nil
+		}
+		r.checked = true
+		if prompted {
+			r.prompts = 1
+		}
+	}
+	end, err := fsread.LinesFrom(path, fsread.RecordCaps, start, r.line)
+	switch {
+	case err != nil:
+		return win, false, err
+	case r.otherSession:
+		win.otherSession = true
+		return win, true, nil
+	case r.stale || !r.startSeen || (before > 0 && !r.stopped):
+		return win, false, nil
+	}
+	if before > 0 {
+		end = before
+	} else {
+		r.closeTurn()
+	}
+	win.items = r.items
+	win.end = end
+	win.startTime = r.startTime
+	win.endTime = r.stopTime
+	return win, true, nil
+}
+
+// beforeWindow reads the record forward from its start up to its first
+// prompt or the window's start at, whichever comes first. It says whether
+// the record's first line is another session's, and whether a prompt comes
+// before the window, which makes the window's first prompt not the request.
+func beforeWindow(path, sessionID string, at int64) (other, prompted bool, err error) {
+	checked := false
+	_, err = fsread.LinesFrom(path, fsread.RecordCaps, 0, func(raw []byte, lineAt int64) bool {
+		if lineAt >= at {
+			return false
+		}
+		l, ok := classify(raw)
+		if !ok {
+			return true
+		}
+		if !checked {
+			checked = true
+			if l.SessionID != sessionID {
+				other = true
+				return false
+			}
+		}
+		if c, _, _ := countLine(l, false); c == promptCut {
+			prompted = true
+			return false
+		}
+		return true
+	})
+	return other, prompted, err
 }
 
 // locate finds the record of the session t points at and returns its real
@@ -143,7 +399,7 @@ func (s Source) Conversation(_ context.Context, t tasks.Task) pagedata.Conversat
 // built from are checked as text, then the unresolved record path is checked
 // with a no-follow stat, which opens nothing, and only then are symlinks in
 // its directories resolved and the result held to the projects directory.
-// fsread.Lines opens the resolved path without following a final symlink and
+// fsread opens the resolved path without following a final symlink and
 // checks the open file is regular, so a record swapped after these checks is
 // still refused.
 func (s Source) locate(t tasks.Task) (real, status, problem string) {
@@ -245,14 +501,24 @@ type block struct {
 
 // reader turns record lines into items. It holds the turn being read until a
 // prompt or the end of the record closes it.
+//
+// startAt is the offset of the window's first line; past 0 that line must be
+// a cut (stale otherwise), and a text cut opens the reader in the middle of
+// a turn. stopAt, when above 0, is the offset of the line after the window,
+// which must be a cut too: the reader ends there as the whole record's
+// reader would before that line's items (stopped).
 type reader struct {
 	sessionID    string
 	checked      bool
 	otherSession bool
-	n            int
 	prompts      int
 	turn         turn
 	items        []pagedata.Item
+
+	startAt, stopAt     int64
+	startSeen, stale    bool
+	stopped             bool
+	startTime, stopTime string
 }
 
 // turn is the turn being read. prompt is the id of the prompt that opened it,
@@ -274,13 +540,30 @@ type burst struct {
 	tools []string
 }
 
-func (r *reader) line(raw []byte) bool {
-	r.n++
-	var l line
-	if err := json.Unmarshal(raw, &l); err != nil {
-		return true
+func (r *reader) line(raw []byte, at int64) bool {
+	if r.stopAt > 0 && at >= r.stopAt {
+		return r.stop(raw, at)
 	}
-	if l.Type != "user" && l.Type != "assistant" && l.Type != "system" {
+	l, ok := classify(raw)
+	if at == r.startAt && r.startAt > 0 {
+		r.startSeen = true
+		var c cut
+		if ok {
+			c, _, _ = countLine(l, false)
+		}
+		if c == notCut {
+			r.stale = true
+			return false
+		}
+		r.startTime = timestamp(l.Timestamp)
+		if c == textCut {
+			// The window opens in the middle of a turn whose prompt is
+			// before it. The turn has had events, and its no_closing item,
+			// if it gets one, is named by this line.
+			r.turn = turn{prompt: lineID(l, at), events: true}
+		}
+	}
+	if !ok {
 		return true
 	}
 	if !r.checked {
@@ -293,12 +576,7 @@ func (r *reader) line(raw []byte) bool {
 	if l.IsSidechain || l.IsMeta || l.IsCompactSummary {
 		return true
 	}
-	id := l.UUID
-	if id == "" {
-		// A line with no uuid is named by its place in the record, which is
-		// still the same on the next read.
-		id = "line-" + strconv.Itoa(r.n)
-	}
+	id := lineID(l, at)
 
 	if l.Type == "system" {
 		if command, ok := unknownCommand(l); ok {
@@ -349,6 +627,41 @@ func (r *reader) line(raw []byte) bool {
 		// thinking blocks and kinds this reader doesn't know produce nothing.
 	}
 	return true
+}
+
+// stop ends the window at the line after it, which starts at offset at: a
+// prompt or an unknown command line closes the open turn, and a text cut
+// shows the open burst and the held text, which the text after them makes a
+// message. Any other line means the cursor isn't a cut, and the window is
+// stale.
+func (r *reader) stop(raw []byte, at int64) bool {
+	r.stopped = true
+	l, ok := classify(raw)
+	var c cut
+	if ok && at == r.stopAt {
+		c, _, _ = countLine(l, false)
+	}
+	switch c {
+	case promptCut, commandCut:
+		r.closeTurn()
+	case textCut:
+		r.flushBurst()
+		r.flushPending()
+	default:
+		r.stale = true
+		return false
+	}
+	r.stopTime = timestamp(l.Timestamp)
+	return false
+}
+
+// lineID is the id of the line l that starts at offset at: its uuid, or for
+// a line with none its place in the record, which is the same on every read.
+func lineID(l line, at int64) string {
+	if l.UUID != "" {
+		return l.UUID
+	}
+	return "line@" + strconv.FormatInt(at, 10)
 }
 
 // tool adds one call to the open burst, opening one if needed. Text said

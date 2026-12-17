@@ -174,9 +174,15 @@ func checkTaskList(t *testing.T, rec *httptest.ResponseRecorder) {
 type conversations struct {
 	hold    chan struct{}
 	started chan struct{}
+
+	mu     sync.Mutex
+	window pagedata.ConversationWindow
 }
 
-func (c *conversations) Conversation(ctx context.Context, t tasks.Task) pagedata.Conversation {
+func (c *conversations) Conversation(ctx context.Context, t tasks.Task, w pagedata.ConversationWindow) pagedata.Conversation {
+	c.mu.Lock()
+	c.window = w
+	c.mu.Unlock()
 	if c.hold != nil {
 		c.started <- struct{}{}
 		<-c.hold

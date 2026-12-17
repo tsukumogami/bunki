@@ -49,7 +49,7 @@ func TestEveryAgentTextShows(t *testing.T) {
 		toolResultLine("r5"),
 	}
 	src, task, _ := setupBytes(t, []byte(strings.Join(lines, "\n")+"\n"))
-	doc := src.Conversation(t.Context(), task)
+	doc := src.Conversation(t.Context(), task, pagedata.ConversationWindow{})
 	if doc.Status != pagedata.StatusOK {
 		t.Fatalf("status=%q error=%q", doc.Status, doc.Error)
 	}

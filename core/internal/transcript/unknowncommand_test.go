@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/tsukumogami/bunki/core/internal/pagedata"
 )
 
 // unknownCommandRecord is what the harness writes when a session is started
@@ -17,7 +19,7 @@ const unknownCommandRecord = `{"type":"permission-mode","permissionMode":"defaul
 
 func TestConversationShowsAnUnknownCommand(t *testing.T) {
 	src, task, _ := setupBytes(t, []byte(unknownCommandRecord))
-	doc := src.Conversation(context.Background(), task)
+	doc := src.Conversation(context.Background(), task, pagedata.ConversationWindow{})
 	if doc.Status != "ok" {
 		t.Fatalf("status = %q (%s), want ok", doc.Status, doc.Error)
 	}
@@ -44,7 +46,7 @@ func TestUnknownCommandLinesAreReadNarrowly(t *testing.T) {
 	} {
 		t.Run(c.what, func(t *testing.T) {
 			src, task, _ := setupBytes(t, []byte(c.record))
-			doc := src.Conversation(context.Background(), task)
+			doc := src.Conversation(context.Background(), task, pagedata.ConversationWindow{})
 			if len(doc.Items) != 0 {
 				t.Fatalf("items = %+v, want none", doc.Items)
 			}
@@ -59,7 +61,7 @@ func TestAnUnknownCommandAfterAPromptClosesItsTurn(t *testing.T) {
 		`{"type":"system","subtype":"informational","uuid":"s1","timestamp":"2026-12-12T13:54:41.541Z","sessionId":"` + fixtureSession + `","content":"Unknown command: /shirabe:plan"}`,
 	}, "\n") + "\n"
 	src, task, _ := setupBytes(t, []byte(record))
-	doc := src.Conversation(context.Background(), task)
+	doc := src.Conversation(context.Background(), task, pagedata.ConversationWindow{})
 	var kinds []string
 	for _, it := range doc.Items {
 		kinds = append(kinds, it.Kind+":"+it.ID)

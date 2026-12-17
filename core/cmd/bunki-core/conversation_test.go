@@ -234,9 +234,13 @@ func TestConversationFixtures(t *testing.T) {
 	})
 }
 
-// TestConversationSpeed reads a 20 MB record five times and prints the
-// median. The race detector slows reading several times over, so under it
-// the timing is skipped; the CI step that runs this test runs without it.
+// TestConversationSpeed reads a 20 MB record five times each way and
+// prints the medians: its latest window, which the page asks for first and
+// which holds only the record's last items, and the whole record from its
+// start, which a page that has walked Earlier messages back to the start
+// polls for. The race detector slows reading several times over, so under
+// it the timing is skipped; the CI step that runs this test runs without
+// it.
 func TestConversationSpeed(t *testing.T) {
 	if raceDetector {
 		t.Skip("timed only without the race detector")
@@ -246,19 +250,41 @@ func TestConversationSpeed(t *testing.T) {
 	e.writeRecord(t, record)
 	fake := buildFake(t)
 
-	var runs []time.Duration
-	for range 5 {
-		doc, _, took := fetchConversation(t, fake, e, time.Minute)
-		runs = append(runs, took)
-		if doc.Status != "ok" || len(doc.Items) != 3*turns {
-			t.Fatalf("status %q with %d items, want ok with %d", doc.Status, len(doc.Items), 3*turns)
+	timed := func(query string, check func(pagedata.Conversation)) time.Duration {
+		var runs []time.Duration
+		for range 5 {
+			doc, _, took := fetchConversationQuery(t, fake, e, query, time.Minute)
+			runs = append(runs, took)
+			check(doc)
 		}
+		sort.Slice(runs, func(i, j int) bool { return runs[i] < runs[j] })
+		median := runs[len(runs)/2]
+		t.Logf("%.1f MB record, %d turns, %q: median of 5 runs %s (runs %v)", float64(len(record))/(1<<20), turns, query, median, runs)
+		if median >= 2*time.Second {
+			t.Fatalf("%q: median %s, want under 2s", query, median)
+		}
+		return median
 	}
-	sort.Slice(runs, func(i, j int) bool { return runs[i] < runs[j] })
-	median := runs[len(runs)/2]
-	t.Logf("%.1f MB record, %d turns, median of 5 runs %s (runs %v)", float64(len(record))/(1<<20), turns, median, runs)
-	if median >= 2*time.Second {
-		t.Fatalf("median %s, want under 2s", median)
+
+	// The latest window holds the default number of items, or the two more
+	// it takes to reach a line a window can start at, and they're the
+	// record's last.
+	latest := timed("", func(doc pagedata.Conversation) {
+		if n := len(doc.Items); doc.Status != "ok" || n < pagedata.DefaultWindow || n > pagedata.DefaultWindow+2 || !doc.Earlier {
+			t.Fatalf("latest window: status %q with %d items (earlier %v), want ok with %d and more before them", doc.Status, n, doc.Earlier, pagedata.DefaultWindow)
+		}
+		last := fmt.Sprintf("Module %d is tidy, and its tests still pass.", turns-1)
+		if got := doc.Items[len(doc.Items)-1].Text; got != last {
+			t.Fatalf("the latest window ends with %q, want %q", got, last)
+		}
+	})
+	whole := timed("from=0", func(doc pagedata.Conversation) {
+		if doc.Status != "ok" || len(doc.Items) != 3*turns || doc.Earlier {
+			t.Fatalf("whole record: status %q with %d items, want ok with %d", doc.Status, len(doc.Items), 3*turns)
+		}
+	})
+	if latest*4 > whole {
+		t.Fatalf("the latest window took %s, more than a quarter of the whole record's %s", latest, whole)
 	}
 }
 
@@ -279,9 +305,20 @@ func conversation(t *testing.T, fake string, e convEnv) pagedata.Conversation {
 // took.
 func fetchConversation(t *testing.T, fake string, e convEnv, limit time.Duration) (pagedata.Conversation, []byte, time.Duration) {
 	t.Helper()
+	return fetchConversationQuery(t, fake, e, "", limit)
+}
+
+// fetchConversationQuery is fetchConversation with a query, such as
+// "from=0", on the request.
+func fetchConversationQuery(t *testing.T, fake string, e convEnv, query string, limit time.Duration) (pagedata.Conversation, []byte, time.Duration) {
+	t.Helper()
 	t.Setenv("CLAUDE_CONFIG_DIR", e.home)
 	h, cred := testHandler(t, niwaDir(t, fake, sessionListing(t, e), nil, 0), nil)
-	req := httptest.NewRequest("GET", "http://"+fixtureAddr+"/api/tasks/"+convTaskID+"/conversation", nil)
+	path := "/api/tasks/" + convTaskID + "/conversation"
+	if query != "" {
+		path += "?" + query
+	}
+	req := httptest.NewRequest("GET", "http://"+fixtureAddr+path, nil)
 	req.Header.Set(guard.CredentialHeader, cred)
 
 	rec := httptest.NewRecorder()

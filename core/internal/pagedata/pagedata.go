@@ -245,6 +245,24 @@ type Conversation struct {
 	Error  string           `json:"error,omitempty"`
 	Items  []Item           `json:"items"`
 
+	// Start is the cursor of the window's first line, a decimal byte
+	// offset into the record, and End the cursor where its items stop. The
+	// page polls with from=Start and asks for the window before its
+	// earliest Start with before=Start. Both are absent when the status
+	// isn't ok.
+	Start string `json:"start,omitempty"`
+	End   string `json:"end,omitempty"`
+	// Earlier is set when the record holds lines before Start, which an
+	// Earlier messages read shows.
+	Earlier bool `json:"earlier,omitempty"`
+
+	// StartTime and EndTime bound the window in time for the permission
+	// lines merged into it: from the time of its first line, unbounded at
+	// the record's start, to the time of the line at End when the window
+	// ends before the record's end, unbounded otherwise. Never sent.
+	StartTime string `json:"-"`
+	EndTime   string `json:"-"`
+
 	// Card is the permission request bunki holds for the task, which the
 	// person answers from the page; absent when it holds none.
 	Card *Card `json:"card,omitempty"`
@@ -253,6 +271,34 @@ type Conversation struct {
 	// card; absent otherwise.
 	Notice *Notice `json:"notice,omitempty"`
 }
+
+// ConversationWindow says which part of a conversation to read. The zero
+// value is the latest window. With From, the window starts at the cursor At
+// and runs to the record's end; with Before, it's the window that ends at
+// At. Limit is the window's size in items, DefaultWindow when it's 0. A
+// cursor the reader can't use gives the latest window.
+type ConversationWindow struct {
+	Limit int
+	Mode  WindowMode
+	At    int64
+}
+
+// WindowMode is how a ConversationWindow's cursor is read.
+type WindowMode int
+
+// The window modes.
+const (
+	WindowLatest WindowMode = iota
+	WindowFrom
+	WindowBefore
+)
+
+// DefaultWindow is how many items a conversation window holds when the page
+// names no limit, and MaxWindow the most it may name.
+const (
+	DefaultWindow = 40
+	MaxWindow     = 500
+)
 
 // Card is a permission request the task's session raised and bunki holds:
 // its id, which an answer carries, the tool it asks to use, the text to show
