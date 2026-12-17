@@ -177,18 +177,16 @@ export function useScrollAnchor(
   const anchor = useRef<Anchor | null>(null);
   // notedAt is the scroller's offset when the anchor was noted.
   const notedAt = useRef(0);
-  // held says the anchor was noted for an oldest-first hold, so the next
-  // commit, which may end the hold, keeps that anchor put.
-  const held = useRef(false);
-  // hold is the hold as of this render, for note, which a scroll event can
-  // call between commits.
-  const hold = useRef(holding);
-  hold.current = holding;
+  // forHold says the anchor was noted for an oldest-first hold, so the next
+  // commit, which may be the one that ends the hold, still keeps it put.
+  const forHold = useRef(false);
   const note = () => {
     const el = scroller?.current ?? null;
-    held.current = !on && hold.current;
+    forHold.current = !on && holding;
     anchor.current =
-      (on || held.current) && el !== null ? chooseAnchor(el.scrollTop, itemBoxes(el, held.current), held.current) : null;
+      (on || forHold.current) && el !== null
+        ? chooseAnchor(el.scrollTop, itemBoxes(el, forHold.current), forHold.current)
+        : null;
     notedAt.current = el?.scrollTop ?? 0;
   };
   // Runs after every commit: no dependency list. An anchor noted at another
@@ -197,18 +195,17 @@ export function useScrollAnchor(
   // move stands, and the anchor is noted again.
   useLayoutEffect(() => {
     const el = scroller?.current ?? null;
-    if ((on || held.current) && el !== null && el.scrollTop === notedAt.current) {
-      const shift = anchorShift(anchor.current, itemBoxes(el, held.current));
+    if ((on || forHold.current) && el !== null && el.scrollTop === notedAt.current) {
+      const shift = anchorShift(anchor.current, itemBoxes(el, forHold.current));
       if (shift !== 0) {
         el.scrollTop += shift;
       }
     }
     note();
   });
-  const listening = on || holding;
   useEffect(() => {
     const el = scroller?.current ?? null;
-    if (!listening || el === null) {
+    if ((!on && !holding) || el === null) {
       return;
     }
     const view = el.ownerDocument.defaultView;
@@ -218,6 +215,6 @@ export function useScrollAnchor(
       el.removeEventListener("scroll", note);
       view?.removeEventListener("resize", note);
     };
-    // note reads only refs and on, which this effect depends on.
-  }, [scroller, on, listening]);
+    // note reads only refs, on and holding, which this effect depends on.
+  }, [scroller, on, holding]);
 }
