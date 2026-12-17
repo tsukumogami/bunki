@@ -11,7 +11,7 @@ import { App, NEW_WINDOW } from "../src/App";
 import { CHOOSE_HEADING, goneSentence, listedState, NO_WORKSPACES } from "../src/Chooser";
 import { CREDENTIAL_WAIT_MS, OPEN_THE_LINK, Start } from "../src/Start";
 import type { TaskEntry, Workspaces } from "../src/types";
-import { rootFrom, windowAddress, type WindowWorkspace } from "../src/windowWorkspace";
+import { addressWorkspace, handedTo, handOff, rootFrom, STARTED_FOR_MS, STARTED_KEY, windowAddress, type WindowWorkspace } from "../src/windowWorkspace";
 import { elements, FakeElement, FakeEvent, installDom, selectedValue } from "./dom";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -305,4 +305,266 @@ test("a refused credential is cleared only while it's still the stored one", asy
     assert.equal(store.value, "fresh", "the newer credential stays");
     assert.deepEqual(rowNames(root), ["in-ws"]);
   });
+});
+
+// FakeBrowser stands for the app's windows: they share one origin's
+// storage, a write in one window fires the storage event in every other
+// window, as a browser does, and window.open is recorded.
+class FakeBrowser {
+  readonly origin = "http://127.0.0.1:7471";
+  readonly items = new Map<string, string>();
+  readonly opened: string[] = [];
+  private readonly windows: FakeWin[] = [];
+
+  window(root: string | null): Window {
+    const win = new FakeWin(this, root);
+    this.windows.push(win);
+    return win as unknown as Window;
+  }
+
+  wrote(from: FakeWin, key: string, oldValue: string | null, newValue: string | null): void {
+    for (const w of this.windows) {
+      if (w !== from) {
+        w.fire({ type: "storage", key, oldValue, newValue });
+      }
+    }
+  }
+}
+
+type Listener = (event: Event) => void;
+
+class FakeWin {
+  readonly location: { search: string; href: string; origin: string };
+  readonly history = { replaceState() {} };
+  readonly localStorage: Pick<Storage, "getItem" | "setItem" | "removeItem">;
+  private readonly listeners = new Map<string, Set<Listener>>();
+
+  constructor(
+    private readonly browser: FakeBrowser,
+    root: string | null,
+  ) {
+    const address = windowAddress(browser.origin, root);
+    this.location = { search: new URL(address).search, href: address, origin: browser.origin };
+    const items = browser.items;
+    this.localStorage = {
+      getItem: (key) => items.get(key) ?? null,
+      setItem: (key, value) => {
+        const was = items.get(key) ?? null;
+        items.set(key, String(value));
+        browser.wrote(this, key, was, String(value));
+      },
+      removeItem: (key) => {
+        const was = items.get(key) ?? null;
+        items.delete(key);
+        browser.wrote(this, key, was, null);
+      },
+    };
+  }
+
+  open(url: string): null {
+    this.browser.opened.push(url);
+    return null;
+  }
+
+  addEventListener(type: string, fn: Listener): void {
+    let set = this.listeners.get(type);
+    if (set === undefined) {
+      set = new Set();
+      this.listeners.set(type, set);
+    }
+    set.add(fn);
+  }
+
+  removeEventListener(type: string, fn: Listener): void {
+    this.listeners.get(type)?.delete(fn);
+  }
+
+  fire(event: { type: string; key: string; oldValue: string | null; newValue: string | null }): void {
+    for (const fn of [...(this.listeners.get(event.type) ?? [])]) {
+      fn(event as unknown as Event);
+    }
+  }
+}
+
+const STARTED_NOTICE = "Started. The session shows in the list in a moment.";
+
+// StartingCore answers a start with started-1 in WS, listed and with its
+// prompt in its conversation from then on.
+class StartingCore extends FakeCore {
+  constructor() {
+    super();
+    const base = this.fetch;
+    Reflect.set(this, "fetch", (async (input, init) => {
+      const method = init?.method ?? "GET";
+      if (method === "POST" && input === "/api/tasks") {
+        this.tasks = [...this.tasks, { ...task("started-1", WS), name: "fresh" }];
+      }
+      if (method === "GET" && input === "/api/tasks/started-1/conversation") {
+        return reply(200, {
+          schema: "bunki.conversation/v1",
+          task: { id: "started-1", name: "fresh" },
+          status: "ok",
+          items: [{ id: "p1", kind: "prompt", text: "do the thing" }],
+        });
+      }
+      return base(input, init);
+    }) satisfies Fetch);
+  }
+}
+
+// mountedMany renders each page into its own container, as each window
+// shows its own page, and unmounts them all at the end.
+async function mountedMany(t: TestContext, body: (mount: (ui: ReactElement) => Promise<FakeElement>) => Promise<void>): Promise<void> {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const shown: { root: ReturnType<typeof createRoot>; container: FakeElement }[] = [];
+  const mount = async (ui: ReactElement) => {
+    const container = dom.document.createElement("div");
+    dom.document.body.appendChild(container);
+    const root = createRoot(container as unknown as Element);
+    shown.push({ root, container });
+    await act(async () => {
+      root.render(ui);
+    });
+    await settle();
+    return container;
+  };
+  try {
+    await body(mount);
+  } finally {
+    for (const { root, container } of shown) {
+      await act(async () => {
+        root.unmount();
+      });
+      container.remove();
+    }
+  }
+}
+
+// startIn starts a session from the window's new-session form in root's
+// workspace.
+async function startIn(page: FakeElement, root: string): Promise<void> {
+  await click(button(page, "New session"));
+  const select = elements(page).find((e) => e.getAttribute("id") === "new-task-workspace");
+  assert.ok(select);
+  await act(async () => {
+    Reflect.set(select, "value", root);
+    select.dispatchEvent(new FakeEvent("change"));
+  });
+  Reflect.deleteProperty(select, "value");
+  const text = elements(page).find((e) => e.getAttribute("id") === "new-task-text");
+  assert.ok(text);
+  await act(async () => {
+    Reflect.set(text, "value", "do the thing");
+    text.dispatchEvent(new FakeEvent("input"));
+  });
+  const form = byClass(page, "new-task-form")[0];
+  assert.ok(form);
+  await act(async () => {
+    form.dispatchEvent(new FakeEvent("submit"));
+  });
+  await settle();
+}
+
+// shownStarted is whether the page shows the Started notice outside its
+// new-session form, which a start hides.
+function shownStarted(page: FakeElement): boolean {
+  const inForm = new Set(byClass(page, "new-task-form").flatMap((f) => elements(f)));
+  return elements(page).some((e) => !inForm.has(e) && e.getAttribute("role") === "status" && e.textContent.includes(STARTED_NOTICE));
+}
+
+function openedSession(page: FakeElement): boolean {
+  return elements(page).some((e) => e.localName === "section" && e.hasClass("conversation"));
+}
+
+// A start from the window a workspace was made in goes to that workspace's
+// window (bunki#134). Until it carried the session there, that window came
+// forward on its home view and neither window said the start had worked.
+test("a start into another workspace opens the session in that workspace's window, with the Started notice", async (t) => {
+  const core = new StartingCore();
+  const browser = new FakeBrowser();
+  await mountedMany(t, async (mount) => {
+    const there = await mount(<App fetchFn={core.fetch} workspace={addressWorkspace(browser.window(WS))} />);
+    const here = await mount(<App fetchFn={core.fetch} workspace={addressWorkspace(browser.window(OTHER))} />);
+    await startIn(here, WS);
+    assert.equal(core.starts.length, 1);
+    assert.deepEqual(browser.opened, [windowAddress(browser.origin, WS)], "the workspace's window is asked for");
+    assert.ok(shownStarted(there), `expected "${STARTED_NOTICE}" in the window on the session's workspace; saw: ${there.textContent}`);
+    assert.ok(openedSession(there), "that window opens the session");
+    assert.ok(!shownStarted(here), "the starting window doesn't say it as well");
+  });
+});
+
+test("a window that opens for a start in its workspace opens the session, with the Started notice", async (t) => {
+  const core = new StartingCore();
+  const browser = new FakeBrowser();
+  await mountedMany(t, async (mount) => {
+    const here = await mount(<App fetchFn={core.fetch} workspace={addressWorkspace(browser.window(OTHER))} />);
+    await startIn(here, WS);
+    assert.deepEqual(browser.opened, [windowAddress(browser.origin, WS)]);
+    // The window the start asked for loads after it.
+    const there = await mount(<App fetchFn={core.fetch} workspace={addressWorkspace(browser.window(WS))} />);
+    assert.ok(shownStarted(there), `expected "${STARTED_NOTICE}" in the window that opened; saw: ${there.textContent}`);
+    assert.ok(openedSession(there), "that window opens the session");
+    assert.ok(!shownStarted(here), "the starting window doesn't say it as well");
+  });
+});
+
+test("a stored start opens only in its own workspace's window, once, and not when it's old or malformed", () => {
+  const now = 1_000_000;
+  const stored = handOff(WS, "started-1", now);
+  assert.equal(handedTo(stored, WS, now), "started-1");
+  assert.equal(handedTo(stored, WS, now + STARTED_FOR_MS), "started-1", "a window that took a minute to open");
+  assert.equal(handedTo(stored, WS, now + STARTED_FOR_MS + 1), null, "older than that");
+  assert.equal(handedTo(stored, WS, now - 1), null, "a time ahead of this window's clock");
+  assert.equal(handedTo(stored, OTHER, now), null, "another workspace's window");
+  assert.equal(handedTo(handOff(WS, "", now), WS, now), "", "niwa named no session");
+  assert.equal(handedTo(handOff(WS, "x".repeat(257), now), WS, now), null, "a session id too long to be one");
+  for (const bad of [null, "", "{", "[]", "null", '"s"', JSON.stringify({ root: WS, session: 7, at: now }), JSON.stringify({ root: WS, session: "s" })]) {
+    assert.equal(handedTo(bad, WS, now), null, String(bad));
+  }
+
+  // Taking the start removes it: a second subscription in the same window
+  // gets nothing.
+  const browser = new FakeBrowser();
+  const there = addressWorkspace(browser.window(WS), () => now);
+  addressWorkspace(browser.window(OTHER), () => now).open(WS, "started-1");
+  const got: string[] = [];
+  there.started?.(WS, (s) => got.push(s))();
+  there.started?.(WS, (s) => got.push(s))();
+  assert.deepEqual(got, ["started-1"]);
+  assert.equal(browser.items.get(STARTED_KEY), undefined);
+});
+
+test("a start that named no session opens that workspace's window on its home view, with the Started notice", async (t) => {
+  const core = new StartingCore();
+  const browser = new FakeBrowser();
+  await mountedMany(t, async (mount) => {
+    const there = await mount(<App fetchFn={core.fetch} workspace={addressWorkspace(browser.window(WS))} />);
+    addressWorkspace(browser.window(OTHER)).open(WS, "");
+    await settle();
+    assert.ok(shownStarted(there), there.textContent);
+    assert.ok(!openedSession(there), "nothing to open");
+  });
+});
+
+test("a start in another workspace is still asked a window for when storage refuses it", () => {
+  const browser = new FakeBrowser();
+  const win = browser.window(OTHER);
+  Reflect.set(win, "localStorage", {
+    getItem() {
+      throw new Error("denied");
+    },
+    setItem() {
+      throw new Error("denied");
+    },
+    removeItem() {
+      throw new Error("denied");
+    },
+  });
+  const ws = addressWorkspace(win);
+  ws.open(WS, "started-1");
+  assert.deepEqual(browser.opened, [windowAddress(browser.origin, WS)]);
+  const got: string[] = [];
+  ws.started?.(OTHER, (s) => got.push(s))();
+  assert.deepEqual(got, []);
 });
