@@ -103,8 +103,9 @@ almost all bookkeeping. What matters:
 From that the page shows: every prompt (the first marked as the request), one line
 per burst of tool calls with no assistant text between them, reading
 `<n> tool call(s): <tools named once, in order of first use>`, and each turn's
-closing message, the last assistant text before the next prompt. Text followed by
-more tool calls in the same turn is dropped. A turn without closing text ends with
+closing message, the last assistant text before the next prompt. Text that tool
+calls or more text follow in the same turn shows too, as a message. A turn whose
+last event is a tool call ends with
 "No closing message yet." Prompts and closing messages carry their time, rendered
 as plain text. A missing or empty record, or one for another session id, shows
 "Nothing recorded yet."; a non-Claude agent shows "This agent's conversation can't
@@ -387,13 +388,15 @@ unknown).
 
 A small state machine turns events into items. It holds the open burst (a call
 count and the tool names in first-use order) and the pending text. A tool event
-throws away pending text, since text followed by more calls was said mid-turn,
-and joins the burst. A text event closes any open burst into a burst item and
-becomes the pending text. A prompt, or the end of the record, closes the turn: an
+turns pending text into a message item, since text followed by more calls was
+said mid-turn, and joins the burst. A text event closes any open burst into a
+burst item, turns any earlier pending text into a message item, and becomes the
+pending text. A prompt, or the end of the record, closes the turn: an
 open burst becomes an item, then the pending text becomes the closing message, or
 the turn gets a "no closing message yet" item. Events before the first prompt form
 a turn with no prompt. Prompts and closing messages carry the time of the line
-they came from. Every item has a stable id: a prompt's or closing message's line
+they came from, and so do messages. Every item has a stable id: a prompt's,
+message's or closing message's line
 `uuid`, a burst's first tool line `uuid`, and for a "no closing message yet" item
 the id of its turn's prompt (or `start` for the turn before the first prompt)
 with `:no-closing` appended.
