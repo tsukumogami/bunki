@@ -1,6 +1,6 @@
 ---
 schema: prd/v1
-status: Accepted
+status: In Progress
 problem: |
   bunki's "Waiting on you" band and its count are built by guessing from
   session state, one entry per session. A need a session records in koto
@@ -23,7 +23,7 @@ absorbed:
 
 ## Status
 
-Accepted
+In Progress
 
 Absorbed [BRIEF-wo8-window-needs](docs/briefs/BRIEF-wo8-window-needs.md); carried in Absorbed Brief.
 
