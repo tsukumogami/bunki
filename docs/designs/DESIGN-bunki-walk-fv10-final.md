@@ -100,19 +100,183 @@ the one entry.
 
 ## Considered Options
 
-Not written yet: a later /design phase replaces this line.
+### Decision 1: How the walker sees and times the short-lived outcomes
+
+Resolved inline.
+
+J1c's notice may show for a second or two, in either of two windows, and
+J3e's outcome has to be timed against a 90-second bound with a hand-back
+that #138 makes about a minute after niwa's first busy refusal. The
+question is what the walker reads to count notices and time the reply.
+
+Key assumptions:
+
+- The app's DevTools port is reachable inside the VM, as it was on v0.3.2.
+- A notice shorter than the gap between captures can still be missed; the
+  PRD names this as a known limitation.
+
+#### Chosen: Timed screenshot bursts, with DevTools reads for exact text
+
+Both windows are captured in quick succession, each capture stamped with
+the time, through J1c's interval and through J3e from the second send to
+an outcome. Where an image leaves text in doubt, the walker reads the
+window's visible text over the DevTools port. Notice counts and J3e's
+seconds come from the stamped captures, and what each line describes is
+what was on screen, so a DOM node that exists but isn't shown doesn't
+count.
+
+#### Alternatives Considered
+
+- **DevTools only.** Exact, but the clause is about what a person sees,
+  and a node can be present while hidden or off-screen.
+- **Watching live.** Leaves no record, and the walker is an agent.
+
+### Decision 2: How the procedure update is laid out
+
+Resolved inline.
+
+app-walks.md has one section per sub-clause in walk order, and results
+files follow that order. Its J1c doesn't say which window the start is made
+from and uses `explore` as its example skill; it has no busy-case step, and
+J4 lists points of leaving "during J1b to J3d".
+
+Key assumptions:
+
+- Changing J1c's example skill doesn't affect earlier results files, which
+  record what they walked.
+
+#### Chosen: Amend J1c in place, add a J3e section after J3d
+
+J1c's Do says to start from the window the workspace was made in, with Run
+as `scope`, and to capture both windows in quick succession from Start
+until 15 seconds after the session opens; its Expect says exactly one
+Started notice, in one window, which then opens the session. A new "J3e: A
+reply to a session niwa reads as busy" section follows J3d with the two
+replies, the 90-second bound, both outcomes and the hand-back sentence.
+J4's range becomes J1b to J3e. No release number is added.
+
+#### Alternatives Considered
+
+- **An appendix for the v0.4.1 checks.** The next walker would read J1c
+  without its start window and miss the appendix.
+- **Only in the results file.** The PRD rejected this: the procedure is
+  what the next walk follows.
+
+### Decision 3: When defects are filed
+
+Resolved inline.
+
+A not-held line has to link its issue, and the PRD wants an open-issue
+search before each filing.
+
+#### Chosen: Note during the walk, file before the results are written
+
+The walker notes each defect as it happens, finishes the walk, then
+searches bunki's open issues for each symptom and links or files, so the
+results are written once with every link in place.
+
+#### Alternatives Considered
+
+- **File as each defect is seen.** Interrupts timed steps such as J3e.
+- **Propose issues in the report only.** The PRD decided defects are filed.
 
 ## Decision Outcome
 
-Not written yet: a later /design phase replaces this line.
+The walk runs on the same Ubuntu 24.04 VM with v0.4.1 installed over the
+earlier package once its digest checks out. The two timed checks are
+observed by stamped screenshot bursts, with DevTools reads where text is in
+doubt, which gives a reviewer what was on screen with counts and seconds.
+Defects are gathered during the walk and linked or filed before the
+results are written, so walks-v0.4.1.md is written once in walks-v0.3.2.md's
+shape. app-walks.md carries J1c's start window and skill and a J3e step for
+the next walker. Both files land in one docs pull request.
+
+The walk has been run and its results are committed on this branch as
+`desktop/test/walks-v0.4.1.md`: all four clauses held on Ubuntu, the
+Started notice showed once in the new workspace's window, a reply niwa kept
+refusing as busy was handed back about 70 seconds after it was sent, and no
+new defect was found. What remains is the procedure update and the pull
+request.
 
 ## Solution Architecture
 
-Not written yet: a later /design phase replaces this line.
+### Overview
+
+No product code changes. The deliverable is two Markdown files in one pull
+request: the new results file, already committed, and the updated
+procedure. The walk itself ran in the VM and produced the evidence the
+results file describes.
+
+### Components
+
+- **Walk VM.** Ubuntu 24.04 under Xvfb with openbox, reached over ssh;
+  rofi as the launcher; bunki from `bunki_0.4.1_amd64.deb` installed with
+  `sudo apt install ./bunki_0.4.1_amd64.deb` as docs/install/deb.md gives
+  it; niwa, koto, shirabe and Claude Code as installed there.
+- **Localhost git server.** A bare repository owned by a locked-password
+  user, served over ssh to localhost, reached by a key made in the VM for
+  that server alone; the J1b workspace clones it and J2b pushes to it.
+- **Observation.** Stamped screenshots of the display and the app's
+  DevTools port, read from the walker's side over ssh.
+- **`desktop/test/walks-v0.4.1.md`** (new, committed). Release, Ubuntu
+  24.04 (setup notes, a line per sub-clause, the recreated busy case and
+  the points of leaving), FV10's Evidence clause by clause, Defects.
+- **`desktop/test/app-walks.md`** (to change). J1c amended, a J3e section
+  added after J3d, J4's range extended to J3e.
+- **bunki issues.** One per new defect, or a link to a matching open one;
+  this walk found none new.
+
+### Key Interfaces
+
+- **Result line:** `- <sub-clause>, Ubuntu: <held|not held|not walked>.
+  <what was seen>[ <issue link>]`, one per sub-clause.
+- **Clause verdict:** each of the four Evidence clauses quoted word for
+  word as walks-v0.3.2.md quotes them, followed by one Ubuntu line, held
+  only when every sub-clause under it held, and a closing FV10 line.
+- **Release block:** v0.4.1, the asset, its sha256 checked against
+  GitHub's digest and `checksums.txt`, and `dpkg-query -W bunki`'s version.
+- **J1c procedure:** start from the window the workspace was made in, Run
+  as `scope`, capture both windows from Start until 15 seconds after the
+  session opens; expect exactly one "Started. The session shows in the
+  list in a moment." in one window, which then opens the session.
+- **J3e procedure:** on J2's session, a first reply at Your turn, the turn
+  allowed to end, a second reply at Your turn timed from the send; expect
+  within 90 seconds either the next turn answering it or its text back in
+  the message box with "niwa still reads this session as working though
+  its turn has ended, so bunki stopped holding this message."; the line
+  says which, the seconds, and whether the reply was held first.
+
+### Data Flow
+
+1. Check and install v0.4.1, record toolkit versions and the credential
+   presence checks, confirm ssh without the in-VM key is refused.
+2. Walk J1a to J4 with stamped captures kept in scratch space outside the
+   repository, noting defects and points of leaving.
+3. Search open bunki issues per defect; link or file.
+4. Write walks-v0.4.1.md (done) and update app-walks.md.
+5. Run the public-record greps over the changed files and the PR body and
+   open one docs pull request.
 
 ## Implementation Approach
 
-Not written yet: a later /design phase replaces this line.
+### Phase 1: Walk and record (done)
+
+Install and check v0.4.1, walk J1a to J4 on the VM, search for defects and
+write the results file.
+
+Deliverables:
+
+- `desktop/test/walks-v0.4.1.md` (committed on this branch)
+
+### Phase 2: Update the procedure and open the pull request
+
+Amend J1c and add J3e in app-walks.md, run the public-record checks, and
+open one docs pull request carrying both files.
+
+Deliverables:
+
+- `desktop/test/app-walks.md`
+- one docs pull request
 
 ## Security Considerations
 
@@ -120,4 +284,29 @@ Not written yet: a later /design phase replaces this line.
 
 ## Consequences
 
-Not written yet: a later /design phase replaces this line.
+### Positive
+
+- A reviewer gets one file that decides FV10 on Ubuntu for v0.4.1, read
+  side by side with v0.3.2's.
+- The two fixed checks have stamped times and counts behind their lines.
+- The next walk inherits a procedure that names the J1c start window and
+  the busy case.
+
+### Negative
+
+- The busy case had to be recreated, since it depends on niwa still
+  reading a finished turn as busy, which is niwa's behavior.
+- A notice shorter than the gap between captures could be missed.
+- The walk uses Xvfb with openbox and rofi, not a GNOME desktop.
+- Captures aren't committed, so the record rests on the walker's
+  descriptions.
+
+### Mitigations
+
+- The results file has a section saying how the busy case was recreated,
+  so a reviewer knows what was shown.
+- DevTools reads narrow the window for a missed notice, and the PRD's known
+  limitations say what remains.
+- The setup names the display and launcher, as the v0.3.2 walk did.
+- Each line states what was seen in words precise enough to check against
+  a re-walk.
