@@ -213,6 +213,19 @@ time,
   background: var(--rail-selected);
 }
 
+/*
+ * A collapsed node that hides the selected session draws the selection's
+ * edge dashed, without its fill, and its count reads in full ink.
+ */
+.task.holds-selected {
+  border-style: dashed;
+  border-color: var(--rail-line);
+}
+
+.task.holds-selected .task-folded {
+  color: var(--rail-ink);
+}
+
 .conversation h2 {
   margin-top: 0;
   margin-bottom: var(--s-1);

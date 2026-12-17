@@ -595,7 +595,9 @@ has the design's second line, `BandLine` in `Band.tsx`: the state, who
 started it ("started by you" or "started by" the session that dispatched it,
 left out until the root's lineage has answered) and its age. Every tree node with children has
 a toggle that collapses and expands its whole subtree; a collapsed row shows
-"+N" for the sessions hidden below it, and the collapsed set is kept while
+"+N" for the sessions hidden below it, a collapsed row that hides the
+selected session is marked (`holds-selected`, a dashed edge, and its count's
+title says so), and the collapsed set is kept while
 the page runs, not stored. Siblings come newest first, the order `arrange`
 takes as its `order` argument (`newestFirst`), so a sort key can replace it
 without touching the tree; the band stays newest first whatever the order. A
