@@ -13,7 +13,8 @@ goals: |
   each walked route asked beside what its guide says, marking the cut
   routes as cut by the owner, and linking every defect, plus a release-free
   procedure a later walker can repeat.
-upstream: docs/briefs/BRIEF-bunki-walk-fv9.md
+absorbed:
+  - docs/briefs/BRIEF-bunki-walk-fv9.md
 ---
 
 # PRD: bunki FV9 walk on v0.6.0
@@ -21,6 +22,23 @@ upstream: docs/briefs/BRIEF-bunki-walk-fv9.md
 ## Status
 
 Accepted
+
+Absorbed [BRIEF-bunki-walk-fv9](docs/briefs/BRIEF-bunki-walk-fv9.md); carried in Absorbed Brief.
+
+## Absorbed Brief
+
+The brief framed this as a gap in the record rather than in the product:
+v0.6.0 was installed by each walked route on Ubuntu 24.04 and checked
+against every FV9 Evidence clause, but the notes sit outside the
+repository, so FV9 can't be closed or kept open on evidence. The outcome
+it set: a reviewer who wasn't at the desktop reads one results file and
+calls FV9 on Ubuntu clause by clause, telling the owner's cuts from
+failures, with every defect leading to its issue. Its three journeys, the
+owner calling FV9, a walker repeating a route and a maintainer following a
+defect to its issue, are the User Stories below; its boundary, record the
+three walked routes and mark apt, Homebrew, the .dmg and macOS as cut,
+fixing nothing and changing no guide or package, is the Requirements and
+Out of Scope below.
 
 ## Problem Statement
 
