@@ -57,8 +57,29 @@ export function getTasks(fetchFn: Fetch): Promise<Result<TaskList>> {
   return read<TaskList>(fetchFn, "/api/tasks", "bunki.task-list/v1");
 }
 
-export function getConversation(fetchFn: Fetch, id: string): Promise<Result<Conversation>> {
-  return read<Conversation>(fetchFn, `/api/tasks/${encodeURIComponent(id)}/conversation`, "bunki.conversation/v1");
+// ConversationWindow names the part of a conversation to read: with from, the
+// window from that cursor to the record's end (a poll of the window the page
+// holds); with before, the window that ends at that cursor (Earlier
+// messages); with neither, the latest window. The cursors are the start of a
+// window bunki-core answered.
+export interface ConversationWindow {
+  from?: string;
+  before?: string;
+}
+
+export function conversationPath(id: string, window: ConversationWindow = {}): string {
+  const path = `/api/tasks/${encodeURIComponent(id)}/conversation`;
+  if (window.from !== undefined) {
+    return `${path}?from=${encodeURIComponent(window.from)}`;
+  }
+  if (window.before !== undefined) {
+    return `${path}?before=${encodeURIComponent(window.before)}`;
+  }
+  return path;
+}
+
+export function getConversation(fetchFn: Fetch, id: string, window: ConversationWindow = {}): Promise<Result<Conversation>> {
+  return read<Conversation>(fetchFn, conversationPath(id, window), "bunki.conversation/v1");
 }
 
 // getSteps reads the selected task's workflow step.

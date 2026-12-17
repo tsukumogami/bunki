@@ -115,6 +115,13 @@ export interface Conversation {
   status: ConversationStatus;
   error?: string;
   items: Item[];
+  // start is the cursor of the window's first line and end where its items
+  // stop; earlier says the record holds lines before start. A window is a
+  // recent part of the record: the page polls with from=start and loads the
+  // window before its earliest start with before=start.
+  start?: string;
+  end?: string;
+  earlier?: boolean;
   // card is the permission request bunki holds for the task, absent when
   // it holds none.
   card?: Card;
