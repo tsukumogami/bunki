@@ -105,7 +105,10 @@ A route line is one result line per install route. A clause line is the
 Ubuntu or macOS line under a quoted Evidence clause. "The setup" is the
 setup paragraphs under the results file's `## Ubuntu 24.04` heading, before
 its result lines. The procedure's sub-clauses are J6a to J6f, defined in
-R12, and the results file's route and check lines use those names.
+R12, and the results file's route and check lines use those names. "No
+bunki process" means `ps` shows no process whose command is `bunki` or
+`bunki-core`, leaving out `bunki-core hook` processes, which belong to a
+task's session.
 
 ### Functional
 
@@ -120,13 +123,15 @@ R12, and the results file's route and check lines use those names.
   release and kernel, the display (Xvfb with openbox), the value of
   `kernel.apparmor_restrict_unprivileged_userns`, and that the VM didn't
   build the package. It gives the version of each of the four tools (niwa,
-  koto, shirabe, Claude Code) and of tsuku; a version the walk didn't read
-  is named as not read, never filled in.
+  koto, shirabe, Claude Code) and of tsuku. Any fact this PRD asks for that
+  the walk didn't read, a tool's version included, is written as not read,
+  never filled in.
 - **R3. Launcher.** The setup says bunki was opened through rofi's
   application list (`rofi -show drun`), started with only a launcher's
-  environment, because the VM has no GNOME app grid, and that the guides'
-  "app grid" step was taken that way. Each route line names the entry rofi
-  showed and the time it was opened.
+  environment (an empty environment with `PATH=/usr/bin:/bin`), because the
+  VM has no GNOME app grid, and that the guides' "app grid" step was taken
+  that way. Each route line names the entry rofi showed and the time it was
+  opened.
 - **R4. Reset between routes.** The setup says how the VM was cleared
   before the first route and between routes: no bunki process, the earlier
   package removed (or purged), `~/.config/bunki` removed, and the install
@@ -139,59 +144,73 @@ R12, and the results file's route and check lines use those names.
   giving the command run, every question and prompt in the order it came
   and what was answered, the guide's list of prompts for that route beside
   it, any output the guide doesn't list, the launcher entry, and the time
-  the window opened. The tsuku line also says no sudo ran and no other
-  terminal step was taken, and quotes the notice it printed against
+  the window opened. A route reads held only when every question it asked
+  is one its guide lists; output the guide doesn't list that asks nothing
+  doesn't change that, and output that asks something makes it not held.
+  The tsuku line also says no sudo ran and the install command was the only
+  terminal step, and quotes the notice it printed beside
   `docs/install/tsuku.md`'s notice.
-- **R6. Sandbox and notice.** The .deb and install-script lines say what
-  showed the renderer sandboxed (no `--no-sandbox` on the command line, the
-  zygote or broker process present, the renderer's `Seccomp` field and its
-  namespaces). The tsuku line says the renderer ran with `--no-sandbox`
-  and that this is what `docs/install/tsuku.md` says the route does while
-  `apparmor_restrict_unprivileged_userns` reads `1`.
-- **R7. Long conversation.** A J6d line names the session, how many
-  messages it holds and how they're numbered, and how it was scrolled from
-  the first message to the last (Earlier messages pressed until the record's
-  start showed, then scrolled to the end), with any DevTools count of items
-  and missing numbers. It names the routes it was checked on.
+- **R6. Sandbox and notice.** The .deb and install-script lines each give
+  all four readings that showed the renderer sandboxed: no `--no-sandbox` on
+  any bunki command line, the zygote or broker process present, the
+  renderer's `Seccomp` field reading 2, and the renderer's own user, pid and
+  network namespaces. The tsuku line says the renderer ran with
+  `--no-sandbox` and that this is what `docs/install/tsuku.md` says the
+  route does while `apparmor_restrict_unprivileged_userns` reads `1`.
+- **R7. Long conversation.** A J6d line says bunki was opened from the
+  launcher and the session list showed in bunki's own window, then names a
+  session holding at least 300 numbered messages, how they're numbered, and
+  how it was scrolled from the first message to the last (Earlier messages
+  pressed until the record's start showed, then scrolled to the end), with
+  any DevTools count of items and the missing numbers, or none. It names
+  the routes it was checked on, at least one.
 - **R8. Missing and too-old niwa.** A J6e line says how niwa was taken off
-  the path (and checked absent from every folder bunki searches), and how a
-  niwa older than 0.49.0 was put in its place, then quotes for each what
-  the tool-check page named (the tool, what was found, the minimum) and
-  says no bunki-core process ran. It says niwa was restored afterwards.
+  the path and that it was checked absent from the login shell's path and
+  every folder bunki searches, and how a niwa older than bunki's minimum
+  was put in its place, naming that niwa's version. For each case it
+  quotes the tool-check page's niwa row (the tool, what was found, the
+  minimum) and says no bunki-core process ran. It says niwa was restored
+  afterwards, and names the route it was checked on, at least one.
 - **R9. No process after close.** A J6f line gives, for each walked route,
   the time the window was closed and the span over which no bunki process
-  was found.
+  was found, sampled at least every half second for at least 2 seconds
+  after the close.
 - **R10. The clauses.** A section quotes each of the six Evidence clauses
   word for word, as the Problem Statement above quotes them, and gives
-  under each an Ubuntu line and a macOS line. The Ubuntu line reads held
-  when every walked part held, not held naming the part that didn't, and
-  says which sub-clauses it rests on and names any part cut by the owner.
-  Every macOS line reads cut by the owner, with the date 2026-12-16.
+  under each an Ubuntu line and a macOS line. Each Ubuntu line names the
+  sub-clauses it rests on: clauses 1 and 2 rest on J6a, J6b and J6c;
+  clause 3 on J6a (the notice), J6b and J6c; clause 4 on J6d; clause 5 on
+  J6e; clause 6 on J6f. It reads held when every sub-clause it rests on
+  reads held, not held naming each sub-clause that doesn't, and names any
+  part of the clause cut by the owner (apt in clauses 2 and 3). Every macOS
+  line reads cut by the owner, with the date 2026-12-16.
 - **R11. Cuts.** apt and Homebrew each have a route line reading cut by the
-  owner with the date 2026-12-17; the .dmg and every macOS route read cut by
-  the owner with the date 2026-12-16. None reads not held or not walked. The
-  file says the apt and Homebrew guides still describe publishing as off
-  until the owner switches it on.
+  owner with the date 2026-12-17; the .dmg has one reading cut by the owner
+  with the date 2026-12-16, as macOS's routes do. None reads not held or
+  not walked. The file says `docs/install/apt.md` and
+  `docs/install/homebrew.md` still describe publishing as off until the
+  owner switches it on.
 - **R12. Procedure.** `desktop/test/app-walks.md` gains a J6 section for
-  FV9 on Ubuntu, with J6a to J6f: each names its actions, the readings that
-  decide it and its expected sights, and points to `docs/install/` for the
-  route steps rather than copying them. Its title and intro name FV9 beside
-  FV10 and FV15. It names no bunki release number.
+  FV9 on Ubuntu, with J6a to J6f. Each sub-clause gives its actions, the
+  readings that decide it, its expected sights and its result line, and
+  points to `docs/install/` for the route steps and the toolkit minimums
+  rather than copying them. Its title and intro name FV9 beside FV10 and
+  FV15. The section names no version number of bunki or any tool.
 - **R13. Result values.** app-walks.md's result-line rule adds a fourth
   value, `cut by the owner`, for a route or system the roadmap's owner cut,
   given with the date of the decision.
 - **R14. Defects linked.** Each line that mentions output a guide doesn't
-  list links its issue: the install script's debconf frontend lines
-  ([bunki#160](https://github.com/tsukumogami/bunki/issues/160)),
+  list links that output's issue: the install script's debconf frontend
+  lines ([bunki#160](https://github.com/tsukumogami/bunki/issues/160)),
   tsuku's "declares no upstream checksum" note that ignores
   `checksum_asset`
   ([tsuku#2871](https://github.com/tsukumogami/tsuku/issues/2871)), and
   tsuku's Linux warnings about the darwin-only `app_bundle` step and a
   missing bin dir
   ([tsuku#2872](https://github.com/tsukumogami/tsuku/issues/2872)). The
-  .deb line names the needrestart scan as the VM's, not bunki's. A
-  `## Defects` section lists the three issues, each saying it was filed for
-  this walk and that it changes no FV9 verdict.
+  .deb and install-script lines name the needrestart scan as the VM's, not
+  bunki's. A `## Defects` section lists the three issues, each saying it
+  was filed for this walk and that it changes no FV9 verdict.
 - **R15. Link rule.** app-walks.md's privacy rule allows `github.com`
   links to issues and pull requests in tsukumogami's public repositories,
   not only bunki's, so the tsuku issues can be linked.
@@ -199,7 +218,7 @@ R12, and the results file's route and check lines use those names.
   `desktop/test/walks-v0.6.0.md` with the headings `## Release`,
   `## Ubuntu 24.04`, `## FV9's Evidence, clause by clause` and
   `## Defects`, in that order, in one docs pull request together with the
-  app-walks.md change and this chain's documents.
+  app-walks.md change and the documents this chain keeps under `docs/`.
 
 ### Non-functional
 
@@ -208,22 +227,27 @@ R12, and the results file's route and check lines use those names.
 - **R18. Public record.** Nothing committed or in the pull request body
   names a private repository or a path in one, or holds a session id, a
   home-directory path (`~/` paths are fine), the VM's user name, a token or
-  a screenshot, and no committed content references a `wip/` path. Times
-  are UTC.
+  a screenshot, and no committed content references a `wip/` path. The
+  results file says once, in its intro, that its times are UTC.
 
 ## Acceptance Criteria
 
+Diffs below are against `origin/main` after `git fetch`, taken as
+`origin/main...HEAD` on the pull request's branch.
+
 - [ ] The results file names v0.6.0 and its publication time, and its
       digest table has one row each for `bunki-0.6.0-linux-x64.tar.gz`,
-      `bunki_0.6.0_amd64.deb`, `install.sh` and `checksums.txt`, each with
-      a 64-hex sha256; it says how each route checked its download (R1).
-- [ ] The setup names Ubuntu 24.04.5, the kernel, Xvfb with openbox,
-      `apparmor_restrict_unprivileged_userns` reading 1, and that the VM
-      didn't build the package; it gives a version, or "not read", for
-      niwa, koto, shirabe, Claude Code and tsuku (R2).
-- [ ] The setup names rofi and the environment it was started with, and
-      says why rofi stands in for the app grid; each of J6a, J6b and J6c
-      names the entry picked and an opening time (R3).
+      `bunki_0.6.0_amd64.deb`, `install.sh` and `checksums.txt`, each digest
+      equal to the one `gh release view v0.6.0 --repo tsukumogami/bunki
+      --json assets` gives; it says how each route checked its download
+      (R1).
+- [ ] The setup names the Ubuntu point release, the kernel, Xvfb with
+      openbox, `apparmor_restrict_unprivileged_userns` reading 1, and that
+      the VM didn't build the package; it gives a version, or "not read",
+      for niwa, koto, shirabe, Claude Code and tsuku (R2).
+- [ ] The setup names rofi, the environment it was started with, and why
+      rofi stands in for the app grid; each of J6a, J6b and J6c names the
+      entry picked and an opening time (R3).
 - [ ] The setup describes the reset before the first route and between
       routes, naming the checks for no process, no package, no config
       folder, no profile and no launcher entry, and how sudo asked for a
@@ -231,54 +255,67 @@ R12, and the results file's route and check lines use those names.
 - [ ] J6a, J6b and J6c each exist once, read held, not held or not walked,
       and each gives the command, the prompts in order with the answers,
       the guide's prompts, any unlisted output and the window's opening
-      time; J6a says no sudo ran and quotes the notice next to the guide's
-      (R5).
-- [ ] J6b and J6c each name at least two sandbox readings from: no
-      `--no-sandbox`, the broker present, `Seccomp` 2, the renderer's own
-      namespaces; J6a names `--no-sandbox` and ties it to the sysctl value
-      and `docs/install/tsuku.md` (R6).
-- [ ] J6d names the session, the message count and numbering, how it was
-      scrolled from first to last, any missing numbers, and the routes it
-      was checked on (R7).
+      time; a line reading held lists no question its guide doesn't; J6a
+      says no sudo ran and the install command was the only terminal step,
+      and quotes the notice beside the guide's (R5).
+- [ ] J6b and J6c each name all four sandbox readings: no `--no-sandbox`,
+      the broker or zygote present, `Seccomp` 2, and the renderer's own
+      user, pid and network namespaces; J6a names `--no-sandbox` and ties it
+      to the sysctl value and `docs/install/tsuku.md` (R6).
+- [ ] J6d says the session list showed in bunki's own window after opening
+      from the launcher, names a session of 300 or more numbered messages,
+      says how it was scrolled from first to last, gives the missing numbers
+      or says none, and names at least one route (R7).
 - [ ] J6e quotes the tool-check page's niwa row for the missing case and
-      for the too-old case, says how each was set up and that no bunki-core
-      ran, and that niwa was restored (R8).
-- [ ] J6f gives a close time and a no-process span for each of the three
-      walked routes (R9).
+      for the too-old case, each naming the tool, what was found and the
+      minimum; names the older niwa's version; says niwa was checked absent
+      from the login shell's path and bunki's search folders; says no
+      bunki-core ran in either case and niwa was restored; and names at
+      least one route (R8).
+- [ ] J6f gives, for each of J6a, J6b and J6c's routes, a close time and a
+      no-process span of at least 2 seconds sampled at least every half
+      second (R9).
 - [ ] The clause section has six blockquotes, each matching the Problem
       Statement's quote of that clause word for word, each followed by an
-      Ubuntu line and a macOS line; every macOS line reads cut by the owner
-      with 2026-12-16 (R10).
-- [ ] apt and Homebrew each have a line reading cut by the owner with
-      2026-12-17, the .dmg reads cut by the owner with 2026-12-16, and
-      `grep -nE '(apt|Homebrew|\.dmg|macOS)[^.]*(not held|not walked)'
-      desktop/test/walks-v0.6.0.md` prints nothing (R11).
-- [ ] app-walks.md has a J6 section with J6a to J6f, each with actions,
-      readings and expected sights, pointing to `docs/install/`; its title
-      and intro name FV9; and `git diff origin/main... --
-      desktop/test/app-walks.md | grep -E '^\+.*v?0\.[0-9]+\.[0-9]+'`
-      prints nothing (R12).
+      Ubuntu line and a macOS line; each Ubuntu line names the sub-clauses
+      R10 maps it to and reads held only if each of them reads held; the
+      clause 2 and clause 3 Ubuntu lines name apt as cut by the owner; every
+      macOS line reads cut by the owner with 2026-12-16 (R10).
+- [ ] The apt and Homebrew route lines each contain "cut by the owner" and
+      2026-12-17, and the .dmg's contains "cut by the owner" and
+      2026-12-16; no result line or clause line about apt, Homebrew, the
+      .dmg or macOS reads not held or not walked; a sentence names
+      `docs/install/apt.md` and `docs/install/homebrew.md` and says they
+      still describe publishing as off until the owner switches it on (R11).
+- [ ] app-walks.md has a J6 section with J6a to J6f, each giving actions,
+      readings, expected sights and a result line, with a link to
+      `docs/install/`; its title and intro name FV9, FV10 and FV15; and
+      `git diff origin/main...HEAD -- desktop/test/app-walks.md | grep -E
+      '^\+.*[0-9]+\.[0-9]+\.[0-9]+'` prints nothing (R12).
 - [ ] app-walks.md's result-line rule lists `cut by the owner` with the
       decision's date as a fourth value (R13).
-- [ ] The results file links bunki#160, tsuku#2871 and tsuku#2872 from the
-      lines that mention their output; the .deb line names the needrestart
-      scan as the VM's; `## Defects` lists the three, each saying it changes
-      no FV9 verdict (R14).
+- [ ] The J6a line links tsuku#2871 and tsuku#2872, the J6c line links
+      bunki#160, and each of those lines names the output its issue is
+      about; the J6b and J6c lines name the needrestart scan as the VM's;
+      `## Defects` lists the three issues, each saying it was filed for
+      this walk and changes no FV9 verdict (R14).
 - [ ] app-walks.md's privacy rule allows issue and pull request links in
       tsukumogami's public repositories (R15).
 - [ ] `desktop/test/walks-v0.6.0.md` has `## Release`, `## Ubuntu 24.04`,
       `## FV9's Evidence, clause by clause` and `## Defects` in that order,
-      and one open pull request carries it, the app-walks.md change and
-      this chain's documents (R16).
-- [ ] `git diff --name-only origin/main...` lists only `.md` files under
-      `docs/` and `desktop/test/` (R17).
+      and `gh pr list --repo tsukumogami/bunki --head <branch>` shows one
+      open pull request carrying it, the app-walks.md change and this
+      chain's documents (R16).
+- [ ] `git diff --name-only origin/main...HEAD` lists only `.md` files
+      under `docs/` and `desktop/test/` (R17).
 - [ ] Over the pull request's added lines and its body,
       `grep -nE '/home/|/Users/'`,
       `grep -nE '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'`,
-      `grep -nE '(ghp|gho|github_pat)_|sk-'` and a grep for the VM's user
-      name print nothing; no image is added; every `github.com/` link points
-      into a tsukumogami public repository; and `git grep -n 'wip/'` finds
-      nothing outside rule text (R18).
+      `grep -nE '(ghp|gho|github_pat)_|\bsk-[A-Za-z0-9]{20,}'` and a grep
+      for the VM's user name print nothing; no image is added; every
+      `github.com/` link points into a tsukumogami public repository;
+      `git grep -n 'wip/'` finds nothing outside rule text; and the results
+      file's intro says its times are UTC (R18).
 
 ## Out of Scope
 
@@ -286,6 +323,8 @@ R12, and the results file's route and check lines use those names.
   them, and this record doesn't reopen that.
 - Fixing the defects the walk found; each is its own issue.
 - Changing the install guides, the packages, the tsuku recipe or tsuku.
+- Updating the roadmap or FV9's status there; that's the owner's call
+  from this record.
 - A second walk, on this release or a later one.
 - Any other first-version roadmap feature.
 - Merging the pull request, tagging, closing issues or cutting a release.
@@ -301,6 +340,10 @@ R12, and the results file's route and check lines use those names.
   not all three; FV9 asks each once, not once per route.
 - The walker is an agent driving the VM; readings of process state come
   from `ps` and `/proc`, and the scroll from screenshots and DevTools.
+- The acceptance criteria check that the record says what it must, not
+  that what it says is true: the walker's notes stay outside the
+  repository. A reviewer who doubts a line repeats that sub-clause from
+  the J6 procedure.
 
 ## Decisions and Trade-offs
 
