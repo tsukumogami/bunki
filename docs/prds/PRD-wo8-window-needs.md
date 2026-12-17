@@ -159,8 +159,8 @@ read the window says so instead of showing an empty list.
   followed by each top session at its turn that has no item, newest first,
   with its mark, name and age, uncounted and selectable. A session at its
   turn that has a listed session above it shows nowhere in the band. A top
-  session at its turn with an item shows as a tree, not under "Turn ended".
-  The home view shows the same part after its list.
+  session at its turn with an item, or whose tree's read failed, shows as a
+  tree (R8, R13), never under "Turn ended" as well. The home view shows the same part after its list.
 - **R11. Nothing is inferred.** No item comes from conversation text, a
   closing line, a session's name, or a mark other than Waiting on you.
 - **R12. Live.** The page reads every tree each 5-second cycle. A need opened,
@@ -201,7 +201,9 @@ read the window says so instead of showing an empty list.
 - **R19. Cost.** At most 2 koto needs reads run at once, each cut at 3
   seconds. With 20 trees and a store of 1,000 sessions, R12's 10 seconds
   holds, and the page's task list and conversation reads keep answering
-  within their 4-second page timeout.
+  within their 4-second page timeout. koto's read at the top session of a
+  1,000-session store holding 200 open needs answers within 0.5 seconds on
+  the machine the feature's demo runs on, recorded in the demo.
 - **R20. koto stays apart.** Any change koto needs is a general read any
   program can use; no file in koto's repository mentions bunki.
 - **R21. koto versions.** With a koto whose answer doesn't give R14's
@@ -297,8 +299,8 @@ read the window says so instead of showing an empty list.
   every task list and conversation read answers within 4 seconds, and a need
   removed from any tree's answer leaves the band within 10 seconds.
 - [ ] AC25 (R19). The real koto's read, at a top session of a 1,000-session
-  store holding 200 open needs, answers within 0.5 seconds on the reference
-  machine the design names.
+  store holding 200 open needs, answers within 0.5 seconds on the machine
+  the demo runs on, with the machine and the timing recorded in the demo.
 - [ ] AC26 (R20). `git grep -i bunki` in koto's repository after any koto
   change this feature makes finds nothing.
 - [ ] AC27 (R21). With a fake koto answering the old way (the same refusal for
