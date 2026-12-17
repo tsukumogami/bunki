@@ -61,6 +61,10 @@ type row struct {
 	} `json:"session"`
 	Exists  string `json:"exists"`
 	Created string `json:"created"`
+
+	// DispatchRole is niwa's dispatch_role for the row (niwa#1173); nil
+	// when niwa leaves the key out because it predates it.
+	DispatchRole *string `json:"dispatch_role"`
 }
 
 type refusal struct {
@@ -130,6 +134,7 @@ func fromListing(doc sessionList) tasks.SourceResult {
 			WorkspaceRoot: r.Session.WorkspaceRoot,
 			Agent:         r.Session.Agent,
 			Exists:        r.Exists,
+			DispatchRole:  r.DispatchRole,
 		}
 		if t, err := time.Parse(time.RFC3339, r.Created); err == nil {
 			s.Created = &t

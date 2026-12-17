@@ -1,6 +1,7 @@
 package tasks
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -140,6 +141,47 @@ func TestShapeNamesARenamedSessionByItsCurrentName(t *testing.T) {
 	for i, w := range want {
 		if e := list.Tasks[i]; e.Name != w.name || e.CurrentName != w.current {
 			t.Fatalf("task %d: name %q current_name %q, want %q and %q", i, e.Name, e.CurrentName, w.name, w.current)
+		}
+	}
+}
+
+// A task entry carries the role niwa reports as dispatch_role: the three
+// roles as given, none for none and for any value bunki doesn't know, and no
+// role at all when the source gives none. Nothing else about the session,
+// its name included, sets it.
+func TestShapeCarriesTheDispatchRole(t *testing.T) {
+	role := func(r string) *string { return &r }
+	cases := []struct {
+		name  string
+		given *string
+		want  string
+	}{
+		{"director-looking-worker", role("worker"), "worker"},
+		{"plain", role("director"), "director"},
+		{"lane", role("manager"), "manager"},
+		{"manager-by-name", role("none"), "none"},
+		{"coordinator", role("coordinator"), "none"},
+		{"empty", role(""), "none"},
+		{"director-old-niwa", nil, ""},
+	}
+	var sessions []Session
+	for i, c := range cases {
+		s := sess(fmt.Sprintf("%08d-0000", i))
+		s.SessionName = c.name
+		s.DispatchRole = c.given
+		sessions = append(sessions, s)
+	}
+	_, list := Shape(SourceResult{Sessions: sessions}, Roots{})
+	if len(list.Tasks) != len(cases) {
+		t.Fatalf("tasks = %+v, want %d", list.Tasks, len(cases))
+	}
+	got := map[string]string{}
+	for _, e := range list.Tasks {
+		got[e.Name] = e.DispatchRole
+	}
+	for _, c := range cases {
+		if got[c.name] != c.want {
+			t.Errorf("%s: dispatch_role %q, want %q", c.name, got[c.name], c.want)
 		}
 	}
 }

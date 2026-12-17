@@ -259,6 +259,36 @@ export function goneLast(order: Order): Order {
   };
 }
 
+// roleGroup is where a top-level session's role puts it: directors, then
+// managers, then workers, where a session with role none, no role or one the
+// page doesn't know also sits. The role comes only from dispatch_role, never
+// from a session's name or its children.
+function roleGroup(task: TaskEntry): number {
+  switch (task.dispatch_role) {
+    case "director":
+      return 0;
+    case "manager":
+      return 1;
+    default:
+      return 2;
+  }
+}
+
+// runGroup puts the running sessions first, then those Not running, then the
+// gone ones, which sort last as goneLast has them.
+function runGroup(task: TaskEntry): number {
+  return task.mark === "gone" ? 2 : task.mark === "not_running" ? 1 : 0;
+}
+
+// byRole orders a workspace's top level by the role niwa reports: every
+// running session first, directors, then managers, then workers; then every
+// session that is Not running in the same role order; then gone sessions.
+// Sessions in one group keep the order they came in, so the sort, which is
+// stable, leaves each group in the caller's order.
+export function byRole(a: TaskEntry, b: TaskEntry): number {
+  return runGroup(a) - runGroup(b) || roleGroup(a) - roleGroup(b);
+}
+
 // parents gives each task the listed task it's drawn under. A link counts
 // only when its root's lineage is ok and it joins two different listed tasks
 // of that one root; the first link for a task wins. Tasks whose links form a
@@ -320,6 +350,13 @@ function parents(tasks: TaskEntry[], lineage: LineageByRoot | undefined): Map<st
 // order puts siblings, each group's top level and the flat run in order;
 // newest first unless the caller gives another. The band stays newest first
 // whatever order says.
+//
+// When niwa reports a dispatch_role for any listed session, each group's top
+// level is grouped by role (byRole), in order within each role group: a
+// director and its tree, then a manager drawn under no director, then the
+// workers and sessions with no role, then every top-level session that is Not
+// running in the same role order. Siblings and the flat run aren't grouped.
+// With a niwa that reports no role the tree is as it was before roles.
 export function arrange(
   tasks: TaskEntry[],
   lineage: LineageByRoot | undefined,
@@ -366,6 +403,11 @@ export function arrange(
       under.children.push(node);
     } else {
       groups.get(t.workspace_root)?.nodes.push(node);
+    }
+  }
+  if (tasks.some((t) => t.dispatch_role !== undefined)) {
+    for (const group of groups.values()) {
+      group.nodes.sort((a, b) => byRole(a.task, b.task));
     }
   }
   // Levels are set from the top down with a list of nodes still to visit
