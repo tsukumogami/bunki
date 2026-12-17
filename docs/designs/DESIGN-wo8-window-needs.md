@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Draft
+status: Proposed
 problem: |
   The band and its count are worked out on the page from session marks alone.
   To list the needs open in each session tree, bunki-core has to run a third
@@ -8,14 +8,37 @@ problem: |
   can't read from a session with no records, cover a top session's later koto
   records, merge a question dialog with the need it asks, and keep 20 trees
   inside the 5-second cycle without crowding the reads the page already makes.
+decision: |
+  koto's `decisions open --format v1` read gains three changes. It covers a
+  top session's whole anchor family. It refuses in the shared read-error
+  shape: exit 1 for unknown_session or no_anchor, exit 3 for
+  store_unreadable. It lists the anchors it covered. bunki-core runs that
+  read once per tree through a new pinned kotorun shape, behind `GET
+  /api/tasks/{id}/needs`, with two shared slots and single-flight per anchor.
+  It maps koto's answer to ok, unreadable or update_koto and escapes the text
+  as the permission card does. A bounded read of a question wait's last tool
+  call finds koto's need tags. A pure `needsBand` on the page works out
+  trees, items, the merge of tagged dialogs, "Turn ended", the count and the
+  read state, which the band and the home view both draw.
+rationale: |
+  Fixing the read in koto keeps anchor layout and store access out of bunki.
+  It also gives every reader one error shape, which bunki needs to tell a
+  store it can't read from a session with no records. A route per top
+  session mirrors the steps read, whose guard work is known, and keeps every
+  koto argument a validated value. Working out items in one pure function on
+  the page keeps the tree rule in one place. Batched koto reads, cached
+  answers, a server-side tree rule and matching dialog text against need
+  text were rejected: each either adds a second source of truth, lets a
+  stale read stand in for a failed one, or infers needs from prose.
 upstream: docs/prds/PRD-wo8-window-needs.md
+decision_provenance: inline-resolved
 ---
 
 # DESIGN: the window shows every open need per session tree
 
 ## Status
 
-Draft
+Proposed
 
 ## Context and Problem Statement
 
