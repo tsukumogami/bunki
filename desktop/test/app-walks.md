@@ -230,10 +230,13 @@ results file's section for the system.
    check and install the release's package as setup steps 1 to 4 say,
    quoting the install command run, and open bunki from the launcher as J1a
    does, naming the entry picked. Record whether a default web browser is
-   set (`xdg-settings get default-web-browser`), and run setup step 5's
-   checks, recording what each printed. No credential is brought in: the
-   conversation needs none, and the session runs on the Claude Code
-   sign-in the walk machine already holds.
+   set (`xdg-settings get default-web-browser`). Run `gh auth status`,
+   `git config credential.helper` and `ssh-add -l`, and for J5, unlike
+   setup step 5, record what each printed, so a reader can see nothing was
+   there; if any output names an account, a scope or a path, write
+   present instead. No credential is brought in: the conversation needs
+   none, and the session runs on the Claude Code sign-in the walk machine
+   already holds.
 2. **Make the long conversation.** Press New session, pick a workspace,
    leave Run as on a Plain request, and ask for numbered notes, each a
    message of its own followed by one tool call that changes nothing, for
@@ -288,9 +291,11 @@ session, then this one again, so it starts on the latest window.
 ### J5b: The setting on
 
 - **Do:** On the same conversation, press Newest first. In the DevTools
-  run, open the conversation Oldest first, scroll one wheel step, press
-  Newest first, and read the conversation region's `scrollTop` right after
-  the switch and again a second later.
+  run, open the conversation Oldest first, scroll the main region (the
+  column the conversation sits in) one wheel step, press Newest first, and
+  read that region's `scrollTop` over the DevTools protocol right after
+  the switch and again a second later. The visual reading above comes
+  from the launcher's window.
 - **Expect:** from the top under the header, the Message box and Send,
   then any permission card or hand-off notice, then Show tool calls, then
   the items with the newest at the top, and Earlier messages below them;
@@ -303,7 +308,8 @@ session, then this one again, so it starts on the latest window.
 ### J5c: Every agent message shows
 
 - **Do:** Press Earlier messages until it's gone and the record's first
-  request shows, in either order.
+  request shows, with Oldest first chosen; do it again with Newest first
+  when J5e is walked, and record both.
 - **Expect:** every numbered note from 1 to the last written, in order,
   the one written between two tool calls included. The line gives how many
   notes were written (from the record), how many showed and which, if any,
@@ -334,6 +340,9 @@ session, then this one again, so it starts on the latest window.
   first, and the numbers across each seam run on with no gap or repeat.
   The line gives, for each order, where the loaded items went and the
   numbers either side of the seam. It reads held only if both orders do.
+  Where the view sits after a load (the reading position) isn't part of
+  J5e: a defect there is filed and linked from the line, and doesn't make
+  it not held.
 
 The FV15 clause 1 line under the results file's clause quote reads held
 when J5a and J5b both held, not walked when either was not walked and
