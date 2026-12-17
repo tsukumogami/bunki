@@ -237,8 +237,9 @@ func TestConversationFixtures(t *testing.T) {
 // TestConversationSpeed reads a 20 MB record five times each way and
 // prints the medians: its latest window, which the page asks for first and
 // which holds only the record's last items, and the whole record from its
-// start, which a page that has walked Earlier messages back to the start
-// polls for. The race detector slows reading several times over, so under
+// start, which is the most a read can ask for: a poll reads from the
+// latest window's start, and an Earlier read from its window's start
+// back. The race detector slows reading several times over, so under
 // it the timing is skipped; the CI step that runs this test runs without
 // it.
 func TestConversationSpeed(t *testing.T) {
