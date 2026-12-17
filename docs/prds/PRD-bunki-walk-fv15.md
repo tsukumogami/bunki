@@ -87,7 +87,8 @@ on evidence, and the three fixes have no check on the installed app.
 Result lines use new sub-clause names that continue the walk procedure's
 step numbering: J5a for the setting off, J5b for the setting on, J5c for
 #140, J5d for #141 and J5e for #142. A sub-clause is the unit a result line
-is recorded against.
+is recorded against. "The setup" means the setup paragraphs under the
+results file's Ubuntu 24.04 heading, before the result lines.
 
 ### Functional
 
@@ -96,158 +97,200 @@ is recorded against.
   GitHub's digest for the asset and its line in the release's
   `checksums.txt`, and the version `dpkg-query -W bunki` reports. If the
   digest doesn't match, the install fails or the version isn't 0.5.0, every
-  line reads not walked with that reason.
+  result line and the clause line read not walked with that reason.
 - **R2. Same VM, from the launcher.** The walk runs in the Ubuntu 24.04 VM
   the earlier walks used, named in the setup by its Ubuntu point release and
   display (Xvfb with openbox). Every bunki window left from earlier walks is
   closed first, and the deb is installed over the earlier package with the
-  apt command FV9's steps give for Ubuntu
-  ([docs/install/deb.md](../install/deb.md)); the setup quotes the command.
-  bunki is opened through the installed desktop entry picked by name in
+  apt command in bunki's Ubuntu install guide
+  ([docs/install/deb.md](../install/deb.md)); the setup quotes the command
+  run. bunki is opened through the installed desktop entry picked by name in
   rofi, and the setup names the entry picked. The setup records the niwa,
-  koto, shirabe and Claude Code versions on the VM.
-- **R3. No credential brought in.** Nothing is signed in or copied onto the
-  VM for this walk. The conversation needs no git or GitHub credential, and
-  the setup says so.
-- **R4. A long conversation.** The walker opens a session's conversation
-  that holds more items than one window: Earlier messages shows at the
-  conversation's old end when it is opened. The conversation holds:
-  numbered agent messages written across at least two turns, at least one
-  of them written between two tool calls in the same turn; at least one
-  tool call, so the tool-call control shows; and an agent message
-  containing a heading, a bulleted list, bold text, inline code, a fenced
-  code block, a table, an https link and an HTML tag. The setup says how
-  the conversation was made and roughly how many items it holds. It is a
-  real session in a workspace on the VM, not a fixture.
-- **R5. Setting off first.** Before J5a, the setup records what the order
-  control showed when the conversation first opened. If it already read
-  Newest first, as a reused install might, the walker picks Oldest first
-  and the setup says so.
+  koto, shirabe and Claude Code versions on the VM, and whether the VM has a
+  default web browser (`xdg-settings get default-web-browser`).
+- **R3. No git or GitHub credential brought in.** The conversation needs no
+  git or GitHub credential, and none is brought onto the VM, signed in or
+  copied in for this walk. The agent session runs on the Claude Code sign-in
+  the VM already holds from the earlier walks, unchanged. The setup records
+  the presence checks it ran (`gh auth status`, `git config
+  credential.helper`, `ssh-add -l`) and what each printed.
+- **R4. A long conversation.** The walker makes the conversation in a real
+  session in a workspace on the VM, through bunki's message box, not from a
+  fixture. It holds at least 60 agent messages numbered consecutively from
+  1, written across at least two turns, at least one of them written
+  between two tool calls in the same turn; at least one tool call, so the
+  tool-call control shows; and one agent message holding a heading, a
+  bulleted list, bold text, inline code, a fenced code block, a table, an
+  https link and an HTML tag. When the conversation is opened, Earlier
+  messages shows at its old end. The setup says how the conversation was
+  made, the number of turns, numbered messages and tool calls, and which
+  numbered message was written between tool calls.
+- **R5. Setting off first.** The setup records what the order control
+  showed when the conversation first opened. If it read Newest first, as a
+  reused install might, the walker picks Oldest first before J5a and the
+  setup says so.
 - **R6. J5a, the setting off.** With Oldest first chosen, J5a holds when
-  the conversation's items run oldest at the top to newest at the bottom,
-  the message box sits below the items, and Earlier messages sits above
-  them. The line names the first and last item seen in the window and where
-  the message box, the tool-call control and Earlier messages sat.
+  all three are seen: the items run from oldest at the top to newest at the
+  bottom, the message box sits below the items, and Earlier messages sits
+  above them. The line names the first and last numbered message in the
+  window and where the message box, the tool-call control and Earlier
+  messages sat.
 - **R7. J5b, the setting on.** The walker picks Newest first on the same
-  conversation. J5b holds when, from the top of the conversation, the
-  message box comes first under the header, then the permission card or
-  hand-off notice if one is showing, then the tool-call control, then the
-  items newest first, with Earlier messages below them, and the view starts
-  at the top. The line names the first and last item seen and the order of
-  the controls, and says whether a card or notice was showing.
-- **R8. J5c, #140.** J5c holds when every numbered agent message from R4
-  shows in the conversation, in order, including the one written between
-  two tool calls, with any older ones reached through Earlier messages. The
-  line says how many numbered messages were written, how many showed and
-  which, if any, were missing.
+  conversation. J5b holds when all of these are seen: from the top of the
+  conversation, the message box comes first under the header, then the
+  permission card or hand-off notice if one is showing, then the tool-call
+  control, then the items with the newest at the top; Earlier messages
+  sits below the items; and the conversation's scroll position reads 0 (the
+  top) right after the switch, read through DevTools. The line names the
+  first and last numbered message seen, gives the order of the controls
+  from the top, and says whether a card or notice was showing.
+- **R8. J5c, #140.** After loading Earlier messages until the record's
+  start is shown, J5c holds when every numbered agent message from R4 shows
+  in the conversation, in order, including the one written between two tool
+  calls. The line gives how many numbered messages were written, how many
+  showed, and which, if any, were missing.
 - **R9. J5d, #141.** J5d holds when the Markdown message from R4 shows each
-  element rendered (a heading, a list, bold, inline code, a code block, a
-  table and a link), the link opens outside bunki in the browser and not in
-  bunki's window, and the HTML tag shows as text. The line names each
-  element and how it showed.
-- **R10. J5e, #142.** J5e holds when, in each order, Earlier messages loads
-  the window before the one shown, the loaded items sit at the old end
-  (above the items reading oldest first, below them reading newest first),
-  and across the seam the numbered messages run with no gap and no repeat.
-  The line says what each order showed and the numbers either side of the
-  seam.
+  element rendered with none of its Markdown marks: the heading as larger
+  text with no `#`, the list as bullets with no leading `-`, bold text
+  without asterisks, inline code in a code face without backticks, the code
+  block as a block without its fences, the table as a grid without pipes,
+  and the link as its text without brackets or parentheses; the HTML tag
+  shows as literal text; and clicking the link leaves bunki's window on the
+  conversation rather than loading the page there. The line names each
+  element and how it showed, and what the system did with the link (a
+  browser opened, or nothing opened because the VM has no browser).
+- **R10. J5e, #142.** Before each order is checked, the conversation is
+  opened afresh (another session selected, then this one again), so it
+  starts on the latest window. J5e holds when, in each order, Earlier
+  messages loads the window before the one shown, the loaded items sit at
+  the old end (above the items reading oldest first, below them reading
+  newest first), and across the seam the numbered messages run with no gap
+  and no repeat. The line gives, for each order, where the loaded items went
+  and the numbers either side of the seam.
 - **R11. Results per sub-clause.** Each of J5a to J5e has exactly one line,
   `- <sub-clause>, Ubuntu: <held|not held|not walked>. <what was seen>`. A
   not-walked line says why. When a sub-clause is tried more than once, the
   line records every try and reads held only if the last try held, saying
-  what changed between tries.
+  what changed between tries. A sub-clause that isn't held doesn't stop the
+  walk: the later sub-clauses are still walked.
 - **R12. The clause and the fixes.** A section quotes FV15 clause 1 word for
-  word as the Problem Statement above quotes it and gives under it one Ubuntu line reading
-  held or not held, with what was seen. The clause reads held only when J5a
-  and J5b both held; otherwise not held, naming the sub-clause. A second
-  part gives one line each for #140, #141 and #142, linking the issue and
-  saying what the installed v0.5.0 showed, taken from J5c, J5d and J5e.
+  word as the Problem Statement above quotes it, and gives under it one
+  Ubuntu line. The line reads held when J5a and J5b both held, not walked
+  when either was not walked and neither was not held, and not held
+  otherwise, naming the sub-clause that wasn't held; it says what was seen.
+  A second part gives one line each for #140, #141 and #142, linking the
+  issue and saying what the installed v0.5.0 showed, taken from J5c, J5d
+  and J5e.
 - **R13. Defects filed.** Before filing, the walker searches bunki's open
   issues for the symptom's key words; an open issue describing the same
   symptom on the same step is linked instead of filing a new one. Each new
-  defect is filed as its own bunki issue saying what was seen, that it was
-  on Ubuntu 24.04 with v0.5.0, and the steps to reproduce it. The line the
-  defect broke links the issue, and a Defects section lists every issue
-  linked, saying whether it was filed in this walk or already open, or says
-  none.
+  defect is filed as its own bunki issue naming the sub-clause or step,
+  what was seen, Ubuntu 24.04 and v0.5.0, and the steps to reproduce it.
+  The line the defect broke links the issue, a not-walked line caused by a
+  defect links it too, and a defect seen outside J5a to J5e (at install or
+  launch, say) is linked from the setup. A Defects section lists every
+  issue linked, saying whether it was filed in this walk or already open
+  and, for an already-open one, the search that found it; with none, it
+  says none.
 - **R14. Procedure kept current.** The walk procedure in
   [app-walks.md](../../desktop/test/app-walks.md) gains a J5 section with
-  J5a to J5e's actions and expected sights, including how to make the long
-  conversation of R4. It still names no bunki release number.
+  J5a to J5e, each giving its actions and expected sights, and the way to
+  make the long conversation of R4. It still names no bunki release number.
 - **R15. Results home.** The results land in a new
-  `desktop/test/walks-v0.5.0.md` with the sections walks-v0.4.1.md has:
-  Release, Ubuntu 24.04, the clause and its lines, and Defects. It lands in
-  one docs pull request with the procedure update.
+  `desktop/test/walks-v0.5.0.md` with the headings `## Release`,
+  `## Ubuntu 24.04` (setup, then the J5a to J5e lines), `## FV15 clause 1`
+  (the clause, its Ubuntu line and the three fix lines) and `## Defects`.
+  It lands in one docs pull request together with the procedure update.
 
 ### Non-functional
 
 - **R16. Docs only.** The pull request changes only `.md` files under
   `docs/` and `desktop/test/`.
-- **R17. Public record.** Nothing in the committed documents, the filed
-  issues or the pull request names a private repository or a path in one,
-  or holds a session id, a home-directory path, an account name, a token or
-  a screenshot. No committed content references a `wip/` path.
+- **R17. Public record.** Nothing in the results file, the app-walks.md
+  change, the filed issues or the pull request body names a private
+  repository or a path in one, or holds a session id, a home-directory
+  path, the VM's user name, a GitHub login other than in an issue or PR
+  link, a token or a screenshot. No committed content references a `wip/`
+  path.
 
 ## Acceptance Criteria
 
 - [ ] The results file names v0.5.0, `bunki_0.5.0_amd64.deb`, its sha256,
       that it matched GitHub's digest and `checksums.txt`, and that
       `dpkg-query -W bunki` reported 0.5.0; a mismatch or failed install
-      makes every line not walked with that reason (R1).
+      makes every result line and the clause line not walked with that
+      reason (R1).
 - [ ] The setup names the VM's Ubuntu point release and display, says the
       earlier bunki windows were closed, quotes the apt install command,
-      names rofi and the desktop entry picked, and gives the niwa, koto,
-      shirabe and Claude Code versions (R2).
-- [ ] The setup says no credential was brought in or signed in (R3).
-- [ ] The setup says how the long conversation was made, roughly how many
-      items it holds, and that Earlier messages showed when it opened; it
-      names the numbered messages, the one written between tool calls and
-      the Markdown message (R4).
+      names rofi and the desktop entry picked, gives the niwa, koto,
+      shirabe and Claude Code versions, and says whether a default browser
+      is set (R2).
+- [ ] The setup lists `gh auth status`, `git config credential.helper` and
+      `ssh-add -l` with what each printed, and says no git or GitHub
+      credential was brought in and Claude Code's existing sign-in was left
+      as it was (R3).
+- [ ] The setup says how the conversation was made and gives the number of
+      turns, of numbered messages (60 or more) and of tool calls, names the
+      numbered message written between tool calls, lists the Markdown
+      message's eight elements, and says Earlier messages showed when the
+      conversation opened (R4).
 - [ ] The setup says what the order control showed when the conversation
       first opened, and whether Oldest first had to be picked (R5).
-- [ ] The J5a line names the first and last item in the window and places
-      the message box below the items and Earlier messages above them; it
-      reads held only if the items ran oldest to newest downward (R6).
-- [ ] The J5b line gives the order of the message box, any card or notice,
-      the tool-call control and the items from the top, places Earlier
-      messages below the items, and says the view started at the top; it
-      reads held only if the message box came first and the items ran
-      newest to oldest downward (R7).
+- [ ] The J5a line names the first and last numbered message in the window
+      and where the message box, tool-call control and Earlier messages
+      sat; it reads held only if the items ran oldest to newest downward,
+      the message box was below them and Earlier messages above them (R6).
+- [ ] The J5b line gives, from the top, the order of the message box, any
+      card or notice, the tool-call control and the items, names the first
+      and last numbered message, places Earlier messages, and gives the
+      scroll position read after the switch; it reads held only if the
+      message box came first, the items ran newest to oldest downward,
+      Earlier messages was below them and the scroll position was 0 (R7).
 - [ ] The J5c line gives the count of numbered messages written and shown,
-      and names any missing; it reads held only if none was missing (R8).
-- [ ] The J5d line names each Markdown element and how it showed, says
-      where the link opened and how the HTML tag showed; it reads held
-      only if every element rendered, the link opened outside bunki and
-      the tag showed as text (R9).
-- [ ] The J5e line covers both orders, says where the loaded window went
-      and gives the numbers either side of the seam; it reads held only if
-      both orders loaded with no gap or repeat (R10).
+      and names any missing; it reads held only if none was missing,
+      the one written between tool calls included (R8).
+- [ ] The J5d line names all seven rendered elements and how each showed,
+      how the HTML tag showed, and what happened when the link was clicked;
+      it reads held only if no element showed its Markdown marks, the tag
+      showed as text and bunki's window stayed on the conversation (R9).
+- [ ] The J5e line covers both orders, each opened afresh, says where the
+      loaded items went and gives the numbers either side of the seam; it
+      reads held only if, in both orders, the loaded items sat at the old
+      end and the numbers ran with no gap or repeat (R10).
 - [ ] Exactly one line exists for each of J5a, J5b, J5c, J5d and J5e, each
       reading held, not held or not walked; each not-walked line gives a
-      reason; a line tried more than once records each try (R11).
+      reason; a line tried more than once records each try; every
+      sub-clause after a not-held one has its own line (R11).
 - [ ] FV15 clause 1 is quoted identically to this PRD's Problem Statement
-      and followed by one Ubuntu line reading held only if J5a and J5b
-      held; #140, #141 and #142 each have one line linking the issue and
-      saying what v0.5.0 showed (R12).
-- [ ] Every not-held line links a bunki issue; each issue filed in this
-      walk says what was seen, Ubuntu 24.04 and v0.5.0, and steps to
-      reproduce; the Defects section lists every linked issue as filed in
-      this walk or already open, or says none (R13).
-- [ ] app-walks.md has a J5 section with J5a to J5e and the way to make the
-      long conversation; `git diff origin/main... -- desktop/test/app-walks.md`
-      adds no bunki release number (R14).
-- [ ] `desktop/test/walks-v0.5.0.md` exists with Release, Ubuntu 24.04, the
-      clause section and Defects, and the walk is in a single docs pull
-      request with the app-walks.md change (R15).
+      and followed by one Ubuntu line whose reading follows R12's rule from
+      the J5a and J5b readings and names any sub-clause not held; #140, #141
+      and #142 each have one line linking the issue and saying what v0.5.0
+      showed (R12).
+- [ ] Every not-held line, and every not-walked line caused by a defect,
+      links a bunki issue; each issue filed in this walk names the
+      sub-clause or step, what was seen, Ubuntu 24.04 and v0.5.0, and steps
+      to reproduce; the Defects section lists every linked issue as filed
+      in this walk or already open, giving the search for an already-open
+      one, or says none (R13).
+- [ ] app-walks.md has a J5 section with J5a to J5e, each with actions and
+      expected sights, and the way to make the long conversation;
+      `git diff origin/main... -- desktop/test/app-walks.md | grep -E '^\+.*v?0\.[0-9]+\.[0-9]+'`
+      prints nothing (R14).
+- [ ] `desktop/test/walks-v0.5.0.md` exists with the headings
+      `## Release`, `## Ubuntu 24.04`, `## FV15 clause 1` and
+      `## Defects`, and `gh pr list` shows exactly one open pull request
+      carrying it and the app-walks.md change (R15).
 - [ ] `git diff --name-only origin/main...` lists only `.md` files under
       `docs/` and `desktop/test/` (R16).
-- [ ] Over the changed files, the bodies of the filed issues and the PR
-      body: `grep -nE '/home/|/Users/'` finds nothing,
-      `grep -nE '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'`
-      finds nothing, `grep -nE 'gh[pousr]_'` finds nothing, no image is
-      added or embedded, every `github.com/` link points into a public
-      tsukumogami repository, and `git grep -n 'wip/'` finds no reference
-      in committed content (R17).
+- [ ] Over the added lines of `desktop/test/` in the PR's diff, the bodies
+      of the filed issues and the PR body: `grep -nE '/home/|/Users/'`,
+      `grep -nE '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'`,
+      `grep -nE 'gh[pousr]_'` and a grep for the VM's user name find
+      nothing; no image is added or embedded; every `github.com/` link
+      points into one of tsukumogami's public repositories (tsuku, koto,
+      niwa, shirabe, bunki, dot-niwa, .github); and `git grep -n 'wip/'`
+      finds no reference outside this PRD's and its design's own rule text
+      (R17).
 
 ## Out of Scope
 
@@ -256,6 +299,7 @@ is recorded against.
   later change.
 - macOS, which was cut from this roadmap's walks.
 - Re-walking FV10 or any other roadmap item, or any release but v0.5.0.
+- Bringing any git or GitHub credential onto the VM, or signing in there.
 - Checking that the order choice survives a restart or follows across
   windows, and making Earlier messages fail on purpose; page tests cover
   both, and the clause asks neither.
@@ -283,6 +327,13 @@ is recorded against.
   with numbered messages so a gap or repeat can be seen.
 - **New J5 sub-clauses.** app-walks.md's J1 to J4 are FV10's. FV15's check
   gets its own section, J5, rather than being folded into an FV10 step.
+- **Claude Code's existing sign-in is used.** A real session needs Claude
+  Code signed in, which the VM already is from the earlier walks. The rule
+  against bringing credentials in covers git and GitHub, which this walk
+  doesn't need at all.
+- **Link opening judged from bunki's side.** The VM may have no browser, so
+  J5d holds when bunki's window stays on the conversation, and the line
+  records what the system did with the link.
 - **Persistence left to tests.** The clause asks only that turning the
   setting on changes the order, so the walk doesn't restart the app to check
   the choice is kept.
