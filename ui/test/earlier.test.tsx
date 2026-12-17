@@ -396,3 +396,30 @@ test("oldest first, items a poll appends during or right after an Earlier load d
     assert.equal(region().scrollTop, 8000);
   });
 });
+
+test("oldest first, reading back when a poll appends during an Earlier load, the item being read stays put", async (t) => {
+  t.after(laidOut());
+  const core = new WindowCore(95, 40);
+  await withPage(t, core, "oldest", async (page) => {
+    // Scrolled 500 pixels down, Item 58 is the first item reaching below the
+    // top, at 0.
+    await scrollTo(500);
+    assert.equal(topOf("Item 58"), 0);
+    core.holding = true;
+    await page.earlier();
+
+    // An append lands while the read runs and moves nothing.
+    core.n = 98;
+    await page.tick(POLL_MS);
+    assert.deepEqual(page.texts(), range(55, 98));
+    assert.equal(region().scrollTop, 500);
+    assert.equal(topOf("Item 58"), 0);
+
+    // The older window lands above: Item 58 stays where it was.
+    core.release();
+    await page.tick(0);
+    assert.deepEqual(page.texts(), range(15, 98));
+    assert.equal(topOf("Item 58"), 0, KEPT);
+    assert.equal(region().scrollTop, 4500);
+  });
+});
