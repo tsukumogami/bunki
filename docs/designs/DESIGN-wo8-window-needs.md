@@ -159,7 +159,7 @@ This choice was made inline.
 `bunki.needs/v1`.** The route mirrors the steps route. The id has to name a
 listed task, and bunki-core builds the anchor `anchor-<SessionID>` from that
 task's validated harness session id, never from the request. It runs `koto
-decisions open --person owner --at <anchor> --format v1` from `/` through
+decisions open --person owner --at <anchor> --format v1` from the root folder through
 `kotorun`, with `KOTO_SESSION_BACKEND=local` and no other `KOTO_SESSION_`
 variable. The answer's `status` is `ok`, `unreadable` or `update_koto`:
 
@@ -190,41 +190,55 @@ koto's arguments, which the read-only check forbids. Rejected.
 
 This choice was made inline.
 
-**Chosen: bunki-core collects tags in the record read the mark already makes,
-and the page merges.** To mark a task, `transcript.LastTurnLine` already reads
-each listed session's record back to its last turn-bearing line. When that
-line is an assistant line holding an `AskUserQuestion` tool call, the same
-pass collects every `[need <identity>]` in its questions' text, keeping at
-most 16 that pass koto's identity grammar. The task entry carries them as
-`dialog_needs` only while its mark is Waiting on you with kind `question`. On
-the page, a question wait whose `dialog_needs` names an open need of the same
-tree is drawn as that need, carrying the wait's hand-off notice, and counts
-once. A tag naming no open need of that tree leaves the dialog its own item.
-The dialog's words are never read as a question, only searched for koto's
-tag.
+**Chosen: a bounded tag read for question waits in bunki-core, merged on the
+page.** The mark reader stops at the harness's status record for a waiting
+session and never reads its conversation, so the tags need a read of their
+own. When `marks` marks a session Waiting on you with kind `question`, it
+calls `transcript.DialogTags`. That call reads the record backward from its
+end with `fsread.LinesBack` to the last assistant line that isn't a
+sidechain's, and it decodes the line only when it holds an `AskUserQuestion`
+tool call whose input is at most 64 KiB. From the questions' text it collects
+every `[need <identity>]` and keeps at most 16 that pass koto's identity
+grammar. The task entry carries them as `dialog_needs`. No other mark reads
+the record for this.
 
-*Alternative: a second read of the record for each needs request.* That's a
-second read of a file already read each cycle, and it could see a different
-line than the mark did. Rejected.
+On the page, a question wait is merged into a need only when its
+`dialog_needs` names an open need of the same tree whose raiser is that same
+session. The need is then drawn with the wait's hand-off notice and counts
+once. Any other tag leaves the dialog its own item, so a session can't make
+its dialog read as another session's need. The dialog's words are never read
+as a question, only searched for koto's tag.
 
-*Alternative: match the dialog's text against the need's text.* That's
-fuzzy, and it is the prose inference the requirements forbid. Rejected.
+*Alternative: read the tags in the needs route.* The route serves a top
+session, while the dialog belongs to whichever session in the tree is
+waiting. It would need every member's record for each tree on each cycle.
+Rejected.
+
+*Alternative: match the dialog's text against the need's text.* That's fuzzy,
+and it's the prose inference the requirements forbid. Rejected.
 
 ### Decision 4: scheduling the reads
 
 This choice was made inline.
 
-**Chosen: the page paces and bunki-core bounds.** The page asks for each
-tree's needs on its 5-second timer, with at most 2 requests in flight per
-window. bunki-core keeps its own `NeedsSlots` (2), apart from `StepSlots`. A
-request waits up to 1 second for a slot and then answers 503. Requests for
-one anchor share a single koto run and its answer, and nothing is kept once
-it's answered. At about 0.2 to 0.5 seconds per whole-store scan at 1,000
-sessions, 20 trees take 2 to 5 seconds over two slots, inside one cycle, so a
-change shows within the next cycle. The page keeps a tree's last answer until
-the next one arrives. A 503, a failed request or `unreadable` makes the tree
-read as can't-be-read at once. A failed read never shows the tree's earlier
-needs as current.
+**Chosen: the page paces, and bunki-core bounds the way it does for steps.**
+The page asks for each tree's needs on its 5-second timer, at most 2
+requests in flight per window. bunki-core keeps its own `NeedsSlots` (2),
+apart from `StepSlots`, shared by every window. A request that finds both
+slots taken answers 503 at once, as the steps route does. Requests for one
+anchor share a single koto run and its answer, so windows on one workspace
+cost no more than one. Nothing is kept once it's answered.
+
+The PRD's target for one read is 0.5 seconds at 1,000 sessions, which the
+demo measures. At that rate 20 trees fit one cycle over two slots. On a 503
+the page tries that tree again after 1 second, within the same cycle. A tree
+keeps its last answer while its next read is in flight. A tree not answered
+by the end of its cycle, and a tree whose read failed or came back
+`unreadable`, reads as can't-be-read. So no answer is shown for more than
+one cycle past its time, and a failed read never shows earlier needs. Two
+windows on different workspaces with 20 trees each can overrun the slots;
+their slowest trees then read as can't-be-read, never as empty, which
+Consequences records.
 
 *Alternative: a koto change that reads several anchors in one run.* It's a
 second koto change, and one failure would fail every tree at once. Rejected.
@@ -240,7 +254,10 @@ This choice was made inline.
 takes the arranged rail (trees as the rail draws them), each task's mark and
 `dialog_needs`, and each top session's needs answer. It returns the trees
 with items, the "Turn ended" list, the count and the read state (reading,
-some can't be read, all read). `waitsOnPerson` is removed. `Band.tsx` draws
+some can't be read, all read). The state stays reading until each
+workspace root's lineage has answered once (as the band's `settled` hold
+does today) and every top session then named has had a needs answer, so
+reads don't fan out per task before lineage places them. `waitsOnPerson` is removed. `Band.tsx` draws
 the trees, the items and "Turn ended". `Home.tsx` draws the same object, so
 the two can't disagree.
 
@@ -316,30 +333,37 @@ first adds it, and the other adopts it.
 
 - `core/internal/kotorun`: a third shape, `Needs(ctx, anchor Anchor)
   (Result, error)`, runs `koto decisions open --person owner --at <anchor>
-  --format v1` from `/`, with the same environment rule, the same 3-second
+  --format v1` from `kotorun.RootDir` (the constant `/`, since `NewDir`
+  refuses `/` for the steps shapes), with the same environment rule, the same 3-second
   `Timeout`, process-group kill and a 4 MiB cap (`NeedsMaxAnswer`). `Anchor`
   is a validated value type: `anchor-` followed by a harness session id that
   passes `niwarun.SessionID`'s check, built only by `kotorun.AnchorFor(id
   niwarun.SessionID)`.
-- `core/internal/needs` (new): `Read(ctx, task) Answer` maps koto's exit,
-  code and JSON to `bunki.needs/v1` as the table in Decision 2 says. It filters
-  entries to `waiting_on == "person:owner"` and kind `open|carried`, maps
-  `raised_by` to a listed task id when one matches, and escapes text through
+- `core/internal/needs` (new): `Read(ctx, task, listed) Answer` maps koto's
+  exit, code and JSON to `bunki.needs/v1` as the table in Decision 2 says. It
+  keeps entries with `waiting_on == "person:owner"` and kind `open|carried`.
+  It owns the mapping of `raised_by` to a listed task: an anchor name
+  `anchor-<ID>` or `anchor-<ID>-sN` matches the listed task whose harness
+  session id is `<ID>`, and it never matches by a display name. A raiser
+  matching no listed task shows koto's name with no mark. Text goes through
   `core/internal/shown`.
-- `core/internal/shown` (new, moved from `permreq/text.go`): escaping and
-  the 2,000-character cut, used by `permreq` and `needs`.
-- `core/internal/api/needs.go`: the route, `NeedsSlots = 2`, a 1-second wait
-  for a slot then 503, single-flight per anchor, and cancellation in the
+- `core/internal/shown` (new): only the escaping helpers and the
+  2,000-character cut move out of `permreq/text.go`. `cardText` and
+  `touchesBunki` stay in `permreq`, which calls `shown`.
+- `core/internal/api/needs.go`: the route, `NeedsSlots = 2` with 503 at once
+  when both are taken, single-flight per anchor, and cancellation in the
   shutdown like the steps reads.
-- `core/internal/transcript/lastline.go`: `LastTurnLine` also returns the
-  tags of an `AskUserQuestion` call on the last assistant line (at most 16,
-  each checked against koto's identity grammar).
-  `core/internal/marks` puts them on the entry as `dialog_needs` only for a
-  Waiting on you mark of kind `question`.
+- `core/internal/transcript/dialogtags.go` (new): `DialogTags(task)` reads
+  backward to the last non-sidechain assistant line, decodes only an
+  `AskUserQuestion` input of at most 64 KiB, and returns at most 16 tags that
+  pass koto's identity grammar. `core/internal/marks` calls it only for a
+  Waiting on you mark of kind `question` and puts the result on the entry as
+  `dialog_needs`.
 - `schema/bunki.needs.v1.json` (new) and `schema/bunki.task-list.v1.json`
   (adds `dialog_needs`), generated by `schemagen`.
 - Guards: `readonlycheck` adds `koto decisions open --person owner --at
-  <Anchor.Arg()> --format v1` as an exact shape, with self-test plants for
+  <Anchor.Arg()> --format v1` as an exact shape, with `RootDir` pinned as its
+  run folder, with self-test plants for
   an added flag, a changed word, an unvalidated value and an added
   `KOTO_SESSION_` variable. The strace allow-list adds the shape, and the run
   must use it. The fake koto answers `decisions open` from `needs.`-prefixed
@@ -352,13 +376,16 @@ first adds it, and the other adopts it.
 - `ui/src/needsPoll.ts` (new): on the 5-second timer, asks each top
   session's needs, at most 2 in flight, and keeps the latest answer per top
   session along with whether it's the first.
-- `ui/src/lineage.ts`: `needsBand(arranged, tasks, answers)` returns
+- `ui/src/lineage.ts`: `needsBand(arranged, tasks, answers, settled)` returns
   `{trees: [{top, items, failed, unread, updateKoto}], turnEnded, count,
   state}`. Items are `{kind: 'wait', task}` or `{kind: 'need', need,
   wait?}`. It merges tagged dialogs, deduplicates identities across trees,
-  and orders as the requirements say. `waitsOnPerson` and the band's old
-  `settled` hold go, because `state: 'reading'` replaces them.
-- `ui/src/Band.tsx`: tree headings (mark, name, figure), items
+  and orders as the requirements say. `waitsOnPerson` goes; the `settled`
+  hold feeds `state: 'reading'`.
+- `ui/src/Band.tsx`: tree headings (mark, name, figure), the per-tree lines
+  ("This session's needs can't be read.", with " Update koto to read them."
+  after it for `update_koto`, and "Some of this session's needs can't be
+  read." when `unread` is set), items
   (`PermissionCard` where bunki holds the request; `NeedItem`; a wait line
   with the hand-off notice), the per-tree lines, "Turn ended", "Reading
   needs...", "Nothing is waiting on you." and the count with its ending.
@@ -386,7 +413,8 @@ page timer (5 s) -> arrange -> top sessions
 
 1. **koto: the read change.** Covers the anchor family, adds the shared
    refusal shape and codes, separates "unreadable" from "absent", and adds
-   `covered`, with tests. It's its own pull request in koto. The measurement
+   `covered`, with tests. A test runs the read against a store and checks that
+   no file under it changes. It's its own pull request in koto. The measurement
    read runs before its first commit. It needs a koto release before the
    window's demo can show needs on a real store; until then bunki shows the
    update line.
@@ -415,31 +443,49 @@ stands in for. Step 1 can land in parallel.
 
 ## Security Considerations
 
-**What it reads.** koto's answer is text other sessions wrote, so it's
+**Text other sessions wrote.** A need's text, choices and raiser name come
+from koto, and any session on the machine can write a need, so all of it is
 untrusted. bunki-core never interprets it. It escapes control,
-bidirectional and invisible format characters, cuts the text at 2,000
-characters, and the page renders it as text with no Markdown or HTML. The
-need's identity and `raised_by` are compared as strings, never used as paths
-or arguments. Dialog tags are taken from a session's record only when they
-pass koto's identity grammar, at most 16 of them, and they only select a
-need that koto already returned for the same tree. A forged tag can't add a
-need or move one between trees.
+bidirectional and invisible format characters, cuts text at 2,000
+characters, and the page renders it as text with no Markdown or HTML. Need
+items are styled apart from the permission card and carry no button. Each
+item names the session that raised it, matched to a listed task by harness
+session id and never by a name the session chose, so a session can't borrow
+another's mark. Escaping can't stop text that imitates a request or uses
+look-alike letters. That residual risk is accepted: the band shows what
+sessions asked, and choices aren't controls.
+
+**Dialog tags.** Tags are taken from the session's own record, only for a
+question wait. bunki-core decodes one tool call of at most 64 KiB and keeps
+at most 16 tags that pass koto's identity grammar. A tag merges a dialog with
+a need only when that same session raised the need in the same tree. So a
+forged tag can't add a need, move one between trees, or make one session's
+dialog read as another's need.
 
 **What it runs.** The one new process shape is pinned by the read-only check
-and the strace sentinel. Its single variable value is an anchor built from a
-harness session id that bunki-core already validates for niwa, and it runs
-under the existing environment rule (local backend only). No page value
-reaches koto's arguments. Answers past 4 MiB, slow runs and malformed JSON
-end as `unreadable`.
+and the strace sentinel, and it runs from a constant folder. Its single
+variable value is an anchor built from a harness session id that bunki-core
+already validates for niwa. The run gets niwa's environment, plus
+`KOTO_SESSION_BACKEND=local`, minus every other `KOTO_SESSION_` variable, so
+the store is this user's local one, as for the steps read. No page value
+reaches koto's arguments. An answer past 4 MiB, a slow run and malformed
+JSON all end as `unreadable`. A koto test shows the read changes no file in
+the store. The sentinel's run of bunki-core, which now includes needs reads,
+fails on any change under the home folder.
+
+**The family walk.** koto works out an anchor's family from records it
+writes itself when it closes or moves an anchor. The read gives a session no
+way to name another tree's anchor as its successor. A hostile session that
+corrupts records in a tree can make that tree read as can't-be-read. That's
+accepted, since the window says so and never shows the tree as empty.
 
 **What it writes and sends.** Nothing new is written, and nothing new leaves
 the machine. Choices aren't controls, so the window settles nothing. The
-route needs the per-start credential like every `/api/` read.
+route needs the per-start credential, as every `/api/` read does.
 
-**Denial of service.** Two slots, single-flight per anchor, a 1-second wait
-then 503, and the 3-second cut bound what a busy page or several windows can
-make koto do. A huge store slows only the needs reads, which then read as
-can't-be-read, never as empty.
+**Load.** Two shared slots, single-flight per anchor, a 503 at once and the
+3-second cut bound what busy pages can make koto do. Past that, trees read
+as can't-be-read, never as empty.
 
 ## Consequences
 
@@ -452,7 +498,9 @@ error shape with the declared-waits read.
 read scans the whole store. Until the koto change is released, every tree
 shows the update line, so the feature does nothing visible on a released
 koto. Top sessions at their turn move into an uncounted part, which some
-people may miss at first.
+people may miss at first. Several windows on different workspaces with many
+trees can overrun the two shared slots, and their slowest trees then read as
+can't-be-read until the load falls.
 
 **Mitigations.** Separate slots and the 3-second cut keep the cost off other
 reads, and the demo records the real read time. The koto change lands first
