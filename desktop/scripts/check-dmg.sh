@@ -8,7 +8,9 @@
 # nothing turning the sandbox off) on the mounted bunki.app, through its
 # --app mode. The image is detached however the script ends, so a failed
 # check leaves nothing attached. Every failure is reported, not only the
-# first.
+# first. The attach and detach go through hdiutil-retry.sh, which tries again
+# while hdiutil says the image is busy and names any hdiutil command that
+# fails for good.
 #
 # Runs on macOS (hdiutil, and what check-zip.sh needs), from any directory,
 # with Go and the desktop app's node_modules installed.
@@ -50,7 +52,7 @@ attached=0
 # shellcheck disable=SC2317,SC2329 # the EXIT trap below runs it (older shellcheck says SC2317, newer SC2329)
 detach() {
   if [ "$attached" -eq 1 ]; then
-    if ! hdiutil detach -quiet "$mount" && ! hdiutil detach -quiet -force "$mount"; then
+    if ! "$scripts/hdiutil-retry.sh" detach -quiet "$mount" && ! "$scripts/hdiutil-retry.sh" detach -quiet -force "$mount"; then
       echo "check-dmg: $dmg is still attached at $mount" >&2
       exit 1
     fi
@@ -61,7 +63,7 @@ trap 'detach' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-if ! hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$mount" "$dmg" > /dev/null; then
+if ! "$scripts/hdiutil-retry.sh" attach -readonly -nobrowse -noautoopen -mountpoint "$mount" "$dmg" > /dev/null; then
   echo "check-dmg: $dmg doesn't attach with hdiutil" >&2
   exit 1
 fi
