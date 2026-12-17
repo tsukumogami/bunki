@@ -376,7 +376,9 @@ test("on opening, the main area shows the home view: the counts, who waits, and 
     assert.equal(view(root), "home");
     const view0 = home(root);
     assert.equal(view0.getAttribute("aria-label"), "Home");
-    assert.equal(part(view0, "home-counts"), "1 working · 2 waiting on you");
+    // Only the Waiting session is counted: one at its turn is listed, as a
+    // turn that ended, but waits on nothing.
+    assert.equal(part(view0, "home-counts"), "1 working · 1 waiting on you");
     const heading = one(
       elements(view0).filter((e) => e.localName === "h2"),
       "heading",
@@ -467,8 +469,8 @@ test("the home view counts and lists exactly what the band does: a session under
       </main>
     </div>,
     async (root) => {
-      assert.equal(part(home(root), "home-counts"), "2 working · 2 waiting on you");
-      assert.equal(countsLine(2, 2), "2 working · 2 waiting on you");
+      assert.equal(part(home(root), "home-counts"), "2 working · 0 waiting on you");
+      assert.equal(countsLine(2, 0), "2 working · 0 waiting on you");
       assert.deepEqual(
         homeEntries(root).map((e) => part(e, "home-name")),
         ["mine", "yours"],
@@ -477,7 +479,7 @@ test("the home view counts and lists exactly what the band does: a session under
         bandEntries(root).map((e) => part(e, "band-name")),
         ["mine", "yours"],
       );
-      assert.equal(part(one(byClass(rail(root), "band"), "band"), "band-count"), "2", "the band's count is the home view's");
+      assert.equal(byClass(rail(root), "band-count").length, 0, "the band, like the home view, counts nothing");
     },
   );
 
@@ -498,7 +500,7 @@ test("the home view counts and lists exactly what the band does: a session under
     await tick(t, POLL_MS);
     assert.ok(core.count(`GET /api/lineage?root=${encodeURIComponent(WS)}`) >= 1);
     same();
-    assert.equal(part(home(root), "home-counts"), "2 working · 2 waiting on you");
+    assert.equal(part(home(root), "home-counts"), "2 working · 0 waiting on you");
     assert.deepEqual(
       homeEntries(root).map((e) => part(e, "home-name")),
       ["mine", "yours"],
@@ -510,7 +512,7 @@ test("a gone session is neither listed nor counted in the home view or the band"
   const core = new FakeCore();
   core.tasks = [task("busy"), task("yours", { mark: "your_turn" }), task("retired", { mark: "gone" })];
   await withPage(t, core, async (root) => {
-    assert.equal(part(home(root), "home-counts"), "1 working · 1 waiting on you");
+    assert.equal(part(home(root), "home-counts"), "1 working · 0 waiting on you");
     assert.deepEqual(
       homeEntries(root).map((e) => part(e, "home-name")),
       ["yours"],

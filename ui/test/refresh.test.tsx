@@ -109,12 +109,13 @@ class FakeCore {
   }
 
   // callsSince lists the list and conversation reads made since call n.
-  // The step read runs beside them on its own guard; test/steps.test.tsx
-  // covers it, so it's left out here.
+  // The step read runs beside them on its own guard, and the needs reads on
+  // their own 5-second cycle; test/steps.test.tsx and test/needs.test.tsx
+  // cover them, so they're left out here.
   callsSince(n: number): string[] {
     return this.calls
       .slice(n)
-      .filter((c) => !c.endsWith("/steps"))
+      .filter((c) => !c.endsWith("/steps") && !c.endsWith("/needs"))
       .sort();
   }
 

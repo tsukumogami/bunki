@@ -5,7 +5,8 @@ import { ContextPanel } from "./ContextPanel";
 import { Conversation, type ConversationState, type EarlierState } from "./Conversation";
 import { HandOffNotice } from "./HandOffNotice";
 import { Home, NEW_SESSION } from "./Home";
-import { lineageRoots, useLineage, workspaceNames, type WorkspaceNames } from "./lineage";
+import { arrange, lineageRoots, needsTops, useLineage, workspaceNames, type WorkspaceNames } from "./lineage";
+import { useNeeds } from "./needsPoll";
 import { PermissionCard } from "./PermissionCard";
 import { MessageBox } from "./MessageBox";
 import { NewTask, StartNoticeView } from "./NewTask";
@@ -155,6 +156,11 @@ export function App({ fetchFn, onRefused, viewStore, workspace }: Props) {
     setNames(workspaceNames(doc));
     setWorkspaces(doc);
   }, []);
+
+  // Each top session's needs, read on the needs poller's own 5-second
+  // cycle, two at a time, once the rail is settled. The band and the home
+  // view both work out what waits on the person from these.
+  const needs = useNeeds(fetchFn, needsTops(arrange(list?.tasks ?? [], lineage, names, listFailed)), onRefused);
 
   const selection = useRef<Selection>({ id: null, generation: 0 });
   // The refresh in flight, if any. The timer and the Refresh control both go
@@ -589,6 +595,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace }: Props) {
           onRefused={onRefused}
           onChanged={started}
           lineage={lineage}
+          needs={needs}
           names={names}
           viewStore={viewStore}
           top={
@@ -609,6 +616,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace }: Props) {
           <Home
             list={list}
             lineage={lineage}
+            needs={needs}
             names={names}
             lost={lost}
             onSelect={show}

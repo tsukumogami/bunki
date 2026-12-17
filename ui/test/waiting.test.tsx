@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Conversation } from "../src/Conversation";
 import { ATTACH_LEAD, CANT_ANSWER, COPIED, COPY_FAILED, HandOffNotice, NO_COMMAND, reasonSentences, waitSentences } from "../src/HandOffNotice";
 import { MessageBox, sendMode, WAITING_WARNING } from "../src/MessageBox";
-import { arrange } from "../src/lineage";
+import { arrange, needsBand } from "../src/lineage";
 import { TaskList } from "../src/TaskList";
 import type { HandOff, Mark, TaskEntry, TaskList as TaskListDoc } from "../src/types";
 import { elements, FakeEvent, installDom, type FakeElement } from "./dom";
@@ -73,10 +73,11 @@ function bandCount(html: string): string | null {
 }
 
 test("the band counts the tasks that wait on the person, once, and no other heading counts them", () => {
-  // Two Waiting and one at its turn: the band's count is all three, since it
-  // is the one count of what waits on the person.
+  // Two Waiting and one at its turn: the band's count is the two Waiting,
+  // its items; the one at its turn is drawn, under Turn ended, uncounted.
+  // (waitsOnPerson counted all three.)
   const html = renderToStaticMarkup(<TaskList list={mixed} lineage={answered(mixed)} selected={null} failed={false} onSelect={noop} />);
-  assert.equal(bandCount(html), "3", html);
+  assert.equal(bandCount(html), "2", html);
   assert.equal(html.match(/class="band-entry"/g)?.length, 3, html);
   assert.ok(!/\d+ waiting on you/.test(html), `a second count of what waits: ${html}`);
   assert.ok(!html.includes("waiting-count"), html);
@@ -89,7 +90,7 @@ test("the band counts the tasks that wait on the person, once, and no other head
   assert.equal(bandCount(empty), null, empty);
   assert.ok(empty.includes("Nothing is waiting on you."), empty);
 
-  const waiting = (list: TaskListDoc, lost = false) => arrange(list.tasks, undefined, undefined, lost).band.filter((p) => p.task.mark === "waiting").length;
+  const waiting = (list: TaskListDoc, lost = false) => needsBand(arrange(list.tasks, answered(list), undefined, lost), undefined).count;
   assert.equal(waiting(mixed), 2);
   assert.equal(waiting(mixed, true), 0, "a lost connection counts nothing");
   assert.equal(bandCount(renderToStaticMarkup(<TaskList list={mixed} lineage={answered(mixed)} selected={null} failed={false} lost onSelect={noop} />)), null);

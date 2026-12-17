@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { getConversation, type Fetch } from "./api";
-import { BAND_EMPTY, BAND_HEADING, BAND_READING } from "./Band";
-import { age, arrange, type LineageByRoot, type Placed, type WorkspaceNames } from "./lineage";
+import { BAND_EMPTY, BAND_HEADING, BAND_READING, bandEntries } from "./Band";
+import { age, arrange, needsBand, type LineageByRoot, type NeedsByTop, type Placed, type WorkspaceNames } from "./lineage";
 import { Mark } from "./Mark";
 import { lastLineText } from "./markdown";
 import { PermissionCard } from "./PermissionCard";
@@ -97,6 +97,8 @@ interface Props {
   // list is the latest session list; null until the first read answers.
   list: TaskListDoc | null;
   lineage?: LineageByRoot | undefined;
+  // needs are each top session's needs read, as the rail's band takes them.
+  needs?: NeedsByTop | undefined;
   names?: WorkspaceNames | undefined;
   // lost says the last list read got no answer.
   lost?: boolean | undefined;
@@ -123,15 +125,18 @@ interface Props {
 // session's permission request shows in place, as its card, to be answered
 // here; a session at its turn shows its closing message's last line.
 //
-// Its entries and both counts come from arrange(), the function the rail's
-// band reads, so the two can't disagree about who waits on the person. The
+// Its entries and both counts come from arrange() and needsBand(), the
+// functions the rail's band reads, so the two can't disagree about what
+// waits on the person. The
 // heading here isn't gold: on this view the gold is an entry's mark and a
 // card's edge.
-export function Home({ list, lineage, names, lost = false, onSelect, onNew, now, fetchFn, tick = 0, onRefused, onAnswered }: Props) {
+export function Home({ list, lineage, needs, names, lost = false, onSelect, onNew, now, fetchFn, tick = 0, onRefused, onAnswered }: Props) {
   const at = now ?? Date.now();
   const arranged = arrange(list?.tasks ?? [], lineage, names, lost);
+  const band = needsBand(arranged, needs);
+  const settled = band.state !== "reading";
   const listed = list !== null && list.tasks.length > 0;
-  const shown = arranged.settled ? arranged.band : [];
+  const shown = settled ? bandEntries(band) : [];
   // A read answered is a tick of its own, so the card goes once it's
   // answered without waiting on the timer.
   const [answered, setAnswered] = useState(0);
@@ -139,18 +144,19 @@ export function Home({ list, lineage, names, lost = false, onSelect, onNew, now,
   return (
     <section className="home" aria-label="Home">
       {list !== null && (
-        <p className="home-counts">{listed ? countsLine(arranged.working, arranged.settled ? arranged.band.length : null) : NO_SESSIONS}</p>
+        <p className="home-counts">{listed ? countsLine(arranged.working, settled ? band.count : null) : NO_SESSIONS}</p>
       )}
       {listed && (
         <>
           <h2 className="home-heading">{BAND_HEADING}</h2>
-          {!arranged.settled ? (
+          {!settled ? (
             <p className="home-empty">{BAND_READING}</p>
-          ) : arranged.band.length === 0 ? (
-            <p className="home-empty">{BAND_EMPTY}</p>
           ) : (
+            band.count === 0 && <p className="home-empty">{BAND_EMPTY}</p>
+          )}
+          {shown.length > 0 && (
             <ul className="home-entries">
-              {arranged.band.map(({ task, workspace }) => {
+              {shown.map(({ task, workspace }) => {
                 const ago = age(task.created, at);
                 const conversation = conversations.get(task.id);
                 const card = task.mark === "waiting" ? conversation?.card : undefined;

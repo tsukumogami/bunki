@@ -483,7 +483,8 @@ test("a link whose child or parent the page doesn't list isn't drawn", async (t)
 });
 
 // A manager that dispatched two workers, each at its turn, and a session at
-// its turn that nothing dispatched. Only the last waits on the person.
+// its turn that nothing dispatched. Only the last is in the band, under Turn
+// ended, which isn't counted.
 function managed(): FakeCore {
   const core = new FakeCore();
   const turn = (id: string, name: string): TaskEntry => ({ ...task(id, name), mark: "your_turn" });
@@ -502,14 +503,14 @@ test("the band's count is right from the first draw: no session with a parent sh
       [],
       `the band can show sessions that have a parent before the first lineage read has answered: ${JSON.stringify(first)}`,
     );
-    assert.ok(first.count === null || first.count === "1", `the first count drawn is the right one: ${JSON.stringify(first)}`);
+    assert.equal(first.count, null, `no count is drawn: a session at its turn isn't counted: ${JSON.stringify(first)}`);
 
     // The lineage read answers: the band holds the one session nothing
-    // dispatched, and a count drawn before the answer hasn't changed.
+    // dispatched, still uncounted.
     core.release(lineagePath(WS));
     await settle();
     await page.tick(POLL_MS);
-    assert.deepEqual(page.band(), { count: "1", names: ["solo"] });
+    assert.deepEqual(page.band(), { count: null, names: ["solo"] });
     assert.deepEqual(page.shape(), ["manager[worker one, worker two]", "solo"]);
   });
 });
