@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Accepted
+status: Planned
 problem: |
   The band and its count are worked out on the page from session marks alone.
   To list the needs open in each session tree, bunki-core has to run a third
@@ -38,7 +38,7 @@ decision_provenance: inline-resolved
 
 ## Status
 
-Accepted
+Planned
 
 ## Context and Problem Statement
 
@@ -448,7 +448,7 @@ page timer (5 s) -> arrange -> top sessions
    schema, the guards (readonlycheck shape and plants, strace allow-list,
    fake koto `needs.` files) and the fixture tests for each row of the
    mapping table.
-4. **bunki-core: dialog tags.** `LastTurnLine` collects tags, `marks` sets
+4. **bunki-core: dialog tags.** `transcript.DialogTags` reads the tags, `marks` sets
    `dialog_needs`, the task-list schema changes, and tests cover tagged,
    untagged, malformed and over-16 tags.
 5. **Page: the model.** `needsPoll.ts` and `needsBand`, with unit tests for
