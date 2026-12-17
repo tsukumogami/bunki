@@ -160,8 +160,12 @@ read the window says so instead of showing an empty list.
   bunki holds the permission request, the item is the permission card as it
   is today, answerable with Allow once and Deny. Where it doesn't, the item
   names the wait ("Permission prompt", "Question", "Dialog") and carries the
-  hand-off notice with its Copy control. A session that is a harness wait and
-  also raised needs gives one item for the wait plus one per need.
+  hand-off notice with its Copy control. A question dialog whose text holds
+  the tag koto gives a need of the same tree (`[need <identity>]`) is that
+  need: it shows once, as the need, with the hand-off notice, and counts
+  once. Only a dialog without such a tag is an item of its own. A session
+  that is a harness wait and also raised other needs gives one item for the
+  wait plus one per other need.
 - **R8. Layout.** The band groups items by tree. A tree with at least one item
   shows a heading (the top session's mark, name and the number of items in
   the tree), then its harness waits, then its needs, oldest first. Trees with
@@ -292,7 +296,13 @@ read the window says so instead of showing an empty list.
   clicking one leaves the fake koto and niwa logs with no new call.
 - [ ] AC17 (R7). A session held on a question dialog bunki doesn't hold is one
   item "Question" with the hand-off notice; a Waiting on you session that also
-  raised one need gives two items and adds 2 to the count.
+  raised one need its dialog doesn't tag gives two items and adds 2 to the
+  count.
+- [ ] AC17b (R7). A session held on a question dialog whose text holds
+  `[need <identity>]` for an open need of the same tree gives one item, the
+  need, with the hand-off notice, and adds 1 to the count; the same tag
+  naming a need of another tree, or no open need, leaves the dialog its own
+  item.
 - [ ] AC18 (R8). With two trees whose top sessions started a minute apart, the
   newer shows first; in a tree with a harness wait and two needs raised a
   minute apart, the wait shows first, then the older need, then the newer,
