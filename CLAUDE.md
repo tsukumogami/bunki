@@ -176,7 +176,12 @@ kept, as koto's `steps.entries` give them; it's written only when the row's
 name check ids and states pass, each `entered_at` at most 40 bytes and an
 RFC 3339 time, and the last entry's state the row's state. Otherwise it's
 left out, which means the run's history can't be read; that costs only that
-run's history, never the read. Under each run's line the step line shows an open "Step history" fold listing every entry oldest first as "<state> entered <time>", in a scrolling list of capped height, or, when the run has no `history`, "The step history can't be read." and no list; a failed read, a switch and a lost connection leave no list, and `ui/test/steps.test.tsx` covers each. bunki-core reads it by running `koto session
+run's history, never the read. Under each run's line the step line shows an
+open "Step history" fold listing every entry oldest first as "<state> entered
+<time>", in a scrolling list of capped height, or, when the run has no
+`history`, "The step history can't be read." and no list; a failed read, a
+switch and a lost connection leave no list, and `ui/test/steps.test.tsx`
+covers each. bunki-core reads it by running `koto session
 list --steps --execution-dir <folder>` from that folder, through
 `core/internal/kotorun`, and, only when that run exits 2 (koto 0.51.0 and
 older refuse `--steps` so) or prints more than 1 MiB
