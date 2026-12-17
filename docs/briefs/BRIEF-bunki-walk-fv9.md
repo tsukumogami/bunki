@@ -1,6 +1,6 @@
 ---
 schema: brief/v1
-status: Draft
+status: Accepted
 problem: |
   The reviewer deciding whether FV9 of bunki's first-version roadmap holds
   has no record of a person installing v0.6.0 by each written route on
@@ -17,7 +17,7 @@ outcome: |
 
 ## Status
 
-Draft
+Accepted
 
 ## Problem Statement
 
