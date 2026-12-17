@@ -21,6 +21,16 @@ text sits beside its files as `<family>-OFL.txt`, unchanged from upstream.
 None of the three names a Reserved Font Name, so the subsets keep their
 family names.
 
+## Faces that borrow a file
+
+Zen Kaku Gothic New draws U+0060 (the backtick), U+00A8, U+00B4 and U+00B8
+as marks with no width, so each sits on the letter after it. `../fonts.css`
+declares, after the family's own faces, one more Zen Kaku Gothic New face per
+weight whose `unicode-range` is those four characters and whose file is
+`m-plus-1-code-400.woff2` (for 400) or `m-plus-1-code-500.woff2` (for 500
+and 700). No file is added; `../../test/fonts.test.ts` checks the faces and
+that the files draw the four characters.
+
 ## Cutting a file again
 
 The upstream files come from the `google/fonts` repository at commit

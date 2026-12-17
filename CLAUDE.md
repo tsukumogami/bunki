@@ -521,7 +521,15 @@ committed subsets; `ui/src/fonts/README.md` records each one's source,
 command, SHA-256 and characters, and a page test fails when the page's words
 or bunki-core's sentences use a character a file lacks, so rebuild the
 subsets as the README says when that happens. The build copies them to
-`dist/assets` under hashed names and fetches nothing.
+`dist/assets` under hashed names and fetches nothing. Zen Kaku Gothic New
+draws the backtick, U+00A8, U+00B4 and U+00B8 as marks with no width, so
+`ui/src/fonts.css` gives the family a second face per weight, limited by
+`unicode-range` to those four characters and loaded from an M PLUS 1 Code
+file. The agent's text in the conversation goes through `AgentText` in
+`ui/src/markdown.tsx`, a hand-written reader of the Markdown agents write
+that builds React elements only: a tag in the text stays text, a link is
+an anchor (opening a new window, which the app hands to the browser) only
+for an http: or https: address, and a person's prompt stays plain.
 
 A session's state is drawn by `ui/src/Mark.tsx`, on the rail and in the
 conversation's header alike: a 14 pixel inline SVG, hidden from assistive

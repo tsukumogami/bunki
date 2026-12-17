@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { removeSession, type Fetch } from "./api";
+import { AgentText } from "./markdown";
 import { useScrollAnchor, type ConversationOrder } from "./conversationOrder";
 import { Mark } from "./Mark";
 import { StepLine, type StepLineState } from "./StepLine";
@@ -394,6 +395,8 @@ function Body({
 
 // ItemView renders one item. Everything from the record goes in as text
 // children, which React escapes, so nothing a record holds becomes HTML.
+// Text the agent wrote goes through AgentText, which reads it as Markdown
+// into React elements; a person's prompt stays plain text.
 // anchored names the element with the item's id (data-item), which the
 // newest-first scroll anchor finds it by; oldest first leaves it off.
 function ItemView({ item, anchored }: { item: Item; anchored: boolean }) {
@@ -422,7 +425,7 @@ function ItemView({ item, anchored }: { item: Item; anchored: boolean }) {
             {item.kind === "message" ? "Message" : "Closing message"}
             <Time time={item.time} />
           </p>
-          <p className="text">{item.text ?? ""}</p>
+          <AgentText text={item.text ?? ""} />
         </li>
       );
     case "no_closing":
