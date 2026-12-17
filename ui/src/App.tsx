@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { getConversation, getSteps, getTasks, type Fetch } from "./api";
 import { Chooser, listedState } from "./Chooser";
 import { ContextPanel } from "./ContextPanel";
-import { Conversation, type ConversationState } from "./Conversation";
+import { Conversation, type ConversationState, type EarlierState } from "./Conversation";
 import type { ConversationOrder, ConversationOrderStore } from "./conversationOrder";
 import { HandOffNotice } from "./HandOffNotice";
 import { Home, NEW_SESSION } from "./Home";
@@ -13,7 +13,7 @@ import { NewTask, StartNoticeView } from "./NewTask";
 import type { RailViewStore } from "./railView";
 import { lostLine, stepLineState, type StepLineState } from "./StepLine";
 import { goneReason, TaskList } from "./TaskList";
-import type { Conversation as ConversationDoc, TaskList as TaskListDoc, Workspaces } from "./types";
+import type { Conversation as ConversationDoc, Item, TaskList as TaskListDoc, Workspaces } from "./types";
 import type { WindowWorkspace } from "./windowWorkspace";
 
 // The page refreshes the list and the selected conversation this often.
@@ -59,6 +59,33 @@ interface Selection {
   generation: number;
 }
 
+// Older is what Earlier messages loaded for the selected session: the items
+// of the windows before the latest one, oldest first, the earliest window's
+// start, and whether the record holds lines before it.
+interface Older {
+  items: Item[];
+  start: string;
+  earlier: boolean;
+}
+
+// Held is where the selected session's conversation stands as the reads see
+// it, under the generation it belongs to: the latest window's start, which
+// each poll reads from, and the older windows.
+interface Held {
+  generation: number;
+  start: string | undefined;
+  older: Older | null;
+}
+
+// joined is the conversation the page shows: the older windows' items, then
+// the latest window's, which polls keep up to date.
+function joined(conversation: ConversationDoc | null, older: Older | null): ConversationDoc | null {
+  if (conversation === null || older === null || conversation.status !== "ok") {
+    return conversation;
+  }
+  return { ...conversation, items: [...older.items, ...conversation.items], earlier: older.earlier };
+}
+
 // inHidden says whether an element is inside a subtree the hidden attribute
 // takes off the page, as the new-session form is while it's closed. A
 // browser keeps such an element as the focused one until it next draws, and
@@ -89,6 +116,12 @@ export function App({ fetchFn, onRefused, viewStore, orderStore, workspace }: Pr
   const [formOpen, setFormOpen] = useState(false);
   const [conversation, setConversation] = useState<ConversationDoc | null>(null);
   const [conversationState, setConversationState] = useState<ConversationState>("loading");
+  // The conversation is read a window at a time: the latest window, which
+  // each poll reads again from its start so new items append, and the
+  // windows Earlier messages loads before it (older).
+  const [older, setOlder] = useState<Older | null>(null);
+  const [earlierState, setEarlierState] = useState<EarlierState>("idle");
+  const held = useRef<Held>({ generation: 0, start: undefined, older: null });
   // startedNotice is the start the main area still says "Started." for: the
   // form hides the moment niwa answers, so its own notice would go unread.
   // It holds the session the start opened ("" when the answer named none)
@@ -168,13 +201,35 @@ export function App({ fetchFn, onRefused, viewStore, orderStore, workspace }: Pr
     }
   }, [fetchFn, onRefused]);
 
+  // keepOlder sets the older windows, as the reads and the page see them.
+  const keepOlder = useCallback((generation: number, next: Older | null) => {
+    held.current = { ...held.current, generation, older: next };
+    setOlder(next);
+  }, []);
+
+  // forget drops the windows the page held for the session it leaves.
+  const forget = useCallback((generation: number) => {
+    held.current = { generation, start: undefined, older: null };
+    setOlder(null);
+    setEarlierState("idle");
+  }, []);
+
   const loadConversation = useCallback(
     async (id: string, generation: number) => {
-      const r = await getConversation(fetchFn, id);
+      const from = held.current.generation === generation ? held.current.start : undefined;
+      const r = await getConversation(fetchFn, id, from === undefined ? {} : { from });
       if (selection.current.generation !== generation) {
         return;
       }
       if (r.ok) {
+        if (from !== undefined && r.value.start !== from) {
+          // The core couldn't read from the window's start (the record was
+          // replaced or cut) and answered its latest window: that replaces
+          // what the page holds.
+          keepOlder(generation, null);
+          setEarlierState("idle");
+        }
+        held.current = { ...held.current, generation, start: r.value.status === "ok" ? r.value.start : undefined };
         setConversation(r.value);
         setConversationState("shown");
         const count = r.value.items.length;
@@ -198,8 +253,49 @@ export function App({ fetchFn, onRefused, viewStore, orderStore, workspace }: Pr
         setConversationFailed(true);
       }
     },
-    [fetchFn, onRefused],
+    [fetchFn, onRefused, keepOlder],
   );
+
+  // loadEarlier reads the window before the earliest one the page holds and
+  // puts its items before the others. An answer that doesn't end where that
+  // window starts is the core's latest window, its cursor stale, and
+  // replaces what the page holds; one for a view that changed while it was
+  // read is dropped.
+  const loadEarlier = useCallback(async () => {
+    const { id, generation } = selection.current;
+    if (id === null || held.current.generation !== generation) {
+      return;
+    }
+    const before = held.current.older?.start ?? held.current.start;
+    if (before === undefined) {
+      return;
+    }
+    setEarlierState("loading");
+    const r = await getConversation(fetchFn, id, { before });
+    const now = held.current;
+    if (selection.current.generation !== generation || now.generation !== generation || (now.older?.start ?? now.start) !== before) {
+      return;
+    }
+    if (!r.ok) {
+      if (r.reason === "refused") {
+        onRefused?.();
+      }
+      setEarlierState("failed");
+      return;
+    }
+    if (r.value.status !== "ok") {
+      setEarlierState("failed");
+      return;
+    }
+    setEarlierState("idle");
+    if (r.value.end === before && r.value.start !== undefined) {
+      keepOlder(generation, { items: [...r.value.items, ...(now.older?.items ?? [])], start: r.value.start, earlier: r.value.earlier === true });
+      return;
+    }
+    keepOlder(generation, null);
+    held.current = { ...held.current, start: r.value.start };
+    setConversation(r.value);
+  }, [fetchFn, onRefused, keepOlder]);
 
   // loadSteps reads the selected task's step. listRead, when given, ends
   // once the same poll's list read has: the list read itself, or the whole
@@ -308,9 +404,10 @@ export function App({ fetchFn, onRefused, viewStore, orderStore, workspace }: Pr
     selection.current = { id: null, generation: selection.current.generation + 1 };
     setSelected(null);
     setConversation(null);
+    forget(selection.current.generation);
     setConversationFailed(false);
     setSteps({ status: "none" });
-  }, []);
+  }, [forget]);
 
   // goHome shows the home view: no session selected and the form closed.
   const goHome = useCallback(() => {
@@ -339,13 +436,14 @@ export function App({ fetchFn, onRefused, viewStore, orderStore, workspace }: Pr
       selection.current = { id, generation };
       setSelected(id);
       setConversation(null);
+      forget(generation);
       setConversationState("loading");
       setConversationFailed(false);
       setSteps({ status: "none" });
       void loadConversation(id, generation);
       void loadSteps(id, generation);
     },
-    [loadConversation, loadSteps],
+    [loadConversation, loadSteps, forget],
   );
 
   // select is a click on a row or a band entry: on the selected session it
@@ -453,6 +551,7 @@ export function App({ fetchFn, onRefused, viewStore, orderStore, workspace }: Pr
   const gone = root !== undefined && root !== null && listedState(workspaces, root) === "gone";
   const choosing = root === null || gone;
 
+  const shownConversation = useMemo(() => joined(conversation, older), [conversation, older]);
   const selectedTask = list?.tasks.find((t) => t.id === selected);
   const lost = listFailed;
   const selectedMark = lost ? "unknown" : selectedTask?.mark;
@@ -545,8 +644,9 @@ export function App({ fetchFn, onRefused, viewStore, orderStore, workspace }: Pr
             name={selectedName}
             mark={selectedMark}
             gone={selectedGone}
-            conversation={conversation}
+            conversation={shownConversation}
             state={conversationState}
+            earlier={{ state: earlierState, onLoad: () => void loadEarlier() }}
             steps={steps}
             order={order}
             onOrder={chooseOrder}

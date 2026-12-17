@@ -31,8 +31,8 @@
 // browser while the window stays put, refused navigations leave it where it
 // was, every permission is denied but bunki-core's page writing to the
 // clipboard, ELECTRON_RUN_AS_NODE doesn't turn the app into Node, and a
-// 500-item conversation scrolls from its first item to its last with every
-// item drawn.
+// 500-item conversation, loaded back to its start through Earlier messages,
+// scrolls from its first item to its last with every item drawn.
 //
 // Then the windows, one per workspace (each case writes its own windows.json
 // or none): the first start asks which workspace and the next doesn't; two
@@ -1038,7 +1038,20 @@ test("a 500-item conversation scrolls from its first item to its last with every
   assert.equal((await task.locator(".task-name").textContent())?.trim(), layout.TaskName);
   await task.click();
   const shown = win.locator(".conversation ol.items > li");
-  await shown.nth(items - 1).waitFor({ state: "attached", timeout: 15_000 });
+  // The conversation opens on its latest window, the record's last items,
+  // with Earlier messages above them. Each press loads the window before
+  // the earliest one shown, until the record's start, where the control
+  // goes.
+  await shown.last().filter({ hasText: `Item ${String(items).padStart(4, "0")} of ${String(items).padStart(4, "0")}` }).waitFor({ state: "attached", timeout: 15_000 });
+  const opened = await shown.count();
+  assert.ok(opened < items, `the page opened on all ${opened} items, not a recent window`);
+  const earlier = win.locator(".conversation .earlier-control button");
+  for (let reads = 0; (await earlier.count()) > 0; reads++) {
+    assert.ok(reads < items, "Earlier messages never reached the record's start");
+    const before = await shown.count();
+    await earlier.click();
+    await shown.nth(before).waitFor({ state: "attached", timeout: 15_000 });
+  }
   assert.equal(await shown.count(), items, "the page doesn't hold every item");
 
   // Each item in order is brought into view, given a frame to draw, and

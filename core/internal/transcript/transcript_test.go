@@ -93,7 +93,7 @@ func wantItems(t *testing.T, got []pagedata.Item, want []string) {
 
 func TestConversationTwoTurns(t *testing.T) {
 	src, task, _ := setup(t)
-	doc := src.Conversation(t.Context(), task)
+	doc := src.Conversation(t.Context(), task, pagedata.ConversationWindow{})
 	if doc.Schema != "bunki.conversation/v1" || doc.Status != "ok" {
 		t.Fatalf("schema=%q status=%q error=%q", doc.Schema, doc.Status, doc.Error)
 	}
@@ -111,7 +111,7 @@ func TestConversationTwoTurns(t *testing.T) {
 		`closing a0000000-0000-4000-8000-000000000020 2026-11-30T10:05:00Z "The changelog now notes the export fix."`,
 	})
 
-	again := src.Conversation(t.Context(), task)
+	again := src.Conversation(t.Context(), task, pagedata.ConversationWindow{})
 	if !reflect.DeepEqual(again, doc) {
 		t.Fatalf("a second read differs:\n%v\nfirst read:\n%v", brief(again.Items), brief(doc.Items))
 	}
@@ -119,7 +119,7 @@ func TestConversationTwoTurns(t *testing.T) {
 
 func TestConversationTurnBeforeTheFirstPrompt(t *testing.T) {
 	src, task, _ := setupRecord(t, "before-prompt.jsonl")
-	doc := src.Conversation(t.Context(), task)
+	doc := src.Conversation(t.Context(), task, pagedata.ConversationWindow{})
 	if doc.Status != "ok" {
 		t.Fatalf("status=%q error=%q", doc.Status, doc.Error)
 	}
@@ -138,7 +138,7 @@ func TestConversationTurnBeforeTheFirstPrompt(t *testing.T) {
 
 func TestConversationLeavesOutBookkeeping(t *testing.T) {
 	src, task, _ := setupRecord(t, "bookkeeping.jsonl")
-	doc := src.Conversation(t.Context(), task)
+	doc := src.Conversation(t.Context(), task, pagedata.ConversationWindow{})
 	if doc.Status != "ok" {
 		t.Fatalf("status=%q error=%q", doc.Status, doc.Error)
 	}
@@ -160,10 +160,12 @@ func assistantLine(id, content string) string {
 
 func shape(lines ...string) []pagedata.Item {
 	r := reader{sessionID: fixtureSession}
+	at := int64(0)
 	for _, l := range lines {
-		if !r.line([]byte(l)) {
+		if !r.line([]byte(l), at) {
 			break
 		}
+		at += int64(len(l)) + 1
 	}
 	r.closeTurn()
 	return r.items
@@ -265,7 +267,7 @@ func TestTurnAssembler(t *testing.T) {
 func TestConversationOtherAgent(t *testing.T) {
 	src, task, _ := setup(t)
 	task.Session.Agent = "codex"
-	if doc := src.Conversation(t.Context(), task); doc.Status != "other_agent" {
+	if doc := src.Conversation(t.Context(), task, pagedata.ConversationWindow{}); doc.Status != "other_agent" {
 		t.Fatalf("status = %q", doc.Status)
 	}
 }
@@ -273,7 +275,7 @@ func TestConversationOtherAgent(t *testing.T) {
 func TestConversationNothingRecorded(t *testing.T) {
 	src, task, _ := setup(t)
 	task.Session.SessionID = "00000000-0000-4000-8000-000000000000"
-	if doc := src.Conversation(t.Context(), task); doc.Status != "nothing_recorded" {
+	if doc := src.Conversation(t.Context(), task, pagedata.ConversationWindow{}); doc.Status != "nothing_recorded" {
 		t.Fatalf("status = %q", doc.Status)
 	}
 }
@@ -289,7 +291,7 @@ func TestConversationFromAnotherSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	task.Session.SessionID = other
-	doc := src.Conversation(t.Context(), task)
+	doc := src.Conversation(t.Context(), task, pagedata.ConversationWindow{})
 	if doc.Status != "nothing_recorded" || len(doc.Items) != 0 {
 		t.Fatalf("status = %q items = %d", doc.Status, len(doc.Items))
 	}
@@ -311,7 +313,7 @@ func TestConversationRefusesARecordOutsideProjects(t *testing.T) {
 	if err := os.Symlink(outside, path); err != nil {
 		t.Fatal(err)
 	}
-	doc := src.Conversation(t.Context(), task)
+	doc := src.Conversation(t.Context(), task, pagedata.ConversationWindow{})
 	if doc.Status != "unreadable" || !strings.Contains(doc.Error, path) {
 		t.Fatalf("status = %q error = %q", doc.Status, doc.Error)
 	}
@@ -346,7 +348,7 @@ func TestConversationRefusesASymlinkedDirectory(t *testing.T) {
 	if err := os.Symlink(outside, dir); err != nil {
 		t.Fatal(err)
 	}
-	wantUnreadable(t, src.Conversation(t.Context(), task), path, "outside the harness's projects directory")
+	wantUnreadable(t, src.Conversation(t.Context(), task, pagedata.ConversationWindow{}), path, "outside the harness's projects directory")
 }
 
 func TestConversationRefusesDotDotInTheInstancePath(t *testing.T) {
@@ -357,14 +359,14 @@ func TestConversationRefusesDotDotInTheInstancePath(t *testing.T) {
 	task.Session.InstancePath = filepath.Dir(task.Session.InstancePath) + "/elsewhere/../inst"
 	path := RecordPath(src.Home, task.Session.InstancePath, fixtureSession)
 	writeRecordAt(t, path)
-	wantUnreadable(t, src.Conversation(t.Context(), task), path, `the instance path has a ".." segment`)
+	wantUnreadable(t, src.Conversation(t.Context(), task, pagedata.ConversationWindow{}), path, `the instance path has a ".." segment`)
 }
 
 func TestConversationRefusesDotDotInTheHome(t *testing.T) {
 	src, task, _ := setup(t)
 	src.Home = src.Home + "/sub/.."
 	path := RecordPath(src.Home, task.Session.InstancePath, fixtureSession)
-	wantUnreadable(t, src.Conversation(t.Context(), task), path, `the harness home has a ".." segment`)
+	wantUnreadable(t, src.Conversation(t.Context(), task, pagedata.ConversationWindow{}), path, `the harness home has a ".." segment`)
 }
 
 func TestConversationRefusesASessionIDThatClimbs(t *testing.T) {
@@ -372,7 +374,7 @@ func TestConversationRefusesASessionIDThatClimbs(t *testing.T) {
 	task.Session.SessionID = "../../" + fixtureSession
 	path := RecordPath(src.Home, task.Session.InstancePath, task.Session.SessionID)
 	writeRecordAt(t, path)
-	wantUnreadable(t, src.Conversation(t.Context(), task), path, "the session id isn't a plain file name")
+	wantUnreadable(t, src.Conversation(t.Context(), task, pagedata.ConversationWindow{}), path, "the session id isn't a plain file name")
 }
 
 func TestConversationRefusesASymlinkedRecordInsideProjects(t *testing.T) {
@@ -384,7 +386,7 @@ func TestConversationRefusesASymlinkedRecordInsideProjects(t *testing.T) {
 	if err := os.Symlink(inside, path); err != nil {
 		t.Fatal(err)
 	}
-	wantUnreadable(t, src.Conversation(t.Context(), task), path, "the record is a symlink")
+	wantUnreadable(t, src.Conversation(t.Context(), task, pagedata.ConversationWindow{}), path, "the record is a symlink")
 }
 
 func TestConversationRefusesAFIFOWithoutBlocking(t *testing.T) {
@@ -396,7 +398,7 @@ func TestConversationRefusesAFIFOWithoutBlocking(t *testing.T) {
 		t.Fatal(err)
 	}
 	done := make(chan pagedata.Conversation, 1)
-	go func() { done <- src.Conversation(t.Context(), task) }()
+	go func() { done <- src.Conversation(t.Context(), task, pagedata.ConversationWindow{}) }()
 	select {
 	case doc := <-done:
 		wantUnreadable(t, doc, path, "isn't a regular file")
@@ -413,7 +415,7 @@ func TestConversationRefusesADirectoryRecord(t *testing.T) {
 	if err := os.Mkdir(path, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	wantUnreadable(t, src.Conversation(t.Context(), task), path, "isn't a regular file")
+	wantUnreadable(t, src.Conversation(t.Context(), task, pagedata.ConversationWindow{}), path, "isn't a regular file")
 }
 
 // writeRecordAt writes the fixture record at path, making its directories.
@@ -457,7 +459,7 @@ func TestConversationSkipsAnOversizedLine(t *testing.T) {
 		"",
 	}, "\n")
 	src, task, _ := setupBytes(t, []byte(record))
-	doc := src.Conversation(t.Context(), task)
+	doc := src.Conversation(t.Context(), task, pagedata.ConversationWindow{})
 	if doc.Status != "ok" {
 		t.Fatalf("status=%q error=%q", doc.Status, doc.Error)
 	}

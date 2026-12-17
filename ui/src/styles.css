@@ -1224,6 +1224,20 @@ time,
 }
 
 /*
+ * Earlier messages (Conversation.tsx), at the conversation's old end: above
+ * the items oldest first, under them newest first.
+ */
+.earlier-control {
+  margin: var(--s-3) 0;
+}
+
+.earlier-control button {
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+  color: var(--ink-2);
+}
+
+/*
  * The conversation header's order control (Conversation.tsx): oldest or
  * newest first, the same shape as the rail's Tree or Flat control.
  */

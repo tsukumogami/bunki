@@ -44,6 +44,45 @@ interface Props {
   // removal offers the header's Remove session button; without it, as for a
   // session no longer listed or while the connection is lost, there's none.
   removal?: Removal | undefined;
+  // earlier offers Earlier messages while the conversation says the record
+  // holds lines before the items shown; without it there's no control.
+  earlier?: Earlier | undefined;
+}
+
+// EarlierState is where a read of earlier messages stands: none running, one
+// running, or the last one failed.
+export type EarlierState = "idle" | "loading" | "failed";
+
+// Earlier is what the Earlier messages control needs: its state and what a
+// press does, which reads the window before the earliest one shown.
+export interface Earlier {
+  state: EarlierState;
+  onLoad: () => void;
+}
+
+// The Earlier messages control's words.
+export const EARLIER_MESSAGES = "Earlier messages";
+export const EARLIER_LOADING = "Loading earlier messages…";
+export const EARLIER_FAILED = "Earlier messages can't be read.";
+
+// EarlierControl loads the window before the items shown. It sits at the
+// conversation's old end: above the items oldest first, under them newest
+// first.
+function EarlierControl({ earlier }: { earlier: Earlier }) {
+  const loading = earlier.state === "loading";
+  return (
+    <p className="earlier-control">
+      <button type="button" disabled={loading} aria-busy={loading} onClick={earlier.onLoad}>
+        {loading ? EARLIER_LOADING : EARLIER_MESSAGES}
+      </button>
+      {earlier.state === "failed" && (
+        <span className="unreadable" role="alert">
+          {" "}
+          {EARLIER_FAILED}
+        </span>
+      )}
+    </p>
+  );
 }
 
 // Removal is what the header's Remove session button needs: the listed
@@ -298,6 +337,7 @@ export function Conversation({
   onOrder,
   scroller,
   removal,
+  earlier,
 }: Props) {
   const removing = useRemoval(removal);
   // A session's conversation opens with its tool calls hidden; App keys this
@@ -318,7 +358,13 @@ export function Conversation({
   const newest = order === "newest";
   useScrollAnchor(scroller, newest);
   const body = conversation !== null && (
-    <Body conversation={conversation} toolsShown={toolsShown} onToggleTools={() => setToolsShown((shown) => !shown)} newest={newest} />
+    <Body
+      conversation={conversation}
+      toolsShown={toolsShown}
+      onToggleTools={() => setToolsShown((shown) => !shown)}
+      newest={newest}
+      earlier={earlier}
+    />
   );
   return (
     <section className={newest ? "conversation newest-first" : "conversation"} aria-label="Conversation">
@@ -357,11 +403,13 @@ function Body({
   toolsShown,
   onToggleTools,
   newest,
+  earlier,
 }: {
   conversation: ConversationDoc;
   toolsShown: boolean;
   onToggleTools: () => void;
   newest: boolean;
+  earlier?: Earlier | undefined;
 }) {
   switch (conversation.status) {
     case "nothing_recorded":
@@ -373,6 +421,7 @@ function Body({
     case "ok": {
       const bursts = conversation.items.filter((item) => item.kind === "burst").length;
       const shown = conversation.items.filter((item) => toolsShown || item.kind !== "burst");
+      const control = earlier !== undefined && conversation.earlier === true && <EarlierControl earlier={earlier} />;
       return (
         <>
           {bursts > 0 && (
@@ -382,11 +431,13 @@ function Body({
               </button>
             </p>
           )}
+          {!newest && control}
           <ol className="items">
             {(newest ? shown.reverse() : shown).map((item) => (
               <ItemView key={item.id} item={item} anchored={newest} />
             ))}
           </ol>
+          {newest && control}
         </>
       );
     }

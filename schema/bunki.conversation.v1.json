@@ -38,6 +38,12 @@
       ],
       "type": "object"
     },
+    "earlier": {
+      "type": "boolean"
+    },
+    "end": {
+      "type": "string"
+    },
     "error": {
       "type": "string"
     },
@@ -130,6 +136,9 @@
     },
     "schema": {
       "const": "bunki.conversation/v1",
+      "type": "string"
+    },
+    "start": {
       "type": "string"
     },
     "status": {

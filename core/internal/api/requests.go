@@ -85,6 +85,32 @@ func mergeLines(items, lines []pagedata.Item) []pagedata.Item {
 	return append(out, lines[li:]...)
 }
 
+// linesWithin keeps the permission lines inside a conversation window's
+// time range: from start, when it's set, to before end, when it's set. A
+// line with no time that parses goes with the latest window, whose range
+// has no end. Each line so shows in exactly one window.
+func linesWithin(lines []pagedata.Item, start, end string) []pagedata.Item {
+	if start == "" && end == "" {
+		return lines
+	}
+	from, hasFrom := itemTime(pagedata.Item{Time: start})
+	to, hasTo := itemTime(pagedata.Item{Time: end})
+	var out []pagedata.Item
+	for _, l := range lines {
+		at, ok := itemTime(l)
+		switch {
+		case !ok:
+			if hasTo {
+				continue
+			}
+		case hasFrom && at.Before(from), hasTo && !at.Before(to):
+			continue
+		}
+		out = append(out, l)
+	}
+	return out
+}
+
 // itemTime is an item's time, when it has one that parses.
 func itemTime(it pagedata.Item) (time.Time, bool) {
 	if it.Time == "" {

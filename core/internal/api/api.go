@@ -15,6 +15,8 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -46,9 +48,9 @@ const (
 // couldn't be read, so bunki can't tell whether niwa acted.
 const UnreadableSentence = "bunki couldn't read niwa's answer. Check the session list before trying again."
 
-// ConversationSource reads one task's conversation.
+// ConversationSource reads a window of one task's conversation.
 type ConversationSource interface {
-	Conversation(ctx context.Context, t tasks.Task) pagedata.Conversation
+	Conversation(ctx context.Context, t tasks.Task, w pagedata.ConversationWindow) pagedata.Conversation
 }
 
 // Messenger sends a message to a task through niwa, as it is or after
@@ -545,6 +547,11 @@ func (s *Server) addGone(list *pagedata.TaskList) {
 }
 
 func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
+	window, ok := conversationWindow(r.URL.Query())
+	if !ok {
+		http.Error(w, "limit must be 1 to 500, and from or before, not both, a byte offset", http.StatusBadRequest)
+		return
+	}
 	if !take(s.convSlots) {
 		busy(w)
 		return
@@ -558,10 +565,12 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	for _, t := range found {
 		if t.Entry.ID == id {
-			doc := s.conversations.Conversation(r.Context(), t)
+			doc := s.conversations.Conversation(r.Context(), t, window)
 			if s.requests != nil {
 				doc.Card = s.requests.Card(t.Entry.ID)
-				doc.Items = mergeLines(doc.Items, s.requests.Lines(t.Entry.ID))
+				if doc.Status == pagedata.StatusOK {
+					doc.Items = mergeLines(doc.Items, linesWithin(s.requests.Lines(t.Entry.ID), doc.StartTime, doc.EndTime))
+				}
 			}
 			// A task waiting on something bunki holds no card for gets a
 			// hand-off notice saying where to answer it.
@@ -683,4 +692,51 @@ func writeStatus(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+// conversationWindow reads the conversation route's query: limit, 1 to
+// pagedata.MaxWindow items, and at most one of from and before, each a
+// cursor the page got from an earlier answer, a decimal byte offset. It
+// returns false for anything else.
+func conversationWindow(q url.Values) (pagedata.ConversationWindow, bool) {
+	w := pagedata.ConversationWindow{Limit: pagedata.DefaultWindow}
+	if v, ok := q["limit"]; ok {
+		n, err := strconv.Atoi(v[0])
+		if len(v) != 1 || err != nil || n < 1 || n > pagedata.MaxWindow || strconv.Itoa(n) != v[0] {
+			return w, false
+		}
+		w.Limit = n
+	}
+	from, hasFrom := q["from"]
+	before, hasBefore := q["before"]
+	switch {
+	case hasFrom && hasBefore:
+		return w, false
+	case hasFrom:
+		w.Mode = pagedata.WindowFrom
+		at, ok := cursor(from)
+		w.At = at
+		return w, ok
+	case hasBefore:
+		w.Mode = pagedata.WindowBefore
+		at, ok := cursor(before)
+		w.At = at
+		return w, ok
+	}
+	return w, true
+}
+
+// cursor reads one cursor: digits only, with no sign or leading zero, that
+// fit an int64.
+func cursor(v []string) (int64, bool) {
+	if len(v) != 1 || v[0] == "" || len(v[0]) > 19 || (len(v[0]) > 1 && v[0][0] == '0') {
+		return 0, false
+	}
+	for _, c := range v[0] {
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+	}
+	at, err := strconv.ParseInt(v[0], 10, 64)
+	return at, err == nil
 }

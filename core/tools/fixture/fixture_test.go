@@ -12,7 +12,8 @@ import (
 )
 
 // The long conversation reads back as exactly the items it was written as,
-// in order, each with its own text.
+// in order, each with its own text, and its latest window as its last
+// items.
 func TestWriteLongConversation(t *testing.T) {
 	root := t.TempDir()
 	l := Layout{ClaudeHome: filepath.Join(root, "claude-home"), Instance: filepath.Join(root, "workspace", "inst-1")}
@@ -24,7 +25,9 @@ func TestWriteLongConversation(t *testing.T) {
 		Entry:   pagedata.TaskEntry{ID: "d1", Name: TaskName},
 		Session: tasks.Session{SessionID: SessionID, InstancePath: l.Instance, Agent: "claude"},
 	}
-	doc := transcript.Source{Home: l.ClaudeHome}.Conversation(t.Context(), task)
+	// The whole record, read from its start: the page reaches it by loading
+	// earlier messages until there are none.
+	doc := transcript.Source{Home: l.ClaudeHome}.Conversation(t.Context(), task, pagedata.ConversationWindow{Mode: pagedata.WindowFrom, At: 0})
 	if doc.Status != pagedata.StatusOK {
 		t.Fatalf("status %q, error %q", doc.Status, doc.Error)
 	}
@@ -42,6 +45,28 @@ func TestWriteLongConversation(t *testing.T) {
 		}
 		if item.Kind != wantKind {
 			t.Fatalf("item %d is a %s, want %s", i+1, item.Kind, wantKind)
+		}
+	}
+}
+
+func TestLongConversationLatestWindow(t *testing.T) {
+	root := t.TempDir()
+	l := Layout{ClaudeHome: filepath.Join(root, "claude-home"), Instance: filepath.Join(root, "workspace", "inst-1")}
+	const n = 500
+	if err := l.WriteLongConversation(n); err != nil {
+		t.Fatal(err)
+	}
+	task := tasks.Task{
+		Entry:   pagedata.TaskEntry{ID: "d1", Name: TaskName},
+		Session: tasks.Session{SessionID: SessionID, InstancePath: l.Instance, Agent: "claude"},
+	}
+	doc := transcript.Source{Home: l.ClaudeHome}.Conversation(t.Context(), task, pagedata.ConversationWindow{})
+	if doc.Status != pagedata.StatusOK || !doc.Earlier || len(doc.Items) != pagedata.DefaultWindow {
+		t.Fatalf("status %q, %d items, earlier %v; want ok, %d items and earlier", doc.Status, len(doc.Items), doc.Earlier, pagedata.DefaultWindow)
+	}
+	for i, item := range doc.Items {
+		if want := LongItemText(n-pagedata.DefaultWindow+i+1, n); item.Text != want {
+			t.Fatalf("window item %d reads %q, want %q", i, item.Text, want)
 		}
 	}
 }
