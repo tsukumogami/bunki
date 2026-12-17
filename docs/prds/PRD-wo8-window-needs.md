@@ -13,8 +13,8 @@ goals: |
   in that session's tree, in koto's own words with its choices, from
   sessions still working as well as stopped ones, beside the harness's own
   waits. Its one count is the sum of those items, follows needs as they open
-  and settle without a reload, and never reads as zero when koto can't be
-  read.
+  and settle without a reload, and never reads as complete when koto can't
+  be read.
 upstream: docs/briefs/BRIEF-wo8-window-needs.md
 ---
 
@@ -68,193 +68,247 @@ read the window says so instead of showing an empty list.
   session and counted as three, so that I can answer what's asked before any
   of it holds work up.
 - As the same person, I want a need I answer from a terminal to leave the list
-  and the count within seconds without touching the window, so that the count
-  stays something I can trust.
+  and the count within 10 seconds without touching the window, so that the
+  count stays something I can trust.
 - As a person with sessions in two workspaces, I want a need raised in a tree
   this window doesn't show to change nothing here, so that each window's count
   is about what it shows.
-- As a person whose session ended its turn with a question in prose, I want
-  that question to add nothing to the list, so that the list only holds what a
-  session actually recorded, and I can still see the session's turn has ended
-  from its mark.
-- As a person whose koto store has become unreadable, I want the band to say
-  the needs can't be read, so that an empty band never misleads me into
-  thinking nothing is waiting.
+- As a person whose top session ended its turn with a question in prose, I
+  want that question to add no item and nothing to the count, while the
+  session still shows apart as having ended its turn, so that the count holds
+  only what a session recorded and I still don't lose sight of it.
+- As a person whose koto store has become unreadable, or whose koto is too old,
+  I want the band to say the needs can't be read, so that an empty band never
+  misleads me into thinking nothing is waiting.
+
+## Definitions
+
+- **Tree.** A listed session of the window's workspace with no listed session
+  above it in the rail, as the rail places sessions from niwa's lineage, and
+  every session below it. A gone session is never a tree. The top session is
+  the tree's first session.
+- **Need.** An entry in koto's read for a tree whose `waiting_on` is the
+  person (`person:owner`) and whose `kind` is `open` or `carried`. An entry
+  whose `kind` is `settled-on-intent` (closed on the person's relayed word), a
+  settled entry, and an entry waiting on a session rather than the person are
+  not needs. A need's kind is koto's `need_kind`: `ask`, `action`, `check`,
+  `review`, or another value koto adds later.
+- **Harness wait.** A listed session showing the Waiting on you mark: the
+  harness holds it on a permission prompt, a question dialog or another
+  dialog.
+- **Item.** One need or one harness wait. Items are what the band lists and
+  counts.
+- **Mark words.** The words bunki shows for a session's mark: "Working",
+  "Waiting on you", "Your turn", "Not running", "Unknown".
 
 ## Requirements
 
 ### Functional
 
-- **R1. Trees read.** A tree is a top session the window shows: a listed
-  session of the window's workspace with no listed session above it, as the
-  rail already places them, gone sessions excepted. For each tree, bunki-core
-  reads the needs open at that session and at every session below it through
-  koto's read scoped to that session. It never lists needs across the whole
-  workspace or the whole machine.
-- **R2. Which needs.** A need is shown when koto lists it as open in the
-  tree's read and waiting on the person, whatever its kind: ask, action, check,
-  review, or a kind koto adds later, shown by koto's name for it. A need koto
-  lists as settled, or as closed on the person's relayed word, is not shown. A
-  question one session in the tree is waiting on from another session is not
-  shown.
-- **R3. One session's records cover all of it.** A tree's needs include
-  those raised while the top session's record continued under a later name
-  after a close or a move, and those of every session and workflow below it on
-  this machine. If koto's read can't give that from one name, bunki-core reads
-  what it must to cover it, or koto's read is widened, and each need still
-  counts once.
-- **R4. What an item shows.** Each need shows, in this order: its kind in
-  words; koto's text for it; its choices, each with its label and what
-  choosing it means (confirmed, declined, overturned, done) in words; the
-  session that raised it, by its listed name, with that session's mark word
-  (so a need from a Working session reads apart from one from a stopped
-  session), or by koto's name for it when the session isn't listed; and how
-  long ago it was raised. A need with no choices shows no choice list.
-- **R5. Text is text.** koto's text and choice labels render as plain text.
-  Markup is never interpreted, control, bidirectional and invisible format
-  characters show as escapes the way the permission card shows them, and a
-  text past 2,000 characters is cut there with a way to show the rest.
-- **R6. Choices are shown, not acted on.** In this feature a choice is not a
-  control: nothing in an item settles the need or sends anything to a
-  session.
-- **R7. The harness's own waits.** A listed session in a tree that shows the
-  Waiting mark (the harness holds it on a permission prompt, a question dialog
-  or another dialog) is one item under that tree, counted once, whatever koto
-  holds for it. Where bunki holds the permission request, the item is the
-  permission card exactly as it is today, answerable as today. Where it
-  doesn't, the item says what kind of wait it is and carries today's hand-off
-  notice.
-- **R8. Layout.** The band groups its items by tree. Each tree with at least
-  one item shows its top session's mark, name and the number of items under
-  it, then its items: the harness's waits first, then needs, oldest first.
-  Trees come newest first, as the band orders sessions today. Selecting a tree
-  heading selects its top session; selecting an item selects the session that
-  raised it when that session is listed. A tree with no items doesn't show in
-  the band. The home view lists the same trees and items, with permission
-  cards answerable in place as today.
-- **R9. One count.** The band's count, and the "M waiting on you" of the home
-  view's line, is the sum of the items across the trees the window shows.
-  With no items and every read answered, the band shows "Nothing is waiting on
-  you." as today.
-- **R10. Your turn no longer counts.** A session at its turn adds nothing to
-  the band, the home view's list or the count, whether or not it has a parent.
-  Its Your turn mark stays in the tree and the flat list, unchanged. A top
-  session at its turn that has an open need shows in the band because of the
-  need, not its turn.
-- **R11. Nothing is inferred.** No item comes from a conversation's text, a
-  closing line, a session's name or a mark other than Waiting. A session that
-  asks in prose and records nothing adds no item.
-- **R12. Live.** A need opened, settled or withdrawn in koto shows in or
-  leaves the band within 10 seconds while the window is open, with no reload
-  and no action by the person. A permission request keeps today's timing.
+- **R1. Trees read.** For each tree, bunki-core reads the needs open at the
+  top session and every session below it through koto's read scoped to that
+  session. It never lists needs across the whole workspace or the whole
+  machine.
+- **R2. Which needs.** Every need, as the definitions say, is shown, whatever
+  its kind. A kind bunki doesn't know shows as koto's own word for it.
+- **R3. A top session's whole record.** A tree's needs include those raised
+  after koto continued the top session's record under a later name (after the
+  session was closed and resumed, or moved), and those of every session and
+  workflow koto links below it on this machine. Each need is one item, keyed
+  by koto's identity for it (`<session>/<decision id>`), however many names
+  or trees it was read under. When two trees' reads return the same need, it
+  shows and counts once, under the tree that comes first in the band.
+- **R4. What an item shows.** A need shows, top to bottom: its kind as a word
+  ("Ask", "Action", "Check", "Review", or koto's word); koto's text for it; its
+  choices as a list, each with its label and what choosing it means, in words
+  ("confirms", "declines", "overturns", "marks done"); then one line with the
+  session that raised it and that session's mark word, or koto's name for the
+  session and no mark word when it isn't listed, and the age since it was
+  raised in the band's existing age form ("5m", "2h", "3d"), refreshed each
+  cycle. A need with no choices shows no choice list. A harness wait shows as
+  R7 says.
+- **R5. Text is text.** koto's text and choice labels render as plain text:
+  Markdown and HTML show as their characters. Control, bidirectional,
+  zero-width and other invisible format characters, newlines and tabs
+  excepted, show as `\u` escapes (`\u202e`). A text over 2,000 characters
+  shows its first 2,000, never cut inside an escape, then "(shortened)" and a
+  "Show all" button that shows the whole text in place.
+- **R6. Choices are shown, not acted on.** A choice is list text, not a button
+  or link. Nothing in an item settles a need or sends anything to koto, niwa
+  or a session.
+- **R7. Harness waits.** A harness wait is one item under its tree. Where
+  bunki holds the permission request, the item is the permission card as it
+  is today, answerable with Allow once and Deny. Where it doesn't, the item
+  names the wait ("Permission prompt", "Question", "Dialog") and carries the
+  hand-off notice with its Copy control. A session that is a harness wait and
+  also raised needs gives one item for the wait plus one per need.
+- **R8. Layout.** The band groups items by tree. A tree with at least one item
+  shows a heading (the top session's mark, name and the number of items in
+  the tree), then its harness waits, then its needs, oldest first. Trees with
+  items come newest first by the top session's start, the band's order today.
+  Selecting a heading selects the top session; selecting an item selects the
+  session that raised it, or the top session when the raiser isn't listed.
+  The home view lists the same trees and items in the same order, with
+  permission cards answerable in place.
+- **R9. One count.** The band's count, shown beside "Waiting on you", and the
+  M of the home view's line "N working · M waiting on you", is the number of
+  items across all trees. With no items and every tree's read answered, the
+  band shows "Nothing is waiting on you." and no count, as now.
+- **R10. Turn ended.** A session at its turn adds no item and nothing to the
+  count. Below the trees with items, the band shows the heading "Turn ended"
+  followed by each top session at its turn that has no item, newest first,
+  with its mark, name and age, uncounted and selectable. A session at its
+  turn that has a listed session above it shows nowhere in the band. A top
+  session at its turn with an item shows as a tree, not under "Turn ended".
+  The home view shows the same part after its list.
+- **R11. Nothing is inferred.** No item comes from conversation text, a
+  closing line, a session's name, or a mark other than Waiting on you.
+- **R12. Live.** The page reads every tree each 5-second cycle. A need opened,
+  settled or withdrawn in koto shows in or leaves the band, and the count
+  follows, within 10 seconds while the window is open, with no reload. Harness
+  waits keep the timing they have today.
 - **R13. Can't be read.** When a tree's read fails (koto can't be run, its
-  store can't be read, it refuses, it answers out of shape or it runs past its
-  time), that tree shows in the band with the line "This session's needs can't
-  be read." in place of its needs, while its harness waits still show. The
-  band then never shows "Nothing is waiting on you.", and its count and the
-  home view's carry the words "and some can't be read". When the next read of
-  that tree succeeds, its needs come back. A failure never shows as an empty
-  tree.
+  store can't be read, it refuses, its answer is out of shape, or it runs past
+  3 seconds), the tree shows its heading, its harness waits, and the line
+  "This session's needs can't be read." in place of needs, and the tree
+  shows in the band even with no other item. While any tree's read is failed,
+  the band never shows "Nothing is waiting on you.", and the count beside
+  "Waiting on you" and the home view's line both end with "· some can't be
+  read". A read held from an earlier cycle, cached or not, never stands in for
+  a failed one. When a tree's next read succeeds, its needs come back and its
+  line goes.
 - **R14. Nothing recorded is not a failure.** A top session that has never
-  written anything to koto has no needs; its tree shows no needs and no error.
-  bunki-core tells this case from an unreadable store by koto's own answer,
-  never by guessing; if koto's answer can't tell them apart, koto's read is
-  changed so it does.
-- **R15. A part koto couldn't read.** When koto's answer for a tree lists
-  parts of that tree it couldn't read, the tree shows its needs and the line
-  "Some of this session's needs can't be read.", and R13's words show on the
-  count.
-- **R16. This machine only.** The window reads this machine's koto store
-  only. A need raised on another machine is not shown and not counted, and
-  nothing in the window claims to cover other machines.
-- **R17. Before the first answer.** Until each tree's first read answers, the
-  band holds its count the way it holds it today until lineage answers, so the
-  first count drawn is a complete one.
+  written to koto has no needs and no error line. bunki-core tells that case
+  from an unreadable store from koto's answer alone, and koto's read gives a
+  distinct answer for each.
+- **R15. A part koto couldn't read.** When koto's answer for a tree has a
+  non-empty `unread` list, the tree shows its needs and the line "Some of this
+  session's needs can't be read.", and the count carries R13's ending.
+- **R16. This machine only.** The window reads this machine's koto store only.
+  A need raised on another machine is not shown and not counted, and no text
+  in the window says it covers other machines.
+- **R17. Before the first answer.** Until every tree has had one read answer
+  or fail, the band shows "Waiting on you" with no count and the line
+  "Reading needs...", and the home view's line shows only "N working".
 
 ### Non-functional
 
 - **R18. Read-only.** bunki-core stays read-only. The new koto read is admitted
-  by the existing guards as narrowly as the two koto reads it runs today: one
-  exact argument shape with validated values, run with
-  `KOTO_SESSION_BACKEND=local` and no other session setting, under the same
-  time bound, and covered by the strace sentinel.
-- **R19. Cost.** With 20 trees shown and a store of 1,000 sessions, the
-  needs reads keep the 10-second bound of R12 and never stop the task list,
-  conversation or step reads from answering within their own bounds. No more
-  koto processes run at once for needs than a fixed cap the design states.
-- **R20. koto stays apart.** Any change koto needs for this feature is a
-  general read any program can use. koto's code, docs and tests don't name
-  bunki.
-- **R21. koto versions.** With a koto too old to give R14's distinction, the
-  band shows R13's line for every tree, and the line says koto must be
-  updated. bunki never shows needs it can't vouch for.
+  by the read-only check and the strace sentinel as one exact argument shape
+  whose only variable value is a validated session name, run with
+  `KOTO_SESSION_BACKEND=local` and no other `KOTO_SESSION_` variable. The check
+  fails on any added flag, changed word, unvalidated value or added variable.
+- **R19. Cost.** At most 2 koto needs reads run at once, each cut at 3
+  seconds. With 20 trees and a store of 1,000 sessions, R12's 10 seconds
+  holds, and the page's task list and conversation reads keep answering
+  within their 4-second page timeout.
+- **R20. koto stays apart.** Any change koto needs is a general read any
+  program can use; no file in koto's repository mentions bunki.
+- **R21. koto versions.** With a koto whose answer doesn't give R14's
+  distinction, every tree shows "This session's needs can't be read. Update
+  koto to read them." in place of R13's line, and the count carries R13's
+  ending.
 - **R22. Words and signals.** Every word a person reads says "session", never
   "task". Nothing reaches the person outside the window: no notification,
-  sound or badge. Gold marks the band and its items as it marks the band
-  today.
-- **R23. Accessible.** Tree headings and items are reachable and readable by
-  keyboard and screen reader the way band entries are today, and an item's
-  choices read as a list.
+  sound or badge. Gold colours the band while it has an item, and its items;
+  "Turn ended" uses no gold beyond the Your turn mark.
+- **R23. Accessible.** Each tree heading, item and "Turn ended" entry is
+  reachable with Tab and selectable with Enter. An item's choices are a list
+  element whose entries are list items.
 
 ## Acceptance Criteria
 
-- [ ] AC1 (R1, R2, R4, R7, R8, R9). With three trees on one host, one holding
-  an ask raised by a Working session two levels below the top, one an ask from
-  a session that has since stopped, and one a permission request bunki holds,
-  the band shows three trees, each with one item, and the count 3; the two
-  needs show koto's text and each choice with its meaning; the first shows its
-  raiser's Working mark word and the second its raiser's stopped mark word;
-  the third shows the permission card.
-- [ ] AC2 (R12). Settling the second need with koto from a terminal makes it
-  leave the band and the count read 2 within 10 seconds, with no reload.
-- [ ] AC3 (R1). A need raised in a session tree of another workspace, while
-  this window shows only its own, changes neither the count nor any shown
-  tree.
-- [ ] AC4 (R10, R11). A top session that ends its turn with a question in its
-  closing message and records nothing in koto adds no item and leaves the
-  count unchanged; it shows the Your turn mark in the tree.
-- [ ] AC5 (R13). With koto's session store made unreadable, every tree with a
-  top session shows "This session's needs can't be read.", the band doesn't
-  show "Nothing is waiting on you.", and the count carries "and some can't be
-  read". Making the store readable again brings the needs back within 10
+- [ ] AC1 (R1, R8, R9). Three trees on one host: one with an ask raised by a
+  Working session two levels below the top, one with an ask from a session
+  now at its turn, one with a permission request bunki holds. The band shows
+  three tree headings each with the number 1, and the count 3.
+- [ ] AC2 (R4). In AC1, the first need shows "Ask", its text, each choice's
+  label with its meaning word, and its raiser's name with "Working"; the
+  second shows its raiser with "Your turn"; both show an age like "1m".
+- [ ] AC3 (R7). In AC1, the third tree's item is the permission card, and
+  Allow once answers it as today.
+- [ ] AC4 (R12). Settling the second need with koto from a terminal makes it
+  leave the band and the count read 2 within 10 seconds with no reload;
+  raising a new need makes it appear within 10 seconds; withdrawing it makes
+  it leave within 10 seconds.
+- [ ] AC5 (R1). A need raised in a tree of another workspace, while this
+  window shows its own, changes neither the count nor any shown tree.
+- [ ] AC6 (R10, R11). A top session that ends its turn with a question in its
+  closing message and records nothing in koto adds no item, leaves the count
+  unchanged, and shows under "Turn ended".
+- [ ] AC7 (R10). A session at its turn with a listed session above it shows
+  nowhere in the band or the home view's list; a top session at its turn with
+  an open need shows as a tree with that need, not under "Turn ended".
+- [ ] AC8 (R13). With koto's session store made unreadable, every tree shows
+  "This session's needs can't be read.", the band doesn't show "Nothing is
+  waiting on you.", and the band count and the home view's line end with "·
+  some can't be read". Restoring the store brings the needs back within 10
   seconds.
-- [ ] AC6 (R14). A top session that never wrote to koto shows no needs and no
-  error line, with the store readable.
-- [ ] AC7 (R2). In a tree whose sessions hold one open ask, one action, one
-  check and one review, all waiting on the person, plus one settled need and
-  one question waiting on another session, the tree shows four needs, each
-  with its kind in words.
-- [ ] AC8 (R3). A need raised after the top session's koto record continued
-  under a later name shows under that tree, once.
-- [ ] AC9 (R3, R9). A need returned by two trees' reads is counted once.
-- [ ] AC10 (R5). A need whose text holds a right-to-left override, Markdown
-  and 3,000 characters shows the override as an escape, the Markdown as plain
-  characters, and the first 2,000 characters with a control that shows the
-  rest.
-- [ ] AC11 (R6). An item's choices are not buttons or links, and selecting
-  them sends nothing to koto or niwa (the fake koto and niwa logs show no
-  write).
-- [ ] AC12 (R7). A session held on a dialog bunki doesn't hold is one item
-  under its tree with the dialog kind and the hand-off notice, counted once.
-- [ ] AC13 (R8). In a tree with a harness wait and two needs raised a minute
-  apart, the wait shows first, then the older need, then the newer; the
-  heading shows the number 3; selecting the heading selects the top session.
-- [ ] AC14 (R15). When koto's answer lists an unreadable part, the tree shows
-  its needs and "Some of this session's needs can't be read.".
-- [ ] AC15 (R17). On first load with a tree whose read hasn't answered, no
-  count is drawn until it does or fails.
-- [ ] AC16 (R18). The read-only check and the strace sentinel pass with the
-  new koto shape and fail on a planted extra flag or value.
-- [ ] AC17 (R19). With 20 trees and a 1,000-session store, a need settled in
-  koto leaves the band within 10 seconds, and task list and conversation
-  reads keep answering within their bounds during the reads.
-- [ ] AC18 (R20). koto's repository holds no mention of bunki after any koto
-  change this feature makes.
-- [ ] AC19 (R21). With a koto that lacks the distinction, every tree shows the
-  can't-be-read line naming the koto update.
-- [ ] AC20 (R22, R23). The words test, the core word check, the notification
-  lint and the gold lint pass; a keyboard user reaches each heading and item
-  and a screen reader reads an item's choices as a list.
+- [ ] AC9 (R13). With a fake koto that, for one of two trees, exits
+  unexpectedly, prints a non-JSON answer, or sleeps past 3 seconds (one run
+  each), that tree shows the can't-be-read line and its harness wait, and the
+  other tree's needs and count share are unchanged.
+- [ ] AC10 (R13). With no koto on the search path, every tree shows the
+  can't-be-read line.
+- [ ] AC11 (R14). With the store readable, a top session that never wrote to
+  koto shows no needs and no error line.
+- [ ] AC12 (R2). A tree holding, all waiting on the person, one open ask, one
+  action, one check, one review and one of kind `poll`, plus one settled need,
+  one `settled-on-intent` entry and one question waiting on a session, shows
+  five needs with "Ask", "Action", "Check", "Review" and "poll".
+- [ ] AC13 (R3). A need raised in the top session's later record (the top
+  session closed and resumed so koto continued it under a new name) shows
+  under that tree, once.
+- [ ] AC14 (R3). A fake koto returning the same need identity in two trees'
+  answers gives one item, under the first tree, and a count of 1.
+- [ ] AC15 (R5). A need whose text holds `\u202e`, `**bold**`, `<b>x</b>` and
+  3,000 characters shows `\u202e` as that escape, the Markdown and HTML as
+  plain characters, the first 2,000 characters with "(shortened)", and "Show
+  all" reveals the rest; a 2,000-character text shows whole with no
+  "(shortened)"; a choice label with a zero-width space shows it escaped.
+- [ ] AC16 (R6). An item's choices contain no button or link element, and
+  clicking one leaves the fake koto and niwa logs with no new call.
+- [ ] AC17 (R7). A session held on a question dialog bunki doesn't hold is one
+  item "Question" with the hand-off notice; a Waiting on you session that also
+  raised one need gives two items and adds 2 to the count.
+- [ ] AC18 (R8). With two trees whose top sessions started a minute apart, the
+  newer shows first; in a tree with a harness wait and two needs raised a
+  minute apart, the wait shows first, then the older need, then the newer,
+  and the heading shows 3; selecting the heading selects the top session and
+  selecting a need selects its listed raiser; a tree with no items has no
+  heading; the home view shows the same order.
+- [ ] AC19 (R9). With every read answered and no items, the band shows
+  "Nothing is waiting on you." and no count, and the home view's line reads
+  "N working · 0 waiting on you".
+- [ ] AC20 (R15). When koto's answer has one `unread` entry, the tree shows
+  its needs and "Some of this session's needs can't be read.", and the count
+  ends with "· some can't be read".
+- [ ] AC21 (R16). A need in a session record that exists only in koto's cloud
+  store, not this machine's, is not shown or counted.
+- [ ] AC22 (R17). On first load, with one tree's read held by the fake koto
+  for 2 seconds, the band shows "Reading needs..." and no count until it
+  answers, then the count.
+- [ ] AC23 (R18). The read-only check passes with the new shape and fails, in
+  its self-test, on each planted violation: an added flag, a changed word, an
+  unvalidated session value, an added `KOTO_SESSION_` variable. The strace
+  sentinel's run exercises the new shape.
+- [ ] AC24 (R19). With 20 trees and a fake koto that takes 0.5 seconds per
+  read, no more than 2 needs reads run at once (counted from the fake's log),
+  every task list and conversation read answers within 4 seconds, and a need
+  removed from any tree's answer leaves the band within 10 seconds.
+- [ ] AC25 (R19). The real koto's read, at a top session of a 1,000-session
+  store holding 200 open needs, answers within 0.5 seconds on the reference
+  machine the design names.
+- [ ] AC26 (R20). `git grep -i bunki` in koto's repository after any koto
+  change this feature makes finds nothing.
+- [ ] AC27 (R21). With a fake koto answering the old way (the same refusal for
+  an unreadable store and an unknown session), every tree shows "This
+  session's needs can't be read. Update koto to read them."
+- [ ] AC28 (R22). The words test, the core word check, the notification lint
+  and the gold lint pass over the new views.
+- [ ] AC29 (R23). A rendered band test tabs to every heading, item and "Turn
+  ended" entry in order, Enter selects each, and each item's choices are a
+  `ul` of `li`.
 
 ## Out of Scope
 
@@ -267,64 +321,76 @@ read the window says so instead of showing an empty list.
 - Reading context, problem or each option's reason for a need; the item shows
   what koto's tree read carries.
 - Needs raised on another machine.
-- Whether a session counts as interactive, and how the window starts sessions.
+- Remembering which items the person has seen, and sorting or filtering
+  controls on the band.
+- Changes to marks, the rail's tree, how the window starts sessions, or
+  whether a session counts as interactive.
 - Changes to the permission card or how bunki takes permission requests.
 
 ## Known Limitations
 
-- **A top session at its turn drops out of the band.** Until sessions declare
-  that they wait for their next instruction, a top session that finished and
-  wants one shows only its Your turn mark in the tree, not in the band. The
-  band holds only what's recorded.
-- **koto must be updated first.** The window needs a koto whose read can tell
-  an unreadable store from a session with no records. Until that koto ships,
-  the band says needs can't be read.
+- **"Turn ended" is a stopgap.** A top session that finished and wants its
+  next instruction has nothing in koto to say so yet. It shows under "Turn
+  ended", uncounted, until sessions can declare what they wait for; then that
+  part gives way to what they declare.
+- **koto must be updated first.** The window needs a koto whose read tells an
+  unreadable store from a session with no records. Until that koto is
+  released, the band says needs can't be read and asks for an update.
 - **A tree is bunki's, its contents are koto's.** The band's trees come from
   niwa's lineage as the rail draws them; a tree's needs come from koto's links
-  between sessions. A session dispatched without koto's link to its parent
-  keeps its needs in a tree of its own in koto, which this window doesn't
-  read unless that session is itself a top session here.
+  between sessions. A session started without koto's link to the session that
+  started it keeps its needs in a koto tree of its own, which this window
+  reads only if that session is itself a top session here.
 
 ## Decisions and Trade-offs
 
-- **Layout: grouped under each tree, with a figure per tree.** The band
-  becomes a list of trees, each headed by its top session and the number of
-  items under it, rather than a flat list of items each naming its tree. The
-  coordinator fixed that items sit under their tree; a figure per tree costs
-  one number and tells the person which tree to open first. Items are ordered
-  oldest first within a tree because the oldest need has waited longest;
-  trees keep the band's newest-first order so the role-grouped rail and the
-  band read the same way.
+- **Layout: grouped under each tree, with a number per tree.** The band
+  becomes a list of trees, each headed by its top session and its number of
+  items, rather than a flat list of items each naming its tree. Items sit
+  under their tree by the feature's terms; a number per tree costs one figure
+  and tells the person which tree to open first. Items are oldest first
+  within a tree because the oldest has waited longest; trees keep the band's
+  newest-first order.
 - **Read frequency: on the window's 5-second cycle, bound by 10 seconds.** The
-  page already refreshes its list every 5 seconds, so needs are read on that
-  cycle and shown within two of them. A push from koto was rejected: koto has
-  no watch, and adding one for this window would make koto serve a reader it
-  must not know.
+  page already refreshes every 5 seconds; reading needs on that cycle with a
+  3-second cut keeps a change within two cycles. A push from koto was
+  rejected: koto has no watch, and adding one for this window would make koto
+  serve a reader it mustn't know.
 - **Needs from another machine: not shown.** bunki reads koto with its local
   backend only, because the cloud listing takes far longer than a read can
-  wait, and the trees the window shows are this machine's sessions. Showing a
-  tree's needs from other machines would mean a second, slower read whose
-  failures look like this one's; it's left out and stated.
-- **Harness waits are items, not a second list.** A permission prompt, a
+  wait, and the trees the window shows are this machine's sessions. A second,
+  slower read whose failures look like this one's isn't worth it here.
+- **Harness waits are items, dialogs included.** A permission prompt, a
   question dialog and another dialog all stop the session on the person and
-  are typed by the harness, which stays their source. Each is one item in its
-  tree. Leaving question dialogs out of the count would hide a stop the
-  person must answer.
-- **Your turn leaves the count.** A session at its turn has recorded nothing
-  asked of the person, and the count is now what's asked. Keeping it would
-  make a prose question count, which this feature rules out. Its mark stays
-  where it is.
+  are typed by the harness, which stays their source. Each is one item.
+  Leaving dialogs out of the count would hide a stop the person must answer.
+  bunki's first-version reviewer agreed.
+- **Your turn leaves the count; top sessions keep an uncounted place.** A
+  session at its turn recorded nothing asked of the person, so it adds no
+  item and nothing to the count, and a prose question can't count. Dropping
+  top sessions from the band altogether was the first draft; bunki's
+  first-version reviewer pointed out that a top session asking in prose would
+  then be visible only by its mark until sessions can declare their waits.
+  The band keeps them in their own uncounted "Turn ended" part, apart from
+  the items, so the list of what's asked still holds only records. Sessions
+  below a top session drop now: the session above them reads them, not the
+  person.
 - **A failed read is shown per tree.** Failing the whole band on one tree's
   failure would hide needs that read fine. Each tree says it can't be read,
   and the count says some can't.
+- **koto changes its read, bunki doesn't guess.** Today koto answers an
+  unreadable store and a session with no records the same way. bunki could
+  look at koto's store on disk to tell them apart, but that ties bunki to
+  koto's layout. koto's read gives a distinct answer instead, as a general
+  improvement.
 - **Room for later work.** Each item is keyed by koto's identity for the need,
-  so a later change can settle it in the window without reshaping the list;
-  the choices are already drawn where controls would go. Each tree heading
-  has the top session's mark, the place a later change can show what the
-  session waits for. Neither is built here.
+  so settling it in the window later doesn't reshape the list, and the
+  choices are drawn where controls would go. Each tree heading carries the
+  top session's mark, where what it waits for can later show. Neither is
+  built here.
 - **Requirements this replaces.** This PRD replaces, for the band and the home
-  view's waiting list and count, R13 and R14 and the band sentence of R18 of
-  PRD-bunki-visual-design-adoption, the waiting list and count of its R22,
-  and R3 of PRD-bunki-permission-requests. R1 and R2 there (the Waiting mark)
-  and R3 of PRD-bunki-gone-and-destroy (a gone session never asks for
-  attention) still hold.
+  view's waiting list and count, R13, R14 and the band sentence of R18 of
+  PRD-bunki-visual-design-adoption, the waiting list and count of its R22 and
+  the criteria that test them, and R3 of PRD-bunki-permission-requests. R1 and
+  R2 there (the Waiting on you mark) and R3 of PRD-bunki-gone-and-destroy (a
+  gone session never asks for attention) still hold.
