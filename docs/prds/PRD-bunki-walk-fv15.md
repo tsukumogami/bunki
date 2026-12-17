@@ -14,7 +14,8 @@ goals: |
   for #140, #141 and #142 from the same install, with a bunki issue for
   every defect found, so a reviewer can decide from it alone whether the
   clause holds.
-upstream: docs/briefs/BRIEF-bunki-walk-fv15.md
+absorbed:
+  - docs/briefs/BRIEF-bunki-walk-fv15.md
 ---
 
 # PRD: bunki FV15 walk on v0.5.0
@@ -22,6 +23,23 @@ upstream: docs/briefs/BRIEF-bunki-walk-fv15.md
 ## Status
 
 Accepted
+
+Absorbed [BRIEF-bunki-walk-fv15](docs/briefs/BRIEF-bunki-walk-fv15.md); carried in Absorbed Brief.
+
+## Absorbed Brief
+
+The brief framed this as a gap in the record rather than in the product:
+v0.5.0 carries the Oldest first / Newest first control and three
+conversation fixes, all checked only by page tests and a headless app, so
+nobody can close or keep open FV15 clause 1 on evidence. The outcome it set:
+a reviewer who wasn't at the desktop reads one results file for v0.5.0 and
+sees what the same conversation looked like with the setting off and on,
+plus a line each for #140, #141 and #142, with every defect leading to its
+own bunki issue. Its three paths, the walker repeating the check from the
+procedure, the reviewer deciding whether the clause holds, and a defect
+becoming its own issue, are the User Stories below; its boundary, walk and
+record on Ubuntu only, fix nothing and leave clause 2 to the owner, is the
+Requirements and Out of Scope below.
 
 ## Problem Statement
 
