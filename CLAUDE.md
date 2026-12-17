@@ -51,7 +51,9 @@ niwa refuses the make; a make is ended after 60 minutes and a retry after 30,
 and reads as unreadable; a record found still running at start, or a run bunki
 ends because it is quitting, reads as cut off; at most 100 records are read, any that
 doesn't parse shown by its file name with dismiss only), and shows a task's conversation from the
-agent's own record: every prompt, one line per burst of tool calls, every text
+agent's own record: every prompt (a slash command a person ran, a skill start
+among them, as `/<name> <args>` rather than the harness's command tags), one line
+per burst of tool calls, every text
 the agent writes (item kind `message` for text something else in the same turn
 follows, `closing` for the turn's last text), and the harness's "Unknown command: /<command>" line (item kind
 `unknown_command`, which the page shows as a notice that nothing ran: a session
@@ -63,7 +65,10 @@ backward from its end (`fsread.LinesBack`) to a line a window can start at
 block that makes an item is text), plus a forward read from the start only to
 the first prompt, for the session check and the request flag. The answer's
 `start`, `end` and `earlier` name the window; the page polls with
-`?from=<start>`, which reads from there to the end so new items append, and
+`?from=<start>`, which answers from there to the end so new items append
+(bunki-core keeps the reader where the last poll of that window stopped, at
+most 32 windows, and reads on from there; a record that was replaced or got
+shorter is read again from the window's start), and
 its "Earlier messages" control, at the old end of the items, under them,
 asks `?before=<earliest start>` for the window before; a cursor that isn't a
 window start of the record gets the latest window, which the page takes in
@@ -84,11 +89,12 @@ task carries a mark (`working`, `waiting`, `your_turn`, `not_running`,
 `gone` or `unknown`) from `core/internal/marks`, which reads the harness's
 per-process status records, `<harness home>/sessions/<pid>.json`, keeping only
 `sessionId`, `status`, `waitingFor` and `statusUpdatedAt`, together with
-niwa's `exists` answer and the kind of the transcript's last turn-bearing
-line; any read it can't trust gives `unknown`, never `working`. An `idle`
-record reads `your_turn`
-once the transcript's last turn-bearing line ends the turn or the process has
-been idle 3 seconds, counted from the record's `statusUpdatedAt` (or from when
+niwa's `exists` answer and the kind of the transcript's last turn-bearing line
+(read backward from the record's end, with the session check reading forward
+only to its first user or assistant line); any read it can't trust gives
+`unknown`, never `working`. An `idle` record reads `your_turn` once the
+transcript's last turn-bearing line ends the turn or the process has been idle
+3 seconds, counted from the record's `statusUpdatedAt` (or from when
 bunki-core first saw it idle, when that time is missing or later than now), so
 the first list read after a cold start marks it as later reads do. A session
 with no process record
@@ -594,7 +600,9 @@ has the design's second line, `BandLine` in `Band.tsx`: the state, who
 started it ("started by you" or "started by" the session that dispatched it,
 left out until the root's lineage has answered) and its age. Every tree node with children has
 a toggle that collapses and expands its whole subtree; a collapsed row shows
-"+N" for the sessions hidden below it, and the collapsed set is kept while
+"+N" for the sessions hidden below it, a collapsed row that hides the
+selected session is marked (`holds-selected`, a dashed edge, and its count's
+title says so), and the collapsed set is kept while
 the page runs, not stored. Siblings come newest first, the order `arrange`
 takes as its `order` argument (`newestFirst`), so a sort key can replace it
 without touching the tree; the band stays newest first whatever the order. A

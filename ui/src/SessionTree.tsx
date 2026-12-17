@@ -14,15 +14,18 @@ export const MAX_NESTING = 100;
 // RowOf draws one session's button. The rail passes its own in, so the tree
 // and the flat run draw the same row. workspace is given where rows of
 // several workspaces share a list. folded is the number of sessions a
-// collapsed node hides below it, and is given only for a collapsed node.
-export type RowOf = (task: TaskEntry, workspace?: string, folded?: number) => ReactNode;
+// collapsed node hides below it, and is given only for a collapsed node;
+// holds says the selected session is among them.
+export type RowOf = (task: TaskEntry, workspace?: string, folded?: number, holds?: boolean) => ReactNode;
 
 // Fold is which tree nodes are collapsed, by session id, and how a toggle
 // asks to change one. A node that isn't in collapsed is expanded, so every
-// node opens expanded.
+// node opens expanded. selected is the selected session's id, so a collapsed
+// node that hides it can say so.
 export interface Fold {
   collapsed: ReadonlySet<string>;
   onToggle: (id: string) => void;
+  selected?: string | null;
 }
 
 // toggleLabel is what a node's toggle says to assistive technology.
@@ -66,13 +69,16 @@ function Toggle({ node, open, fold }: { node: TreeNode; open: boolean; fold: Fol
 
 // nodeRow draws a node's row with its toggle beside it, or the toggle's
 // empty place when it has no children, so every row in the tree ends at the
-// same edge.
+// same edge. A collapsed node says how many sessions it hides, and whether
+// the selected session is one of them.
 function nodeRow(node: TreeNode, row: RowOf, fold: Fold): ReactNode {
   const parent = node.children.length > 0;
   const open = !fold.collapsed.has(node.task.id);
+  const hidden = parent && !open ? below(node) : undefined;
+  const holds = hidden?.some((n) => n.task.id === fold.selected) === true;
   return (
     <div className="tree-node">
-      {row(node.task, undefined, parent && !open ? below(node).length : undefined)}
+      {row(node.task, undefined, hidden?.length, holds)}
       {parent ? <Toggle node={node} open={open} fold={fold} /> : <span className="tree-toggle-place" />}
     </div>
   );
