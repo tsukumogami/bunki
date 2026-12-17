@@ -1,6 +1,6 @@
 ---
 schema: prd/v1
-status: Draft
+status: Accepted
 problem: |
   The reviewer deciding whether FV10 of bunki's first-version roadmap is done
   has only the v0.3.2 walk, which found two of FV10's four Evidence clauses not
@@ -19,7 +19,7 @@ upstream: docs/briefs/BRIEF-bunki-walk-fv10-final.md
 
 ## Status
 
-Draft
+Accepted
 
 ## Problem Statement
 
