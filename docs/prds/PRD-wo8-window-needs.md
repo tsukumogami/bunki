@@ -1,6 +1,6 @@
 ---
 schema: prd/v1
-status: Draft
+status: Accepted
 problem: |
   bunki's "Waiting on you" band and its count are built by guessing from
   session state, one entry per session. A need a session records in koto
@@ -22,7 +22,7 @@ upstream: docs/briefs/BRIEF-wo8-window-needs.md
 
 ## Status
 
-Draft
+Accepted
 
 ## Problem Statement
 
