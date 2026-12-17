@@ -75,8 +75,8 @@ straight to its issue in the repository it belongs to.
   reads how the tsuku, .deb or install-script route was walked (the reset
   between routes, the launcher used, how the sandbox and the close were
   read) and repeats it against the new package.
-- **A defect reaches its owner.** Someone reading a line that mentions
-  unlisted output follows its link to the issue: the install script's
+- **A defect reaches its owner.** A bunki or tsuku maintainer reading a
+  line that mentions unlisted output follows its link to the issue: the install script's
   debconf lines in bunki, or tsuku's checksum note and Linux warnings in
   tsuku.
 
