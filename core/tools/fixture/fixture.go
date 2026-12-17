@@ -88,14 +88,89 @@ const (
 // --at anchor-<session> --format v1`, in koto's shape: the open need
 // bunki-core keeps, beside a settled one and one waiting on a session that
 // it leaves out, with the anchor covered and nothing unread.
-var NeedsAnswer = `{"v":1,"items":[` +
-	`{"identity":"` + NeedIdentity + `","question":"` + NeedQuestion + `","need_kind":"ask","options":[{"label":"Ship","meaning":"confirmed"},{"label":"Hold","meaning":"declined"}],` +
-	`"raised_by":"anchor-` + SessionID + `","machine":"fixture","age_seconds":` + strconv.Itoa(NeedAge) + `,"waiting_on":"person:owner","kind":"open","raiser_ended":false,"key":null,"links":[],"anomalies":[]},` +
-	`{"identity":"anchor-` + SessionID + `/old","question":"Earlier?","need_kind":"ask","options":[],` +
-	`"raised_by":"anchor-` + SessionID + `","machine":"fixture","age_seconds":900,"waiting_on":"person:owner","kind":"settled","raiser_ended":false,"key":null,"links":[],"anomalies":[]},` +
-	`{"identity":"anchor-` + SessionID + `/child","question":"Child?","need_kind":"ask","options":[],` +
-	`"raised_by":"anchor-` + SessionID + `","machine":"fixture","age_seconds":10,"waiting_on":"session:anchor-` + SessionID + `.child","kind":"open","raiser_ended":false,"key":null,"links":[],"anomalies":[]}` +
-	`],"unread":[],"limits":[],"covered":["anchor-` + SessionID + `"]}`
+var NeedsAnswer = needsAnswer(true)
+
+// NeedsCleared is NeedsAnswer once the person has answered the open need:
+// the same tree, with the need gone and the other two items as they were.
+var NeedsCleared = needsAnswer(false)
+
+// NeedsStoreUnreadable is koto's v1 refusal, printed with exit 3, when it
+// can't read its decision store.
+const NeedsStoreUnreadable = `{"v":1,"error":{"code":"store_unreadable","message":"the decision store can't be read"}}`
+
+func needsAnswer(open bool) string {
+	items := ""
+	if open {
+		items = `{"identity":"` + NeedIdentity + `","question":"` + NeedQuestion + `","need_kind":"ask","options":[{"label":"Ship","meaning":"confirmed"},{"label":"Hold","meaning":"declined"}],` +
+			`"raised_by":"anchor-` + SessionID + `","machine":"fixture","age_seconds":` + strconv.Itoa(NeedAge) + `,"waiting_on":"person:owner","kind":"open","raiser_ended":false,"key":null,"links":[],"anomalies":[]},`
+	}
+	return `{"v":1,"items":[` + items +
+		`{"identity":"anchor-` + SessionID + `/old","question":"Earlier?","need_kind":"ask","options":[],` +
+		`"raised_by":"anchor-` + SessionID + `","machine":"fixture","age_seconds":900,"waiting_on":"person:owner","kind":"settled","raiser_ended":false,"key":null,"links":[],"anomalies":[]},` +
+		`{"identity":"anchor-` + SessionID + `/child","question":"Child?","need_kind":"ask","options":[],` +
+		`"raised_by":"anchor-` + SessionID + `","machine":"fixture","age_seconds":10,"waiting_on":"session:anchor-` + SessionID + `.child","kind":"open","raiser_ended":false,"key":null,"links":[],"anomalies":[]}` +
+		`],"unread":[],"limits":[],"covered":["anchor-` + SessionID + `"]}`
+}
+
+// NeedsReply is one answer of the fake koto's needs read: what it prints,
+// the code it exits with and the seconds it waits first.
+type NeedsReply struct {
+	Stdout string
+	Exit   int
+	Sleep  float64
+}
+
+// SetNeeds makes every needs read the fake koto in dir runs answer r from
+// now on, through its needs.-prefixed files.
+func SetNeeds(dir string, r NeedsReply) error {
+	return writeReply(dir, "needs.", r)
+}
+
+// SetNeedsAt makes the fake koto in dir answer the needs read of anchor
+// with r from now on, from a folder of the anchor's own, needs-at/<anchor>.
+func SetNeedsAt(dir, anchor string, r NeedsReply) error {
+	own := filepath.Join(dir, "needs-at", anchor)
+	if filepath.Base(anchor) != anchor || anchor == "" || anchor[0] == '.' {
+		return fmt.Errorf("%q can't name a folder", anchor)
+	}
+	if err := os.MkdirAll(own, 0o700); err != nil {
+		return err
+	}
+	return writeReply(own, "", r)
+}
+
+// writeReply writes r's files under prefix in dir, each through a
+// temporary file and a rename so a koto run never reads one half written,
+// and removes a file r leaves at its default.
+func writeReply(dir, prefix string, r NeedsReply) error {
+	files := map[string]string{"stdout.txt": "", "exit.txt": "", "sleep.txt": ""}
+	if r.Stdout != "" {
+		files["stdout.txt"] = r.Stdout + "\n"
+	}
+	if r.Exit != 0 {
+		files["exit.txt"] = strconv.Itoa(r.Exit) + "\n"
+	}
+	if r.Sleep != 0 {
+		files["sleep.txt"] = strconv.FormatFloat(r.Sleep, 'f', -1, 64) + "\n"
+	}
+	for name, content := range files {
+		path := filepath.Join(dir, prefix+name)
+		if content == "" {
+			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+				return err
+			}
+			continue
+		}
+		tmp := path + ".new"
+		if err := os.WriteFile(tmp, []byte(content), 0o600); err != nil {
+			return err
+		}
+		if err := os.Rename(tmp, path); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 // NeedsArgs are koto's arguments for the fixture session's needs read.
 func NeedsArgs() []string {

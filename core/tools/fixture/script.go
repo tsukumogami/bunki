@@ -194,8 +194,9 @@ func (c Client) send(id, text, mode string) (string, error) {
 
 // RunScript runs the scripted session against a bunki-core started on l,
 // through c: it reads the workspace's lineage and the listed task's workflow
-// step, which the fake koto answers after refusing --steps, then starts a task, sends a message now,
-// holds one while the
+// step, which the fake koto answers after refusing --steps, and its needs
+// four times as the fake koto's answer changes (readNeedsAnswers), then
+// starts a task, sends a message now, holds one while the
 // task works and withdraws it, holds another and lets it be delivered once
 // the turn ends, then clears the delivered notice as the page does. Then the
 // session raises Bash permission requests through the plugin's hook
@@ -213,7 +214,8 @@ func (c Client) send(id, text, mode string) (string, error) {
 // the second hold, writing only the files ScriptWrites names. Then it
 // checks the fake niwa ran exactly one dispatch, the retasks, the make, the
 // retry and the two cleanups the script expects, and the fake koto only
-// listings of the instance, each plain one right after a steps one. logf, when set, is told each step.
+// listings of the instance, each plain one right after a steps one, and
+// the needs reads from /. logf, when set, is told each step.
 func RunScript(l Layout, c Client, logf func(format string, args ...any)) error {
 	if logf == nil {
 		logf = func(string, ...any) {}
@@ -251,10 +253,9 @@ func RunScript(l Layout, c Client, logf func(format string, args ...any)) error 
 	}
 	logf("read the task's step: %s %s", StepRunID, StepRunState)
 
-	if err := c.readNeeds(id); err != nil {
+	if err := c.readNeedsAnswers(l, id, logf); err != nil {
 		return err
 	}
-	logf("read the task's needs: %s", NeedIdentity)
 
 	start, err := json.Marshal(map[string]string{"workspace": l.Workspace, "run_as": ScriptRunAs, "text": ScriptStartText, "name": ScriptStartName})
 	if err != nil {
@@ -370,6 +371,47 @@ func (c Client) readNeeds(id string) error {
 	return nil
 }
 
+// ScriptNeedsReads is how many needs reads RunScript makes, each of the
+// fixture session's anchor.
+const ScriptNeedsReads = 4
+
+// readNeedsAnswers reads task id's needs four times, the fake koto giving a
+// different answer each time, and checks each document: the one open need
+// (ok with it), the same tree once the need is answered (ok with none),
+// koto's store_unreadable refusal with exit 3 (unreadable) and a usage
+// refusal with exit 2 (update_koto). Then it puts the first answer back.
+func (c Client) readNeedsAnswers(l Layout, id string, logf func(format string, args ...any)) error {
+	if err := c.readNeeds(id); err != nil {
+		return err
+	}
+	logf("read the task's needs: ok, %s", NeedIdentity)
+	doc := func(status string) pagedata.Needs {
+		return pagedata.Needs{Schema: pagedata.NeedsSchema, TaskID: id, Status: status, Needs: []pagedata.Need{}}
+	}
+	for _, r := range []struct {
+		what  string
+		reply NeedsReply
+		want  pagedata.Needs
+	}{
+		{"the need answered", NeedsReply{Stdout: NeedsCleared}, doc(pagedata.NeedsOK)},
+		{"koto's store unreadable, exit 3", NeedsReply{Stdout: NeedsStoreUnreadable, Exit: 3}, doc(pagedata.NeedsUnreadable)},
+		{"koto refusing the read's form, exit 2", NeedsReply{Exit: 2}, doc(pagedata.NeedsUpdateKoto)},
+	} {
+		if err := SetNeeds(l.KotoDir, r.reply); err != nil {
+			return err
+		}
+		var got pagedata.Needs
+		if err := c.Do("GET", "api/tasks/"+id+"/needs", "", &got); err != nil {
+			return err
+		}
+		if !reflect.DeepEqual(got, r.want) {
+			return fmt.Errorf("with %s the task's needs read %+v, want %+v", r.what, got, r.want)
+		}
+		logf("read the task's needs with %s: %s, no needs", r.what, got.Status)
+	}
+	return SetNeeds(l.KotoDir, NeedsReply{Stdout: NeedsAnswer})
+}
+
 // WantNeeds is the needs document of the fixture task id, listed under
 // that id, made from NeedsAnswer.
 func WantNeeds(id string) pagedata.Needs {
@@ -393,7 +435,8 @@ func checkKotoCalls(l Layout) error {
 }
 
 // kotoCallsProblem fails unless calls hold at least the script's reads: a
-// steps listing and the plain one after it, and a needs read. Every call
+// steps listing and the plain one after it, and ScriptNeedsReads needs
+// reads. Every call
 // is `session list --steps --execution-dir <instance>` or `session list
 // --execution-dir <instance>`, run from the instance, each plain one coming
 // right after a steps one from the same folder, as the read lists without
@@ -428,8 +471,8 @@ func kotoCallsProblem(calls []Call, instance string) error {
 	if plains == 0 {
 		return fmt.Errorf("koto ran %d times with no plain listing after a refused steps listing, want %q then %q from %s", len(calls), steps, plain, instance)
 	}
-	if reads == 0 {
-		return fmt.Errorf("koto ran %d times with no needs read, want %q from /", len(calls), needs)
+	if reads < ScriptNeedsReads {
+		return fmt.Errorf("koto ran %d times with %d needs reads, want at least the script's %d, %q from /", len(calls), reads, ScriptNeedsReads, needs)
 	}
 	return nil
 }

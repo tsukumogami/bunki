@@ -664,7 +664,8 @@ func TestEndToEnd(t *testing.T) {
 	// `session list --execution-dir <instance>`, both from the instance; a
 	// plain listing comes only right after a steps listing of the same
 	// folder. The needs subtest's read and the script's are each `decisions
-	// open --person owner --at anchor-<session> --format v1`, from /. Every
+	// open --person owner --at anchor-<session> --format v1`, from /, the
+	// script's four times as the fake koto's answer changes. Every
 	// call has niwa's environment and koto's local backend: no
 	// KOTO_SESSION_ variable of bunki-core's own reaches it.
 	t.Run("koto calls", func(t *testing.T) {
@@ -672,8 +673,8 @@ func TestEndToEnd(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(calls) != 6 {
-			t.Fatalf("koto was called %d times, want 6 (the steps subtest's read and the script's, each refused and listed again, and the needs subtest's read and the script's): %+v", len(calls), calls)
+		if want := 4 + 1 + fixture.ScriptNeedsReads; len(calls) != want {
+			t.Fatalf("koto was called %d times, want %d (the steps subtest's read and the script's, each refused and listed again, the needs subtest's read and the script's %d): %+v", len(calls), want, fixture.ScriptNeedsReads, calls)
 		}
 		stepsArgs := []string{"session", "list", "--steps", "--execution-dir", l.Instance}
 		plainArgs := []string{"session", "list", "--execution-dir", l.Instance}
@@ -722,8 +723,8 @@ func TestEndToEnd(t *testing.T) {
 				t.Error("koto didn't get KOTO_SESSION_BACKEND")
 			}
 		}
-		if needsReads != 2 {
-			t.Errorf("koto's needs read ran %d times, want 2", needsReads)
+		if needsReads != 1+fixture.ScriptNeedsReads {
+			t.Errorf("koto's needs read ran %d times, want %d", needsReads, 1+fixture.ScriptNeedsReads)
 		}
 		t.Logf("koto was called %d times: `session list --steps --execution-dir <instance>` then `session list --execution-dir <instance>` from the instance, and `decisions open ... --format v1` from /", len(calls))
 	})

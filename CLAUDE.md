@@ -797,8 +797,11 @@ sentinel and the end-to-end test run the same scripted session
 (`core/tools/fixture/script.go`): a lineage read, a read of the fixture
 task's workflow step (answered by the fake niwa built as `koto` in a folder
 of its own, which refuses `--steps` so the read runs both koto listing
-shapes), a read of the task's needs (the one open need the fake koto's
-`needs.stdout.txt` holds, raised by the task's own anchor), a start, a message sent now, a held message
+shapes), four reads of the task's needs as the fake koto's answer
+changes (the one open need its `needs.stdout.txt` holds, raised by the
+task's own anchor, read as `ok` with that need; the same tree with the need
+answered, `ok` with none; koto's `store_unreadable` refusal with exit 3,
+`unreadable`; and exit 2, `update_koto`), a start, a message sent now, a held message
 withdrawn before delivery and another delivered once the fixture's turn ends,
 two Bash permission requests, raised by running the exact command from
 `hooks.json` through `sh -c` from the test process, one denied (after an
@@ -827,9 +830,11 @@ scripted session require each plain listing to come right after a steps
 listing from the same folder. As `koto`, a `decisions open` run answers
 from the `needs.`-prefixed files only (`needs.stdout.txt`, `needs.exit.txt`,
 `needs.stderr.txt`, `needs.sleep.txt`, `needs.ignore-term.txt`), printing
-nothing when `needs.stdout.txt` is missing; the scripted session requires
-the needs read, from `/`, and the needs route tests read `at` to check that
-an anchor's requests share one koto run.
+nothing when `needs.stdout.txt` is missing, or, when a folder
+`needs-at/<anchor>` is beside it, from the unprefixed files in that folder;
+a `sleep.txt` may hold a fraction of a second. The scripted session requires
+its four needs reads, from `/`, and the needs route tests read `at` to check
+that an anchor's requests share one koto run.
 On Linux, CI also sets `BUNKI_E2E_STRACE=1` for the end-to-end test, which then
 runs the binary under `strace` and fails if it starts any program but niwa
 and koto, if its own process makes any connect, or a bind or listen on anything but
@@ -858,12 +863,20 @@ twice, from the workspace's folder. `TestStraceAllowList`
 is that check's self-test, planting among its cases a connect, a bind and
 a listen the core's own process mustn't make. `TestPromptness` lists 26
 tasks in four workspaces, reads each one's 200-entry lineage every second,
-and measures how soon a started task, a new conversation item, a mark
-change, a task turning Waiting, its leaving Waiting, a permission request's
-card, that card's going once its request is answered in the session (two
-readings), a card's going once a "Decline and send" on it answers delivered,
-a held message's delivery and a new lineage link show, against limits of 5,
-10, 10, 5, 10, 5, 10, 5, 15 and 10 seconds.
+reads 20 trees' needs as the page does (each tree every 5 seconds, two at a
+time) through a fake koto that answers each anchor from its own
+`needs-at` folder after half a second, and measures how soon a started
+task, a new conversation item, a mark change, a task turning Waiting, its
+leaving Waiting, a permission request's card, that card's going once its
+request is answered in the session (two readings), a card's going once a
+"Decline and send" on it answers delivered, a held message's delivery, a
+new lineage link, a need koto starts listing and its going once koto stops
+show, against limits of 5, 10, 10, 5, 10, 5, 10, 5, 15, 10, 10 and 10
+seconds, each measured by asking the route every 100 milliseconds until its
+answer changes (a 503 from the needs route counting as not shown). It also
+fails when any task-list or conversation request in the run takes longer
+than 4 seconds, or when `koto-calls.log` shows more than two needs reads
+started within one read's half second.
 
 The desktop app's Ubuntu package, from `desktop/` (Node 22.18 or later, whose
 type stripping `npm test` relies on, and Go as above, Linux, after the page's

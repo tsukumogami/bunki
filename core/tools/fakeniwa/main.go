@@ -34,7 +34,14 @@
 // needs.stdout.txt, needs.stderr.txt, needs.exit.txt, needs.sleep.txt and
 // needs.ignore-term.txt only, with the meanings the plain files have
 // (cloud.sleep.txt still applies); a missing needs.stdout.txt prints
-// nothing, never the plain stdout.txt meant for the session listing.
+// nothing, never the plain stdout.txt meant for the session listing. When
+// a folder needs-at/<anchor> is beside it, <anchor> being the value after
+// --at, the run answers from stdout.txt, stderr.txt, exit.txt, sleep.txt
+// and ignore-term.txt in that folder instead, so each tree can have an
+// answer of its own.
+//
+// A sleep.txt holds seconds, whole or with a fraction (0.5); cloud.sleep.txt
+// holds whole seconds.
 //
 // When a pauses.txt is found the same way (workspace.make.pauses.txt for
 // `workspace make ...`), standard output is replayed one line at a time: it
@@ -180,6 +187,12 @@ func main() {
 	}
 	if logName == "koto-calls.log" && sub == "decisions" && second == "open" {
 		file = func(name string) string { return filepath.Join(dir, "needs."+name) }
+		if i := slices.Index(os.Args, "--at"); i > 0 && i+1 < len(os.Args) && os.Args[i+1] == filepath.Base(os.Args[i+1]) && !strings.HasPrefix(os.Args[i+1], ".") {
+			own := filepath.Join(dir, "needs-at", os.Args[i+1])
+			if info, err := os.Stat(own); err == nil && info.IsDir() {
+				file = func(name string) string { return filepath.Join(own, name) }
+			}
+		}
 	}
 
 	if _, err := os.Stat(file("ignore-term.txt")); err == nil {
@@ -193,11 +206,11 @@ func main() {
 		time.Sleep(time.Duration(secs) * time.Second)
 	}
 	if b, err := os.ReadFile(file("sleep.txt")); err == nil {
-		secs, err := strconv.Atoi(strings.TrimSpace(string(b)))
+		secs, err := strconv.ParseFloat(strings.TrimSpace(string(b)), 64)
 		if err != nil {
 			fail(err)
 		}
-		time.Sleep(time.Duration(secs) * time.Second)
+		time.Sleep(time.Duration(secs * float64(time.Second)))
 	}
 
 	out, err := os.ReadFile(file("stdout.txt"))

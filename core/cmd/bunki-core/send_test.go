@@ -78,6 +78,7 @@ func do(t *testing.T, method, url, body string, headers map[string]string) (int,
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
+	sent := time.Now()
 	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -87,6 +88,7 @@ func do(t *testing.T, method, url, body string, headers map[string]string) (int,
 	if err != nil {
 		t.Fatal(err)
 	}
+	noteRequest(req.URL, time.Since(sent))
 	return resp.StatusCode, data
 }
 

@@ -127,11 +127,19 @@ func TestKotoCallsProblem(t *testing.T) {
 	needsInInstance.Dir = inst
 	otherAnchor := Call{Args: []string{"decisions", "open", "--person", "owner", "--at", "anchor-other", "--format", "v1"}, Dir: "/"}
 	needsMore := Call{Args: append(NeedsArgs(), "--all"), Dir: "/"}
+	// reads are the script's needs reads, after the given calls.
+	reads := func(calls ...Call) []Call {
+		for range ScriptNeedsReads {
+			calls = append(calls, needs)
+		}
+		return calls
+	}
 	for name, calls := range map[string][]Call{
-		"one read of each":     {steps, plain, needs},
-		"the needs read first": {needs, steps, plain},
-		"two reads of each":    {steps, plain, needs, steps, plain, needs},
-		"a steps read kept":    {steps, steps, plain, needs},
+		"one steps read":        reads(steps, plain),
+		"the needs reads first": append(reads(), steps, plain),
+		"two steps reads":       reads(steps, plain, steps, plain),
+		"a steps read kept":     reads(steps, steps, plain),
+		"a needs read between":  append(reads(steps, plain), needs),
 	} {
 		if err := kotoCallsProblem(calls, inst); err != nil {
 			t.Errorf("%s: %v", name, err)
@@ -139,18 +147,19 @@ func TestKotoCallsProblem(t *testing.T) {
 	}
 	for name, calls := range map[string][]Call{
 		"no call":                         nil,
-		"no plain listing":                {steps, needs},
+		"no plain listing":                reads(steps),
 		"no needs read":                   {steps, plain},
-		"a plain listing alone":           {plain, needs},
-		"a plain listing first":           {plain, steps, needs},
-		"a plain listing after the needs": {steps, needs, plain},
-		"two plain listings in a row":     {steps, plain, plain, needs},
-		"a plain listing from elsewhere":  {steps, other, needs},
-		"a steps listing from elsewhere":  {stepsElsewhere, plain, needs},
-		"--steps after the folder":        {stepsAfter, plain, needs},
-		"a needs read from the instance":  {steps, plain, needsInInstance},
-		"a needs read of another anchor":  {steps, plain, otherAnchor},
-		"a needs read with a flag more":   {steps, plain, needsMore},
+		"one needs read too few":          reads(steps, plain)[:2+ScriptNeedsReads-1],
+		"a plain listing alone":           reads(plain),
+		"a plain listing first":           reads(plain, steps),
+		"a plain listing after the needs": append(reads(steps), plain),
+		"two plain listings in a row":     reads(steps, plain, plain),
+		"a plain listing from elsewhere":  reads(steps, other),
+		"a steps listing from elsewhere":  reads(stepsElsewhere, plain),
+		"--steps after the folder":        reads(stepsAfter, plain),
+		"a needs read from the instance":  append(reads(steps, plain), needsInInstance),
+		"a needs read of another anchor":  append(reads(steps, plain), otherAnchor),
+		"a needs read with a flag more":   append(reads(steps, plain), needsMore),
 	} {
 		if err := kotoCallsProblem(calls, inst); err == nil {
 			t.Errorf("%s: no problem reported", name)
