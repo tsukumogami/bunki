@@ -1,6 +1,6 @@
 ---
 schema: prd/v1
-status: Draft
+status: Accepted
 problem: |
   The reviewer deciding whether FV9 of bunki's first-version roadmap holds
   has no record of v0.6.0 installed by each written route on Ubuntu 24.04
@@ -20,7 +20,7 @@ upstream: docs/briefs/BRIEF-bunki-walk-fv9.md
 
 ## Status
 
-Draft
+Accepted
 
 ## Problem Statement
 
