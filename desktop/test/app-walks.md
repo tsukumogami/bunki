@@ -1,8 +1,9 @@
-# bunki app walks: from install to a finished session (FV10, FV15)
+# bunki app walks: from install to a finished session (FV9, FV10, FV15)
 
 This procedure walks the first-version roadmap's FV10 clauses, J1a to J4,
 and FV15 clause 1, J5a to J5e, in the installed app on Ubuntu 24.04 or
-macOS. It names no release: the walker
+macOS, and FV9, J6a to J6f, which walks the install itself on Ubuntu 24.04
+only, since the owner cut macOS walks. It names no release: the walker
 writes the release, its assets and digests in that release's results file
 (`walks-<version>.md` next to this one), along with one line per clause.
 
@@ -15,10 +16,14 @@ showed.
 Each clause gets one line in the results file's section for the system:
 
 ```text
-- <clause>, <system>: <held|not held|not walked>. <what was seen>[ <issue link>]
+- <clause>, <system>: <held|not held|not walked|cut by the owner (<date>)>. <what was seen>[ <issue link>]
 ```
 
-`<system>` is `Ubuntu` or `macOS`. A not-walked line says why. A not-held
+`<system>` is `Ubuntu` or `macOS`. A line has one of four values: held, not
+held, not walked, or cut by the owner (<date>). The fourth is for a route or
+a system the roadmap's owner cut, and always carries the date of the
+owner's decision; it never stands for a gap the walker left, which reads not
+walked. A not-walked line says why. A not-held
 line links its bunki issue. A held line may link a known open issue the
 walker saw on the way (for example #71 or #88), as long as what the clause
 expects was still seen.
@@ -26,7 +31,8 @@ expects was still seen.
 Write what showed, never what identifies someone: no session ids, account
 names, remote URLs, home-folder paths or screenshots. Before each commit or
 comment, grep the text for lowercase UUIDs, paths under `/home` or `/Users`,
-`github.com` links other than bunki's own issues and pull requests, and token
+`github.com` links other than issues and pull requests in tsukumogami's
+public repositories (bunki's, tsuku's and the rest), and token
 prefixes (`ghp`, `gho` and `github_pat` followed by an underscore, `sk`
 followed by a dash), and fix what it finds.
 
@@ -341,3 +347,153 @@ neither was not held, and not held otherwise, naming the sub-clause. FV15
 clause 1 asked for a setting; since #157 the clause is read as newest first
 being the only order, which J5a checks. Under
 it go one line each for #140, #141 and #142, from J5c, J5d and J5e.
+
+## J6: FV9, installing and opening on Ubuntu
+
+J6a to J6f walk FV9: bunki installed by each written route on Ubuntu 24.04,
+opened from the launcher, and read for its prompts, its renderer's sandbox,
+the tsuku notice, a long conversation, the tool check and what's left after
+the close. J6 is walked on Ubuntu only: the owner cut macOS walks, and the
+routes the owner cut read `cut by the owner (<date>)` in the results file
+rather than being walked. Each route's steps, its prompts and the toolkit
+minimums are in its install guide under [`docs/install/`](../../docs/install/);
+J6 points to them and copies none.
+
+### J6 setup
+
+1. **The machine.** A machine kept for walks, on Ubuntu 24.04, that didn't
+   build the package: J6 changes sudo and niwa and puts both back, and
+   purges bunki between routes. Record the point release, the kernel, the
+   display and `sysctl kernel.apparmor_restrict_unprivileged_userns`.
+2. **The tools.** niwa, koto, shirabe and Claude Code installed at or above
+   the minimums the install guides list, the shirabe plugin added as the
+   guides say, and tsuku installed (from [tsuku.dev](https://tsuku.dev)) at
+   or above the version `docs/install/tsuku.md` names. Record each version;
+   one that wasn't read is written "not read", never filled in.
+3. **sudo asks for a password.** Where sudo is passwordless, as on a cloud
+   image, add a sudoers drop-in that asks for a password for the walker and
+   set one, then `sudo -k` and check `sudo -n true` says a password is
+   required. Remove the drop-in once the last route is walked and check
+   `sudo -n true` works again.
+4. **The launcher.** On a desktop without GNOME's app grid (for example
+   Xvfb with openbox), open rofi's application window, `rofi -show drun
+   -show-icons`, started with an empty environment and
+   `PATH=/usr/bin:/bin`, as a launcher starts it. Type `bunki`, check the
+   one bunki entry with its icon is the one picked, and press Enter. That
+   stands in for the guides' app grid step. Running the binary or the entry
+   from a shell doesn't count.
+5. **The reset, before the first route and between routes.** Check no
+   bunki process is left (`ps`, as J6f reads it), purge the package or
+   remove the tsuku install, remove `~/.config/bunki`, and check
+   `/opt/bunki`, `/etc/apparmor.d/bunki`, the deb's and tsuku's launcher
+   entries and `~/.local/share/bunki` are all absent.
+
+Write no home path, user name or host name from the machine into the
+results: a home path becomes its `~/` form, and a quoted prompt that names
+the user, such as sudo's, is written with `<user>` in its place
+(`[sudo] password for <user>:`). Summarize `ps`, journal and needrestart
+output rather than quoting it.
+
+### J6a: The tsuku route
+
+- **Do:** In a login shell, run the install command in
+  `docs/install/tsuku.md` and answer each question as the guide says.
+  Read the system journal over the install's minutes for any `sudo` run.
+  Then open bunki from the launcher (setup step 4).
+- **Readings:** every question in the order it came, with the answer;
+  every line the guide doesn't list; the notice printed at the end, beside
+  the guide's; the journal; the launcher entry; the time the window
+  opened; and the renderer's command line and `Seccomp` field
+  (`/proc/<pid>/status`), with the sysctl's value.
+- **Expect:** only the questions the guide lists, no sudo, the install
+  command the only terminal step, the notice as the guide gives it, and a
+  bunki window from the launcher. While the sysctl reads 1 the renderer
+  runs with `--no-sandbox`, as `docs/install/tsuku.md` says this route
+  does; the line says so and isn't read as sandboxed.
+- **Result line:** `- J6a, the tsuku route, Ubuntu: <value>. <command>; <entry>; opened at <time>.`,
+  then under it the three items J6b shows.
+
+### J6b: The .deb
+
+- **Do:** Download and check the package by `docs/install/deb.md`, install
+  it with the guide's command, and open bunki from the launcher.
+- **Readings:** the check's output; every question and prompt in the order
+  it came, with the answer; every line the guide doesn't list; the launcher
+  entry; the time the window opened; and the sandbox: no `--no-sandbox` on
+  any bunki command line (`ps`), a broker or zygote process present, the
+  renderer's `Seccomp` field reading 2 (`/proc/<pid>/status`), and its own
+  user, pid and network namespaces (`/proc/<pid>/ns`, against the shell's).
+- **Expect:** only the prompts the guide lists, a bunki window from the
+  launcher, and all four sandbox readings.
+- **Result line:**
+
+  ```text
+  - J6b, the .deb, Ubuntu: <value>. <command>; <entry>; opened at <time>.
+    - Asked: <each question, in order, with the answer>.
+    - The guide lists: <the guide's prompts, in order>.
+    - Also printed: <output the guide doesn't list, each with its issue or "the machine's own">.
+  ```
+
+### J6c: The install script
+
+- **Do:** Run the command in `docs/install/install-script.md` in a login
+  shell, then open bunki from the launcher.
+- **Readings:** as J6b, with the script's own lines, among them the one
+  saying how it checked its download.
+- **Expect:** as J6b.
+- **Result line:** as J6b, with `the install script`.
+
+A route reads held only when every question it asked is one its guide
+lists. Output the guide doesn't list that asks nothing doesn't change the
+verdict: it's named under "Also printed" with its issue, or as the
+machine's own when it comes from the machine and not bunki or tsuku.
+Output that asks something makes the route not held.
+
+### J6d: A long conversation
+
+- **Setup:** a session holding at least 300 numbered messages.
+- **Do:** Open bunki from the launcher and see the session list in its own
+  window. Open the session, press Earlier messages until it's gone and the
+  record's start shows, then scroll from the first message to the last.
+  Count the items with DevTools as J5 setup step 6 does.
+- **Expect:** every numbered message drawn, in order, none missing. The
+  line names the route, the count, how the session was scrolled, and the
+  missing numbers or none.
+
+### J6e: niwa missing and too old
+
+- **Do:** Move niwa off the path and check it's absent from the login
+  shell's path (`command -v niwa`) and from every folder bunki's tool check
+  searches. Open bunki from the launcher and read the tool-check page's
+  niwa row. Then put a niwa older than the minimum `docs/install/` gives in
+  its place and do it again. Each time, check no bunki-core runs. Put the
+  usual niwa back.
+- **Expect:** each time, the page names niwa, what was found and the
+  minimum, and no bunki-core process runs. The line quotes both rows,
+  names the older niwa's version and the route, and says niwa was restored.
+
+### J6f: The close
+
+- **Do:** After each route, close the window with its close button and
+  sample `ps` every half second for at least 2 seconds for a process whose
+  command is `bunki` or `bunki-core`, leaving out `bunki-core hook`
+  processes, which belong to a session.
+- **Expect:** none. The line gives, per route, the close time and the first
+  and last sample times; a time the notes lack reads "not read".
+
+### J6 and FV9's clauses
+
+The results file quotes each of FV9's six Evidence clauses and, under it,
+an Ubuntu line naming the sub-clauses it rests on and a macOS line reading
+cut by the owner with the decision's date. An Ubuntu line reads held when
+each sub-clause it rests on reads held, not held naming each one that
+doesn't, and names any part of the clause the owner cut.
+
+| FV9 clause | Rests on |
+|---|---|
+| 1, asked for exactly what the steps say | J6a, J6b, J6c |
+| 2, each route, the launcher, tsuku's one command | J6a, J6b, J6c, naming the routes cut |
+| 3, a sandboxed renderer and the tsuku notice | J6a (the notice), J6b, J6c, naming the routes cut |
+| 4, the long conversation | J6d |
+| 5, niwa missing and too old | J6e |
+| 6, no process after the close | J6f |
