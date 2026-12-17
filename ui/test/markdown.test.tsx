@@ -189,3 +189,24 @@ test("the closing message renders as Markdown and a person's prompt stays plain"
   assert.ok(out.includes('<p class="text">Please **fix** `ls` &lt;b&gt;</p>'), out);
   assert.ok(out.includes('<div class="text markdown"><p>Fixed <strong>the</strong> <code>ls</code> &lt;b&gt;</p></div>'), out);
 });
+
+test("a message the agent writes mid-turn renders as Markdown, as the closing message does", () => {
+  const link = [WEB, "/docs"].join("");
+  const doc: ConversationDoc = {
+    schema: "bunki.conversation/v1",
+    task: { id: "t", name: "s" },
+    status: "ok",
+    items: [
+      { id: "p1", kind: "prompt", text: "Go", request: true },
+      { id: "m1", kind: "message", text: `Checking **two** things:\n\n- \`a\`\n- [docs](${link})\n\n<script>x</script>` },
+      { id: "c1", kind: "closing", text: "Done." },
+    ],
+  };
+  const out = renderToStaticMarkup(<Conversation name="s" conversation={doc} state="shown" />);
+  const message = out.slice(out.indexOf('<li class="message">'), out.indexOf('<li class="closing">'));
+  assert.ok(message.includes(">Message<"), message);
+  assert.ok(message.includes('<div class="text markdown"><p>Checking <strong>two</strong> things:</p>'), message);
+  assert.ok(message.includes('<li class="md-item"><code>a</code></li>'), message);
+  assert.ok(message.includes(`<a href="${link}" target="_blank" rel="noopener noreferrer">docs</a>`), message);
+  assert.ok(message.includes("&lt;script&gt;x&lt;/script&gt;") && !message.includes("<script>"), message);
+});
