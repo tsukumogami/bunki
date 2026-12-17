@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Draft
+status: Proposed
 problem: |
   The FV9 walk on v0.6.0 has to become two files a reviewer and a later
   walker can use: a results file, desktop/test/walks-v0.6.0.md, written
@@ -9,14 +9,37 @@ problem: |
   earlier walks set, carry three verdict values plus a new one for the
   owner's cuts, link defects in two repositories, and stay inside the
   walk record's privacy rule.
+decision: |
+  The procedure goes into a new J6 section of desktop/test/app-walks.md,
+  with sub-clauses J6a to J6f (the three install routes, the long
+  conversation, niwa missing and too old, and the close), a fourth result
+  value, "cut by the owner" with the decision's date, and a link rule that
+  allows tsukumogami's public repositories. The results go into
+  desktop/test/walks-v0.6.0.md in the earlier walks' shape: the release
+  digests, the Ubuntu setup and one result line per sub-clause, each walked
+  route followed by what it asked and what its guide lists, then the six
+  Evidence clauses quoted with an Ubuntu line naming its sub-clauses and a
+  macOS line cut by the owner, then the three defects. Paths and names from
+  the walker's notes are rewritten so nothing private is committed.
+rationale: |
+  FV10 and FV15 already keep a release-free procedure in app-walks.md and
+  their results in a per-release file, so following them keeps every walk
+  repeatable and lets a reviewer read this one beside the others. A
+  dedicated cut value stops the owner's decisions reading as failures or as
+  gaps the walker left, which "not walked" or an intro sentence would not.
+  Putting the asked prompts beside the guide's prompts under each route
+  line makes clause 1's "exactly what the steps say" checkable on the page
+  without breaking the one-line result grammar. Pointing J6 at the install
+  guides keeps one source of route steps and minimums.
 upstream: docs/prds/PRD-bunki-walk-fv9.md
+decision_provenance: inline-resolved
 ---
 
 # DESIGN: bunki FV9 walk on v0.6.0
 
 ## Status
 
-Draft
+Proposed
 
 ## Context and Problem Statement
 
