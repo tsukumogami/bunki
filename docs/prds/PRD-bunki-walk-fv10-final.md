@@ -12,7 +12,8 @@ goals: |
   clause, saying held or not held with what was seen, including which outcome
   the two fixed clauses produced, with a bunki issue for every defect found,
   so a reviewer can decide from it alone whether FV10 is done.
-upstream: docs/briefs/BRIEF-bunki-walk-fv10-final.md
+absorbed:
+  - docs/briefs/BRIEF-bunki-walk-fv10-final.md
 ---
 
 # PRD: bunki FV10 walk on v0.4.1
@@ -20,6 +21,23 @@ upstream: docs/briefs/BRIEF-bunki-walk-fv10-final.md
 ## Status
 
 Accepted
+
+Absorbed [BRIEF-bunki-walk-fv10-final](docs/briefs/BRIEF-bunki-walk-fv10-final.md); carried in Absorbed Brief.
+
+## Absorbed Brief
+
+The brief framed this as a gap in the record, not in the product: the only
+FV10 walk on file says two clauses don't hold on Ubuntu, and the release
+carrying their fixes hasn't been walked, so nobody can close FV10 or say what
+still stands in the way. The outcome it set: a reviewer who wasn't at the
+desktop reads one results file for v0.4.1 and, for each of FV10's four
+clauses, sees whether it held on Ubuntu and what was seen, including what
+became of the Started notice and of a reply sent to a busy session, with
+every defect leading to its own bunki issue. Its two journeys, the walker
+repeating the Ubuntu walk and the reviewer deciding whether FV10 is done,
+are the User Stories below; its boundary, walk and record on Ubuntu only,
+fix nothing and bring no credential into the VM, is the Requirements and
+Out of Scope below.
 
 ## Problem Statement
 
@@ -44,10 +62,15 @@ walked FV10 on v0.4.1, so the only record still says FV10 doesn't hold.
 
 ## Goals
 
-The goals are the brief's outcome, cited here rather than restated: a
-reviewer who wasn't at the desktop reads one results file for v0.4.1 and
-decides from it whether FV10 is done. See the
-[BRIEF](../briefs/BRIEF-bunki-walk-fv10-final.md)'s User Outcome.
+- A reviewer who wasn't at the desktop reads one results file for v0.4.1
+  and, for each of FV10's four Evidence clauses, sees whether it held on
+  Ubuntu and what was seen, and decides from that file alone whether FV10
+  is done.
+- For the two clauses that failed on v0.3.2, the reviewer can tell exactly
+  what the fixes produced: whether the one Started notice showed in the one
+  window, and whether a reply to a busy session was delivered or handed
+  back within about a minute.
+- Every defect the walk finds leads to its own bunki issue.
 
 ## User Stories
 
