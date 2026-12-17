@@ -81,11 +81,10 @@ re-running the walk.
 - One walk of FV10's four Evidence clauses on Ubuntu, on bunki v0.4.1
   installed by FV9's steps and opened from the launcher, in the existing
   walk VM.
-- The credentialed step against a git server inside the VM: a bare
-  repository over ssh to localhost, reached with a key generated in the VM
-  for that server alone.
-- A new results file, `desktop/test/walks-v0.4.1.md`, shaped like
-  walks-v0.3.2.md, recording each clause, held or not, with what was seen.
+- The credentialed step against a git server that lives inside the VM, with
+  a credential made there for that server alone.
+- A new results record for v0.4.1, shaped like the v0.3.2 one, saying for
+  each clause whether it held and what was seen.
 - A bunki issue for each defect the walk finds, linked from the results.
 
 **Out:**
