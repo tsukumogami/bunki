@@ -83,13 +83,15 @@ still goes to the session id, never to a name. Each listed
 task carries a mark (`working`, `waiting`, `your_turn`, `not_running`,
 `gone` or `unknown`) from `core/internal/marks`, which reads the harness's
 per-process status records, `<harness home>/sessions/<pid>.json`, keeping only
-`sessionId`, `status`, `waitingFor` and `statusUpdatedAt`, together with niwa's `exists` answer
-and the kind of the transcript's last turn-bearing line; any read it can't
-trust gives `unknown`, never `working`. An `idle` record reads `your_turn`
+`sessionId`, `status`, `waitingFor` and `statusUpdatedAt`, together with
+niwa's `exists` answer and the kind of the transcript's last turn-bearing
+line; any read it can't trust gives `unknown`, never `working`. An `idle`
+record reads `your_turn`
 once the transcript's last turn-bearing line ends the turn or the process has
 been idle 3 seconds, counted from the record's `statusUpdatedAt` (or from when
 bunki-core first saw it idle, when that time is missing or later than now), so
-the first list read after a cold start marks it as later reads do. A session with no process record
+the first list read after a cold start marks it as later reads do. A session
+with no process record
 reads `gone` when niwa's `exists` is `no` and `not_running` when it's `yes`;
 a live record wins over `exists`, and a reading with a stray record gives
 `unknown`. The rail draws `gone` as Session gone, sorted after its live
