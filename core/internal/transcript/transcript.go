@@ -829,7 +829,49 @@ func promptText(l line) (string, bool) {
 			}
 		}
 	}
+	if command, ok := commandInvocation(text); ok {
+		return command, true
+	}
 	return text, true
+}
+
+// commandInvocation reads the line the harness writes for a slash command a
+// person ran, a session started as a skill among them: <command-message>,
+// <command-name> and <command-args> elements and nothing else. It returns the
+// command as the person would have typed it, "/<name>" and then the args when
+// there are any, and false for any other text, which is shown as written.
+func commandInvocation(text string) (string, bool) {
+	rest := strings.TrimSpace(text)
+	fields := map[string]string{}
+	for rest != "" {
+		var found bool
+		for _, tag := range []string{"command-message", "command-name", "command-args"} {
+			open, end := "<"+tag+">", "</"+tag+">"
+			if !strings.HasPrefix(rest, open) {
+				continue
+			}
+			value, after, ok := strings.Cut(rest[len(open):], end)
+			if _, seen := fields[tag]; !ok || seen {
+				return "", false
+			}
+			fields[tag] = value
+			rest = strings.TrimSpace(after)
+			found = true
+			break
+		}
+		if !found {
+			return "", false
+		}
+	}
+	name := fields["command-name"]
+	if !strings.HasPrefix(name, "/") || len(name) < 2 ||
+		strings.IndexFunc(name, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
+		return "", false
+	}
+	if args := strings.TrimSpace(fields["command-args"]); args != "" {
+		return name + " " + args, true
+	}
+	return name, true
 }
 
 // timestamp passes on a valid RFC 3339 time and drops anything else.
