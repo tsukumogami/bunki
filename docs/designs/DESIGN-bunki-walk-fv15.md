@@ -409,7 +409,50 @@ Deliverables:
 
 ## Security Considerations
 
-Not written yet: a later /design phase replaces this line.
+**Downloaded package.** The walk installs `bunki_0.5.0_amd64.deb` as root,
+so a corrupted or swapped asset is the main risk. Its sha256 is checked
+against GitHub's digest for the asset and the release's `checksums.txt`
+before install, and `dpkg-query -W bunki` must report 0.5.0; any mismatch
+makes every line not walked. The install happens only in the walk VM.
+
+**Permissions.** Root in the VM is used for apt only. The session's tool
+calls are read-only Glob or Read calls inside the workspace, which need no
+card; if a permission card shows anyway, it is denied and noted, never
+allowed, so the session gets no write, network or credentialed action.
+
+**The DevTools port.** Whoever reaches the port controls the page, so it
+listens on the VM's loopback only, on a port the system picks, and is
+reached through a local forward on the walker's ssh connection, never
+exposed on another interface. It closes with bunki, and
+`DevToolsActivePort` is deleted before the launch and after the close. The
+walk VM has one login user.
+
+**Credentials.** No git or GitHub credential is brought onto the VM or
+signed in there; the conversation needs none. `gh auth status`,
+`git config credential.helper` and `ssh-add -l` are recorded with what each
+printed when that names no account, and as present otherwise. The
+walker's ssh connection forwards no agent. Claude Code runs on the sign-in
+the VM already holds; the walk neither reads nor copies it.
+
+**Content in the conversation.** The prompts ask for numbered lines and a
+fixed Markdown sample whose link points at bunki's public repository, so
+the conversation carries nothing private. The HTML tag is a harmless tag
+the walk expects shown as text; it is never a script.
+
+**Release checks.** GitHub's asset digest and `checksums.txt` come from the
+same release, so together they catch a corrupted or swapped download but
+not a compromised release; the walk trusts the release as published, which
+is what it is testing.
+
+**Public record.** The results, any filed issues and the pull request are
+public. Only counts and message numbers come from the session's record,
+never its path or ids. Before committing and before opening the pull
+request, the walker greps the added lines, issue bodies and PR body for
+home-directory paths, UUIDs, token prefixes, the VM's user name,
+`github.com/` links outside tsukumogami's public repositories and `wip/`
+references, and commits no screenshot. Residual risk is an identifier the
+greps don't match, such as a host or account name in quoted app text; the
+walker reads each line for that before the pull request opens.
 
 ## Consequences
 
