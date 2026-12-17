@@ -78,8 +78,9 @@ first was picked before J5a.
 DevTools: after the launcher-opened checks, the launcher's window was closed
 and `/opt/bunki/bunki` started with only the launcher's environment plus
 `--remote-debugging-port=9222`. The page was read with a small DevTools
-protocol script run on the guest itself. Only J5b's scroll read and J5e's
-positions come from that run.
+protocol script run on the guest itself. J5b's third try, J5e's second try
+and J5c's 62-note count ran in that window; the other tries ran in the
+launcher-opened one.
 
 Outside J5a to J5e, the home view's line under the session, at its turn,
 showed the closing message's last table row with its pipes

@@ -1,7 +1,8 @@
-# bunki app walks: from install to a finished session (FV10)
+# bunki app walks: from install to a finished session (FV10, FV15)
 
-This procedure walks the first-version roadmap's FV10 clauses, J1a to J4, in
-the installed app on Ubuntu 24.04 or macOS. It names no release: the walker
+This procedure walks the first-version roadmap's FV10 clauses, J1a to J4,
+and FV15 clause 1, J5a to J5e, in the installed app on Ubuntu 24.04 or
+macOS. It names no release: the walker
 writes the release, its assets and digests in that release's results file
 (`walks-<version>.md` next to this one), along with one line per clause.
 
