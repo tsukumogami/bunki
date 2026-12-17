@@ -266,9 +266,10 @@ time,
 
 /*
  * The agent's text, read as Markdown (markdown.tsx). Its blocks are spaced
- * by their own margins, so its line breaks aren't kept as written.
+ * by their own margins, so its line breaks aren't kept as written, in
+ * whichever item draws it.
  */
-.closing .text.markdown {
+.text.markdown {
   white-space: normal;
 }
 
