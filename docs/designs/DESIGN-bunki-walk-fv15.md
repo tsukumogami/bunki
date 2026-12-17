@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Draft
+status: Proposed
 problem: |
   v0.5.0 ships the Oldest first / Newest first control and three fixes to
   how a conversation reads, checked only by page tests and a headless app
@@ -8,14 +8,33 @@ problem: |
   from the launcher on the Ubuntu walk VM, a real conversation long enough
   to need Earlier messages, and each order observed precisely enough to
   call, with the results and a J5 procedure landed as docs.
+decision: |
+  Walk FV15 clause 1 on the earlier walks' Ubuntu 24.04 VM with the checked
+  v0.5.0 deb, opened from rofi with the installed entry and a DevTools port
+  added by rofi's command template. Make one real session in bunki of 60
+  numbered messages over two turns, each followed by a read-only Glob, the
+  second turn closing on a Markdown message, and count the written
+  messages from the session's own record. Read each order from a fresh
+  open, screenshot first and DevTools second. File defects after the walk,
+  then write walks-v0.5.0.md and a J5 section after J4 in app-walks.md, in
+  one docs pull request.
+rationale: |
+  Alternating messages with tool calls is the only way one turn yields many
+  separate agent messages, which gives #140's case and a window-sized
+  conversation at once, and the record gives a count bunki can't skew.
+  rofi's template keeps the installed entry as the one picked while giving
+  the scroll offset J5b needs; a shadowing entry or a shell start would not
+  count as the launcher. J5 after J4 leaves FV10's steps as they are, and
+  filing after the walk keeps the switch reads uninterrupted.
 upstream: docs/prds/PRD-bunki-walk-fv15.md
+decision_provenance: inline-resolved
 ---
 
 # DESIGN: bunki FV15 walk on v0.5.0
 
 ## Status
 
-Draft
+Proposed
 
 ## Context and Problem Statement
 
