@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Accepted
+status: Planned
 problem: |
   The FV9 walk on v0.6.0 has to become two files a reviewer and a later
   walker can use: a results file, desktop/test/walks-v0.6.0.md, written
@@ -39,7 +39,7 @@ decision_provenance: inline-resolved
 
 ## Status
 
-Accepted
+Planned
 
 ## Context and Problem Statement
 
