@@ -1444,7 +1444,12 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
     for (const sheet of document.styleSheets) {
       for (const rule of sheet.cssRules) {
         if (rule instanceof CSSFontFaceRule) {
-          declared.push(rule.style.getPropertyValue("src"));
+          declared.push({
+            family: rule.style.getPropertyValue("font-family").replace(/["']/g, ""),
+            weight: rule.style.getPropertyValue("font-weight"),
+            src: rule.style.getPropertyValue("src"),
+            range: rule.style.getPropertyValue("unicode-range"),
+          });
         }
       }
     }
@@ -1458,9 +1463,21 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
     };
   }, faces);
   assert.deepEqual(fonts.checked, fonts.specs, "document.fonts.check isn't true for every face");
-  assert.deepEqual(fonts.loaded.sort(), faces.map(([family, weight]) => `${family} ${weight}`).sort(), "the faces the page has loaded");
-  assert.equal(fonts.declared.length, 7, "the page doesn't declare seven faces");
-  for (const src of fonts.declared) {
+  // A face of the interface family limited to the four characters it draws
+  // with no width loads only when the page shows one of them, from a code
+  // file, so the loaded list is read as a set.
+  assert.deepEqual([...new Set(fonts.loaded)].sort(), faces.map(([family, weight]) => `${family} ${weight}`).sort(), "the faces the page has loaded");
+  const borrowed = fonts.declared.filter((face) => face.range !== "");
+  assert.equal(fonts.declared.length - borrowed.length, 7, "the page doesn't declare seven faces");
+  assert.deepEqual(
+    borrowed.map((face) => `${face.family} ${face.weight} ${face.range}`).sort(),
+    ["400", "500", "700"].map((weight) => `Zen Kaku Gothic New ${weight} U+60, U+A8, U+B4, U+B8`),
+    "the interface family doesn't borrow a face for the backtick and the three accents at each weight",
+  );
+  for (const face of borrowed) {
+    assert.match(face.src, /m-plus-1-code-/, "a borrowed face isn't loaded from a code file");
+  }
+  for (const { src } of fonts.declared) {
     assert.match(src, /^url\("[^"]*\.woff2"\) format\("woff2"\)$/, "a face's source isn't one .woff2 file");
     assert.ok(!src.includes("data:"), "a face is declared from a data: address");
   }
