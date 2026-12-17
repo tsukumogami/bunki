@@ -146,9 +146,9 @@ notifies outside the window.
 
 ### Decision 1: what koto's scoped read changes
 
-The read has to tell a store it can't read from a session with no records,
-reach a top session's later anchors, and let a reader know it's talking to a
-koto that does both. This choice was made inline from the evidence.
+Resolved inline. The read has to tell a store it can't read from a session
+with no records, reach a top session's later anchors, and let a reader know
+it's talking to a koto that does both.
 
 **Chosen: change `koto decisions open` under `--format v1`.** With `--at
 anchor-<ID>`, the read covers the whole anchor family: `anchor-<ID>` and every
@@ -176,7 +176,7 @@ Rejected.
 
 ### Decision 2: the route and how koto's answer maps
 
-This choice was made inline.
+Resolved inline.
 
 **Chosen: `GET /api/tasks/{id}/needs`, one listed task at a time, answering
 `bunki.needs/v1`.** The route mirrors the steps route. The id has to name a
@@ -211,7 +211,7 @@ koto's arguments, which the read-only check forbids. Rejected.
 
 ### Decision 3: where the need tags come from and where they merge
 
-This choice was made inline.
+Resolved inline.
 
 **Chosen: a bounded tag read for question waits in bunki-core, merged on the
 page.** The mark reader stops at the harness's status record for a waiting
@@ -242,7 +242,7 @@ and it's the prose inference the requirements forbid. Rejected.
 
 ### Decision 4: scheduling the reads
 
-This choice was made inline.
+Resolved inline.
 
 **Chosen: the page paces, and bunki-core bounds the way it does for steps.**
 The page asks for each tree's needs on its 5-second timer, at most 2
@@ -271,7 +271,7 @@ stand in for a failed read, which the requirements forbid. Rejected.
 
 ### Decision 5: working out trees and items on the page
 
-This choice was made inline.
+Resolved inline.
 
 **Chosen: a pure `needsBand` beside `arrange` in `ui/src/lineage.ts`.** It
 takes the arranged rail (trees as the rail draws them), each task's mark and
