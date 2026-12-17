@@ -129,19 +129,283 @@ shape, with the headings `## Release`, `## Ubuntu 24.04`,
 
 ## Considered Options
 
-Not written yet: a later /design phase replaces this line.
+### Decision 1: How the long conversation is made
+
+Resolved inline.
+
+The conversation has to come from a real session typed into bunki's
+message box, and it has to carry at least 60 numbered agent messages, one
+written between two tool calls, at least one tool call, and one Markdown
+message with eight elements. It also has to be long enough that Earlier
+messages shows on open. An agent asked to number its messages can merge or
+skip some, so J5c needs a count of what was written that doesn't come from
+bunki.
+
+Key assumptions:
+
+- The workspace the earlier walks made on the VM is still there, and a new
+  session can be started in it from bunki without a skill.
+- A read-only tool call (Glob or Read inside the workspace) runs under the
+  session's default permission mode without a permission card.
+- Claude Code keeps each text block written between tool calls as its own
+  assistant message in the session's record on the VM.
+
+#### Chosen: Two prompted turns alternating numbered messages with a read-only tool call
+
+The walker starts a new session in the earlier walks' workspace from
+bunki and types the first prompt into the message box. It asks the agent
+to write messages numbered 1 to 30, each as its own short message reading
+`Message <n>.`, with one Glob call of the workspace's files after each
+message, so every message sits between two tool calls except the first
+and last. When the turn ends, a second prompt asks for messages 31 to 60
+the same way, and for one closing message holding a heading, a bulleted
+list, bold text, inline code, a fenced code block, a table, an https link
+and an HTML tag. Two turns of 30 messages and 30 tool calls give about 120
+items, about three 40-item windows, so Earlier messages shows on open and
+J5c has to load twice to reach the start.
+
+The written count comes from the session's own record on the VM: the
+walker counts the assistant text blocks matching `Message <n>.` in the
+Claude Code record with `jq`, and names which numbers, if any, the agent
+skipped or merged. If the agent skipped a range, a further turn asks for
+it and the setup says so. Only counts and numbers reach the results file;
+the record's path holds a home path and a session id and is never quoted.
+
+#### Alternatives Considered
+
+**One message per turn, 60 turns.** Rejected: it takes 60 round trips,
+and with no tool call inside a turn no message is written between two tool
+calls, so #140's case never arises.
+
+**A generated record.** Rejected: the PRD rules it out, and the generator
+runs against a fake niwa with no tool calls and no Markdown.
+
+**A `claude -p` run outside bunki, opened in bunki afterwards.** Rejected:
+the prompt isn't typed through bunki's message box, so the conversation
+doesn't come from the path the clause describes.
+
+### Decision 2: How order, placement and scroll position are read
+
+Resolved inline.
+
+Every result line has to describe what a person would see, and J5b also
+needs the conversation's scroll position read through DevTools right after
+the switch. bunki has to be opened from the installed desktop entry picked
+by name in rofi, and that entry carries no debugging argument.
+
+Key assumptions:
+
+- rofi's application mode applies its `-run-command` template to the
+  entry's own command line.
+- The v0.5.0 package still honors `--remote-debugging-port`, as
+  `desktop/test/installed.test.mjs` relies on for the installed app.
+
+#### Chosen: Screenshots for every reading, DevTools added through rofi's command template
+
+The walker starts rofi as
+`rofi -show drun -show-icons -run-command '{cmd} --remote-debugging-port=0'`
+from its xdotool session with only the launcher's environment, types
+`bunki`, checks the bunki entry with its icon is the one picked, and
+presses Enter. rofi runs the installed entry's own command with the
+argument appended, so the entry picked is still
+`/usr/share/applications/bunki.desktop`. The walker reads the port from
+`DevToolsActivePort` in bunki's config folder, deleting the file before
+the launch and after the close since Electron never does, and reaches it
+through a local forward on its ssh connection; the port listens on the
+VM's loopback only.
+
+Each reading takes a screenshot of the display first. DevTools then reads
+the same page: the vertical order of the header, `form.message-box`, any
+permission card or hand-off notice, `p.tools-control`, `ol.items` and
+`p.earlier-control`; the numbered messages in `ol.items` from top to
+bottom; and the conversation's `scrollTop`. Where the screenshot and the
+read disagree, the line gives both.
+
+If no port is listening after the launch, the walk goes on from
+screenshots, the scroll reading isn't made, and J5b reads not walked with
+that reason. The launch isn't repeated from a shell to get a port, since a
+shell start doesn't count as the launcher.
+
+#### Alternatives Considered
+
+**Screenshots only.** Rejected: a screenshot shows order but not the
+scroll offset R7 asks for, and leaves tightly packed items to guesswork.
+
+**A user copy of the entry that adds the argument.** Rejected: a copy in
+`~/.local/share/applications` shadows the installed entry, so the entry
+picked in rofi is no longer the installed one.
+
+**Starting `/opt/bunki/bunki --remote-debugging-port=0` from a shell.**
+Rejected: app-walks.md says a shell start doesn't count as opening from
+the launcher.
+
+### Decision 3: Where the procedure goes and when defects are filed
+
+Resolved inline.
+
+app-walks.md's J1 to J4 are FV10's walk; J4 records the points of leaving
+across J1a to J3e. The new check needs actions, expected sights and the
+recipe for the conversation, and the procedure must still name no bunki
+release.
+
+Key assumptions:
+
+- The release-free rule for app-walks.md covers the new section too.
+
+#### Chosen: A J5 section after J4, defects searched and filed after the walk
+
+app-walks.md gains `## J5: Conversation order and long conversations`
+after J4, with a setup paragraph giving Decision 1's recipe and Decision
+2's launch, then J5a to J5e in walk order, each with Setup, Do and Expect
+as the earlier steps have. J4 stays as it is. Defects are noted with their
+step and screenshot time during the walk; after it, the walker searches
+bunki's open issues for each symptom's key words, links a match or files a
+new issue, then writes the results file once with every link.
+
+#### Alternatives Considered
+
+**A separate procedure file for FV15.** Rejected: the PRD names
+app-walks.md, and a second file splits the walk procedure in two places.
+
+**Folding the checks into J1 to J3.** Rejected: those steps decide FV10,
+and mixing in FV15's checks muddles which roadmap item a line decides.
+
+**Filing each defect the moment it shows.** Rejected: it interrupts the
+switch and reload reads, which are taken right after the action.
 
 ## Decision Outcome
 
-Not written yet: a later /design phase replaces this line.
+The walk installs the checked v0.5.0 deb on the earlier walks' Ubuntu VM,
+opens bunki from rofi with the installed entry and a debugging port added
+by rofi's command template, and makes one real conversation of 60 numbered
+messages over two turns, each message followed by a read-only tool call,
+the second turn closing on a Markdown message. The same conversation is
+then read in each order, screenshot first and DevTools second, with a
+fresh open before each order so both start on the latest window.
+
+The three decisions fit together: the alternating recipe gives a
+conversation about three windows long with a message between tool calls
+and a countable record, which is what J5c and J5e need; the screenshot and
+DevTools reads give the control order, the item order and the scroll
+offset J5a and J5b need without opening bunki any way but the launcher;
+and J5 as its own section after J4 lets the next walker repeat the same
+recipe and launch from app-walks.md. Defects are linked or filed after the
+walk and the results written once.
 
 ## Solution Architecture
 
-Not written yet: a later /design phase replaces this line.
+### Overview
+
+No product code changes. The deliverable is two Markdown files in one pull
+request: the new results file `desktop/test/walks-v0.5.0.md` and a J5
+section in `desktop/test/app-walks.md`. The walk itself runs in the VM and
+produces the evidence the results file describes; screenshots and notes
+stay in scratch space outside the repository.
+
+### Components
+
+- **Walk VM.** Ubuntu 24.04 under Xvfb with openbox, reached over ssh;
+  rofi as the launcher; bunki from `bunki_0.5.0_amd64.deb` installed with
+  the apt command docs/install/deb.md gives; niwa, koto, shirabe and Claude
+  Code as installed there, Claude Code on the sign-in the VM already holds.
+- **Workspace and session.** The workspace the earlier walks made; a new
+  session started in it from bunki with no skill, used only for this
+  conversation.
+- **Observation.** Screenshots of the display, xdotool for input, and the
+  app's DevTools port on the VM's loopback reached through the walker's ssh
+  connection.
+- **`desktop/test/walks-v0.5.0.md`** (new). Release, Ubuntu 24.04 (setup,
+  then J5a to J5e), FV15 clause 1 (the clause, its Ubuntu line, the three
+  fix lines), Defects.
+- **`desktop/test/app-walks.md`** (changed). A J5 section after J4.
+- **bunki issues.** One per new defect, or a link to a matching open one.
+
+### Key Interfaces
+
+- **Result line:** `- <sub-clause>, Ubuntu: <held|not held|not walked>.
+  <what was seen>[ <issue link>]`, one per sub-clause, every try recorded.
+- **Clause line:** FV15 clause 1 quoted word for word as the PRD quotes it,
+  then one Ubuntu line: held when J5a and J5b held, not walked when either
+  was not walked and neither was not held, not held otherwise, naming the
+  sub-clause not held.
+- **Fix lines:** one each for
+  [bunki#140](https://github.com/tsukumogami/bunki/issues/140),
+  [bunki#141](https://github.com/tsukumogami/bunki/issues/141) and
+  [bunki#142](https://github.com/tsukumogami/bunki/issues/142), taken from
+  J5c, J5d and J5e.
+- **Release block:** v0.5.0, the asset, its sha256 checked against
+  GitHub's digest and `checksums.txt`, and `dpkg-query -W bunki`'s version.
+- **The order control:** the header group labelled "Message order" with
+  the buttons Oldest first and Newest first; the chosen one is pressed.
+  The choice is kept in the page's local storage, so a reused install may
+  open on Newest first, which the setup records and corrects before J5a.
+- **J5a, setting off:** Oldest first chosen; expect the numbered messages
+  to run from oldest at the top to newest at the bottom, Earlier messages
+  above the items, the tool-call control above that and the message box
+  at the foot.
+- **J5b, setting on:** Newest first picked on the same conversation;
+  expect from the top the header, the message box, any card or notice, the
+  tool-call control, the items newest first, then Earlier messages; and
+  `scrollTop` 0 read right after the switch.
+- **J5c, #140:** Earlier messages pressed until the start of the record
+  shows; expect every number from 1 to the last written, in order,
+  including the ones written between tool calls; compare against the count
+  from the session's record.
+- **J5d, #141:** the closing Markdown message; expect each of the seven
+  elements rendered without its marks, the HTML tag as literal text, and
+  bunki's window still on the conversation after the link is clicked, with
+  what the system did with the link recorded.
+- **J5e, #142:** for each order, another session selected and this one
+  again, then Earlier messages pressed once; expect the loaded window at
+  the old end, above the items oldest first and below them newest first,
+  with the numbers across the seam running on with no gap or repeat.
+
+The procedure text uses bunki's own words for the controls, and the
+results file uses the same words, so the next walker compares like with
+like.
+
+### Data Flow
+
+1. Download the deb and `checksums.txt` with curl from the release's
+   download addresses, check the sha256 against GitHub's digest and
+   `checksums.txt`, close earlier bunki windows, install with apt, and
+   record `dpkg-query -W bunki`, the toolkit versions, the default-browser
+   check and the credential presence checks.
+2. Open bunki from rofi, start the session, run the two prompted turns,
+   and count the numbered messages in the session's record.
+3. Open the conversation and record what the order control showed; pick
+   Oldest first if needed.
+4. Walk J5a, J5b, J5c, J5d and J5e, a screenshot and a DevTools read for
+   each reading, noting defects with their step.
+5. Search open bunki issues per defect; link a match or file a new issue.
+6. Write walks-v0.5.0.md and the J5 section of app-walks.md.
+7. Run the public-record greps over the changed files, the filed issue
+   bodies and the PR body, and open one docs pull request.
 
 ## Implementation Approach
 
-Not written yet: a later /design phase replaces this line.
+### Phase 1: Walk in the VM and write the results
+
+Steps 1 to 5 of the data flow on the VM, then the results file from the
+notes. The walk must run before anything can be written, and filing
+defects comes before the results so each line can link its issue.
+
+Deliverables:
+
+- `desktop/test/walks-v0.5.0.md`
+- any bunki issues the walk files
+
+### Phase 2: Add the J5 procedure and open the pull request
+
+Write the J5 section in app-walks.md from what the walk actually did, so
+the recipe and the launch are the ones that worked, run the public-record
+checks and the release-number grep, and open one docs pull request
+carrying both files.
+
+Deliverables:
+
+- `desktop/test/app-walks.md`
+- one docs pull request
 
 ## Security Considerations
 
@@ -149,4 +413,32 @@ Not written yet: a later /design phase replaces this line.
 
 ## Consequences
 
-Not written yet: a later /design phase replaces this line.
+### Positive
+
+- A reviewer gets one file that decides FV15 clause 1 on Ubuntu for
+  v0.5.0, read side by side with walks-v0.4.1.md.
+- The three conversation fixes get their first check on the installed
+  package, against a real session with tool calls and Markdown.
+- J5c's count rests on the session's own record, not on what bunki shows.
+- The next walk inherits a recipe and a launch it can repeat.
+
+### Negative
+
+- The agent may not number its messages exactly as asked, which costs a
+  further turn and makes the recipe less predictable.
+- The debugging port comes from rofi's command template, which a person
+  opening bunki from a desktop wouldn't use; if rofi ignores the template,
+  J5b's scroll reading can't be made.
+- The walk uses Xvfb with openbox and rofi, not a GNOME desktop.
+- Screenshots aren't committed, so the record rests on the walker's
+  descriptions.
+
+### Mitigations
+
+- The setup records how many turns it took and which numbers were skipped
+  or re-asked, so a reviewer knows what the conversation was.
+- The argument changes nothing bunki shows; the setup names the template,
+  and a failed port makes J5b not walked rather than read another way.
+- The setup names the display and launcher, as the earlier walks did.
+- Each line states what was seen precisely enough to check against a
+  re-walk, with DevTools reads backing the screenshot where they agree.
