@@ -362,17 +362,10 @@ export function App({ fetchFn, onRefused, viewStore, orderStore, workspace }: Pr
   // as soon as the list read that follows names it, with the start's
   // "Started." notice over it. An answer that names no session still closes
   // the form, to the home view with the notice: the list read shows what
-  // was started. A session started in another workspace shows in that
-  // workspace's window, which opens, or comes forward, for it, and says
-  // nothing here. The notice is set after goHome and show, which clear it.
-  const startedSession = useCallback(
-    (id: string, startedIn: string) => {
+  // was started. The notice is set after goHome and show, which clear it.
+  const openStarted = useCallback(
+    (id: string) => {
       started();
-      if (root !== undefined && startedIn !== root) {
-        goHome();
-        workspace?.open(startedIn);
-        return;
-      }
       if (id !== "") {
         show(id);
       } else {
@@ -380,8 +373,34 @@ export function App({ fetchFn, onRefused, viewStore, orderStore, workspace }: Pr
       }
       setStartedNotice({ id, seen: null });
     },
-    [started, show, goHome, root, workspace],
+    [started, show, goHome],
   );
+
+  // A session started in another workspace is handed to that workspace's
+  // window, which opens, or comes forward, for it and opens the session
+  // there with the notice (openStarted, through the subscription below).
+  // This window goes home, so the start shows in one window only.
+  const startedSession = useCallback(
+    (id: string, startedIn: string) => {
+      if (root !== undefined && startedIn !== root) {
+        started();
+        goHome();
+        workspace?.open(startedIn, id);
+        return;
+      }
+      openStarted(id);
+    },
+    [started, openStarted, goHome, root, workspace],
+  );
+
+  // A start another window handed to this window's workspace opens here,
+  // as a start from this window's own form does.
+  useEffect(() => {
+    if (typeof root !== "string" || workspace?.started === undefined) {
+      return;
+    }
+    return workspace.started(root, openStarted);
+  }, [workspace, root, openStarted]);
 
   // choose makes root the window's workspace, from the chooser.
   const choose = useCallback(

@@ -315,7 +315,13 @@ lists, shows the chooser (`ui/src/Chooser.tsx`), saying so in the second case;
 a failed read leaves the window on its workspace. A window lists only its
 workspace's sessions, names it in the top bar, and presets the new-session
 form to it; a session started in another workspace opens or brings forward
-that workspace's window. A window opened without the start code waits for
+that workspace's window, and the start goes with it: the starting window goes
+home and leaves the start under `bunki.started` in `localStorage` (the
+workspace's root, the session and the time), and the window on that workspace
+takes it when its page loads or on the storage event, removes it, and opens
+the session with the Started notice, as a start from its own form does. A
+stored start older than a minute (`STARTED_FOR_MS`), for another workspace or
+malformed opens nothing. A window opened without the start code waits for
 another window's credential in `localStorage`, which the windows share, checking every
 500 milliseconds (`CREDENTIAL_WAIT_MS` in `ui/src/Start.tsx`), and a refused
 credential is cleared only while it is still the stored one. Main keeps
@@ -580,7 +586,7 @@ with the form's "Started. The session shows in the list in a moment." over
 it (`startedNotice` in `App.tsx`), until a read of that session holds more
 items than the first read after the start, or the person goes elsewhere;
 with no session named it stays until the person moves, and a start in
-another workspace's window says nothing in this one. The home view takes its counts and its entries from `arrange`,
+another workspace shows in that workspace's window only, with the same notice. The home view takes its counts and its entries from `arrange`,
 so it lists exactly what the band does. It reads the conversation of each
 entry on the page's 5-second timer: a session with a permission request
 bunki holds shows its `PermissionCard` in place, answerable there, and a

@@ -11,7 +11,7 @@ import { App, NEW_WINDOW } from "../src/App";
 import { CHOOSE_HEADING, goneSentence, listedState, NO_WORKSPACES } from "../src/Chooser";
 import { CREDENTIAL_WAIT_MS, OPEN_THE_LINK, Start } from "../src/Start";
 import type { TaskEntry, Workspaces } from "../src/types";
-import { addressWorkspace, rootFrom, windowAddress, type WindowWorkspace } from "../src/windowWorkspace";
+import { addressWorkspace, handedTo, handOff, rootFrom, STARTED_FOR_MS, STARTED_KEY, windowAddress, type WindowWorkspace } from "../src/windowWorkspace";
 import { elements, FakeElement, FakeEvent, installDom, selectedValue } from "./dom";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -507,4 +507,64 @@ test("a window that opens for a start in its workspace opens the session, with t
     assert.ok(openedSession(there), "that window opens the session");
     assert.ok(!shownStarted(here), "the starting window doesn't say it as well");
   });
+});
+
+test("a stored start opens only in its own workspace's window, once, and not when it's old or malformed", () => {
+  const now = 1_000_000;
+  const stored = handOff(WS, "started-1", now);
+  assert.equal(handedTo(stored, WS, now), "started-1");
+  assert.equal(handedTo(stored, WS, now + STARTED_FOR_MS), "started-1", "a window that took a minute to open");
+  assert.equal(handedTo(stored, WS, now + STARTED_FOR_MS + 1), null, "older than that");
+  assert.equal(handedTo(stored, WS, now - 1), null, "a time ahead of this window's clock");
+  assert.equal(handedTo(stored, OTHER, now), null, "another workspace's window");
+  assert.equal(handedTo(handOff(WS, "", now), WS, now), "", "niwa named no session");
+  assert.equal(handedTo(handOff(WS, "x".repeat(257), now), WS, now), null, "a session id too long to be one");
+  for (const bad of [null, "", "{", "[]", "null", '"s"', JSON.stringify({ root: WS, session: 7, at: now }), JSON.stringify({ root: WS, session: "s" })]) {
+    assert.equal(handedTo(bad, WS, now), null, String(bad));
+  }
+
+  // Taking the start removes it: a second subscription in the same window
+  // gets nothing.
+  const browser = new FakeBrowser();
+  const there = addressWorkspace(browser.window(WS), () => now);
+  addressWorkspace(browser.window(OTHER), () => now).open(WS, "started-1");
+  const got: string[] = [];
+  there.started?.(WS, (s) => got.push(s))();
+  there.started?.(WS, (s) => got.push(s))();
+  assert.deepEqual(got, ["started-1"]);
+  assert.equal(browser.items.get(STARTED_KEY), undefined);
+});
+
+test("a start that named no session opens that workspace's window on its home view, with the Started notice", async (t) => {
+  const core = new StartingCore();
+  const browser = new FakeBrowser();
+  await mountedMany(t, async (mount) => {
+    const there = await mount(<App fetchFn={core.fetch} workspace={addressWorkspace(browser.window(WS))} />);
+    addressWorkspace(browser.window(OTHER)).open(WS, "");
+    await settle();
+    assert.ok(shownStarted(there), there.textContent);
+    assert.ok(!openedSession(there), "nothing to open");
+  });
+});
+
+test("a start in another workspace is still asked a window for when storage refuses it", () => {
+  const browser = new FakeBrowser();
+  const win = browser.window(OTHER);
+  Reflect.set(win, "localStorage", {
+    getItem() {
+      throw new Error("denied");
+    },
+    setItem() {
+      throw new Error("denied");
+    },
+    removeItem() {
+      throw new Error("denied");
+    },
+  });
+  const ws = addressWorkspace(win);
+  ws.open(WS, "started-1");
+  assert.deepEqual(browser.opened, [windowAddress(browser.origin, WS)]);
+  const got: string[] = [];
+  ws.started?.(OTHER, (s) => got.push(s))();
+  assert.deepEqual(got, []);
 });
