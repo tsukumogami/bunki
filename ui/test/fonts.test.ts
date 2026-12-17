@@ -288,13 +288,42 @@ test("the build writes the seven font files, and the stylesheet names them by pa
   assert.equal(sheets.length, 1);
   const css = readFileSync(join(assets, sheets[0] ?? ""), "utf8");
   const urls = [...css.matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/g)].map((m) => m[1] ?? "");
-  assert.equal(urls.length, 7, `the stylesheet names ${urls.length} files, not 7`);
+  // The interface face's fallback faces (fonts.css) name code files again,
+  // so a file can be named more than once; the files named are still seven.
+  assert.equal(new Set(urls).size, 7, `the stylesheet names ${new Set(urls).size} files, not 7`);
   const names = new Set(readdirSync(assets));
   for (const url of urls) {
     assert.match(url, /^\.\/[a-z0-9-]+-[A-Z0-9]{8}\.woff2$/, `the stylesheet loads ${url.slice(0, 40)}, which isn't a font file beside it`);
     assert.ok(names.has(url.slice(2)), `the stylesheet names ${url}, which the build didn't write`);
   }
   assert.ok(!css.includes("data:"), "the stylesheet holds a data: address");
+});
+
+// The interface face draws these as marks with no width, so a backtick sat
+// on the next letter (bunki#67); fonts.css draws them from the code face.
+const ZERO_WIDTH_IN_UI = [0x60, 0xa8, 0xb4, 0xb8];
+
+test("the interface face takes the backtick and the three accents from a code file that draws them, at every weight", () => {
+  const source = readFileSync("src/fonts.css", "utf8");
+  const faces = [...source.matchAll(/@font-face\s*\{([^}]*)\}/g)].map((m) => m[1] ?? "");
+  const value = (face: string, property: string) => new RegExp(`${property}:\\s*([^;]+);`).exec(face)?.[1]?.trim();
+  const fallbacks = faces.filter((face) => value(face, "font-family") === '"Zen Kaku Gothic New"' && value(face, "unicode-range") !== undefined);
+  const weights = fallbacks.map((face) => value(face, "font-weight")).sort();
+  assert.deepEqual(weights, ["400", "500", "700"], "one fallback face for each weight of the interface face");
+  for (const face of fallbacks) {
+    assert.equal(value(face, "unicode-range"), "U+0060, U+00A8, U+00B4, U+00B8");
+    const file = /url\("\.\/fonts\/([^"]+)"\)/.exec(value(face, "src") ?? "")?.[1] ?? "";
+    assert.match(file, /^m-plus-1-code-\d+\.woff2$/, `the fallback at ${value(face, "font-weight")} loads ${file}`);
+    const has = woff2Characters(readFileSync(join(FONTS, file)));
+    for (const c of ZERO_WIDTH_IN_UI) {
+      assert.ok(has.has(c), `${file} doesn't draw U+${c.toString(16).toUpperCase().padStart(4, "0")}`);
+    }
+  }
+  // Each fallback comes after the faces it stands in front of: among faces
+  // that cover the same character, the browser tries the last one first.
+  const lastPlain = faces.map((face) => value(face, "font-family") === '"Zen Kaku Gothic New"' && value(face, "unicode-range") === undefined).lastIndexOf(true);
+  const firstFallback = faces.findIndex((face) => fallbacks.includes(face));
+  assert.ok(firstFallback > lastPlain, "the fallback faces come after the interface face's own");
 });
 
 test("the words the page and bunki-core show are found", () => {

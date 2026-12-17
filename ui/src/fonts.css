@@ -28,6 +28,40 @@
   src: url("./fonts/zen-kaku-gothic-new-700.woff2") format("woff2");
 }
 
+/*
+ * Zen Kaku Gothic New draws the grave accent (the backtick), the diaeresis,
+ * the acute accent and the cedilla as marks with no width, so each sits on
+ * the letter after it. These faces draw those four characters from
+ * M PLUS 1 Code, which gives each its own width, wherever the interface face
+ * is used. They add no file.
+ */
+@font-face {
+  font-family: "Zen Kaku Gothic New";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./fonts/m-plus-1-code-400.woff2") format("woff2");
+  unicode-range: U+0060, U+00A8, U+00B4, U+00B8;
+}
+
+@font-face {
+  font-family: "Zen Kaku Gothic New";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("./fonts/m-plus-1-code-500.woff2") format("woff2");
+  unicode-range: U+0060, U+00A8, U+00B4, U+00B8;
+}
+
+@font-face {
+  font-family: "Zen Kaku Gothic New";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("./fonts/m-plus-1-code-500.woff2") format("woff2");
+  unicode-range: U+0060, U+00A8, U+00B4, U+00B8;
+}
+
 @font-face {
   font-family: "M PLUS 1 Code";
   font-style: normal;
