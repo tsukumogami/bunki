@@ -109,12 +109,17 @@ first-open prompts are recorded in the section's setup notes.
 
 ## J1c: Start a session as a shirabe skill
 
-- **Setup:** J1b's workspace.
-- **Do:** In New session, pick the workspace under Workspace, set Run as to
-  a shirabe skill that runs a koto workflow (for example `explore`), write a
-  short Request, and press Start.
-- **Expect:** "Started. The session shows in the list in a moment." and the
-  session in the list soon after.
+- **Setup:** J1b's workspace, and the window it was made in.
+- **Do:** From the window the workspace was made in, open New session, pick
+  the workspace under Workspace, set Run as to `scope` (a shirabe skill that
+  runs a koto workflow), write a short Request, and press Start. The start
+  may open or bring forward the workspace's own window, so capture both
+  windows in quick succession (every half second or so) from Start until
+  15 seconds after the session opens. The notice may show for only a second
+  or two.
+- **Expect:** exactly one "Started. The session shows in the list in a
+  moment." across both windows, in one window, which then opens the
+  session. None, or one in each window, doesn't read held.
 
 ## J1d: The workflow step line
 
@@ -177,11 +182,27 @@ first-open prompts are recorded in the section's setup notes.
 - **Expect:** within 30 seconds of the answer, the notice is gone and the
   session's mark reads "Working" or "Your turn".
 
+## J3e: A reply to a session niwa reads as busy
+
+- **Setup:** J2b's session, after it ran a git command and niwa moved it into
+  a niwa worktree, with its mark reading "Your turn".
+- **Do:** Write a first reply in the Message box and press Send. Let the
+  turn it starts end, until the mark reads "Your turn" again. Then write a
+  second reply, press Send, and time it from that send.
+- **Expect:** within 90 seconds of the second send (90 included), one of
+  two outcomes: the session's next turn answers the reply, or the reply's
+  text is back in the Message box with "niwa still reads this session as
+  working though its turn has ended, so bunki stopped holding this
+  message." Record which outcome showed, the seconds it took, and whether
+  the reply showed as held ("Waiting to be sent when the turn ends") first.
+  A reply delivered without being held means niwa didn't read the session
+  as busy: the line says so and that the hand-back wasn't exercised.
+
 ## J4: Points of leaving
 
 Leaving the app means switching to any window or tool other than bunki's to
 get a step done: a terminal, a browser, a file manager, a system dialog or a
-settings pane. List every such point during J1b to J3d, in order, as a
+settings pane. List every such point during J1b to J3e, in order, as a
 numbered list under the section's result lines:
 
 ```text
