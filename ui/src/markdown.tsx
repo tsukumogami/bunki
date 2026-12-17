@@ -12,7 +12,7 @@
 // anchor opens in a new window, which the desktop app refuses and hands to
 // the default browser, so a link can't move the window off bunki-core. No
 // element takes an inline style: a table column's alignment is a class.
-import { Fragment, type ReactNode } from "react";
+import { Fragment, isValidElement, type ReactNode } from "react";
 
 // MAX_DEPTH bounds how deep quotes and lists nest, and how deep emphasis
 // nests inside emphasis, so a message built to nest without end can't
@@ -719,6 +719,80 @@ export function renderInline(text: string, options: InlineOptions = { depth: 0, 
   }
   flush();
   return out;
+}
+
+// ---- Plain text ----
+
+// plainText is the text inline elements show, with no marks: the strings
+// renderInline produced, read out of the elements it wrapped them in, and a
+// line break for each <br>.
+function plainText(node: ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") {
+    return String(node);
+  }
+  if (Array.isArray(node)) {
+    return node.map(plainText).join("");
+  }
+  if (isValidElement<{ children?: ReactNode }>(node)) {
+    return node.type === "br" ? "\n" : plainText(node.props.children);
+  }
+  return "";
+}
+
+// lastLine is the last line with words in a text, trimmed, or "".
+function lastLine(text: string): string {
+  return (
+    text
+      .split("\n")
+      .map((l) => l.trim())
+      .filter((l) => l !== "")
+      .at(-1) ?? ""
+  );
+}
+
+// TABLE_CELLS joins a table row's cells when the row shows as one line.
+const TABLE_CELLS = " · ";
+
+// blockLastLine is the last line with words a block shows, as text.
+function blockLastLine(block: Block): string {
+  switch (block.kind) {
+    case "paragraph":
+    case "heading":
+      return lastLine(plainText(renderInline(block.text)));
+    case "code":
+      return lastLine(block.text);
+    case "quote":
+      return blocksLastLine(block.blocks);
+    case "list":
+      return blocksLastLine(block.items.at(-1) ?? []);
+    case "rule":
+      return "";
+    case "table":
+      return (block.rows.at(-1) ?? block.head)
+        .map((cell) => lastLine(plainText(renderInline(cell))))
+        .filter((cell) => cell !== "")
+        .join(TABLE_CELLS);
+  }
+}
+
+function blocksLastLine(blocks: Block[]): string {
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const line = blockLastLine(blocks[i]);
+    if (line !== "") {
+      return line;
+    }
+  }
+  return "";
+}
+
+/**
+ * lastLineText is the last line with words of a Markdown text as the
+ * conversation shows it, without Markdown's marks: the same reading Markdown
+ * renders, with the text of its last block that has words. A table's row
+ * shows its cells joined by a middle dot; a code block, its last line of code.
+ */
+export function lastLineText(text: string): string {
+  return blocksLastLine(parseBlocks(text));
 }
 
 // ---- Rendering ----

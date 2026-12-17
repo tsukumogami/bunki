@@ -3,6 +3,7 @@ import { getConversation, type Fetch } from "./api";
 import { BAND_EMPTY, BAND_HEADING, BAND_READING } from "./Band";
 import { age, arrange, type LineageByRoot, type Placed, type WorkspaceNames } from "./lineage";
 import { Mark } from "./Mark";
+import { lastLineText } from "./markdown";
 import { PermissionCard } from "./PermissionCard";
 import type { Conversation as ConversationDoc, TaskList as TaskListDoc } from "./types";
 
@@ -20,7 +21,8 @@ export function countsLine(working: number, waiting: number | null): string {
 // closingLine is the line the home view shows under a session at its turn:
 // the last line with words in it of the conversation's last closing message,
 // which is where a session's closing message usually asks its question.
-// Empty when the conversation has no closing message with words.
+// The line reads as the conversation shows the message, without its Markdown
+// marks. Empty when the conversation has no closing message with words.
 export function closingLine(conversation: ConversationDoc | undefined): string {
   if (conversation?.status !== "ok") {
     return "";
@@ -30,9 +32,8 @@ export function closingLine(conversation: ConversationDoc | undefined): string {
     if (item?.kind !== "closing") {
       continue;
     }
-    const lines = (item.text ?? "").split("\n").map((l) => l.trim());
-    const last = lines.filter((l) => l !== "").at(-1);
-    if (last !== undefined) {
+    const last = lastLineText(item.text ?? "");
+    if (last !== "") {
       return last;
     }
   }

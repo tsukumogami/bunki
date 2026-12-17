@@ -618,7 +618,11 @@ so it lists exactly what the band does. It reads the conversation of each
 entry on the page's 5-second timer: a session with a permission request
 bunki holds shows its `PermissionCard` in place, answerable there, and a
 session at its turn shows the last line with words of its last closing
-message (`closingLine` in `Home.tsx`). A conversation opens with its tool
+message (`closingLine` in `Home.tsx`), as plain text: `lastLineText` in
+`ui/src/markdown.tsx` reads the message with the conversation's own Markdown
+reader and takes the text of its last block with words, so no Markdown mark
+shows (a table row's cells are joined with a middle dot, a code block gives
+its last line of code). A conversation opens with its tool
 calls hidden: one control above the items, and Ctrl+O on Linux and macOS
 alike (`TOOLS_SHORTCUT` in `ui/src/Conversation.tsx`), shows and hides the
 lines of tool calls, never the permission card or the hand-off notice, and a
