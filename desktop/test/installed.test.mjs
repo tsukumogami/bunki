@@ -1042,7 +1042,7 @@ test("a 500-item conversation scrolls from its first item to its last with every
   // with Earlier messages above them. Each press loads the window before
   // the earliest one shown, until the record's start, where the control
   // goes.
-  await shown.last().filter({ hasText: `Item ${items} of ${items}` }).waitFor({ state: "attached", timeout: 15_000 });
+  await shown.last().filter({ hasText: `Item ${String(items).padStart(4, "0")} of ${String(items).padStart(4, "0")}` }).waitFor({ state: "attached", timeout: 15_000 });
   const opened = await shown.count();
   assert.ok(opened < items, `the page opened on all ${opened} items, not a recent window`);
   const earlier = win.locator(".conversation .earlier-control button");
