@@ -1165,6 +1165,63 @@ test("every tree node with children collapses and expands, and its whole subtree
   assert.equal(foldedTitle(1), "1 session hidden below");
 });
 
+test("a collapsed node that holds the selected session says so, and one that doesn't says nothing", async () => {
+  const tasks = [
+    task("A", { created: ago(3 * HOUR) }),
+    task("B", { created: ago(2 * HOUR) }),
+    task("C", { created: ago(HOUR) }),
+    task("D", { created: ago(30 * MINUTE) }),
+    task("E", { created: ago(20 * MINUTE) }),
+    task("F", { created: ago(10 * MINUTE) }),
+  ];
+  const tree = lineage([WS, links(link("B", "A"), link("C", "B"), link("D", "A"), link("F", "E"))]);
+  const toggleOf = (root: FakeElement, name: string) =>
+    one(
+      byClass(root, "tree-toggle").filter((t) => [toggleLabel(name, true), toggleLabel(name, false)].includes(t.getAttribute("aria-label") ?? "")),
+      `toggle for ${name}`,
+    );
+  const holds = (r: FakeElement) => r.hasClass("holds-selected");
+  const countOf = (r: FakeElement) => one(byClass(r, "task-folded"), "count of hidden sessions");
+  await mounted(listOf(doc(tasks), { lineage: tree, selected: "C" }), async (root, redraw) => {
+    assert.ok(!holds(row(root, "A")) && !holds(row(root, "B")), "an expanded node marks nothing");
+
+    // Collapsing the node right above the selected session.
+    await click(toggleOf(root, "B"));
+    assert.ok(holds(row(root, "B")), "a collapsed node that holds the selected session is marked");
+    assert.equal(countOf(row(root, "B")).getAttribute("title"), foldedTitle(1, true), "its count says it holds the selected session");
+    assert.ok(!holds(row(root, "A")), "an expanded ancestor marks nothing");
+
+    // Collapsing further up moves the mark to the node that now hides it.
+    await click(toggleOf(root, "A"));
+    assert.ok(holds(row(root, "A")), "the outermost collapsed node holds the selected session and is marked");
+    assert.equal(countOf(row(root, "A")).getAttribute("title"), foldedTitle(3, true));
+
+    // A collapsed node that doesn't hold the selection says only its count.
+    await click(toggleOf(root, "E"));
+    assert.ok(!holds(row(root, "E")), "a collapsed node that doesn't hold the selected session is not marked");
+    assert.equal(countOf(row(root, "E")).getAttribute("title"), foldedTitle(1));
+
+    // Selecting from elsewhere (the band or home view) marks the node that
+    // hides the new selection, and the selected row itself is never marked.
+    await redraw(listOf(doc(tasks), { lineage: tree, selected: "F" }));
+    assert.ok(holds(row(root, "E")), "a selection made elsewhere marks the collapsed node that holds the selected session");
+    assert.ok(!holds(row(root, "A")), "the old holder is no longer marked");
+    await redraw(listOf(doc(tasks), { lineage: tree, selected: "A" }));
+    assert.ok(!holds(row(root, "A")), "a selected collapsed node is selected, not marked");
+    assert.ok(row(root, "A").hasClass("selected"));
+
+    // Expanding brings the selected row back, and the mark goes.
+    await redraw(listOf(doc(tasks), { lineage: tree, selected: "C" }));
+    await click(toggleOf(root, "A"));
+    assert.ok(holds(row(root, "B")), "B still holds the selected session");
+    await click(toggleOf(root, "B"));
+    assert.ok(!holds(row(root, "B")), "an expanded node marks nothing");
+    assert.ok(row(root, "C").hasClass("selected"));
+  });
+  assert.equal(foldedTitle(2, true), "2 sessions hidden below, the selected session among them");
+  assert.equal(foldedTitle(1, true), "1 session hidden below, the selected session");
+});
+
 test("past the hundredth level a collapsed node hides the rows that follow it in the deepest list", async () => {
   const tasks = Array.from({ length: 120 }, (_, i) => task(`n${i}`, { created: ago((120 - i) * MINUTE) }));
   const tree = lineage([WS, links(...tasks.slice(1).map((t, i) => link(t.id, `n${i}`)))]);
