@@ -878,7 +878,11 @@ that no file but a Mach-O binary holds `no-sandbox` or
 in place. `scripts/check-dmg.sh` attaches an image read-only at a private
 mount point, checks for `bunki.app` and the `Applications` link, runs
 `check-zip.sh --app` on the mounted app and detaches the image however it
-ends. CI also checks that `check-zip.sh` fails an Apple Silicon zip holding
+ends. Its attach and detach, and every hdiutil call in CI's image self-test,
+go through `scripts/hdiutil-retry.sh`, which tries a busy image (exit 16)
+again up to five times three seconds apart and names any hdiutil command
+that fails for good with its exit code; `scripts/check-dmg_test.sh` checks
+both against a stand-in hdiutil in the Linux job. CI also checks that `check-zip.sh` fails an Apple Silicon zip holding
 the Intel bunki-core, a bunki that can run as Node and a script setting
 `ELECTRON_DISABLE_SANDBOX`, and that
 `check-dmg.sh` fails an Apple Silicon image with no `Applications` link, the

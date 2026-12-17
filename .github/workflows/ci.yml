@@ -439,6 +439,13 @@ jobs:
           fi
           shellcheck install.sh packaging/*.sh packaging/homebrew/*.sh packaging/apt/*.sh packaging/tsuku/*.sh desktop/scripts/*.sh desktop/linux/bunki-launcher
 
+      # hdiutil-retry.sh and check-dmg.sh's attach and detach, against a
+      # stand-in hdiutil that reports a busy image or fails, so the retries
+      # and the failure messages are checked without macOS.
+      - name: hdiutil-retry.sh retries a busy image and names an hdiutil command that fails
+        working-directory: .
+        run: desktop/scripts/check-dmg_test.sh
+
       # The apt repository script, with a signing key made for the test and
       # the deb just built, served over HTTP on 127.0.0.1 and read back by apt
       # as the runner's user. BUNKI_TEST_APT=real also has it add the source
@@ -691,27 +698,29 @@ jobs:
         run: |
           work=$(mktemp -d)
           mkdir "$work/mnt" "$work/src"
-          hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$work/mnt" "release/${{ steps.build.outputs.arm64_dmg }}" > /dev/null
+          scripts/hdiutil-retry.sh attach -readonly -nobrowse -noautoopen -mountpoint "$work/mnt" "release/${{ steps.build.outputs.arm64_dmg }}" > /dev/null
           ditto "$work/mnt/bunki.app" "$work/src/bunki.app"
-          hdiutil detach -quiet "$work/mnt"
+          scripts/hdiutil-retry.sh detach -quiet "$work/mnt"
           cp build/core/darwin-x64/bunki-core "$work/src/bunki.app/Contents/Resources/bunki-core"
           printf '#!/bin/sh\nexec /Applications/bunki.app/Contents/MacOS/bunki --no-sandbox\n' > "$work/src/bunki.app/Contents/Resources/start.sh"
-          hdiutil create -quiet -volname bunki -srcfolder "$work/src" -format UDZO "$work/broken.dmg"
+          scripts/hdiutil-retry.sh create -quiet -ov -volname bunki -srcfolder "$work/src" -format UDZO "$work/broken.dmg"
           # hdiutil info names an image by its resolved path (/private/var
           # for a mktemp folder), so the grep matches on the file name alone.
           # Its output is read into a variable first: piped into grep -q
           # under pipefail, an early grep exit could turn a match into a
-          # SIGPIPE status and read as "not attached". An hdiutil failure
-          # fails the step.
+          # SIGPIPE status and read as "not attached". Every hdiutil call
+          # goes through hdiutil-retry.sh, which tries again while the image
+          # is busy and names the command and its exit code when it fails for
+          # good, so the step never ends without saying what failed.
           mkdir "$work/probe"
-          hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$work/probe" "$work/broken.dmg" > /dev/null
-          info=$(hdiutil info)
+          scripts/hdiutil-retry.sh attach -readonly -nobrowse -noautoopen -mountpoint "$work/probe" "$work/broken.dmg" > /dev/null
+          info=$(scripts/hdiutil-retry.sh info)
           if ! grep -qF /broken.dmg <<<"$info"; then
             echo "::error::hdiutil info doesn't name the attached broken image, so the detach check below can't see one"
             exit 1
           fi
-          hdiutil detach -quiet "$work/probe"
-          info=$(hdiutil info)
+          scripts/hdiutil-retry.sh detach -quiet "$work/probe"
+          info=$(scripts/hdiutil-retry.sh info)
           if grep -qF /broken.dmg <<<"$info"; then
             echo "::error::the broken image is still attached before check-dmg.sh runs"
             exit 1
@@ -726,7 +735,7 @@ jobs:
           grep -q "doesn't hold an Applications link" "$work/err"
           grep -q 'Contents/Resources/bunki-core is x86_64, not arm64' "$work/err"
           grep -q 'Contents/Resources/start.sh turns the sandbox off' "$work/err"
-          info=$(hdiutil info)
+          info=$(scripts/hdiutil-retry.sh info)
           if grep -qF /broken.dmg <<<"$info"; then
             echo "::error::check-dmg.sh left the broken image attached"
             exit 1
