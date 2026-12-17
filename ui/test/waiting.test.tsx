@@ -78,7 +78,10 @@ test("the band counts the tasks that wait on the person, once, and no other head
   // (waitsOnPerson counted all three.)
   const html = renderToStaticMarkup(<TaskList list={mixed} lineage={answered(mixed)} selected={null} failed={false} onSelect={noop} />);
   assert.equal(bandCount(html), "2", html);
-  assert.equal(html.match(/class="band-entry"/g)?.length, 3, html);
+  assert.equal(html.match(/class="band-tree-heading"/g)?.length, 2, html);
+  assert.equal(html.match(/class="band-entry"/g)?.length, 2, html);
+  assert.equal(html.match(/class="turn-entry"/g)?.length, 1, html);
+  assert.equal(html.match(/class="band-figure"/g)?.length, 2, `each tree's heading has its number: ${html}`);
   assert.ok(!/\d+ waiting on you/.test(html), `a second count of what waits: ${html}`);
   assert.ok(!html.includes("waiting-count"), html);
 

@@ -429,8 +429,16 @@ export type NeedsByTop = ReadonlyMap<string, TreeRead>;
 // BandItem is one thing the band counts: a harness wait (a session showing
 // Waiting on you), or a need. A need carries the question wait it was merged
 // with, when the session that raised it is stopped on a dialog tagged with
-// it, so the two count once.
-export type BandItem = { kind: "wait"; entry: Placed } | { kind: "need"; need: Need; wait?: Placed };
+// it, so the two count once, and the listed session that raised it, when
+// koto's raiser is one; selecting the item selects that session, or the
+// tree's top session when there is none.
+export type BandItem = { kind: "wait"; entry: Placed } | { kind: "need"; need: Need; wait?: Placed; raiser?: Placed };
+
+// itemTarget is the session selecting an item selects: a wait's own session,
+// or a need's listed raiser, or else the tree's top session.
+export function itemTarget(tree: BandTree, item: BandItem): Placed {
+  return item.kind === "wait" ? item.entry : (item.raiser ?? tree.top);
+}
 
 // BandTree is one tree in the band: its top session and its items, harness
 // waits first, then needs oldest first. failed says the tree's needs can't be
@@ -559,7 +567,15 @@ export function needsBand(arranged: Arranged, needs: NeedsByTop | undefined): Ne
       .sort((a, b) => b.need.age_seconds - a.need.age_seconds || a.i - b.i)
       .map(({ need }) => {
         const wait = mergedWith.get(need.identity);
-        return wait === undefined ? { kind: "need", need } : { kind: "need", need, wait: place(wait) };
+        const raiser = need.raised_by.task_id === undefined ? undefined : arranged.placed.get(need.raised_by.task_id);
+        const item: BandItem = { kind: "need", need };
+        if (wait !== undefined) {
+          item.wait = place(wait);
+        }
+        if (raiser !== undefined) {
+          item.raiser = raiser;
+        }
+        return item;
       });
     const items = [...waits, ...asked];
     const failed = read !== undefined && read.state !== "ok";

@@ -601,7 +601,8 @@ refusal selectors (the class lists are `GOLD_CLASSES` and `DANGER_CLASSES` in
 in both modes (4.5:1 for text, 3:1 for a mark or the focus outline) and fails
 on a colour token that is in no pair and not listed as decorative, so a new
 colour token needs a pair, and the design page has to hold it too. The band's
-entries take the design's gold left edge over `--rail-waiting-tint` (the
+items, its wait entries and need items (not its tree headings or Turn
+ended), take the design's gold left edge over `--rail-waiting-tint` (the
 design's 8% gold over the rail, as a hex per mode), its count the design's
 gold pill, and the permission card the design's surface, border, buttons and
 gold top edge, the card's only gold; `ui/test/cardband.test.ts` compares
@@ -643,14 +644,41 @@ shows every listed session once: grouped by workspace, each under the session
 that dispatched it, or in one flat run (`ui/src/SessionTree.tsx`). `arrange`
 in `ui/src/lineage.ts` works out all of it from the list, the lineage answers
 and the workspace names, which come from the workspaces document the
-new-session form already reads; `waitsOnPerson` there is the one rule for
-what's in the band, so a new way of waiting on the person is added there: a
-session at its turn that isn't drawn under the session that dispatched it,
-and a Waiting session whatever dispatched it, neither when niwa refused a
-message to it (its row then reads the refusal, not a wait). Each band entry
-has the design's second line, `BandLine` in `Band.tsx`: the state, who
-started it ("started by you" or "started by" the session that dispatched it,
-left out until the root's lineage has answered) and its age. Every tree node with children has
+new-session form already reads. `needsBand` there is the one rule for what
+waits on the person, so a new way of waiting is added there. It takes the
+arranged rail and each top session's needs, which `useNeeds` in
+`ui/src/needsPoll.ts` reads from `GET /api/tasks/{id}/needs` once the rail
+has settled, every top session every 5 seconds with two reads in flight. A
+tree is a top session and everything drawn under it. Its items are its
+harness waits (a Waiting session, never one niwa refused a message to),
+then its needs, oldest first; a question wait whose `dialog_needs` names an
+open need its own session raised in the same tree is merged into that need
+and counts once. The band draws each tree that has an item or whose read
+failed or left needs unread: a heading button (the top session's mark,
+name, workspace and its number of items), then the tree's lines, "This
+session's needs can't be read." (followed by "Update koto to read them."
+for `update_koto`) or "Some of this session's needs can't be read.", then
+its items. A wait item is an entry whose second line, `BandLine` in
+`Band.tsx`, says what it waits on ("Permission prompt", "Question",
+"Dialog"), who started it ("started by you" or "started by" the session
+that dispatched it, left out until the root's lineage has answered) and its
+age. A need is drawn by `NeedItem` (`ui/src/NeedItem.tsx`): its kind (Ask,
+Action, Check or Review), its text as text, cut at 2,000 characters with
+"(shortened)" and a "Show all" outside the choices, its choices as a list
+of label and meaning word (confirms, declines, overturns, marks done), and
+one button naming the raiser, its mark word when it's listed, and its age.
+Selecting a heading selects the top session, a wait its session, and a
+need its listed raiser, or the top session when the raiser isn't listed.
+Under "Turn ended" the band lists the top sessions at their turn whose tree
+isn't drawn, uncounted and with no gold beyond their Your turn mark; a
+session at its turn under a listed session is in neither. The count is the
+number of items, with " · some can't be read" after it while any tree
+failed or left needs unread; until every top session's needs have answered
+once the band says "Reading needs..." and shows no count, and with every
+tree read and nothing to count it says "Nothing is waiting on you." and
+shows none. The rail's band reads no conversations: the permission card
+and the hand-off notice show in the home view and the conversation.
+`ui/test/band.test.tsx` covers the drawing. Every tree node with children has
 a toggle that collapses and expands its whole subtree; a collapsed row shows
 "+N" for the sessions hidden below it, a collapsed row that hides the
 selected session is marked (`holds-selected`, a dashed edge, and its count's
@@ -691,11 +719,16 @@ with the form's "Started. The session shows in the list in a moment." over
 it (`startedNotice` in `App.tsx`), until a read of that session holds more
 items than the first read after the start, or the person goes elsewhere;
 with no session named it stays until the person moves, and a start in
-another workspace shows in that workspace's window only, with the same notice. The home view takes its counts and its entries from `arrange`,
-so it lists exactly what the band does. It reads the conversation of each
-entry on the page's 5-second timer: a session with a permission request
-bunki holds shows its `PermissionCard` in place, answerable there, and a
-session at its turn shows the last line with words of its last closing
+another workspace shows in that workspace's window only, with the same notice. The home view takes its count of working sessions from `arrange` and
+its trees, items, lines and Turn ended from `needsBand`, so it draws
+exactly what the band does; its counts line reads "N working · M waiting on
+you", with the band's ending while some needs can't be read, and only "N
+working" until the needs have answered. It reads the conversation of each
+waiting session and each Turn ended session on the page's 5-second timer,
+once the band has settled: a session with a permission request bunki holds
+shows its `PermissionCard` in place under its item, answerable there, any
+other wait shows its hand-off notice, and a session under Turn ended shows
+the last line with words of its last closing
 message (`closingLine` in `Home.tsx`), as plain text: `lastLineText` in
 `ui/src/markdown.tsx` reads the message with the conversation's own Markdown
 reader and takes the text of its last block with words, so no Markdown mark

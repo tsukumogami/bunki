@@ -16,6 +16,7 @@ import { act, type ReactElement } from "react";
 import { readStylesheet, readTokens, type CssNode } from "../scripts/css.mjs";
 import { MAKE_POLL_MS, type Fetch } from "../src/api";
 import { App, POLL_MS, WORDMARK, WORDMARK_NAME } from "../src/App";
+import { withNeeds } from "./needsfake";
 import { BAND_EMPTY, BAND_HEADING, BAND_READING } from "../src/Band";
 import { closingLine, countsLine, Home, NEW_SESSION, NO_SESSIONS, OR_PICK } from "../src/Home";
 import { age, type LineageByRoot, type RootLineage } from "../src/lineage";
@@ -161,7 +162,7 @@ async function withPage(t: TestContext, core: FakeCore, body: (root: FakeElement
     timed.add(t);
     t.mock.timers.enable({ apis: ["setInterval"] });
   }
-  await mounted(<App fetchFn={core.fetch} />, body);
+  await mounted(<App fetchFn={withNeeds(core.fetch)} />, body);
 }
 
 // mounted draws ui into the fake DOM and hands its container to body.
@@ -314,8 +315,10 @@ function homeEntries(root: FakeElement): FakeElement[] {
   return byClass(home(root), "home-entry");
 }
 
+// bandEntries are the band's session entries: its harness waits and its
+// Turn ended sessions, not the trees' headings.
 function bandEntries(root: FakeElement): FakeElement[] {
-  return byClass(rail(root), "band-entry");
+  return elements(rail(root)).filter((e) => e.hasClass("band-entry") || e.hasClass("turn-entry"));
 }
 
 function rows(root: FakeElement): FakeElement[] {
@@ -339,7 +342,7 @@ function bandEntry(root: FakeElement, name: string): FakeElement {
 // current are the names of the rows and band entries drawn as selected.
 function current(root: FakeElement): string[] {
   const marked = elements(root).filter((e) => e.getAttribute("aria-current") === "true" || e.hasClass("selected"));
-  return marked.map((e) => `${e.hasClass("band-entry") ? "band" : "row"}:${part(e, "band-name") ?? part(e, "task-name") ?? ""}`);
+  return marked.map((e) => `${e.hasClass("band-entry") || e.hasClass("turn-entry") || e.hasClass("band-tree-heading") ? "band" : "row"}:${part(e, "band-name") ?? part(e, "task-name") ?? ""}`);
 }
 
 function button(root: FakeElement, text: string): FakeElement | undefined {

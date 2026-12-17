@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { getConversation, type Fetch } from "./api";
-import { BAND_EMPTY, BAND_HEADING, BAND_READING, bandEntries } from "./Band";
-import { age, arrange, needsBand, type LineageByRoot, type NeedsByTop, type Placed, type WorkspaceNames } from "./lineage";
+import { BAND_EMPTY, BAND_HEADING, BAND_READING, itemKey, SOME_UNREADABLE, treeLines, TURN_ENDED, waitWord } from "./Band";
+import { HandOffNotice } from "./HandOffNotice";
+import { age, arrange, itemTarget, needsBand, type LineageByRoot, type NeedsBand, type NeedsByTop, type Placed, type WorkspaceNames } from "./lineage";
 import { Mark } from "./Mark";
 import { lastLineText } from "./markdown";
+import { NeedItem } from "./NeedItem";
 import { PermissionCard } from "./PermissionCard";
 import type { Conversation as ConversationDoc, TaskList as TaskListDoc } from "./types";
 
@@ -13,9 +15,14 @@ export const NEW_SESSION = "New session";
 export const OR_PICK = "or pick a session on the left to read its conversation";
 
 // countsLine is the home view's first line. waiting is null until the band
-// is settled, and the line then gives the working count alone.
-export function countsLine(working: number, waiting: number | null): string {
-  return waiting === null ? `${working} working` : `${working} working · ${waiting} waiting on you`;
+// has read every tree, and the line then gives the working count alone.
+// unreadable ends it as the band's count ends while some tree's needs can't
+// be read.
+export function countsLine(working: number, waiting: number | null, unreadable = false): string {
+  if (waiting === null) {
+    return `${working} working`;
+  }
+  return `${working} working · ${waiting} waiting on you${unreadable ? ` · ${SOME_UNREADABLE}` : ""}`;
 }
 
 // closingLine is the line the home view shows under a session at its turn:
@@ -40,11 +47,24 @@ export function closingLine(conversation: ConversationDoc | undefined): string {
   return "";
 }
 
-// readsFor says which band entries the home view reads a conversation for:
-// a Waiting session, whose card shows in place, and a session at its turn,
-// whose closing message's line shows under its name.
-function readsFor(entries: Placed[]): string[] {
-  return entries.filter(({ task }) => task.mark === "waiting" || task.mark === "your_turn").map(({ task }) => task.id);
+// readsFor says which sessions the home view reads a conversation for: each
+// harness wait, whose card or hand-off notice shows in place, a wait merged
+// into a need, whose notice shows under the need, and each Turn ended
+// session, whose closing message's line shows under its name.
+function readsFor(band: NeedsBand): string[] {
+  const ids = new Set<string>();
+  for (const tree of band.trees) {
+    for (const item of tree.items) {
+      const wait = item.kind === "wait" ? item.entry : item.wait;
+      if (wait !== undefined) {
+        ids.add(wait.task.id);
+      }
+    }
+  }
+  for (const entry of band.turnEnded) {
+    ids.add(entry.task.id);
+  }
+  return [...ids];
 }
 
 // useConversations reads the conversation of each id when the ids change
@@ -121,30 +141,91 @@ interface Props {
 
 // Home is what the main area shows while no session is selected and the
 // new-session form is closed: how many sessions are working and how many
-// wait on the person, those that wait, and the way to start one. A Waiting
-// session's permission request shows in place, as its card, to be answered
-// here; a session at its turn shows its closing message's last line.
+// things wait on the person, those things, and the way to start a session.
+// It draws needsBand's trees as the rail's band does, in the same order: a
+// heading per tree naming its top session and its number of items, the
+// lines saying its needs can't be read, then its items. A harness wait shows
+// its permission card in place, answerable here, or else its hand-off
+// notice; a need shows as a NeedItem, with the hand-off notice of the
+// question it was merged with. Turn ended follows, each session there with
+// its closing message's last line.
 //
-// Its entries and both counts come from arrange() and needsBand(), the
+// Its trees and both counts come from arrange() and needsBand(), the
 // functions the rail's band reads, so the two can't disagree about what
-// waits on the person. The
-// heading here isn't gold: on this view the gold is an entry's mark and a
-// card's edge.
+// waits on the person. The heading here isn't gold: on this view the gold is
+// a mark and a card's edge.
 export function Home({ list, lineage, needs, names, lost = false, onSelect, onNew, now, fetchFn, tick = 0, onRefused, onAnswered }: Props) {
   const at = now ?? Date.now();
   const arranged = arrange(list?.tasks ?? [], lineage, names, lost);
   const band = needsBand(arranged, needs);
   const settled = band.state !== "reading";
+  const unreadable = band.state === "some_unreadable";
   const listed = list !== null && list.tasks.length > 0;
-  const shown = settled ? bandEntries(band) : [];
   // A read answered is a tick of its own, so the card goes once it's
   // answered without waiting on the timer.
   const [answered, setAnswered] = useState(0);
-  const conversations = useConversations(lost ? undefined : fetchFn, lost ? [] : readsFor(shown), tick + answered, onRefused);
+  const conversations = useConversations(lost ? undefined : fetchFn, lost || !settled ? [] : readsFor(band), tick + answered, onRefused);
+
+  // inPlace is what shows under a harness wait: its permission card, else
+  // its hand-off notice, as its conversation's last read has them.
+  const inPlace = (wait: Placed) => {
+    const conversation = conversations.get(wait.task.id);
+    if (wait.task.mark !== "waiting" || conversation === undefined) {
+      return null;
+    }
+    const card = conversation.card;
+    if (card !== undefined && fetchFn !== undefined) {
+      return (
+        <div className="home-card">
+          <PermissionCard
+            key={card.id}
+            taskId={wait.task.id}
+            card={card}
+            fetchFn={fetchFn}
+            onRefused={onRefused}
+            onAnswered={() => {
+              setAnswered((n) => n + 1);
+              onAnswered?.();
+            }}
+          />
+        </div>
+      );
+    }
+    return conversation.notice === undefined ? null : (
+      <div className="home-card">
+        <HandOffNotice notice={conversation.notice} />
+      </div>
+    );
+  };
+
+  // entry draws a session as a button: its mark, name, workspace and age,
+  // then what follows them (the wait's word, or a closing message's line).
+  const entry = ({ task, workspace }: Placed, after: string, afterClass: string) => {
+    const ago = age(task.created, at);
+    return (
+      <button type="button" className="home-entry" onClick={() => onSelect(task.id)}>
+        <Mark task={task} /> <span className="home-name">{task.name}</span>{" "}
+        <span className="home-workspace">{workspace}</span>
+        {ago !== "" && (
+          <>
+            {" "}
+            <span className="home-age">{ago}</span>
+          </>
+        )}
+        {after !== "" && (
+          <>
+            {" "}
+            <span className={afterClass}>{after}</span>
+          </>
+        )}
+      </button>
+    );
+  };
+
   return (
     <section className="home" aria-label="Home">
       {list !== null && (
-        <p className="home-counts">{listed ? countsLine(arranged.working, settled ? band.count : null) : NO_SESSIONS}</p>
+        <p className="home-counts">{listed ? countsLine(arranged.working, settled ? band.count : null, unreadable) : NO_SESSIONS}</p>
       )}
       {listed && (
         <>
@@ -152,52 +233,62 @@ export function Home({ list, lineage, needs, names, lost = false, onSelect, onNe
           {!settled ? (
             <p className="home-empty">{BAND_READING}</p>
           ) : (
-            band.count === 0 && <p className="home-empty">{BAND_EMPTY}</p>
+            band.count === 0 && !unreadable && <p className="home-empty">{BAND_EMPTY}</p>
           )}
-          {shown.length > 0 && (
-            <ul className="home-entries">
-              {shown.map(({ task, workspace }) => {
-                const ago = age(task.created, at);
-                const conversation = conversations.get(task.id);
-                const card = task.mark === "waiting" ? conversation?.card : undefined;
-                const line = task.mark === "your_turn" ? closingLine(conversation) : "";
-                return (
-                  <li key={task.id}>
-                    <button type="button" className="home-entry" onClick={() => onSelect(task.id)}>
-                      <Mark task={task} /> <span className="home-name">{task.name}</span>{" "}
-                      <span className="home-workspace">{workspace}</span>
-                      {ago !== "" && (
-                        <>
-                          {" "}
-                          <span className="home-age">{ago}</span>
-                        </>
-                      )}
-                      {line !== "" && (
-                        <>
-                          {" "}
-                          <span className="home-line">{line}</span>
-                        </>
-                      )}
-                    </button>
-                    {card !== undefined && fetchFn !== undefined && (
-                      <div className="home-card">
-                        <PermissionCard
-                          key={card.id}
-                          taskId={task.id}
-                          card={card}
-                          fetchFn={fetchFn}
-                          onRefused={onRefused}
-                          onAnswered={() => {
-                            setAnswered((n) => n + 1);
-                            onAnswered?.();
-                          }}
-                        />
-                      </div>
-                    )}
-                  </li>
-                );
-              })}
+          {settled && band.trees.length > 0 && (
+            <ul className="home-trees">
+              {band.trees.map((tree) => (
+                <li key={tree.top.task.id} className="home-tree">
+                  <button type="button" className="home-tree-heading" onClick={() => onSelect(tree.top.task.id)}>
+                    <Mark task={tree.top.task} /> <span className="home-name">{tree.top.task.name}</span>{" "}
+                    <span className="home-workspace">{tree.top.workspace}</span> <span className="home-figure">{tree.items.length}</span>
+                  </button>
+                  {treeLines(tree).map((line) => (
+                    <p key={line} className="home-note">
+                      {line}
+                    </p>
+                  ))}
+                  {tree.items.length > 0 && (
+                    <ul className="home-items">
+                      {tree.items.map((item) => {
+                        if (item.kind === "wait") {
+                          return (
+                            <li key={itemKey(item)}>
+                              {entry(item.entry, waitWord(item.entry.task), "home-wait")}
+                              {inPlace(item.entry)}
+                            </li>
+                          );
+                        }
+                        const target = itemTarget(tree, item);
+                        return (
+                          <li key={itemKey(item)}>
+                            <NeedItem
+                              need={item.need}
+                              raiser={item.raiser?.task}
+                              onSelect={() => onSelect(target.task.id)}
+                              selected={false}
+                              now={at}
+                              className="home-need"
+                            />
+                            {item.wait !== undefined && inPlace(item.wait)}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </li>
+              ))}
             </ul>
+          )}
+          {settled && band.turnEnded.length > 0 && (
+            <>
+              <h3 className="home-turn-heading">{TURN_ENDED}</h3>
+              <ul className="home-turn-entries">
+                {band.turnEnded.map((placed) => (
+                  <li key={placed.task.id}>{entry(placed, closingLine(conversations.get(placed.task.id)), "home-line")}</li>
+                ))}
+              </ul>
+            </>
           )}
         </>
       )}

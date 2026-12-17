@@ -21,6 +21,7 @@ import { act } from "react";
 import { readStylesheet, type CssNode } from "../scripts/css.mjs";
 import type { Fetch } from "../src/api";
 import { App } from "../src/App";
+import { withNeeds } from "./needsfake";
 import type { RailView, RailViewStore } from "../src/railView";
 import type { Item, TaskEntry } from "../src/types";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
@@ -306,7 +307,7 @@ async function withPage(t: TestContext, view: RailView, body: (root: FakeElement
   dom.document.body.appendChild(container);
   const root = createRoot(container as unknown as Element);
   await act(async () => {
-    root.render(<App fetchFn={fetchFn} viewStore={viewStore} />);
+    root.render(<App fetchFn={withNeeds(fetchFn)} viewStore={viewStore} />);
   });
   await settle();
   try {

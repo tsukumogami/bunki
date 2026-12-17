@@ -941,6 +941,188 @@ time,
   white-space: pre;
 }
 
+/*
+ * The band's trees (Band.tsx): each a heading naming its top session, with
+ * its mark and number of items, any line saying its needs can't be read,
+ * then its items. A heading is drawn as a row is, with no gold but its
+ * mark's; the items take the gold edge.
+ */
+.band-trees,
+.band-items,
+.turn-entries {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.band-tree {
+  margin-bottom: var(--s-2);
+}
+
+.band-tree-heading,
+.turn-entry {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  column-gap: var(--s-2);
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  white-space: nowrap;
+  text-align: left;
+  padding: var(--s-1) var(--s-2);
+  margin-bottom: var(--s-1);
+  border: 1px solid transparent;
+  border-radius: var(--r-1);
+  background: none;
+  color: var(--rail-ink);
+  font: inherit;
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
+  cursor: pointer;
+}
+
+.band-tree-heading .band-name {
+  font-weight: 700;
+}
+
+.band-tree-heading.selected,
+.turn-entry.selected {
+  background: var(--rail-selected);
+}
+
+.tasks .band-tree-heading.selected .mark-knock {
+  fill: var(--rail-selected);
+}
+
+.band-figure {
+  color: var(--rail-ink-2);
+  font-family: var(--f-mono);
+  font-size: var(--t-band);
+}
+
+.band-note {
+  margin: 0 0 var(--s-1);
+  padding: 0 var(--s-2);
+  color: var(--rail-ink-2);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+}
+
+.band-ending {
+  letter-spacing: 0;
+}
+
+/* A need in the band: the gold edge over the faint gold fill an entry has. */
+.band-need {
+  margin-bottom: var(--s-2);
+  padding: var(--s-1) var(--s-3) var(--s-2);
+  border-left: 3px solid var(--rail-waiting);
+  border-radius: 0 var(--r-2) var(--r-2) 0;
+  background: var(--rail-waiting-tint);
+  color: var(--rail-ink);
+  font-size: var(--t-row);
+  line-height: var(--lh-row);
+}
+
+.band-need .need-kind,
+.band-need .need-meaning,
+.band-need .need-shortened,
+.band-need .need-raiser {
+  color: var(--rail-ink-2);
+}
+
+.band-need .need-more button {
+  border: 1px solid var(--rail-line);
+  border-radius: var(--r-1);
+  background: none;
+  color: var(--rail-ink);
+  font: inherit;
+  font-size: var(--t-word);
+}
+
+/* Turn ended: no gold but the Your turn mark's. */
+.turn-heading {
+  margin: var(--s-3) 0 var(--s-1);
+  color: var(--rail-ink-2);
+  font-size: var(--t-band);
+  font-weight: 700;
+  line-height: var(--lh-band);
+  letter-spacing: 0.06em;
+}
+
+.turn-entry {
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto auto;
+}
+
+.turn-entry .band-title {
+  grid-column: 1 / -1;
+}
+
+.turn-entry .band-line {
+  grid-column: 1 / -1;
+}
+
+/*
+ * A need (NeedItem.tsx), in the band or the home view: its kind as a word,
+ * koto's text as written, its choices as a list, then the line naming who
+ * raised it, which is the item's one control.
+ */
+.need-item {
+  overflow-wrap: anywhere;
+}
+
+.need-kind {
+  margin: 0;
+  font-size: var(--t-band);
+  font-weight: 700;
+  line-height: var(--lh-band);
+  letter-spacing: 0.06em;
+}
+
+.need-text {
+  margin: 0 0 var(--s-1);
+  white-space: pre-wrap;
+}
+
+.need-shortened {
+  font-size: var(--t-word);
+}
+
+.need-more {
+  margin: 0 0 var(--s-1);
+}
+
+.need-choices {
+  margin: 0 0 var(--s-1);
+  padding-left: var(--s-4);
+}
+
+.need-label {
+  font-weight: 700;
+}
+
+.need-meaning {
+  font-size: var(--t-word);
+}
+
+.need-raiser {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+  text-align: left;
+  cursor: pointer;
+}
+
+.need-raiser.selected {
+  text-decoration: underline;
+}
+
 /* The count is the design's gold pill. */
 .band-waiting .band-count {
   display: inline-block;
@@ -1136,13 +1318,6 @@ time,
   color: var(--ink-2);
 }
 
-.home-entries {
-  list-style: none;
-  margin: 0 0 var(--s-5);
-  padding: 0;
-  border-top: 1px solid var(--line);
-}
-
 .home-entry {
   display: flex;
   align-items: baseline;
@@ -1188,10 +1363,84 @@ time,
   overflow-wrap: anywhere;
 }
 
-/* A Waiting session's permission card, in place under its entry. */
+/* A Waiting session's permission card or hand-off notice, in place under
+   its entry. */
 .home-card {
   padding: var(--s-3) 0;
   border-bottom: 1px solid var(--line);
+}
+
+/* The home view's trees: a heading per tree, its lines, then its items. */
+.home-trees,
+.home-items,
+.home-turn-entries {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.home-trees {
+  margin-bottom: var(--s-5);
+}
+
+.home-tree-heading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-3);
+  width: 100%;
+  margin-top: var(--s-3);
+  padding: var(--s-2) var(--s-1);
+  border: 0;
+  border-bottom: 1px solid var(--line-strong);
+  border-radius: 0;
+  background: none;
+  text-align: left;
+}
+
+.home-wait {
+  color: var(--ink-2);
+  font-size: var(--t-word);
+}
+
+.home-figure {
+  color: var(--ink-2);
+  font-family: var(--f-mono);
+  font-size: var(--t-band);
+}
+
+.home-note {
+  margin: 0;
+  padding: var(--s-2) var(--s-1);
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-2);
+  font-size: var(--t-word);
+  line-height: var(--lh-word);
+}
+
+.home-need {
+  padding: var(--s-3) var(--s-1);
+  border-bottom: 1px solid var(--line);
+}
+
+.home-need .need-kind,
+.home-need .need-meaning,
+.home-need .need-shortened,
+.home-need .need-raiser {
+  color: var(--ink-2);
+}
+
+.home-turn-heading {
+  margin: 0 0 var(--s-2);
+  color: var(--ink-3);
+  font-size: var(--t-band);
+  font-weight: 700;
+  line-height: var(--lh-band);
+  letter-spacing: 0.06em;
+}
+
+.home-turn-entries {
+  margin-bottom: var(--s-5);
+  border-top: 1px solid var(--line);
 }
 
 .home-new {

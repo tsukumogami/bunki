@@ -6,6 +6,7 @@ import { test, type TestContext } from "node:test";
 import { act } from "react";
 import { FETCH_TIMEOUT_MS, type Fetch } from "../src/api";
 import { App, POLL_MS } from "../src/App";
+import { withNeeds } from "./needsfake";
 import { toolsLabel } from "../src/Conversation";
 import type { Conversation as ConversationDoc, Item, TaskEntry, TaskList as TaskListDoc } from "../src/types";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
@@ -207,7 +208,7 @@ async function withPage(
   dom.document.body.appendChild(container);
   const root = createRoot(container as unknown as Element);
   await act(async () => {
-    root.render(<App fetchFn={core.fetch} />);
+    root.render(<App fetchFn={withNeeds(core.fetch)} />);
   });
   await settle();
 

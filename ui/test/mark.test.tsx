@@ -273,9 +273,9 @@ test("while the connection is lost every row draws the Unknown shape and word, a
 test("no mark carries a style attribute", () => {
   const html =
     renderToStaticMarkup(<TaskList list={list} lineage={answered(list)} selected="row-a" failed={false} onSelect={noop} />) + states.map((s) => header(s.task)).join("");
-  // Each state's row and header, and the band's entries for the two sessions
-  // that wait on the person: the one at its turn and the Waiting one.
-  assert.equal(times(html, '<span class="mark '), states.length * 2 + 2);
+  // Each state's row and header, and the band's: the Waiting session's tree
+  // heading and its wait, and the one at its turn under Turn ended.
+  assert.equal(times(html, '<span class="mark '), states.length * 2 + 3);
   assert.deepEqual(html.match(/\sstyle=/g) ?? [], []);
 });
 
