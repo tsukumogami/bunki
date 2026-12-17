@@ -51,46 +51,13 @@ rule. Every addition has to name no version number of bunki or any tool, so
 the section still fits any release; the toolkit minimums stay in
 `docs/install/`, which J6 points to.
 
-The PRD's requirements this design answers, stated here so the design
-stands alone:
-
-- The results file names the release, gives GitHub's sha256 for the
-  tarball, the .deb, `install.sh` and `checksums.txt`, and says how each
-  route checked its download (R1). Its setup names the machine, the display,
-  the AppArmor sysctl and every tool's version, writing "not read" for any
-  fact the walk didn't read (R2), how rofi stood in for the app grid (R3),
-  and the reset between routes and the sudo password setting (R4).
-- One line per walked route, J6a tsuku, J6b the .deb, J6c the install
-  script, gives the command, the prompts in order with the answers, the
-  guide's prompts, unlisted output and the opening time. A route holds only
-  when every question it asked is one its guide lists. The tsuku line says
-  no sudo ran and quotes the notice (R5). The .deb and script lines give
-  four sandbox readings (no `--no-sandbox`, broker present, `Seccomp` 2, own
-  namespaces); the tsuku line ties `--no-sandbox` to the sysctl (R6).
-- J6d records the session list in bunki's own window and a conversation of
-  at least 300 numbered messages scrolled first to last (R7). J6e records
-  the tool-check page's niwa row with niwa missing and with an older niwa,
-  and no bunki-core running (R8). J6f gives a close time and a no-process
-  span of at least 2 seconds, sampled every half second, per route (R9).
-- A clause section quotes the six Evidence clauses word for word, each with
-  an Ubuntu line resting on named sub-clauses and a macOS line reading cut
-  by the owner, 2026-12-16 (R10). apt and Homebrew read cut by the owner,
-  2026-12-17, and the file notes their guides still say publishing is off
-  (R11).
-- `app-walks.md` gains J6 with actions, readings, expected sights and a
-  result line per sub-clause, pointing to `docs/install/`, naming FV9 in
-  its title and intro and no version number (R12); a fourth result value,
-  `cut by the owner`, with the decision's date (R13); and a link rule that
-  allows tsukumogami's public repositories (R15).
-- The three defects are linked from the lines that mention their output and
-  listed under `## Defects`, each filed for this walk and changing no
-  verdict; the VM's needrestart scan is named as the VM's (R14). The
-  results file has the four headings in order and lands in one docs pull
-  request with the `app-walks.md` change and the chain's documents (R16).
-- Only `.md` files under `docs/` and `desktop/test/` change (R17), and
-  nothing committed holds a private name, a session id, a home path, the
-  VM's user name, a token, a screenshot or a `wip/` reference; the results
-  file says its times are UTC (R18).
+The PRD sets what the two files must hold. This design answers its rules
+for the release and setup facts (R1 to R4), the three route lines and their
+sandbox readings (R5, R6), the long conversation, the niwa checks and the
+close (R7 to R9), the clause section and the cut lines (R10, R11), the J6
+section, its result value and its link rule (R12, R13, R15), the defect
+links (R14), the results file's headings and the single pull request (R16),
+and the docs-only and privacy rules (R17, R18).
 
 ## Decision Drivers
 
@@ -212,9 +179,13 @@ ids. The record is public and must hold none of the first two.
 
 A home path becomes its `~/` form (the tool-check page's found path is
 written `~/.local/bin/niwa`), a temporary folder becomes the words "a
-temporary folder", and the VM's user name appears nowhere. Process ids are
-left out; the `Seccomp` value, namespaces and times stay, since they're the
-readings that decide the lines.
+temporary folder", and the VM's user name and host name appear nowhere: a
+quoted prompt that names the user, such as sudo's password prompt, is
+written with `<user>` in its place (`[sudo] password for <user>:`). Process
+ids, `ps` lines and journal lines are summarized, not quoted. The long
+conversation's content is described by its count and numbering only, with
+no session, workspace or repository name. The `Seccomp` value, namespaces
+and times stay, since they're the readings that decide the lines.
 
 #### Alternatives Considered
 
@@ -245,7 +216,8 @@ from there to the guide each route was held to.
 
 ### Overview
 
-Two Markdown files change and nothing else. `app-walks.md` gets the rules
+Two Markdown files carry the walk; the pull request also carries this
+design and its PRD, and nothing else. `app-walks.md` gets the rules
 and the J6 procedure; `walks-v0.6.0.md` applies them to the v0.6.0 walk.
 The walker's notes are the only source of facts, and every fact in the
 results file is one the notes hold or is written as not read.
@@ -287,8 +259,9 @@ results file is one the notes hold or is written as not read.
   - J6f, the close: close the window and sample `ps` every half second for
     at least 2 seconds for `bunki` or `bunki-core`, leaving out
     `bunki-core hook`.
-  - The result line of each sub-clause, and a sentence that the clause
-    lines rest on them as the results file maps them.
+  - The result line of each sub-clause, and the clause-to-sub-clause map
+    below as a table, so a later results file can name the same
+    sub-clauses.
 
 **`desktop/test/walks-v0.6.0.md`, new:**
 
@@ -301,11 +274,12 @@ results file is one the notes hold or is written as not read.
 3. `## Ubuntu 24.04`: setup paragraphs (the VM: Ubuntu 24.04.5, kernel
    6.8.0-147, Xvfb with openbox, the sysctl reading 1, didn't build the
    package; versions: niwa 0.56.0, shirabe 0.67.0, Claude Code 2.1.348,
-   tsuku 0.16.3, koto not read unless the walker reads it before writing;
+   tsuku 0.16.3, and koto "not read", since the notes don't hold it;
    rofi as the launcher; the reset; sudo). Then the result lines in order:
    J6a, J6b, J6c each with Asked / The guide lists / Also printed under it;
-   the apt, Homebrew and .dmg lines reading cut by the owner; J6d; J6e;
-   J6f.
+   the apt and Homebrew lines (`- apt, Ubuntu: cut by the owner
+   (2026-12-17).`) and the .dmg line (`- .dmg, macOS: cut by the owner
+   (2026-12-16).`); J6d; J6e; J6f, one span per route.
 4. `## FV9's Evidence, clause by clause`: the six clauses as blockquotes,
    each followed by `Ubuntu: <value>.` naming its sub-clauses and `macOS:
    cut by the owner (2026-12-16).`
@@ -317,11 +291,20 @@ results file is one the notes hold or is written as not read.
 The result line is the contract between the two files:
 
 ```text
-- <sub-clause or route>, Ubuntu: <held|not held|not walked|cut by the owner (<date>)>. <what was seen>
+- <sub-clause or route>, <Ubuntu|macOS>: <held|not held|not walked|cut by the owner (<date>)>. <what was seen>
 ```
 
-The clause-to-sub-clause map, written once in the results file's clause
-section and once in J6:
+A walked route's line carries the comparison under it:
+
+```text
+- J6b, the .deb, Ubuntu: held. <command>; the launcher entry; opened at <time>.
+  - Asked: <each question, in order, with the answer>.
+  - The guide lists: <the guide's prompts, in order>.
+  - Also printed: <output the guide doesn't list, each with its issue or "the VM's own">.
+```
+
+The clause-to-sub-clause map, which J6 gives as a table and the results
+file's clause lines follow:
 
 | Clause | Rests on |
 |---|---|
@@ -389,9 +372,13 @@ Write `desktop/test/walks-v0.6.0.md` from the walker's notes, following
 the components above and the J6 result grammar. Where the J6f spans are
 shorter than 2 seconds of half-second samples, or a fact isn't in the notes
 (koto's version, the first sample time on the .deb close), write what the
-notes hold and say what wasn't read rather than filling it in. Run the
-privacy greps from `app-walks.md`, the cut grep and `git grep -n 'wip/'`
-over the change before committing.
+notes hold and say what wasn't read rather than filling it in. Compare
+each digest with `gh release view v0.6.0 --json assets`. Run the privacy
+greps from `app-walks.md`, plus `password for [^<]`, an `@` outside a
+link, an IPv4 address and the VM's host name, the cut grep and
+`git grep -n 'wip/'` over the change, the commit messages and the pull
+request body before committing. The three defect issues are already filed;
+this phase only links them.
 
 Deliverables:
 
@@ -402,30 +389,46 @@ Both phases land in one docs pull request with the chain's documents.
 ## Security Considerations
 
 The change adds and edits Markdown only: it downloads, runs and parses
-nothing, so there's no artifact handling to secure. Three things still
-matter.
+nothing, so there's no artifact handling to secure. The risks are in what
+the record says and in what the procedure asks a walker to do.
 
-**The public record.** The walker's notes hold the VM user's name, home
-paths, temporary folder names and process ids, and the record is public.
-Decision 4 rewrites home paths to their `~/` form, drops the user name and
-temporary names, and leaves out process ids. Before the pull request opens,
-the privacy greps from `app-walks.md` (home paths, UUIDs, token prefixes,
-the VM's user name) run over the added lines and the pull request body,
-every link points into a tsukumogami public repository, and no screenshot
-is added. A grep can't catch a private detail that has no pattern, so the
-author also reads the diff once before pushing.
+**The public record.** The walker's notes hold the VM user's name, its host
+name, home paths, temporary folder names, process ids and a 330-message
+conversation, and the record is public. Decision 4 rewrites home paths to
+their `~/` form, writes a prompt that names the user with `<user>` in its
+place (sudo's password prompt is the one the routes print), summarizes
+`ps`, journal and needrestart output rather than quoting it, and describes
+the conversation by its count and numbering only. Before the pull request
+opens, the privacy greps from `app-walks.md` (home paths, UUIDs, token
+prefixes, the VM's user name) run with `password for [^<]`, an `@` outside a
+link, an IPv4 address and the VM's host name added, over the added lines,
+the commit messages and the pull request body. Every link points into a
+tsukumogami public repository, and no screenshot is added. The three defect
+issues were filed before this change and sit outside it.
 
-**The digests.** The record tells a reader which files were checked. A
-wrong digest would point them at the wrong file, so each is compared with
-the digest `gh release view v0.6.0 --json assets` gives. The record also
-says tsuku's "declares no upstream checksum" note is wrong for this recipe
-(tsuku#2871), since the recipe checks `checksums.txt`, so no reader takes
-the note for a missing check.
+**The verdicts a reader may lean on.** A wrong digest would point a reader
+at the wrong file, so each is compared with `gh release view v0.6.0 --json
+assets`. The install script's route pipes `install.sh` from the release;
+the record says how its bytes were checked, and writes "not read" if the
+notes don't say. Clause 3 holds for tsuku on its notice, not on a sandbox:
+the tsuku line says that renderer ran with `--no-sandbox` and `Seccomp` 0
+because the sysctl read 1, so no reader takes the tsuku install as
+sandboxed. tsuku's "declares no upstream checksum" note is named as wrong
+for this recipe (tsuku#2871), which does check `checksums.txt`.
 
-**The procedure's own changes to a machine.** J6 has the walker set sudo to
-ask for a password, purge packages, and move niwa off the path, then put
-each back. J6 says to do this on a machine kept for walks and to restore
-sudo and niwa afterwards, and the results file says both were restored.
+**The procedure's own changes to a machine.** J6 has the walker set sudo
+to ask for a password, purge packages, remove bunki's folders and move
+niwa off the path. J6 says to do this only on a machine kept for walks and
+gives the command that puts each back, and the results file says sudo and
+niwa were restored.
+
+**Residual risk.** Three things stay. A private detail with no pattern can
+pass the greps; the draft pull request's reviewer reads the diff before it
+merges, and a leak found after merge is removed by a follow-up commit,
+knowing history keeps it. The readings are self-attested from notes outside
+the repository; repeating a J6 sub-clause is how one is checked. And a
+tsuku install on Ubuntu 24.04 runs without Chromium's sandbox; that's
+tsuku's documented exception, which the record reports and doesn't change.
 
 ## Consequences
 
