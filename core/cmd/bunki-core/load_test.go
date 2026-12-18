@@ -164,14 +164,17 @@ const (
 	// every read has answered once.
 	loadCycles = 3
 	// loadWaitLimit is how soon a change to one session's wait shows in the
-	// page's wait answers. A wait cycle holds 40 harness reads and 7 raiser
-	// reads of half a second, 4 at a time: about 5.9 seconds. A change made
-	// just after the session's read is shown by its read in the next cycle,
-	// about 6.4 seconds later, so 10 seconds leaves 3.6 to spare.
+	// page's wait answers. A wait cycle holds 44 harness reads (the 4
+	// working sessions' among them, which run no koto) and 7 raiser reads
+	// of half a second, 4 at a time: about 6.4 seconds. A change made just
+	// after the session's read is shown by its read in the next cycle,
+	// about 6.9 seconds later, so 10 seconds leaves about 3 to spare.
 	loadWaitLimit = 10 * time.Second
-	// loadWarmLimit is how long every first read may take to answer: the
-	// first wait cycle, then the mode reads it calls for, each well under
-	// 10 seconds.
+	// loadWarmLimit is how long every first read may take to answer. The
+	// first wait cycle reads the harness waits (about 5.5 seconds); the
+	// raisers come in the second, once the needs have answered (about 6.4
+	// seconds more); the 10 modes follow their waits, 2 at a time (about
+	// 2.5 seconds). That is about 13 seconds, so 30 leaves about 17.
 	loadWarmLimit = 30 * time.Second
 )
 
