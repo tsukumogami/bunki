@@ -641,7 +641,9 @@ items than the first read after the start, or the person goes elsewhere;
 with no session named it stays until the person moves, and a start in
 another workspace shows in that workspace's window only, with the same notice. The home view takes its counts and its entries from `arrange`,
 so it lists exactly what the band does. It reads the conversation of each
-entry on the page's 5-second timer: a session with a permission request
+entry on the page's 5-second timer, one read at a time and those with no
+answer yet first, since bunki-core answers 503 to a conversation read past
+its two slots (`useConversations` in `Home.tsx`): a session with a permission request
 bunki holds shows its `PermissionCard` in place, answerable there, and a
 session at its turn shows the last line with words of its last closing
 message (`closingLine` in `Home.tsx`), as plain text: `lastLineText` in
