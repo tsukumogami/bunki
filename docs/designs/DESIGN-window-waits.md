@@ -235,11 +235,547 @@ that sends nothing outside the window, the order of needs in a tree
 
 ## Considered Options
 
-Not written yet: a later /design phase replaces this line.
+### Decision 1: the koto read shapes and what each answer means
+
+bunki-core starts koto only through `core/internal/kotorun`, in exact shapes
+that `readonlycheck` pins in the source and the strace sentinel's
+`kotoShapes` pins at run time. An exact shape is constant words, one value
+(the `Arg()` of an unchanged parameter of a validated kotorun type), constant
+words after it, and a pinned run folder. The window needs the wait read in
+two forms and the mode read in one.
+
+Three facts shape the answer. koto's `--harness-session` takes only ids
+matching `^[A-Za-z0-9_-]{1,128}$` and refuses any other with `no_anchor`,
+which is stricter than bunki's `niwarun.SessionID` (that one allows "."). The
+guard's `exactShapeOf` takes the first shape whose words prefix a call, and
+`wait show` is a prefix of `wait show --harness-session`. And the
+requirements define "can tell" narrowly: any non-zero exit, error object,
+unknown version or reason, time-out, or `activity_hook: unseen` on the wait
+in effect is can't tell (R8), and so is any mode answer without `v: 1` and a
+boolean `interactive`.
+
+Key assumptions:
+
+- koto's wait and mode reads find the local store from koto's home, not the
+  working folder, as the needs read already does from `/`. If wrong, every
+  read answers `unknown_session` or `no_anchor` and reads can't tell: safe
+  but blank. An end-to-end run against a real koto checks it.
+- No koto session name in a needs answer is over 256 bytes. If one is, that
+  raiser's needs carry no stop mark, never a wrong one.
+
+#### Chosen: three exact shapes over two new kotorun types, each answer mapped in bunki-core to a closed status
+
+All three run from `RootDir` (`/`) on koto's local backend with the existing
+environment rule, the 3-second `Timeout`, the process-group kill and the
+answer capped at `MaxAnswer` (1 MiB):
+
+| Runner method | Arguments | Value type |
+|---|---|---|
+| `WaitByHarness(ctx, h HarnessID)` | `wait show --harness-session <h> --format v1` | `HarnessID` |
+| `WaitByName(ctx, n SessionName)` | `wait show <n> --format v1` | `SessionName` |
+| `Mode(ctx, h HarnessID)` | `session mode get <h>` | `HarnessID` |
+
+`--format v1` is passed though it's koto's default, so a later default can't
+change what bunki parses. Nothing follows the mode read's id, so `--window`
+and every `--caller-*` flag (which make the read write) break its shape
+(R23). bunki never passes `--dialog-text`: the dialog's need tags already
+come from the transcript as `dialog_needs`.
+
+`HarnessID` is built only by `HarnessIDFor(id niwarun.SessionID)`, which
+returns the zero value unless the id also passes koto's token rule; the wait
+and mode runners return `ErrNoHarness` for a zero value without starting
+koto. One type serves both reads, since both take the id `anchor-<id>` is
+named after. `SessionName` is built only by `NewSessionName`, which accepts
+koto's session-name grammar `^[a-zA-Z][a-zA-Z0-9._~-]*$` up to 256 bytes, so
+a name starts with a letter and can't read as a flag. Who may call it is
+Decision 2's.
+
+`readonlycheck` gains both types in its validated types, the three shapes
+with `dirConst: "RootDir"`, and an `exactShapeOf` that picks the longest
+matching shape rather than the first, so the name form never captures a
+harness-form call whatever the list order. Its self-test plants an added
+flag (`--caller-mode` and `--window` on the mode read, `--dialog-text` on a
+wait read), a changed word, a plain string or a `Dir` or `Anchor` as the
+value, a `HarnessID` or `SessionName` literal outside its constructor, a
+folder other than `RootDir`, and an added `KOTO_SESSION_` variable. The
+sentinel's `kotoShapes` gains the three shapes, with placeholders that check
+the value's form, and its run exercises all three (AC25).
+
+The wait read's status:
+
+| koto's answer | Status |
+|---|---|
+| kotorun error (not found, killed at 3 s, over 1 MiB, start failure) or a zero `HarnessID` | `unreadable` |
+| exit 2 (no `wait` command, or any usage refusal) | `update_koto` |
+| exit 1, exit 3, any other non-zero exit | `unreadable` |
+| exit 0 and not a JSON object, an `error` member, `v` not the number 1, `reason` not one of koto's eight, `armed` not a boolean, or `wait` or `needs` out of shape | `unreadable` |
+| exit 0, in shape, a wait in effect (`ended_at` null) with `activity_hook: unseen` | `unconfirmed` |
+| exit 0, in shape, otherwise (`wait: null`, an ended wait, `session: null` included) | `ok`, with `armed`, `reason`, the wait and the needs |
+
+An item kind bunki doesn't know is in shape and reads "Waiting on: <kind>";
+members bunki doesn't know are ignored. Only `ok` carries koto's fields, so
+no page code can read `armed` or `blocking` off an answer that can't tell.
+Unlike the needs read, exit 1 is never "nothing there": koto's reader rule
+makes any non-zero exit can't tell.
+
+The mode read's status: `interactive` on exit 0 with `v: 1` and
+`interactive: true` whatever `because` says (`no-record` included);
+`not_interactive` on exit 0 with `v: 1` and `interactive: false`;
+`unreadable` for everything else, an older koto's exit 2 included. It has no
+`update_koto`, since R25 makes a missing mode read the same can't tell as any
+other.
+
+The routes decode koto's strings through `core/internal/shown` before they
+reach the page, as the needs route does, and the wait route marks each name
+in a `session` item with the listed task it maps to (`kotorun.AnchorSessions`,
+the needs read's raiser rule), so the page can name a listed session by its
+listed name.
+
+#### Alternatives Considered
+
+- **Reuse `niwarun.SessionID` as the harness value.** The guard's parameter
+  rule would have to accept qualified types, widening it for every runner,
+  and an id holding "." would start koto only to be refused. Rejected.
+- **Read listed sessions by name only, as `anchor-<id>`.** A session's wait
+  may be recorded in a workflow session under its anchor, which only the
+  harness form's pointer finds, and the requirements name the harness shape.
+  Rejected.
+- **Separate types and answer caps per read, ordered to dodge the prefix.**
+  The two types would hold the same value under the same rule, the caps
+  change nothing anyone can see, and an ordered list stays a trap for the
+  next shape. Rejected.
+- **Pass koto's answer through and let the page decide.** It breaks koto's
+  reader rule (exit 1 would read as nothing declared, as the needs read
+  treats it) and lets page code read `armed` off an `unseen` wait. Rejected.
+
+### Decision 2: where the reads run, and how they're scoped, bounded and paced
+
+The reads have to stay within 4 wait reads and 2 mode reads at once, apart
+from the needs reads' 2, each cut at 3 seconds; with 20 trees, 40 stopped
+sessions and 10 unarmed, a change shows within 10 seconds while the task list
+and conversation reads answer within 4 (R24). A need's stop mark comes only
+from its raiser's read in the tree it's shown under (R14), a need found in two
+trees' needs answers costs one read of its raiser (AC15), and nothing is read
+beyond listed stopped sessions and raisers of shown needs (R22). A raiser
+that isn't listed is known only by the name koto put in a needs answer, and
+no page value may reach koto's arguments.
+
+bunki-core keeps no lineage: trees and the tree a need is shown under
+(`needOwners`) are decided on the page. `findListed` joins one single-flight
+`niwa sessions` read, and the harness form of the wait read follows koto's
+pointer to whichever koto session last recorded a wait in that harness
+session, so only a by-name read is always about a given raiser.
+
+Key assumptions:
+
+- One `niwa sessions --json` run takes well under a second. Every wait and
+  mode request calls `findListed`; if that's wrong, they inherit its time.
+- A listed task's harness session id is the id both koto reads take.
+- `blocking` in a wait read covers only needs the reading session raised.
+- The page keeps a needs answer at most about one cycle past its time, so a
+  raiser named within the last 10 seconds covers every need a window shows.
+
+#### Chosen: page-driven routes per target; bunki-core bounds them and authorizes raiser reads from its own needs answers
+
+Three routes, each for one koto target, each answering from one fresh koto
+run and keeping no answer:
+
+- `GET /api/tasks/{id}/wait`: `{id}` must be listed, and its mark must be
+  stopped (Your turn or a harness hold). bunki-core runs the harness form
+  with the listed task's id. A session that isn't stopped is answered
+  without koto, as no wait line.
+- `GET /api/tasks/{top}/raisers/{name}/wait`: the by-name read of a need's
+  raiser for the tree topped by `{top}`. Each ok needs read of a top records,
+  keyed by top task id, each raiser name it returned with the time it was
+  last named. A failed needs read changes nothing, and a name expires 10
+  seconds after it was last named. The route looks `{name}` up there by
+  equality and hands koto the stored `SessionName`, parsed from koto's own
+  `raised_by`, never the request's string. A name not recorded for that top
+  is 404, and the page shows no stop mark. `NewSessionName` may be called
+  only from the needs parse, which `readonlycheck` enforces.
+- `GET /api/tasks/{id}/mode`: `{id}` must be listed and stopped with no
+  harness hold. bunki-core runs the mode read. The page asks it only after
+  that session's wait answer is `ok` with `armed: false` (R6).
+
+bunki-core bounds them as it bounds the needs route: two more `sharedReads`,
+`waitReads` with `WaitSlots = 4` and `modeReads` with `ModeSlots = 2`, each
+answering 503 at once when every slot is taken, with the 3-second cut,
+panic recovery and the shutdown stop. Single-flight keys are the session id
+for the harness wait and mode reads, and top plus name for the by-name read.
+These slots are shared by every window and never taken by needs, steps, list
+or conversation reads.
+
+On the page, `NeedsPoller` becomes a keyed poller: one class, a wait
+instance with 4 in flight per window and a mode instance with 2, on the same
+5-second cycle, with one retry 1 second after a 503. A target's answer stands
+while its next read is queued or in flight, but only until 10 seconds after it
+arrived; a failed read is can't tell at once. The targets, worked out beside
+`needsBand`: every listed stopped session (harness form); and, for each need
+shown, its raiser under the tree that owns the need (by name), except a listed
+raiser marked Not running or Unknown (its need has no stop mark whatever koto
+says), and except when the owning tree holds the raiser's listed session and
+that session's harness answer names the same koto session as `raised_by`
+(that read then is the raiser's read). A listed raiser marked Working is still
+read, since a moved-past need needs a read that can tell (AC13). New targets
+and mode requests go to the front of their queue. Electron's background
+throttling is turned off for bunki windows, so the pace holds while no window
+has focus.
+
+At 0.5 seconds a read, 40 harness reads over 4 slots take 5 seconds a pass,
+the 10 mode reads land about 0.5 seconds after their `armed: false` answers
+in their own 2 slots, and the needs reads are unchanged (20 over 2 slots, 5
+seconds). A change shows in about 6.2 seconds at worst, a new stop in about
+6.5, and a pass can grow by about 28 raiser reads before the 10 seconds are
+at risk. The task list and conversation take no new slot.
+
+#### Alternatives Considered
+
+- **A sealed raiser handle.** The needs document carries a MAC-sealed
+  handle (name, top, time) that the raiser route opens, so bunki-core keeps
+  no state. The koto name would then travel through the page and meet "no
+  page value reaches koto" only by argument, and `readonlycheck` can't check
+  key, MAC and expiry code. The time-stamped map keyed by top gives the same
+  benefits. Rejected.
+- **The needs route reads its raisers.** Each needs request runs its
+  raisers' by-name reads. That doubles a needs request to about a second, so
+  20 trees take about 10 seconds on 2 slots and window-needs' own 10-second
+  bound fails; a need shared by two trees costs two reads unless answers are
+  cached. Rejected.
+- **A sweep in bunki-core.** A loop reads waits and modes for the roots
+  windows asked about and serves results on the task list and needs
+  documents. It needs a new 2-second poll and a result store to land inside
+  10 seconds, departs from window-needs' "nothing kept once answered", and
+  guesses what a window shows. Rejected.
+
+### Decision 3: how the page turns three reads into marks, lines and need marks
+
+The page now holds, for each listed stopped session, its harness entry
+(mark, hold kind, `dialog_needs`), a wait answer and, after an
+`armed: false`, a mode answer; and, for each shown need, its raiser's answer
+under the tree that owns it. From those it gives every stopped session one
+mark and one line (R1 to R9), every need a stop mark and a place (R10 to
+R14), decides "Turn ended" (R21), keeps the count (R20), counts unarmed stops
+under a collapsed node (R7), lists a selected session's whole wait (R4), and
+draws four new marks that pass the mark, contrast, gold and words checks and
+the accessibility rules (R26 to R28).
+
+Trees, the tree that owns a need and the needs text exist only on the page.
+The line words need the viewer's clock and time zone. And `needsBand` makes
+harness-wait items from `task.mark === "waiting"`, so a wait-derived "Waiting
+on you" written into the task's mark would turn a need lead into a second
+item and count the need twice. The wait read's `needs` carry identity and
+`need_kind` but no text; the text is the needs read's, which the page holds.
+
+Key assumptions:
+
+- A session niwa refused a message to isn't stopped for wait lines and keeps
+  its refusal word.
+- A `need` item naming several needs reads its first open one; " +N more"
+  counts other unmet items only.
+- A `need` lead whose need is in no tree's ok needs answer reads "Waiting on
+  you: " and the kind word, with no text. The mark is unaffected.
+- Until a session's first wait answer (or a needed mode answer) arrives, it
+  shows its harness mark and no line, and a top with no item stays under
+  "Turn ended" as window-needs has it. That lasts at most one cycle.
+
+#### Chosen: a pure module, `ui/src/waits.ts`, that `needsBand` and `Mark.tsx` read
+
+`waits.ts` holds pure functions with no React and no fetch.
+
+`sessionWait(task, wait, mode, needText, now)` gives `{kind, mark, line,
+items?, recorded?}`, in this order:
+
+1. Not stopped, connection lost, gone or refused: kind `none`, the harness
+   mark, no line. R1 and R9 come first, so a Working session never shows a
+   line whatever koto says.
+2. A harness hold: kind `hold`, "Waiting on you", the tagged need's line
+   when `dialog_needs` names a need the needs answers hold, else
+   "Permission prompt", "Question" or "Dialog" (R3). A hold needs no wait
+   answer for its line.
+3. Wait `update_koto`, `unreadable` or `unconfirmed`: kind `cant_tell`, the
+   harness mark, and "Can't tell what it waits for. Update koto to read
+   it.", "Can't tell what it waits for" or "Can't tell what it waits for
+   (its record can't be confirmed)" (R8, R25).
+4. Wait `ok`, a wait in effect and `armed: true`: the lead item is the first
+   unmet item (`met` false or `"unknown"`) in the order `need`,
+   `next-instruction`, `session`, `checks`, `task`, `time`, `event`, then any
+   other kind, ties in koto's order. A `need` lead is kind `need` with
+   "Waiting on you"; `next-instruction` is kind `next` with "Your turn"; any
+   other is kind `other` with the new "Waiting" mark. The line is the lead's
+   words and " +N more" (R2, R5). Armed with no unmet item is outside koto's
+   contract and reads `cant_tell`.
+5. Wait `ok` with `armed: false`, or a wait that is null or ended (R9 reads
+   an ended wait as `none-declared`): mode `interactive` is kind
+   `owner_turn`, "Your turn", line "Turn ended"; `not_interactive` is kind
+   `unarmed` with the "Unarmed" mark and its reason's line ("Stopped with
+   nothing declared"; the lead's line and ", but nothing will wake it"; "Its
+   wait is over, but nothing woke it"); mode `unreadable` is `cant_tell`; no
+   mode answer yet is `pending` (R6).
+
+The words per kind are exported constants, which the words test reads.
+`time` formats `at` in the viewer's zone as `HH:MM`, with `D Mon ` before it
+when it isn't today. `session` uses the listed name when bunki-core marked
+the name with a listed task, else koto's name, and "Waiting on N sessions"
+for more than one. `cutLine(s, 120)` counts code points, treats each `\u`
+escape as one unit and ends a cut line in "..." at exactly 120. `items` (R4)
+lists every item in R2's words, unmet first, then met with " (done)", each
+group in lead order, and `recorded` is "Recorded " and the band's age form of
+`recorded_at`.
+
+`needStop(need, raiserTask, raiserAnswer)` gives `holding`, `not_holding` or
+`none`: `none` when the answer isn't `ok`, the listed raiser is Not running,
+Unknown or gone, or the connection is lost; otherwise `holding` when the
+read marks the identity `blocking: true` and the listed raiser (if any) is
+stopped, and `not_holding` when it isn't blocking, isn't listed in the read,
+or the listed raiser is Working (R10, R12). `unarmedHidden` counts the
+`unarmed` sessions a collapsed node hides (R7). `needText(identity, needs)`
+finds an identity's text and kind in any tree's ok answer, since only the
+stop mark depends on the tree.
+
+App's rail memo becomes `{arranged, waits, band}`: `waits` maps each task to
+its `sessionWait`, once per draw, and `needsBand` takes `waits` and the
+raiser answers. `needsBand` stays the one place that decides what the band
+and home view show and count. Items come from the harness mark as today, so
+the count doesn't change (R20) and a tagged dialog stays one need item
+(R13). Each need item gets its stop mark from the raiser answer for its
+owning tree (R14). Within a tree: harness waits in rail order, then
+`holding`, `not_holding`, `none`, each oldest first by age, ties in koto's
+order (R11). "Turn ended" takes a top with no item whose kind is `next`,
+`owner_turn`, `unarmed`, `cant_tell` or `pending`; a top whose kind is
+`other` or `need` shows in the rail only (R21).
+
+The marks widen `Mark.tsx`'s one table. `DisplayMark` adds `wait_other` and
+`unarmed` to the task marks, and `rowFor` applies lost, gone and refused
+first, then the wait's mark, then the harness mark. A second table,
+`stopMarks`, holds "Holding up" and "Not holding up", drawn by a `StopMark`
+with the same shape-then-word markup, so the mark test checks all eleven
+drawings differ (gone and refused stay the one shared pair). The shapes,
+each added to the visual design's symbols and legend:
+
+- "Waiting": a ring with a clock hand, in the idle colour. Not gold: it
+  doesn't wait on the person.
+- "Unarmed": an outlined triangle with a bar and dot inside, in the danger
+  colour, the only triangle, so a fault is a family of its own.
+- "Holding up": the filled gold diamond with two bars knocked out.
+- "Not holding up": an outlined gold diamond with a small chevron inside,
+  drawn apart from the reserved idle diamond.
+
+No colour token is added. The fault colour is the design's existing danger
+pair, and every new mark clears 3:1 on what it sits on in light and dark
+(the closest is 3.14, a gold need mark on the band's tint). `contrast.json`
+gains the mark pairs it doesn't list yet. In `ui/scripts/css.mjs`, the gold
+classes gain `.mark-holding` and `.mark-not-holding`, the danger classes gain
+`.mark-unarmed`, and a selector that holds any `.mark-*` class must hold an
+allowed one to take a gold or danger token. Today's rule lets gold through on
+any selector holding any gold-allowed class, so a gold "Waiting" mark inside a
+band heading would pass; the new rule closes that and makes the planted gold
+"Waiting" fail (AC5).
+
+Drawing: the rail row carries the line as a second span inside its button,
+so it's in the row's accessible name and Tab reaches it; a collapsed node
+with hidden unarmed stops shows a small "Unarmed" mark and the number beside
+its toggle, named "N unarmed sessions hidden below". The conversation header
+shows the wait's mark, the line under the title, and the full list and
+"Recorded" age (R4), with `aria-labelledby` over title, mark word and line.
+The band's tree heading carries the top's line, and "Turn ended" entries
+carry the display mark and line. `NeedItem` takes a `stop` prop, draws the
+stop mark beside the kind word, ends the raiser line " · can't tell if it's
+stopped on this" for `none`, and becomes a labelled group whose name holds
+the kind word, stop word and text (R28).
+
+#### Alternatives Considered
+
+- **Everything in `lineage.ts` beside `needsBand`.** The logic is the same,
+  but that file already holds lineage reads, arrangement and the band, and
+  words, clock formatting and cutting would put every word change through the
+  tree module. Rejected.
+- **bunki-core computes marks and lines.** bunki-core has no tree, no owning
+  tree, no needs text for a session's read and no viewer clock. Stop marks,
+  order and "Turn ended" would stay on the page, splitting one rule set
+  across Go and TypeScript. Rejected.
+- **Join the need text in bunki-core.** It needs a fourth koto shape or
+  turns the raiser-name map into a display cache, while the page already
+  holds the text. Rejected.
+- **Write the wait-derived mark into the task's mark.** `needsBand` would
+  make a need-lead session a harness-wait item and count the need twice.
+  Rejected.
+
+### Decision 4: where the notification is decided, and the channels it travels
+
+The notification's rules (R15 to R19) are app-wide and last until restart,
+but the transitions show up only in the wait reads pages ask for, and under
+Decision 2 the page decides which read is a need's raiser read and which tree
+owns the need. Focus is known only to the Electron main process. The windows
+are sandboxed and context-isolated with no preload and no IPC; the main
+process holds no page credential; bunki-core's stdout carries one address
+line and its stdin is a lifetime pipe. Selection is React state that only
+`show(id)` reaches, and both notification lints ban every notification.
+
+Key assumptions:
+
+- Electron keeps the main-process `Notification` (`click`, `failed`,
+  `isSupported`), `BrowserWindow.getFocusedWindow`, sandboxed preloads with
+  `contextBridge`, and `webContents.send`. If not, only the thin adapter and
+  the preload change.
+- On Linux and macOS a refusal often comes with no `failed` event and no
+  throw. bunki then can't see it, keeps sending, and never shows
+  "Notifications are off". This holds wherever the decision lives.
+- The requirements' first-cycle rule covers raisers listed in bunki's first
+  cycle. A raiser that is never listed counts as already there when bunki
+  started if its need was raised before the main process started. AC20
+  ("already stopped-on when bunki starts sends nothing") supports that
+  reading; the other reading is a one-line change.
+- bunki's first cycle is the first unfiltered task list a window forwards,
+  the same list bunki-core's first niwa read returns.
+
+#### Chosen: pages forward per-cycle snapshots of the marks they drew; a state machine in the main process decides, deduplicates, groups and raises
+
+The stopped-on rule exists once, in the page model that draws "Holding up"
+and "Not holding up". Nothing derives it again, so a notification never
+names a need the band doesn't show as stopped-on.
+
+*The page.* A pure `notifyBatch` beside `needsBand` builds, at the end of
+each 5-second cycle of the wait poller, a full snapshot (never a diff) that
+the page sends as `observe(batch)`: `v: 1` and, for each need the band drew
+under its owning tree with a stop mark that can tell, its identity, its mark
+(`stopped_on` or `moved_past`), `readAt` (when the raiser's ok answer
+arrived), the raiser's koto name and listed task, its age, a title (the
+listed name, else koto's name), a body (the kind word, a space and the
+stripped text, at most 100 characters, cut to 97 and "..."), and `select`
+(the raiser's task id when listed, else the tree's top). A need with no stop
+mark is left out, so a read that can't tell reaches the main process as
+silence and changes nothing it remembers (R15). Any window, the chooser
+included, also sends `listed(ids)` once after its first ok task list, with
+the unfiltered ids. The page keeps no notification state.
+
+*The text.* The needs document gains one field: the question with control,
+bidirectional and invisible characters removed (not escaped), cut at 100
+characters. bunki-core builds it beside `shown.Show`, since only it holds
+the raw text. The kind words stay on the page.
+
+*The channel.* A sandboxed preload, attached only to windows showing
+bunki-core's page and never to the tool-check or stopped-core pages, exposes
+four functions through `contextBridge` and nothing else: `observe(batch)`,
+`listed(ids)`, `onSelect(fn)` (a string only) and `notificationsOff()` with
+`onNotificationsOff(fn)`. It never exposes `ipcRenderer`. Each handler first
+checks the sender is a tracked window's main frame at bunki-core's origin,
+takes the root from the main process's own record of that window, and checks
+`v`, a closed set of fields, character classes, lengths (at most 200 needs,
+2,000 ids) and finite numbers; it takes one batch per window per second and
+drops an observation older than 10 seconds. A message that fails any check is
+dropped whole. The main process strips and cuts title and body again.
+
+*The state machine* (`desktop/src/shared/notify.ts`, pure, no electron
+import, with notifier, focus and clock injected, as `shared/windows.ts` is
+built). Its memory lasts until restart: when it started, the first listing,
+the raisers it has seen read, and per need its last state, `readAt` and
+whether it notified; and an off latch. Observations apply in `readAt` order,
+and one no newer than the last applied for its need is ignored, so two
+windows on one root, or a slow window, can't flap a need. A raiser's first
+observation is a baseline, recorded and never notified, when the raiser is in
+the first listing, or is never listed and the need predates the start (R16).
+Otherwise `stopped_on` after nothing or `moved_past` is a transition, so "at
+most once while it stays stopped-on, again only after moved-past" holds by
+construction (R17).
+
+*Grouping.* The first transition opens a group that stays open 1 second,
+which transitions from any window join. When it closes, the main process
+checks whether one of bunki's windows has the system's focus; if so the group
+counts as notified and nothing shows (R15, AC18). Otherwise one notification
+names the oldest transition, with " and N more" when the group holds more,
+the need's part cut so the body stays within 100 characters (R17, R18).
+
+*Refusal.* The adapter, `desktop/src/main/notifier.ts`, counts a
+notification refused when `Notification.isSupported()` is false, building or
+showing it throws, or `failed` fires. A missing `show` event isn't counted:
+a wrong guess there would silence notifications until restart. On refusal the
+off latch sets and every window is told; a window opened later asks when it
+mounts, and the band's last line reads "Notifications are off" (R19).
+
+*The click.* The adapter keeps each live notification referenced until it
+closes. On click it brings forward the window that sent the transition if it
+still shows that root, else the window on that root, else opens one the way
+`openOwn` does and holds the selection until the page asks. It then sends
+`select` with the id, which must be in that window's latest listing, and the
+page calls `show(id)` (R18).
+
+*Tests and lints.* `desktop/test/notify.test.mjs` runs the state machine
+under plain `node --test` with scripted batches, a recording notifier that
+can refuse, and scripted focus and clock: the "becomes" rule, the focused
+case, five re-records, a can't-tell read between two stopped-on reads,
+re-arming, " and 1 more", the baseline with a first read that can't tell, a
+raiser listed later, a never-listed raiser, refusal and its latch, a window
+opened later, stale cross-window ordering, and rejected messages (AC16 to
+AC21). Page tests drive `App` with a fake bridge against fake needs and wait
+answers, and a shared JSON fixture of batches holds both halves to one
+contract. `ui/scripts/lint.mjs` keeps its total ban: the page never names a
+notification. `desktop/test/notifications.test.mjs` becomes an exact
+allow-list: `Notification` only in `src/main/notifier.ts`, once each as an
+import from `electron`, a `new Notification(...)` with only `title` and
+`body`, and a `Notification.isSupported()`. Plants of a second
+`new Notification`, `Notification` in another file or in the preload,
+`electron["Notification"]`, and `sound`, `actions` or `hasReply` must fail it;
+badges, sounds, flashing, bouncing and beeps stay banned everywhere (R27). A
+preload-shape test fails on any exposed key beyond the four functions.
+
+#### Alternatives Considered
+
+- **A tracker in bunki-core on the wait-answer path, over stdout and
+  stdin.** It needs a second copy of the stop-mark rule that can't know which
+  tree's read the band used, so it could notify a need the band shows
+  without "Holding up". It also reverses bunki-core's "nothing kept" stance,
+  moves the kind words into Go, puts a protocol on both ends of its pipes, and
+  routes the click's selection through stdin, a store in bunki-core and a
+  page poll. Rejected.
+- **A tracker in each page, with a latch in the main process behind a
+  preload.** Once the main process keeps per-need memory ordered by answer
+  time, per-page memory only filters cheap traffic, and the design gains two
+  memories that must agree and a memory that empties on reload. Rejected.
+- **Notifications from the page alone, windows coordinating through shared
+  storage.** Focus would come from page heartbeats, not the system's focus,
+  missing window switches and lost blur events (R15, AC18); a click from a
+  renderer isn't known to bring its window forward on Linux or macOS; and
+  granting the page notifications opens a path that skips dedup and the
+  refusal latch. Rejected; it stays the fallback if a preload were ever
+  ruled out.
 
 ## Decision Outcome
 
-Not written yet: a later /design phase replaces this line.
+bunki-core gains three koto reads and three routes, and the page and the
+desktop app do the rest. bunki-core reads a stopped session's wait by its
+harness id, a need's raiser by the name its own needs answer gave, and a
+session's mode by its harness id, each in an exact shape the read-only check
+and the strace sentinel pin, each in slots of its own, each mapped to a closed
+status in which only `ok` carries koto's fields. It keeps one new piece of
+state, per tree top the raiser names its ok needs reads returned, with times,
+and that state only authorizes reads.
+
+The page asks for those reads on its 5-second cycle beside the needs reads:
+the wait of every listed stopped session, the wait of each shown need's raiser
+under the tree that owns the need, and the mode of a stopped session whose
+wait came back `armed: false` with no harness hold. A pure module,
+`waits.ts`, turns the harness mark and the two answers into one kind, mark
+and line per session and one stop mark per need, every path that can't tell
+keeping the harness mark. `needsBand` stays the one place that decides the
+band, its order, "Turn ended" and the count, which waits never change. The
+mark table grows "Waiting", "Unarmed", "Holding up" and "Not holding up" on
+existing colours, and the gold and danger lints learn which marks may wear
+them.
+
+At the end of each cycle, each page forwards the marks it drew to the
+desktop app's main process through a four-function preload. A state machine
+there, the one place with app-wide memory and the system's focus, decides
+which need became stopped-on, holds back needs already stopped-on at start,
+groups a burst into one notification, raises it only while no bunki window
+has focus, stops for good on a refusal, and on a click brings the right
+window forward and selects the raiser. bunki-core's only part in it is a
+stripped copy of each need's text.
+
+Together they give each stopped session a line by kind and name, tell a
+fault from the person's turn only where the mode read says so, mark the need
+that holds work up, keep the one count unchanged, and notify once per stop on
+a need of the person's, without a read that can't tell ever counting as an
+answer.
 
 ## Solution Architecture
 
