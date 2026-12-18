@@ -19,9 +19,9 @@ const (
 
 // Refusals of a presence word.
 const (
-	reasonNoTask            = "task-unknown"
+	reasonNoTask            = "session-unknown"
 	reasonWorkspacesUnread  = "workspaces-unreadable"
-	reasonTasksUnread       = "tasks-unreadable"
+	reasonTasksUnread       = "sessions-unreadable"
 	reasonPresenceUnhandled = "presence-unavailable"
 )
 
