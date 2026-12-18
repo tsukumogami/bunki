@@ -153,10 +153,18 @@ type Server struct {
 	remover Remover
 
 	// mu guards reading, the task-list read in flight or nil when there's
-	// none, and removing, the ids of the tasks a removal runs for now.
+	// none, recent and recentAt, the last task-list read that gave a list
+	// and when it finished (see recentRead), and removing, the ids of the
+	// tasks a removal runs for now.
 	mu       sync.Mutex
 	reading  *taskRead
+	recent   *taskRead
+	recentAt time.Time
 	removing map[string]bool
+
+	// now is the clock recentRead ages a read by; time.Now unless a test
+	// sets it.
+	now func() time.Time
 
 	// joined, when set, is called each time a request joins a read already
 	// in flight. Only tests set it, to know a request is waiting.
@@ -190,6 +198,7 @@ func New(g *guard.Guard, roots []string, ts tasks.TaskSource, cs ConversationSou
 		convSlots:     make(chan struct{}, ConversationSlots),
 		stepReads:     newSharedReads(StepSlots, steps.Answer{Status: pagedata.StepsUnreadable}),
 		needReads:     newSharedReads(NeedsSlots, needs.Answer{Status: pagedata.NeedsUnreadable}),
+		now:           time.Now,
 	}
 }
 
@@ -451,10 +460,17 @@ func (s *Server) findTask(w http.ResponseWriter, r *http.Request) (tasks.Task, b
 // findListed is findTask that also returns every task listed in the same
 // read.
 func (s *Server) findListed(w http.ResponseWriter, r *http.Request) (tasks.Task, []tasks.Task, bool) {
-	found, _, ok := s.listTasks(r.Context())
-	if !ok {
+	return s.findIn(w, r, s.sharedRead(r.Context()))
+}
+
+// findIn is findListed over read, waiting for it to finish.
+func (s *Server) findIn(w http.ResponseWriter, r *http.Request, read *taskRead) (tasks.Task, []tasks.Task, bool) {
+	select {
+	case <-read.done:
+	case <-r.Context().Done():
 		return tasks.Task{}, nil, false
 	}
+	found, _ := tasks.Shape(read.result, read.roots)
 	id := r.PathValue("id")
 	for _, t := range found {
 		if t.Entry.ID == id {
@@ -663,10 +679,21 @@ func (s *Server) sharedRead(ctx context.Context) *taskRead {
 				read.result = readFailed()
 			}
 			// A removal may have detached this read already and a newer
-			// one may be in flight; only this read is cleared.
+			// one may be in flight; only this read is cleared. A read that
+			// gave a list becomes the recent one, unless a removal detached
+			// it; one that gave none ends the recent one, so no list
+			// outlives a failed read.
 			s.mu.Lock()
 			if s.reading == read {
 				s.reading = nil
+				if read.result.Unread {
+					s.recent = nil
+				} else {
+					s.recent = read
+					s.recentAt = s.now()
+				}
+			} else if read.result.Unread {
+				s.recent = nil
 			}
 			s.mu.Unlock()
 			close(read.done)
@@ -675,6 +702,27 @@ func (s *Server) sharedRead(ctx context.Context) *taskRead {
 		read.result = s.tasks.Sessions(ctx, read.roots)
 	}()
 	return read
+}
+
+// RecentList is how long a finished task-list read may stand in for a new
+// one in a needs request: the page's 5-second refresh, so a needs read never
+// sees a list older than the one the page last drew could be.
+const RecentList = 5 * time.Second
+
+// recentRead is the task-list read a needs request uses: the last read that
+// gave a list, while it's at most RecentList old and no read has failed or
+// removal ended since, else the read in flight or a new one (sharedRead).
+// A needs request otherwise waits for a whole niwa listing, seconds on a
+// busy workspace, before koto even starts, and the page can read only a few
+// trees a cycle (bunki#178).
+func (s *Server) recentRead(ctx context.Context) *taskRead {
+	s.mu.Lock()
+	if read := s.recent; read != nil && s.now().Sub(s.recentAt) <= RecentList {
+		s.mu.Unlock()
+		return read
+	}
+	s.mu.Unlock()
+	return s.sharedRead(ctx)
 }
 
 // readFailed is the result of a read whose task source panicked. Like a niwa
