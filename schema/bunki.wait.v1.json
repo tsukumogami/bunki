@@ -71,7 +71,8 @@
         "activity_hook": {
           "enum": [
             "seen",
-            "unseen"
+            "unseen",
+            "host"
           ],
           "type": "string"
         },

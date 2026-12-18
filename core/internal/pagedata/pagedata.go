@@ -540,14 +540,18 @@ var WaitStatuses = []string{WaitOK, WaitUnconfirmed, WaitUnreadable, WaitUpdateK
 // as koto writes them.
 var WaitReasons = []string{"koto", "task", "schedule", "watcher", "owner", "none-declared", "no-signal", "all-met"}
 
-// The activity_hook values koto writes for a wait.
+// The activity_hook values koto writes for a wait. host is a wait the host
+// itself ends (koto's wait set --ended-by-host, from v0.56.1), which a
+// reader trusts as it trusts seen: only unseen leaves a wait in effect
+// unconfirmed.
 const (
 	HookSeen   = "seen"
 	HookUnseen = "unseen"
+	HookHost   = "host"
 )
 
 // WaitHooks are the activity_hook values a wait may have.
-var WaitHooks = []string{HookSeen, HookUnseen}
+var WaitHooks = []string{HookSeen, HookUnseen, HookHost}
 
 // MetUnknown is the met of an item koto can't settle, which counts as
 // unmet; the others are the booleans true and false.

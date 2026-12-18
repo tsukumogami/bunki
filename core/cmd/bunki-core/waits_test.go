@@ -182,6 +182,16 @@ func TestWaitRouteStatuses(t *testing.T) {
 		})
 	}
 
+	// koto v0.56.1 writes host for a wait the host ends itself; it reads as
+	// seen, ok with the wait in effect.
+	t.Run("a host-ended wait in effect is ok", func(t *testing.T) {
+		e.koto(t, fixture.WaitChecksHost+"\n", 0, 0)
+		doc, body, _ := e.wait(t, name)
+		if doc["status"] != pagedata.WaitOK || !strings.Contains(body, `"activity_hook":"host"`) {
+			t.Fatalf("wait = %s, want ok carrying activity_hook host", body)
+		}
+	})
+
 	t.Run("ok with strings shown", func(t *testing.T) {
 		e.koto(t, strings.Replace(fixture.WaitChecks, `"lint"`, `"lint\u202e"`, 1)+"\n", 0, 0)
 		doc, body, calls := e.wait(t, name)

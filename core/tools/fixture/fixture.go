@@ -230,6 +230,13 @@ const WaitChecks = `{"v":1,"session":"anchor-` + SessionID + `","armed":true,"re
 	`"activity_hook":"seen","items":[{"kind":"checks","checks":["build","lint"],"met":"unknown"}],"ended_at":null},` +
 	`"needs":[]}`
 
+// WaitChecksHost is WaitChecks recorded with --ended-by-host: koto writes
+// the activity hook as host, which reads as seen does.
+const WaitChecksHost = `{"v":1,"session":"anchor-` + SessionID + `","armed":true,"reason":"koto",` +
+	`"wait":{"id":"w1","source":"koto","recorded_at":"2026-12-17T20:40:00Z",` +
+	`"activity_hook":"host","items":[{"kind":"checks","checks":["build","lint"],"met":"unknown"}],"ended_at":null},` +
+	`"needs":[]}`
+
 // NoWait is koto's v1 wait read of session, a koto name, stopped with no
 // wait recorded: unarmed, nothing declared, no wait and no needs.
 func NoWait(session string) string {

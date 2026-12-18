@@ -92,6 +92,8 @@ func TestRunMapsEachAnswerToItsStatus(t *testing.T) {
 		{"no needs", kotorun.Result{Stdout: []byte(strings.Replace(checksWait, `,"needs":[]`, ``, 1))}, nil, pagedata.WaitUnreadable},
 		{"in effect, hook unseen", kotorun.Result{Stdout: []byte(inEffectUnseen)}, nil, pagedata.WaitUnconfirmed},
 		{"ended, hook unseen", kotorun.Result{Stdout: []byte(endedUnseen)}, nil, pagedata.WaitOK},
+		{"in effect, hook host", kotorun.Result{Stdout: []byte(strings.Replace(checksWait, `"activity_hook":"seen"`, `"activity_hook":"host"`, 1))}, nil, pagedata.WaitOK},
+		{"in effect, hook unknown", kotorun.Result{Stdout: []byte(strings.Replace(checksWait, `"activity_hook":"seen"`, `"activity_hook":"guessed"`, 1))}, nil, pagedata.WaitUnreadable},
 		{"no wait", kotorun.Result{Stdout: []byte(`{"v":1,"session":null,"armed":false,"reason":"none-declared","wait":null,"needs":[]}`)}, nil, pagedata.WaitOK},
 		{"unknown kind", kotorun.Result{Stdout: []byte(strings.Replace(checksWait, `"kind":"checks"`, `"kind":"weather"`, 1))}, nil, pagedata.WaitOK},
 	}

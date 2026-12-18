@@ -305,7 +305,7 @@ export interface WaitItem {
 
 export interface WaitRecord {
   recorded_at: string;
-  activity_hook: "seen" | "unseen";
+  activity_hook: "seen" | "unseen" | "host";
   items: WaitItem[];
   ended_at: string | null;
 }
