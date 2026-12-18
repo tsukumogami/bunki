@@ -134,6 +134,29 @@ func NeedsRaisedBy(anchor string, raisers ...string) string {
 	return `{"v":1,"items":[` + strings.Join(items, ",") + `],"unread":[],"limits":[],"covered":["` + anchor + `"]}`
 }
 
+// LeaseAnswer is the fake koto's answer to `session mode lease <session>
+// --holder <holder> --for 120` and to its --release: an answer object,
+// which bunki-core reads as the lease held, or as released.
+const LeaseAnswer = `{"session":"` + SessionID + `","mode":"interactive"}`
+
+// SetLease makes every `session mode` command the fake koto in dir runs,
+// the lease's take and its release, answer r from now on, through its
+// session.mode.-prefixed files.
+func SetLease(dir string, r NeedsReply) error {
+	return writeReply(dir, "session.mode.", r)
+}
+
+// LaunchAnswer is the fake koto's answer to `session mode launch <session>
+// --mode auto --by person --at <time> --label dispatch`: an answer object,
+// the session now in auto mode.
+const LaunchAnswer = `{"session":"` + SessionID + `","mode":"auto"}`
+
+// SetLaunch makes every `session mode launch` the fake koto in dir runs
+// answer r from now on, through its launch.-prefixed files.
+func SetLaunch(dir string, r NeedsReply) error {
+	return writeReply(dir, "launch.", r)
+}
+
 // NeedsReply is one answer of the fake koto's needs read: what it prints,
 // the code it exits with and the seconds it waits first.
 type NeedsReply struct {
@@ -452,6 +475,12 @@ func Create(root string) (Layout, error) {
 		return l, err
 	}
 	if err := os.WriteFile(filepath.Join(l.KotoDir, "needs.stdout.txt"), []byte(NeedsAnswer+"\n"), 0o600); err != nil {
+		return l, err
+	}
+	if err := SetLease(l.KotoDir, NeedsReply{Stdout: LeaseAnswer}); err != nil {
+		return l, err
+	}
+	if err := SetLaunch(l.KotoDir, NeedsReply{Stdout: LaunchAnswer}); err != nil {
 		return l, err
 	}
 	if err := BuildFakeNiwa(filepath.Join(l.KotoDir, "koto")); err != nil {

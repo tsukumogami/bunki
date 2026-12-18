@@ -8,6 +8,7 @@ import { Home, NEW_SESSION } from "./Home";
 import { arrange, lineageRoots, needsBand, needsTops, placementOf, railOrder, useLineage, workspaceNames, type NeedsBand, type Placement, type Rail, type WorkspaceNames } from "./lineage";
 import { useNeeds } from "./needsPoll";
 import { PermissionCard } from "./PermissionCard";
+import { usePresence, type PresenceHost } from "./presence";
 import { MessageBox } from "./MessageBox";
 import { NewTask, StartNoticeView } from "./NewTask";
 import { notifyBatch, sameIds, type Bridge } from "./notify";
@@ -57,6 +58,10 @@ interface Props {
   // session to select and whether notifications are off. main.tsx passes
   // the preload's; without one, as in a plain browser tab, nothing notifies.
   bridge?: Bridge | undefined;
+  // presence is what the page's presence tracker reads: the window's focus
+  // and input, the clock and timers. main.tsx always passes one; without it
+  // (as in tests of other views) the page says nothing about presence.
+  presence?: PresenceHost | undefined;
 }
 
 // Selection is the selected task as the fetches see it. generation goes up on
@@ -108,7 +113,7 @@ function inHidden(element: Element): boolean {
   return false;
 }
 
-export function App({ fetchFn, onRefused, viewStore, workspace, bridge }: Props) {
+export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence }: Props) {
   const [fullList, setList] = useState<TaskListDoc | null>(null);
   // The window's workspace root; undefined when the page has no window
   // workspace and lists every workspace's sessions.
@@ -660,6 +665,14 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge }: Props)
   const selectedMark = lost ? "unknown" : selectedTask?.mark;
   const selectedGone = lost ? undefined : goneReason(selectedTask);
   const selectedName = selectedTask?.name ?? conversation?.task.name ?? "";
+  // The person can be present only in a conversation the window shows, and
+  // only once the list names its workspace: the home view, the form and the
+  // chooser open none.
+  const openSession = useMemo(
+    () => (choosing || selectedTask === undefined ? null : { workspace: selectedTask.workspace_root, task: selectedTask.id }),
+    [choosing, selectedTask],
+  );
+  const presenceFailed = usePresence(presence, fetchFn, openSession, onRefused);
   // A listed session can be removed, a gone one included, unless the
   // connection is lost. A removal goes home and reads the list at once.
   const removal =
@@ -754,6 +767,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge }: Props)
             steps={steps}
             scroller={region}
             removal={removal}
+            presenceFailed={presenceFailed}
             card={
               conversation?.card !== undefined ? (
                 <PermissionCard

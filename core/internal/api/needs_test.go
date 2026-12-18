@@ -461,3 +461,75 @@ func TestNeedsWithoutAReaderIsUnreadable(t *testing.T) {
 		t.Fatalf("needs without a reader = %+v, want unreadable", doc)
 	}
 }
+
+// countingSource lists task t1 with session s1 and counts its reads; with
+// fail set a read gives no list.
+type countingSource struct {
+	mu    sync.Mutex
+	reads int
+	fail  bool
+}
+
+func (c *countingSource) Sessions(ctx context.Context, roots tasks.Roots) tasks.SourceResult {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.reads++
+	if c.fail {
+		return tasks.SourceResult{Mode: tasks.ModeListing, Unread: true, Problems: []tasks.Problem{{Subject: "niwa", Error: "no answer"}}}
+	}
+	return sessionSource{map[string]string{"t1": "s1"}}.Sessions(ctx, roots)
+}
+
+func (c *countingSource) count() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.reads
+}
+
+func (c *countingSource) setFail(fail bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.fail = fail
+}
+
+// A needs request uses the last task-list read that gave a list while it's
+// at most RecentList old, rather than waiting for niwa again; an older one,
+// or one a failed list read came after, isn't used. The task list itself
+// always reads afresh (bunki#178).
+func TestNeedsReuseARecentListRead(t *testing.T) {
+	src := &countingSource{}
+	srv := testServer(nil, src, &conversations{}, nil)
+	koto := newHeldNeeds()
+	koto.release("anchor-s1")
+	srv.SetNeeds(koto)
+	at := time.Unix(1000, 0)
+	srv.now = func() time.Time { return at }
+	h := srv.Handler()
+	needs := func(why string, wantReads int) {
+		t.Helper()
+		doc := needsDoc(t, <-serve(context.Background(), h, "/api/tasks/t1/needs"))
+		if doc.Status != pagedata.NeedsOK {
+			t.Fatalf("%s: needs = %+v, want ok", why, doc)
+		}
+		if n := src.count(); n != wantReads {
+			t.Fatalf("%s: niwa listed %d times, want %d", why, n, wantReads)
+		}
+	}
+
+	needs("the first needs request reads the list", 1)
+	at = at.Add(RecentList)
+	needs("a needs request RecentList later uses that read", 1)
+	needs("and so does the next", 1)
+	at = at.Add(time.Millisecond)
+	needs("a read older than RecentList isn't used", 2)
+
+	if rec := <-serve(context.Background(), h, "/api/tasks"); rec.Code != 200 || src.count() != 3 {
+		t.Fatalf("the task list got %d after %d reads, want 200 after a read of its own", rec.Code, src.count())
+	}
+	needs("a needs request uses the task list's read", 3)
+
+	src.setFail(true)
+	<-serve(context.Background(), h, "/api/tasks")
+	src.setFail(false)
+	needs("after a failed list read, a needs request reads afresh", 5)
+}

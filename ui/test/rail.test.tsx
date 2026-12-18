@@ -342,7 +342,8 @@ test("a session at its turn under a listed parent stays out of the band; one tha
     assert.equal(part(row(root, "child"), "mark"), "Your turn", "the child shows once, below, at its turn");
     assert.equal(part(row(root, "alone"), "mark"), "Your turn", "the parentless one shows in the band and below");
     assert.equal(part(row(root, "refused"), "mark"), "Instance gone", "the refused one shows its refused state in its row");
-    assert.deepEqual(drawn(root), ["tsuku: parent[child], alone, refused"]);
+    // Created together, so they go by id.
+    assert.deepEqual(drawn(root), ["tsuku: alone, parent[child], refused"]);
   });
 });
 
@@ -1387,7 +1388,8 @@ test("a gone session sorts after every live sibling, newest first within each, i
     assert.equal(one(byClass(row(root, "gone-new"), "mark-gone"), "gone mark").localName, "span");
 
     await click(control(root, "flat"));
-    assert.deepEqual(rowNames(root), ["live-new", "kid-live", "live-old", "k-live", "gone-new", "k-gone", "kid-gone", "gone-parent", "gone-old"]);
+    // live-old and k-live were created together, so they go by id.
+    assert.deepEqual(rowNames(root), ["live-new", "kid-live", "k-live", "live-old", "gone-new", "k-gone", "kid-gone", "gone-parent", "gone-old"]);
     assert.deepEqual(entryNames(root), ["live-new"]);
   });
   // The band and Home keep the plain order; goneLast changes nothing among

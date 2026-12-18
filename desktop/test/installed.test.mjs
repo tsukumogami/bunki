@@ -557,7 +557,7 @@ test("the installed app finds the toolkit, shows the task list and leaves nothin
 });
 
 test("with niwa missing and koto too old, the installed app shows the tool check and starts nothing", async (t) => {
-  const { home, tools, env } = setUp(t, { withNiwa: false, kotoVersion: "0.55.0" });
+  const { home, tools, env } = setUp(t, { withNiwa: false, kotoVersion: "0.55.9" });
   const before = walk(home);
   const { app, exited } = await launch(t, env);
 
@@ -573,7 +573,7 @@ test("with niwa missing and koto too old, the installed app shows the tool check
     "https://github.com/tsukumogami/niwa",
     "koto",
     join(tools, "koto"),
-    "0.55.0",
+    "0.55.9",
     "0.56.0",
     "https://github.com/tsukumogami/koto",
   ]) {

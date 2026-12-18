@@ -624,12 +624,16 @@ Without the plugin a session started as a skill there records only
 "Unknown command". bunki-core opens no outbound
 connection but the hook's dial of `hook.sock`, and runs no program but niwa
 and koto, both found on the absolute entries of its PATH that exist as
-directories (niwa refuses a search path holding any other). koto runs in five
+directories (niwa refuses a search path holding any other). koto runs in nine
 shapes only, `koto session list --steps --execution-dir <folder>` and `koto
 session list --execution-dir <folder>`, each run from that folder, and `koto
 decisions open --person owner --at <anchor> --format v1`, `koto wait show
---harness-session <id> --format v1` and `koto session mode get <id>`, each
-run from `/`, with
+--harness-session <id> --format v1`, `koto wait show <name> --format v1`,
+`koto session mode get <id>`, the presence lease's take and release, `koto
+session mode lease <session-id> --holder <holder> --for 120` and the same
+with `--release` in place of `--for 120`, and the auto launch, `koto session
+mode launch <session-id> --mode auto --by person --at <time> --label
+dispatch`, which nothing calls yet, each run from `/`, with
 niwa's environment plus `KOTO_SESSION_BACKEND=local` and no other
 `KOTO_SESSION_` variable. That's enforced, not just stated.
 `.golangci.yml` bans write calls, network clients and process starts (only
@@ -638,7 +642,9 @@ write, and only under the data directory, `core/internal/wstrust` aside, only `c
 dial, only `core/internal/niwarun` may
 run niwa and only `core/internal/kotorun` may run koto), `core/tools/readonlycheck` checks the whole dependency graph of the
 binary the same way and holds niwa's arguments to constants and validated
-values and koto's to six exact shapes: the two listings, each ending in
+values and koto's to nine exact shapes, the lease's take and release and
+the auto launch among them, each built from a `niwarun.SessionID` and a
+`kotorun.Holder` or `kotorun.LaunchTime` with `dir:` `RootDir`: the two listings, each ending in
 one unchanged `Dir` parameter's `Arg()` with `dir:` that same parameter's
 `Arg()` (a planted `--steps` after the folder, `--steps=` value, added flag,
 `Anchor`'s `Arg()` as the folder or other run folder fails it), and the
@@ -664,9 +670,10 @@ words, can't capture a harness call; the self-test reverses kotorun's
 shapes, so the by-name one is listed first, and checks a harness call with
 an added flag still fails and the real reads still pass. A literal of a
 runner's validated type holding a value, `kotorun.Anchor`, `kotorun.Dir`,
-`kotorun.HarnessID` and `kotorun.SessionName`, `niwarun.SessionID` and
-`niwarun.Folder`, may appear only in that type's constructor, `AnchorFor`,
-`NewDir`, `HarnessIDFor`, `NewSessionName`, `NewSessionID` or `NewFolder`
+`kotorun.HarnessID`, `kotorun.SessionName`, `kotorun.Holder` and
+`kotorun.LaunchTime`, `niwarun.SessionID` and `niwarun.Folder`, may appear
+only in that type's constructor, `AnchorFor`, `NewDir`, `HarnessIDFor`,
+`NewSessionName`, `HolderFor`, `LaunchTimeOf`, `NewSessionID` or `NewFolder`
 (rule `validated-literal`; the empty literal, the zero value, is allowed),
 so no value reaches a shape unchecked. `NewSessionName` checks a name's
 form, not whose it is, so any reference to it, a call or a function value,
@@ -778,7 +785,15 @@ new-session form already reads. `needsBand` there is the one rule for what
 waits on the person, so a new way of waiting is added there. It takes the
 arranged rail and each top session's needs, which `useNeeds` in
 `ui/src/needsPoll.ts` reads from `GET /api/tasks/{id}/needs` once the rail
-has settled, every top session every 5 seconds with two reads in flight;
+has settled, with two reads in flight, from one queue in turn: each
+5-second cycle adds every top session not already queued or in flight to
+its end, so one a cycle didn't reach goes first in the next, and it's never
+marked failed for that. A busy answer changes nothing; a failed or
+`update_koto` read keeps the last good answer, marked `held`, and a partial
+one the last whole read's needs, so a read's trouble never moves a row
+(bunki#178). bunki-core answers a needs request from the last task-list
+read that gave a list while it's at most `RecentList` (5 s) old and no list
+read failed or removal ended since, rather than waiting for niwa each time;
 while the connection is lost or a root's lineage hasn't answered, App keeps
 the poller on the last settled rail's top sessions, so a tree keeps its last
 answer. App works out `arrange` (in the rail's order, `railOrder`) and
@@ -790,8 +805,10 @@ harness waits (a Waiting session, never one niwa refused a message to),
 then its needs, oldest first; a question wait whose `dialog_needs` names an
 open need its own session raised in the same tree is merged into that need
 and counts once. A koto identity in two trees' answers is drawn once, under
-the tree that holds its listed raiser, else the first newest first. The band draws each tree that has an item or whose read
-failed or left needs unread: a heading button (the top session's mark,
+the tree that holds its listed raiser, else the first newest first. The
+band draws each tree that has an item, and only those: a read that failed or
+left needs unread never draws a tree or takes one out. Each is drawn as a
+heading button (the top session's mark,
 name, workspace and its number of items), then the tree's lines, "This
 session's needs can't be read." (followed by "Update koto to read them."
 for `update_koto`) or "Some of this session's needs can't be read.", and,
@@ -1002,20 +1019,27 @@ runs the binary under `strace` and fails if it starts any program but niwa
 and koto, if its own process makes any connect, or a bind or listen on anything but
 `hook.sock` and its own 127.0.0.1 port (Go's loopback IPv6 probes aside),
 or if it
-runs niwa with a shape other than the eight on its allow-list
-(`sessions --json [target]`, `workspace list --json`, the one `dispatch` shape,
+runs niwa with a shape other than the nine on its allow-list
+(`sessions --json [target]`, `workspace list --json`, the `dispatch` shape
+and the same without `--interactive`,
 `retask --json [--interrupt] -- <target> <prompt>`,
 `workspace make --json --repo <line> [--repo <line> ...] <name> <folder>`,
 `workspace retry --json <name> <repo>`, `lineage list --json` and
 `cleanup --json -- <session-id>`, whose one value mustn't start with `-`), or koto
-with any shape but the six, `session list --steps --execution-dir <folder>`,
+with any shape but the nine, `session list --steps --execution-dir <folder>`,
 `session list --execution-dir <folder>`, `decisions open --person owner
 --at <anchor> --format v1`, whose anchor must be `anchor-` and a session id (`^anchor-[A-Za-z0-9][A-Za-z0-9._-]*$`),
 `wait show --harness-session <id> --format v1` and `session mode get <id>`,
 whose id must pass koto's token rule (`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`),
-and `wait show <name> --format v1`, whose name must be in koto's
-session-name form (`^[a-zA-Z][a-zA-Z0-9._~-]{0,255}$`),
-and fails unless the run uses every shape on both lists, the scripted
+`wait show <name> --format v1`, whose name must be in koto's
+session-name form (`^[a-zA-Z][a-zA-Z0-9._~-]{0,255}$`), the lease's
+`session mode lease <session-id> --holder <holder> --for 120` and the same
+with `--release`, whose holder must be `bunki:` and 16 lower-case hex
+digits, and `session mode launch <session-id> --mode auto --by person --at
+<time> --label dispatch`, whose time must be UTC to the millisecond,
+and fails unless the run uses every shape on both lists but the two
+nothing calls yet (`notYetCalled`: the dispatch without `--interactive`
+and the auto launch), which it fails on if the run uses them, the scripted
 session's wait, raiser and mode reads among them (`TestEndToEndWait` and
 `TestEndToEndMode` also run them under the same check);
 `readonlycheck` holds the source to the same words, so a planted

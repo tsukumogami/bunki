@@ -322,6 +322,10 @@ const views: [string, ReactElement][] = [
     <Conversation name="fix-report-0" mark="working" conversation={conversation(status)} state="shown" />,
   ]),
   [
+    "a conversation whose presence lease failed",
+    <Conversation name="fix-report-0" mark="working" conversation={conversation("ok")} state="shown" presenceFailed />,
+  ],
+  [
     "a conversation with its message box",
     <Conversation
       name="fix-report-0"
@@ -448,6 +452,7 @@ test("the views say \"session\" where they name one", () => {
   assert.match(said(<TaskList list={empty} rail={railFor(empty)} selected={null} failed={false} onSelect={noop} />), /\nSessions(\n|$)/);
   assert.match(said(<TaskList list={null} rail={railFor(null)} selected={null} failed={false} onSelect={noop} />), /Loading sessions\.\.\./);
   assert.match(said(<Conversation name="x" conversation={null} state="gone" />), /This session is no longer listed\./);
+  assert.match(said(<Conversation name="x" conversation={null} state="shown" presenceFailed />), /this session may be treated as unattended/);
   assert.match(said(<MessageBox taskId="x" fetchFn={noFetch} mark="working" />), /The session is working/);
   assert.match(said(<StartNoticeView notice={{ kind: "started" }} />), /The session shows in the list/);
   const box = said(<NewTaskView workspaces={workspaces("ready")} runAs={[PLAIN]} form={form} starting={false} notice={null} onChange={noop} onSubmit={noop} />);

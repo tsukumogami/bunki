@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { getNeeds, type Fetch, type NeedsResult } from "./api";
 import type { NeedsByTop, TreeRead } from "./lineage";
-import { KeyedPoller, realClock, type Clock } from "./poller";
+import { realClock, type Clock } from "./poller";
 import type { Need, NeedChoice, NeedKind } from "./types";
 
 // NEEDS_CYCLE_MS is how often each top session's needs are read.
@@ -15,42 +15,185 @@ export const NEEDS_RETRY_MS = 1000;
 
 export type { Clock } from "./poller";
 
-// NeedsPoller reads each top session's needs once a cycle, at most
-// NEEDS_IN_FLIGHT at a time, as a KeyedPoller keyed by top session id. A
-// busy answer is asked again once after NEEDS_RETRY_MS within the cycle. A
-// top session keeps its last answer while its next read is in flight; one
-// whose cycle ends unanswered loses it and reads failed, so an earlier
-// answer never stands in for a read that didn't come. onChange gets every
-// answer held, by top session id, each time one changes.
-export class NeedsPoller extends KeyedPoller<NeedsResult, TreeRead> {
+// Top is what the poller tracks of one top session. retried says its one
+// retry after a busy answer this cycle was used; retry is that retry's
+// timer while it waits. whole is its last ok read that koto read whole, and
+// some its last ok read of any kind; a failed or partial read falls back to
+// them.
+interface Top {
+  inFlight: boolean;
+  queued: boolean;
+  retried: boolean;
+  retry: unknown;
+  whole?: TreeRead & { state: "ok" };
+  some?: TreeRead & { state: "ok" };
+}
+
+// NeedsPoller reads each top session's needs, at most NEEDS_IN_FLIGHT at a
+// time, from one queue in turn: each cycle adds every top session not
+// already queued or in flight to the queue's end, so with more sessions than
+// a cycle can read, the ones a cycle didn't reach go first in the next, and
+// every session is read within a bounded time. A session the reads haven't
+// reached yet keeps its last answer, or has none; it never reads failed for
+// that. A busy answer is asked again once after NEEDS_RETRY_MS within the
+// cycle, and otherwise waits for the next cycle, its last answer standing.
+//
+// A read that fails, or says koto is too old, keeps the session's last good
+// answer, marked held, so the band keeps its place and only notes the
+// failure; a session with no good answer yet reads failed (or update_koto).
+// A read koto left partly unread keeps the needs of the last read koto read
+// whole, when there is one. onChange gets every answer held, by top session
+// id, each time one changes.
+export class NeedsPoller {
+  private readonly tops = new Map<string, Top>();
+  private readonly answers = new Map<string, TreeRead>();
+  private queue: string[] = [];
+  private running = 0;
+  private cycle: unknown = undefined;
+  private stopped = true;
+
   constructor(
-    read: (id: string) => Promise<NeedsResult>,
-    onChange: (answers: NeedsByTop) => void,
-    onRefused: () => void = () => {},
-    clock: Clock = realClock,
-  ) {
-    super(
-      {
-        cycleMs: NEEDS_CYCLE_MS,
-        inFlight: NEEDS_IN_FLIGHT,
-        retryMs: NEEDS_RETRY_MS,
-        read,
-        thrown: { ok: false, reason: "failed" },
-        busy: (r) => !r.ok && r.reason === "busy",
-        refused: (r) => !r.ok && r.reason === "refused",
-        answer: treeRead,
-        failed: { state: "failed" },
-      },
-      onChange,
-      onRefused,
-      clock,
-    );
+    private readonly read: (id: string) => Promise<NeedsResult>,
+    private readonly onChange: (answers: NeedsByTop) => void,
+    private readonly onRefused: () => void = () => {},
+    private readonly clock: Clock = realClock,
+  ) {}
+
+  // start begins the cycles; the first starts now.
+  start(): void {
+    if (!this.stopped) {
+      return;
+    }
+    this.stopped = false;
+    this.boundary();
+  }
+
+  // stop ends the cycles, clears every timer and forgets every top session
+  // and answer, so a start after it reads afresh. Reads in flight finish,
+  // but their answers are dropped.
+  stop(): void {
+    this.stopped = true;
+    this.clock.clear(this.cycle);
+    for (const top of this.tops.values()) {
+      this.clock.clear(top.retry);
+    }
+    this.tops.clear();
+    this.answers.clear();
+    this.queue = [];
   }
 
   // setTops names the top sessions to read. One no longer named loses its
   // answer; a new one is asked at once, within the current cycle.
   setTops(ids: readonly string[]): void {
-    this.setKeys(ids);
+    const wanted = new Set(ids);
+    let changed = false;
+    for (const [id, top] of this.tops) {
+      if (!wanted.has(id)) {
+        this.clock.clear(top.retry);
+        this.tops.delete(id);
+      }
+    }
+    for (const id of [...this.answers.keys()]) {
+      if (!wanted.has(id)) {
+        this.answers.delete(id);
+        changed = true;
+      }
+    }
+    this.queue = this.queue.filter((id) => wanted.has(id));
+    for (const id of wanted) {
+      if (!this.tops.has(id)) {
+        this.tops.set(id, { inFlight: false, queued: false, retried: false, retry: undefined });
+        this.enqueue(id);
+      }
+    }
+    if (changed) {
+      this.emit();
+    }
+    this.pump();
+  }
+
+  // boundary ends one cycle and starts the next: every top session not
+  // already queued or in flight joins the queue's end, so one the last cycle
+  // didn't reach keeps its place ahead of the rest. Nothing reads failed
+  // here: a session is judged only by a read that answered.
+  private boundary(): void {
+    if (this.stopped) {
+      return;
+    }
+    for (const [id, top] of this.tops) {
+      this.clock.clear(top.retry);
+      top.retry = undefined;
+      top.retried = false;
+      this.enqueue(id);
+    }
+    this.cycle = this.clock.set(() => this.boundary(), NEEDS_CYCLE_MS);
+    this.pump();
+  }
+
+  private enqueue(id: string): void {
+    const top = this.tops.get(id);
+    if (top !== undefined && !top.queued && !top.inFlight) {
+      top.queued = true;
+      this.queue.push(id);
+    }
+  }
+
+  // pump starts queued reads while fewer than NEEDS_IN_FLIGHT run. Reads of
+  // top sessions no longer named still count until they end.
+  private pump(): void {
+    while (!this.stopped && this.running < NEEDS_IN_FLIGHT) {
+      const id = this.queue.shift();
+      if (id === undefined) {
+        return;
+      }
+      const top = this.tops.get(id);
+      if (top === undefined) {
+        continue;
+      }
+      top.queued = false;
+      top.inFlight = true;
+      this.running++;
+      void this.read(id)
+        .catch((): NeedsResult => ({ ok: false, reason: "failed" }))
+        .then((r) => {
+          this.running--;
+          this.answer(id, top, r);
+          this.pump();
+        });
+    }
+  }
+
+  private answer(id: string, top: Top, r: NeedsResult): void {
+    top.inFlight = false;
+    if (this.stopped || this.tops.get(id) !== top) {
+      return;
+    }
+    if (!r.ok && r.reason === "busy") {
+      // The core had no slot free: nothing was read, so nothing changes.
+      // It's asked again once this cycle, and otherwise next cycle.
+      if (!top.retried) {
+        top.retried = true;
+        top.retry = this.clock.set(() => {
+          top.retry = undefined;
+          this.enqueue(id);
+          this.pump();
+        }, NEEDS_RETRY_MS);
+      }
+      return;
+    }
+    if (!r.ok && r.reason === "refused") {
+      this.onRefused();
+    }
+    const next = held(top, treeRead(id, r));
+    if (!sameRead(this.answers.get(id), next)) {
+      this.answers.set(id, next);
+      this.emit();
+    }
+  }
+
+  // emit hands onChange a copy, so a map it was given never changes after.
+  private emit(): void {
+    this.onChange(new Map(this.answers));
   }
 }
 
@@ -73,7 +216,31 @@ export function treeRead(id: string, r: NeedsResult): TreeRead {
   }
 }
 
-const KINDS: readonly NeedKind[] = ["ask", "action", "check", "review"];
+// held is what top's session reads as after read answered, and records an
+// ok read in top. An ok read koto read whole stands as it is. A partial one
+// keeps the needs of the last whole read, when there is one, and says it's
+// partial. A failed or update_koto read keeps the last ok answer, marked
+// held; with none, it stands as it is.
+function held(top: Top, read: TreeRead): TreeRead {
+  if (read.state === "ok") {
+    top.some = read;
+    if (!read.unread) {
+      top.whole = read;
+      return read;
+    }
+    return top.whole === undefined ? read : { ...top.whole, unread: true, familyUnread: read.familyUnread };
+  }
+  const last = top.whole ?? top.some;
+  return last === undefined ? read : { ...last, held: read.state };
+}
+
+// sameRead says two answers would draw alike, so an answer that changes
+// nothing doesn't redraw.
+function sameRead(a: TreeRead | undefined, b: TreeRead): boolean {
+  return a !== undefined && JSON.stringify(a) === JSON.stringify(b);
+}
+
+const KINDS: readonly NeedKind[] =["ask", "action", "check", "review"];
 
 // need keeps an entry of a needs document that is a need, so a document with
 // anything else in its list can't break a draw. A kind the page doesn't know

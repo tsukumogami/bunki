@@ -118,6 +118,7 @@ func (s *Server) endRemoval(id string, answer niwarun.Answer) {
 	// answers the requests already waiting on it; sharedRead clears only
 	// its own read, so this one finishing can't clear a newer one.
 	s.reading = nil
+	s.recent = nil
 	s.mu.Unlock()
 	if answer.Outcome == niwarun.Removed {
 		s.goneMu.Lock()

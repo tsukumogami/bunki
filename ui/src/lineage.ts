@@ -234,8 +234,8 @@ export interface Arranged {
 }
 
 // newestFirst orders by creation time, newest first. A session with no
-// readable creation time goes last, and ties keep the order they came in
-// (the sort is stable).
+// readable creation time goes last, and ties go by id, so the order is
+// total and never rests on the order a read listed them in.
 export function newestFirst(a: TaskEntry, b: TaskEntry): number {
   const at = (t: TaskEntry) => {
     const ms = t.created === null ? NaN : Date.parse(t.created);
@@ -243,7 +243,13 @@ export function newestFirst(a: TaskEntry, b: TaskEntry): number {
   };
   const x = at(a);
   const y = at(b);
-  return x === y ? 0 : y > x ? 1 : -1;
+  return x === y ? byText(a.id, b.id) : y > x ? 1 : -1;
+}
+
+// byText compares two strings by code unit, the same on every host, unlike
+// localeCompare.
+function byText(a: string, b: string): number {
+  return a === b ? 0 : a < b ? -1 : 1;
 }
 
 // goneLast puts every session marked gone after every other, and orders each
@@ -404,7 +410,7 @@ export function arrange(
   }
   if (tasks.some((t) => t.dispatch_role !== undefined)) {
     for (const group of groups.values()) {
-      group.nodes.sort((a, b) => byRole(a.task, b.task));
+      group.nodes.sort((a, b) => byRole(a.task, b.task) || order(a.task, b.task));
     }
   }
   // Levels are set from the top down with a list of nodes still to visit
@@ -431,9 +437,14 @@ export function arrange(
 // needs, whether koto left some unread and whether it read only the
 // session's own tree, leaving out the needs raised after the session was
 // continued (familyUnread); a koto too old to read the tree at all; or a
-// read that failed (refused, unreadable, a failed request, or no answer by
-// the end of its cycle).
-export type TreeRead = { state: "ok"; needs: Need[]; unread: boolean; familyUnread: boolean } | { state: "update_koto" } | { state: "failed" };
+// read that failed (refused, unreadable or a failed request). An ok read
+// with held set is the last good answer, kept because the latest read
+// failed (or said update koto): the tree keeps the place that answer gave
+// it, and the failure is only a note.
+export type TreeRead =
+  | { state: "ok"; needs: Need[]; unread: boolean; familyUnread: boolean; held?: "failed" | "update_koto" }
+  | { state: "update_koto" }
+  | { state: "failed" };
 
 // NeedsByTop holds each top session's latest needs read, by its id. A top
 // session it doesn't hold hasn't had an answer yet.
@@ -489,9 +500,8 @@ export interface BandTree {
 // then some_unreadable while any tree is failed or unread, else read.
 export type BandState = "reading" | "some_unreadable" | "read";
 
-// NeedsBand is what waits on the person: the trees with items (or whose
-// read failed or left needs unread), newest first; the top sessions at their
-// turn with nothing else, under "Turn ended"; the one count, the number of
+// NeedsBand is what waits on the person: the trees with items, newest
+// first; the top sessions at their turn with nothing else, under "Turn ended"; the one count, the number of
 // items; and the read state. counted says the count shows: the reads are
 // done and there's an item, or some tree's needs can't be read. empty says
 // the reads are done and nothing shows a count, so the band and the home
@@ -657,11 +667,14 @@ const GROUP_RANK: Record<Stop, number> = { holding: 0, not_holding: 1, none: 2 }
 // mark. Marks never add or take away an item, so the count is the one the
 // harness marks and the needs reads give.
 //
-// A tree is in the band when it has an item or its read failed or left
-// needs unread; a failed tree keeps its harness waits. A top session at its
-// turn whose tree isn't in the band is under "Turn ended" when its wait's
-// kind is one of TURN_ENDED_KINDS; a session at its turn below a listed
-// session is in neither. A top session needs holds no answer for keeps the
+// A tree is in the band when it has an item, and only then: a read that
+// failed, said update koto or left needs unread never puts a tree in the
+// band or takes one out (bunki#178). It ends the count with "some can't be
+// read" and is a note under a tree that is in the band; a failed tree keeps
+// its harness waits, and a held read its last good needs. A top session at
+// its turn whose tree isn't in the band is under "Turn ended" when its
+// wait's kind is one of TURN_ENDED_KINDS; a session at its turn below a
+// listed session is in neither. A top session needs holds no answer for keeps the
 // band reading.
 export function needsBand(arranged: Arranged, needs: NeedsByTop, inputs: BandInputs = {}): NeedsBand {
   if (arranged.lost) {
@@ -674,6 +687,7 @@ export function needsBand(arranged: Arranged, needs: NeedsByTop, inputs: BandInp
   const shown: BandTree[] = [];
   const turnEnded: Placed[] = [];
   let reading = !arranged.settled;
+  let troubled = false;
   for (const tree of ownedNeeds(arranged, needs)) {
     const read = tree.read;
     if (read === undefined) {
@@ -709,7 +723,7 @@ export function needsBand(arranged: Arranged, needs: NeedsByTop, inputs: BandInp
           GROUP_RANK[a.group] - GROUP_RANK[b.group] ||
           b.need.age_seconds - a.need.age_seconds ||
           a.i - b.i ||
-          (a.need.identity < b.need.identity ? -1 : a.need.identity > b.need.identity ? 1 : 0),
+          byText(a.need.identity, b.need.identity),
       )
       .map(({ need, stop, group, read }) => {
         const wait = mergedWith.get(need.identity);
@@ -727,16 +741,22 @@ export function needsBand(arranged: Arranged, needs: NeedsByTop, inputs: BandInp
         return item;
       });
     const items = [...waits, ...asked];
-    const failed = read !== undefined && read.state !== "ok";
+    const failure = read === undefined ? undefined : read.state === "ok" ? read.held : read.state;
+    const failed = failure !== undefined;
     const unread = read?.state === "ok" && read.unread;
     const familyUnread = read?.state === "ok" && read.familyUnread;
-    if (items.length > 0 || failed || unread) {
-      shown.push({ top: place(tree.top), items, failed, updateKoto: read?.state === "update_koto", unread, familyUnread });
+    if (failed || unread) {
+      troubled = true;
+    }
+    // Only items place a tree: a read that failed or was partial is a note
+    // under a tree that has items, never a reason to show one.
+    if (items.length > 0) {
+      shown.push({ top: place(tree.top), items, failed, updateKoto: failure === "update_koto", unread, familyUnread });
     } else if (isTurnEnded(tree.top) && TURN_ENDED_KINDS.has(inputs.waits?.get(tree.top.id)?.kind ?? "pending")) {
       turnEnded.push(place(tree.top));
     }
   }
-  const state: BandState = reading ? "reading" : shown.some((t) => t.failed || t.unread) ? "some_unreadable" : "read";
+  const state: BandState = reading ? "reading" : troubled ? "some_unreadable" : "read";
   return bandOf(shown, turnEnded, state);
 }
 

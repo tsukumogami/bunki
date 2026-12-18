@@ -311,19 +311,20 @@ test("a long text shows its first part with (shortened) and Show all; escapes, M
   });
 });
 
-test("a tree whose needs can't be read says so, and the count and the home view's line end with some can't be read", async () => {
+test("a tree whose needs can't be read says so under its items, and the count and the home view's line end with some can't be read", async () => {
   const tasks = [task("broken", { created: ago(1) }), task("old", { created: ago(2) }), task("partial", { created: ago(3) }), task("asks", { created: ago(4), mark: "waiting", wait: { kind: "dialog", card: false } })];
   const needs = new Map<string, TreeRead>([
     ["broken", { state: "failed" }],
-    ["old", { state: "update_koto" }],
+    ["old", { state: "ok", needs: [need("old/1")], unread: false, familyUnread: false, held: "update_koto" }],
     ["partial", { state: "ok", needs: [need("partial/1")], unread: true, familyUnread: false }],
     ["asks", { state: "failed" }],
   ]);
   await mounted(views(doc(tasks), answered([WS]), needs), async (root) => {
     const b = band(root);
     const notes = byClass(b, "band-tree").map((t) => [part(t, "band-name"), byClass(t, "band-note").map((n) => n.textContent)]);
+    // A failed read with nothing to show isn't in the band (bunki#178); a
+    // held read keeps its last good needs, with the note.
     assert.deepEqual(notes, [
-      ["broken", [TREE_FAILED]],
       ["old", [`${TREE_FAILED} ${UPDATE_KOTO}`]],
       ["partial", [TREE_UNREAD]],
       ["asks", [TREE_FAILED]],
@@ -336,12 +337,12 @@ test("a tree whose needs can't be read says so, and the count and the home view'
       byClass(b, "band-entry").map((e) => part(e, "band-name")),
       ["asks"],
     );
-    assert.equal(one(byClass(b, "band-heading"), "heading").textContent, `Waiting on you 2 · ${SOME_UNREADABLE}`);
+    assert.equal(one(byClass(b, "band-heading"), "heading").textContent, `Waiting on you 3 · ${SOME_UNREADABLE}`);
     assert.equal(byClass(b, "band-empty").length, 0, "never Nothing is waiting on you");
-    assert.equal(part(home(root), "home-counts"), `3 working · 2 waiting on you · ${SOME_UNREADABLE}`);
+    assert.equal(part(home(root), "home-counts"), `3 working · 3 waiting on you · ${SOME_UNREADABLE}`);
     assert.deepEqual(
       byClass(home(root), "home-note").map((n) => n.textContent),
-      [TREE_FAILED, `${TREE_FAILED} ${UPDATE_KOTO}`, TREE_UNREAD, TREE_FAILED],
+      [`${TREE_FAILED} ${UPDATE_KOTO}`, TREE_UNREAD, TREE_FAILED],
     );
   });
 

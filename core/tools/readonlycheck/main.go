@@ -11,7 +11,7 @@
 // Arg() (or the spread of RepoLines.Args()), on arguments whose leading words
 // aren't one of the runner's shapes (for niwa: sessions --json, workspace
 // list --json, dispatch, retask --json, workspace make --json, workspace retry --json
-// and lineage list --json; for koto only six exact shapes: session list
+// and lineage list --json; for koto only nine exact shapes: session list
 // --steps --execution-dir and session list --execution-dir, each followed
 // by exactly one unchanged Dir parameter's Arg(), which must also be the
 // run's working folder, and, each run from the pinned constant RootDir,
@@ -19,11 +19,17 @@
 // unchanged Anchor parameter's Arg() and then --format v1, wait show
 // --harness-session and session mode get, each followed by exactly one
 // unchanged HarnessID parameter's Arg() (the wait read then --format v1),
-// and wait show followed by exactly one unchanged SessionName parameter's
-// Arg() and then --format v1), on a literal of a runner's validated type
-// (kotorun's Anchor, Dir, HarnessID and SessionName, niwarun's SessionID
-// and Folder) holding a value outside the type's own constructor, on a
-// reference to kotorun.NewSessionName outside core/internal/needs, on an
+// wait show followed by exactly one unchanged SessionName parameter's
+// Arg() and then --format v1, session mode lease, followed by one
+// unchanged niwarun.SessionID parameter's Arg(), --holder and one unchanged
+// Holder parameter's Arg(), then either --for 120 or --release, and session
+// mode launch, followed by one unchanged niwarun.SessionID parameter's
+// Arg(), --mode auto --by person --at, one unchanged LaunchTime parameter's
+// Arg() and --label dispatch), on a literal of a runner's validated type
+// (kotorun's Anchor, Dir, HarnessID, SessionName, Holder and LaunchTime,
+// niwarun's SessionID and Folder) holding a value outside the type's own
+// constructor, on a reference to kotorun.NewSessionName outside
+// core/internal/needs, on an
 // exec.Cmd's Path set from anything but the runner's own
 // lookup of its program, on an outbound network client, on os/exec, syscall, unsafe,
 // plugin or cgo imports where they aren't allowed, on assembly, and on
