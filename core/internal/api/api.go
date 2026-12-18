@@ -135,6 +135,17 @@ type Server struct {
 	// read in flight. Only tests set it, before any request is served.
 	waitJoined func()
 
+	// modesKoto reads whether a stopped session is interactive through
+	// koto; without it, every mode read is unreadable. modeReads shares
+	// each harness session's read among the requests for it and bounds the
+	// reads that start koto at once, apart from every other read.
+	modesKoto waits.ModeReader
+	modeReads sharedReads[pagedata.ModeDoc]
+
+	// modeJoined, when set, is called each time a request joins a mode
+	// read in flight. Only tests set it, before any request is served.
+	modeJoined func()
+
 	// held keeps the messages held for a turn's end; without it, a busy
 	// task's answer is a refusal and nothing can be held.
 	held *held.Store
@@ -203,6 +214,7 @@ func New(g *guard.Guard, roots []string, ts tasks.TaskSource, cs ConversationSou
 		stepReads:     newSharedReads(StepSlots, steps.Answer{Status: pagedata.StepsUnreadable}),
 		needReads:     newSharedReads(NeedsSlots, needs.Answer{Status: pagedata.NeedsUnreadable}),
 		waitReads:     newSharedReads(WaitSlots, waits.Of(pagedata.WaitUnreadable)),
+		modeReads:     newSharedReads(ModeSlots, pagedata.ModeDoc{Status: pagedata.ModeUnreadable}),
 	}
 }
 
@@ -244,6 +256,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tasks/{id}/steps", s.taskSteps)
 	mux.HandleFunc("GET /api/tasks/{id}/needs", s.taskNeeds)
 	mux.HandleFunc("GET /api/tasks/{id}/wait", s.taskWait)
+	mux.HandleFunc("GET /api/tasks/{id}/mode", s.taskMode)
 	mux.HandleFunc("POST /api/tasks/{id}/messages", s.message)
 	mux.HandleFunc("POST /api/tasks/{id}/remove", s.remove)
 	mux.HandleFunc("DELETE /api/tasks/{id}/held", s.withdraw)

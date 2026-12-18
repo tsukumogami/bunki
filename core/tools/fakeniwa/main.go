@@ -46,6 +46,12 @@
 // <id> being the value after --harness-session, from the plain files in
 // that folder, so each session can have a wait of its own.
 //
+// As koto, a `session mode get <id>` run answers the mode read the same
+// way, from mode.stdout.txt, mode.stderr.txt, mode.exit.txt, mode.sleep.txt
+// and mode.ignore-term.txt only, or, when a folder mode-at/<id> is beside
+// it, <id> being the argument after get, from the plain files in that
+// folder. A missing mode.stdout.txt prints nothing.
+//
 // A sleep.txt holds seconds, whole or with a fraction (0.5); cloud.sleep.txt
 // holds whole seconds.
 //
@@ -205,6 +211,16 @@ func main() {
 		file = func(name string) string { return filepath.Join(dir, "wait."+name) }
 		if i := slices.Index(os.Args, "--harness-session"); i > 0 && i+1 < len(os.Args) && os.Args[i+1] == filepath.Base(os.Args[i+1]) && !strings.HasPrefix(os.Args[i+1], ".") {
 			own := filepath.Join(dir, "wait-at", os.Args[i+1])
+			if info, err := os.Stat(own); err == nil && info.IsDir() {
+				file = func(name string) string { return filepath.Join(own, name) }
+			}
+		}
+	}
+
+	if logName == "koto-calls.log" && sub == "session" && second == "mode" && len(os.Args) > 3 && os.Args[3] == "get" {
+		file = func(name string) string { return filepath.Join(dir, "mode."+name) }
+		if len(os.Args) > 4 && os.Args[4] == filepath.Base(os.Args[4]) && !strings.HasPrefix(os.Args[4], ".") {
+			own := filepath.Join(dir, "mode-at", os.Args[4])
 			if info, err := os.Stat(own); err == nil && info.IsDir() {
 				file = func(name string) string { return filepath.Join(own, name) }
 			}

@@ -743,9 +743,10 @@ func TestEndToEnd(t *testing.T) {
 		for _, p := range problems {
 			t.Error(p)
 		}
-		// The run exercises every shape but the wait read, which
-		// TestEndToEndWait runs, so each of them is seen under strace.
-		if want := len(niwaShapes) + len(kotoShapes) - 1; len(shapes) != want {
+		// The run exercises every shape but the wait and mode reads, which
+		// TestEndToEndWait and TestEndToEndMode run, so each of them is seen
+		// under strace.
+		if want := len(niwaShapes) + len(kotoShapes) - 2; len(shapes) != want {
 			t.Errorf("niwa and koto ran shapes %q, want all %d", shapes, want)
 		}
 		t.Logf("programs started: bunki-core, the fake niwa and the fake koto; shapes run: %q; the core connected nowhere and bound and listened only on the hook socket and 127.0.0.1", shapes)
@@ -939,6 +940,162 @@ func TestEndToEndWait(t *testing.T) {
 	}
 	if !slices.Contains(shapes, waitShape) {
 		t.Errorf("shapes run %q, want the wait read %q among them", shapes, waitShape)
+	}
+	t.Logf("shapes run under strace: %q", shapes)
+}
+
+// TestEndToEndMode runs a built bunki-core, named by BUNKI_CORE_BIN, against
+// the fixture with the fake koto answering that the session isn't
+// interactive, and reads the fixture session's mode: not_asked without koto
+// while its turn runs, then, once the turn ends, not_interactive from one
+// `session mode get <id>` run from / on the local backend, whatever the
+// core's own environment holds. With BUNKI_E2E_STRACE=1 it also checks
+// under strace that the read is the sentinel's mode shape and that the core
+// started nothing else it may not.
+func TestEndToEndMode(t *testing.T) {
+	bin := os.Getenv("BUNKI_CORE_BIN")
+	if bin == "" {
+		t.Skip("set BUNKI_CORE_BIN to a built bunki-core to run the end-to-end test")
+	}
+	bin, err := filepath.Abs(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := fixture.Create(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.SetModeNotInteractive(l.KotoDir); err != nil {
+		t.Fatal(err)
+	}
+	argv := []string{bin, "--port", "0", "--data-dir", l.DataDir()}
+	traceFile := filepath.Join(l.Root, "execve.trace")
+	tracing := os.Getenv("BUNKI_E2E_STRACE") == "1"
+	if tracing {
+		strace, err := exec.LookPath("strace")
+		if err != nil {
+			t.Fatalf("BUNKI_E2E_STRACE=1 but strace isn't on PATH: %v", err)
+		}
+		argv = append([]string{strace, "-f", "-qq", "-s", "4096", "-e", traceCalls, "-o", traceFile}, argv...)
+	}
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Env = []string{
+		"HOME=" + l.Home,
+		"CLAUDE_CONFIG_DIR=" + l.ClaudeHome,
+		"PATH=" + l.Path(),
+		"LANG=C.UTF-8",
+		"XDG_CONFIG_HOME=" + filepath.Join(l.Home, ".config"),
+		"XDG_RUNTIME_DIR=" + filepath.Join(l.Root, "runtime"),
+		"KOTO_SESSION_E2E_CANARY=must-not-reach-koto",
+		"KOTO_SESSION_BACKEND=cloud",
+	}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	stopped := false
+	stop := func() {
+		if stopped {
+			return
+		}
+		stopped = true
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGINT)
+		done := make(chan error, 1)
+		go func() { done <- cmd.Wait() }()
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			<-done
+		}
+	}
+	t.Cleanup(stop)
+
+	link := readLines(t, stdout, 1)[0]
+	if !linkRe.MatchString(link) {
+		t.Fatalf("bunki-core printed %q, want http://127.0.0.1:<port>/#<code>", link)
+	}
+	base, code, _ := strings.Cut(link, "#")
+	origin := "http://" + strings.TrimSuffix(strings.TrimPrefix(base, "http://"), "/")
+	status, body := do(t, "POST", base+"api/session", `{"code":"`+code+`"}`, map[string]string{"Origin": origin})
+	var exchanged struct{ Credential string }
+	if err := json.Unmarshal(body, &exchanged); status != 200 || err != nil || exchanged.Credential == "" {
+		t.Fatalf("exchange = %d %s", status, body)
+	}
+	authed := map[string]string{guard.CredentialHeader: exchanged.Credential}
+	resp, listBody := fetch(t, "GET", base+"api/tasks", authed)
+	var list pagedata.TaskList
+	if err := json.Unmarshal([]byte(listBody), &list); resp.StatusCode != 200 || err != nil {
+		t.Fatalf("GET /api/tasks = %d: %s", resp.StatusCode, listBody)
+	}
+	taskID := ""
+	for _, e := range list.Tasks {
+		if e.Name == fixture.TaskName {
+			taskID = e.ID
+		}
+	}
+	if taskID == "" {
+		t.Fatalf("no task named %q in %s", fixture.TaskName, listBody)
+	}
+
+	resp, modeBody := fetch(t, "GET", base+"api/tasks/"+taskID+"/mode", authed)
+	if resp.StatusCode != 200 || modeBody != `{"status":"not_asked"}`+"\n" {
+		t.Fatalf("the working session's mode = %d %q, want not_asked", resp.StatusCode, modeBody)
+	}
+	checkSecurityHeaders(t, resp, true)
+	checkModeSchema(t, []byte(modeBody))
+	if calls, err := fixture.ReadCalls(l.KotoLog()); err != nil || len(calls) != 0 {
+		t.Fatalf("koto ran %d times (%v) before the turn ended, want none", len(calls), err)
+	}
+
+	if err := fixture.EndTurn(l); err != nil {
+		t.Fatal(err)
+	}
+	resp, modeBody = fetch(t, "GET", base+"api/tasks/"+taskID+"/mode", authed)
+	if resp.StatusCode != 200 || modeBody != `{"status":"not_interactive"}`+"\n" {
+		t.Fatalf("mode = %d %q, want not_interactive", resp.StatusCode, modeBody)
+	}
+	checkModeSchema(t, []byte(modeBody))
+	calls, err := fixture.ReadCalls(l.KotoLog())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 1 || !slices.Equal(calls[0].Args, fixture.ModeArgs(fixture.SessionID)) || calls[0].Dir != "/" {
+		t.Fatalf("koto calls = %+v, want one %q from /", calls, fixture.ModeArgs(fixture.SessionID))
+	}
+	var sessionVars []string
+	for _, kv := range calls[0].Env {
+		if strings.HasPrefix(kv, "KOTO_SESSION_") {
+			sessionVars = append(sessionVars, kv)
+		}
+	}
+	if !slices.Equal(sessionVars, []string{"KOTO_SESSION_BACKEND=local"}) {
+		t.Fatalf("koto got the session variables %q, want KOTO_SESSION_BACKEND=local alone", sessionVars)
+	}
+
+	stop()
+	if !tracing {
+		t.Log("set BUNKI_E2E_STRACE=1 on Linux to check the mode read's shape under strace")
+		return
+	}
+	data, err := os.ReadFile(traceFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	niwa := filepath.Join(l.NiwaDir, "niwa")
+	koto := filepath.Join(l.KotoDir, "koto")
+	problems, shapes := traceProblems(string(data), traceRule{bin: bin, niwa: niwa, koto: koto, hookSock: filepath.Join(l.DataDir(), "hook.sock"), port: "0"})
+	for _, p := range problems {
+		t.Error(p)
+	}
+	if !slices.Contains(shapes, modeShape) {
+		t.Errorf("shapes run %q, want the mode read %q among them", shapes, modeShape)
 	}
 	t.Logf("shapes run under strace: %q", shapes)
 }
@@ -1376,8 +1533,9 @@ const cleanupShape = "cleanup --json -- <session-id>"
 
 // kotoShapes are the koto command shapes bunki-core may run: the two
 // session listings of a task's folder, with each row's steps and without,
-// the read of the open needs waiting on the person under one anchor, and
-// the read of a stopped session's wait by its harness session id.
+// the read of the open needs waiting on the person under one anchor, the
+// read of a stopped session's wait by its harness session id, and the read
+// of whether that session is interactive.
 // "<folder>" stands for one argument, "(anchor)" for one argument that
 // reads as an anchor name, anchor- and a session id (anchorArg), and
 // "(harness)" for one that passes koto's token rule for a harness id
@@ -1390,6 +1548,7 @@ var kotoShapes = []struct {
 	{"koto session list --execution-dir <folder>", []string{"session", "list", "--execution-dir", "<folder>"}},
 	{needsShape, []string{"decisions", "open", "--person", "owner", "--at", "(anchor)", "--format", "v1"}},
 	{waitShape, []string{"wait", "show", "--harness-session", "(harness)", "--format", "v1"}},
+	{modeShape, []string{"session", "mode", "get", "(harness)"}},
 }
 
 // harnessArg is the one form "(harness)" stands for: koto's token rule for
@@ -1400,6 +1559,10 @@ var harnessArg = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
 // waitShape names the wait read of one harness session. TestEndToEnd's
 // script never runs it; TestEndToEndWait does.
 const waitShape = "koto wait show --harness-session <id> --format v1"
+
+// modeShape names the mode read of one harness session. TestEndToEnd's
+// script never runs it; TestEndToEndMode does.
+const modeShape = "koto session mode get <id>"
 
 // anchorArg is the one form "(anchor)" stands for: anchor- and a session
 // id, which starts with a letter or digit.

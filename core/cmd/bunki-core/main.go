@@ -337,6 +337,7 @@ func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, version niwa
 	srv.SetSteps(kotorun.Runner{SearchPath: niwa.SearchPath})
 	srv.SetNeeds(kotorun.Runner{SearchPath: niwa.SearchPath})
 	srv.SetWaits(kotorun.Runner{SearchPath: niwa.SearchPath})
+	srv.SetModes(kotorun.Runner{SearchPath: niwa.SearchPath})
 	// Without a home directory, the page leaves a new workspace's folder
 	// for the person to fill.
 	home, _ := os.UserHomeDir()

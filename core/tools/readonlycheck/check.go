@@ -263,13 +263,15 @@ type exactShape struct {
 // runners are the packages that start programs. niwarun runs niwa in the
 // designs' seven shapes and the one exact removal, `cleanup --json --
 // <session-id>` from the session's workspace root; kotorun runs koto in
-// four exact shapes only, `session list --steps --execution-dir <folder>`
+// five exact shapes only, `session list --steps --execution-dir <folder>`
 // and `session list --execution-dir <folder>`, each with <folder> a Dir
 // parameter's Arg() and run from that same Arg(), the needs read,
 // `decisions open --person owner --at <anchor> --format v1`, with <anchor>
-// an Anchor parameter's Arg(), and the wait read, `wait show
-// --harness-session <id> --format v1`, with <id> a HarnessID parameter's
-// Arg(), each from RootDir, which is "/".
+// an Anchor parameter's Arg(), the wait read, `wait show
+// --harness-session <id> --format v1`, and the mode read, `session mode get
+// <id>`, each with <id> a HarnessID parameter's Arg(), each from RootDir,
+// which is "/". The mode read takes nothing after the id: a --caller-* flag
+// would have koto write a caller record.
 var runners = []runner{
 	{pkg: niwaPkg, program: "niwa", shapes: [][]string{
 		{"sessions", "--json"},
@@ -289,6 +291,8 @@ var runners = []runner{
 			after: []string{"--format", "v1"}, dirConst: "RootDir", dirValue: "/"},
 		{words: []string{"wait", "show", "--harness-session"}, value: "HarnessID",
 			after: []string{"--format", "v1"}, dirConst: "RootDir", dirValue: "/"},
+		{words: []string{"session", "mode", "get"}, value: "HarnessID",
+			dirConst: "RootDir", dirValue: "/"},
 	}},
 }
 

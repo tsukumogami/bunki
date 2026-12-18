@@ -219,6 +219,61 @@ func WaitArgs(id string) []string {
 	return []string{"wait", "show", "--harness-session", id, "--format", "v1"}
 }
 
+// The fake koto's mode read answers: koto 0.56.0's `session mode get` for
+// a session it counts as interactive (here because it holds no mode for
+// it) and for one it doesn't, and the usage refusal of a koto without the
+// command.
+const (
+	ModeInteractive    = `{"v":1,"session":"anchor-` + SessionID + `","interactive":true,"because":"no-record"}`
+	ModeNotInteractive = `{"v":1,"session":"anchor-` + SessionID + `","interactive":false,"because":"record"}`
+)
+
+// ModeFailing is the reply of a koto without the mode read: nothing printed
+// and exit 2.
+var ModeFailing = NeedsReply{Exit: 2}
+
+// SetMode makes every mode read the fake koto in dir runs answer r from now
+// on, through its mode.-prefixed files.
+func SetMode(dir string, r NeedsReply) error {
+	return writeReply(dir, "mode.", r)
+}
+
+// SetModeInteractive, SetModeNotInteractive and SetModeFailing make every
+// mode read answer interactive, not interactive, or as a koto without the
+// mode read does.
+func SetModeInteractive(dir string) error {
+	return SetMode(dir, NeedsReply{Stdout: ModeInteractive})
+}
+
+// SetModeNotInteractive: see SetModeInteractive.
+func SetModeNotInteractive(dir string) error {
+	return SetMode(dir, NeedsReply{Stdout: ModeNotInteractive})
+}
+
+// SetModeFailing: see SetModeInteractive.
+func SetModeFailing(dir string) error {
+	return SetMode(dir, ModeFailing)
+}
+
+// SetModeAt makes the fake koto in dir answer the mode read of harness
+// session id with r from now on, from a folder of the session's own,
+// mode-at/<id>.
+func SetModeAt(dir, id string, r NeedsReply) error {
+	if filepath.Base(id) != id || id == "" || id[0] == '.' {
+		return fmt.Errorf("%q can't name a folder", id)
+	}
+	own := filepath.Join(dir, "mode-at", id)
+	if err := os.MkdirAll(own, 0o700); err != nil {
+		return err
+	}
+	return writeReply(own, "", r)
+}
+
+// ModeArgs are koto's arguments for the mode read of harness session id.
+func ModeArgs(id string) []string {
+	return []string{"session", "mode", "get", id}
+}
+
 // Path is the PATH that finds both fakes, niwa's folder first.
 func (l Layout) Path() string { return l.NiwaDir + string(os.PathListSeparator) + l.KotoDir }
 

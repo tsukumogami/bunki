@@ -375,6 +375,8 @@ func TestStraceAllowList(t *testing.T) {
 		{"decisions", "open", "--person", "owner", "--at", "anchor-7f3c2a10-4b5d-4e6f-8a9b-0c1d2e3f4a5b", "--format", "v1"},
 		{"wait", "show", "--harness-session", "7f3c2a10-4b5d-4e6f-8a9b-0c1d2e3f4a5b", "--format", "v1"},
 		{"wait", "show", "--harness-session", "s1_x", "--format", "v1"},
+		{"session", "mode", "get", "7f3c2a10-4b5d-4e6f-8a9b-0c1d2e3f4a5b"},
+		{"session", "mode", "get", "s1_x"},
 	} {
 		if kotoShape(args) == "" {
 			t.Errorf("koto %q refused", args)
@@ -415,6 +417,13 @@ func TestStraceAllowList(t *testing.T) {
 		{"wait", "show", "s1", "--format", "v1"},
 		{"wait", "list", "--harness-session", "s1", "--format", "v1"},
 		{"wait", "show", "--harness-session", "a" + strings.Repeat("b", 128), "--format", "v1"},
+		{"session", "mode", "get", "-s1"},
+		{"session", "mode", "get", "s1", "--caller-mode", "x"},
+		{"session", "mode", "get", "s1", "--window", "w"},
+		{"session", "mode", "get", "--caller-mode", "x", "s1"},
+		{"session", "mode", "get", "s1.x"},
+		{"session", "mode", "set", "s1"},
+		{"session", "mode", "get"},
 		{"sessions", "--json"},
 		{},
 	} {

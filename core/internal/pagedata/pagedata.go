@@ -592,6 +592,34 @@ func (d WaitDoc) MarshalJSON() ([]byte, error) {
 	return json.Marshal(waitOK{Status: d.Status, Armed: armed, Reason: d.Reason, Wait: d.Wait, Needs: needs, Session: d.Session})
 }
 
+// ModeSchema names the mode document. Like the wait document, it carries no
+// schema member: Status is its one member.
+const ModeSchema = "bunki.mode/v1"
+
+// Mode document statuses. Interactive means koto counts the session as
+// interactive, so a stop with nothing armed is the person's turn;
+// NotInteractive means it doesn't, so such a stop is a fault. Unreadable
+// means the read failed, koto's answer wasn't in shape, or the koto on the
+// search path has no mode read: unlike the wait read there's no update_koto,
+// since a missing mode read can't tell either way. NotAsked means
+// bunki-core's own mark for the session isn't Your turn, so it's working or
+// held by the harness, and koto wasn't asked.
+const (
+	ModeInteractive    = "interactive"
+	ModeNotInteractive = "not_interactive"
+	ModeUnreadable     = "unreadable"
+	ModeNotAsked       = "not_asked"
+)
+
+// ModeStatuses are the statuses a mode document may have.
+var ModeStatuses = []string{ModeInteractive, ModeNotInteractive, ModeUnreadable, ModeNotAsked}
+
+// ModeDoc is the bunki.mode/v1 document for one listed session: whether
+// koto counts it as interactive. koto's because is never passed on.
+type ModeDoc struct {
+	Status string `json:"status"`
+}
+
 // WaitRecord is the wait koto holds for the session, in effect or ended:
 // when koto recorded it, whether koto saw the harness's activity hook, its
 // items in koto's order, and when it ended (nil while in effect).

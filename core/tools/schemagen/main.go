@@ -1,7 +1,8 @@
 // Command schemagen writes the JSON Schemas of the documents bunki-core
 // serves, schema/bunki.task-list.v1.json, schema/bunki.conversation.v1.json,
 // schema/bunki.lineage.v1.json, schema/bunki.steps.v1.json,
-// schema/bunki.needs.v1.json and schema/bunki.wait.v1.json, from the Go
+// schema/bunki.needs.v1.json, schema/bunki.wait.v1.json and
+// schema/bunki.mode.v1.json, from the Go
 // types bunki-core encodes them with, so the committed schemas can't drift
 // from what the core serves.
 //
@@ -46,6 +47,7 @@ var Documents = []Document{
 	{Path: "schema/bunki.steps.v1.json", Title: pagedata.StepsSchema, Type: reflect.TypeOf(pagedata.Steps{})},
 	{Path: "schema/bunki.needs.v1.json", Title: pagedata.NeedsSchema, Type: reflect.TypeOf(pagedata.Needs{})},
 	{Path: "schema/bunki.wait.v1.json", Title: pagedata.WaitSchema, Type: reflect.TypeOf(pagedata.WaitDoc{})},
+	{Path: "schema/bunki.mode.v1.json", Title: pagedata.ModeSchema, Type: reflect.TypeOf(pagedata.ModeDoc{})},
 }
 
 func main() {
@@ -122,6 +124,7 @@ var overrides = map[string]map[string]any{
 	"Need.identity":  {"pattern": pagedata.NeedIdentityPattern, "type": "string"},
 
 	"WaitDoc.status":           {"enum": pagedata.WaitStatuses, "type": "string"},
+	"ModeDoc.status":           {"enum": pagedata.ModeStatuses, "type": "string"},
 	"WaitDoc.reason":           {"enum": pagedata.WaitReasons, "type": "string"},
 	"WaitRecord.activity_hook": {"enum": pagedata.WaitHooks, "type": "string"},
 	"WaitItem.met":             {"enum": []any{true, false, pagedata.MetUnknown}},

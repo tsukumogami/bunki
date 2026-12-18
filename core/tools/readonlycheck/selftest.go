@@ -55,6 +55,7 @@ import ("context"; "os/exec")
 const (subDecisions = "decisions"; subOpen = "open"; flagPerson = "--person"; personOwner = "owner"; flagAt = "--at"; flagFormat = "--format"; formatV1 = "v1"; flagAll = "--all"; RootDir = "/"; Elsewhere = "/home")
 const (subSession = "session"; subList = "list"; flagSteps = "--steps"; flagExecutionDir = "--execution-dir")
 const (subWait = "wait"; subShow = "show"; subList2 = "list"; flagHarness = "--harness-session"; flagDialogText = "--dialog-text")
+const (subMode = "mode"; subGet = "get"; subSet = "set"; flagCallerMode = "--caller-mode"; flagWindow = "--window")
 type invocation struct{ args []string; dir string }
 type Anchor struct{ s string }
 func (a Anchor) Arg() string { return a.s }
@@ -620,6 +621,24 @@ var evil = kotorun.Anchor{"--all"}
 `)},
 	{"kotorun's real wait read and HarnessIDFor (control)", "", needsPlant("okwait.go", `func HarnessIDFor(id string) HarnessID { if id == "" { return HarnessID{} }; return HarnessID{id} }
 func (r Runner) WaitByHarness(ctx context.Context, h HarnessID) error { if h.Arg() == "" { return nil }; return r.run(ctx, invocation{args: []string{subWait, subShow, flagHarness, h.Arg(), flagFormat, formatV1}, dir: RootDir}) }
+`)},
+	{"a mode read with --caller-mode x added after the id", RuleRunnerShape, needsPlant("modecaller.go", `func (r Runner) Mode(ctx context.Context, h HarnessID) error { return r.run(ctx, invocation{args: []string{subSession, subMode, subGet, h.Arg(), flagCallerMode, "x"}, dir: RootDir}) }
+`)},
+	{"a mode read with --window w added after the id", RuleRunnerShape, needsPlant("modewindow.go", `func (r Runner) Mode(ctx context.Context, h HarnessID) error { return r.run(ctx, invocation{args: []string{subSession, subMode, subGet, h.Arg(), flagWindow, "w"}, dir: RootDir}) }
+`)},
+	{"a mode read with a changed word (session mode set)", RuleRunnerShape, needsPlant("modeset.go", `func (r Runner) Mode(ctx context.Context, h HarnessID) error { return r.run(ctx, invocation{args: []string{subSession, subMode, subSet, h.Arg()}, dir: RootDir}) }
+`)},
+	{"a mode read of a plain string", RuleRunnerArgs, needsPlant("modestring.go", `func (r Runner) Mode(ctx context.Context, h string) error { return r.run(ctx, invocation{args: []string{subSession, subMode, subGet, h}, dir: RootDir}) }
+`)},
+	{"a mode read of a folder's Arg()", RuleRunnerShape, needsPlant("modedir.go", `func (r Runner) Mode(ctx context.Context, d Dir) error { return r.run(ctx, invocation{args: []string{subSession, subMode, subGet, d.Arg()}, dir: RootDir}) }
+`)},
+	{"a mode read of an Anchor's Arg()", RuleRunnerShape, needsPlant("modeanchor.go", `func (r Runner) Mode(ctx context.Context, a Anchor) error { return r.run(ctx, invocation{args: []string{subSession, subMode, subGet, a.Arg()}, dir: RootDir}) }
+`)},
+	{"a mode read from another folder than RootDir", RuleRunDir, needsPlant("modeelsewhere.go", `func (r Runner) Mode(ctx context.Context, h HarnessID) error { return r.run(ctx, invocation{args: []string{subSession, subMode, subGet, h.Arg()}, dir: Elsewhere}) }
+`)},
+	{"a mode read passing koto an added KOTO_SESSION_ variable", RuleKotoBackend, needsPlant("modeenv.go", `const modeCaller = "KOTO_SESSION_CALLER=x"
+`)},
+	{"kotorun's real mode read (control)", "", needsPlant("okmode.go", `func (r Runner) Mode(ctx context.Context, h HarnessID) error { if h.Arg() == "" { return nil }; return r.run(ctx, invocation{args: []string{subSession, subMode, subGet, h.Arg()}, dir: RootDir}) }
 `)},
 	{"kotorun's real constructors (control)", "", needsPlant("okctor.go", `func AnchorFor(id string) Anchor { if id == "" { return Anchor{} }; return Anchor{"anchor-" + id} }
 func NewDir(p string) (Dir, error) { if p == "/" { return Dir{}, nil }; return Dir{p}, nil }

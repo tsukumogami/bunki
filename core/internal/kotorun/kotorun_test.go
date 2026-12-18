@@ -88,7 +88,7 @@ func mustSession(t *testing.T, id string) niwarun.SessionID {
 	return s
 }
 
-// reads are the four ways the package runs koto. Each is given a folder
+// reads are the five ways the package runs koto. Each is given a folder
 // to run in, which only the listings use; words gives the arguments koto
 // gets for that folder and dir the folder it runs from, and max is the
 // read's answer cap.
@@ -112,6 +112,12 @@ var reads = []struct {
 		return r.WaitByHarness(ctx, HarnessIDFor(id))
 	}, func(string) string {
 		return "wait|show|--harness-session|" + testSession + "|--format|v1|"
+	}, func(string) string { return "/" }, MaxAnswer},
+	{"Mode", func(r Runner, ctx context.Context, _ Dir) (Result, error) {
+		id, _ := niwarun.NewSessionID(testSession)
+		return r.Mode(ctx, HarnessIDFor(id))
+	}, func(string) string {
+		return "session|mode|get|" + testSession + "|"
 	}, func(string) string { return "/" }, MaxAnswer},
 }
 
@@ -206,6 +212,18 @@ func TestWaitByHarnessRefusesAnEmptyHarnessIDWithoutRunningKoto(t *testing.T) {
 	_, err := Runner{SearchPath: []string{bin, "/usr/bin", "/bin"}}.WaitByHarness(context.Background(), HarnessID{})
 	if !errors.Is(err, ErrNoHarness) {
 		t.Fatalf("WaitByHarness of an empty harness id = %v, want ErrNoHarness", err)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("koto ran for an empty harness id")
+	}
+}
+
+func TestModeRefusesAnEmptyHarnessIDWithoutRunningKoto(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "ran")
+	bin := fakeKoto(t, "touch "+marker+"\n")
+	_, err := Runner{SearchPath: []string{bin, "/usr/bin", "/bin"}}.Mode(context.Background(), HarnessID{})
+	if !errors.Is(err, ErrNoHarness) {
+		t.Fatalf("Mode of an empty harness id = %v, want ErrNoHarness", err)
 	}
 	if _, err := os.Stat(marker); err == nil {
 		t.Fatal("koto ran for an empty harness id")
