@@ -665,7 +665,11 @@ func TestEndToEnd(t *testing.T) {
 	// plain listing comes only right after a steps listing of the same
 	// folder. The needs subtest's read and the script's are each `decisions
 	// open --person owner --at anchor-<session> --format v1`, from /, the
-	// script's four times as the fake koto's answer changes. Every
+	// script's several times as the fake koto's answer changes. The script
+	// also reads the session's wait (`wait show --harness-session <id>
+	// --format v1`), its wait as a need's raiser (`wait show <name> --format
+	// v1`, each after one more needs read) and its mode (`session mode get
+	// <id>`), each from /. Every
 	// call has niwa's environment and koto's local backend: no
 	// KOTO_SESSION_ variable of bunki-core's own reaches it.
 	t.Run("koto calls", func(t *testing.T) {
@@ -673,29 +677,42 @@ func TestEndToEnd(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if want := 4 + 1 + fixture.ScriptNeedsReads; len(calls) != want {
-			t.Fatalf("koto was called %d times, want %d (the steps subtest's read and the script's, each refused and listed again, the needs subtest's read and the script's %d): %+v", len(calls), want, fixture.ScriptNeedsReads, calls)
+		needsWant := 1 + fixture.ScriptNeedsReads + fixture.ScriptWaitNeedsReads
+		if want := 4 + needsWant + fixture.ScriptWaitReads + fixture.ScriptRaiserReads + fixture.ScriptModeReads; len(calls) != want {
+			t.Fatalf("koto was called %d times, want %d (the steps subtest's read and the script's, each refused and listed again, %d needs reads, and the script's %d wait, %d raiser and %d mode reads): %+v", len(calls), want, needsWant, fixture.ScriptWaitReads, fixture.ScriptRaiserReads, fixture.ScriptModeReads, calls)
 		}
 		stepsArgs := []string{"session", "list", "--steps", "--execution-dir", l.Instance}
 		plainArgs := []string{"session", "list", "--execution-dir", l.Instance}
 		needsArgs := fixture.NeedsArgs()
-		needsReads := 0
+		fromRoot := map[string][]string{
+			"needs":  needsArgs,
+			"wait":   fixture.WaitArgs(fixture.SessionID),
+			"raiser": fixture.RaiserWaitArgs("anchor-" + fixture.SessionID),
+			"mode":   fixture.ModeArgs(fixture.SessionID),
+		}
+		rootReads := map[string]int{}
 		for i, c := range calls {
-			switch {
-			case slices.Equal(c.Args, needsArgs):
-				if c.Dir != "/" {
-					t.Errorf("koto's needs read ran in %s, want /", c.Dir)
+			root := ""
+			for kind, args := range fromRoot {
+				if slices.Equal(c.Args, args) {
+					root = kind
 				}
-				needsReads++
+			}
+			switch {
+			case root != "":
+				if c.Dir != "/" {
+					t.Errorf("koto's %s read ran in %s, want /", root, c.Dir)
+				}
+				rootReads[root]++
 			case slices.Equal(c.Args, stepsArgs):
 			case slices.Equal(c.Args, plainArgs):
 				if i == 0 || !slices.Equal(calls[i-1].Args, stepsArgs) || calls[i-1].Dir != c.Dir {
 					t.Errorf("koto call %d is the plain listing without a steps listing of %s right before it", i, c.Dir)
 				}
 			default:
-				t.Errorf("koto called with %q, want %q, %q or %q", c.Args, stepsArgs, plainArgs, needsArgs)
+				t.Errorf("koto called with %q, want a steps listing, a plain listing, or a needs, wait or mode read", c.Args)
 			}
-			if !slices.Equal(c.Args, needsArgs) && !sameDir(t, c.Dir, l.Instance) {
+			if root == "" && !sameDir(t, c.Dir, l.Instance) {
 				t.Errorf("koto ran in %s, want the instance %s", c.Dir, l.Instance)
 			}
 			local := false
@@ -723,10 +740,12 @@ func TestEndToEnd(t *testing.T) {
 				t.Error("koto didn't get KOTO_SESSION_BACKEND")
 			}
 		}
-		if needsReads != 1+fixture.ScriptNeedsReads {
-			t.Errorf("koto's needs read ran %d times, want %d", needsReads, 1+fixture.ScriptNeedsReads)
+		for kind, want := range map[string]int{"needs": needsWant, "wait": fixture.ScriptWaitReads, "raiser": fixture.ScriptRaiserReads, "mode": fixture.ScriptModeReads} {
+			if rootReads[kind] != want {
+				t.Errorf("koto's %s read ran %d times, want %d", kind, rootReads[kind], want)
+			}
 		}
-		t.Logf("koto was called %d times: `session list --steps --execution-dir <instance>` then `session list --execution-dir <instance>` from the instance, and `decisions open ... --format v1` from /", len(calls))
+		t.Logf("koto was called %d times: `session list --steps --execution-dir <instance>` then `session list --execution-dir <instance>` from the instance, and `decisions open ... --format v1`, `wait show --harness-session <id> --format v1`, `wait show <name> --format v1` and `session mode get <id>` from /", len(calls))
 	})
 
 	t.Run("programs started", func(t *testing.T) {
@@ -743,10 +762,9 @@ func TestEndToEnd(t *testing.T) {
 		for _, p := range problems {
 			t.Error(p)
 		}
-		// The run exercises every shape but the two wait reads and the mode
-		// read: TestEndToEndWait runs both wait reads and TestEndToEndMode
-		// the mode read, so each of them is seen under strace.
-		if want := len(niwaShapes) + len(kotoShapes) - 3; len(shapes) != want {
+		// The scripted session runs every shape, the two wait reads and the
+		// mode read among them.
+		if want := len(niwaShapes) + len(kotoShapes); len(shapes) != want {
 			t.Errorf("niwa and koto ran shapes %q, want all %d", shapes, want)
 		}
 		t.Logf("programs started: bunki-core, the fake niwa and the fake koto; shapes run: %q; the core connected nowhere and bound and listened only on the hook socket and 127.0.0.1", shapes)

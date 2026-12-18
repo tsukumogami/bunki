@@ -207,6 +207,27 @@ const WaitChecks = `{"v":1,"session":"anchor-` + SessionID + `","armed":true,"re
 	`"activity_hook":"seen","items":[{"kind":"checks","checks":["build","lint"],"met":"unknown"}],"ended_at":null},` +
 	`"needs":[]}`
 
+// NoWait is koto's v1 wait read of session, a koto name, stopped with no
+// wait recorded: unarmed, nothing declared, no wait and no needs.
+func NoWait(session string) string {
+	return `{"v":1,"session":"` + session + `","armed":false,"reason":"none-declared","wait":null,"needs":[]}`
+}
+
+// WaitOn is koto's v1 wait read of session, a koto name, armed on a checks
+// wait for deploy (the activity hook seen), and, when need isn't empty,
+// holding up on that open need of its own: koto lists it among the
+// session's needs as blocking.
+func WaitOn(session, need string) string {
+	needs := `[]`
+	if need != "" {
+		needs = `[{"identity":"` + need + `","need_kind":"ask","blocking":true}]`
+	}
+	return `{"v":1,"session":"` + session + `","armed":true,"reason":"koto",` +
+		`"wait":{"id":"w-` + session + `","source":"koto","recorded_at":"2026-12-18T09:00:00Z",` +
+		`"activity_hook":"seen","items":[{"kind":"checks","checks":["deploy"],"met":"unknown"}],"ended_at":null},` +
+		`"needs":` + needs + `}`
+}
+
 // SetWait makes every wait read the fake koto in dir runs answer r from now
 // on, through its wait.-prefixed files.
 func SetWait(dir string, r NeedsReply) error {
@@ -583,7 +604,9 @@ func EndTurn(l Layout) error {
 }
 
 // Call is one logged run of the fake niwa. Stdin is what it read from its
-// standard input, given `--environment -`; At is when the run started.
+// standard input, given `--environment -`; At is when the run started. End
+// is when a fake koto run ended after answering, and zero for a run that
+// was killed first, one still running, and every fake niwa run.
 type Call struct {
 	Args  []string  `json:"args"`
 	Env   []string  `json:"env"`
@@ -591,6 +614,15 @@ type Call struct {
 	Stdin string    `json:"stdin"`
 	Pid   int       `json:"pid"`
 	At    time.Time `json:"at"`
+	End   time.Time `json:"end"`
+}
+
+// Ended reports whether the run logged its end, and how long it took.
+func (c Call) Ended() (time.Duration, bool) {
+	if c.End.IsZero() {
+		return 0, false
+	}
+	return c.End.Sub(c.At), true
 }
 
 // LongItemText is the text of item i (counted from 1) of a conversation

@@ -17,6 +17,10 @@
 //
 // Built under the name koto, it stands in for koto: it logs to
 // koto-calls.log instead of calls.log, and answers from the same files.
+// Once its answer is printed, just before it exits, it appends a second
+// line, {"pid":<its id>,"end":<time>}, so a test can tell how long each
+// koto run took and which ran at once. A run killed before it answered,
+// as one cut at bunki-core's time limit is, logs no end.
 // When KOTO_SESSION_BACKEND is cloud in its environment and a
 // cloud.sleep.txt is beside it, it first waits the seconds written there,
 // as koto 0.51.0's cloud backend does while it lists the whole bucket.
@@ -278,7 +282,32 @@ func main() {
 			fail(err)
 		}
 	}
+	if logName == "koto-calls.log" {
+		logEnd(filepath.Join(dir, logName))
+	}
 	os.Exit(code)
+}
+
+// logEnd appends this run's end line to the log at path: its process id
+// and the time now.
+func logEnd(path string) {
+	end, err := json.Marshal(struct {
+		Pid int       `json:"pid"`
+		End time.Time `json:"end"`
+	}{os.Getpid(), time.Now()})
+	if err != nil {
+		fail(err)
+	}
+	log, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	if err != nil {
+		fail(err)
+	}
+	if _, err := log.Write(append(end, '\n')); err != nil {
+		fail(err)
+	}
+	if err := log.Close(); err != nil {
+		fail(err)
+	}
 }
 
 // lineageDir is the folder holding the lineage answer for a run in cwd:

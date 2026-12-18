@@ -925,6 +925,7 @@ go run ./core/tools/schemagen -check
 go test -run 'TestTaskListFixtures|TestTaskListRejectsInvalidSessions|TestTaskListSpeed' -v ./core/cmd/bunki-core
 go test -run 'TestConversationFixtures|TestConversationSpeed' -v ./core/cmd/bunki-core
 go test -run TestPromptness -v ./core/cmd/bunki-core
+go test -run TestLoadWaits -v ./core/cmd/bunki-core
 go test -run TestStraceAllowList -v ./core/cmd/bunki-core
 go test -run 'TestStepsFixtures|TestStepsRoute' -v ./core/cmd/bunki-core
 go test -run 'TestNeedsFixtures|TestNeedsRoute' -v ./core/cmd/bunki-core
@@ -947,6 +948,11 @@ answered, `ok` with none; the first answer with no `covered`, `ok` with the
 need and `family_unread`; koto's `store_unreadable` refusal with exit 3,
 `unreadable`; and exit 2, `update_koto`), a start, a message sent now, a held message
 withdrawn before delivery and another delivered once the fixture's turn ends,
+the stopped session's wait, a need's raiser's wait and its mode as the fake
+koto's answers change (`ScriptWaits`: a harness wait set, a need the session
+raised and holds up on, the wait cleared, the reads failing with exit 3 and
+then overrunning the 3-second cut, each `unreadable`, and answering again;
+`TestScriptWaits` runs this part alone against the core in process),
 two Bash permission requests, raised by running the exact command from
 `hooks.json` through `sh -c` from the test process, one denied (after an
 answer under another listed task's id and two the guard refuses apply
@@ -963,7 +969,9 @@ make in both orders niwa may report the repositories in.
 The fake niwa logs each run to `calls.log` beside it, and as `koto` to
 `koto-calls.log`, one JSON line per run with its arguments and `at`, the
 time it started; the steps route tests read `at` to check that no two koto
-runs for one folder overlap. As `koto`, a run with `--steps` answers from
+runs for one folder overlap. A koto run that answers then appends a second
+line, its `pid` and `end`, which `fixture.ReadCalls` folds into the run's
+`End`; a run killed at the 3-second cut logs no end. As `koto`, a run with `--steps` answers from
 the `steps.`-prefixed files beside it (`steps.stdout.txt`, `steps.exit.txt`,
 `steps.stderr.txt`, `steps.sleep.txt`, `steps.ignore-term.txt`) when
 `steps.stdout.txt` is there, and otherwise refuses it as koto 0.51.0 does:
@@ -987,7 +995,7 @@ naming the raisers given. A `session mode get <id>` run
 answers from the `mode.`-prefixed files, or from `mode-at/<id>/`; the
 fixture's `SetModeInteractive`, `SetModeNotInteractive`, `SetModeFailing`
 and `SetModeAt` write them. The scripted session requires
-its five needs reads, from `/`, and the needs route tests read `at` to check
+its five needs reads and its wait, raiser and mode reads, from `/`, and the needs route tests read `at` to check
 that an anchor's requests share one koto run.
 On Linux, CI also sets `BUNKI_E2E_STRACE=1` for the end-to-end test, which then
 runs the binary under `strace` and fails if it starts any program but niwa
@@ -1007,10 +1015,9 @@ with any shape but the six, `session list --steps --execution-dir <folder>`,
 whose id must pass koto's token rule (`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`),
 and `wait show <name> --format v1`, whose name must be in koto's
 session-name form (`^[a-zA-Z][a-zA-Z0-9._~-]{0,255}$`),
-and fails unless the run uses every shape on both lists but the two wait
-reads and the mode read: `TestEndToEndWait` runs both wait reads, the
-raiser's after a needs answer names it, and `TestEndToEndMode` the mode
-read, under the same sentinel;
+and fails unless the run uses every shape on both lists, the scripted
+session's wait, raiser and mode reads among them (`TestEndToEndWait` and
+`TestEndToEndMode` also run them under the same check);
 `readonlycheck` holds the source to the same words, so a planted
 `workspace destroy`, `lineage show` or `lineage list` without `--json` fails
 it. It holds `cleanup` tighter, as an exact shape: niwarun's `Remove` is the
@@ -1037,7 +1044,23 @@ seconds, each measured by asking the route every 100 milliseconds until its
 answer changes (a 503 from the needs route counting as not shown). It also
 fails when any task-list or conversation request in the run takes longer
 than 4 seconds, or when `koto-calls.log` shows more than two needs reads
-started within one read's half second.
+started within one read's half second. Its last two subtests end one
+session's turn and read its wait as the page does, every 5 seconds: a wait
+koto records, and its going once koto ends it, must each show within 10
+seconds. `TestLoadWaits` is the load run, filtered by its name: 20 trees of
+40 stopped sessions, 10 of them unarmed so their mode is read, and 4 working
+ones, every fake koto read taking half a second, read for at least three
+wait cycles as the page reads them (needs 2 at a time, waits and the raisers
+of shown needs 4 at a time, modes 2 at a time, all every 5 seconds, and the
+task list and a conversation each cycle). From each read's start and end in
+`koto-calls.log` it fails when wait reads (harness and raiser together) run
+more than 4 at once, mode reads more than 2 or needs reads more than 2, when
+any read runs past 3 seconds or logs no end, when koto reads anything but a
+listed stopped session's wait, a shown need's raiser, an unarmed session's
+mode or a top's needs, or when the need listed in two trees' answers costs
+more than one read of its raiser in a wait cycle. A change to one session's
+wait must show within 10 seconds, and every task-list and conversation
+request must answer within 4 seconds. It takes about 40 seconds.
 
 The desktop app's Ubuntu package, from `desktop/` (Node 22.18 or later, whose
 type stripping `npm test` relies on, and Go as above, Linux, after the page's
