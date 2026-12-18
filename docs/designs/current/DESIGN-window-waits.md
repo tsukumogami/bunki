@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Planned
+status: Current
 problem: |
   Every stopped session in the window reads "Your turn" whatever it waits
   for, the band can't say which open need holds a session up, and nothing
@@ -45,7 +45,7 @@ rationale: |
 
 ## Status
 
-Planned
+Current
 
 <!-- scope-status-block: abandonment-forced; triggering-child: brief; partial-phase-reached: finalize; chain-started: 2026-12-18T05:29:20Z -->
 
