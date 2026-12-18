@@ -138,7 +138,16 @@ result lines. J7a to J7k are the procedure's sub-clauses, one per Evidence
 clause in the order the Problem Statement quotes them. "The walk workspace"
 is the niwa workspace R6 defines. A reading "over DevTools" is taken with a
 DevTools-protocol script run on the VM against the app's remote-debugging
-port, as J5's setup describes.
+port, as J5's setup describes. Sessions are told apart in the record by
+labels of role, shape and creation order ("the second manager without a
+director"), never by id or name.
+
+A sub-clause reads held when every reading its requirement names was taken
+and matched what that requirement expects; not held when any reading was
+taken and contradicted it, naming the part that failed even if the rest
+matched; and not walked when a reading it needs couldn't be taken, saying
+which and why. A clause's Ubuntu line carries the same verdict word as the
+sub-clause it rests on.
 
 ### Functional
 
@@ -159,9 +168,10 @@ port, as J5's setup describes.
   and that the sessions ran on the Claude Code sign-in the VM already held,
   used as it was.
 - **R4. Launcher and DevTools.** The setup says bunki was opened from rofi's
-  application list with only a launcher's environment, as earlier walks did,
-  and says which readings came from that window and which from a run started
-  with `--remote-debugging-port`. A clause whose reading needed the port reads
+  application list, with rofi started under an empty environment and
+  `PATH=/usr/bin:/bin` as earlier walks did, and each J7 result line says
+  whether its readings came from that window or from a run started with
+  `--remote-debugging-port`. A sub-clause whose reading needed the port reads
   not walked if no port listened.
 - **R5. Screenshots.** The walker takes a screenshot at each visual reading
   (J7a to J7f and J7h to J7k, and J7g's rendered fonts) and keeps it outside
@@ -171,18 +181,23 @@ port, as J5's setup describes.
   niwa workspace in the VM holding a director with its tree (at least one
   manager under it with workers of its own, so the tree is at least three
   levels deep), a manager with no director and its tree, a worker with no
-  manager, a worker that dispatched its own, at least one top-level director,
-  manager and worker that are Not running, and a session renamed after
-  dispatch. Every session was started with `niwa dispatch --dispatch-role`,
-  and each parent dispatched its children itself, so niwa records the link.
-  The setup says how sessions were made Not running.
+  manager, a worker that dispatched its own, a session dispatched with no
+  role, at least one top-level director, manager and worker that are Not
+  running, a session renamed after dispatch, and, inside a tree, one session
+  waiting on a question and one waiting on a permission request. At least
+  two top-level sessions share a group, made at different times, so newest
+  first can be seen within it; the setup names that group. Every session but
+  the role-less one was started with `niwa dispatch --dispatch-role`, and each
+  parent dispatched its children itself, so niwa records the link. The setup
+  says how sessions were made Not running, Unknown and refused (R8).
 - **R7. J7a, light and dark.** J7a says how the system's colour scheme was
   set to light and to dark and confirms the page followed it (the page's
   `prefers-color-scheme` reading over DevTools). For each mode it compares
-  the page's computed colour tokens with the design's values in
-  `docs/wireframes/visual-design/index.html`, names the type families the
-  page uses beside the design's, and says how the layout compared with the
-  design's views. It names the CI job and step that run the contrast check
+  every colour token the design's stylesheet in
+  `docs/wireframes/visual-design/index.html` defines for that mode with the
+  page's computed value, expecting each to be equal; names the type families
+  the page uses beside the design's; and names the design views the layout
+  was compared with and each difference seen, or "none seen". It names the CI job and step that run the contrast check
   (`npm run contrast` and its self-test) and its result on the v0.7.0
   commit. J7a reads held only if a system-level setting switched the mode; if
   only DevTools emulation did, it reads not walked for that reason and still
@@ -190,16 +205,21 @@ port, as J5's setup describes.
 - **R8. J7b, states in greyscale.** J7b names, for each of Working, Your
   turn, Not running, Unknown and a session niwa refused a message to, how the
   walker brought it about and the shape and word read from a greyscale view
-  of the page (how the greyscale was made, in words). The refused session is
-  one whose message niwa turned away, and the line gives the word bunki
-  showed for it.
+  of the page (how the greyscale was made, in words), expecting the five to
+  differ from one another by shape and word. The refused session is one whose
+  message niwa turned away, and the line gives the word bunki showed for it.
+  The setup names the action that made each of Unknown and refused; a state
+  the walker couldn't bring about leaves J7b not walked, naming it.
 - **R9. J7c, words, band and gold.** J7c says how the page's words were
   searched for "task" (visible text plus labels and titles, read over
   DevTools, case-insensitive, whole word) and what was found; that the band
   of sessions waiting on the person sat above the rest of the list; the
   computed colour of a permission card's edge beside the band's; and where
   the gold colours appear on the page, from a DevTools sweep of computed
-  colours against the gold tokens.
+  colours against the gold tokens. FV7's permission card ships in v0.7.0, so
+  the card is expected. J7c is held only if no "task" is found, the band is
+  on top, the card's edge computes to a gold the band uses, and no element
+  outside the band and the permission card computes to a gold token.
 - **R10. J7d, tree and flat.** In the walk workspace, J7d says each session
   sat under the parent `niwa lineage list` names for it, joined by branch
   lines, and that `niwa lineage list` was run in that workspace at the same
@@ -207,17 +227,19 @@ port, as J5's setup describes.
   place in the tree; and that the list switched to Flat and back to Tree.
 - **R11. J7e, a failed lineage read.** J7e says how the lineage read was made
   to fail (a stand-in `niwa` on the app's path that fails `niwa lineage` and
-  passes everything else through), quotes the line the page showed, says the
-  sessions showed as a flat run with no nesting from before, and says the
-  stand-in was removed and the tree came back.
+  passes everything else through), says a tree was on screen before the
+  failure, quotes the line the page showed, says the sessions then showed as
+  a flat run with none of that tree's nesting left, and says the stand-in was
+  removed and the tree came back.
 - **R12. J7f, the home view.** J7f says that with a session selected, Esc,
   a click on the selected row and a click on the wordmark each brought back
   the home view, and what the home view showed at its top.
 - **R13. J7g, fonts offline.** J7g says how the network was taken away from
   the app and checked gone (a request to an outside host failing), that the
   packaged app was started with it gone, which font faces `document.fonts`
-  reported loaded beside the design's families, and that the text was drawn
-  in them. It says the network was restored.
+  reported loaded beside the design's families, and that the computed
+  `font-family` of the page's body, heading and code text resolves to a
+  loaded face. It says the network was restored.
 - **R14. J7h, the tree's order.** Before reading the app, the walker writes
   the expected top-level order from `niwa sessions --json` (each session's
   `dispatch_role`, running state and creation time) and `niwa lineage list
@@ -226,6 +248,8 @@ port, as J5's setup describes.
   match: directors with their trees, then managers without a director, then
   workers without a manager and sessions with no role, then the Not running
   top-level sessions in the same group order, newest first within each group.
+  It says where the role-less session sat and names the group where newest
+  first was seen.
 - **R15. J7i, collapse controls.** J7i says a control showed on every node
   with children at each level of the walk workspace's tree, names the levels
   checked (at least three), and says a collapsed node hid its whole subtree
@@ -244,15 +268,20 @@ port, as J5's setup describes.
   not-held line links its bunki issue.
 - **R19. The clauses.** A section quotes each of the eleven Evidence clauses
   word for word, as the Problem Statement quotes them, with an Ubuntu line
-  under each naming the J7 sub-clause it rests on and reading as that
-  sub-clause reads, and a macOS line reading "cut by the owner (2026-12-16)".
-  Where a clause names something on "either system", the Ubuntu line covers
-  Ubuntu and the macOS line covers the rest.
-- **R20. Defects linked.** Each defect the walk finds is filed as its own
-  bunki issue, after a search of open issues for one already filed, and
-  linked from the line that saw it. A `## Defects` section lists each issue
-  with the sub-clause that saw it and whether it changes a verdict. With
-  none, the section says none was found.
+  under each naming the J7 sub-clause it rests on and carrying that
+  sub-clause's verdict word, and a macOS line reading "cut by the owner
+  (2026-12-16)" under every clause, the tool-call clause's "on either system"
+  included; its Ubuntu line covers Ctrl+O on Ubuntu only.
+- **R20. Defects linked.** Each defect the walk finds in bunki is filed as
+  its own bunki issue, after a search of open issues for one already filed,
+  and linked from the line that saw it. A `## Defects` section lists each
+  issue with the sub-clause that saw it, the search terms used, and whether
+  it changes a verdict (it does when a sub-clause reads not held because of
+  it). With none, the section says none was found. Where niwa's own output is
+  at fault (`niwa lineage list` and `niwa sessions --json` disagree, or
+  `current_name` is wrong), the line reads not walked, names niwa as the
+  cause and links a tsukumogami/niwa issue, and the defect isn't filed
+  against bunki.
 - **R21. Procedure.** app-walks.md gains a J7 section for FV11 on Ubuntu with
   a J7 setup (the walk workspace, the launcher and DevTools run, the greyscale
   view, the network cut) and J7a to J7k, each giving its actions, the
@@ -285,7 +314,8 @@ Diffs below are against `origin/main` after `git fetch`, taken as
 - [ ] The results file names v0.7.0 and its publication time; each digest it
       lists equals the one `gh release view v0.7.0 --repo tsukumogami/bunki
       --json assets` gives for that asset; it says how the download was
-      checked and gives the installed version read (R1).
+      checked, lists the digest of `checksums.txt` itself, and gives the
+  installed version read as 0.7.0 (R1).
 - [ ] The setup names the Ubuntu point release, the kernel, Xvfb with its
       size and openbox, and that the VM didn't build the package, and gives a
       version or "not read" for niwa, koto, shirabe, Claude Code and tsuku,
@@ -293,42 +323,52 @@ Diffs below are against `origin/main` after `git fetch`, taken as
 - [ ] The setup says no git, GitHub or outside credential was brought in,
       nothing under `~/.claude` or `~/.claude.json` was read, and the
       existing Claude Code sign-in was used as it was (R3).
-- [ ] The setup names rofi and the launcher environment, and says which
-      readings came from the launcher window and which from the DevTools run
-      (R4).
+- [ ] The setup names rofi, its empty environment and its `PATH`, and each
+      J7 result line names the launcher window or the DevTools run as its
+      source; a line whose source is the DevTools run with no port reads not
+      walked (R4).
 - [ ] `git diff --name-only origin/main...HEAD` lists no image file, and the
       results file says the screenshots were kept outside the repository
       (R5).
 - [ ] The setup describes a director with a tree at least three levels deep,
       a manager with no director and its tree, a worker with no manager, a
-      worker that dispatched its own, a Not-running top-level director,
-      manager and worker, and a session renamed after dispatch, says each was
-      started with `niwa dispatch --dispatch-role` and each child by its
-      parent, and says how sessions were stopped (R6).
+      worker that dispatched its own, a session with no role, a Not-running
+      top-level director, manager and worker, a session renamed after
+      dispatch, a question and a permission request waiting inside a tree,
+      and a group holding two top-level sessions made at different times;
+      says each but the role-less one was started with `niwa dispatch
+      --dispatch-role` and each child by its parent; and says how sessions
+      were made Not running, Unknown and refused (R6).
 - [ ] J7a names the method that set the system colour scheme for each mode,
-      the page's `prefers-color-scheme` reading, a token comparison with the
-      design for light and for dark, the type families, a layout comparison,
-      and the CI job, steps and result for the contrast check; it reads held
-      only if the method is a system-level setting (R7).
+      the page's `prefers-color-scheme` reading, each design token with the
+      page's value for light and for dark, the type families, the design
+      views compared with each difference or "none seen", and the CI job,
+      steps and result for the contrast check; it reads held only if the
+      method is a system-level setting, and an emulation-only line reads not
+      walked and still lists the emulated readings (R7).
 - [ ] J7b names all five states, each with how it was brought about and the
       shape and word read in greyscale, and says how the greyscale was made
       (R8).
-- [ ] J7c gives the "task" search method and its result, the band's place,
-      the card edge's colour beside the band's, and every place gold showed
-      (R9).
+- [ ] J7c gives the "task" search method (case-insensitive, whole word,
+      text plus labels and titles) and its result, the band's place, the card
+      edge's colour beside the band's, and every place gold showed; a held
+      line has no "task" found and gold only on the band and the card (R9).
 - [ ] J7d says each session sat under the parent `niwa lineage list` gives,
       that a waiting session showed in the band and the tree, and that Flat
       and back to Tree were both seen (R10).
-- [ ] J7e names the stand-in, quotes the page's line, says no nesting showed,
+- [ ] J7e names the stand-in, says a tree showed before the failure, quotes
+      the page's line, says none of that tree's nesting was left after it,
       and says the stand-in was removed and the tree came back (R11).
 - [ ] J7f names Esc, the selected row and the wordmark, each bringing back
       the home view, and what showed at its top (R12).
-- [ ] J7g says how the network was cut and checked gone, lists the loaded
-      font faces beside the design's families, and says the network was
-      restored (R13).
+- [ ] J7g says how the network was cut and checked gone, that the app was
+      started with it gone, lists the loaded font faces beside the design's
+      families, gives the computed `font-family` of body, heading and code
+      text, and says the network was restored (R13).
 - [ ] J7h gives an expected order derived from `niwa sessions --json` and
       `niwa lineage list --json` and the order the tree showed, both by role
-      and state with no id, and says whether they match (R14).
+      and state with no id, says whether they match, says where the role-less
+      session sat, and names the group where newest first was seen (R14).
 - [ ] J7i names at least three levels checked and says collapse hid the
       whole subtree and expand brought it back (R15).
 - [ ] J7j says no tool call showed on opening, Ctrl+O showed then hid them,
@@ -341,31 +381,34 @@ Diffs below are against `origin/main` after `git fetch`, taken as
       gives a reason and every not-held line links a bunki issue (R18).
 - [ ] The clause section has eleven blockquotes, each matching the Problem
       Statement's quote of that clause word for word, each followed by an
-      Ubuntu line naming its J7 sub-clause and reading as that sub-clause
-      reads, and a macOS line reading "cut by the owner (2026-12-16)"; no
-      macOS line reads not held or not walked (R19).
-- [ ] Every not-held line and every defect mentioned links a
-      `github.com/tsukumogami/bunki/issues/` issue, and `## Defects` lists
-      each with its sub-clause and whether it changes a verdict, or says none
-      was found (R20).
+      Ubuntu line naming its J7 sub-clause with the same verdict word as that
+      sub-clause's result line, and a macOS line reading "cut by the owner
+      (2026-12-16)"; no macOS line reads not held or not walked (R19).
+- [ ] Every not-held line and every bunki defect mentioned links a
+      `github.com/tsukumogami/bunki/issues/` issue; every line blaming niwa
+      reads not walked and links a `github.com/tsukumogami/niwa/issues/`
+      issue; and `## Defects` lists each bunki issue with its sub-clause, the
+      search terms and whether it changes a verdict, or says none was found
+      (R20).
 - [ ] app-walks.md has a J7 section with a J7 setup, J7a to J7k each giving
       actions, readings, expected sights and a result line, and a table
       mapping FV11's clauses to them; its title and intro name FV9, FV10,
       FV11 and FV15; and `git diff origin/main...HEAD --
-      desktop/test/app-walks.md | grep -E '^\+.*[0-9]+\.[0-9]+\.[0-9]+'`
+      desktop/test/app-walks.md | grep -E '^\+.*(\bv?[0-9]+\.[0-9]+\.[0-9]+|\bv[0-9]+\.[0-9]+)'`
       prints nothing (R21).
 - [ ] `desktop/test/walks-v0.7.0.md` has `## Release`, `## Ubuntu 24.04`,
       `## FV11's Evidence, clause by clause` and `## Defects` in that order,
-      and `gh pr list --repo tsukumogami/bunki --head <branch>` shows one open
-      pull request carrying it, the app-walks.md change and this chain's
-      documents (R22).
+      and the one pull request whose head is the walk's branch carries it,
+      the app-walks.md change and this chain's documents (R22).
 - [ ] `git diff --name-only origin/main...HEAD` lists only `.md` files under
       `docs/` and `desktop/test/` (R23).
 - [ ] Over the pull request's added lines and its body,
       `grep -nE '/home/|/Users/'`,
       `grep -nE '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'`,
-      `grep -nE '(ghp|gho|github_pat)_|\bsk-[A-Za-z0-9]{20,}'` and a grep for
-      the VM's user name print nothing; every `github.com/` link points into
+      `grep -nE '(ghp|gho|github_pat)_|\bsk-[A-Za-z0-9]{20,}'`, a grep for
+      the VM's user name as `whoami` printed it in the VM, and a grep for the
+      names of the workspace's private repositories (kept with the walker's
+      notes, not in the record) print nothing; every `github.com/` link points into
       a tsukumogami public repository; `git grep -n 'wip/'` finds nothing
       outside rule text; and the results file's intro says its times are UTC
       (R24).
@@ -394,8 +437,10 @@ Diffs below are against `origin/main` after `git fetch`, taken as
   model tokens; their prompts are kept short.
 - niwa has no rename command; the rename is made in the session itself, the
   way a person would.
-- The refused state needs a session niwa turns a message away from, which
-  means removing something of one of the walk's own sessions in the VM.
+- The refused and Unknown states need a session niwa turns a message away
+  from or can't classify, which means altering one of the walk's own
+  sessions in the VM; the setup names the action, and a state that can't be
+  made leaves J7b not walked.
 - The walker is an agent driving the VM over ssh with xdotool, screenshots
   and DevTools; the acceptance criteria check that the record says what it
   must, not that it's true. A reviewer who doubts a line repeats that
