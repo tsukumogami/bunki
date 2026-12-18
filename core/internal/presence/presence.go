@@ -280,6 +280,11 @@ func (t *Table) shutdown(runs context.Context, cut context.CancelFunc) {
 // session e holds a lease on or has queued, all at once, unless a take or
 // release runs for e: that run's end calls it again. The caller holds
 // t.mu.
+//
+// Only a take sets e.leased, and a take's end calls releaseAll, so once
+// the table is closing a page word that reaches Record finds no lease left
+// to queue: either releaseAll already took it, or a run still in flight
+// for the entry will take what the word queued when it ends.
 func (t *Table) releaseAll(ctx context.Context, e *entry) {
 	if !t.closing || e.taking || e.releasing {
 		return
@@ -287,7 +292,14 @@ func (t *Table) releaseAll(ctx context.Context, e *entry) {
 	e.dropLease()
 	ids := e.releases
 	e.releases = nil
+	// A renewal that comes back after the page left queues the session
+	// the left already queued; it is released once.
+	seen := map[niwarun.SessionID]bool{}
 	for _, id := range ids {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
 		t.runs.Add(1)
 		go func() {
 			defer t.runs.Done()

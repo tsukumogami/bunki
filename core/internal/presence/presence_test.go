@@ -936,6 +936,63 @@ func TestShutdownLetsATakeInFlightAnswerAndReleasesIt(t *testing.T) {
 	t.Logf("the take answered held after the context ended and was released; Run returned %s later", time.Since(ended).Round(time.Millisecond))
 }
 
+// leftover reports what the table still holds or has queued for root's
+// holder, which no run would release once the table is closing.
+func (h *harness) leftover() (leased string, queued int) {
+	h.table.mu.Lock()
+	defer h.table.mu.Unlock()
+	e := h.table.entries[holder]
+	if e == nil {
+		return "", 0
+	}
+	return e.leased.Arg(), len(e.releases)
+}
+
+func TestShutdownReleasesWhatAWordDuringItQueues(t *testing.T) {
+	// The words reach the table while a renewal is in flight at the end:
+	// the lease they queue is released when that take answers.
+	h := newHarness(t)
+	h.say(task, Present, kotorun.LeasePending)
+	h.step()
+	h.expect(leaseCall)
+	h.table.mu.Lock()
+	h.table.entries[holder].returned = true
+	h.table.mu.Unlock()
+	h.koto.gate = make(chan struct{})
+	cancel, done := h.running()
+	h.waitRuns(1)
+	cancel()
+	time.Sleep(100 * time.Millisecond)
+	h.table.Record(root, task, Left)
+	h.table.Record(root, "task-2", Present)
+	close(h.koto.gate)
+	<-done
+	h.expect(leaseCall, freeCall)
+	if leased, queued := h.leftover(); leased != "" || queued != 0 {
+		t.Fatalf("after shutdown the table holds %q with %d releases queued, want nothing", leased, queued)
+	}
+}
+
+func TestShutdownLeavesNothingForAWordAfterIt(t *testing.T) {
+	// The words reach the table after the shutdown released everything and
+	// returned: there is no lease left for them to queue.
+	h := newHarness(t)
+	h.say(task, Present, kotorun.LeasePending)
+	h.step()
+	h.expect(leaseCall)
+	h.stop()
+	h.expect(freeCall)
+	h.table.Record(root, task, Left)
+	h.table.Record(root, "task-2", Present)
+	h.table.Record(root, task, Away)
+	if leased, queued := h.leftover(); leased != "" || queued != 0 {
+		t.Fatalf("a word after shutdown left %q held with %d releases queued, want nothing", leased, queued)
+	}
+	h.table.tick(context.Background())
+	h.table.runs.Wait()
+	h.expect()
+}
+
 func TestShutdownWaitsNoLongerThanItsBoundForATake(t *testing.T) {
 	h := newHarness(t)
 	h.koto.gate = make(chan struct{})
