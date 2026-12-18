@@ -101,6 +101,8 @@ func (waitingMarker) Read(ts []tasks.Task) []marks.Mark {
 	return out
 }
 
+func (m waitingMarker) ReadWithTags(ts []tasks.Task) []marks.Mark { return m.Read(ts) }
+
 // A Waiting task's notice says stood_too_long when its session's request
 // stood too long, not_delivered when the answer to it didn't reach the
 // session, and not_held otherwise or with no request table.
@@ -320,29 +322,63 @@ func (m markedAs) Read(ts []tasks.Task) []marks.Mark {
 	return out
 }
 
-// questionMarker marks every task Waiting on a question tagged with needs.
-type questionMarker []string
+func (m markedAs) ReadWithTags(ts []tasks.Task) []marks.Mark { return m.Read(ts) }
 
-func (m questionMarker) Read(ts []tasks.Task) []marks.Mark {
+// questionMarker marks every task Waiting on a question tagged with needs,
+// the tags only when asked for them, and counts each kind of read.
+type questionMarker struct {
+	tags          []string
+	plain, tagged *int
+}
+
+func newQuestionMarker(tags ...string) questionMarker {
+	return questionMarker{tags: tags, plain: new(int), tagged: new(int)}
+}
+
+func (m questionMarker) marks(ts []tasks.Task, tags []string) []marks.Mark {
 	out := make([]marks.Mark, len(ts))
 	for i := range ts {
-		out[i] = marks.Mark{Mark: pagedata.MarkWaiting, Wait: &pagedata.Wait{Kind: pagedata.WaitQuestion}, DialogNeeds: m}
+		out[i] = marks.Mark{Mark: pagedata.MarkWaiting, Wait: &pagedata.Wait{Kind: pagedata.WaitQuestion}, DialogNeeds: tags}
 	}
 	return out
 }
 
+func (m questionMarker) Read(ts []tasks.Task) []marks.Mark {
+	*m.plain++
+	return m.marks(ts, nil)
+}
+
+func (m questionMarker) ReadWithTags(ts []tasks.Task) []marks.Mark {
+	*m.tagged++
+	return m.marks(ts, m.tags)
+}
+
 // The task list carries a mark's dialog needs as dialog_needs, and leaves
-// the field out when there are none.
+// the field out when there are none. It's the one route that asks for the
+// tags: a conversation's notice reads the marks without them.
 func TestTaskListDialogNeeds(t *testing.T) {
+	m := newQuestionMarker("s1/000000000001")
+	srv := testServer(nil, &source{}, &conversations{}, nil)
+	srv.SetMarks(m)
+	h := srv.Handler()
+	get(t, h, "GET", "/api/tasks", nil)
+	get(t, h, "GET", "/api/tasks/d1/conversation", nil)
+	if *m.tagged != 1 || *m.plain == 0 {
+		t.Fatalf("the task list and a conversation made %d tagged and %d plain reads, want 1 tagged, from the task list, and the conversation's plain", *m.tagged, *m.plain)
+	}
+}
+
+// The task list carries the dialog needs of the read it asks for.
+func TestTaskListDialogNeedsField(t *testing.T) {
 	list := func(m Marker) string {
 		srv := testServer(nil, &source{}, &conversations{}, nil)
 		srv.SetMarks(m)
 		return get(t, srv.Handler(), "GET", "/api/tasks", nil).Body.String()
 	}
-	if body := list(questionMarker{"s1/000000000001", "s1/000000000002"}); !strings.Contains(body, `"dialog_needs":["s1/000000000001","s1/000000000002"]`) {
+	if body := list(newQuestionMarker("s1/000000000001", "s1/000000000002")); !strings.Contains(body, `"dialog_needs":["s1/000000000001","s1/000000000002"]`) {
 		t.Fatalf("tagged question: %s", body)
 	}
-	for name, m := range map[string]Marker{"untagged question": questionMarker(nil), "your turn": markedAs(pagedata.MarkYourTurn)} {
+	for name, m := range map[string]Marker{"untagged question": newQuestionMarker(), "your turn": markedAs(pagedata.MarkYourTurn)} {
 		if body := list(m); strings.Contains(body, "dialog_needs") {
 			t.Fatalf("%s: %s", name, body)
 		}

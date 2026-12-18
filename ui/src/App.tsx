@@ -5,7 +5,7 @@ import { ContextPanel } from "./ContextPanel";
 import { Conversation, type ConversationState, type EarlierState } from "./Conversation";
 import { HandOffNotice } from "./HandOffNotice";
 import { Home, NEW_SESSION } from "./Home";
-import { arrange, lineageRoots, needsTops, useLineage, workspaceNames, type WorkspaceNames } from "./lineage";
+import { arrange, lineageRoots, needsBand, needsTops, railOrder, useLineage, workspaceNames, type Rail, type WorkspaceNames } from "./lineage";
 import { useNeeds } from "./needsPoll";
 import { PermissionCard } from "./PermissionCard";
 import { MessageBox } from "./MessageBox";
@@ -157,10 +157,22 @@ export function App({ fetchFn, onRefused, viewStore, workspace }: Props) {
     setWorkspaces(doc);
   }, []);
 
+  // The rail arranged once per draw, in the rail's order, for the rail and
+  // the home view alike.
+  const arranged = useMemo(() => arrange(list?.tasks ?? [], lineage, names, listFailed, railOrder), [list, lineage, names, listFailed]);
   // Each top session's needs, read on the needs poller's own 5-second
-  // cycle, two at a time, once the rail is settled. The band and the home
-  // view both work out what waits on the person from these.
-  const needs = useNeeds(fetchFn, needsTops(arrange(list?.tasks ?? [], lineage, names, listFailed)), onRefused);
+  // cycle, two at a time, once the rail is settled. While the connection is
+  // lost or a root's lineage hasn't answered, the poller keeps the last
+  // settled rail's top sessions, so a tree keeps its last answer rather
+  // than losing it until the rail settles again.
+  const settledTops = useRef<string[]>([]);
+  if (arranged.settled && !arranged.lost) {
+    settledTops.current = needsTops(arranged);
+  }
+  const needs = useNeeds(fetchFn, settledTops.current, onRefused);
+  // What waits on the person, worked out once for the band and the home
+  // view.
+  const rail = useMemo((): Rail => ({ arranged, band: needsBand(arranged, needs) }), [arranged, needs]);
 
   const selection = useRef<Selection>({ id: null, generation: 0 });
   // The refresh in flight, if any. The timer and the Refresh control both go
@@ -594,9 +606,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace }: Props) {
           fetchFn={fetchFn}
           onRefused={onRefused}
           onChanged={started}
-          lineage={lineage}
-          needs={needs}
-          names={names}
+          rail={rail}
           viewStore={viewStore}
           top={
             <button type="button" className="rail-new" onClick={openForm}>
@@ -615,9 +625,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace }: Props) {
         {!choosing && selected === null && !formOpen && (
           <Home
             list={list}
-            lineage={lineage}
-            needs={needs}
-            names={names}
+            rail={rail}
             lost={lost}
             onSelect={show}
             onNew={openForm}

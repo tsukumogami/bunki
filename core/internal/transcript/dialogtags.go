@@ -19,7 +19,9 @@ const questionTool = "AskUserQuestion"
 // Bounds on the tags DialogTags returns.
 const (
 	// MaxDialogInput is the largest question call input DialogTags decodes;
-	// a larger one gives no tags.
+	// a larger one gives no tags. It bounds only the second decode, of the
+	// question call's input: the assistant line holding the call is
+	// decoded whole first, and only fsread.RecordCaps' line cap bounds that.
 	MaxDialogInput = 64 << 10
 	// MaxDialogTags is the most tags DialogTags returns; any after them are
 	// left out.
@@ -29,14 +31,9 @@ const (
 // needTag is koto's tag for a need in a question dialog's text.
 var needTag = regexp.MustCompile(`\[need ([^\[\]]*)\]`)
 
-// NeedIdentityPattern is koto's grammar for a need's identity, the one
-// `koto decisions history` accepts: the raiser's session id (1 to 128
-// letters, digits, '.', '_', '~' and '-', not starting with '.'), a slash,
-// and the 12-digit decision id. The task list's schema holds dialog_needs
-// to it.
-const NeedIdentityPattern = `^[A-Za-z0-9_~-][A-Za-z0-9._~-]{0,127}/[0-9]{12}$`
-
-var needIdentity = regexp.MustCompile(NeedIdentityPattern)
+// needIdentity is koto's grammar for a need's identity
+// (pagedata.NeedIdentityPattern); a tag that doesn't match it is left out.
+var needIdentity = regexp.MustCompile(pagedata.NeedIdentityPattern)
 
 // dialogLine is the part of an assistant line DialogTags decodes.
 type dialogLine struct {
@@ -70,6 +67,13 @@ type questionInput struct {
 // such call, belongs to another session, or carries an input past
 // MaxDialogInput. The record is found as Conversation finds it and read
 // backward from its end, so the read doesn't grow with the record.
+//
+// The line found is decoded whole, bounded only by fsread.RecordCaps' line
+// cap; MaxDialogInput bounds the question call's input alone. Only the
+// question calls on that one line are read: a tool call after
+// AskUserQuestion in the same message is not read for tags, and when the
+// harness records it on a line of its own, that line is the last
+// assistant line, holds no question call and gives no tags.
 //
 // It reads the record only for a question wait; marks calls it for a task
 // marked Waiting with kind question and no other.

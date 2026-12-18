@@ -90,7 +90,7 @@ var overrides = map[string]map[string]any{
 	"TaskEntry.dispatch_role": {"enum": pagedata.DispatchRoles, "type": "string"},
 	"TaskEntry.dialog_needs": {
 		"type":        "array",
-		"items":       map[string]any{"type": "string", "pattern": transcript.NeedIdentityPattern},
+		"items":       map[string]any{"type": "string", "pattern": pagedata.NeedIdentityPattern},
 		"minItems":    1,
 		"maxItems":    transcript.MaxDialogTags,
 		"uniqueItems": true,
@@ -118,6 +118,7 @@ var overrides = map[string]map[string]any{
 	"Needs.schema":   {"const": pagedata.NeedsSchema, "type": "string"},
 	"Needs.status":   {"enum": pagedata.NeedsStatuses, "type": "string"},
 	"Need.need_kind": {"enum": pagedata.NeedKinds, "type": "string"},
+	"Need.identity":  {"pattern": pagedata.NeedIdentityPattern, "type": "string"},
 }
 
 // extras add keywords to the generated schema of a field, keyed as

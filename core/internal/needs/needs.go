@@ -14,6 +14,7 @@ package needs
 import (
 	"context"
 	"encoding/json"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -61,8 +62,13 @@ const (
 	kindCarried = "carried"
 )
 
-// maxName is the longest identity or raiser name kept. koto never writes
-// longer names, so a longer one means the answer isn't koto's.
+// needIdentity is koto's grammar for a need's identity
+// (pagedata.NeedIdentityPattern). An item whose identity doesn't match it
+// makes the answer unreadable: the answer isn't koto's.
+var needIdentity = regexp.MustCompile(pagedata.NeedIdentityPattern)
+
+// maxName is the longest raiser name kept. koto never writes longer names,
+// so a longer one means the answer isn't koto's.
 const maxName = 200
 
 // answer is koto's answer under --format v1. A field left out stays nil.
@@ -212,7 +218,7 @@ func parse(stdout []byte) Answer {
 	}
 	out := Answer{Status: pagedata.NeedsOK, Unread: len(*a.Unread) > 0, Needs: []pagedata.Need{}}
 	for _, it := range *a.Items {
-		if it.Identity == nil || it.WaitingOn == nil || !shownName(*it.Identity) {
+		if it.Identity == nil || it.WaitingOn == nil || !needIdentity.MatchString(*it.Identity) {
 			return Answer{Status: pagedata.NeedsUnreadable}
 		}
 		if *it.WaitingOn != owner || it.Kind == nil || (*it.Kind != kindOpen && *it.Kind != kindCarried) {
@@ -319,8 +325,7 @@ func isNull(raw json.RawMessage) bool {
 	return len(raw) == 0 || strings.TrimSpace(string(raw)) == "null"
 }
 
-// shownName reports whether s may be shown as an identity or a session
-// name: not empty, valid UTF-8, at most maxName characters, and plain
+// shownName reports whether s may be shown as a session name: not empty, valid UTF-8, at most maxName characters, and plain
 // (shown.Plain), so it gets the same escaping rules as the question text.
 func shownName(s string) bool {
 	if s == "" || !utf8.ValidString(s) || utf8.RuneCountInString(s) > maxName {

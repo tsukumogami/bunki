@@ -457,6 +457,15 @@ type Needs struct {
 	Needs  []Need `json:"needs"`
 }
 
+// NeedIdentityPattern is koto's grammar for a need's identity, the one
+// `koto decisions history` accepts: the raiser's session id (1 to 128
+// letters, digits, '.', '_', '~' and '-', not starting with '.'), a slash,
+// and the 12-digit decision id. The needs read holds each identity koto
+// answers with to it, the dialog tag read keeps only tags that match it,
+// and the needs and task-list schemas hold Need.identity and dialog_needs
+// to it.
+const NeedIdentityPattern = `^[A-Za-z0-9_~-][A-Za-z0-9._~-]{0,127}/[0-9]{12}$`
+
 // Need is one open need: koto's identity for it, its kind, the question's
 // text and its choices, the session that raised it and how long ago, in
 // seconds. Text, like a card's, has invisible characters shown as escapes

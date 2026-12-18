@@ -118,8 +118,10 @@ in its question dialog, which `transcript.DialogTags` reads from the
 session's record, backward to its last assistant line that isn't a
 sidechain's, from an `AskUserQuestion` call whose input is at most 64 KiB,
 keeping the first 16 distinct ones that match koto's identity grammar
-(`transcript.NeedIdentityPattern`: the raiser's session id, a slash and a
-12-digit decision id). A task whose
+(`pagedata.NeedIdentityPattern`: the raiser's session id, a slash and a
+12-digit decision id). Only the task list reads them
+(`marks.Marker.ReadWithTags`); the held loop, a send's mark and the
+conversation's notice use `Read`, which reads no record for them. A task whose
 permission request bunki holds is `waiting` with kind `permission` and
 `card: true` whatever its record says. A Waiting task with no card has a
 hand-off notice in its conversation (`notice`: the kind, for a permission
@@ -211,10 +213,11 @@ managers, then workers and sessions with role `none`, then every session that
 is Not running in the same role order, then gone ones, newest first within
 each (`byRole` in `ui/src/lineage.ts`). The role is read from nothing else.
 Siblings, the flat run and the band aren't grouped, and with a niwa that
-leaves the field out the tree is newest first as before. Until a root has answered once, the band and the
-home view hold their entries and count (`settled` in `arrange`) when a
-session at its turn there could be in them, so the first count drawn is the
-one the lineage read leaves. `GET /api/tasks/{id}/steps` answers the
+leaves the field out the tree is newest first as before. The band and the
+home view hold, saying "Reading needs..." with no count and no entry,
+until every listed root's lineage has answered once (`settled` in
+`arrange`) and every top session has had a needs answer, so the first
+count drawn is the one those reads leave. `GET /api/tasks/{id}/steps` answers the
 `bunki.steps/v1` document of a listed task: the running root workflows koto
 lists for its instance folder, each with its id, state and last activity,
 latest first (`core/internal/steps`), `none` when there's nothing to show and
@@ -276,10 +279,11 @@ request's text is, its age in seconds, and `raised_by`: koto's name for the
 raiser and, read back by `kotorun.AnchorSessions` beside `AnchorFor`, when that name is `anchor-<id>` or a later anchor of the same
 family, `anchor-<id>-s<n>` with n of 2 or more and no leading zero, and just
 one listed task has harness session id `<id>`, that task's id. A raiser is
-never matched by a display name. An identity or a raiser name holding any
-character `shown.Show` would escape, or a newline or tab (`shown.Plain`, the
-same check the steps read holds ids and states to), makes the answer
-`unreadable`. An anchor has at most one koto read at a
+never matched by a display name. An identity off koto's identity grammar
+(`pagedata.NeedIdentityPattern`, which the schema's `identity` carries as
+its pattern), or a raiser name holding any character `shown.Show` would
+escape, or a newline or tab (`shown.Plain`, the same check the steps read
+holds ids and states to), makes the answer `unreadable`. An anchor has at most one koto read at a
 time, shared by every request made while it runs, and nothing is kept once
 it's answered. At most two needs reads start koto at once (`NeedsSlots` in
 `core/internal/api/needs.go`), counted apart from `StepSlots`, the two
@@ -648,12 +652,19 @@ new-session form already reads. `needsBand` there is the one rule for what
 waits on the person, so a new way of waiting is added there. It takes the
 arranged rail and each top session's needs, which `useNeeds` in
 `ui/src/needsPoll.ts` reads from `GET /api/tasks/{id}/needs` once the rail
-has settled, every top session every 5 seconds with two reads in flight. A
+has settled, every top session every 5 seconds with two reads in flight;
+while the connection is lost or a root's lineage hasn't answered, App keeps
+the poller on the last settled rail's top sessions, so a tree keeps its last
+answer. App works out `arrange` (in the rail's order, `railOrder`) and
+`needsBand` once per draw and hands both, as a `Rail`, to the rail and the
+home view; the band's `counted` and `empty` say whether the count shows and
+whether nothing waits. A
 tree is a top session and everything drawn under it. Its items are its
 harness waits (a Waiting session, never one niwa refused a message to),
 then its needs, oldest first; a question wait whose `dialog_needs` names an
 open need its own session raised in the same tree is merged into that need
-and counts once. The band draws each tree that has an item or whose read
+and counts once. A koto identity in two trees' answers is drawn once, under
+the tree that holds its listed raiser, else the first newest first. The band draws each tree that has an item or whose read
 failed or left needs unread: a heading button (the top session's mark,
 name, workspace and its number of items), then the tree's lines, "This
 session's needs can't be read." (followed by "Update koto to read them."
@@ -719,9 +730,9 @@ with the form's "Started. The session shows in the list in a moment." over
 it (`startedNotice` in `App.tsx`), until a read of that session holds more
 items than the first read after the start, or the person goes elsewhere;
 with no session named it stays until the person moves, and a start in
-another workspace shows in that workspace's window only, with the same notice. The home view takes its count of working sessions from `arrange` and
-its trees, items, lines and Turn ended from `needsBand`, so it draws
-exactly what the band does; its counts line reads "N working · M waiting on
+another workspace shows in that workspace's window only, with the same notice. The home view takes its count of working sessions and
+its trees, items, lines and Turn ended from the `Rail` the band draws, so
+it draws exactly what the band does; its counts line reads "N working · M waiting on
 you", with the band's ending while some needs can't be read, and only "N
 working" until the needs have answered. It reads the conversation of each
 waiting session and each Turn ended session on the page's 5-second timer,

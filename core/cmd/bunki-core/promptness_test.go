@@ -662,7 +662,7 @@ func TestPromptness(t *testing.T) {
 		// slots taken by the page's reads) doesn't show anything yet.
 		p := sessions[16]
 		id := ids[p.name]
-		identity := "anchor-" + p.id + "/publish-report"
+		identity := "anchor-" + p.id + "/202612170001"
 		shows := func() (bool, bool) {
 			code, body := do(t, "GET", s.base+"api/tasks/"+id+"/needs", "", map[string]string{guard.CredentialHeader: cred})
 			if code == 503 {

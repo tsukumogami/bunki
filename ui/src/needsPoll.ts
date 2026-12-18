@@ -24,10 +24,11 @@ const realClock: Clock = {
 };
 
 // Top is what the poller tracks of one top session. due says the session
-// was asked at the start of the current cycle, so the cycle's end judges it;
-// one that joins mid-cycle is first judged at the end of the next. answered
-// says a read answered within the cycle; retried that its one retry after a
-// busy answer was used; retry is that retry's timer while it waits.
+// was a top when the current cycle began, so the cycle's end judges it:
+// unanswered by then, it reads failed. One that joins mid-cycle is asked at
+// once but first judged at the end of the next cycle. answered says a read
+// answered within the cycle; retried that its one retry after a busy answer
+// was used; retry is that retry's timer while it waits.
 interface Top {
   due: boolean;
   answered: boolean;
@@ -68,8 +69,9 @@ export class NeedsPoller {
     this.boundary();
   }
 
-  // stop ends the cycles and clears every timer. Reads in flight finish, but
-  // their answers are dropped.
+  // stop ends the cycles, clears every timer and forgets every top session
+  // and answer, so a start after it reads afresh. Reads in flight finish,
+  // but their answers are dropped.
   stop(): void {
     this.stopped = true;
     this.clock.clear(this.cycle);
@@ -77,6 +79,7 @@ export class NeedsPoller {
       this.clock.clear(top.retry);
     }
     this.tops.clear();
+    this.answers.clear();
     this.queue = [];
   }
 

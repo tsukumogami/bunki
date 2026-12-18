@@ -32,6 +32,7 @@ import { MAX_NESTING, toggleLabel, TREE_UNREADABLE } from "../src/SessionTree";
 import { foldedTitle, HELD_UNREADABLE, LOST, TaskList } from "../src/TaskList";
 import type { DispatchRole, LineageLink, TaskEntry, TaskList as TaskListDoc, Workspaces } from "../src/types";
 import { answered } from "./answered";
+import { allNeedsRead, railFor } from "./railfor";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -238,8 +239,7 @@ function listOf(list: TaskListDoc | null, props: ListProps = {}): ReactElement {
       failed={false}
       lost={props.lost ?? false}
       onSelect={props.onSelect ?? (() => {})}
-      lineage={props.lineage ?? answered(list)}
-      names={props.names ?? NAMES}
+      rail={railFor(list, { lineage: props.lineage ?? answered(list), names: props.names ?? NAMES, lost: props.lost ?? false })}
       viewStore={props.viewStore}
       top={props.top}
       now={NOW}
@@ -260,8 +260,7 @@ function memory(start: Record<string, string> = {}): Pick<Storage, "getItem" | "
 }
 
 // The band counts items, not sessions at their turn: a parentless session
-// at its turn is drawn under "Turn ended", uncounted, where waitsOnPerson
-// used to count it.
+// at its turn is drawn under "Turn ended", uncounted.
 test("the band holds the parentless Waiting sessions, newest first, with the count", async () => {
   const asks = { mark: "waiting" as const, wait: { kind: "question" as const, card: false } };
   const tasks = [
@@ -314,7 +313,7 @@ test("a parentless session at its turn is drawn after the counted entries and is
   });
 });
 
-test("with nothing at its turn the band says so and has no count and no entry", async () => {
+test("with nothing waiting the band says so and has no count and no entry", async () => {
   await mounted(listOf(doc([task("busy"), task("off", { mark: "not_running" })])), async (root) => {
     const band = bandOf(root);
     assert.equal(band.hasClass("band-waiting"), false, "an empty band isn't marked as waiting");
@@ -354,9 +353,9 @@ function bandSessions(band: NeedsBand): Placed[] {
 }
 
 // banded is what the band draws an entry for, from arrange and needsBand
-// with no needs read.
+// with every needs read answered and holding no need.
 function banded(a: Arranged): string[] {
-  return bandSessions(needsBand(a, undefined)).map((p) => p.task.id);
+  return bandSessions(needsBand(a, allNeedsRead([...a.placed.values()].map((p) => p.task)))).map((p) => p.task.id);
 }
 
 test("needsBand is the one rule for the band, and arrange gives the working count", () => {
@@ -370,7 +369,7 @@ test("needsBand is the one rule for the band, and arrange gives the working coun
     task("off", { mark: "not_running" }),
   ];
   const got = arrange(tasks, undefined, NAMES);
-  const band = needsBand(got, undefined);
+  const band = needsBand(got, allNeedsRead(tasks));
   assert.deepEqual(
     band.turnEnded.map((p) => `${p.task.id} in ${p.workspace}`),
     ["turn-2 in koto", "turn in tsuku"],
@@ -380,14 +379,17 @@ test("needsBand is the one rule for the band, and arrange gives the working coun
   assert.equal(got.working, 2, "a session that can't take messages doesn't read Working");
 
   const lost = arrange(tasks, undefined, NAMES, true);
-  assert.deepEqual(needsBand(lost, undefined), { trees: [], turnEnded: [], count: 0, state: "read" }, "while the connection is lost nothing is known to wait");
+  assert.deepEqual(
+    needsBand(lost, allNeedsRead(tasks)),
+    { trees: [], turnEnded: [], count: 0, state: "read", counted: false, empty: true },
+    "while the connection is lost nothing is known to wait",
+  );
   assert.equal(lost.working, 0);
   assert.equal(lost.flat.length, tasks.length);
 });
 
-// Updated with needsBand: the parentless session at its turn is drawn last,
-// under Turn ended, and isn't counted; the trees come newest first by their
-// top session.
+// The parentless session at its turn is drawn last, under Turn ended, and
+// isn't counted; the trees come newest first by their top session.
 test("a session marked Waiting is in the band and its count whatever dispatched it, once, with its mark", async () => {
   const tasks = [
     task("parent", { mark: "working", created: ago(3 * HOUR) }),
@@ -1040,7 +1042,7 @@ test("until a workspace's first lineage read answers, the band holds its entries
   const pending = lineage([OTHER, links()]);
   assert.equal(arrange(tasks, pending, NAMES).settled, false, "a session at its turn in a workspace not read yet");
   // A Waiting session's tree turns on lineage too, so every listed root has
-  // to answer once (waitsOnPerson let a Waiting session's root stay unread).
+  // to answer once, whatever its sessions' marks.
   assert.equal(arrange(tasks, lineage([WS, links()]), NAMES).settled, false, "only a Waiting session is in the unread workspace");
   assert.equal(arrange(tasks, lineage([WS, links()], [OTHER, links()]), NAMES).settled, true, "every root has answered");
   assert.equal(arrange(tasks, lineage([WS, { state: "unreadable" }], [OTHER, links()]), NAMES).settled, true, "an unreadable answer is an answer");
@@ -1510,7 +1512,7 @@ test("grouping by role leaves subtrees, collapse, the flat run, the band and gon
     assert.deepEqual(rowNames(root), [...tasks].sort(goneLast(newestFirst)).map((t) => t.name), "the flat run isn't grouped");
   });
   assert.deepEqual(
-    bandSessions(needsBand(arrange(tasks, ROLE_TREE, NAMES), undefined)).map((e) => e.task.name),
+    bandSessions(needsBand(arrange(tasks, ROLE_TREE, NAMES), allNeedsRead(tasks))).map((e) => e.task.name),
     ["hook-session", "no-role-dispatch", "lone-worker", "solo-manager", "lead-director"],
     "the band stays newest first, sessions under a parent out of it",
   );

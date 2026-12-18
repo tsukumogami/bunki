@@ -1066,7 +1066,8 @@ time,
 /*
  * A need (NeedItem.tsx), in the band or the home view: its kind as a word,
  * koto's text as written, its choices as a list, then the line naming who
- * raised it, which is the item's one control.
+ * raised it, the one control that selects a session; Show all only reveals
+ * text.
  */
 .need-item {
   overflow-wrap: anywhere;

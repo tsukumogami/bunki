@@ -66,7 +66,19 @@ func TestDialogNeedsOnlyForAQuestionWait(t *testing.T) {
 		return src.DialogTags(t)
 	}
 
-	got := m.Read(ts)
+	// Read and Marks, which the held loop, a send and a conversation's
+	// notice use, read no record for tags.
+	for _, r := range m.Read(ts) {
+		if r.DialogNeeds != nil {
+			t.Fatalf("Read gave dialog needs %q", r.DialogNeeds)
+		}
+	}
+	m.Marks(ts)
+	if len(reads) != 0 {
+		t.Fatalf("Read and Marks read records %q for tags, want none", reads)
+	}
+
+	got := m.ReadWithTags(ts)
 	if !slices.Equal(reads, []string{"question", "untagged"}) {
 		t.Fatalf("records read for tags: %q, want only the two question waits", reads)
 	}
@@ -87,7 +99,7 @@ func TestDialogNeedsOnlyForAQuestionWait(t *testing.T) {
 	t.Run("a tag read that fails", func(t *testing.T) {
 		m := h.marker()
 		m.dialogTags = func(tasks.Task) ([]string, error) { return []string{"x/000000000001"}, os.ErrPermission }
-		if got := m.Read(ts[:1]); got[0].DialogNeeds != nil {
+		if got := m.ReadWithTags(ts[:1]); got[0].DialogNeeds != nil {
 			t.Fatalf("a failed read gave %q, want none", got[0].DialogNeeds)
 		}
 	})

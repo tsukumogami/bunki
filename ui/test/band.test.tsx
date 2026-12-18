@@ -16,6 +16,7 @@ import { TaskList } from "../src/TaskList";
 import type { Card, LineageLink, Need, TaskEntry, TaskList as TaskListDoc, Workspaces } from "../src/types";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 import { withNeeds } from "./needsfake";
+import { railFor } from "./railfor";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 const dom = installDom();
@@ -191,16 +192,16 @@ function views(list: TaskListDoc, lineage: LineageByRoot, needs: NeedsByTop, onS
   return (
     <div>
       <aside className="column tasks">
-        <TaskList list={list} selected={null} failed={false} onSelect={onSelect} lineage={lineage} needs={needs} />
+        <TaskList list={list} rail={railFor(list, { lineage, needs })} selected={null} failed={false} onSelect={onSelect} />
       </aside>
       <main>
-        <Home list={list} lineage={lineage} needs={needs} onSelect={onSelect} onNew={() => {}} />
+        <Home list={list} rail={railFor(list, { lineage, needs })} onSelect={onSelect} onNew={() => {}} />
       </main>
     </div>
   );
 }
 
-test("three trees, each with one item, show three headings with 1 and the count 3; needs show kind, text, choices and raiser; the card answers as today", async () => {
+test("three trees, each with one item, show three headings with 1 and the count 3; needs show kind, text, choices and raiser; the card answers", async () => {
   const core = new FakeCore();
   core.tasks = [
     task("lead", { created: ago(10) }),
@@ -434,7 +435,7 @@ test("Turn ended lists top sessions at their turn, uncounted and selectable; a h
   });
 });
 
-test("Tab reaches every heading, item and Turn ended entry in order, each a plain button Enter presses", async () => {
+test("every heading, item and Turn ended entry is a plain button, in reading order", async () => {
   const tasks = [
     task("top", { created: ago(5) }),
     task("asks", { mark: "waiting", wait: { kind: "question", card: false } }),

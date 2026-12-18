@@ -15,8 +15,9 @@
 //
 // A task Waiting with kind question also carries the koto need identities
 // tagged in its question dialog (DialogNeeds), read from the session's own
-// record through a DialogTags function; no other mark reads the record for
-// them.
+// record through a DialogTags function, but only when the caller asks with
+// ReadWithTags, as the task list does; Read and Marks never read a record
+// for them.
 //
 // A Waiting task with no card gets a hand-off notice (NoticeFor). A
 // permission notice says why bunki holds no card: it held the request until
@@ -126,8 +127,9 @@ type Reading struct {
 type Observe func(Reading)
 
 // Mark is one task's mark, with what it waits on when it's Waiting.
-// DialogNeeds is set only for a Waiting mark of kind question: the koto
-// need identities tagged in the session's question dialog.
+// DialogNeeds is set only by ReadWithTags, and only for a Waiting mark of
+// kind question: the koto need identities tagged in the session's question
+// dialog.
 type Mark struct {
 	Mark        string
 	Wait        *pagedata.Wait
@@ -225,6 +227,7 @@ type reading struct {
 }
 
 // Marks returns one mark per task, in order, without what each waits on.
+// Like Read, it reads no session's record for dialog tags.
 func (m *Marker) Marks(ts []tasks.Task) []string {
 	read := m.Read(ts)
 	out := make([]string, len(read))
@@ -234,9 +237,30 @@ func (m *Marker) Marks(ts []tasks.Task) []string {
 	return out
 }
 
+// ReadWithTags is Read, and then, for each task Waiting on a question, a
+// read of its session's record for the need tags in its dialog
+// (DialogNeeds). Only the task list shows the tags, so only it pays for
+// that read; the held loop, a send's mark and the conversation's notice
+// use Read.
+func (m *Marker) ReadWithTags(ts []tasks.Task) []Mark {
+	out := m.Read(ts)
+	if m.dialogTags == nil {
+		return out
+	}
+	for i, t := range ts {
+		if w := out[i].Wait; out[i].Mark == pagedata.MarkWaiting && w != nil && w.Kind == pagedata.WaitQuestion {
+			// A tag read that fails leaves the dialog with no tags.
+			if tags, err := m.dialogTags(t); err == nil && len(tags) > 0 {
+				out[i].DialogNeeds = tags
+			}
+		}
+	}
+	return out
+}
+
 // Read returns one mark per task, in order, each Waiting one with what it
-// waits on. It reads the sessions directory once, and the record of each
-// task Waiting on a question, for the need tags in its dialog.
+// waits on. It reads the sessions directory once and no session's record
+// for dialog tags, so DialogNeeds is always empty; ReadWithTags adds them.
 func (m *Marker) Read(ts []tasks.Task) []Mark {
 	at := m.now()
 	r := m.read()
@@ -252,16 +276,6 @@ func (m *Marker) Read(ts []tasks.Task) []Mark {
 	// Handed over outside m.mu, so the receiver may take locks of its own.
 	for _, rd := range readings {
 		m.observe(rd)
-	}
-	if m.dialogTags != nil {
-		for i, t := range ts {
-			if w := out[i].Wait; out[i].Mark == pagedata.MarkWaiting && w != nil && w.Kind == pagedata.WaitQuestion {
-				// A tag read that fails leaves the dialog with no tags.
-				if tags, err := m.dialogTags(t); err == nil && len(tags) > 0 {
-					out[i].DialogNeeds = tags
-				}
-			}
-		}
 	}
 	return out
 }

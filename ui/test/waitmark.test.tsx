@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Conversation } from "../src/Conversation";
 import { TaskList } from "../src/TaskList";
 import type { Mark, TaskEntry, TaskList as TaskListDoc } from "../src/types";
+import { railFor } from "./railfor";
 
 // DIAMOND is the outline of the design's diamond (docs/wireframes/visual-design).
 const DIAMOND = 'd="M8 1.5 14.5 8 8 14.5 1.5 8Z"';
@@ -42,7 +43,7 @@ test("a Waiting session is drawn as the gold diamond in its row and in the heade
     problems: [],
     tasks: [entry("asks", "waiting", { wait: { kind: "permission", card: true } }), entry("questions", "waiting", { wait: { kind: "question", card: false } })],
   };
-  const html = renderToStaticMarkup(<TaskList list={list} selected={null} failed={false} onSelect={noop} />);
+  const html = renderToStaticMarkup(<TaskList list={list} rail={railFor(list)} selected={null} failed={false} onSelect={noop} />);
   for (const name of ["asks", "questions"]) {
     checkDiamond(`the ${name} row`, row(html, name));
   }

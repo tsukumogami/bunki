@@ -38,7 +38,7 @@ func task(id, session string) tasks.Task {
 
 // openNeed is one open ask waiting on the person, raised by the top
 // session's anchor, as koto prints it.
-const openNeed = `{"identity":"anchor-` + topSession + `/q1","question":"Ship it?","need_kind":"ask",` +
+const openNeed = `{"identity":"anchor-` + topSession + `/000000000001","question":"Ship it?","need_kind":"ask",` +
 	`"options":[{"label":"Yes","meaning":"confirmed"},{"label":"No","meaning":"declined","description":"not yet"}],` +
 	`"raised_by":"anchor-` + topSession + `","machine":"m1","age_seconds":42,"waiting_on":"person:owner","kind":"open",` +
 	`"raiser_ended":false,"key":null,"links":[],"anomalies":[],"need":null,"recipient":null}`
@@ -48,7 +48,7 @@ func okAnswer(items ...string) string {
 }
 
 var shipIt = pagedata.Need{
-	Identity: "anchor-" + topSession + "/q1",
+	Identity: "anchor-" + topSession + "/000000000001",
 	NeedKind: pagedata.NeedAsk,
 	Text:     "Ship it?",
 	Choices: []pagedata.Choice{
@@ -137,7 +137,7 @@ func TestReadMapsEachRowOfTheTable(t *testing.T) {
 func kotoItem(fields map[string]string) string {
 	order := []string{"identity", "question", "need_kind", "options", "raised_by", "age_seconds", "waiting_on", "kind"}
 	base := map[string]string{
-		"identity":    `"anchor-` + topSession + `/q1"`,
+		"identity":    `"anchor-` + topSession + `/000000000001"`,
 		"question":    `"Ship it?"`,
 		"need_kind":   `"ask"`,
 		"options":     `[{"label":"Yes","meaning":"confirmed"},{"label":"No","meaning":"declined"}]`,
@@ -177,16 +177,16 @@ func identities(doc pagedata.Needs) []string {
 // waiting on a session or another person are left out.
 func TestReadKeepsOnlyOpenNeedsWaitingOnThePerson(t *testing.T) {
 	doc := readItems(t, `[]`,
-		kotoItem(map[string]string{"identity": `"q-open"`}),
-		kotoItem(map[string]string{"identity": `"q-carried"`, "kind": `"carried"`}),
-		kotoItem(map[string]string{"identity": `"q-settled"`, "kind": `"settled"`}),
-		kotoItem(map[string]string{"identity": `"q-intent"`, "kind": `"settled-on-intent"`}),
-		kotoItem(map[string]string{"identity": `"q-null-kind"`, "kind": `null`}),
-		kotoItem(map[string]string{"identity": `"q-session"`, "waiting_on": `"session:anchor-x.child"`}),
-		kotoItem(map[string]string{"identity": `"q-anchor"`, "waiting_on": `"anchor:anchor-x"`}),
-		kotoItem(map[string]string{"identity": `"q-other"`, "waiting_on": `"person:someone"`}),
+		kotoItem(map[string]string{"identity": `"s/000000000001"`}),
+		kotoItem(map[string]string{"identity": `"s/000000000002"`, "kind": `"carried"`}),
+		kotoItem(map[string]string{"identity": `"s/000000000003"`, "kind": `"settled"`}),
+		kotoItem(map[string]string{"identity": `"s/000000000004"`, "kind": `"settled-on-intent"`}),
+		kotoItem(map[string]string{"identity": `"s/000000000005"`, "kind": `null`}),
+		kotoItem(map[string]string{"identity": `"s/000000000006"`, "waiting_on": `"session:anchor-x.child"`}),
+		kotoItem(map[string]string{"identity": `"s/000000000007"`, "waiting_on": `"anchor:anchor-x"`}),
+		kotoItem(map[string]string{"identity": `"s/000000000008"`, "waiting_on": `"person:someone"`}),
 	)
-	if want := []string{"q-open", "q-carried"}; doc.Status != pagedata.NeedsOK || !reflect.DeepEqual(identities(doc), want) {
+	if want := []string{"s/000000000001", "s/000000000002"}; doc.Status != pagedata.NeedsOK || !reflect.DeepEqual(identities(doc), want) {
 		t.Fatalf("Read kept %q (%s), want %q", identities(doc), doc.Status, want)
 	}
 }
@@ -309,7 +309,7 @@ func TestDocLeavesTheSharedAnswerAlone(t *testing.T) {
 
 // Any part of a kept item the page shows that's missing or isn't koto's
 // makes the answer unreadable, as does an answer out of shape; a dropped
-// item needs only its identity and waiting_on.
+// item needs only its identity, in koto's grammar, and waiting_on.
 func TestReadOutOfShapeIsUnreadable(t *testing.T) {
 	for name, items := range map[string][]string{
 		"no identity":                     {kotoItem(map[string]string{"identity": ""})},
@@ -317,6 +317,12 @@ func TestReadOutOfShapeIsUnreadable(t *testing.T) {
 		"an identity with a control":      {kotoItem(map[string]string{"identity": `"q\n1"`})},
 		"an identity with a bidi mark":    {kotoItem(map[string]string{"identity": `"q\u202e1"`})},
 		"an identity past 200":            {kotoItem(map[string]string{"identity": `"` + strings.Repeat("q", 201) + `"`})},
+		"an identity with no decision id": {kotoItem(map[string]string{"identity": `"anchor-x"`})},
+		"an 11-digit decision id":         {kotoItem(map[string]string{"identity": `"anchor-x/00000000001"`})},
+		"a decision id that isn't digits": {kotoItem(map[string]string{"identity": `"anchor-x/q00000000001"`})},
+		"a raiser id past 128":            {kotoItem(map[string]string{"identity": `"` + strings.Repeat("a", 129) + `/000000000001"`})},
+		"a raiser id starting with a dot": {kotoItem(map[string]string{"identity": `".x/000000000001"`})},
+		"a dropped item off the grammar":  {kotoItem(map[string]string{"identity": `"q-dropped"`, "kind": `"settled"`})},
 		"no waiting_on":                   {kotoItem(map[string]string{"waiting_on": ""})},
 		"no raiser":                       {kotoItem(map[string]string{"raised_by": ""})},
 		"a raiser with a control":         {kotoItem(map[string]string{"raised_by": `"anchor-x\u0007"`})},
@@ -329,7 +335,7 @@ func TestReadOutOfShapeIsUnreadable(t *testing.T) {
 		"a dropped item with no identity": {kotoItem(map[string]string{"identity": "", "waiting_on": `"session:x"`})},
 	} {
 		t.Run(name, func(t *testing.T) {
-			doc := readItems(t, `[]`, append([]string{kotoItem(map[string]string{"identity": `"q-fine"`})}, items...)...)
+			doc := readItems(t, `[]`, append([]string{kotoItem(map[string]string{"identity": `"s/000000000099"`})}, items...)...)
 			if doc.Status != pagedata.NeedsUnreadable || len(doc.Needs) != 0 {
 				t.Fatalf("Read = %+v, want unreadable with no needs", doc)
 			}
@@ -383,7 +389,11 @@ func TestNamesMustBePlain(t *testing.T) {
 	for class, r := range unplain {
 		for _, field := range []string{"identity", "raised_by"} {
 			t.Run(field+" with "+class, func(t *testing.T) {
-				name, err := json.Marshal("anchor-" + topSession + r)
+				value := "anchor-" + topSession + r
+				if field == "identity" {
+					value += "/000000000001"
+				}
+				name, err := json.Marshal(value)
 				if err != nil {
 					t.Fatal(err)
 				}

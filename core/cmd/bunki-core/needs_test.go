@@ -253,12 +253,12 @@ func TestNeedsFixtures(t *testing.T) {
 	t.Run("exit 0 with covered is ok, with the needs waiting on the person", func(t *testing.T) {
 		own, child := "anchor-"+fixture.SessionID, "anchor-"+needsChildSID+"-s2"
 		e.koto(t, needsAnswer(`[{"session":"anchor-x.y"}]`,
-			needItem("q-own", own, "person:owner", "open"),
-			needItem("q-child", child, "person:owner", "carried"),
-			needItem("q-settled", own, "person:owner", "settled"),
-			needItem("q-intent", own, "person:owner", "settled-on-intent"),
-			needItem("q-session", own, "session:anchor-x.y", "open"),
-			needItem("q-stranger", "anchor-9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a", "person:owner", "open"),
+			needItem("own/000000000001", own, "person:owner", "open"),
+			needItem("child/000000000002", child, "person:owner", "carried"),
+			needItem("own/000000000003", own, "person:owner", "settled"),
+			needItem("own/000000000004", own, "person:owner", "settled-on-intent"),
+			needItem("own/000000000005", own, "session:anchor-x.y", "open"),
+			needItem("stranger/000000000006", "anchor-9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a", "person:owner", "open"),
 		), 0, 0, false)
 		doc, calls := e.needs(t, task)
 		readOnce(t, calls, fixture.SessionID)
@@ -271,9 +271,9 @@ func TestNeedsFixtures(t *testing.T) {
 			{Name: "anchor-9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a"},
 		}
 		for i, n := range doc.Needs {
-			if n.Identity != []string{"q-own", "q-child", "q-stranger"}[i] || n.RaisedBy != raisers[i] || n.NeedKind != pagedata.NeedCheck ||
+			if n.Identity != []string{"own/000000000001", "child/000000000002", "stranger/000000000006"}[i] || n.RaisedBy != raisers[i] || n.NeedKind != pagedata.NeedCheck ||
 				n.Text != "Ship it?" || n.AgeSeconds != 12 || !reflect.DeepEqual(n.Choices, []pagedata.Choice{{Label: "Yes", Meaning: "confirmed"}}) {
-				t.Fatalf("need %d = %+v, want %s raised by %+v", i, n, []string{"q-own", "q-child", "q-stranger"}[i], raisers[i])
+				t.Fatalf("need %d = %+v, want %s raised by %+v", i, n, []string{"own/000000000001", "child/000000000002", "stranger/000000000006"}[i], raisers[i])
 			}
 		}
 	})
@@ -285,7 +285,7 @@ func TestNeedsFixtures(t *testing.T) {
 		}
 	})
 	t.Run("exit 0 without covered is update_koto", func(t *testing.T) {
-		e.koto(t, `{"v":1,"items":[`+needItem("q-own", "anchor-"+fixture.SessionID, "person:owner", "open")+`],"unread":[],"limits":[]}`+"\n", 0, 0, false)
+		e.koto(t, `{"v":1,"items":[`+needItem("own/000000000001", "anchor-"+fixture.SessionID, "person:owner", "open")+`],"unread":[],"limits":[]}`+"\n", 0, 0, false)
 		doc, calls := e.needs(t, task)
 		none(t, doc, pagedata.NeedsUpdateKoto)
 		readOnce(t, calls, fixture.SessionID)

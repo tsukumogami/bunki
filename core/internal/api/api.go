@@ -62,9 +62,12 @@ type Messenger interface {
 }
 
 // Marker marks each listed task, saying what a Waiting one waits on.
-// marks.Marker is the real one.
+// marks.Marker is the real one. Read leaves out the need tags of a
+// question dialog; ReadWithTags reads them too, and only the task list
+// asks for it.
 type Marker interface {
 	Read(ts []tasks.Task) []marks.Mark
+	ReadWithTags(ts []tasks.Task) []marks.Mark
 }
 
 // Server answers the page's requests for one listening address.
@@ -507,16 +510,17 @@ func (s *Server) assets() http.Handler {
 	})
 }
 
-// taskList answers the task list, each task with its mark. Marks are read
-// fresh for every request, never shared with another request's read, so a
-// read that fails marks that refresh Unknown.
+// taskList answers the task list, each task with its mark and, for a
+// question wait, the need tags in its dialog. Marks are read fresh for
+// every request, never shared with another request's read, so a read that
+// fails marks that refresh Unknown.
 func (s *Server) taskList(w http.ResponseWriter, r *http.Request) {
 	found, list, ok := s.listTasks(r.Context())
 	if !ok {
 		return
 	}
 	if s.marker != nil {
-		read := s.marker.Read(found)
+		read := s.marker.ReadWithTags(found)
 		for i := range list.Tasks {
 			if i < len(read) {
 				list.Tasks[i].Mark = read[i].Mark

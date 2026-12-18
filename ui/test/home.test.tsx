@@ -24,6 +24,7 @@ import { RETRY, STARTING_SENTENCE } from "../src/MakeView";
 import { TaskList } from "../src/TaskList";
 import type { Card, Item, LineageLink, MakeLast, MakeRecord, MakeRepo, MakeRun, Makes, TaskEntry, TaskList as TaskListDoc, Workspaces } from "../src/types";
 import { elements, FakeElement, FakeEvent, installDom, selectedValue } from "./dom";
+import { railFor } from "./railfor";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 const dom = installDom();
@@ -315,9 +316,10 @@ function homeEntries(root: FakeElement): FakeElement[] {
   return byClass(home(root), "home-entry");
 }
 
-// bandEntries are the band's session entries: its harness waits and its
-// Turn ended sessions, not the trees' headings.
-function bandEntries(root: FakeElement): FakeElement[] {
+// bandButtons are the band's session buttons in the order the band draws
+// them: each tree's harness waits, tree by tree, then the Turn ended
+// sessions. The trees' headings and need items aren't among them.
+function bandButtons(root: FakeElement): FakeElement[] {
   return elements(rail(root)).filter((e) => e.hasClass("band-entry") || e.hasClass("turn-entry"));
 }
 
@@ -334,7 +336,7 @@ function row(root: FakeElement, name: string): FakeElement {
 
 function bandEntry(root: FakeElement, name: string): FakeElement {
   return one(
-    bandEntries(root).filter((e) => part(e, "band-name") === name),
+    bandButtons(root).filter((e) => part(e, "band-name") === name),
     `band entry for ${name}`,
   );
 }
@@ -399,7 +401,7 @@ test("on opening, the main area shows the home view: the counts, who waits, and 
     assert.equal(age(ago(3), Date.now()), "3h", "the age is the rail's own");
     assert.deepEqual(
       homeEntries(root).map((e) => part(e, "home-name")),
-      bandEntries(root).map((e) => part(e, "band-name")),
+      bandButtons(root).map((e) => part(e, "band-name")),
       "the band's sessions, in the band's order",
     );
     // The mark is the one the rail draws: a shape hidden from assistive
@@ -465,10 +467,10 @@ test("the home view counts and lists exactly what the band does: a session under
   await mounted(
     <div>
       <aside className="column tasks">
-        <TaskList list={doc(mixed())} selected={null} failed={false} onSelect={noop} lineage={lineage} names={names} />
+        <TaskList list={doc(mixed())} rail={railFor(doc(mixed()), { lineage, names })} selected={null} failed={false} onSelect={noop} />
       </aside>
       <main>
-        <Home list={doc(mixed())} lineage={lineage} names={names} onSelect={noop} onNew={noop} />
+        <Home list={doc(mixed())} rail={railFor(doc(mixed()), { lineage, names })} onSelect={noop} onNew={noop} />
       </main>
     </div>,
     async (root) => {
@@ -479,7 +481,7 @@ test("the home view counts and lists exactly what the band does: a session under
         ["mine", "yours"],
       );
       assert.deepEqual(
-        bandEntries(root).map((e) => part(e, "band-name")),
+        bandButtons(root).map((e) => part(e, "band-name")),
         ["mine", "yours"],
       );
       assert.equal(byClass(rail(root), "band-count").length, 0, "the band, like the home view, counts nothing");
@@ -495,7 +497,7 @@ test("the home view counts and lists exactly what the band does: a session under
     const same = () =>
       assert.deepEqual(
         homeEntries(root).map((e) => part(e, "home-name")),
-        bandEntries(root).map((e) => part(e, "band-name")),
+        bandButtons(root).map((e) => part(e, "band-name")),
       );
     same();
     assert.ok(!homeEntries(root).some((e) => part(e, "home-name") === "refused"), "a refused session is never listed");
@@ -521,7 +523,7 @@ test("a gone session is neither listed nor counted in the home view or the band"
       ["yours"],
     );
     assert.deepEqual(
-      bandEntries(root).map((e) => part(e, "band-name")),
+      bandButtons(root).map((e) => part(e, "band-name")),
       ["yours"],
     );
   });
@@ -552,13 +554,13 @@ test("with nothing waiting the home view says so, and with no sessions it says t
 
   // Before the first list read answers there's nothing to count yet.
   const noop = () => {};
-  await mounted(<Home list={null} onSelect={noop} onNew={noop} />, async (root) => {
+  await mounted(<Home list={null} rail={railFor(null)} onSelect={noop} onNew={noop} />, async (root) => {
     assert.equal(byClass(root, "home-counts").length, 0);
     assert.ok(button(root, NEW_SESSION));
   });
 
   // While the connection is lost nobody is known to be working or waiting.
-  await mounted(<Home list={doc(mixed())} lost={true} onSelect={noop} onNew={noop} />, async (root) => {
+  await mounted(<Home list={doc(mixed())} rail={railFor(doc(mixed()), { lost: true })} lost={true} onSelect={noop} onNew={noop} />, async (root) => {
     assert.equal(part(root, "home-counts"), "0 working · 0 waiting on you");
     assert.equal(byClass(root, "home-entry").length, 0);
   });
@@ -1166,8 +1168,8 @@ test("Tab goes from the wordmark through the rail's button, the control, the ban
           order.filter((e) => e.textContent === text && !main(root).contains(e)),
           text,
         );
-      const expected = [wordmark(root), named(NEW_SESSION), named("Tree"), named("Flat"), ...bandEntries(root), ...rows(root)];
-      assert.equal(bandEntries(root).length, 2);
+      const expected = [wordmark(root), named(NEW_SESSION), named("Tree"), named("Flat"), ...bandButtons(root), ...rows(root)];
+      assert.equal(bandButtons(root).length, 2);
       assert.equal(rows(root).length, 3);
       const at = expected.map((e) => order.indexOf(e));
       assert.ok(!at.includes(-1), `${what}: every one is a Tab stop`);
@@ -1390,7 +1392,7 @@ test("until the first lineage read answers, the home view holds what waits as th
   const pending: LineageByRoot = new Map();
   await mounted(
     <main>
-      <Home list={doc(tasks)} lineage={pending} onSelect={noop} onNew={noop} />
+      <Home list={doc(tasks)} rail={railFor(doc(tasks), { lineage: pending })} onSelect={noop} onNew={noop} />
     </main>, async (root) => {
     assert.equal(part(home(root), "home-counts"), "1 working");
     assert.equal(part(home(root), "home-empty"), BAND_READING);
@@ -1399,7 +1401,7 @@ test("until the first lineage read answers, the home view holds what waits as th
   const read: LineageByRoot = new Map<string, RootLineage>([[WS, { state: "ok", links: [{ id: "worker", parent: "manager" }] }]]);
   await mounted(
     <main>
-      <Home list={doc(tasks)} lineage={read} onSelect={noop} onNew={noop} />
+      <Home list={doc(tasks)} rail={railFor(doc(tasks), { lineage: read })} onSelect={noop} onNew={noop} />
     </main>, async (root) => {
     assert.equal(part(home(root), "home-counts"), "1 working · 0 waiting on you");
     assert.equal(part(home(root), "home-empty"), BAND_EMPTY);

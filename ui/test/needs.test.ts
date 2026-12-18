@@ -50,7 +50,7 @@ function ok(...needs: Need[]): TreeRead {
   return { state: "ok", needs, unread: false };
 }
 
-function band(tasks: TaskEntry[], links: Link[], needs: NeedsByTop | undefined, roots?: string[]): NeedsBand {
+function band(tasks: TaskEntry[], links: Link[], needs: NeedsByTop, roots?: string[]): NeedsBand {
   return needsBand(arrange(tasks, lineage(links, roots), undefined), needs);
 }
 
@@ -126,7 +126,49 @@ test("a tag naming another session's need, another tree's need or no open need l
   assert.deepEqual(shape(b), [["top", "wait asker", "need n1"]]);
 });
 
-test("one koto identity in two trees' answers counts once, under the tree that comes first", () => {
+test("one koto identity in two trees' answers counts once, under the tree that holds its raiser", () => {
+  // The older tree holds the raiser, so the need goes there though the
+  // newer tree comes first.
+  const tasks = [task("newer", { created: ago(1) }), task("older", { created: ago(9) }), task("raiser", { created: ago(8) })];
+  const shared = need("shared", 30, "raiser");
+  const b = band(
+    tasks,
+    [["raiser", "older"]],
+    new Map([
+      ["newer", ok(shared, need("own", 10))],
+      ["older", ok(shared)],
+    ]),
+  );
+  assert.deepEqual(shape(b), [["newer", "need own"], ["older", "need shared"]]);
+  assert.equal(b.count, 2);
+
+  // A raiser neither tree holds leaves the need under the newest tree.
+  const away = need("away", 30, "elsewhere");
+  const c = band(
+    tasks,
+    [["raiser", "older"]],
+    new Map([
+      ["newer", ok(away)],
+      ["older", ok(away)],
+    ]),
+  );
+  assert.deepEqual(shape(c), [["newer", "need away"]]);
+  assert.equal(c.count, 1);
+});
+
+test("counted and empty say whether the count shows and whether nothing waits", () => {
+  const tasks = [task("a")];
+  const reading = needsBand(arrange(tasks, lineage([]), undefined), new Map());
+  assert.deepEqual([reading.state, reading.counted, reading.empty], ["reading", false, false], "nothing is said while reading");
+  const nothing = band(tasks, [], new Map([["a", ok()]]));
+  assert.deepEqual([nothing.counted, nothing.empty], [false, true]);
+  const one = band(tasks, [], new Map([["a", ok(need("n", 3))]]));
+  assert.deepEqual([one.counted, one.empty], [true, false]);
+  const failed = band(tasks, [], new Map<string, TreeRead>([["a", { state: "failed" }]]));
+  assert.deepEqual([failed.count, failed.counted, failed.empty], [0, true, false], "a failed read shows the count with its ending");
+});
+
+test("one koto identity in two trees' answers with no listed raiser counts once, under the tree that comes first", () => {
   const tasks = [task("first", { created: ago(1) }), task("second", { created: ago(9) })];
   const b = band(
     tasks,
@@ -322,6 +364,9 @@ test("a busy answer is asked again once after 1 second within the cycle", async 
   const reads = new FakeReads();
   const { p, last } = poller(reads, clock);
   p.start();
+  // Two cycles run before the busy answer. The top joins just after a
+  // cycle began, so its first read belongs to the next cycle, and that read
+  // answers ok, so the busy answer later has an earlier answer to keep.
   await clock.advance(NEEDS_CYCLE_MS);
   p.setTops(["a"]);
   await flush();

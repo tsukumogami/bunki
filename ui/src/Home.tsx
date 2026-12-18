@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { getConversation, type Fetch } from "./api";
 import { BAND_EMPTY, BAND_HEADING, BAND_READING, itemKey, SOME_UNREADABLE, treeLines, TURN_ENDED, waitWord } from "./Band";
 import { HandOffNotice } from "./HandOffNotice";
-import { age, arrange, itemTarget, needsBand, type LineageByRoot, type NeedsBand, type NeedsByTop, type Placed, type WorkspaceNames } from "./lineage";
+import { age, itemTarget, type NeedsBand, type Placed, type Rail } from "./lineage";
 import { Mark } from "./Mark";
 import { lastLineText } from "./markdown";
 import { NeedItem } from "./NeedItem";
@@ -116,10 +116,9 @@ function useConversations(fetchFn: Fetch | undefined, ids: string[], tick: numbe
 interface Props {
   // list is the latest session list; null until the first read answers.
   list: TaskListDoc | null;
-  lineage?: LineageByRoot | undefined;
-  // needs are each top session's needs read, as the rail's band takes them.
-  needs?: NeedsByTop | undefined;
-  names?: WorkspaceNames | undefined;
+  // rail is the list arranged and what waits on the person, the one Rail
+  // App works out for the rail's band too.
+  rail: Rail;
   // lost says the last list read got no answer.
   lost?: boolean | undefined;
   onSelect: (id: string) => void;
@@ -150,14 +149,13 @@ interface Props {
 // question it was merged with. Turn ended follows, each session there with
 // its closing message's last line.
 //
-// Its trees and both counts come from arrange() and needsBand(), the
-// functions the rail's band reads, so the two can't disagree about what
-// waits on the person. The heading here isn't gold: on this view the gold is
-// a mark and a card's edge.
-export function Home({ list, lineage, needs, names, lost = false, onSelect, onNew, now, fetchFn, tick = 0, onRefused, onAnswered }: Props) {
+// Its trees and both counts come from the one Rail App works out for the
+// rail's band too, so the two can't disagree about what waits on the
+// person. The heading here isn't gold: on this view the gold is a mark and a
+// card's edge.
+export function Home({ list, rail, lost = false, onSelect, onNew, now, fetchFn, tick = 0, onRefused, onAnswered }: Props) {
   const at = now ?? Date.now();
-  const arranged = arrange(list?.tasks ?? [], lineage, names, lost);
-  const band = needsBand(arranged, needs);
+  const { arranged, band } = rail;
   const settled = band.state !== "reading";
   const unreadable = band.state === "some_unreadable";
   const listed = list !== null && list.tasks.length > 0;
@@ -233,7 +231,7 @@ export function Home({ list, lineage, needs, names, lost = false, onSelect, onNe
           {!settled ? (
             <p className="home-empty">{BAND_READING}</p>
           ) : (
-            band.count === 0 && !unreadable && <p className="home-empty">{BAND_EMPTY}</p>
+            band.empty && <p className="home-empty">{BAND_EMPTY}</p>
           )}
           {settled && band.trees.length > 0 && (
             <ul className="home-trees">
@@ -267,7 +265,6 @@ export function Home({ list, lineage, needs, names, lost = false, onSelect, onNe
                               raiser={item.raiser?.task}
                               onSelect={() => onSelect(target.task.id)}
                               selected={false}
-                              now={at}
                               className="home-need"
                             />
                             {item.wait !== undefined && inPlace(item.wait)}

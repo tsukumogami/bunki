@@ -483,13 +483,15 @@ test("a link whose child or parent the page doesn't list isn't drawn", async (t)
   });
 });
 
-// A manager that dispatched two workers, each at its turn, and a session at
-// its turn that nothing dispatched. Only the last is in the band, under Turn
-// ended, which isn't counted.
+// A manager that dispatched two workers, one at its turn and one Waiting on
+// a dialog, and a session at its turn that nothing dispatched. The band
+// counts the Waiting worker, under the manager's tree, and draws the last
+// under Turn ended, uncounted; the worker at its turn is in neither.
 function managed(): FakeCore {
   const core = new FakeCore();
   const turn = (id: string, name: string): TaskEntry => ({ ...task(id, name), mark: "your_turn" });
-  core.tasks = [task("t-m", "manager"), turn("t-w1", "worker one"), turn("t-w2", "worker two"), turn("t-s", "solo")];
+  const asks = (id: string, name: string): TaskEntry => ({ ...task(id, name), mark: "waiting", wait: { kind: "dialog", card: false } });
+  core.tasks = [task("t-m", "manager"), turn("t-w1", "worker one"), asks("t-w2", "worker two"), turn("t-s", "solo")];
   core.lineage.set(WS, ok(WS, link("t-w1", "t-m"), link("t-w2", "t-m")));
   return core;
 }
@@ -504,14 +506,16 @@ test("the band's count is right from the first draw: no session with a parent sh
       [],
       `the band can show sessions that have a parent before the first lineage read has answered: ${JSON.stringify(first)}`,
     );
-    assert.equal(first.count, null, `no count is drawn: a session at its turn isn't counted: ${JSON.stringify(first)}`);
+    assert.equal(first.count, null, `no count is drawn while the band is held: ${JSON.stringify(first)}`);
 
-    // The lineage read answers: the band holds the one session nothing
-    // dispatched, still uncounted.
+    // The lineage read answers: the band counts the Waiting worker under its
+    // manager, and holds the one session nothing dispatched, uncounted.
     core.release(lineagePath(WS));
     await settle();
     await page.tick(POLL_MS);
-    assert.deepEqual(page.band(), { count: null, names: ["solo"] });
+    const read = page.band();
+    assert.equal(read.count, "1", JSON.stringify(read));
+    assert.ok(read.names.includes("worker two") && read.names.includes("solo") && !read.names.includes("worker one"), JSON.stringify(read));
     assert.deepEqual(page.shape(), ["manager[worker one, worker two]", "solo"]);
   });
 });

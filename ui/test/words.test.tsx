@@ -42,6 +42,7 @@ import type {
   Workspaces,
   WorkspacesState,
 } from "../src/types";
+import { railFor } from "./railfor";
 
 const WORD = /task/i;
 
@@ -115,6 +116,7 @@ const list: TaskListDoc = {
 };
 
 const empty: TaskListDoc = { schema: "bunki.task-list/v1", mode: "listing", problems: [], tasks: [] };
+const working: TaskListDoc = { ...list, tasks: list.tasks.filter((t) => t.mark === "working") };
 
 function conversation(status: ConversationStatus): ConversationDoc {
   return {
@@ -242,23 +244,23 @@ const views: [string, ReactElement][] = [
   ["the page before its first read", <App fetchFn={noFetch} />],
   ["the start page", <Start fetchFn={noFetch} store={store} code={null} />],
   ["the context panel", <ContextPanel />],
-  ["the home view, before the first read", <Home list={null} onSelect={noop} onNew={noop} />],
-  ["the home view, no sessions", <Home list={empty} onSelect={noop} onNew={noop} />],
-  ["the home view, sessions waiting", <Home list={list} names={new Map([["/ws", "tools"]])} onSelect={noop} onNew={noop} />],
-  ["the home view, nothing waiting", <Home list={{ ...list, tasks: list.tasks.filter((t) => t.mark === "working") }} onSelect={noop} onNew={noop} />],
-  ["the home view, connection lost", <Home list={list} lost={true} onSelect={noop} onNew={noop} />],
-  ["the list, loading", <TaskList list={null} selected={null} failed={false} onSelect={noop} />],
-  ["the list, empty", <TaskList list={empty} selected={null} failed={false} onSelect={noop} />],
-  ["the list, filled", <TaskList list={list} selected="dispatch-0" failed={false} onSelect={noop} fetchFn={noFetch} />],
-  ["the list, not responding", <TaskList list={list} selected={null} failed={true} onSelect={noop} />],
-  ["the list, connection lost", <TaskList list={list} selected={null} failed={true} lost={true} onSelect={noop} />],
+  ["the home view, before the first read", <Home list={null} rail={railFor(null)} onSelect={noop} onNew={noop} />],
+  ["the home view, no sessions", <Home list={empty} rail={railFor(empty)} onSelect={noop} onNew={noop} />],
+  ["the home view, sessions waiting", <Home list={list} rail={railFor(list, { names: new Map([["/ws", "tools"]]) })} onSelect={noop} onNew={noop} />],
+  ["the home view, nothing waiting", <Home list={working} rail={railFor(working)} onSelect={noop} onNew={noop} />],
+  ["the home view, connection lost", <Home list={list} rail={railFor(list, { lost: true })} lost={true} onSelect={noop} onNew={noop} />],
+  ["the list, loading", <TaskList list={null} rail={railFor(null)} selected={null} failed={false} onSelect={noop} />],
+  ["the list, empty", <TaskList list={empty} rail={railFor(empty)} selected={null} failed={false} onSelect={noop} />],
+  ["the list, filled", <TaskList list={list} rail={railFor(list)} selected="dispatch-0" failed={false} onSelect={noop} fetchFn={noFetch} />],
+  ["the list, not responding", <TaskList list={list} rail={railFor(list)} selected={null} failed={true} onSelect={noop} />],
+  ["the list, connection lost", <TaskList list={list} rail={railFor(list, { lost: true })} selected={null} failed={true} lost={true} onSelect={noop} />],
   [
     "the list, a workspace whose tree can't be read",
-    <TaskList list={list} selected={null} failed={false} onSelect={noop} lineage={new Map([["/ws", { state: "unreadable" }]])} />,
+    <TaskList list={list} rail={railFor(list, { lineage: new Map([["/ws", { state: "unreadable" }]]) })} selected={null} failed={false} onSelect={noop} />,
   ],
   [
     "the list, flat",
-    <TaskList list={list} selected={null} failed={false} onSelect={noop} viewStore={{ get: () => "flat", set: noop }} />,
+    <TaskList list={list} rail={railFor(list)} selected={null} failed={false} onSelect={noop} viewStore={{ get: () => "flat", set: noop }} />,
   ],
   ...heldStates.map((state): [string, ReactElement] => [
     `a held message for a session no longer listed, ${state}`,
@@ -384,9 +386,9 @@ test("no view says \"task\" in its text or in an attribute a screen reader speak
 
 test("the views say \"session\" where they name one", () => {
   const said = (view: ReactElement) => readWords(renderToStaticMarkup(view)).join("\n");
-  assert.match(said(<TaskList list={empty} selected={null} failed={false} onSelect={noop} />), /No sessions yet\./);
-  assert.match(said(<TaskList list={empty} selected={null} failed={false} onSelect={noop} />), /\nSessions(\n|$)/);
-  assert.match(said(<TaskList list={null} selected={null} failed={false} onSelect={noop} />), /Loading sessions\.\.\./);
+  assert.match(said(<TaskList list={empty} rail={railFor(empty)} selected={null} failed={false} onSelect={noop} />), /No sessions yet\./);
+  assert.match(said(<TaskList list={empty} rail={railFor(empty)} selected={null} failed={false} onSelect={noop} />), /\nSessions(\n|$)/);
+  assert.match(said(<TaskList list={null} rail={railFor(null)} selected={null} failed={false} onSelect={noop} />), /Loading sessions\.\.\./);
   assert.match(said(<Conversation name="x" conversation={null} state="gone" />), /This session is no longer listed\./);
   assert.match(said(<MessageBox taskId="x" fetchFn={noFetch} mark="working" />), /The session is working/);
   assert.match(said(<StartNoticeView notice={{ kind: "started" }} />), /The session shows in the list/);
@@ -394,8 +396,8 @@ test("the views say \"session\" where they name one", () => {
   assert.equal(box.split("New session").length - 1, 2, "the box's heading and its spoken name");
   // The home view and the page around it: the counts' place, the button that
   // opens the form, the line beside it, and the rail's button.
-  assert.match(said(<Home list={empty} onSelect={noop} onNew={noop} />), /No sessions yet\./);
-  const homeView = said(<Home list={list} onSelect={noop} onNew={noop} />);
+  assert.match(said(<Home list={empty} rail={railFor(empty)} onSelect={noop} onNew={noop} />), /No sessions yet\./);
+  const homeView = said(<Home list={list} rail={railFor(list)} onSelect={noop} onNew={noop} />);
   assert.match(homeView, /New session/);
   assert.match(homeView, /or pick a session on the left to read its conversation/);
   // The page before its first read draws the top bar, the rail's button, the
@@ -414,7 +416,7 @@ test("a planted \"task\" in a view's text or in a spoken attribute is caught", (
     ["placeholder", <input placeholder="Name the task" />],
     ["title", <button title="Start a task">Start</button>],
     ["alt", <img alt="A task" />],
-    ["a value passed in", <TaskList list={{ ...empty, problems: [{ subject: "niwa", error: "no task" }] }} selected={null} failed={false} onSelect={noop} />],
+    ["a value passed in", <TaskList list={{ ...empty, problems: [{ subject: "niwa", error: "no task" }] }} rail={railFor(empty)} selected={null} failed={false} onSelect={noop} />],
   ];
   for (const [name, view] of plants) {
     assert.notDeepEqual(inWords(renderToStaticMarkup(view)), [], `the ${name} plant wasn't caught`);

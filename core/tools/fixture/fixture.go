@@ -79,7 +79,7 @@ const KotoList = `{"sessions":[` +
 // The one open need the fake koto's needs answer holds waiting on the
 // person, raised by the fixture session's own anchor.
 const (
-	NeedIdentity = "anchor-" + SessionID + "/ship-report"
+	NeedIdentity = "anchor-" + SessionID + "/202612130001"
 	NeedQuestion = "Ship the report?"
 	NeedAge      = 95
 )
@@ -105,9 +105,9 @@ func needsAnswer(open bool) string {
 			`"raised_by":"anchor-` + SessionID + `","machine":"fixture","age_seconds":` + strconv.Itoa(NeedAge) + `,"waiting_on":"person:owner","kind":"open","raiser_ended":false,"key":null,"links":[],"anomalies":[]},`
 	}
 	return `{"v":1,"items":[` + items +
-		`{"identity":"anchor-` + SessionID + `/old","question":"Earlier?","need_kind":"ask","options":[],` +
+		`{"identity":"anchor-` + SessionID + `/202612120001","question":"Earlier?","need_kind":"ask","options":[],` +
 		`"raised_by":"anchor-` + SessionID + `","machine":"fixture","age_seconds":900,"waiting_on":"person:owner","kind":"settled","raiser_ended":false,"key":null,"links":[],"anomalies":[]},` +
-		`{"identity":"anchor-` + SessionID + `/child","question":"Child?","need_kind":"ask","options":[],` +
+		`{"identity":"anchor-` + SessionID + `/202612130002","question":"Child?","need_kind":"ask","options":[],` +
 		`"raised_by":"anchor-` + SessionID + `","machine":"fixture","age_seconds":10,"waiting_on":"session:anchor-` + SessionID + `.child","kind":"open","raiser_ended":false,"key":null,"links":[],"anomalies":[]}` +
 		`],"unread":[],"limits":[],"covered":["anchor-` + SessionID + `"]}`
 }

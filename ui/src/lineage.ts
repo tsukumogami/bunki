@@ -144,7 +144,17 @@ export function age(created: string | null, now: number): string {
   if (Number.isNaN(at)) {
     return "";
   }
-  const minutes = Math.floor((now - at) / 60_000);
+  return ageSeconds((now - at) / 1000);
+}
+
+// ageSeconds is age's form for a span already counted in seconds, such as a
+// need's age_seconds: now under a minute (a negative span included), then
+// whole minutes, hours and days. It's empty for a span that isn't a number.
+export function ageSeconds(seconds: number): string {
+  if (!Number.isFinite(seconds)) {
+    return "";
+  }
+  const minutes = Math.floor(seconds / 60);
   if (minutes < 1) {
     return "now";
   }
@@ -442,8 +452,8 @@ export function itemTarget(tree: BandTree, item: BandItem): Placed {
 
 // BandTree is one tree in the band: its top session and its items, harness
 // waits first, then needs oldest first. failed says the tree's needs can't be
-// read this cycle, updateKoto that koto is too old to read them, and unread
-// that koto read some of them but not all.
+// read this cycle; updateKoto says why, koto too old to read them, and is
+// never set without failed. unread says koto read some of them but not all.
 export interface BandTree {
   top: Placed;
   items: BandItem[];
@@ -460,12 +470,25 @@ export type BandState = "reading" | "some_unreadable" | "read";
 // NeedsBand is what waits on the person: the trees with items (or whose
 // read failed or left needs unread), newest first; the top sessions at their
 // turn with nothing else, under "Turn ended"; the one count, the number of
-// items; and the read state.
+// items; and the read state. counted says the count shows: the reads are
+// done and there's an item, or some tree's needs can't be read. empty says
+// the reads are done and nothing shows a count, so the band and the home
+// view say nothing waits.
 export interface NeedsBand {
   trees: BandTree[];
   turnEnded: Placed[];
   count: number;
   state: BandState;
+  counted: boolean;
+  empty: boolean;
+}
+
+// bandOf finishes a NeedsBand from its trees, Turn ended entries and state,
+// working out the count and what it shows.
+function bandOf(trees: BandTree[], turnEnded: Placed[], state: BandState): NeedsBand {
+  const count = trees.reduce((n, t) => n + t.items.length, 0);
+  const counted = state !== "reading" && (count > 0 || state === "some_unreadable");
+  return { trees, turnEnded, count, state, counted, empty: state !== "reading" && !counted };
 }
 
 // Tree is a top session and every session drawn below it, top first, in
@@ -501,7 +524,8 @@ function treesOf(arranged: Arranged): Tree[] {
 
 // needsTops are the top sessions whose needs the page reads, by id, once
 // the rail is settled: none before, so reads don't fan out per session
-// before lineage places them, and none while the connection is lost.
+// before lineage places them, and none while the connection is lost. App
+// keeps handing the poller the last settled rail's tops in those times.
 export function needsTops(arranged: Arranged): string[] {
   if (arranged.lost || !arranged.settled) {
     return [];
@@ -520,34 +544,33 @@ export function needsTops(arranged: Arranged): string[] {
 // counts once; a tag naming another session's need, another tree's need or
 // no open need leaves the wait its own item, so a session can't make its
 // dialog read as another's need. A koto identity in two trees' answers
-// counts once, under the tree that comes first (newest first).
+// counts once, under the one of them that holds the session that raised it,
+// or, when none does, under the first of them, newest first.
 //
 // A tree is in the band when it has an item or its read failed or left
 // needs unread; a failed tree keeps its harness waits. A top session at its
 // turn whose tree isn't in the band is under "Turn ended"; a session at its
-// turn below a listed session is in neither.
-//
-// needs undefined means the view reads no needs: the trees then hold their
-// harness waits alone, and the state waits only on lineage.
-export function needsBand(arranged: Arranged, needs: NeedsByTop | undefined): NeedsBand {
+// turn below a listed session is in neither. A top session needs holds no
+// answer for keeps the band reading.
+export function needsBand(arranged: Arranged, needs: NeedsByTop): NeedsBand {
   if (arranged.lost) {
-    return { trees: [], turnEnded: [], count: 0, state: "read" };
+    return bandOf([], [], "read");
   }
   const place = (task: TaskEntry): Placed => arranged.placed.get(task.id) ?? { task, workspace: "" };
   const trees = treesOf(arranged).sort((a, b) => newestFirst(a.top, b.top));
-  const seen = new Set<string>();
+  const owners = needOwners(trees, needs);
   const shown: BandTree[] = [];
   const turnEnded: Placed[] = [];
   let reading = !arranged.settled;
-  for (const tree of trees) {
-    const read = needs?.get(tree.top.id);
-    if (needs !== undefined && read === undefined) {
+  trees.forEach((tree, at) => {
+    const read = needs.get(tree.top.id);
+    if (read === undefined) {
       reading = true;
     }
     const open: Need[] = [];
     for (const need of read?.state === "ok" ? read.needs : []) {
-      if (!seen.has(need.identity)) {
-        seen.add(need.identity);
+      if (owners.get(need.identity) === at) {
+        owners.delete(need.identity);
         open.push(need);
       }
     }
@@ -585,8 +608,48 @@ export function needsBand(arranged: Arranged, needs: NeedsByTop | undefined): Ne
     } else if (isTurnEnded(tree.top)) {
       turnEnded.push(place(tree.top));
     }
-  }
+  });
   const state: BandState = reading ? "reading" : shown.some((t) => t.failed || t.unread) ? "some_unreadable" : "read";
-  return { trees: shown, turnEnded, count: shown.reduce((n, t) => n + t.items.length, 0), state };
+  return bandOf(shown, turnEnded, state);
 }
+
+// needOwners picks, for each koto identity in the trees' answers, the one
+// tree it's drawn under, by its index in trees (newest first): the first
+// tree whose members include the listed session that raised it, else the
+// first tree whose answer holds it.
+function needOwners(trees: Tree[], needs: NeedsByTop): Map<string, number> {
+  const owners = new Map<string, number>();
+  const answered = trees.map((tree) => {
+    const read = needs.get(tree.top.id);
+    return read?.state === "ok" ? read.needs : [];
+  });
+  answered.forEach((open, at) => {
+    const members = new Set(trees[at]?.members.map((m) => m.id));
+    for (const need of open) {
+      const raiser = need.raised_by.task_id;
+      if (!owners.has(need.identity) && raiser !== undefined && members.has(raiser)) {
+        owners.set(need.identity, at);
+      }
+    }
+  });
+  answered.forEach((open, at) => {
+    for (const need of open) {
+      if (!owners.has(need.identity)) {
+        owners.set(need.identity, at);
+      }
+    }
+  });
+  return owners;
+}
+
+// Rail is what the rail and the home view draw from: the arranged rail and
+// what waits on the person, worked out once per draw.
+export interface Rail {
+  arranged: Arranged;
+  band: NeedsBand;
+}
+
+// railOrder is the rail's order: newest first, a gone session after its
+// live siblings, since it can't be resumed.
+export const railOrder: Order = goneLast(newestFirst);
 

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { age } from "./lineage";
+import { ageSeconds } from "./lineage";
 import { markWord } from "./Mark";
 import type { Need, NeedKind, TaskEntry } from "./types";
 
@@ -23,21 +23,15 @@ export const meaningWords: Record<string, string> = {
 export const SHORTENED = "(shortened)";
 export const SHOW_ALL = "Show all";
 
-// kindWord is a need's kind as a word; a kind the page doesn't know shows as
-// koto's own word.
-export function kindWord(kind: string): string {
-  return Object.hasOwn(kindWords, kind) ? kindWords[kind as NeedKind] : kind;
+// kindWord is a need's kind as a word. The poller reads a kind the page
+// doesn't know as ask, so every kind here has a word.
+export function kindWord(kind: NeedKind): string {
+  return kindWords[kind];
 }
 
 // meaningWord is what choosing a choice means, in words.
 export function meaningWord(meaning: string): string {
   return Object.hasOwn(meaningWords, meaning) ? (meaningWords[meaning] as string) : meaning;
-}
-
-// raisedAt is the time a need was raised, from its age when it was read, for
-// the band's age form.
-function raisedAt(need: Need, now: number): string {
-  return new Date(now - need.age_seconds * 1000).toISOString();
 }
 
 // Cut is one escaped text that may be shortened: what shows, and whether
@@ -68,7 +62,6 @@ interface Props {
   onSelect: () => void;
   // selected says the session onSelect selects is the selected one.
   selected: boolean;
-  now: number;
   // className is the item's own class where it's drawn: the band's or the
   // home view's.
   className: string;
@@ -76,17 +69,18 @@ interface Props {
 
 // NeedItem draws one need: its kind as a word, koto's text, its choices as a
 // list of label and meaning, then the line naming who raised it, its mark
-// word when it's listed, and the age since it was raised. That line is the
-// item's one control and selects the raiser. The text and labels go in as
-// text children, which React escapes, so Markdown and HTML show as their
+// word when it's listed, and the age since it was raised, as koto counted
+// it when the needs were read. That line is the one control that selects a
+// session, the raiser; Show all only reveals text. The text and labels go
+// in as text children, which React escapes, so Markdown and HTML show as their
 // characters; bunki-core has already escaped invisible characters and cut
 // each text at 2,000 characters. Show all, outside the choices, shows every
 // shortened text of the item whole. Choices are list text: nothing in an
 // item settles a need.
-export function NeedItem({ need, raiser, onSelect, selected, now, className }: Props) {
+export function NeedItem({ need, raiser, onSelect, selected, className }: Props) {
   const [all, setAll] = useState(false);
   const cut = need.shortened || need.choices.some((c) => c.label_shortened || c.meaning_shortened);
-  const ago = age(raisedAt(need, now), now);
+  const ago = ageSeconds(need.age_seconds);
   return (
     <div className={`need-item ${className}`}>
       <p className="need-kind">{kindWord(need.need_kind)}</p>

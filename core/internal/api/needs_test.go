@@ -99,7 +99,7 @@ func (k *heldNeeds) Needs(ctx context.Context, anchor kotorun.Anchor) (kotorun.R
 	if ctx.Err() != nil {
 		return kotorun.Result{}, ctx.Err()
 	}
-	return kotorun.Result{Stdout: []byte(`{"v":1,"items":[{"identity":"` + a + `/q1","question":"Ship it?","raised_by":"` + a +
+	return kotorun.Result{Stdout: []byte(`{"v":1,"items":[{"identity":"` + a + `/000000000001","question":"Ship it?","raised_by":"` + a +
 		`","age_seconds":7,"waiting_on":"person:owner","kind":"open"}],"unread":[],"limits":[],"covered":["` + a + `"]}`)}, nil
 }
 
@@ -138,8 +138,8 @@ func checkNeed(t *testing.T, doc pagedata.Needs, id, sid, raiserID string) {
 	t.Helper()
 	a := "anchor-" + sid
 	if doc.Schema != pagedata.NeedsSchema || doc.TaskID != id || doc.Status != pagedata.NeedsOK || len(doc.Needs) != 1 ||
-		doc.Needs[0].Identity != a+"/q1" || doc.Needs[0].RaisedBy != (pagedata.NeedRaiser{Name: a, TaskID: raiserID}) {
-		t.Fatalf("needs = %+v, want task %s ok with %s/q1 raised by %s (task %q)", doc, id, a, a, raiserID)
+		doc.Needs[0].Identity != a+"/000000000001" || doc.Needs[0].RaisedBy != (pagedata.NeedRaiser{Name: a, TaskID: raiserID}) {
+		t.Fatalf("needs = %+v, want task %s ok with %s/000000000001 raised by %s (task %q)", doc, id, a, a, raiserID)
 	}
 }
 
@@ -162,8 +162,8 @@ func TestNeedsReadsOfOneAnchorShareOneKotoRun(t *testing.T) {
 		doc pagedata.Needs
 		id  string
 	}{{a, "t1"}, {b, "t1"}, {c, "t2"}} {
-		if d.doc.TaskID != d.id || d.doc.Status != pagedata.NeedsOK || len(d.doc.Needs) != 1 || d.doc.Needs[0].Identity != "anchor-s1/q1" {
-			t.Fatalf("needs = %+v, want task %s ok with anchor-s1/q1", d.doc, d.id)
+		if d.doc.TaskID != d.id || d.doc.Status != pagedata.NeedsOK || len(d.doc.Needs) != 1 || d.doc.Needs[0].Identity != "anchor-s1/000000000001" {
+			t.Fatalf("needs = %+v, want task %s ok with anchor-s1/000000000001", d.doc, d.id)
 		}
 	}
 	if n := koto.callsFor("anchor-s1"); n != 1 || koto.overlap {

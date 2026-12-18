@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { withdrawHeld, type Fetch } from "./api";
 import { Band } from "./Band";
-import { age, arrange, goneLast, needsBand, newestFirst, type LineageByRoot, type NeedsByTop, type WorkspaceNames } from "./lineage";
+import { age, type Rail } from "./lineage";
 import { Mark } from "./Mark";
 import { WITHDRAW_FAILED } from "./MessageBox";
 import type { RailView, RailViewStore } from "./railView";
@@ -95,15 +95,10 @@ interface Props {
   // onChanged is called once a held message is removed, so the list is
   // read again.
   onChanged?: (() => void) | undefined;
-  // lineage says which task dispatched which, per workspace root. A task is
-  // drawn under its parent; without it every task is top level.
-  lineage?: LineageByRoot | undefined;
-  // needs are each top session's needs read, from useNeeds. Without them the
-  // band reads no needs and holds harness waits alone.
-  needs?: NeedsByTop | undefined;
-  // names are the workspaces' names by root. A root they don't hold is
-  // shown by the last element of its path.
-  names?: WorkspaceNames | undefined;
+  // rail is the list arranged in the rail's order (railOrder) and what waits
+  // on the person, which App works out once per draw for the rail and the
+  // home view alike.
+  rail: Rail;
   // viewStore keeps the Tree or Flat choice across loads. Without one the
   // list opens on Tree and the choice lasts for this load.
   viewStore?: RailViewStore | undefined;
@@ -129,9 +124,7 @@ export function TaskList({
   fetchFn,
   onRefused,
   onChanged,
-  lineage,
-  needs,
-  names,
+  rail,
   viewStore,
   top,
   now,
@@ -158,8 +151,7 @@ export function TaskList({
       }),
   };
   const at = now ?? Date.now();
-  // A gone session can't be resumed, so it sorts below its live siblings.
-  const arranged = arrange(list?.tasks ?? [], lineage, names, lost, goneLast(newestFirst));
+  const { arranged, band } = rail;
 
   // row is one session's button, the same wherever it's drawn: the mark's
   // shape first, then the name, on one line as the design draws it. The flat
@@ -221,7 +213,7 @@ export function TaskList({
       {list !== null && list.tasks.length === 0 && list.problems.length === 0 && (
         <p className="notice">No sessions yet.</p>
       )}
-      {list !== null && <Band band={needsBand(arranged, needs)} selected={selected} onSelect={onSelect} now={at} />}
+      {list !== null && <Band band={band} selected={selected} onSelect={onSelect} now={at} />}
       {list !== null && list.tasks.length > 0 && <h2 className="rail-heading">{SESSIONS}</h2>}
       {view === "tree" ? <SessionTree groups={arranged.groups} row={row} fold={fold} /> : <FlatList entries={arranged.flat} row={row} />}
       {list?.held_elsewhere !== undefined && list.held_elsewhere.length > 0 && (

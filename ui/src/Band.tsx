@@ -146,12 +146,11 @@ interface Props {
 export function Band({ band, selected, onSelect, now }: Props) {
   const settled = band.state !== "reading";
   const waiting = settled && band.count > 0;
-  const counted = settled && (band.count > 0 || band.state === "some_unreadable");
   return (
     <section className={waiting ? "band band-waiting" : "band"} aria-label={BAND_HEADING}>
       <h2 className="band-heading">
         {BAND_HEADING}
-        {counted && (
+        {band.counted && (
           <>
             {" "}
             <span className="band-count">{band.count}</span>
@@ -160,7 +159,7 @@ export function Band({ band, selected, onSelect, now }: Props) {
         )}
       </h2>
       {!settled && <p className="band-empty">{BAND_READING}</p>}
-      {settled && !counted && <p className="band-empty">{BAND_EMPTY}</p>}
+      {band.empty && <p className="band-empty">{BAND_EMPTY}</p>}
       {settled && band.trees.length > 0 && (
         <ul className="band-trees">
           {band.trees.map((tree) => (
@@ -188,14 +187,13 @@ export function Band({ band, selected, onSelect, now }: Props) {
                     return (
                       <li key={itemKey(item)}>
                         {item.kind === "wait" ? (
-                          <Entry entry={item.entry} className="band-entry" lead={bandLead(item.entry, waitWord(item.entry.task))}selected={selected} onSelect={onSelect} now={now} />
+                          <Entry entry={item.entry} className="band-entry" lead={bandLead(item.entry, waitWord(item.entry.task))} selected={selected} onSelect={onSelect} now={now} />
                         ) : (
                           <NeedItem
                             need={item.need}
                             raiser={item.raiser?.task}
                             onSelect={() => onSelect(target.task.id)}
                             selected={target.task.id === selected}
-                            now={now}
                             className="band-need"
                           />
                         )}
