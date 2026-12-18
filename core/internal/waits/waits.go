@@ -39,8 +39,9 @@ type Reader interface {
 // needs read, a refusal is never "nothing there".
 const exitUsage = 2
 
-// formatVersion is the v koto writes in a --format v1 answer.
-const formatVersion = 1
+// formatVersion is the v koto writes in a --format v1 answer, as the
+// number's text, so 1.0 and 1e0 read as unreadable.
+const formatVersion = "1"
 
 // The item kinds whose target fields bunki reads. An item of any other kind
 // is in shape and keeps only its kind and met.
@@ -221,7 +222,7 @@ func parse(stdout []byte) Answer {
 		return bad
 	}
 	var v json.Number
-	if !decodeNumber(a.V, &v) || v.String() != "1" {
+	if !decodeNumber(a.V, &v) || v.String() != formatVersion {
 		return bad
 	}
 	var reason string

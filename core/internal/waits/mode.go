@@ -44,7 +44,7 @@ func ReadMode(ctx context.Context, koto ModeReader, h kotorun.HarnessID) pagedat
 		return bad
 	}
 	var v json.Number
-	if !decodeNumber(raw["v"], &v) || v.String() != "1" {
+	if !decodeNumber(raw["v"], &v) || v.String() != formatVersion {
 		return bad
 	}
 	var interactive bool
