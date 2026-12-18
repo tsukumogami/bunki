@@ -506,7 +506,10 @@ command, so no file under `~/.claude` is touched to make the refused state.
 colour-scheme setting are each undone in Phase 3 and the undo checked. The
 stand-in only exits or hands its arguments to the real niwa by full path,
 never through a shell, so it can't widen what niwa does. The firewall rule
-drops traffic and opens nothing.
+drops traffic and opens nothing. The permission request Worker A1b raises
+is for a harmless command inside the workspace repository and is left
+waiting or denied, never allowed, so J7j reads it without anything running.
+sudo is used only for the package install and the firewall table.
 
 **Downloads.** The .deb is checked against `checksums.txt` before
 installing, and the record states the digests, which a reviewer compares
@@ -517,7 +520,7 @@ session ids and names, and screenshots. Decision 1 rewrites them, and Phase
 4's greps check for UUIDs, home paths, token prefixes, the user name and
 private repository names over the diff, the commits and the pull request
 body before it opens. The bunki and niwa issues the walk files follow the
-same rule.
+same rule and carry no screenshot.
 
 **Model cost.** The workspace has fifteen real sessions; each task
 is one line and tells the session to do nothing else.
