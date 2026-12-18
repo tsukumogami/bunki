@@ -1,19 +1,42 @@
 ---
 schema: design/v1
-status: Draft
+status: Proposed
 problem: |
   The FV11 walk on bunki v0.7.0 hasn't been done. It has to be run in the
   Ubuntu 24.04 walk VM against a niwa workspace built for it, and written
   down as two files: a results file, desktop/test/walks-v0.7.0.md, and a
   release-free J7 section in desktop/test/app-walks.md.
+decision: |
+  The walk is one sitting in the existing Ubuntu 24.04 VM: install and check
+  v0.7.0, build a fifteen-session niwa workspace with dispatches made from
+  inside the sessions so niwa records every parent link and role, walk J7a
+  to J7k with J7h first and J7g last, then restore the VM. What a person sees
+  is read from the launcher window and its screenshots (greyscale converted
+  from them); what the page computes is read over DevTools on a second run.
+  Light and dark come from the desktop's colour-scheme setting through the
+  portal, the lineage read fails through a pass-through stand-in niwa, and
+  the network is cut by a self-removing nftables table. The procedure goes
+  into a release-free J7 section of desktop/test/app-walks.md and the
+  results into desktop/test/walks-v0.7.0.md, with sessions named by role and
+  shape and nothing private carried over from the notes.
+rationale: |
+  Each method keeps a held line honest: emulation, a hand-made tree or a
+  command-line flag could only support not walked, so the design uses the
+  system's own setting, real niwa dispatches and the packaged app with its
+  network actually gone. The stand-in and the firewall rule bend the VM
+  without cutting the walker's ssh link or stopping the app before its list
+  shows. Following FV9's split between a release-free procedure and a
+  per-release results file keeps the walk repeatable and lets a reviewer
+  read it beside the earlier walks.
 upstream: docs/prds/PRD-bunki-walk-fv11.md
+decision_provenance: inline-resolved
 ---
 
 # DESIGN: bunki FV11 walk on v0.7.0
 
 ## Status
 
-Draft
+Proposed
 
 ## Context and Problem Statement
 
