@@ -587,15 +587,11 @@ func ScriptWaits(l Layout, c Client, id string, logf func(format string, args ..
 		}
 		// The three reads run at once, as the page's pollers make them, so
 		// the overrun costs one cut, not three.
-		type result struct {
-			what string
-			err  error
-		}
-		results := make(chan result, 3)
+		results := make(chan error, 3)
 		reads := 0
-		read := func(what string, f func() error) {
+		read := func(f func() error) {
 			reads++
-			go func() { results <- result{what, f()} }()
+			go func() { results <- f() }()
 		}
 		slow := func(what string, took time.Duration) error {
 			if took < p.atLeast {
@@ -603,7 +599,7 @@ func ScriptWaits(l Layout, c Client, id string, logf func(format string, args ..
 			}
 			return nil
 		}
-		read("harness wait", func() error {
+		read(func() error {
 			doc, took, err := readWait("api/tasks/" + id + "/wait")
 			if err != nil {
 				return err
@@ -614,7 +610,7 @@ func ScriptWaits(l Layout, c Client, id string, logf func(format string, args ..
 			return slow("harness wait", took)
 		})
 		if p.raiser != nil {
-			read("raiser wait", func() error {
+			read(func() error {
 				doc, took, err := readWait("api/tasks/" + id + "/raisers/" + anchor + "/wait")
 				if err != nil {
 					return err
@@ -625,7 +621,7 @@ func ScriptWaits(l Layout, c Client, id string, logf func(format string, args ..
 				return slow("raiser wait", took)
 			})
 		}
-		read("mode", func() error {
+		read(func() error {
 			status, took, err := readMode()
 			if err != nil {
 				return err
@@ -637,8 +633,8 @@ func ScriptWaits(l Layout, c Client, id string, logf func(format string, args ..
 		})
 		var first error
 		for range reads {
-			if r := <-results; r.err != nil && first == nil {
-				first = r.err
+			if err := <-results; err != nil && first == nil {
+				first = err
 			}
 		}
 		if first != nil {
