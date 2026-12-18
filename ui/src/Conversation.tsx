@@ -3,6 +3,7 @@ import { removeSession, type Fetch } from "./api";
 import { AgentText } from "./markdown";
 import { useScrollAnchor } from "./conversationOrder";
 import { Mark } from "./Mark";
+import { PRESENCE_FAILED } from "./presence";
 import { StepLine, type StepLineState } from "./StepLine";
 import type { Conversation as ConversationDoc, Item, Mark as MarkValue } from "./types";
 
@@ -40,6 +41,9 @@ interface Props {
   // earlier offers Earlier messages while the conversation says the record
   // holds lines before the items shown; without it there's no control.
   earlier?: Earlier | undefined;
+  // presenceFailed says bunki-core's last answer for this session said it
+  // couldn't take the lease that tells koto the person is here.
+  presenceFailed?: boolean | undefined;
 }
 
 // EarlierState is where a read of earlier messages stands: none running, one
@@ -304,6 +308,7 @@ export function Conversation({
   scroller,
   removal,
   earlier,
+  presenceFailed = false,
 }: Props) {
   const removing = useRemoval(removal);
   // A session's conversation opens with its tool calls hidden; App keys this
@@ -341,6 +346,11 @@ export function Conversation({
       </header>
       {removing.below}
       {steps !== undefined && <StepLine state={steps} />}
+      {presenceFailed && (
+        <p className="notice" role="status">
+          {PRESENCE_FAILED}
+        </p>
+      )}
       {state === "gone" && <p className="notice">This session is no longer listed.</p>}
       {conversation === null && state === "loading" && <p className="notice">Loading...</p>}
       {footer}
