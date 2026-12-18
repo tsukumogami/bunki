@@ -483,7 +483,8 @@ expects was still seen; #174 makes J7c and its clause not held.
   for a cap on those reads for load, not the blank lines, so #170 was filed
   apart and links it. Search terms: `home closing 503 OR conversation slots
   OR ConversationSlots` over all states, then a read of the titles of every
-  open issue. Open.
+  open issue. Closed since as completed, by
+  [bunki#172](https://github.com/tsukumogami/bunki/pull/172), after v0.7.0.
 - [bunki#174](https://github.com/tsukumogami/bunki/issues/174): gold on the
   Your turn and Waiting on you marks, where FV11 asks for gold nowhere but
   the band and the permission card; the design draws those marks gold, so

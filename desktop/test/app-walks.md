@@ -639,7 +639,8 @@ niwa and links a niwa issue instead of a bunki one.
 
 - **Do:** Over DevTools, on the home view, a conversation, the New session
   form and the flat list, search the page's visible text plus `title`,
-  `aria-label`, `placeholder` and `alt` for `tasks?` as a whole word in any
+  `aria-label`, `aria-description`, `placeholder` and `alt`, the buttons'
+  and fields' values and the document title for `tasks?` as a whole word in any
   case. With a permission request waiting, sweep every visible element's
   computed colours (text, background, border, fill, stroke, outline)
   against the gold tokens, on the conversation and on the home view.
@@ -700,15 +701,22 @@ niwa and links a niwa issue instead of a bunki one.
 
 ### J7h: The tree's top-level order
 
-- **Do:** With the app closed, write the expected top-level order from
+- **Do:** J7h takes an app start of its own, after the other sub-clauses
+  but before J7g's network cut. Close the app. Bring the top level to a
+  running session in each group (a director, a manager without a director,
+  a worker without a manager and a session of no role) beside Not running
+  ones: wake a session with `niwa retask`, and dispatch a fresh one for a
+  role whose session can't be woken (a parent launched in `auto` mode).
+  Then, with the app still closed, write the expected top-level order from
   `niwa sessions --json` (each session's `dispatch_role` and creation time)
   and `niwa lineage list --json` (which sessions have a parent). niwa
   reports no process state, so count a session running when a Claude Code
   process has its instance folder as its working folder (read through
-  `/proc/<pid>/cwd`). Then open the app and read the tree's top level
-  before any other reading in that run. Writing it after J7d or any other
-  look at the tree leaves J7h not walked. Run `niwa lineage list --json`
-  beside that reading too, since J7d may rest on it.
+  `/proc/<pid>/cwd`). Then start the app and read the tree's top level
+  before anything else in that start. An expected order written while the
+  app was open, or after this start's tree was seen, leaves J7h not
+  walked. Run `niwa lineage list --json` beside that reading too, since
+  J7d may rest on it.
 - **Readings:** the expected order and the tree's, by role and state only.
 - **Expect:** directors with their trees, then managers without a
   director, then workers without a manager with the sessions of no role
@@ -745,7 +753,8 @@ niwa and links a niwa issue instead of a bunki one.
 
 - **Do:** Rename a session after its dispatch with Claude Code's
   `/rename <new name>` typed at its own prompt (attach to it with
-  `claude attach <id>`; a message sent through niwa arrives as text, not as
+  `claude attach <id>` from a terminal, such as a tmux window over `ssh`;
+  a message sent through niwa arrives as text, not as
   the command). Then run `niwa sessions --json`.
 - **Readings:** its `session_name` and `current_name`; its tree row and its
   conversation header.
