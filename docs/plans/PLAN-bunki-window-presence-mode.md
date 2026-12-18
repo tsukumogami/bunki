@@ -76,7 +76,28 @@ Walking skeleton. Step 1 sends one `present` and one `left` to a running bunki-c
 
 ### Step 3: a lease is renewed every 40 seconds while the owner stays, lapses when the page says away or goes quiet for 30 seconds, and follows the session id when it changes
 
-Renewal, the away and page-silence cutoffs, one take and one release in flight per holder, and session-id changes, each shown on a fake clock against a row of the design's bound table. Step 1 left the route checking the task listing for `left` and `away` too, so a `left` for a task that has dropped off the listing is refused and its held lease is never released; this step lets a `left` or `away` naming the holder's held task through without the listing check, so the release still runs.
+**Goal**: The presence table in `core/internal/presence` keeps the lease alive only while the evidence of presence lasts. While the page says `present` and its last word is under 30 seconds old, the loop renews the holder's lease every 40 seconds from the start of the last successful take. `away`, or a last word 30 or more seconds old, stops renewal so the lease lapses on koto's clock. At each renewal the loop resolves the task's session id from the listing again, and when it has changed (a resume or a cleared context) the old id is released and the new one taken. The page from step 2 already says `present` every 10 seconds while present, says `away` with the task still named, and says `left` for the old task before anything for a new one, so nothing on the page changes here. The route stops refusing a `left` or `away` that names the holder's held task once that task has dropped off the listing, so its release still runs.
+
+**Acceptance Criteria**:
+
+- [ ] On a fake clock with the page saying `present` every 10 seconds, the fake koto records a take at 0 s and one more at each 40 s after the last successful take started (40, 80, 120 s), each `session mode lease <id> --holder <holder> --for 120`, and no take between them
+- [ ] A take answered `pending` (no anchor) is tried again on the next tick, and the 40-second renewal clock starts from the first take that answered `held`
+- [ ] After `away`, no take starts at or after the next tick, and none at the 40-second mark; a later `present` takes on the next tick, within 1 second
+- [ ] With no word for 30 seconds after the last `present`, no take starts from then on; a `present` after that takes on the next tick
+- [ ] A take already running when `away` arrives, or when the 30-second cutoff passes, finishes and its `held` is recorded; nothing kills it and no renewal follows it
+- [ ] A take or renewal that answers `failed` makes the next answer `{"lease":"failed"}` and is tried again at the next renewal, 40 seconds after that take started (or on the next tick when the task or state changes); a later `held` makes the answer `held` again; one that answers `pending` is tried on the next tick
+- [ ] When the listing names a different session id for the open task at a renewal, the fake koto records a release of the old id and a take of the new one, with the same holder, and the answer stays `held` once the new take holds
+- [ ] A task the listing names with no session id stays `pending` and is looked up again on each tick, and the listing is read only when presence for the task starts, at each renewal and while a take is pending, never on every tick of a held lease
+- [ ] At most one take and one release are in flight per holder at any tick: a slow fake take or release (held open across several ticks) never has a second of its kind started beside it
+- [ ] A holder's entry is dropped once it holds no lease and its last word is 30 or more seconds old, as well as after `left`
+- [ ] `left` or `away` naming the task the holder holds a lease on is accepted by `POST /api/presence` after that task has dropped off the listing, and the fake koto records the release; the same word naming any other task absent from the listing is still refused with 404 `session-unknown` and no koto run; `present` is always checked against the listing
+- [ ] Each row of the design's bound table that this step covers holds on the fake clock: focus lost or idle leaves no take started after the change, so the lease is gone 123 s after it; a page that stops speaking leaves no take started after last word + 30 s
+
+**Check**: from `core/`, run `go test ./internal/presence ./internal/api -run 'Presence|Renew|Lapse|Cutoff|Session' -v`. The presence tests drive a fake clock and the harness's tick by hand and read the fake koto's recorded runs; the output shows each renewal, cutoff, session-change and listing-bypass test by name as `--- PASS` and ends with `ok` for both packages.
+
+**Dependencies**: Step 2
+
+**Files**: `core/internal/presence/presence.go`, `core/internal/presence/presence_test.go`, `core/internal/api/presence.go`, `core/internal/api/presence_test.go`
 
 ### Step 4: shutdown releases every held lease inside the quit limit, and no lease is taken once bunki-core's context ends
 
