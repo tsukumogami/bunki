@@ -22,6 +22,13 @@ import type { WindowWorkspace } from "./windowWorkspace";
 // The page refreshes the list and the selected conversation this often.
 export const POLL_MS = 5000;
 
+// LOST_AFTER_TIMEOUTS is how many list reads in a row may run past their
+// timeout before the page shows the connection lost. A busy host can take
+// longer than one read's wait to list its sessions, so one slow read keeps
+// the last list on screen; a core that refuses the connection or answers an
+// error shows lost at once.
+export const LOST_AFTER_TIMEOUTS = 3;
+
 // WAIT_CLOCK_MS is how often the time the wait lines are worked out at moves
 // on, so a "today" time and "Recorded Nm" don't go stale while the list and
 // the waits stay the same.
@@ -157,6 +164,8 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // listFailedNow is listFailed as the step read sees it when its answer
   // arrives, which may be before React has rendered the list's answer.
   const listFailedNow = useRef(false);
+  // listTimeouts counts the list reads in a row that ran past their timeout.
+  const listTimeouts = useRef(0);
 
   // tick counts the timer's refreshes. Lineage is read once per tick and
   // apart from refresh(), so a lineage read that's slow or never answers
@@ -265,6 +274,14 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   const sentIds = useRef<string[] | null>(null);
   const loadList = useCallback(async () => {
     const r = await getTasks(fetchFn);
+    if (!r.ok && r.reason === "timeout" && ++listTimeouts.current < LOST_AFTER_TIMEOUTS) {
+      // A slow read keeps whatever the page shows: the last list, or the
+      // first read's wait.
+      return;
+    }
+    if (r.ok || r.reason !== "timeout") {
+      listTimeouts.current = 0;
+    }
     if (r.ok) {
       listFailedNow.current = false;
       setList(r.value);

@@ -35,6 +35,19 @@ async function readOrBusy<T>(
   timeoutMs: number,
   busy: boolean,
 ): Promise<Result<T> | { ok: false; reason: "busy" }> {
+  const r = await readTimed<T>(fetchFn, path, accept, timeoutMs, busy);
+  return r.ok || r.reason !== "timeout" ? r : { ok: false, reason: "failed" };
+}
+
+// readTimed is readOrBusy, but a read cut off by its own timer answers
+// timeout rather than failed.
+async function readTimed<T>(
+  fetchFn: Fetch,
+  path: string,
+  accept: Accept,
+  timeoutMs: number,
+  busy: boolean,
+): Promise<Result<T> | { ok: false; reason: "busy" } | { ok: false; reason: "timeout" }> {
   const controller = new AbortController();
   // The read races the fetch, and then the body, against this promise rather
   // than waiting for the fetch to notice the abort, so it ends on time even if
@@ -70,14 +83,28 @@ async function readOrBusy<T>(
     }
     return { ok: true, value: doc as T };
   } catch {
-    return { ok: false, reason: "failed" };
+    return controller.signal.aborted ? { ok: false, reason: "timeout" } : { ok: false, reason: "failed" };
   } finally {
     clearTimeout(timer);
   }
 }
 
-export function getTasks(fetchFn: Fetch): Promise<Result<TaskList>> {
-  return read<TaskList>(fetchFn, "/api/tasks", "bunki.task-list/v1");
+// TASKS_TIMEOUT_MS is how long a task-list read waits for the core. The core
+// gives niwa's session listing 10 seconds (SessionsTimeout in niwarun), and a
+// busy host takes seconds of that; the 5 seconds past it cover the core's own
+// mark and record reads, so the page never cuts off an answer the core is
+// still working on. The read outlasts the page's 5-second refresh, and a
+// refresh asked for while it runs joins it, so list reads never overlap.
+export const TASKS_TIMEOUT_MS = 15_000;
+
+// TaskListResult is a task-list read's result. timeout means the read ran
+// past TASKS_TIMEOUT_MS: the core took the request and hasn't answered yet,
+// which a busy host does, so the page keeps the last list it drew.
+export type TaskListResult = Result<TaskList> | { ok: false; reason: "timeout" };
+
+export async function getTasks(fetchFn: Fetch): Promise<TaskListResult> {
+  const r = await readTimed<TaskList>(fetchFn, "/api/tasks", "bunki.task-list/v1", TASKS_TIMEOUT_MS, false);
+  return r.ok || r.reason !== "busy" ? r : { ok: false, reason: "failed" };
 }
 
 // ConversationWindow names the part of a conversation to read: with from, the

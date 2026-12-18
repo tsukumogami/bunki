@@ -6,6 +6,7 @@ import {
   getConversation,
   getTasks,
   retryRepo,
+  TASKS_TIMEOUT_MS,
   UNREADABLE_DISMISS,
   UNREADABLE_RETRY,
   type Fetch,
@@ -56,7 +57,15 @@ function nextTurn(): Promise<void> {
   return new Promise<void>((resolve) => setImmediate(resolve));
 }
 
-test("a read the core never answers fails once the timeout is up, and its fetch is aborted", async (t) => {
+// A conversation read waits FETCH_TIMEOUT_MS and then fails; a task-list
+// read waits TASKS_TIMEOUT_MS, longer than the core's own niwa listing, and
+// then answers timeout, which the page tells apart from a failure.
+const hungReads = [
+  { name: "conversation", read: (f: Fetch) => getConversation(f, "t-a"), waits: FETCH_TIMEOUT_MS, reason: "failed" },
+  { name: "task list", read: getTasks, waits: TASKS_TIMEOUT_MS, reason: "timeout" },
+] as const;
+
+for (const h of hungReads) test(`a ${h.name} read the core never answers ends once its timeout is up, and its fetch is aborted`, async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const signals: AbortSignal[] = [];
   // Never settles and ignores the abort, like a core that took the request
@@ -68,11 +77,11 @@ test("a read the core never answers fails once the timeout is up, and its fetch 
     return new Promise<Response>(() => {});
   };
   let result: unknown = null;
-  void getTasks(hung).then((r) => {
+  void h.read(hung).then((r) => {
     result = r;
   });
 
-  t.mock.timers.tick(FETCH_TIMEOUT_MS - 1);
+  t.mock.timers.tick(h.waits - 1);
   await nextTurn();
   assert.equal(result, null, "the read is still waiting just before the timeout");
   assert.equal(signals.length, 1);
@@ -80,8 +89,13 @@ test("a read the core never answers fails once the timeout is up, and its fetch 
 
   t.mock.timers.tick(1);
   await nextTurn();
-  assert.deepEqual(result, { ok: false, reason: "failed" });
+  assert.deepEqual(result, { ok: false, reason: h.reason });
   assert.equal(signals[0]?.aborted, true);
+});
+
+test("the task-list read waits longer than the core's niwa listing and outlasts a refresh", () => {
+  assert.ok(TASKS_TIMEOUT_MS > 10_000, "longer than the core's 10-second SessionsTimeout");
+  assert.ok(FETCH_TIMEOUT_MS < TASKS_TIMEOUT_MS);
 });
 
 test("a read that gets an answer clears its timer, so its fetch is never aborted later", async (t) => {
