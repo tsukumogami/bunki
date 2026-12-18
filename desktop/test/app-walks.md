@@ -592,9 +592,12 @@ niwa and links a niwa issue instead of a bunki one.
 
 - **Do:** With the system's colour scheme on light (the desktop's
   `org.gnome.desktop.interface color-scheme` at `default`), open the app.
-  Then set it to dark (`prefer-dark` with the settings portal running, or,
-  where that doesn't reach Chromium, GTK's own theme setting, a dark
-  Adwaita, for the app's start) and open the app again. Compare the layout
+  Then set it to dark (`prefer-dark` with the settings portal running, or
+  a dark Adwaita in GTK's own `settings.ini`) and open the app again. A
+  display with no settings daemon and no portal, such as Xvfb with openbox,
+  may offer no system-level switch Chromium reads; then a dark Adwaita in
+  `GTK_THEME` for the app's start still gives the dark readings, but it
+  sets the app's process, not the system. Compare the layout
   with the design's views: The window · tree, The window · nothing selected
   and The window · flat, dark.
 - **Readings:** over DevTools, per mode, `prefers-color-scheme`, every
@@ -607,7 +610,8 @@ niwa and links a niwa issue instead of a bunki one.
   design's (a token the design defines as another token's value compares by
   that value), the type families are the design's, and both CI steps passed.
   Held only when a system-level setting switched the mode; with only
-  DevTools media emulation, not walked, recording the emulated readings.
+  DevTools media emulation or `GTK_THEME` in the app's environment, not
+  walked, recording those readings.
 - **Result line:** `- J7a, Ubuntu: <value>. <how each mode was set>; <tokens equal per mode>; <families>; <views and differences>; <CI run, steps, result>.`
 
 ### J7b: The states in greyscale
@@ -692,8 +696,10 @@ niwa and links a niwa issue instead of a bunki one.
 
 - **Do:** Before reading the app, write the expected top-level order from
   `niwa sessions --json` (each session's `dispatch_role` and creation time)
-  and `niwa lineage list --json` (which sessions have a parent), with the Not
-  running ones those the walker stopped. Then read the tree's top level.
+  and `niwa lineage list --json` (which sessions have a parent). niwa
+  reports no process state, so count a session running when a Claude Code
+  process has its instance folder as its working folder. Then read the
+  tree's top level.
 - **Readings:** the expected order and the tree's, by role and state only.
 - **Expect:** directors with their trees, then managers without a
   director, then workers without a manager with the sessions of no role

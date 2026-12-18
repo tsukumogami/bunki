@@ -62,6 +62,14 @@ scripts on the guest read the page there for J7a, J7b, J7c, J7e, J7g, J7j
 and the later tree of J7h. J7a's dark reading and J7g each started that
 DevTools run again.
 
+Retake after review: J7a, J7g and J7h were held at review, J7a for having
+no system-level switch to dark, J7g for computed families the notes hadn't
+kept, and J7h for an expected order worked out after the app was read. The
+walker went back to the guest the same night, from 01:50 to 02:05, and
+retook those three readings in DevTools runs started from the launcher's
+command with the same empty environment; nothing else was walked again.
+Every walk session was stopped with `niwa stop` at about 01:50 first.
+
 The walk workspace: made with `niwa workspace make` from a bare repository
 on the guest itself, with no remote, and `trust_instances = true` added
 under its `[claude]`. Its sessions, in creation order:
@@ -74,7 +82,8 @@ under its `[claude]`. Its sessions, in creation order:
 - a worker with no manager (the worker without a manager);
 - a session dispatched with no `--dispatch-role`, which `niwa sessions
   --json` reports with `dispatch_role` `none` (the role-less session);
-- a director, top level and kept running (the running director), which
+- a director, top level and kept running until about 01:50 (the running
+  director), which
   dispatched a manager, which dispatched a worker: three levels;
 - a manager, top level (the newer manager without a director), which
   dispatched two workers; the first of them dispatched a worker of its own,
@@ -83,7 +92,15 @@ under its `[claude]`. Its sessions, in creation order:
   with no role: one that ran three Bash commands and stopped on a
   permission request (the permission session), one that runs a 20-minute
   `sleep` (the long-running session) and one that asks the person a
-  question (the question session).
+  question (the question session);
+- for the retake, a director, top level, with no children, dispatched at
+  01:54:58 with `niwa dispatch --dispatch-role director` in the default
+  permission mode (the childless director). The walker first tried to wake
+  the running director and the newer manager without a director with a
+  `niwa retask`, and niwa refused both with `invalid-record`: their launch
+  records carry the permission mode `auto`, which niwa says a resume can't
+  order. That is niwa's behaviour for sessions launched in auto mode, not a
+  bunki defect, and it changed no reading.
 
 Every session but the role-less one and the three plain requests was
 started with `niwa dispatch --detach --json --interactive
@@ -95,7 +112,10 @@ were raised by top-level sessions started from the form, not inside a tree
 as the PRD's workspace asks; J7j read them there.
 The managers' group holds two top-level sessions made three minutes apart,
 and the running workers' group, with the sessions of no role in it, holds
-five made between 01:02:44 and 01:19:22.
+five made between 01:02:44 and 01:19:22. At the retake the directors' Not
+running group held two made 01:01:38 and 01:03:13, and the running workers'
+group the role-less session and the worker without a manager, made a
+second apart.
 
 The states: Not running by `niwa stop` on the top-level director, manager
 and worker, run over `ssh -tt` since it needs a terminal (each printed that
@@ -105,40 +125,53 @@ it. Refused by moving the stopped manager's niwa instance folder aside and
 sending it a message from its conversation at 01:21:06; the folder was put
 back at 01:29.
 
-Left as found: every walk session stopped, no firewall rule in the guest's
-output chain, `niwa` again the wrapper tsuku installed, and the colour
-scheme at `default`, its starting value.
+Left as found, after the retake: the four sessions it woke or dispatched
+stopped with `niwa stop` at about 02:05, as every other walk session
+already was; no GTK settings file left in the guest; the colour scheme at
+`default`, its starting value; iptables' and ip6tables' output chains
+accepting with no rule in them; and `niwa` the wrapper tsuku installed. The
+childless director remains as a Not running session record in the walk
+workspace.
 
-- J7a, Ubuntu: held. DevTools run. Light: the desktop's
-  `org.gnome.desktop.interface color-scheme` at `default`, its starting
-  value; the page's `prefers-color-scheme: dark` read false. Dark: the app
-  started again from the launcher's command with GTK's theme setting
-  `GTK_THEME=Adwaita:dark` in its environment at 01:25:50; the page's
-  `prefers-color-scheme: dark` read true. That is the GTK theme, the
-  design's fallback route, set for the app's process rather than for the
-  whole desktop, and not DevTools emulation; the desktop's `color-scheme`
-  with the settings portal wasn't tried. Light was the starting setting,
-  not switched to. In each mode, 48 of the design's
-  49 tokens computed to exactly the design's value, and the 49th,
-  `--knock`, which the design defines as `var(--surface)`, computed to the
-  surface's value: `#FFFFFF` in light and `#141C30` in dark. The table
-  below lists each colour token; the type and space tokens (`--f-display`,
-  `--f-ui`, `--f-mono`, `--s-1` to `--s-7` and `--r-1` to `--r-3`) were
-  equal in both modes. The body's family computed to Zen Kaku Gothic New
-  (the design's `--f-ui`), the wordmark drew in Shippori Mincho B1
-  (`--f-display`), and M PLUS 1 Code (`--f-mono`) was among the faces the
-  page loaded (J7g). Layout, compared from the walk's screenshots with the
-  design's The window · tree, The window · nothing selected and The window
-  · flat, dark: the rail with the band over the tree and its branch lines,
-  the home view's counts and its Waiting on you list with New session under
-  it, and the top bar with the wordmark and the workspace, as drawn;
-  differences seen are parts of those views FV11 doesn't ask for: no role
-  chip beside a coordinator's name, no search field in the top bar, the Not
-  running sessions listed one by one rather than folded into one line, and
-  no running managers' rows on the home view. CI run 50162513102 on the
-  v0.7.0 commit `ae9731c`: the ui job's steps "Contrast" (`npm run
-  contrast`) and "Contrast check catches every planted failure" (its
-  self-test) both succeeded.
+- J7a, Ubuntu: not walked. No system-level setting could switch this
+  display to dark, so the dark mode was reached only through the app's own
+  environment; the readings are recorded. DevTools run. Light: the
+  desktop's `org.gnome.desktop.interface color-scheme` at `default`, its
+  starting value; the page's `prefers-color-scheme: dark` read false. Dark:
+  at the retake, GTK 3's `settings.ini` with `gtk-theme-name=Adwaita-dark`
+  and `gtk-application-prefer-dark-theme=1` was written and the app started
+  again from the launcher's command with its empty environment at 01:57;
+  `prefers-color-scheme: dark` still read false. GTK 4's `settings.ini`
+  with the same lines was added and the app started again at 01:57:36: still
+  false. The guest's Xvfb and openbox display runs no settings daemon
+  (neither xsettingsd nor gnome-settings-daemon) and no
+  xdg-desktop-portal, so it holds no system-level colour scheme Chromium
+  reads; `color-scheme` is `default` and unread without a portal. Both
+  files were removed at 01:57:55. The dark readings below come from the
+  earlier start at 01:25:50 with GTK's theme setting `GTK_THEME=Adwaita:dark`
+  in the app's own environment, where `prefers-color-scheme: dark` read
+  true; that set the app's process, not the system, and wasn't DevTools
+  emulation. Light was the starting setting, not switched to. In each
+  mode, 48 of the design's 49 tokens computed to exactly the design's
+  value, and the 49th, `--knock`, which the design defines as
+  `var(--surface)`, computed to the surface's value: `#FFFFFF` in light and
+  `#141C30` in dark. The table below lists each colour token; the type and
+  space tokens (`--f-display`, `--f-ui`, `--f-mono`, `--s-1` to `--s-7` and
+  `--r-1` to `--r-3`) were equal in both modes. The body's family computed
+  to Zen Kaku Gothic New (the design's `--f-ui`), the wordmark drew in
+  Shippori Mincho B1 (`--f-display`), and M PLUS 1 Code (`--f-mono`) was
+  among the faces the page loaded (J7g). Layout, compared from the walk's
+  screenshots with the design's The window · tree, The window · nothing
+  selected and The window · flat, dark: the rail with the band over the
+  tree and its branch lines, the home view's counts and its Waiting on you
+  list with New session under it, and the top bar with the wordmark and the
+  workspace, as drawn; differences seen are parts of those views FV11
+  doesn't ask for: no role chip beside a coordinator's name, no search
+  field in the top bar, the Not running sessions listed one by one rather
+  than folded into one line, and no running managers' rows on the home
+  view. CI run 50162513102 on the v0.7.0 commit `ae9731c`: the ui job's
+  steps "Contrast" (`npm run contrast`) and "Contrast check catches every
+  planted failure" (its self-test) both succeeded.
 - J7b, Ubuntu: held. DevTools run, read from greyscale crops of each
   header (screenshots converted with ImageMagick `-colorspace Gray`). Working,
   the long-running session: a ring with a heavier arc, "Working". Your turn,
@@ -201,33 +234,48 @@ scheme at `default`, its starting value.
   · 5 waiting on you", then the Waiting on you list of the five sessions at
   their turn, then New session. Some entries' closing lines were blank, the
   defect filed as [bunki#170](https://github.com/tsukumogami/bunki/issues/170).
-- J7g, Ubuntu: held. DevTools run. iptables and ip6tables rules accepting
-  loopback and established traffic and rejecting every other outbound
-  packet were added around 01:27:40, with their removal scheduled first; a
-  request to github.com then failed. The app was started at 01:27:42 with
-  them in place. `document.fonts` reported loaded Zen Kaku Gothic New 400,
-  500 and 700, M PLUS 1 Code 400 and Shippori Mincho B1 700, the design's
-  three families, and the page loaded no resource from outside bunki's own
-  origin. The body computed to Zen Kaku Gothic New and the wordmark drew in
-  Shippori Mincho B1; the heading's and the code text's computed families
-  weren't kept in the walker's notes. The rules were flushed on schedule,
-  and the guest's output chain held none at the walk's end.
-- J7h, Ubuntu: held. Launcher window at 01:08, and the DevTools run after
-  the three plain requests were started. Expected, worked out from niwa's
-  reads at the walk's end rather than written before the app was read:
-  `niwa sessions --json` (`dispatch_role` and creation time), `niwa lineage
-  list` in its plain form (which sessions have a parent) and the three the
-  walker stopped: the running
-  director with its tree; the newer manager without a director with its
-  tree, then the older one; then the question session, the long-running
-  session, the permission session, the role-less session and the worker
-  without a manager, newest first; then the Not running director, manager
-  and worker. The tree showed exactly that, at 01:08 before the three plain
-  requests existed (the same order with them left out) and after. The
-  role-less session sat in the workers' group, between the newer sessions
-  of no role and the older worker without a manager. Newest first was seen
-  in the managers' group (made 01:04:51 above 01:01:42) and in the workers'
-  group.
+- J7g, Ubuntu: held. DevTools run, at the retake. iptables and ip6tables
+  rules accepting loopback and established traffic and rejecting every
+  other outbound packet were added at 01:27:40 and again at 02:01:42, each
+  time with their removal scheduled first; a request to github.com then
+  failed. The app was started with them in place, at 01:27:42 and, as the
+  only bunki process, at 02:01:58. Both times `document.fonts` reported
+  loaded Zen Kaku Gothic New 400, 500 and 700, M PLUS 1 Code 400 and
+  Shippori Mincho B1 700, the design's three families, and the page loaded
+  no resource from outside bunki's own origin. Computed families at the
+  retake: the body Zen Kaku Gothic New; the headings (the wordmark's
+  heading, the band's heading, Sessions, a workspace group's name and the
+  home view's heading) Zen Kaku Gothic New, and the conversation header's
+  Shippori Mincho B1; the wordmark button Shippori Mincho B1; code text,
+  the `<code>` "/rename" in the renamed worker's conversation (02:03) and
+  the rows' ages, M PLUS 1 Code. Each is a loaded face. github.com was
+  still unreachable at 02:03:12; the scheduled removal ran at about 02:04:12,
+  leaving the output chains accepting with no rule, and github.com answered
+  again.
+- J7h, Ubuntu: held. DevTools run, at the retake. With every walk session
+  stopped, the walker woke three top-level sessions with a `niwa retask`
+  at 01:54 (the older manager without a director, the worker without a
+  manager and the role-less session, each back at its turn) and dispatched
+  the childless director at 01:54:58. Expected, written at 01:55:50 before
+  the app was read, from `niwa sessions --json` (`dispatch_role` and
+  creation time) and `niwa lineage list --json` (a session with no parent is
+  top level), with a session counted running when a Claude Code process had
+  its instance folder as its working folder, since niwa reports no process
+  state: running, the childless director; the older manager without a
+  director; the role-less session, then the worker without a manager; Not
+  running, the director with its tree (the running director of the earlier
+  readings), then the older director; the newer manager without a director
+  with its tree, then the older stopped manager; the question session, the
+  long-running session and the permission session, then the stopped
+  worker. Twelve top-level rows. Shown at 01:56:22, with the rail switched
+  from its stored Flat to Tree: those twelve rows in exactly that order,
+  the director's manager and that manager's worker under the director at
+  levels two and three, and the manager's two workers under it at level
+  two with the first worker's own worker at level three. They match. The
+  role-less session sat in the workers' group, above the worker without a
+  manager made a second before it. Newest first was seen in the running
+  workers' group and in the Not running directors', managers' and workers'
+  groups. The band held the four running sessions at their turn.
 - J7i, Ubuntu: held. Launcher window, around 01:11. Collapse controls
   showed on every node with children and on no other: at the top level on
   the running director and the newer manager without a director, at the
@@ -303,10 +351,11 @@ design's, `--knock` by the value it refers to):
 > check in CI reads the page's tokens and fails any text pair under 4.5:1 or
 > mark under 3:1."
 
-Ubuntu: held. Rests on J7a, held: light by the desktop's colour scheme and
-dark by GTK's theme setting, every token the design's in both modes, the
-design's families, and CI's contrast check and its self-test green on the
-v0.7.0 commit.
+Ubuntu: not walked. Rests on J7a, not walked: this display has no
+system-level setting that switches the page to dark. Light by the desktop's
+colour scheme and dark by GTK's theme in the app's own environment gave
+every token the design's in both modes and the design's families, and CI's
+contrast check and its self-test were green on the v0.7.0 commit.
 
 macOS: cut by the owner (2026-12-16).
 
@@ -357,7 +406,8 @@ macOS: cut by the owner (2026-12-16).
 
 > "The packaged app shows the design's fonts with the network off."
 
-Ubuntu: held. Rests on J7g, held.
+Ubuntu: held. Rests on J7g, held: the design's three faces loaded offline,
+and the body, the headings and code text each drew in one of them.
 
 macOS: cut by the owner (2026-12-16).
 
@@ -371,8 +421,9 @@ macOS: cut by the owner (2026-12-16).
 > the newest comes first. This clause waits on tsukumogami/niwa#1005, which
 > has niwa report the role a session was dispatched with."
 
-Ubuntu: held. Rests on J7h, held: the tree's top level matched the order
-worked out from niwa 0.60.0's `dispatch_role` and lineage.
+Ubuntu: held. Rests on J7h, held: the tree's twelve top-level rows matched
+the order written beforehand from niwa 0.60.0's `dispatch_role` and
+lineage.
 
 macOS: cut by the owner (2026-12-16).
 
