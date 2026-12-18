@@ -1,6 +1,6 @@
 ---
 schema: brief/v1
-status: Draft
+status: Accepted
 problem: |
   Every piece of FV11, bunki in its own visual design, is merged and shipped
   in v0.7.0, but nobody has checked the released app on a desktop against
@@ -17,7 +17,7 @@ outcome: |
 
 ## Status
 
-Draft
+Accepted
 
 ## Problem Statement
 
