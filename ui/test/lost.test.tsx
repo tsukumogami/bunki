@@ -5,8 +5,8 @@ import { strict as assert } from "node:assert";
 import { test, type TestContext } from "node:test";
 import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { Fetch } from "../src/api";
-import { App, POLL_MS } from "../src/App";
+import { TASKS_TIMEOUT_MS, type Fetch } from "../src/api";
+import { App, LOST_AFTER_TIMEOUTS, POLL_MS } from "../src/App";
 import { withNeeds } from "./needsfake";
 import { canStart, NewTaskView } from "../src/NewTask";
 import { LOST } from "../src/TaskList";
@@ -31,6 +31,9 @@ function json(doc: unknown): Response {
 class FakeCore {
   tasks: TaskEntry[] = [];
   failTasks = false;
+  // While hangTasks is set, a task list read never answers, like a core
+  // still waiting on a slow niwa listing.
+  hangTasks = false;
   calls: string[] = [];
 
   readonly fetch: Fetch = async (input, init) => {
@@ -43,6 +46,9 @@ class FakeCore {
       return json({ result: "delivered", declined: [] });
     }
     if (input === "/api/tasks") {
+      if (this.hangTasks) {
+        return new Promise<Response>(() => {});
+      }
       if (this.failTasks) {
         throw new TypeError("fetch failed");
       }
@@ -82,8 +88,13 @@ async function settle(): Promise<void> {
   });
 }
 
-async function withPage(t: TestContext, core: FakeCore, body: (root: FakeElement) => Promise<void>): Promise<void> {
-  t.mock.timers.enable({ apis: ["setInterval"] });
+async function withPage(
+  t: TestContext,
+  core: FakeCore,
+  body: (root: FakeElement) => Promise<void>,
+  apis: ("setInterval" | "setTimeout")[] = ["setInterval"],
+): Promise<void> {
+  t.mock.timers.enable({ apis });
   const container = dom.document.createElement("div");
   dom.document.body.appendChild(container);
   const root = createRoot(container as unknown as Element);
@@ -188,6 +199,38 @@ test("a failed poll says the connection is lost once, marks every task Unknown a
     await dispatch(form, "submit");
     assert.deepEqual(core.acts(), ["POST /api/tasks/t-a/messages"], "a send goes once the connection is back");
   });
+});
+
+test("a list read that runs past its timeout keeps the marks and Send, and only reads in a row past it say the connection is lost", async (t) => {
+  const core = new FakeCore();
+  core.tasks = [task("t-a", "alpha"), task("t-b", "beta", { mark: "working" })];
+  await withPage(
+    t,
+    core,
+    async (root) => {
+      const alpha = elements(root).find((e) => e.localName === "button" && e.hasClass("task") && e.textContent.includes("alpha"));
+      assert.ok(alpha);
+      await dispatch(alpha, "click");
+      await type(byId(root, "message-text"), "heron");
+      const shown = marks(root);
+      core.hangTasks = true;
+
+      // One read's whole wait, a second at a time: the read times out once.
+      for (let s = 0; s < (POLL_MS + TASKS_TIMEOUT_MS) / 1000 + 1; s++) {
+        await tick(t, 1000);
+        assert.equal(count(root, LOST), 0, `not lost after ${s + 1}s`);
+      }
+      assert.deepEqual(marks(root), shown, "the marks stay as the last list drew them");
+      assert.equal(button(root, "Send")?.hasAttribute("disabled"), false, "Send stays enabled");
+
+      // Reads keep timing out: the page says so once enough have in a row.
+      for (let s = 0; s < (POLL_MS + TASKS_TIMEOUT_MS) * LOST_AFTER_TIMEOUTS / 1000 && count(root, LOST) === 0; s++) {
+        await tick(t, 1000);
+      }
+      assert.equal(count(root, LOST), 1, root.textContent);
+    },
+    ["setInterval", "setTimeout"],
+  );
 });
 
 test("a task that can't take messages shows the sentence in place of Send, and its held message can still be withdrawn", async (t) => {

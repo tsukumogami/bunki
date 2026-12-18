@@ -4,8 +4,8 @@
 import { strict as assert } from "node:assert";
 import { test, type TestContext } from "node:test";
 import { act } from "react";
-import { FETCH_TIMEOUT_MS, type Fetch } from "../src/api";
-import { App, POLL_MS } from "../src/App";
+import { FETCH_TIMEOUT_MS, TASKS_TIMEOUT_MS, type Fetch } from "../src/api";
+import { App, LOST_AFTER_TIMEOUTS, POLL_MS } from "../src/App";
 import { withNeeds } from "./needsfake";
 import { toolsLabel } from "../src/Conversation";
 import type { Conversation as ConversationDoc, Item, TaskEntry, TaskList as TaskListDoc } from "../src/types";
@@ -423,11 +423,11 @@ test("the line stays until a refresh gets an answer for both the list and the co
   }
 });
 
-test("a read the core never answers times out, says bunki isn't responding once, and the next refresh fetches again", async (t) => {
-  for (const target of ["list", "conversation"] as const) {
+test("a conversation read the core never answers times out, says bunki isn't responding once, and the next refresh fetches again", async (t) => {
+  for (const target of ["conversation"] as const) {
     await t.test(`hung ${target}`, async (st) => {
       const core = seeded();
-      const hungPath = target === "list" ? "/api/tasks" : conversationPath("t-a");
+      const hungPath = conversationPath("t-a");
       const both = [LINEAGE, "/api/tasks", conversationPath("t-a")];
       await withPage(
         st,
@@ -466,6 +466,71 @@ test("a read the core never answers times out, says bunki isn't responding once,
       );
     });
   }
+});
+
+// listReads counts the task-list reads made since call n.
+function listReads(core: FakeCore, n = 0): number {
+  return core.calls.slice(n).filter((c) => c === "/api/tasks").length;
+}
+
+test("a list read the core is slow to answer keeps the last list, starts no second read, and shows lost only after several in a row", async (t) => {
+  const core = seeded();
+  await withPage(
+    t,
+    core,
+    async (page) => {
+      await page.select("alpha");
+      core.hang("/api/tasks");
+      const start = core.calls.length;
+
+      // Walk the clock a second at a time, as the page's timers would run,
+      // through LOST_AFTER_TIMEOUTS whole read timeouts.
+      const seconds = (TASKS_TIMEOUT_MS / 1000 + POLL_MS / 1000) * LOST_AFTER_TIMEOUTS;
+      let lostAt: number | null = null;
+      let readsAtLost = 0;
+      let lastReads = 0;
+      let lastReadAt = 0;
+      for (let s = 1; s <= seconds && lostAt === null; s++) {
+        await page.tick(1000);
+        const reads = listReads(core, start);
+        if (reads > lastReads) {
+          if (lastReads > 0) {
+            assert.ok(s - lastReadAt >= TASKS_TIMEOUT_MS / 1000, `a list read started at ${s}s while the one from ${lastReadAt}s was in flight`);
+          }
+          lastReads = reads;
+          lastReadAt = s;
+        }
+        if (page.count(LOST) > 0) {
+          lostAt = s;
+          readsAtLost = reads;
+        } else {
+          assert.ok(page.text().includes("Alpha's first prompt."), `the conversation stays shown at ${s}s`);
+          assert.equal(page.count(NOT_RESPONDING), 0, `a slow list read says nothing at ${s}s`);
+          page.button("alpha");
+        }
+      }
+      assert.notEqual(lostAt, null, "lost shows once the reads keep timing out");
+      assert.equal(readsAtLost, LOST_AFTER_TIMEOUTS, "lost shows after the third timed-out read, not before");
+      assert.equal(failLines(page), 1, page.text());
+
+      // The core answers again: the next refresh reads the list and lost goes.
+      core.answerAgain("/api/tasks");
+      await page.tick(POLL_MS);
+      assert.equal(failLines(page), 0, page.text());
+      page.button("alpha");
+    },
+    ["setInterval", "setTimeout"],
+  );
+});
+
+test("a list read the core refuses shows lost at once", async (t) => {
+  const core = seeded();
+  await withPage(t, core, async (page) => {
+    await page.select("alpha");
+    core.failTasks = "network";
+    await page.tick(POLL_MS);
+    assert.equal(page.count(LOST), 1, page.text());
+  });
 });
 
 test("a refresh keeps the selected task by its identity when the list reorders and the task is resumed", async (t) => {
