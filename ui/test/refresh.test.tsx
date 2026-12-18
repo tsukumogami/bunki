@@ -784,6 +784,15 @@ test("scrolled down into older items, the view stays put as new items arrive abo
       await page.click(page.button(toolsLabel(false)));
       assert.equal(region.scrollTop, 540);
 
+      // A scroll whose event hasn't come yet, as a scrollIntoView's before
+      // the next frame, stands: a commit landing in between still undoes
+      // only what it moved the anchor by. The person is now 100 pixels
+      // further down, and hiding the tool calls takes their line away
+      // above: the view moves up by that line and no more.
+      region.scrollTop = 640;
+      await page.click(page.button(toolsLabel(true)));
+      assert.equal(region.scrollTop, 540, "a commit between a scroll and its event keeps the reading position");
+
       // Back at the top, new items show there and the view stays at the top.
       region.scrollTop = 0;
       await act(async () => {

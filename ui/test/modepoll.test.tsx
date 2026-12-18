@@ -115,6 +115,27 @@ test("each named session's mode is read every 5 seconds, at most 2 in flight", a
   p.stop();
 });
 
+test("a failed read right after an answer keeps that answer as last, for one cycle only", async () => {
+  const clock = new FakeClock();
+  const reads = new FakeReads();
+  let last: ReadonlyMap<string, unknown> = new Map();
+  const p = new ModePoller(reads.read, (a) => (last = a), undefined, clock);
+  p.start();
+  p.setKeys(["a"]);
+  await flush();
+  reads.answer("a", NOT_INTERACTIVE);
+  await flush();
+  await clock.advance(WAIT_CYCLE_MS);
+  reads.answer("a", { ok: false, reason: "failed" });
+  await flush();
+  assert.deepEqual(last.get("a"), { state: "failed", last: { state: "read", doc: { status: "not_interactive" } } });
+  await clock.advance(WAIT_CYCLE_MS);
+  await flush();
+  await clock.advance(WAIT_CYCLE_MS);
+  assert.deepEqual(last.get("a"), { state: "failed" }, "a second failure in a row carries nothing");
+  p.stop();
+});
+
 test("a session newly named is asked before those already queued", async () => {
   const clock = new FakeClock();
   const reads = new FakeReads();

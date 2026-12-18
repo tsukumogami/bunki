@@ -6,7 +6,7 @@ import { Mark } from "./Mark";
 import { PRESENCE_FAILED } from "./presence";
 import { StepLine, type StepLineState } from "./StepLine";
 import type { Conversation as ConversationDoc, Item, Mark as MarkValue } from "./types";
-import type { SessionWait } from "./waits";
+import { STALE_TITLE, type SessionWait } from "./waits";
 
 // A failed read isn't a state here: the page says "bunki isn't responding."
 // once, in the list region, and the conversation keeps what it shows.
@@ -354,12 +354,12 @@ export function Conversation({
         )}
         {removing.button}
         {wait?.line !== undefined && (
-          <p className="conversation-wait" id={`${id}line`}>
+          <p className={wait.stale === true ? "conversation-wait stale" : "conversation-wait"} id={`${id}line`} title={wait.stale === true ? STALE_TITLE : undefined}>
             {wait.line}
           </p>
         )}
         {wait?.items !== undefined && (
-          <ul className="conversation-wait-items">
+          <ul className={wait.stale === true ? "conversation-wait-items stale" : "conversation-wait-items"}>
             {wait.items.map((item, i) => (
               <li key={i}>{item}</li>
             ))}

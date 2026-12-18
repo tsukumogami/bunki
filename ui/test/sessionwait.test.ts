@@ -12,6 +12,8 @@ import {
   CANT_TELL_UNCONFIRMED,
   CANT_TELL_UPDATE,
   cutLine,
+  HEADER_ITEMS,
+  MORE,
   LEAD_ORDER,
   sessionWait,
   sessionWaits,
@@ -70,6 +72,24 @@ function line(items: WaitItem[], c: WaitContext = ctx): string | undefined {
 }
 
 const CHECKS: WaitItem = { kind: "checks", checks: ["build", "lint"], met: "unknown" };
+
+test("a failed read right after an answer draws that answer, marked stale, and alone reads can't tell", () => {
+  const good = armed([CHECKS]);
+  const fresh = sessionWait(task("a"), good, ctx);
+  assert.equal(fresh.stale, undefined);
+  const kept = sessionWait(task("a"), { state: "failed", last: good as Extract<WaitRead, { state: "read" }> }, ctx);
+  assert.deepEqual(kept, { ...fresh, stale: true }, "the same line, items and mark, marked stale");
+  assert.deepEqual(sessionWait(task("a"), { state: "failed" }, ctx), { kind: "cant_tell", line: CANT_TELL });
+});
+
+test("the header lists at most HEADER_ITEMS items and counts the rest on a +N more line", () => {
+  const many: WaitItem[] = Array.from({ length: HEADER_ITEMS + 3 }, (_, i) => ({ kind: "checks", checks: [`c${i}`], met: i === 0 }));
+  const items = sessionWait(task("a"), armed(many), ctx).items ?? [];
+  assert.equal(items.length, HEADER_ITEMS + 1);
+  assert.equal(items[HEADER_ITEMS], `+3 ${MORE}`);
+  assert.ok(items.slice(0, HEADER_ITEMS).every((i) => !i.includes("(done)")), "the unmet items come first, and the met one is among those counted");
+  assert.equal((sessionWait(task("a"), armed(many.slice(0, HEADER_ITEMS)), ctx).items ?? []).length, HEADER_ITEMS, "exactly HEADER_ITEMS lists them all");
+});
 
 test("each lead kind has its words", () => {
   assert.equal(line([{ kind: "need", needs: [PORT], met: false }]), "Waiting on you: Ask Pick a port");

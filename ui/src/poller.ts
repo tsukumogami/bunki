@@ -32,6 +32,9 @@ export interface PollerRules<R, A> {
   answer: (key: string, r: R) => A;
   // failed is the answer of a key whose cycle ended unanswered.
   failed: A;
+  // keep, when set, makes the answer held from the one before it and the
+  // new one, as each is set: a cycle's failed one and a read's alike.
+  keep?: (prev: A | undefined, next: A) => A;
   // cycleEnd, when set, is called as each cycle ends, after its unanswered
   // keys read failed; not as the first cycle starts.
   cycleEnd?: () => void;
@@ -143,7 +146,7 @@ export class KeyedPoller<R, A> {
     let changed = false;
     for (const [id, key] of this.keys) {
       if (key.due && !key.answered) {
-        this.answers.set(id, this.rules.failed);
+        this.set(id, this.rules.failed);
         changed = true;
       }
       this.clock.clear(key.retry);
@@ -224,8 +227,14 @@ export class KeyedPoller<R, A> {
       this.onRefused();
     }
     key.answered = true;
-    this.answers.set(id, this.rules.answer(id, r));
+    this.set(id, this.rules.answer(id, r));
     this.emit();
+  }
+
+  // set holds a key's new answer, through rules.keep when it's set.
+  private set(id: string, next: A): void {
+    const keep = this.rules.keep;
+    this.answers.set(id, keep === undefined ? next : keep(this.answers.get(id), next));
   }
 
   // emit hands onChange a copy, so a map it was given never changes after.

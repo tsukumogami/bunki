@@ -23,8 +23,11 @@ export const MODE_IN_FLIGHT = 2;
 // document the core gave, with when it arrived (milliseconds, the page's
 // clock), or failed when the read got none. at is what the 10-second rule
 // for a raiser answer reads (needStop); an answer built without one, as a
-// test's, counts as fresh.
-export type WaitRead = { state: "read"; doc: WaitDoc; at?: number } | { state: "failed" };
+// test's, counts as fresh. A failed read right after an answer carries that
+// answer as last (keepLast), which only the session's own wait draws, as
+// stale: a raiser's stop and a notification never read it.
+export type WaitAnswer = { state: "read"; doc: WaitDoc; at?: number };
+export type WaitRead = WaitAnswer | { state: "failed"; last?: WaitAnswer };
 
 // WaitsBySession holds each stopped session's latest wait read, by its id.
 // A session it doesn't hold hasn't had an answer yet.
@@ -83,8 +86,10 @@ export function readTarget(fetchFn: Fetch, key: string): Promise<WaitResult> {
 export type RaiserAnswers = ReadonlyMap<string, WaitRead>;
 
 // ModeRead is the page's last mode answer for a session: the document the
-// core gave, or failed when the read got none.
-export type ModeRead = { state: "read"; doc: ModeDoc } | { state: "failed" };
+// core gave, or failed when the read got none, carrying the answer before
+// it as last when that one was read (keepLast).
+export type ModeAnswer = { state: "read"; doc: ModeDoc };
+export type ModeRead = ModeAnswer | { state: "failed"; last?: ModeAnswer };
 
 // ModesBySession holds the latest mode read of each session whose wait
 // asked for one, by its id. A session it doesn't hold hasn't had an answer
@@ -94,6 +99,18 @@ export type ModesBySession = ReadonlyMap<string, ModeRead>;
 // modeRead is what a read's result says of a session's mode.
 export function modeRead(_id: string, r: ModeResult): ModeRead {
   return r.ok ? { state: "read", doc: r.value } : { state: "failed" };
+}
+
+// keepLast is a wait or mode poller's rule for a new answer: one that
+// failed right after a read keeps that read as last, so the page draws the
+// last good wait, marked stale, through one failed cycle instead of
+// collapsing to can't tell and back as the next cycle answers. A second
+// failure in a row carries nothing, and reads can't tell.
+export function keepLast<D>(prev: { state: "read"; doc: D } | { state: "failed"; last?: unknown } | undefined, next: { state: "read"; doc: D } | { state: "failed" }): typeof next | { state: "failed"; last: { state: "read"; doc: D } } {
+  if (next.state === "failed" && prev?.state === "read") {
+    return { state: "failed", last: prev };
+  }
+  return next;
 }
 
 // stopped says a session is one whose wait is read: marked Your turn or
@@ -237,6 +254,8 @@ export const DONE = "(done)";
 export const RECORDED = "Recorded";
 // The lines of a stopped session whose wait can't be told.
 export const CANT_TELL = "Can't tell what it waits for";
+// STALE_TITLE says a wait is drawn from the read before one that failed.
+export const STALE_TITLE = "From the last read; the latest read failed";
 export const CANT_TELL_UPDATE = "Can't tell what it waits for. Update koto to read it.";
 export const CANT_TELL_UNCONFIRMED = "Can't tell what it waits for (its record can't be confirmed)";
 // The line of an interactive session stopped with nothing armed: the
@@ -286,12 +305,16 @@ export type WaitMark = "waiting" | "your_turn" | "wait" | "unarmed";
 //     a wait that is null or ended) and no mode answer yet. The harness
 //     mark and no line.
 // items and recorded are the whole wait, for the selected session's header.
+// stale says it was drawn from the answer before a read that failed
+// (keepLast): the page shows it as that last answer, marked, rather than
+// collapsing the line for one cycle.
 export interface SessionWait {
   kind: "none" | "hold" | "cant_tell" | "need" | "next" | "other" | "owner_turn" | "unarmed" | "pending";
   mark?: WaitMark;
   line?: string;
   items?: string[];
   recorded?: string;
+  stale?: boolean;
 }
 
 // WaitContext is what a wait's words are made from beyond the read: the
@@ -462,7 +485,8 @@ function harnessHold(t: TaskEntry, ctx: WaitContext): SessionWait {
 // needsMode says a wait answer leaves the stop to the mode read: an ok
 // answer with nothing armed, whether koto says it isn't armed or its wait
 // is null or ended.
-export function needsMode(read: WaitRead | undefined): boolean {
+export function needsMode(given: WaitRead | undefined): boolean {
+  const read = given?.state === "failed" ? given.last : given;
   if (read?.state !== "read" || read.doc.status !== "ok") {
     return false;
   }
@@ -482,13 +506,20 @@ function leadLine(open: readonly WaitItem[], doc: WaitDoc, ctx: WaitContext, max
   return cutLine(more > 0 ? `${itemWords(lead, doc, ctx)} +${more} ${MORE}` : itemWords(lead, doc, ctx), max);
 }
 
-// whole is the header's full list of a wait's items, unmet first, then met
-// with " (done)", each group in lead order, and when it was recorded.
+// HEADER_ITEMS is how many of a wait's items the header lists; the rest
+// are counted on one "+N more" line, so a wait koto records with many items
+// can't push the conversation down the window.
+export const HEADER_ITEMS = 8;
+
+// whole is the header's list of a wait's items, unmet first, then met with
+// " (done)", each group in lead order, at most HEADER_ITEMS of them and a
+// "+N more" line for the rest, and when it was recorded.
 function whole(ordered: readonly WaitItem[], recordedAt: string, doc: WaitDoc, ctx: WaitContext): Pick<SessionWait, "items" | "recorded"> {
-  const items = [
-    ...ordered.filter(unmet).map((i) => cutLine(itemWords(i, doc, ctx))),
-    ...ordered.filter((i) => !unmet(i)).map((i) => cutLine(`${itemWords(i, doc, ctx)} ${DONE}`)),
-  ];
+  const all = [...ordered.filter(unmet), ...ordered.filter((i) => !unmet(i))];
+  const items = all.slice(0, HEADER_ITEMS).map((i) => cutLine(unmet(i) ? itemWords(i, doc, ctx) : `${itemWords(i, doc, ctx)} ${DONE}`));
+  if (all.length > HEADER_ITEMS) {
+    items.push(`+${all.length - HEADER_ITEMS} ${MORE}`);
+  }
   const ago = age(recordedAt, ctx.now);
   return ago === "" ? { items } : { items, recorded: `${RECORDED} ${ago}` };
 }
@@ -523,6 +554,9 @@ function modeWait(doc: WaitDoc, mode: ModeRead | undefined, ctx: WaitContext): S
   if (mode === undefined) {
     return PENDING;
   }
+  if (mode.state === "failed" && mode.last !== undefined) {
+    return { ...modeWait(doc, mode.last, ctx), stale: true };
+  }
   if (mode.state !== "read" || mode.doc.status === "unreadable") {
     return { kind: "cant_tell", line: CANT_TELL };
   }
@@ -552,6 +586,9 @@ export function sessionWait(t: TaskEntry, read: WaitRead | undefined, ctx: WaitC
   }
   if (read === undefined) {
     return PENDING;
+  }
+  if (read.state === "failed" && read.last !== undefined) {
+    return { ...sessionWait(t, read.last, ctx, mode), stale: true };
   }
   if (read.state !== "read") {
     return { kind: "cant_tell", line: CANT_TELL };
@@ -644,6 +681,7 @@ export class WaitPoller extends KeyedPoller<WaitResult, WaitRead> {
         refused: (r) => !r.ok && r.reason === "refused",
         answer: (key, r) => waitRead(key, r, now()),
         failed: { state: "failed" },
+        keep: keepLast,
         ...(cycleEnd === undefined ? {} : { cycleEnd }),
       },
       onChange,
@@ -672,6 +710,7 @@ export class ModePoller extends KeyedPoller<ModeResult, ModeRead> {
         refused: (r) => !r.ok && r.reason === "refused",
         answer: modeRead,
         failed: { state: "failed" },
+        keep: keepLast,
       },
       onChange,
       onRefused,

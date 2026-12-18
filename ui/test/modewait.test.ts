@@ -129,6 +129,9 @@ test("only a session at its turn with no hold whose wait answer is ok with nothi
   assert.equal(needsMode({ state: "read", doc: { status: "unreadable" } }), false);
   assert.equal(needsMode({ state: "read", doc: { status: "update_koto" } }), false);
   assert.equal(needsMode({ state: "failed" }), false);
+  // A wait read that failed right after an answer keeps that answer's mode
+  // read going, so the stale line doesn't lose its mode for a cycle.
+  assert.equal(needsMode({ state: "failed", last: unarmed("none-declared") as Extract<WaitRead, { state: "read" }> }), true);
   assert.equal(needsMode(undefined), false);
 
   const tasks = [

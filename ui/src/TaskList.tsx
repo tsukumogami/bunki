@@ -7,7 +7,7 @@ import { WITHDRAW_FAILED } from "./MessageBox";
 import type { RailView, RailViewStore } from "./railView";
 import { FlatList, SessionTree } from "./SessionTree";
 import type { HeldTask, TaskEntry, TaskList as TaskListDoc } from "./types";
-import type { SessionWaits } from "./waits";
+import { STALE_TITLE, type SessionWaits } from "./waits";
 
 // HELD_UNREADABLE is shown when bunki found held-message files it couldn't
 // read; it leaves them as they are.
@@ -208,7 +208,9 @@ export function TaskList({
         {waitLine !== undefined && (
           <>
             {" "}
-            <span className="task-wait">{waitLine}</span>
+            <span className={wait?.stale === true ? "task-wait stale" : "task-wait"} title={wait?.stale === true ? STALE_TITLE : undefined}>
+              {waitLine}
+            </span>
           </>
         )}
       </button>

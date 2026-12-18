@@ -176,6 +176,14 @@ time,
   font-size: var(--t-word);
 }
 
+/* A wait drawn from the read before one that failed keeps its place and
+ * size, set in italics. */
+.task-wait.stale,
+.conversation-wait.stale,
+.conversation-wait-items.stale {
+  font-style: italic;
+}
+
 .task .task-workspace {
   max-width: 7rem;
   overflow: hidden;
