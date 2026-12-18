@@ -131,22 +131,32 @@ exists, and before any of niwa's or koto's unattended checks first read it.
 When niwa answers that a window start began, and the start went out without
 `--interactive`, bunki-core keeps a pending launch in memory: the dispatch
 id, the workspace and the dispatch time (bunki-core's clock when niwa
-answered, RFC 3339 UTC with milliseconds). Once a second, the presence loop
-looks the dispatch id up in the latest task listing; from the first listing
-that names its session id, it runs `koto session mode launch <session id>
---mode auto --by person --at <dispatch time> --label dispatch` from `/` until
-koto answers with a mode object, or until 600 seconds after the dispatch. A
-`no_anchor` refusal, or any other failure, waits for the next tick. A
-successful answer ends the pending launch. koto ignores a launch on a chain
-that already holds a record, so a later write by niwa's adapter with the same
-values can't change it, and an earlier one leaves bunki's a no-op.
+answered, RFC 3339 UTC with milliseconds). While any launch is pending, the
+presence loop reads the task listing once a tick (once a second) and looks
+each dispatch id up in it; from the first listing that names its session id,
+it runs `koto session mode launch <session id> --mode auto --by person --at
+<dispatch time> --label dispatch` from `/` until koto answers with a mode
+object. A `no_anchor` refusal, or any other failure, waits for the next tick;
+every pending launch is dropped 600 seconds after its dispatch whatever the
+failure, which caps the retries. A successful answer ends the pending launch.
+koto ignores a launch on a chain that already holds a record, so a later
+write by niwa's adapter with the same values can't change it, and an earlier
+one leaves bunki's a no-op.
 
 The setter is `person` because the owner pressed Start, and the label is
 `dispatch`, the label niwa's adapter passes, so both writers produce the same
-record. The record's `set_at` is the dispatch time, earlier than the anchor.
+record. koto stamps the record's `set_at` from its own clock when it writes
+it; `--at` feeds only the launch lease an `interactive` launch takes, so for
+an `auto` launch it changes nothing, but koto requires it.
 
-The anchor appears within a second or two of the harness starting, so the
-`no-record` window is the remainder of one tick, about a second. A pending
+When the owner already has the new session open (the window opens it after
+a start), the tick runs the lease take before the launch, so the session
+reads `lease` from its first record rather than `auto` for a tick.
+
+The `no-record` window is the time from the start hook making the anchor to
+the next tick that both finds the session id in the listing and runs the
+launch: about a second when niwa's listing names the session as soon as the
+harness starts, which the walks measure against the 2-second bound. A pending
 launch held in memory is lost when bunki quits or crashes before the anchor
 exists; niwa's adapter then records the same value the first time niwa asks
 about the session, and until then the session reads `no-record`, which is
@@ -186,7 +196,9 @@ chosen workspace at start time:
 2. The root's `.niwa/workspace.toml` has a `[session.answers.mode]` table
    with a `command` line, read by a narrow line reader beside the existing
    `plugins` one in `core/internal/skills/config.go`: the table header on its
-   own line and a `command = "<non-empty string>"` line inside it.
+   own line and a `command = "<non-empty string>"` line inside it. Only that
+   plain form reads true; a dotted key, an inline table or a commented-out
+   line reads false, which keeps `--interactive`.
 3. The niwa on the search path carries the mode question. The desktop app's
    tool check already refuses a niwa older than bunki's minimum; that
    minimum rises to the niwa release that ships the mode question, and
@@ -227,8 +239,15 @@ The page is the only place that sees all three facts. It tracks:
   conversation opened after a start);
 - focus: `document.hasFocus()` at load, then the window's `focus` and `blur`
   events, which follow the BrowserWindow's system focus;
-- input: the time of the last `keydown`, `pointerdown`, `wheel`, `scroll` or
-  `pointermove` on the window, counted only while it has focus.
+- input: the time of the last `keydown`, `pointerdown`, `wheel` or
+  `pointermove` on the window, counted only while it has focus, only when
+  `event.isTrusted`, and for `pointermove` only when the pointer's screen
+  position differs from the last one seen. The `scroll` event isn't counted:
+  it also fires when the page scrolls itself as new conversation items
+  arrive, and Chromium sends a pointer move with an unchanged position when
+  content shifts under a still pointer, so either would let the agent's own
+  output keep presence alive. A person's scroll still arrives as a `wheel`, a
+  key or a press on the scrollbar.
 
 Presence holds while a session is open, the window has focus and the last
 input is under 300 seconds old. The page sends its state to bunki-core with
@@ -275,9 +294,13 @@ holder:
   seconds ago, it runs `koto session mode lease <session id> --holder
   <holder> --for 120`. A take after `away` turns back to `present` runs on
   the next tick, so a return renews within a second.
-- **Session id changes.** Each tick resolves the task's current session id
-  from the latest listing. When it differs from the leased one (a resume or
-  a cleared context), the old id gets a release and the new one a take.
+- **Session id changes.** The loop resolves the task's current session id
+  from the listing when presence for the task starts and at each renewal, and
+  reads the listing for that only then (and once a tick while a launch is
+  pending). When the id differs from the leased one (a resume or a cleared
+  context), the old id gets a release and the new one a take. A task the
+  listing names with no session id yet stays `pending` and is looked up
+  again on the next tick.
 - **Release.** A `left` state, a `present` naming a different task, or a
   window's entry being replaced releases the lease on the session left with
   `koto session mode lease <session id> --holder <holder> --release`, when
@@ -286,6 +309,11 @@ holder:
 - **Abandon.** `away`, or a last word 30 or more seconds old, stops renewing.
   A take not yet started is never started; a take already running finishes,
   since killing it after koto wrote changes nothing.
+
+A holder's entry is dropped once it holds no lease and its last word is 30
+or more seconds old; entries are keyed by holder, and a holder exists only
+for a workspace niwa lists, so the table never holds more than one entry per
+listed workspace.
 
 At most one take and one release are alive per holder, each killed with its
 process group at 3 seconds. A switch from one session to another is one of
@@ -315,7 +343,7 @@ stops, so:
 The 3 seconds over 120 is a take already running when presence ended, and
 matches the 123 seconds the acceptance checks allow. The page route is
 bounded by the cutoff of 30 seconds, under the 40 the requirements allow,
-with a 10-second beat that survives two lost beats.
+with a 10-second beat that survives one lost beat with room to spare.
 
 #### Alternatives Considered
 
@@ -504,7 +532,7 @@ The owner starts a session from the form in a workspace that meets Decision
 2. bunki-core dispatches without `--interactive` and records a pending
 launch at the time niwa answered. The window opens the new conversation;
 the tracker posts `present`. Each tick, the loop finds the dispatch's
-session id once the listing names it, runs the launch and the lease; both
+session id once the listing names it, runs the lease and then the launch; both
 answer `no_anchor` until the start hook has run, then succeed on the next
 tick. koto now reads the session `interactive` because `lease`, with a
 `launch` record of mode `auto` underneath.
@@ -525,15 +553,16 @@ releases. If everything dies, koto's clock ends the lease.
 `kotorun`'s three functions with `Holder` and `LaunchTime`, the dispatch form
 without `--interactive` (not yet chosen by anything), the readonlycheck
 admissions and planted variants, the strace allow-list entries, the fake
-koto's answers, and the environment test. The minimums in the desktop tool
-check. Nothing calls the new shapes yet but tests.
+koto's answers, and the environment test. Nothing calls the new shapes yet but
+tests, and no minimum moves.
 
 ### Phase 2: The presence loop and route
 
 `core/internal/presence` with its loop, cutoffs, in-flight limits, id-change
 handling and release-all, tested against a fake clock and fake koto for
 every row of the bound table; `POST /api/presence`; the loop's start and
-shutdown in `main.go`.
+shutdown in `main.go`. koto's minimum in the desktop tool check rises to
+0.56.0 here, since this is the first phase that runs a lease.
 
 ### Phase 3: The page tracker and the notice
 
@@ -544,26 +573,37 @@ focus, blur, input and timers with fakes.
 ### Phase 4: The auto launch
 
 The start condition readers in `skills`, `start.go` choosing the form, and
-the pending launches in the loop. The scripted end-to-end session drives a
-start, a launch and a lease through the fake koto. This phase switches the
-behaviour on, so it lands last.
+the pending launches in the loop, and niwa's minimum in the desktop tool
+check raised to the release with the mode question. The scripted end-to-end
+session drives a start, a launch and a lease through the fake koto. This
+phase switches the behaviour on, so it lands last, and it waits for that
+niwa release; Phases 1 to 3 don't, and presence alone already helps
+sessions started from a terminal.
 
 ### Phase 5: Walks and the state description
 
-Window walks against a real koto for each acceptance check (start and leave,
+Window walks against a real koto, in a workspace whose root
+`.niwa/workspace.toml` names a mode command and enables koto's plugin, for
+each acceptance check (start and leave,
 focus away and back, idle, close, quit, SIGKILL of the main process and of
 everything, two windows, a hand-set mode), and `CLAUDE.md`'s State section
 updated to describe the presence loop and the new shapes.
 
 ## Security Considerations
 
-**Nothing new enters bunki-core from outside the machine.** The new route
-sits behind the same loopback listener and per-run credential as every
-other; the page is the only sender. A same-user process that can read the
-credential could post `present` and hold a session interactive, which it
-could already do by running `koto session mode lease` itself: koto accepts a
-lease from any program outside an agent session, and the requirements
-accept that trust in the program.
+**The new route is the first that changes whether a session reads as
+attended.** It sits behind bunki-core's existing guard: the Host must be the
+printed loopback address, every `/api/` request needs the per-run
+credential, and a request that changes something needs the page's exact
+Origin, which the `pagehide` request carries since the page is served from
+bunki-core's own origin. Its body is read through `http.MaxBytesReader` with
+a small cap, like the message route's, and the table holds at most one entry
+per workspace niwa lists. A same-user process that reads the credential
+(from the page's memory, or another same-user route such as the process
+table) could post `present` and hold a session interactive. It could as
+well run `koto session mode lease` itself: koto accepts a lease from any
+program outside an agent session, and the requirements accept that trust in
+the program, so the route adds no power such a process lacks.
 
 **Argument injection.** Every value reaching koto's argv is a validated type:
 the session id by `niwarun.SessionID`'s check (starts with a letter, so never
@@ -572,26 +612,62 @@ itself), the launch time formatted by bunki-core. The page's workspace and
 task are checked against niwa's own listings before any is used, and a task
 not on this host's listing is refused. readonlycheck holds the literals.
 
-**An agent session can't use bunki to extend its own presence.** koto
-refuses lease writes from inside an agent session by its environment;
-bunki-core strips those variables, so the protection that matters is that
-only the page decides presence, and the page decides only from input to its
-own window. An agent can't move the owner's pointer or give the window
-focus. A session the agent starts can't reach bunki-core's credential, which
-lives in the page and the main process.
+**An agent's own output can't hold presence open through bunki.** The page
+decides presence from input to its own window, and counts only trusted
+key, press, wheel and moved-pointer events, never `scroll` or a pointer move
+with an unchanged position, so a conversation streaming into a focused,
+untouched window still goes idle at 300 seconds. Content an agent writes
+into the conversation is rendered as text, as it is today, so it can't run
+script in the page to post `present` itself.
 
-**koto's files stay unread.** bunki-core learns the outcome only from koto's
-answer; the strace run checks it opens nothing under koto's store.
+**An agent that bypasses bunki is out of bunki's reach.** koto's refusal of
+lease writes inside an agent session reads the session's environment, so an
+agent with a shell can unset those variables and run `koto session mode
+lease`, `launch` or `set` itself. That is a limit of koto's in-session check,
+which koto's own design names advisory against a same-user process; bunki
+neither adds to it nor can close it. bunki-core removes the variables from
+its own koto runs only so its legitimate leases aren't refused when bunki
+itself was started from a shell inside a session.
+
+**Argument injection.** Every value reaching koto's argv is a validated type:
+the session id by `niwarun.SessionID`'s check (starts with a letter, so never
+a flag), the holder from a SHA-256 of the workspace root (never the root
+itself), the launch time formatted by bunki-core. The argv is passed without
+a shell. The page's workspace and task are checked against niwa's own
+listings before any is used, and a task not on this host's listing is
+refused. readonlycheck holds the literals.
+
+**One holder per workspace.** The holder depends only on the workspace root,
+as the requirements fix it, so two bunki processes on one host would share
+it and one's release would drop the other's lease. bunki's single-instance
+lock allows one per host; were it bypassed, the failure is toward
+unattended, and is listed under Negative.
+
+**koto's files stay unread by bunki-core.** It learns each outcome only from
+koto's answer. The strace check is scoped to bunki-core's own process, since
+the koto it starts opens its store as it always does.
 
 **The mode command bunki checks for is the owner's.** bunki only tests that
-the workspace's configuration names one; it never runs it. A workspace whose
-command is wrong makes niwa's reads wrong, which bunki can't see; the
-fallback is that niwa treats a failing command as can't tell and leaves the
-session alone.
+the workspace's configuration names one; it never runs it, and can't tell
+whether it works. niwa covers a command that fails: a failed, timed-out or
+unreadable answer leaves the dialog alone without `final_say` and reads as
+can't tell with it, and keeps the session at removal (niwa#1192 and #1193,
+`TestRemovalModeCantTellForEachFailure`,
+`TestModeAnswerFailureWithoutFinalSayLeavesTheSession`). A command that
+answers wrongly but cleanly is the owner's configuration, outside bunki.
 
-**Not applicable: secrets and network.** No new credential is read or
-passed; koto runs with the local backend only, so no cloud credential
-reaches it.
+**When a lease fails, the session can read unattended with the owner in it.**
+After the launch record, a failed lease (koto gone from the search path, a
+refusal, a time-out) leaves the session reading `auto`, so niwa's dialog
+handling could act on it. bunki can't push the read back toward interactive
+without running `set`, which would override the owner's own word. The
+requirements' answer is the notice on the open conversation, shown at the
+first failure and kept until a take succeeds; a failed take is retried at
+the next renewal, and koto missing at start already stops the app at its
+tool check. This is a residual risk the owner should know about.
+
+**Secrets.** No new credential is read or passed, and koto runs with the
+local backend only, so no cloud credential reaches it.
 
 ## Consequences
 
@@ -617,14 +693,25 @@ reaches it.
   until niwa first asks about it.
 - A workspace whose mode command lives only in an overlay bunki doesn't read
   keeps `--interactive`.
-- bunki's niwa and koto minimums rise, so this can't ship before niwa's
-  mode question is released.
+- bunki's niwa and koto minimums rise, so the auto launch can't ship before
+  niwa's mode question is released.
+- A failed lease on a window-started session leaves it reading unattended
+  while the owner is in it, with only a notice to say so.
+- Two bunki processes on one host, were the single-instance lock bypassed,
+  would release each other's leases.
 
 ### Mitigations
 
-- The two-week tally the requirements set measures the proxy's misses.
-- Every fallback lands on interactive, the mistake the owner ranked as the
-  lesser one.
-- koto's start hook taking a launch value from niwa would remove the
-  launch gap and cover terminal dispatches; bunki's write would then do
-  nothing, so it can be dropped later without a behaviour change.
+- The proxy: the two-week tally the requirements set measures its misses,
+  and the input filter keeps the agent's own output from stretching it.
+- The hung page: the 30-second cutoff is tighter than the 40 seconds
+  allowed.
+- The quit before the anchor, and the overlay workspace: both fall back to
+  interactive, the mistake the owner ranked as the lesser one, and koto's
+  start hook taking a launch value from niwa would close the first; bunki's
+  write would then do nothing and can be dropped later.
+- The minimums: presence (Phases 1 to 3) ships first and helps sessions
+  started from a terminal; only Phase 4 waits on niwa.
+- The failed lease: the notice, a retry at every renewal, and koto's
+  presence checked at start.
+- The shared holder: the single-instance lock.
