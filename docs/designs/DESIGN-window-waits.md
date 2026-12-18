@@ -47,6 +47,8 @@ rationale: |
 
 Planned
 
+<!-- scope-status-block: abandonment-forced; triggering-child: brief; partial-phase-reached: finalize; chain-started: 2026-12-18T05:29:20Z -->
+
 ## Context and Problem Statement
 
 The requirements this design answers live in a private tracker. They're
