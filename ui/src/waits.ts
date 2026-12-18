@@ -622,7 +622,7 @@ export function unarmedHidden(hidden: readonly string[], waits: SessionWaits): n
 // share the 4 slots, the cycle and the retry. A key newly named is asked
 // before any already queued, so a raiser that just appeared, or a session
 // that just stopped, isn't left behind a full queue. now stamps each answer
-// for the 10-second rule.
+// for the 10-second rule. cycleEnd hears the end of each cycle.
 export class WaitPoller extends KeyedPoller<WaitResult, WaitRead> {
   constructor(
     read: (key: string) => Promise<WaitResult>,
@@ -630,6 +630,7 @@ export class WaitPoller extends KeyedPoller<WaitResult, WaitRead> {
     onRefused: () => void = () => {},
     clock: Clock = realClock,
     now: () => number = Date.now,
+    cycleEnd?: () => void,
   ) {
     super(
       {
@@ -643,6 +644,7 @@ export class WaitPoller extends KeyedPoller<WaitResult, WaitRead> {
         refused: (r) => !r.ok && r.reason === "refused",
         answer: (key, r) => waitRead(key, r, now()),
         failed: { state: "failed" },
+        ...(cycleEnd === undefined ? {} : { cycleEnd }),
       },
       onChange,
       onRefused,
@@ -735,11 +737,12 @@ export function splitAnswers(answers: ReadonlyMap<string, WaitRead>): WaitAnswer
 // the answers it holds split by kind. targetsFor names the targets to read
 // (waitTargets) from the harness answers held, so a raiser whose harness
 // answer just came in is dropped or added in the same draw, not one draw
-// late. It reads with the fetchFn of the latest draw.
-export function useWaits(fetchFn: Fetch, targetsFor: (waits: WaitsBySession) => string[], onRefused?: () => void): WaitAnswers {
+// late. It reads with the fetchFn of the latest draw. onCycle, when given,
+// hears the end of each 5-second cycle.
+export function useWaits(fetchFn: Fetch, targetsFor: (waits: WaitsBySession) => string[], onRefused?: () => void, onCycle?: () => void): WaitAnswers {
   const [answers, setAnswers] = useState<ReadonlyMap<string, WaitRead>>(() => new Map());
-  const latest = useRef({ fetchFn, onRefused });
-  latest.current = { fetchFn, onRefused };
+  const latest = useRef({ fetchFn, onRefused, onCycle });
+  latest.current = { fetchFn, onRefused, onCycle };
   const poller = useRef<WaitPoller | null>(null);
   const split = useMemo(() => splitAnswers(answers), [answers]);
   const key = useMemo(() => targetsFor(split.waits).join("\n"), [targetsFor, split.waits]);
@@ -749,6 +752,9 @@ export function useWaits(fetchFn: Fetch, targetsFor: (waits: WaitsBySession) => 
       (target) => readTarget(latest.current.fetchFn, target),
       setAnswers,
       () => latest.current.onRefused?.(),
+      realClock,
+      Date.now,
+      () => latest.current.onCycle?.(),
     );
     poller.current = p;
     p.start();

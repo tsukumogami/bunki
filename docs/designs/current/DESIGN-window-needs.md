@@ -112,8 +112,10 @@ read". A read from an earlier cycle never stands in for a failed one.
 The page's text rules stay: koto's text and choice labels are plain text,
 with control, bidirectional and invisible format characters escaped and a cut
 at 2,000 characters, as the permission card does. Choices are list text, not
-controls; nothing settles a need. Every word says "session", and nothing
-notifies outside the window.
+controls; nothing settles a need. Every word says "session", and the page
+itself notifies nothing outside the window: the one notification, raised by
+the desktop app's main process when a need becomes stopped-on, came later
+with DESIGN-window-waits.
 
 ## Decision Drivers
 

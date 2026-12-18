@@ -45,6 +45,7 @@ function need(identity: string, over: Partial<Need> = {}): Need {
     need_kind: "ask",
     text: `Question ${identity}?`,
     shortened: false,
+    notify_text: `Question ${identity}?`,
     choices: [
       { label: "Yes", label_shortened: false, meaning: "confirmed", meaning_shortened: false },
       { label: "No", label_shortened: false, meaning: "declined", meaning_shortened: false },

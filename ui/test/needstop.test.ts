@@ -35,6 +35,7 @@ function need(identity: string, raiser: string, over: Partial<Need> = {}): Need 
     need_kind: "ask",
     text: identity,
     shortened: false,
+    notify_text: identity,
     choices: [],
     age_seconds: 60,
     raised_by: { name: `anchor-${raiser}`, task_id: raiser },

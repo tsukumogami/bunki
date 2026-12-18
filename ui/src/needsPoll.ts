@@ -100,6 +100,9 @@ function need(v: unknown): Need[] {
     need_kind: KINDS.includes(n.need_kind as NeedKind) ? (n.need_kind as NeedKind) : "ask",
     text: n.text,
     shortened: n.shortened === true,
+    // A core older than notify_text gives none; the notification then
+    // carries the kind word alone.
+    notify_text: typeof n.notify_text === "string" ? n.notify_text : "",
     choices: Array.isArray(n.choices) ? n.choices.flatMap(choice) : [],
     age_seconds: n.age_seconds,
     raised_by: typeof raiser.task_id === "string" ? { name: raiser.name, task_id: raiser.task_id } : { name: raiser.name },

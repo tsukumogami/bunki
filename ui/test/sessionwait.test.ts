@@ -31,7 +31,7 @@ function task(id: string, extra: Partial<TaskEntry> = {}): TaskEntry {
 }
 
 function need(identity: string, text: string, kind: NeedKind = "ask"): Need {
-  return { identity, need_kind: kind, text, shortened: false, choices: [], age_seconds: 60, raised_by: { name: "anchor-a" } } as Need;
+  return { identity, need_kind: kind, text, shortened: false, notify_text: text, choices: [], age_seconds: 60, raised_by: { name: "anchor-a" } } as Need;
 }
 
 // needs is one tree's ok needs answer holding the needs given.

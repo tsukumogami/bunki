@@ -231,13 +231,16 @@ export interface NeedRaiser {
 
 // Need is one open need waiting on the person. text is escaped and cut at
 // 2,000 characters as a permission card's is; full_text is the whole escaped
-// text when shortened is set.
+// text when shortened is set. notify_text is the text as a desktop
+// notification carries it: what text escapes removed instead, cut at 100
+// characters.
 export interface Need {
   identity: string;
   need_kind: NeedKind;
   text: string;
   shortened: boolean;
   full_text?: string;
+  notify_text: string;
   choices: NeedChoice[];
   age_seconds: number;
   raised_by: NeedRaiser;

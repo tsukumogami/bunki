@@ -1,8 +1,11 @@
-// The app's windows, each in a sandboxed renderer that has no Node access and
-// no preload script, with no address bar and no system title bar. Each shows
-// bunki-core's page on one workspace, the tool-check page the app ships when
-// a tool is missing or too old, or the stopped-core page when bunki-core
-// can't start or stops.
+// The app's windows, each in a sandboxed renderer that has no Node access,
+// with no address bar and no system title bar. Each shows bunki-core's page
+// on one workspace, the tool-check page the app ships when a tool is missing
+// or too old, or the stopped-core page when bunki-core can't start or stops.
+// Only a window opened on bunki-core's page has a preload script, the
+// sandboxed bridge in preload/bridge.ts, and it keeps its pace without the
+// focus (backgroundThrottling off), so its wait reads still come every 5
+// seconds while another app is in front.
 //
 // Page content can't take a window anywhere but bunki-core's origin:
 // navigations elsewhere are cancelled and an outside http: or https: link
@@ -134,7 +137,7 @@ export function followTheme(dark: boolean): void {
   }
 }
 
-function newWindow(width: number, height: number, coreOrigin: string | null, openOwn: OpenOwn | null): BrowserWindow {
+function newWindow(width: number, height: number, coreOrigin: string | null, openOwn: OpenOwn | null, bridge = false): BrowserWindow {
   const win = new BrowserWindow({
     title: "bunki",
     width,
@@ -155,6 +158,8 @@ function newWindow(width: number, height: number, coreOrigin: string | null, ope
       contextIsolation: true,
       nodeIntegration: false,
       webviewTag: false,
+      // preload.js is bundled into dist/ beside main.js.
+      ...(bridge ? { preload: join(__dirname, "preload.js"), backgroundThrottling: false } : {}),
     },
   });
   // The page sets its own title; keep the window named after the app.
@@ -175,7 +180,7 @@ export function openWindow(
   openOwn: OpenOwn,
   onAddress: (address: string, inPage: boolean) => void,
 ): BrowserWindow {
-  const win = newWindow(1200, 800, new URL(address).origin, openOwn);
+  const win = newWindow(1200, 800, new URL(address).origin, openOwn, true);
   win.webContents.on("did-navigate", (_event, url) => onAddress(url, false));
   win.webContents.on("did-navigate-in-page", (_event, url, isMainFrame) => {
     if (isMainFrame) {

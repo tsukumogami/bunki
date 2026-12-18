@@ -150,12 +150,18 @@ box's notice says. A refused (`busy` included, which still holds the
 message) or unreadable send leaves the request and its card. The held loop
 never delivers to a Waiting task, and a held request marks its task
 Waiting, so a message held behind a card waits until the card is answered
-and the mark leaves Waiting, then goes under the usual rules. Nothing
-notifies outside the window: `ui/scripts/lint.mjs` and
-`desktop/test/notifications.test.mjs` fail on a desktop notification, a
-sound or a badge (`Notification`, `new Audio`, `setBadgeCount`,
-`setAppBadge`, `dock.setBadge`, `dock.bounce`, `flashFrame`,
-`setOverlayIcon`, `beep`), each with planted cases. A task niwa refused a message to with `unknown-target`,
+and the mark leaves Waiting, then goes under the usual rules. Exactly one
+signal leaves the window: the desktop app's notification that a need became
+stopped-on, raised by the main process (see the desktop paragraph below).
+The page never shows one: `ui/scripts/lint.mjs` fails on a desktop
+notification, a sound or a badge in `ui/src` (`Notification`, `new Audio`,
+`setBadgeCount`, `setAppBadge`, `dock.setBadge`, `dock.bounce`,
+`flashFrame`, `setOverlayIcon`, `beep`), and
+`desktop/test/notifications.test.mjs` holds `desktop/src` to an exact
+allow-list: `Notification` only in `desktop/src/main/notifier.ts`, as one
+import from electron, one `new Notification` of only title and body and one
+`Notification.isSupported()`, and no sound, badge, flash or bounce; each
+check has planted cases. A task niwa refused a message to with `unknown-target`,
 `job-entry-gone`, `instance-gone` or `transcript-gone` (a send or a held
 delivery) is listed with `can_message: false` and the reason's sentence; that
 is kept in memory only, so the data directory still holds just `lock`,
@@ -525,7 +531,31 @@ bring forward the one already on that workspace; nothing at bunki-core's
 origin goes to the browser. Every permission request and check is denied but one:
 bunki-core's own page may write text to the clipboard
 (`clipboard-sanitized-write`, `permissionGranted` in navigation.ts), which
-the hand-off notice's Copy needs. On Linux the app
+the hand-off notice's Copy needs. A window showing bunki-core's page has a
+sandboxed preload (`desktop/src/preload/`, built to `dist/preload.js`) that,
+only on an `http:` page, exposes `window.bunki`: five functions (`observe`,
+`listed`, `onSelect`, `notificationsOff`, `onNotificationsOff`) and never
+the IPC, which `desktop/test/bridge.test.mjs` checks. At the end of each
+5-second wait cycle the page sends a snapshot of the needs its band drew
+with a stop mark that can tell (`notifyBatch` in `ui/src/notify.ts`, each
+with its read's time, raiser, title, body and the task a click selects), and
+after each task list whose ids changed, those ids. Main takes a message only
+from the main frame of a tracked window at bunki-core's origin, at most one
+batch a second per window, and checks each field (a closed set, koto's
+grammars, at most 200 needs, finite numbers), dropping a failing message
+whole. Its rule, `NotifyState` in `desktop/src/shared/notify.ts` (pure,
+tested under plain Node in `desktop/test/notify.test.mjs`, sharing
+`testdata/notify/batches.json` with `ui/test/notifybatch.test.ts`), applies
+observations in read order, ignores one older than 10 seconds, takes a
+raiser's first observation as a baseline when bunki found it already there,
+and otherwise notifies when a need becomes stopped-on: transitions within a
+second make one notification naming the oldest (" and N more"), nothing
+shows while a bunki window has the focus, at most one shows every 30
+seconds, and title and body are stripped of control, invisible and markup
+characters and cut at 100. A click brings forward the window that sent it
+(else the one on that workspace, else a new one) and selects the session.
+The first refusal turns notifications off until the app restarts, and the
+band's last line then says "Notifications are off". On Linux the app
 points its own XDG_DATA_HOME and XDG_CACHE_HOME inside its config folder, so
 it starts `xdg-open` itself, detached, with the launcher's values put back
 (`browserEnv` in navigation.ts); macOS uses `shell.openExternal`. Electron's

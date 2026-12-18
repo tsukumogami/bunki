@@ -447,8 +447,19 @@ export type NeedsByTop = ReadonlyMap<string, TreeRead>;
 // tree's top session when there is none. stop is the need's stop mark as
 // drawn, from its raiser's read now; group is where it's placed, which a
 // read that can't tell leaves where the last good read put it. The two
-// differ only while a read can't tell: stop is then none.
-export type BandItem = { kind: "wait"; entry: Placed } | { kind: "need"; need: Need; stop: Stop; group: Stop; wait?: Placed; raiser?: Placed };
+// differ only while a read can't tell: stop is then none. read is the
+// answer stop was told from, when one was: when it arrived and which read it
+// was (the raiser's harness read in the tree, or its read by name), so
+// notifyBatch carries the band's own read and never works the source out
+// again.
+export type BandItem = { kind: "wait"; entry: Placed } | { kind: "need"; need: Need; stop: Stop; group: Stop; wait?: Placed; raiser?: Placed; read?: BandRead };
+
+// BandRead is the answer a need's stop was told from: when it arrived (the
+// page's clock, in milliseconds) and its source.
+export interface BandRead {
+  at: number;
+  source: "harness" | "raiser";
+}
 
 // itemTarget is the session selecting an item selects: a wait's own session,
 // or a need's listed raiser, or else the tree's top session.
@@ -687,7 +698,11 @@ export function needsBand(arranged: Arranged, needs: NeedsByTop, inputs: BandInp
         const answer = source.kind === "harness" ? reads.get(source.id) : source.kind === "raiser" ? inputs.raisers?.get(source.key) : undefined;
         const told = stopRead(need, raiserTask, answer, now, false);
         const group = told.told ? told.stop : (inputs.prior?.get(placementKey(tree.top.id, need.identity)) ?? "none");
-        return { need, i, stop: told.stop, group };
+        const read: BandRead | undefined =
+          told.told && answer?.state === "read" && answer.at !== undefined && (source.kind === "harness" || source.kind === "raiser")
+            ? { at: answer.at, source: source.kind }
+            : undefined;
+        return { need, i, stop: told.stop, group, read };
       })
       .sort(
         (a, b) =>
@@ -696,10 +711,13 @@ export function needsBand(arranged: Arranged, needs: NeedsByTop, inputs: BandInp
           a.i - b.i ||
           (a.need.identity < b.need.identity ? -1 : a.need.identity > b.need.identity ? 1 : 0),
       )
-      .map(({ need, stop, group }) => {
+      .map(({ need, stop, group, read }) => {
         const wait = mergedWith.get(need.identity);
         const raiser = need.raised_by.task_id === undefined ? undefined : arranged.placed.get(need.raised_by.task_id);
         const item: BandItem = { kind: "need", need, stop, group };
+        if (read !== undefined) {
+          item.read = read;
+        }
         if (wait !== undefined) {
           item.wait = place(wait);
         }

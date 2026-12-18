@@ -31,6 +31,7 @@ function need(identity: string, name: string, taskId?: string): Need {
     need_kind: "ask",
     text: `Text ${identity}`,
     shortened: false,
+    notify_text: `Text ${identity}`,
     choices: [],
     age_seconds: 60,
     raised_by: taskId === undefined ? { name } : { name, task_id: taskId },

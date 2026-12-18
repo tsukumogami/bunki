@@ -16,5 +16,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["src/main", "src/shared"]
+  "include": ["src/main", "src/shared", "src/preload"]
 }

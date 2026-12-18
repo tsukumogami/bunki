@@ -8,12 +8,20 @@
 // and nothing else starts. Only one copy runs: a second launch brings the
 // first one's window forward and exits. Every permission a page asks for is denied
 // but bunki-core's page writing text to the clipboard (permissionGranted).
+//
+// The one desktop notification: bunki-core's pages send, through their
+// preload, what their bands drew and what they listed; NotifyState
+// (shared/notify.ts) decides, and notifier.ts shows it. Every message is
+// checked here first (fromPage).
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { app, BrowserWindow, dialog, nativeTheme, session } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, session, type WebContents, type WebFrameMain } from "electron";
 import { startCore, CoreStartError, type RunningCore } from "./core.ts";
 import { findToolkit, type Toolkit } from "./toolkit.ts";
-import { permissionGranted } from "./navigation.ts";
+import { originOf, permissionGranted } from "./navigation.ts";
+import { desktopNotifier } from "./notifier.ts";
+import { ASK_OFF, LISTED, OBSERVE, OFF, SELECT } from "../shared/channels.ts";
+import { clickWindow, NotifyState, type Shown } from "../shared/notify.ts";
 import {
   CLOSE_GRACE_MS,
   EMPTY_RECORD,
@@ -193,6 +201,7 @@ async function start(toolkitPromise: Promise<Toolkit>): Promise<void> {
   pageOrigin = origin;
   const record = readRecord();
   windows = new OpenWindows(record);
+  startNotify(origin);
   // The first window gets the address bunki-core printed, whose fragment
   // carries the start code; the others load bunki-core's page without one
   // and take the credential the first stores.
@@ -253,9 +262,9 @@ function saveRecord(): void {
  * closing, which leaves the record CLOSE_GRACE_MS later unless the app is
  * ending by then.
  */
-function openCoreWindow(address: string, origin: string): void {
+function openCoreWindow(address: string, origin: string): number | undefined {
   if (windows === null) {
-    return;
+    return undefined;
   }
   const tracked = windows;
   // The navigation callback reads id, declared below: it's safe because
@@ -271,6 +280,8 @@ function openCoreWindow(address: string, origin: string): void {
   tracked.opened(id, workspaceOf(address, origin) ?? null);
   win.on("closed", () => {
     tracked.closed(id, Date.now());
+    notify?.closed(id);
+    pendingSelect.delete(id);
     saveRecord();
     if (quitting) {
       return;
@@ -283,6 +294,7 @@ function openCoreWindow(address: string, origin: string): void {
     }, CLOSE_GRACE_MS + 50);
   });
   saveRecord();
+  return id;
 }
 
 /**
@@ -304,6 +316,111 @@ function openOwn(address: string, origin: string): void {
     }
   }
   openCoreWindow(address, origin);
+}
+
+// notify decides the notification once bunki-core runs. pendingSelect holds,
+// for a window a click opened, the task to select once its page lists it.
+let notify: NotifyState | null = null;
+const pendingSelect = new Map<number, string>();
+
+/**
+ * The tracked workspace window a message came from, or null to drop it: it
+ * must come from the main frame of a window showing bunki-core's page, at
+ * bunki-core's origin. The workspace it shows is the main process's own
+ * record of that window, never anything the page says.
+ */
+function fromPage(event: { sender: WebContents; senderFrame: WebFrameMain | null }): number | null {
+  const frame = event.senderFrame;
+  const main = event.sender.mainFrame;
+  if (windows === null || pageOrigin === null || frame === null) {
+    return null;
+  }
+  if (frame.processId !== main.processId || frame.routingId !== main.routingId || originOf(frame.url) !== pageOrigin) {
+    return null;
+  }
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (win === null || windows.rootOf(win.id) === undefined) {
+    return null;
+  }
+  return win.id;
+}
+
+/** The open workspace windows, as BrowserWindows. */
+function workspaceWindows(): BrowserWindow[] {
+  return BrowserWindow.getAllWindows().filter((w) => windows?.rootOf(w.id) !== undefined);
+}
+
+/** Sends a window the selection a click held for it, once its page lists it. */
+function deliverPending(id: number): void {
+  const task = pendingSelect.get(id);
+  if (task !== undefined && notify?.listing(id)?.has(task) === true) {
+    pendingSelect.delete(id);
+    BrowserWindow.fromId(id)?.webContents.send(SELECT, task);
+  }
+}
+
+/**
+ * A click on a notification: the window that sent the transition comes
+ * forward while it still shows that workspace, else the window on it, else
+ * a new one opens there. It's then sent the task to select, which must be in
+ * its latest listing; a new window gets it once its page lists it.
+ */
+function onClick(n: Shown, origin: string): void {
+  const tracked = windows;
+  if (tracked === null || core === null) {
+    return;
+  }
+  const target = clickWindow(n, (id) => tracked.rootOf(id), (root) => tracked.windowOn(root));
+  if (target === "open") {
+    const id = openCoreWindow(windowAddress(`${origin}/`, n.root), origin);
+    if (id !== undefined) {
+      pendingSelect.set(id, n.select);
+    }
+    return;
+  }
+  const win = BrowserWindow.fromId(target);
+  if (win === null) {
+    return;
+  }
+  bringForward(win);
+  if (notify?.listing(target)?.has(n.select) === true) {
+    win.webContents.send(SELECT, n.select);
+  }
+}
+
+/** Starts the notification rule and the page's channels to it. */
+function startNotify(origin: string): void {
+  const state = new NotifyState({
+    notifier: desktopNotifier(
+      (n) => onClick(n, origin),
+      () => state.refused(),
+    ),
+    focused: () => BrowserWindow.getFocusedWindow() !== null,
+    clock: {
+      now: () => Date.now(),
+      set: (fn, ms) => setTimeout(fn, ms),
+      clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+    },
+    onOff: () => {
+      for (const win of workspaceWindows()) {
+        win.webContents.send(OFF);
+      }
+    },
+  });
+  notify = state;
+  ipcMain.on(OBSERVE, (event, raw: unknown) => {
+    const id = fromPage(event);
+    if (id !== null) {
+      state.observe(id, windows?.rootOf(id) ?? null, raw);
+    }
+  });
+  ipcMain.on(LISTED, (event, raw: unknown) => {
+    const id = fromPage(event);
+    if (id !== null && state.listed(id, raw)) {
+      deliverPending(id);
+    }
+  });
+  ipcMain.handle(ASK_OFF, (event) => fromPage(event) !== null && state.off);
 }
 
 // The single-instance lock is taken before the toolkit check starts, so a

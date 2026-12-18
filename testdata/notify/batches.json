@@ -1,0 +1,70 @@
+{
+  "about": "The contract between the page and the desktop app's notification rule. ui/test/notifybatch.test.ts builds each batch from a band (notifyBatch) and checks it equals the one here; desktop/test/notify.test.mjs takes the listing and the batches, in order, through the main process's checks and NotifyState, and checks the notifications here are the ones shown. Each batch lists needs in the band's order. In the first batch r-turn is Working, so its need has moved past, and anchor-u1, a raiser no listed task is, holds up a need raised before the app started: a baseline. In the second r-turn is at its turn and holds its need up: one notification.",
+  "listed": [
+    "top",
+    "r-turn"
+  ],
+  "batches": [
+    {
+      "v": 1,
+      "needs": [
+        {
+          "identity": "anchor-u1/000000000002",
+          "stop": "stopped_on",
+          "readAt": 1000000,
+          "raiser": "anchor-u1",
+          "task": "",
+          "age": 60,
+          "title": "anchor-u1",
+          "body": "Review Pick a port",
+          "select": "top"
+        },
+        {
+          "identity": "anchor-r-turn/000000000001",
+          "stop": "moved_past",
+          "readAt": 1000000,
+          "raiser": "anchor-r-turn",
+          "task": "r-turn",
+          "age": 60,
+          "title": "r-turn",
+          "body": "Ask Ship the report?",
+          "select": "r-turn"
+        }
+      ]
+    },
+    {
+      "v": 1,
+      "needs": [
+        {
+          "identity": "anchor-r-turn/000000000001",
+          "stop": "stopped_on",
+          "readAt": 1005000,
+          "raiser": "anchor-r-turn",
+          "task": "r-turn",
+          "age": 65,
+          "title": "r-turn",
+          "body": "Ask Ship the report?",
+          "select": "r-turn"
+        },
+        {
+          "identity": "anchor-u1/000000000002",
+          "stop": "stopped_on",
+          "readAt": 1005000,
+          "raiser": "anchor-u1",
+          "task": "",
+          "age": 65,
+          "title": "anchor-u1",
+          "body": "Review Pick a port",
+          "select": "top"
+        }
+      ]
+    }
+  ],
+  "notifications": [
+    {
+      "title": "r-turn",
+      "body": "Ask Ship the report?",
+      "select": "r-turn"
+    }
+  ]
+}

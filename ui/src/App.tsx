@@ -5,11 +5,12 @@ import { ContextPanel } from "./ContextPanel";
 import { Conversation, type ConversationState, type EarlierState } from "./Conversation";
 import { HandOffNotice } from "./HandOffNotice";
 import { Home, NEW_SESSION } from "./Home";
-import { arrange, lineageRoots, needsBand, needsTops, placementOf, railOrder, useLineage, workspaceNames, type Placement, type Rail, type WorkspaceNames } from "./lineage";
+import { arrange, lineageRoots, needsBand, needsTops, placementOf, railOrder, useLineage, workspaceNames, type NeedsBand, type Placement, type Rail, type WorkspaceNames } from "./lineage";
 import { useNeeds } from "./needsPoll";
 import { PermissionCard } from "./PermissionCard";
 import { MessageBox } from "./MessageBox";
 import { NewTask, StartNoticeView } from "./NewTask";
+import { notifyBatch, sameIds, type Bridge } from "./notify";
 import type { RailViewStore } from "./railView";
 import { lostLine, stepLineState, type StepLineState } from "./StepLine";
 import { goneReason, TaskList } from "./TaskList";
@@ -50,6 +51,12 @@ interface Props {
   // without it (as in tests of other views) the page lists every
   // workspace's sessions.
   workspace?: WindowWorkspace | undefined;
+  // bridge is the desktop app's channel to its main process, which raises
+  // the one desktop notification: the page sends what its band drew at the
+  // end of each wait cycle and what each task list named, and hears a
+  // session to select and whether notifications are off. main.tsx passes
+  // the preload's; without one, as in a plain browser tab, nothing notifies.
+  bridge?: Bridge | undefined;
 }
 
 // Selection is the selected task as the fetches see it. generation goes up on
@@ -101,7 +108,7 @@ function inHidden(element: Element): boolean {
   return false;
 }
 
-export function App({ fetchFn, onRefused, viewStore, workspace }: Props) {
+export function App({ fetchFn, onRefused, viewStore, workspace, bridge }: Props) {
   const [fullList, setList] = useState<TaskListDoc | null>(null);
   // The window's workspace root; undefined when the page has no window
   // workspace and lists every workspace's sessions.
@@ -185,7 +192,17 @@ export function App({ fetchFn, onRefused, viewStore, workspace }: Props) {
   // harness answers, so useWaits works them out from each answer it holds.
   // While the connection is lost nothing is read, and no row draws a line.
   const targetsFor = useCallback((held: WaitsBySession) => waitTargets(arranged, needs, held), [arranged, needs]);
-  const { waits, raisers } = useWaits(fetchFn, targetsFor, onRefused);
+  // At the end of each wait cycle the bridge, when there is one, gets a
+  // snapshot of the band last drawn (notifyBatch).
+  const drawnBand = useRef<NeedsBand | null>(null);
+  const latestBridge = useRef(bridge);
+  latestBridge.current = bridge;
+  const sendBatch = useCallback(() => {
+    if (drawnBand.current !== null) {
+      latestBridge.current?.observe(notifyBatch(drawnBand.current));
+    }
+  }, []);
+  const { waits, raisers } = useWaits(fetchFn, targetsFor, onRefused, sendBatch);
   // Each session whose wait answer has nothing armed is asked whether it's
   // interactive, on the mode poller's 5-second cycle, two at a time: a
   // session at its turn with no hold whose wait is ok and not armed, null
@@ -223,6 +240,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace }: Props) {
   // abandoned mid-render, so it's stored after the draw commits.
   useEffect(() => {
     placement.current = placementOf(rail.band);
+    drawnBand.current = rail.band;
   }, [rail]);
 
   const selection = useRef<Selection>({ id: null, generation: 0 });
@@ -237,12 +255,20 @@ export function App({ fetchFn, onRefused, viewStore, workspace }: Props) {
   const stepsInFlight = useRef<number | null>(null);
   const region = useRef<HTMLElement>(null);
 
+  // The ids last sent to the bridge, unfiltered, so each list read whose ids
+  // changed sends them once.
+  const sentIds = useRef<string[] | null>(null);
   const loadList = useCallback(async () => {
     const r = await getTasks(fetchFn);
     if (r.ok) {
       listFailedNow.current = false;
       setList(r.value);
       setListFailed(false);
+      const ids = r.value.tasks.map((t) => t.id);
+      if (latestBridge.current !== undefined && !sameIds(sentIds.current, ids)) {
+        sentIds.current = ids;
+        latestBridge.current.listed(ids);
+      }
     } else if (r.reason === "refused") {
       onRefused?.();
     } else {
@@ -550,6 +576,33 @@ export function App({ fetchFn, onRefused, viewStore, workspace }: Props) {
     return workspace.started(root, openStarted);
   }, [workspace, root, openStarted]);
 
+  // A click on a notification selects the session it names, which the main
+  // process checked is in this window's latest list. Notifications turned
+  // off by a refusal say so as the band's last line; a window opened after
+  // the refusal asks as it mounts.
+  const [notifyOff, setNotifyOff] = useState(false);
+  useEffect(() => {
+    if (bridge === undefined) {
+      return;
+    }
+    let mounted = true;
+    const offSelect = bridge.onSelect((id) => show(id));
+    const offOff = bridge.onNotificationsOff(() => setNotifyOff(true));
+    bridge.notificationsOff().then(
+      (off) => {
+        if (off && mounted) {
+          setNotifyOff(true);
+        }
+      },
+      () => {},
+    );
+    return () => {
+      mounted = false;
+      offSelect();
+      offOff();
+    };
+  }, [bridge, show]);
+
   // choose makes root the window's workspace, from the chooser.
   const choose = useCallback(
     (picked: string) => {
@@ -659,6 +712,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace }: Props) {
           onChanged={started}
           rail={rail}
           waits={shownWaits}
+          notificationsOff={notifyOff}
           viewStore={viewStore}
           top={
             <button type="button" className="rail-new" onClick={openForm}>

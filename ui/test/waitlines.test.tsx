@@ -23,7 +23,7 @@ function task(id: string, extra: Partial<TaskEntry> = {}): TaskEntry {
   return { id, name: id, created: new Date(NOW - 60_000).toISOString(), agent: "claude", workspace_root: "/ws", mark: "your_turn", ...extra };
 }
 
-const port: Need = { identity: PORT, need_kind: "ask", text: "Pick a port", shortened: false, choices: [], age_seconds: 60, raised_by: { name: "anchor-asker", task_id: "asker" } };
+const port: Need = { identity: PORT, need_kind: "ask", text: "Pick a port", shortened: false, notify_text: "Pick a port", choices: [], age_seconds: 60, raised_by: { name: "anchor-asker", task_id: "asker" } };
 
 const list: TaskListDoc = {
   schema: "bunki.task-list/v1",

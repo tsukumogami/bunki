@@ -104,6 +104,9 @@ interface Props {
   // mark it draws in place of the harness mark and the line under its name.
   // A session it doesn't hold, or one with no line, shows none.
   waits?: SessionWaits | undefined;
+  // notificationsOff says a refusal has turned the desktop notification
+  // off; the band then says so as its last line.
+  notificationsOff?: boolean | undefined;
   // viewStore keeps the Tree or Flat choice across loads. Without one the
   // list opens on Tree and the choice lasts for this load.
   viewStore?: RailViewStore | undefined;
@@ -131,6 +134,7 @@ export function TaskList({
   onChanged,
   rail,
   waits,
+  notificationsOff,
   viewStore,
   top,
   now,
@@ -231,7 +235,7 @@ export function TaskList({
       {list !== null && list.tasks.length === 0 && list.problems.length === 0 && (
         <p className="notice">No sessions yet.</p>
       )}
-      {list !== null && <Band band={band} waits={waits} selected={selected} onSelect={onSelect} now={at} />}
+      {list !== null && <Band band={band} waits={waits} selected={selected} onSelect={onSelect} now={at} notificationsOff={notificationsOff} />}
       {list !== null && list.tasks.length > 0 && <h2 className="rail-heading">{SESSIONS}</h2>}
       {view === "tree" ? <SessionTree groups={arranged.groups} row={row} fold={fold} /> : <FlatList entries={arranged.flat} row={row} />}
       {list?.held_elsewhere !== undefined && list.held_elsewhere.length > 0 && (

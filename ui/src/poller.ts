@@ -32,6 +32,9 @@ export interface PollerRules<R, A> {
   answer: (key: string, r: R) => A;
   // failed is the answer of a key whose cycle ended unanswered.
   failed: A;
+  // cycleEnd, when set, is called as each cycle ends, after its unanswered
+  // keys read failed; not as the first cycle starts.
+  cycleEnd?: () => void;
 }
 
 // Key is what the poller tracks of one key. due says the key was named when
@@ -62,6 +65,7 @@ export class KeyedPoller<R, A> {
   private running = 0;
   private cycle: unknown = undefined;
   private stopped = true;
+  private started = false;
 
   constructor(
     private readonly rules: PollerRules<R, A>,
@@ -76,6 +80,7 @@ export class KeyedPoller<R, A> {
       return;
     }
     this.stopped = false;
+    this.started = false;
     this.boundary();
   }
 
@@ -153,6 +158,10 @@ export class KeyedPoller<R, A> {
     if (changed) {
       this.emit();
     }
+    if (this.started) {
+      this.rules.cycleEnd?.();
+    }
+    this.started = true;
     this.cycle = this.clock.set(() => this.boundary(), this.rules.cycleMs);
     this.pump();
   }

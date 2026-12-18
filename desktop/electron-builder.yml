@@ -21,6 +21,8 @@ directories:
   buildResources: build
 files:
   - dist/main.js
+  # The sandboxed preload of the windows on bunki-core's page.
+  - dist/preload.js
   # The tool-check and stopped-core pages: their HTML, style and bundled scripts.
   - dist/pages/**
   - package.json

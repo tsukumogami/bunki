@@ -1,6 +1,7 @@
 import { age, itemTarget, type BandItem, type BandTree, type NeedsBand, type Placed } from "./lineage";
 import { Mark, markWord } from "./Mark";
 import { NeedItem } from "./NeedItem";
+import { NOTIFICATIONS_OFF } from "./notify";
 import type { TaskEntry } from "./types";
 import { holdWords, type SessionWaits } from "./waits";
 
@@ -142,6 +143,9 @@ interface Props {
   onSelect: (id: string) => void;
   // now is the time ages are counted from, in milliseconds.
   now: number;
+  // notificationsOff says a refusal has turned the desktop notification
+  // off, which the band's last line says.
+  notificationsOff?: boolean | undefined;
 }
 
 // Band opens the rail with what waits on the person: a heading with the
@@ -165,7 +169,10 @@ interface Props {
 // only while the band counts an item (the band-waiting class), and each item
 // has a gold edge. A tree's heading and the Turn ended entries have none but
 // their marks'.
-export function Band({ band, waits, selected, onSelect, now }: Props) {
+//
+// Once the system has refused a notification, the band's last line says
+// notifications are off: none shows again until bunki restarts.
+export function Band({ band, waits, selected, onSelect, now, notificationsOff }: Props) {
   const settled = band.state !== "reading";
   const waiting = settled && band.count > 0;
   return (
@@ -242,6 +249,7 @@ export function Band({ band, waits, selected, onSelect, now }: Props) {
           </ul>
         </>
       )}
+      {notificationsOff === true && <p className="band-note">{NOTIFICATIONS_OFF}</p>}
     </section>
   );
 }

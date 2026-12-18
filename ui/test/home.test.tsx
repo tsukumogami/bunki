@@ -1565,6 +1565,7 @@ test("the home view draws each need as a labelled group Tab reaches, with its st
     need_kind: "review",
     text: `Text ${identity}`,
     shortened: false,
+    notify_text: `Text ${identity}`,
     choices: [],
     age_seconds: 120,
     raised_by: { name },

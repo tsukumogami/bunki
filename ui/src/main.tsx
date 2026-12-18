@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { storedCredentials, takeCode } from "./api";
+import { windowBridge } from "./notify";
 import { storedRailView } from "./railView";
 import { Start } from "./Start";
 import "./styles.css";
@@ -27,6 +28,7 @@ createRoot(root).render(
       code={code}
       viewStore={storedRailView(window.localStorage)}
       workspace={addressWorkspace(window)}
+      bridge={windowBridge(window)}
     />
   </StrictMode>,
 );
