@@ -65,6 +65,8 @@ Walking skeleton. Step 1 sends one `present` and one `left` to a running bunki-c
 - [ ] On `pagehide` the page posts `left` for the open task with `keepalive: true` and the credential header
 - [ ] A post is sent only on a change of state or task, plus the beat; a second `focus` while already present sends nothing extra
 - [ ] When an answer for the open task is `{"lease":"failed"}`, the conversation shows "bunki can't tell koto you're here, so this session may be treated as unattended"; a later `held` answer removes it, `pending` and `none` never show it, and a failed answer for a task no longer open doesn't show it on the one that is
+- [ ] A refused or unreadable answer from the route (step 1's 400 `bad-request`, 404 `workspace-unknown` or `session-unknown`, 503 `workspaces-unreadable`, `sessions-unreadable` or `presence-unavailable`, or no answer at all) neither shows nor clears the notice and stops nothing: the next change or beat posts again; a 401 or 403 takes the page's existing credential path
+- [ ] The tracker's posts go through one helper in `ui/src/api.ts`, like `removeSession`, carrying the credential header; every word the notice shows says "session", never "task" (`ui/test/words.test.tsx` passes)
 
 **Check**: Run `npm test` in `ui/` (it runs `node scripts/test.mjs`, which bundles `ui/test/*.test.ts(x)` and runs them under `node --test`). The presence tests drive focus, blur, input events and timers through fakes and record every request to the fake core. Look for the presence tests by name in the output and a final summary with `# fail 0`.
 
@@ -74,7 +76,7 @@ Walking skeleton. Step 1 sends one `present` and one `left` to a running bunki-c
 
 ### Step 3: a lease is renewed every 40 seconds while the owner stays, lapses when the page says away or goes quiet for 30 seconds, and follows the session id when it changes
 
-Renewal, the away and page-silence cutoffs, one take and one release in flight per holder, and session-id changes, each shown on a fake clock against a row of the design's bound table.
+Renewal, the away and page-silence cutoffs, one take and one release in flight per holder, and session-id changes, each shown on a fake clock against a row of the design's bound table. Step 1 left the route checking the task listing for `left` and `away` too, so a `left` for a task that has dropped off the listing is refused and its held lease is never released; this step lets a `left` or `away` naming the holder's held task through without the listing check, so the release still runs.
 
 ### Step 4: shutdown releases every held lease inside the quit limit, and no lease is taken once bunki-core's context ends
 
