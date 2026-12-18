@@ -1,0 +1,93 @@
+// Package shown turns text bunki didn't write into text a page can show:
+// every character that would hide or reorder what's shown becomes a visible
+// escape, and a long text is cut at MaxText characters, never inside an
+// escape, with the whole escaped text kept beside it.
+package shown
+
+import (
+	"fmt"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+// MaxText is how many characters of a text the page shows; a longer text is
+// cut there and marked shortened.
+const MaxText = 2000
+
+// Text is a text as the page gets it: escaped, cut at MaxText characters,
+// and the whole escaped text when it was cut.
+type Text struct {
+	Text      string
+	Shortened bool
+	Full      string
+}
+
+// Show escapes s and cuts it at MaxText characters, never inside an escape.
+func Show(s string) Text {
+	var full strings.Builder
+	cut, count := -1, 0
+	for _, r := range s {
+		piece := escapeRune(r)
+		n := utf8.RuneCountInString(piece)
+		if cut < 0 && count+n > MaxText {
+			cut = full.Len()
+		}
+		count += n
+		full.WriteString(piece)
+	}
+	if cut < 0 {
+		return Text{Text: full.String()}
+	}
+	f := full.String()
+	return Text{Text: f[:cut], Shortened: true, Full: f}
+}
+
+// Plain reports whether s shows as itself: no character in it is a control
+// character, newlines and tabs included, or one Show would escape. A string
+// that isn't UTF-8 isn't plain either, since its bad bytes read as U+FFFD.
+// Names the page shows without escaping, such as a workflow state or a
+// need's raiser, must be plain.
+func Plain(s string) bool {
+	return !strings.ContainsFunc(s, invisible)
+}
+
+// escapeRune is r as the page shows it: itself, or a visible escape for a
+// character that would hide or reorder what's shown. Newlines and tabs stay,
+// since commands and file contents are laid out with them.
+func escapeRune(r rune) string {
+	if r == '\n' || r == '\t' {
+		return string(r)
+	}
+	if invisible(r) {
+		if r > 0xffff {
+			return fmt.Sprintf(`\U%08x`, r)
+		}
+		return fmt.Sprintf(`\u%04x`, r)
+	}
+	return string(r)
+}
+
+// invisible reports whether r is a control character, a format character
+// (bidirectional overrides and isolates, zero-width spaces and joiners, the
+// byte-order mark, tag characters and the like), a line or paragraph
+// separator, the replacement for bytes that weren't UTF-8, or one of the
+// characters that draw as blank without being spaces.
+func invisible(r rune) bool {
+	switch {
+	case unicode.IsControl(r), unicode.Is(unicode.Cf, r), unicode.In(r, unicode.Zl, unicode.Zp):
+		return true
+	case r == utf8.RuneError:
+		return true
+	case unicode.Is(unicode.Variation_Selector, r):
+		return true
+	}
+	switch r {
+	case 0x034f, // combining grapheme joiner
+		0x115f, 0x1160, 0x3164, 0xffa0, // Hangul fillers
+		0x180e, // Mongolian vowel separator
+		0x2800: // braille blank
+		return true
+	}
+	return false
+}

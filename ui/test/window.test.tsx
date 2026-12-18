@@ -8,6 +8,7 @@ import { test, type TestContext } from "node:test";
 import { act, type ReactElement } from "react";
 import type { CredentialStore, Fetch } from "../src/api";
 import { App, NEW_WINDOW } from "../src/App";
+import { withNeeds } from "./needsfake";
 import { CHOOSE_HEADING, goneSentence, listedState, NO_WORKSPACES } from "../src/Chooser";
 import { CREDENTIAL_WAIT_MS, OPEN_THE_LINK, Start } from "../src/Start";
 import type { TaskEntry, Workspaces } from "../src/types";
@@ -140,7 +141,7 @@ function button(root: FakeElement, text: string): FakeElement | undefined {
 test("a window lists only its own workspace's sessions and names the workspace", async (t) => {
   const core = new FakeCore();
   const ws = new FakeWorkspace(WS);
-  await mounted(t, <App fetchFn={core.fetch} workspace={ws} />, async (root) => {
+  await mounted(t, <App fetchFn={withNeeds(core.fetch)} workspace={ws} />, async (root) => {
     assert.deepEqual(rowNames(root), ["in-ws"]);
     assert.equal(byClass(root, "topbar-workspace")[0]?.textContent, "tsuku");
     assert.equal(byClass(root, "chooser").length, 0);
@@ -150,7 +151,7 @@ test("a window lists only its own workspace's sessions and names the workspace",
 test("a window with no workspace shows the chooser, and a pick shows that workspace", async (t) => {
   const core = new FakeCore();
   const ws = new FakeWorkspace(null);
-  await mounted(t, <App fetchFn={core.fetch} workspace={ws} />, async (root) => {
+  await mounted(t, <App fetchFn={withNeeds(core.fetch)} workspace={ws} />, async (root) => {
     const chooser = byClass(root, "chooser")[0];
     assert.ok(chooser);
     assert.ok(chooser.textContent.includes(CHOOSE_HEADING));
@@ -168,7 +169,7 @@ test("a window whose workspace niwa no longer lists asks again, saying so", asyn
   const core = new FakeCore();
   core.workspaces = { ...READY, workspaces: READY.workspaces.filter((w) => w.root !== WS) };
   const ws = new FakeWorkspace(WS);
-  await mounted(t, <App fetchFn={core.fetch} workspace={ws} />, async (root) => {
+  await mounted(t, <App fetchFn={withNeeds(core.fetch)} workspace={ws} />, async (root) => {
     const chooser = byClass(root, "chooser")[0];
     assert.ok(chooser, "the chooser shows");
     assert.ok(chooser.textContent.includes(goneSentence(WS)));
@@ -181,7 +182,7 @@ test("a workspaces read that can't say keeps the window on its workspace", async
     const core = new FakeCore();
     core.workspaces = { schema: "bunki.workspaces/v1", state, workspaces: [], sentence: "niwa can't be read." };
     const ws = new FakeWorkspace(WS);
-    await mounted(t, <App fetchFn={core.fetch} workspace={ws} />, async (root) => {
+    await mounted(t, <App fetchFn={withNeeds(core.fetch)} workspace={ws} />, async (root) => {
       assert.equal(byClass(root, "chooser").length, 0, state);
       assert.deepEqual(rowNames(root), ["in-ws"], state);
     });
@@ -200,7 +201,7 @@ test("listedState says gone only when niwa answered without the root", () => {
 test("a chooser with no workspaces says so", async (t) => {
   const core = new FakeCore();
   core.workspaces = { schema: "bunki.workspaces/v1", state: "none", workspaces: [] };
-  await mounted(t, <App fetchFn={core.fetch} workspace={new FakeWorkspace(null)} />, async (root) => {
+  await mounted(t, <App fetchFn={withNeeds(core.fetch)} workspace={new FakeWorkspace(null)} />, async (root) => {
     assert.ok(byClass(root, "chooser")[0]?.textContent.includes(NO_WORKSPACES));
   });
 });
@@ -208,7 +209,7 @@ test("a chooser with no workspaces says so", async (t) => {
 test("New window asks for another window on the chooser", async (t) => {
   const core = new FakeCore();
   const ws = new FakeWorkspace(WS);
-  await mounted(t, <App fetchFn={core.fetch} workspace={ws} />, async (root) => {
+  await mounted(t, <App fetchFn={withNeeds(core.fetch)} workspace={ws} />, async (root) => {
     await click(button(root, NEW_WINDOW));
     assert.deepEqual(ws.opened, [null]);
   });
@@ -217,7 +218,7 @@ test("New window asks for another window on the chooser", async (t) => {
 test("the new-session form starts in the window's workspace; a start elsewhere opens that window", async (t) => {
   const core = new FakeCore();
   const ws = new FakeWorkspace(OTHER);
-  await mounted(t, <App fetchFn={core.fetch} workspace={ws} />, async (root) => {
+  await mounted(t, <App fetchFn={withNeeds(core.fetch)} workspace={ws} />, async (root) => {
     await click(button(root, "New session"));
     const select = elements(root).find((e) => e.getAttribute("id") === "new-task-workspace");
     assert.ok(select);
@@ -483,8 +484,8 @@ test("a start into another workspace opens the session in that workspace's windo
   const core = new StartingCore();
   const browser = new FakeBrowser();
   await mountedMany(t, async (mount) => {
-    const there = await mount(<App fetchFn={core.fetch} workspace={addressWorkspace(browser.window(WS))} />);
-    const here = await mount(<App fetchFn={core.fetch} workspace={addressWorkspace(browser.window(OTHER))} />);
+    const there = await mount(<App fetchFn={withNeeds(core.fetch)} workspace={addressWorkspace(browser.window(WS))} />);
+    const here = await mount(<App fetchFn={withNeeds(core.fetch)} workspace={addressWorkspace(browser.window(OTHER))} />);
     await startIn(here, WS);
     assert.equal(core.starts.length, 1);
     assert.deepEqual(browser.opened, [windowAddress(browser.origin, WS)], "the workspace's window is asked for");
@@ -498,11 +499,11 @@ test("a window that opens for a start in its workspace opens the session, with t
   const core = new StartingCore();
   const browser = new FakeBrowser();
   await mountedMany(t, async (mount) => {
-    const here = await mount(<App fetchFn={core.fetch} workspace={addressWorkspace(browser.window(OTHER))} />);
+    const here = await mount(<App fetchFn={withNeeds(core.fetch)} workspace={addressWorkspace(browser.window(OTHER))} />);
     await startIn(here, WS);
     assert.deepEqual(browser.opened, [windowAddress(browser.origin, WS)]);
     // The window the start asked for loads after it.
-    const there = await mount(<App fetchFn={core.fetch} workspace={addressWorkspace(browser.window(WS))} />);
+    const there = await mount(<App fetchFn={withNeeds(core.fetch)} workspace={addressWorkspace(browser.window(WS))} />);
     assert.ok(shownStarted(there), `expected "${STARTED_NOTICE}" in the window that opened; saw: ${there.textContent}`);
     assert.ok(openedSession(there), "that window opens the session");
     assert.ok(!shownStarted(here), "the starting window doesn't say it as well");
@@ -539,7 +540,7 @@ test("a start that named no session opens that workspace's window on its home vi
   const core = new StartingCore();
   const browser = new FakeBrowser();
   await mountedMany(t, async (mount) => {
-    const there = await mount(<App fetchFn={core.fetch} workspace={addressWorkspace(browser.window(WS))} />);
+    const there = await mount(<App fetchFn={withNeeds(core.fetch)} workspace={addressWorkspace(browser.window(WS))} />);
     addressWorkspace(browser.window(OTHER)).open(WS, "");
     await settle();
     assert.ok(shownStarted(there), there.textContent);

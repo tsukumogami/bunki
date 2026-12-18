@@ -2,12 +2,14 @@
 // niwa knows about, shows each one's conversation, reading what niwa and the
 // harness already record, starts tasks and sends them messages through niwa,
 // and makes a niwa workspace when the person asks. It reads each task's
-// running workflow step, and the steps the workflow entered, through koto.
+// running workflow step, and the steps the workflow entered, and the open
+// needs of the session tree each task tops, through koto.
 // It writes files only under the data directory it's given
 // (core/internal/appdata) and never starts any program
-// but niwa (core/internal/niwarun) and koto, in its two shapes `koto
+// but niwa (core/internal/niwarun) and koto, in its three shapes `koto
 // session list --steps --execution-dir <folder>` and `koto session list
-// --execution-dir <folder>`, each run from that folder
+// --execution-dir <folder>`, each run from that folder, and `koto decisions
+// open --person owner --at <anchor> --format v1`, run from /
 // (core/internal/kotorun), both found on the absolute entries of its PATH
 // that exist as directories (core/internal/appenv).
 //
@@ -333,6 +335,7 @@ func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, version niwa
 	srv.SetRemover(niwa)
 	srv.SetHeld(store)
 	srv.SetSteps(kotorun.Runner{SearchPath: niwa.SearchPath})
+	srv.SetNeeds(kotorun.Runner{SearchPath: niwa.SearchPath})
 	// Without a home directory, the page leaves a new workspace's folder
 	// for the person to fill.
 	home, _ := os.UserHomeDir()

@@ -12,6 +12,7 @@ import { test } from "node:test";
 import { act } from "react";
 import { removeSession, type Fetch } from "../src/api";
 import { App } from "../src/App";
+import { withNeeds } from "./needsfake";
 import { REMOVE_CANCEL, REMOVE_SESSION, REMOVE_UNKNOWN, REMOVING, removeConfirm } from "../src/Conversation";
 import type { TaskEntry } from "../src/types";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
@@ -122,7 +123,7 @@ async function opened(core: Core, run: (container: FakeElement) => Promise<void>
   dom.document.body.appendChild(container);
   const root = createRoot(container as unknown as Element);
   await act(async () => {
-    root.render(<App fetchFn={core.fetch} onRefused={onRefused ?? (() => {})} />);
+    root.render(<App fetchFn={withNeeds(core.fetch)} onRefused={onRefused ?? (() => {})} />);
   });
   await settle();
   try {

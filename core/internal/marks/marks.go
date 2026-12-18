@@ -13,6 +13,12 @@
 // dialog stands, so a held request is a current reading of its own and wins
 // over a record that can't be read.
 //
+// A task Waiting with kind question also carries the koto need identities
+// tagged in its question dialog (DialogNeeds), read from the session's own
+// record through a DialogTags function, but only when the caller asks with
+// ReadWithTags, as the task list does; Read and Marks never read a record
+// for them.
+//
 // A Waiting task with no card gets a hand-off notice (NoticeFor). A
 // permission notice says why bunki holds no card: it held the request until
 // the standing time ran out, or the person answered it and the answer didn't
@@ -121,23 +127,32 @@ type Reading struct {
 type Observe func(Reading)
 
 // Mark is one task's mark, with what it waits on when it's Waiting.
+// DialogNeeds is set only by ReadWithTags, and only for a Waiting mark of
+// kind question: the koto need identities tagged in the session's question
+// dialog.
 type Mark struct {
-	Mark string
-	Wait *pagedata.Wait
+	Mark        string
+	Wait        *pagedata.Wait
+	DialogNeeds []string
 }
 
 // LastLine reads the kind of the last turn-bearing line of a task's
 // transcript. transcript.Source.LastTurnLine is the real one.
 type LastLine func(t tasks.Task) (transcript.LineKind, error)
 
+// DialogTags reads the koto need identities tagged in the question dialog
+// a task's session last asked. transcript.Source.DialogTags is the real one.
+type DialogTags func(t tasks.Task) ([]string, error)
+
 // Marker marks tasks. Build one with New and share it.
 type Marker struct {
-	home     string
-	homeErr  error
-	lastLine LastLine
-	now      func() time.Time
-	held     HeldCard
-	observe  Observe
+	home       string
+	homeErr    error
+	lastLine   LastLine
+	dialogTags DialogTags
+	now        func() time.Time
+	held       HeldCard
+	observe    Observe
 
 	mu        sync.Mutex
 	idleSince map[process]time.Time
@@ -152,7 +167,9 @@ type process struct {
 // New returns a Marker reading the harness home a transcript source
 // resolved, and the transcript's last turn-bearing line through it.
 func New(src transcript.Source) *Marker {
-	return newMarker(src.Home, src.HomeErr, src.LastTurnLine, time.Now)
+	m := newMarker(src.Home, src.HomeErr, src.LastTurnLine, time.Now)
+	m.dialogTags = src.DialogTags
+	return m
 }
 
 func newMarker(home string, homeErr error, lastLine LastLine, now func() time.Time) *Marker {
@@ -210,6 +227,7 @@ type reading struct {
 }
 
 // Marks returns one mark per task, in order, without what each waits on.
+// Like Read, it reads no session's record for dialog tags.
 func (m *Marker) Marks(ts []tasks.Task) []string {
 	read := m.Read(ts)
 	out := make([]string, len(read))
@@ -219,10 +237,31 @@ func (m *Marker) Marks(ts []tasks.Task) []string {
 	return out
 }
 
+// ReadWithTags is Read, and then, for each task Waiting on a question, a
+// read of its session's record for the need tags in its dialog
+// (DialogNeeds). Only the task list shows the tags, so only it pays for
+// that read; the held loop, a send's mark and the conversation's notice
+// use Read.
+func (m *Marker) ReadWithTags(ts []tasks.Task) []Mark {
+	out := m.Read(ts)
+	if m.dialogTags == nil {
+		return out
+	}
+	for i, t := range ts {
+		if w := out[i].Wait; out[i].Mark == pagedata.MarkWaiting && w != nil && w.Kind == pagedata.WaitQuestion {
+			// A tag read that fails leaves the dialog with no tags.
+			if tags, err := m.dialogTags(t); err == nil && len(tags) > 0 {
+				out[i].DialogNeeds = tags
+			}
+		}
+	}
+	return out
+}
+
 // Read returns one mark per task, in order, each Waiting one with what it
-// waits on. It reads the sessions directory once.
+// waits on. It reads the sessions directory once and no session's record
+// for dialog tags, so DialogNeeds is always empty; ReadWithTags adds them.
 func (m *Marker) Read(ts []tasks.Task) []Mark {
-	out := make([]Mark, len(ts))
 	at := m.now()
 	r := m.read()
 	now := m.now()
@@ -233,14 +272,19 @@ func (m *Marker) Read(ts []tasks.Task) []Mark {
 		}
 	}
 
+	out, readings := m.markAll(ts, r, at, now, held)
+	// Handed over outside m.mu, so the receiver may take locks of its own.
+	for _, rd := range readings {
+		m.observe(rd)
+	}
+	return out
+}
+
+// markAll marks each task from one reading, under m.mu, and returns the
+// Reading of each listed session for Observe.
+func (m *Marker) markAll(ts []tasks.Task, r reading, at, now time.Time, held []bool) ([]Mark, []Reading) {
+	out := make([]Mark, len(ts))
 	var readings []Reading
-	defer func() {
-		// Handed over outside m.mu, so the receiver may take locks of its
-		// own.
-		for _, rd := range readings {
-			m.observe(rd)
-		}
-	}()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	seen := map[process]bool{}
@@ -273,7 +317,7 @@ func (m *Marker) Read(ts []tasks.Task) []Mark {
 			}
 		}
 	}
-	return out
+	return out, readings
 }
 
 // idle reports whether the reading holds p's record with status idle.

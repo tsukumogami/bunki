@@ -15,7 +15,7 @@ import { Conversation } from "../src/Conversation";
 import { Mark } from "../src/Mark";
 import { TaskList } from "../src/TaskList";
 import type { Mark as MarkValue, TaskEntry, TaskList as TaskListDoc } from "../src/types";
-import { answered } from "./answered";
+import { answeredRail } from "./railfor";
 
 function entry(id: string, mark: MarkValue, over: Partial<TaskEntry> = {}): TaskEntry {
   return { id, name: id, created: null, agent: "claude", workspace_root: "/ws", mark, ...over };
@@ -135,7 +135,7 @@ function times(text: string, word: string): number {
 }
 
 test("each state shows its shape followed by its word, in the rail's rows and in the conversation's header", () => {
-  const b = rows(renderToStaticMarkup(<TaskList list={list} lineage={answered(list)} selected={null} failed={false} onSelect={noop} />));
+  const b = rows(renderToStaticMarkup(<TaskList list={list} rail={answeredRail(list)} selected={null} failed={false} onSelect={noop} />));
   for (const s of states) {
     const row = drawn(b.get(s.task.name) ?? "");
     assert.equal(row.className, s.className, `${s.state}, in its row`);
@@ -213,7 +213,7 @@ test("each shape is 14 pixels square and hidden from assistive technology", () =
 });
 
 test("a row's and the header's accessible text holds the state's word exactly once", () => {
-  const b = rows(renderToStaticMarkup(<TaskList list={list} lineage={answered(list)} selected={null} failed={false} onSelect={noop} />));
+  const b = rows(renderToStaticMarkup(<TaskList list={list} rail={answeredRail(list)} selected={null} failed={false} onSelect={noop} />));
   for (const s of states) {
     assert.equal(times(spoken(b.get(s.task.name) ?? ""), s.word), 1, `${s.state}, in its row`);
     assert.equal(times(spoken(header(s.task)), s.word), 1, `${s.state}, in the header`);
@@ -263,7 +263,7 @@ test("a mark value the page doesn't know draws the Unknown shape and word", () =
 
 test("while the connection is lost every row draws the Unknown shape and word, a refused session's included", () => {
   const unknown = drawn(renderToStaticMarkup(<Mark task={entry("u", "unknown")} />));
-  const b = rows(renderToStaticMarkup(<TaskList list={list} lineage={answered(list)} selected={null} failed={false} lost onSelect={noop} />));
+  const b = rows(renderToStaticMarkup(<TaskList list={list} rail={answeredRail(list, { lost: true })} selected={null} failed={false} lost onSelect={noop} />));
   assert.equal(b.size, states.length);
   for (const s of states) {
     assert.deepEqual(drawn(b.get(s.task.name) ?? ""), unknown, s.state);
@@ -272,10 +272,10 @@ test("while the connection is lost every row draws the Unknown shape and word, a
 
 test("no mark carries a style attribute", () => {
   const html =
-    renderToStaticMarkup(<TaskList list={list} lineage={answered(list)} selected="row-a" failed={false} onSelect={noop} />) + states.map((s) => header(s.task)).join("");
-  // Each state's row and header, and the band's entries for the two sessions
-  // that wait on the person: the one at its turn and the Waiting one.
-  assert.equal(times(html, '<span class="mark '), states.length * 2 + 2);
+    renderToStaticMarkup(<TaskList list={list} rail={answeredRail(list)} selected="row-a" failed={false} onSelect={noop} />) + states.map((s) => header(s.task)).join("");
+  // Each state's row and header, and the band's: the Waiting session's tree
+  // heading and its wait, and the one at its turn under Turn ended.
+  assert.equal(times(html, '<span class="mark '), states.length * 2 + 3);
   assert.deepEqual(html.match(/\sstyle=/g) ?? [], []);
 });
 
