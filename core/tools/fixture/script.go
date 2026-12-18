@@ -421,7 +421,7 @@ func (c Client) readNeedsAnswers(l Layout, id string, logf func(format string, a
 // that id, made from NeedsAnswer.
 func WantNeeds(id string) pagedata.Needs {
 	return pagedata.Needs{Schema: pagedata.NeedsSchema, TaskID: id, Status: pagedata.NeedsOK, Needs: []pagedata.Need{{
-		Identity: NeedIdentity, NeedKind: pagedata.NeedAsk, Text: NeedQuestion,
+		Identity: NeedIdentity, NeedKind: pagedata.NeedAsk, Text: NeedQuestion, NotifyText: NeedQuestion,
 		Choices:    []pagedata.Choice{{Label: "Ship", Meaning: "confirmed"}, {Label: "Hold", Meaning: "declined"}},
 		RaisedBy:   pagedata.NeedRaiser{Name: "anchor-" + SessionID, TaskID: id},
 		AgeSeconds: NeedAge,

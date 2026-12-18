@@ -48,9 +48,10 @@ func okAnswer(items ...string) string {
 }
 
 var shipIt = pagedata.Need{
-	Identity: "anchor-" + topSession + "/000000000001",
-	NeedKind: pagedata.NeedAsk,
-	Text:     "Ship it?",
+	Identity:   "anchor-" + topSession + "/000000000001",
+	NeedKind:   pagedata.NeedAsk,
+	Text:       "Ship it?",
+	NotifyText: "Ship it?",
 	Choices: []pagedata.Choice{
 		{Label: "Yes", Meaning: "confirmed"},
 		{Label: "No", Meaning: "declined"},

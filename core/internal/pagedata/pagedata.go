@@ -480,13 +480,16 @@ const NeedIdentityPattern = `^[A-Za-z0-9_~-][A-Za-z0-9._~-]{0,127}/[0-9]{12}$`
 // text and its choices, the session that raised it and how long ago, in
 // seconds. Text, like a card's, has invisible characters shown as escapes
 // and is cut at 2,000 characters, with Shortened set and FullText holding
-// the whole escaped text.
+// the whole escaped text. NotifyText is the question as a desktop
+// notification may carry it (shown.Notify): what Text would escape removed,
+// not escaped, and cut at 100 characters.
 type Need struct {
 	Identity   string     `json:"identity"`
 	NeedKind   string     `json:"need_kind"`
 	Text       string     `json:"text"`
 	Shortened  bool       `json:"shortened"`
 	FullText   string     `json:"full_text,omitempty"`
+	NotifyText string     `json:"notify_text"`
 	Choices    []Choice   `json:"choices"`
 	RaisedBy   NeedRaiser `json:"raised_by"`
 	AgeSeconds int        `json:"age_seconds"`

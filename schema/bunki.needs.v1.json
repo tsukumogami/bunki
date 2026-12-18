@@ -63,6 +63,9 @@
             ],
             "type": "string"
           },
+          "notify_text": {
+            "type": "string"
+          },
           "raised_by": {
             "additionalProperties": false,
             "properties": {
@@ -90,6 +93,7 @@
           "choices",
           "identity",
           "need_kind",
+          "notify_text",
           "raised_by",
           "shortened",
           "text"

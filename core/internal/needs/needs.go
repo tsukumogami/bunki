@@ -277,6 +277,7 @@ func need(it item) (pagedata.Need, bool) {
 		Text:       text.Text,
 		Shortened:  text.Shortened,
 		FullText:   text.Full,
+		NotifyText: shown.Notify(question),
 		Choices:    []pagedata.Choice{},
 		RaisedBy:   pagedata.NeedRaiser{Name: *it.RaisedBy},
 		AgeSeconds: int(*it.AgeSeconds),

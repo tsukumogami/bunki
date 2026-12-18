@@ -285,6 +285,31 @@ func TestNeedsFixtures(t *testing.T) {
 			t.Fatalf("needs = %+v, want %+v", doc, want)
 		}
 	})
+	t.Run("notify_text has control, bidi and invisible characters removed and is cut at 100", func(t *testing.T) {
+		own := "anchor-" + fixture.SessionID
+		planted := "Ship\\u202e it\\u200b now\\u001b[2J?\\nYes\\u2066 or no\\ufeff"
+		long := strings.Repeat("abcde", 30)
+		item := func(identity, question string) string {
+			return `{"identity":"` + identity + `","question":"` + question + `","need_kind":"ask",` +
+				`"raised_by":"` + own + `","machine":"m","age_seconds":3,"waiting_on":"person:owner","kind":"open"}`
+		}
+		e.koto(t, needsAnswer(`[]`, item("own/000000000001", planted), item("own/000000000002", long)), 0, 0, false)
+		doc, calls := e.needs(t, task)
+		readOnce(t, calls, fixture.SessionID)
+		checkNeedsSchema(t, mustJSON(t, doc))
+		if doc.Status != pagedata.NeedsOK || len(doc.Needs) != 2 {
+			t.Fatalf("needs = %+v, want ok with two needs", doc)
+		}
+		if got, want := doc.Needs[0].NotifyText, "Ship it now[2J? Yes or no"; got != want {
+			t.Errorf("planted notify_text = %q, want %q", got, want)
+		}
+		if got, want := doc.Needs[0].Text, "Ship\\u202e it\\u200b now\\u001b[2J?\nYes\\u2066 or no\\ufeff"; got != want {
+			t.Errorf("planted text = %q, want the escaped %q", got, want)
+		}
+		if got := doc.Needs[1].NotifyText; got != long[:100] {
+			t.Errorf("a 150-character question's notify_text = %q (%d characters), want its first 100", got, len(got))
+		}
+	})
 	t.Run("exit 0 without covered is ok with the needs and family_unread", func(t *testing.T) {
 		own := "anchor-" + fixture.SessionID
 		e.koto(t, `{"v":1,"items":[`+needItem("own/000000000001", own, "person:owner", "open")+`,`+needItem("own/000000000002", own, "person:owner", "settled")+`],"unread":[],"limits":[]}`+"\n", 0, 0, false)
