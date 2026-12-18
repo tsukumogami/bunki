@@ -190,8 +190,8 @@ func NeedsArgs() []string {
 // armed checks wait: build and lint, neither settled, with the activity
 // hook seen and no open need.
 const WaitChecks = `{"v":1,"session":"anchor-` + SessionID + `","armed":true,"reason":"koto",` +
-	`"wait":{"id":"wait-1","source":"declared","recorded_at":"2026-12-17T20:40:00Z","harness_session":"` + SessionID + `",` +
-	`"activity_hook":"seen","items":[{"kind":"checks","checks":["build","lint"],"met":"unknown"}],"ended_at":null,"ended_reason":null},` +
+	`"wait":{"id":"w1","source":"koto","recorded_at":"2026-12-17T20:40:00Z",` +
+	`"activity_hook":"seen","items":[{"kind":"checks","checks":["build","lint"],"met":"unknown"}],"ended_at":null},` +
 	`"needs":[]}`
 
 // SetWait makes every wait read the fake koto in dir runs answer r from now

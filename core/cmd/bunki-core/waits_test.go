@@ -189,6 +189,24 @@ func TestWaitRouteStatuses(t *testing.T) {
 		}
 	})
 
+	// A session's own folder, wait-at/<id>, answers its read alone: the
+	// other session's read still gets the shared wait. files.
+	t.Run("a session's own answer", func(t *testing.T) {
+		own := waitStopped[1]
+		if err := fixture.SetWaitAt(e.l.KotoDir, e.sid[own], fixture.NeedsReply{Stdout: unseen}); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(filepath.Join(e.l.KotoDir, "wait-at")) })
+		_, body, calls := e.wait(t, own)
+		if !strings.HasPrefix(body, `{"status":"unconfirmed"}`) || len(calls) != 1 || !slices.Equal(calls[0].Args, fixture.WaitArgs(e.sid[own])) {
+			t.Fatalf("wait of %s = %s with koto calls %+v, want unconfirmed from its own folder after one read", own, body, calls)
+		}
+		doc, body, _ := e.wait(t, name)
+		if doc["status"] != pagedata.WaitOK {
+			t.Fatalf("wait of %s = %s, want the shared ok answer", name, body)
+		}
+	})
+
 	t.Run("a harness id koto refuses", func(t *testing.T) {
 		_, body, calls := e.wait(t, waitDotted)
 		if !strings.HasPrefix(body, `{"status":"unreadable"}`) || len(calls) != 0 {
