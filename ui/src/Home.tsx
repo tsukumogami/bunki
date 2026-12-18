@@ -69,14 +69,29 @@ function readsFor(band: NeedsBand): string[] {
 
 // useConversations reads the conversation of each id when the ids change
 // and again on each tick, as the open conversation is read, keeping the
-// last answer for each and dropping those no longer asked for. A read still
-// running for an id isn't started again; a failed one keeps what was read.
+// last answer for each and dropping those no longer asked for. A failed
+// read keeps what was read.
+//
+// The reads go one at a time, those with no answer yet first: bunki-core
+// takes two conversation reads at once and answers 503 to the rest, and the
+// open conversation's poll may hold the other slot. A tick that comes while
+// the reads are going makes one more pass once they end rather than
+// starting a second run beside them.
 function useConversations(fetchFn: Fetch | undefined, ids: string[], tick: number, onRefused?: () => void): Map<string, ConversationDoc> {
   const [read, setRead] = useState<Map<string, ConversationDoc>>(() => new Map());
-  const running = useRef(new Set<string>());
   // wantedNow is the ids asked for at the latest draw; an answer for an id
-  // no longer asked for is dropped.
+  // no longer asked for is dropped. answered is those of them read at least
+  // once.
   const wantedNow = useRef<string[]>([]);
+  const answered = useRef(new Set<string>());
+  // fetchNow and refusedNow are the latest draw's, so a run of reads stops
+  // when the list read is lost and tells the latest handler of a refusal.
+  // Both stay in the effect's dependencies: a new fetchFn or handler is a
+  // reason to read again, as before the reads went one at a time.
+  const fetchNow = useRef<Fetch | undefined>(undefined);
+  const refusedNow = useRef<(() => void) | undefined>(undefined);
+  const busy = useRef(false);
+  const again = useRef(false);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -88,6 +103,13 @@ function useConversations(fetchFn: Fetch | undefined, ids: string[], tick: numbe
   useEffect(() => {
     const wanted = key === "" ? [] : key.split("\n");
     wantedNow.current = wanted;
+    fetchNow.current = fetchFn;
+    refusedNow.current = onRefused;
+    for (const id of answered.current) {
+      if (!wanted.includes(id)) {
+        answered.current.delete(id);
+      }
+    }
     setRead((prev) => {
       const kept = new Map([...prev].filter(([id]) => wanted.includes(id)));
       return kept.size === prev.size ? prev : kept;
@@ -95,20 +117,43 @@ function useConversations(fetchFn: Fetch | undefined, ids: string[], tick: numbe
     if (fetchFn === undefined) {
       return;
     }
-    for (const id of wanted.filter((id) => !running.current.has(id))) {
-      running.current.add(id);
-      void getConversation(fetchFn, id).then((r) => {
-        running.current.delete(id);
-        if (!mounted.current || !wantedNow.current.includes(id)) {
-          return;
-        }
-        if (r.ok) {
-          setRead((prev) => new Map(prev).set(id, r.value));
-        } else if (r.reason === "refused") {
-          onRefused?.();
-        }
-      });
+    if (busy.current) {
+      again.current = true;
+      return;
     }
+    busy.current = true;
+    void (async () => {
+      try {
+        do {
+          again.current = false;
+          const now = wantedNow.current;
+          const order = [...now.filter((id) => !answered.current.has(id)), ...now.filter((id) => answered.current.has(id))];
+          for (const id of order) {
+            const f = fetchNow.current;
+            if (!mounted.current || f === undefined) {
+              break;
+            }
+            if (!wantedNow.current.includes(id)) {
+              continue;
+            }
+            const r = await getConversation(f, id);
+            if (!mounted.current || !wantedNow.current.includes(id)) {
+              continue;
+            }
+            if (r.ok) {
+              answered.current.add(id);
+              setRead((prev) => new Map(prev).set(id, r.value));
+            } else if (r.reason === "refused") {
+              refusedNow.current?.();
+            }
+          }
+        } while (again.current && mounted.current && fetchNow.current !== undefined);
+      } finally {
+        // A throw would otherwise leave busy set, and no later tick would
+        // read again.
+        busy.current = false;
+      }
+    })();
   }, [fetchFn, key, tick, onRefused]);
   return read;
 }

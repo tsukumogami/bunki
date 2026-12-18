@@ -744,7 +744,9 @@ it draws exactly what the band does; its counts line reads "N working · M waiti
 you", with the band's ending while some needs can't be read, and only "N
 working" until the needs have answered. It reads the conversation of each
 waiting session and each Turn ended session on the page's 5-second timer,
-once the band has settled: a session with a permission request bunki holds
+once the band has settled, one read at a time and those with no answer yet
+first, since bunki-core answers 503 to a conversation read past its two
+slots (`useConversations` in `Home.tsx`): a session with a permission request bunki holds
 shows its `PermissionCard` in place under its item, answerable there, any
 other wait shows its hand-off notice, and a session under Turn ended shows
 the last line with words of its last closing
