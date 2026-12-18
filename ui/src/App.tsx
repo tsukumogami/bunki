@@ -14,6 +14,7 @@ import type { RailViewStore } from "./railView";
 import { lostLine, stepLineState, type StepLineState } from "./StepLine";
 import { goneReason, TaskList } from "./TaskList";
 import type { Conversation as ConversationDoc, Item, TaskList as TaskListDoc, Workspaces } from "./types";
+import { stopped, useWaits, waitLines } from "./waits";
 import type { WindowWorkspace } from "./windowWorkspace";
 
 // The page refreshes the list and the selected conversation this often.
@@ -170,6 +171,12 @@ export function App({ fetchFn, onRefused, viewStore, workspace }: Props) {
     settledTops.current = needsTops(arranged);
   }
   const needs = useNeeds(fetchFn, settledTops.current, onRefused);
+  // Each stopped session's wait, read on the wait poller's own 5-second
+  // cycle, four at a time. Only a session marked Your turn or Waiting is
+  // read; while the connection is lost none is, and no row draws a line.
+  const stoppedIds = useMemo(() => (listFailed ? [] : (list?.tasks ?? []).filter(stopped).map((t) => t.id)), [list, listFailed]);
+  const waits = useWaits(fetchFn, stoppedIds, onRefused);
+  const lines = useMemo(() => (listFailed ? new Map<string, string>() : waitLines(list?.tasks ?? [], waits)), [list, listFailed, waits]);
   // What waits on the person, worked out once for the band and the home
   // view.
   const rail = useMemo((): Rail => ({ arranged, band: needsBand(arranged, needs) }), [arranged, needs]);
@@ -607,6 +614,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace }: Props) {
           onRefused={onRefused}
           onChanged={started}
           rail={rail}
+          waitLines={lines}
           viewStore={viewStore}
           top={
             <button type="button" className="rail-new" onClick={openForm}>

@@ -260,6 +260,56 @@ export interface Needs {
   family_unread?: boolean;
 }
 
+// The wait document: what koto says a stopped session waits for. It has no
+// schema field; status says how the read went, and only ok carries more.
+export type WaitStatus = "ok" | "unconfirmed" | "unreadable" | "update_koto" | "not_stopped";
+
+export const WAIT_STATUSES: readonly WaitStatus[] = ["ok", "unconfirmed", "unreadable", "update_koto", "not_stopped"];
+
+// WaitSession is a session a wait item names: koto's name, and the listed
+// session it is when just one is.
+export interface WaitSession {
+  name: string;
+  task?: string;
+}
+
+// WaitItem is one thing a wait waits on. met is true, false or "unknown";
+// the target fields present depend on kind.
+export interface WaitItem {
+  kind: string;
+  met: boolean | "unknown";
+  note?: string;
+  ref?: string;
+  checks?: string[];
+  sessions?: WaitSession[];
+  needs?: string[];
+  event?: string;
+  at?: string;
+  task?: string;
+}
+
+export interface WaitRecord {
+  recorded_at: string;
+  activity_hook: "seen" | "unseen";
+  items: WaitItem[];
+  ended_at: string | null;
+}
+
+export interface WaitNeed {
+  identity: string;
+  need_kind: NeedKind;
+  blocking: boolean;
+}
+
+export interface WaitDoc {
+  status: WaitStatus;
+  armed?: boolean;
+  reason?: string;
+  wait?: WaitRecord | null;
+  needs?: WaitNeed[];
+  session?: string | null;
+}
+
 // The documents behind the new-task box.
 
 export type WorkspacesState = "ready" | "none" | "missing" | "too-old" | "unreadable";

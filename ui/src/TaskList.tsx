@@ -99,6 +99,9 @@ interface Props {
   // on the person, which App works out once per draw for the rail and the
   // home view alike.
   rail: Rail;
+  // waitLines holds the line under each stopped session's name that says
+  // what it waits for, by session id; a session it doesn't hold has none.
+  waitLines?: ReadonlyMap<string, string> | undefined;
   // viewStore keeps the Tree or Flat choice across loads. Without one the
   // list opens on Tree and the choice lasts for this load.
   viewStore?: RailViewStore | undefined;
@@ -125,6 +128,7 @@ export function TaskList({
   onRefused,
   onChanged,
   rail,
+  waitLines,
   viewStore,
   top,
   now,
@@ -154,13 +158,17 @@ export function TaskList({
   const { arranged, band } = rail;
 
   // row is one session's button, the same wherever it's drawn: the mark's
-  // shape first, then the name, on one line as the design draws it. The flat
+  // shape first, then the name, on one line as the design draws it, and
+  // under the name the line saying what the session waits for, when it has
+  // one. The line is inside the button, so it's part of the row's name for
+  // assistive technology. The flat
   // run gives the workspace's name, since its rows sit under no group, and a
   // collapsed tree node says how many sessions it hides. One that hides the
   // selected session is marked, so the selection doesn't vanish without a
   // trace when its row is folded away.
   const row = (t: TaskEntry, workspace?: string, folded?: number, holds = false) => {
     const ago = age(t.created, at);
+    const waitLine = waitLines?.get(t.id);
     return (
       <button
         type="button"
@@ -187,6 +195,12 @@ export function TaskList({
           <>
             {" "}
             <span className="age">{ago}</span>
+          </>
+        )}
+        {waitLine !== undefined && (
+          <>
+            {" "}
+            <span className="task-wait">{waitLine}</span>
           </>
         )}
       </button>

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { getNeeds, type Fetch, type NeedsResult } from "./api";
 import type { NeedsByTop, TreeRead } from "./lineage";
+import { KeyedPoller, realClock, type Clock } from "./poller";
 import type { Need, NeedChoice, NeedKind } from "./types";
 
 // NEEDS_CYCLE_MS is how often each top session's needs are read.
@@ -12,195 +13,44 @@ export const NEEDS_IN_FLIGHT = 2;
 // once, within its cycle.
 export const NEEDS_RETRY_MS = 1000;
 
-// Clock sets and clears the poller's timers, so tests can run them by hand.
-export interface Clock {
-  set(fn: () => void, ms: number): unknown;
-  clear(handle: unknown): void;
-}
-
-const realClock: Clock = {
-  set: (fn, ms) => setTimeout(fn, ms),
-  clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
-};
-
-// Top is what the poller tracks of one top session. due says the session
-// was a top when the current cycle began, so the cycle's end judges it:
-// unanswered by then, it reads failed. One that joins mid-cycle is asked at
-// once but first judged at the end of the next cycle. answered says a read
-// answered within the cycle; retried that its one retry after a busy answer
-// was used; retry is that retry's timer while it waits.
-interface Top {
-  due: boolean;
-  answered: boolean;
-  inFlight: boolean;
-  queued: boolean;
-  retried: boolean;
-  retry: unknown;
-}
+export type { Clock } from "./poller";
 
 // NeedsPoller reads each top session's needs once a cycle, at most
-// NEEDS_IN_FLIGHT at a time. A busy answer is asked again once after
-// NEEDS_RETRY_MS within the cycle. A top session keeps its last answer while
-// its next read is in flight; one whose cycle ends unanswered loses it and
-// reads failed, so an earlier answer never stands in for a read that didn't
-// come. onChange gets every answer held, by top session id, each time one
-// changes.
-export class NeedsPoller {
-  private readonly tops = new Map<string, Top>();
-  private readonly answers = new Map<string, TreeRead>();
-  private queue: string[] = [];
-  private running = 0;
-  private cycle: unknown = undefined;
-  private stopped = true;
-
+// NEEDS_IN_FLIGHT at a time, as a KeyedPoller keyed by top session id. A
+// busy answer is asked again once after NEEDS_RETRY_MS within the cycle. A
+// top session keeps its last answer while its next read is in flight; one
+// whose cycle ends unanswered loses it and reads failed, so an earlier
+// answer never stands in for a read that didn't come. onChange gets every
+// answer held, by top session id, each time one changes.
+export class NeedsPoller extends KeyedPoller<NeedsResult, TreeRead> {
   constructor(
-    private readonly read: (id: string) => Promise<NeedsResult>,
-    private readonly onChange: (answers: NeedsByTop) => void,
-    private readonly onRefused: () => void = () => {},
-    private readonly clock: Clock = realClock,
-  ) {}
-
-  // start begins the cycles; the first starts now.
-  start(): void {
-    if (!this.stopped) {
-      return;
-    }
-    this.stopped = false;
-    this.boundary();
-  }
-
-  // stop ends the cycles, clears every timer and forgets every top session
-  // and answer, so a start after it reads afresh. Reads in flight finish,
-  // but their answers are dropped.
-  stop(): void {
-    this.stopped = true;
-    this.clock.clear(this.cycle);
-    for (const top of this.tops.values()) {
-      this.clock.clear(top.retry);
-    }
-    this.tops.clear();
-    this.answers.clear();
-    this.queue = [];
+    read: (id: string) => Promise<NeedsResult>,
+    onChange: (answers: NeedsByTop) => void,
+    onRefused: () => void = () => {},
+    clock: Clock = realClock,
+  ) {
+    super(
+      {
+        cycleMs: NEEDS_CYCLE_MS,
+        inFlight: NEEDS_IN_FLIGHT,
+        retryMs: NEEDS_RETRY_MS,
+        read,
+        thrown: { ok: false, reason: "failed" },
+        busy: (r) => !r.ok && r.reason === "busy",
+        refused: (r) => !r.ok && r.reason === "refused",
+        answer: treeRead,
+        failed: { state: "failed" },
+      },
+      onChange,
+      onRefused,
+      clock,
+    );
   }
 
   // setTops names the top sessions to read. One no longer named loses its
   // answer; a new one is asked at once, within the current cycle.
   setTops(ids: readonly string[]): void {
-    const wanted = new Set(ids);
-    let changed = false;
-    for (const [id, top] of this.tops) {
-      if (!wanted.has(id)) {
-        this.clock.clear(top.retry);
-        this.tops.delete(id);
-      }
-    }
-    for (const id of [...this.answers.keys()]) {
-      if (!wanted.has(id)) {
-        this.answers.delete(id);
-        changed = true;
-      }
-    }
-    this.queue = this.queue.filter((id) => wanted.has(id));
-    for (const id of wanted) {
-      if (!this.tops.has(id)) {
-        this.tops.set(id, { due: false, answered: false, inFlight: false, queued: false, retried: false, retry: undefined });
-        this.enqueue(id);
-      }
-    }
-    if (changed) {
-      this.emit();
-    }
-    this.pump();
-  }
-
-  // boundary ends one cycle and starts the next: every top session asked at
-  // the last cycle's start and not answered since reads failed, and every
-  // top session is asked again unless its read is still in flight, in which
-  // case that read's answer counts for the new cycle.
-  private boundary(): void {
-    if (this.stopped) {
-      return;
-    }
-    let changed = false;
-    for (const [id, top] of this.tops) {
-      if (top.due && !top.answered) {
-        this.answers.set(id, { state: "failed" });
-        changed = true;
-      }
-      this.clock.clear(top.retry);
-      top.retry = undefined;
-      top.retried = false;
-      top.due = true;
-      top.answered = false;
-      if (!top.inFlight) {
-        this.enqueue(id);
-      }
-    }
-    if (changed) {
-      this.emit();
-    }
-    this.cycle = this.clock.set(() => this.boundary(), NEEDS_CYCLE_MS);
-    this.pump();
-  }
-
-  private enqueue(id: string): void {
-    const top = this.tops.get(id);
-    if (top !== undefined && !top.queued && !top.inFlight) {
-      top.queued = true;
-      this.queue.push(id);
-    }
-  }
-
-  // pump starts queued reads while fewer than NEEDS_IN_FLIGHT run. Reads of
-  // top sessions no longer named still count until they end.
-  private pump(): void {
-    while (!this.stopped && this.running < NEEDS_IN_FLIGHT) {
-      const id = this.queue.shift();
-      if (id === undefined) {
-        return;
-      }
-      const top = this.tops.get(id);
-      if (top === undefined) {
-        continue;
-      }
-      top.queued = false;
-      top.inFlight = true;
-      this.running++;
-      void this.read(id)
-        .catch((): NeedsResult => ({ ok: false, reason: "failed" }))
-        .then((r) => {
-          this.running--;
-          this.answer(id, top, r);
-          this.pump();
-        });
-    }
-  }
-
-  private answer(id: string, top: Top, r: NeedsResult): void {
-    top.inFlight = false;
-    if (this.stopped || this.tops.get(id) !== top) {
-      return;
-    }
-    if (!r.ok && r.reason === "busy" && !top.retried) {
-      top.retried = true;
-      top.retry = this.clock.set(() => {
-        top.retry = undefined;
-        this.enqueue(id);
-        this.pump();
-      }, NEEDS_RETRY_MS);
-      return;
-    }
-    if (!r.ok && r.reason === "refused") {
-      this.onRefused();
-    }
-    top.answered = true;
-    this.answers.set(id, treeRead(id, r));
-    this.emit();
-  }
-
-  // emit hands onChange a copy, so a map it was given never changes after.
-  private emit(): void {
-    this.onChange(new Map(this.answers));
+    this.setKeys(ids);
   }
 }
 

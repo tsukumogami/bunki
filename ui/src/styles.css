@@ -160,6 +160,22 @@ time,
   text-overflow: ellipsis;
 }
 
+/* What a stopped session waits for, on a second line under its name. Every
+ * other part keeps the first line. */
+.task > :not(.task-wait) {
+  grid-row: 1;
+}
+
+.task-wait {
+  grid-row: 2;
+  grid-column: 2 / -1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--rail-ink-2);
+  font-size: var(--t-word);
+}
+
 .task .task-workspace {
   max-width: 7rem;
   overflow: hidden;

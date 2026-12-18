@@ -1,4 +1,4 @@
-import type { Conversation, Lineage, Makes, Needs, RunAsList, Steps, TaskList, Workspaces } from "./types";
+import { WAIT_STATUSES, type Conversation, type Lineage, type Makes, type Needs, type RunAsList, type Steps, type TaskList, type WaitDoc, type WaitStatus, type Workspaces } from "./types";
 
 // Fetch is the part of window.fetch the page uses, so tests can pass a fake.
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
@@ -17,6 +17,10 @@ export const CREDENTIAL_HEADER = "X-Bunki-Credential";
 // without it the refresh would stay in flight and every later one would join it.
 export const FETCH_TIMEOUT_MS = 4000;
 
+// Accept says whether a document read is the one asked for: a schema name
+// the document must carry, or a check of its own for one with none.
+type Accept = string | ((doc: object) => boolean);
+
 async function read<T>(fetchFn: Fetch, path: string, schema: string, timeoutMs = FETCH_TIMEOUT_MS): Promise<Result<T>> {
   const r = await readOrBusy<T>(fetchFn, path, schema, timeoutMs, false);
   return r.ok || r.reason !== "busy" ? r : { ok: false, reason: "failed" };
@@ -27,7 +31,7 @@ async function read<T>(fetchFn: Fetch, path: string, schema: string, timeoutMs =
 async function readOrBusy<T>(
   fetchFn: Fetch,
   path: string,
-  schema: string,
+  accept: Accept,
   timeoutMs: number,
   busy: boolean,
 ): Promise<Result<T> | { ok: false; reason: "busy" }> {
@@ -58,7 +62,10 @@ async function readOrBusy<T>(
       return { ok: false, reason: "failed" };
     }
     const doc: unknown = await Promise.race([resp.json(), timedOut]);
-    if (typeof doc !== "object" || doc === null || (doc as { schema?: unknown }).schema !== schema) {
+    if (typeof doc !== "object" || doc === null) {
+      return { ok: false, reason: "failed" };
+    }
+    if (typeof accept === "string" ? (doc as { schema?: unknown }).schema !== accept : !accept(doc)) {
       return { ok: false, reason: "failed" };
     }
     return { ok: true, value: doc as T };
@@ -114,6 +121,26 @@ export function needsPath(id: string): string {
 // getNeeds reads the open needs of a top session's tree.
 export function getNeeds(fetchFn: Fetch, id: string): Promise<NeedsResult> {
   return readOrBusy<Needs>(fetchFn, needsPath(id), "bunki.needs/v1", FETCH_TIMEOUT_MS, true);
+}
+
+// WaitResult is a wait read's result. busy means every one of the core's
+// wait slots was taken and it answered 503 at once; the read can be asked
+// again.
+export type WaitResult = Result<WaitDoc> | { ok: false; reason: "busy" };
+
+export function waitPath(id: string): string {
+  return `/api/tasks/${encodeURIComponent(id)}/wait`;
+}
+
+// isWaitDoc accepts a wait document: it carries no schema name, so its
+// status must be one the core writes.
+export function isWaitDoc(doc: object): boolean {
+  return WAIT_STATUSES.includes((doc as { status?: unknown }).status as WaitStatus);
+}
+
+// getWait reads what koto says a stopped session waits for.
+export function getWait(fetchFn: Fetch, id: string): Promise<WaitResult> {
+  return readOrBusy<WaitDoc>(fetchFn, waitPath(id), isWaitDoc, FETCH_TIMEOUT_MS, true);
 }
 
 // LINEAGE_TIMEOUT_MS is how long a lineage read waits for the core, which may

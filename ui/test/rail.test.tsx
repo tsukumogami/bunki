@@ -985,6 +985,53 @@ test("the page names workspaces from the document the new-session form reads, wi
   });
 });
 
+// The page: a stopped session's row says what it waits for, from the wait
+// read the page makes for it; a Working session's row says nothing and isn't
+// read.
+test("a Your-turn row waiting on checks carries the line in its button; a Working row has none and isn't read", async () => {
+  const calls: string[] = [];
+  const tasks = [task("turn", { mark: "your_turn" }), task("busy", { mark: "working" })];
+  const checks = {
+    status: "ok",
+    armed: true,
+    reason: "koto",
+    session: "anchor-turn",
+    wait: { recorded_at: ago(MINUTE), activity_hook: "seen", items: [{ kind: "checks", checks: ["build", "lint"], met: "unknown" }], ended_at: null },
+    needs: [],
+  };
+  const fetchFn: Fetch = async (input) => {
+    calls.push(input);
+    const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+    if (input === "/api/tasks") {
+      return json(doc(tasks));
+    }
+    if (input.startsWith("/api/tasks/") && input.endsWith("/wait")) {
+      return json(checks);
+    }
+    return new Response("not found", { status: 404 });
+  };
+  const started = Date.now();
+  await mounted(<App fetchFn={withNeeds(fetchFn)} />, async (root) => {
+    await act(async () => {
+      for (let i = 0; i < 20; i++) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+    });
+    assert.ok(Date.now() - started < 5 * SECOND, "within one 5-second cycle");
+    const turn = row(root, "turn");
+    assert.equal(part(turn, "task-wait"), "Waiting on checks: build, lint");
+    const spans = turn.childNodes.filter((c): c is FakeElement => c instanceof FakeElement && c.localName === "span");
+    assert.ok(spans.length >= 2, "the line is a second span of the button");
+    assert.ok(turn.textContent.includes("Waiting on checks: build, lint"), `the button's name holds the line: ${turn.textContent}`);
+    assert.equal(part(row(root, "busy"), "task-wait"), null, "a Working row has no line");
+    assert.deepEqual(
+      calls.filter((c) => c.endsWith("/wait")),
+      ["/api/tasks/turn/wait"],
+      "only the stopped session's wait is read",
+    );
+  });
+});
+
 // The fake DOM lays nothing out, so how far a generation steps in is read
 // from the stylesheet: the rules that can move a list or an item of the rail
 // sideways are the reset and the design's two lengths, and no others. A
