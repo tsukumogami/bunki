@@ -11,6 +11,10 @@
 // and spoke within Cutoff; away, or a page that went quiet, only stops the
 // renewals, so the lease lapses on koto's clock no later than Lapse after
 // the last take started.
+//
+// When the loop's context ends, no take starts again, and every lease the
+// table holds or has queued for release is released at once, inside
+// ShutdownBound, so bunki-core still exits within its quit limit.
 package presence
 
 import (
@@ -42,6 +46,13 @@ const Cutoff = 30 * time.Second
 // seconds from the write.
 const Lapse = 120*time.Second + kotorun.Timeout
 
+// ShutdownBound is how long Run waits, once its context ends, for the
+// takes and releases in flight and the releases it starts then. A koto run
+// still going at the bound is killed, which takes at most niwarun.KillWait
+// more, so the two together fit inside bunki-core's quit limit
+// (api.ShutdownLimit, 3 seconds).
+const ShutdownBound = 2 * time.Second
+
 // The page's states.
 const (
 	Present = "present"
@@ -72,6 +83,9 @@ type Table struct {
 
 	mu      sync.Mutex
 	entries map[string]*entry
+	// closing is set once Run's context ends: no take starts from then on,
+	// and each entry's leases are released as soon as nothing runs for it.
+	closing bool
 	// runs counts the takes and releases in flight.
 	runs sync.WaitGroup
 }
@@ -199,24 +213,92 @@ func (e *entry) answer() string {
 	return e.outcome
 }
 
-// Run ticks every Tick until ctx ends, then waits for the takes and
-// releases in flight, which ctx ending cuts short.
+// Run ticks every Tick until ctx ends, then shuts down: it starts no take,
+// releases every lease the table holds or has queued, and returns within
+// ShutdownBound and niwarun.KillWait of ctx ending.
+//
+// The takes and releases run on a context of their own, which ctx ending
+// doesn't cancel: a take in flight then is left to answer, so a lease it
+// takes is released too. That context is cancelled, killing what still
+// runs, only once ShutdownBound has passed.
 func (t *Table) Run(ctx context.Context) {
+	runs, cut := context.WithCancel(context.WithoutCancel(ctx))
+	defer cut()
 	tk := time.NewTicker(Tick)
 	defer tk.Stop()
 	for {
 		select {
 		case <-ctx.Done():
-			t.runs.Wait()
+			t.shutdown(runs, cut)
 			return
 		case <-tk.C:
-			t.tick(ctx)
+			// A tick and the end of ctx can be ready together; no take
+			// starts once ctx has ended.
+			if ctx.Err() == nil {
+				t.tick(runs)
+			}
 		}
+	}
+}
+
+// shutdown marks the table closing, releases the leases of every entry
+// nothing runs for, and waits for those releases and the runs in flight,
+// whose ends release their entries' leases in turn. At ShutdownBound it
+// cancels runs, which kills the koto runs left, and waits at most
+// niwarun.KillWait more for them to return. A release cut off this way
+// isn't tried again: its lease lapses on koto's clock.
+func (t *Table) shutdown(runs context.Context, cut context.CancelFunc) {
+	t.mu.Lock()
+	t.closing = true
+	for _, e := range t.entries {
+		t.releaseAll(runs, e)
+	}
+	t.mu.Unlock()
+
+	done := make(chan struct{})
+	go func() {
+		t.runs.Wait()
+		close(done)
+	}()
+	bound := time.NewTimer(ShutdownBound)
+	defer bound.Stop()
+	select {
+	case <-done:
+		return
+	case <-bound.C:
+	}
+	cut()
+	killed := time.NewTimer(niwarun.KillWait)
+	defer killed.Stop()
+	select {
+	case <-done:
+	case <-killed.C:
+	}
+}
+
+// releaseAll starts, while the table is closing, the release of every
+// session e holds a lease on or has queued, all at once, unless a take or
+// release runs for e: that run's end calls it again. The caller holds
+// t.mu.
+func (t *Table) releaseAll(ctx context.Context, e *entry) {
+	if !t.closing || e.taking || e.releasing {
+		return
+	}
+	e.dropLease()
+	ids := e.releases
+	e.releases = nil
+	for _, id := range ids {
+		t.runs.Add(1)
+		go func() {
+			defer t.runs.Done()
+			_, _ = t.Koto.Release(ctx, id, e.holder)
+		}()
 	}
 }
 
 // tick starts, for each holder, a waiting release when none runs and a
 // take when one is due, and drops the entries nothing is left to do for.
+// It starts nothing once ctx has ended or the table is closing.
 func (t *Table) tick(ctx context.Context) {
 	if ctx.Err() != nil {
 		return
@@ -224,6 +306,9 @@ func (t *Table) tick(ctx context.Context) {
 	now := t.now()
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.closing {
+		return
+	}
 	for key, e := range t.entries {
 		if !e.releasing && len(e.releases) > 0 {
 			id := e.releases[0]
@@ -296,6 +381,7 @@ func (t *Table) take(ctx context.Context, e *entry, task string, start time.Time
 		if e.task == task {
 			e.outcome = kotorun.LeasePending
 		}
+		t.releaseAll(ctx, e)
 		t.mu.Unlock()
 		return
 	}
@@ -312,6 +398,9 @@ func (t *Table) take(ctx context.Context, e *entry, task string, start time.Time
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	e.taking = false
+	// While the table is closing, what this take leaves held or queued is
+	// released as soon as nothing else runs for the holder.
+	defer t.releaseAll(ctx, e)
 	if e.task != task || e.state == Left {
 		// The page moved on while the take ran: what it took goes.
 		if outcome == kotorun.LeaseHeld {
@@ -361,5 +450,6 @@ func (t *Table) release(ctx context.Context, e *entry, id niwarun.SessionID) {
 	_, _ = t.Koto.Release(ctx, id, e.holder)
 	t.mu.Lock()
 	e.releasing = false
+	t.releaseAll(ctx, e)
 	t.mu.Unlock()
 }

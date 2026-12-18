@@ -288,8 +288,10 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	}()
 
 	// The presence loop takes and releases koto leases as the page says the
-	// owner is in a task or left it. It stops with ctx; a lease still held
-	// then lapses on koto's clock.
+	// owner is in a task or left it. When ctx ends it starts no take and
+	// releases every lease it holds or has queued, side by side with the
+	// server's drain, within presence.ShutdownBound and niwarun.KillWait,
+	// which fit inside api.ShutdownLimit.
 	present := presence.New(kotorun.Runner{SearchPath: niwa.SearchPath}, server.Tasks)
 	server.SetPresence(present)
 	presenceDone := make(chan struct{})

@@ -27,6 +27,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/guard"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/presence"
 	"github.com/tsukumogami/bunki/core/tools/fixture"
 )
 
@@ -916,6 +917,56 @@ func TestEndToEndPresenceLease(t *testing.T) {
 		t.Errorf("the release ran from %s, want /", runs[1].Dir)
 	}
 	t.Logf("left answered {\"lease\":\"none\"}; koto ran %q from / %s later", release, time.Since(left).Round(100*time.Millisecond))
+
+	// Present again until the lease is held, then interrupt bunki-core: it
+	// releases the lease on its way out and still exits within its quit
+	// limit.
+	said = time.Now()
+	for {
+		answer, err = c.Presence(l.Workspace, id, "present")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if answer == "held" || time.Since(said) > fixture.LeaseLimit {
+			break
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	if answer != "held" {
+		t.Fatalf("present again answered the lease %q within %s, want held; stderr: %s", answer, fixture.LeaseLimit, stderr.String())
+	}
+	if runs = leaseRuns(); len(runs) != 3 || !slices.Equal(runs[2].Args, fixture.LeaseArgs(l.Workspace)) {
+		t.Fatalf("koto ran %+v by the time the second lease held, want the take, the release and a second take", runs)
+	}
+	exited := make(chan error, 1)
+	go func() { exited <- cmd.Wait() }()
+	interrupted := time.Now()
+	if err := cmd.Process.Signal(os.Interrupt); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-exited:
+		if err != nil {
+			t.Fatalf("bunki-core exited with %v after the interrupt: %s", err, stderr.String())
+		}
+	case <-time.After(api.ShutdownLimit):
+		t.Fatalf("bunki-core still running %s after the interrupt with a lease held: %s", api.ShutdownLimit, stderr.String())
+	}
+	took := time.Since(interrupted)
+	runs = leaseRuns()
+	if len(runs) != 4 || !slices.Equal(runs[3].Args, release) {
+		t.Fatalf("koto ran %+v by the time bunki-core exited, want the held lease's release %q last", runs, release)
+	}
+	if runs[3].Dir != "/" {
+		t.Errorf("the shutdown release ran from %s, want /", runs[3].Dir)
+	}
+	for _, kv := range runs[3].Env {
+		name, _, _ := strings.Cut(kv, "=")
+		if name == "CLAUDE_CODE_SESSION_ID" || (strings.HasPrefix(name, "KOTO_") && kv != "KOTO_SESSION_BACKEND=local") {
+			t.Errorf("the shutdown release ran with %s in its environment", kv)
+		}
+	}
+	t.Logf("interrupted with the lease held: koto ran %q from / and bunki-core exited %s later", release, took.Round(time.Millisecond))
 }
 
 // TestEndToEndExitWithStdin runs a built bunki-core, named by
@@ -1047,6 +1098,9 @@ const stopTimeout = 3500 * time.Millisecond
 func TestQuitLimitsNest(t *testing.T) {
 	if api.RunGrace+niwarun.KillWait >= api.ShutdownLimit {
 		t.Errorf("RunGrace %v plus KillWait %v isn't below api.ShutdownLimit %v", api.RunGrace, niwarun.KillWait, api.ShutdownLimit)
+	}
+	if presence.ShutdownBound+niwarun.KillWait >= api.ShutdownLimit {
+		t.Errorf("presence.ShutdownBound %v plus KillWait %v isn't below api.ShutdownLimit %v", presence.ShutdownBound, niwarun.KillWait, api.ShutdownLimit)
 	}
 	if api.ShutdownLimit >= stopTimeout {
 		t.Errorf("api.ShutdownLimit %v isn't below the app's stop limit %v", api.ShutdownLimit, stopTimeout)

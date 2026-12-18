@@ -331,7 +331,8 @@ func TestRunStopsWithItsContextAndTakesNothingAfter(t *testing.T) {
 	}
 	cancel()
 	<-done
-	h.expect(leaseCall)
+	// The lease held when the loop stopped is released at shutdown.
+	h.expect(leaseCall, freeCall)
 	h.table.Record(root, "task-2", Present)
 	h.table.tick(ctx)
 	h.table.runs.Wait()
@@ -797,4 +798,197 @@ func TestHoldsNamesOnlyTheSessionTheLeaseIsOn(t *testing.T) {
 	}
 	h.step()
 	h.expect(freeCall)
+}
+
+// shutdownLimit is bunki-core's quit limit, api.ShutdownLimit, copied:
+// cmd/bunki-core's TestQuitLimitsNest checks ShutdownBound fits inside the
+// real one.
+const shutdownLimit = 3 * time.Second
+
+// stop runs the table's loop on a context that has already ended, so it
+// goes straight to its shutdown, and returns how long Run took.
+func (h *harness) stop() time.Duration {
+	h.t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	began := time.Now()
+	h.table.Run(ctx)
+	took := time.Since(began)
+	if took >= shutdownLimit {
+		h.t.Fatalf("Run returned %s after its context ended, past the %s quit limit", took, shutdownLimit)
+	}
+	return took
+}
+
+// timedRelease is fakeKoto with a release that records its run, then takes
+// wait, or until its context ends, to answer; finished counts the releases
+// that answered on their own.
+type timedRelease struct {
+	*fakeKoto
+	wait     time.Duration
+	mu       *sync.Mutex
+	finished *int
+}
+
+func (k timedRelease) Release(ctx context.Context, id niwarun.SessionID, h kotorun.Holder) (kotorun.Result, error) {
+	res, err := k.fakeKoto.Release(ctx, id, h)
+	select {
+	case <-time.After(k.wait):
+	case <-ctx.Done():
+		return kotorun.Result{}, ctx.Err()
+	}
+	k.mu.Lock()
+	*k.finished++
+	k.mu.Unlock()
+	return res, err
+}
+
+func TestShutdownReleasesAHeldLease(t *testing.T) {
+	h := newHarness(t)
+	h.say(task, Present, kotorun.LeasePending)
+	h.step()
+	h.expect(leaseCall)
+	h.say(task, Present, kotorun.LeaseHeld)
+	took := h.stop()
+	h.expect(freeCall)
+	t.Logf("released the held lease and returned %s after the context ended", took.Round(time.Millisecond))
+}
+
+func TestShutdownReleasesEveryWorkspaceAtOnce(t *testing.T) {
+	h := newHarness(t)
+	const root2 = "/home/dev/ws2"
+	const sid2 = "c0ffee00-1111-4222-8333-444455556666"
+	holder2 := kotorun.HolderFor(root2).Arg()
+	h.list.elsewhere = []tasks.Task{{Entry: pagedata.TaskEntry{ID: task, WorkspaceRoot: root2}, Session: tasks.Session{SessionID: sid2, WorkspaceRoot: root2}}}
+	h.table.Record(root, task, Present)
+	h.table.Record(root2, task, Present)
+	h.step()
+	h.expect(leaseCall, "lease "+sid2+" "+holder2)
+
+	var mu sync.Mutex
+	finished := 0
+	h.table.Koto = timedRelease{fakeKoto: h.koto, wait: time.Second, mu: &mu, finished: &finished}
+	took := h.stop()
+	h.expect(freeCall, "release "+sid2+" "+holder2)
+	mu.Lock()
+	defer mu.Unlock()
+	if finished != 2 {
+		t.Fatalf("%d of the two 1s releases finished before Run returned", finished)
+	}
+	if took >= 2*time.Second {
+		t.Fatalf("two 1s releases took %s at shutdown, want them side by side, under 2s", took)
+	}
+	t.Logf("two 1s releases finished and Run returned %s after the context ended", took.Round(time.Millisecond))
+}
+
+func TestShutdownRunsAQueuedRelease(t *testing.T) {
+	for name, word := range map[string]func(h *harness){
+		"left":            func(h *harness) { h.say(task, Left, LeaseNone) },
+		"another session": func(h *harness) { h.say("task-2", Present, kotorun.LeasePending) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			h.list.set("task-2", "d1d2d3d4-1111-4222-8333-444455556666")
+			h.say(task, Present, kotorun.LeasePending)
+			h.step()
+			h.expect(leaseCall)
+			// The word queues the release; no tick runs it before the end.
+			word(h)
+			h.stop()
+			h.expect(freeCall)
+		})
+	}
+}
+
+// running starts the table's loop and returns the cancel that ends it and
+// a channel that closes when Run returns.
+func (h *harness) running() (context.CancelFunc, chan struct{}) {
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		h.table.Run(ctx)
+	}()
+	h.t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	return cancel, done
+}
+
+func TestShutdownLetsATakeInFlightAnswerAndReleasesIt(t *testing.T) {
+	h := newHarness(t)
+	h.koto.gate = make(chan struct{})
+	h.say(task, Present, kotorun.LeasePending)
+	cancel, done := h.running()
+	h.waitRuns(1)
+	cancel()
+	// The take answers after the context ended: shutdown didn't kill it.
+	time.Sleep(200 * time.Millisecond)
+	ended := time.Now()
+	close(h.koto.gate)
+	select {
+	case <-done:
+	case <-time.After(shutdownLimit):
+		t.Fatalf("Run still running %s after the take answered", shutdownLimit)
+	}
+	h.expect(leaseCall, freeCall)
+	t.Logf("the take answered held after the context ended and was released; Run returned %s later", time.Since(ended).Round(time.Millisecond))
+}
+
+func TestShutdownWaitsNoLongerThanItsBoundForATake(t *testing.T) {
+	h := newHarness(t)
+	h.koto.gate = make(chan struct{})
+	h.say(task, Present, kotorun.LeasePending)
+	cancel, done := h.running()
+	h.waitRuns(1)
+	began := time.Now()
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(shutdownLimit):
+		t.Fatalf("Run still waiting on a take %s after its context ended", shutdownLimit)
+	}
+	took := time.Since(began)
+	if took < ShutdownBound {
+		t.Fatalf("Run returned %s after the context ended, before the take was cut off at %s", took, ShutdownBound)
+	}
+	// The take was cut off unanswered, so there's nothing to release.
+	h.expect(leaseCall)
+	t.Logf("a take that never answered was cut off and Run returned %s after the context ended", took.Round(time.Millisecond))
+}
+
+func TestShutdownStartsNoTakeAfterTheContextEnds(t *testing.T) {
+	h := newHarness(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	// A present recorded before the end that no tick acted on.
+	h.say(task, Present, kotorun.LeasePending)
+	h.table.Run(ctx)
+	h.expect()
+	// A present after the end, and ticks after it, start no take either.
+	h.table.Record(root, task, Present)
+	h.table.Record(root, "task-2", Present)
+	h.table.tick(ctx)
+	h.table.tick(context.Background())
+	h.table.runs.Wait()
+	h.expect()
+}
+
+func TestShutdownCutsOffAReleaseThatBlocksPastTheBound(t *testing.T) {
+	h := newHarness(t)
+	h.say(task, Present, kotorun.LeasePending)
+	h.step()
+	h.expect(leaseCall)
+	h.table.Koto = slowRelease{fakeKoto: h.koto, gate: make(chan struct{})}
+	took := h.stop()
+	if took < ShutdownBound {
+		t.Fatalf("Run returned %s after the context ended, before the release was cut off at %s", took, ShutdownBound)
+	}
+	h.expect(freeCall)
+	// The cut-off release isn't tried again.
+	h.table.tick(context.Background())
+	h.table.runs.Wait()
+	h.expect()
+	t.Logf("a release that never answered was cut off and Run returned %s after the context ended", took.Round(time.Millisecond))
 }
