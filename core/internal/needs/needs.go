@@ -15,6 +15,7 @@ import (
 	"context"
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -116,6 +117,13 @@ type Answer struct {
 	Unread       bool
 	FamilyUnread bool
 	Needs        []pagedata.Need
+	// Raisers are the names of the sessions that raised Needs, each once,
+	// in koto's order, built from koto's own raised_by: the only names the
+	// raiser route may hand koto's by-name wait read
+	// (core/internal/api/raisers.go). A raiser whose name isn't in koto's
+	// session-name form gives none, so its needs get no stop mark rather
+	// than a wrong one. They never reach the page: Doc leaves them out.
+	Raisers []kotorun.SessionName
 }
 
 // Doc is the needs document of the task with id taskID, each need's raiser
@@ -238,6 +246,13 @@ func parse(stdout []byte) Answer {
 			return Answer{Status: pagedata.NeedsUnreadable}
 		}
 		out.Needs = append(out.Needs, n)
+		// This is the one place a SessionName is built (readonlycheck's
+		// ctor-caller rule): from the raised_by koto itself wrote for a need
+		// it says waits on the person, so a name the raiser route can read
+		// is always one koto named as a raiser of this tree.
+		if sn, err := kotorun.NewSessionName(*it.RaisedBy); err == nil && !slices.Contains(out.Raisers, sn) {
+			out.Raisers = append(out.Raisers, sn)
+		}
 	}
 	return out
 }

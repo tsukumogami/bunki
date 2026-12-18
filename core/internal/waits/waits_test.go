@@ -15,15 +15,23 @@ import (
 
 const sessionID = "7f3c2a10-4b5d-4e6f-8a9b-0c1d2e3f4a5b"
 
-// fake answers every read with res and err, and counts the reads.
+// fake answers every read with res and err, counts the reads and notes
+// the names the by-name reads were for.
 type fake struct {
 	res   kotorun.Result
 	err   error
 	reads int
+	names []string
 }
 
 func (f *fake) WaitByHarness(_ context.Context, h kotorun.HarnessID) (kotorun.Result, error) {
 	f.reads++
+	return f.res, f.err
+}
+
+func (f *fake) WaitByName(_ context.Context, n kotorun.SessionName) (kotorun.Result, error) {
+	f.reads++
+	f.names = append(f.names, n.Arg())
 	return f.res, f.err
 }
 
@@ -98,7 +106,32 @@ func TestRunMapsEachAnswerToItsStatus(t *testing.T) {
 					t.Fatalf("doc = %s, want the status alone", doc)
 				}
 			}
+			// The by-name form maps the same answer to the same document.
+			k := &fake{res: c.res, err: c.err}
+			byName := RunByName(context.Background(), k, raiser(t))
+			if byName.Status() != c.want || encode(t, byName.Doc(nil)) != encode(t, got.Doc(nil)) {
+				t.Fatalf("by name = %s, want %s as the harness form gave", encode(t, byName.Doc(nil)), encode(t, got.Doc(nil)))
+			}
+			if len(k.names) != 1 || k.names[0] != "anchor-"+sessionID {
+				t.Fatalf("by-name reads = %q, want one of anchor-%s", k.names, sessionID)
+			}
 		})
+	}
+}
+
+func raiser(t *testing.T) kotorun.SessionName {
+	t.Helper()
+	n, err := kotorun.NewSessionName("anchor-" + sessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestRunByNameOfTheZeroNameIsUnreadableWithoutKoto(t *testing.T) {
+	k := &fake{res: kotorun.Result{Stdout: []byte(checksWait)}}
+	if got := RunByName(context.Background(), k, kotorun.SessionName{}); got.Status() != pagedata.WaitUnreadable || k.reads != 0 {
+		t.Fatalf("RunByName of the zero name = %q after %d reads, want unreadable and none", got.Status(), k.reads)
 	}
 }
 

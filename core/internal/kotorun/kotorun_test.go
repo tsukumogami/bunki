@@ -88,7 +88,7 @@ func mustSession(t *testing.T, id string) niwarun.SessionID {
 	return s
 }
 
-// reads are the five ways the package runs koto. Each is given a folder
+// reads are the six ways the package runs koto. Each is given a folder
 // to run in, which only the listings use; words gives the arguments koto
 // gets for that folder and dir the folder it runs from, and max is the
 // read's answer cap.
@@ -113,6 +113,12 @@ var reads = []struct {
 	}, func(string) string {
 		return "wait|show|--harness-session|" + testSession + "|--format|v1|"
 	}, func(string) string { return "/" }, MaxAnswer},
+	{"WaitByName", func(r Runner, ctx context.Context, _ Dir) (Result, error) {
+		n, _ := NewSessionName(testRaiser)
+		return r.WaitByName(ctx, n)
+	}, func(string) string {
+		return "wait|show|" + testRaiser + "|--format|v1|"
+	}, func(string) string { return "/" }, MaxAnswer},
 	{"Mode", func(r Runner, ctx context.Context, _ Dir) (Result, error) {
 		id, _ := niwarun.NewSessionID(testSession)
 		return r.Mode(ctx, HarnessIDFor(id))
@@ -122,6 +128,10 @@ var reads = []struct {
 }
 
 func same(folder string) string { return folder }
+
+// testRaiser is the session name the by-name wait read is run for, as koto
+// writes a raiser's anchor.
+const testRaiser = "anchor-" + testSession
 
 func TestEachReadRunsItsOneShapeFromItsFolder(t *testing.T) {
 	for _, read := range reads {
@@ -326,5 +336,35 @@ func TestEachReadKeepsAnAnswerAtItsCap(t *testing.T) {
 				t.Fatalf("%s kept %d bytes (%v), want all %d", read.name, len(res.Stdout), err, read.max)
 			}
 		})
+	}
+}
+
+// NewSessionName takes exactly koto's session-name grammar up to 256
+// bytes, so a name can't read as a flag, name a path or hold the ':' the
+// page's raiser key splits at.
+func TestNewSessionNameTakesOnlyKotosGrammar(t *testing.T) {
+	long256 := "a" + strings.Repeat("b", 255)
+	for _, ok := range []string{"anchor-x", testRaiser, "a.b~c_d-e", "Z", long256} {
+		n, err := NewSessionName(ok)
+		if err != nil || n.Arg() != ok {
+			t.Errorf("NewSessionName(%q) = %q, %v; want it accepted as it is", ok, n.Arg(), err)
+		}
+	}
+	for _, bad := range []string{"", "-x", "1x", ".x", "_x", "~x", "a/b", "a b", "a:b", "a\nb", "a\x00b", "a\tb", "caf\u00e9", "a" + strings.Repeat("b", 256), "--format"} {
+		if n, err := NewSessionName(bad); err == nil || n != (SessionName{}) {
+			t.Errorf("NewSessionName(%q) = %q, %v; want it refused with the zero value", bad, n.Arg(), err)
+		}
+	}
+}
+
+func TestWaitByNameRefusesAnEmptySessionNameWithoutRunningKoto(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "ran")
+	bin := fakeKoto(t, "touch "+marker+"\n")
+	_, err := Runner{SearchPath: []string{bin, "/usr/bin", "/bin"}}.WaitByName(context.Background(), SessionName{})
+	if !errors.Is(err, ErrNoSessionName) {
+		t.Fatalf("WaitByName of an empty session name = %v, want ErrNoSessionName", err)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("koto ran for an empty session name")
 	}
 }

@@ -743,10 +743,10 @@ func TestEndToEnd(t *testing.T) {
 		for _, p := range problems {
 			t.Error(p)
 		}
-		// The run exercises every shape but the wait and mode reads, which
-		// TestEndToEndWait and TestEndToEndMode run, so each of them is seen
-		// under strace.
-		if want := len(niwaShapes) + len(kotoShapes) - 2; len(shapes) != want {
+		// The run exercises every shape but the two wait reads and the mode
+		// read: TestEndToEndWait runs both wait reads and TestEndToEndMode
+		// the mode read, so each of them is seen under strace.
+		if want := len(niwaShapes) + len(kotoShapes) - 3; len(shapes) != want {
 			t.Errorf("niwa and koto ran shapes %q, want all %d", shapes, want)
 		}
 		t.Logf("programs started: bunki-core, the fake niwa and the fake koto; shapes run: %q; the core connected nowhere and bound and listened only on the hook socket and 127.0.0.1", shapes)
@@ -758,9 +758,11 @@ func TestEndToEnd(t *testing.T) {
 // the fixture session's wait: not_stopped without koto while its turn runs,
 // then, once the turn ends, ok with koto's wait, from one `wait show
 // --harness-session <id> --format v1` run from / on the local backend,
-// whatever the core's own environment holds. With BUNKI_E2E_STRACE=1 it
-// also checks under strace that the read is the sentinel's wait shape and
-// that the core started nothing else it may not.
+// whatever the core's own environment holds. It then reads a need's raiser
+// the tree's needs answer named, by name, from one `wait show <name>
+// --format v1` run from /. With BUNKI_E2E_STRACE=1 it also checks under
+// strace that the reads are the sentinel's two wait shapes and that the
+// core started nothing else it may not.
 func TestEndToEndWait(t *testing.T) {
 	bin := os.Getenv("BUNKI_CORE_BIN")
 	if bin == "" {
@@ -923,9 +925,36 @@ func TestEndToEndWait(t *testing.T) {
 		t.Fatalf("koto got the session variables %q, want KOTO_SESSION_BACKEND=local alone", sessionVars)
 	}
 
+	// A need's raiser, named by the tree's needs answer, is read by its koto
+	// name: one `wait show <name> --format v1` run from /, answered from the
+	// raiser's own wait-at/<name> folder.
+	const raiser = "anchor-e2e-raiser"
+	if err := fixture.SetNeedsAt(l.KotoDir, "anchor-"+fixture.SessionID, fixture.NeedsReply{Stdout: fixture.NeedsRaisedBy("anchor-"+fixture.SessionID, raiser)}); err != nil {
+		t.Fatal(err)
+	}
+	raiserWait := strings.Replace(fixture.WaitChecks, `"session":"anchor-`+fixture.SessionID+`"`, `"session":"`+raiser+`"`, 1)
+	if err := fixture.SetRaiserWaitAt(l.KotoDir, raiser, fixture.NeedsReply{Stdout: raiserWait}); err != nil {
+		t.Fatal(err)
+	}
+	if resp, body := fetch(t, "GET", base+"api/tasks/"+taskID+"/needs", authed); resp.StatusCode != 200 || !strings.Contains(body, `"status":"ok"`) {
+		t.Fatalf("needs = %d %s, want ok", resp.StatusCode, body)
+	}
+	resp, waitBody = fetch(t, "GET", base+"api/tasks/"+taskID+"/raisers/"+raiser+"/wait", authed)
+	if resp.StatusCode != 200 || !strings.Contains(waitBody, `"session":"`+raiser+`"`) {
+		t.Fatalf("the raiser's wait = %d %s, want ok with its own answer", resp.StatusCode, waitBody)
+	}
+	checkWaitSchema(t, []byte(waitBody))
+	calls, err = fixture.ReadCalls(l.KotoLog())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 3 || !slices.Equal(calls[2].Args, fixture.RaiserWaitArgs(raiser)) || calls[2].Dir != "/" {
+		t.Fatalf("koto calls = %+v, want the harness read, the needs read and one %q from /", calls, fixture.RaiserWaitArgs(raiser))
+	}
+
 	stop()
 	if !tracing {
-		t.Log("set BUNKI_E2E_STRACE=1 on Linux to check the wait read's shape under strace")
+		t.Log("set BUNKI_E2E_STRACE=1 on Linux to check the wait reads' shapes under strace")
 		return
 	}
 	data, err := os.ReadFile(traceFile)
@@ -938,8 +967,10 @@ func TestEndToEndWait(t *testing.T) {
 	for _, p := range problems {
 		t.Error(p)
 	}
-	if !slices.Contains(shapes, waitShape) {
-		t.Errorf("shapes run %q, want the wait read %q among them", shapes, waitShape)
+	for _, want := range []string{waitShape, nameWaitShape} {
+		if !slices.Contains(shapes, want) {
+			t.Errorf("shapes run %q, want the wait read %q among them", shapes, want)
+		}
 	}
 	t.Logf("shapes run under strace: %q", shapes)
 }
@@ -1534,12 +1565,14 @@ const cleanupShape = "cleanup --json -- <session-id>"
 // kotoShapes are the koto command shapes bunki-core may run: the two
 // session listings of a task's folder, with each row's steps and without,
 // the read of the open needs waiting on the person under one anchor, the
-// read of a stopped session's wait by its harness session id, and the read
-// of whether that session is interactive.
+// read of a stopped session's wait by its harness session id, the read of a
+// need's raiser's wait by its koto name, and the read of whether a stopped
+// session is interactive.
 // "<folder>" stands for one argument, "(anchor)" for one argument that
-// reads as an anchor name, anchor- and a session id (anchorArg), and
+// reads as an anchor name, anchor- and a session id (anchorArg),
 // "(harness)" for one that passes koto's token rule for a harness id
-// (harnessArg).
+// (harnessArg), and "(name)" for one in koto's session-name form
+// (nameArg).
 var kotoShapes = []struct {
 	name  string
 	words []string
@@ -1548,6 +1581,7 @@ var kotoShapes = []struct {
 	{"koto session list --execution-dir <folder>", []string{"session", "list", "--execution-dir", "<folder>"}},
 	{needsShape, []string{"decisions", "open", "--person", "owner", "--at", "(anchor)", "--format", "v1"}},
 	{waitShape, []string{"wait", "show", "--harness-session", "(harness)", "--format", "v1"}},
+	{nameWaitShape, []string{"wait", "show", "(name)", "--format", "v1"}},
 	{modeShape, []string{"session", "mode", "get", "(harness)"}},
 }
 
@@ -1559,6 +1593,15 @@ var harnessArg = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
 // waitShape names the wait read of one harness session. TestEndToEnd's
 // script never runs it; TestEndToEndWait does.
 const waitShape = "koto wait show --harness-session <id> --format v1"
+
+// nameArg is the one form "(name)" stands for: koto's session-name form, a
+// letter then letters, digits, '.', '_', '~' and '-', at most 256 bytes in
+// all (kotorun.NewSessionName), so it can't read as a flag or a path.
+var nameArg = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9._~-]{0,255}$`)
+
+// nameWaitShape names the by-name wait read of a need's raiser.
+// TestEndToEnd's script never runs it; TestEndToEndWait does.
+const nameWaitShape = "koto wait show <name> --format v1"
 
 // modeShape names the mode read of one harness session. TestEndToEnd's
 // script never runs it; TestEndToEndMode does.
@@ -1640,6 +1683,10 @@ func matchShape(words, args []string) bool {
 		}
 	case w == "(harness)":
 		if !harnessArg.MatchString(args[0]) {
+			return false
+		}
+	case w == "(name)":
+		if !nameArg.MatchString(args[0]) {
 			return false
 		}
 	case strings.HasPrefix(w, "("):

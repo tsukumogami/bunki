@@ -1,6 +1,9 @@
 // Package waits reads what a stopped session waits for: the wait koto holds
 // for the harness session, through `koto wait show --harness-session <id>
-// --format v1` (core/internal/kotorun). It starts no process and opens no
+// --format v1`, or for a need's raiser by the session name koto gave it,
+// through `koto wait show <name> --format v1` (core/internal/kotorun). Both
+// forms answer in the same v1 shape and are mapped by the same rules. It
+// starts no process and opens no
 // file of its own. It decides what the page gets from koto's exit code and
 // answer, and maps every way the read can fail to a status of its own, so a
 // wait that couldn't be read is never shown as none. Every string koto
@@ -24,10 +27,11 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/tasks"
 )
 
-// Reader runs koto's wait read of one harness session. kotorun.Runner is
-// the real one.
+// Reader runs koto's wait read of one harness session, or of one session
+// by its koto name. kotorun.Runner is the real one.
 type Reader interface {
 	WaitByHarness(ctx context.Context, h kotorun.HarnessID) (kotorun.Result, error)
+	WaitByName(ctx context.Context, n kotorun.SessionName) (kotorun.Result, error)
 }
 
 // exitUsage is koto's exit code for a usage refusal, how a koto without the
@@ -129,7 +133,23 @@ func (a Answer) Doc(listed []tasks.Task) pagedata.WaitDoc {
 //
 // koto's stderr is never read; nothing is remembered between reads.
 func Run(ctx context.Context, koto Reader, h kotorun.HarnessID) Answer {
-	res, err := koto.WaitByHarness(ctx, h)
+	return answerOf(koto.WaitByHarness(ctx, h))
+}
+
+// RunByName reads the wait of the session koto names n, a need's raiser,
+// and answers from koto's exit code and answer by Run's rules: the by-name
+// form prints what the harness form does, so one mapping serves both and
+// a raiser's answer can't mean something a harness answer doesn't. A zero n
+// is unreadable without koto.
+func RunByName(ctx context.Context, koto Reader, n kotorun.SessionName) Answer {
+	if n.Arg() == "" {
+		return Of(pagedata.WaitUnreadable)
+	}
+	return answerOf(koto.WaitByName(ctx, n))
+}
+
+// answerOf maps one wait run, of either form, as Run says.
+func answerOf(res kotorun.Result, err error) Answer {
 	if err != nil {
 		return Of(pagedata.WaitUnreadable)
 	}

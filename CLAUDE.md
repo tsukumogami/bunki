@@ -314,7 +314,34 @@ than `status`. Every string from koto passes through `shown.Show`, and a
 A harness session has at most one koto read at a time, shared as the needs
 route's are, and at most four wait reads start koto at once (`WaitSlots` in
 `core/internal/api/waits.go`), counted apart from the steps and needs
-slots. `GET /api/tasks/{id}/mode` answers the `bunki.mode/v1` document,
+slots. `GET /api/tasks/{top}/raisers/{name}/wait` (the pattern's variable is
+still `{id}`, so an unlisted top is 404 as on every task route) answers the
+same `bunki.wait/v1` document for a need's raiser, which may be a session no
+task lists, read by its koto name: `koto wait show <name> --format v1` from
+`/`, through `kotorun`'s `WaitByName`, with the same environment rule,
+timeout, kill and cap, mapped by the same rules (`waits.RunByName` and
+`waits.Run` share one mapping). `<name>` is a `kotorun.SessionName`, made
+only by `NewSessionName`, which takes koto's session-name form
+`^[a-zA-Z][a-zA-Z0-9._~-]*$` up to 256 bytes (`MaxSessionName`), so it
+starts with a letter and can't read as a flag, and which only the needs
+parse calls, on the `raised_by` koto wrote for a need it keeps; a raiser
+off that form gets no name, so its needs get no stop mark rather than a
+wrong one. The needs answer carries them as `needs.Answer.Raisers`, each
+once in koto's order, never in the document. The raiser-name map
+(`core/internal/api/raisers.go`) records, under the top's task id, each
+raiser name an `ok` needs read of that top returned, with the time, before
+the document is written; a needs read that isn't `ok` records nothing and
+renews nothing. The route looks `{name}` up by equality under that top and
+hands koto the stored `SessionName`, never the request's string; a name
+not recorded for that top, named under another top only, or last named 10
+seconds ago or more (`RaiserTTL`) is 404 without koto, and the map drops
+expired names on each record. There's no stopped check: a Working raiser
+is read too. The read shares `waitReads`, its four slots and the 503 at
+once, with the harness reads, single-flight keyed by top and name
+(`raiserKey`, which can't collide with a harness id), so two tops' reads of
+one name are two reads. `TestRaiser...` in `core/cmd/bunki-core` checks the
+route against the fake koto, and `core/internal/api/raisers_test.go` the
+map's expiry on an injected clock. `GET /api/tasks/{id}/mode` answers the `bunki.mode/v1` document,
 whether koto counts a stopped session as interactive, which decides a stop
 with nothing armed. Only a session bunki-core marks Your turn (stopped, no
 harness hold) is read; any other answers `{"status":"not_asked"}` without
@@ -581,7 +608,7 @@ write, and only under the data directory, `core/internal/wstrust` aside, only `c
 dial, only `core/internal/niwarun` may
 run niwa and only `core/internal/kotorun` may run koto), `core/tools/readonlycheck` checks the whole dependency graph of the
 binary the same way and holds niwa's arguments to constants and validated
-values and koto's to five exact shapes: the two listings, each ending in
+values and koto's to six exact shapes: the two listings, each ending in
 one unchanged `Dir` parameter's `Arg()` with `dir:` that same parameter's
 `Arg()` (a planted `--steps` after the folder, `--steps=` value, added flag,
 `Anchor`'s `Arg()` as the folder or other run folder fails it), and the
@@ -592,19 +619,32 @@ folder or added `KOTO_SESSION_` variable fails it), and the wait read,
 `wait show --harness-session`, one unchanged `HarnessID` parameter's `Arg()`
 and `--format v1`, with `dir:` `RootDir` (a planted `--dialog-text`, changed
 word, plain string, `Dir` or `Anchor` value, other run folder or added
+`KOTO_SESSION_` variable fails it), the by-name wait read, `wait show`, one
+unchanged `SessionName` parameter's `Arg()` and `--format v1`, with `dir:`
+`RootDir` (a planted `--dialog-text` after the name or before `--format`,
+changed word, plain string, `Anchor`, `HarnessID` or `Dir` value, a
+`SessionName` given to the harness form, other run folder or added
 `KOTO_SESSION_` variable fails it), and the mode read, `session mode get`
 and one unchanged `HarnessID` parameter's `Arg()`, with `dir:` `RootDir` (a
 planted `--caller-mode` or `--window` after the id, `session mode set`,
 plain string, `Dir` or `Anchor` value, other run folder or added
 `KOTO_SESSION_` variable fails it). A call matches the longest shape that
-leads it, so a shorter shape listed first can't capture a longer one's
-calls; the self-test plants one to show it. A literal of a runner's
-validated type holding a value, `kotorun.Anchor`, `kotorun.Dir` and
-`kotorun.HarnessID`, `niwarun.SessionID` and `niwarun.Folder`, may appear
-only in that type's constructor, `AnchorFor`, `NewDir`, `HarnessIDFor`,
-`NewSessionID` or `NewFolder` (rule
-`validated-literal`; the empty literal, the zero value, is allowed), so no
-value reaches a shape unchecked. It also holds the hook to one
+leads it, so the by-name `wait show` shape, a prefix of the harness form's
+words, can't capture a harness call; the self-test reverses kotorun's
+shapes, so the by-name one is listed first, and checks a harness call with
+an added flag still fails and the real reads still pass. A literal of a
+runner's validated type holding a value, `kotorun.Anchor`, `kotorun.Dir`,
+`kotorun.HarnessID` and `kotorun.SessionName`, `niwarun.SessionID` and
+`niwarun.Folder`, may appear only in that type's constructor, `AnchorFor`,
+`NewDir`, `HarnessIDFor`, `NewSessionName`, `NewSessionID` or `NewFolder`
+(rule `validated-literal`; the empty literal, the zero value, is allowed),
+so no value reaches a shape unchecked. `NewSessionName` checks a name's
+form, not whose it is, so any reference to it, a call or a function value,
+outside `core/internal/needs`, kotorun's own besides its declaration
+included, fails rule `ctor-caller`; the self-test plants calls from
+another package, from `core/internal/api` with the request's name, a
+function value and a call inside kotorun, and a call from the needs parse
+as a control. It also holds the hook to one
 `net.DialTimeout("unix", "hook.sock", ...)`, a unix listen to `appdata`, and `ApplyAnswer`, which answers a permission request,
 to the answer endpoint's handler in `core/internal/api`, and koto's session
 settings to `kotorun`'s one `KOTO_SESSION_BACKEND=local`, and `wstrust`'s
@@ -907,8 +947,13 @@ from the `needs.`-prefixed files only (`needs.stdout.txt`, `needs.exit.txt`,
 nothing when `needs.stdout.txt` is missing, or, when a folder
 `needs-at/<anchor>` is beside it, from the unprefixed files in that folder;
 a `sleep.txt` may hold a fraction of a second. A `wait show` run answers
-the same way from the `wait.`-prefixed files, or from `wait-at/<id>/`,
-`<id>` the value after `--harness-session`. A `session mode get <id>` run
+the same way from the `wait.`-prefixed files, or from `wait-at/<value>/`,
+`<value>` the value after `--harness-session` for the harness form and the
+koto name itself for the by-name form, `wait show <name> --format v1`, so
+both forms read the same files; `fixture.SetWaitAt` writes a harness
+session's folder, `fixture.SetRaiserWaitAt` a raiser's, `RaiserWaitArgs`
+is the by-name read's arguments, and `NeedsRaisedBy` is an `ok` needs answer
+naming the raisers given. A `session mode get <id>` run
 answers from the `mode.`-prefixed files, or from `mode-at/<id>/`; the
 fixture's `SetModeInteractive`, `SetModeNotInteractive`, `SetModeFailing`
 and `SetModeAt` write them. The scripted session requires
@@ -925,14 +970,17 @@ runs niwa with a shape other than the eight on its allow-list
 `workspace make --json --repo <line> [--repo <line> ...] <name> <folder>`,
 `workspace retry --json <name> <repo>`, `lineage list --json` and
 `cleanup --json -- <session-id>`, whose one value mustn't start with `-`), or koto
-with any shape but the five, `session list --steps --execution-dir <folder>`,
+with any shape but the six, `session list --steps --execution-dir <folder>`,
 `session list --execution-dir <folder>`, `decisions open --person owner
 --at <anchor> --format v1`, whose anchor must be `anchor-` and a session id (`^anchor-[A-Za-z0-9][A-Za-z0-9._-]*$`),
 `wait show --harness-session <id> --format v1` and `session mode get <id>`,
 whose id must pass koto's token rule (`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`),
-and fails unless the run uses every shape on both lists but the wait and
-mode reads, which `TestEndToEndWait` and `TestEndToEndMode` run under the
-same sentinel;
+and `wait show <name> --format v1`, whose name must be in koto's
+session-name form (`^[a-zA-Z][a-zA-Z0-9._~-]{0,255}$`),
+and fails unless the run uses every shape on both lists but the two wait
+reads and the mode read: `TestEndToEndWait` runs both wait reads, the
+raiser's after a needs answer names it, and `TestEndToEndMode` the mode
+read, under the same sentinel;
 `readonlycheck` holds the source to the same words, so a planted
 `workspace destroy`, `lineage show` or `lineage list` without `--json` fails
 it. It holds `cleanup` tighter, as an exact shape: niwarun's `Remove` is the

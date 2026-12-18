@@ -24,6 +24,7 @@ const (
 	wstrustPkg = Module + "/core/internal/wstrust"
 	hookPkg    = Module + "/core/internal/hookclient"
 	apiPkg     = Module + "/core/internal/api"
+	needsPkg   = Module + "/core/internal/needs"
 	toolsPkg   = Module + "/core/tools"
 )
 
@@ -55,17 +56,29 @@ const (
 	RuleKotoBackend    = "koto-backend"
 	RuleTrustWrite     = "trust-write"
 	RuleValidatedLit   = "validated-literal"
+	RuleCtorCaller     = "ctor-caller"
 )
 
 // validatedTypes are the runners' validated argument types, each with the
 // one function that may build one with a value: an Anchor, a Dir, a
-// HarnessID, a SessionID or a Folder holds only what its constructor checked, so a
-// literal with a value anywhere else would pass the shape and dir rules
-// unchecked. An empty literal is the zero value, which every runner
-// refuses or treats as nothing to run, and is allowed.
+// HarnessID, a SessionName, a SessionID or a Folder holds only what its
+// constructor checked, so a literal with a value anywhere else would pass
+// the shape and dir rules unchecked. An empty literal is the zero value,
+// which every runner refuses or treats as nothing to run, and is allowed.
 var validatedTypes = map[string]map[string]string{
-	kotoPkg: {"Anchor": "AnchorFor", "Dir": "NewDir", "HarnessID": "HarnessIDFor"},
+	kotoPkg: {"Anchor": "AnchorFor", "Dir": "NewDir", "HarnessID": "HarnessIDFor", "SessionName": "NewSessionName"},
 	niwaPkg: {"SessionID": "NewSessionID", "Folder": "NewFolder"},
+}
+
+// ctorCallers names, per package, the constructors only one other package
+// may call, and that package. kotorun.NewSessionName checks only a name's
+// form, not whose it is, so the by-name wait read is held to names koto
+// itself gave by letting only the needs parse, which builds them from a
+// needs answer's raised_by, make one: a reference anywhere else, a call or
+// a function value, and in kotorun itself outside the declaration, is
+// refused. Test files aren't in the binary, so they may build one.
+var ctorCallers = map[string]map[string]string{
+	kotoPkg: {"NewSessionName": needsPkg},
 }
 
 // The one outbound connection bunki-core's binary makes: the permission
@@ -263,15 +276,20 @@ type exactShape struct {
 // runners are the packages that start programs. niwarun runs niwa in the
 // designs' seven shapes and the one exact removal, `cleanup --json --
 // <session-id>` from the session's workspace root; kotorun runs koto in
-// five exact shapes only, `session list --steps --execution-dir <folder>`
+// six exact shapes only, `session list --steps --execution-dir <folder>`
 // and `session list --execution-dir <folder>`, each with <folder> a Dir
 // parameter's Arg() and run from that same Arg(), the needs read,
 // `decisions open --person owner --at <anchor> --format v1`, with <anchor>
 // an Anchor parameter's Arg(), the wait read, `wait show
 // --harness-session <id> --format v1`, and the mode read, `session mode get
-// <id>`, each with <id> a HarnessID parameter's Arg(), each from RootDir,
-// which is "/". The mode read takes nothing after the id: a --caller-* flag
-// would have koto write a caller record.
+// <id>`, each with <id> a HarnessID parameter's Arg(), and the by-name wait
+// read, `wait show <name> --format v1`, with <name> a SessionName
+// parameter's Arg(), each from RootDir, which is "/". The two wait reads
+// share their leading words; exactShapeOf takes the longest match, so a
+// harness-form call is always held to the harness shape and a by-name call
+// to its own, and neither can pass for the other with a flag added. The
+// mode read takes nothing after the id: a --caller-* flag would have koto
+// write a caller record.
 var runners = []runner{
 	{pkg: niwaPkg, program: "niwa", shapes: [][]string{
 		{"sessions", "--json"},
@@ -290,6 +308,8 @@ var runners = []runner{
 		{words: []string{"decisions", "open", "--person", "owner", "--at"}, value: "Anchor",
 			after: []string{"--format", "v1"}, dirConst: "RootDir", dirValue: "/"},
 		{words: []string{"wait", "show", "--harness-session"}, value: "HarnessID",
+			after: []string{"--format", "v1"}, dirConst: "RootDir", dirValue: "/"},
+		{words: []string{"wait", "show"}, value: "SessionName",
 			after: []string{"--format", "v1"}, dirConst: "RootDir", dirValue: "/"},
 		{words: []string{"session", "mode", "get"}, value: "HarnessID",
 			dirConst: "RootDir", dirValue: "/"},
@@ -395,6 +415,8 @@ func checkFile(pkgPath, name string, src []byte, consts map[string]string) ([]Vi
 			case *ast.SelectorExpr:
 				c.selector(n)
 				c.answer(n)
+			case *ast.Ident:
+				c.ownCtorCaller(n)
 			case *ast.CallExpr:
 				c.call(n)
 			case *ast.KeyValueExpr:
@@ -505,6 +527,9 @@ func (c *fileChecker) selector(sel *ast.SelectorExpr) {
 	if !ok {
 		return
 	}
+	if caller, ok := ctorCallers[p][name]; ok && c.pkg != caller {
+		c.add(RuleCtorCaller, sel.Pos(), p+"."+name+" may be called only from "+caller)
+	}
 	if rule, ok := banned[p][name]; ok {
 		if c.pkg == appdataPkg && appdataWrites[p+"."+name] {
 			return
@@ -521,6 +546,17 @@ func (c *fileChecker) selector(sel *ast.SelectorExpr) {
 		(c.pkg != wstrustPkg || name != "OpenRoot") {
 		c.add(RuleRootHandle, sel.Pos(), "os."+name+" gives a handle that can write; only "+appdataPkg+" may hold one, and "+wstrustPkg+" may open one with os.OpenRoot")
 	}
+}
+
+// ownCtorCaller reports, in the package that declares a constructor of
+// ctorCallers, any plain reference to it but its own declaration's name,
+// so the declaring package can't build one from a value of its own either.
+func (c *fileChecker) ownCtorCaller(id *ast.Ident) {
+	caller, ok := ctorCallers[c.pkg][id.Name]
+	if !ok || (c.fnDecl != nil && c.fnDecl.Recv == nil && c.fnDecl.Name == id) {
+		return
+	}
+	c.add(RuleCtorCaller, id.Pos(), c.pkg+"."+id.Name+" may be called only from "+caller)
 }
 
 func (c *fileChecker) call(call *ast.CallExpr) {

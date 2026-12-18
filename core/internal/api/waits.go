@@ -9,7 +9,8 @@ import (
 )
 
 // WaitSlots is how many wait reads may run koto at once, each for its own
-// harness session. They're counted apart from StepSlots and NeedsSlots, so
+// harness session or its own raiser under a top: harness and by-name reads
+// share them. They're counted apart from StepSlots and NeedsSlots, so
 // none of the three holds up another. A read that would start koto and
 // finds every slot taken gets 503 at once. A read that runs no koto, or
 // joins one in flight, takes no slot.
@@ -45,6 +46,46 @@ func (s *Server) taskWait(w http.ResponseWriter, r *http.Request) {
 	}
 	read, ok := s.waitReads.get(s.life, h.Arg(), s.waitJoined, func(ctx context.Context) waits.Answer {
 		return waits.Run(ctx, s.waitsKoto, h)
+	})
+	if !ok {
+		busy(w)
+		return
+	}
+	select {
+	case <-read.done:
+	case <-r.Context().Done():
+		return
+	}
+	writeJSON(w, read.answer.Doc(listed))
+}
+
+// raiserWait answers the bunki.wait/v1 document of a need's raiser, read by
+// the koto name the tree's own needs answer gave: {id} is the top whose
+// needs read named it, and {name} must equal a name recorded under that top
+// in the last RaiserTTL (raisers.go), or it's 404 and koto isn't run. koto
+// gets the stored SessionName, never the request's string, so a page can
+// read only the raisers its trees' needs answers named. The raiser itself
+// may be listed or not, stopped or not, so there's no stopped check: a
+// Working raiser is read too, as the page needs to know it isn't holding up
+// on the need. The read shares waitReads with the harness reads, keyed by
+// top and name, and is answered and bounded the same way.
+func (s *Server) raiserWait(w http.ResponseWriter, r *http.Request) {
+	task, listed, ok := s.findListed(w, r)
+	if !ok {
+		return
+	}
+	top := task.Entry.ID
+	n, ok := s.raisers.lookup(top, r.PathValue("name"))
+	if !ok {
+		http.Error(w, "no raiser by that name was named for that session", http.StatusNotFound)
+		return
+	}
+	if s.waitsKoto == nil {
+		writeJSON(w, pagedata.WaitDoc{Status: pagedata.WaitUnreadable})
+		return
+	}
+	read, ok := s.waitReads.get(s.life, raiserKey(top, n.Arg()), s.waitJoined, func(ctx context.Context) waits.Answer {
+		return waits.RunByName(ctx, s.waitsKoto, n)
 	})
 	if !ok {
 		busy(w)

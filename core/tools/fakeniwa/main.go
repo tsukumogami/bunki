@@ -42,9 +42,13 @@
 //
 // As koto, a `wait show ...` run answers the wait read the same way, from
 // wait.stdout.txt, wait.stderr.txt, wait.exit.txt, wait.sleep.txt and
-// wait.ignore-term.txt only, or, when a folder wait-at/<id> is beside it,
-// <id> being the value after --harness-session, from the plain files in
-// that folder, so each session can have a wait of its own.
+// wait.ignore-term.txt only, or, when a folder wait-at/<value> is beside it,
+// from the plain files in that folder, so each session can have a wait of
+// its own. <value> is the argument after --harness-session for the harness
+// form, `wait show --harness-session <id> --format v1`, and the koto name
+// itself for the by-name form, `wait show <name> --format v1`: both forms
+// read the same files, as koto answers both in one shape, so a raiser's
+// answer is set the way a harness session's is (fixture.SetRaiserWaitAt).
 //
 // As koto, a `session mode get <id>` run answers the mode read the same
 // way, from mode.stdout.txt, mode.stderr.txt, mode.exit.txt, mode.sleep.txt
@@ -209,8 +213,14 @@ func main() {
 
 	if logName == "koto-calls.log" && sub == "wait" && second == "show" {
 		file = func(name string) string { return filepath.Join(dir, "wait."+name) }
-		if i := slices.Index(os.Args, "--harness-session"); i > 0 && i+1 < len(os.Args) && os.Args[i+1] == filepath.Base(os.Args[i+1]) && !strings.HasPrefix(os.Args[i+1], ".") {
-			own := filepath.Join(dir, "wait-at", os.Args[i+1])
+		value := ""
+		if i := slices.Index(os.Args, "--harness-session"); i > 0 && i+1 < len(os.Args) {
+			value = os.Args[i+1]
+		} else if len(os.Args) > 3 && !strings.HasPrefix(os.Args[3], "-") {
+			value = os.Args[3]
+		}
+		if value != "" && value == filepath.Base(value) && !strings.HasPrefix(value, ".") {
+			own := filepath.Join(dir, "wait-at", value)
 			if info, err := os.Stat(own); err == nil && info.IsDir() {
 				file = func(name string) string { return filepath.Join(own, name) }
 			}

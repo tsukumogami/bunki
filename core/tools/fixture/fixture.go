@@ -19,6 +19,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/transcript"
@@ -121,6 +122,18 @@ func needsAnswer(open, covered bool) string {
 		tail
 }
 
+// NeedsRaisedBy is koto's v1 ok needs answer under anchor holding one open
+// ask waiting on the person for each of raisers, raised by it, in order:
+// the answer that names raisers the raiser route may then read by name.
+func NeedsRaisedBy(anchor string, raisers ...string) string {
+	var items []string
+	for i, r := range raisers {
+		items = append(items, `{"identity":"`+anchor+`/2026121400`+fmt.Sprintf("%02d", i+1)+`","question":"Ship it?","need_kind":"ask","options":[],`+
+			`"raised_by":"`+r+`","machine":"fixture","age_seconds":`+strconv.Itoa(60+i)+`,"waiting_on":"person:owner","kind":"open","raiser_ended":false,"key":null,"links":[],"anomalies":[]}`)
+	}
+	return `{"v":1,"items":[` + strings.Join(items, ",") + `],"unread":[],"limits":[],"covered":["` + anchor + `"]}`
+}
+
 // NeedsReply is one answer of the fake koto's needs read: what it prints,
 // the code it exits with and the seconds it waits first.
 type NeedsReply struct {
@@ -217,6 +230,20 @@ func SetWaitAt(dir, id string, r NeedsReply) error {
 // WaitArgs are koto's arguments for the wait read of harness session id.
 func WaitArgs(id string) []string {
 	return []string{"wait", "show", "--harness-session", id, "--format", "v1"}
+}
+
+// SetRaiserWaitAt makes the fake koto in dir answer the by-name wait read
+// of the session koto names name, a need's raiser, with r from now on, from
+// wait-at/<name>: the fake koto reads both wait forms from the same
+// folders, keyed by the value each form gives koto.
+func SetRaiserWaitAt(dir, name string, r NeedsReply) error {
+	return SetWaitAt(dir, name, r)
+}
+
+// RaiserWaitArgs are koto's arguments for the by-name wait read of the
+// session koto names name.
+func RaiserWaitArgs(name string) []string {
+	return []string{"wait", "show", name, "--format", "v1"}
 }
 
 // The fake koto's mode read answers: koto 0.56.0's `session mode get` for

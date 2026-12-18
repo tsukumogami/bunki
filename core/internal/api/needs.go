@@ -57,5 +57,12 @@ func (s *Server) taskNeeds(w http.ResponseWriter, r *http.Request) {
 	case <-r.Context().Done():
 		return
 	}
+	// Only an ok answer names raisers the raiser route may read, and they're
+	// recorded before the document is written, so a page that has it can ask
+	// for any raiser it shows at once. A failed read records nothing and
+	// leaves the names an earlier ok read gave to expire on their own.
+	if read.answer.Status == pagedata.NeedsOK {
+		s.raisers.record(id, read.answer.Raisers)
+	}
 	writeJSON(w, read.answer.Doc(id, listed))
 }
