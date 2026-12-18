@@ -86,6 +86,12 @@ class FakeCore {
   onStart: (() => void) | null = null;
   // startId is the id a start's answer names; undefined leaves it out.
   startId: string | undefined = "started-1";
+  // slots is how many conversation reads are answered at once; a read that
+  // finds them all taken gets 503 at once, as bunki-core's ConversationSlots
+  // answers. refused counts those.
+  slots = Infinity;
+  inFlight = 0;
+  refused = 0;
 
   readonly fetch: Fetch = async (input, init) => {
     const method = init?.method ?? "GET";
@@ -127,6 +133,15 @@ class FakeCore {
     }
     const m = /^\/api\/tasks\/([^/]+)\/conversation$/.exec(input);
     if (m !== null && m[1] !== undefined) {
+      if (this.inFlight >= this.slots) {
+        this.refused++;
+        return reply(503, {});
+      }
+      this.inFlight++;
+      // The read holds its slot until the next turn of the event loop, so
+      // reads started together are in flight together.
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      this.inFlight--;
       const id = decodeURIComponent(m[1]);
       const card = this.cards.get(id);
       const name = this.tasks.find((t) => t.id === id)?.name ?? id;
@@ -1444,6 +1459,26 @@ test("the home view shows each session at its turn with its closing message's la
     core.items.set("quiet", [{ id: "c1", kind: "closing", text: "Done. Merge it?" }]);
     await tick(t, POLL_MS);
     assert.equal(line("quiet"), "Done. Merge it?", "a new closing message shows on the next tick");
+  });
+});
+
+test("with the core taking two conversation reads at a time, every session at its turn shows its closing line", async (t) => {
+  const core = new FakeCore();
+  core.slots = 2;
+  const names = ["one", "two", "three", "four", "five", "six"];
+  core.tasks = names.map((name) => task(name, { mark: "your_turn" }));
+  for (const name of names) {
+    core.items.set(name, [{ id: "c1", kind: "closing", text: `Ready, ${name}?` }]);
+  }
+  await withPage(t, core, async (root) => {
+    const lines = () => names.map((name) => part(one(homeEntries(root).filter((e) => part(e, "home-name") === name), name), "home-line"));
+    await tick(t, POLL_MS);
+    assert.deepEqual(
+      lines(),
+      names.map((name) => `Ready, ${name}?`),
+      `every closing line shows, the core answering 503 at once to ${core.refused} reads`,
+    );
+    assert.equal(core.refused, 0, "no conversation read answered 503");
   });
 });
 
