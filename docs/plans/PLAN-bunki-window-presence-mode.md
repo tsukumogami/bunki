@@ -101,7 +101,24 @@ Walking skeleton. Step 1 sends one `present` and one `left` to a running bunki-c
 
 ### Step 4: shutdown releases every held lease inside the quit limit, and no lease is taken once bunki-core's context ends
 
-An interrupt, a quit or standard input closing releases all held leases within api.ShutdownLimit, and the loop starts no take after its context ends.
+**Goal**: When bunki-core's context ends (an interrupt, a quit, or standard input closing because the main process died), the presence loop starts no take, waits for the takes and releases in flight, and then releases every lease the table holds or has queued, all at once, on a fresh context bounded so that bunki-core still exits within `api.ShutdownLimit` (3 seconds). Today `Run` waits on `runs` and returns: a lease still held then lapses on koto's clock, and a take that finished after the context ended, or a release queued but not yet started, is run by no later tick. `main.go`'s comment ("a lease still held then lapses on koto's clock") changes to say the leases are released at shutdown.
+
+**Acceptance Criteria**:
+
+- [ ] With a lease held (the fake koto answered the take), cancelling the loop's context makes the fake koto record `release <session id> <holder>` for that session before `Run` returns, and `Run` returns within `api.ShutdownLimit`
+- [ ] With two workspaces' holders each holding a lease, shutdown releases both, and the releases run at the same time (with a release fake that takes 1 s each, both finish and `Run` returns in under 2 s)
+- [ ] A release already queued but not started when the context ends (the page said `left` or switched task, with no tick since) is run at shutdown
+- [ ] A take in flight when the context ends is not killed by the shutdown path before it answers. If it comes back `held`, its session is released at shutdown; if it doesn't come back within the bound, nothing waits past `api.ShutdownLimit`
+- [ ] After the context ends, no `session mode lease ... --for 120` starts: a `present` recorded after cancellation, and any tick after it, start no take (the fake koto records none)
+- [ ] A release fake that blocks past the bound is cut off and `Run` still returns within `api.ShutdownLimit`; the cut-off release isn't retried
+- [ ] The shutdown releases use the same exact koto shape the guards already admit (`session mode lease <id> --holder bunki:<16 hex> --release`, from `/`, with no `CLAUDE_CODE_SESSION_ID`, `KOTO_ANCHOR` or other `KOTO_SESSION_` variable), so `go run ./tools/readonlycheck` and `TestStraceAllowList` need no new shape
+- [ ] End to end: bunki-core started on the fixture workspace, sent `present` until the fake koto records the take, then interrupted (or its standard input closed), records the release in `koto-calls.log` and exits within `api.ShutdownLimit`
+
+**Check**: from `core/`, run `go test ./internal/presence -run 'Shutdown' -v`; the shutdown tests cancel the loop's context with leases held, queued and in flight, read the fake koto's recorded runs, and time `Run`'s return, and the output shows each by name as `--- PASS`, ending with `ok`. Then run `go build -o /tmp/bunki-core ./cmd/bunki-core && BUNKI_CORE_BIN=/tmp/bunki-core go test ./cmd/bunki-core -run '^TestEndToEndPresenceLease$' -v` and see the release recorded after the interrupt, with `--- PASS` (not `SKIP`).
+
+**Dependencies**: Step 3
+
+**Files**: `core/internal/presence/presence.go`, `core/internal/presence/presence_test.go`, `core/cmd/bunki-core/main.go`, `core/cmd/bunki-core/e2e_test.go`
 
 ### Step 5: the launch write and the dispatch form without --interactive are admitted exactly by the guards, with nothing yet choosing them
 
