@@ -59,12 +59,12 @@ const (
 
 // validatedTypes are the runners' validated argument types, each with the
 // one function that may build one with a value: an Anchor, a Dir, a
-// SessionID or a Folder holds only what its constructor checked, so a
+// HarnessID, a SessionID or a Folder holds only what its constructor checked, so a
 // literal with a value anywhere else would pass the shape and dir rules
 // unchecked. An empty literal is the zero value, which every runner
 // refuses or treats as nothing to run, and is allowed.
 var validatedTypes = map[string]map[string]string{
-	kotoPkg: {"Anchor": "AnchorFor", "Dir": "NewDir"},
+	kotoPkg: {"Anchor": "AnchorFor", "Dir": "NewDir", "HarnessID": "HarnessIDFor"},
 	niwaPkg: {"SessionID": "NewSessionID", "Folder": "NewFolder"},
 }
 
@@ -263,11 +263,13 @@ type exactShape struct {
 // runners are the packages that start programs. niwarun runs niwa in the
 // designs' seven shapes and the one exact removal, `cleanup --json --
 // <session-id>` from the session's workspace root; kotorun runs koto in
-// three exact shapes only, `session list --steps --execution-dir <folder>`
+// four exact shapes only, `session list --steps --execution-dir <folder>`
 // and `session list --execution-dir <folder>`, each with <folder> a Dir
-// parameter's Arg() and run from that same Arg(), and the needs read,
+// parameter's Arg() and run from that same Arg(), the needs read,
 // `decisions open --person owner --at <anchor> --format v1`, with <anchor>
-// an Anchor parameter's Arg(), from RootDir, which is "/".
+// an Anchor parameter's Arg(), and the wait read, `wait show
+// --harness-session <id> --format v1`, with <id> a HarnessID parameter's
+// Arg(), each from RootDir, which is "/".
 var runners = []runner{
 	{pkg: niwaPkg, program: "niwa", shapes: [][]string{
 		{"sessions", "--json"},
@@ -284,6 +286,8 @@ var runners = []runner{
 		{words: []string{"session", "list", "--steps", "--execution-dir"}, value: "Dir", dirIsValue: true},
 		{words: []string{"session", "list", "--execution-dir"}, value: "Dir", dirIsValue: true},
 		{words: []string{"decisions", "open", "--person", "owner", "--at"}, value: "Anchor",
+			after: []string{"--format", "v1"}, dirConst: "RootDir", dirValue: "/"},
+		{words: []string{"wait", "show", "--harness-session"}, value: "HarnessID",
 			after: []string{"--format", "v1"}, dirConst: "RootDir", dirValue: "/"},
 	}},
 }
@@ -999,17 +1003,20 @@ func (c *fileChecker) leadWords(elts []ast.Expr) []string {
 	return words
 }
 
-// exactShapeOf returns the runner's exact shape whose words lead words.
+// exactShapeOf returns the runner's exact shape whose words lead words,
+// the longest when more than one does, so a shorter shape listed first
+// never captures a call of a longer one whatever the list's order.
 func (c *fileChecker) exactShapeOf(words []string) (exactShape, bool) {
 	if !c.isRunner {
 		return exactShape{}, false
 	}
+	found, ok := exactShape{}, false
 	for _, es := range c.runner.exactShapes {
-		if len(words) >= len(es.words) && slices.Equal(words[:len(es.words)], es.words) {
-			return es, true
+		if len(words) >= len(es.words) && slices.Equal(words[:len(es.words)], es.words) && (!ok || len(es.words) > len(found.words)) {
+			found, ok = es, true
 		}
 	}
-	return exactShape{}, false
+	return found, ok
 }
 
 // exactLit checks, in a runner with exact shapes, a composite literal. A

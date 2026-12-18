@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -53,11 +54,14 @@ const needsPrelude = `package kotorun
 import ("context"; "os/exec")
 const (subDecisions = "decisions"; subOpen = "open"; flagPerson = "--person"; personOwner = "owner"; flagAt = "--at"; flagFormat = "--format"; formatV1 = "v1"; flagAll = "--all"; RootDir = "/"; Elsewhere = "/home")
 const (subSession = "session"; subList = "list"; flagSteps = "--steps"; flagExecutionDir = "--execution-dir")
+const (subWait = "wait"; subShow = "show"; subList2 = "list"; flagHarness = "--harness-session"; flagDialogText = "--dialog-text")
 type invocation struct{ args []string; dir string }
 type Anchor struct{ s string }
 func (a Anchor) Arg() string { return a.s }
 type Dir struct{ s string }
 func (d Dir) Arg() string { return d.s }
+type HarnessID struct{ s string }
+func (h HarnessID) Arg() string { return h.s }
 type Runner struct{}
 func (Runner) run(ctx context.Context, inv invocation) error { _ = exec.CommandContext; return nil }
 `
@@ -598,6 +602,25 @@ var evil = kotorun.Anchor{"--all"}
 `)},
 	{"a Folder built with a value outside NewFolder", RuleValidatedLit, cleanupPlant("evilfolder.go", `func Evil() Folder { return Folder{"/"} }
 `)},
+	{"a wait read with --dialog-text added", RuleRunnerShape, needsPlant("waitdialog.go", `func (r Runner) WaitByHarness(ctx context.Context, h HarnessID) error { return r.run(ctx, invocation{args: []string{subWait, subShow, flagHarness, h.Arg(), flagFormat, formatV1, flagDialogText, "x"}, dir: RootDir}) }
+`)},
+	{"a wait read with a changed word (wait list)", RuleRunnerShape, needsPlant("waitlist.go", `func (r Runner) WaitByHarness(ctx context.Context, h HarnessID) error { return r.run(ctx, invocation{args: []string{subWait, subList2, flagHarness, h.Arg(), flagFormat, formatV1}, dir: RootDir}) }
+`)},
+	{"a wait read of a plain string", RuleRunnerArgs, needsPlant("waitstring.go", `func (r Runner) WaitByHarness(ctx context.Context, h string) error { return r.run(ctx, invocation{args: []string{subWait, subShow, flagHarness, h, flagFormat, formatV1}, dir: RootDir}) }
+`)},
+	{"a wait read of a folder's Arg()", RuleRunnerShape, needsPlant("waitdir.go", `func (r Runner) WaitByHarness(ctx context.Context, d Dir) error { return r.run(ctx, invocation{args: []string{subWait, subShow, flagHarness, d.Arg(), flagFormat, formatV1}, dir: RootDir}) }
+`)},
+	{"a wait read of an Anchor's Arg()", RuleRunnerShape, needsPlant("waitanchor.go", `func (r Runner) WaitByHarness(ctx context.Context, a Anchor) error { return r.run(ctx, invocation{args: []string{subWait, subShow, flagHarness, a.Arg(), flagFormat, formatV1}, dir: RootDir}) }
+`)},
+	{"a HarnessID built with a value outside HarnessIDFor", RuleValidatedLit, needsPlant("evilharness.go", `func Evil() HarnessID { return HarnessID{"--dialog-text"} }
+`)},
+	{"a wait read from another folder than RootDir", RuleRunDir, needsPlant("waitelsewhere.go", `func (r Runner) WaitByHarness(ctx context.Context, h HarnessID) error { return r.run(ctx, invocation{args: []string{subWait, subShow, flagHarness, h.Arg(), flagFormat, formatV1}, dir: Elsewhere}) }
+`)},
+	{"kotorun passing koto an added KOTO_SESSION_ variable", RuleKotoBackend, needsPlant("waitenv.go", `const sessionHarness = "KOTO_SESSION_HARNESS=x"
+`)},
+	{"kotorun's real wait read and HarnessIDFor (control)", "", needsPlant("okwait.go", `func HarnessIDFor(id string) HarnessID { if id == "" { return HarnessID{} }; return HarnessID{id} }
+func (r Runner) WaitByHarness(ctx context.Context, h HarnessID) error { if h.Arg() == "" { return nil }; return r.run(ctx, invocation{args: []string{subWait, subShow, flagHarness, h.Arg(), flagFormat, formatV1}, dir: RootDir}) }
+`)},
 	{"kotorun's real constructors (control)", "", needsPlant("okctor.go", `func AnchorFor(id string) Anchor { if id == "" { return Anchor{} }; return Anchor{"anchor-" + id} }
 func NewDir(p string) (Dir, error) { if p == "/" { return Dir{}, nil }; return Dir{p}, nil }
 func zero() (Anchor, Dir) { return Anchor{}, Dir{} }
@@ -795,6 +818,45 @@ func selfTestSources() ([]string, bool) {
 	for _, p := range sourcePlants {
 		got := CheckSources([]Package{p.pkg})
 		l, ok := judge(p.name, p.rule, got)
+		lines = append(lines, l...)
+		failed = failed || !ok
+	}
+	l, f := selfTestLongestShape()
+	return append(lines, l...), failed || f
+}
+
+// shorterWaitShape is a shorter `wait show` shape, the name form, which a
+// later kotorun may list beside the harness form.
+var shorterWaitShape = exactShape{words: []string{"wait", "show"}, value: "SessionName",
+	after: []string{"--format", "v1"}, dirConst: "RootDir", dirValue: "/"}
+
+// longestShapePlants are checked with shorterWaitShape listed ahead of
+// kotorun's other shapes: the harness form must still be the one a harness
+// call matches, so an added flag is still caught and the unchanged call
+// still passes.
+var longestShapePlants = []plant{
+	{"a wait read with --dialog-text added, a shorter wait show shape listed first", RuleRunnerShape, needsPlant("waitdialogshort.go", `func (r Runner) WaitByHarness(ctx context.Context, h HarnessID) error { return r.run(ctx, invocation{args: []string{subWait, subShow, flagHarness, h.Arg(), flagDialogText, "x", flagFormat, formatV1}, dir: RootDir}) }
+`)},
+	{"kotorun's real wait read, a shorter wait show shape listed first (control)", "", needsPlant("okwaitshort.go", `func (r Runner) WaitByHarness(ctx context.Context, h HarnessID) error { return r.run(ctx, invocation{args: []string{subWait, subShow, flagHarness, h.Arg(), flagFormat, formatV1}, dir: RootDir}) }
+`)},
+}
+
+// selfTestLongestShape checks longestShapePlants with shorterWaitShape
+// listed first among kotorun's exact shapes, then puts the runners back.
+func selfTestLongestShape() ([]string, bool) {
+	saved := runners
+	defer func() { runners = saved }()
+	runners = slices.Clone(saved)
+	for i, r := range runners {
+		if r.pkg == kotoPkg {
+			r.exactShapes = append([]exactShape{shorterWaitShape}, r.exactShapes...)
+			runners[i] = r
+		}
+	}
+	var lines []string
+	failed := false
+	for _, p := range longestShapePlants {
+		l, ok := judge(p.name, p.rule, CheckSources([]Package{p.pkg}))
 		lines = append(lines, l...)
 		failed = failed || !ok
 	}

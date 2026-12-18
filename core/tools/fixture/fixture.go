@@ -186,6 +186,39 @@ func NeedsArgs() []string {
 	return []string{"decisions", "open", "--person", "owner", "--at", "anchor-" + SessionID, "--format", "v1"}
 }
 
+// WaitChecks is koto's v1 wait read of the fixture session stopped on an
+// armed checks wait: build and lint, neither settled, with the activity
+// hook seen and no open need.
+const WaitChecks = `{"v":1,"session":"anchor-` + SessionID + `","armed":true,"reason":"koto",` +
+	`"wait":{"id":"wait-1","source":"declared","recorded_at":"2026-12-17T20:40:00Z","harness_session":"` + SessionID + `",` +
+	`"activity_hook":"seen","items":[{"kind":"checks","checks":["build","lint"],"met":"unknown"}],"ended_at":null,"ended_reason":null},` +
+	`"needs":[]}`
+
+// SetWait makes every wait read the fake koto in dir runs answer r from now
+// on, through its wait.-prefixed files.
+func SetWait(dir string, r NeedsReply) error {
+	return writeReply(dir, "wait.", r)
+}
+
+// SetWaitAt makes the fake koto in dir answer the wait read of harness
+// session id with r from now on, from a folder of the session's own,
+// wait-at/<id>.
+func SetWaitAt(dir, id string, r NeedsReply) error {
+	if filepath.Base(id) != id || id == "" || id[0] == '.' {
+		return fmt.Errorf("%q can't name a folder", id)
+	}
+	own := filepath.Join(dir, "wait-at", id)
+	if err := os.MkdirAll(own, 0o700); err != nil {
+		return err
+	}
+	return writeReply(own, "", r)
+}
+
+// WaitArgs are koto's arguments for the wait read of harness session id.
+func WaitArgs(id string) []string {
+	return []string{"wait", "show", "--harness-session", id, "--format", "v1"}
+}
+
 // Path is the PATH that finds both fakes, niwa's folder first.
 func (l Layout) Path() string { return l.NiwaDir + string(os.PathListSeparator) + l.KotoDir }
 

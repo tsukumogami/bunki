@@ -88,7 +88,7 @@ func mustSession(t *testing.T, id string) niwarun.SessionID {
 	return s
 }
 
-// reads are the three ways the package runs koto. Each is given a folder
+// reads are the four ways the package runs koto. Each is given a folder
 // to run in, which only the listings use; words gives the arguments koto
 // gets for that folder and dir the folder it runs from, and max is the
 // read's answer cap.
@@ -107,6 +107,12 @@ var reads = []struct {
 	}, func(string) string {
 		return "decisions|open|--person|owner|--at|anchor-" + testSession + "|--format|v1|"
 	}, func(string) string { return "/" }, NeedsMaxAnswer},
+	{"WaitByHarness", func(r Runner, ctx context.Context, _ Dir) (Result, error) {
+		id, _ := niwarun.NewSessionID(testSession)
+		return r.WaitByHarness(ctx, HarnessIDFor(id))
+	}, func(string) string {
+		return "wait|show|--harness-session|" + testSession + "|--format|v1|"
+	}, func(string) string { return "/" }, MaxAnswer},
 }
 
 func same(folder string) string { return folder }
@@ -166,6 +172,43 @@ func TestNeedsRefusesAnEmptyAnchorWithoutRunningKoto(t *testing.T) {
 	}
 	if _, err := os.Stat(marker); err == nil {
 		t.Fatal("koto ran for an empty anchor")
+	}
+}
+
+// HarnessIDFor keeps only what koto's token rule takes, so a niwa session
+// id koto would refuse never reaches it.
+func TestHarnessIDForTakesOnlyKotosTokenRule(t *testing.T) {
+	if got := HarnessIDFor(mustSession(t, testSession)).Arg(); got != testSession {
+		t.Fatalf("HarnessIDFor(%q) = %q, want the id itself", testSession, got)
+	}
+	long128 := "a" + strings.Repeat("b", 127)
+	if got := HarnessIDFor(mustSession(t, long128)).Arg(); got != long128 {
+		t.Fatalf("HarnessIDFor of a 128-character id = %q, want the id itself", got)
+	}
+	for _, refused := range []string{"7f3c.2a10", "a.b"} {
+		if got := HarnessIDFor(mustSession(t, refused)); got != (HarnessID{}) {
+			t.Errorf("HarnessIDFor(%q) = %q, want the zero value", refused, got.Arg())
+		}
+	}
+	// niwa's own check refuses these too, giving the zero SessionID; whatever
+	// reaches HarnessIDFor from them must be the zero value.
+	for _, refused := range []string{"-x", "_x", "a" + strings.Repeat("b", 128), "", "a b", "a/b"} {
+		id, _ := niwarun.NewSessionID(refused)
+		if got := HarnessIDFor(id); got != (HarnessID{}) {
+			t.Errorf("HarnessIDFor(%q) = %q, want the zero value", refused, got.Arg())
+		}
+	}
+}
+
+func TestWaitByHarnessRefusesAnEmptyHarnessIDWithoutRunningKoto(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "ran")
+	bin := fakeKoto(t, "touch "+marker+"\n")
+	_, err := Runner{SearchPath: []string{bin, "/usr/bin", "/bin"}}.WaitByHarness(context.Background(), HarnessID{})
+	if !errors.Is(err, ErrNoHarness) {
+		t.Fatalf("WaitByHarness of an empty harness id = %v, want ErrNoHarness", err)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("koto ran for an empty harness id")
 	}
 }
 

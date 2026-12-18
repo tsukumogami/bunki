@@ -30,6 +30,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/refusal"
 	"github.com/tsukumogami/bunki/core/internal/steps"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
+	"github.com/tsukumogami/bunki/core/internal/waits"
 )
 
 // ConversationSlots is how many conversation requests may be in flight at
@@ -123,6 +124,17 @@ type Server struct {
 	// read in flight. Only tests set it, before any request is served.
 	needJoined func()
 
+	// waitsKoto reads a stopped session's wait through koto; without it,
+	// every wait read is unreadable. waitReads shares each harness
+	// session's read among the requests for it and bounds the reads that
+	// start koto at once, apart from stepReads and needReads.
+	waitsKoto waits.Reader
+	waitReads sharedReads[waits.Answer]
+
+	// waitJoined, when set, is called each time a request joins a wait
+	// read in flight. Only tests set it, before any request is served.
+	waitJoined func()
+
 	// held keeps the messages held for a turn's end; without it, a busy
 	// task's answer is a refusal and nothing can be held.
 	held *held.Store
@@ -190,6 +202,7 @@ func New(g *guard.Guard, roots []string, ts tasks.TaskSource, cs ConversationSou
 		convSlots:     make(chan struct{}, ConversationSlots),
 		stepReads:     newSharedReads(StepSlots, steps.Answer{Status: pagedata.StepsUnreadable}),
 		needReads:     newSharedReads(NeedsSlots, needs.Answer{Status: pagedata.NeedsUnreadable}),
+		waitReads:     newSharedReads(WaitSlots, waits.Of(pagedata.WaitUnreadable)),
 	}
 }
 
@@ -230,6 +243,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tasks/{id}/conversation", s.conversation)
 	mux.HandleFunc("GET /api/tasks/{id}/steps", s.taskSteps)
 	mux.HandleFunc("GET /api/tasks/{id}/needs", s.taskNeeds)
+	mux.HandleFunc("GET /api/tasks/{id}/wait", s.taskWait)
 	mux.HandleFunc("POST /api/tasks/{id}/messages", s.message)
 	mux.HandleFunc("POST /api/tasks/{id}/remove", s.remove)
 	mux.HandleFunc("DELETE /api/tasks/{id}/held", s.withdraw)

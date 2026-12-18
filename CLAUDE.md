@@ -292,10 +292,33 @@ time, shared by every request made while it runs, and nothing is kept once
 it's answered. At most two needs reads start koto at once (`NeedsSlots` in
 `core/internal/api/needs.go`), counted apart from `StepSlots`, the two
 routes each one `sharedReads` (`core/internal/api/shared.go`); a read that
-finds both taken answers 503 at once. The task list,
-conversation, lineage, steps and needs documents' schemas, `schema/bunki.task-list.v1.json`,
+finds both taken answers 503 at once. `GET /api/tasks/{id}/wait` answers
+the `bunki.wait/v1` document of a listed task, what koto says a stopped
+session waits for (`core/internal/waits`). Only a session bunki-core marks
+Your turn or Waiting is read; any other answers `{"status":"not_stopped"}`
+without koto. bunki-core runs `koto wait show --harness-session <id>
+--format v1` from `/`, through `kotorun`'s `WaitByHarness`, with the
+listing's environment rule, 3-second `Timeout`, kill and 1 MiB cap
+(`kotorun.MaxAnswer`). `<id>` is a `kotorun.HarnessID`, made only by
+`HarnessIDFor`, which keeps a session id only when it also passes koto's
+token rule and starts with a letter or digit, so a niwa id holding a '.'
+answers `unreadable` without koto. Exit 2 is `update_koto`; any other
+non-zero exit, a run error and an answer out of shape (not an object, an
+`error` member, `v` not 1, a reason koto doesn't write, `armed` not a
+boolean, a wait or need out of shape) are `unreadable`; a wait in effect
+whose `activity_hook` is `unseen` is `unconfirmed`; anything else is `ok`,
+with `armed`, `reason`, the wait (its `recorded_at`, `activity_hook`, items
+and `ended_at`), the needs and koto's session name. Only `ok` carries more
+than `status`. Every string from koto passes through `shown.Show`, and a
+`session` item's names are matched to listed tasks as a need's raiser is.
+A harness session has at most one koto read at a time, shared as the needs
+route's are, and at most four wait reads start koto at once (`WaitSlots` in
+`core/internal/api/waits.go`), counted apart from the steps and needs
+slots. The task list,
+conversation, lineage, steps, needs and wait documents' schemas, `schema/bunki.task-list.v1.json`,
 `schema/bunki.conversation.v1.json`, `schema/bunki.lineage.v1.json`,
-`schema/bunki.steps.v1.json` and `schema/bunki.needs.v1.json`, are
+`schema/bunki.steps.v1.json`, `schema/bunki.needs.v1.json` and
+`schema/bunki.wait.v1.json`, are
 generated from the Go types by
 `core/tools/schemagen`; rerun it after changing them.
 
@@ -528,10 +551,11 @@ Without the plugin a session started as a skill there records only
 "Unknown command". bunki-core opens no outbound
 connection but the hook's dial of `hook.sock`, and runs no program but niwa
 and koto, both found on the absolute entries of its PATH that exist as
-directories (niwa refuses a search path holding any other). koto runs in three
+directories (niwa refuses a search path holding any other). koto runs in four
 shapes only, `koto session list --steps --execution-dir <folder>` and `koto
 session list --execution-dir <folder>`, each run from that folder, and `koto
-decisions open --person owner --at <anchor> --format v1`, run from `/`, with
+decisions open --person owner --at <anchor> --format v1` and `koto wait show
+--harness-session <id> --format v1`, each run from `/`, with
 niwa's environment plus `KOTO_SESSION_BACKEND=local` and no other
 `KOTO_SESSION_` variable. That's enforced, not just stated.
 `.golangci.yml` bans write calls, network clients and process starts (only
@@ -540,17 +564,24 @@ write, and only under the data directory, `core/internal/wstrust` aside, only `c
 dial, only `core/internal/niwarun` may
 run niwa and only `core/internal/kotorun` may run koto), `core/tools/readonlycheck` checks the whole dependency graph of the
 binary the same way and holds niwa's arguments to constants and validated
-values and koto's to three exact shapes: the two listings, each ending in
+values and koto's to four exact shapes: the two listings, each ending in
 one unchanged `Dir` parameter's `Arg()` with `dir:` that same parameter's
 `Arg()` (a planted `--steps` after the folder, `--steps=` value, added flag,
 `Anchor`'s `Arg()` as the folder or other run folder fails it), and the
 needs read, `decisions open --person owner --at`, one unchanged `Anchor`
 parameter's `Arg()` and `--format v1`, with `dir:` the constant `RootDir`,
 `/` (a planted added flag, changed word, unvalidated `--at` value, other run
-folder or added `KOTO_SESSION_` variable fails it). A literal of a runner's
-validated type holding a value, `kotorun.Anchor` and `kotorun.Dir`,
-`niwarun.SessionID` and `niwarun.Folder`, may appear only in that type's
-constructor, `AnchorFor`, `NewDir`, `NewSessionID` or `NewFolder` (rule
+folder or added `KOTO_SESSION_` variable fails it), and the wait read,
+`wait show --harness-session`, one unchanged `HarnessID` parameter's `Arg()`
+and `--format v1`, with `dir:` `RootDir` (a planted `--dialog-text`, changed
+word, plain string, `Dir` or `Anchor` value, other run folder or added
+`KOTO_SESSION_` variable fails it). A call matches the longest shape that
+leads it, so a shorter shape listed first can't capture a longer one's
+calls; the self-test plants one to show it. A literal of a runner's
+validated type holding a value, `kotorun.Anchor`, `kotorun.Dir` and
+`kotorun.HarnessID`, `niwarun.SessionID` and `niwarun.Folder`, may appear
+only in that type's constructor, `AnchorFor`, `NewDir`, `HarnessIDFor`,
+`NewSessionID` or `NewFolder` (rule
 `validated-literal`; the empty literal, the zero value, is allowed), so no
 value reaches a shape unchecked. It also holds the hook to one
 `net.DialTimeout("unix", "hook.sock", ...)`, a unix listen to `appdata`, and `ApplyAnswer`, which answers a permission request,
@@ -854,7 +885,9 @@ from the `needs.`-prefixed files only (`needs.stdout.txt`, `needs.exit.txt`,
 `needs.stderr.txt`, `needs.sleep.txt`, `needs.ignore-term.txt`), printing
 nothing when `needs.stdout.txt` is missing, or, when a folder
 `needs-at/<anchor>` is beside it, from the unprefixed files in that folder;
-a `sleep.txt` may hold a fraction of a second. The scripted session requires
+a `sleep.txt` may hold a fraction of a second. A `wait show` run answers
+the same way from the `wait.`-prefixed files, or from `wait-at/<id>/`,
+`<id>` the value after `--harness-session`. The scripted session requires
 its five needs reads, from `/`, and the needs route tests read `at` to check
 that an anchor's requests share one koto run.
 On Linux, CI also sets `BUNKI_E2E_STRACE=1` for the end-to-end test, which then
@@ -868,10 +901,13 @@ runs niwa with a shape other than the eight on its allow-list
 `workspace make --json --repo <line> [--repo <line> ...] <name> <folder>`,
 `workspace retry --json <name> <repo>`, `lineage list --json` and
 `cleanup --json -- <session-id>`, whose one value mustn't start with `-`), or koto
-with any shape but the three, `session list --steps --execution-dir <folder>`,
-`session list --execution-dir <folder>` and `decisions open --person owner
---at <anchor> --format v1`, whose anchor must be `anchor-` and a session id (`^anchor-[A-Za-z0-9][A-Za-z0-9._-]*$`), and fails unless the run uses
-every shape on both lists;
+with any shape but the four, `session list --steps --execution-dir <folder>`,
+`session list --execution-dir <folder>`, `decisions open --person owner
+--at <anchor> --format v1`, whose anchor must be `anchor-` and a session id (`^anchor-[A-Za-z0-9][A-Za-z0-9._-]*$`),
+and `wait show --harness-session <id> --format v1`, whose id must pass koto's
+token rule (`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`), and fails unless the run uses
+every shape on both lists but the wait read, which `TestEndToEndWait` runs
+under the same sentinel;
 `readonlycheck` holds the source to the same words, so a planted
 `workspace destroy`, `lineage show` or `lineage list` without `--json` fails
 it. It holds `cleanup` tighter, as an exact shape: niwarun's `Remove` is the

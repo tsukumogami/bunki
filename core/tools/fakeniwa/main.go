@@ -40,6 +40,12 @@
 // and ignore-term.txt in that folder instead, so each tree can have an
 // answer of its own.
 //
+// As koto, a `wait show ...` run answers the wait read the same way, from
+// wait.stdout.txt, wait.stderr.txt, wait.exit.txt, wait.sleep.txt and
+// wait.ignore-term.txt only, or, when a folder wait-at/<id> is beside it,
+// <id> being the value after --harness-session, from the plain files in
+// that folder, so each session can have a wait of its own.
+//
 // A sleep.txt holds seconds, whole or with a fraction (0.5); cloud.sleep.txt
 // holds whole seconds.
 //
@@ -189,6 +195,16 @@ func main() {
 		file = func(name string) string { return filepath.Join(dir, "needs."+name) }
 		if i := slices.Index(os.Args, "--at"); i > 0 && i+1 < len(os.Args) && os.Args[i+1] == filepath.Base(os.Args[i+1]) && !strings.HasPrefix(os.Args[i+1], ".") {
 			own := filepath.Join(dir, "needs-at", os.Args[i+1])
+			if info, err := os.Stat(own); err == nil && info.IsDir() {
+				file = func(name string) string { return filepath.Join(own, name) }
+			}
+		}
+	}
+
+	if logName == "koto-calls.log" && sub == "wait" && second == "show" {
+		file = func(name string) string { return filepath.Join(dir, "wait."+name) }
+		if i := slices.Index(os.Args, "--harness-session"); i > 0 && i+1 < len(os.Args) && os.Args[i+1] == filepath.Base(os.Args[i+1]) && !strings.HasPrefix(os.Args[i+1], ".") {
+			own := filepath.Join(dir, "wait-at", os.Args[i+1])
 			if info, err := os.Stat(own); err == nil && info.IsDir() {
 				file = func(name string) string { return filepath.Join(own, name) }
 			}

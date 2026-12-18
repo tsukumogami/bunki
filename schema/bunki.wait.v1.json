@@ -1,0 +1,173 @@
+{
+  "$id": "https://github.com/tsukumogami/bunki/schema/bunki.wait.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "armed": {
+      "type": "boolean"
+    },
+    "needs": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "blocking": {
+            "type": "boolean"
+          },
+          "identity": {
+            "pattern": "^[A-Za-z0-9_~-][A-Za-z0-9._~-]{0,127}/[0-9]{12}$",
+            "type": "string"
+          },
+          "need_kind": {
+            "enum": [
+              "ask",
+              "action",
+              "check",
+              "review"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "blocking",
+          "identity",
+          "need_kind"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "reason": {
+      "enum": [
+        "koto",
+        "task",
+        "schedule",
+        "watcher",
+        "owner",
+        "none-declared",
+        "no-signal",
+        "all-met"
+      ],
+      "type": "string"
+    },
+    "session": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "status": {
+      "enum": [
+        "ok",
+        "unconfirmed",
+        "unreadable",
+        "update_koto",
+        "not_stopped"
+      ],
+      "type": "string"
+    },
+    "wait": {
+      "additionalProperties": false,
+      "properties": {
+        "activity_hook": {
+          "enum": [
+            "seen",
+            "unseen"
+          ],
+          "type": "string"
+        },
+        "ended_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "items": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "at": {
+                "type": "string"
+              },
+              "checks": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "event": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "met": {
+                "enum": [
+                  true,
+                  false,
+                  "unknown"
+                ]
+              },
+              "needs": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "note": {
+                "type": "string"
+              },
+              "ref": {
+                "type": "string"
+              },
+              "sessions": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "task": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "task": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "met"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "recorded_at": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "activity_hook",
+        "ended_at",
+        "items",
+        "recorded_at"
+      ],
+      "type": [
+        "object",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "status"
+  ],
+  "title": "bunki.wait/v1",
+  "type": "object"
+}

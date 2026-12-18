@@ -1,0 +1,59 @@
+package api
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/waits"
+)
+
+// WaitSlots is how many wait reads may run koto at once, each for its own
+// harness session. They're counted apart from StepSlots and NeedsSlots, so
+// none of the three holds up another. A read that would start koto and
+// finds every slot taken gets 503 at once. A read that runs no koto, or
+// joins one in flight, takes no slot.
+const WaitSlots = 4
+
+// SetWaits has the server read each stopped session's wait through koto.
+func (s *Server) SetWaits(koto waits.Reader) {
+	s.waitsKoto = koto
+}
+
+// taskWait answers the bunki.wait/v1 document of a listed task: what koto
+// says the session stopped for, read by the listed task's own harness
+// session id, never one from the request. Only a session bunki-core marks
+// stopped (Your turn or Waiting) is read; any other answers not_stopped
+// without koto. A harness session's read is shared by every request for it
+// made while it runs, and nothing is kept once it's answered; each request
+// gets its own document, with each session a wait names matched against the
+// tasks its own list read found. A request that goes away stops waiting and
+// writes nothing, and the read goes on for the others.
+func (s *Server) taskWait(w http.ResponseWriter, r *http.Request) {
+	task, listed, ok := s.findListed(w, r)
+	if !ok {
+		return
+	}
+	if !waits.Stopped(s.markOf(task)) {
+		writeJSON(w, pagedata.WaitDoc{Status: pagedata.WaitNotStopped})
+		return
+	}
+	h, run := waits.HarnessOf(task)
+	if s.waitsKoto == nil || !run {
+		writeJSON(w, pagedata.WaitDoc{Status: pagedata.WaitUnreadable})
+		return
+	}
+	read, ok := s.waitReads.get(s.life, h.Arg(), s.waitJoined, func(ctx context.Context) waits.Answer {
+		return waits.Run(ctx, s.waitsKoto, h)
+	})
+	if !ok {
+		busy(w)
+		return
+	}
+	select {
+	case <-read.done:
+	case <-r.Context().Done():
+		return
+	}
+	writeJSON(w, read.answer.Doc(listed))
+}

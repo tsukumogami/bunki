@@ -119,12 +119,12 @@ type Answer struct {
 }
 
 // Doc is the needs document of the task with id taskID, each need's raiser
-// matched against the tasks listed now (see raiserTask).
+// matched against the tasks listed now (see RaiserTask).
 func (a Answer) Doc(taskID string, listed []tasks.Task) pagedata.Needs {
 	doc := pagedata.Needs{Schema: pagedata.NeedsSchema, TaskID: taskID, Status: a.Status, Unread: a.Unread, FamilyUnread: a.FamilyUnread, Needs: []pagedata.Need{}}
 	for _, n := range a.Needs {
 		n.Choices = append([]pagedata.Choice{}, n.Choices...)
-		n.RaisedBy.TaskID = raiserTask(n.RaisedBy.Name, listed)
+		n.RaisedBy.TaskID = RaiserTask(n.RaisedBy.Name, listed)
 		doc.Needs = append(doc.Needs, n)
 	}
 	return doc
@@ -293,14 +293,14 @@ func needKind(k *string) string {
 	return pagedata.NeedAsk
 }
 
-// raiserTask is the id of the listed task a need's raiser is, or "" when
+// RaiserTask is the id of the listed task a need's raiser is, or "" when
 // it's none of them. A raiser named anchor-<id>, or anchor-<id>-s<n> for a
 // later anchor of the same family, is the listed task whose harness session
 // id is <id>, when just one listed task has it; kotorun.AnchorSessions reads
 // the name, and a session id that is itself the whole rest of the name wins
 // over one read as a later anchor's. Nothing else matches, a session's
 // display name least of all, so a session can't borrow another's mark.
-func raiserTask(name string, listed []tasks.Task) string {
+func RaiserTask(name string, listed []tasks.Task) string {
 	for _, sid := range kotorun.AnchorSessions(name) {
 		if id := taskWithSession(sid, listed); id != "" {
 			return id

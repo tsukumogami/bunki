@@ -1,12 +1,14 @@
 // Package kotorun is the only package in bunki-core that starts koto, and it
-// starts it in three shapes only: `koto session list --steps --execution-dir
+// starts it in four shapes only: `koto session list --steps --execution-dir
 // <folder>` and `koto session list --execution-dir <folder>`, each run with
 // <folder> as its working folder, and `koto decisions open --person owner
-// --at <anchor> --format v1`, run from RootDir. koto is looked up only on the
+// --at <anchor> --format v1` and `koto wait show --harness-session <id>
+// --format v1`, each run from RootDir. koto is looked up only on the
 // absolute directories of the search path the appenv seam resolved, never in
 // the working folder, which the task's agent can write to. Each argument
 // list is built from constants and one validated value: a Dir, whose same
-// Arg() is the working folder, or an Anchor, whose run folder is RootDir
+// Arg() is the working folder, or an Anchor or a HarnessID, whose run
+// folder is RootDir
 // (core/tools/readonlycheck holds this package to that). Each run gets
 // niwa's environment plus KOTO_SESSION_BACKEND=local, a time limit, a cap on
 // what it may print and its own process group.
@@ -68,6 +70,9 @@ const (
 	flagAt           = "--at"
 	flagFormat       = "--format"
 	formatV1         = "v1"
+	subWait          = "wait"
+	subShow          = "show"
+	flagHarness      = "--harness-session"
 )
 
 // localBackend has koto read its session store on this host and nothing
@@ -152,6 +157,36 @@ func AnchorSessions(name string) []string {
 // koto.
 var ErrNoAnchor = errors.New("no anchor to read")
 
+// HarnessID is a harness session id koto may be given as a value: a session
+// id that passed niwarun.SessionID's check and also koto's own token rule,
+// letters, digits, '_' and '-', at most 128 of them, starting with a letter
+// or digit so it can't read as a flag. koto names the anchor of a harness
+// session after this id. HarnessIDFor is the only way to make one that
+// isn't empty (core/tools/readonlycheck refuses a HarnessID literal with a
+// value anywhere else), and WaitByHarness refuses an empty one.
+type HarnessID struct{ s string }
+
+// harnessToken is koto's token rule for a harness session id, narrowed to
+// start with a letter or digit.
+var harnessToken = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
+
+// HarnessIDFor is the harness id of the session id, or an empty HarnessID
+// when the id is the zero SessionID or doesn't pass koto's token rule: a
+// niwa session id may hold a '.', which koto refuses.
+func HarnessIDFor(id niwarun.SessionID) HarnessID {
+	if !harnessToken.MatchString(id.Arg()) {
+		return HarnessID{}
+	}
+	return HarnessID{id.Arg()}
+}
+
+// Arg is the harness id as koto gets it.
+func (h HarnessID) Arg() string { return h.s }
+
+// ErrNoHarness is returned by WaitByHarness for an empty HarnessID, without
+// running koto.
+var ErrNoHarness = errors.New("no harness session to read")
+
 // Result is what one koto run printed and how it exited.
 type Result struct {
 	Stdout   []byte
@@ -167,7 +202,8 @@ type Runner struct {
 
 // invocation is one koto run. args is always a []string literal of
 // constants and one validated value's Arg(): for a listing, a Dir's, with
-// dir that same Arg(); for a needs read, an Anchor's, with dir RootDir.
+// dir that same Arg(); for a needs read, an Anchor's, and for a wait read a
+// HarnessID's, each with dir RootDir.
 // readonlycheck holds this package to that. max is the most standard output
 // the run may print.
 type invocation struct {
@@ -205,6 +241,20 @@ func (r Runner) Needs(ctx context.Context, a Anchor) (Result, error) {
 		return Result{}, ErrNoAnchor
 	}
 	return r.run(ctx, invocation{args: []string{subDecisions, subOpen, flagPerson, personOwner, flagAt, a.Arg(), flagFormat, formatV1}, dir: RootDir, max: NeedsMaxAnswer})
+}
+
+// WaitByHarness runs `koto wait show --harness-session <h> --format v1`
+// from RootDir: the wait the session recorded in harness session h, if any,
+// whether it's armed, and the typed needs it raised. --format v1 is koto's
+// default, and is passed so a later default can't change what bunki reads.
+// It returns what List does, the same way, with the answer capped at
+// MaxAnswer; the caller reads koto's exit code and answer. An empty h
+// returns ErrNoHarness and starts nothing.
+func (r Runner) WaitByHarness(ctx context.Context, h HarnessID) (Result, error) {
+	if h.Arg() == "" {
+		return Result{}, ErrNoHarness
+	}
+	return r.run(ctx, invocation{args: []string{subWait, subShow, flagHarness, h.Arg(), flagFormat, formatV1}, dir: RootDir, max: MaxAnswer})
 }
 
 // run starts koto as inv says and waits for it.
