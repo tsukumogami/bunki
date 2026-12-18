@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { removeSession, type Fetch } from "./api";
 import { AgentText } from "./markdown";
 import { useScrollAnchor } from "./conversationOrder";
 import { Mark } from "./Mark";
 import { StepLine, type StepLineState } from "./StepLine";
 import type { Conversation as ConversationDoc, Item, Mark as MarkValue } from "./types";
+import type { SessionWait } from "./waits";
 
 // A failed read isn't a state here: the page says "bunki isn't responding."
 // once, in the list region, and the conversation keeps what it shows.
@@ -18,6 +19,10 @@ interface Props {
   // gone is the reason the task can't take messages, shown in place of the
   // mark; undefined while it can.
   gone?: string | undefined;
+  // wait is what the session's wait says (waits.ts): the mark it draws in
+  // place of the harness mark, the line under the title, and every item of
+  // the wait with when it was recorded. None draws the harness mark alone.
+  wait?: SessionWait | undefined;
   conversation: ConversationDoc | null;
   state: ConversationState;
   // card is the permission request the task waits on, or the hand-off
@@ -295,6 +300,7 @@ export function Conversation({
   name,
   mark,
   gone,
+  wait,
   conversation,
   state,
   card,
@@ -322,6 +328,8 @@ export function Conversation({
     return () => document.removeEventListener("keydown", onKey);
   }, []);
   useScrollAnchor(scroller);
+  const id = useId();
+  const named = [`${id}title`, mark !== undefined ? `${id}mark` : "", wait?.line !== undefined ? `${id}line` : ""].filter((n) => n !== "").join(" ");
   const body = conversation !== null && (
     <Body
       conversation={conversation}
@@ -334,10 +342,25 @@ export function Conversation({
   // then the tool-call control and the items, latest first.
   return (
     <section className="conversation" aria-label="Conversation">
-      <header>
-        <h2>{name}</h2>
-        {mark !== undefined && <Mark task={gone === undefined ? { mark } : { mark, can_message: false, message_reason: gone }} />}
+      <header role="group" aria-labelledby={named}>
+        <h2 id={`${id}title`}>{name}</h2>
+        {mark !== undefined && (
+          <Mark task={gone === undefined ? { mark } : { mark, can_message: false, message_reason: gone }} wait={wait?.mark} wordId={`${id}mark`} />
+        )}
         {removing.button}
+        {wait?.line !== undefined && (
+          <p className="conversation-wait" id={`${id}line`}>
+            {wait.line}
+          </p>
+        )}
+        {wait?.items !== undefined && (
+          <ul className="conversation-wait-items">
+            {wait.items.map((item, i) => (
+              <li key={i}>{item}</li>
+            ))}
+            {wait.recorded !== undefined && <li className="conversation-wait-recorded">{wait.recorded}</li>}
+          </ul>
+        )}
       </header>
       {removing.below}
       {steps !== undefined && <StepLine state={steps} />}

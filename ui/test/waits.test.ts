@@ -1,16 +1,12 @@
-// Covers what a stopped session waits for: sessionWait, which turns a wait
-// read into the rail's line; WaitPoller, which reads each stopped session's
-// wait on its own cycle; and getWait.
+// Covers how a stopped session's wait is read: WaitPoller, which reads each
+// stopped session's wait on its own cycle, and getWait. sessionwait.test.ts
+// covers what a read says.
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { getWait, waitPath, type Fetch, type WaitResult } from "../src/api";
 import type { Clock } from "../src/poller";
-import type { TaskEntry, WaitDoc } from "../src/types";
-import { sessionWait, WAIT_CYCLE_MS, WAIT_IN_FLIGHT, WAIT_RETRY_MS, WaitPoller, waitLines, type WaitRead, type WaitsBySession } from "../src/waits";
-
-function task(id: string, extra: Partial<TaskEntry> = {}): TaskEntry {
-  return { id, name: id, created: new Date().toISOString(), agent: "claude", workspace_root: "/ws", mark: "your_turn", ...extra };
-}
+import type { WaitDoc } from "../src/types";
+import { WAIT_CYCLE_MS, WAIT_IN_FLIGHT, WAIT_RETRY_MS, WaitPoller, type WaitsBySession } from "../src/waits";
 
 // CHECKS is koto's armed checks wait, as the core passes it on.
 const CHECKS: WaitDoc = {
@@ -21,48 +17,6 @@ const CHECKS: WaitDoc = {
   wait: { recorded_at: "2026-12-17T20:40:00Z", activity_hook: "seen", items: [{ kind: "checks", checks: ["build", "lint"], met: "unknown" }], ended_at: null },
   needs: [],
 };
-
-function read(doc: WaitDoc): WaitRead {
-  return { state: "read", doc };
-}
-
-test("a Your-turn session waiting on checks has the checks line; a Working one has none", () => {
-  assert.deepEqual(sessionWait(task("a"), read(CHECKS)), { kind: "other", line: "Waiting on checks: build, lint" });
-  assert.deepEqual(sessionWait(task("a", { mark: "waiting", wait: { kind: "dialog", card: false } }), read(CHECKS)), {
-    kind: "other",
-    line: "Waiting on checks: build, lint",
-  });
-  assert.deepEqual(sessionWait(task("a", { mark: "working" }), read(CHECKS)), { kind: "none" });
-  assert.deepEqual(sessionWait(task("a", { mark: "not_running" }), read(CHECKS)), { kind: "none" });
-});
-
-test("no line without an ok armed wait in effect led by checks", () => {
-  const t = task("a");
-  assert.deepEqual(sessionWait(t, undefined), { kind: "none" }, "no answer yet");
-  assert.deepEqual(sessionWait(t, { state: "failed" }), { kind: "none" });
-  for (const status of ["unconfirmed", "unreadable", "update_koto", "not_stopped"] as const) {
-    assert.deepEqual(sessionWait(t, read({ status })), { kind: "none" }, status);
-  }
-  assert.deepEqual(sessionWait(t, read({ ...CHECKS, armed: false })), { kind: "none" }, "unarmed");
-  assert.deepEqual(sessionWait(t, read({ ...CHECKS, wait: null })), { kind: "none" }, "no wait");
-  const wait = CHECKS.wait ?? assert.fail("CHECKS has a wait");
-  assert.deepEqual(sessionWait(t, read({ ...CHECKS, wait: { ...wait, ended_at: "2026-12-17T20:41:00Z" } })), { kind: "none" }, "ended");
-  assert.deepEqual(sessionWait(t, read({ ...CHECKS, wait: { ...wait, items: [{ kind: "checks", checks: ["build"], met: true }] } })), { kind: "none" }, "every item met");
-  assert.deepEqual(
-    sessionWait(t, read({ ...CHECKS, wait: { ...wait, items: [{ kind: "checks", checks: ["build"], met: true }, { kind: "checks", checks: ["lint"], met: false }] } })),
-    { kind: "other", line: "Waiting on checks: lint" },
-    "the lead is the first item not met",
-  );
-});
-
-test("waitLines holds a line only for the sessions that have one", () => {
-  const tasks = [task("a"), task("b", { mark: "working" }), task("c")];
-  const waits: WaitsBySession = new Map([
-    ["a", read(CHECKS)],
-    ["b", read(CHECKS)],
-  ]);
-  assert.deepEqual([...waitLines(tasks, waits)], [["a", "Waiting on checks: build, lint"]]);
-});
 
 // FakeClock runs the poller's timers when the test moves time on.
 class FakeClock implements Clock {

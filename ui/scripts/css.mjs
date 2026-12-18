@@ -635,9 +635,22 @@ function colourIn(property, value) {
   return null;
 }
 
+// MARK_PARTS are the classes of a mark's parts, which every mark has: they
+// don't say which mark a selector is for.
+const MARK_PARTS = new Set([".mark-shape", ".mark-word", ".mark-knock", ".mark-ring", ".mark-arc"]);
+
+// allowed says a selector may take a gold or danger token: it holds one of
+// the classes allowed it. A selector that names a mark must name an allowed
+// one, so a gold token on another mark inside the band, say the Waiting
+// mark in a band heading, isn't let through by the band's class.
 function allowed(selector, classes) {
   const found = selector.match(/\.[a-zA-Z_][a-zA-Z0-9_-]*/g) ?? [];
-  return found.some((c) => classes.some((re) => re.test(c)));
+  const ok = (c) => classes.some((re) => re.test(c));
+  const marks = found.filter((c) => c.startsWith(".mark-") && !MARK_PARTS.has(c));
+  if (marks.length > 0) {
+    return marks.some(ok);
+  }
+  return found.some(ok);
 }
 
 /**

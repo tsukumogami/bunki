@@ -9,7 +9,9 @@
 //     single spaces). An exception that matches nothing is a problem too.
 //   - a gold token only under the Your turn mark, the permission request's
 //     mark (mark-asks), the band or the permission card, whose edge may
-//     take one; a danger token only under an error or a refusal.
+//     take one; a danger token only under an error or a refusal. A selector
+//     naming a mark must name an allowed one: the band's class doesn't let
+//     gold onto another mark drawn inside it.
 //   - anything outside the reader's subset of CSS is an error naming the line.
 //
 //   node scripts/lint-css.mjs              lint the committed stylesheets
@@ -113,6 +115,16 @@ function selfTest() {
       name: "a gold token under one selector of a list that isn't allowed",
       sheets: one(".mark-your-turn,\n.task.selected {\n  background: var(--rail-waiting);\n}\n"),
       expect: [/^plant\.css:3: --rail-waiting is a gold token, and "\.task\.selected" is not/],
+    },
+    {
+      name: "a gold token on the Waiting mark",
+      sheets: one(".mark-wait .mark-shape {\n  color: var(--waiting);\n}\n"),
+      expect: [/^plant\.css:2: --waiting is a gold token, and "\.mark-wait \.mark-shape" is not/],
+    },
+    {
+      name: "a gold token on the Waiting mark inside the band",
+      sheets: one(".band-tree-heading .mark-wait .mark-shape {\n  color: var(--rail-waiting);\n}\n"),
+      expect: [/^plant\.css:2: --rail-waiting is a gold token, and "\.band-tree-heading \.mark-wait \.mark-shape" is not/],
     },
     {
       name: "a danger token outside its selectors",

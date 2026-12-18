@@ -1,5 +1,5 @@
 // A session's state is drawn as a shape and its word (src/Mark.tsx). These
-// tests hold what the drawing promises: seven states whose shapes differ
+// tests hold what the drawing promises: eight states whose shapes differ
 // without colour, but for gone and refused, which share the design's m-gone,
 // and are the visual design's, a word a screen reader hears once, no
 // inline style, and the stylesheet's side of it, where each shape takes its
@@ -12,23 +12,26 @@ import { test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { checkContrast, readStylesheet, type ContrastConfig, type CssNode } from "../scripts/css.mjs";
 import { Conversation } from "../src/Conversation";
-import { Mark } from "../src/Mark";
+import { Mark, type WaitMarkValue } from "../src/Mark";
 import { TaskList } from "../src/TaskList";
 import type { Mark as MarkValue, TaskEntry, TaskList as TaskListDoc } from "../src/types";
+import type { SessionWait, SessionWaits } from "../src/waits";
 import { answeredRail } from "./railfor";
 
 function entry(id: string, mark: MarkValue, over: Partial<TaskEntry> = {}): TaskEntry {
   return { id, name: id, created: null, agent: "claude", workspace_root: "/ws", mark, ...over };
 }
 
-// The seven states a session is drawn in, each with the class, the word and
+// The eight states a session is drawn in, each with the class, the word and
 // the design's symbol it should show. The refused one keeps the mark value
 // the core still reports for it, your_turn. Gone is a session niwa says no
 // longer exists; it shares m-gone with the refused one, whose reason says
 // the same thing. Waiting is the gold diamond with
 // an exclamation mark knocked out, the design's symbol for a session asking
-// the person something.
-const states: { state: string; task: TaskEntry; className: string; word: string; symbol: string }[] = [
+// the person something. Waiting, the ring with a clock hand, is drawn from a
+// stopped session's wait rather than its mark value: the session is at its
+// turn, armed on something that isn't the person.
+const states: { state: string; task: TaskEntry; className: string; word: string; symbol: string; wait?: WaitMarkValue }[] = [
   { state: "working", task: entry("row-a", "working"), className: "mark-working", word: "Working", symbol: "m-working" },
   { state: "your turn", task: entry("row-b", "your_turn"), className: "mark-your-turn", word: "Your turn", symbol: "m-you" },
   { state: "not running", task: entry("row-c", "not_running"), className: "mark-not-running", word: "Not running", symbol: "m-off" },
@@ -42,7 +45,19 @@ const states: { state: string; task: TaskEntry; className: string; word: string;
   },
   { state: "waiting", task: entry("row-f", "waiting"), className: "mark-asks", word: "Waiting on you", symbol: "m-perm" },
   { state: "gone", task: entry("row-g", "gone"), className: "mark-gone", word: "Session gone", symbol: "m-gone" },
+  { state: "wait", task: entry("row-h", "your_turn"), className: "mark-wait", word: "Waiting", symbol: "m-wait", wait: "wait" },
 ];
+
+// waitOf is what a state's wait says, for the row and the header.
+function waitOf(s: (typeof states)[number]): SessionWait | undefined {
+  return s.wait === undefined ? undefined : { kind: "other", mark: s.wait, line: "Waiting on checks: build" };
+}
+
+// waits holds each state's wait, for the rail.
+const waits: SessionWaits = new Map(states.flatMap((s): [string, SessionWait][] => {
+  const w = waitOf(s);
+  return w === undefined ? [] : [[s.task.id, w]];
+}));
 
 // SHARED is the one pair of states allowed to draw the same shape: both say
 // the session can't be resumed, and the word tells them apart.
@@ -65,7 +80,7 @@ function drawn(html: string): Drawn {
   // out of sight.
   const all = [
     ...html.matchAll(
-      /<span class="mark (?:compact )?(mark-[a-z-]+)"><svg ([^>]*)>(.*?)<\/svg><span class="mark-word">([^<]*)<\/span><\/span>/g,
+      /<span class="mark (?:compact )?(mark-[a-z-]+)"><svg ([^>]*)>(.*?)<\/svg><span class="mark-word"(?: id="[^"]*")?>([^<]*)<\/span><\/span>/g,
     ),
   ];
   assert.equal(all.length, 1, `expected one mark, a shape followed by its word, in: ${html}`);
@@ -85,10 +100,10 @@ function rows(html: string): Map<string, string> {
   return out;
 }
 
-function header(task: TaskEntry): string {
+function header(task: TaskEntry, wait?: SessionWait): string {
   const gone = task.can_message === false ? { gone: task.message_reason ?? "" } : {};
-  const html = renderToStaticMarkup(<Conversation name="title" mark={task.mark} {...gone} conversation={null} state="loading" />);
-  return /<header>.*<\/header>/.exec(html)?.[0] ?? "";
+  const html = renderToStaticMarkup(<Conversation name="title" mark={task.mark} {...gone} wait={wait} conversation={null} state="loading" />);
+  return /<header[^>]*>.*<\/header>/.exec(html)?.[0] ?? "";
 }
 
 // geometry is a drawing with its class and colour attributes taken out, so
@@ -135,20 +150,20 @@ function times(text: string, word: string): number {
 }
 
 test("each state shows its shape followed by its word, in the rail's rows and in the conversation's header", () => {
-  const b = rows(renderToStaticMarkup(<TaskList list={list} rail={answeredRail(list)} selected={null} failed={false} onSelect={noop} />));
+  const b = rows(renderToStaticMarkup(<TaskList list={list} rail={answeredRail(list)} waits={waits} selected={null} failed={false} onSelect={noop} />));
   for (const s of states) {
     const row = drawn(b.get(s.task.name) ?? "");
     assert.equal(row.className, s.className, `${s.state}, in its row`);
     assert.equal(row.word, s.word, `${s.state}, in its row`);
-    const head = drawn(header(s.task));
+    const head = drawn(header(s.task, waitOf(s)));
     assert.equal(head.className, s.className, `${s.state}, in the header`);
     assert.equal(head.word, s.word, `${s.state}, in the header`);
     assert.equal(head.shape, row.shape, `${s.state} is drawn the same in both places`);
   }
 });
 
-test("the seven shapes differ with their classes and colours taken away, but for gone and refused", () => {
-  const shapes = states.map((s): [string, string] => [s.state, drawn(renderToStaticMarkup(<Mark task={s.task} />)).shape]);
+test("the eight shapes differ with their classes and colours taken away, but for gone and refused", () => {
+  const shapes = states.map((s): [string, string] => [s.state, drawn(renderToStaticMarkup(<Mark task={s.task} wait={s.wait} />)).shape]);
   assert.deepEqual(sameDrawing(shapes), []);
   for (const [state, shape] of shapes) {
     assert.notEqual(geometry(shape), "", `${state} draws nothing`);
@@ -158,7 +173,7 @@ test("the seven shapes differ with their classes and colours taken away, but for
 });
 
 test("one state's drawing copied onto another is caught, whatever its class and colour", () => {
-  const shapes = states.map((s): [string, string] => [s.state, drawn(renderToStaticMarkup(<Mark task={s.task} />)).shape]);
+  const shapes = states.map((s): [string, string] => [s.state, drawn(renderToStaticMarkup(<Mark task={s.task} wait={s.wait} />)).shape]);
   const [, hollow] = shapes[2] as [string, string];
   const copied = shapes.map(([state, shape]): [string, string] =>
     state === "unknown" ? [state, hollow.replace('fill="none"', 'fill="none" class="other"').replace("currentColor", "red")] : [state, shape],
@@ -181,7 +196,7 @@ test("each shape is the visual design's symbol for its state", () => {
     assert.ok(symbol !== undefined, `the design has no ${s.symbol} symbol`);
     const want = parts(symbol);
     assert.ok(want.length > 0, `the design's ${s.symbol} symbol wasn't read`);
-    assert.deepEqual(parts(drawn(renderToStaticMarkup(<Mark task={s.task} />)).shape), want, s.state);
+    assert.deepEqual(parts(drawn(renderToStaticMarkup(<Mark task={s.task} wait={s.wait} />)).shape), want, s.state);
   }
 });
 
@@ -192,13 +207,13 @@ test("the Working arc is in a group of its own and the ring is outside it", () =
   assert.match(arc[1] ?? "", /^<path [^>]*><\/path>$/, "the group holds the arc alone");
   assert.match(shape.replace(arc[0], ""), /^<circle class="mark-ring" [^>]*><\/circle>$/, "the ring sits outside the group");
   for (const s of states.slice(1)) {
-    assert.ok(!drawn(renderToStaticMarkup(<Mark task={s.task} />)).shape.includes("mark-arc"), `${s.state} has a turning part`);
+    assert.ok(!drawn(renderToStaticMarkup(<Mark task={s.task} wait={s.wait} />)).shape.includes("mark-arc"), `${s.state} has a turning part`);
   }
 });
 
 test("each shape is 14 pixels square and hidden from assistive technology", () => {
   for (const s of states) {
-    const { svg } = drawn(renderToStaticMarkup(<Mark task={s.task} />));
+    const { svg } = drawn(renderToStaticMarkup(<Mark task={s.task} wait={s.wait} />));
     const attrs = new Map([...svg.matchAll(/([a-zA-Z-]+)="([^"]*)"/g)].map((a) => [a[1] ?? "", a[2] ?? ""]));
     for (const [name, want] of [
       ["width", "14"],
@@ -213,10 +228,13 @@ test("each shape is 14 pixels square and hidden from assistive technology", () =
 });
 
 test("a row's and the header's accessible text holds the state's word exactly once", () => {
-  const b = rows(renderToStaticMarkup(<TaskList list={list} rail={answeredRail(list)} selected={null} failed={false} onSelect={noop} />));
+  const b = rows(renderToStaticMarkup(<TaskList list={list} rail={answeredRail(list)} waits={waits} selected={null} failed={false} onSelect={noop} />));
   for (const s of states) {
-    assert.equal(times(spoken(b.get(s.task.name) ?? ""), s.word), 1, `${s.state}, in its row`);
-    assert.equal(times(spoken(header(s.task)), s.word), 1, `${s.state}, in the header`);
+    // A wait's line is heard too, and says "Waiting on" itself: the mark's
+    // word is counted without it.
+    const unlined = (text: string) => text.replace(waitOf(s)?.line ?? "\0", " ");
+    assert.equal(times(unlined(spoken(b.get(s.task.name) ?? "")), s.word), 1, `${s.state}, in its row`);
+    assert.equal(times(unlined(spoken(header(s.task, waitOf(s)))), s.word), 1, `${s.state}, in the header`);
   }
   // The count sees a word that only the hidden shape holds, and one said twice.
   assert.equal(times(spoken('<span class="mark"><svg aria-hidden="true"><title>Working</title></svg></span>'), "Working"), 0);
@@ -272,10 +290,10 @@ test("while the connection is lost every row draws the Unknown shape and word, a
 
 test("no mark carries a style attribute", () => {
   const html =
-    renderToStaticMarkup(<TaskList list={list} rail={answeredRail(list)} selected="row-a" failed={false} onSelect={noop} />) + states.map((s) => header(s.task)).join("");
+    renderToStaticMarkup(<TaskList list={list} rail={answeredRail(list)} waits={waits} selected="row-a" failed={false} onSelect={noop} />) + states.map((s) => header(s.task, waitOf(s))).join("");
   // Each state's row and header, and the band's: the Waiting session's tree
-  // heading and its wait, and the one at its turn under Turn ended.
-  assert.equal(times(html, '<span class="mark '), states.length * 2 + 3);
+  // heading and its wait, and the two at their turn under Turn ended.
+  assert.equal(times(html, '<span class="mark '), states.length * 2 + 4);
   assert.deepEqual(html.match(/\sstyle=/g) ?? [], []);
 });
 
@@ -303,6 +321,7 @@ const colours: Record<string, [string, string]> = {
   "mark-unknown": ["--off", "--rail-off"],
   "mark-refused": ["--off", "--rail-off"],
   "mark-gone": ["--off", "--rail-off"],
+  "mark-wait": ["--idle", "--rail-idle"],
 };
 
 test("each shape takes its state's token on the main area and the rail's variant on the rail", () => {
@@ -322,7 +341,7 @@ test("the parts knocked out of the Waiting diamond take the surface the mark sit
   assert.equal(value(".tasks .task.selected .mark-knock", "fill"), "var(--rail-selected)", "in the selected row");
   // Only Waiting has knocked-out parts.
   for (const s of states) {
-    const { shape } = drawn(renderToStaticMarkup(<Mark task={s.task} />));
+    const { shape } = drawn(renderToStaticMarkup(<Mark task={s.task} wait={s.wait} />));
     assert.equal(shape.includes("mark-knock"), s.state === "waiting", s.state);
   }
 });

@@ -156,15 +156,19 @@ func TestWaitRouteStatuses(t *testing.T) {
 		sleep  int
 		want   string
 	}{
-		{"exit 2", "", 2, 0, pagedata.WaitUpdateKoto},
-		{"exit 1 no_anchor", `{"v":1,"error":{"code":"no_anchor","message":"no anchor"}}`, 1, 0, pagedata.WaitUnreadable},
-		{"exit 3", `{"v":1,"error":{"code":"store_unreadable","message":"x"}}`, 3, 0, pagedata.WaitUnreadable},
-		{"v 2", strings.Replace(fixture.WaitChecks, `"v":1`, `"v":2`, 1), 0, 0, pagedata.WaitUnreadable},
-		{"unknown reason", strings.Replace(fixture.WaitChecks, `"reason":"koto"`, `"reason":"sleeping"`, 1), 0, 0, pagedata.WaitUnreadable},
-		{"armed not boolean", strings.Replace(fixture.WaitChecks, `"armed":true`, `"armed":1`, 1), 0, 0, pagedata.WaitUnreadable},
-		{"over 1 MiB", strings.Replace(fixture.WaitChecks, `"needs":[]`, `"needs":[],"pad":"`+strings.Repeat("x", 1<<20)+`"`, 1), 0, 0, pagedata.WaitUnreadable},
-		{"still running at 3 s", fixture.WaitChecks, 0, 4, pagedata.WaitUnreadable},
-		{"in effect, hook unseen", unseen, 0, 0, pagedata.WaitUnconfirmed},
+		{"exit 2 is update_koto", "", 2, 0, pagedata.WaitUpdateKoto},
+		{"exit 1 unknown_session is unreadable", `{"v":1,"error":{"code":"unknown_session","message":"no such session"}}`, 1, 0, pagedata.WaitUnreadable},
+		{"exit 1 no_anchor is unreadable", `{"v":1,"error":{"code":"no_anchor","message":"no anchor"}}`, 1, 0, pagedata.WaitUnreadable},
+		{"exit 3 is unreadable", `{"v":1,"error":{"code":"store_unreadable","message":"x"}}`, 3, 0, pagedata.WaitUnreadable},
+		{"an answer that isn't an object is unreadable", `["v",1]`, 0, 0, pagedata.WaitUnreadable},
+		{"an answer that isn't JSON is unreadable", `not json`, 0, 0, pagedata.WaitUnreadable},
+		{"an error member is unreadable", strings.Replace(fixture.WaitChecks, `"needs":[]`, `"needs":[],"error":{"code":"x","message":"y"}`, 1), 0, 0, pagedata.WaitUnreadable},
+		{"v 2 is unreadable", strings.Replace(fixture.WaitChecks, `"v":1`, `"v":2`, 1), 0, 0, pagedata.WaitUnreadable},
+		{"a reason outside koto's eight is unreadable", strings.Replace(fixture.WaitChecks, `"reason":"koto"`, `"reason":"sleeping"`, 1), 0, 0, pagedata.WaitUnreadable},
+		{"armed not a boolean is unreadable", strings.Replace(fixture.WaitChecks, `"armed":true`, `"armed":1`, 1), 0, 0, pagedata.WaitUnreadable},
+		{"over 1 MiB is unreadable", strings.Replace(fixture.WaitChecks, `"needs":[]`, `"needs":[],"pad":"`+strings.Repeat("x", 1<<20)+`"`, 1), 0, 0, pagedata.WaitUnreadable},
+		{"still running at 3 s is unreadable", fixture.WaitChecks, 0, 4, pagedata.WaitUnreadable},
+		{"unseen wait in effect is unconfirmed", unseen, 0, 0, pagedata.WaitUnconfirmed},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			e.koto(t, c.stdout+"\n", c.exit, c.sleep)
@@ -214,7 +218,7 @@ func TestWaitRouteStatuses(t *testing.T) {
 		}
 	})
 
-	t.Run("a working session", func(t *testing.T) {
+	t.Run("Working session is not_stopped without koto", func(t *testing.T) {
 		_, body, calls := e.wait(t, waitWorking)
 		if !strings.HasPrefix(body, `{"status":"not_stopped"}`) || len(calls) != 0 {
 			t.Fatalf("wait = %s with koto calls %+v, want not_stopped and no koto", body, calls)
@@ -309,4 +313,87 @@ func TestWaitRouteSharesReads(t *testing.T) {
 		}
 		waitOK(t, <-e.fetchWait(e.ids[fifth]), fifth)
 	})
+}
+
+// okKeys are the members of an ok wait document, and no others.
+var okKeys = []string{"armed", "needs", "reason", "session", "status", "wait"}
+
+// TestWaitRouteOK reads the ok rows of the mapping: koto's answer is passed
+// on with every member, whatever the wait holds, and a session item naming
+// a listed session by its anchor carries that session's task id.
+func TestWaitRouteOK(t *testing.T) {
+	e := newWaitsEnv(t)
+	name := waitStopped[0]
+	ended := strings.Replace(fixture.WaitChecks, `"ended_at":null`, `"ended_at":"2026-12-17T20:45:00Z"`, 1)
+	other := waitStopped[1]
+	// noWait is fixture.WaitChecks with its wait taken out.
+	waitAt := strings.Index(fixture.WaitChecks, `"wait":{`)
+	noWait := fixture.WaitChecks[:waitAt] + `"wait":null` + fixture.WaitChecks[strings.Index(fixture.WaitChecks, `,"needs"`):]
+	for _, c := range []struct {
+		name   string
+		stdout string
+		check  func(t *testing.T, doc map[string]any)
+	}{
+		{"wait null is ok", noWait, func(t *testing.T, doc map[string]any) {
+			if doc["wait"] != nil {
+				t.Fatalf("wait = %v, want null", doc["wait"])
+			}
+		}},
+		{"ended wait is ok", ended, func(t *testing.T, doc map[string]any) {
+			w, _ := doc["wait"].(map[string]any)
+			if w == nil || w["ended_at"] != "2026-12-17T20:45:00Z" {
+				t.Fatalf("wait = %v, want the ended wait", doc["wait"])
+			}
+		}},
+		{"ended wait marked unseen is ok", strings.Replace(ended, `"activity_hook":"seen"`, `"activity_hook":"unseen"`, 1), func(t *testing.T, doc map[string]any) {
+			w, _ := doc["wait"].(map[string]any)
+			if w == nil || w["activity_hook"] != "unseen" {
+				t.Fatalf("wait = %v, want the ended unseen wait", doc["wait"])
+			}
+		}},
+		{"session null is ok", strings.Replace(fixture.WaitChecks, `"session":"anchor-`+fixture.SessionID+`"`, `"session":null`, 1), func(t *testing.T, doc map[string]any) {
+			if v, ok := doc["session"]; !ok || v != nil {
+				t.Fatalf("session = %v (%v), want null", v, ok)
+			}
+		}},
+		{"a session item naming a listed session carries its task id", strings.Replace(fixture.WaitChecks, `{"kind":"checks","checks":["build","lint"],"met":"unknown"}`,
+			`{"kind":"session","sessions":["anchor-`+e.sid[other]+`","anchor-somewhere-else"],"met":false}`, 1), func(t *testing.T, doc map[string]any) {
+			item := doc["wait"].(map[string]any)["items"].([]any)[0].(map[string]any)
+			ss := item["sessions"].([]any)
+			first, second := ss[0].(map[string]any), ss[1].(map[string]any)
+			if first["name"] != "anchor-"+e.sid[other] || first["task"] != e.ids[other] {
+				t.Fatalf("first session = %v, want its name and task id %s", first, e.ids[other])
+			}
+			if _, ok := second["task"]; ok || second["name"] != "anchor-somewhere-else" {
+				t.Fatalf("second session = %v, want koto's name alone", second)
+			}
+		}},
+		{"an item of a kind bunki doesn't know is kept", strings.Replace(fixture.WaitChecks, `{"kind":"checks","checks":["build","lint"],"met":"unknown"}`,
+			`{"kind":"webhook","url":"https://example.invalid","met":false}`, 1), func(t *testing.T, doc map[string]any) {
+			items := doc["wait"].(map[string]any)["items"].([]any)
+			if len(items) != 1 || items[0].(map[string]any)["kind"] != "webhook" || items[0].(map[string]any)["met"] != false {
+				t.Fatalf("items = %v, want the webhook item kept", items)
+			}
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e.koto(t, c.stdout+"\n", 0, 0)
+			doc, body, calls := e.wait(t, name)
+			if doc["status"] != pagedata.WaitOK {
+				t.Fatalf("wait = %s, want ok", body)
+			}
+			var keys []string
+			for k := range doc {
+				keys = append(keys, k)
+			}
+			slices.Sort(keys)
+			if !slices.Equal(keys, okKeys) {
+				t.Fatalf("members = %v, want %v", keys, okKeys)
+			}
+			if len(calls) != 1 || !slices.Equal(calls[0].Args, fixture.WaitArgs(e.sid[name])) {
+				t.Fatalf("koto calls = %+v, want one wait read", calls)
+			}
+			c.check(t, doc)
+		})
+	}
 }

@@ -7,6 +7,7 @@ import { WITHDRAW_FAILED } from "./MessageBox";
 import type { RailView, RailViewStore } from "./railView";
 import { FlatList, SessionTree } from "./SessionTree";
 import type { HeldTask, TaskEntry, TaskList as TaskListDoc } from "./types";
+import type { SessionWaits } from "./waits";
 
 // HELD_UNREADABLE is shown when bunki found held-message files it couldn't
 // read; it leaves them as they are.
@@ -99,9 +100,10 @@ interface Props {
   // on the person, which App works out once per draw for the rail and the
   // home view alike.
   rail: Rail;
-  // waitLines holds the line under each stopped session's name that says
-  // what it waits for, by session id; a session it doesn't hold has none.
-  waitLines?: ReadonlyMap<string, string> | undefined;
+  // waits holds what each stopped session's wait says, by session id: the
+  // mark it draws in place of the harness mark and the line under its name.
+  // A session it doesn't hold, or one with no line, shows none.
+  waits?: SessionWaits | undefined;
   // viewStore keeps the Tree or Flat choice across loads. Without one the
   // list opens on Tree and the choice lasts for this load.
   viewStore?: RailViewStore | undefined;
@@ -128,7 +130,7 @@ export function TaskList({
   onRefused,
   onChanged,
   rail,
-  waitLines,
+  waits,
   viewStore,
   top,
   now,
@@ -168,7 +170,8 @@ export function TaskList({
   // trace when its row is folded away.
   const row = (t: TaskEntry, workspace?: string, folded?: number, holds = false) => {
     const ago = age(t.created, at);
-    const waitLine = waitLines?.get(t.id);
+    const wait = waits?.get(t.id);
+    const waitLine = wait?.line;
     return (
       <button
         type="button"
@@ -176,7 +179,7 @@ export function TaskList({
         aria-current={t.id === selected ? "true" : undefined}
         onClick={() => onSelect(t.id)}
       >
-        <Mark task={t} lost={lost} compact /> <span className="task-name">{t.name}</span>
+        <Mark task={t} lost={lost} compact wait={wait?.mark} /> <span className="task-name">{t.name}</span>
         {workspace !== undefined && (
           <>
             {" "}
@@ -227,7 +230,7 @@ export function TaskList({
       {list !== null && list.tasks.length === 0 && list.problems.length === 0 && (
         <p className="notice">No sessions yet.</p>
       )}
-      {list !== null && <Band band={band} selected={selected} onSelect={onSelect} now={at} />}
+      {list !== null && <Band band={band} waits={waits} selected={selected} onSelect={onSelect} now={at} />}
       {list !== null && list.tasks.length > 0 && <h2 className="rail-heading">{SESSIONS}</h2>}
       {view === "tree" ? <SessionTree groups={arranged.groups} row={row} fold={fold} /> : <FlatList entries={arranged.flat} row={row} />}
       {list?.held_elsewhere !== undefined && list.held_elsewhere.length > 0 && (

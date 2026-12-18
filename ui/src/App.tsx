@@ -14,7 +14,7 @@ import type { RailViewStore } from "./railView";
 import { lostLine, stepLineState, type StepLineState } from "./StepLine";
 import { goneReason, TaskList } from "./TaskList";
 import type { Conversation as ConversationDoc, Item, TaskList as TaskListDoc, Workspaces } from "./types";
-import { stopped, useWaits, waitLines } from "./waits";
+import { sessionWaits, stopped, useWaits, type SessionWaits } from "./waits";
 import type { WindowWorkspace } from "./windowWorkspace";
 
 // The page refreshes the list and the selected conversation this often.
@@ -176,7 +176,15 @@ export function App({ fetchFn, onRefused, viewStore, workspace }: Props) {
   // read; while the connection is lost none is, and no row draws a line.
   const stoppedIds = useMemo(() => (listFailed ? [] : (list?.tasks ?? []).filter(stopped).map((t) => t.id)), [list, listFailed]);
   const waits = useWaits(fetchFn, stoppedIds, onRefused);
-  const lines = useMemo(() => (listFailed ? new Map<string, string>() : waitLines(list?.tasks ?? [], waits)), [list, listFailed, waits]);
+  // What each listed session's wait says, worked out once per draw: its
+  // mark, its line and, for the header, the whole wait. The line's words
+  // name a session by its listed name and a need by the text the needs
+  // reads hold.
+  const shownWaits = useMemo((): SessionWaits => {
+    const tasks = list?.tasks ?? [];
+    const names = new Map(tasks.map((t) => [t.id, t.name]));
+    return sessionWaits(tasks, waits, { needs, names, now: Date.now(), lost: listFailed });
+  }, [list, listFailed, waits, needs]);
   // What waits on the person, worked out once for the band and the home
   // view.
   const rail = useMemo((): Rail => ({ arranged, band: needsBand(arranged, needs) }), [arranged, needs]);
@@ -614,7 +622,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace }: Props) {
           onRefused={onRefused}
           onChanged={started}
           rail={rail}
-          waitLines={lines}
+          waits={shownWaits}
           viewStore={viewStore}
           top={
             <button type="button" className="rail-new" onClick={openForm}>
@@ -649,6 +657,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace }: Props) {
             name={selectedName}
             mark={selectedMark}
             gone={selectedGone}
+            wait={selected === null ? undefined : shownWaits.get(selected)}
             conversation={shownConversation}
             state={conversationState}
             earlier={{ state: earlierState, onLoad: () => void loadEarlier() }}

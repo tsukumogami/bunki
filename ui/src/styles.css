@@ -247,6 +247,25 @@ time,
   margin-bottom: var(--s-1);
 }
 
+/* What the session waits for, under the title, then every item of its
+ * wait and when it was recorded. */
+.conversation-wait {
+  margin: var(--s-1) 0 0;
+  color: var(--ink-2);
+}
+
+.conversation-wait-items {
+  margin: var(--s-1) 0 0;
+  padding-left: var(--s-5);
+  color: var(--ink-2);
+  font-size: var(--t-word);
+}
+
+.conversation-wait-recorded {
+  list-style: none;
+  color: var(--ink-3);
+}
+
 .prompt {
   margin-bottom: var(--s-4);
   padding: var(--s-2) var(--s-3);
@@ -781,6 +800,15 @@ time,
   fill: var(--rail-selected);
 }
 
+/* Waiting is the idle colour, never gold: it doesn't wait on the person. */
+.mark-wait .mark-shape {
+  color: var(--idle);
+}
+
+.tasks .mark-wait .mark-shape {
+  color: var(--rail-idle);
+}
+
 .mark-not-running .mark-shape,
 .mark-unknown .mark-shape,
 .mark-gone .mark-shape,
@@ -999,6 +1027,21 @@ time,
 
 .band-tree-heading .band-name {
   font-weight: 700;
+}
+
+/* The line saying what a tree's top session waits for, under its name. */
+.band-tree-heading > :not(.band-wait) {
+  grid-row: 1;
+}
+
+.band-wait {
+  grid-row: 2;
+  grid-column: 2 / -1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--rail-ink-2);
+  font-size: var(--t-word);
 }
 
 .band-tree-heading.selected,
