@@ -1,5 +1,6 @@
 // Package pagedata holds the documents the core serves the page: the task
-// list, one task's conversation and one task's workflow steps. Each carries
+// list, one task's conversation, one task's workflow steps and the open
+// needs of the session tree a task tops. Each carries
 // its schema name, so a later event stream or remote client can check what
 // it's reading.
 package pagedata
@@ -11,6 +12,7 @@ const (
 	TaskListSchema     = "bunki.task-list/v1"
 	ConversationSchema = "bunki.conversation/v1"
 	StepsSchema        = "bunki.steps/v1"
+	NeedsSchema        = "bunki.needs/v1"
 )
 
 // LineageSchema names the third document, which says which listed session
@@ -131,6 +133,12 @@ type TaskEntry struct {
 
 	// Wait says what a Waiting task waits on; absent for any other mark.
 	Wait *Wait `json:"wait,omitempty"`
+
+	// DialogNeeds are the koto need identities tagged `[need <identity>]` in
+	// the question dialog a task Waiting with kind question stands on, at
+	// most 16, each in koto's identity grammar; absent for any other mark
+	// or kind of wait, and when the dialog has none.
+	DialogNeeds []string `json:"dialog_needs,omitempty"`
 
 	// Held is the task's held message; absent when it has none.
 	Held *Held `json:"held,omitempty"`
@@ -408,4 +416,93 @@ type StepRun struct {
 type StepEntry struct {
 	State     string `json:"state"`
 	EnteredAt string `json:"entered_at"`
+}
+
+// Needs statuses. OK means koto read the tree and Needs holds what waits on
+// the person, possibly nothing. UpdateKoto means the koto on the search path
+// refuses the read's flags and can't read the tree at all, so the page asks
+// the person to update it.
+// Unreadable means the read failed, and the page says so rather than show
+// the tree as having no needs.
+const (
+	NeedsOK         = "ok"
+	NeedsUpdateKoto = "update_koto"
+	NeedsUnreadable = "unreadable"
+)
+
+// NeedsStatuses are the statuses a needs document may have.
+var NeedsStatuses = []string{NeedsOK, NeedsUpdateKoto, NeedsUnreadable}
+
+// The kinds of need koto writes. A need with no kind, or one this version
+// doesn't know, is an ask, as koto reads it.
+const (
+	NeedAsk    = "ask"
+	NeedAction = "action"
+	NeedCheck  = "check"
+	NeedReview = "review"
+)
+
+// NeedKinds are the kinds a need may have.
+var NeedKinds = []string{NeedAsk, NeedAction, NeedCheck, NeedReview}
+
+// Needs is the bunki.needs/v1 document for one listed task: the open needs
+// waiting on the person in the session tree the task tops, as koto reads
+// them under the task's anchor. Needs is empty unless Status is NeedsOK.
+// Unread is set when koto said some part of the tree couldn't be read, so
+// the list may be missing needs. FamilyUnread, only with NeedsOK and left
+// out when false, is set when koto's answer named no anchors it covered:
+// a koto released before it read an anchor's whole family, which answers
+// for the anchor's own tree but leaves out the needs raised under the
+// family's later anchors, after the session was continued.
+type Needs struct {
+	Schema       string `json:"schema"`
+	TaskID       string `json:"task_id"`
+	Status       string `json:"status"`
+	Unread       bool   `json:"unread"`
+	FamilyUnread bool   `json:"family_unread,omitempty"`
+	Needs        []Need `json:"needs"`
+}
+
+// NeedIdentityPattern is koto's grammar for a need's identity, the one
+// `koto decisions history` accepts: the raiser's session id (1 to 128
+// letters, digits, '.', '_', '~' and '-', not starting with '.'), a slash,
+// and the 12-digit decision id. The needs read holds each identity koto
+// answers with to it, the dialog tag read keeps only tags that match it,
+// and the needs and task-list schemas hold Need.identity and dialog_needs
+// to it.
+const NeedIdentityPattern = `^[A-Za-z0-9_~-][A-Za-z0-9._~-]{0,127}/[0-9]{12}$`
+
+// Need is one open need: koto's identity for it, its kind, the question's
+// text and its choices, the session that raised it and how long ago, in
+// seconds. Text, like a card's, has invisible characters shown as escapes
+// and is cut at 2,000 characters, with Shortened set and FullText holding
+// the whole escaped text.
+type Need struct {
+	Identity   string     `json:"identity"`
+	NeedKind   string     `json:"need_kind"`
+	Text       string     `json:"text"`
+	Shortened  bool       `json:"shortened"`
+	FullText   string     `json:"full_text,omitempty"`
+	Choices    []Choice   `json:"choices"`
+	RaisedBy   NeedRaiser `json:"raised_by"`
+	AgeSeconds int        `json:"age_seconds"`
+}
+
+// Choice is one of a need's options: its label and the meaning koto gives
+// it, each escaped and cut as a need's text is. Choices are shown, never
+// offered as controls.
+type Choice struct {
+	Label            string `json:"label"`
+	LabelShortened   bool   `json:"label_shortened"`
+	LabelFullText    string `json:"label_full_text,omitempty"`
+	Meaning          string `json:"meaning"`
+	MeaningShortened bool   `json:"meaning_shortened"`
+	MeaningFullText  string `json:"meaning_full_text,omitempty"`
+}
+
+// NeedRaiser names the session that raised a need: koto's name for it and,
+// when that name is a listed task's anchor, the task's id.
+type NeedRaiser struct {
+	Name   string `json:"name"`
+	TaskID string `json:"task_id,omitempty"`
 }

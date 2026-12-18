@@ -11,6 +11,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/tsukumogami/bunki/core/internal/niwarun"
 )
 
 func TestNewDirAcceptsOnlyCleanAbsolutePaths(t *testing.T) {
@@ -74,18 +76,42 @@ func cleanTemp(t *testing.T) string {
 	return p
 }
 
-// reads are the two ways the package runs koto, each with the arguments it
-// gives koto before the folder.
+// testSession is the harness session id the needs read is run for.
+const testSession = "7f3c2a10-4b5d-4e6f-8a9b-0c1d2e3f4a5b"
+
+func mustSession(t *testing.T, id string) niwarun.SessionID {
+	t.Helper()
+	s, err := niwarun.NewSessionID(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// reads are the three ways the package runs koto. Each is given a folder
+// to run in, which only the listings use; words gives the arguments koto
+// gets for that folder and dir the folder it runs from, and max is the
+// read's answer cap.
 var reads = []struct {
 	name  string
 	run   func(Runner, context.Context, Dir) (Result, error)
-	words string
+	words func(folder string) string
+	dir   func(folder string) string
+	max   int
 }{
-	{"List", Runner.List, "session|list|--execution-dir|"},
-	{"ListSteps", Runner.ListSteps, "session|list|--steps|--execution-dir|"},
+	{"List", Runner.List, func(f string) string { return "session|list|--execution-dir|" + f + "|" }, same, MaxAnswer},
+	{"ListSteps", Runner.ListSteps, func(f string) string { return "session|list|--steps|--execution-dir|" + f + "|" }, same, MaxAnswer},
+	{"Needs", func(r Runner, ctx context.Context, _ Dir) (Result, error) {
+		id, _ := niwarun.NewSessionID(testSession)
+		return r.Needs(ctx, AnchorFor(id))
+	}, func(string) string {
+		return "decisions|open|--person|owner|--at|anchor-" + testSession + "|--format|v1|"
+	}, func(string) string { return "/" }, NeedsMaxAnswer},
 }
 
-func TestEachReadRunsItsOneShapeFromTheFolder(t *testing.T) {
+func same(folder string) string { return folder }
+
+func TestEachReadRunsItsOneShapeFromItsFolder(t *testing.T) {
 	for _, read := range reads {
 		t.Run(read.name, func(t *testing.T) {
 			folder := cleanTemp(t)
@@ -94,11 +120,52 @@ func TestEachReadRunsItsOneShapeFromTheFolder(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := read.words + folder + "|" + folder + "|"
+			want := read.words(folder) + read.dir(folder) + "|"
 			if string(res.Stdout) != want || res.ExitCode != 4 {
 				t.Fatalf("koto printed %q and exited %d, want %q and 4", res.Stdout, res.ExitCode, want)
 			}
 		})
+	}
+}
+
+func TestAnchorForIsAnchorAndTheSessionID(t *testing.T) {
+	if got := AnchorFor(mustSession(t, testSession)).Arg(); got != "anchor-"+testSession {
+		t.Fatalf("AnchorFor = %q, want anchor-%s", got, testSession)
+	}
+	if got := AnchorFor(niwarun.SessionID{}).Arg(); got != "" {
+		t.Fatalf("AnchorFor of the zero session id = %q, want an empty anchor", got)
+	}
+}
+
+// AnchorSessions reads back what AnchorFor names, and a later anchor's
+// family, the whole rest first.
+func TestAnchorSessionsReadsAnchorNamesBack(t *testing.T) {
+	for name, want := range map[string][]string{
+		AnchorFor(mustSession(t, testSession)).Arg(): {testSession},
+		"anchor-" + testSession + "-s2":              {testSession + "-s2", testSession},
+		"anchor-x-s10":                               {"x-s10", "x"},
+		"anchor-x-s1":                                {"x-s1"},
+		"anchor-x-s02":                               {"x-s02"},
+		"anchor-":                                    nil,
+		"anchor":                                     nil,
+		testSession:                                  nil,
+		"Anchor-x":                                   nil,
+	} {
+		if got := AnchorSessions(name); !slices.Equal(got, want) {
+			t.Errorf("AnchorSessions(%q) = %q, want %q", name, got, want)
+		}
+	}
+}
+
+func TestNeedsRefusesAnEmptyAnchorWithoutRunningKoto(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "ran")
+	bin := fakeKoto(t, "touch "+marker+"\n")
+	_, err := Runner{SearchPath: []string{bin, "/usr/bin", "/bin"}}.Needs(context.Background(), Anchor{})
+	if !errors.Is(err, ErrNoAnchor) {
+		t.Fatalf("Needs of an empty anchor = %v, want ErrNoAnchor", err)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("koto ran for an empty anchor")
 	}
 }
 
@@ -176,13 +243,26 @@ func TestEachReadKillsTheGroupAtTheTimeLimit(t *testing.T) {
 	}
 }
 
-func TestEachReadRefusesAnAnswerOverTheCap(t *testing.T) {
+func TestEachReadRefusesAnAnswerOverItsCap(t *testing.T) {
 	for _, read := range reads {
 		t.Run(read.name, func(t *testing.T) {
-			bin := fakeKoto(t, "head -c "+strconv.Itoa(MaxAnswer+1)+" /dev/zero\n")
+			bin := fakeKoto(t, "head -c "+strconv.Itoa(read.max+1)+" /dev/zero\n")
 			_, err := read.run(Runner{SearchPath: []string{bin, "/usr/bin", "/bin"}}, context.Background(), mustDir(t, cleanTemp(t)))
 			if !errors.Is(err, ErrAnswerTooLarge) {
 				t.Fatalf("%s = %v, want ErrAnswerTooLarge", read.name, err)
+			}
+		})
+	}
+}
+
+// Each read keeps an answer of exactly its cap.
+func TestEachReadKeepsAnAnswerAtItsCap(t *testing.T) {
+	for _, read := range reads {
+		t.Run(read.name, func(t *testing.T) {
+			bin := fakeKoto(t, "head -c "+strconv.Itoa(read.max)+" /dev/zero\n")
+			res, err := read.run(Runner{SearchPath: []string{bin, "/usr/bin", "/bin"}}, context.Background(), mustDir(t, cleanTemp(t)))
+			if err != nil || len(res.Stdout) != read.max {
+				t.Fatalf("%s kept %d bytes (%v), want all %d", read.name, len(res.Stdout), err, read.max)
 			}
 		})
 	}

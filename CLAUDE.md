@@ -111,7 +111,17 @@ reason, also without niwa; its held message is listed under
 gives `waiting`, and the entry's `wait` names its kind from `waitingFor`:
 `permission prompt` is `permission`, `input needed` is `question`, and any
 other string, an object or none is `dialog` (a number or a list is
-`unknown`); `waitingFor` beside any other status is ignored. A task whose
+`unknown`); `waitingFor` beside any other status is ignored. A task marked
+`waiting` with kind `question`, and no other, carries `dialog_needs`
+(left out when empty): the koto need identities tagged `[need <identity>]`
+in its question dialog, which `transcript.DialogTags` reads from the
+session's record, backward to its last assistant line that isn't a
+sidechain's, from an `AskUserQuestion` call whose input is at most 64 KiB,
+keeping the first 16 distinct ones that match koto's identity grammar
+(`pagedata.NeedIdentityPattern`: the raiser's session id, a slash and a
+12-digit decision id). Only the task list reads them
+(`marks.Marker.ReadWithTags`); the held loop, a send's mark and the
+conversation's notice use `Read`, which reads no record for them. A task whose
 permission request bunki holds is `waiting` with kind `permission` and
 `card: true` whatever its record says. A Waiting task with no card has a
 hand-off notice in its conversation (`notice`: the kind, for a permission
@@ -203,10 +213,11 @@ managers, then workers and sessions with role `none`, then every session that
 is Not running in the same role order, then gone ones, newest first within
 each (`byRole` in `ui/src/lineage.ts`). The role is read from nothing else.
 Siblings, the flat run and the band aren't grouped, and with a niwa that
-leaves the field out the tree is newest first as before. Until a root has answered once, the band and the
-home view hold their entries and count (`settled` in `arrange`) when a
-session at its turn there could be in them, so the first count drawn is the
-one the lineage read leaves. `GET /api/tasks/{id}/steps` answers the
+leaves the field out the tree is newest first as before. The band and the
+home view hold, saying "Reading needs..." with no count and no entry,
+until every listed root's lineage has answered once (`settled` in
+`arrange`) and every top session has had a needs answer, so the first
+count drawn is the one those reads leave. `GET /api/tasks/{id}/steps` answers the
 `bunki.steps/v1` document of a listed task: the running root workflows koto
 lists for its instance folder, each with its id, state and last activity,
 latest first (`core/internal/steps`), `none` when there's nothing to show and
@@ -244,10 +255,47 @@ the read ignores. A folder has at most one koto read at a
 time: a request made while one runs waits for its answer. At most two reads
 start koto at once (`StepSlots` in `core/internal/api/steps.go`); a read that
 finds both taken answers 503 at once, while one that runs no koto (no folder,
-or one that's missing) takes no slot. The task list,
-conversation, lineage and steps documents' schemas, `schema/bunki.task-list.v1.json`,
-`schema/bunki.conversation.v1.json`, `schema/bunki.lineage.v1.json` and
-`schema/bunki.steps.v1.json`, are
+or one that's missing) takes no slot. `GET /api/tasks/{id}/needs` answers the
+`bunki.needs/v1` document of a listed task: the open needs waiting on the
+person in the session tree under the task's koto anchor, `anchor-<harness
+session id>`, built from the listed task's own session id, never from the
+request (`core/internal/needs`). bunki-core reads it by running `koto
+decisions open --person owner --at <anchor> --format v1` from `/`
+(`kotorun.RootDir`), through `kotorun`'s `Needs`, under the same environment
+rule, 3-second `Timeout` and process-group kill as the listings, with an
+answer cap of 4 MiB (`kotorun.NeedsMaxAnswer`). An answer in shape is
+`ok`, with the items whose `waiting_on` is `person:owner` and whose kind is
+`open` or `carried`, in koto's order; `unread` is true when koto's unread
+list isn't empty. One in shape with no `covered`, or a null one, comes from
+a koto released before it read an anchor's whole family: it answers for the
+anchor's own tree but leaves out the needs raised under the family's later
+anchors (`anchor-<id>-s2` and on), so it's `ok` with its items checked as
+any answer's are and `family_unread: true` (left out when false). A
+`covered` that's there must be a list of strings. Exit 2 is `update_koto`:
+the koto there refuses the read's flags and can't read the tree at all. Exit 1 refusing with `unknown_session` or `no_anchor` is `ok` with no
+needs, as is a task with no harness session id, which runs no koto; a
+listed task whose session id fails niwarun's check (`NewSessionID`) answers
+`unreadable` without running koto. Exit 3, any other exit or refusal, the 3-second cut, an answer past the cap and an
+answer out of shape are `unreadable`. Each need carries its identity, its
+`need_kind` (a missing or unknown one reads `ask`), the question and each
+choice's label and meaning passed through `shown.Show` as a permission
+request's text is, its age in seconds, and `raised_by`: koto's name for the
+raiser and, read back by `kotorun.AnchorSessions` beside `AnchorFor`, when that name is `anchor-<id>` or a later anchor of the same
+family, `anchor-<id>-s<n>` with n of 2 or more and no leading zero, and just
+one listed task has harness session id `<id>`, that task's id. A raiser is
+never matched by a display name. An identity off koto's identity grammar
+(`pagedata.NeedIdentityPattern`, which the schema's `identity` carries as
+its pattern), or a raiser name holding any character `shown.Show` would
+escape, or a newline or tab (`shown.Plain`, the same check the steps read
+holds ids and states to), makes the answer `unreadable`. An anchor has at most one koto read at a
+time, shared by every request made while it runs, and nothing is kept once
+it's answered. At most two needs reads start koto at once (`NeedsSlots` in
+`core/internal/api/needs.go`), counted apart from `StepSlots`, the two
+routes each one `sharedReads` (`core/internal/api/shared.go`); a read that
+finds both taken answers 503 at once. The task list,
+conversation, lineage, steps and needs documents' schemas, `schema/bunki.task-list.v1.json`,
+`schema/bunki.conversation.v1.json`, `schema/bunki.lineage.v1.json`,
+`schema/bunki.steps.v1.json` and `schema/bunki.needs.v1.json`, are
 generated from the Go types by
 `core/tools/schemagen`; rerun it after changing them.
 
@@ -272,8 +320,9 @@ it as the conversation document's `card`. The card's text is a Bash call's
 command, after a "Runs outside the sandbox." line when the call sets
 `dangerouslyDisableSandbox`; an `Edit`, `Write` or `NotebookEdit` call's file
 path, then its new content; and any other call's input as indented JSON.
-Control, bidirectional, zero-width and other invisible format characters
-show as escapes (`\u202e`), newlines and tabs excepted; a text past 2,000
+`core/internal/shown` owns the escaping and the cut, for the card and for a
+need's question and choices alike: control, bidirectional, zero-width and
+other invisible format characters show as escapes (`\u202e`), newlines and tabs excepted; a text past 2,000
 characters is cut there, never inside an escape, with `shortened` set and
 the whole escaped text in `full_text`; `touches_bunki` is set when the text
 names the data directory as given, symlinks resolved, or under `~/` or
@@ -424,7 +473,7 @@ waiting on niwa gets 2 seconds (`RunGrace`, beside it)
 before bunki-core kills that niwa run's process group and waits up to half a
 second for it (`KillWait` in `core/internal/niwarun/niwarun.go`), so no niwa
 run outlives it; a send cut off that way is kept as a returned held message,
-shown after the next start. The steps reads in flight are cancelled and
+shown after the next start. The steps and needs reads in flight are cancelled and
 waited for in the same shutdown: the cancel kills each koto's process group
 and `kotorun` stops waiting for it soon after, well inside `ShutdownLimit`,
 so no koto run outlives bunki-core either. All four fit inside the 5 seconds the PRD gives a
@@ -479,9 +528,10 @@ Without the plugin a session started as a skill there records only
 "Unknown command". bunki-core opens no outbound
 connection but the hook's dial of `hook.sock`, and runs no program but niwa
 and koto, both found on the absolute entries of its PATH that exist as
-directories (niwa refuses a search path holding any other). koto runs in two
+directories (niwa refuses a search path holding any other). koto runs in three
 shapes only, `koto session list --steps --execution-dir <folder>` and `koto
-session list --execution-dir <folder>`, each run from that folder, with
+session list --execution-dir <folder>`, each run from that folder, and `koto
+decisions open --person owner --at <anchor> --format v1`, run from `/`, with
 niwa's environment plus `KOTO_SESSION_BACKEND=local` and no other
 `KOTO_SESSION_` variable. That's enforced, not just stated.
 `.golangci.yml` bans write calls, network clients and process starts (only
@@ -490,15 +540,25 @@ write, and only under the data directory, `core/internal/wstrust` aside, only `c
 dial, only `core/internal/niwarun` may
 run niwa and only `core/internal/kotorun` may run koto), `core/tools/readonlycheck` checks the whole dependency graph of the
 binary the same way and holds niwa's arguments to constants and validated
-values and koto's to its two exact shapes, with the folder it names as its
-working folder (a planted `--steps` after the folder, `--steps=` value or
-added flag fails it), the hook to one `net.DialTimeout("unix", "hook.sock", ...)`, a unix
-listen to `appdata`, and `ApplyAnswer`, which answers a permission request,
+values and koto's to three exact shapes: the two listings, each ending in
+one unchanged `Dir` parameter's `Arg()` with `dir:` that same parameter's
+`Arg()` (a planted `--steps` after the folder, `--steps=` value, added flag,
+`Anchor`'s `Arg()` as the folder or other run folder fails it), and the
+needs read, `decisions open --person owner --at`, one unchanged `Anchor`
+parameter's `Arg()` and `--format v1`, with `dir:` the constant `RootDir`,
+`/` (a planted added flag, changed word, unvalidated `--at` value, other run
+folder or added `KOTO_SESSION_` variable fails it). A literal of a runner's
+validated type holding a value, `kotorun.Anchor` and `kotorun.Dir`,
+`niwarun.SessionID` and `niwarun.Folder`, may appear only in that type's
+constructor, `AnchorFor`, `NewDir`, `NewSessionID` or `NewFolder` (rule
+`validated-literal`; the empty literal, the zero value, is allowed), so no
+value reaches a shape unchecked. It also holds the hook to one
+`net.DialTimeout("unix", "hook.sock", ...)`, a unix listen to `appdata`, and `ApplyAnswer`, which answers a permission request,
 to the answer endpoint's handler in `core/internal/api`, and koto's session
 settings to `kotorun`'s one `KOTO_SESSION_BACKEND=local`, and `wstrust`'s
 write to one `WriteString` of its `block` function, which makes no call,
 with the plugin key a validated value's `Arg()` and no writer from `io` or
-`fmt` (rule `trust-write`), and the sentinel runs the built binary and fails if any file under its
+`fmt` (rule `trust-write`). The sentinel runs the built binary and fails if any file under its
 home, harness home or workspace changes. Each guard has a self-test with planted
 violations, so a guard that stops catching things fails CI too.
 
@@ -549,7 +609,8 @@ refusal selectors (the class lists are `GOLD_CLASSES` and `DANGER_CLASSES` in
 in both modes (4.5:1 for text, 3:1 for a mark or the focus outline) and fails
 on a colour token that is in no pair and not listed as decorative, so a new
 colour token needs a pair, and the design page has to hold it too. The band's
-entries take the design's gold left edge over `--rail-waiting-tint` (the
+items, its wait entries and need items (not its tree headings or Turn
+ended), take the design's gold left edge over `--rail-waiting-tint` (the
 design's 8% gold over the rail, as a hex per mode), its count the design's
 gold pill, and the permission card the design's surface, border, buttons and
 gold top edge, the card's only gold; `ui/test/cardband.test.ts` compares
@@ -591,14 +652,52 @@ shows every listed session once: grouped by workspace, each under the session
 that dispatched it, or in one flat run (`ui/src/SessionTree.tsx`). `arrange`
 in `ui/src/lineage.ts` works out all of it from the list, the lineage answers
 and the workspace names, which come from the workspaces document the
-new-session form already reads; `waitsOnPerson` there is the one rule for
-what's in the band, so a new way of waiting on the person is added there: a
-session at its turn that isn't drawn under the session that dispatched it,
-and a Waiting session whatever dispatched it, neither when niwa refused a
-message to it (its row then reads the refusal, not a wait). Each band entry
-has the design's second line, `BandLine` in `Band.tsx`: the state, who
-started it ("started by you" or "started by" the session that dispatched it,
-left out until the root's lineage has answered) and its age. Every tree node with children has
+new-session form already reads. `needsBand` there is the one rule for what
+waits on the person, so a new way of waiting is added there. It takes the
+arranged rail and each top session's needs, which `useNeeds` in
+`ui/src/needsPoll.ts` reads from `GET /api/tasks/{id}/needs` once the rail
+has settled, every top session every 5 seconds with two reads in flight;
+while the connection is lost or a root's lineage hasn't answered, App keeps
+the poller on the last settled rail's top sessions, so a tree keeps its last
+answer. App works out `arrange` (in the rail's order, `railOrder`) and
+`needsBand` once per draw and hands both, as a `Rail`, to the rail and the
+home view; the band's `counted` and `empty` say whether the count shows and
+whether nothing waits. A
+tree is a top session and everything drawn under it. Its items are its
+harness waits (a Waiting session, never one niwa refused a message to),
+then its needs, oldest first; a question wait whose `dialog_needs` names an
+open need its own session raised in the same tree is merged into that need
+and counts once. A koto identity in two trees' answers is drawn once, under
+the tree that holds its listed raiser, else the first newest first. The band draws each tree that has an item or whose read
+failed or left needs unread: a heading button (the top session's mark,
+name, workspace and its number of items), then the tree's lines, "This
+session's needs can't be read." (followed by "Update koto to read them."
+for `update_koto`) or "Some of this session's needs can't be read.", and,
+for an answer with `family_unread`, the plain note "Needs raised after this
+session was continued can't be read. Update koto to read them.", then its
+items. That note never draws a tree by itself, ends the count or marks the
+tree failed: a tree with nothing open is left out or under Turn ended as
+any read tree is. A wait item is an entry whose second line, `BandLine` in
+`Band.tsx`, says what it waits on ("Permission prompt", "Question",
+"Dialog"), who started it ("started by you" or "started by" the session
+that dispatched it, left out until the root's lineage has answered) and its
+age. A need is drawn by `NeedItem` (`ui/src/NeedItem.tsx`): its kind (Ask,
+Action, Check or Review), its text as text, cut at 2,000 characters with
+"(shortened)" and a "Show all" outside the choices, its choices as a list
+of label and meaning word (confirms, declines, overturns, marks done), and
+one button naming the raiser, its mark word when it's listed, and its age.
+Selecting a heading selects the top session, a wait its session, and a
+need its listed raiser, or the top session when the raiser isn't listed.
+Under "Turn ended" the band lists the top sessions at their turn whose tree
+isn't drawn, uncounted and with no gold beyond their Your turn mark; a
+session at its turn under a listed session is in neither. The count is the
+number of items, with " · some can't be read" after it while any tree
+failed or left needs unread; until every top session's needs have answered
+once the band says "Reading needs..." and shows no count, and with every
+tree read and nothing to count it says "Nothing is waiting on you." and
+shows none. The rail's band reads no conversations: the permission card
+and the hand-off notice show in the home view and the conversation.
+`ui/test/band.test.tsx` covers the drawing. Every tree node with children has
 a toggle that collapses and expands its whole subtree; a collapsed row shows
 "+N" for the sessions hidden below it, a collapsed row that hides the
 selected session is marked (`holds-selected`, a dashed edge, and its count's
@@ -639,13 +738,16 @@ with the form's "Started. The session shows in the list in a moment." over
 it (`startedNotice` in `App.tsx`), until a read of that session holds more
 items than the first read after the start, or the person goes elsewhere;
 with no session named it stays until the person moves, and a start in
-another workspace shows in that workspace's window only, with the same notice. The home view takes its counts and its entries from `arrange`,
-so it lists exactly what the band does. It reads the conversation of each
-entry on the page's 5-second timer, one read at a time and those with no
-answer yet first, since bunki-core answers 503 to a conversation read past
-its two slots (`useConversations` in `Home.tsx`): a session with a permission request
-bunki holds shows its `PermissionCard` in place, answerable there, and a
-session at its turn shows the last line with words of its last closing
+another workspace shows in that workspace's window only, with the same notice. The home view takes its count of working sessions and
+its trees, items, lines and Turn ended from the `Rail` the band draws, so
+it draws exactly what the band does; its counts line reads "N working · M waiting on
+you", with the band's ending while some needs can't be read, and only "N
+working" until the needs have answered. It reads the conversation of each
+waiting session and each Turn ended session on the page's 5-second timer,
+once the band has settled: a session with a permission request bunki holds
+shows its `PermissionCard` in place under its item, answerable there, any
+other wait shows its hand-off notice, and a session under Turn ended shows
+the last line with words of its last closing
 message (`closingLine` in `Home.tsx`), as plain text: `lastLineText` in
 `ui/src/markdown.tsx` reads the message with the conversation's own Markdown
 reader and takes the text of its last block with words, so no Markdown mark
@@ -701,6 +803,7 @@ go test -run 'TestConversationFixtures|TestConversationSpeed' -v ./core/cmd/bunk
 go test -run TestPromptness -v ./core/cmd/bunki-core
 go test -run TestStraceAllowList -v ./core/cmd/bunki-core
 go test -run 'TestStepsFixtures|TestStepsRoute' -v ./core/cmd/bunki-core
+go test -run 'TestNeedsFixtures|TestNeedsRoute' -v ./core/cmd/bunki-core
 CGO_ENABLED=0 go build -tags embedui -o "$RUNNER_TEMP/bunki-core" ./core/cmd/bunki-core
 BUNKI_CORE_BIN="$RUNNER_TEMP/bunki-core" go test -run TestEndToEnd -v ./core/cmd/bunki-core
 go run ./core/tools/sentinel -bin "$RUNNER_TEMP/bunki-core"
@@ -712,7 +815,13 @@ Set `RUNNER_TEMP` to any scratch directory when running these locally. The
 sentinel and the end-to-end test run the same scripted session
 (`core/tools/fixture/script.go`): a lineage read, a read of the fixture
 task's workflow step (answered by the fake niwa built as `koto` in a folder
-of its own, which refuses `--steps` so the read runs both koto shapes), a start, a message sent now, a held message
+of its own, which refuses `--steps` so the read runs both koto listing
+shapes), five reads of the task's needs as the fake koto's answer
+changes (the one open need its `needs.stdout.txt` holds, raised by the
+task's own anchor, read as `ok` with that need; the same tree with the need
+answered, `ok` with none; the first answer with no `covered`, `ok` with the
+need and `family_unread`; koto's `store_unreadable` refusal with exit 3,
+`unreadable`; and exit 2, `update_koto`), a start, a message sent now, a held message
 withdrawn before delivery and another delivered once the fixture's turn ends,
 two Bash permission requests, raised by running the exact command from
 `hooks.json` through `sh -c` from the test process, one denied (after an
@@ -738,7 +847,14 @@ exit 2, a usage text on stderr and nothing on stdout, at once, after logging
 the call. The fixture writes no `steps.` files, so the end-to-end test and
 the sentinel see every steps read run both shapes, and both they and the
 scripted session require each plain listing to come right after a steps
-listing from the same folder.
+listing from the same folder. As `koto`, a `decisions open` run answers
+from the `needs.`-prefixed files only (`needs.stdout.txt`, `needs.exit.txt`,
+`needs.stderr.txt`, `needs.sleep.txt`, `needs.ignore-term.txt`), printing
+nothing when `needs.stdout.txt` is missing, or, when a folder
+`needs-at/<anchor>` is beside it, from the unprefixed files in that folder;
+a `sleep.txt` may hold a fraction of a second. The scripted session requires
+its five needs reads, from `/`, and the needs route tests read `at` to check
+that an anchor's requests share one koto run.
 On Linux, CI also sets `BUNKI_E2E_STRACE=1` for the end-to-end test, which then
 runs the binary under `strace` and fails if it starts any program but niwa
 and koto, if its own process makes any connect, or a bind or listen on anything but
@@ -750,8 +866,9 @@ runs niwa with a shape other than the eight on its allow-list
 `workspace make --json --repo <line> [--repo <line> ...] <name> <folder>`,
 `workspace retry --json <name> <repo>`, `lineage list --json` and
 `cleanup --json -- <session-id>`, whose one value mustn't start with `-`), or koto
-with any shape but the two, `session list --steps --execution-dir <folder>`
-and `session list --execution-dir <folder>`, and fails unless the run uses
+with any shape but the three, `session list --steps --execution-dir <folder>`,
+`session list --execution-dir <folder>` and `decisions open --person owner
+--at <anchor> --format v1`, whose anchor must be `anchor-` and a session id (`^anchor-[A-Za-z0-9][A-Za-z0-9._-]*$`), and fails unless the run uses
 every shape on both lists;
 `readonlycheck` holds the source to the same words, so a planted
 `workspace destroy`, `lineage show` or `lineage list` without `--json` fails
@@ -766,12 +883,20 @@ twice, from the workspace's folder. `TestStraceAllowList`
 is that check's self-test, planting among its cases a connect, a bind and
 a listen the core's own process mustn't make. `TestPromptness` lists 26
 tasks in four workspaces, reads each one's 200-entry lineage every second,
-and measures how soon a started task, a new conversation item, a mark
-change, a task turning Waiting, its leaving Waiting, a permission request's
-card, that card's going once its request is answered in the session (two
-readings), a card's going once a "Decline and send" on it answers delivered,
-a held message's delivery and a new lineage link show, against limits of 5,
-10, 10, 5, 10, 5, 10, 5, 15 and 10 seconds.
+reads 20 trees' needs as the page does (each tree every 5 seconds, two at a
+time) through a fake koto that answers each anchor from its own
+`needs-at` folder after half a second, and measures how soon a started
+task, a new conversation item, a mark change, a task turning Waiting, its
+leaving Waiting, a permission request's card, that card's going once its
+request is answered in the session (two readings), a card's going once a
+"Decline and send" on it answers delivered, a held message's delivery, a
+new lineage link, a need koto starts listing and its going once koto stops
+show, against limits of 5, 10, 10, 5, 10, 5, 10, 5, 15, 10, 10 and 10
+seconds, each measured by asking the route every 100 milliseconds until its
+answer changes (a 503 from the needs route counting as not shown). It also
+fails when any task-list or conversation request in the run takes longer
+than 4 seconds, or when `koto-calls.log` shows more than two needs reads
+started within one read's half second.
 
 The desktop app's Ubuntu package, from `desktop/` (Node 22.18 or later, whose
 type stripping `npm test` relies on, and Go as above, Linux, after the page's
@@ -779,7 +904,8 @@ build). `npm ci --ignore-scripts` leaves out the Electron runtime, so the next
 line fetches it; it checks the download against the SHA-256 list the electron
 package ships. The installed-app test then runs `/opt/bunki/bunki` (or the app
 `BUNKI_APP` names) as a launcher would, with `PATH=/usr/bin:/bin` and the
-tools in `~/.tsuku/tools/current` and the fixture's installed-plugins record
+tools in `~/.tsuku/tools/current` (a stand-in koto answering the needs read
+with nothing open) and the fixture's installed-plugins record
 in `~/.claude`: with a fake niwa, where the window shows
 the task list; with niwa missing and koto too old, where it shows the
 tool-check page and no bunki-core runs; with that record removed, where the
@@ -797,7 +923,8 @@ turns and, under reduced motion, stops but stays drawn; the rail opening as a
 tree, keeping Flat across a reload and reading any other stored value as Tree;
 gold drawn only on Your turn marks, the permission request's Waiting mark, a
 populated band's heading, count and entries and the permission card's edge, checked
-with a session at its turn and again with a permission request open, on the
+with a session at its turn (under Turn ended, uncounted, the band saying
+nothing waits) and again with a permission request open, on the
 home view, where the card shows in place, and in the conversation; rail
 rows drawn mark first on one line at 1440 pixels, light and dark; the home
 view on opening, with the main

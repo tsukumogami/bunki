@@ -1,4 +1,4 @@
-import type { Conversation, Lineage, Makes, RunAsList, Steps, TaskList, Workspaces } from "./types";
+import type { Conversation, Lineage, Makes, Needs, RunAsList, Steps, TaskList, Workspaces } from "./types";
 
 // Fetch is the part of window.fetch the page uses, so tests can pass a fake.
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
@@ -18,6 +18,19 @@ export const CREDENTIAL_HEADER = "X-Bunki-Credential";
 export const FETCH_TIMEOUT_MS = 4000;
 
 async function read<T>(fetchFn: Fetch, path: string, schema: string, timeoutMs = FETCH_TIMEOUT_MS): Promise<Result<T>> {
+  const r = await readOrBusy<T>(fetchFn, path, schema, timeoutMs, false);
+  return r.ok || r.reason !== "busy" ? r : { ok: false, reason: "failed" };
+}
+
+// readOrBusy is read, but with busy set a 503 answers busy: the core had no
+// slot free for the read and turned it down at once.
+async function readOrBusy<T>(
+  fetchFn: Fetch,
+  path: string,
+  schema: string,
+  timeoutMs: number,
+  busy: boolean,
+): Promise<Result<T> | { ok: false; reason: "busy" }> {
   const controller = new AbortController();
   // The read races the fetch, and then the body, against this promise rather
   // than waiting for the fetch to notice the abort, so it ends on time even if
@@ -37,6 +50,9 @@ async function read<T>(fetchFn: Fetch, path: string, schema: string, timeoutMs =
     }
     if (resp.status === 403 && (await refusalReason(resp, timedOut)) === "credential-refused") {
       return { ok: false, reason: "refused" };
+    }
+    if (busy && resp.status === 503) {
+      return { ok: false, reason: "busy" };
     }
     if (!resp.ok) {
       return { ok: false, reason: "failed" };
@@ -85,6 +101,19 @@ export function getConversation(fetchFn: Fetch, id: string, window: Conversation
 // getSteps reads the selected task's workflow step.
 export function getSteps(fetchFn: Fetch, id: string): Promise<Result<Steps>> {
   return read<Steps>(fetchFn, `/api/tasks/${encodeURIComponent(id)}/steps`, "bunki.steps/v1");
+}
+
+// NeedsResult is a needs read's result. busy means both of the core's needs
+// slots were taken and it answered 503 at once; the read can be asked again.
+export type NeedsResult = Result<Needs> | { ok: false; reason: "busy" };
+
+export function needsPath(id: string): string {
+  return `/api/tasks/${encodeURIComponent(id)}/needs`;
+}
+
+// getNeeds reads the open needs of a top session's tree.
+export function getNeeds(fetchFn: Fetch, id: string): Promise<NeedsResult> {
+  return readOrBusy<Needs>(fetchFn, needsPath(id), "bunki.needs/v1", FETCH_TIMEOUT_MS, true);
 }
 
 // LINEAGE_TIMEOUT_MS is how long a lineage read waits for the core, which may

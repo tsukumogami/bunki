@@ -2,6 +2,7 @@ package steps
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -330,5 +331,39 @@ func TestAnswerDocCarriesEachTaskID(t *testing.T) {
 	}
 	if len(koto.asked) != 1 {
 		t.Fatalf("koto was asked %d times, want once", len(koto.asked))
+	}
+}
+
+// A kept row's id or state holding any character Show would escape makes
+// the read unreadable, since names are shown as they are; one planted
+// character per class.
+func TestNamesMustBePlain(t *testing.T) {
+	dir := folder(t)
+	for class, r := range map[string]string{
+		"a control":                     "\u0007",
+		"a bidirectional override":      "\u202e",
+		"a zero-width space":            "\u200b",
+		"a line separator":              "\u2028",
+		"the replacement character":     "\ufffd",
+		"a variation selector":          "\ufe0f",
+		"a Hangul choseong filler":      "\u115f",
+		"a Hangul jungseong filler":     "\u1160",
+		"the Hangul filler":             "\u3164",
+		"the halfwidth Hangul filler":   "\uffa0",
+		"the combining grapheme joiner": "\u034f",
+		"the braille blank":             "\u2800",
+	} {
+		for _, field := range []string{"id", "state"} {
+			row := map[string]any{"id": "a", "state": "s", "status": "running", "parent_workflow": nil, "finished_at": "2026-12-13T14:27:37.960Z"}
+			row[field] = row[field].(string) + r
+			out, err := json.Marshal(map[string]any{"sessions": []any{row}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			koto := &fakeLister{steps: kotorun.Result{Stdout: out}}
+			if doc := Read(context.Background(), koto, "t1", dir); doc.Status != "unreadable" || doc.Runs != nil {
+				t.Errorf("%s with %s: Read = %+v, want unreadable", field, class, doc)
+			}
+		}
 	}
 }

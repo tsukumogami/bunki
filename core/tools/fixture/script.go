@@ -194,8 +194,9 @@ func (c Client) send(id, text, mode string) (string, error) {
 
 // RunScript runs the scripted session against a bunki-core started on l,
 // through c: it reads the workspace's lineage and the listed task's workflow
-// step, which the fake koto answers after refusing --steps, then starts a task, sends a message now,
-// holds one while the
+// step, which the fake koto answers after refusing --steps, and its needs
+// four times as the fake koto's answer changes (readNeedsAnswers), then
+// starts a task, sends a message now, holds one while the
 // task works and withdraws it, holds another and lets it be delivered once
 // the turn ends, then clears the delivered notice as the page does. Then the
 // session raises Bash permission requests through the plugin's hook
@@ -213,7 +214,8 @@ func (c Client) send(id, text, mode string) (string, error) {
 // the second hold, writing only the files ScriptWrites names. Then it
 // checks the fake niwa ran exactly one dispatch, the retasks, the make, the
 // retry and the two cleanups the script expects, and the fake koto only
-// listings of the instance, each plain one right after a steps one. logf, when set, is told each step.
+// listings of the instance, each plain one right after a steps one, and
+// the needs reads from /. logf, when set, is told each step.
 func RunScript(l Layout, c Client, logf func(format string, args ...any)) error {
 	if logf == nil {
 		logf = func(string, ...any) {}
@@ -250,6 +252,10 @@ func RunScript(l Layout, c Client, logf func(format string, args ...any)) error 
 		return err
 	}
 	logf("read the task's step: %s %s", StepRunID, StepRunState)
+
+	if err := c.readNeedsAnswers(l, id, logf); err != nil {
+		return err
+	}
 
 	start, err := json.Marshal(map[string]string{"workspace": l.Workspace, "run_as": ScriptRunAs, "text": ScriptStartText, "name": ScriptStartName})
 	if err != nil {
@@ -351,6 +357,77 @@ func (c Client) readSteps(id string) error {
 	return nil
 }
 
+// readNeeds reads task id's needs and fails unless they're the one open
+// need waiting on the person the fake koto lists, raised by the task's own
+// anchor.
+func (c Client) readNeeds(id string) error {
+	var doc pagedata.Needs
+	if err := c.Do("GET", "api/tasks/"+id+"/needs", "", &doc); err != nil {
+		return err
+	}
+	if want := WantNeeds(id); !reflect.DeepEqual(doc, want) {
+		return fmt.Errorf("the task's needs read %+v, want %+v", doc, want)
+	}
+	return nil
+}
+
+// ScriptNeedsReads is how many needs reads RunScript makes, each of the
+// fixture session's anchor.
+const ScriptNeedsReads = 5
+
+// readNeedsAnswers reads task id's needs five times, the fake koto giving a
+// different answer each time, and checks each document: the one open need
+// (ok with it), the same tree once the need is answered (ok with none),
+// the first answer with no covered, as a koto released before it read an
+// anchor's whole family gives it (ok with the need and family_unread),
+// koto's store_unreadable refusal with exit 3 (unreadable) and a usage
+// refusal with exit 2 (update_koto). Then it puts the first answer back.
+func (c Client) readNeedsAnswers(l Layout, id string, logf func(format string, args ...any)) error {
+	if err := c.readNeeds(id); err != nil {
+		return err
+	}
+	logf("read the task's needs: ok, %s", NeedIdentity)
+	doc := func(status string) pagedata.Needs {
+		return pagedata.Needs{Schema: pagedata.NeedsSchema, TaskID: id, Status: status, Needs: []pagedata.Need{}}
+	}
+	ownTree := WantNeeds(id)
+	ownTree.FamilyUnread = true
+	for _, r := range []struct {
+		what  string
+		reply NeedsReply
+		want  pagedata.Needs
+	}{
+		{"the need answered", NeedsReply{Stdout: NeedsCleared}, doc(pagedata.NeedsOK)},
+		{"no covered in koto's answer", NeedsReply{Stdout: NeedsOwnTree}, ownTree},
+		{"koto's store unreadable, exit 3", NeedsReply{Stdout: NeedsStoreUnreadable, Exit: 3}, doc(pagedata.NeedsUnreadable)},
+		{"koto refusing the read's form, exit 2", NeedsReply{Exit: 2}, doc(pagedata.NeedsUpdateKoto)},
+	} {
+		if err := SetNeeds(l.KotoDir, r.reply); err != nil {
+			return err
+		}
+		var got pagedata.Needs
+		if err := c.Do("GET", "api/tasks/"+id+"/needs", "", &got); err != nil {
+			return err
+		}
+		if !reflect.DeepEqual(got, r.want) {
+			return fmt.Errorf("with %s the task's needs read %+v, want %+v", r.what, got, r.want)
+		}
+		logf("read the task's needs with %s: %s, %d needs, family_unread %t", r.what, got.Status, len(got.Needs), got.FamilyUnread)
+	}
+	return SetNeeds(l.KotoDir, NeedsReply{Stdout: NeedsAnswer})
+}
+
+// WantNeeds is the needs document of the fixture task id, listed under
+// that id, made from NeedsAnswer.
+func WantNeeds(id string) pagedata.Needs {
+	return pagedata.Needs{Schema: pagedata.NeedsSchema, TaskID: id, Status: pagedata.NeedsOK, Needs: []pagedata.Need{{
+		Identity: NeedIdentity, NeedKind: pagedata.NeedAsk, Text: NeedQuestion,
+		Choices:    []pagedata.Choice{{Label: "Ship", Meaning: "confirmed"}, {Label: "Hold", Meaning: "declined"}},
+		RaisedBy:   pagedata.NeedRaiser{Name: "anchor-" + SessionID, TaskID: id},
+		AgeSeconds: NeedAge,
+	}}}
+}
+
 // checkKotoCalls reads the fake koto's log and checks it with
 // kotoCallsProblem. A caller that read the step before the script adds its
 // own calls.
@@ -362,18 +439,27 @@ func checkKotoCalls(l Layout) error {
 	return kotoCallsProblem(calls, l.Instance)
 }
 
-// kotoCallsProblem fails unless calls hold at least the script's read, a
-// steps listing and the plain one after it, and every call is `session list
-// --steps --execution-dir <instance>` or `session list --execution-dir
-// <instance>`, run from the instance, each plain one coming right after a
-// steps one from the same folder: the read lists without --steps only when
-// koto has just refused it.
+// kotoCallsProblem fails unless calls hold at least the script's reads: a
+// steps listing and the plain one after it, and ScriptNeedsReads needs
+// reads. Every call
+// is `session list --steps --execution-dir <instance>` or `session list
+// --execution-dir <instance>`, run from the instance, each plain one coming
+// right after a steps one from the same folder, as the read lists without
+// --steps only when koto has just refused it; or the fixture session's
+// needs read, NeedsArgs, run from /.
 func kotoCallsProblem(calls []Call, instance string) error {
 	steps := []string{"session", "list", "--steps", "--execution-dir", instance}
 	plain := []string{"session", "list", "--execution-dir", instance}
-	plains := 0
+	needs := NeedsArgs()
+	plains, reads := 0, 0
 	for i, c := range calls {
 		switch {
+		case slices.Equal(c.Args, needs):
+			if c.Dir != "/" {
+				return fmt.Errorf("koto ran %q from %s, want it run from /", c.Args, c.Dir)
+			}
+			reads++
+			continue
 		case slices.Equal(c.Args, steps):
 		case slices.Equal(c.Args, plain):
 			if i == 0 || !slices.Equal(calls[i-1].Args, steps) || calls[i-1].Dir != c.Dir {
@@ -381,7 +467,7 @@ func kotoCallsProblem(calls []Call, instance string) error {
 			}
 			plains++
 		default:
-			return fmt.Errorf("koto ran %q from %s, want %q or %q from %s", c.Args, c.Dir, steps, plain, instance)
+			return fmt.Errorf("koto ran %q from %s, want %q or %q from %s, or %q from /", c.Args, c.Dir, steps, plain, instance, needs)
 		}
 		if !sameDir(c.Dir, instance) {
 			return fmt.Errorf("koto ran %q from %s, want it run from %s", c.Args, c.Dir, instance)
@@ -389,6 +475,9 @@ func kotoCallsProblem(calls []Call, instance string) error {
 	}
 	if plains == 0 {
 		return fmt.Errorf("koto ran %d times with no plain listing after a refused steps listing, want %q then %q from %s", len(calls), steps, plain, instance)
+	}
+	if reads < ScriptNeedsReads {
+		return fmt.Errorf("koto ran %d times with %d needs reads, want at least the script's %d, %q from /", len(calls), reads, ScriptNeedsReads, needs)
 	}
 	return nil
 }

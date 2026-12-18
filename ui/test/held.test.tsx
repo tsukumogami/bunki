@@ -10,6 +10,7 @@ import { afterSend, HELD_BUSY, HELD_CHOSEN, HeldView, MessageBox, NoticeView, RE
 import { HELD_UNREADABLE, TaskList } from "../src/TaskList";
 import type { Held, TaskList as TaskListDoc } from "../src/types";
 import { elements, FakeEvent, installDom, type FakeElement } from "./dom";
+import { railFor } from "./railfor";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 const dom = installDom();
@@ -112,6 +113,7 @@ test("the list says when held messages couldn't be read and shows those of unlis
   const html = renderToStaticMarkup(
     <TaskList
       list={{ ...list, held_unreadable: true, held_elsewhere: [{ id: "d9", name: "old task", held: waiting }] }}
+      rail={railFor(list)}
       selected={null}
       failed={false}
       onSelect={() => {}}
@@ -289,6 +291,7 @@ test("an unlisted task's returned message shows its sentence and text, and is cl
   const { container, root } = await render(
     <TaskList
       list={{ ...list, held_elsewhere: [{ id: "d9", name: "old task", held: returned }] }}
+      rail={railFor(list)}
       selected={null}
       failed={false}
       onSelect={() => {}}
@@ -319,6 +322,7 @@ test("an unlisted task's delivered message shows as sent with its declined calls
   const { container, root } = await render(
     <TaskList
       list={{ ...list, held_elsewhere: [{ id: "d9", name: "old task", held: delivered }] }}
+      rail={railFor(list)}
       selected={null}
       failed={false}
       onSelect={() => {}}

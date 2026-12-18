@@ -10,13 +10,29 @@ import { act, type ReactElement } from "react";
 import { readStylesheet, type CssNode } from "../scripts/css.mjs";
 import { CREDENTIAL_KEY, type Fetch } from "../src/api";
 import { App } from "../src/App";
+import { withNeeds } from "./needsfake";
 import { BAND_EMPTY, BAND_HEADING, BAND_READING } from "../src/Band";
-import { age, arrange, goneLast, newestFirst, waitsOnPerson, workspaceName, workspaceNames, type LineageByRoot, type RootLineage, type TreeNode } from "../src/lineage";
+import {
+  age,
+  arrange,
+  goneLast,
+  needsBand,
+  newestFirst,
+  workspaceName,
+  workspaceNames,
+  type Arranged,
+  type LineageByRoot,
+  type NeedsBand,
+  type Placed,
+  type RootLineage,
+  type TreeNode,
+} from "../src/lineage";
 import { RAIL_VIEW_KEY, storedRailView, type RailView, type RailViewStore } from "../src/railView";
 import { MAX_NESTING, toggleLabel, TREE_UNREADABLE } from "../src/SessionTree";
 import { foldedTitle, HELD_UNREADABLE, LOST, TaskList } from "../src/TaskList";
 import type { DispatchRole, LineageLink, TaskEntry, TaskList as TaskListDoc, Workspaces } from "../src/types";
 import { answered } from "./answered";
+import { allNeedsRead, railFor } from "./railfor";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -113,8 +129,16 @@ function bandOf(root: FakeElement): FakeElement {
   );
 }
 
+// entries are the band's session entries, its harness waits and its Turn
+// ended sessions; headings are its trees' headings.
 function entries(root: FakeElement): FakeElement[] {
-  return elements(bandOf(root)).filter((e) => e.localName === "button");
+  return elements(bandOf(root)).filter((e) => e.localName === "button" && (e.hasClass("band-entry") || e.hasClass("turn-entry")));
+}
+
+function headings(root: FakeElement): string[] {
+  return elements(bandOf(root))
+    .filter((e) => e.hasClass("band-tree-heading"))
+    .map((e) => `${part(e, "band-name") ?? ""} ${part(e, "band-figure") ?? ""}`);
 }
 
 function entryNames(root: FakeElement): string[] {
@@ -215,8 +239,7 @@ function listOf(list: TaskListDoc | null, props: ListProps = {}): ReactElement {
       failed={false}
       lost={props.lost ?? false}
       onSelect={props.onSelect ?? (() => {})}
-      lineage={props.lineage ?? answered(list)}
-      names={props.names ?? NAMES}
+      rail={railFor(list, { lineage: props.lineage ?? answered(list), names: props.names ?? NAMES, lost: props.lost ?? false })}
       viewStore={props.viewStore}
       top={props.top}
       now={NOW}
@@ -236,12 +259,15 @@ function memory(start: Record<string, string> = {}): Pick<Storage, "getItem" | "
   };
 }
 
-test("the band holds the parentless sessions at their turn, newest first, with the count", async () => {
+// The band counts items, not sessions at their turn: a parentless session
+// at its turn is drawn under "Turn ended", uncounted.
+test("the band holds the parentless Waiting sessions, newest first, with the count", async () => {
+  const asks = { mark: "waiting" as const, wait: { kind: "question" as const, card: false } };
   const tasks = [
-    task("old", { mark: "your_turn", created: ago(2 * DAY) }),
+    task("old", { ...asks, created: ago(2 * DAY) }),
     task("busy"),
-    task("new", { mark: "your_turn", created: ago(9 * MINUTE), workspace_root: OTHER }),
-    task("mid", { mark: "your_turn", created: ago(3 * HOUR) }),
+    task("new", { ...asks, created: ago(9 * MINUTE), workspace_root: OTHER }),
+    task("mid", { ...asks, created: ago(3 * HOUR) }),
   ];
   const picked: string[] = [];
   await mounted(listOf(doc(tasks), { onSelect: (id) => picked.push(id) }), async (root) => {
@@ -254,13 +280,14 @@ test("the band holds the parentless sessions at their turn, newest first, with t
     assert.equal(band.textContent.includes(BAND_EMPTY), false);
 
     assert.deepEqual(entryNames(root), ["new", "mid", "old"]);
+    assert.deepEqual(headings(root), ["new 1", "mid 1", "old 1"], "each is its own tree, its heading with its one item");
     assert.deepEqual(
       entries(root).map((e) => e.textContent),
-      ["new koto Your turn · started by you · 9m", "mid tsuku Your turn · started by you · 3h", "old tsuku Your turn · started by you · 2d"],
-      "each entry has its name and workspace, then the design's second line: the mark's word, who started it and its age",
+      ["new koto Question · started by you · 9m", "mid tsuku Question · started by you · 3h", "old tsuku Question · started by you · 2d"],
+      "each entry has its name and workspace, then the design's second line: what it waits on, who started it and its age",
     );
     for (const e of entries(root)) {
-      assert.equal(one(byClass(e, "mark-your-turn"), "Your turn mark").localName, "span");
+      assert.equal(one(byClass(e, "mark-asks"), "Waiting mark").localName, "span");
     }
 
     await click(entries(root)[1] as FakeElement);
@@ -268,7 +295,25 @@ test("the band holds the parentless sessions at their turn, newest first, with t
   });
 });
 
-test("with nothing at its turn the band says so and has no count and no entry", async () => {
+test("a parentless session at its turn is drawn after the counted entries and isn't counted", async () => {
+  const tasks = [
+    task("turn", { mark: "your_turn", created: ago(MINUTE) }),
+    task("asks", { mark: "waiting", created: ago(DAY), wait: { kind: "dialog", card: false } }),
+  ];
+  await mounted(listOf(doc(tasks)), async (root) => {
+    assert.deepEqual(entryNames(root), ["asks", "turn"]);
+    assert.equal(one(byClass(bandOf(root), "band-count"), "count").textContent, "1");
+  });
+  await mounted(listOf(doc([tasks[0] as TaskEntry])), async (root) => {
+    const band = bandOf(root);
+    assert.deepEqual(entryNames(root), ["turn"]);
+    assert.equal(byClass(band, "band-count").length, 0, "nothing counted");
+    assert.equal(band.hasClass("band-waiting"), false, "no gold heading without an item");
+    assert.equal(one(byClass(band, "band-empty"), "empty line").textContent, BAND_EMPTY);
+  });
+});
+
+test("with nothing waiting the band says so and has no count and no entry", async () => {
   await mounted(listOf(doc([task("busy"), task("off", { mark: "not_running" })])), async (root) => {
     const band = bandOf(root);
     assert.equal(band.hasClass("band-waiting"), false, "an empty band isn't marked as waiting");
@@ -290,8 +335,8 @@ test("a session at its turn under a listed parent stays out of the band; one tha
     task("refused", { mark: "your_turn", can_message: false, message_reason: "instance-gone" }),
   ];
   await mounted(listOf(doc(tasks), { lineage: lineage([WS, links(link("child", "parent"))]) }), async (root) => {
-    assert.deepEqual(entryNames(root), ["alone"]);
-    assert.equal(one(byClass(bandOf(root), "band-count"), "count").textContent, "1");
+    assert.deepEqual(entryNames(root), ["alone"], "the parentless one is drawn, under Turn ended");
+    assert.equal(byClass(bandOf(root), "band-count").length, 0, "a session at its turn isn't counted");
 
     assert.deepEqual(rowNames(root).sort(), ["alone", "child", "parent", "refused"], "every session has one row below");
     assert.equal(part(row(root, "child"), "mark"), "Your turn", "the child shows once, below, at its turn");
@@ -301,42 +346,51 @@ test("a session at its turn under a listed parent stays out of the band; one tha
   });
 });
 
-test("waitsOnPerson is the one rule for the band, and arrange gives the band, its count and the working count", () => {
-  assert.equal(waitsOnPerson(task("a", { mark: "your_turn" }), false), true);
-  assert.equal(waitsOnPerson(task("a", { mark: "your_turn" }), true), false, "under a listed parent");
-  assert.equal(waitsOnPerson(task("a", { mark: "your_turn", can_message: false }), false), false, "can't take messages");
-  assert.equal(waitsOnPerson(task("a", { mark: "your_turn", can_message: true }), false), true);
-  for (const mark of ["working", "not_running", "unknown"] as const) {
-    assert.equal(waitsOnPerson(task("a", { mark }), false), false, mark);
-  }
+// bandSessions are the sessions the band draws an entry for when nothing
+// but harness waits is in it: each tree's waits, then Turn ended.
+function bandSessions(band: NeedsBand): Placed[] {
+  return [...band.trees.flatMap((t) => t.items.flatMap((i) => (i.kind === "wait" ? [i.entry] : []))), ...band.turnEnded];
+}
 
+// banded is what the band draws an entry for, from arrange and needsBand
+// with every needs read answered and holding no need.
+function banded(a: Arranged): string[] {
+  return bandSessions(needsBand(a, allNeedsRead([...a.placed.values()].map((p) => p.task)))).map((p) => p.task.id);
+}
+
+test("needsBand is the one rule for the band, and arrange gives the working count", () => {
   const tasks = [
     task("w1"),
     task("w2", { workspace_root: OTHER }),
     task("w-gone", { can_message: false }),
     task("turn", { mark: "your_turn", created: ago(MINUTE) }),
     task("turn-2", { mark: "your_turn", created: ago(SECOND), workspace_root: OTHER }),
+    task("turn-refused", { mark: "your_turn", can_message: false }),
     task("off", { mark: "not_running" }),
   ];
   const got = arrange(tasks, undefined, NAMES);
+  const band = needsBand(got, allNeedsRead(tasks));
   assert.deepEqual(
-    got.band.map((p) => `${p.task.id} in ${p.workspace}`),
+    band.turnEnded.map((p) => `${p.task.id} in ${p.workspace}`),
     ["turn-2 in koto", "turn in tsuku"],
   );
+  assert.deepEqual(band.trees, []);
+  assert.equal(band.count, 0);
   assert.equal(got.working, 2, "a session that can't take messages doesn't read Working");
 
   const lost = arrange(tasks, undefined, NAMES, true);
-  assert.deepEqual(lost.band, [], "while the connection is lost nothing is known to wait");
+  assert.deepEqual(
+    needsBand(lost, allNeedsRead(tasks)),
+    { trees: [], turnEnded: [], count: 0, state: "read", counted: false, empty: true },
+    "while the connection is lost nothing is known to wait",
+  );
   assert.equal(lost.working, 0);
   assert.equal(lost.flat.length, tasks.length);
 });
 
+// The parentless session at its turn is drawn last, under Turn ended, and
+// isn't counted; the trees come newest first by their top session.
 test("a session marked Waiting is in the band and its count whatever dispatched it, once, with its mark", async () => {
-  assert.equal(waitsOnPerson(task("a", { mark: "waiting" }), false), true);
-  assert.equal(waitsOnPerson(task("a", { mark: "waiting" }), true), true, "under a listed parent it still waits on the person");
-  assert.equal(waitsOnPerson(task("a", { mark: "waiting", can_message: false }), false), false, "can't take messages");
-  assert.equal(waitsOnPerson(task("a", { mark: "waiting", can_message: false }), true), false, "can't take messages, under a parent");
-
   const tasks = [
     task("parent", { mark: "working", created: ago(3 * HOUR) }),
     task("asks", { mark: "waiting", created: ago(9 * MINUTE), wait: { kind: "permission", card: true } }),
@@ -349,26 +403,27 @@ test("a session marked Waiting is in the band and its count whatever dispatched 
 
   const got = arrange(tasks, tree, NAMES);
   assert.deepEqual(
-    got.band.map((p) => p.task.id),
-    ["asks", "alone", "questions"],
-    "newest first: the Waiting child of a listed parent, the parentless one at its turn, the parentless Waiting one",
+    banded(got),
+    ["asks", "questions", "alone"],
+    "the parent's tree with its Waiting child, the parentless Waiting one's, then the parentless one at its turn",
   );
 
   for (const view of ["tree", "flat"] as const) {
     await mounted(listOf(doc(tasks), { lineage: tree, viewStore: { get: () => view, set: () => {} } }), async (root) => {
       const band = bandOf(root);
-      assert.deepEqual(entryNames(root), ["asks", "alone", "questions"], view);
-      assert.equal(one(byClass(band, "band-count"), "count").textContent, "3", `${view}: each waiting session is counted once`);
-      assert.equal(one(byClass(band, "band-heading"), "band heading").textContent, `${BAND_HEADING} 3`);
+      assert.deepEqual(entryNames(root), ["asks", "questions", "alone"], view);
+      assert.equal(one(byClass(band, "band-count"), "count").textContent, "2", `${view}: each waiting session is counted once`);
+      assert.equal(one(byClass(band, "band-heading"), "band heading").textContent, `${BAND_HEADING} 2`);
       assert.deepEqual(
         entries(root).map((e) => e.textContent),
-        ["asks tsuku Waiting on you · started by parent · 9m", "alone koto Your turn · started by you · 3h", "questions koto Waiting on you · started by you · 2d"],
-        `${view}: a Waiting entry shows that mark's word`,
+        ["asks tsuku Permission prompt · started by parent · 9m", "questions koto Question · started by you · 2d", "alone koto Your turn · started by you · 3h"],
+        `${view}: a Waiting entry names what it waits on`,
       );
+      assert.deepEqual(headings(root), ["parent 1", "questions 1"], `${view}: the Waiting child is under its parent's tree`);
       const marks = entries(root).map((e) => one(byClass(e, "mark"), "mark per entry"));
       assert.deepEqual(
         marks.map((m) => m.hasClass("mark-asks")),
-        [true, false, true],
+        [true, true, false],
         `${view}: a Waiting entry shows the Waiting mark`,
       );
       assert.equal(byClass(marks[0] as FakeElement, "mark-knock").length, 2, "the Waiting diamond's knocked-out parts");
@@ -395,7 +450,7 @@ test("a session marked Waiting is in the band and its count whatever dispatched 
   });
 
   // While the connection is lost nothing is known to wait, Waiting included.
-  assert.deepEqual(arrange(tasks, tree, NAMES, true).band, []);
+  assert.deepEqual(banded(arrange(tasks, tree, NAMES, true)), []);
 });
 
 test("the Waiting diamond's knocked-out parts take the selected look's surface in a selected band entry", () => {
@@ -577,7 +632,7 @@ test("the control switches between the tree and one flat run, and says which is 
     await click(control(root, "flat"));
     assert.deepEqual(pressed(), ["false", "true"]);
     assert.deepEqual(groups(root), [], "no group");
-    assert.equal(elements(root).filter((e) => e.localName === "h3").length, 0, "no group heading");
+    assert.equal(elements(root).filter((e) => e.localName === "h3" && !bandOf(root).contains(e)).length, 0, "no group heading");
     assert.equal(root.textContent.includes(TREE_UNREADABLE), false, "no line, even for the unreadable workspace");
     const flat = one(byClass(root, "flat"), "flat run");
     assert.deepEqual(rowNames(root), ["B", "k1", "A", "undated"], "every session, newest first");
@@ -789,7 +844,7 @@ test("the selected session's band entry and row are both current, and every clic
     await redraw(listOf(doc(tasks), { onSelect, selected: "turn" }));
     const entry = one(entries(root), "band entry");
     assert.deepEqual(current(root), [entry, row(root, "turn")], "the entry and the row are both current");
-    assert.ok(entry.hasClass("selected") && entry.hasClass("band-entry"));
+    assert.ok(entry.hasClass("selected") && entry.hasClass("turn-entry"), "the Turn ended entry");
     assert.ok(row(root, "turn").hasClass("selected"));
     assert.equal(byClass(root, "selected").length, 2);
 
@@ -914,7 +969,7 @@ test("the page names workspaces from the document the new-session form reads, wi
       }
     });
   };
-  await mounted(<App fetchFn={fetchFn} />, async (root) => {
+  await mounted(<App fetchFn={withNeeds(fetchFn)} />, async (root) => {
     await settle();
     assert.deepEqual(drawn(root), ["tsuku: a", "other: x"], "niwa's name, and the root's last element for one it doesn't list");
     assert.equal(calls.filter((c) => c === "/api/workspaces").length, 1, "the form's one read");
@@ -923,7 +978,7 @@ test("the page names workspaces from the document the new-session form reads, wi
   // A document that can't be read: every workspace falls back.
   calls.length = 0;
   answerWorkspaces = false;
-  await mounted(<App fetchFn={fetchFn} />, async (root) => {
+  await mounted(<App fetchFn={withNeeds(fetchFn)} />, async (root) => {
     await settle();
     assert.deepEqual(drawn(root), ["ws: a", "other: x"]);
     assert.equal(calls.filter((c) => c === "/api/workspaces").length, 1);
@@ -986,8 +1041,11 @@ test("until a workspace's first lineage read answers, the band holds its entries
   ];
   const pending = lineage([OTHER, links()]);
   assert.equal(arrange(tasks, pending, NAMES).settled, false, "a session at its turn in a workspace not read yet");
-  assert.equal(arrange(tasks, lineage([WS, links()]), NAMES).settled, true, "only a Waiting session is in the unread workspace");
-  assert.equal(arrange(tasks, lineage([WS, { state: "unreadable" }]), NAMES).settled, true, "an unreadable answer is an answer");
+  // A Waiting session's tree turns on lineage too, so every listed root has
+  // to answer once, whatever its sessions' marks.
+  assert.equal(arrange(tasks, lineage([WS, links()]), NAMES).settled, false, "only a Waiting session is in the unread workspace");
+  assert.equal(arrange(tasks, lineage([WS, links()], [OTHER, links()]), NAMES).settled, true, "every root has answered");
+  assert.equal(arrange(tasks, lineage([WS, { state: "unreadable" }], [OTHER, links()]), NAMES).settled, true, "an unreadable answer is an answer");
   assert.equal(arrange(tasks, undefined, NAMES, true).settled, true, "with the connection lost nothing waits");
 
   await mounted(listOf(doc(tasks), { lineage: pending }), async (root) => {
@@ -1073,7 +1131,7 @@ test("a band entry carries the design's second line: its state, who started it a
   await mounted(listOf(doc(tasks), { lineage: tree }), async (root) => {
     const lines = entries(root).map((e) => one(byClass(e, "band-line"), "second line").textContent);
     assert.deepEqual(lines, [
-      "Waiting on you · started by manager · 9m",
+      "Permission prompt · started by manager · 9m",
       "Your turn · started by you · 2d",
       // With its workspace's lineage unreadable, the band doesn't say who
       // started it; with no creation time, it says no age.
@@ -1089,7 +1147,7 @@ test("a band entry carries the design's second line: its state, who started it a
     // A long name gives way in the lead; the age, as in the design, always
     // shows: it sits apart from the lead, which alone is cut short.
     const first = one(byClass(entries(root)[0] as FakeElement, "band-line"), "second line");
-    assert.equal(one(byClass(first, "band-lead"), "lead").textContent, "Waiting on you · started by manager");
+    assert.equal(one(byClass(first, "band-lead"), "lead").textContent, "Permission prompt · started by manager");
     assert.equal(one(byClass(first, "band-tail"), "tail").textContent, " · 9m");
     assert.equal(byClass(one(byClass(first, "band-tail"), "tail"), "age").length, 1);
   });
@@ -1239,10 +1297,11 @@ test("past the hundredth level a collapsed node hides the rows that follow it in
 });
 
 test("arrange takes the order the tree's siblings are drawn in, and the band stays newest first", () => {
+  const asks = { mark: "waiting" as const, wait: { kind: "dialog" as const, card: false } };
   const tasks = [
-    task("b", { mark: "your_turn", created: ago(HOUR) }),
-    task("a", { mark: "your_turn", created: ago(MINUTE) }),
-    task("c", { mark: "your_turn", created: ago(DAY) }),
+    task("b", { ...asks, created: ago(HOUR) }),
+    task("a", { ...asks, created: ago(MINUTE) }),
+    task("c", { ...asks, created: ago(DAY) }),
     task("c2", { created: ago(2 * HOUR) }),
     task("c1", { created: ago(3 * HOUR) }),
   ];
@@ -1251,16 +1310,9 @@ test("arrange takes the order the tree's siblings are drawn in, and the band sta
   assert.equal(names(arrange(tasks, tree, NAMES).groups[0]?.nodes ?? []), "a, b, c[c2, c1]", "newest first by default");
   const byName = arrange(tasks, tree, NAMES, false, (x, y) => x.name.localeCompare(y.name));
   assert.equal(names(byName.groups[0]?.nodes ?? []), "a, b, c[c1, c2]", "the given order, at every level");
-  assert.deepEqual(
-    byName.band.map((e) => e.task.name),
-    ["a", "b", "c"],
-    "the band is newest first whatever order the tree takes",
-  );
+  assert.deepEqual(banded(byName), ["a", "b", "c"], "the band is newest first whatever order the tree takes");
   const reversed = arrange(tasks, tree, NAMES, false, (x, y) => y.name.localeCompare(x.name));
-  assert.deepEqual(
-    reversed.band.map((e) => e.task.name),
-    ["a", "b", "c"],
-  );
+  assert.deepEqual(banded(reversed), ["a", "b", "c"]);
   assert.equal(names(reversed.groups[0]?.nodes ?? []), "c[c2, c1], b, a");
 });
 
@@ -1295,7 +1347,7 @@ test("a gone session sorts after every live sibling, newest first within each, i
   // sessions that aren't gone.
   const live = tasks.filter((t) => t.mark !== "gone");
   assert.deepEqual([...live].sort(goneLast(newestFirst)), [...live].sort(newestFirst));
-  assert.equal(waitsOnPerson(task("g", { mark: "gone" }), false), false);
+  assert.deepEqual(banded(arrange([task("g", { mark: "gone" })], lineage([WS, links()]), NAMES)), []);
   assert.equal(arrange(tasks, tree, NAMES, false, goneLast(newestFirst)).working, 3, "a gone session isn't counted as working");
 });
 
@@ -1460,7 +1512,7 @@ test("grouping by role leaves subtrees, collapse, the flat run, the band and gon
     assert.deepEqual(rowNames(root), [...tasks].sort(goneLast(newestFirst)).map((t) => t.name), "the flat run isn't grouped");
   });
   assert.deepEqual(
-    arrange(tasks, ROLE_TREE, NAMES).band.map((e) => e.task.name),
+    bandSessions(needsBand(arrange(tasks, ROLE_TREE, NAMES), allNeedsRead(tasks))).map((e) => e.task.name),
     ["hook-session", "no-role-dispatch", "lone-worker", "solo-manager", "lead-director"],
     "the band stays newest first, sessions under a parent out of it",
   );

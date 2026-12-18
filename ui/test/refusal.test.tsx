@@ -8,6 +8,7 @@ import { test, type TestContext } from "node:test";
 import { act } from "react";
 import type { Fetch } from "../src/api";
 import { App, POLL_MS } from "../src/App";
+import { withNeeds } from "./needsfake";
 import type { TaskEntry } from "../src/types";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 
@@ -85,7 +86,7 @@ test("after a refused send, the refusal sentence shows once, with niwa's detail,
   dom.document.body.appendChild(container);
   const root = createRoot(container as unknown as Element);
   await act(async () => {
-    root.render(<App fetchFn={core.fetch} />);
+    root.render(<App fetchFn={withNeeds(core.fetch)} />);
   });
   await settle();
   try {

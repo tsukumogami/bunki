@@ -64,7 +64,8 @@ var WireNames = []WireName{
 	// The session list's field and the conversation's.
 	{"tasks", Field},
 	{"task", Field},
-	// The steps document's field naming the session it was read for.
+	// The steps and needs documents' field naming the session they were
+	// read for, and a need raiser's field naming the listed session it is.
 	{"task_id", Field},
 }
 
