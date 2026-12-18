@@ -122,8 +122,26 @@ Walking skeleton. Step 1 sends one `present` and one `left` to a running bunki-c
 
 ### Step 5: the launch write and the dispatch form without --interactive are admitted exactly by the guards, with nothing yet choosing them
 
-The launch shape and the four dispatch argument lists without --interactive pass the guards and the fake koto and fake niwa answer them, the seam the held-back auto launch builds on.
+**Goal**: The seam the held-back auto launch builds on exists and passes every guard, while nothing in bunki-core chooses it yet. `kotorun` gains `LaunchTime`, made only by `LaunchTimeOf(time.Time)` (UTC, milliseconds, `Z`), and `Launch(ctx, id niwarun.SessionID, at LaunchTime)`, which runs `koto session mode launch <id> --mode auto --by person --at <at> --label dispatch` from `/` with `kotorun.Env`, the same way `Lease` and `Release` do. `niwarun.DispatchRequest` gains `Auto`; when it is set, `Dispatch` runs the same four argument lists (name and skill, name only, skill only, neither) with `--interactive` left out and nothing else changed. No caller sets `Auto` or calls `Launch`: `start.go` and the presence loop stay as they are, so every window start keeps `--interactive`, and the presence loop's shutdown release from step 4 is untouched.
+
+**Acceptance Criteria**:
+
+- [ ] `kotorun.Launch` with a valid session id and `LaunchTimeOf(t)` makes the fake koto record exactly `session mode launch <id> --mode auto --by person --at <t as UTC, milliseconds, Z> --label dispatch`, run from `/`; an empty session id or a zero `LaunchTime` returns an error and starts nothing
+- [ ] `LaunchTimeOf` renders a non-UTC time in UTC with exactly three fractional digits and a `Z` (for example `2026-12-17T20:00:00.123Z`), and is the only way to build a non-zero `LaunchTime`
+- [ ] The launch run's recorded environment holds `KOTO_SESSION_BACKEND=local` and no `CLAUDE_CODE_SESSION_ID`, no `KOTO_ANCHOR` and no other `KOTO_SESSION_` variable, even when bunki-core's own environment carries all three
+- [ ] `Dispatch` with `Auto` set runs, for each of the four name and skill combinations, the argument list it runs today with `--interactive` removed and every other argument in the same order; with `Auto` unset the four lists are unchanged (`go test ./internal/niwarun -run Dispatch`)
+- [ ] No code outside tests sets `DispatchRequest.Auto` or calls `kotorun.Launch`; a window start through `POST /api/tasks` still dispatches with `--interactive`
+- [ ] `go run ./tools/readonlycheck -self-test` prints `readonlycheck: self-test passed` and reports each planted launch variant as caught: an added flag, `--mode interactive`, `--by agent`, another `--label`, an `--at` literal, no `--at`; and each planted dispatch variant without `--interactive` that adds or reorders a flag; the real tree still passes with no findings (`go run ./core/tools/readonlycheck` needs `ui/dist`: build it first with `npm ci --ignore-scripts` and `npm run build` in `ui/`, two separate commands)
+- [ ] `go test ./cmd/bunki-core -run TestStraceAllowList` passes with the launch shape and the dispatch without `--interactive` admitted, and fails a planted launch run whose environment carries `CLAUDE_CODE_SESSION_ID`
+- [ ] The end-to-end strace run's rule that every allow-listed shape is seen (`len(niwaShapes) + len(kotoShapes)` in `e2e_test.go`) leaves out exactly these two not-yet-called shapes, through one named list with a comment saying the auto launch removes them from it once it calls them; the run still fails if any other shape goes unseen, and still fails if bunki-core runs either of the two
+- [ ] The fake koto answers `session mode launch` with an answer object, and the fake niwa answers a dispatch without `--interactive` the way it answers one with it, each covered by a fake-level test (the scripted session drives neither, since bunki-core calls neither yet)
+
+**Check**: from `core/`, run `go test ./internal/kotorun ./internal/niwarun -run 'Launch|Dispatch' -v` and `go run ./tools/readonlycheck -self-test`; the output shows the launch and dispatch tests by name as `--- PASS` ending with `ok` for both packages, and `readonlycheck: self-test passed`. Then run `go build -o /tmp/bunki-core ./cmd/bunki-core && BUNKI_CORE_BIN=/tmp/bunki-core go test ./cmd/bunki-core -run 'TestStraceAllowList' -v` and see `--- PASS` (not `SKIP`).
+
+**Dependencies**: Step 4
+
+**Files**: `core/internal/kotorun/kotorun.go`, `core/internal/kotorun/kotorun_test.go`, `core/internal/niwarun/dispatch.go`, `core/internal/niwarun/dispatch_test.go`, `core/tools/readonlycheck/`, `core/cmd/bunki-core/trace_test.go`, `core/cmd/bunki-core/e2e_test.go`, `core/tools/fakeniwa/`, `core/tools/fixture/`
 
 ## Implementation Sequence
 
-The steps run in order. Steps 2, 3 and 5 each need only step 1, so any of them can run beside another once step 1 is in; step 4 follows step 3.
+The steps run in order, each after the one before it. Steps 3 and 5 build on step 1's lease code alone, but each is detailed against what the steps before it landed, so they stay in sequence.
