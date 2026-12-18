@@ -5,7 +5,7 @@ import { ContextPanel } from "./ContextPanel";
 import { Conversation, type ConversationState, type EarlierState } from "./Conversation";
 import { HandOffNotice } from "./HandOffNotice";
 import { Home, NEW_SESSION } from "./Home";
-import { arrange, lineageRoots, needsBand, needsTops, railOrder, useLineage, workspaceNames, type Rail, type WorkspaceNames } from "./lineage";
+import { arrange, lineageRoots, needsBand, needsTops, placementOf, railOrder, useLineage, workspaceNames, type Placement, type Rail, type WorkspaceNames } from "./lineage";
 import { useNeeds } from "./needsPoll";
 import { PermissionCard } from "./PermissionCard";
 import { MessageBox } from "./MessageBox";
@@ -14,7 +14,7 @@ import type { RailViewStore } from "./railView";
 import { lostLine, stepLineState, type StepLineState } from "./StepLine";
 import { goneReason, TaskList } from "./TaskList";
 import type { Conversation as ConversationDoc, Item, TaskList as TaskListDoc, Workspaces } from "./types";
-import { modeIds, sessionWaits, stopped, useModes, useWaits, type SessionWaits } from "./waits";
+import { modeIds, sessionWaits, useModes, useWaits, waitTargets, type SessionWaits, type WaitsBySession } from "./waits";
 import type { WindowWorkspace } from "./windowWorkspace";
 
 // The page refreshes the list and the selected conversation this often.
@@ -176,11 +176,16 @@ export function App({ fetchFn, onRefused, viewStore, workspace }: Props) {
     settledTops.current = needsTops(arranged);
   }
   const needs = useNeeds(fetchFn, settledTops.current, onRefused);
-  // Each stopped session's wait, read on the wait poller's own 5-second
-  // cycle, four at a time. Only a session marked Your turn or Waiting is
-  // read; while the connection is lost none is, and no row draws a line.
-  const stoppedIds = useMemo(() => (listFailed ? [] : (list?.tasks ?? []).filter(stopped).map((t) => t.id)), [list, listFailed]);
-  const waits = useWaits(fetchFn, stoppedIds, onRefused);
+  // Each stopped session's wait and each need's raiser, read on the wait
+  // poller's own 5-second cycle, four at a time in all. Only a session
+  // marked Your turn or Waiting has its harness read; a need's raiser is
+  // read by koto's name under the tree that owns the need, unless its mark
+  // rules a read out or the tree's harness read of it already names the
+  // same koto session (waitTargets). The targets lean on the poller's own
+  // harness answers, so useWaits works them out from each answer it holds.
+  // While the connection is lost nothing is read, and no row draws a line.
+  const targetsFor = useCallback((held: WaitsBySession) => waitTargets(arranged, needs, held), [arranged, needs]);
+  const { waits, raisers } = useWaits(fetchFn, targetsFor, onRefused);
   // Each session whose wait answer has nothing armed is asked whether it's
   // interactive, on the mode poller's 5-second cycle, two at a time: a
   // session at its turn with no hold whose wait is ok and not armed, null
@@ -204,8 +209,21 @@ export function App({ fetchFn, onRefused, viewStore, workspace }: Props) {
     return sessionWaits(tasks, waits, { needs, names, now: clock, lost: listFailed }, modes);
   }, [list, listFailed, waits, needs, modes, clock]);
   // What waits on the person, worked out once for the band and the home
-  // view.
-  const rail = useMemo((): Rail => ({ arranged, band: needsBand(arranged, needs) }), [arranged, needs]);
+  // view. Each need's stop mark comes from its raiser's read; placement
+  // holds where the last band put each need, so a read that can't tell
+  // leaves it there and only its mark goes. The time is read afresh here
+  // rather than from clock: the memo runs again on every answer, and a
+  // 30-second clock would let a raiser answer pass its 10 seconds unseen.
+  const placement = useRef<Placement>(new Map());
+  const rail = useMemo((): Rail => {
+    const band = needsBand(arranged, needs, { waits: shownWaits, reads: waits, raisers, prior: placement.current, now: Date.now() });
+    return { arranged, waits: shownWaits, band };
+  }, [arranged, needs, shownWaits, waits, raisers]);
+  // Placement is kept from the band that was drawn, never from one
+  // abandoned mid-render, so it's stored after the draw commits.
+  useEffect(() => {
+    placement.current = placementOf(rail.band);
+  }, [rail]);
 
   const selection = useRef<Selection>({ id: null, generation: 0 });
   // The refresh in flight, if any. The timer and the Refresh control both go

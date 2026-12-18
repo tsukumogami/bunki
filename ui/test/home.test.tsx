@@ -19,10 +19,12 @@ import { App, POLL_MS, WORDMARK, WORDMARK_NAME } from "../src/App";
 import { withNeeds } from "./needsfake";
 import { BAND_EMPTY, BAND_HEADING, BAND_READING } from "../src/Band";
 import { closingLine, countsLine, Home, NEW_SESSION, NO_SESSIONS, OR_PICK } from "../src/Home";
-import { age, type LineageByRoot, type RootLineage } from "../src/lineage";
+import { age, type LineageByRoot, type NeedsByTop, type RootLineage } from "../src/lineage";
 import { RETRY, STARTING_SENTENCE } from "../src/MakeView";
 import { TaskList } from "../src/TaskList";
-import type { Card, Item, LineageLink, MakeLast, MakeRecord, MakeRepo, MakeRun, Makes, TaskEntry, TaskList as TaskListDoc, Workspaces } from "../src/types";
+import type { Card, Item, LineageLink, MakeLast, MakeRecord, MakeRepo, MakeRun, Makes, Need, TaskEntry, TaskList as TaskListDoc, Workspaces } from "../src/types";
+import { STOP_UNKNOWN } from "../src/NeedItem";
+import { raiserKey, type SessionWait, type WaitRead } from "../src/waits";
 import { elements, FakeElement, FakeEvent, installDom, selectedValue } from "./dom";
 import { railFor } from "./railfor";
 
@@ -1533,4 +1535,73 @@ test("the home view shows a closing message's last table row as text", async (t)
   await withPage(t, core, async (root) => {
     assert.equal(part(one(homeEntries(root), "turn"), "home-line"), "51–62 · 0 of 12 succeeded");
   });
+});
+
+test("the home view lists under Turn ended only a top whose wait is the person's turn or can't be told yet", async () => {
+  const kinds: SessionWait["kind"][] = ["next", "owner_turn", "unarmed", "cant_tell", "pending", "other", "need"];
+  const tasks = kinds.map((k, i) => task(`top-${k}`, { mark: "your_turn", created: ago(i + 1) }));
+  const waits = new Map(kinds.filter((k) => k !== "pending").map((k): [string, SessionWait] => [`top-${k}`, { kind: k }]));
+  const lineage: LineageByRoot = new Map<string, RootLineage>([[WS, { state: "ok", links: [] }]]);
+  const noop = () => {};
+  await mounted(
+    <main>
+      <Home list={doc(tasks)} rail={railFor(doc(tasks), { lineage, waits })} onSelect={noop} onNew={noop} />
+    </main>,
+    async (root) => {
+      const turn = one(byClass(home(root), "home-turn-entries"), "Turn ended list");
+      assert.deepEqual(
+        byClass(turn, "home-name").map((e) => e.textContent),
+        ["top-next", "top-owner_turn", "top-unarmed", "top-cant_tell", "top-pending"],
+        "a top armed on something else, or on a need, isn't listed",
+      );
+      assert.equal(part(home(root), "home-counts"), "0 working · 0 waiting on you");
+    },
+  );
+});
+
+test("the home view draws each need as a labelled group Tab reaches, with its stop mark, or saying it can't tell", async () => {
+  const need = (identity: string, name: string): Need => ({
+    identity,
+    need_kind: "review",
+    text: `Text ${identity}`,
+    shortened: false,
+    choices: [],
+    age_seconds: 120,
+    raised_by: { name },
+  });
+  const tasks = [task("top")];
+  const needs: NeedsByTop = new Map([["top", { state: "ok", needs: [need("free", "anchor-f"), need("held", "anchor-h"), need("blind", "anchor-b")], unread: false, familyUnread: false }]]);
+  const read = (blocking: boolean, identity: string): WaitRead => ({
+    state: "read",
+    doc: { status: "ok", armed: true, needs: [{ identity, need_kind: "review", blocking }] },
+    at: Date.now(),
+  });
+  const raisers = new Map<string, WaitRead>([
+    [raiserKey("top", "anchor-f"), read(false, "free")],
+    [raiserKey("top", "anchor-h"), read(true, "held")],
+    [raiserKey("top", "anchor-b"), { state: "failed" }],
+  ]);
+  const lineage: LineageByRoot = new Map<string, RootLineage>([[WS, { state: "ok", links: [] }]]);
+  const noop = () => {};
+  await mounted(
+    <main>
+      <Home list={doc(tasks)} rail={railFor(doc(tasks), { lineage, needs, raisers })} onSelect={noop} onNew={noop} />
+    </main>,
+    async (root) => {
+      const items = byClass(home(root), "home-need");
+      const name = (e: FakeElement) =>
+        (e.getAttribute("aria-labelledby") ?? "")
+          .split(" ")
+          .map((id) => one(elements(root).filter((x) => x.getAttribute("id") === id), id).textContent)
+          .join(" ");
+      assert.deepEqual(items.map(name), ["Review Holding up Text held", "Review Not holding up Text free", "Review Text blind"]);
+      for (const item of items) {
+        assert.equal(item.getAttribute("role"), "group");
+        assert.equal(item.getAttribute("tabindex"), "0");
+      }
+      const line = (e: FakeElement) => one(byClass(e, "need-raiser"), "raiser line").textContent;
+      assert.equal(line(items[2] as FakeElement), `anchor-b · 2m${STOP_UNKNOWN}`);
+      assert.equal(line(items[0] as FakeElement), "anchor-h · 2m");
+    },
+  );
 });

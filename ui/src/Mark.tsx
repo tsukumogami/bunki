@@ -226,3 +226,67 @@ export function Mark({
     </span>
   );
 }
+
+// StopValue is a need's stop mark: whether its raiser is stopped on it. A
+// need whose raiser read can't tell (none) draws no stop mark; NeedItem says
+// so in words on its raiser line instead.
+export type StopValue = "holding" | "not_holding";
+
+// stopMarks is the second table, the need marks. Both are gold, since both
+// sit on something waiting on the person, and both are diamonds, the
+// family that means a turn waits on someone; each has a shape of its own so
+// neither is told apart by colour alone.
+export const stopMarks: Record<StopValue, Row> = {
+  // The filled gold diamond with two bars knocked out, a pause: the raiser
+  // is stopped on this need, and the need is holding it up. The knocked-out
+  // bars take the surface under the mark, as the Waiting on you mark's do.
+  holding: {
+    word: "Holding up",
+    className: "mark-holding",
+    shape: (
+      <>
+        <path d="M8 1.5 14.5 8 8 14.5 1.5 8Z" fill="currentColor" />
+        <rect className="mark-knock" x="5.7" y="5.2" width="1.6" height="5.6" rx="0.8" />
+        <rect className="mark-knock" x="8.7" y="5.2" width="1.6" height="5.6" rx="0.8" />
+      </>
+    ),
+  },
+  // An outlined gold diamond with a small chevron pointing on: the raiser
+  // has moved past this need. Its outline is wider and thinner than the
+  // design's reserved idle diamond (m-idle), so the two never read alike.
+  not_holding: {
+    word: "Not holding up",
+    className: "mark-not-holding",
+    shape: (
+      <>
+        <path d="M8 1.8 14.2 8 8 14.2 1.8 8Z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+        <path d="M7.1 6.2 8.9 8 7.1 9.8" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      </>
+    ),
+  },
+};
+
+// stopWord is a stop mark's word, or "" for none.
+export function stopWord(stop: StopValue | "none"): string {
+  return stop === "none" ? "" : stopMarks[stop].word;
+}
+
+// StopMark draws a need's stop mark with the same markup as Mark: the
+// shape, hidden from assistive technology, then the word, which wordId
+// names for a label that points at it. none draws nothing.
+export function StopMark({ stop, wordId }: { stop: StopValue | "none"; wordId?: string | undefined }) {
+  if (stop === "none") {
+    return null;
+  }
+  const row = stopMarks[stop];
+  return (
+    <span className={`mark ${row.className}`}>
+      <svg className="mark-shape" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+        {row.shape}
+      </svg>
+      <span className="mark-word" id={wordId}>
+        {row.word}
+      </span>
+    </span>
+  );
+}

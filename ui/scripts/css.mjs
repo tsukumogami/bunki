@@ -598,8 +598,18 @@ const GOLD = /^--(waiting(-[a-z0-9-]+)?|on-waiting-fill|rail-waiting(-tint)?)$/;
 const DANGER = /^--(danger(-[a-z0-9-]+)?|rail-danger)$/;
 
 // Gold means "waiting on you" and nothing else: the Your turn and Waiting
-// marks, the band, and the permission request's edge.
-const GOLD_CLASSES = [/^\.mark-your-turn$/, /^\.mark-asks$/, /^\.band(-[a-z0-9-]+)?$/, /^\.permission(-[a-z0-9-]+)?$/];
+// on you marks, a need's two stop marks (Holding up and Not holding up),
+// the band, and the permission request's edge. A selector naming a mark
+// must name one of these marks itself (allowed), so the band's class lets
+// no other mark inside it take gold.
+const GOLD_CLASSES = [
+  /^\.mark-your-turn$/,
+  /^\.mark-asks$/,
+  /^\.mark-holding$/,
+  /^\.mark-not-holding$/,
+  /^\.band(-[a-z0-9-]+)?$/,
+  /^\.permission(-[a-z0-9-]+)?$/,
+];
 // Danger is for errors and refusals, and among the marks only for the
 // Unarmed fault.
 const DANGER_CLASSES = [
@@ -707,7 +717,7 @@ export function lintCss(file, source, options) {
           problems.push(`${at} ${name} is not a token of tokens.css`);
         }
         for (const [re, classes, what, where] of [
-          [GOLD, GOLD_CLASSES, "gold", "the Your turn mark, the permission request's mark, the band or the permission card's edge"],
+          [GOLD, GOLD_CLASSES, "gold", "the Your turn mark, the permission request's mark, a need's stop mark, the band or the permission card's edge"],
           [DANGER, DANGER_CLASSES, "danger", "an error or a refusal"],
         ]) {
           if (!re.test(name)) {

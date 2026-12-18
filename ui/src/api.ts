@@ -143,6 +143,23 @@ export function getWait(fetchFn: Fetch, id: string): Promise<WaitResult> {
   return readOrBusy<WaitDoc>(fetchFn, waitPath(id), isWaitDoc, FETCH_TIMEOUT_MS, true);
 }
 
+// raiserWaitPath is the raiser route: a need's raiser read by koto's name,
+// under the top session whose needs read named it. The core answers only a
+// name its own needs read of that top returned in the last 10 seconds, so
+// the page can't make it run koto on a name of its own choosing.
+export function raiserWaitPath(top: string, name: string): string {
+  return `/api/tasks/${encodeURIComponent(top)}/raisers/${encodeURIComponent(name)}/wait`;
+}
+
+// getRaiserWait reads what koto says a need's raiser waits for, by its koto
+// name. The answer is a wait document like getWait's, and it shares the
+// core's wait slots, so a 503 reads busy. A 404 (a top niwa doesn't list, or
+// a name not recently named under it) reads gone, which the wait poller
+// holds as failed: can't tell.
+export function getRaiserWait(fetchFn: Fetch, top: string, name: string): Promise<WaitResult> {
+  return readOrBusy<WaitDoc>(fetchFn, raiserWaitPath(top, name), isWaitDoc, FETCH_TIMEOUT_MS, true);
+}
+
 // ModeResult is a mode read's result. busy means both of the core's mode
 // slots were taken and it answered 503 at once; the read can be asked
 // again.

@@ -845,6 +845,27 @@ time,
   color: var(--rail-danger);
 }
 
+/*
+ * A need's stop marks, Holding up and Not holding up, are gold: they sit on
+ * a need, which waits on the person. In the home view they're on the
+ * canvas; in the band, on the need's faint gold tint, they take the rail's
+ * gold, the tightest pair (3:1 is held by contrast.json).
+ */
+.mark-holding .mark-shape,
+.mark-not-holding .mark-shape {
+  color: var(--waiting-mark);
+}
+
+.tasks .band-need .mark-holding .mark-shape,
+.tasks .band-need .mark-not-holding .mark-shape {
+  color: var(--rail-waiting);
+}
+
+/* The bars knocked out of Holding up take the band need's tint. */
+.tasks .band-need .mark-knock {
+  fill: var(--rail-waiting-tint);
+}
+
 .mark-not-running .mark-shape,
 .mark-unknown .mark-shape,
 .mark-gone .mark-shape,

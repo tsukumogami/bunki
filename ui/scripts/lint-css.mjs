@@ -40,6 +40,7 @@ function selfTest() {
           "@media (min-width: 40rem) {\n  .a {\n    padding: 0;\n  }\n}\n" +
           "@keyframes turn {\n  from {\n    opacity: 0;\n  }\n  to {\n    opacity: 1;\n  }\n}\n" +
           ".mark-your-turn, .tasks .band-count, .permission-card {\n  color: var(--waiting);\n  background: var(--rail-waiting);\n}\n" +
+          ".tasks .band-need .mark-holding .mark-shape, .home-need .mark-not-holding .mark-shape {\n  color: var(--rail-waiting);\n}\n" +
           ".problem, .tasks .refused, .field-error {\n  color: var(--danger);\n  border-color: var(--rail-danger);\n}\n",
       ),
       expect: [],
@@ -126,6 +127,16 @@ function selfTest() {
       name: "a gold token on the Waiting mark inside the band",
       sheets: one(".band-tree-heading .mark-wait .mark-shape {\n  color: var(--rail-waiting);\n}\n"),
       expect: [/^plant\.css:2: --rail-waiting is a gold token, and "\.band-tree-heading \.mark-wait \.mark-shape" is not/],
+    },
+    {
+      name: "a gold token on the Waiting mark inside a band need",
+      sheets: one(".band-need .mark-wait .mark-shape {\n  color: var(--rail-waiting);\n}\n"),
+      expect: [/^plant\.css:2: --rail-waiting is a gold token, and "\.band-need \.mark-wait \.mark-shape" is not/],
+    },
+    {
+      name: "a danger token on a stop mark",
+      sheets: one(".mark-holding .mark-shape {\n  color: var(--danger);\n}\n"),
+      expect: [/^plant\.css:2: --danger is a danger token, and "\.mark-holding \.mark-shape" is not/],
     },
     {
       name: "a danger token outside its selectors",

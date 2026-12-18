@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
-import { getMode, getWait, type Fetch, type ModeResult, type WaitResult } from "./api";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { getMode, getRaiserWait, getWait, type Fetch, type ModeResult, type WaitResult } from "./api";
 import { KeyedPoller, realClock, type Clock } from "./poller";
-import { age, type NeedsByTop } from "./lineage";
+import { age, ownedNeeds, type Arranged, type NeedsByTop } from "./lineage";
 import { kindWords } from "./NeedItem";
 import type { ModeDoc, Need, NeedKind, TaskEntry, WaitDoc, WaitItem } from "./types";
 
@@ -19,18 +19,68 @@ export const WAIT_RETRY_MS = 1000;
 // reads' cycle and retry.
 export const MODE_IN_FLIGHT = 2;
 
-// WaitRead is the page's last wait answer for a session: the document the
-// core gave, or failed when the read got none.
-export type WaitRead = { state: "read"; doc: WaitDoc } | { state: "failed" };
+// WaitRead is the page's last wait answer for a session or a raiser: the
+// document the core gave, with when it arrived (milliseconds, the page's
+// clock), or failed when the read got none. at is what the 10-second rule
+// for a raiser answer reads (needStop); an answer built without one, as a
+// test's, counts as fresh.
+export type WaitRead = { state: "read"; doc: WaitDoc; at?: number } | { state: "failed" };
 
 // WaitsBySession holds each stopped session's latest wait read, by its id.
 // A session it doesn't hold hasn't had an answer yet.
 export type WaitsBySession = ReadonlyMap<string, WaitRead>;
 
-// waitRead is what a read's result says of a session's wait.
-export function waitRead(_id: string, r: WaitResult): WaitRead {
-  return r.ok ? { state: "read", doc: r.value } : { state: "failed" };
+// waitRead is what a read's result says of a session's or a raiser's wait,
+// stamped with now.
+export function waitRead(_key: string, r: WaitResult, now: number = Date.now()): WaitRead {
+  return r.ok ? { state: "read", doc: r.value, at: now } : { state: "failed" };
 }
+
+// The wait poller's targets are keys, so one poller, with one set of 4
+// slots, one cycle and one retry, reads both kinds: wait:<id> is a listed
+// stopped session's harness read, raiser:<top id>:<name> a need's raiser read
+// by koto's name under the top session whose tree owns the need. koto's
+// session names can't hold ":" (its grammar is [a-zA-Z][a-zA-Z0-9._~-]*), so
+// a raiser key splits at its last ":" whatever the top's id holds.
+const WAIT_PREFIX = "wait:";
+const RAISER_PREFIX = "raiser:";
+
+export function waitKey(id: string): string {
+  return WAIT_PREFIX + id;
+}
+
+export function raiserKey(top: string, name: string): string {
+  return `${RAISER_PREFIX}${top}:${name}`;
+}
+
+// Target is what a key names: a session's harness read, or a raiser read.
+export type Target = { kind: "wait"; id: string } | { kind: "raiser"; top: string; name: string };
+
+// parseTarget reads a key back; undefined for a key of neither kind.
+export function parseTarget(key: string): Target | undefined {
+  if (key.startsWith(WAIT_PREFIX)) {
+    return { kind: "wait", id: key.slice(WAIT_PREFIX.length) };
+  }
+  if (key.startsWith(RAISER_PREFIX)) {
+    const rest = key.slice(RAISER_PREFIX.length);
+    const at = rest.lastIndexOf(":");
+    return at < 0 ? undefined : { kind: "raiser", top: rest.slice(0, at), name: rest.slice(at + 1) };
+  }
+  return undefined;
+}
+
+// readTarget makes the read a key names. A key of neither kind can't come
+// from waitTargets; it reads failed rather than asking the core anything.
+export function readTarget(fetchFn: Fetch, key: string): Promise<WaitResult> {
+  const t = parseTarget(key);
+  if (t === undefined) {
+    return Promise.resolve({ ok: false, reason: "failed" });
+  }
+  return t.kind === "wait" ? getWait(fetchFn, t.id) : getRaiserWait(fetchFn, t.top, t.name);
+}
+
+// RaiserAnswers holds each raiser read's latest answer, by its raiser key.
+export type RaiserAnswers = ReadonlyMap<string, WaitRead>;
 
 // ModeRead is the page's last mode answer for a session: the document the
 // core gave, or failed when the read got none.
@@ -50,6 +100,129 @@ export function modeRead(_id: string, r: ModeResult): ModeRead {
 // Waiting, as bunki-core reads only those.
 export function stopped(t: TaskEntry): boolean {
   return t.mark === "your_turn" || t.mark === "waiting";
+}
+
+// Stop says whether a need's raiser is stopped on it: holding (Holding up),
+// not_holding (Not holding up) or none (no mark; the raiser line says it
+// can't tell).
+export type Stop = "holding" | "not_holding" | "none";
+
+// RAISER_STALE_MS is how old a raiser answer may be and still tell: older,
+// with its next read still pending, it reads can't tell. The poller already
+// fails a key whose cycle ends unanswered, which caps an answer's life near
+// two cycles; this holds the words honest in between.
+export const RAISER_STALE_MS = 10_000;
+
+// gaveUp are the listed raiser marks no wait read is made for: a raiser Not
+// running, Unknown or gone can't tell the person anything trustworthy about
+// what it's stopped on.
+const gaveUp = new Set(["not_running", "unknown", "gone"]);
+
+// known are the marks the page draws as themselves; any other value reads
+// Unknown (Mark.tsx rowFor), so it counts as Unknown here too.
+const known = new Set(["working", "your_turn", "waiting", "not_running", "unknown", "gone"]);
+
+// raiserGaveUp says a listed raiser's mark rules out a read: Not running,
+// Unknown, gone, or a value the page doesn't know (drawn Unknown).
+export function raiserGaveUp(raiser: TaskEntry): boolean {
+  return gaveUp.has(raiser.mark) || !known.has(raiser.mark);
+}
+
+// StopRead is needStop's answer with whether the read could tell. told is
+// false only for a read that can't (none, failed, not ok, stale, or no
+// answer yet): the band then keeps the need where its last good read put it.
+// A none from the raiser's own mark or a lost connection is told: the page
+// knows the raiser can't be read, so the need moves to the unmarked group.
+export interface StopRead {
+  stop: Stop;
+  told: boolean;
+}
+
+// stopRead is needStop with whether it could tell. raiser is the need's
+// listed raiser, when koto's raiser is a listed session; answer the raiser's
+// wait read from the tree that owns the need (its harness read, or its read
+// by name).
+export function stopRead(need: Need, raiser: TaskEntry | undefined, answer: WaitRead | undefined, now: number, lost: boolean): StopRead {
+  if (lost || (raiser !== undefined && raiserGaveUp(raiser))) {
+    return { stop: "none", told: true };
+  }
+  if (answer?.state !== "read" || answer.doc.status !== "ok") {
+    return { stop: "none", told: false };
+  }
+  if (answer.at !== undefined && now - answer.at > RAISER_STALE_MS) {
+    return { stop: "none", told: false };
+  }
+  const blocking = (answer.doc.needs ?? []).some((n) => n.identity === need.identity && n.blocking === true);
+  // A listed raiser that's stopped (Your turn or Waiting) is stopped on what
+  // its wait says; a Working one has moved past whatever its last wait said.
+  // An unlisted raiser has no mark, so its read alone tells.
+  const stoppedNow = raiser === undefined || stopped(raiser);
+  return { stop: blocking && stoppedNow ? "holding" : "not_holding", told: true };
+}
+
+// needStop says whether a need's raiser is stopped on it: none when the
+// answer isn't ok, is older than RAISER_STALE_MS, the listed raiser is Not
+// running, Unknown or gone, or the connection is lost; holding when the
+// answer marks the need's identity blocking and the listed raiser, if any,
+// is stopped; not_holding when it isn't blocking, isn't in the answer's
+// needs, or the listed raiser is Working.
+export function needStop(need: Need, raiser: TaskEntry | undefined, answer: WaitRead | undefined, now: number, lost = false): Stop {
+  return stopRead(need, raiser, answer, now, lost).stop;
+}
+
+// RaiserSource is where a need's stop comes from: no read (skip, the listed
+// raiser is Not running, Unknown or gone), the tree's own harness read of
+// the raiser (harness, it names the same koto session), the raiser read by
+// name (raiser), or nothing yet (pending: the raiser's harness read hasn't
+// answered, and may cover it).
+export type RaiserSource = { kind: "skip" } | { kind: "harness"; id: string } | { kind: "raiser"; key: string } | { kind: "pending" };
+
+// raiserSource picks the read a need's stop comes from, under the tree that
+// owns it (top, with its members' ids). A listed raiser marked Not running,
+// Unknown or gone is skipped. A listed raiser in the tree whose harness read
+// names the same koto session as raised_by is already read: its answer
+// stands in and no second read is made. While that stopped raiser's harness
+// read hasn't answered yet, the source is pending, so the first cycle
+// doesn't spend a slot on a read the harness answer is about to cover; once
+// it answers with another session, or fails, the raiser is read by name.
+// Everything else, a Working raiser included, is read by name.
+export function raiserSource(need: Need, top: string, members: ReadonlySet<string>, tasks: ReadonlyMap<string, TaskEntry>, waits: WaitsBySession): RaiserSource {
+  const id = need.raised_by.task_id;
+  const raiser = id === undefined ? undefined : tasks.get(id);
+  if (raiser !== undefined && raiserGaveUp(raiser)) {
+    return { kind: "skip" };
+  }
+  if (raiser !== undefined && members.has(raiser.id) && stopped(raiser)) {
+    const read = waits.get(raiser.id);
+    if (read === undefined) {
+      return { kind: "pending" };
+    }
+    if (read.state === "read" && read.doc.session === need.raised_by.name) {
+      return { kind: "harness", id: raiser.id };
+    }
+  }
+  return { kind: "raiser", key: raiserKey(top, need.raised_by.name) };
+}
+
+// waitTargets are the wait poller's keys: each stopped listed session's
+// harness read, then each owned need's raiser read when raiserSource picks
+// one, each once (two needs of one raiser in one tree cost one read). None
+// while the connection is lost.
+export function waitTargets(arranged: Arranged, needs: NeedsByTop, waits: WaitsBySession): string[] {
+  if (arranged.lost) {
+    return [];
+  }
+  const tasks = new Map([...arranged.placed.values()].map((p) => [p.task.id, p.task]));
+  const keys = new Set([...tasks.values()].filter(stopped).map((t) => waitKey(t.id)));
+  for (const tree of ownedNeeds(arranged, needs)) {
+    for (const need of tree.needs) {
+      const source = raiserSource(need, tree.top.id, tree.ids, tasks, waits);
+      if (source.kind === "raiser") {
+        keys.add(source.key);
+      }
+    }
+  }
+  return [...keys];
 }
 
 // The words a wait line is made of. The words test reads them: "background
@@ -442,21 +615,33 @@ export function unarmedHidden(hidden: readonly string[], waits: SessionWaits): n
   return hidden.filter((id) => waits.get(id)?.kind === "unarmed").length;
 }
 
-// WaitPoller reads each stopped session's wait once a cycle, at most
-// WAIT_IN_FLIGHT at a time, and asks a busy answer again once after
-// WAIT_RETRY_MS within the cycle.
+// WaitPoller reads each target's wait once a cycle, at most WAIT_IN_FLIGHT
+// at a time, and asks a busy answer again once after WAIT_RETRY_MS within
+// the cycle. Its keys are opaque to it: App names harness and raiser
+// targets (waitKey, raiserKey) and readTarget dispatches them, so both kinds
+// share the 4 slots, the cycle and the retry. A key newly named is asked
+// before any already queued, so a raiser that just appeared, or a session
+// that just stopped, isn't left behind a full queue. now stamps each answer
+// for the 10-second rule.
 export class WaitPoller extends KeyedPoller<WaitResult, WaitRead> {
-  constructor(read: (id: string) => Promise<WaitResult>, onChange: (answers: WaitsBySession) => void, onRefused: () => void = () => {}, clock: Clock = realClock) {
+  constructor(
+    read: (key: string) => Promise<WaitResult>,
+    onChange: (answers: ReadonlyMap<string, WaitRead>) => void,
+    onRefused: () => void = () => {},
+    clock: Clock = realClock,
+    now: () => number = Date.now,
+  ) {
     super(
       {
         cycleMs: WAIT_CYCLE_MS,
         inFlight: WAIT_IN_FLIGHT,
         retryMs: WAIT_RETRY_MS,
+        newcomersFirst: true,
         read,
         thrown: { ok: false, reason: "failed" },
         busy: (r) => !r.ok && r.reason === "busy",
         refused: (r) => !r.ok && r.reason === "refused",
-        answer: waitRead,
+        answer: (key, r) => waitRead(key, r, now()),
         failed: { state: "failed" },
       },
       onChange,
@@ -523,19 +708,45 @@ export function useModes(fetchFn: Fetch, ids: string[], onRefused?: () => void):
   return answers;
 }
 
-// useWaits keeps a WaitPoller running while the view is mounted, reading
-// the waits of the sessions named, and gives the answers it holds. It reads
-// with the fetchFn of the latest draw.
-export function useWaits(fetchFn: Fetch, ids: string[], onRefused?: () => void): WaitsBySession {
-  const [answers, setAnswers] = useState<WaitsBySession>(() => new Map());
+// WaitAnswers are the wait poller's answers split by target kind: each
+// stopped session's harness read by its id, and each raiser read by its
+// raiser key.
+export interface WaitAnswers {
+  waits: WaitsBySession;
+  raisers: RaiserAnswers;
+}
+
+// splitAnswers splits the poller's answers by key kind.
+export function splitAnswers(answers: ReadonlyMap<string, WaitRead>): WaitAnswers {
+  const waits = new Map<string, WaitRead>();
+  const raisers = new Map<string, WaitRead>();
+  for (const [key, read] of answers) {
+    const t = parseTarget(key);
+    if (t?.kind === "wait") {
+      waits.set(t.id, read);
+    } else if (t?.kind === "raiser") {
+      raisers.set(key, read);
+    }
+  }
+  return { waits, raisers };
+}
+
+// useWaits keeps a WaitPoller running while the view is mounted and gives
+// the answers it holds split by kind. targetsFor names the targets to read
+// (waitTargets) from the harness answers held, so a raiser whose harness
+// answer just came in is dropped or added in the same draw, not one draw
+// late. It reads with the fetchFn of the latest draw.
+export function useWaits(fetchFn: Fetch, targetsFor: (waits: WaitsBySession) => string[], onRefused?: () => void): WaitAnswers {
+  const [answers, setAnswers] = useState<ReadonlyMap<string, WaitRead>>(() => new Map());
   const latest = useRef({ fetchFn, onRefused });
   latest.current = { fetchFn, onRefused };
   const poller = useRef<WaitPoller | null>(null);
-  const key = ids.join("\n");
+  const split = useMemo(() => splitAnswers(answers), [answers]);
+  const key = useMemo(() => targetsFor(split.waits).join("\n"), [targetsFor, split.waits]);
 
   useEffect(() => {
     const p = new WaitPoller(
-      (id) => getWait(latest.current.fetchFn, id),
+      (target) => readTarget(latest.current.fetchFn, target),
       setAnswers,
       () => latest.current.onRefused?.(),
     );
@@ -551,5 +762,5 @@ export function useWaits(fetchFn: Fetch, ids: string[], onRefused?: () => void):
     poller.current?.setKeys(key === "" ? [] : key.split("\n"));
   }, [key]);
 
-  return answers;
+  return split;
 }

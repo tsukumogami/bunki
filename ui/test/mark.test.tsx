@@ -4,15 +4,16 @@
 // and are the visual design's, a word a screen reader hears once, no
 // inline style, and the stylesheet's side of it, where each shape takes its
 // state's token on the surface it sits on and the Working arc stops, still
-// drawn, under reduced motion. The tests run from ui/, as scripts/test.mjs
-// starts them.
+// drawn, under reduced motion. A need's two stop marks (StopMark, Holding up
+// and Not holding up) join them: all eleven drawings differ, but for gone
+// and refused. The tests run from ui/, as scripts/test.mjs starts them.
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { checkContrast, readStylesheet, type ContrastConfig, type CssNode } from "../scripts/css.mjs";
 import { Conversation } from "../src/Conversation";
-import { Mark, type WaitMarkValue } from "../src/Mark";
+import { Mark, StopMark, stopMarks, type StopValue, type WaitMarkValue } from "../src/Mark";
 import { TaskList } from "../src/TaskList";
 import type { Mark as MarkValue, TaskEntry, TaskList as TaskListDoc } from "../src/types";
 import type { SessionWait, SessionWaits } from "../src/waits";
@@ -397,4 +398,62 @@ test("the Working arc turns, the ring doesn't, and under reduced motion the arc 
       }
     }
   }
+});
+
+// The two need marks, drawn by StopMark from the stopMarks table: whether a
+// need's raiser is stopped on it.
+const stops: { stop: StopValue; className: string; word: string; symbol: string }[] = [
+  { stop: "holding", className: "mark-holding", word: "Holding up", symbol: "m-holding" },
+  { stop: "not_holding", className: "mark-not-holding", word: "Not holding up", symbol: "m-notholding" },
+];
+
+function stopDrawn(stop: StopValue): Drawn {
+  return drawn(renderToStaticMarkup(<StopMark stop={stop} />));
+}
+
+test("the eleven drawings, the nine states' and the two need marks', all differ, but for gone and refused", () => {
+  const shapes: [string, string][] = [
+    ...states.map((s): [string, string] => [s.state, drawn(renderToStaticMarkup(<Mark task={s.task} wait={s.wait} />)).shape]),
+    ...stops.map((s): [string, string] => [s.word, stopDrawn(s.stop).shape]),
+  ];
+  assert.equal(shapes.length, 11);
+  assert.deepEqual(sameDrawing(shapes), []);
+  // A need mark copied onto a state is caught.
+  const copied = shapes.map(([name, shape]): [string, string] => [name, name === "your turn" ? (shapes[9] as [string, string])[1] : shape]);
+  assert.deepEqual(sameDrawing(copied), ["your turn and Holding up"]);
+});
+
+test("a need mark is a shape followed by its word, the visual design's symbol, 14 pixels square and hidden, its word heard once", () => {
+  const design = readFileSync("../docs/wireframes/visual-design/index.html", "utf8");
+  const symbols = new Map([...design.matchAll(/<symbol id="(m-[a-z]+)"[^>]*>(.*?)<\/symbol>/g)].map((m) => [m[1] ?? "", m[2] ?? ""]));
+  for (const s of stops) {
+    const d = stopDrawn(s.stop);
+    assert.equal(d.className, s.className);
+    assert.equal(d.word, s.word);
+    assert.equal(stopMarks[s.stop].word, s.word);
+    const symbol = symbols.get(s.symbol);
+    assert.ok(symbol !== undefined, `the design has no ${s.symbol} symbol`);
+    assert.deepEqual(parts(d.shape), parts(symbol), s.word);
+    assert.ok(design.includes(`<use href="#${s.symbol}"/></svg><b>${s.word}</b>`), `the design's legend shows ${s.word}`);
+    const attrs = new Map([...d.svg.matchAll(/([a-zA-Z-]+)="([^"]*)"/g)].map((a) => [a[1] ?? "", a[2] ?? ""]));
+    assert.equal(attrs.get("width"), "14");
+    assert.equal(attrs.get("aria-hidden"), "true");
+    assert.equal(times(spoken(renderToStaticMarkup(<StopMark stop={s.stop} />)), s.word), 1);
+  }
+  assert.equal(renderToStaticMarkup(<StopMark stop="none" />), "", "no mark when the read can't tell");
+  assert.ok(stopDrawn("holding").shape.includes("mark-knock"), "Holding up has its bars knocked out");
+});
+
+test("the need marks are gold, on the main area and on a need in the band, where the knocked-out bars take the need's tint", () => {
+  for (const s of stops) {
+    assert.equal(value(`.${s.className} .mark-shape`, "color"), "var(--waiting-mark)", s.word);
+    assert.equal(value(`.tasks .band-need .${s.className} .mark-shape`, "color"), "var(--rail-waiting)", `${s.word}, in the band`);
+  }
+  assert.equal(value(".tasks .band-need .mark-knock", "fill"), "var(--rail-waiting-tint)");
+  const config = JSON.parse(readFileSync("contrast.json", "utf8")) as ContrastConfig;
+  const has = (fg: string, bg: string) => config.pairs.some((p) => p.fg === fg && p.bg === bg && p.kind === "mark");
+  for (const bg of ["--canvas", "--surface"]) {
+    assert.ok(has("--waiting-mark", bg), `--waiting-mark on ${bg}`);
+  }
+  assert.ok(has("--rail-waiting", "--rail-waiting-tint"), "--rail-waiting on the band need's tint");
 });

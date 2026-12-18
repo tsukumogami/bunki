@@ -190,9 +190,9 @@ interface Props {
 // heading per tree naming its top session and its number of items, the
 // lines saying its needs can't be read, then its items. A harness wait shows
 // its permission card in place, answerable here, or else its hand-off
-// notice; a need shows as a NeedItem, with the hand-off notice of the
-// question it was merged with. Turn ended follows, each session there with
-// its closing message's last line.
+// notice; a need shows as a NeedItem with its stop mark, with the hand-off
+// notice of the question it was merged with. Turn ended follows, the top
+// sessions needsBand lists there, each with its closing message's last line.
 //
 // Its trees and both counts come from the one Rail App works out for the
 // rail's band too, so the two can't disagree about what waits on the
@@ -307,6 +307,7 @@ export function Home({ list, rail, lost = false, onSelect, onNew, now, fetchFn, 
                           <li key={itemKey(item)}>
                             <NeedItem
                               need={item.need}
+                              stop={item.stop}
                               raiser={item.raiser?.task}
                               onSelect={() => onSelect(target.task.id)}
                               selected={false}

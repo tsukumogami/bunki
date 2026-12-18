@@ -92,7 +92,7 @@ test("each stopped session's wait is read every 5 seconds, at most 4 in flight",
   const clock = new FakeClock();
   const reads = new FakeReads();
   let last: WaitsBySession = new Map();
-  const p = new WaitPoller(reads.read, (a) => (last = a), undefined, clock);
+  const p = new WaitPoller(reads.read, (a) => (last = a), undefined, clock, () => clock.now);
   p.start();
   p.setKeys(["a", "b", "c", "d", "e", "f"]);
   await flush();
@@ -108,7 +108,7 @@ test("each stopped session's wait is read every 5 seconds, at most 4 in flight",
   await flush();
   assert.equal(reads.most, 4);
   assert.equal(reads.asked.length, 6, "each read once in the cycle");
-  assert.deepEqual(last.get("f"), { state: "read", doc: CHECKS });
+  assert.deepEqual(last.get("f"), { state: "read", doc: CHECKS, at: 0 }, "an answer carries when it came, by the poller's clock");
 
   await clock.advance(WAIT_CYCLE_MS - 1);
   assert.equal(reads.asked.length, 6, "nothing more until the cycle ends");

@@ -148,10 +148,12 @@ interface Props {
 // count of items, then each tree with an item, newest first: a heading
 // naming its top session with its mark and the tree's number of items, the
 // lines saying its needs can't be read, then its items, harness waits first
-// and then needs oldest first; then "Turn ended" and the top sessions at
-// their turn with nothing waiting, uncounted. A harness wait is a button
-// naming the session and what it's stopped on; a need is a NeedItem. Every
-// heading, item and entry selects a session.
+// and then needs, Holding up, Not holding up, then unmarked, each oldest
+// first (needsBand); then "Turn ended" and the top sessions at their turn
+// with nothing waiting whose wait is the person's turn or can't be told yet,
+// uncounted. A harness wait is a button naming the session and what it's
+// stopped on; a need is a NeedItem with its stop mark. Every heading, item
+// and entry selects a session.
 //
 // Until every tree has had a needs answer it says it's reading and shows
 // neither trees nor count, so the first count it draws is the one the reads
@@ -212,6 +214,7 @@ export function Band({ band, waits, selected, onSelect, now }: Props) {
                         ) : (
                           <NeedItem
                             need={item.need}
+                            stop={item.stop}
                             raiser={item.raiser?.task}
                             onSelect={() => onSelect(target.task.id)}
                             selected={target.task.id === selected}
