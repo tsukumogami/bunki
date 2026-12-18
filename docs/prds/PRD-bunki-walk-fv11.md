@@ -1,6 +1,6 @@
 ---
 schema: prd/v1
-status: Draft
+status: Accepted
 problem: |
   The reviewer deciding whether FV11 of bunki's first-version roadmap holds
   has no record of the released app on a desktop. Every piece of FV11 is
@@ -22,7 +22,7 @@ upstream: docs/briefs/BRIEF-bunki-walk-fv11.md
 
 ## Status
 
-Draft
+Accepted
 
 ## Problem Statement
 
