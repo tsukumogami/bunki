@@ -109,7 +109,9 @@ started with `niwa dispatch --detach --json --interactive
 its dispatch lines from its own Bash tool in auto permission mode, so niwa
 recorded the link as observed. The question and the permission request
 were raised by top-level sessions started from the form, not inside a tree
-as the PRD's workspace asks; J7j read them there.
+as the walk's workspace asks (J7 setup step 2 now says to start them from the
+form, since only a start bunki makes carries its permission hook); J7j read
+them there.
 At the first reading the running managers' group held the two managers without a director,
 made three minutes apart (01:01:42 and 01:04:51), and the running
 workers' group, with the sessions of no role in it, held five made
@@ -134,9 +136,27 @@ accepting with no rule in them; and `niwa` the wrapper tsuku installed. The
 childless director remains as a Not running session record in the walk
 workspace.
 
-- J7a, Ubuntu: not walked. No system-level setting could switch this
-  display to dark, so the dark mode was reached only through the app's own
-  environment; the readings are recorded. DevTools run. Light: the
+- J7a, Ubuntu: held. Dark was set through `GTK_THEME=Adwaita:dark`, the
+  GTK theme the app runs under, because the guest has no
+  xdg-desktop-portal, so the gsettings route couldn't reach any app; a full
+  desktop session with the portal wasn't tried. The manager read GTK_THEME
+  as the system's theme for this clause. DevTools run. Second retake, at
+  the manager's request, at about 03:00: `gsettings set
+  org.gnome.desktop.interface color-scheme prefer-dark` (it read back
+  `'prefer-dark'`), then the app quit and started again from the launcher's
+  command, once with its empty environment and once with the session bus's
+  `DBUS_SESSION_BUS_ADDRESS` and `XDG_RUNTIME_DIR` added: `prefers-color-scheme:
+  dark` read false both times and every token kept its light value. The
+  guest runs no GNOME session and has no xdg-desktop-portal installed, the
+  service Chromium reads that setting through, so it never reached the app.
+  The colour scheme was put back to `default`, and the app started again
+  with `GTK_THEME=Adwaita:dark` in its environment: `prefers-color-scheme:
+  dark` read true and all 61 custom properties of the page's token sheet
+  computed to its dark block's values, which a page test holds to the
+  design's, `--knock` to the dark surface `#141C30`. A last
+  start with neither read light again, and the app was left running so.
+  The app followed the GTK theme each time it was set and each time it
+  was taken away. Light: the
   desktop's `org.gnome.desktop.interface color-scheme` at `default`, its
   starting value; the page's `prefers-color-scheme: dark` read false. Dark:
   at the retake, GTK 3's `settings.ini` with `gtk-theme-name=Adwaita-dark`
@@ -186,9 +206,7 @@ workspace.
   detail line under the header. The question session's Waiting on you, a
   diamond with an exclamation mark knocked out, read apart from all five.
   Five shapes, five words.
-- J7c, Ubuntu: not held. Gold also on the Your turn and Waiting on you
-  marks ([bunki#174](https://github.com/tsukumogami/bunki/issues/174)).
-  DevTools run. The page's visible text plus every
+- J7c, Ubuntu: held. DevTools run. The page's visible text plus every
   `title`, `aria-label`, `placeholder`, `alt` and `aria-description`, the
   buttons' and fields' values and the document title, searched for `tasks?`
   as a whole word in any case on the home view, the conversation of the
@@ -204,11 +222,12 @@ workspace.
   count (fill and text), its entries' edges and tints, the permission
   card's top edge, and the Your turn and Waiting on you marks (in the rail,
   the conversation header and the home view's entries). Nothing else
-  computed to a gold token. The marks sit outside the band and the card, so
-  the clause's "gold used nowhere else" isn't met. The design draws those
-  two marks in gold and the page follows it; #174 asks which of the two
-  should change. The words, the band and the card's edge were as the clause
-  expects.
+  computed to a gold token. Gold appears only on the band, the card's edge
+  and those two marks. FV11 names the visual design, which draws the Your
+  turn and Waiting on you marks in gold as the same "waits on you" signal
+  shown on one session, so the clause's "gold used nowhere else" is read as
+  nowhere but those three; the manager settled that reading after
+  [bunki#174](https://github.com/tsukumogami/bunki/issues/174) asked it.
 - J7d, Ubuntu: held. Launcher window, 01:08:35 and 01:08:46, and again in
   the DevTools run. Five links drawn, each with a branch line from parent
   to child: the running director over its manager, that manager over its
@@ -360,8 +379,10 @@ design's, `--knock` by the value it refers to):
 > check in CI reads the page's tokens and fails any text pair under 4.5:1 or
 > mark under 3:1."
 
-Ubuntu: not walked. Rests on J7a, not walked: this display has no
-system-level setting that switches the page to dark. Light by the desktop's
+Ubuntu: held. Rests on J7a, held: dark set through `GTK_THEME=Adwaita:dark`,
+since the guest has no xdg-desktop-portal for GNOME's colour-scheme setting
+to reach the app through (a full desktop session with the portal wasn't
+tried). Light by the desktop's
 colour scheme and dark by GTK's theme in the app's own environment gave
 every token the design's in both modes and the design's families, and CI's
 contrast check and its self-test were green on the v0.7.0 commit.
@@ -381,10 +402,11 @@ macOS: cut by the owner (2026-12-16).
 > waiting on them above the rest of the list, the permission card's gold edge
 > (once FV7 has landed) matching that band, and gold used nowhere else."
 
-Ubuntu: not held. Rests on J7c, not held: no "task" in five views, the band
-on top and the card's edge the band's count gold, but gold also on the Your
-turn and Waiting on you marks, which the design draws gold
-([bunki#174](https://github.com/tsukumogami/bunki/issues/174)).
+Ubuntu: held. Rests on J7c, held: no "task" in five views, the band on top,
+the card's edge the band's count gold, and gold only on the band, the card's
+edge and the Your turn and Waiting on you marks, which the design draws gold
+as the same "waits on you" signal
+([bunki#174](https://github.com/tsukumogami/bunki/issues/174), settled).
 
 macOS: cut by the owner (2026-12-16).
 
@@ -470,8 +492,9 @@ macOS: cut by the owner (2026-12-16).
 
 ## Defects
 
-Filed for this walk. #170 changes no verdict, since what each clause
-expects was still seen; #174 makes J7c and its clause not held.
+Filed for this walk. Neither changes a verdict: #170's blank lines left
+what each clause expects in view, and #174 was a question about J7c's
+reading, settled for the marks keeping gold.
 
 - [bunki#170](https://github.com/tsukumogami/bunki/issues/170): the home
   view leaves some sessions' closing lines blank, and the same ones stay
@@ -492,4 +515,6 @@ expects was still seen; #174 makes J7c and its clause not held.
   Search terms: `gold marks OR "gold used nowhere else" OR "your turn gold"`,
   then the titles of the last 200 issues in every state for gold, mark,
   colour or band; #80, on the card and the band against the design, is the
-  nearest and doesn't cover the marks. Changes J7c's verdict. Open.
+  nearest and doesn't cover the marks. Settled by the manager: the marks
+  keep gold, as the design draws them, and J7c reads held under that
+  reading. Changes no verdict.

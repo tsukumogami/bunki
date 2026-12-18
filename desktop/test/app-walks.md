@@ -620,9 +620,11 @@ niwa and links a niwa issue instead of a bunki one.
 - **Expect:** the page follows the system each time, every token equals the
   design's (a token the design defines as another token's value compares by
   that value), the type families are the design's, and both CI steps passed.
-  Held only when a system-level setting switched the mode; with only
-  DevTools media emulation or `GTK_THEME` in the app's environment, not
-  walked, recording those readings.
+  Held when a system-level setting switched the mode, `GTK_THEME` in the
+  app's start counting as the system's GTK theme on a display with no
+  portal (say so in the line, and that a desktop session with the portal
+  wasn't tried); with only DevTools media emulation, not walked, recording
+  those readings.
 - **Result line:** `- J7a, Ubuntu: <value>. <how each mode was set>; <tokens equal per mode>; <families>; <views and differences>; <CI run, steps, result>.`
 
 ### J7b: The states in greyscale
@@ -653,11 +655,11 @@ niwa and links a niwa issue instead of a bunki one.
   permission card's top edge colour beside the band's; every element that
   computed to a gold token.
 - **Expect:** no "task", the band at the top of the list, the card's edge a
-  gold the band uses, and gold on the band and the permission card only.
-  Gold on the Your turn and Waiting marks, which the design draws gold,
-  makes J7c not held while
-  [bunki#174](https://github.com/tsukumogami/bunki/issues/174) is open;
-  once it's settled, follow what it decides.
+  gold the band uses, and gold only on the band, the permission card's
+  edge and the Your turn and Waiting on you marks. The design draws those
+  two marks in gold as the same "waits on you" signal shown on one session,
+  so FV11's "gold used nowhere else" means nowhere but those three
+  ([bunki#174](https://github.com/tsukumogami/bunki/issues/174)).
 - **Result line:** `- J7c, Ubuntu: <value>. <search and result>; <band>; <card edge and band>; <where gold showed>.`
 
 ### J7d: The tree and the flat list
