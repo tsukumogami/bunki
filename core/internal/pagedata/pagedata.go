@@ -420,7 +420,8 @@ type StepEntry struct {
 
 // Needs statuses. OK means koto read the tree and Needs holds what waits on
 // the person, possibly nothing. UpdateKoto means the koto on the search path
-// can't read a tree whole, so the page asks the person to update it.
+// refuses the read's flags and can't read the tree at all, so the page asks
+// the person to update it.
 // Unreadable means the read failed, and the page says so rather than show
 // the tree as having no needs.
 const (
@@ -448,13 +449,18 @@ var NeedKinds = []string{NeedAsk, NeedAction, NeedCheck, NeedReview}
 // waiting on the person in the session tree the task tops, as koto reads
 // them under the task's anchor. Needs is empty unless Status is NeedsOK.
 // Unread is set when koto said some part of the tree couldn't be read, so
-// the list may be missing needs.
+// the list may be missing needs. FamilyUnread, only with NeedsOK and left
+// out when false, is set when koto's answer named no anchors it covered:
+// a koto released before it read an anchor's whole family, which answers
+// for the anchor's own tree but leaves out the needs raised under the
+// family's later anchors, after the session was continued.
 type Needs struct {
-	Schema string `json:"schema"`
-	TaskID string `json:"task_id"`
-	Status string `json:"status"`
-	Unread bool   `json:"unread"`
-	Needs  []Need `json:"needs"`
+	Schema       string `json:"schema"`
+	TaskID       string `json:"task_id"`
+	Status       string `json:"status"`
+	Unread       bool   `json:"unread"`
+	FamilyUnread bool   `json:"family_unread,omitempty"`
+	Needs        []Need `json:"needs"`
 }
 
 // NeedIdentityPattern is koto's grammar for a need's identity, the one

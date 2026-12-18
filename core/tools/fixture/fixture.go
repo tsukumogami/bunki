@@ -88,17 +88,26 @@ const (
 // --at anchor-<session> --format v1`, in koto's shape: the open need
 // bunki-core keeps, beside a settled one and one waiting on a session that
 // it leaves out, with the anchor covered and nothing unread.
-var NeedsAnswer = needsAnswer(true)
+var NeedsAnswer = needsAnswer(true, true)
 
 // NeedsCleared is NeedsAnswer once the person has answered the open need:
 // the same tree, with the need gone and the other two items as they were.
-var NeedsCleared = needsAnswer(false)
+var NeedsCleared = needsAnswer(false, true)
+
+// NeedsOwnTree is NeedsAnswer as a koto released before it read an
+// anchor's whole family answers it: the same items with no covered, which
+// bunki-core reads as ok with family_unread set.
+var NeedsOwnTree = needsAnswer(true, false)
 
 // NeedsStoreUnreadable is koto's v1 refusal, printed with exit 3, when it
 // can't read its decision store.
 const NeedsStoreUnreadable = `{"v":1,"error":{"code":"store_unreadable","message":"the decision store can't be read"}}`
 
-func needsAnswer(open bool) string {
+func needsAnswer(open, covered bool) string {
+	tail := `],"unread":[],"limits":[]}`
+	if covered {
+		tail = `],"unread":[],"limits":[],"covered":["anchor-` + SessionID + `"]}`
+	}
 	items := ""
 	if open {
 		items = `{"identity":"` + NeedIdentity + `","question":"` + NeedQuestion + `","need_kind":"ask","options":[{"label":"Ship","meaning":"confirmed"},{"label":"Hold","meaning":"declined"}],` +
@@ -109,7 +118,7 @@ func needsAnswer(open bool) string {
 		`"raised_by":"anchor-` + SessionID + `","machine":"fixture","age_seconds":900,"waiting_on":"person:owner","kind":"settled","raiser_ended":false,"key":null,"links":[],"anomalies":[]},` +
 		`{"identity":"anchor-` + SessionID + `/202612130002","question":"Child?","need_kind":"ask","options":[],` +
 		`"raised_by":"anchor-` + SessionID + `","machine":"fixture","age_seconds":10,"waiting_on":"session:anchor-` + SessionID + `.child","kind":"open","raiser_ended":false,"key":null,"links":[],"anomalies":[]}` +
-		`],"unread":[],"limits":[],"covered":["anchor-` + SessionID + `"]}`
+		tail
 }
 
 // NeedsReply is one answer of the fake koto's needs read: what it prints,

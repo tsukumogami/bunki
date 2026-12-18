@@ -373,11 +373,13 @@ func (c Client) readNeeds(id string) error {
 
 // ScriptNeedsReads is how many needs reads RunScript makes, each of the
 // fixture session's anchor.
-const ScriptNeedsReads = 4
+const ScriptNeedsReads = 5
 
-// readNeedsAnswers reads task id's needs four times, the fake koto giving a
+// readNeedsAnswers reads task id's needs five times, the fake koto giving a
 // different answer each time, and checks each document: the one open need
 // (ok with it), the same tree once the need is answered (ok with none),
+// the first answer with no covered, as a koto released before it read an
+// anchor's whole family gives it (ok with the need and family_unread),
 // koto's store_unreadable refusal with exit 3 (unreadable) and a usage
 // refusal with exit 2 (update_koto). Then it puts the first answer back.
 func (c Client) readNeedsAnswers(l Layout, id string, logf func(format string, args ...any)) error {
@@ -388,12 +390,15 @@ func (c Client) readNeedsAnswers(l Layout, id string, logf func(format string, a
 	doc := func(status string) pagedata.Needs {
 		return pagedata.Needs{Schema: pagedata.NeedsSchema, TaskID: id, Status: status, Needs: []pagedata.Need{}}
 	}
+	ownTree := WantNeeds(id)
+	ownTree.FamilyUnread = true
 	for _, r := range []struct {
 		what  string
 		reply NeedsReply
 		want  pagedata.Needs
 	}{
 		{"the need answered", NeedsReply{Stdout: NeedsCleared}, doc(pagedata.NeedsOK)},
+		{"no covered in koto's answer", NeedsReply{Stdout: NeedsOwnTree}, ownTree},
 		{"koto's store unreadable, exit 3", NeedsReply{Stdout: NeedsStoreUnreadable, Exit: 3}, doc(pagedata.NeedsUnreadable)},
 		{"koto refusing the read's form, exit 2", NeedsReply{Exit: 2}, doc(pagedata.NeedsUpdateKoto)},
 	} {
@@ -407,7 +412,7 @@ func (c Client) readNeedsAnswers(l Layout, id string, logf func(format string, a
 		if !reflect.DeepEqual(got, r.want) {
 			return fmt.Errorf("with %s the task's needs read %+v, want %+v", r.what, got, r.want)
 		}
-		logf("read the task's needs with %s: %s, no needs", r.what, got.Status)
+		logf("read the task's needs with %s: %s, %d needs, family_unread %t", r.what, got.Status, len(got.Needs), got.FamilyUnread)
 	}
 	return SetNeeds(l.KotoDir, NeedsReply{Stdout: NeedsAnswer})
 }

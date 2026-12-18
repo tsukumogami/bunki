@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { act, type ReactElement } from "react";
 import type { Fetch } from "../src/api";
 import { App } from "../src/App";
-import { BAND_EMPTY, BAND_READING, SOME_UNREADABLE, TREE_FAILED, TREE_UNREAD, TURN_ENDED, UPDATE_KOTO } from "../src/Band";
+import { BAND_EMPTY, BAND_READING, FAMILY_UNREAD, SOME_UNREADABLE, TREE_FAILED, TREE_UNREAD, TURN_ENDED, UPDATE_KOTO } from "../src/Band";
 import { Home } from "../src/Home";
 import type { LineageByRoot, NeedsByTop, RootLineage, TreeRead } from "../src/lineage";
 import { SHORTENED, SHOW_ALL } from "../src/NeedItem";
@@ -179,7 +179,7 @@ function raiserLine(item: FakeElement): string {
 }
 
 function okRead(...needs: Need[]): TreeRead {
-  return { state: "ok", needs, unread: false };
+  return { state: "ok", needs, unread: false, familyUnread: false };
 }
 
 function answered(roots: string[], links: LineageLink[] = []): LineageByRoot {
@@ -312,7 +312,7 @@ test("a tree whose needs can't be read says so, and the count and the home view'
   const needs = new Map<string, TreeRead>([
     ["broken", { state: "failed" }],
     ["old", { state: "update_koto" }],
-    ["partial", { state: "ok", needs: [need("partial/1")], unread: true }],
+    ["partial", { state: "ok", needs: [need("partial/1")], unread: true, familyUnread: false }],
     ["asks", { state: "failed" }],
   ]);
   await mounted(views(doc(tasks), answered([WS]), needs), async (root) => {
@@ -350,6 +350,50 @@ test("a tree whose needs can't be read says so, and the count and the home view'
     assert.equal(b.hasClass("band-waiting"), false);
     assert.equal(part(home(root), "home-counts"), `1 working · 0 waiting on you · ${SOME_UNREADABLE}`);
     assert.equal(byClass(home(root), "home-empty").length, 0);
+  });
+});
+
+test("a tree koto read only as the session's own draws and counts its items, with a quiet note and no ending", async () => {
+  const tasks = [task("own", { created: ago(1) }), task("idle", { created: ago(2), mark: "your_turn" })];
+  const needs = new Map<string, TreeRead>([
+    ["own", { state: "ok", needs: [need("own/1")], unread: false, familyUnread: true }],
+    ["idle", { state: "ok", needs: [], unread: false, familyUnread: true }],
+  ]);
+  await mounted(views(doc(tasks), answered([WS]), needs), async (root) => {
+    const b = band(root);
+    const notes = byClass(b, "band-tree").map((t) => [part(t, "band-name"), byClass(t, "band-note").map((n) => n.textContent)]);
+    assert.deepEqual(notes, [["own", [`${FAMILY_UNREAD} ${UPDATE_KOTO}`]]], "only the tree with an item is drawn");
+    assert.equal(FAMILY_UNREAD, "Needs raised after this session was continued can't be read.");
+    assert.equal(byClass(b, "need-item").length, 1);
+    assert.equal(one(byClass(b, "band-heading"), "heading").textContent, "Waiting on you 1", "no some can't be read");
+    assert.equal(b.hasClass("band-waiting"), true);
+    // The note is the plain note, never a failure's style.
+    for (const n of byClass(b, "band-note")) {
+      assert.equal(n.className, "band-note");
+    }
+    // The idle session sits under Turn ended, as with any read tree.
+    assert.deepEqual(
+      byClass(b, "turn-entry").map((e) => part(e, "band-name")),
+      ["idle"],
+    );
+    assert.equal(part(home(root), "home-counts"), "1 working · 1 waiting on you");
+    assert.deepEqual(
+      byClass(home(root), "home-note").map((n) => n.textContent),
+      [`${FAMILY_UNREAD} ${UPDATE_KOTO}`],
+    );
+    assert.equal(byClass(home(root), "home-tree").length, 1);
+  });
+
+  // Beside a partial read the tree shows both notes, and only the partial
+  // read ends the count.
+  const both = new Map<string, TreeRead>([["own", { state: "ok", needs: [need("own/1")], unread: true, familyUnread: true }]]);
+  await mounted(views(doc([task("own")]), answered([WS]), both), async (root) => {
+    const b = band(root);
+    assert.deepEqual(
+      byClass(b, "band-note").map((n) => n.textContent),
+      [TREE_UNREAD, `${FAMILY_UNREAD} ${UPDATE_KOTO}`],
+    );
+    assert.equal(one(byClass(b, "band-heading"), "heading").textContent, `Waiting on you 1 · ${SOME_UNREADABLE}`);
   });
 });
 

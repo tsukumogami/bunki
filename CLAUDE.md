@@ -263,12 +263,16 @@ request (`core/internal/needs`). bunki-core reads it by running `koto
 decisions open --person owner --at <anchor> --format v1` from `/`
 (`kotorun.RootDir`), through `kotorun`'s `Needs`, under the same environment
 rule, 3-second `Timeout` and process-group kill as the listings, with an
-answer cap of 4 MiB (`kotorun.NeedsMaxAnswer`). An answer in shape that
-carries `covered` is `ok`, with the items whose `waiting_on` is
-`person:owner` and whose kind is `open` or `carried`, in koto's order;
-`unread` is true when koto's unread list isn't empty. An answer without
-`covered`, or exit 2, is `update_koto`: the koto there can't read the tree
-whole. Exit 1 refusing with `unknown_session` or `no_anchor` is `ok` with no
+answer cap of 4 MiB (`kotorun.NeedsMaxAnswer`). An answer in shape is
+`ok`, with the items whose `waiting_on` is `person:owner` and whose kind is
+`open` or `carried`, in koto's order; `unread` is true when koto's unread
+list isn't empty. One in shape with no `covered`, or a null one, comes from
+a koto released before it read an anchor's whole family: it answers for the
+anchor's own tree but leaves out the needs raised under the family's later
+anchors (`anchor-<id>-s2` and on), so it's `ok` with its items checked as
+any answer's are and `family_unread: true` (left out when false). A
+`covered` that's there must be a list of strings. Exit 2 is `update_koto`:
+the koto there refuses the read's flags and can't read the tree at all. Exit 1 refusing with `unknown_session` or `no_anchor` is `ok` with no
 needs, as is a task with no harness session id, which runs no koto; a
 listed task whose session id fails niwarun's check (`NewSessionID`) answers
 `unreadable` without running koto. Exit 3, any other exit or refusal, the 3-second cut, an answer past the cap and an
@@ -668,8 +672,12 @@ the tree that holds its listed raiser, else the first newest first. The band dra
 failed or left needs unread: a heading button (the top session's mark,
 name, workspace and its number of items), then the tree's lines, "This
 session's needs can't be read." (followed by "Update koto to read them."
-for `update_koto`) or "Some of this session's needs can't be read.", then
-its items. A wait item is an entry whose second line, `BandLine` in
+for `update_koto`) or "Some of this session's needs can't be read.", and,
+for an answer with `family_unread`, the plain note "Needs raised after this
+session was continued can't be read. Update koto to read them.", then its
+items. That note never draws a tree by itself, ends the count or marks the
+tree failed: a tree with nothing open is left out or under Turn ended as
+any read tree is. A wait item is an entry whose second line, `BandLine` in
 `Band.tsx`, says what it waits on ("Permission prompt", "Question",
 "Dialog"), who started it ("started by you" or "started by" the session
 that dispatched it, left out until the root's lineage has answered) and its
@@ -808,10 +816,11 @@ sentinel and the end-to-end test run the same scripted session
 (`core/tools/fixture/script.go`): a lineage read, a read of the fixture
 task's workflow step (answered by the fake niwa built as `koto` in a folder
 of its own, which refuses `--steps` so the read runs both koto listing
-shapes), four reads of the task's needs as the fake koto's answer
+shapes), five reads of the task's needs as the fake koto's answer
 changes (the one open need its `needs.stdout.txt` holds, raised by the
 task's own anchor, read as `ok` with that need; the same tree with the need
-answered, `ok` with none; koto's `store_unreadable` refusal with exit 3,
+answered, `ok` with none; the first answer with no `covered`, `ok` with the
+need and `family_unread`; koto's `store_unreadable` refusal with exit 3,
 `unreadable`; and exit 2, `update_koto`), a start, a message sent now, a held message
 withdrawn before delivery and another delivered once the fixture's turn ends,
 two Bash permission requests, raised by running the exact command from
@@ -844,7 +853,7 @@ from the `needs.`-prefixed files only (`needs.stdout.txt`, `needs.exit.txt`,
 nothing when `needs.stdout.txt` is missing, or, when a folder
 `needs-at/<anchor>` is beside it, from the unprefixed files in that folder;
 a `sleep.txt` may hold a fraction of a second. The scripted session requires
-its four needs reads, from `/`, and the needs route tests read `at` to check
+its five needs reads, from `/`, and the needs route tests read `at` to check
 that an anchor's requests share one koto run.
 On Linux, CI also sets `BUNKI_E2E_STRACE=1` for the end-to-end test, which then
 runs the binary under `strace` and fails if it starts any program but niwa

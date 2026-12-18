@@ -80,8 +80,6 @@ func TestReadMapsEachRowOfTheTable(t *testing.T) {
 		needs  []pagedata.Need
 	}{
 		{"exit 0 in shape with covered is ok with the needs", kotorun.Result{Stdout: []byte(okAnswer(openNeed))}, nil, pagedata.NeedsOK, []pagedata.Need{shipIt}},
-		{"exit 0 without covered is update_koto", kotorun.Result{Stdout: []byte(`{"v":1,"items":[` + openNeed + `],"unread":[],"limits":[]}`)}, nil, pagedata.NeedsUpdateKoto, nil},
-		{"exit 0 with a null covered is update_koto", kotorun.Result{Stdout: []byte(`{"v":1,"items":[],"unread":[],"limits":[],"covered":null}`)}, nil, pagedata.NeedsUpdateKoto, nil},
 		{"exit 2 is update_koto", kotorun.Result{ExitCode: 2}, nil, pagedata.NeedsUpdateKoto, nil},
 		{"exit 1 unknown_session is ok with none", kotorun.Result{ExitCode: 1, Stdout: []byte(`{"v":1,"error":{"code":"unknown_session","message":"no session"}}`)}, nil, pagedata.NeedsOK, nil},
 		{"exit 1 no_anchor is ok with none", kotorun.Result{ExitCode: 1, Stdout: []byte(`{"v":1,"error":{"code":"no_anchor","message":"no anchor"}}`)}, nil, pagedata.NeedsOK, nil},
@@ -102,7 +100,7 @@ func TestReadMapsEachRowOfTheTable(t *testing.T) {
 			if want == nil {
 				want = []pagedata.Need{}
 			}
-			if doc.Status != c.status || !reflect.DeepEqual(doc.Needs, want) || doc.Unread {
+			if doc.Status != c.status || !reflect.DeepEqual(doc.Needs, want) || doc.Unread || doc.FamilyUnread {
 				t.Fatalf("Read = %+v, want %s with %+v", doc, c.status, want)
 			}
 			if len(k.anchors) != 1 || k.anchors[0] != "anchor-"+topSession {
@@ -110,6 +108,44 @@ func TestReadMapsEachRowOfTheTable(t *testing.T) {
 			}
 		})
 	}
+
+	// A koto released before it read an anchor's whole family answers in
+	// shape with no covered: ok, its items kept and checked as any answer's
+	// are, with family_unread set.
+	for _, c := range []struct {
+		name   string
+		answer string
+		needs  []pagedata.Need
+	}{
+		{"exit 0 without covered is ok with the needs and family_unread", `{"v":1,"items":[` + openNeed + `],"unread":[],"limits":[]}`, []pagedata.Need{shipIt}},
+		{"exit 0 with a null covered is ok with family_unread", `{"v":1,"items":[],"unread":[],"limits":[],"covered":null}`, []pagedata.Need{}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			doc := read(t, &fakeKoto{res: kotorun.Result{Stdout: []byte(c.answer)}})
+			if doc.Status != pagedata.NeedsOK || !doc.FamilyUnread || doc.Unread || !reflect.DeepEqual(doc.Needs, c.needs) {
+				t.Fatalf("Read = %+v, want ok with %+v and family_unread", doc, c.needs)
+			}
+		})
+	}
+	t.Run("an answer without covered is still held to the shape", func(t *testing.T) {
+		for _, answer := range []string{
+			`{"items":[],"unread":[]}`,
+			`{"v":1,"unread":[]}`,
+			`{"v":1,"items":[]}`,
+			`{"v":1,"items":[` + kotoItem(map[string]string{"identity": `"not an identity"`}) + `],"unread":[]}`,
+		} {
+			doc := read(t, &fakeKoto{res: kotorun.Result{Stdout: []byte(answer)}})
+			if doc.Status != pagedata.NeedsUnreadable || doc.FamilyUnread {
+				t.Fatalf("Read of %s = %+v, want unreadable without family_unread", answer, doc)
+			}
+		}
+	})
+	t.Run("family_unread is left out of the document when false", func(t *testing.T) {
+		b, err := json.Marshal(read(t, &fakeKoto{res: kotorun.Result{Stdout: []byte(okAnswer(openNeed))}}))
+		if err != nil || strings.Contains(string(b), "family_unread") {
+			t.Fatalf("document %s (%v) names family_unread", b, err)
+		}
+	})
 
 	t.Run("a task with no harness session id is ok with none, without koto", func(t *testing.T) {
 		k := &fakeKoto{res: kotorun.Result{Stdout: []byte(okAnswer(openNeed))}}

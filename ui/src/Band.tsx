@@ -15,6 +15,9 @@ export const SOME_UNREADABLE = "some can't be read";
 export const TREE_FAILED = "This session's needs can't be read.";
 export const UPDATE_KOTO = "Update koto to read them.";
 export const TREE_UNREAD = "Some of this session's needs can't be read.";
+// FAMILY_UNREAD is the note under a tree whose koto read only the session's
+// own tree. It's a note, not a failure: the count doesn't end for it.
+export const FAMILY_UNREAD = "Needs raised after this session was continued can't be read.";
 // TURN_ENDED heads the top sessions at their turn with nothing waiting.
 export const TURN_ENDED = "Turn ended";
 
@@ -41,7 +44,11 @@ export function treeLines(tree: BandTree): string[] {
   if (tree.failed) {
     return [TREE_FAILED];
   }
-  return tree.unread ? [TREE_UNREAD] : [];
+  const lines = tree.unread ? [TREE_UNREAD] : [];
+  if (tree.familyUnread) {
+    lines.push(`${FAMILY_UNREAD} ${UPDATE_KOTO}`);
+  }
+  return lines;
 }
 
 // countEnding is what follows the count: the ending while some tree's needs

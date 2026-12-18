@@ -47,7 +47,7 @@ function lineage(links: Link[], roots: string[] = [WS]): LineageByRoot {
 }
 
 function ok(...needs: Need[]): TreeRead {
-  return { state: "ok", needs, unread: false };
+  return { state: "ok", needs, unread: false, familyUnread: false };
 }
 
 function band(tasks: TaskEntry[], links: Link[], needs: NeedsByTop, roots?: string[]): NeedsBand {
@@ -233,15 +233,37 @@ test("a failed, update_koto or unread tree keeps its harness waits and makes the
     assert.equal(b.count, 1);
     assert.equal(b.state, "some_unreadable");
   }
-  const unread = band(tasks, links, new Map<string, TreeRead>([["top", { state: "ok", needs: [need("n", 1)], unread: true }]]));
+  const unread = band(tasks, links, new Map<string, TreeRead>([["top", { state: "ok", needs: [need("n", 1)], unread: true, familyUnread: false }]]));
   assert.deepEqual(shape(unread), [["top unread", "wait child", "need n"]]);
   assert.equal(unread.state, "some_unreadable");
 
   // An unread tree with nothing open is still in the band, so its ending shows.
-  const empty = band([task("top")], [], new Map<string, TreeRead>([["top", { state: "ok", needs: [], unread: true }]]));
+  const empty = band([task("top")], [], new Map<string, TreeRead>([["top", { state: "ok", needs: [], unread: true, familyUnread: false }]]));
   assert.deepEqual(shape(empty), [["top unread"]]);
   assert.equal(empty.count, 0);
   assert.equal(empty.state, "some_unreadable");
+});
+
+test("a tree koto read only as the session's own is read, not unreadable: counted, and drawn only for its items", () => {
+  const tasks = [task("top"), waiting("child")];
+  const links: Link[] = [["child", "top"]];
+  const own = band(tasks, links, new Map<string, TreeRead>([["top", { state: "ok", needs: [need("n", 1)], unread: false, familyUnread: true }]]));
+  assert.deepEqual(shape(own), [["top", "wait child", "need n"]]);
+  assert.equal(own.count, 2);
+  assert.equal(own.state, "read", "the count doesn't end with some can't be read");
+  assert.equal(own.trees[0]?.familyUnread, true);
+  assert.equal(own.trees[0]?.failed, false);
+
+  // With nothing open the tree isn't drawn: the band says nothing waits,
+  // and the top session at its turn goes under Turn ended.
+  const idle = band([task("top", { mark: "your_turn" })], [], new Map<string, TreeRead>([["top", { state: "ok", needs: [], unread: false, familyUnread: true }]]));
+  assert.deepEqual(shape(idle), []);
+  assert.equal(idle.empty, true);
+  assert.equal(idle.state, "read");
+  assert.deepEqual(
+    idle.turnEnded.map((p) => p.task.id),
+    ["top"],
+  );
 });
 
 test("a gone session is never a tree: the sessions under it top their own", () => {
@@ -346,9 +368,9 @@ test("each top session's needs are read every 5 seconds, at most 2 in flight", a
   await flush();
   assert.equal(reads.most, 2);
   assert.deepEqual([...last().entries()].sort(), [
-    ["a", { state: "ok", needs: [], unread: false }],
-    ["b", { state: "ok", needs: [], unread: false }],
-    ["c", { state: "ok", needs: [], unread: true }],
+    ["a", { state: "ok", needs: [], unread: false, familyUnread: false }],
+    ["b", { state: "ok", needs: [], unread: false, familyUnread: false }],
+    ["c", { state: "ok", needs: [], unread: true, familyUnread: false }],
   ]);
 
   await clock.advance(NEEDS_CYCLE_MS - 1);
@@ -378,7 +400,7 @@ test("a busy answer is asked again once after 1 second within the cycle", async 
   assert.deepEqual(reads.pending(), ["a"]);
   reads.answer("a", { ok: false, reason: "busy" });
   await flush();
-  assert.deepEqual(last().get("a"), { state: "ok", needs: [], unread: false }, "a busy answer keeps the last one for now");
+  assert.deepEqual(last().get("a"), { state: "ok", needs: [], unread: false, familyUnread: false }, "a busy answer keeps the last one for now");
   await clock.advance(NEEDS_RETRY_MS - 1);
   assert.deepEqual(reads.pending(), []);
   await clock.advance(1);
@@ -418,6 +440,8 @@ test("a tree whose cycle ends unanswered drops its old answer and reads failed",
 
 test("treeRead keeps ok, update_koto and failed apart, and a document for another session is failed", () => {
   assert.deepEqual(treeRead("a", doc("a", { status: "update_koto" })), { state: "update_koto" });
+  assert.deepEqual(treeRead("a", doc("a")), { state: "ok", needs: [], unread: false, familyUnread: false }, "family_unread left out reads false");
+  assert.deepEqual(treeRead("a", doc("a", { family_unread: true })), { state: "ok", needs: [], unread: false, familyUnread: true });
   assert.deepEqual(treeRead("a", doc("a", { status: "unreadable" })), { state: "failed" });
   assert.deepEqual(treeRead("a", doc("b")), { state: "failed" });
   assert.deepEqual(treeRead("a", { ok: false, reason: "failed" }), { state: "failed" });

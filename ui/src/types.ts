@@ -248,13 +248,16 @@ export interface Need {
 export type NeedsStatus = "ok" | "update_koto" | "unreadable";
 
 // Needs is the open needs of one top session's tree. unread is true when
-// koto couldn't read some of them.
+// koto couldn't read some of them; family_unread, left out when false, when
+// koto read only the session's own tree and not the needs raised after the
+// session was continued.
 export interface Needs {
   schema: "bunki.needs/v1";
   task_id: string;
   status: NeedsStatus;
   needs: Need[];
   unread: boolean;
+  family_unread?: boolean;
 }
 
 // The documents behind the new-task box.

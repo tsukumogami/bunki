@@ -427,10 +427,12 @@ export function arrange(
 }
 
 // TreeRead is what the page holds of one top session's needs: the open
-// needs and whether koto left some unread, a koto too old to read the tree
-// whole, or a read that failed (refused, unreadable, a failed request, or no
-// answer by the end of its cycle).
-export type TreeRead = { state: "ok"; needs: Need[]; unread: boolean } | { state: "update_koto" } | { state: "failed" };
+// needs, whether koto left some unread and whether it read only the
+// session's own tree, leaving out the needs raised after the session was
+// continued (familyUnread); a koto too old to read the tree at all; or a
+// read that failed (refused, unreadable, a failed request, or no answer by
+// the end of its cycle).
+export type TreeRead = { state: "ok"; needs: Need[]; unread: boolean; familyUnread: boolean } | { state: "update_koto" } | { state: "failed" };
 
 // NeedsByTop holds each top session's latest needs read, by its id. A top
 // session it doesn't hold hasn't had an answer yet.
@@ -454,12 +456,16 @@ export function itemTarget(tree: BandTree, item: BandItem): Placed {
 // waits first, then needs oldest first. failed says the tree's needs can't be
 // read this cycle; updateKoto says why, koto too old to read them, and is
 // never set without failed. unread says koto read some of them but not all.
+// familyUnread says koto read the session's own tree but not the needs
+// raised after it was continued; it's a note, not a failure, so it neither
+// draws a tree nor ends the count.
 export interface BandTree {
   top: Placed;
   items: BandItem[];
   failed: boolean;
   updateKoto: boolean;
   unread: boolean;
+  familyUnread: boolean;
 }
 
 // BandState is how far the band's reads have got: reading until each root's
@@ -603,8 +609,9 @@ export function needsBand(arranged: Arranged, needs: NeedsByTop): NeedsBand {
     const items = [...waits, ...asked];
     const failed = read !== undefined && read.state !== "ok";
     const unread = read?.state === "ok" && read.unread;
+    const familyUnread = read?.state === "ok" && read.familyUnread;
     if (items.length > 0 || failed || unread) {
-      shown.push({ top: place(tree.top), items, failed, updateKoto: read?.state === "update_koto", unread });
+      shown.push({ top: place(tree.top), items, failed, updateKoto: read?.state === "update_koto", unread, familyUnread });
     } else if (isTurnEnded(tree.top)) {
       turnEnded.push(place(tree.top));
     }

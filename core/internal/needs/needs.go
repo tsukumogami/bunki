@@ -106,19 +106,22 @@ type option struct {
 }
 
 // Answer is what one read of an anchor found: a status, whether koto said
-// part of the tree went unread, and, with NeedsOK, the needs to show, each
-// raiser named as koto named it. Tasks whose reads share an anchor share
-// one Answer, each getting its own document from Doc.
+// part of the tree went unread, whether koto's answer left out the needs
+// raised under the anchor's later anchors (FamilyUnread, see parse), and,
+// with NeedsOK, the needs to show, each raiser named as koto named it.
+// Tasks whose reads share an anchor share one Answer, each getting its own
+// document from Doc.
 type Answer struct {
-	Status string
-	Unread bool
-	Needs  []pagedata.Need
+	Status       string
+	Unread       bool
+	FamilyUnread bool
+	Needs        []pagedata.Need
 }
 
 // Doc is the needs document of the task with id taskID, each need's raiser
 // matched against the tasks listed now (see raiserTask).
 func (a Answer) Doc(taskID string, listed []tasks.Task) pagedata.Needs {
-	doc := pagedata.Needs{Schema: pagedata.NeedsSchema, TaskID: taskID, Status: a.Status, Unread: a.Unread, Needs: []pagedata.Need{}}
+	doc := pagedata.Needs{Schema: pagedata.NeedsSchema, TaskID: taskID, Status: a.Status, Unread: a.Unread, FamilyUnread: a.FamilyUnread, Needs: []pagedata.Need{}}
 	for _, n := range a.Needs {
 		n.Choices = append([]pagedata.Choice{}, n.Choices...)
 		n.RaisedBy.TaskID = raiserTask(n.RaisedBy.Name, listed)
@@ -147,10 +150,11 @@ func AnchorOf(task tasks.Task) (kotorun.Anchor, Answer, bool) {
 // Run reads the open needs under anchor a and answers from koto's exit code
 // and answer:
 //
-//   - exit 0 with an answer in shape that carries covered: ok, with the
-//     items waiting on the person that are open or carried;
-//   - exit 0 with an answer that carries no covered, or exit 2: a koto that
-//     can't read the tree whole, update_koto;
+//   - exit 0 with an answer in shape: ok, with the items waiting on the
+//     person that are open or carried, and FamilyUnread set when the
+//     answer carries no covered (see parse);
+//   - exit 2: a koto that refuses the read's flags and can't read the tree
+//     at all, update_koto;
 //   - exit 1 refusing with unknown_session or no_anchor: ok with no needs;
 //   - anything else, a run that failed, was cut at the time limit or printed
 //     past the cap included: unreadable.
@@ -194,29 +198,34 @@ func nothingYet(stdout []byte) bool {
 	return *r.Error.Code == codeUnknownSession || *r.Error.Code == codeNoAnchor
 }
 
-// parse reads an exit-0 answer. One that isn't a JSON object is unreadable;
-// one without covered is from a koto that can't read the tree whole.
-// Otherwise every part the rules read must be in shape, or it's unreadable.
+// parse reads an exit-0 answer. One that isn't a JSON object is
+// unreadable, and every part the rules read must be in shape, or it's
+// unreadable too. An answer in shape with no covered, or a null one, is
+// from a koto released before it read an anchor's whole family: it still
+// answers for the anchor's own tree but leaves out the needs raised under
+// the family's later anchors (anchor-<id>-s2 and on), so it's ok with
+// FamilyUnread set. A covered that's there must be a list of strings.
 func parse(stdout []byte) Answer {
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(stdout, &raw); err != nil || raw == nil {
 		return Answer{Status: pagedata.NeedsUnreadable}
 	}
-	if c, ok := raw["covered"]; !ok || isNull(c) {
-		return Answer{Status: pagedata.NeedsUpdateKoto}
-	}
 	var a answer
 	if err := json.Unmarshal(stdout, &a); err != nil {
 		return Answer{Status: pagedata.NeedsUnreadable}
 	}
-	var covered []string
-	if err := json.Unmarshal(a.Covered, &covered); err != nil || covered == nil {
-		return Answer{Status: pagedata.NeedsUnreadable}
+	c, ok := raw["covered"]
+	family := !ok || isNull(c)
+	if !family {
+		var covered []string
+		if err := json.Unmarshal(a.Covered, &covered); err != nil || covered == nil {
+			return Answer{Status: pagedata.NeedsUnreadable}
+		}
 	}
 	if a.V == nil || *a.V != formatVersion || a.Items == nil || a.Unread == nil {
 		return Answer{Status: pagedata.NeedsUnreadable}
 	}
-	out := Answer{Status: pagedata.NeedsOK, Unread: len(*a.Unread) > 0, Needs: []pagedata.Need{}}
+	out := Answer{Status: pagedata.NeedsOK, Unread: len(*a.Unread) > 0, FamilyUnread: family, Needs: []pagedata.Need{}}
 	for _, it := range *a.Items {
 		if it.Identity == nil || it.WaitingOn == nil || !needIdentity.MatchString(*it.Identity) {
 			return Answer{Status: pagedata.NeedsUnreadable}

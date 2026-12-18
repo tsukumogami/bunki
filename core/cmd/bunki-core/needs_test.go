@@ -237,7 +237,8 @@ func needsAnswer(unread string, items ...string) string {
 // TestNeedsFixtures reads the needs through the route against the fake
 // koto, one fixture for each row of the mapping from koto's answer to the
 // document: an answer in shape with covered is ok with the needs waiting
-// on the person, without covered or exit 2 is update_koto, a refusal that
+// on the person, one without covered is ok with them and family_unread
+// set, exit 2 is update_koto, a refusal that
 // there's nothing yet is ok with none, and every other way the read can go
 // is unreadable, with no need in the answer.
 func TestNeedsFixtures(t *testing.T) {
@@ -245,7 +246,7 @@ func TestNeedsFixtures(t *testing.T) {
 	task := fixture.TaskName
 	none := func(t *testing.T, doc pagedata.Needs, status string) {
 		t.Helper()
-		if doc.Status != status || len(doc.Needs) != 0 || doc.Unread {
+		if doc.Status != status || len(doc.Needs) != 0 || doc.Unread || doc.FamilyUnread {
 			t.Fatalf("needs = %+v, want %s with none", doc, status)
 		}
 	}
@@ -284,11 +285,15 @@ func TestNeedsFixtures(t *testing.T) {
 			t.Fatalf("needs = %+v, want %+v", doc, want)
 		}
 	})
-	t.Run("exit 0 without covered is update_koto", func(t *testing.T) {
-		e.koto(t, `{"v":1,"items":[`+needItem("own/000000000001", "anchor-"+fixture.SessionID, "person:owner", "open")+`],"unread":[],"limits":[]}`+"\n", 0, 0, false)
+	t.Run("exit 0 without covered is ok with the needs and family_unread", func(t *testing.T) {
+		own := "anchor-" + fixture.SessionID
+		e.koto(t, `{"v":1,"items":[`+needItem("own/000000000001", own, "person:owner", "open")+`,`+needItem("own/000000000002", own, "person:owner", "settled")+`],"unread":[],"limits":[]}`+"\n", 0, 0, false)
 		doc, calls := e.needs(t, task)
-		none(t, doc, pagedata.NeedsUpdateKoto)
 		readOnce(t, calls, fixture.SessionID)
+		if doc.Status != pagedata.NeedsOK || !doc.FamilyUnread || doc.Unread || len(doc.Needs) != 1 ||
+			doc.Needs[0].Identity != "own/000000000001" || doc.Needs[0].RaisedBy != (pagedata.NeedRaiser{Name: own, TaskID: e.ids[task]}) {
+			t.Fatalf("needs = %+v, want ok and family_unread with own/000000000001 raised by the task", doc)
+		}
 	})
 	t.Run("exit 2 is update_koto", func(t *testing.T) {
 		e.koto(t, "", 2, 0, false)

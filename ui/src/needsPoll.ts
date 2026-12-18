@@ -213,7 +213,9 @@ export function treeRead(id: string, r: NeedsResult): TreeRead {
   }
   switch (r.value.status) {
     case "ok":
-      return Array.isArray(r.value.needs) ? { state: "ok", needs: r.value.needs.flatMap(need), unread: r.value.unread === true } : { state: "failed" };
+      return Array.isArray(r.value.needs)
+        ? { state: "ok", needs: r.value.needs.flatMap(need), unread: r.value.unread === true, familyUnread: r.value.family_unread === true }
+        : { state: "failed" };
     case "update_koto":
       return { state: "update_koto" };
     default:

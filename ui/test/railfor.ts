@@ -8,7 +8,7 @@ import { answered } from "./answered";
 // about something else isn't held by the band's wait for every tree's first
 // needs answer, and no tree reads as one whose needs can't be read.
 export function allNeedsRead(tasks: readonly TaskEntry[]): NeedsByTop {
-  return new Map(tasks.map((t): [string, TreeRead] => [t.id, { state: "ok", needs: [], unread: false }]));
+  return new Map(tasks.map((t): [string, TreeRead] => [t.id, { state: "ok", needs: [], unread: false, familyUnread: false }]));
 }
 
 interface RailOptions {
