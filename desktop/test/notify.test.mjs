@@ -258,6 +258,24 @@ test("a raiser listed only later, or never listed and raising after the start, n
   assert.equal(r.shown.length, 2, "raised before the start: a baseline");
 });
 
+test("a window opened later neither replaces the first listing nor re-raises what another window's read already applied", () => {
+  const r = rig();
+  r.state.listed(1, ["top", "r"]);
+  send(r, [need(r, 1, "stopped_on")]);
+  r.state.listed(2, ["top"]);
+  assert.deepEqual([...r.state.listing(2)], ["top"], "its own listing is kept for its clicks");
+  r.advance(FLOOR_MS);
+  send(r, [need(r, 1, "stopped_on")], 2);
+  r.advance(GROUP_MS);
+  assert.equal(r.shown.length, 0, "r's need was a baseline from window 1, and stays stopped-on");
+  send(r, [need(r, 2, "stopped_on")], 2);
+  r.advance(GROUP_MS);
+  assert.equal(r.shown.length, 1, "a new need of a raiser already seen notifies from the new window");
+  assert.equal(r.shown[0].window, 2);
+  r.state.closed(2);
+  assert.equal(r.state.listing(2), undefined, "a closed window is forgotten");
+});
+
 test("nothing is taken before the first listing", () => {
   const r = rig();
   assert.equal(send(r, [need(r, 1, "stopped_on")]), true);
