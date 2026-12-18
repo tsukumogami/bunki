@@ -24,7 +24,9 @@ Draft
 
 The requirements this design answers live in a private tracker. They're
 restated here as this design needs them, under the numbers that document
-gives them (R1 to R28), so the design stands on its own. "window-needs R*n*"
+gives them (R1 to R28), so the design stands on its own. Its acceptance
+criteria (AC*n*) are cited by number only; each one checks the requirement
+the passage citing it restates. "window-needs R*n*"
 cites `docs/prds/PRD-window-needs.md` in this repository.
 
 ### What the window does today
@@ -282,7 +284,8 @@ and every `--caller-*` flag (which make the read write) break its shape
 come from the transcript as `dialog_needs`.
 
 `HarnessID` is built only by `HarnessIDFor(id niwarun.SessionID)`, which
-returns the zero value unless the id also passes koto's token rule; the wait
+returns the zero value unless the id also passes koto's token rule and
+starts with a letter or digit, so it can't read as a flag; the wait
 and mode runners return `ErrNoHarness` for a zero value without starting
 koto. One type serves both reads, since both take the id `anchor-<id>` is
 named after. `SessionName` is built only by `NewSessionName`, which accepts
@@ -406,13 +409,14 @@ These slots are shared by every window and never taken by needs, steps, list
 or conversation reads.
 
 On the page, `NeedsPoller` becomes a keyed poller: one class, a wait
-instance with 4 in flight per window and a mode instance with 2, on the same
+instance with 4 in flight per window, shared by the harness and raiser
+targets, and a mode instance with 2, on the same
 5-second cycle, with one retry 1 second after a 503. A target's answer stands
 while its next read is queued or in flight, but only until 10 seconds after it
 arrived; a failed read is can't tell at once. The targets, worked out beside
 `needsBand`: every listed stopped session (harness form); and, for each need
 shown, its raiser under the tree that owns the need (by name), except a listed
-raiser marked Not running or Unknown (its need has no stop mark whatever koto
+raiser marked Not running, Unknown or gone (its need has no stop mark whatever koto
 says), and except when the owning tree holds the raiser's listed session and
 that session's harness answer names the same koto session as `raised_by`
 (that read then is the raiser's read). A listed raiser marked Working is still
@@ -487,7 +491,9 @@ items?, recorded?}`, in this order:
 
 1. Not stopped, connection lost, gone or refused: kind `none`, the harness
    mark, no line. R1 and R9 come first, so a Working session never shows a
-   line whatever koto says.
+   line whatever koto says. The routes' own `not_stopped` and `not_asked`
+   answers, given when bunki-core's mark has moved on since the page's list,
+   read the same way.
 2. A harness hold: kind `hold`, "Waiting on you", the tagged need's line
    when `dialog_needs` names a need the needs answers hold, else
    "Permission prompt", "Question" or "Dialog" (R3). A hold needs no wait
@@ -645,8 +651,11 @@ stripped text, at most 100 characters, cut to 97 and "..."), and `select`
 (the raiser's task id when listed, else the tree's top). A need with no stop
 mark is left out, so a read that can't tell reaches the main process as
 silence and changes nothing it remembers (R15). Any window, the chooser
-included, also sends `listed(ids)` once after its first ok task list, with
-the unfiltered ids. The page keeps no notification state.
+included, also sends `listed(ids)` after each ok task list whose ids
+differ from the last it sent, with the unfiltered ids. The main process
+latches the first one it hears as the first listing, for the baseline, and
+keeps each window's latest one, for the click. The page keeps no
+notification state.
 
 *The text.* The needs document gains one field: the question with control,
 bidirectional and invisible characters removed (not escaped), cut at 100
@@ -655,7 +664,7 @@ the raw text. The kind words stay on the page.
 
 *The channel.* A sandboxed preload, attached only to windows showing
 bunki-core's page and never to the tool-check or stopped-core pages, exposes
-four functions through `contextBridge` and nothing else: `observe(batch)`,
+five functions through `contextBridge` and nothing else: `observe(batch)`,
 `listed(ids)`, `onSelect(fn)` (a string only) and `notificationsOff()` with
 `onNotificationsOff(fn)`. It never exposes `ipcRenderer`. Each handler first
 checks the sender is a tracked window's main frame at bunki-core's origin,
@@ -663,7 +672,12 @@ takes the root from the main process's own record of that window, and checks
 `v`, a closed set of fields, character classes, lengths (at most 200 needs,
 2,000 ids) and finite numbers; it takes one batch per window per second and
 drops an observation older than 10 seconds. A message that fails any check is
-dropped whole. The main process strips and cuts title and body again.
+dropped whole. The main process strips and cuts title and body again, and
+removes `<`, `>` and `&` from both: the freedesktop notification spec lets a
+Linux notification server render a subset of markup in the body, so a need's
+text could otherwise draw a link or an image there. The notification test
+plants `<a href>`, `<img>` and an entity and checks none reaches the
+notifier.
 
 *The state machine* (`desktop/src/shared/notify.ts`, pure, no electron
 import, with notifier, focus and clock injected, as `shared/windows.ts` is
@@ -684,6 +698,11 @@ checks whether one of bunki's windows has the system's focus; if so the group
 counts as notified and nothing shows (R15, AC18). Otherwise one notification
 names the oldest transition, with " and N more" when the group holds more,
 the need's part cut so the body stays within 100 characters (R17, R18).
+Since the per-need rule lets a session that keeps raising and answering
+needs notify again each time, the main process also shows at most one
+notification every 30 seconds app-wide: a group that closes sooner waits
+for that time to run out, taking in what arrives meanwhile, and is then
+shown as one notification if no bunki window has focus.
 
 *Refusal.* The adapter, `desktop/src/main/notifier.ts`, counts a
 notification refused when `Notification.isSupported()` is false, building or
@@ -716,7 +735,7 @@ import from `electron`, a `new Notification(...)` with only `title` and
 `new Notification`, `Notification` in another file or in the preload,
 `electron["Notification"]`, and `sound`, `actions` or `hasReply` must fail it;
 badges, sounds, flashing, bouncing and beeps stay banned everywhere (R27). A
-preload-shape test fails on any exposed key beyond the four functions.
+preload-shape test fails on any exposed key beyond the five functions.
 
 #### Alternatives Considered
 
@@ -763,7 +782,7 @@ existing colours, and the gold and danger lints learn which marks may wear
 them.
 
 At the end of each cycle, each page forwards the marks it drew to the
-desktop app's main process through a four-function preload. A state machine
+desktop app's main process through a five-function preload. A state machine
 there, the one place with app-wide memory and the system's focus, decides
 which need became stopped-on, holds back needs already stopped-on at start,
 groups a burst into one notification, raises it only while no bunki window
@@ -925,9 +944,9 @@ page timer (5 s)
   -> GET /api/tasks                    marks, holds, dialog_needs
   -> GET /api/tasks/{top}/needs        2 in flight; core records raiser names
   -> waitTargets
-     -> GET /api/tasks/{id}/wait                 4 in flight, core WaitSlots
+     -> GET /api/tasks/{id}/wait                 wait poller, 4 in flight in all
         -> koto wait show --harness-session <id> --format v1
-     -> GET /api/tasks/{top}/raisers/{name}/wait 4 in flight, core WaitSlots
+     -> GET /api/tasks/{top}/raisers/{name}/wait same wait poller and WaitSlots
         -> koto wait show <name> --format v1     (name from core's map)
      -> GET /api/tasks/{id}/mode                 2 in flight, core ModeSlots
         -> koto session mode get <id>            (after armed: false only)
@@ -959,6 +978,8 @@ Deliverables:
 - `core/internal/waits`
 - `core/tools/readonlycheck` shapes, rule and plants; `kotoShapes` in the
   sentinel; `core/tools/fakeniwa` wait and mode files
+- CLAUDE.md's account of the koto shapes, which each later phase extends
+  with what it adds
 
 ### Phase 2: the routes and the raiser map
 
@@ -969,6 +990,7 @@ route's refusals (not listed, not stopped, held, unknown raiser name, busy).
 Deliverables:
 - `core/internal/api/waits.go`, `raisers.go`, the needs route's recording
 - `schema/bunki.wait.v1.json`, `schema/bunki.mode.v1.json`, `notify_text`
+- `core/tools/wordcheck`'s list of wire names
 
 ### Phase 3: the page model
 
@@ -1034,7 +1056,7 @@ the existing ones.
 **koto's answers are untrusted input.** Item targets, check names, notes,
 session names and need text are written by agent sessions. A value reaches
 koto's arguments only as a validated type: a harness id that passes koto's
-own token rule, or a session name that passes koto's name grammar (starting
+own token rule and starts with a letter or digit, or a session name that passes koto's name grammar (starting
 with a letter, so it can't read as a flag) and was parsed from koto's own
 needs answer for that tree within the last 10 seconds. The raiser route
 looks the request's name up and passes the stored value, so a page can name
@@ -1043,22 +1065,31 @@ checked for shape and mapped to a closed status; every string goes through
 `shown` (control, bidirectional and invisible characters escaped) and the
 page renders it as text, never as markup.
 
+A raiser name can name any session in this host's koto store, inside the
+workspace or not, since koto records who raised a need and bunki reads it
+from `/` on the local backend. The store is the person's own, the read only
+reads, and the page takes from a by-name answer only the `blocking` flag of
+the needs it already shows, so a raiser elsewhere costs one read and shows
+nothing of that session but whether it stopped on the need.
+
 **Load.** The new reads run in slots of their own (4 wait, 2 mode), answer
 503 at once when full, and are reached only with the per-start credential,
 as every `/api/` route is. A page asking too often gets 503s, not more koto
 processes. The raiser-name map is bounded by the needs answers' own items
 and expires names after 10 seconds.
 
-**The preload.** The desktop app gains its first preload and IPC: four
+**The preload.** The desktop app gains its first preload and IPC: five
 functions, on bunki-core's windows only, with no `ipcRenderer` and no
 generic send, and a test that fails on any added key. A page that ran
 hostile script could call them. The main process takes a window's root from
 its own record, drops a message from any frame but a tracked window's main
 frame at bunki-core's origin, checks a closed shape and lengths, takes one
 batch a second per window, ignores observations older than 10 seconds,
-strips and cuts title and body again, and selects only an id in that
-window's listing. At worst such a page could raise a deduplicated, one-a-second
-notification with chosen text of 100 characters and no actions; it already
+strips and cuts title and body again, takes out `<`, `>` and `&` so a
+Linux notification server can't render them as markup, and selects only an
+id in that window's latest listing. At worst such a page could raise a
+deduplicated notification, at most one every 30 seconds app-wide, with
+chosen plain text of 100 characters and no actions; it already
 holds the start credential, which lets it start sessions, so this adds
 little. The notification is a main-process `Notification`, so the web
 permission handler still denies every permission but the clipboard write.
@@ -1066,11 +1097,17 @@ permission handler still denies every permission but the clipboard write.
 **Need text outside the window.** A notification shows up to 100
 characters of a need's question on the system's notification surface,
 which can include the lock screen, depending on the system's settings. The
-text is written by an agent and could hold a path or a secret it read. This
-is residual: the requirements ask for the need's text in the notification,
-and bunki doesn't control the system's lock-screen setting. Nothing leaves
-the machine; the raiser-name map and the main process's memory of needs are
-in memory only and go when bunki stops.
+text is written by an agent and could hold a path or a secret it read, or
+be worded to look like a request from bunki itself; the title is always the
+raiser's session name and the body starts with the need's kind word, so it
+reads as a session's question. Showing the text is residual: the
+requirements ask for it, and bunki doesn't control the system's lock-screen
+setting or notification history. A setting that shows only that a session
+needs the person, without the text, would remove it; that is a requirements
+change and is left to the requirements' owner. bunki itself sends nothing
+off the machine, though a system that mirrors notifications to another
+device would carry the text with it; the raiser-name map and the main
+process's memory of needs are in memory only and go when bunki stops.
 
 **Dependencies.** None are added. koto is found as today, on the absolute
 entries of the search path, and the Electron APIs used ship with the
@@ -1111,6 +1148,8 @@ runtime bunki already packages.
 - "Same cycle" is read as a 1-second window across all windows, not one
   page's 5-second cycle, so two stops a few seconds apart give two
   notifications.
+- The app-wide limit of one notification every 30 seconds can hold a
+  notification back up to 30 seconds after an earlier one.
 - A plain browser tab on bunki-core's page gets the marks but never
   notifies.
 - Two busy windows on different workspaces share the 4 wait slots; their
@@ -1126,7 +1165,7 @@ runtime bunki already packages.
   run in Phase 6 checks the bounds, and the walk records real read times.
 - The raiser map only authorizes reads, expires names after 10 seconds, and
   is never shown, so it can't stand in for a failed read.
-- The preload exposes four functions to bunki-core windows only, every
+- The preload exposes five functions to bunki-core windows only, every
   message is checked against the sender's own window record, and a test
   fails on any added key.
 - The adapter counts every refusal Electron does report, and the release
