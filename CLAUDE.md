@@ -895,7 +895,8 @@ build). `npm ci --ignore-scripts` leaves out the Electron runtime, so the next
 line fetches it; it checks the download against the SHA-256 list the electron
 package ships. The installed-app test then runs `/opt/bunki/bunki` (or the app
 `BUNKI_APP` names) as a launcher would, with `PATH=/usr/bin:/bin` and the
-tools in `~/.tsuku/tools/current` and the fixture's installed-plugins record
+tools in `~/.tsuku/tools/current` (a stand-in koto answering the needs read
+with nothing open) and the fixture's installed-plugins record
 in `~/.claude`: with a fake niwa, where the window shows
 the task list; with niwa missing and koto too old, where it shows the
 tool-check page and no bunki-core runs; with that record removed, where the
@@ -913,7 +914,8 @@ turns and, under reduced motion, stops but stays drawn; the rail opening as a
 tree, keeping Flat across a reload and reading any other stored value as Tree;
 gold drawn only on Your turn marks, the permission request's Waiting mark, a
 populated band's heading, count and entries and the permission card's edge, checked
-with a session at its turn and again with a permission request open, on the
+with a session at its turn (under Turn ended, uncounted, the band saying
+nothing waits) and again with a permission request open, on the
 home view, where the card shows in place, and in the conversation; rail
 rows drawn mark first on one line at 1440 pixels, light and dark; the home
 view on opening, with the main
