@@ -159,7 +159,23 @@ Walking skeleton. Step 1 takes one stopped session on the fixture workspace, who
 
 ### Step 6: twenty trees with forty stopped sessions keep every change inside ten seconds
 
-The scripted session through the fake koto, the promptness additions for a wait appearing and leaving, and the load run whose koto call log shows the slot and time bounds.
+**Goal**: Steps 1 to 5 landed the wait and mode reads (`core/internal/api/waits.go`, `WaitSlots = 4`, `ModeSlots = 2`, each cut at 3 seconds), the page's keyed pollers on the 5-second cycle (`ui/src/poller.ts`, `ui/src/waits.ts`), the stop marks and band, and the desktop notification (step 5: `notify_text`, `notifyBatch`, the preload, `NotifyState`). Nothing yet runs them end to end or measures them under load. This step extends the scripted session (`core/tools/fixture/script.go`, `RunScript`) through the fake koto (`wait.*` files and `wait-at/<value>/`, `mode.*` and `mode-at/<value>/`, logging start and end times to `koto-calls.log`), adds a wait's appearance and departure to `TestPromptness` (`core/cmd/bunki-core/promptness_test.go`), and adds a load run whose `koto-calls.log` shows the slot and time bounds. It changes no product behaviour unless a bound fails; a failing bound is a finding to fix in the read path, not a looser test.
+
+**Acceptance Criteria**:
+
+- [ ] The scripted session, through the fake koto, sets a harness wait on a stopped session, makes a need raised by that session stopped-on, clears the wait, makes the wait and mode reads fail (nonzero exit and a 3-second overrun) and then answer again, and checks each route's documents (`/api/tasks/{id}/wait`, `/api/tasks/{top}/raisers/{name}/wait`, `/api/tasks/{id}/mode`) at each point: the read answer, can't tell on a failure, and the answer back after it.
+- [ ] `TestPromptness` gains subtests for a wait appearing and a wait leaving on a stopped session: each shows in the route's answer within 10 seconds of the fake koto's change, read on the page's 5-second cycle.
+- [ ] A load run sets up 20 trees with 40 stopped sessions, 10 of them unarmed (so their mode is read), and fake koto reads that each take 0.5 seconds. From `koto-calls.log` it checks that wait reads never exceed 4 in flight, mode reads never exceed 2, needs reads keep their own 2, and no read runs past 3 seconds; that a change to one session's wait shows within 10 seconds; and that the task list and a conversation read answer within their 4-second page timeout throughout.
+- [ ] The load run counts reads: nothing is read beyond listed stopped sessions and the raisers of shown needs, and a need shown in two trees' answers costs one read of its raiser per cycle.
+- [ ] Every new or extended test runs under `go test` with the fake koto, needs no real koto or network, and its timing margins are stated beside the numbers they check. The load run is marked so it can be filtered by name.
+- [ ] A walk against a real koto (v0.56.0 when released, else one built from koto's main) checks the design's assumption that koto finds its local store from its home, not the working folder. Run from `/` on a session with a recorded wait, `wait show --harness-session <id> --format v1`, `wait show <name> --format v1` and `session mode get <id>` each answer in the shape bunki maps to `ok`, `interactive` or `not_interactive`. The step's summary records the three reads' times. This walk is a manual check recorded in the summary, not a test the suite runs.
+- [ ] bunki's `CLAUDE.md` names the load run and what its bounds are, beside the existing promptness description.
+
+**Check**: From the repo root, run `go test -run 'TestPromptness|TestScript|<the load run's name>' ./core/cmd/bunki-core ./core/tools/fixture` (the load run filtered by its name) and look for the new subtests passing, then `go vet` on the changed packages. The unfiltered `go test ./...`, `npm test` and the desktop suite wait for the host's turn, which the session that started the step schedules.
+
+**Dependencies**: Step 5
+
+**Files**: `core/tools/fixture/script.go`, `core/tools/fixture/fixture.go`, `core/cmd/bunki-core/promptness_test.go`, `core/cmd/bunki-core/` (the load run's test file), `CLAUDE.md`
 
 ## Implementation Sequence
 
