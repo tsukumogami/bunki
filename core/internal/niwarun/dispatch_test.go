@@ -63,6 +63,8 @@ func TestDispatchShapes(t *testing.T) {
 		t.Fatal(err)
 	}
 	head := []string{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--permission-mode", "default", "--environment", "-"}
+	// autoHead is head without --interactive, and nothing else changed.
+	autoHead := []string{"dispatch", "--detach", "--json", "--keep-alive=false", "--permission-mode", "default", "--environment", "-"}
 	for _, c := range []struct {
 		what string
 		req  DispatchRequest
@@ -72,6 +74,10 @@ func TestDispatchShapes(t *testing.T) {
 		{"named", DispatchRequest{Name: name}, append(slices.Clone(head), "--name", "login fix", "--", "fix it")},
 		{"skill", DispatchRequest{Skill: skill}, append(slices.Clone(head), "--skill", "shirabe:work-on", "--", "fix it")},
 		{"both", DispatchRequest{Name: name, Skill: skill}, append(slices.Clone(head), "--name", "login fix", "--skill", "shirabe:work-on", "--", "fix it")},
+		{"auto plain", DispatchRequest{Auto: true}, append(slices.Clone(autoHead), "--", "fix it")},
+		{"auto named", DispatchRequest{Auto: true, Name: name}, append(slices.Clone(autoHead), "--name", "login fix", "--", "fix it")},
+		{"auto skill", DispatchRequest{Auto: true, Skill: skill}, append(slices.Clone(autoHead), "--skill", "shirabe:work-on", "--", "fix it")},
+		{"auto both", DispatchRequest{Auto: true, Name: name, Skill: skill}, append(slices.Clone(autoHead), "--name", "login fix", "--skill", "shirabe:work-on", "--", "fix it")},
 	} {
 		t.Run(c.what, func(t *testing.T) {
 			bin := recordingNiwa(t, started, 0)

@@ -675,6 +675,72 @@ export async function removeSession(fetchFn: Fetch, id: string): Promise<RemoveR
   }
 }
 
+// PresenceState is the page's word on whether the person is in the open
+// session: present, away (the window lost focus or went idle) or left (the
+// session was closed, or the page is going away).
+export type PresenceState = "present" | "away" | "left";
+
+// PresenceWord is one word to POST /api/presence: the window's workspace
+// root, the session it's about, and the state.
+export interface PresenceWord {
+  workspace: string;
+  task: string;
+  state: PresenceState;
+}
+
+// Lease is bunki-core's last known outcome of the lease for the word's
+// session: held, pending (no take yet, or koto has no anchor for it yet),
+// failed, or none (no lease wanted).
+export type Lease = "held" | "pending" | "failed" | "none";
+
+// PresenceResult is what came of a word: the lease's outcome, a credential
+// the core didn't take (401 or 403), or anything else (a refusal, an answer
+// the page can't read, no answer at all), which tells the page nothing about
+// the lease.
+export type PresenceResult = { result: "lease"; lease: Lease } | { result: "credential" } | { result: "unreadable" };
+
+// PRESENCE_TIMEOUT_MS is how long a word waits for the core, which answers at
+// once without waiting on koto. It's under the 10-second beat, so a word
+// never outlives the next one.
+export const PRESENCE_TIMEOUT_MS = 8000;
+
+const LEASES: readonly string[] = ["held", "pending", "failed", "none"];
+
+// postPresence sends one presence word with the page's credentialed fetch.
+// keepalive asks the browser to finish the request after the page is gone,
+// for the word sent on pagehide. A word that isn't answered is never sent
+// again: the next change or beat carries the page's state anyway.
+export async function postPresence(fetchFn: Fetch, word: PresenceWord, keepalive = false): Promise<PresenceResult> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), PRESENCE_TIMEOUT_MS);
+  try {
+    const init: RequestInit = {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify({ workspace: word.workspace, task: word.task, state: word.state }),
+      cache: "no-store",
+      signal: controller.signal,
+    };
+    if (keepalive) {
+      init.keepalive = true;
+    }
+    const resp = await fetchFn("/api/presence", init);
+    if (resp.status === 401 || resp.status === 403) {
+      return { result: "credential" };
+    }
+    if (resp.status !== 200) {
+      return { result: "unreadable" };
+    }
+    const doc: unknown = await resp.json();
+    const lease = typeof doc === "object" && doc !== null ? (doc as { lease?: unknown }).lease : undefined;
+    return typeof lease === "string" && LEASES.includes(lease) ? { result: "lease", lease: lease as Lease } : { result: "unreadable" };
+  } catch {
+    return { result: "unreadable" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // Answer is the person's answer to a permission request.
 export type Answer = "allow" | "deny";
 

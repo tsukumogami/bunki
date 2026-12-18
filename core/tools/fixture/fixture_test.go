@@ -1,7 +1,11 @@
 package fixture
 
 import (
+	"encoding/json"
+	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -110,11 +114,77 @@ func TestCheckCleanupCall(t *testing.T) {
 	}
 }
 
+// runFake runs the fake at path from dir with args and stdin, and returns
+// what it printed and the last call it logged to log.
+func runFake(t *testing.T, path, dir, stdin, log string, args ...string) (string, Call) {
+	t.Helper()
+	cmd := exec.Command(path, args...)
+	cmd.Dir = dir
+	cmd.Stdin = strings.NewReader(stdin)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("%s %q: %v", filepath.Base(path), args, err)
+	}
+	data, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	var c Call
+	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &c); err != nil {
+		t.Fatal(err)
+	}
+	return string(out), c
+}
+
+// The fake koto answers the auto launch with an answer object of its own,
+// apart from the lease's, and the fake niwa answers a dispatch without
+// --interactive as it answers one with it.
+func TestFakesAnswerTheAutoLaunch(t *testing.T) {
+	l, err := Create(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	koto := filepath.Join(l.KotoDir, "koto")
+	launch := []string{"session", "mode", "launch", SessionID, "--mode", "auto", "--by", "person", "--at", "2026-12-17T20:00:00.123Z", "--label", "dispatch"}
+	out, c := runFake(t, koto, "/", "", l.KotoLog(), launch...)
+	if strings.TrimSpace(out) != LaunchAnswer {
+		t.Errorf("the fake koto answered the launch %q, want %q", out, LaunchAnswer)
+	}
+	if !slices.Equal(c.Args, launch) || c.Dir != "/" {
+		t.Errorf("the fake koto logged %q from %s, want the launch from /", c.Args, c.Dir)
+	}
+	if out, _ := runFake(t, koto, "/", "", l.KotoLog(), LeaseArgs(l.Workspace)...); strings.TrimSpace(out) != LeaseAnswer {
+		t.Errorf("the fake koto answered the lease %q beside the launch's answer, want %q", out, LeaseAnswer)
+	}
+
+	niwa := filepath.Join(l.NiwaDir, "niwa")
+	stdin := `{"path":["/bin"]}`
+	interactive := []string{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--permission-mode", "default", "--environment", "-", "--", "fix it"}
+	auto := slices.DeleteFunc(slices.Clone(interactive), func(a string) bool { return a == "--interactive" })
+	want, _ := runFake(t, niwa, l.Workspace, stdin, l.CallsLog(), interactive...)
+	out, c = runFake(t, niwa, l.Workspace, stdin, l.CallsLog(), auto...)
+	if out != want || strings.TrimSpace(out) != DispatchStarted(l) {
+		t.Errorf("the fake niwa answered the auto dispatch %q, want %q, as with --interactive", out, want)
+	}
+	if !slices.Equal(c.Args, auto) || c.Stdin != stdin {
+		t.Errorf("the fake niwa logged %q reading %q, want the auto dispatch reading %q", c.Args, c.Stdin, stdin)
+	}
+}
+
 // The koto call check admits the steps listing, the plain one only right
 // after a steps one from the same folder, and the fixture session's needs
-// read from /, and wants a plain listing and a needs read.
+// read from /, and wants a plain listing, the needs reads and one take and
+// one release of the lease, from /.
 func TestKotoCallsProblem(t *testing.T) {
-	const inst = "/w/inst-1"
+	const inst, ws = "/w/inst-1", "/w"
+	lease := Call{Args: LeaseArgs(ws), Dir: "/"}
+	release := Call{Args: ReleaseArgs(ws), Dir: "/"}
+	leaseInInstance := lease
+	leaseInInstance.Dir = inst
+	otherHolder := Call{Args: LeaseArgs("/elsewhere"), Dir: "/"}
+	leaseFor60 := Call{Args: append(slices.Clone(LeaseArgs(ws)[:6]), "--for", "60"), Dir: "/"}
+	modeSet := Call{Args: []string{"session", "mode", "set", SessionID, "--mode", "interactive"}, Dir: "/"}
 	steps := Call{Args: []string{"session", "list", "--steps", "--execution-dir", inst}, Dir: inst, At: time.Now()}
 	plain := Call{Args: []string{"session", "list", "--execution-dir", inst}, Dir: inst, At: time.Now()}
 	needs := Call{Args: NeedsArgs(), Dir: "/", At: time.Now()}
@@ -127,8 +197,17 @@ func TestKotoCallsProblem(t *testing.T) {
 	needsInInstance.Dir = inst
 	otherAnchor := Call{Args: []string{"decisions", "open", "--person", "owner", "--at", "anchor-other", "--format", "v1"}, Dir: "/"}
 	needsMore := Call{Args: append(NeedsArgs(), "--all"), Dir: "/"}
-	// reads are the script's needs reads, after the given calls.
+	// reads are the script's needs reads and its lease round trip, after
+	// the given calls.
 	reads := func(calls ...Call) []Call {
+		for range ScriptNeedsReads {
+			calls = append(calls, needs)
+		}
+		return append(calls, lease, release)
+	}
+	// needsOnly are the given calls and the script's needs reads, with no
+	// lease.
+	needsOnly := func(calls ...Call) []Call {
 		for range ScriptNeedsReads {
 			calls = append(calls, needs)
 		}
@@ -141,7 +220,7 @@ func TestKotoCallsProblem(t *testing.T) {
 		"a steps read kept":     reads(steps, steps, plain),
 		"a needs read between":  append(reads(steps, plain), needs),
 	} {
-		if err := kotoCallsProblem(calls, inst); err != nil {
+		if err := kotoCallsProblem(calls, inst, ws); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -160,8 +239,16 @@ func TestKotoCallsProblem(t *testing.T) {
 		"a needs read from the instance":  append(reads(steps, plain), needsInInstance),
 		"a needs read of another anchor":  append(reads(steps, plain), otherAnchor),
 		"a needs read with a flag more":   append(reads(steps, plain), needsMore),
+		"no lease":                        needsOnly(steps, plain),
+		"a lease never released":          append(needsOnly(steps, plain), lease),
+		"a release before the lease":      append(needsOnly(steps, plain), release, lease),
+		"two leases":                      append(reads(steps, plain), lease),
+		"a lease from the instance":       append(needsOnly(steps, plain), leaseInInstance, release),
+		"a lease under another holder":    append(reads(steps, plain), otherHolder),
+		"a lease for 60 seconds":          append(reads(steps, plain), leaseFor60),
+		"a session mode set":              append(reads(steps, plain), modeSet),
 	} {
-		if err := kotoCallsProblem(calls, inst); err == nil {
+		if err := kotoCallsProblem(calls, inst, ws); err == nil {
 			t.Errorf("%s: no problem reported", name)
 		}
 	}

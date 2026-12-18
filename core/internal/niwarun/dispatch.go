@@ -69,11 +69,13 @@ func (s Skill) Arg() string { return s.s }
 func (s Skill) String() string { return s.s }
 
 // DispatchRequest is one task to start. Name and Skill may be empty; Prompt
-// may not.
+// may not. Auto leaves out --interactive, for a session the person starts
+// in auto mode; nothing in bunki-core sets it yet.
 type DispatchRequest struct {
 	Name   Name
 	Skill  Skill
 	Prompt Prompt
+	Auto   bool
 }
 
 // Dispatch runs `niwa dispatch --detach --json --interactive
@@ -84,7 +86,9 @@ type DispatchRequest struct {
 // and bunki's plugin directory, whose hook hands the task's permission
 // requests to bunki-core. plugin_dirs is left out when PluginDir is empty.
 // The mode is `default`, so every call the person's rules don't allow raises
-// a request. A started task's Answer carries its id in ID.
+// a request. With req.Auto the arguments are the same but for
+// --interactive, which is left out. A started task's Answer carries its id
+// in ID.
 func (r Runner) Dispatch(ctx context.Context, dir string, req DispatchRequest) Answer {
 	if !filepath.IsAbs(dir) || req.Prompt.s == "" {
 		return Answer{Outcome: Unreadable}
@@ -101,6 +105,22 @@ func (r Runner) Dispatch(ctx context.Context, dir string, req DispatchRequest) A
 		return Answer{Outcome: Unreadable}
 	}
 	switch {
+	case req.Auto && req.Name.s != "" && req.Skill.s != "":
+		return r.dispatch(ctx, invocation{dir: dir, stdin: env, timeout: DispatchTimeout, max: maxAnswer,
+			args: []string{subDispatch, flagDetach, flagJSON, flagNoKeepAlive, flagPermission, permDefault, flagEnvironment, stdinValue,
+				flagName, req.Name.Arg(), flagSkill, req.Skill.Arg(), endOfOptions, req.Prompt.Arg()}})
+	case req.Auto && req.Name.s != "":
+		return r.dispatch(ctx, invocation{dir: dir, stdin: env, timeout: DispatchTimeout, max: maxAnswer,
+			args: []string{subDispatch, flagDetach, flagJSON, flagNoKeepAlive, flagPermission, permDefault, flagEnvironment, stdinValue,
+				flagName, req.Name.Arg(), endOfOptions, req.Prompt.Arg()}})
+	case req.Auto && req.Skill.s != "":
+		return r.dispatch(ctx, invocation{dir: dir, stdin: env, timeout: DispatchTimeout, max: maxAnswer,
+			args: []string{subDispatch, flagDetach, flagJSON, flagNoKeepAlive, flagPermission, permDefault, flagEnvironment, stdinValue,
+				flagSkill, req.Skill.Arg(), endOfOptions, req.Prompt.Arg()}})
+	case req.Auto:
+		return r.dispatch(ctx, invocation{dir: dir, stdin: env, timeout: DispatchTimeout, max: maxAnswer,
+			args: []string{subDispatch, flagDetach, flagJSON, flagNoKeepAlive, flagPermission, permDefault, flagEnvironment, stdinValue,
+				endOfOptions, req.Prompt.Arg()}})
 	case req.Name.s != "" && req.Skill.s != "":
 		return r.dispatch(ctx, invocation{dir: dir, stdin: env, timeout: DispatchTimeout, max: maxAnswer,
 			args: []string{subDispatch, flagDetach, flagJSON, flagInteractive, flagNoKeepAlive, flagPermission, permDefault, flagEnvironment, stdinValue,

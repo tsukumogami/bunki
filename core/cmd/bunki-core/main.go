@@ -3,13 +3,17 @@
 // harness already record, starts tasks and sends them messages through niwa,
 // and makes a niwa workspace when the person asks. It reads each task's
 // running workflow step, and the steps the workflow entered, and the open
-// needs of the session tree each task tops, through koto.
+// needs of the session tree each task tops, through koto, and holds a koto
+// lease on the session of the task the owner has open while the page says
+// the owner is there (core/internal/presence).
 // It writes files only under the data directory it's given
 // (core/internal/appdata) and never starts any program
-// but niwa (core/internal/niwarun) and koto, in its three shapes `koto
+// but niwa (core/internal/niwarun) and koto, in its five shapes `koto
 // session list --steps --execution-dir <folder>` and `koto session list
 // --execution-dir <folder>`, each run from that folder, and `koto decisions
-// open --person owner --at <anchor> --format v1`, run from /
+// open --person owner --at <anchor> --format v1`, `koto session mode lease
+// <session id> --holder <holder> --for 120` and `koto session mode lease
+// <session id> --holder <holder> --release`, each run from /
 // (core/internal/kotorun), both found on the absolute entries of its PATH
 // that exist as directories (core/internal/appenv).
 //
@@ -45,6 +49,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/marks"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/permreq"
+	"github.com/tsukumogami/bunki/core/internal/presence"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
 	"github.com/tsukumogami/bunki/core/internal/tasks/listing"
 	"github.com/tsukumogami/bunki/core/internal/tasks/records"
@@ -280,6 +285,23 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	defer func() {
 		stopDelivering()
 		<-delivered
+	}()
+
+	// The presence loop takes and releases koto leases as the page says the
+	// owner is in a task or left it. When ctx ends it starts no take and
+	// releases every lease it holds or has queued, side by side with the
+	// server's drain, within presence.ShutdownBound and niwarun.KillWait,
+	// which fit inside api.ShutdownLimit.
+	present := presence.New(kotorun.Runner{SearchPath: niwa.SearchPath}, server.Tasks)
+	server.SetPresence(present)
+	presenceDone := make(chan struct{})
+	go func() {
+		defer close(presenceDone)
+		present.Run(ctx)
+	}()
+	defer func() {
+		cancelRun()
+		<-presenceDone
 	}()
 
 	fmt.Fprintln(stdout, g.Link())

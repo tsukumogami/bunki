@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Proposed
+status: Planned
 problem: |
   bunki-core starts every session with `niwa dispatch --interactive`, so each
   one reads as a session a person is talking to for its whole life, and
@@ -44,7 +44,7 @@ decision_provenance: inline-resolved
 
 ## Status
 
-Proposed
+Planned
 
 ## Context and Problem Statement
 
