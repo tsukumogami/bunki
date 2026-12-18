@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Draft
+status: Proposed
 problem: |
   Every stopped session in the window reads "Your turn" whatever it waits
   for, the band can't say which open need holds a session up, and nothing
@@ -12,13 +12,40 @@ problem: |
   turns three reads into marks, lines and need marks without guessing, and
   the window's first desktop notification, raised once per stop across every
   window.
+decision: |
+  bunki-core runs three exact, read-only koto shapes from `/`: `wait show
+  --harness-session <id> --format v1` for a listed stopped session, `wait
+  show <name> --format v1` for a need's raiser named by bunki-core's own
+  needs answer for that tree in the last 10 seconds, and `session mode get
+  <id>` after a wait reads `armed: false`. Each sits behind its own route,
+  in its own slots (4 wait, 2 mode), with the 3-second cut, and maps koto's
+  answer to a closed status in which only `ok` carries koto's fields. The
+  page asks for them on its 5-second cycle, and a pure module, `waits.ts`,
+  turns the harness mark and the two answers into one mark and line per
+  session and one stop mark per need, feeding `needsBand`, which keeps the
+  count unchanged; four new marks join the mark table on existing colours.
+  Each page forwards the stop marks it drew to the desktop app's main
+  process through a five-function preload, where a pure state machine
+  holds back stops already there at start, groups transitions, checks the
+  system's focus and raises the one notification.
+rationale: |
+  Trees, the tree that owns a need, need text and the viewer's clock exist
+  only on the page, so the page decides what each read means; bunki-core
+  keeps to running pinned reads and bounding them, and the main process is
+  the one place with app-wide memory and the system's focus. Keeping the
+  stop-mark rule in one place means a notification never names a need the
+  band doesn't show as stopped on. A tracker in bunki-core, a sweep that
+  reads ahead of the page, sealed raiser handles and page-only HTML5
+  notifications were weighed and rejected for duplicating that rule,
+  missing the 10-second bound, weakening the guard on koto's arguments or
+  missing the system's focus.
 ---
 
 # DESIGN: the window shows what each stopped session waits for
 
 ## Status
 
-Draft
+Proposed
 
 ## Context and Problem Statement
 
