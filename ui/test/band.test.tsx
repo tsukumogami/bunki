@@ -10,10 +10,11 @@ import type { Fetch } from "../src/api";
 import { App } from "../src/App";
 import { BAND_EMPTY, BAND_READING, FAMILY_UNREAD, SOME_UNREADABLE, TREE_FAILED, TREE_UNREAD, TURN_ENDED, UPDATE_KOTO } from "../src/Band";
 import { Home } from "../src/Home";
-import type { LineageByRoot, NeedsByTop, RootLineage, TreeRead } from "../src/lineage";
-import { SHORTENED, SHOW_ALL } from "../src/NeedItem";
+import { placementOf, type BandInputs, type LineageByRoot, type NeedsByTop, type Rail, type RootLineage, type TreeRead } from "../src/lineage";
+import { SHORTENED, SHOW_ALL, STOP_UNKNOWN } from "../src/NeedItem";
 import { TaskList } from "../src/TaskList";
-import type { Card, LineageLink, Need, TaskEntry, TaskList as TaskListDoc, Workspaces } from "../src/types";
+import type { Card, LineageLink, Need, TaskEntry, TaskList as TaskListDoc, WaitDoc, Workspaces } from "../src/types";
+import { raiserKey, type SessionWait, type WaitRead } from "../src/waits";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 import { withNeeds } from "./needsfake";
 import { railFor } from "./railfor";
@@ -44,6 +45,7 @@ function need(identity: string, over: Partial<Need> = {}): Need {
     need_kind: "ask",
     text: `Question ${identity}?`,
     shortened: false,
+    notify_text: `Question ${identity}?`,
     choices: [
       { label: "Yes", label_shortened: false, meaning: "confirmed", meaning_shortened: false },
       { label: "No", label_shortened: false, meaning: "declined", meaning_shortened: false },
@@ -241,8 +243,10 @@ test("three trees, each with one item, show three headings with 1 and the count 
         ["li", "No", "declines"],
       ],
     );
-    assert.equal(raiserLine(first), "deep · Working · 1m");
-    assert.equal(raiserLine(second), "ender · Your turn · 1m");
+    // The fake core reads no raiser (404), so neither need can tell whether
+    // its raiser is stopped on it, and each line says so.
+    assert.equal(raiserLine(first), `deep · Working · 1m${STOP_UNKNOWN}`);
+    assert.equal(raiserLine(second), `ender · Your turn · 1m${STOP_UNKNOWN}`);
 
     // The home view draws the same trees, the permission card in place.
     const h = home(root);
@@ -458,8 +462,8 @@ test("Turn ended lists top sessions at their turn, uncounted and selectable; a h
     );
     assert.equal(byClass(b, "band-need").length, 2);
     const [listed, elsewhere] = byClass(b, "band-need") as [FakeElement, FakeElement];
-    assert.equal(raiserLine(listed), "child · Working · 2m", "oldest first");
-    assert.equal(raiserLine(elsewhere), "anchor-far · 1m", "koto's name and no mark word for a raiser that isn't listed");
+    assert.equal(raiserLine(listed), `child · Working · 2m${STOP_UNKNOWN}`, "oldest first");
+    assert.equal(raiserLine(elsewhere), `anchor-far · 1m${STOP_UNKNOWN}`, "koto's name and no mark word for a raiser that isn't listed");
 
     await click(one(byClass(b, "band-tree-heading"), "heading"));
     await click(one(byClass(listed, "need-raiser"), "raiser"));
@@ -503,5 +507,161 @@ test("every heading, item and Turn ended entry is a plain button, in reading ord
       assert.equal(s.hasAttribute("tabindex"), false);
       assert.equal(s.getAttribute("role"), null);
     }
+  });
+});
+
+// raiserAnswer is an ok raiser read listing ids, each blocking or not.
+function raiserAnswer(needs: [string, boolean][], over: Partial<WaitDoc> = {}): WaitRead {
+  return { state: "read", doc: { status: "ok", armed: true, wait: null, needs: needs.map(([identity, blocking]) => ({ identity, need_kind: "ask", blocking })), ...over }, at: Date.now() };
+}
+
+// railView draws the rail and the home view from one Rail, as the page does.
+function railView(list: TaskListDoc, rail: Rail): ReactElement {
+  return (
+    <div>
+      <aside className="column tasks">
+        <TaskList list={list} rail={rail} waits={rail.waits} selected={null} failed={false} onSelect={() => {}} />
+      </aside>
+      <main>
+        <Home list={list} rail={rail} onSelect={() => {}} onNew={() => {}} />
+      </main>
+    </div>
+  );
+}
+
+// accessibleName is what aria-labelledby names e: the text of each element
+// it points at, in order.
+function accessibleName(root: FakeElement, e: FakeElement): string {
+  const ids = (e.getAttribute("aria-labelledby") ?? "").split(" ").filter((id) => id !== "");
+  return ids.map((id) => one(elements(root).filter((x) => x.getAttribute("id") === id), `the element ${id}`).textContent).join(" ");
+}
+
+// needWords are each need item's text and its stop word, in the order drawn.
+function needWords(root: FakeElement, cls: string): string[] {
+  return byClass(root, cls).map((item) => `${part(item, "need-text") ?? ""} [${part(item, "mark-word") ?? ""}]`);
+}
+
+const STOP_TASKS = [task("top", { created: ago(5) }), task("asks", { mark: "waiting", wait: { kind: "permission", card: true } }), task("r", { mark: "your_turn" })];
+const STOP_LINKS = [
+  { id: "asks", parent: "top" },
+  { id: "r", parent: "top" },
+];
+// STOP_NEEDS are four needs of one tree: one raised by a listed session at
+// its turn, read through its own harness read, and three by sessions that
+// aren't listed, each read by name.
+const STOP_NEEDS: NeedsByTop = new Map([
+  [
+    "top",
+    okRead(
+      need("young-free", { raised_by: { name: "anchor-a" }, age_seconds: 30 }),
+      need("old-held", { raised_by: raisedBy("r"), age_seconds: 600 }),
+      need("old-free", { raised_by: { name: "anchor-b" }, age_seconds: 600 }),
+      need("young-held", { raised_by: { name: "anchor-c" }, age_seconds: 30 }),
+    ),
+  ],
+]);
+const STOP_READS = new Map<string, WaitRead>([["r", raiserAnswer([["old-held", true]], { session: "anchor-r" })]]);
+const STOP_RAISERS = new Map<string, WaitRead>([
+  [raiserKey("top", "anchor-a"), raiserAnswer([["young-free", false]])],
+  [raiserKey("top", "anchor-b"), raiserAnswer([])],
+  [raiserKey("top", "anchor-c"), raiserAnswer([["young-held", true]])],
+]);
+
+test("a tree's needs come after its harness waits, holding up first, then not holding up, each oldest first, with their marks", async () => {
+  const list = doc(STOP_TASKS);
+  const rail = railFor(list, { lineage: answered([WS], STOP_LINKS), needs: STOP_NEEDS, reads: STOP_READS, raisers: STOP_RAISERS });
+  await mounted(railView(list, rail), async (root) => {
+    const b = band(root);
+    const want = ["Question old-held? [Holding up]", "Question young-held? [Holding up]", "Question old-free? [Not holding up]", "Question young-free? [Not holding up]"];
+    assert.deepEqual(needWords(b, "band-need"), want);
+    assert.deepEqual(needWords(home(root), "home-need"), want, "the home view draws them in the band's order");
+    assert.equal(byClass(b, "band-entry").length, 1, "the harness wait leads");
+    assert.equal(part(b, "band-count"), "5", "the count is the items', marks or not");
+    assert.equal(part(home(root), "home-counts"), "1 working · 5 waiting on you");
+    for (const item of byClass(b, "band-need")) {
+      assert.ok(!raiserLine(item).endsWith(STOP_UNKNOWN), "a need with a mark says nothing of not telling");
+    }
+  });
+});
+
+test("a need item is a labelled group Tab reaches, named by its kind word, its stop word and its text, in the band and the home view", async () => {
+  const list = doc(STOP_TASKS);
+  const rail = railFor(list, { lineage: answered([WS], STOP_LINKS), needs: STOP_NEEDS, reads: STOP_READS, raisers: new Map() });
+  await mounted(railView(list, rail), async (root) => {
+    for (const cls of ["band-need", "home-need"]) {
+      const items = byClass(root, cls);
+      assert.equal(items.length, 4, cls);
+      const held = items.find((i) => part(i, "need-text") === "Question old-held?") as FakeElement;
+      assert.equal(held.getAttribute("role"), "group", cls);
+      assert.equal(held.getAttribute("tabindex"), "0", `${cls}: Tab stops on it`);
+      assert.equal(accessibleName(root, held), "Ask Holding up Question old-held?", cls);
+      // The others' raisers weren't read: no stop word, and the line says so.
+      const free = items.find((i) => part(i, "need-text") === "Question old-free?") as FakeElement;
+      assert.equal(accessibleName(root, free), "Ask Question old-free?", cls);
+      assert.equal(byClass(free, "mark").length, 0, `${cls}: no stop mark`);
+      assert.ok(raiserLine(free).endsWith(STOP_UNKNOWN), cls);
+    }
+  });
+});
+
+test("placement is sticky: the same answers draw the same band, and a raiser read turned unreadable changes only that need's words", async () => {
+  assert.equal(STOP_UNKNOWN, " · can't tell if it's stopped on this");
+  const list = doc(STOP_TASKS);
+  const lineage = answered([WS], STOP_LINKS);
+  const draw = (inputs: BandInputs) => railFor(list, { lineage, needs: STOP_NEEDS, reads: STOP_READS, ...inputs });
+  const seen: { order: string[]; count: string | null; words: Map<string, string> }[] = [];
+  const look = async (rail: Rail) => {
+    await mounted(railView(list, rail), async (root) => {
+      const b = band(root);
+      seen.push({
+        order: byClass(b, "band-need").map((i) => part(i, "need-text") ?? ""),
+        count: part(b, "band-count"),
+        words: new Map(byClass(b, "band-need").map((i) => [part(i, "need-text") ?? "", `${part(i, "mark-word") ?? ""}|${raiserLine(i)}`])),
+      });
+    });
+  };
+  const first = draw({ raisers: STOP_RAISERS });
+  await look(first);
+  const second = draw({ raisers: STOP_RAISERS, prior: placementOf(first.band) });
+  await look(second);
+  const unreadable = new Map(STOP_RAISERS).set(raiserKey("top", "anchor-c"), { state: "read", doc: { status: "unreadable" }, at: Date.now() });
+  await look(draw({ raisers: unreadable, prior: placementOf(second.band) }));
+
+  const [a, b, c] = seen as [(typeof seen)[0], (typeof seen)[0], (typeof seen)[0]];
+  assert.deepEqual(b, a, "the same answers move nothing and change no word");
+  assert.deepEqual(c.order, a.order, "the need keeps its place");
+  assert.equal(c.count, a.count, "can't tell never changes the count");
+  assert.equal(a.words.get("Question young-held?"), "Holding up|anchor-c · now");
+  assert.equal(c.words.get("Question young-held?"), `|anchor-c · now${STOP_UNKNOWN}`, "its mark goes and its line says it can't tell");
+  for (const [text, words] of a.words) {
+    if (text !== "Question young-held?") {
+      assert.equal(c.words.get(text), words, `${text} is unchanged`);
+    }
+  }
+});
+
+test("Turn ended lists a top with no item only when its wait is the person's turn or can't be told yet; other and need show in the rail only", async () => {
+  const kinds: SessionWait["kind"][] = ["next", "owner_turn", "unarmed", "cant_tell", "pending", "other", "need"];
+  const tasks = kinds.map((k, i) => task(`top-${k}`, { mark: "your_turn", created: ago(i + 1) }));
+  const list = doc(tasks);
+  const waits = new Map(kinds.map((k): [string, SessionWait] => [`top-${k}`, { kind: k }]));
+  const needs: NeedsByTop = new Map(tasks.map((t) => [t.id, okRead()]));
+  // The pending top has no wait at all: no answer yet reads pending.
+  waits.delete("top-pending");
+  const rail = railFor(list, { lineage: answered([WS]), needs, waits });
+  await mounted(railView(list, rail), async (root) => {
+    const listed = ["top-next", "top-owner_turn", "top-unarmed", "top-cant_tell", "top-pending"];
+    assert.deepEqual(
+      byClass(band(root), "turn-entry").map((e) => part(e, "band-name")),
+      listed,
+    );
+    assert.deepEqual(
+      byClass(home(root), "home-turn-entries").flatMap((ul) => byClass(ul, "home-name").map((e) => e.textContent)),
+      listed,
+      "the home view lists the same",
+    );
+    // Each top still has its row in the rail.
+    assert.equal(byClass(root, "task").length, kinds.length);
+    assert.equal(byClass(band(root), "band-count").length, 0, "Turn ended counts nothing");
   });
 });

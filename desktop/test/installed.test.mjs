@@ -1862,8 +1862,10 @@ test("gold is drawn only on Your turn and Waiting marks, a populated band's head
   assert.equal((await gold()).homeEmpty, "Nothing is waiting on you.", "the home view's line at a session's turn");
 
   // At 1440 pixels wide, in light and dark, each rail row draws its mark
-  // first and stays on one line: the shape, the name and the age share a
-  // line, the shape left of the name, and the row is one line tall.
+  // first and its first line stays one line: the shape, the name and the age
+  // share a line, the shape left of the name, and that line is one line
+  // tall. A stopped session's wait line is the row's second line, wholly
+  // under the name.
   const metrics = await win.context().newCDPSession(win);
   await metrics.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   for (const colorScheme of ["light", "dark"]) {
@@ -1874,13 +1876,16 @@ test("gold is drawn only on Your turn and Waiting marks, a populated band's head
         const shape = box(row.querySelector(".mark-shape"));
         const name = box(row.querySelector(".task-name"));
         const age = box(row.querySelector(".age"));
+        const wait = box(row.querySelector(".task-wait"));
         const style = getComputedStyle(row);
-        const inner = row.getBoundingClientRect().height - ["paddingTop", "paddingBottom", "borderTopWidth", "borderBottomWidth"].reduce((n, p) => n + Number.parseFloat(style[p]), 0);
+        const top = row.getBoundingClientRect().top + Number.parseFloat(style.paddingTop) + Number.parseFloat(style.borderTopWidth);
+        const bottom = row.getBoundingClientRect().bottom - Number.parseFloat(style.paddingBottom) - Number.parseFloat(style.borderBottomWidth);
+        const inner = (wait === null ? bottom : wait.top) - top;
         const middle = (b) => (b === null ? null : b.top + b.height / 2);
         return {
           width: window.innerWidth,
           markFirst: shape !== null && name !== null && shape.right <= name.left,
-          oneLine: name !== null && inner < name.height * 1.5,
+          oneLine: name !== null && inner < name.height * 1.5 && (wait === null || wait.top >= name.bottom - 1),
           level: [middle(shape), middle(name), middle(age)].filter((m) => m !== null).every((m, _, all) => Math.abs(m - all[0]) <= 2),
         };
       }),

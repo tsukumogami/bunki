@@ -150,12 +150,18 @@ box's notice says. A refused (`busy` included, which still holds the
 message) or unreadable send leaves the request and its card. The held loop
 never delivers to a Waiting task, and a held request marks its task
 Waiting, so a message held behind a card waits until the card is answered
-and the mark leaves Waiting, then goes under the usual rules. Nothing
-notifies outside the window: `ui/scripts/lint.mjs` and
-`desktop/test/notifications.test.mjs` fail on a desktop notification, a
-sound or a badge (`Notification`, `new Audio`, `setBadgeCount`,
-`setAppBadge`, `dock.setBadge`, `dock.bounce`, `flashFrame`,
-`setOverlayIcon`, `beep`), each with planted cases. A task niwa refused a message to with `unknown-target`,
+and the mark leaves Waiting, then goes under the usual rules. Exactly one
+signal leaves the window: the desktop app's notification that a need became
+stopped-on, raised by the main process (see the desktop paragraph below).
+The page never shows one: `ui/scripts/lint.mjs` fails on a desktop
+notification, a sound or a badge in `ui/src` (`Notification`, `new Audio`,
+`setBadgeCount`, `setAppBadge`, `dock.setBadge`, `dock.bounce`,
+`flashFrame`, `setOverlayIcon`, `beep`), and
+`desktop/test/notifications.test.mjs` holds `desktop/src` to an exact
+allow-list: `Notification` only in `desktop/src/main/notifier.ts`, as one
+import from electron, one `new Notification` of only title and body and one
+`Notification.isSupported()`, and no sound, badge, flash or bounce; each
+check has planted cases. A task niwa refused a message to with `unknown-target`,
 `job-entry-gone`, `instance-gone` or `transcript-gone` (a send or a held
 delivery) is listed with `can_message: false` and the reason's sentence; that
 is kept in memory only, so the data directory still holds just `lock`,
@@ -292,10 +298,78 @@ time, shared by every request made while it runs, and nothing is kept once
 it's answered. At most two needs reads start koto at once (`NeedsSlots` in
 `core/internal/api/needs.go`), counted apart from `StepSlots`, the two
 routes each one `sharedReads` (`core/internal/api/shared.go`); a read that
-finds both taken answers 503 at once. The task list,
-conversation, lineage, steps and needs documents' schemas, `schema/bunki.task-list.v1.json`,
+finds both taken answers 503 at once. `GET /api/tasks/{id}/wait` answers
+the `bunki.wait/v1` document of a listed task, what koto says a stopped
+session waits for (`core/internal/waits`). Only a session bunki-core marks
+Your turn or Waiting is read; any other answers `{"status":"not_stopped"}`
+without koto. bunki-core runs `koto wait show --harness-session <id>
+--format v1` from `/`, through `kotorun`'s `WaitByHarness`, with the
+listing's environment rule, 3-second `Timeout`, kill and 1 MiB cap
+(`kotorun.MaxAnswer`). `<id>` is a `kotorun.HarnessID`, made only by
+`HarnessIDFor`, which keeps a session id only when it also passes koto's
+token rule and starts with a letter or digit, so a niwa id holding a '.'
+answers `unreadable` without koto. Exit 2 is `update_koto`; any other
+non-zero exit, a run error and an answer out of shape (not an object, an
+`error` member, `v` not 1, a reason koto doesn't write, `armed` not a
+boolean, a wait or need out of shape) are `unreadable`; a wait in effect
+whose `activity_hook` is `unseen` is `unconfirmed` (`seen` and `host`, which
+koto v0.56.1 writes for a wait the host ends, are trusted alike); anything
+else is `ok`,
+with `armed`, `reason`, the wait (its `recorded_at`, `activity_hook`, items
+and `ended_at`), the needs and koto's session name. Only `ok` carries more
+than `status`. Every string from koto passes through `shown.Show`, and a
+`session` item's names are matched to listed tasks as a need's raiser is.
+A harness session has at most one koto read at a time, shared as the needs
+route's are, and at most four wait reads start koto at once (`WaitSlots` in
+`core/internal/api/waits.go`), counted apart from the steps and needs
+slots. `GET /api/tasks/{top}/raisers/{name}/wait` (the pattern's variable is
+still `{id}`, so an unlisted top is 404 as on every task route) answers the
+same `bunki.wait/v1` document for a need's raiser, which may be a session no
+task lists, read by its koto name: `koto wait show <name> --format v1` from
+`/`, through `kotorun`'s `WaitByName`, with the same environment rule,
+timeout, kill and cap, mapped by the same rules (`waits.RunByName` and
+`waits.Run` share one mapping). `<name>` is a `kotorun.SessionName`, made
+only by `NewSessionName`, which takes koto's session-name form
+`^[a-zA-Z][a-zA-Z0-9._~-]*$` up to 256 bytes (`MaxSessionName`), so it
+starts with a letter and can't read as a flag, and which only the needs
+parse calls, on the `raised_by` koto wrote for a need it keeps; a raiser
+off that form gets no name, so its needs get no stop mark rather than a
+wrong one. The needs answer carries them as `needs.Answer.Raisers`, each
+once in koto's order, never in the document. The raiser-name map
+(`core/internal/api/raisers.go`) records, under the top's task id, each
+raiser name an `ok` needs read of that top returned, with the time, before
+the document is written; a needs read that isn't `ok` records nothing and
+renews nothing. The route looks `{name}` up by equality under that top and
+hands koto the stored `SessionName`, never the request's string; a name
+not recorded for that top, named under another top only, or last named 10
+seconds ago or more (`RaiserTTL`) is 404 without koto, and the map drops
+expired names on each record. There's no stopped check: a Working raiser
+is read too. The read shares `waitReads`, its four slots and the 503 at
+once, with the harness reads, single-flight keyed by top and name
+(`raiserKey`, which can't collide with a harness id), so two tops' reads of
+one name are two reads. `TestRaiser...` in `core/cmd/bunki-core` checks the
+route against the fake koto, and `core/internal/api/raisers_test.go` the
+map's expiry on an injected clock. `GET /api/tasks/{id}/mode` answers the `bunki.mode/v1` document,
+whether koto counts a stopped session as interactive, which decides a stop
+with nothing armed. Only a session bunki-core marks Your turn (stopped, no
+harness hold) is read; any other answers `{"status":"not_asked"}` without
+koto. bunki-core runs `koto session mode get <id>` from `/`, through
+`kotorun`'s `Mode`, with the same `HarnessID`, environment rule, timeout,
+kill and cap. `core/internal/waits.ReadMode` maps exit 0 with `v` 1 and
+`interactive` true to `interactive` (whatever `because` says) and with
+`interactive` false to `not_interactive`; anything else, exit 2 from a
+koto without the command included, is `unreadable`. A harness session has
+at most one mode read at a time, shared the same way, and at most two start
+koto at once (`ModeSlots` in `core/internal/api/mode.go`), counted apart
+from every other route's slots. The page asks for it only for a session
+whose wait answer is `ok` with nothing armed (`armed` false, or a wait
+that's null or ended): interactive reads Your turn, "Turn ended"; not
+interactive is the Unarmed fault, the danger triangle, with its reason's
+line; unreadable or a failed read is can't tell. The task list,
+conversation, lineage, steps, needs, wait and mode documents' schemas, `schema/bunki.task-list.v1.json`,
 `schema/bunki.conversation.v1.json`, `schema/bunki.lineage.v1.json`,
-`schema/bunki.steps.v1.json` and `schema/bunki.needs.v1.json`, are
+`schema/bunki.steps.v1.json`, `schema/bunki.needs.v1.json`,
+`schema/bunki.wait.v1.json` and `schema/bunki.mode.v1.json`, are
 generated from the Go types by
 `core/tools/schemagen`; rerun it after changing them.
 
@@ -459,7 +533,34 @@ bring forward the one already on that workspace; nothing at bunki-core's
 origin goes to the browser. Every permission request and check is denied but one:
 bunki-core's own page may write text to the clipboard
 (`clipboard-sanitized-write`, `permissionGranted` in navigation.ts), which
-the hand-off notice's Copy needs. On Linux the app
+the hand-off notice's Copy needs. A window showing bunki-core's page has a
+sandboxed preload (`desktop/src/preload/`, built to `dist/preload.js`) that,
+only on an `http:` page, exposes `window.bunki`: five functions (`observe`,
+`listed`, `onSelect`, `notificationsOff`, `onNotificationsOff`) and never
+the IPC, which `desktop/test/bridge.test.mjs` checks; that holds only while
+every window is sandboxed, isolated and without Node, which
+`desktop/test/webprefs.test.mjs` holds each `new BrowserWindow` in `src` to,
+with planted cases. At the end of each
+5-second wait cycle the page sends a snapshot of the needs its band drew
+with a stop mark that can tell (`notifyBatch` in `ui/src/notify.ts`, each
+with its read's time, raiser, title, body and the task a click selects), and
+after each task list whose ids changed, those ids. Main takes a message only
+from the main frame of a tracked window at bunki-core's origin, at most one
+batch a second per window, and checks each field (a closed set, koto's
+grammars, at most 200 needs, finite numbers), dropping a failing message
+whole. Its rule, `NotifyState` in `desktop/src/shared/notify.ts` (pure,
+tested under plain Node in `desktop/test/notify.test.mjs`, sharing
+`testdata/notify/batches.json` with `ui/test/notifybatch.test.ts`), applies
+observations in read order, ignores one older than 10 seconds, takes a
+raiser's first observation as a baseline when bunki found it already there,
+and otherwise notifies when a need becomes stopped-on: transitions within a
+second make one notification naming the oldest (" and N more"), nothing
+shows while a bunki window has the focus, at most one shows every 30
+seconds, and title and body are stripped of control, invisible and markup
+characters and cut at 100. A click brings forward the window that sent it
+(else the one on that workspace, else a new one) and selects the session.
+The first refusal turns notifications off until the app restarts, and the
+band's last line then says "Notifications are off". On Linux the app
 points its own XDG_DATA_HOME and XDG_CACHE_HOME inside its config folder, so
 it starts `xdg-open` itself, detached, with the launcher's values put back
 (`browserEnv` in navigation.ts); macOS uses `shell.openExternal`. Electron's
@@ -528,10 +629,16 @@ Without the plugin a session started as a skill there records only
 "Unknown command". bunki-core opens no outbound
 connection but the hook's dial of `hook.sock`, and runs no program but niwa
 and koto, both found on the absolute entries of its PATH that exist as
-directories (niwa refuses a search path holding any other). koto runs in three
+directories (niwa refuses a search path holding any other). koto runs in nine
 shapes only, `koto session list --steps --execution-dir <folder>` and `koto
 session list --execution-dir <folder>`, each run from that folder, and `koto
-decisions open --person owner --at <anchor> --format v1`, run from `/`, with
+decisions open --person owner --at <anchor> --format v1`, `koto wait show
+--harness-session <id> --format v1`, `koto wait show <name> --format v1`,
+`koto session mode get <id>`, the presence lease's take and release, `koto
+session mode lease <session-id> --holder <holder> --for 120` and the same
+with `--release` in place of `--for 120`, and the auto launch, `koto session
+mode launch <session-id> --mode auto --by person --at <time> --label
+dispatch`, which nothing calls yet, each run from `/`, with
 niwa's environment plus `KOTO_SESSION_BACKEND=local` and no other
 `KOTO_SESSION_` variable. That's enforced, not just stated.
 `.golangci.yml` bans write calls, network clients and process starts (only
@@ -540,19 +647,46 @@ write, and only under the data directory, `core/internal/wstrust` aside, only `c
 dial, only `core/internal/niwarun` may
 run niwa and only `core/internal/kotorun` may run koto), `core/tools/readonlycheck` checks the whole dependency graph of the
 binary the same way and holds niwa's arguments to constants and validated
-values and koto's to three exact shapes: the two listings, each ending in
+values and koto's to nine exact shapes, the lease's take and release and
+the auto launch among them, each built from a `niwarun.SessionID` and a
+`kotorun.Holder` or `kotorun.LaunchTime` with `dir:` `RootDir`: the two listings, each ending in
 one unchanged `Dir` parameter's `Arg()` with `dir:` that same parameter's
 `Arg()` (a planted `--steps` after the folder, `--steps=` value, added flag,
 `Anchor`'s `Arg()` as the folder or other run folder fails it), and the
 needs read, `decisions open --person owner --at`, one unchanged `Anchor`
 parameter's `Arg()` and `--format v1`, with `dir:` the constant `RootDir`,
 `/` (a planted added flag, changed word, unvalidated `--at` value, other run
-folder or added `KOTO_SESSION_` variable fails it). A literal of a runner's
-validated type holding a value, `kotorun.Anchor` and `kotorun.Dir`,
-`niwarun.SessionID` and `niwarun.Folder`, may appear only in that type's
-constructor, `AnchorFor`, `NewDir`, `NewSessionID` or `NewFolder` (rule
-`validated-literal`; the empty literal, the zero value, is allowed), so no
-value reaches a shape unchecked. It also holds the hook to one
+folder or added `KOTO_SESSION_` variable fails it), and the wait read,
+`wait show --harness-session`, one unchanged `HarnessID` parameter's `Arg()`
+and `--format v1`, with `dir:` `RootDir` (a planted `--dialog-text`, changed
+word, plain string, `Dir` or `Anchor` value, other run folder or added
+`KOTO_SESSION_` variable fails it), the by-name wait read, `wait show`, one
+unchanged `SessionName` parameter's `Arg()` and `--format v1`, with `dir:`
+`RootDir` (a planted `--dialog-text` after the name or before `--format`,
+changed word, plain string, `Anchor`, `HarnessID` or `Dir` value, a
+`SessionName` given to the harness form, other run folder or added
+`KOTO_SESSION_` variable fails it), and the mode read, `session mode get`
+and one unchanged `HarnessID` parameter's `Arg()`, with `dir:` `RootDir` (a
+planted `--caller-mode` or `--window` after the id, `session mode set`,
+plain string, `Dir` or `Anchor` value, other run folder or added
+`KOTO_SESSION_` variable fails it). A call matches the longest shape that
+leads it, so the by-name `wait show` shape, a prefix of the harness form's
+words, can't capture a harness call; the self-test reverses kotorun's
+shapes, so the by-name one is listed first, and checks a harness call with
+an added flag still fails and the real reads still pass. A literal of a
+runner's validated type holding a value, `kotorun.Anchor`, `kotorun.Dir`,
+`kotorun.HarnessID`, `kotorun.SessionName`, `kotorun.Holder` and
+`kotorun.LaunchTime`, `niwarun.SessionID` and `niwarun.Folder`, may appear
+only in that type's constructor, `AnchorFor`, `NewDir`, `HarnessIDFor`,
+`NewSessionName`, `HolderFor`, `LaunchTimeOf`, `NewSessionID` or `NewFolder`
+(rule `validated-literal`; the empty literal, the zero value, is allowed),
+so no value reaches a shape unchecked. `NewSessionName` checks a name's
+form, not whose it is, so any reference to it, a call or a function value,
+outside `core/internal/needs`, kotorun's own besides its declaration
+included, fails rule `ctor-caller`; the self-test plants calls from
+another package, from `core/internal/api` with the request's name, a
+function value and a call inside kotorun, and a call from the needs parse
+as a control. It also holds the hook to one
 `net.DialTimeout("unix", "hook.sock", ...)`, a unix listen to `appdata`, and `ApplyAnswer`, which answers a permission request,
 to the answer endpoint's handler in `core/internal/api`, and koto's session
 settings to `kotorun`'s one `KOTO_SESSION_BACKEND=local`, and `wstrust`'s
@@ -813,6 +947,7 @@ go run ./core/tools/schemagen -check
 go test -run 'TestTaskListFixtures|TestTaskListRejectsInvalidSessions|TestTaskListSpeed' -v ./core/cmd/bunki-core
 go test -run 'TestConversationFixtures|TestConversationSpeed' -v ./core/cmd/bunki-core
 go test -run TestPromptness -v ./core/cmd/bunki-core
+go test -run TestLoadWaits -v ./core/cmd/bunki-core
 go test -run TestStraceAllowList -v ./core/cmd/bunki-core
 go test -run 'TestStepsFixtures|TestStepsRoute' -v ./core/cmd/bunki-core
 go test -run 'TestNeedsFixtures|TestNeedsRoute' -v ./core/cmd/bunki-core
@@ -835,6 +970,11 @@ answered, `ok` with none; the first answer with no `covered`, `ok` with the
 need and `family_unread`; koto's `store_unreadable` refusal with exit 3,
 `unreadable`; and exit 2, `update_koto`), a start, a message sent now, a held message
 withdrawn before delivery and another delivered once the fixture's turn ends,
+the stopped session's wait, a need's raiser's wait and its mode as the fake
+koto's answers change (`ScriptWaits`: a harness wait set, a need the session
+raised and holds up on, the wait cleared, the reads failing with exit 3 and
+then overrunning the 3-second cut, each `unreadable`, and answering again;
+`TestScriptWaits` runs this part alone against the core in process),
 two Bash permission requests, raised by running the exact command from
 `hooks.json` through `sh -c` from the test process, one denied (after an
 answer under another listed task's id and two the guard refuses apply
@@ -851,7 +991,9 @@ make in both orders niwa may report the repositories in.
 The fake niwa logs each run to `calls.log` beside it, and as `koto` to
 `koto-calls.log`, one JSON line per run with its arguments and `at`, the
 time it started; the steps route tests read `at` to check that no two koto
-runs for one folder overlap. As `koto`, a run with `--steps` answers from
+runs for one folder overlap. A koto run that answers then appends a second
+line, its `pid` and `end`, which `fixture.ReadCalls` folds into the run's
+`End`; a run killed at the 3-second cut logs no end. As `koto`, a run with `--steps` answers from
 the `steps.`-prefixed files beside it (`steps.stdout.txt`, `steps.exit.txt`,
 `steps.stderr.txt`, `steps.sleep.txt`, `steps.ignore-term.txt`) when
 `steps.stdout.txt` is there, and otherwise refuses it as koto 0.51.0 does:
@@ -864,24 +1006,47 @@ from the `needs.`-prefixed files only (`needs.stdout.txt`, `needs.exit.txt`,
 `needs.stderr.txt`, `needs.sleep.txt`, `needs.ignore-term.txt`), printing
 nothing when `needs.stdout.txt` is missing, or, when a folder
 `needs-at/<anchor>` is beside it, from the unprefixed files in that folder;
-a `sleep.txt` may hold a fraction of a second. The scripted session requires
-its five needs reads, from `/`, and the needs route tests read `at` to check
+a `sleep.txt` may hold a fraction of a second. A `wait show` run answers
+the same way from the `wait.`-prefixed files, or from `wait-at/<value>/`,
+`<value>` the value after `--harness-session` for the harness form and the
+koto name itself for the by-name form, `wait show <name> --format v1`, so
+both forms read the same files; `fixture.SetWaitAt` writes a harness
+session's folder, `fixture.SetRaiserWaitAt` a raiser's, `RaiserWaitArgs`
+is the by-name read's arguments, and `NeedsRaisedBy` is an `ok` needs answer
+naming the raisers given. A `session mode get <id>` run
+answers from the `mode.`-prefixed files, or from `mode-at/<id>/`; the
+fixture's `SetModeInteractive`, `SetModeNotInteractive`, `SetModeFailing`
+and `SetModeAt` write them. The scripted session requires
+its five needs reads and its wait, raiser and mode reads, from `/`, and the needs route tests read `at` to check
 that an anchor's requests share one koto run.
 On Linux, CI also sets `BUNKI_E2E_STRACE=1` for the end-to-end test, which then
 runs the binary under `strace` and fails if it starts any program but niwa
 and koto, if its own process makes any connect, or a bind or listen on anything but
 `hook.sock` and its own 127.0.0.1 port (Go's loopback IPv6 probes aside),
 or if it
-runs niwa with a shape other than the eight on its allow-list
-(`sessions --json [target]`, `workspace list --json`, the one `dispatch` shape,
+runs niwa with a shape other than the nine on its allow-list
+(`sessions --json [target]`, `workspace list --json`, the `dispatch` shape
+and the same without `--interactive`,
 `retask --json [--interrupt] -- <target> <prompt>`,
 `workspace make --json --repo <line> [--repo <line> ...] <name> <folder>`,
 `workspace retry --json <name> <repo>`, `lineage list --json` and
 `cleanup --json -- <session-id>`, whose one value mustn't start with `-`), or koto
-with any shape but the three, `session list --steps --execution-dir <folder>`,
-`session list --execution-dir <folder>` and `decisions open --person owner
---at <anchor> --format v1`, whose anchor must be `anchor-` and a session id (`^anchor-[A-Za-z0-9][A-Za-z0-9._-]*$`), and fails unless the run uses
-every shape on both lists;
+with any shape but the nine, `session list --steps --execution-dir <folder>`,
+`session list --execution-dir <folder>`, `decisions open --person owner
+--at <anchor> --format v1`, whose anchor must be `anchor-` and a session id (`^anchor-[A-Za-z0-9][A-Za-z0-9._-]*$`),
+`wait show --harness-session <id> --format v1` and `session mode get <id>`,
+whose id must pass koto's token rule (`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`),
+`wait show <name> --format v1`, whose name must be in koto's
+session-name form (`^[a-zA-Z][a-zA-Z0-9._~-]{0,255}$`), the lease's
+`session mode lease <session-id> --holder <holder> --for 120` and the same
+with `--release`, whose holder must be `bunki:` and 16 lower-case hex
+digits, and `session mode launch <session-id> --mode auto --by person --at
+<time> --label dispatch`, whose time must be UTC to the millisecond,
+and fails unless the run uses every shape on both lists but the two
+nothing calls yet (`notYetCalled`: the dispatch without `--interactive`
+and the auto launch), which it fails on if the run uses them, the scripted
+session's wait, raiser and mode reads among them (`TestEndToEndWait` and
+`TestEndToEndMode` also run them under the same check);
 `readonlycheck` holds the source to the same words, so a planted
 `workspace destroy`, `lineage show` or `lineage list` without `--json` fails
 it. It holds `cleanup` tighter, as an exact shape: niwarun's `Remove` is the
@@ -908,7 +1073,23 @@ seconds, each measured by asking the route every 100 milliseconds until its
 answer changes (a 503 from the needs route counting as not shown). It also
 fails when any task-list or conversation request in the run takes longer
 than 4 seconds, or when `koto-calls.log` shows more than two needs reads
-started within one read's half second.
+started within one read's half second. Its last two subtests end one
+session's turn and read its wait as the page does, every 5 seconds: a wait
+koto records, and its going once koto ends it, must each show within 10
+seconds. `TestLoadWaits` is the load run, filtered by its name: 20 trees of
+40 stopped sessions, 10 of them unarmed so their mode is read, and 4 working
+ones, every fake koto read taking half a second, read for at least three
+wait cycles as the page reads them (needs 2 at a time, waits and the raisers
+of shown needs 4 at a time, modes 2 at a time, all every 5 seconds, and the
+task list and a conversation each cycle). From each read's start and end in
+`koto-calls.log` it fails when wait reads (harness and raiser together) run
+more than 4 at once, mode reads more than 2 or needs reads more than 2, when
+any read runs past 3 seconds or logs no end, when koto reads anything but a
+listed stopped session's wait, a shown need's raiser, an unarmed session's
+mode or a top's needs, or when the need listed in two trees' answers costs
+more than one read of its raiser in a wait cycle. A change to one session's
+wait must show within 10 seconds, and every task-list and conversation
+request must answer within 4 seconds. It takes about 40 seconds.
 
 The desktop app's Ubuntu package, from `desktop/` (Node 22.18 or later, whose
 type stripping `npm test` relies on, and Go as above, Linux, after the page's
@@ -938,7 +1119,8 @@ populated band's heading, count and entries and the permission card's edge, chec
 with a session at its turn (under Turn ended, uncounted, the band saying
 nothing waits) and again with a permission request open, on the
 home view, where the card shows in place, and in the conversation; rail
-rows drawn mark first on one line at 1440 pixels, light and dark; the home
+rows drawn mark first with their first line one line tall at 1440 pixels,
+light and dark, a stopped session's wait line wholly under it; the home
 view on opening, with the main
 area's right edge at the window's, Tab reaching the wordmark, the rail's
 controls and rows and the home view's with a 2 pixel outline of `--rail-ink`

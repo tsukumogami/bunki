@@ -48,9 +48,10 @@ func okAnswer(items ...string) string {
 }
 
 var shipIt = pagedata.Need{
-	Identity: "anchor-" + topSession + "/000000000001",
-	NeedKind: pagedata.NeedAsk,
-	Text:     "Ship it?",
+	Identity:   "anchor-" + topSession + "/000000000001",
+	NeedKind:   pagedata.NeedAsk,
+	Text:       "Ship it?",
+	NotifyText: "Ship it?",
 	Choices: []pagedata.Choice{
 		{Label: "Yes", Meaning: "confirmed"},
 		{Label: "No", Meaning: "declined"},
@@ -439,5 +440,73 @@ func TestNamesMustBePlain(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// raiserArgs is what Run recorded as an answer's raisers.
+func raiserArgs(a Answer) []string {
+	var out []string
+	for _, n := range a.Raisers {
+		out = append(out, n.Arg())
+	}
+	return out
+}
+
+// An ok answer records each shown need's raiser once, in koto's order, and
+// only those: a need left out records nothing, and a raiser name outside
+// koto's session-name form records nothing though its need is still shown.
+func TestRunRecordsEachShownNeedsRaiserOnce(t *testing.T) {
+	other := "anchor-" + topSession + "-s2"
+	item := func(n int, raiser, waiting, kind string) string {
+		return kotoItem(map[string]string{
+			"identity":   `"anchor-` + topSession + `/00000000000` + string(rune('0'+n)) + `"`,
+			"raised_by":  `"` + raiser + `"`,
+			"waiting_on": `"` + waiting + `"`,
+			"kind":       `"` + kind + `"`,
+		})
+	}
+	answer := okAnswer(
+		item(1, "anchor-"+topSession, "person:owner", "open"),
+		item(2, other, "person:owner", "carried"),
+		item(3, "anchor-"+topSession, "person:owner", "open"),
+		item(4, "anchor-settled", "person:owner", "settled"),
+		item(5, "anchor-elsewhere", "session:anchor-x", "open"),
+		item(6, "9abc", "person:owner", "open"),
+		item(7, "a b", "person:owner", "open"),
+	)
+	a := Run(context.Background(), &fakeKoto{res: kotorun.Result{Stdout: []byte(answer)}}, kotorun.Anchor{})
+	if a.Status != pagedata.NeedsOK || len(a.Needs) != 5 {
+		t.Fatalf("Run = %+v, want ok with five needs shown", a)
+	}
+	if got, want := raiserArgs(a), []string{"anchor-" + topSession, other}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("raisers = %q, want %q", got, want)
+	}
+	b, err := json.Marshal(a.Doc("t-top", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "aisers") {
+		t.Fatalf("the document carries the raiser names: %s", b)
+	}
+}
+
+// A read that isn't ok records no raiser, whatever koto printed.
+func TestRunRecordsNoRaiserUnlessOk(t *testing.T) {
+	for name, res := range map[string]kotorun.Result{
+		"exit 3":          {ExitCode: 3, Stdout: []byte(okAnswer(openNeed))},
+		"exit 2":          {ExitCode: 2, Stdout: []byte(okAnswer(openNeed))},
+		"nothing yet":     {ExitCode: 1, Stdout: []byte(`{"v":1,"error":{"code":"no_anchor"}}`)},
+		"out of shape":    {Stdout: []byte(okAnswer(openNeed, kotoItem(map[string]string{"age_seconds": `-1`})))},
+		"v 2":             {Stdout: []byte(strings.Replace(okAnswer(openNeed), `"v":1`, `"v":2`, 1))},
+		"no needs at all": {Stdout: []byte(okAnswer())},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if a := Run(context.Background(), &fakeKoto{res: res}, kotorun.Anchor{}); len(a.Raisers) != 0 {
+				t.Fatalf("Run = %+v, want no raiser", a)
+			}
+		})
+	}
+	if a := Run(context.Background(), &fakeKoto{err: errors.New("killed")}, kotorun.Anchor{}); len(a.Raisers) != 0 {
+		t.Fatalf("a failed run recorded raisers %q", raiserArgs(a))
 	}
 }

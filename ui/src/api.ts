@@ -1,4 +1,4 @@
-import type { Conversation, Lineage, Makes, Needs, RunAsList, Steps, TaskList, Workspaces } from "./types";
+import { MODE_STATUSES, WAIT_STATUSES, type Conversation, type Lineage, type Makes, type ModeDoc, type ModeStatus, type Needs, type RunAsList, type Steps, type TaskList, type WaitDoc, type WaitStatus, type Workspaces } from "./types";
 
 // Fetch is the part of window.fetch the page uses, so tests can pass a fake.
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
@@ -17,6 +17,10 @@ export const CREDENTIAL_HEADER = "X-Bunki-Credential";
 // without it the refresh would stay in flight and every later one would join it.
 export const FETCH_TIMEOUT_MS = 4000;
 
+// Accept says whether a document read is the one asked for: a schema name
+// the document must carry, or a check of its own for one with none.
+type Accept = string | ((doc: object) => boolean);
+
 async function read<T>(fetchFn: Fetch, path: string, schema: string, timeoutMs = FETCH_TIMEOUT_MS): Promise<Result<T>> {
   const r = await readOrBusy<T>(fetchFn, path, schema, timeoutMs, false);
   return r.ok || r.reason !== "busy" ? r : { ok: false, reason: "failed" };
@@ -27,7 +31,7 @@ async function read<T>(fetchFn: Fetch, path: string, schema: string, timeoutMs =
 async function readOrBusy<T>(
   fetchFn: Fetch,
   path: string,
-  schema: string,
+  accept: Accept,
   timeoutMs: number,
   busy: boolean,
 ): Promise<Result<T> | { ok: false; reason: "busy" }> {
@@ -58,7 +62,10 @@ async function readOrBusy<T>(
       return { ok: false, reason: "failed" };
     }
     const doc: unknown = await Promise.race([resp.json(), timedOut]);
-    if (typeof doc !== "object" || doc === null || (doc as { schema?: unknown }).schema !== schema) {
+    if (typeof doc !== "object" || doc === null) {
+      return { ok: false, reason: "failed" };
+    }
+    if (typeof accept === "string" ? (doc as { schema?: unknown }).schema !== accept : !accept(doc)) {
       return { ok: false, reason: "failed" };
     }
     return { ok: true, value: doc as T };
@@ -114,6 +121,63 @@ export function needsPath(id: string): string {
 // getNeeds reads the open needs of a top session's tree.
 export function getNeeds(fetchFn: Fetch, id: string): Promise<NeedsResult> {
   return readOrBusy<Needs>(fetchFn, needsPath(id), "bunki.needs/v1", FETCH_TIMEOUT_MS, true);
+}
+
+// WaitResult is a wait read's result. busy means every one of the core's
+// wait slots was taken and it answered 503 at once; the read can be asked
+// again.
+export type WaitResult = Result<WaitDoc> | { ok: false; reason: "busy" };
+
+export function waitPath(id: string): string {
+  return `/api/tasks/${encodeURIComponent(id)}/wait`;
+}
+
+// isWaitDoc accepts a wait document: it carries no schema name, so its
+// status must be one the core writes.
+export function isWaitDoc(doc: object): boolean {
+  return WAIT_STATUSES.includes((doc as { status?: unknown }).status as WaitStatus);
+}
+
+// getWait reads what koto says a stopped session waits for.
+export function getWait(fetchFn: Fetch, id: string): Promise<WaitResult> {
+  return readOrBusy<WaitDoc>(fetchFn, waitPath(id), isWaitDoc, FETCH_TIMEOUT_MS, true);
+}
+
+// raiserWaitPath is the raiser route: a need's raiser read by koto's name,
+// under the top session whose needs read named it. The core answers only a
+// name its own needs read of that top returned in the last 10 seconds, so
+// the page can't make it run koto on a name of its own choosing.
+export function raiserWaitPath(top: string, name: string): string {
+  return `/api/tasks/${encodeURIComponent(top)}/raisers/${encodeURIComponent(name)}/wait`;
+}
+
+// getRaiserWait reads what koto says a need's raiser waits for, by its koto
+// name. The answer is a wait document like getWait's, and it shares the
+// core's wait slots, so a 503 reads busy. A 404 (a top niwa doesn't list, or
+// a name not recently named under it) reads gone, which the wait poller
+// holds as failed: can't tell.
+export function getRaiserWait(fetchFn: Fetch, top: string, name: string): Promise<WaitResult> {
+  return readOrBusy<WaitDoc>(fetchFn, raiserWaitPath(top, name), isWaitDoc, FETCH_TIMEOUT_MS, true);
+}
+
+// ModeResult is a mode read's result. busy means both of the core's mode
+// slots were taken and it answered 503 at once; the read can be asked
+// again.
+export type ModeResult = Result<ModeDoc> | { ok: false; reason: "busy" };
+
+export function modePath(id: string): string {
+  return `/api/tasks/${encodeURIComponent(id)}/mode`;
+}
+
+// isModeDoc accepts a mode document: like the wait document it carries no
+// schema name, so its status must be one the core writes.
+export function isModeDoc(doc: object): boolean {
+  return MODE_STATUSES.includes((doc as { status?: unknown }).status as ModeStatus);
+}
+
+// getMode reads whether koto counts a stopped session as interactive.
+export function getMode(fetchFn: Fetch, id: string): Promise<ModeResult> {
+  return readOrBusy<ModeDoc>(fetchFn, modePath(id), isModeDoc, FETCH_TIMEOUT_MS, true);
 }
 
 // LINEAGE_TIMEOUT_MS is how long a lineage read waits for the core, which may

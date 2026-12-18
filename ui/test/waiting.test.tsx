@@ -104,7 +104,7 @@ test("the band counts the tasks that wait on the person, once, and no other head
 
 test("the conversation header shows Waiting on you with its diamond", () => {
   const html = renderToStaticMarkup(<Conversation name="t" mark="waiting" conversation={null} state="loading" />);
-  const header = /<header>.*<\/header>/.exec(html)?.[0] ?? "";
+  const header = /<header[^>]*>.*<\/header>/.exec(html)?.[0] ?? "";
   assert.ok(header.includes("Waiting on you</span>"), header);
   assert.ok(header.includes("mark-asks"), header);
   assert.ok(header.includes("mark-knock"), header);

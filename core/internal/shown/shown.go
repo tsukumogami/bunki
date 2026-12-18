@@ -43,6 +43,44 @@ func Show(s string) Text {
 	return Text{Text: f[:cut], Shortened: true, Full: f}
 }
 
+// MaxNotify is how many characters of a text a notification may carry.
+const MaxNotify = 100
+
+// Notify is s as a desktop notification may carry it: every character Show
+// would escape is removed instead, newlines and tabs too, since a
+// notification draws no escape and lays out no lines, and the rest is cut
+// at MaxNotify characters. A run of spaces, newlines and tabs between two
+// words leaves one space, so the words don't run together, and none is left
+// at either end.
+func Notify(s string) string {
+	var out strings.Builder
+	count := 0
+	space := false
+	for _, r := range strings.TrimSpace(s) {
+		if r == '\n' || r == '\t' || r == ' ' {
+			space = count > 0
+			continue
+		}
+		if invisible(r) {
+			continue
+		}
+		if space {
+			if count+1 >= MaxNotify {
+				break
+			}
+			out.WriteByte(' ')
+			count++
+			space = false
+		}
+		if count >= MaxNotify {
+			break
+		}
+		out.WriteRune(r)
+		count++
+	}
+	return out.String()
+}
+
 // Plain reports whether s shows as itself: no character in it is a control
 // character, newlines and tabs included, or one Show would escape. A string
 // that isn't UTF-8 isn't plain either, since its bad bytes read as U+FFFD.

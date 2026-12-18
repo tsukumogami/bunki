@@ -115,7 +115,8 @@ func TestCheckCleanupCall(t *testing.T) {
 }
 
 // runFake runs the fake at path from dir with args and stdin, and returns
-// what it printed and the last call it logged to log.
+// what it printed and the last call it logged to log, its end line folded
+// in as ReadCalls folds it.
 func runFake(t *testing.T, path, dir, stdin, log string, args ...string) (string, Call) {
 	t.Helper()
 	cmd := exec.Command(path, args...)
@@ -125,16 +126,11 @@ func runFake(t *testing.T, path, dir, stdin, log string, args ...string) (string
 	if err != nil {
 		t.Fatalf("%s %q: %v", filepath.Base(path), args, err)
 	}
-	data, err := os.ReadFile(log)
-	if err != nil {
-		t.Fatal(err)
+	calls, err := ReadCalls(log)
+	if err != nil || len(calls) == 0 {
+		t.Fatalf("reading %s: %d calls, %v", log, len(calls), err)
 	}
-	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
-	var c Call
-	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &c); err != nil {
-		t.Fatal(err)
-	}
-	return string(out), c
+	return string(out), calls[len(calls)-1]
 }
 
 // The fake koto answers the auto launch with an answer object of its own,
@@ -174,8 +170,9 @@ func TestFakesAnswerTheAutoLaunch(t *testing.T) {
 
 // The koto call check admits the steps listing, the plain one only right
 // after a steps one from the same folder, and the fixture session's needs
-// read from /, and wants a plain listing, the needs reads and one take and
-// one release of the lease, from /.
+// read and its wait, raiser and mode reads from /, and wants a plain
+// listing, at least the script's count of each read and one take and one
+// release of the lease, from /.
 func TestKotoCallsProblem(t *testing.T) {
 	const inst, ws = "/w/inst-1", "/w"
 	lease := Call{Args: LeaseArgs(ws), Dir: "/"}
@@ -197,21 +194,56 @@ func TestKotoCallsProblem(t *testing.T) {
 	needsInInstance.Dir = inst
 	otherAnchor := Call{Args: []string{"decisions", "open", "--person", "owner", "--at", "anchor-other", "--format", "v1"}, Dir: "/"}
 	needsMore := Call{Args: append(NeedsArgs(), "--all"), Dir: "/"}
-	// reads are the script's needs reads and its lease round trip, after
-	// the given calls.
-	reads := func(calls ...Call) []Call {
-		for range ScriptNeedsReads {
-			calls = append(calls, needs)
+	wait := Call{Args: WaitArgs(SessionID), Dir: "/"}
+	raiser := Call{Args: RaiserWaitArgs("anchor-" + SessionID), Dir: "/"}
+	mode := Call{Args: ModeArgs(SessionID), Dir: "/"}
+	waitInInstance := wait
+	waitInInstance.Dir = inst
+	otherWait := Call{Args: WaitArgs("b2000000-0000-4000-8000-000000000001"), Dir: "/"}
+	// waitReads are the script's wait, raiser and mode reads, less one of
+	// the kind skip names.
+	waitReads := func(skip string) []Call {
+		var calls []Call
+		for _, k := range []struct {
+			name string
+			c    Call
+			n    int
+		}{{"wait", wait, ScriptWaitReads}, {"raiser", raiser, ScriptRaiserReads}, {"mode", mode, ScriptModeReads}} {
+			n := k.n
+			if k.name == skip {
+				n--
+			}
+			for range n {
+				calls = append(calls, k.c)
+			}
 		}
-		return append(calls, lease, release)
+		return calls
 	}
-	// needsOnly are the given calls and the script's needs reads, with no
-	// lease.
+	// needsOnly are the given calls and the script's needs and wait reads,
+	// with no lease.
 	needsOnly := func(calls ...Call) []Call {
 		for range ScriptNeedsReads {
 			calls = append(calls, needs)
 		}
-		return calls
+		return append(calls, waitReads("")...)
+	}
+	// reads are the script's needs and wait reads and its lease round trip,
+	// after the given calls.
+	reads := func(calls ...Call) []Call {
+		return append(needsOnly(calls...), lease, release)
+	}
+	// short are a listing, the script's reads with one of the kind skip
+	// names too few, and the lease round trip.
+	short := func(skip string) []Call {
+		calls := []Call{steps, plain}
+		n := ScriptNeedsReads
+		if skip == "needs" {
+			n--
+		}
+		for range n {
+			calls = append(calls, needs)
+		}
+		return append(append(calls, waitReads(skip)...), lease, release)
 	}
 	for name, calls := range map[string][]Call{
 		"one steps read":        reads(steps, plain),
@@ -228,7 +260,12 @@ func TestKotoCallsProblem(t *testing.T) {
 		"no call":                         nil,
 		"no plain listing":                reads(steps),
 		"no needs read":                   {steps, plain},
-		"one needs read too few":          reads(steps, plain)[:2+ScriptNeedsReads-1],
+		"one needs read too few":          short("needs"),
+		"one wait read too few":           short("wait"),
+		"one raiser read too few":         short("raiser"),
+		"one mode read too few":           short("mode"),
+		"a wait read from the instance":   append(reads(steps, plain), waitInInstance),
+		"a wait read of another session":  append(reads(steps, plain), otherWait),
 		"a plain listing alone":           reads(plain),
 		"a plain listing first":           reads(plain, steps),
 		"a plain listing after the needs": append(reads(steps), plain),
@@ -250,6 +287,51 @@ func TestKotoCallsProblem(t *testing.T) {
 	} {
 		if err := kotoCallsProblem(calls, inst, ws); err == nil {
 			t.Errorf("%s: no problem reported", name)
+		}
+	}
+}
+
+// ReadCalls folds each fake koto end line into the call of its process: a
+// call that ended has its end, one killed first, or still running, has
+// none, and an end line is never read as a call of its own.
+func TestReadCallsFoldsEnds(t *testing.T) {
+	at := time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
+	line := func(v any) string {
+		b, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b) + "\n"
+	}
+	start := func(pid int, ms int) string {
+		return line(map[string]any{"args": []string{"wait", "show"}, "pid": pid, "at": at.Add(time.Duration(ms) * time.Millisecond)})
+	}
+	end := func(pid int, ms int) string {
+		return line(map[string]any{"pid": pid, "end": at.Add(time.Duration(ms) * time.Millisecond)})
+	}
+	// 10 ends after 500 ms, 11 is killed, 12 ends before 10 does, and pid 10
+	// is used again later by a run still going.
+	log := start(10, 0) + start(11, 100) + start(12, 200) + end(12, 600) + end(10, 700) + start(10, 900)
+	path := filepath.Join(t.TempDir(), "koto-calls.log")
+	if err := os.WriteFile(path, []byte(log), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	calls, err := ReadCalls(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []struct {
+		pid   int
+		took  time.Duration
+		ended bool
+	}{{10, 700 * time.Millisecond, true}, {11, 0, false}, {12, 400 * time.Millisecond, true}, {10, 0, false}}
+	if len(calls) != len(want) {
+		t.Fatalf("read %d calls, want %d: %+v", len(calls), len(want), calls)
+	}
+	for i, w := range want {
+		took, ended := calls[i].Ended()
+		if calls[i].Pid != w.pid || ended != w.ended || took != w.took {
+			t.Errorf("call %d: pid %d, ended %t after %s; want pid %d, ended %t after %s", i, calls[i].Pid, ended, took, w.pid, w.ended, w.took)
 		}
 	}
 }

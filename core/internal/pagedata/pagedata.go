@@ -1,11 +1,15 @@
 // Package pagedata holds the documents the core serves the page: the task
-// list, one task's conversation, one task's workflow steps and the open
-// needs of the session tree a task tops. Each carries
-// its schema name, so a later event stream or remote client can check what
-// it's reading.
+// list, one task's conversation, one task's workflow steps, the open
+// needs of the session tree a task tops, and what a stopped session waits
+// for. Each but the wait document carries its schema name, so a later event
+// stream or remote client can check what it's reading; the wait document is
+// told apart by its route and its closed status.
 package pagedata
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 // Schema names of the documents.
 const (
@@ -476,13 +480,16 @@ const NeedIdentityPattern = `^[A-Za-z0-9_~-][A-Za-z0-9._~-]{0,127}/[0-9]{12}$`
 // text and its choices, the session that raised it and how long ago, in
 // seconds. Text, like a card's, has invisible characters shown as escapes
 // and is cut at 2,000 characters, with Shortened set and FullText holding
-// the whole escaped text.
+// the whole escaped text. NotifyText is the question as a desktop
+// notification may carry it (shown.Notify): what Text would escape removed,
+// not escaped, and cut at 100 characters.
 type Need struct {
 	Identity   string     `json:"identity"`
 	NeedKind   string     `json:"need_kind"`
 	Text       string     `json:"text"`
 	Shortened  bool       `json:"shortened"`
 	FullText   string     `json:"full_text,omitempty"`
+	NotifyText string     `json:"notify_text"`
 	Choices    []Choice   `json:"choices"`
 	RaisedBy   NeedRaiser `json:"raised_by"`
 	AgeSeconds int        `json:"age_seconds"`
@@ -505,4 +512,159 @@ type Choice struct {
 type NeedRaiser struct {
 	Name   string `json:"name"`
 	TaskID string `json:"task_id,omitempty"`
+}
+
+// WaitSchema names the wait document. Unlike the other documents, it
+// carries no schema member: its one required member is Status.
+const WaitSchema = "bunki.wait/v1"
+
+// Wait document statuses. OK means koto read the session's wait and the
+// document carries what it said. Unconfirmed means a wait is in effect but
+// koto never saw the harness's activity hook for the session, so nothing is
+// known to end it when the session works. Unreadable means the read failed
+// or koto's answer wasn't in shape, and UpdateKoto that the koto on the
+// search path has no wait read. NotStopped means bunki-core's own mark for
+// the session isn't Your turn or Waiting, and koto wasn't asked.
+const (
+	WaitOK          = "ok"
+	WaitUnconfirmed = "unconfirmed"
+	WaitUnreadable  = "unreadable"
+	WaitUpdateKoto  = "update_koto"
+	WaitNotStopped  = "not_stopped"
+)
+
+// WaitStatuses are the statuses a wait document may have.
+var WaitStatuses = []string{WaitOK, WaitUnconfirmed, WaitUnreadable, WaitUpdateKoto, WaitNotStopped}
+
+// WaitReasons are the reasons koto gives for a session being armed or not,
+// as koto writes them.
+var WaitReasons = []string{"koto", "task", "schedule", "watcher", "owner", "none-declared", "no-signal", "all-met"}
+
+// The activity_hook values koto writes for a wait. host is a wait the host
+// itself ends (koto's wait set --ended-by-host, from v0.56.1), which a
+// reader trusts as it trusts seen: only unseen leaves a wait in effect
+// unconfirmed.
+const (
+	HookSeen   = "seen"
+	HookUnseen = "unseen"
+	HookHost   = "host"
+)
+
+// WaitHooks are the activity_hook values a wait may have.
+var WaitHooks = []string{HookSeen, HookUnseen, HookHost}
+
+// MetUnknown is the met of an item koto can't settle, which counts as
+// unmet; the others are the booleans true and false.
+const MetUnknown = "unknown"
+
+// WaitDoc is the bunki.wait/v1 document for one listed session: what koto's
+// wait read says it stopped for. Only a document with Status WaitOK carries
+// the other members, and it carries all of them, Wait and Session as null
+// when koto gave none (MarshalJSON); every other status is the status
+// alone, so no page code can read Armed off an answer that can't tell.
+// Every string from koto has passed through core/internal/shown.
+type WaitDoc struct {
+	Status  string      `json:"status"`
+	Armed   *bool       `json:"armed,omitempty"`
+	Reason  string      `json:"reason,omitempty"`
+	Wait    *WaitRecord `json:"wait,omitempty"`
+	Needs   []WaitNeed  `json:"needs,omitempty"`
+	Session *string     `json:"session,omitempty"`
+}
+
+// waitOK is a WaitDoc with Status WaitOK as it's sent: every member, the
+// nullable ones as null.
+type waitOK struct {
+	Status  string      `json:"status"`
+	Armed   bool        `json:"armed"`
+	Reason  string      `json:"reason"`
+	Wait    *WaitRecord `json:"wait"`
+	Needs   []WaitNeed  `json:"needs"`
+	Session *string     `json:"session"`
+}
+
+// MarshalJSON writes an ok document with every member and any other with
+// its status alone.
+func (d WaitDoc) MarshalJSON() ([]byte, error) {
+	if d.Status != WaitOK {
+		return json.Marshal(struct {
+			Status string `json:"status"`
+		}{d.Status})
+	}
+	needs := d.Needs
+	if needs == nil {
+		needs = []WaitNeed{}
+	}
+	armed := d.Armed != nil && *d.Armed
+	return json.Marshal(waitOK{Status: d.Status, Armed: armed, Reason: d.Reason, Wait: d.Wait, Needs: needs, Session: d.Session})
+}
+
+// ModeSchema names the mode document. Like the wait document, it carries no
+// schema member: Status is its one member.
+const ModeSchema = "bunki.mode/v1"
+
+// Mode document statuses. Interactive means koto counts the session as
+// interactive, so a stop with nothing armed is the person's turn;
+// NotInteractive means it doesn't, so such a stop is a fault. Unreadable
+// means the read failed, koto's answer wasn't in shape, or the koto on the
+// search path has no mode read: unlike the wait read there's no update_koto,
+// since a missing mode read can't tell either way. NotAsked means
+// bunki-core's own mark for the session isn't Your turn, so it's working or
+// held by the harness, and koto wasn't asked.
+const (
+	ModeInteractive    = "interactive"
+	ModeNotInteractive = "not_interactive"
+	ModeUnreadable     = "unreadable"
+	ModeNotAsked       = "not_asked"
+)
+
+// ModeStatuses are the statuses a mode document may have.
+var ModeStatuses = []string{ModeInteractive, ModeNotInteractive, ModeUnreadable, ModeNotAsked}
+
+// ModeDoc is the bunki.mode/v1 document for one listed session: whether
+// koto counts it as interactive. koto's because is never passed on.
+type ModeDoc struct {
+	Status string `json:"status"`
+}
+
+// WaitRecord is the wait koto holds for the session, in effect or ended:
+// when koto recorded it, whether koto saw the harness's activity hook, its
+// items in koto's order, and when it ended (nil while in effect).
+type WaitRecord struct {
+	RecordedAt   string     `json:"recorded_at"`
+	ActivityHook string     `json:"activity_hook"`
+	Items        []WaitItem `json:"items"`
+	EndedAt      *string    `json:"ended_at"`
+}
+
+// WaitItem is one thing a wait waits for: its kind as koto gave it, whether
+// koto says it's met (true, false or MetUnknown), koto's note on that when
+// it gave one, and the fields that name its target for the kinds bunki
+// knows. An item of a kind bunki doesn't know keeps only its kind and met.
+type WaitItem struct {
+	Kind     string        `json:"kind"`
+	Met      any           `json:"met"`
+	Note     string        `json:"note,omitempty"`
+	Ref      *string       `json:"ref,omitempty"`
+	Checks   []string      `json:"checks,omitempty"`
+	Sessions []WaitSession `json:"sessions,omitempty"`
+	Needs    []string      `json:"needs,omitempty"`
+	Event    *string       `json:"event,omitempty"`
+	At       *string       `json:"at,omitempty"`
+	Task     *string       `json:"task,omitempty"`
+}
+
+// WaitSession is one session a session item waits on: koto's name for it
+// and, when that name is a listed task's anchor, the task's id.
+type WaitSession struct {
+	Name string `json:"name"`
+	Task string `json:"task,omitempty"`
+}
+
+// WaitNeed is one open need the session raised, and whether the wait in
+// effect names it, so it holds the session up.
+type WaitNeed struct {
+	Identity string `json:"identity"`
+	NeedKind string `json:"need_kind"`
+	Blocking bool   `json:"blocking"`
 }

@@ -209,7 +209,9 @@ func (c Client) send(id, text, mode string) (string, error) {
 // four times as the fake koto's answer changes (readNeedsAnswers), then
 // starts a task, sends a message now, holds one while the
 // task works and withdraws it, holds another and lets it be delivered once
-// the turn ends, then clears the delivered notice as the page does. Then the
+// the turn ends, then clears the delivered notice as the page does. With the
+// turn ended it reads the session's wait, a need's raiser's wait and its mode
+// as the fake koto's answers change (ScriptWaits). Then the
 // session raises Bash permission requests through the plugin's hook
 // (permissionRoundTrip): one denied and one allowed from their cards, others
 // ended in the session, one declined by a message sent with "Decline and
@@ -226,7 +228,7 @@ func (c Client) send(id, text, mode string) (string, error) {
 // checks the fake niwa ran exactly one dispatch, the retasks, the make, the
 // retry and the two cleanups the script expects, and the fake koto only
 // listings of the instance, each plain one right after a steps one, and
-// the needs reads from /. logf, when set, is told each step.
+// the needs, wait and mode reads from /. logf, when set, is told each step.
 func RunScript(l Layout, c Client, logf func(format string, args ...any)) error {
 	if logf == nil {
 		logf = func(string, ...any) {}
@@ -337,6 +339,12 @@ func RunScript(l Layout, c Client, logf func(format string, args ...any)) error 
 		Text string `json:"text"`
 	}
 	if err := c.Do("DELETE", "api/tasks/"+id+"/held", "", &cleared); err != nil {
+		return err
+	}
+
+	// The turn has ended, so the session is stopped at its turn: what it
+	// waits on, a need it holds up on, and its mode are read.
+	if err := ScriptWaits(l, c, id, logf); err != nil {
 		return err
 	}
 
@@ -519,11 +527,237 @@ func (c Client) readNeedsAnswers(l Layout, id string, logf func(format string, a
 	return SetNeeds(l.KotoDir, NeedsReply{Stdout: NeedsAnswer})
 }
 
+// How many reads of each kind ScriptWaits makes koto run: the fixture
+// session's wait by its harness id, its wait by its koto name as a need's
+// raiser, and its mode. Each raiser read comes after a needs read of the
+// task, so ScriptWaits also makes ScriptWaitNeedsReads needs reads beyond
+// the script's ScriptNeedsReads.
+const (
+	ScriptWaitReads      = 6
+	ScriptRaiserReads    = 5
+	ScriptModeReads      = 6
+	ScriptWaitNeedsReads = ScriptRaiserReads
+)
+
+// ScriptOverrun is how long the fake koto sleeps for the reads ScriptWaits
+// makes overrun: half a second past bunki-core's 3-second cut
+// (kotorun.Timeout), so each is cut there and none answers.
+const ScriptOverrun = 3.5
+
+// ScriptNeedIdentity is the need ScriptWaits makes the fixture session stop
+// on, raised by the session's own anchor.
+const ScriptNeedIdentity = "anchor-" + SessionID + "/202612140001"
+
+// scriptWait is the part of a bunki.wait/v1 document ScriptWaits checks.
+type scriptWait struct {
+	Status  string  `json:"status"`
+	Armed   bool    `json:"armed"`
+	Session *string `json:"session"`
+	Wait    *struct {
+		Items []struct {
+			Kind   string   `json:"kind"`
+			Checks []string `json:"checks"`
+		} `json:"items"`
+	} `json:"wait"`
+	Needs []pagedata.WaitNeed `json:"needs"`
+}
+
+// String is the document in short, for messages.
+func (w scriptWait) String() string {
+	b, _ := json.Marshal(w)
+	return string(b)
+}
+
+// wantWait is what one wait document should say: its status, and for ok,
+// whether it's armed on the deploy check and which need it holds up on.
+type wantWait struct {
+	status string
+	armed  bool
+	need   string
+}
+
+func (want wantWait) check(what string, got scriptWait) error {
+	if got.Status != want.status {
+		return fmt.Errorf("%s answered %s, want status %s", what, got, want.status)
+	}
+	if want.status != pagedata.WaitOK {
+		return nil
+	}
+	session := "anchor-" + SessionID
+	if got.Session == nil || *got.Session != session || got.Armed != want.armed {
+		return fmt.Errorf("%s answered %s, want session %s, armed %t", what, got, session, want.armed)
+	}
+	if want.armed != (got.Wait != nil) {
+		return fmt.Errorf("%s answered %s, want a wait only when armed", what, got)
+	}
+	if got.Wait != nil && (len(got.Wait.Items) != 1 || got.Wait.Items[0].Kind != "checks" || !slices.Equal(got.Wait.Items[0].Checks, []string{"deploy"})) {
+		return fmt.Errorf("%s answered %s, want the deploy check", what, got)
+	}
+	var needs []pagedata.WaitNeed
+	if want.need != "" {
+		needs = []pagedata.WaitNeed{{Identity: want.need, NeedKind: pagedata.NeedAsk, Blocking: true}}
+	}
+	if len(got.Needs) != len(needs) || (len(needs) == 1 && got.Needs[0] != needs[0]) {
+		return fmt.Errorf("%s answered %s, want needs %+v", what, got, needs)
+	}
+	return nil
+}
+
+// ScriptWaits is the scripted session's part for the wait and mode reads,
+// run while the fixture task id is stopped at its turn. Through the fake
+// koto it sets a harness wait on the session, makes a need the session
+// raised stopped-on (the tree's needs answer names the session as its
+// raiser and the session's wait lists it as blocking), clears the wait,
+// makes the wait and mode reads fail with exit 3 and then overrun the
+// 3-second cut, then answers again. At each point it reads the three routes,
+// /api/tasks/{id}/wait, /api/tasks/{id}/raisers/{name}/wait and
+// /api/tasks/{id}/mode, and checks each document: the read answer, can't
+// tell (unreadable) on a failure, and the answer back after it. Both wait
+// forms answer from the same files, as koto answers both in one shape. Last
+// it puts the fake koto's needs answer back and removes the wait and mode
+// answers.
+func ScriptWaits(l Layout, c Client, id string, logf func(format string, args ...any)) error {
+	if logf == nil {
+		logf = func(string, ...any) {}
+	}
+	anchor := "anchor-" + SessionID
+	readWait := func(path string) (scriptWait, time.Duration, error) {
+		var doc scriptWait
+		began := time.Now()
+		err := c.Do("GET", path, "", &doc)
+		return doc, time.Since(began), err
+	}
+	// The raiser route reads only a name a needs answer of the tree named in
+	// the last 10 seconds, so each raiser read comes right after a needs read.
+	readNeeds := func() error {
+		var doc pagedata.Needs
+		if err := c.Do("GET", "api/tasks/"+id+"/needs", "", &doc); err != nil {
+			return err
+		}
+		if doc.Status != pagedata.NeedsOK || len(doc.Needs) != 1 || doc.Needs[0].Identity != ScriptNeedIdentity || doc.Needs[0].RaisedBy.Name != anchor {
+			return fmt.Errorf("the task's needs read %+v, want %s raised by %s", doc, ScriptNeedIdentity, anchor)
+		}
+		return nil
+	}
+	readMode := func() (string, time.Duration, error) {
+		var doc pagedata.ModeDoc
+		began := time.Now()
+		err := c.Do("GET", "api/tasks/"+id+"/mode", "", &doc)
+		return doc.Status, time.Since(began), err
+	}
+	type point struct {
+		what       string
+		wait, mode NeedsReply
+		harness    wantWait
+		raiser     *wantWait // nil: the raiser isn't read at this point
+		modeStatus string
+		atLeast    time.Duration // each read takes at least this long
+	}
+	unreadable := wantWait{status: pagedata.WaitUnreadable}
+	modeOn := func(doc string, sleep float64) NeedsReply { return NeedsReply{Stdout: doc, Sleep: sleep} }
+	ok := func(armed bool, need string) *wantWait {
+		return &wantWait{status: pagedata.WaitOK, armed: armed, need: need}
+	}
+	points := []point{
+		{what: "a harness wait set", wait: NeedsReply{Stdout: WaitOn(anchor, "")}, mode: modeOn(ModeInteractive, 0),
+			harness: *ok(true, ""), modeStatus: pagedata.ModeInteractive},
+		{what: "a need it raised stopped-on", wait: NeedsReply{Stdout: WaitOn(anchor, ScriptNeedIdentity)}, mode: modeOn(ModeInteractive, 0),
+			harness: *ok(true, ScriptNeedIdentity), raiser: ok(true, ScriptNeedIdentity), modeStatus: pagedata.ModeInteractive},
+		{what: "the wait cleared", wait: NeedsReply{Stdout: NoWait(anchor)}, mode: modeOn(ModeNotInteractive, 0),
+			harness: *ok(false, ""), raiser: ok(false, ""), modeStatus: pagedata.ModeNotInteractive},
+		{what: "the reads failing, exit 3", wait: NeedsReply{Exit: 3}, mode: NeedsReply{Exit: 3},
+			harness: unreadable, raiser: &unreadable, modeStatus: pagedata.ModeUnreadable},
+		{what: "the reads overrunning the 3-second cut", wait: NeedsReply{Stdout: NoWait(anchor), Sleep: ScriptOverrun}, mode: modeOn(ModeNotInteractive, ScriptOverrun),
+			harness: unreadable, raiser: &unreadable, modeStatus: pagedata.ModeUnreadable, atLeast: 3 * time.Second},
+		{what: "the reads answering again", wait: NeedsReply{Stdout: NoWait(anchor)}, mode: modeOn(ModeNotInteractive, 0),
+			harness: *ok(false, ""), raiser: ok(false, ""), modeStatus: pagedata.ModeNotInteractive},
+	}
+	if err := SetNeeds(l.KotoDir, NeedsReply{Stdout: NeedsRaisedBy(anchor, anchor)}); err != nil {
+		return err
+	}
+	for _, p := range points {
+		if err := SetWait(l.KotoDir, p.wait); err != nil {
+			return err
+		}
+		if err := SetMode(l.KotoDir, p.mode); err != nil {
+			return err
+		}
+		if p.raiser != nil {
+			if err := readNeeds(); err != nil {
+				return err
+			}
+		}
+		// The three reads run at once, as the page's pollers make them, so
+		// the overrun costs one cut, not three.
+		results := make(chan error, 3)
+		reads := 0
+		read := func(f func() error) {
+			reads++
+			go func() { results <- f() }()
+		}
+		slow := func(what string, took time.Duration) error {
+			if took < p.atLeast {
+				return fmt.Errorf("with %s the %s answered in %s, want it cut after %s", p.what, what, took.Round(time.Millisecond), p.atLeast)
+			}
+			return nil
+		}
+		read(func() error {
+			doc, took, err := readWait("api/tasks/" + id + "/wait")
+			if err != nil {
+				return err
+			}
+			if err := p.harness.check("with "+p.what+" the harness wait", doc); err != nil {
+				return err
+			}
+			return slow("harness wait", took)
+		})
+		if p.raiser != nil {
+			read(func() error {
+				doc, took, err := readWait("api/tasks/" + id + "/raisers/" + anchor + "/wait")
+				if err != nil {
+					return err
+				}
+				if err := p.raiser.check("with "+p.what+" the raiser's wait", doc); err != nil {
+					return err
+				}
+				return slow("raiser wait", took)
+			})
+		}
+		read(func() error {
+			status, took, err := readMode()
+			if err != nil {
+				return err
+			}
+			if status != p.modeStatus {
+				return fmt.Errorf("with %s the mode answered %s, want %s", p.what, status, p.modeStatus)
+			}
+			return slow("mode", took)
+		})
+		var first error
+		for range reads {
+			if err := <-results; err != nil && first == nil {
+				first = err
+			}
+		}
+		if first != nil {
+			return first
+		}
+		logf("read the task's wait, raiser wait and mode with %s: %s, %s", p.what, p.harness.status, p.modeStatus)
+	}
+	if err := SetNeeds(l.KotoDir, NeedsReply{Stdout: NeedsAnswer}); err != nil {
+		return err
+	}
+	if err := SetWait(l.KotoDir, NeedsReply{}); err != nil {
+		return err
+	}
+	return SetMode(l.KotoDir, NeedsReply{})
+}
+
 // WantNeeds is the needs document of the fixture task id, listed under
 // that id, made from NeedsAnswer.
 func WantNeeds(id string) pagedata.Needs {
 	return pagedata.Needs{Schema: pagedata.NeedsSchema, TaskID: id, Status: pagedata.NeedsOK, Needs: []pagedata.Need{{
-		Identity: NeedIdentity, NeedKind: pagedata.NeedAsk, Text: NeedQuestion,
+		Identity: NeedIdentity, NeedKind: pagedata.NeedAsk, Text: NeedQuestion, NotifyText: NeedQuestion,
 		Choices:    []pagedata.Choice{{Label: "Ship", Meaning: "confirmed"}, {Label: "Hold", Meaning: "declined"}},
 		RaisedBy:   pagedata.NeedRaiser{Name: "anchor-" + SessionID, TaskID: id},
 		AgeSeconds: NeedAge,
@@ -542,21 +776,24 @@ func checkKotoCalls(l Layout) error {
 }
 
 // kotoCallsProblem fails unless calls hold at least the script's reads: a
-// steps listing and the plain one after it, and ScriptNeedsReads needs
-// reads. Every call
+// steps listing and the plain one after it, ScriptNeedsReads needs reads,
+// and ScriptWaits' wait, raiser and mode reads. Every call
 // is `session list --steps --execution-dir <instance>` or `session list
 // --execution-dir <instance>`, run from the instance, each plain one coming
 // right after a steps one from the same folder, as the read lists without
 // --steps only when koto has just refused it; the fixture session's
-// needs read, NeedsArgs, run from /; or the script's one take of the
-// fixture session's lease under workspace's holder and its one release,
-// LeaseArgs and ReleaseArgs, run from /, the release after the take.
+// needs read, NeedsArgs, its wait read by harness id or by koto name, or
+// its mode read, each run from /; or the script's one take of the fixture
+// session's lease under workspace's holder and its one release, LeaseArgs
+// and ReleaseArgs, run from /, the release after the take.
 func kotoCallsProblem(calls []Call, instance, workspace string) error {
 	steps := []string{"session", "list", "--steps", "--execution-dir", instance}
 	plain := []string{"session", "list", "--execution-dir", instance}
 	needs := NeedsArgs()
 	lease, release := LeaseArgs(workspace), ReleaseArgs(workspace)
+	wait, raiser, mode := WaitArgs(SessionID), RaiserWaitArgs("anchor-"+SessionID), ModeArgs(SessionID)
 	plains, reads, leases, releases := 0, 0, 0, 0
+	waitReads := map[string]int{}
 	for i, c := range calls {
 		switch {
 		case slices.Equal(c.Args, needs), slices.Equal(c.Args, lease), slices.Equal(c.Args, release):
@@ -575,6 +812,12 @@ func kotoCallsProblem(calls []Call, instance, workspace string) error {
 				releases++
 			}
 			continue
+		case slices.Equal(c.Args, wait), slices.Equal(c.Args, raiser), slices.Equal(c.Args, mode):
+			if c.Dir != "/" {
+				return fmt.Errorf("koto ran %q from %s, want it run from /", c.Args, c.Dir)
+			}
+			waitReads[strings.Join(c.Args, " ")]++
+			continue
 		case slices.Equal(c.Args, steps):
 		case slices.Equal(c.Args, plain):
 			if i == 0 || !slices.Equal(calls[i-1].Args, steps) || calls[i-1].Dir != c.Dir {
@@ -582,7 +825,7 @@ func kotoCallsProblem(calls []Call, instance, workspace string) error {
 			}
 			plains++
 		default:
-			return fmt.Errorf("koto ran %q from %s, want %q or %q from %s, or %q from /", c.Args, c.Dir, steps, plain, instance, needs)
+			return fmt.Errorf("koto ran %q from %s, want %q or %q from %s, or %q, %q, %q, %q, %q or %q from /", c.Args, c.Dir, steps, plain, instance, needs, wait, raiser, mode, lease, release)
 		}
 		if !sameDir(c.Dir, instance) {
 			return fmt.Errorf("koto ran %q from %s, want it run from %s", c.Args, c.Dir, instance)
@@ -594,14 +837,24 @@ func kotoCallsProblem(calls []Call, instance, workspace string) error {
 	if reads < ScriptNeedsReads {
 		return fmt.Errorf("koto ran %d times with %d needs reads, want at least the script's %d, %q from /", len(calls), reads, ScriptNeedsReads, needs)
 	}
+	for _, w := range []struct {
+		args []string
+		want int
+	}{{wait, ScriptWaitReads}, {raiser, ScriptRaiserReads}, {mode, ScriptModeReads}} {
+		if got := waitReads[strings.Join(w.args, " ")]; got < w.want {
+			return fmt.Errorf("koto ran %q %d times, want at least the script's %d, from /", w.args, got, w.want)
+		}
+	}
 	if leases != 1 || releases != 1 {
 		return fmt.Errorf("koto took the lease %d times and released it %d times, want the script's one %q and one %q from /", leases, releases, lease, release)
 	}
 	return nil
 }
 
-// ReadCalls reads a fake's calls.log, one Call per line. A log that isn't
-// there holds no calls.
+// ReadCalls reads a fake's calls.log, one Call per line. A fake koto's end
+// line, which holds only a process id and an end time, is folded into the
+// latest call before it from that process rather than read as a call. A
+// log that isn't there holds no calls.
 func ReadCalls(path string) ([]Call, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -618,6 +871,15 @@ func ReadCalls(path string) ([]Call, error) {
 		var c Call
 		if err := json.Unmarshal([]byte(line), &c); err != nil {
 			return nil, err
+		}
+		if c.Args == nil && !c.End.IsZero() {
+			for i := len(calls) - 1; i >= 0; i-- {
+				if calls[i].Pid == c.Pid {
+					calls[i].End = c.End
+					break
+				}
+			}
+			continue
 		}
 		calls = append(calls, c)
 	}

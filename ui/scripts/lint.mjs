@@ -9,8 +9,9 @@
 //   - no URL with a scheme: the page talks only to its own origin
 //   - no desktop notification, sound or badge (Notification, new Audio,
 //     setBadgeCount, setAppBadge, dock.setBadge, dock.bounce, flashFrame,
-//     setOverlayIcon, shell.beep): a task waiting on the person shows only
-//     in the page
+//     setOverlayIcon, shell.beep): a task waiting on the person shows in
+//     the page, and the one notification outside it is the desktop app's,
+//     raised by its main process from the snapshot the page sends
 //
 // --self-test lints planted violations and fails unless each is reported.
 import { readdirSync, readFileSync } from "node:fs";

@@ -598,10 +598,22 @@ const GOLD = /^--(waiting(-[a-z0-9-]+)?|on-waiting-fill|rail-waiting(-tint)?)$/;
 const DANGER = /^--(danger(-[a-z0-9-]+)?|rail-danger)$/;
 
 // Gold means "waiting on you" and nothing else: the Your turn and Waiting
-// marks, the band, and the permission request's edge.
-const GOLD_CLASSES = [/^\.mark-your-turn$/, /^\.mark-asks$/, /^\.band(-[a-z0-9-]+)?$/, /^\.permission(-[a-z0-9-]+)?$/];
-// Danger is for errors and refusals, never a session's mark.
+// on you marks, a need's two stop marks (Holding up and Not holding up),
+// the band, and the permission request's edge. A selector naming a mark
+// must name one of these marks itself (allowed), so the band's class lets
+// no other mark inside it take gold.
+const GOLD_CLASSES = [
+  /^\.mark-your-turn$/,
+  /^\.mark-asks$/,
+  /^\.mark-holding$/,
+  /^\.mark-not-holding$/,
+  /^\.band(-[a-z0-9-]+)?$/,
+  /^\.permission(-[a-z0-9-]+)?$/,
+];
+// Danger is for errors and refusals, and among the marks only for the
+// Unarmed fault.
 const DANGER_CLASSES = [
+  /^\.mark-unarmed$/,
   /^\.problem$/,
   /^\.refused$/,
   /^\.unreadable$/,
@@ -635,9 +647,22 @@ function colourIn(property, value) {
   return null;
 }
 
+// MARK_PARTS are the classes of a mark's parts, which every mark has: they
+// don't say which mark a selector is for.
+const MARK_PARTS = new Set([".mark-shape", ".mark-word", ".mark-knock", ".mark-ring", ".mark-arc"]);
+
+// allowed says a selector may take a gold or danger token: it holds one of
+// the classes allowed it. A selector that names a mark must name an allowed
+// one, so a gold token on another mark inside the band, say the Waiting
+// mark in a band heading, isn't let through by the band's class.
 function allowed(selector, classes) {
   const found = selector.match(/\.[a-zA-Z_][a-zA-Z0-9_-]*/g) ?? [];
-  return found.some((c) => classes.some((re) => re.test(c)));
+  const ok = (c) => classes.some((re) => re.test(c));
+  const marks = found.filter((c) => c.startsWith(".mark-") && !MARK_PARTS.has(c));
+  if (marks.length > 0) {
+    return marks.some(ok);
+  }
+  return found.some(ok);
 }
 
 /**
@@ -692,7 +717,7 @@ export function lintCss(file, source, options) {
           problems.push(`${at} ${name} is not a token of tokens.css`);
         }
         for (const [re, classes, what, where] of [
-          [GOLD, GOLD_CLASSES, "gold", "the Your turn mark, the permission request's mark, the band or the permission card's edge"],
+          [GOLD, GOLD_CLASSES, "gold", "the Your turn mark, the permission request's mark, a need's stop mark, the band or the permission card's edge"],
           [DANGER, DANGER_CLASSES, "danger", "an error or a refusal"],
         ]) {
           if (!re.test(name)) {

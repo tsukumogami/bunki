@@ -15,6 +15,7 @@ import (
 	"context"
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -116,15 +117,22 @@ type Answer struct {
 	Unread       bool
 	FamilyUnread bool
 	Needs        []pagedata.Need
+	// Raisers are the names of the sessions that raised Needs, each once,
+	// in koto's order, built from koto's own raised_by: the only names the
+	// raiser route may hand koto's by-name wait read
+	// (core/internal/api/raisers.go). A raiser whose name isn't in koto's
+	// session-name form gives none, so its needs get no stop mark rather
+	// than a wrong one. They never reach the page: Doc leaves them out.
+	Raisers []kotorun.SessionName
 }
 
 // Doc is the needs document of the task with id taskID, each need's raiser
-// matched against the tasks listed now (see raiserTask).
+// matched against the tasks listed now (see RaiserTask).
 func (a Answer) Doc(taskID string, listed []tasks.Task) pagedata.Needs {
 	doc := pagedata.Needs{Schema: pagedata.NeedsSchema, TaskID: taskID, Status: a.Status, Unread: a.Unread, FamilyUnread: a.FamilyUnread, Needs: []pagedata.Need{}}
 	for _, n := range a.Needs {
 		n.Choices = append([]pagedata.Choice{}, n.Choices...)
-		n.RaisedBy.TaskID = raiserTask(n.RaisedBy.Name, listed)
+		n.RaisedBy.TaskID = RaiserTask(n.RaisedBy.Name, listed)
 		doc.Needs = append(doc.Needs, n)
 	}
 	return doc
@@ -238,6 +246,13 @@ func parse(stdout []byte) Answer {
 			return Answer{Status: pagedata.NeedsUnreadable}
 		}
 		out.Needs = append(out.Needs, n)
+		// This is the one place a SessionName is built (readonlycheck's
+		// ctor-caller rule): from the raised_by koto itself wrote for a need
+		// it says waits on the person, so a name the raiser route can read
+		// is always one koto named as a raiser of this tree.
+		if sn, err := kotorun.NewSessionName(*it.RaisedBy); err == nil && !slices.Contains(out.Raisers, sn) {
+			out.Raisers = append(out.Raisers, sn)
+		}
 	}
 	return out
 }
@@ -262,6 +277,7 @@ func need(it item) (pagedata.Need, bool) {
 		Text:       text.Text,
 		Shortened:  text.Shortened,
 		FullText:   text.Full,
+		NotifyText: shown.Notify(question),
 		Choices:    []pagedata.Choice{},
 		RaisedBy:   pagedata.NeedRaiser{Name: *it.RaisedBy},
 		AgeSeconds: int(*it.AgeSeconds),
@@ -293,14 +309,14 @@ func needKind(k *string) string {
 	return pagedata.NeedAsk
 }
 
-// raiserTask is the id of the listed task a need's raiser is, or "" when
+// RaiserTask is the id of the listed task a need's raiser is, or "" when
 // it's none of them. A raiser named anchor-<id>, or anchor-<id>-s<n> for a
 // later anchor of the same family, is the listed task whose harness session
 // id is <id>, when just one listed task has it; kotorun.AnchorSessions reads
 // the name, and a session id that is itself the whole rest of the name wins
 // over one read as a later anchor's. Nothing else matches, a session's
 // display name least of all, so a session can't borrow another's mark.
-func raiserTask(name string, listed []tasks.Task) string {
+func RaiserTask(name string, listed []tasks.Task) string {
 	for _, sid := range kotorun.AnchorSessions(name) {
 		if id := taskWithSession(sid, listed); id != "" {
 			return id

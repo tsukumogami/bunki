@@ -395,6 +395,15 @@ func TestStraceAllowList(t *testing.T) {
 		{"session", "list", "--execution-dir", "/w/inst-1"},
 		{"session", "list", "--steps", "--execution-dir", "/w/inst-1"},
 		{"decisions", "open", "--person", "owner", "--at", "anchor-7f3c2a10-4b5d-4e6f-8a9b-0c1d2e3f4a5b", "--format", "v1"},
+		{"wait", "show", "--harness-session", "7f3c2a10-4b5d-4e6f-8a9b-0c1d2e3f4a5b", "--format", "v1"},
+		{"wait", "show", "--harness-session", "s1_x", "--format", "v1"},
+		{"session", "mode", "get", "7f3c2a10-4b5d-4e6f-8a9b-0c1d2e3f4a5b"},
+		{"session", "mode", "get", "s1_x"},
+		{"wait", "show", "s1", "--format", "v1"},
+		{"wait", "show", "anchor-7f3c2a10-4b5d-4e6f-8a9b-0c1d2e3f4a5b", "--format", "v1"},
+		{"wait", "show", "anchor-7f3c2a10-4b5d-4e6f-8a9b-0c1d2e3f4a5b-s2", "--format", "v1"},
+		{"wait", "show", "a.b~c_d-e", "--format", "v1"},
+		{"wait", "show", "a" + strings.Repeat("b", 255), "--format", "v1"},
 		{"session", "mode", "lease", "7f3c2a10-4b5d-4e6f-8a9b-0c1d2e3f4a5b", "--holder", "bunki:225ddb44308fcb62", "--for", "120"},
 		{"session", "mode", "lease", "7f3c2a10-4b5d-4e6f-8a9b-0c1d2e3f4a5b", "--holder", "bunki:225ddb44308fcb62", "--release"},
 		{"session", "mode", "launch", "7f3c2a10-4b5d-4e6f-8a9b-0c1d2e3f4a5b", "--mode", "auto", "--by", "person", "--at", "2026-12-17T20:00:00.123Z", "--label", "dispatch"},
@@ -428,6 +437,41 @@ func TestStraceAllowList(t *testing.T) {
 		{"decisions", "open", "--person", "owner", "--at", "/w/inst-1", "--format", "v1"},
 		{"decisions", "open", "--person", "owner", "--format", "v1"},
 		{"decisions", "settle", "--person", "owner", "--at", "anchor-s1", "--format", "v1"},
+		{"wait", "show", "--harness-session", "-s1", "--format", "v1"},
+		{"wait", "show", "--harness-session", "_s1", "--format", "v1"},
+		{"wait", "show", "--harness-session", "s1.x", "--format", "v1"},
+		{"wait", "show", "--harness-session", "s1", "--format", "v1", "--dialog-text", "x"},
+		{"wait", "show", "--harness-session", "s1", "--dialog-text", "x", "--format", "v1"},
+		{"wait", "show", "--harness-session", "s1"},
+		{"wait", "show", "--harness-session", "s1", "--format", "v2"},
+		{"wait", "list", "--harness-session", "s1", "--format", "v1"},
+		{"wait", "show", "-s1", "--format", "v1"},
+		{"wait", "show", "1s", "--format", "v1"},
+		{"wait", "show", ".s1", "--format", "v1"},
+		{"wait", "show", "_s1", "--format", "v1"},
+		{"wait", "show", "s1/x", "--format", "v1"},
+		{"wait", "show", "s1:x", "--format", "v1"},
+		{"wait", "show", "s1 x", "--format", "v1"},
+		{"wait", "show", "", "--format", "v1"},
+		{"wait", "show", "a" + strings.Repeat("b", 256), "--format", "v1"},
+		{"wait", "show", "s1"},
+		{"wait", "show", "s1", "--format"},
+		{"wait", "show", "s1", "--format", "v2"},
+		{"wait", "show", "s1", "--format", "v1", "--dialog-text", "x"},
+		{"wait", "show", "s1", "--dialog-text", "x", "--format", "v1"},
+		{"wait", "show", "--dialog-text", "x", "s1", "--format", "v1"},
+		{"wait", "show", "--format", "v1"},
+		{"wait", "show", "s1", "s2", "--format", "v1"},
+		{"wait", "show", "s1", "--format", "v1", "s2"},
+		{"wait", "list", "s1", "--format", "v1"},
+		{"wait", "show", "--harness-session", "a" + strings.Repeat("b", 128), "--format", "v1"},
+		{"session", "mode", "get", "-s1"},
+		{"session", "mode", "get", "s1", "--caller-mode", "x"},
+		{"session", "mode", "get", "s1", "--window", "w"},
+		{"session", "mode", "get", "--caller-mode", "x", "s1"},
+		{"session", "mode", "get", "s1.x"},
+		{"session", "mode", "set", "s1"},
+		{"session", "mode", "get"},
 		{"session", "mode", "lease", "s1", "--holder", "bunki:225ddb44308fcb62", "--for", "60"},
 		{"session", "mode", "lease", "s1", "--holder", "bunki:225ddb44308fcb62"},
 		{"session", "mode", "lease", "s1", "--holder", "bunki:225ddb44308fcb62", "--for", "120", "--release"},
@@ -477,12 +521,15 @@ func TestStraceAllowList(t *testing.T) {
 		`113   execve("/tmp/koto-bin/koto", ["koto", "decisions", "open", "--person", "owner", "--at", "anchor-s1", "--format", "v1"], 0xc000 /* 5 vars */) = 0`,
 		`114   execve("/tmp/koto-bin/koto", ["koto", "session", "mode", "lease", "s1", "--holder", "bunki:225ddb44308fcb62", "--for", "120"], ["HOME=/h", "PATH=/tmp/koto-bin", "KOTO_SESSION_BACKEND=local"]) = 0`,
 		`115   execve("/tmp/koto-bin/koto", ["koto", "session", "mode", "lease", "s1", "--holder", "bunki:225ddb44308fcb62", "--release"], ["HOME=/h", "PATH=/tmp/koto-bin", "KOTO_SESSION_BACKEND=local"]) = 0`,
+		`117   execve("/tmp/koto-bin/koto", ["koto", "wait", "show", "--harness-session", "s1", "--format", "v1"], 0xc000 /* 5 vars */) = 0`,
+		`118   execve("/tmp/koto-bin/koto", ["koto", "wait", "show", "anchor-s1", "--format", "v1"], 0xc000 /* 5 vars */) = 0`,
+		`119   execve("/tmp/koto-bin/koto", ["koto", "session", "mode", "get", "s1"], 0xc000 /* 5 vars */) = 0`,
 		`111   execve("/tmp/bin/niwa", ["niwa", "lineage", "list", "--json"], 0xc000 /* 5 vars */) = 0`,
 		`112   execve("/tmp/bin/niwa", ["niwa", "cleanup", "--json", "--", "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a"], 0xc000 /* 5 vars */) = 0`,
 	}, "\n")
 	problems, cleanShapes := traceProblems(clean, rule)
-	if len(problems) != 0 || len(cleanShapes) != 13 {
-		t.Fatalf("a clean trace gave %q, shapes %q, want no problems and the eight niwa shapes and koto's five", problems, cleanShapes)
+	if len(problems) != 0 || len(cleanShapes) != 16 {
+		t.Fatalf("a clean trace gave %q, shapes %q, want no problems and the eight niwa shapes and koto's eight", problems, cleanShapes)
 	}
 	// The every-shape-seen rule: the clean trace runs every shape but the
 	// two not yet called, which passes; a trace that also runs either of
@@ -506,7 +553,7 @@ func TestStraceAllowList(t *testing.T) {
 			t.Logf("ran %s: %s", name, p[0])
 		}
 	}
-	for _, drop := range []string{"cleanup --json -- <session-id>", leaseShape, needsShape} {
+	for _, drop := range []string{"cleanup --json -- <session-id>", leaseShape, needsShape, waitShape, nameWaitShape, modeShape} {
 		kept := slices.DeleteFunc(slices.Clone(cleanShapes), func(s string) bool { return s == drop })
 		if p := shapesSeenProblems(kept); len(p) != 1 {
 			t.Errorf("a run without %q gave %q from the every-shape-seen rule, want one problem", drop, p)
@@ -520,7 +567,7 @@ func TestStraceAllowList(t *testing.T) {
 		`108   execve("/tmp/bin/niwa", ["niwa", "sessions", "--json"], 0xc000 /* 5 vars */) = 0`,
 		`107   <... execve resumed>)            = 0`,
 	}, "\n")
-	if problems, shapes := traceProblems(split, rule); len(problems) != 0 || len(shapes) != 13 {
+	if problems, shapes := traceProblems(split, rule); len(problems) != 0 || len(shapes) != 16 {
 		t.Fatalf("a trace with a split execve gave %q, shapes %q", problems, shapes)
 	}
 	if problems, _ := traceProblems(clean+"\n"+`109   execve("/bin/sh", ["sh"], 0xc000 /* 5 vars */ <unfinished ...>`+"\n"+`109   <... execve resumed>) = 0`, rule); len(problems) == 0 {
@@ -592,7 +639,7 @@ func TestStraceAllowList(t *testing.T) {
 		`120   bind(4, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0`,
 		`120   listen(4, 128)                  = 0`,
 	}, "\n")
-	if problems, shapes := traceProblems(network, rule); len(problems) != 0 || len(shapes) != 13 {
+	if problems, shapes := traceProblems(network, rule); len(problems) != 0 || len(shapes) != 16 {
 		t.Fatalf("a run's own binds and listens, and niwa's connects, gave %q, shapes %q, want no problems", problems, shapes)
 	}
 	for name, planted := range map[string]string{

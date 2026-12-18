@@ -1,7 +1,8 @@
 // Command schemagen writes the JSON Schemas of the documents bunki-core
 // serves, schema/bunki.task-list.v1.json, schema/bunki.conversation.v1.json,
-// schema/bunki.lineage.v1.json, schema/bunki.steps.v1.json and
-// schema/bunki.needs.v1.json, from the Go
+// schema/bunki.lineage.v1.json, schema/bunki.steps.v1.json,
+// schema/bunki.needs.v1.json, schema/bunki.wait.v1.json and
+// schema/bunki.mode.v1.json, from the Go
 // types bunki-core encodes them with, so the committed schemas can't drift
 // from what the core serves.
 //
@@ -45,6 +46,8 @@ var Documents = []Document{
 	{Path: "schema/bunki.lineage.v1.json", Title: pagedata.LineageSchema, Type: reflect.TypeOf(pagedata.Lineage{})},
 	{Path: "schema/bunki.steps.v1.json", Title: pagedata.StepsSchema, Type: reflect.TypeOf(pagedata.Steps{})},
 	{Path: "schema/bunki.needs.v1.json", Title: pagedata.NeedsSchema, Type: reflect.TypeOf(pagedata.Needs{})},
+	{Path: "schema/bunki.wait.v1.json", Title: pagedata.WaitSchema, Type: reflect.TypeOf(pagedata.WaitDoc{})},
+	{Path: "schema/bunki.mode.v1.json", Title: pagedata.ModeSchema, Type: reflect.TypeOf(pagedata.ModeDoc{})},
 }
 
 func main() {
@@ -119,6 +122,24 @@ var overrides = map[string]map[string]any{
 	"Needs.status":   {"enum": pagedata.NeedsStatuses, "type": "string"},
 	"Need.need_kind": {"enum": pagedata.NeedKinds, "type": "string"},
 	"Need.identity":  {"pattern": pagedata.NeedIdentityPattern, "type": "string"},
+
+	"WaitDoc.status":           {"enum": pagedata.WaitStatuses, "type": "string"},
+	"ModeDoc.status":           {"enum": pagedata.ModeStatuses, "type": "string"},
+	"WaitDoc.reason":           {"enum": pagedata.WaitReasons, "type": "string"},
+	"WaitRecord.activity_hook": {"enum": pagedata.WaitHooks, "type": "string"},
+	"WaitItem.met":             {"enum": []any{true, false, pagedata.MetUnknown}},
+	"WaitNeed.need_kind":       {"enum": pagedata.NeedKinds, "type": "string"},
+	"WaitNeed.identity":        {"pattern": pagedata.NeedIdentityPattern, "type": "string"},
+}
+
+// nullable are the fields, keyed as overrides are, whose value may be null
+// as well as what the Go type says: the wait document's wait and session,
+// which an ok document sends as null when koto gave none, and a wait's
+// ended_at while it's in effect.
+var nullable = map[string]bool{
+	"WaitDoc.wait":        true,
+	"WaitDoc.session":     true,
+	"WaitRecord.ended_at": true,
 }
 
 // extras add keywords to the generated schema of a field, keyed as
@@ -179,6 +200,9 @@ func object(t reflect.Type) (map[string]any, error) {
 			for k, v := range extras[t.Name()+"."+name] {
 				s[k] = v
 			}
+			if nullable[t.Name()+"."+name] {
+				s["type"] = []any{s["type"], "null"}
+			}
 			props[name] = s
 		}
 		if !strings.Contains(opts, "omitempty") {
@@ -206,9 +230,10 @@ func value(t reflect.Type) (map[string]any, error) {
 	case reflect.Int:
 		return map[string]any{"type": "integer"}, nil
 	case reflect.Pointer:
-		// Apart from the task's creation time above, the only pointer fields
-		// are omitempty ones, so a nil one is left out rather than sent as
-		// null, and the field is described by what it points at.
+		// Apart from the task's creation time above and the nullable
+		// fields, the only pointer fields are omitempty ones, so a nil one
+		// is left out rather than sent as null, and the field is described
+		// by what it points at.
 		return value(t.Elem())
 	case reflect.Slice:
 		items, err := value(t.Elem())

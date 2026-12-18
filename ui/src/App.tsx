@@ -5,20 +5,27 @@ import { ContextPanel } from "./ContextPanel";
 import { Conversation, type ConversationState, type EarlierState } from "./Conversation";
 import { HandOffNotice } from "./HandOffNotice";
 import { Home, NEW_SESSION } from "./Home";
-import { arrange, lineageRoots, needsBand, needsTops, railOrder, useLineage, workspaceNames, type Rail, type WorkspaceNames } from "./lineage";
+import { arrange, lineageRoots, needsBand, needsTops, placementOf, railOrder, useLineage, workspaceNames, type NeedsBand, type Placement, type Rail, type WorkspaceNames } from "./lineage";
 import { useNeeds } from "./needsPoll";
 import { PermissionCard } from "./PermissionCard";
 import { usePresence, type PresenceHost } from "./presence";
 import { MessageBox } from "./MessageBox";
 import { NewTask, StartNoticeView } from "./NewTask";
+import { notifyBatch, sameIds, type Bridge } from "./notify";
 import type { RailViewStore } from "./railView";
 import { lostLine, stepLineState, type StepLineState } from "./StepLine";
 import { goneReason, TaskList } from "./TaskList";
 import type { Conversation as ConversationDoc, Item, TaskList as TaskListDoc, Workspaces } from "./types";
+import { modeIds, sessionWaits, useModes, useWaits, waitTargets, type SessionWaits, type WaitsBySession } from "./waits";
 import type { WindowWorkspace } from "./windowWorkspace";
 
 // The page refreshes the list and the selected conversation this often.
 export const POLL_MS = 5000;
+
+// WAIT_CLOCK_MS is how often the time the wait lines are worked out at moves
+// on, so a "today" time and "Recorded Nm" don't go stale while the list and
+// the waits stay the same.
+export const WAIT_CLOCK_MS = 30_000;
 
 // The wordmark's text, and the name assistive technology reads for it: the
 // button goes home, which the two characters and the name alone don't say.
@@ -45,6 +52,12 @@ interface Props {
   // without it (as in tests of other views) the page lists every
   // workspace's sessions.
   workspace?: WindowWorkspace | undefined;
+  // bridge is the desktop app's channel to its main process, which raises
+  // the one desktop notification: the page sends what its band drew at the
+  // end of each wait cycle and what each task list named, and hears a
+  // session to select and whether notifications are off. main.tsx passes
+  // the preload's; without one, as in a plain browser tab, nothing notifies.
+  bridge?: Bridge | undefined;
   // presence is what the page's presence tracker reads: the window's focus
   // and input, the clock and timers. main.tsx always passes one; without it
   // (as in tests of other views) the page says nothing about presence.
@@ -100,7 +113,7 @@ function inHidden(element: Element): boolean {
   return false;
 }
 
-export function App({ fetchFn, onRefused, viewStore, workspace, presence }: Props) {
+export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence }: Props) {
   const [fullList, setList] = useState<TaskListDoc | null>(null);
   // The window's workspace root; undefined when the page has no window
   // workspace and lists every workspace's sessions.
@@ -175,9 +188,65 @@ export function App({ fetchFn, onRefused, viewStore, workspace, presence }: Prop
     settledTops.current = needsTops(arranged);
   }
   const needs = useNeeds(fetchFn, settledTops.current, onRefused);
+  // Each stopped session's wait and each need's raiser, read on the wait
+  // poller's own 5-second cycle, four at a time in all. Only a session
+  // marked Your turn or Waiting has its harness read; a need's raiser is
+  // read by koto's name under the tree that owns the need, unless its mark
+  // rules a read out or the tree's harness read of it already names the
+  // same koto session (waitTargets). The targets lean on the poller's own
+  // harness answers, so useWaits works them out from each answer it holds.
+  // While the connection is lost nothing is read, and no row draws a line.
+  const targetsFor = useCallback((held: WaitsBySession) => waitTargets(arranged, needs, held), [arranged, needs]);
+  // At the end of each wait cycle the bridge, when there is one, gets a
+  // snapshot of the band last drawn (notifyBatch).
+  const drawnBand = useRef<NeedsBand | null>(null);
+  const latestBridge = useRef(bridge);
+  latestBridge.current = bridge;
+  const sendBatch = useCallback(() => {
+    if (drawnBand.current !== null) {
+      latestBridge.current?.observe(notifyBatch(drawnBand.current));
+    }
+  }, []);
+  const { waits, raisers } = useWaits(fetchFn, targetsFor, onRefused, sendBatch);
+  // Each session whose wait answer has nothing armed is asked whether it's
+  // interactive, on the mode poller's 5-second cycle, two at a time: a
+  // session at its turn with no hold whose wait is ok and not armed, null
+  // or ended. No other session's mode is read.
+  const modeSessions = useMemo(() => (listFailed ? [] : modeIds(list?.tasks ?? [], waits)), [list, listFailed, waits]);
+  const modes = useModes(fetchFn, modeSessions, onRefused);
+  // The time the wait lines are worked out at, moved on every
+  // WAIT_CLOCK_MS.
+  const [clock, setClock] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setClock(Date.now()), WAIT_CLOCK_MS);
+    return () => clearInterval(timer);
+  }, []);
+  // What each listed session's wait says, worked out once per draw: its
+  // mark, its line and, for the header, the whole wait. The line's words
+  // name a session by its listed name and a need by the text the needs
+  // reads hold.
+  const shownWaits = useMemo((): SessionWaits => {
+    const tasks = list?.tasks ?? [];
+    const names = new Map(tasks.map((t) => [t.id, t.name]));
+    return sessionWaits(tasks, waits, { needs, names, now: clock, lost: listFailed }, modes);
+  }, [list, listFailed, waits, needs, modes, clock]);
   // What waits on the person, worked out once for the band and the home
-  // view.
-  const rail = useMemo((): Rail => ({ arranged, band: needsBand(arranged, needs) }), [arranged, needs]);
+  // view. Each need's stop mark comes from its raiser's read; placement
+  // holds where the last band put each need, so a read that can't tell
+  // leaves it there and only its mark goes. The time is read afresh here
+  // rather than from clock: the memo runs again on every answer, and a
+  // 30-second clock would let a raiser answer pass its 10 seconds unseen.
+  const placement = useRef<Placement>(new Map());
+  const rail = useMemo((): Rail => {
+    const band = needsBand(arranged, needs, { waits: shownWaits, reads: waits, raisers, prior: placement.current, now: Date.now() });
+    return { arranged, waits: shownWaits, band };
+  }, [arranged, needs, shownWaits, waits, raisers]);
+  // Placement is kept from the band that was drawn, never from one
+  // abandoned mid-render, so it's stored after the draw commits.
+  useEffect(() => {
+    placement.current = placementOf(rail.band);
+    drawnBand.current = rail.band;
+  }, [rail]);
 
   const selection = useRef<Selection>({ id: null, generation: 0 });
   // The refresh in flight, if any. The timer and the Refresh control both go
@@ -191,12 +260,20 @@ export function App({ fetchFn, onRefused, viewStore, workspace, presence }: Prop
   const stepsInFlight = useRef<number | null>(null);
   const region = useRef<HTMLElement>(null);
 
+  // The ids last sent to the bridge, unfiltered, so each list read whose ids
+  // changed sends them once.
+  const sentIds = useRef<string[] | null>(null);
   const loadList = useCallback(async () => {
     const r = await getTasks(fetchFn);
     if (r.ok) {
       listFailedNow.current = false;
       setList(r.value);
       setListFailed(false);
+      const ids = r.value.tasks.map((t) => t.id);
+      if (latestBridge.current !== undefined && !sameIds(sentIds.current, ids)) {
+        sentIds.current = ids;
+        latestBridge.current.listed(ids);
+      }
     } else if (r.reason === "refused") {
       onRefused?.();
     } else {
@@ -504,6 +581,33 @@ export function App({ fetchFn, onRefused, viewStore, workspace, presence }: Prop
     return workspace.started(root, openStarted);
   }, [workspace, root, openStarted]);
 
+  // A click on a notification selects the session it names, which the main
+  // process checked is in this window's latest list. Notifications turned
+  // off by a refusal say so as the band's last line; a window opened after
+  // the refusal asks as it mounts.
+  const [notifyOff, setNotifyOff] = useState(false);
+  useEffect(() => {
+    if (bridge === undefined) {
+      return;
+    }
+    let mounted = true;
+    const offSelect = bridge.onSelect((id) => show(id));
+    const offOff = bridge.onNotificationsOff(() => setNotifyOff(true));
+    bridge.notificationsOff().then(
+      (off) => {
+        if (off && mounted) {
+          setNotifyOff(true);
+        }
+      },
+      () => {},
+    );
+    return () => {
+      mounted = false;
+      offSelect();
+      offOff();
+    };
+  }, [bridge, show]);
+
   // choose makes root the window's workspace, from the chooser.
   const choose = useCallback(
     (picked: string) => {
@@ -620,6 +724,8 @@ export function App({ fetchFn, onRefused, viewStore, workspace, presence }: Prop
           onRefused={onRefused}
           onChanged={started}
           rail={rail}
+          waits={shownWaits}
+          notificationsOff={notifyOff}
           viewStore={viewStore}
           top={
             <button type="button" className="rail-new" onClick={openForm}>
@@ -654,6 +760,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, presence }: Prop
             name={selectedName}
             mark={selectedMark}
             gone={selectedGone}
+            wait={selected === null ? undefined : shownWaits.get(selected)}
             conversation={shownConversation}
             state={conversationState}
             earlier={{ state: earlierState, onLoad: () => void loadEarlier() }}

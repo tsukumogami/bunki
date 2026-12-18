@@ -19,6 +19,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/transcript"
@@ -121,6 +122,18 @@ func needsAnswer(open, covered bool) string {
 		tail
 }
 
+// NeedsRaisedBy is koto's v1 ok needs answer under anchor holding one open
+// ask waiting on the person for each of raisers, raised by it, in order:
+// the answer that names raisers the raiser route may then read by name.
+func NeedsRaisedBy(anchor string, raisers ...string) string {
+	var items []string
+	for i, r := range raisers {
+		items = append(items, `{"identity":"`+anchor+`/2026121400`+fmt.Sprintf("%02d", i+1)+`","question":"Ship it?","need_kind":"ask","options":[],`+
+			`"raised_by":"`+r+`","machine":"fixture","age_seconds":`+strconv.Itoa(60+i)+`,"waiting_on":"person:owner","kind":"open","raiser_ended":false,"key":null,"links":[],"anomalies":[]}`)
+	}
+	return `{"v":1,"items":[` + strings.Join(items, ",") + `],"unread":[],"limits":[],"covered":["` + anchor + `"]}`
+}
+
 // LeaseAnswer is the fake koto's answer to `session mode lease <session>
 // --holder <holder> --for 120` and to its --release: an answer object,
 // which bunki-core reads as the lease held, or as released.
@@ -207,6 +220,136 @@ func writeReply(dir, prefix string, r NeedsReply) error {
 // NeedsArgs are koto's arguments for the fixture session's needs read.
 func NeedsArgs() []string {
 	return []string{"decisions", "open", "--person", "owner", "--at", "anchor-" + SessionID, "--format", "v1"}
+}
+
+// WaitChecks is koto's v1 wait read of the fixture session stopped on an
+// armed checks wait: build and lint, neither settled, with the activity
+// hook seen and no open need.
+const WaitChecks = `{"v":1,"session":"anchor-` + SessionID + `","armed":true,"reason":"koto",` +
+	`"wait":{"id":"w1","source":"koto","recorded_at":"2026-12-17T20:40:00Z",` +
+	`"activity_hook":"seen","items":[{"kind":"checks","checks":["build","lint"],"met":"unknown"}],"ended_at":null},` +
+	`"needs":[]}`
+
+// WaitChecksHost is WaitChecks recorded with --ended-by-host: koto writes
+// the activity hook as host, which reads as seen does.
+const WaitChecksHost = `{"v":1,"session":"anchor-` + SessionID + `","armed":true,"reason":"koto",` +
+	`"wait":{"id":"w1","source":"koto","recorded_at":"2026-12-17T20:40:00Z",` +
+	`"activity_hook":"host","items":[{"kind":"checks","checks":["build","lint"],"met":"unknown"}],"ended_at":null},` +
+	`"needs":[]}`
+
+// NoWait is koto's v1 wait read of session, a koto name, stopped with no
+// wait recorded: unarmed, nothing declared, no wait and no needs.
+func NoWait(session string) string {
+	return `{"v":1,"session":"` + session + `","armed":false,"reason":"none-declared","wait":null,"needs":[]}`
+}
+
+// WaitOn is koto's v1 wait read of session, a koto name, armed on a checks
+// wait for deploy (the activity hook seen), and, when need isn't empty,
+// holding up on that open need of its own: koto lists it among the
+// session's needs as blocking.
+func WaitOn(session, need string) string {
+	needs := `[]`
+	if need != "" {
+		needs = `[{"identity":"` + need + `","need_kind":"ask","blocking":true}]`
+	}
+	return `{"v":1,"session":"` + session + `","armed":true,"reason":"koto",` +
+		`"wait":{"id":"w-` + session + `","source":"koto","recorded_at":"2026-12-18T09:00:00Z",` +
+		`"activity_hook":"seen","items":[{"kind":"checks","checks":["deploy"],"met":"unknown"}],"ended_at":null},` +
+		`"needs":` + needs + `}`
+}
+
+// SetWait makes every wait read the fake koto in dir runs answer r from now
+// on, through its wait.-prefixed files.
+func SetWait(dir string, r NeedsReply) error {
+	return writeReply(dir, "wait.", r)
+}
+
+// SetWaitAt makes the fake koto in dir answer the wait read of harness
+// session id with r from now on, from a folder of the session's own,
+// wait-at/<id>.
+func SetWaitAt(dir, id string, r NeedsReply) error {
+	if filepath.Base(id) != id || id == "" || id[0] == '.' {
+		return fmt.Errorf("%q can't name a folder", id)
+	}
+	own := filepath.Join(dir, "wait-at", id)
+	if err := os.MkdirAll(own, 0o700); err != nil {
+		return err
+	}
+	return writeReply(own, "", r)
+}
+
+// WaitArgs are koto's arguments for the wait read of harness session id.
+func WaitArgs(id string) []string {
+	return []string{"wait", "show", "--harness-session", id, "--format", "v1"}
+}
+
+// SetRaiserWaitAt makes the fake koto in dir answer the by-name wait read
+// of the session koto names name, a need's raiser, with r from now on, from
+// wait-at/<name>: the fake koto reads both wait forms from the same
+// folders, keyed by the value each form gives koto.
+func SetRaiserWaitAt(dir, name string, r NeedsReply) error {
+	return SetWaitAt(dir, name, r)
+}
+
+// RaiserWaitArgs are koto's arguments for the by-name wait read of the
+// session koto names name.
+func RaiserWaitArgs(name string) []string {
+	return []string{"wait", "show", name, "--format", "v1"}
+}
+
+// The fake koto's mode read answers: koto 0.56.0's `session mode get` for
+// a session it counts as interactive (here because it holds no mode for
+// it) and for one it doesn't, and the usage refusal of a koto without the
+// command.
+const (
+	ModeInteractive    = `{"v":1,"session":"anchor-` + SessionID + `","interactive":true,"because":"no-record"}`
+	ModeNotInteractive = `{"v":1,"session":"anchor-` + SessionID + `","interactive":false,"because":"record"}`
+)
+
+// ModeFailing is the reply of a koto without the mode read: nothing printed
+// and exit 2.
+var ModeFailing = NeedsReply{Exit: 2}
+
+// SetMode makes every mode read the fake koto in dir runs answer r from now
+// on, through its mode.-prefixed files.
+func SetMode(dir string, r NeedsReply) error {
+	return writeReply(dir, "mode.", r)
+}
+
+// SetModeInteractive, SetModeNotInteractive and SetModeFailing make every
+// mode read answer interactive, not interactive, or as a koto without the
+// mode read does.
+func SetModeInteractive(dir string) error {
+	return SetMode(dir, NeedsReply{Stdout: ModeInteractive})
+}
+
+// SetModeNotInteractive: see SetModeInteractive.
+func SetModeNotInteractive(dir string) error {
+	return SetMode(dir, NeedsReply{Stdout: ModeNotInteractive})
+}
+
+// SetModeFailing: see SetModeInteractive.
+func SetModeFailing(dir string) error {
+	return SetMode(dir, ModeFailing)
+}
+
+// SetModeAt makes the fake koto in dir answer the mode read of harness
+// session id with r from now on, from a folder of the session's own,
+// mode-at/<id>.
+func SetModeAt(dir, id string, r NeedsReply) error {
+	if filepath.Base(id) != id || id == "" || id[0] == '.' {
+		return fmt.Errorf("%q can't name a folder", id)
+	}
+	own := filepath.Join(dir, "mode-at", id)
+	if err := os.MkdirAll(own, 0o700); err != nil {
+		return err
+	}
+	return writeReply(own, "", r)
+}
+
+// ModeArgs are koto's arguments for the mode read of harness session id.
+func ModeArgs(id string) []string {
+	return []string{"session", "mode", "get", id}
 }
 
 // Path is the PATH that finds both fakes, niwa's folder first.
@@ -497,7 +640,9 @@ func EndTurn(l Layout) error {
 }
 
 // Call is one logged run of the fake niwa. Stdin is what it read from its
-// standard input, given `--environment -`; At is when the run started.
+// standard input, given `--environment -`; At is when the run started. End
+// is when a fake koto run ended after answering, and zero for a run that
+// was killed first, one still running, and every fake niwa run.
 type Call struct {
 	Args  []string  `json:"args"`
 	Env   []string  `json:"env"`
@@ -505,6 +650,15 @@ type Call struct {
 	Stdin string    `json:"stdin"`
 	Pid   int       `json:"pid"`
 	At    time.Time `json:"at"`
+	End   time.Time `json:"end"`
+}
+
+// Ended reports whether the run logged its end, and how long it took.
+func (c Call) Ended() (time.Duration, bool) {
+	if c.End.IsZero() {
+		return 0, false
+	}
+	return c.End.Sub(c.At), true
 }
 
 // LongItemText is the text of item i (counted from 1) of a conversation

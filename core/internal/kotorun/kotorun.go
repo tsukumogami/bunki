@@ -1,17 +1,19 @@
 // Package kotorun is the only package in bunki-core that starts koto, and it
-// starts it in six shapes only: `koto session list --steps --execution-dir
+// starts it in nine shapes only: `koto session list --steps --execution-dir
 // <folder>` and `koto session list --execution-dir <folder>`, each run with
-// <folder> as its working folder, `koto decisions open --person owner --at
-// <anchor> --format v1`, the presence lease's take and release, `koto
-// session mode lease <session id> --holder <holder> --for 120` and `koto
-// session mode lease <session id> --holder <holder> --release`, and the
-// auto launch, `koto session mode launch <session id> --mode auto --by
-// person --at <time> --label dispatch`, each run from RootDir. koto is looked up only on the absolute directories of the
-// search path the appenv seam resolved, never in the working folder, which
-// the task's agent can write to. Each argument list is built from constants
-// and validated values: a Dir, whose same Arg() is the working folder, an
-// Anchor, or a niwarun.SessionID and a Holder or a LaunchTime, whose run
-// folder is RootDir
+// <folder> as its working folder, and `koto decisions open --person owner
+// --at <anchor> --format v1`, `koto wait show --harness-session <id>
+// --format v1`, `koto wait show <name> --format v1`, `koto session mode get
+// <id>`, the presence lease's take and release, `koto session mode lease
+// <session id> --holder <holder> --for 120` and `koto session mode lease
+// <session id> --holder <holder> --release`, and the auto launch, `koto
+// session mode launch <session id> --mode auto --by person --at <time>
+// --label dispatch`, each run from RootDir. koto is looked up only on the
+// absolute directories of the search path the appenv seam resolved, never in
+// the working folder, which the task's agent can write to. Each argument
+// list is built from constants and validated values: a Dir, whose same Arg()
+// is the working folder, or an Anchor, a HarnessID, a SessionName, or a
+// niwarun.SessionID and a Holder or a LaunchTime, whose run folder is RootDir
 // (core/tools/readonlycheck holds this package to that). Each run gets
 // niwa's environment plus KOTO_SESSION_BACKEND=local, a time limit, a cap on
 // what it may print and its own process group.
@@ -63,7 +65,7 @@ var ErrNotFound = errors.New(`"koto" not found in any absolute directory of PATH
 // MaxAnswer bytes for a listing, NeedsMaxAnswer for a needs read.
 var ErrAnswerTooLarge = errors.New("koto printed more than its answer may hold")
 
-// The argument words of the six commands.
+// The argument words of the commands.
 const (
 	subSession       = "session"
 	subList          = "list"
@@ -76,6 +78,10 @@ const (
 	flagAt           = "--at"
 	flagFormat       = "--format"
 	formatV1         = "v1"
+	subWait          = "wait"
+	subShow          = "show"
+	flagHarness      = "--harness-session"
+	subGet           = "get"
 	subMode          = "mode"
 	subLease         = "lease"
 	flagHolder       = "--holder"
@@ -173,6 +179,80 @@ func AnchorSessions(name string) []string {
 // koto.
 var ErrNoAnchor = errors.New("no anchor to read")
 
+// HarnessID is a harness session id koto may be given as a value: a session
+// id that passed niwarun.SessionID's check and also koto's own token rule,
+// letters, digits, '_' and '-', at most 128 of them, starting with a letter
+// or digit so it can't read as a flag. koto names the anchor of a harness
+// session after this id. HarnessIDFor is the only way to make one that
+// isn't empty (core/tools/readonlycheck refuses a HarnessID literal with a
+// value anywhere else), and WaitByHarness refuses an empty one.
+type HarnessID struct{ s string }
+
+// harnessToken is koto's token rule for a harness session id, narrowed to
+// start with a letter or digit.
+var harnessToken = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
+
+// HarnessIDFor is the harness id of the session id, or an empty HarnessID
+// when the id is the zero SessionID or doesn't pass koto's token rule: a
+// niwa session id may hold a '.', which koto refuses.
+func HarnessIDFor(id niwarun.SessionID) HarnessID {
+	if !harnessToken.MatchString(id.Arg()) {
+		return HarnessID{}
+	}
+	return HarnessID{id.Arg()}
+}
+
+// Arg is the harness id as koto gets it.
+func (h HarnessID) Arg() string { return h.s }
+
+// ErrNoHarness is returned by WaitByHarness and Mode for an empty
+// HarnessID, without running koto.
+var ErrNoHarness = errors.New("no harness session to read")
+
+// SessionName is a koto session name koto may be given as the by-name wait
+// read's value: a need's raiser, as koto itself wrote it in a needs answer's
+// raised_by. It holds koto's session-name grammar, a letter then letters,
+// digits, '.', '_', '~' and '-', at most MaxSessionName bytes, so it starts
+// with a letter and can't read as a flag, and holds no '/' or ':' (the
+// page's raiser key splits at its last ':'). NewSessionName is the only way
+// to make one that isn't empty (core/tools/readonlycheck refuses a
+// SessionName literal with a value anywhere else, and refuses a call of
+// NewSessionName outside core/internal/needs, so every name koto is asked
+// about by name is one koto gave back in a needs answer, never one a page
+// or a session chose), and WaitByName refuses an empty one.
+type SessionName struct{ s string }
+
+// MaxSessionName is the longest session name kept, in bytes. koto writes
+// none longer; a raiser named longer gets no SessionName, so its needs carry
+// no stop mark rather than a wrong one.
+const MaxSessionName = 256
+
+// sessionName is koto's session-name grammar.
+var sessionName = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9._~-]*$`)
+
+// NewSessionName is s as a SessionName, or an error when it's empty, longer
+// than MaxSessionName bytes or outside koto's session-name grammar. Only the
+// needs parse calls it, on koto's own raised_by.
+func NewSessionName(s string) (SessionName, error) {
+	if s == "" {
+		return SessionName{}, errors.New("the session name is empty")
+	}
+	if len(s) > MaxSessionName {
+		return SessionName{}, fmt.Errorf("the session name is over %d bytes", MaxSessionName)
+	}
+	if !sessionName.MatchString(s) {
+		return SessionName{}, errors.New("the session name isn't in koto's session-name form")
+	}
+	return SessionName{s}, nil
+}
+
+// Arg is the session name as koto gets it.
+func (n SessionName) Arg() string { return n.s }
+
+// ErrNoSessionName is returned by WaitByName for an empty SessionName,
+// without running koto.
+var ErrNoSessionName = errors.New("no session name to read")
+
 // Result is what one koto run printed and how it exited.
 type Result struct {
 	Stdout   []byte
@@ -187,11 +267,12 @@ type Runner struct {
 }
 
 // invocation is one koto run. args is always a []string literal of
-// constants and validated values' Arg(): for a listing, a Dir's, with dir
-// that same Arg(); for a needs read, an Anchor's, with dir RootDir; for a
-// lease take or release, a niwarun.SessionID's and a Holder's, and for the
-// auto launch a niwarun.SessionID's and a LaunchTime's, each with dir
-// RootDir.
+// constants and validated values' Arg(): for a listing, a Dir's, with
+// dir that same Arg(); for a needs read, an Anchor's, for a harness wait or
+// mode read a HarnessID's, and for a by-name wait read a SessionName's,
+// each with dir RootDir; for a lease take or release, a niwarun.SessionID's
+// and a Holder's, and for the auto launch a niwarun.SessionID's and a
+// LaunchTime's, each with dir RootDir.
 // readonlycheck holds this package to that. max is the most standard output
 // the run may print.
 type invocation struct {
@@ -229,6 +310,46 @@ func (r Runner) Needs(ctx context.Context, a Anchor) (Result, error) {
 		return Result{}, ErrNoAnchor
 	}
 	return r.run(ctx, invocation{args: []string{subDecisions, subOpen, flagPerson, personOwner, flagAt, a.Arg(), flagFormat, formatV1}, dir: RootDir, max: NeedsMaxAnswer})
+}
+
+// WaitByHarness runs `koto wait show --harness-session <h> --format v1`
+// from RootDir: the wait the session recorded in harness session h, if any,
+// whether it's armed, and the typed needs it raised. --format v1 is koto's
+// default, and is passed so a later default can't change what bunki reads.
+// It returns what List does, the same way, with the answer capped at
+// MaxAnswer; the caller reads koto's exit code and answer. An empty h
+// returns ErrNoHarness and starts nothing.
+func (r Runner) WaitByHarness(ctx context.Context, h HarnessID) (Result, error) {
+	if h.Arg() == "" {
+		return Result{}, ErrNoHarness
+	}
+	return r.run(ctx, invocation{args: []string{subWait, subShow, flagHarness, h.Arg(), flagFormat, formatV1}, dir: RootDir, max: MaxAnswer})
+}
+
+// WaitByName runs `koto wait show <n> --format v1` from RootDir: the wait
+// koto holds for session n, a need's raiser, which may be a session no
+// listed task is, so it has no harness id to read by. It returns what List
+// does, the same way, with the answer capped at MaxAnswer; the caller reads
+// koto's exit code and answer. An empty n returns ErrNoSessionName and
+// starts nothing.
+func (r Runner) WaitByName(ctx context.Context, n SessionName) (Result, error) {
+	if n.Arg() == "" {
+		return Result{}, ErrNoSessionName
+	}
+	return r.run(ctx, invocation{args: []string{subWait, subShow, n.Arg(), flagFormat, formatV1}, dir: RootDir, max: MaxAnswer})
+}
+
+// Mode runs `koto session mode get <h>` from RootDir: whether koto counts
+// harness session h as interactive, and why. With no --caller-* flag the
+// read writes nothing, so none is ever passed. It returns what List does,
+// the same way, with the answer capped at MaxAnswer; the caller reads
+// koto's exit code and answer. An empty h returns ErrNoHarness and starts
+// nothing.
+func (r Runner) Mode(ctx context.Context, h HarnessID) (Result, error) {
+	if h.Arg() == "" {
+		return Result{}, ErrNoHarness
+	}
+	return r.run(ctx, invocation{args: []string{subSession, subMode, subGet, h.Arg()}, dir: RootDir, max: MaxAnswer})
 }
 
 // LeaseMaxAnswer is the most standard output the core keeps from a lease

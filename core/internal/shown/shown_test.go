@@ -95,3 +95,32 @@ func TestPlain(t *testing.T) {
 	}
 	t.Logf("%d planted characters, one per class, each made a string not plain", len(plants))
 }
+
+// Notify removes what Show would escape, rather than escaping it, folds a
+// run of spaces, newlines and tabs into one space and cuts at MaxNotify
+// characters.
+func TestNotify(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"rm -rf /\u202e/gnp.txt", "rm -rf //gnp.txt"},
+		{"ls\u200bx", "lsx"},
+		{"a\u2066b\u2069c", "abc"},
+		{"x\x1b[2Jy", "x[2Jy"},
+		{"bom\ufeff tag\U000e0041", "bom tag"},
+		{"Ship\nit?\t\tNow", "Ship it? Now"},
+		{"  \n padded \t ", "padded"},
+		{"plain é ü 日本", "plain é ü 日本"},
+	}
+	for _, c := range cases {
+		if got := Notify(c.in); got != c.want {
+			t.Errorf("Notify(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+	long := strings.Repeat("日", 150)
+	if got := Notify(long); len([]rune(got)) != MaxNotify || got != strings.Repeat("日", MaxNotify) {
+		t.Errorf("a 150-character text gave %d characters, want the first %d", len([]rune(got)), MaxNotify)
+	}
+	spaced := strings.Repeat("x", MaxNotify-1) + " y"
+	if got := Notify(spaced); got != strings.Repeat("x", MaxNotify-1) {
+		t.Errorf("a cut at a space gave %q, want no space at its end", got)
+	}
+}

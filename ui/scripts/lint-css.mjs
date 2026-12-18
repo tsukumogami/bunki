@@ -9,7 +9,10 @@
 //     single spaces). An exception that matches nothing is a problem too.
 //   - a gold token only under the Your turn mark, the permission request's
 //     mark (mark-asks), the band or the permission card, whose edge may
-//     take one; a danger token only under an error or a refusal.
+//     take one; a danger token only under an error, a refusal or the
+//     Unarmed fault mark (mark-unarmed). A selector naming a mark must name
+//     an allowed one: the band's class doesn't let gold onto another mark
+//     drawn inside it, and an error's class doesn't let danger onto one.
 //   - anything outside the reader's subset of CSS is an error naming the line.
 //
 //   node scripts/lint-css.mjs              lint the committed stylesheets
@@ -37,6 +40,7 @@ function selfTest() {
           "@media (min-width: 40rem) {\n  .a {\n    padding: 0;\n  }\n}\n" +
           "@keyframes turn {\n  from {\n    opacity: 0;\n  }\n  to {\n    opacity: 1;\n  }\n}\n" +
           ".mark-your-turn, .tasks .band-count, .permission-card {\n  color: var(--waiting);\n  background: var(--rail-waiting);\n}\n" +
+          ".tasks .band-need .mark-holding .mark-shape, .home-need .mark-not-holding .mark-shape {\n  color: var(--rail-waiting);\n}\n" +
           ".problem, .tasks .refused, .field-error {\n  color: var(--danger);\n  border-color: var(--rail-danger);\n}\n",
       ),
       expect: [],
@@ -115,9 +119,39 @@ function selfTest() {
       expect: [/^plant\.css:3: --rail-waiting is a gold token, and "\.task\.selected" is not/],
     },
     {
+      name: "a gold token on the Waiting mark",
+      sheets: one(".mark-wait .mark-shape {\n  color: var(--waiting);\n}\n"),
+      expect: [/^plant\.css:2: --waiting is a gold token, and "\.mark-wait \.mark-shape" is not/],
+    },
+    {
+      name: "a gold token on the Waiting mark inside the band",
+      sheets: one(".band-tree-heading .mark-wait .mark-shape {\n  color: var(--rail-waiting);\n}\n"),
+      expect: [/^plant\.css:2: --rail-waiting is a gold token, and "\.band-tree-heading \.mark-wait \.mark-shape" is not/],
+    },
+    {
+      name: "a gold token on the Waiting mark inside a band need",
+      sheets: one(".band-need .mark-wait .mark-shape {\n  color: var(--rail-waiting);\n}\n"),
+      expect: [/^plant\.css:2: --rail-waiting is a gold token, and "\.band-need \.mark-wait \.mark-shape" is not/],
+    },
+    {
+      name: "a danger token on a stop mark",
+      sheets: one(".mark-holding .mark-shape {\n  color: var(--danger);\n}\n"),
+      expect: [/^plant\.css:2: --danger is a danger token, and "\.mark-holding \.mark-shape" is not/],
+    },
+    {
       name: "a danger token outside its selectors",
       sheets: one(".mark-not-running {\n  color: var(--danger);\n}\n"),
       expect: [/^plant\.css:2: --danger is a danger token, and "\.mark-not-running" is not/],
+    },
+    {
+      name: "a gold token on the Unarmed mark",
+      sheets: one(".mark-unarmed .mark-shape {\n  color: var(--waiting);\n}\n"),
+      expect: [/^plant\.css:2: --waiting is a gold token, and "\.mark-unarmed \.mark-shape" is not/],
+    },
+    {
+      name: "a danger token on a mark not allowed it, inside an error",
+      sheets: one(".problem .mark-wait .mark-shape {\n  color: var(--danger);\n}\n"),
+      expect: [/^plant\.css:2: --danger is a danger token, and "\.problem \.mark-wait \.mark-shape" is not/],
     },
     {
       name: "a rail danger token on a mark",

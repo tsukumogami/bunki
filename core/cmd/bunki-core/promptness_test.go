@@ -43,6 +43,11 @@ const (
 	// needsLimit is how soon a need koto starts listing shows in its tree's
 	// needs, and how soon one koto stops listing goes.
 	needsLimit = 10 * time.Second
+	// waitLimit is how soon a wait koto records on a stopped session, or
+	// ends, shows in the page's wait reads of it: read every pageCycle (5
+	// seconds), each read taking half a second, so at most about 5.5
+	// seconds, leaving 4.5 to spare.
+	waitLimit = 10 * time.Second
 	// requestLimit is the longest any task-list or conversation request
 	// may take to answer while the test runs.
 	requestLimit = 4 * time.Second
@@ -212,10 +217,11 @@ func needsOverlapIn(calls []fixture.Call) (reads, most int) {
 // long the page's reads take to show its changes: a started task, a new
 // conversation item, a mark change, a task starting and stopping to wait, a
 // permission card shown and gone, a card gone after "Decline and send", a
-// held message's delivery, a lineage link, and a need shown and gone. All
-// the while it reads four workspaces' lineage and 20 trees' needs, each
-// needs read taking half a second, and every task-list and conversation
-// request has to answer within requestLimit. It uses bunki-core's own
+// held message's delivery, a lineage link, a need shown and gone, and a
+// wait appearing on a stopped session and leaving it, read on the page's
+// 5-second wait cycle. All the while it reads four workspaces' lineage and
+// 20 trees' needs, each needs read taking half a second, and every
+// task-list and conversation request has to answer within requestLimit. It uses bunki-core's own
 // intervals; nothing is shortened for the test.
 func TestPromptness(t *testing.T) {
 	l, err := fixture.Create(t.TempDir())
@@ -691,6 +697,71 @@ func TestPromptness(t *testing.T) {
 		answered := time.Now()
 		waitFor(t, "need gone from its tree", answered, needsLimit, func() bool {
 			read, has := shows()
+			return read && !has
+		})
+	})
+
+	// A session whose turn ends, its wait read by the page's wait poller on
+	// its 5-second cycle, each koto read taking half a second: koto first
+	// holds no wait for it, then records one, then ends it.
+	w := sessions[18]
+	wid := ids[w.name]
+	if err := fixture.SetWaitAt(l.KotoDir, w.id, fixture.NeedsReply{Stdout: fixture.NoWait("anchor-" + w.id), Sleep: needsReadSleep}); err != nil {
+		t.Fatal(err)
+	}
+	path := transcript.RecordPath(l.ClaudeHome, filepath.Join(l.Workspace, w.name), w.id)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(strings.ReplaceAll(markTurnEnd, "%s", w.id) + "\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.ProcessRecord(l.ClaudeHome, w.pid, w.id, "idle", nil); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the waiting session's turn ended", time.Now(), markLimit, func() bool {
+		return s.marksByName(t, cred)[w.name] == pagedata.MarkYourTurn
+	})
+	waits := newPagePoller(s, cred, waitsInFlight, func() []string { return []string{wid} }, func(id string) string { return "api/tasks/" + id + "/wait" })
+	waits.start()
+	t.Cleanup(waits.halt)
+	// hasWait is whether the poller's latest answer came after since, is
+	// ok, and holds a wait in effect.
+	hasWait := func(since time.Time) (read, has bool) {
+		a, ok := waits.latest(wid)
+		var doc pagedata.WaitDoc
+		if !ok || a.at.Before(since) || json.Unmarshal(a.body, &doc) != nil || doc.Status != pagedata.WaitOK {
+			return false, false
+		}
+		return true, doc.Wait != nil && doc.Wait.EndedAt == nil
+	}
+	waitFor(t, "the stopped session's first wait read", time.Now(), waitLimit, func() bool {
+		read, has := hasWait(time.Time{})
+		return read && !has
+	})
+
+	t.Run("wait appears", func(t *testing.T) {
+		if err := fixture.SetWaitAt(l.KotoDir, w.id, fixture.NeedsReply{Stdout: fixture.WaitOn("anchor-"+w.id, ""), Sleep: needsReadSleep}); err != nil {
+			t.Fatal(err)
+		}
+		recorded := time.Now()
+		waitFor(t, "wait shown on the stopped session", recorded, waitLimit, func() bool {
+			read, has := hasWait(recorded)
+			return read && has
+		})
+	})
+
+	t.Run("wait leaves", func(t *testing.T) {
+		if err := fixture.SetWaitAt(l.KotoDir, w.id, fixture.NeedsReply{Stdout: fixture.NoWait("anchor-" + w.id), Sleep: needsReadSleep}); err != nil {
+			t.Fatal(err)
+		}
+		ended := time.Now()
+		waitFor(t, "wait gone from the stopped session", ended, waitLimit, func() bool {
+			read, has := hasWait(ended)
 			return read && !has
 		})
 	})

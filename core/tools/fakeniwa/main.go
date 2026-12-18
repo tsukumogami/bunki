@@ -17,6 +17,10 @@
 //
 // Built under the name koto, it stands in for koto: it logs to
 // koto-calls.log instead of calls.log, and answers from the same files.
+// Once its answer is printed, just before it exits, it appends a second
+// line, {"pid":<its id>,"end":<time>}, so a test can tell how long each
+// koto run took and which ran at once. A run killed before it answered,
+// as one cut at bunki-core's time limit is, logs no end.
 // When KOTO_SESSION_BACKEND is cloud in its environment and a
 // cloud.sleep.txt is beside it, it first waits the seconds written there,
 // as koto 0.51.0's cloud backend does while it lists the whole bucket.
@@ -40,6 +44,21 @@
 // and ignore-term.txt in that folder instead, so each tree can have an
 // answer of its own.
 //
+// As koto, a `wait show ...` run answers the wait read the same way, from
+// wait.stdout.txt, wait.stderr.txt, wait.exit.txt, wait.sleep.txt and
+// wait.ignore-term.txt only, or, when a folder wait-at/<value> is beside it,
+// from the plain files in that folder, so each session can have a wait of
+// its own. <value> is the argument after --harness-session for the harness
+// form, `wait show --harness-session <id> --format v1`, and the koto name
+// itself for the by-name form, `wait show <name> --format v1`: both forms
+// read the same files, as koto answers both in one shape, so a raiser's
+// answer is set the way a harness session's is (fixture.SetRaiserWaitAt).
+//
+// As koto, a `session mode get <id>` run answers the mode read the same
+// way, from mode.stdout.txt, mode.stderr.txt, mode.exit.txt, mode.sleep.txt
+// and mode.ignore-term.txt only, or, when a folder mode-at/<id> is beside
+// it, <id> being the argument after get, from the plain files in that
+// folder. A missing mode.stdout.txt prints nothing.
 // As koto, a `session mode launch ...` run answers the auto launch from
 // launch.stdout.txt, launch.stderr.txt, launch.exit.txt, launch.sleep.txt
 // and launch.ignore-term.txt only, never from the session.mode. files the
@@ -205,6 +224,32 @@ func main() {
 		}
 	}
 
+	if logName == "koto-calls.log" && sub == "wait" && second == "show" {
+		file = func(name string) string { return filepath.Join(dir, "wait."+name) }
+		value := ""
+		if i := slices.Index(os.Args, "--harness-session"); i > 0 && i+1 < len(os.Args) {
+			value = os.Args[i+1]
+		} else if len(os.Args) > 3 && !strings.HasPrefix(os.Args[3], "-") {
+			value = os.Args[3]
+		}
+		if value != "" && value == filepath.Base(value) && !strings.HasPrefix(value, ".") {
+			own := filepath.Join(dir, "wait-at", value)
+			if info, err := os.Stat(own); err == nil && info.IsDir() {
+				file = func(name string) string { return filepath.Join(own, name) }
+			}
+		}
+	}
+
+	if logName == "koto-calls.log" && sub == "session" && second == "mode" && len(os.Args) > 3 && os.Args[3] == "get" {
+		file = func(name string) string { return filepath.Join(dir, "mode."+name) }
+		if len(os.Args) > 4 && os.Args[4] == filepath.Base(os.Args[4]) && !strings.HasPrefix(os.Args[4], ".") {
+			own := filepath.Join(dir, "mode-at", os.Args[4])
+			if info, err := os.Stat(own); err == nil && info.IsDir() {
+				file = func(name string) string { return filepath.Join(own, name) }
+			}
+		}
+	}
+
 	if logName == "koto-calls.log" && sub == "session" && second == "mode" && len(os.Args) > 3 && os.Args[3] == "launch" {
 		file = func(name string) string { return filepath.Join(dir, "launch."+name) }
 	}
@@ -250,7 +295,32 @@ func main() {
 			fail(err)
 		}
 	}
+	if logName == "koto-calls.log" {
+		logEnd(filepath.Join(dir, logName))
+	}
 	os.Exit(code)
+}
+
+// logEnd appends this run's end line to the log at path: its process id
+// and the time now.
+func logEnd(path string) {
+	end, err := json.Marshal(struct {
+		Pid int       `json:"pid"`
+		End time.Time `json:"end"`
+	}{os.Getpid(), time.Now()})
+	if err != nil {
+		fail(err)
+	}
+	log, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	if err != nil {
+		fail(err)
+	}
+	if _, err := log.Write(append(end, '\n')); err != nil {
+		fail(err)
+	}
+	if err := log.Close(); err != nil {
+		fail(err)
+	}
 }
 
 // lineageDir is the folder holding the lineage answer for a run in cwd:

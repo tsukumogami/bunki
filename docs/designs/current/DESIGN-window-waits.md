@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Proposed
+status: Current
 problem: |
   Every stopped session in the window reads "Your turn" whatever it waits
   for, the band can't say which open need holds a session up, and nothing
@@ -45,7 +45,9 @@ rationale: |
 
 ## Status
 
-Proposed
+Current
+
+<!-- scope-status-block: abandonment-forced; triggering-child: brief; partial-phase-reached: finalize; chain-started: 2026-12-18T05:29:20Z -->
 
 ## Context and Problem Statement
 
@@ -87,7 +89,9 @@ The answer is `{"v":1, "session", "armed", "reason", "wait", "needs"}`.
 `reason` is one of eight: `koto`, `task`, `schedule`, `watcher`, `owner`
 (armed) and `none-declared`, `no-signal`, `all-met` (not armed). `wait` is
 null when the session never recorded one; otherwise it carries `id`,
-`source`, `recorded_at`, `activity_hook` (`seen` or `unseen`), `items`, and
+`source`, `recorded_at`, `activity_hook` (`seen`, `unseen`, or `host`, which koto v0.56.1 writes for
+a wait recorded with `--ended-by-host` and a reader trusts as it trusts
+`seen`), `items`, and
 `ended_at` and `ended_reason` once it's over. Each item has a `kind` (one of
 `checks`, `session`, `need`, `event`, `time`, `task`, `next-instruction`, or
 a kind a later koto adds), its target fields (`checks` and `ref`; `sessions`;
@@ -129,8 +133,8 @@ past 120 characters is cut to 120 ending "...", never inside an escape; koto's
 text is plain text with control, bidirectional and invisible characters
 escaped (R2). A harness hold keeps its words and "Waiting on you"; a dialog
 tagged with a need reads that need's line (R3). A selected session's header
-lists every item, unmet first, met ones with " (done)", then "Recorded 5m"
-(R4). The mark follows the wait (R5): a `need` lead reads "Waiting on you",
+lists the items, unmet first, met ones with " (done)", at most eight with a
+"+N more" line for the rest, then "Recorded 5m" (R4). The mark follows the wait (R5): a `need` lead reads "Waiting on you",
 a `next-instruction` lead or an owner's-turn stop reads "Your turn" (both
 gold), any other armed wait reads a new "Waiting" mark, an unarmed stop reads
 a new "Unarmed" mark in the fault colour, and can't tell keeps the harness
@@ -247,7 +251,11 @@ that sends nothing outside the window, the order of needs in a tree
   nothing in koto names bunki, and no koto change is part of this work.
 - **Can't tell is said, never guessed.** A failed, refused, timed-out,
   out-of-shape, unknown-version or `unseen` read is can't tell for that
-  session or need only. Nothing cached stands in for a failed read.
+  session or need only. One exception keeps the header from changing height
+  under the person reading: a session's own wait and mode read that fails
+  right after an answer keeps that answer for one cycle, drawn as it was and
+  marked stale (in italics, titled as the last read); a second failure in a
+  row is can't tell. A raiser's stop mark and a notification never use it.
 - **Per tree, never wider.** Reads follow what a window shows: listed stopped
   sessions and the raisers of needs it shows.
 - **No crowding.** New reads take slots of their own and keep the task list,
@@ -440,7 +448,9 @@ instance with 4 in flight per window, shared by the harness and raiser
 targets, and a mode instance with 2, on the same
 5-second cycle, with one retry 1 second after a 503. A target's answer stands
 while its next read is queued or in flight, but only until 10 seconds after it
-arrived; a failed read is can't tell at once. The targets, worked out beside
+arrived; a failed read is can't tell at once, but for a session's own wait
+and mode, which keep the answer before it, marked stale, for one cycle
+(`keepLast`). The targets, worked out beside
 `needsBand`: every listed stopped session (harness form); and, for each need
 shown, its raiser under the tree that owns the need (by name), except a listed
 raiser marked Not running, Unknown or gone (its need has no stop mark whatever koto
@@ -551,8 +561,9 @@ when it isn't today. `session` uses the listed name when bunki-core marked
 the name with a listed task, else koto's name, and "Waiting on N sessions"
 for more than one. `cutLine(s, 120)` counts code points, treats each `\u`
 escape as one unit and ends a cut line in "..." at exactly 120. `items` (R4)
-lists every item in R2's words, unmet first, then met with " (done)", each
-group in lead order, and `recorded` is "Recorded " and the band's age form of
+lists the items in R2's words, unmet first, then met with " (done)", each
+group in lead order, the first eight (`HEADER_ITEMS`) and then one "+N
+more" line counting the rest, and `recorded` is "Recorded " and the band's age form of
 `recorded_at`.
 
 `needStop(need, raiserTask, raiserAnswer)` gives `holding`, `not_holding` or

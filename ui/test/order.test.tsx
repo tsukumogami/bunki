@@ -57,7 +57,7 @@ function ascending(positions: number[]): boolean {
 }
 
 const MARKERS = {
-  header: "<header>",
+  header: "<header",
   box: "the message box",
   card: "the permission card",
   tools: "tools-control",

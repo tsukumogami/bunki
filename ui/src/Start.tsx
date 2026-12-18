@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { startSession, withCredential, type CredentialStore, type Fetch, type StartResult } from "./api";
 import { App } from "./App";
+import type { Bridge } from "./notify";
 import type { PresenceHost } from "./presence";
 import type { RailViewStore } from "./railView";
 import type { WindowWorkspace } from "./windowWorkspace";
@@ -25,6 +26,9 @@ interface Props {
   viewStore?: RailViewStore | undefined;
   // workspace is the window's workspace, handed to the page as it is.
   workspace?: WindowWorkspace | undefined;
+  // bridge is the desktop app's channel to its main process, handed to the
+  // page as it is.
+  bridge?: Bridge | undefined;
   // presence is what the page's presence tracker reads, handed to the page
   // as it is.
   presence?: PresenceHost | undefined;
@@ -36,7 +40,7 @@ type State = { kind: "starting" } | StartResult | { ok: false; reason: "refused"
 
 // Start gets the page its credential, then shows the page. It exchanges the
 // start code once per load, however often React runs its effects.
-export function Start({ fetchFn, store, code, viewStore, workspace, presence }: Props) {
+export function Start({ fetchFn, store, code, viewStore, workspace, bridge, presence }: Props) {
   const [state, setState] = useState<State>({ kind: "starting" });
   const started = useRef(false);
 
@@ -85,7 +89,7 @@ export function Start({ fetchFn, store, code, viewStore, workspace, presence }: 
   const authed = useMemo(() => (credential === null ? null : withCredential(fetchFn, credential)), [fetchFn, credential]);
 
   if (authed !== null) {
-    return <App fetchFn={authed} onRefused={refused} viewStore={viewStore} workspace={workspace} presence={presence} />;
+    return <App fetchFn={authed} onRefused={refused} viewStore={viewStore} workspace={workspace} bridge={bridge} presence={presence} />;
   }
   if ("kind" in state || state.ok) {
     return <p className="notice start">Starting...</p>;

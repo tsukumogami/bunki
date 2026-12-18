@@ -37,6 +37,9 @@ const (
 	Anywhere Kind = iota
 	// Field names are excused only as the JSON name of a struct tag.
 	Field
+	// Value names are excused only as a whole string literal, never inside
+	// a longer one: a value another program writes on the wire.
+	Value
 )
 
 // WireName is one name that keeps "task".
@@ -67,6 +70,9 @@ var WireNames = []WireName{
 	// The steps and needs documents' field naming the session they were
 	// read for, and a need raiser's field naming the listed session it is.
 	{"task_id", Field},
+	// koto's wait read: the reason a session waiting on a harness task is
+	// armed, and the kind of an item that waits on one.
+	{"task", Value},
 }
 
 // Check parses each source and returns one line per string literal that
@@ -98,6 +104,9 @@ func Check(sources map[string][]byte, names []WireName) []string {
 				out = append(out, fmt.Sprintf("%s: a string literal can't be read: %v", fset.Position(lit.Pos()), err))
 				return true
 			}
+			if !tags[lit] && wholeValue(value, names) {
+				return true
+			}
 			rest := value
 			if tags[lit] {
 				rest = stripTag(rest, names)
@@ -111,6 +120,16 @@ func Check(sources map[string][]byte, names []WireName) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// wholeValue reports whether s is, as a whole, a Value wire name.
+func wholeValue(s string, names []WireName) bool {
+	for _, w := range names {
+		if w.Kind == Value && w.Name == s {
+			return true
+		}
+	}
+	return false
 }
 
 // stripTag blanks a struct tag's JSON name when it is a Field wire name.

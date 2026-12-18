@@ -34,6 +34,7 @@ function need(identity: string, age: number, raisedBy?: string): Need {
     need_kind: "ask",
     text: `question ${identity}`,
     shortened: false,
+    notify_text: `question ${identity}`,
     choices: [],
     age_seconds: age,
     raised_by: raisedBy === undefined ? { name: "someone" } : { name: `anchor-${raisedBy}`, task_id: raisedBy },

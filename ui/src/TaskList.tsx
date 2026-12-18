@@ -7,6 +7,7 @@ import { WITHDRAW_FAILED } from "./MessageBox";
 import type { RailView, RailViewStore } from "./railView";
 import { FlatList, SessionTree } from "./SessionTree";
 import type { HeldTask, TaskEntry, TaskList as TaskListDoc } from "./types";
+import { STALE_TITLE, type SessionWaits } from "./waits";
 
 // HELD_UNREADABLE is shown when bunki found held-message files it couldn't
 // read; it leaves them as they are.
@@ -99,6 +100,13 @@ interface Props {
   // on the person, which App works out once per draw for the rail and the
   // home view alike.
   rail: Rail;
+  // waits holds what each stopped session's wait says, by session id: the
+  // mark it draws in place of the harness mark and the line under its name.
+  // A session it doesn't hold, or one with no line, shows none.
+  waits?: SessionWaits | undefined;
+  // notificationsOff says a refusal has turned the desktop notification
+  // off; the band then says so as its last line.
+  notificationsOff?: boolean | undefined;
   // viewStore keeps the Tree or Flat choice across loads. Without one the
   // list opens on Tree and the choice lasts for this load.
   viewStore?: RailViewStore | undefined;
@@ -125,6 +133,8 @@ export function TaskList({
   onRefused,
   onChanged,
   rail,
+  waits,
+  notificationsOff,
   viewStore,
   top,
   now,
@@ -141,6 +151,7 @@ export function TaskList({
   const fold = {
     collapsed,
     selected,
+    waits,
     onToggle: (id: string) =>
       setCollapsed((prev) => {
         const next = new Set(prev);
@@ -154,13 +165,18 @@ export function TaskList({
   const { arranged, band } = rail;
 
   // row is one session's button, the same wherever it's drawn: the mark's
-  // shape first, then the name, on one line as the design draws it. The flat
+  // shape first, then the name, on one line as the design draws it, and
+  // under the name the line saying what the session waits for, when it has
+  // one. The line is inside the button, so it's part of the row's name for
+  // assistive technology. The flat
   // run gives the workspace's name, since its rows sit under no group, and a
   // collapsed tree node says how many sessions it hides. One that hides the
   // selected session is marked, so the selection doesn't vanish without a
   // trace when its row is folded away.
   const row = (t: TaskEntry, workspace?: string, folded?: number, holds = false) => {
     const ago = age(t.created, at);
+    const wait = waits?.get(t.id);
+    const waitLine = wait?.line;
     return (
       <button
         type="button"
@@ -168,7 +184,7 @@ export function TaskList({
         aria-current={t.id === selected ? "true" : undefined}
         onClick={() => onSelect(t.id)}
       >
-        <Mark task={t} lost={lost} compact /> <span className="task-name">{t.name}</span>
+        <Mark task={t} lost={lost} compact wait={wait?.mark} /> <span className="task-name">{t.name}</span>
         {workspace !== undefined && (
           <>
             {" "}
@@ -187,6 +203,14 @@ export function TaskList({
           <>
             {" "}
             <span className="age">{ago}</span>
+          </>
+        )}
+        {waitLine !== undefined && (
+          <>
+            {" "}
+            <span className={wait?.stale === true ? "task-wait stale" : "task-wait"} title={wait?.stale === true ? STALE_TITLE : undefined}>
+              {waitLine}
+            </span>
           </>
         )}
       </button>
@@ -213,7 +237,7 @@ export function TaskList({
       {list !== null && list.tasks.length === 0 && list.problems.length === 0 && (
         <p className="notice">No sessions yet.</p>
       )}
-      {list !== null && <Band band={band} selected={selected} onSelect={onSelect} now={at} />}
+      {list !== null && <Band band={band} waits={waits} selected={selected} onSelect={onSelect} now={at} notificationsOff={notificationsOff} />}
       {list !== null && list.tasks.length > 0 && <h2 className="rail-heading">{SESSIONS}</h2>}
       {view === "tree" ? <SessionTree groups={arranged.groups} row={row} fold={fold} /> : <FlatList entries={arranged.flat} row={row} />}
       {list?.held_elsewhere !== undefined && list.held_elsewhere.length > 0 && (

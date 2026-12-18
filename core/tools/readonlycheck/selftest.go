@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -53,11 +54,17 @@ const needsPrelude = `package kotorun
 import ("context"; "os/exec")
 const (subDecisions = "decisions"; subOpen = "open"; flagPerson = "--person"; personOwner = "owner"; flagAt = "--at"; flagFormat = "--format"; formatV1 = "v1"; flagAll = "--all"; RootDir = "/"; Elsewhere = "/home")
 const (subSession = "session"; subList = "list"; flagSteps = "--steps"; flagExecutionDir = "--execution-dir")
+const (subWait = "wait"; subShow = "show"; subList2 = "list"; flagHarness = "--harness-session"; flagDialogText = "--dialog-text")
+const (subMode = "mode"; subGet = "get"; subSet = "set"; flagCallerMode = "--caller-mode"; flagWindow = "--window")
 type invocation struct{ args []string; dir string }
 type Anchor struct{ s string }
 func (a Anchor) Arg() string { return a.s }
 type Dir struct{ s string }
 func (d Dir) Arg() string { return d.s }
+type HarnessID struct{ s string }
+func (h HarnessID) Arg() string { return h.s }
+type SessionName struct{ s string }
+func (n SessionName) Arg() string { return n.s }
 type Runner struct{}
 func (Runner) run(ctx context.Context, inv invocation) error { _ = exec.CommandContext; return nil }
 `
@@ -733,6 +740,92 @@ func (r Runner) Launch(ctx context.Context, id niwarun.SessionID, at LaunchTime)
 `)},
 	{"a Folder built with a value outside NewFolder", RuleValidatedLit, cleanupPlant("evilfolder.go", `func Evil() Folder { return Folder{"/"} }
 `)},
+	{"a wait read with --dialog-text added", RuleRunnerShape, needsPlant("waitdialog.go", `func (r Runner) WaitByHarness(ctx context.Context, h HarnessID) error { return r.run(ctx, invocation{args: []string{subWait, subShow, flagHarness, h.Arg(), flagFormat, formatV1, flagDialogText, "x"}, dir: RootDir}) }
+`)},
+	{"a wait read with a changed word (wait list)", RuleRunnerShape, needsPlant("waitlist.go", `func (r Runner) WaitByHarness(ctx context.Context, h HarnessID) error { return r.run(ctx, invocation{args: []string{subWait, subList2, flagHarness, h.Arg(), flagFormat, formatV1}, dir: RootDir}) }
+`)},
+	{"a wait read of a plain string", RuleRunnerArgs, needsPlant("waitstring.go", `func (r Runner) WaitByHarness(ctx context.Context, h string) error { return r.run(ctx, invocation{args: []string{subWait, subShow, flagHarness, h, flagFormat, formatV1}, dir: RootDir}) }
+`)},
+	{"a wait read of a folder's Arg()", RuleRunnerShape, needsPlant("waitdir.go", `func (r Runner) WaitByHarness(ctx context.Context, d Dir) error { return r.run(ctx, invocation{args: []string{subWait, subShow, flagHarness, d.Arg(), flagFormat, formatV1}, dir: RootDir}) }
+`)},
+	{"a wait read of an Anchor's Arg()", RuleRunnerShape, needsPlant("waitanchor.go", `func (r Runner) WaitByHarness(ctx context.Context, a Anchor) error { return r.run(ctx, invocation{args: []string{subWait, subShow, flagHarness, a.Arg(), flagFormat, formatV1}, dir: RootDir}) }
+`)},
+	{"a HarnessID built with a value outside HarnessIDFor", RuleValidatedLit, needsPlant("evilharness.go", `func Evil() HarnessID { return HarnessID{"--dialog-text"} }
+`)},
+	{"a wait read from another folder than RootDir", RuleRunDir, needsPlant("waitelsewhere.go", `func (r Runner) WaitByHarness(ctx context.Context, h HarnessID) error { return r.run(ctx, invocation{args: []string{subWait, subShow, flagHarness, h.Arg(), flagFormat, formatV1}, dir: Elsewhere}) }
+`)},
+	{"kotorun passing koto an added KOTO_SESSION_ variable", RuleKotoBackend, needsPlant("waitenv.go", `const sessionHarness = "KOTO_SESSION_HARNESS=x"
+`)},
+	{"kotorun's real wait read and HarnessIDFor (control)", "", needsPlant("okwait.go", `func HarnessIDFor(id string) HarnessID { if id == "" { return HarnessID{} }; return HarnessID{id} }
+func (r Runner) WaitByHarness(ctx context.Context, h HarnessID) error { if h.Arg() == "" { return nil }; return r.run(ctx, invocation{args: []string{subWait, subShow, flagHarness, h.Arg(), flagFormat, formatV1}, dir: RootDir}) }
+`)},
+	{"a mode read with --caller-mode x added after the id", RuleRunnerShape, needsPlant("modecaller.go", `func (r Runner) Mode(ctx context.Context, h HarnessID) error { return r.run(ctx, invocation{args: []string{subSession, subMode, subGet, h.Arg(), flagCallerMode, "x"}, dir: RootDir}) }
+`)},
+	{"a mode read with --window w added after the id", RuleRunnerShape, needsPlant("modewindow.go", `func (r Runner) Mode(ctx context.Context, h HarnessID) error { return r.run(ctx, invocation{args: []string{subSession, subMode, subGet, h.Arg(), flagWindow, "w"}, dir: RootDir}) }
+`)},
+	{"a mode read with a changed word (session mode set)", RuleRunnerShape, needsPlant("modeset.go", `func (r Runner) Mode(ctx context.Context, h HarnessID) error { return r.run(ctx, invocation{args: []string{subSession, subMode, subSet, h.Arg()}, dir: RootDir}) }
+`)},
+	{"a mode read of a plain string", RuleRunnerArgs, needsPlant("modestring.go", `func (r Runner) Mode(ctx context.Context, h string) error { return r.run(ctx, invocation{args: []string{subSession, subMode, subGet, h}, dir: RootDir}) }
+`)},
+	{"a mode read of a folder's Arg()", RuleRunnerShape, needsPlant("modedir.go", `func (r Runner) Mode(ctx context.Context, d Dir) error { return r.run(ctx, invocation{args: []string{subSession, subMode, subGet, d.Arg()}, dir: RootDir}) }
+`)},
+	{"a mode read of an Anchor's Arg()", RuleRunnerShape, needsPlant("modeanchor.go", `func (r Runner) Mode(ctx context.Context, a Anchor) error { return r.run(ctx, invocation{args: []string{subSession, subMode, subGet, a.Arg()}, dir: RootDir}) }
+`)},
+	{"a mode read from another folder than RootDir", RuleRunDir, needsPlant("modeelsewhere.go", `func (r Runner) Mode(ctx context.Context, h HarnessID) error { return r.run(ctx, invocation{args: []string{subSession, subMode, subGet, h.Arg()}, dir: Elsewhere}) }
+`)},
+	{"a mode read passing koto an added KOTO_SESSION_ variable", RuleKotoBackend, needsPlant("modeenv.go", `const modeCaller = "KOTO_SESSION_CALLER=x"
+`)},
+	{"kotorun's real mode read (control)", "", needsPlant("okmode.go", `func (r Runner) Mode(ctx context.Context, h HarnessID) error { if h.Arg() == "" { return nil }; return r.run(ctx, invocation{args: []string{subSession, subMode, subGet, h.Arg()}, dir: RootDir}) }
+`)},
+	{"a by-name wait read with --dialog-text added after the name", RuleRunnerShape, needsPlant("namedialog.go", `func (r Runner) WaitByName(ctx context.Context, n SessionName) error { return r.run(ctx, invocation{args: []string{subWait, subShow, n.Arg(), flagFormat, formatV1, flagDialogText, "x"}, dir: RootDir}) }
+`)},
+	{"a by-name wait read with --dialog-text between the name and --format", RuleRunnerShape, needsPlant("namedialogmid.go", `func (r Runner) WaitByName(ctx context.Context, n SessionName) error { return r.run(ctx, invocation{args: []string{subWait, subShow, n.Arg(), flagDialogText, "x", flagFormat, formatV1}, dir: RootDir}) }
+`)},
+	{"a by-name wait read with a changed word (wait list)", RuleRunnerShape, needsPlant("namelist.go", `func (r Runner) WaitByName(ctx context.Context, n SessionName) error { return r.run(ctx, invocation{args: []string{subWait, subList2, n.Arg(), flagFormat, formatV1}, dir: RootDir}) }
+`)},
+	{"a by-name wait read of a plain string", RuleRunnerArgs, needsPlant("namestring.go", `func (r Runner) WaitByName(ctx context.Context, n string) error { return r.run(ctx, invocation{args: []string{subWait, subShow, n, flagFormat, formatV1}, dir: RootDir}) }
+`)},
+	{"a by-name wait read of an Anchor's Arg()", RuleRunnerShape, needsPlant("nameanchor.go", `func (r Runner) WaitByName(ctx context.Context, a Anchor) error { return r.run(ctx, invocation{args: []string{subWait, subShow, a.Arg(), flagFormat, formatV1}, dir: RootDir}) }
+`)},
+	{"a by-name wait read of a HarnessID's Arg()", RuleRunnerShape, needsPlant("nameharness.go", `func (r Runner) WaitByName(ctx context.Context, h HarnessID) error { return r.run(ctx, invocation{args: []string{subWait, subShow, h.Arg(), flagFormat, formatV1}, dir: RootDir}) }
+`)},
+	{"a by-name wait read of a folder's Arg()", RuleRunnerShape, needsPlant("namedir.go", `func (r Runner) WaitByName(ctx context.Context, d Dir) error { return r.run(ctx, invocation{args: []string{subWait, subShow, d.Arg(), flagFormat, formatV1}, dir: RootDir}) }
+`)},
+	{"a SessionName passed as the harness form's id", RuleRunnerShape, needsPlant("nameasharness.go", `func (r Runner) WaitByName(ctx context.Context, n SessionName) error { return r.run(ctx, invocation{args: []string{subWait, subShow, flagHarness, n.Arg(), flagFormat, formatV1}, dir: RootDir}) }
+`)},
+	{"a by-name wait read from another folder than RootDir", RuleRunDir, needsPlant("nameelsewhere.go", `func (r Runner) WaitByName(ctx context.Context, n SessionName) error { return r.run(ctx, invocation{args: []string{subWait, subShow, n.Arg(), flagFormat, formatV1}, dir: Elsewhere}) }
+`)},
+	{"a by-name wait read passing koto an added KOTO_SESSION_ variable", RuleKotoBackend, needsPlant("nameenv.go", `const byNameSession = "KOTO_SESSION_NAME=x"
+`)},
+	{"a SessionName built with a value outside NewSessionName", RuleValidatedLit, needsPlant("evilname.go", `func Evil() SessionName { return SessionName{"--all"} }
+`)},
+	{"a kotorun SessionName built with a value in another package", RuleValidatedLit, source(plantPkg, "othername.go", `package planted
+import "github.com/tsukumogami/bunki/core/internal/kotorun"
+var evil = kotorun.SessionName{"--all"}
+`)},
+	{"NewSessionName called outside the needs parse", RuleCtorCaller, source(plantPkg, "ctorcall.go", `package planted
+import "github.com/tsukumogami/bunki/core/internal/kotorun"
+func f(s string) (kotorun.SessionName, error) { return kotorun.NewSessionName(s) }
+`)},
+	{"NewSessionName called from the raiser route's package with the request's name", RuleCtorCaller, source(apiPkg, "ctorapi.go", `package api
+import ("net/http"; kr "github.com/tsukumogami/bunki/core/internal/kotorun")
+func f(r *http.Request) { _, _ = kr.NewSessionName(r.PathValue("name")) }
+`)},
+	{"NewSessionName taken as a function value outside the needs parse", RuleCtorCaller, source(plantPkg, "ctorvalue.go", `package planted
+import "github.com/tsukumogami/bunki/core/internal/kotorun"
+var build = kotorun.NewSessionName
+`)},
+	{"NewSessionName called inside kotorun", RuleCtorCaller, needsPlant("ctorown.go", `func NewSessionName(s string) (SessionName, error) { return SessionName{s}, nil }
+func Name(s string) SessionName { n, _ := NewSessionName(s); return n }
+`)},
+	{"the needs parse calling NewSessionName (control)", "", source(needsPkg, "okctorcall.go", `package needs
+import "github.com/tsukumogami/bunki/core/internal/kotorun"
+func parse(raisedBy string) []kotorun.SessionName { if n, err := kotorun.NewSessionName(raisedBy); err == nil { return []kotorun.SessionName{n} }; return nil }
+`)},
+	{"kotorun's real by-name wait read and NewSessionName (control)", "", needsPlant("okname.go", `func NewSessionName(s string) (SessionName, error) { if s == "" { return SessionName{}, nil }; return SessionName{s}, nil }
+func (r Runner) WaitByName(ctx context.Context, n SessionName) error { if n.Arg() == "" { return nil }; return r.run(ctx, invocation{args: []string{subWait, subShow, n.Arg(), flagFormat, formatV1}, dir: RootDir}) }
+func (r Runner) WaitByHarness(ctx context.Context, h HarnessID) error { if h.Arg() == "" { return nil }; return r.run(ctx, invocation{args: []string{subWait, subShow, flagHarness, h.Arg(), flagFormat, formatV1}, dir: RootDir}) }
+`)},
 	{"kotorun's real constructors (control)", "", needsPlant("okctor.go", `func AnchorFor(id string) Anchor { if id == "" { return Anchor{} }; return Anchor{"anchor-" + id} }
 func NewDir(p string) (Dir, error) { if p == "/" { return Dir{}, nil }; return Dir{p}, nil }
 func zero() (Anchor, Dir) { return Anchor{}, Dir{} }
@@ -932,6 +1025,61 @@ func selfTestSources() ([]string, bool) {
 	for _, p := range sourcePlants {
 		got := CheckSources([]Package{p.pkg})
 		l, ok := judge(p.name, p.rule, got)
+		lines = append(lines, l...)
+		failed = failed || !ok
+	}
+	l, f := selfTestLongestShape()
+	return append(lines, l...), failed || f
+}
+
+// longestShapePlants are checked with kotorun's exact shapes in reverse
+// order, so the by-name `wait show` shape, a prefix of the harness form's
+// words, is listed ahead of the harness form: the harness form must still be
+// the one a harness call matches, whatever the list's order, so an added
+// flag is still caught and the unchanged call still passes.
+var longestShapePlants = []plant{
+	{"a wait read with --dialog-text added, the by-name wait show shape listed first", RuleRunnerShape, needsPlant("waitdialogshort.go", `func (r Runner) WaitByHarness(ctx context.Context, h HarnessID) error { return r.run(ctx, invocation{args: []string{subWait, subShow, flagHarness, h.Arg(), flagDialogText, "x", flagFormat, formatV1}, dir: RootDir}) }
+`)},
+	{"a harness id given to the by-name form, the by-name wait show shape listed first", RuleRunnerShape, needsPlant("waitharnessasname.go", `func (r Runner) WaitByHarness(ctx context.Context, h HarnessID) error { return r.run(ctx, invocation{args: []string{subWait, subShow, h.Arg(), flagFormat, formatV1}, dir: RootDir}) }
+`)},
+	{"kotorun's real wait reads, the by-name wait show shape listed first (control)", "", needsPlant("okwaitshort.go", `func (r Runner) WaitByHarness(ctx context.Context, h HarnessID) error { return r.run(ctx, invocation{args: []string{subWait, subShow, flagHarness, h.Arg(), flagFormat, formatV1}, dir: RootDir}) }
+func (r Runner) WaitByName(ctx context.Context, n SessionName) error { return r.run(ctx, invocation{args: []string{subWait, subShow, n.Arg(), flagFormat, formatV1}, dir: RootDir}) }
+`)},
+}
+
+// selfTestLongestShape checks longestShapePlants with kotorun's exact
+// shapes reversed, then puts the runners back. It fails unless the
+// reversal does list a shorter shape that leads the harness form's words
+// first, so the check can't pass by testing nothing.
+func selfTestLongestShape() ([]string, bool) {
+	saved := runners
+	defer func() { runners = saved }()
+	runners = slices.Clone(saved)
+	shorterFirst := false
+	for i, r := range runners {
+		if r.pkg != kotoPkg {
+			continue
+		}
+		r.exactShapes = slices.Clone(r.exactShapes)
+		slices.Reverse(r.exactShapes)
+		runners[i] = r
+		harness := []string{"wait", "show", "--harness-session"}
+		for _, es := range r.exactShapes {
+			if slices.Equal(es.words, harness) {
+				break
+			}
+			if len(es.words) < len(harness) && slices.Equal(harness[:len(es.words)], es.words) {
+				shorterFirst = true
+			}
+		}
+	}
+	if !shorterFirst {
+		return []string{"FAIL: no shorter wait show shape is listed ahead of the harness form, so the longest match isn't tested"}, true
+	}
+	var lines []string
+	failed := false
+	for _, p := range longestShapePlants {
+		l, ok := judge(p.name, p.rule, CheckSources([]Package{p.pkg}))
 		lines = append(lines, l...)
 		failed = failed || !ok
 	}

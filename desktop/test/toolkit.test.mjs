@@ -276,6 +276,21 @@ describe("findToolkit", { concurrency: true }, () => {
     });
   }
 
+  test("koto 0.55.0, without the wait and mode reads, is too old, and 0.56.0 is fine", async (t) => {
+    assert.equal(MINIMUMS.koto, "0.56.0");
+    for (const [version, problem] of [
+      ["0.55.0", "too-old"],
+      ["0.56.0", "ok"],
+    ]) {
+      const home = newHome(t);
+      writeTools(current(home), { koto: versionOutput("koto", version) });
+      const kit = await findToolkit(launchEnv(home), { shell: "/nonexistent/fish", home, platform, systemDirs: [] });
+      const koto = byName(kit).koto;
+      assert.equal(koto.version, version);
+      assert.equal(koto.problem, problem, `koto ${version}: ${JSON.stringify(koto)}`);
+    }
+  });
+
   test("a tool with no file on the PATH is missing", async (t) => {
     const home = newHome(t);
     // A directory, and a file that isn't executable, don't count either.

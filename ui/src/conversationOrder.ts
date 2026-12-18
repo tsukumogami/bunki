@@ -35,13 +35,16 @@ export function chooseAnchor(scrollTop: number, boxes: readonly ItemBox[]): Anch
 }
 
 // anchorShift is how far to scroll so the anchor sits where it sat: the
-// distance it moved, or 0 when it's no longer shown.
-export function anchorShift(anchor: Anchor | null, boxes: readonly ItemBox[]): number {
+// distance it moved, or 0 when it's no longer shown. scrolled is how far
+// the scroller itself moved since the anchor was noted, by a scroll whose
+// event hasn't come yet: that move stands, so the anchor is expected that
+// much higher, and only what the commit moved it by is undone.
+export function anchorShift(anchor: Anchor | null, boxes: readonly ItemBox[], scrolled = 0): number {
   if (anchor === null) {
     return 0;
   }
   const box = boxes.find((b) => b.id === anchor.id);
-  return box === undefined ? 0 : box.top - anchor.top;
+  return box === undefined ? 0 : box.top - (anchor.top - scrolled);
 }
 
 // itemBoxes measures every item under the scroller named with data-item. An
@@ -90,14 +93,15 @@ export function useScrollAnchor(scroller: RefObject<HTMLElement | null> | undefi
     anchor.current = el !== null ? chooseAnchor(el.scrollTop, itemBoxes(el)) : null;
     notedAt.current = el?.scrollTop ?? 0;
   };
-  // Runs after every commit: no dependency list. An anchor noted at another
-  // offset than the scroller's now was moved by something else before its
-  // scroll event came, such as the page starting a view from the top: that
-  // move stands, and the anchor is noted again.
+  // Runs after every commit: no dependency list. A scroller moved since the
+  // anchor was noted, before that scroll's event came (a scrollIntoView, or
+  // the page starting a view from the top), keeps that move: the anchor is
+  // corrected only by what the commit moved it on top of the scroll, and
+  // not at all once the scroller is at the top, where no anchor is kept.
   useLayoutEffect(() => {
     const el = scroller?.current ?? null;
-    if (el !== null && el.scrollTop === notedAt.current) {
-      const shift = anchorShift(anchor.current, itemBoxes(el));
+    if (el !== null && el.scrollTop > 0) {
+      const shift = anchorShift(anchor.current, itemBoxes(el), el.scrollTop - notedAt.current);
       if (shift !== 0) {
         el.scrollTop += shift;
       }

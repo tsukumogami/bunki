@@ -107,6 +107,24 @@ var reads = []struct {
 	}, func(string) string {
 		return "decisions|open|--person|owner|--at|anchor-" + testSession + "|--format|v1|"
 	}, func(string) string { return "/" }, NeedsMaxAnswer},
+	{"WaitByHarness", func(r Runner, ctx context.Context, _ Dir) (Result, error) {
+		id, _ := niwarun.NewSessionID(testSession)
+		return r.WaitByHarness(ctx, HarnessIDFor(id))
+	}, func(string) string {
+		return "wait|show|--harness-session|" + testSession + "|--format|v1|"
+	}, func(string) string { return "/" }, MaxAnswer},
+	{"WaitByName", func(r Runner, ctx context.Context, _ Dir) (Result, error) {
+		n, _ := NewSessionName(testRaiser)
+		return r.WaitByName(ctx, n)
+	}, func(string) string {
+		return "wait|show|" + testRaiser + "|--format|v1|"
+	}, func(string) string { return "/" }, MaxAnswer},
+	{"Mode", func(r Runner, ctx context.Context, _ Dir) (Result, error) {
+		id, _ := niwarun.NewSessionID(testSession)
+		return r.Mode(ctx, HarnessIDFor(id))
+	}, func(string) string {
+		return "session|mode|get|" + testSession + "|"
+	}, func(string) string { return "/" }, MaxAnswer},
 	{"Lease", func(r Runner, ctx context.Context, _ Dir) (Result, error) {
 		id, _ := niwarun.NewSessionID(testSession)
 		return r.Lease(ctx, id, HolderFor(testRoot))
@@ -141,6 +159,10 @@ const (
 )
 
 func same(folder string) string { return folder }
+
+// testRaiser is the session name the by-name wait read is run for, as koto
+// writes a raiser's anchor.
+const testRaiser = "anchor-" + testSession
 
 func TestEachReadRunsItsOneShapeFromItsFolder(t *testing.T) {
 	for _, read := range reads {
@@ -197,6 +219,31 @@ func TestNeedsRefusesAnEmptyAnchorWithoutRunningKoto(t *testing.T) {
 	}
 	if _, err := os.Stat(marker); err == nil {
 		t.Fatal("koto ran for an empty anchor")
+	}
+}
+
+// HarnessIDFor keeps only what koto's token rule takes, so a niwa session
+// id koto would refuse never reaches it.
+func TestHarnessIDForTakesOnlyKotosTokenRule(t *testing.T) {
+	if got := HarnessIDFor(mustSession(t, testSession)).Arg(); got != testSession {
+		t.Fatalf("HarnessIDFor(%q) = %q, want the id itself", testSession, got)
+	}
+	long128 := "a" + strings.Repeat("b", 127)
+	if got := HarnessIDFor(mustSession(t, long128)).Arg(); got != long128 {
+		t.Fatalf("HarnessIDFor of a 128-character id = %q, want the id itself", got)
+	}
+	for _, refused := range []string{"7f3c.2a10", "a.b"} {
+		if got := HarnessIDFor(mustSession(t, refused)); got != (HarnessID{}) {
+			t.Errorf("HarnessIDFor(%q) = %q, want the zero value", refused, got.Arg())
+		}
+	}
+	// niwa's own check refuses these too, giving the zero SessionID; whatever
+	// reaches HarnessIDFor from them must be the zero value.
+	for _, refused := range []string{"-x", "_x", "a" + strings.Repeat("b", 128), "", "a b", "a/b"} {
+		id, _ := niwarun.NewSessionID(refused)
+		if got := HarnessIDFor(id); got != (HarnessID{}) {
+			t.Errorf("HarnessIDFor(%q) = %q, want the zero value", refused, got.Arg())
+		}
 	}
 }
 
@@ -295,6 +342,30 @@ func TestLeaseOutcomeReadsKotosAnswer(t *testing.T) {
 		if got := LeaseOutcome(c.res, c.err); got != c.want {
 			t.Errorf("%s: LeaseOutcome = %q, want %q", c.name, got, c.want)
 		}
+	}
+}
+
+func TestWaitByHarnessRefusesAnEmptyHarnessIDWithoutRunningKoto(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "ran")
+	bin := fakeKoto(t, "touch "+marker+"\n")
+	_, err := Runner{SearchPath: []string{bin, "/usr/bin", "/bin"}}.WaitByHarness(context.Background(), HarnessID{})
+	if !errors.Is(err, ErrNoHarness) {
+		t.Fatalf("WaitByHarness of an empty harness id = %v, want ErrNoHarness", err)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("koto ran for an empty harness id")
+	}
+}
+
+func TestModeRefusesAnEmptyHarnessIDWithoutRunningKoto(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "ran")
+	bin := fakeKoto(t, "touch "+marker+"\n")
+	_, err := Runner{SearchPath: []string{bin, "/usr/bin", "/bin"}}.Mode(context.Background(), HarnessID{})
+	if !errors.Is(err, ErrNoHarness) {
+		t.Fatalf("Mode of an empty harness id = %v, want ErrNoHarness", err)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("koto ran for an empty harness id")
 	}
 }
 
@@ -398,5 +469,35 @@ func TestEachReadKeepsAnAnswerAtItsCap(t *testing.T) {
 				t.Fatalf("%s kept %d bytes (%v), want all %d", read.name, len(res.Stdout), err, read.max)
 			}
 		})
+	}
+}
+
+// NewSessionName takes exactly koto's session-name grammar up to 256
+// bytes, so a name can't read as a flag, name a path or hold the ':' the
+// page's raiser key splits at.
+func TestNewSessionNameTakesOnlyKotosGrammar(t *testing.T) {
+	long256 := "a" + strings.Repeat("b", 255)
+	for _, ok := range []string{"anchor-x", testRaiser, "a.b~c_d-e", "Z", long256} {
+		n, err := NewSessionName(ok)
+		if err != nil || n.Arg() != ok {
+			t.Errorf("NewSessionName(%q) = %q, %v; want it accepted as it is", ok, n.Arg(), err)
+		}
+	}
+	for _, bad := range []string{"", "-x", "1x", ".x", "_x", "~x", "a/b", "a b", "a:b", "a\nb", "a\x00b", "a\tb", "caf\u00e9", "a" + strings.Repeat("b", 256), "--format"} {
+		if n, err := NewSessionName(bad); err == nil || n != (SessionName{}) {
+			t.Errorf("NewSessionName(%q) = %q, %v; want it refused with the zero value", bad, n.Arg(), err)
+		}
+	}
+}
+
+func TestWaitByNameRefusesAnEmptySessionNameWithoutRunningKoto(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "ran")
+	bin := fakeKoto(t, "touch "+marker+"\n")
+	_, err := Runner{SearchPath: []string{bin, "/usr/bin", "/bin"}}.WaitByName(context.Background(), SessionName{})
+	if !errors.Is(err, ErrNoSessionName) {
+		t.Fatalf("WaitByName of an empty session name = %v, want ErrNoSessionName", err)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("koto ran for an empty session name")
 	}
 }

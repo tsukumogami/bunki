@@ -231,13 +231,16 @@ export interface NeedRaiser {
 
 // Need is one open need waiting on the person. text is escaped and cut at
 // 2,000 characters as a permission card's is; full_text is the whole escaped
-// text when shortened is set.
+// text when shortened is set. notify_text is the text as a desktop
+// notification carries it: what text escapes removed instead, cut at 100
+// characters.
 export interface Need {
   identity: string;
   need_kind: NeedKind;
   text: string;
   shortened: boolean;
   full_text?: string;
+  notify_text: string;
   choices: NeedChoice[];
   age_seconds: number;
   raised_by: NeedRaiser;
@@ -258,6 +261,68 @@ export interface Needs {
   needs: Need[];
   unread: boolean;
   family_unread?: boolean;
+}
+
+// The wait document: what koto says a stopped session waits for. It has no
+// schema field; status says how the read went, and only ok carries more.
+export type WaitStatus = "ok" | "unconfirmed" | "unreadable" | "update_koto" | "not_stopped";
+
+export const WAIT_STATUSES: readonly WaitStatus[] = ["ok", "unconfirmed", "unreadable", "update_koto", "not_stopped"];
+
+// ModeStatus is a bunki.mode/v1 document's status: whether koto counts a
+// stopped session as interactive, a read that can't tell, or not_asked when
+// the core doesn't mark the session Your turn and koto wasn't asked.
+export type ModeStatus = "interactive" | "not_interactive" | "unreadable" | "not_asked";
+
+export const MODE_STATUSES: readonly ModeStatus[] = ["interactive", "not_interactive", "unreadable", "not_asked"];
+
+// ModeDoc is the bunki.mode/v1 document: its status and nothing else.
+export interface ModeDoc {
+  status: ModeStatus;
+}
+
+// WaitSession is a session a wait item names: koto's name, and the listed
+// session it is when just one is.
+export interface WaitSession {
+  name: string;
+  task?: string;
+}
+
+// WaitItem is one thing a wait waits on. met is true, false or "unknown";
+// the target fields present depend on kind.
+export interface WaitItem {
+  kind: string;
+  met: boolean | "unknown";
+  note?: string;
+  ref?: string;
+  checks?: string[];
+  sessions?: WaitSession[];
+  needs?: string[];
+  event?: string;
+  at?: string;
+  task?: string;
+}
+
+export interface WaitRecord {
+  recorded_at: string;
+  activity_hook: "seen" | "unseen" | "host";
+  items: WaitItem[];
+  ended_at: string | null;
+}
+
+export interface WaitNeed {
+  identity: string;
+  need_kind: NeedKind;
+  blocking: boolean;
+}
+
+export interface WaitDoc {
+  status: WaitStatus;
+  armed?: boolean;
+  reason?: string;
+  wait?: WaitRecord | null;
+  needs?: WaitNeed[];
+  session?: string | null;
 }
 
 // The documents behind the new-task box.

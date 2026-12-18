@@ -10,7 +10,9 @@
 //
 // The names that aren't read keep the word: file and component names, class
 // names, ids, the /api/tasks routes, the bunki.task-list/v1 schema, and the
-// new-session box's mode value.
+// new-session box's mode value. One phrase a person reads keeps it too: the
+// wait line "Waiting on a background task", koto's word for what a session
+// waits on, and only as that whole phrase.
 import { strict as assert } from "node:assert";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -29,6 +31,7 @@ import { HeldView, MessageBox, NoticeView, type Notice } from "../src/MessageBox
 import { NewTaskView, PLAIN, StartNoticeView, type StartNotice } from "../src/NewTask";
 import { Start } from "../src/Start";
 import { goneLabels, HeldElsewhere, TaskList } from "../src/TaskList";
+import { sessionWait, WAIT_TASK, type SessionWait } from "../src/waits";
 import type {
   Conversation as ConversationDoc,
   ConversationStatus,
@@ -46,6 +49,15 @@ import { railFor } from "./railfor";
 
 const WORD = /task/i;
 
+// BACKGROUND_TASK is the one phrase a person may read "task" in, as a whole
+// phrase: one that goes on into another word isn't it.
+const BACKGROUND_TASK = /Waiting on a background task(?![\w-])/g;
+
+// unexcused is text with each whole "Waiting on a background task" taken out.
+function unexcused(text: string): string {
+  return text.replace(BACKGROUND_TASK, " ");
+}
+
 // SPOKEN are the attributes whose value a screen reader speaks or a person
 // sees.
 const SPOKEN = ["aria-label", "aria-description", "aria-placeholder", "aria-roledescription", "aria-valuetext", "placeholder", "title", "alt"];
@@ -62,9 +74,10 @@ function readWords(html: string): string[] {
   return words;
 }
 
-// inWords are the pieces of html's words that hold the word.
+// inWords are the pieces of html's words that hold the word, but for the
+// background task phrase.
 function inWords(html: string): string[] {
-  return readWords(html).filter((w) => WORD.test(w));
+  return readWords(html).filter((w) => WORD.test(unexcused(w)));
 }
 
 const noop = () => {};
@@ -240,6 +253,40 @@ function recordView(r: MakeRecord, confirming: boolean): ReactElement {
 }
 
 // views is every view the page has, in each state a fixture can put it in.
+// waiting is a stopped session's wait with an item of every kind, the
+// background task's included, so the line and the header's list say each.
+const waiting: SessionWait = sessionWait(
+  { id: "w", name: "w", created: null, agent: "claude", workspace_root: "/ws", mark: "your_turn" },
+  {
+    state: "read",
+    doc: {
+      status: "ok",
+      armed: true,
+      reason: "koto",
+      session: "anchor-w",
+      needs: [],
+      wait: {
+        recorded_at: "2026-11-30T10:00:00Z",
+        activity_hook: "seen",
+        ended_at: null,
+        items: [
+          { kind: "task", task: "t1", met: false },
+          { kind: "need", needs: ["n1"], met: false },
+          { kind: "next-instruction", met: false },
+          { kind: "session", sessions: [{ name: "a" }, { name: "b" }], met: false },
+          { kind: "checks", checks: ["build"], met: true },
+          { kind: "time", at: "2026-11-30T14:30:00Z", met: false },
+          { kind: "event", event: "deploy-done", met: false },
+          { kind: "webhook", met: false },
+        ],
+      },
+    },
+  },
+  { now: Date.parse("2026-11-30T10:05:00Z"), timeZone: "UTC" },
+);
+const backgroundTask: SessionWait = { kind: "other", mark: "wait", line: WAIT_TASK };
+const listWaits = new Map(list.tasks.map((t): [string, SessionWait] => [t.id, backgroundTask]));
+
 const views: [string, ReactElement][] = [
   ["the page before its first read", <App fetchFn={noFetch} />],
   ["the start page", <Start fetchFn={noFetch} store={store} code={null} />],
@@ -252,6 +299,8 @@ const views: [string, ReactElement][] = [
   ["the list, loading", <TaskList list={null} rail={railFor(null)} selected={null} failed={false} onSelect={noop} />],
   ["the list, empty", <TaskList list={empty} rail={railFor(empty)} selected={null} failed={false} onSelect={noop} />],
   ["the list, filled", <TaskList list={list} rail={railFor(list)} selected="dispatch-0" failed={false} onSelect={noop} fetchFn={noFetch} />],
+  ["the list, each session waiting on a background task", <TaskList list={list} rail={railFor(list)} waits={listWaits} selected={null} failed={false} onSelect={noop} />],
+  ["a conversation's header with a whole wait", <Conversation name="x" mark="your_turn" wait={waiting} conversation={null} state="loading" />],
   ["the list, not responding", <TaskList list={list} rail={railFor(list)} selected={null} failed={true} onSelect={noop} />],
   ["the list, connection lost", <TaskList list={list} rail={railFor(list, { lost: true })} selected={null} failed={true} lost={true} onSelect={noop} />],
   [
@@ -388,6 +437,15 @@ test("no view says \"task\" in its text or in an attribute a screen reader speak
   }
 });
 
+test("\"Waiting on a background task\" is rendered, and is the only \"task\" a person reads", () => {
+  for (const [name, view] of views.filter(([n]) => n.includes("background task") || n.includes("whole wait"))) {
+    const html = renderToStaticMarkup(view);
+    assert.ok(html.includes(WAIT_TASK), `${name} draws the line: ${html}`);
+    assert.deepEqual(inWords(html), [], name);
+  }
+  assert.ok(sourceFiles(src).some((f) => readFileSync(f, "utf8").includes(`"${WAIT_TASK}"`)), "the line is a string in src/");
+});
+
 test("the views say \"session\" where they name one", () => {
   const said = (view: ReactElement) => readWords(renderToStaticMarkup(view)).join("\n");
   assert.match(said(<TaskList list={empty} rail={railFor(empty)} selected={null} failed={false} onSelect={noop} />), /No sessions yet\./);
@@ -421,6 +479,9 @@ test("a planted \"task\" in a view's text or in a spoken attribute is caught", (
     ["placeholder", <input placeholder="Name the task" />],
     ["title", <button title="Start a task">Start</button>],
     ["alt", <img alt="A task" />],
+    ["text beside the background task line", <p>Waiting on a background task. One task is running.</p>],
+    ["the background task line going on into another word", <p>Waiting on a background tasks</p>],
+    ["the background task line in a label", <button aria-label="Waiting on a background task-list">Open</button>],
     ["a value passed in", <TaskList list={{ ...empty, problems: [{ subject: "niwa", error: "no task" }] }} rail={railFor(empty)} selected={null} failed={false} onSelect={noop} />],
   ];
   for (const [name, view] of plants) {
@@ -442,7 +503,7 @@ const UNREAD = new Set(["className", "id", "htmlFor", "key"]);
 // scan lists the places in one source file where a person could read the
 // word: JSX text and every string that isn't an import path, a type, a class
 // name or id, or a wire name. The mode value "task" is excused as a whole
-// string outside JSX.
+// string outside JSX, and the background task line as a whole string.
 export function scan(fileName: string, text: string): string[] {
   const kind = fileName.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
   const sf = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true, kind);
@@ -482,7 +543,9 @@ export function scan(fileName: string, text: string): string[] {
         rest = rest.split(name).join(" ");
       }
       const modeValue = node.text === "task" && where === "none";
-      if (!skipped && !modeValue && WORD.test(rest)) {
+      // The background task line is excused as the whole string it is.
+      const phrase = node.text === WAIT_TASK;
+      if (!skipped && !modeValue && !phrase && WORD.test(rest)) {
         report(node, node.text);
       }
       return;
@@ -530,6 +593,9 @@ test("a planted \"task\" in a source file is caught where it could be read", () 
     ["choice.tsx", `export const A = ({ n }: { n: number }) => <p>{n === 1 ? "task" : "tasks"}</p>;`],
     ["after-route.ts", `export const line = "/api/tasks answers each task";`],
     ["label-choice.tsx", `export const A = ({ on }: { on: boolean }) => <nav aria-label={on ? "task" : "none"} />;`],
+    ["background-more.ts", `export const LINE = "Waiting on a background task list";`],
+    ["background-other.ts", `export const LINE = "A background task";`],
+    ["background-jsx.tsx", `export const A = () => <p>Waiting on a background task</p>;`],
   ];
   for (const [name, text] of plants) {
     assert.notDeepEqual(scan(`planted/${name}`, text), [], `the ${name} plant wasn't caught`);

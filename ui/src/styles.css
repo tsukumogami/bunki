@@ -160,6 +160,30 @@ time,
   text-overflow: ellipsis;
 }
 
+/* What a stopped session waits for, on a second line under its name. Every
+ * other part keeps the first line. */
+.task > :not(.task-wait) {
+  grid-row: 1;
+}
+
+.task-wait {
+  grid-row: 2;
+  grid-column: 2 / -1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--rail-ink-2);
+  font-size: var(--t-word);
+}
+
+/* A wait drawn from the read before one that failed keeps its place and
+ * size, set in italics. */
+.task-wait.stale,
+.conversation-wait.stale,
+.conversation-wait-items.stale {
+  font-style: italic;
+}
+
 .task .task-workspace {
   max-width: 7rem;
   overflow: hidden;
@@ -172,11 +196,34 @@ time,
   font-size: var(--t-band);
 }
 
-/* A tree row with its collapse toggle, or the toggle's empty place, after it. */
+/*
+ * A tree row with its collapse toggle, or the toggle's empty place, after it.
+ * A collapsed node that hides Unarmed sessions has their count between the
+ * two.
+ */
 .tree-node {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 20px;
+  grid-template-columns: minmax(0, 1fr) auto 20px;
   align-items: center;
+}
+
+.tree-node > .tree-toggle,
+.tree-node > .tree-toggle-place {
+  grid-column: 3;
+}
+
+.tree-unarmed {
+  grid-column: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  color: var(--rail-ink-2);
+  font-family: var(--f-mono);
+  font-size: var(--t-band);
+}
+
+.tree-unarmed .mark-shape {
+  margin-right: 0;
 }
 
 .tree-toggle {
@@ -229,6 +276,25 @@ time,
 .conversation h2 {
   margin-top: 0;
   margin-bottom: var(--s-1);
+}
+
+/* What the session waits for, under the title, then every item of its
+ * wait and when it was recorded. */
+.conversation-wait {
+  margin: var(--s-1) 0 0;
+  color: var(--ink-2);
+}
+
+.conversation-wait-items {
+  margin: var(--s-1) 0 0;
+  padding-left: var(--s-5);
+  color: var(--ink-2);
+  font-size: var(--t-word);
+}
+
+.conversation-wait-recorded {
+  list-style: none;
+  color: var(--ink-3);
 }
 
 .prompt {
@@ -426,7 +492,7 @@ time,
   color: var(--rail-ink-2);
 }
 
-/* Danger is for errors and refusals, never a task's mark. */
+/* Danger is for errors, refusals and the Unarmed fault, never another mark. */
 .problem,
 .refused,
 .unreadable,
@@ -697,8 +763,9 @@ time,
  * keeps a text colour, since the mark tokens are held to 3:1 against their
  * surfaces and a word needs 4.5:1. The shape takes its state's token, the
  * rail's variant on the rail. Gold is for what waits on the person, so only
- * the Your turn and Waiting shapes have it, and no mark is drawn in a danger
- * colour: a session that can't take messages is off, not an error.
+ * the Your turn and Waiting shapes have it. Danger is a fault's, so only the
+ * Unarmed shape has it: a session that can't take messages is off, not an
+ * error.
  */
 .mark {
   color: var(--ink-3);
@@ -763,6 +830,48 @@ time,
 
 .tasks .band-entry.selected .mark-knock {
   fill: var(--rail-selected);
+}
+
+/* Waiting is the idle colour, never gold: it doesn't wait on the person. */
+.mark-wait .mark-shape {
+  color: var(--idle);
+}
+
+.tasks .mark-wait .mark-shape {
+  color: var(--rail-idle);
+}
+
+/*
+ * Unarmed is the danger colour: the session isn't interactive and stopped
+ * with nothing that will wake it, a fault.
+ */
+.mark-unarmed .mark-shape {
+  color: var(--danger);
+}
+
+.tasks .mark-unarmed .mark-shape {
+  color: var(--rail-danger);
+}
+
+/*
+ * A need's stop marks, Holding up and Not holding up, are gold: they sit on
+ * a need, which waits on the person. In the home view they're on the
+ * canvas; in the band, on the need's faint gold tint, they take the rail's
+ * gold, the tightest pair (3:1 is held by contrast.json).
+ */
+.mark-holding .mark-shape,
+.mark-not-holding .mark-shape {
+  color: var(--waiting-mark);
+}
+
+.tasks .band-need .mark-holding .mark-shape,
+.tasks .band-need .mark-not-holding .mark-shape {
+  color: var(--rail-waiting);
+}
+
+/* The bars knocked out of Holding up take the band need's tint. */
+.tasks .band-need .mark-knock {
+  fill: var(--rail-waiting-tint);
 }
 
 .mark-not-running .mark-shape,
@@ -983,6 +1092,21 @@ time,
 
 .band-tree-heading .band-name {
   font-weight: 700;
+}
+
+/* The line saying what a tree's top session waits for, under its name. */
+.band-tree-heading > :not(.band-wait) {
+  grid-row: 1;
+}
+
+.band-wait {
+  grid-row: 2;
+  grid-column: 2 / -1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--rail-ink-2);
+  font-size: var(--t-word);
 }
 
 .band-tree-heading.selected,

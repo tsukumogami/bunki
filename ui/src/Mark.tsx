@@ -91,6 +91,41 @@ const marks: Record<MarkValue, Row> = {
   },
 };
 
+// waitRow is the new Waiting mark: a ring with a clock hand, in the idle
+// colour. It isn't gold: a session drawn with it waits on checks, another
+// session, a time or something else, not on the person.
+const waitRow: Row = {
+  word: "Waiting",
+  className: "mark-wait",
+  shape: (
+    <>
+      <circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" strokeWidth="1.8" />
+      <path d="M8 4.6V8l2.6 1.6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+    </>
+  ),
+};
+
+// UnarmedShape is the Unarmed fault's shape: an outlined triangle with a bar
+// and a dot inside, drawn in the danger colour. It's the only triangle among
+// the marks, so a fault reads as a family of its own: the session isn't
+// interactive and stopped with nothing that will wake it. A collapsed tree
+// node draws it too, beside its count.
+export function UnarmedShape() {
+  return (
+    <>
+      <path d="M8 1.8 14.6 13.6H1.4Z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+      <path d="M8 6v3.6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+      <circle cx="8" cy="11.6" r="0.95" fill="currentColor" />
+    </>
+  );
+}
+
+const unarmedRow: Row = { word: "Unarmed", className: "mark-unarmed", shape: <UnarmedShape /> };
+
+// WaitMarkValue is the mark a session's wait draws in place of its harness
+// mark (waits.ts): Waiting on you, Your turn, Waiting or Unarmed.
+export type WaitMarkValue = "waiting" | "your_turn" | "wait" | "unarmed";
+
 // goneLabels are the words a session shows in place of its mark once niwa
 // refused a message to it with a reason saying it can't take messages any
 // more. The harness process may still be idle then, so the mark alone would
@@ -122,8 +157,9 @@ export function goneReason(t: Marked | undefined): string | undefined {
 // rowFor picks the state an entry is drawn in. While the connection is lost
 // nothing the page holds can be trusted, so every entry reads Unknown, one
 // that can't take messages included. A gone mark comes next, then a refusal,
-// then the mark value, and a value the page doesn't know reads Unknown.
-function rowFor(task: Marked, lost: boolean): Row {
+// then the mark the session's wait draws, then the mark value, and a value
+// the page doesn't know reads Unknown.
+function rowFor(task: Marked, lost: boolean, wait?: WaitMarkValue): Row {
   if (lost) {
     return marks.unknown;
   }
@@ -134,13 +170,22 @@ function rowFor(task: Marked, lost: boolean): Row {
   if (reason !== undefined) {
     return Object.hasOwn(goneLabels, reason) ? { ...refused, word: goneLabels[reason] ?? GONE_FALLBACK } : refused;
   }
+  if (wait === "wait") {
+    return waitRow;
+  }
+  if (wait === "unarmed") {
+    return unarmedRow;
+  }
+  if (wait !== undefined) {
+    return marks[wait];
+  }
   return Object.hasOwn(marks, task.mark) ? marks[task.mark] : marks.unknown;
 }
 
 // markWord is the word Mark gives task's state, for a line that names the
 // state in words beside a compact mark.
-export function markWord(task: Marked, lost = false): string {
-  return rowFor(task, lost).word;
+export function markWord(task: Marked, lost = false, wait?: WaitMarkValue): string {
+  return rowFor(task, lost, wait).word;
 }
 
 // Mark draws a session's state: its shape, then its word. The shape is
@@ -149,25 +194,99 @@ export function markWord(task: Marked, lost = false): string {
 // alone, as the design's rail rows do: the word stays in the text, hidden
 // from sight but heard by assistive technology. wordless leaves the word out
 // altogether, for a place whose own text already says it (a band entry's
-// second line), so it's heard once there too.
+// second line), so it's heard once there too. wait is the mark the
+// session's wait draws in place of its harness mark, and wordId names the
+// word for a label that points at it.
 export function Mark({
   task,
   lost = false,
   compact = false,
   wordless = false,
+  wait,
+  wordId,
 }: {
   task: Marked;
   lost?: boolean;
   compact?: boolean;
   wordless?: boolean;
+  wait?: WaitMarkValue | undefined;
+  wordId?: string | undefined;
 }) {
-  const row = rowFor(task, lost);
+  const row = rowFor(task, lost, wait);
   return (
     <span className={compact ? `mark compact ${row.className}` : `mark ${row.className}`}>
       <svg className="mark-shape" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
         {row.shape}
       </svg>
-      {!wordless && <span className="mark-word">{row.word}</span>}
+      {!wordless && (
+        <span className="mark-word" id={wordId}>
+          {row.word}
+        </span>
+      )}
+    </span>
+  );
+}
+
+// StopValue is a need's stop mark: whether its raiser is stopped on it. A
+// need whose raiser read can't tell (none) draws no stop mark; NeedItem says
+// so in words on its raiser line instead.
+export type StopValue = "holding" | "not_holding";
+
+// stopMarks is the second table, the need marks. Both are gold, since both
+// sit on something waiting on the person, and both are diamonds, the
+// family that means a turn waits on someone; each has a shape of its own so
+// neither is told apart by colour alone.
+export const stopMarks: Record<StopValue, Row> = {
+  // The filled gold diamond with two bars knocked out, a pause: the raiser
+  // is stopped on this need, and the need is holding it up. The knocked-out
+  // bars take the surface under the mark, as the Waiting on you mark's do.
+  holding: {
+    word: "Holding up",
+    className: "mark-holding",
+    shape: (
+      <>
+        <path d="M8 1.5 14.5 8 8 14.5 1.5 8Z" fill="currentColor" />
+        <rect className="mark-knock" x="5.7" y="5.2" width="1.6" height="5.6" rx="0.8" />
+        <rect className="mark-knock" x="8.7" y="5.2" width="1.6" height="5.6" rx="0.8" />
+      </>
+    ),
+  },
+  // An outlined gold diamond with a small chevron pointing on: the raiser
+  // has moved past this need. Its outline is wider and thinner than the
+  // design's reserved idle diamond (m-idle), so the two never read alike.
+  not_holding: {
+    word: "Not holding up",
+    className: "mark-not-holding",
+    shape: (
+      <>
+        <path d="M8 1.8 14.2 8 8 14.2 1.8 8Z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+        <path d="M7.1 6.2 8.9 8 7.1 9.8" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      </>
+    ),
+  },
+};
+
+// stopWord is a stop mark's word, or "" for none.
+export function stopWord(stop: StopValue | "none"): string {
+  return stop === "none" ? "" : stopMarks[stop].word;
+}
+
+// StopMark draws a need's stop mark with the same markup as Mark: the
+// shape, hidden from assistive technology, then the word, which wordId
+// names for a label that points at it. none draws nothing.
+export function StopMark({ stop, wordId }: { stop: StopValue | "none"; wordId?: string | undefined }) {
+  if (stop === "none") {
+    return null;
+  }
+  const row = stopMarks[stop];
+  return (
+    <span className={`mark ${row.className}`}>
+      <svg className="mark-shape" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+        {row.shape}
+      </svg>
+      <span className="mark-word" id={wordId}>
+        {row.word}
+      </span>
     </span>
   );
 }

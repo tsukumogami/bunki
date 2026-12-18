@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { storedCredentials, takeCode } from "./api";
+import { windowBridge } from "./notify";
 import { browserHost } from "./presence";
 import { storedRailView } from "./railView";
 import { Start } from "./Start";
@@ -28,6 +29,7 @@ createRoot(root).render(
       code={code}
       viewStore={storedRailView(window.localStorage)}
       workspace={addressWorkspace(window)}
+      bridge={windowBridge(window)}
       presence={browserHost(window)}
     />
   </StrictMode>,

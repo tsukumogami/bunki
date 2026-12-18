@@ -108,7 +108,7 @@ test("the conversation names the task and shows its request as text", () => {
   const html = renderToStaticMarkup(
     <Conversation name="fix-report-export" conversation={conversation} state="shown" />,
   );
-  assert.match(html, /<h2>fix-report-export<\/h2>/);
+  assert.match(html, /<h2[^>]*>fix-report-export<\/h2>/);
   assert.ok(html.includes("covers &lt;b&gt;empty&lt;/b&gt; reports."), html);
   assert.ok(!html.includes("<b>empty</b>"), "the request must be rendered as text, not HTML");
   const request = html.indexOf("Request");

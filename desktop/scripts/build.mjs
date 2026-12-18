@@ -27,6 +27,21 @@ await esbuild.build({
   logLevel: "info",
 });
 
+// The preload of the windows on bunki-core's page runs sandboxed, where
+// require reaches only electron's renderer modules, so it's one file.
+await esbuild.build({
+  absWorkingDir: root,
+  entryPoints: ["src/preload/bridge.ts"],
+  outfile: "dist/preload.js",
+  bundle: true,
+  platform: "node",
+  format: "cjs",
+  target: "chrome140",
+  external: ["electron"],
+  legalComments: "none",
+  logLevel: "info",
+});
+
 // Each page runs in a sandboxed renderer with no Node, as one classic script
 // its page's content security policy allows because it's the page's own
 // file. chrome140 is the Chromium in Electron 45.
