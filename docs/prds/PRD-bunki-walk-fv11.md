@@ -1,6 +1,6 @@
 ---
 schema: prd/v1
-status: Accepted
+status: In Progress
 problem: |
   The reviewer deciding whether FV11 of bunki's first-version roadmap holds
   has no record of the released app on a desktop. Every piece of FV11 is
@@ -23,7 +23,7 @@ absorbed:
 
 ## Status
 
-Accepted
+In Progress
 
 Absorbed [BRIEF-bunki-walk-fv11](docs/briefs/BRIEF-bunki-walk-fv11.md); carried in Absorbed Brief.
 
