@@ -656,7 +656,15 @@ new-session form already reads. `needsBand` there is the one rule for what
 waits on the person, so a new way of waiting is added there. It takes the
 arranged rail and each top session's needs, which `useNeeds` in
 `ui/src/needsPoll.ts` reads from `GET /api/tasks/{id}/needs` once the rail
-has settled, every top session every 5 seconds with two reads in flight;
+has settled, with two reads in flight, from one queue in turn: each
+5-second cycle adds every top session not already queued or in flight to
+its end, so one a cycle didn't reach goes first in the next, and it's never
+marked failed for that. A busy answer changes nothing; a failed or
+`update_koto` read keeps the last good answer, marked `held`, and a partial
+one the last whole read's needs, so a read's trouble never moves a row
+(bunki#178). bunki-core answers a needs request from the last task-list
+read that gave a list while it's at most `RecentList` (5 s) old and no list
+read failed or removal ended since, rather than waiting for niwa each time;
 while the connection is lost or a root's lineage hasn't answered, App keeps
 the poller on the last settled rail's top sessions, so a tree keeps its last
 answer. App works out `arrange` (in the rail's order, `railOrder`) and
@@ -668,8 +676,10 @@ harness waits (a Waiting session, never one niwa refused a message to),
 then its needs, oldest first; a question wait whose `dialog_needs` names an
 open need its own session raised in the same tree is merged into that need
 and counts once. A koto identity in two trees' answers is drawn once, under
-the tree that holds its listed raiser, else the first newest first. The band draws each tree that has an item or whose read
-failed or left needs unread: a heading button (the top session's mark,
+the tree that holds its listed raiser, else the first newest first. The
+band draws each tree that has an item, and only those: a read that failed or
+left needs unread never draws a tree or takes one out. Each is drawn as a
+heading button (the top session's mark,
 name, workspace and its number of items), then the tree's lines, "This
 session's needs can't be read." (followed by "Update koto to read them."
 for `update_koto`) or "Some of this session's needs can't be read.", and,

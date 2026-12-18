@@ -31,7 +31,7 @@ func (s *Server) SetNeeds(koto needs.Reader) {
 // away stops waiting and writes nothing, and the read goes on for the
 // others.
 func (s *Server) taskNeeds(w http.ResponseWriter, r *http.Request) {
-	task, listed, ok := s.findListed(w, r)
+	task, listed, ok := s.findIn(w, r, s.recentRead(r.Context()))
 	if !ok {
 		return
 	}
