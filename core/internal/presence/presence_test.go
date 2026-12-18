@@ -3,7 +3,10 @@ package presence
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -212,9 +215,11 @@ func TestAwayKeepsTheLeaseAndItsTask(t *testing.T) {
 	h.say("", Away, kotorun.LeaseHeld)
 	h.step()
 	h.expect()
+	// Coming back renews on the next tick, so the lease away let run down
+	// is topped up within a second.
 	h.say(task, Present, kotorun.LeaseHeld)
 	h.step()
-	h.expect()
+	h.expect(leaseCall)
 }
 
 func TestAwayWithNothingHeldTakesNothing(t *testing.T) {
@@ -331,4 +336,445 @@ func TestRunStopsWithItsContextAndTakesNothingAfter(t *testing.T) {
 	h.table.tick(ctx)
 	h.table.runs.Wait()
 	h.expect()
+}
+
+// epoch is second 0 of the fake clock.
+var epoch = time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
+
+// clock is a fake clock the table reads through Table.Now.
+type clock struct {
+	mu sync.Mutex
+	at time.Time
+}
+
+func (c *clock) now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.at
+}
+
+// to sets the clock s seconds past epoch.
+func (c *clock) to(s int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.at = epoch.Add(time.Duration(s) * time.Second)
+}
+
+// newClocked is a harness whose table reads a fake clock set to epoch, and
+// counts the listing reads in reads.
+func newClocked(t *testing.T) (*harness, *clock, *readCount) {
+	h := newHarness(t)
+	c := &clock{at: epoch}
+	h.table.Now = c.now
+	n := &readCount{}
+	h.table.Tasks = func(ctx context.Context) ([]tasks.Task, bool) {
+		n.mu.Lock()
+		n.n++
+		n.mu.Unlock()
+		return h.list.read(ctx)
+	}
+	return h, c, n
+}
+
+type readCount struct {
+	mu sync.Mutex
+	n  int
+}
+
+func (r *readCount) get() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.n
+}
+
+// walk sets the clock to each whole second from `from` to `to`, calls at
+// for it when at isn't nil, and runs one tick to its end. It returns koto's
+// runs as "<second> <run>", in order.
+func (h *harness) walk(c *clock, from, to int, at func(s int)) []string {
+	var out []string
+	for s := from; s <= to; s++ {
+		c.to(s)
+		if at != nil {
+			at(s)
+		}
+		h.step()
+		got := h.koto.take()
+		slices.Sort(got)
+		for _, run := range got {
+			out = append(out, fmt.Sprintf("%d %s", s, run))
+		}
+	}
+	return out
+}
+
+// beat says present for task every 10 seconds from 0 up to and including
+// last.
+func (h *harness) beat(last int) func(s int) {
+	return func(s int) {
+		if s%10 == 0 && s <= last {
+			h.table.Record(root, task, Present)
+		}
+	}
+}
+
+// at is the "<second> <run>" walk reports for run at second s.
+func at(s int, run string) string {
+	return strconv.Itoa(s) + " " + run
+}
+
+func expectRuns(t *testing.T, got []string, want ...string) {
+	t.Helper()
+	if !slices.Equal(got, want) {
+		t.Fatalf("koto ran\n  %s\nwant\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
+	}
+}
+
+// lastTakeAt is the second of the last lease take in runs, -1 for none.
+func lastTakeAt(runs []string) int {
+	last := -1
+	for _, r := range runs {
+		s, run, _ := strings.Cut(r, " ")
+		if strings.HasPrefix(run, "lease ") {
+			last, _ = strconv.Atoi(s)
+		}
+	}
+	return last
+}
+
+// waitRuns waits until koto has been called n times since the last take.
+func (h *harness) waitRuns(n int) {
+	h.t.Helper()
+	for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		h.koto.mu.Lock()
+		got := len(h.koto.calls)
+		h.koto.mu.Unlock()
+		if got >= n {
+			return
+		}
+		if time.Now().After(deadline) {
+			h.t.Fatalf("koto was called %d times within 2s, want %d", got, n)
+		}
+	}
+}
+
+func TestRenewEvery40SecondsWhilePresent(t *testing.T) {
+	h, c, _ := newClocked(t)
+	runs := h.walk(c, 0, 125, h.beat(125))
+	expectRuns(t, runs, at(0, leaseCall), at(40, leaseCall), at(80, leaseCall), at(120, leaseCall))
+	h.say(task, Present, kotorun.LeaseHeld)
+}
+
+func TestRenewClockStartsAtTheFirstHeldTakeAfterPending(t *testing.T) {
+	h, c, _ := newClocked(t)
+	h.koto.set(noAnchor, nil)
+	runs := h.walk(c, 0, 90, func(s int) {
+		h.beat(90)(s)
+		if s == 3 {
+			h.koto.set(held, nil)
+		}
+	})
+	expectRuns(t, runs, at(0, leaseCall), at(1, leaseCall), at(2, leaseCall), at(3, leaseCall), at(43, leaseCall), at(83, leaseCall))
+}
+
+func TestLapseAfterAwayAndAReturnRenewsOnTheNextTick(t *testing.T) {
+	h, c, _ := newClocked(t)
+	const change = 50
+	runs := h.walk(c, 0, 200, func(s int) {
+		h.beat(40)(s)
+		if s == change {
+			h.table.Record(root, task, Away)
+		}
+	})
+	// No take at or after the change: the 80-second renewal never runs.
+	expectRuns(t, runs, at(0, leaseCall), at(40, leaseCall))
+	if gone := lastTakeAt(runs) + int(Lapse/time.Second); gone > change+123 {
+		t.Fatalf("the lease is gone by %d s, want by %d s", gone, change+123)
+	}
+	// Coming back takes on the next tick, within a second.
+	runs = h.walk(c, 201, 202, func(s int) {
+		if s == 201 {
+			h.table.Record(root, task, Present)
+		}
+	})
+	expectRuns(t, runs, at(201, leaseCall))
+}
+
+func TestCutoffStopsRenewalThirtySecondsAfterTheLastWord(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		lastBeat int
+		want     []string
+	}{
+		// The renewal at 40 s finds the last word 30 s old: none runs.
+		{"last word at 10 s", 10, []string{at(0, leaseCall)}},
+		// The last word is 20 s old at 40 s, so that renewal runs; the one
+		// at 80 s is past the cutoff.
+		{"last word at 20 s", 20, []string{at(0, leaseCall), at(40, leaseCall)}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h, clk, _ := newClocked(t)
+			runs := h.walk(clk, 0, 199, h.beat(c.lastBeat))
+			expectRuns(t, runs, c.want...)
+			if last := lastTakeAt(runs); last > c.lastBeat+30 {
+				t.Fatalf("a take started at %d s, after last word + 30 s", last)
+			}
+			// A present after the cutoff takes on the next tick.
+			runs = h.walk(clk, 200, 201, func(s int) {
+				if s == 200 {
+					h.table.Record(root, task, Present)
+				}
+			})
+			expectRuns(t, runs, at(200, leaseCall))
+		})
+	}
+}
+
+func TestATakeRunningAtAwayOrTheCutoffFinishesAndIsNotRenewed(t *testing.T) {
+	for name, cut := range map[string]func(h *harness, c *clock){
+		"away": func(h *harness, c *clock) { h.table.Record(root, task, Away) },
+		"cutoff": func(h *harness, c *clock) {
+			// The page goes quiet past the cutoff while the take runs; ticks
+			// in between start nothing beside it.
+			for s := 1; s <= 35; s++ {
+				c.to(s)
+				h.table.tick(context.Background())
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, c, _ := newClocked(t)
+			h.koto.gate = make(chan struct{})
+			h.say(task, Present, kotorun.LeasePending)
+			h.table.tick(context.Background())
+			h.waitRuns(1)
+			cut(h, c)
+			close(h.koto.gate)
+			h.table.runs.Wait()
+			h.expect(leaseCall)
+			if !h.table.Holds(root, task) {
+				t.Fatal("the take that finished after the change wasn't recorded as held")
+			}
+			runs := h.walk(c, 36, 130, nil)
+			expectRuns(t, runs)
+		})
+	}
+}
+
+func TestAFailedRenewalIsTriedAgainAtTheNextRenewal(t *testing.T) {
+	h, c, _ := newClocked(t)
+	runs := h.walk(c, 0, 85, func(s int) {
+		h.beat(85)(s)
+		switch s {
+		case 40:
+			h.koto.set(refused, nil)
+		case 50:
+			if got := h.table.Record(root, task, Present); got != kotorun.LeaseFailed {
+				t.Fatalf("after a failed renewal present answered %q, want failed", got)
+			}
+		case 80:
+			h.koto.set(held, nil)
+		}
+	})
+	expectRuns(t, runs, at(0, leaseCall), at(40, leaseCall), at(80, leaseCall))
+	h.say(task, Present, kotorun.LeaseHeld)
+}
+
+func TestRenewAFailedTakeOnTheNextTickAfterAStateChange(t *testing.T) {
+	h, c, _ := newClocked(t)
+	h.koto.set(refused, nil)
+	runs := h.walk(c, 0, 10, func(s int) {
+		switch s {
+		case 0:
+			h.table.Record(root, task, Present)
+		case 5:
+			h.table.Record(root, task, Away)
+		case 6:
+			h.koto.set(held, nil)
+			h.table.Record(root, task, Present)
+		}
+	})
+	expectRuns(t, runs, at(0, leaseCall), at(6, leaseCall))
+	h.say(task, Present, kotorun.LeaseHeld)
+}
+
+func TestAPendingRenewalIsTriedOnTheNextTick(t *testing.T) {
+	h, c, _ := newClocked(t)
+	runs := h.walk(c, 0, 85, func(s int) {
+		h.beat(85)(s)
+		switch s {
+		case 40:
+			h.koto.set(noAnchor, nil)
+		case 42:
+			h.koto.set(held, nil)
+		}
+	})
+	expectRuns(t, runs, at(0, leaseCall), at(40, leaseCall), at(41, leaseCall), at(42, leaseCall), at(82, leaseCall))
+}
+
+func TestASessionIDChangeAtRenewalReleasesTheOldAndTakesTheNew(t *testing.T) {
+	h, c, _ := newClocked(t)
+	const sid2 = "b4e5f6a7-1111-4222-8333-444455556666"
+	runs := h.walk(c, 0, 45, func(s int) {
+		h.beat(45)(s)
+		if s == 20 {
+			h.list.set(task, sid2)
+		}
+	})
+	expectRuns(t, runs, at(0, leaseCall), at(40, "lease "+sid2+" "+holder), at(41, freeCall))
+	h.say(task, Present, kotorun.LeaseHeld)
+}
+
+func TestTheSessionListingIsReadOnlyAtStartRenewalAndWhilePending(t *testing.T) {
+	t.Run("held", func(t *testing.T) {
+		h, c, reads := newClocked(t)
+		h.walk(c, 0, 85, h.beat(85))
+		// Presence starts at 0 s; renewals at 40 and 80 s.
+		if n := reads.get(); n != 3 {
+			t.Fatalf("the listing was read %d times in 86 ticks of a held lease, want 3", n)
+		}
+	})
+	t.Run("pending", func(t *testing.T) {
+		h, c, reads := newClocked(t)
+		h.list.set(task, "")
+		runs := h.walk(c, 0, 20, func(s int) {
+			h.beat(20)(s)
+			if s == 5 {
+				h.list.set(task, sid)
+			}
+		})
+		expectRuns(t, runs, at(5, leaseCall))
+		// Once a tick from 0 to 5 s, then not again before the renewal.
+		if n := reads.get(); n != 6 {
+			t.Fatalf("the listing was read %d times, want 6", n)
+		}
+	})
+}
+
+// slowRelease is fakeKoto with a release that records its run and then
+// waits for gate to close.
+type slowRelease struct {
+	*fakeKoto
+	gate chan struct{}
+}
+
+func (k slowRelease) Release(ctx context.Context, id niwarun.SessionID, h kotorun.Holder) (kotorun.Result, error) {
+	res, err := k.fakeKoto.Release(ctx, id, h)
+	select {
+	case <-k.gate:
+	case <-ctx.Done():
+	}
+	return res, err
+}
+
+func TestOneTakeAndOneReleaseInFlightPerHolderAcrossASessionChange(t *testing.T) {
+	h, c, _ := newClocked(t)
+	release := slowRelease{fakeKoto: h.koto, gate: make(chan struct{})}
+	h.table.Koto = release
+	const sid2 = "b4e5f6a7-1111-4222-8333-444455556666"
+	h.walk(c, 0, 0, h.beat(0))
+	h.expect()
+
+	// At the renewal the listing names a new session: a slow take of it,
+	// and a slow release of the old one beside it.
+	h.list.set(task, sid2)
+	h.koto.gate = make(chan struct{})
+	c.to(40)
+	h.table.Record(root, task, Present)
+	h.table.tick(context.Background())
+	h.waitRuns(1)
+	c.to(41)
+	h.table.tick(context.Background())
+	h.waitRuns(2)
+	// The page leaves while both run; the take comes back held and queues
+	// its own release, which waits for the first to end.
+	h.table.Record(root, task, Left)
+	close(h.koto.gate)
+	for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		h.table.mu.Lock()
+		e := h.table.entries[holder]
+		taking := e != nil && e.taking
+		h.table.mu.Unlock()
+		if !taking {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the take didn't finish within 2s")
+		}
+	}
+	for s := 42; s <= 46; s++ {
+		c.to(s)
+		h.table.tick(context.Background())
+	}
+	h.expect("lease "+sid2+" "+holder, freeCall)
+	close(release.gate)
+	h.table.runs.Wait()
+	h.step()
+	h.expect("release " + sid2 + " " + holder)
+	h.step()
+	if n := h.entries(); n != 0 {
+		t.Fatalf("%d entries left after left, want none", n)
+	}
+}
+
+func TestCutoffDropsAnEntryThatHoldsNoLease(t *testing.T) {
+	for name, set := range map[string]func(h *harness){
+		"away with nothing held": func(h *harness) { h.table.Record(root, task, Away) },
+		"a session not listed yet": func(h *harness) {
+			h.list.set(task, "")
+			h.table.Record(root, task, Present)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, c, _ := newClocked(t)
+			set(h)
+			h.walk(c, 0, 29, nil)
+			if n := h.entries(); n != 1 {
+				t.Fatalf("%d entries at 29 s, want 1", n)
+			}
+			h.walk(c, 30, 30, nil)
+			if n := h.entries(); n != 0 {
+				t.Fatalf("%d entries at 30 s, want none", n)
+			}
+		})
+	}
+	t.Run("away with a lease held", func(t *testing.T) {
+		h, c, _ := newClocked(t)
+		h.walk(c, 0, 10, func(s int) {
+			if s == 0 {
+				h.table.Record(root, task, Present)
+			}
+			if s == 10 {
+				h.table.Record(root, task, Away)
+			}
+		})
+		// The lease taken at 0 s is gone on koto's clock at 123 s.
+		h.walk(c, 11, 122, nil)
+		if n := h.entries(); n != 1 {
+			t.Fatalf("%d entries while the lease may still hold, want 1", n)
+		}
+		h.walk(c, 123, 123, nil)
+		if n := h.entries(); n != 0 {
+			t.Fatalf("%d entries after the lease lapsed, want none", n)
+		}
+	})
+}
+
+func TestHoldsNamesOnlyTheSessionTheLeaseIsOn(t *testing.T) {
+	h, c, _ := newClocked(t)
+	if h.table.Holds(root, task) {
+		t.Fatal("Holds answered true before any word")
+	}
+	h.walk(c, 0, 0, h.beat(0))
+	h.expect()
+	if !h.table.Holds(root, task) || h.table.Holds(root, "task-2") || h.table.Holds("/home/dev/other", task) || h.table.Holds(root, "") {
+		t.Fatal("Holds didn't name exactly the held task")
+	}
+	// The task drops off the listing; a left for it still releases.
+	h.list.set(task, "")
+	h.say(task, Left, LeaseNone)
+	if h.table.Holds(root, task) {
+		t.Fatal("Holds answered true after left")
+	}
+	h.step()
+	h.expect(freeCall)
 }

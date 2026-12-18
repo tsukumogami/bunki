@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -16,6 +17,14 @@ type presenceTable struct {
 	mu     sync.Mutex
 	words  []string
 	answer string
+	// holds names the "<workspace>|<task>" pairs Holds answers true for.
+	holds map[string]bool
+}
+
+func (p *presenceTable) Holds(workspace, task string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.holds[workspace+"|"+task]
 }
 
 func (p *presenceTable) Record(workspace, task, state string) string {
@@ -130,5 +139,37 @@ func TestPresenceAnswersUnreadableWorkspaces(t *testing.T) {
 	}
 	if got := p.recorded(); len(got) != 0 {
 		t.Fatalf("a word was recorded: %q", got)
+	}
+}
+
+// A left or away naming the task whose lease is held goes through after the
+// task has dropped off the listing, so its release still runs; any other
+// unlisted task, and a present for the held one, are still refused.
+func TestPresenceLetsTheHeldSessionGoAfterItLeavesTheListing(t *testing.T) {
+	srv, p, _ := presenceServer(t)
+	const gone = "gone-task"
+	p.holds = map[string]bool{"/ws|" + gone: true}
+	for _, state := range []string{"away", "left"} {
+		rec := postPresence(t, srv, `{"workspace":"/ws","task":"`+gone+`","state":"`+state+`"}`)
+		if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"lease":"held"`) {
+			t.Fatalf("%s for the held, unlisted session answered %d %s, want 200", state, rec.Code, rec.Body.String())
+		}
+	}
+	if got, want := p.recorded(), []string{"/ws|" + gone + "|away", "/ws|" + gone + "|left"}; !slices.Equal(got, want) {
+		t.Fatalf("recorded %q, want %q", got, want)
+	}
+	for _, c := range []struct{ body, reason string }{
+		{`{"workspace":"/ws","task":"` + gone + `","state":"present"}`, reasonNoTask},
+		{`{"workspace":"/ws","task":"other-task","state":"left"}`, reasonNoTask},
+		{`{"workspace":"/ws","task":"other-task","state":"away"}`, reasonNoTask},
+		{`{"workspace":"/other","task":"` + gone + `","state":"left"}`, reasonNoWorkspace},
+	} {
+		rec := postPresence(t, srv, c.body)
+		if rec.Code != 404 || !strings.Contains(rec.Body.String(), c.reason) {
+			t.Errorf("%s answered %d %s, want 404 %s", c.body, rec.Code, rec.Body.String(), c.reason)
+		}
+	}
+	if got := p.recorded(); len(got) != 2 {
+		t.Fatalf("refused words were recorded: %q", got)
 	}
 }

@@ -26,10 +26,11 @@ const (
 )
 
 // Presence records the page's word about the owner and answers the lease's
-// last known outcome without waiting on koto. presence.Table is the real
-// one.
+// last known outcome without waiting on koto. Holds reports whether the
+// workspace's lease is held on task now. presence.Table is the real one.
 type Presence interface {
 	Record(workspace, task, state string) string
+	Holds(workspace, task string) bool
 }
 
 // SetPresence has the server hand the page's presence words to p. Without
@@ -43,8 +44,12 @@ func (s *Server) SetPresence(p Presence) {
 // "left"}. A present names a task. The workspace must be one niwa lists
 // and the task one the latest task listing holds in that workspace; both
 // are checked before the word is recorded, so nothing the page made up
-// reaches koto. The answer is {"lease": "held" | "pending" | "failed" |
-// "none"}, the lease's last known outcome, at once.
+// reaches koto. The one exception is a left or away naming the task the
+// workspace's lease is held on: it is let through after the task has
+// dropped off the listing, since all it can lead to is the release of a
+// lease already held, and refusing it would leave that lease to lapse. The
+// answer is {"lease": "held" | "pending" | "failed" | "none"}, the lease's
+// last known outcome, at once.
 func (s *Server) presenceWord(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Workspace string  `json:"workspace"`
@@ -90,6 +95,10 @@ func (s *Server) presenceWord(w http.ResponseWriter, r *http.Request) {
 	task := ""
 	if body.Task != nil {
 		task = *body.Task
+		if body.State != presencePresent && s.presence.Holds(body.Workspace, task) {
+			writeJSON(w, map[string]string{"lease": s.presence.Record(body.Workspace, task, body.State)})
+			return
+		}
 		found, _, unread, ok := s.listTasksRead(r.Context())
 		if !ok {
 			// The request ended before the list was read.

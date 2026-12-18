@@ -7,8 +7,10 @@
 // One entry is kept per holder, the label a workspace's leases are held
 // under (kotorun.HolderFor), so the table never holds more than one entry
 // per workspace niwa lists. A take holds the lease for 120 seconds on
-// koto's clock; nothing renews it yet, so a held lease lapses there two
-// minutes after its take unless the page says left first.
+// koto's clock. The loop renews it every Renew while the page says present
+// and spoke within Cutoff; away, or a page that went quiet, only stops the
+// renewals, so the lease lapses on koto's clock no later than Lapse after
+// the last take started.
 package presence
 
 import (
@@ -23,6 +25,22 @@ import (
 
 // Tick is how often the loop looks at the table.
 const Tick = time.Second
+
+// Renew is how long after a take started the loop takes the lease again
+// while the owner stays. It is well under the lease's 120 seconds, so one
+// late renewal doesn't let the lease lapse.
+const Renew = 40 * time.Second
+
+// Cutoff is how old the page's last word may get before the loop stops
+// renewing. The page says present every 10 seconds while present, so one
+// lost beat stays inside it, and a page that hangs or dies stops renewal
+// within Cutoff of its last word.
+const Cutoff = 30 * time.Second
+
+// Lapse is how long after a take started its lease is surely gone: koto
+// writes the lease within kotorun.Timeout of the start and holds it for 120
+// seconds from the write.
+const Lapse = 120*time.Second + kotorun.Timeout
 
 // The page's states.
 const (
@@ -48,6 +66,9 @@ type Table struct {
 	// Tasks reads the task list as niwa reports it now, false when it
 	// couldn't be read; the loop finds the open task's session id there.
 	Tasks func(ctx context.Context) ([]tasks.Task, bool)
+	// Now is the clock the renewals and cutoffs are measured on; nil is
+	// time.Now.
+	Now func() time.Time
 
 	mu      sync.Mutex
 	entries map[string]*entry
@@ -64,12 +85,24 @@ type entry struct {
 	// task is the task the page named last; "" for none.
 	task  string
 	state string
+	// lastWord is when the page last spoke for the holder.
+	lastWord time.Time
 
 	// leased is the session the holder's lease is on, zero when none is
 	// held for task. outcome is the last take's outcome for task, "" before
 	// any.
 	leased  niwarun.SessionID
 	outcome string
+	// started is when the last take that answered held or failed started;
+	// the next renewal, or the retry of a failed take, is Renew after it.
+	// heldStarted is when the last take that answered held started, which
+	// is what the lease's lapse on koto's clock is measured from.
+	started     time.Time
+	heldStarted time.Time
+	// returned is set when the page says present again after away, left or
+	// a silence past Cutoff: the next tick takes without waiting for Renew,
+	// so a return renews within a second.
+	returned bool
 
 	// taking and releasing are set while a take, or a release, runs for
 	// the holder: at most one of each at a time.
@@ -85,6 +118,13 @@ func New(k Koto, ts func(ctx context.Context) ([]tasks.Task, bool)) *Table {
 	return &Table{Koto: k, Tasks: ts}
 }
 
+func (t *Table) now() time.Time {
+	if t.Now != nil {
+		return t.Now()
+	}
+	return time.Now()
+}
+
 // Record notes the page's word for the workspace and answers the lease's
 // last known outcome at once: held, pending, failed or none. state must be
 // Present, Away or Left, and task may be "" only when it isn't Present;
@@ -97,6 +137,7 @@ func (t *Table) Record(workspace, task, state string) string {
 	if h.Arg() == "" {
 		return LeaseNone
 	}
+	now := t.now()
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.entries == nil {
@@ -111,8 +152,26 @@ func (t *Table) Record(workspace, task, state string) string {
 		e.dropLease()
 		e.task = task
 	}
+	if state == Present && (e.state != Present || now.Sub(e.lastWord) >= Cutoff) {
+		e.returned = true
+	}
 	e.state = state
+	e.lastWord = now
 	return e.answer()
+}
+
+// Holds reports whether the workspace's holder holds a lease on task now.
+// The route lets a left or away for that task through after the task has
+// dropped off the listing, so its release still runs.
+func (t *Table) Holds(workspace, task string) bool {
+	h := kotorun.HolderFor(workspace)
+	if h.Arg() == "" || task == "" {
+		return false
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	e := t.entries[h.Arg()]
+	return e != nil && e.task == task && e.leased.Arg() != ""
 }
 
 // dropLease queues the release of the lease held and forgets the outcome,
@@ -123,6 +182,8 @@ func (e *entry) dropLease() {
 	}
 	e.leased = niwarun.SessionID{}
 	e.outcome = ""
+	e.started = time.Time{}
+	e.heldStarted = time.Time{}
 }
 
 // answer is the lease outcome the page is told.
@@ -155,12 +216,12 @@ func (t *Table) Run(ctx context.Context) {
 }
 
 // tick starts, for each holder, a waiting release when none runs and a
-// take when one is due, and drops the entries of workspaces the page left
-// once nothing is left to do for them.
+// take when one is due, and drops the entries nothing is left to do for.
 func (t *Table) tick(ctx context.Context) {
 	if ctx.Err() != nil {
 		return
 	}
+	now := t.now()
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for key, e := range t.entries {
@@ -171,34 +232,60 @@ func (t *Table) tick(ctx context.Context) {
 			t.runs.Add(1)
 			go t.release(ctx, e, id)
 		}
-		if takeDue(e) {
+		if takeDue(e, now) {
 			e.taking = true
+			e.returned = false
 			t.runs.Add(1)
-			go t.take(ctx, e, e.task)
+			go t.take(ctx, e, e.task, now)
 		}
-		if e.state == Left && !e.taking && !e.releasing && len(e.releases) == 0 {
+		if dropped(e, now) {
 			delete(t.entries, key)
 		}
 	}
 }
 
-// takeDue reports whether a take should start for e now: the page says
-// present for a task, no take runs, and nothing was tried yet for the task
-// or koto last answered pending. A take that held or failed isn't run
-// again. No take starts while a release waits or runs: the release may be
-// of the same session (left, then present again), and run after the take
-// it would drop the lease the page is told is held.
-func takeDue(e *entry) bool {
-	if e.state != Present || e.task == "" || e.taking || e.releasing || len(e.releases) > 0 {
+// takeDue reports whether a take should start for e at now: the page says
+// present for a task and spoke within Cutoff, no take runs, and either
+// nothing was tried yet for the task, koto last answered pending, the page
+// just came back, or the last held or failed take started Renew ago. No
+// take starts while a release waits or runs: the release may be of the
+// same session (left, then present again), and run after the take it
+// would drop the lease the page is told is held.
+func takeDue(e *entry, now time.Time) bool {
+	if e.state != Present || e.task == "" || now.Sub(e.lastWord) >= Cutoff {
 		return false
 	}
-	return e.outcome == "" || e.outcome == kotorun.LeasePending
+	if e.taking || e.releasing || len(e.releases) > 0 {
+		return false
+	}
+	switch {
+	case e.outcome == "", e.outcome == kotorun.LeasePending, e.returned:
+		return true
+	}
+	return now.Sub(e.started) >= Renew
+}
+
+// dropped reports whether e can go: nothing runs or waits for it, and
+// either the page left or it holds no lease and the page has been quiet
+// for Cutoff. A lease whose last take started Lapse ago is gone on koto's
+// clock, so it counts as none.
+func dropped(e *entry, now time.Time) bool {
+	if e.taking || e.releasing || len(e.releases) > 0 {
+		return false
+	}
+	if e.state == Left {
+		return true
+	}
+	holds := e.leased.Arg() != "" && now.Sub(e.heldStarted) < Lapse
+	return !holds && now.Sub(e.lastWord) >= Cutoff
 }
 
 // take finds task's session and runs koto's lease take on it, then records
-// the outcome. A take that comes back for a task the page has since left
-// is released at once.
-func (t *Table) take(ctx context.Context, e *entry, task string) {
+// the outcome. The session is looked up on every take, so a renewal finds
+// a session id that changed (a resume or a cleared context): the old id's
+// lease is released and the new one taken. A take that comes back for a
+// task the page has since left is released at once.
+func (t *Table) take(ctx context.Context, e *entry, task string, start time.Time) {
 	defer t.runs.Done()
 	id, found := t.session(ctx, e.workspace, task)
 	if !found {
@@ -213,6 +300,13 @@ func (t *Table) take(ctx context.Context, e *entry, task string) {
 		return
 	}
 
+	t.mu.Lock()
+	if e.task == task && e.leased.Arg() != "" && e.leased != id {
+		e.releases = append(e.releases, e.leased)
+		e.leased = niwarun.SessionID{}
+	}
+	t.mu.Unlock()
+
 	outcome := kotorun.LeaseOutcome(t.Koto.Lease(ctx, id, e.holder))
 
 	t.mu.Lock()
@@ -226,8 +320,13 @@ func (t *Table) take(ctx context.Context, e *entry, task string) {
 		return
 	}
 	e.outcome = outcome
-	if outcome == kotorun.LeaseHeld {
+	switch outcome {
+	case kotorun.LeaseHeld:
 		e.leased = id
+		e.started = start
+		e.heldStarted = start
+	case kotorun.LeaseFailed:
+		e.started = start
 	}
 }
 
