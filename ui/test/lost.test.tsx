@@ -7,6 +7,7 @@ import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Fetch } from "../src/api";
 import { App, POLL_MS } from "../src/App";
+import { withNeeds } from "./needsfake";
 import { canStart, NewTaskView } from "../src/NewTask";
 import { LOST } from "../src/TaskList";
 import type { Held, TaskEntry } from "../src/types";
@@ -87,7 +88,7 @@ async function withPage(t: TestContext, core: FakeCore, body: (root: FakeElement
   dom.document.body.appendChild(container);
   const root = createRoot(container as unknown as Element);
   await act(async () => {
-    root.render(<App fetchFn={core.fetch} />);
+    root.render(<App fetchFn={withNeeds(core.fetch)} />);
   });
   await settle();
   try {

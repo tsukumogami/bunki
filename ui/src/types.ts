@@ -77,6 +77,9 @@ export interface TaskEntry {
   can_message?: boolean;
   message_reason?: string;
   message_sentence?: string;
+  // dialog_needs are the koto need identities tagged in the question dialog
+  // a Waiting task of kind question is stopped on; absent otherwise.
+  dialog_needs?: string[];
 }
 
 // HeldTask is a held message whose task the list no longer shows.
@@ -202,6 +205,59 @@ export interface Steps {
   // runs is present only with status running, filtered and ordered by the
   // core, latest activity first.
   runs?: StepRun[];
+}
+
+// NeedKind is what a need asks of the person, as koto names it.
+export type NeedKind = "ask" | "action" | "check" | "review";
+
+// NeedChoice is one choice a need offers: its label and what it means, each
+// escaped and cut as a need's text is.
+export interface NeedChoice {
+  label: string;
+  label_shortened: boolean;
+  label_full_text?: string;
+  meaning: string;
+  meaning_shortened: boolean;
+  meaning_full_text?: string;
+}
+
+// NeedRaiser is the session that raised a need: koto's name for it and,
+// when that name is the anchor of a listed task's harness session, that
+// task's id.
+export interface NeedRaiser {
+  name: string;
+  task_id?: string;
+}
+
+// Need is one open need waiting on the person. text is escaped and cut at
+// 2,000 characters as a permission card's is; full_text is the whole escaped
+// text when shortened is set.
+export interface Need {
+  identity: string;
+  need_kind: NeedKind;
+  text: string;
+  shortened: boolean;
+  full_text?: string;
+  choices: NeedChoice[];
+  age_seconds: number;
+  raised_by: NeedRaiser;
+}
+
+// NeedsStatus is how a tree's needs read went: ok, a koto too old to read
+// the tree whole, or a read that failed.
+export type NeedsStatus = "ok" | "update_koto" | "unreadable";
+
+// Needs is the open needs of one top session's tree. unread is true when
+// koto couldn't read some of them; family_unread, left out when false, when
+// koto read only the session's own tree and not the needs raised after the
+// session was continued.
+export interface Needs {
+  schema: "bunki.needs/v1";
+  task_id: string;
+  status: NeedsStatus;
+  needs: Need[];
+  unread: boolean;
+  family_unread?: boolean;
 }
 
 // The documents behind the new-task box.

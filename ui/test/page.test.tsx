@@ -5,6 +5,7 @@ import { App } from "../src/App";
 import { Conversation } from "../src/Conversation";
 import { REQUESTS_IN_TERMINAL, TaskList } from "../src/TaskList";
 import type { Conversation as ConversationDoc, TaskList as TaskListDoc } from "../src/types";
+import { railFor } from "./railfor";
 
 const list: TaskListDoc = {
   schema: "bunki.task-list/v1",
@@ -41,7 +42,7 @@ const conversation: ConversationDoc = {
 const noop = () => {};
 
 test("the task list shows each task as a button named by the task, its mark first as the design draws it", () => {
-  const html = renderToStaticMarkup(<TaskList list={list} selected={null} failed={false} onSelect={noop} />);
+  const html = renderToStaticMarkup(<TaskList list={list} rail={railFor(list)} selected={null} failed={false} onSelect={noop} />);
   assert.match(
     html,
     /<button[^>]*class="task"[^>]*><span class="mark compact [^"]*"><svg [^>]*>.*?<\/svg><span class="mark-word">[^<]*<\/span><\/span> <span class="task-name">fix-report-export<\/span>/,
@@ -50,7 +51,7 @@ test("the task list shows each task as a button named by the task, its mark firs
 
 test("the selected task is marked", () => {
   const html = renderToStaticMarkup(
-    <TaskList list={list} selected="dispatch-fix-report" failed={false} onSelect={noop} />,
+    <TaskList list={list} rail={railFor(list)} selected="dispatch-fix-report" failed={false} onSelect={noop} />,
   );
   assert.match(html, /class="task selected"/);
   assert.match(html, /aria-current="true"/);
@@ -58,7 +59,7 @@ test("the selected task is marked", () => {
 
 test("the task list shows problems and a failed refresh", () => {
   const withProblem: TaskListDoc = { ...list, problems: [{ subject: "niwa", error: "couldn't run niwa" }] };
-  const html = renderToStaticMarkup(<TaskList list={withProblem} selected={null} failed={true} onSelect={noop} />);
+  const html = renderToStaticMarkup(<TaskList list={withProblem} rail={railFor(withProblem)} selected={null} failed={true} onSelect={noop} />);
   assert.ok(html.includes("niwa: couldn&#x27;t run niwa"), html);
   assert.ok(html.includes("bunki isn&#x27;t responding."), html);
   assert.ok(html.includes("fix-report-export"), "a failed refresh keeps the last list on screen");
@@ -66,7 +67,7 @@ test("the task list shows problems and a failed refresh", () => {
 
 test("an empty list says there are no tasks yet", () => {
   const empty: TaskListDoc = { ...list, tasks: [] };
-  const html = renderToStaticMarkup(<TaskList list={empty} selected={null} failed={false} onSelect={noop} />);
+  const html = renderToStaticMarkup(<TaskList list={empty} rail={railFor(empty)} selected={null} failed={false} onSelect={noop} />);
   assert.ok(html.includes("No sessions yet."), html);
   assert.ok(!html.includes("session records"), "the listing isn't the records fallback");
 });
@@ -77,23 +78,23 @@ test("a list with only problems names them and doesn't say there are no tasks", 
     tasks: [],
     problems: [{ subject: "/ws/beta", error: "this workspace root is unreadable" }],
   };
-  const html = renderToStaticMarkup(<TaskList list={problemsOnly} selected={null} failed={false} onSelect={noop} />);
+  const html = renderToStaticMarkup(<TaskList list={problemsOnly} rail={railFor(problemsOnly)} selected={null} failed={false} onSelect={noop} />);
   assert.ok(html.includes("/ws/beta: this workspace root is unreadable"), html);
   assert.ok(!html.includes("No sessions yet."), html);
 });
 
 test("the records fallback says so above the list", () => {
   const records: TaskListDoc = { ...list, mode: "records" };
-  const html = renderToStaticMarkup(<TaskList list={records} selected={null} failed={false} onSelect={noop} />);
+  const html = renderToStaticMarkup(<TaskList list={records} rail={railFor(records)} selected={null} failed={false} onSelect={noop} />);
   assert.ok(html.includes("Reading niwa&#x27;s session records directly."), html);
   assert.ok(html.includes("fix-report-export"), html);
 });
 
 test("a core that can't receive permission requests says they stay in each terminal", () => {
-  const without = renderToStaticMarkup(<TaskList list={list} selected={null} failed={false} onSelect={noop} />);
+  const without = renderToStaticMarkup(<TaskList list={list} rail={railFor(list)} selected={null} failed={false} onSelect={noop} />);
   assert.ok(!without.includes("own terminal"), without);
   const html = renderToStaticMarkup(
-    <TaskList list={{ ...list, requests_in_terminal: true }} selected={null} failed={false} onSelect={noop} />,
+    <TaskList list={{ ...list, requests_in_terminal: true }} rail={railFor(list)} selected={null} failed={false} onSelect={noop} />,
   );
   assert.equal(
     REQUESTS_IN_TERMINAL,

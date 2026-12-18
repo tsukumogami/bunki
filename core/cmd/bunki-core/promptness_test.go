@@ -3,10 +3,15 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -35,6 +40,26 @@ const (
 	// declinedGoneLimit is how soon a card goes once a "Decline and send"
 	// on it answers delivered.
 	declinedGoneLimit = 5 * time.Second
+	// needsLimit is how soon a need koto starts listing shows in its tree's
+	// needs, and how soon one koto stops listing goes.
+	needsLimit = 10 * time.Second
+	// requestLimit is the longest any task-list or conversation request
+	// may take to answer while the test runs.
+	requestLimit = 4 * time.Second
+)
+
+// The needs the promptness test reads while it measures: this many trees,
+// one per prompt session's anchor, read as the page reads them, every
+// needsCycle with needsInFlight reads at a time, through a fake koto that
+// takes needsReadSleep seconds a read. bunki-core runs at most needsOverlap
+// of them at once (api.NeedsSlots).
+const (
+	needsTrees     = 20
+	needsCycle     = 5 * time.Second
+	needsInFlight  = 2
+	needsRetry     = time.Second
+	needsReadSleep = 0.5
+	needsOverlap   = 2
 )
 
 // The lineage the promptness test reads while it measures: this many
@@ -77,12 +102,121 @@ func waitFor(t *testing.T, what string, from time.Time, limit time.Duration, con
 	}
 }
 
-// TestPromptness lists 20 tasks and measures, against fixed limits, how
+// requestTimes keeps, for one bunki-core's address, the slowest answer and
+// the number of answers to each kind of request the tests make through do
+// or timedGet.
+type requestTimes struct {
+	base    string
+	mu      sync.Mutex
+	slowest map[string]time.Duration
+	count   map[string]int
+}
+
+// timing is the requestTimes do reports to, when a test has set one.
+var timing atomic.Pointer[requestTimes]
+
+// noteRequest tells timing how long the request to u took, when u is a
+// task-list, conversation or needs request to the address it watches.
+func noteRequest(u *url.URL, took time.Duration) {
+	r := timing.Load()
+	if r == nil || u.Scheme+"://"+u.Host+"/" != r.base {
+		return
+	}
+	var kind string
+	switch {
+	case u.Path == "/api/tasks":
+		kind = "task list"
+	case strings.HasSuffix(u.Path, "/conversation"):
+		kind = "conversation"
+	case strings.HasSuffix(u.Path, "/needs"):
+		kind = "needs"
+	default:
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.count[kind]++
+	r.slowest[kind] = max(r.slowest[kind], took)
+}
+
+// timedGet asks for path the way do does, without failing a test, so a
+// goroutine can use it.
+func (s started) timedGet(cred, path string) (int, []byte, error) {
+	req, err := http.NewRequest("GET", s.base+path, nil)
+	if err != nil {
+		return 0, nil, err
+	}
+	req.Header.Set(guard.CredentialHeader, cred)
+	sent := time.Now()
+	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return 0, nil, err
+	}
+	noteRequest(req.URL, time.Since(sent))
+	return resp.StatusCode, body, nil
+}
+
+// treeAnswer is koto's v1 answer for the tree under session's anchor: its
+// anchor covered, nothing unread, and the one open need identity waiting
+// on the person when identity isn't empty.
+func treeAnswer(t *testing.T, session, identity string) string {
+	t.Helper()
+	anchor := "anchor-" + session
+	items := []map[string]any{}
+	if identity != "" {
+		items = append(items, map[string]any{
+			"identity": identity, "question": "Publish the promptness report?", "need_kind": "ask",
+			"options":   []map[string]string{{"label": "Publish", "meaning": "confirmed"}},
+			"raised_by": anchor, "machine": "fixture", "age_seconds": 1, "waiting_on": "person:owner",
+			"kind": "open", "raiser_ended": false, "key": nil, "links": []string{}, "anomalies": []string{},
+		})
+	}
+	b, err := json.Marshal(map[string]any{"v": 1, "items": items, "unread": []string{}, "limits": []string{}, "covered": []string{anchor}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// needsOverlapIn is the most needs reads in calls that ran at once, each
+// taken to last at least needsReadSleep from its start: a read starting
+// before an earlier one's needsReadSleep is up ran beside it.
+func needsOverlapIn(calls []fixture.Call) (reads, most int) {
+	var starts []time.Time
+	for _, c := range calls {
+		if len(c.Args) > 1 && c.Args[0] == "decisions" && c.Args[1] == "open" {
+			starts = append(starts, c.At)
+		}
+	}
+	slices.SortFunc(starts, func(a, b time.Time) int { return a.Compare(b) })
+	lasts := time.Duration(needsReadSleep * float64(time.Second))
+	for i, at := range starts {
+		n := 1
+		for _, later := range starts[i+1:] {
+			if later.Sub(at) >= lasts {
+				break
+			}
+			n++
+		}
+		most = max(most, n)
+	}
+	return len(starts), most
+}
+
+// TestPromptness lists 26 tasks and measures, against fixed limits, how
 // long the page's reads take to show its changes: a started task, a new
 // conversation item, a mark change, a task starting and stopping to wait, a
-// permission card shown and gone, a card gone after "Decline and send" and
-// a held message's delivery. It uses
-// bunki-core's own intervals; nothing is shortened for the test.
+// permission card shown and gone, a card gone after "Decline and send", a
+// held message's delivery, a lineage link, and a need shown and gone. All
+// the while it reads four workspaces' lineage and 20 trees' needs, each
+// needs read taking half a second, and every task-list and conversation
+// request has to answer within requestLimit. It uses bunki-core's own
+// intervals; nothing is shortened for the test.
 func TestPromptness(t *testing.T) {
 	l, err := fixture.Create(t.TempDir())
 	if err != nil {
@@ -126,9 +260,16 @@ func TestPromptness(t *testing.T) {
 	}
 	listSessions(t, l, listed)
 	listedTasks := promptTasks + 2*(lineageWorkspaces-1)
+	// Each of the 20 trees answers from a folder of its own, with no open
+	// need and half a second a read.
+	for _, p := range sessions[:needsTrees] {
+		if err := fixture.SetNeedsAt(l.KotoDir, "anchor-"+p.id, fixture.NeedsReply{Stdout: treeAnswer(t, p.id, ""), Sleep: needsReadSleep}); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	data := filepath.Join(t.TempDir(), "data")
-	s, _ := startIn(t, l, l.NiwaDir, data)
+	s, _ := startIn(t, l, l.Path(), data)
 	cred := s.exchange(t)
 	list := s.list(t, cred)
 	if len(list.Tasks) != listedTasks {
@@ -173,6 +314,118 @@ func TestPromptness(t *testing.T) {
 	for _, e := range list.Tasks {
 		ids[e.Name] = e.ID
 	}
+
+	// Every task-list and conversation request from here on is timed.
+	times := &requestTimes{base: s.base, slowest: map[string]time.Duration{}, count: map[string]int{}}
+	timing.Store(times)
+
+	// The page's needs reads: each tree once a cycle, two at a time, a
+	// busy answer asked again once a second later, and with each cycle the
+	// task list and a conversation, as the page reads them.
+	stopNeeds := make(chan struct{})
+	needsDone := make(chan map[string]int, 1)
+	go func() {
+		tally := map[string]int{}
+		var mu sync.Mutex
+		read := func(id string) {
+			for try := 0; try < 2; try++ {
+				code, body, err := s.timedGet(cred, "api/tasks/"+id+"/needs")
+				var doc pagedata.Needs
+				mu.Lock()
+				switch {
+				case err != nil:
+					tally["failed"]++
+				case code == 200 && json.Unmarshal(body, &doc) == nil && doc.Status == pagedata.NeedsOK:
+					tally["ok"]++
+					tally[id]++
+				case code == 503:
+					tally["busy"]++
+				default:
+					tally["failed"]++
+				}
+				mu.Unlock()
+				if err != nil || code != 503 {
+					return
+				}
+				select {
+				case <-stopNeeds:
+					return
+				case <-time.After(needsRetry):
+				}
+			}
+		}
+		for {
+			began := time.Now()
+			queue := make(chan string)
+			var wg sync.WaitGroup
+			for range needsInFlight {
+				wg.Go(func() {
+					for id := range queue {
+						read(id)
+					}
+				})
+			}
+		feed:
+			for _, p := range sessions[:needsTrees] {
+				select {
+				case <-stopNeeds:
+					break feed
+				case queue <- ids[p.name]:
+				}
+			}
+			close(queue)
+			wg.Wait()
+			for _, path := range []string{"api/tasks", "api/tasks/" + ids[sessions[4].name] + "/conversation"} {
+				if code, _, err := s.timedGet(cred, path); err != nil || code != 200 {
+					mu.Lock()
+					tally["failed"]++
+					mu.Unlock()
+				}
+			}
+			select {
+			case <-stopNeeds:
+				needsDone <- tally
+				return
+			case <-time.After(time.Until(began.Add(needsCycle))):
+			}
+		}
+	}()
+	t.Cleanup(func() {
+		close(stopNeeds)
+		tally := <-needsDone
+		timing.Store(nil)
+		for _, p := range sessions[:needsTrees] {
+			if tally[ids[p.name]] == 0 {
+				t.Errorf("the needs of %s never answered ok while the limits were measured", p.name)
+			}
+		}
+		if tally["failed"] > 0 {
+			t.Errorf("%d of the page's reads failed while the limits were measured", tally["failed"])
+		}
+		t.Logf("the page's needs reads of %d trees answered ok %d times and busy %d times while the limits were measured", needsTrees, tally["ok"], tally["busy"])
+		times.mu.Lock()
+		defer times.mu.Unlock()
+		for _, kind := range []string{"task list", "conversation", "needs"} {
+			t.Logf("%d %s requests, the slowest answered in %s", times.count[kind], kind, times.slowest[kind].Round(time.Millisecond))
+		}
+		for _, kind := range []string{"task list", "conversation"} {
+			if times.count[kind] == 0 {
+				t.Errorf("no %s request was timed", kind)
+			}
+			if times.slowest[kind] > requestLimit {
+				t.Errorf("a %s request took %s, want at most %s", kind, times.slowest[kind].Round(time.Millisecond), requestLimit)
+			}
+		}
+		calls, err := fixture.ReadCalls(l.KotoLog())
+		if err != nil {
+			t.Fatal(err)
+		}
+		reads, most := needsOverlapIn(calls)
+		if most > needsOverlap {
+			t.Errorf("%d needs reads ran at once, want at most %d", most, needsOverlap)
+		}
+		t.Logf("koto ran %d needs reads, at most %d at once (limit %d)", reads, most, needsOverlap)
+	})
 
 	t.Run("started task listed", func(t *testing.T) {
 		res := s.start(t, cred, startBody(t, l.Workspace, "shirabe:work-on", "fix the login redirect", "login-fix"))
@@ -402,4 +655,73 @@ func TestPromptness(t *testing.T) {
 		recorded := time.Now()
 		waitFor(t, "session reported under its parent", recorded, lineageLimit, has)
 	})
+
+	t.Run("need shown and gone", func(t *testing.T) {
+		// The tree under one prompt session's anchor: koto starts listing an
+		// open need there, and later stops. A busy answer (503, both needs
+		// slots taken by the page's reads) doesn't show anything yet.
+		p := sessions[16]
+		id := ids[p.name]
+		identity := "anchor-" + p.id + "/202612170001"
+		shows := func() (bool, bool) {
+			code, body := do(t, "GET", s.base+"api/tasks/"+id+"/needs", "", map[string]string{guard.CredentialHeader: cred})
+			if code == 503 {
+				return false, false
+			}
+			var doc pagedata.Needs
+			if code != 200 || json.Unmarshal(body, &doc) != nil || doc.Status != pagedata.NeedsOK {
+				t.Fatalf("needs = %d %s", code, body)
+			}
+			return true, slices.ContainsFunc(doc.Needs, func(n pagedata.Need) bool { return n.Identity == identity })
+		}
+		if read, has := shows(); read && has {
+			t.Fatal("the need shows before koto lists it")
+		}
+		if err := fixture.SetNeedsAt(l.KotoDir, "anchor-"+p.id, fixture.NeedsReply{Stdout: treeAnswer(t, p.id, identity), Sleep: needsReadSleep}); err != nil {
+			t.Fatal(err)
+		}
+		raised := time.Now()
+		waitFor(t, "need shown in its tree", raised, needsLimit, func() bool {
+			read, has := shows()
+			return read && has
+		})
+		if err := fixture.SetNeedsAt(l.KotoDir, "anchor-"+p.id, fixture.NeedsReply{Stdout: treeAnswer(t, p.id, ""), Sleep: needsReadSleep}); err != nil {
+			t.Fatal(err)
+		}
+		answered := time.Now()
+		waitFor(t, "need gone from its tree", answered, needsLimit, func() bool {
+			read, has := shows()
+			return read && !has
+		})
+	})
+}
+
+// TestNeedsOverlapIn checks the overlap count the promptness test holds to
+// needsOverlap, with planted logs: three reads started inside one read's
+// half second ran three at once, while reads a half second apart, other
+// koto runs and a read's own start never count.
+func TestNeedsOverlapIn(t *testing.T) {
+	base := time.Now()
+	needs := func(ms int) fixture.Call {
+		return fixture.Call{Args: fixture.NeedsArgs(), At: base.Add(time.Duration(ms) * time.Millisecond)}
+	}
+	listing := fixture.Call{Args: []string{"session", "list", "--execution-dir", "/w"}, At: base.Add(100 * time.Millisecond)}
+	for _, c := range []struct {
+		name  string
+		calls []fixture.Call
+		most  int
+	}{
+		{"none", nil, 0},
+		{"one", []fixture.Call{needs(0)}, 1},
+		{"two at once", []fixture.Call{needs(0), needs(100)}, 2},
+		{"two then one after", []fixture.Call{needs(0), needs(100), needs(510)}, 2},
+		{"three at once", []fixture.Call{needs(0), needs(100), needs(499)}, 3},
+		{"three at once, logged out of order", []fixture.Call{needs(499), needs(0), needs(100)}, 3},
+		{"a listing beside two", []fixture.Call{needs(0), listing, needs(200)}, 2},
+		{"one after another", []fixture.Call{needs(0), needs(500), needs(1000), needs(1500)}, 1},
+	} {
+		if _, most := needsOverlapIn(c.calls); most != c.most {
+			t.Errorf("%s: %d at once, want %d", c.name, most, c.most)
+		}
+	}
 }

@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { act } from "react";
 import type { Fetch } from "../src/api";
 import { App, SESSION_GONE } from "../src/App";
+import { withNeeds } from "./needsfake";
 import type { TaskEntry } from "../src/types";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 
@@ -58,7 +59,7 @@ async function opened(t: TaskEntry, run: (container: FakeElement) => void): Prom
   dom.document.body.appendChild(container);
   const root = createRoot(container as unknown as Element);
   await act(async () => {
-    root.render(<App fetchFn={fakeCore([t])} />);
+    root.render(<App fetchFn={withNeeds(fakeCore([t]))} />);
   });
   await settle();
   try {

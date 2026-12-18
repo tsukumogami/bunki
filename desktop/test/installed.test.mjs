@@ -204,7 +204,13 @@ function setUp(t, { withNiwa, kotoVersion, items, windowRecord }) {
     // resolves to, so the link adds nothing to the home.
     symlinkSync(join(layout.NiwaDir, "niwa"), join(tools, "niwa"));
   }
-  writeExec(join(tools, "koto"), `echo '{"version":"${kotoVersion}"}'`);
+  // The stand-in koto answers bunki-core's needs read (decisions open) as a
+  // koto that reads the tree whole and finds nothing open, so the band
+  // settles once that read answers; anything else gets its version.
+  writeExec(
+    join(tools, "koto"),
+    `if [ "$1" = decisions ]; then echo '{"v":1,"items":[],"unread":[],"covered":[]}'; exit 0; fi\necho '{"version":"${kotoVersion}"}'`,
+  );
   writeExec(join(tools, "shirabe"), "echo 'shirabe 0.66.0'");
   writeExec(join(tools, "claude"), "echo '2.1.183 (Claude Code)'");
   // The toolkit check also needs the shirabe plugin for Claude Code. A case
@@ -1234,15 +1240,16 @@ test("a permission request shows as a card in the window and Allow once, Deny an
   await waitingMark.waitFor({ state: "visible", timeout: 5_000 });
   t.diagnostic(`the card and the Waiting mark showed ${Date.now() - raisedAt} ms after the request was raised`);
   assert.match((await waitingMark.innerText()).trim(), /Waiting on you/);
-  // A session waiting on the person is in the band, with the same mark, and
-  // the band's count is the one count of what waits: no other heading says
-  // how many.
+  // A session waiting on the person is in the band, with the same mark, as
+  // its tree's one item, and the band's count is the one count of what
+  // waits: no other heading says how many.
   await win.locator(".band .band-entry .mark-asks").waitFor({ state: "visible", timeout: 5_000 });
   const counted = await win.evaluate(() => ({
     entries: document.querySelectorAll(".band .band-entry").length,
     count: document.querySelector(".band .band-count")?.textContent ?? "",
     headings: [...document.querySelectorAll(".task-list h2")].filter((h) => /\d+ waiting on you/i.test(h.textContent ?? "")).length,
   }));
+  assert.equal(counted.entries, 1, "the Waiting session isn't the band's one entry");
   assert.equal(counted.count, String(counted.entries), "the band's count isn't the number of its entries");
   assert.equal(counted.headings, 0, "a heading outside the band still counts what waits");
   assert.equal((await card.locator(".label").textContent()).trim(), "Asks to use Bash");
@@ -1738,12 +1745,13 @@ test("the rail opens as a tree, keeps Flat across a reload, and reads any other 
 });
 
 // Gold means "waiting on you" and nothing else. In the window, with a
-// session at its turn or with a permission request open, the only elements
-// that compute to a gold token are Your turn marks, the permission
-// request's mark (Waiting on you), the band's heading, count and entries
-// (their left edge and fill), and the permission card's edge; the home
-// view's heading and the wordmark are never gold. Once nothing waits,
-// nothing is gold.
+// session at its turn, the only gold is its Your turn marks: it sits under
+// the band's Turn ended, uncounted, and the band says nothing waits, so its
+// heading and count aren't gold. With a permission request open, the only
+// elements that compute to a gold token are the marks, the band's heading,
+// count and entry (its left edge and fill), and the permission card's edge;
+// the home view's heading and the wordmark are never gold. Once nothing
+// waits, nothing is gold.
 test("gold is drawn only on Your turn and Waiting marks, a populated band's heading, count and entries and the permission card's edge", async (t) => {
   const { work, home, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0", items: 4 });
   const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
@@ -1807,6 +1815,7 @@ test("gold is drawn only on Your turn and Waiting marks, a populated band's head
         found,
         values: values.size,
         entries: document.querySelectorAll(".band .band-entry").length,
+        turnEntries: document.querySelectorAll(".band .turn-entry").length,
         heading: document.querySelector(".band .band-heading")?.textContent ?? "",
         empty: document.querySelector(".band .band-empty")?.textContent ?? "",
         homeHeading: document.querySelector(".home .home-heading")?.textContent ?? "",
@@ -1817,15 +1826,20 @@ test("gold is drawn only on Your turn and Waiting marks, a populated band's head
   // and entries, and the permission card.
   const allowed = (where) =>
     /^(band |home )?mark$/.test(where) || where === "band heading" || where === "band count" || where === "band entry" || /^(home )?card$/.test(where);
-  // Checks one view in light and in dark: nothing gold but what's allowed,
-  // and each place in must is.
-  const onlyAllowed = async (what, must) => {
+  // The band at a session's turn, and with a permission request open.
+  const atTurn = { entries: 0, turnEntries: 1, heading: "Waiting on you", empty: "Nothing is waiting on you." };
+  const asked = { entries: 1, turnEntries: 0, heading: "Waiting on you 1", empty: "" };
+  // Checks one view in light and in dark: the band is as band says, nothing
+  // is gold but what's allowed, and each place in must is.
+  const onlyAllowed = async (what, band, must) => {
     for (const colorScheme of ["light", "dark"]) {
       await win.emulateMedia({ colorScheme });
       const full = await gold();
       assert.ok(full.values >= 1, "no gold token computes to a colour");
-      assert.equal(full.entries, 1, `${what}, ${colorScheme}: the band's entries`);
-      assert.equal(full.heading, "Waiting on you 1", `${what}, ${colorScheme}: the band's heading and count`);
+      assert.equal(full.entries, band.entries, `${what}, ${colorScheme}: the band's entries`);
+      assert.equal(full.turnEntries, band.turnEntries, `${what}, ${colorScheme}: the band's Turn ended entries`);
+      assert.equal(full.heading, band.heading, `${what}, ${colorScheme}: the band's heading and count`);
+      assert.equal(full.empty, band.empty, `${what}, ${colorScheme}: the band's empty line`);
       assert.deepEqual(
         full.found.filter((where) => !allowed(where)),
         [],
@@ -1837,13 +1851,15 @@ test("gold is drawn only on Your turn and Waiting marks, a populated band's head
     }
   };
 
-  // The fixture's session is idle, so it's at its turn, in the band and on
-  // the home view the window opens on, where its mark is the only gold: the
-  // home view's heading isn't.
-  await win.locator(".band .band-entry").first().waitFor({ state: "visible", timeout: 10_000 });
+  // The fixture's session is idle, so it's at its turn: once its needs read
+  // has answered it's under the band's Turn ended and the home view's, the
+  // view the window opens on, uncounted. Its marks are the only gold: the
+  // band's heading isn't, and neither is the home view's.
+  await win.locator(".band .turn-entry").first().waitFor({ state: "visible", timeout: 10_000 });
   await win.locator(".home .home-entry .mark-your-turn").waitFor({ state: "visible", timeout: 10_000 });
-  await onlyAllowed("the home view at a session's turn", ["band heading", "band count", "band entry", "band mark", "home mark"]);
+  await onlyAllowed("the home view at a session's turn", atTurn, ["band mark", "home mark"]);
   assert.equal((await gold()).homeHeading, "Waiting on you", "the home view's heading");
+  assert.equal((await gold()).homeEmpty, "Nothing is waiting on you.", "the home view's line at a session's turn");
 
   // At 1440 pixels wide, in light and dark, each rail row draws its mark
   // first and stays on one line: the shape, the name and the age share a
@@ -1881,10 +1897,12 @@ test("gold is drawn only on Your turn and Waiting marks, a populated band's head
   // Its conversation: the header's mark is gold too.
   await row.click();
   await win.locator(".conversation header .mark-your-turn").waitFor({ state: "attached", timeout: 15_000 });
-  await onlyAllowed("the conversation at a session's turn", ["band heading", "band count", "band entry", "band mark", "mark"]);
+  await onlyAllowed("the conversation at a session's turn", atTurn, ["band mark", "mark"]);
 
   // A permission request: the session is Waiting on you, with its card in
-  // the conversation. Its mark is gold in the row, the band and the header.
+  // the conversation, and it's the band's one counted item, so the band's
+  // heading, count and entry turn gold. Its mark is gold in the row, the
+  // band (its tree's heading and its entry) and the header.
   const dataDir = coreDataDir(home);
   assert.ok(await waitFor(() => existsSync(join(dataDir, "hook.sock")), 10_000), "bunki-core made no hook.sock");
   processRecord(layout, "waiting", "permission prompt");
@@ -1893,7 +1911,7 @@ test("gold is drawn only on Your turn and Waiting marks, a populated band's head
   await card.waitFor({ state: "visible", timeout: 10_000 });
   await win.locator(".band .band-entry .mark-asks").waitFor({ state: "visible", timeout: 10_000 });
   await win.locator(".conversation header .mark-asks").waitFor({ state: "attached", timeout: 10_000 });
-  await onlyAllowed("the conversation with a permission request", ["band heading", "band count", "band entry", "band mark", "mark", "card"]);
+  await onlyAllowed("the conversation with a permission request", asked, ["band heading", "band count", "band entry", "band mark", "mark", "card"]);
 
   // The home view with that session waiting: its entry's mark and its card,
   // shown in place, are the gold.
@@ -1901,7 +1919,7 @@ test("gold is drawn only on Your turn and Waiting marks, a populated band's head
   await win.locator(".home .home-entry .mark-asks").waitFor({ state: "visible", timeout: 10_000 });
   await win.locator(".home .permission-card").waitFor({ state: "visible", timeout: 10_000 });
   assert.equal(await card.count(), 1, "the home view shows the permission card in place");
-  await onlyAllowed("the home view with a permission request", ["band heading", "band count", "band entry", "band mark", "home mark", "home card"]);
+  await onlyAllowed("the home view with a permission request", asked, ["band heading", "band count", "band entry", "band mark", "home mark", "home card"]);
 
   // The request is answered from its card, so nothing of it stands.
   await win.locator(".home .home-entry").first().click();
@@ -1921,6 +1939,7 @@ test("gold is drawn only on Your turn and Waiting marks, a populated band's head
     assert.equal(none.empty, "Nothing is waiting on you.", `${colorScheme}: the empty band's line`);
     assert.equal(none.heading, "Waiting on you", `${colorScheme}: the empty band's heading has no count`);
     assert.equal(none.entries, 0, `${colorScheme}: the empty band's entries`);
+    assert.equal(none.turnEntries, 0, `${colorScheme}: a working session is under Turn ended`);
     assert.equal(none.homeEmpty, "Nothing is waiting on you.", `${colorScheme}: the home view's line`);
     assert.deepEqual(none.found, [], `${colorScheme}: something is gold with nothing waiting`);
   }
@@ -1963,15 +1982,20 @@ test("the window opens on the home view, the keyboard reaches every control with
     assert.equal(shown.length, 1, `the main area shows ${shown.join(" and ") || "nothing"}`);
     return shown[0];
   };
-  const selectedRows = () => win.locator(".tasks .task.selected, .tasks .band-entry.selected").count();
+  const selectedRows = () => win.locator(".tasks .task.selected, .tasks .band-entry.selected, .tasks .turn-entry.selected").count();
 
-  // On opening: the counts, who waits, and the way to start a session. The
-  // fixture's session is idle, so it's the one at its turn.
+  // On opening: the counts, what waits, and the way to start a session. The
+  // fixture's session is idle, so it's at its turn: once its needs read has
+  // answered, nothing waits and it's the one entry under Turn ended,
+  // uncounted.
   await entry.first().waitFor({ state: "visible", timeout: 10_000 });
   assert.equal(await view(), "home", "the window didn't open on the home view");
-  assert.equal((await home.locator(".home-counts").innerText()).trim(), "0 working · 1 waiting on you");
+  assert.equal((await home.locator(".home-counts").innerText()).trim(), "0 working · 0 waiting on you");
   assert.equal((await home.locator(".home-heading").innerText()).trim().toLowerCase(), "waiting on you");
+  assert.equal((await home.locator(".home-empty").innerText()).trim(), "Nothing is waiting on you.");
+  assert.equal((await home.locator(".home-turn-heading").innerText()).trim(), "Turn ended");
   assert.equal(await entry.count(), 1, "the home view's entries");
+  assert.equal(await home.locator(".home-turn-entries button.home-entry").count(), 1, "the session at its turn isn't under Turn ended");
   assert.equal((await entry.locator(".home-name").innerText()).trim(), layout.TaskName);
   assert.equal((await entry.locator(".mark-your-turn .mark-word").innerText()).trim(), "Your turn");
   assert.notEqual((await entry.locator(".home-workspace").innerText()).trim(), "", "the entry names no workspace");
@@ -2029,7 +2053,7 @@ test("the window opens on the home view, the keyboard reaches every control with
         what = "new";
       } else if (classes.contains("rail-view-part")) {
         what = (el.textContent ?? "").trim().toLowerCase();
-      } else if (classes.contains("band-entry")) {
+      } else if (classes.contains("band-entry") || classes.contains("turn-entry")) {
         what = "band";
       } else if (classes.contains("task")) {
         what = "row";
@@ -2099,7 +2123,7 @@ test("the window opens on the home view, the keyboard reaches every control with
     await win.keyboard.press(key);
     await conversation.waitFor({ state: "visible", timeout: 10_000 });
     assert.equal(await view(), "conversation", `${key} on a row`);
-    assert.equal(await selectedRows(), 2, `${key} on a row: the band entry and the row aren't both marked selected`);
+    assert.equal(await selectedRows(), 2, `${key} on a row: the band's Turn ended entry and the row aren't both marked selected`);
     await row.focus();
     await win.keyboard.press("Escape");
     await home.waitFor({ state: "visible", timeout: 5_000 });
@@ -2127,9 +2151,9 @@ test("the window opens on the home view, the keyboard reaches every control with
     assert.equal(await selectedRows(), 0, `${key} on the wordmark left a row marked selected`);
   }
 
-  // A second click on the selected session, on its row and on its band
-  // entry, goes home.
-  const bandEntry = win.locator(".band button.band-entry").first();
+  // A second click on the selected session, on its row and on its entry
+  // under the band's Turn ended, goes home.
+  const bandEntry = win.locator(".band button.turn-entry").first();
   for (const [name, control] of [
     ["row", row],
     ["band entry", bandEntry],

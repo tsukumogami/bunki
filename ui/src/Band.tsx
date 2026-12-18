@@ -1,25 +1,86 @@
-import { age, type Placed } from "./lineage";
+import { age, itemTarget, type BandItem, type BandTree, type NeedsBand, type Placed } from "./lineage";
 import { Mark, markWord } from "./Mark";
+import { NeedItem } from "./NeedItem";
+import type { TaskEntry } from "./types";
 
-// bandLead is an entry's second line before its age: its state's word and
-// who started it, for example "Your turn · started by you". Who started it
-// is left out while its workspace's lineage can't say.
-function bandLead({ task, starter }: Placed): string {
-  if (starter === undefined) {
-    return markWord(task);
-  }
-  return `${markWord(task)} · ${starter.kind === "person" ? "started by you" : `started by ${starter.name}`}`;
+// The band's words.
+export const BAND_HEADING = "Waiting on you";
+export const BAND_EMPTY = "Nothing is waiting on you.";
+// BAND_READING stands in for the band's trees until every tree has had a
+// first needs answer.
+export const BAND_READING = "Reading needs...";
+// SOME_UNREADABLE ends the count while some tree's needs can't be read.
+export const SOME_UNREADABLE = "some can't be read";
+// The lines under a tree whose needs can't be read, or can only partly be.
+export const TREE_FAILED = "This session's needs can't be read.";
+export const UPDATE_KOTO = "Update koto to read them.";
+export const TREE_UNREAD = "Some of this session's needs can't be read.";
+// FAMILY_UNREAD is the note under a tree whose koto read only the session's
+// own tree. It's a note, not a failure: the count doesn't end for it.
+export const FAMILY_UNREAD = "Needs raised after this session was continued can't be read.";
+// TURN_ENDED heads the top sessions at their turn with nothing waiting.
+export const TURN_ENDED = "Turn ended";
+
+// waitWords name what a harness wait is stopped on.
+export const waitWords: Record<string, string> = {
+  permission: "Permission prompt",
+  question: "Question",
+  dialog: "Dialog",
+};
+
+// waitWord names a harness wait; a Waiting session whose kind isn't known
+// reads as its mark does.
+export function waitWord(task: TaskEntry): string {
+  const kind = task.wait?.kind;
+  return kind !== undefined && Object.hasOwn(waitWords, kind) ? (waitWords[kind] as string) : markWord(task);
 }
 
-// BandLine draws an entry's second line, the design's: bandLead, then the
-// age in a span of its own as a row's is, so a long starter name is cut
-// before the age is. The age is left out when the session has no readable
-// creation time.
-function BandLine({ entry, now }: { entry: Placed; now: number }) {
-  const ago = age(entry.task.created, now);
+// treeLines are the lines a tree shows about its needs read: none when it
+// was read whole.
+export function treeLines(tree: BandTree): string[] {
+  if (tree.updateKoto) {
+    return [`${TREE_FAILED} ${UPDATE_KOTO}`];
+  }
+  if (tree.failed) {
+    return [TREE_FAILED];
+  }
+  const lines = tree.unread ? [TREE_UNREAD] : [];
+  if (tree.familyUnread) {
+    lines.push(`${FAMILY_UNREAD} ${UPDATE_KOTO}`);
+  }
+  return lines;
+}
+
+// countEnding is what follows the count: the ending while some tree's needs
+// can't be read, else nothing.
+export function countEnding(band: NeedsBand): string {
+  return band.state === "some_unreadable" ? ` · ${SOME_UNREADABLE}` : "";
+}
+
+// itemKey names an item among its tree's.
+export function itemKey(item: BandItem): string {
+  return item.kind === "wait" ? `wait:${item.entry.task.id}` : `need:${item.need.identity}`;
+}
+
+// bandLead is an entry's second line before its age: its state's word, or
+// for a harness wait what it's stopped on, and who started it, for example
+// "Your turn · started by you" or "Question · started by manager". Who
+// started it is left out while its workspace's lineage can't say.
+function bandLead({ task, starter }: Placed, word: string = markWord(task)): string {
+  if (starter === undefined) {
+    return word;
+  }
+  return `${word} · ${starter.kind === "person" ? "started by you" : `started by ${starter.name}`}`;
+}
+
+// BandLine draws an entry's second line: lead, then the age in a span of
+// its own as a row's is, so a long lead is cut before the age is. The age
+// is left out when the session has no readable creation time.
+function BandLine({ lead, created, now }: { lead: string; created: string | null; now: number }) {
+  const ago = age(created, now);
   return (
     <span className="band-line">
-      <span className="band-lead">{bandLead(entry)}</span>
+      <span className="band-lead">{lead}</span>
       {ago !== "" && (
         <span className="band-tail">
           {" · "}
@@ -30,72 +91,139 @@ function BandLine({ entry, now }: { entry: Placed; now: number }) {
   );
 }
 
-// The band's words.
-export const BAND_HEADING = "Waiting on you";
-export const BAND_EMPTY = "Nothing is waiting on you.";
-// BAND_READING stands in for the band's entries until it's settled.
-export const BAND_READING = "Reading who dispatched whom...";
+interface EntryProps {
+  entry: Placed;
+  className: string;
+  lead: string;
+  selected: string | null;
+  onSelect: (id: string) => void;
+  now: number;
+}
+
+// Entry is a session drawn in the band as a button: its mark's shape, name
+// and workspace on the first line, and lead and age on the second.
+function Entry({ entry, className, lead, selected, onSelect, now }: EntryProps) {
+  const current = entry.task.id === selected;
+  return (
+    <button
+      type="button"
+      className={current ? `${className} selected` : className}
+      aria-current={current ? "true" : undefined}
+      onClick={() => onSelect(entry.task.id)}
+    >
+      <span className="band-title">
+        <Mark task={entry.task} compact wordless />
+        <span className="band-name">{entry.task.name}</span>{" "}
+        <span className="band-workspace">{entry.workspace}</span>
+      </span>{" "}
+      <BandLine lead={lead} created={entry.task.created} now={now} />
+    </button>
+  );
+}
 
 interface Props {
-  // entries are the sessions waiting on the person, newest first.
-  entries: Placed[];
-  // settled is false while an entry's place turns on a lineage read that
-  // hasn't answered; the band then shows no entry and no count.
-  settled: boolean;
+  // band is what waits on the person, from needsBand.
+  band: NeedsBand;
   selected: string | null;
-  // onSelect is called on every click, the selected entry's included.
+  // onSelect is called on every click, the selected session's included.
   onSelect: (id: string) => void;
   // now is the time ages are counted from, in milliseconds.
   now: number;
 }
 
 // Band opens the rail with what waits on the person: a heading with the
-// count, then one entry per session: its mark's shape, name and workspace on
-// the first line, and BandLine's state, starter and age on the second.
-// With nothing waiting it says so and shows no count. Until it's settled it
-// says it's reading and shows neither entries nor count, so the first count
-// it draws is the one the lineage read leaves.
+// count of items, then each tree with an item, newest first: a heading
+// naming its top session with its mark and the tree's number of items, the
+// lines saying its needs can't be read, then its items, harness waits first
+// and then needs oldest first; then "Turn ended" and the top sessions at
+// their turn with nothing waiting, uncounted. A harness wait is a button
+// naming the session and what it's stopped on; a need is a NeedItem. Every
+// heading, item and entry selects a session.
 //
-// Gold is for what waits on the person, so the heading, its count and the
-// entries' edge take it only while the band holds an entry (the band-waiting
-// class); an empty or unsettled band has nothing gold in it. An entry is a button of its own class, not the
-// session's row: a session with no parent is drawn here and again below, and
-// the rows stay one per listed session.
-export function Band({ entries, settled, selected, onSelect, now }: Props) {
-  const waiting = settled && entries.length > 0;
+// Until every tree has had a needs answer it says it's reading and shows
+// neither trees nor count, so the first count it draws is the one the reads
+// leave. With no item it says nothing waits and shows no count, unless some
+// tree's needs can't be read: the count then shows, ending "· some can't be
+// read".
+//
+// Gold is for what waits on the person: the heading and its count take it
+// only while the band counts an item (the band-waiting class), and each item
+// has a gold edge. A tree's heading and the Turn ended entries have none but
+// their marks'.
+export function Band({ band, selected, onSelect, now }: Props) {
+  const settled = band.state !== "reading";
+  const waiting = settled && band.count > 0;
   return (
     <section className={waiting ? "band band-waiting" : "band"} aria-label={BAND_HEADING}>
       <h2 className="band-heading">
         {BAND_HEADING}
-        {waiting && (
+        {band.counted && (
           <>
             {" "}
-            <span className="band-count">{entries.length}</span>
+            <span className="band-count">{band.count}</span>
+            {countEnding(band) !== "" && <span className="band-ending">{countEnding(band)}</span>}
           </>
         )}
       </h2>
       {!settled && <p className="band-empty">{BAND_READING}</p>}
-      {settled && !waiting && <p className="band-empty">{BAND_EMPTY}</p>}
-      {waiting && (
-        <ul className="band-entries">
-          {entries.map((entry) => (
-            <li key={entry.task.id}>
+      {band.empty && <p className="band-empty">{BAND_EMPTY}</p>}
+      {settled && band.trees.length > 0 && (
+        <ul className="band-trees">
+          {band.trees.map((tree) => (
+            <li key={tree.top.task.id} className="band-tree">
               <button
                 type="button"
-                className={entry.task.id === selected ? "band-entry selected" : "band-entry"}
-                aria-current={entry.task.id === selected ? "true" : undefined}
-                onClick={() => onSelect(entry.task.id)}
+                className={tree.top.task.id === selected ? "band-tree-heading selected" : "band-tree-heading"}
+                aria-current={tree.top.task.id === selected ? "true" : undefined}
+                onClick={() => onSelect(tree.top.task.id)}
               >
-                <span className="band-title">
-                  <Mark task={entry.task} compact wordless />
-                  <span className="band-name">{entry.task.name}</span>{" "}
-                  <span className="band-workspace">{entry.workspace}</span>
-                </span>{" "}
-                <BandLine entry={entry} now={now} />
+                <Mark task={tree.top.task} compact />
+                <span className="band-name">{tree.top.task.name}</span>{" "}
+                <span className="band-workspace">{tree.top.workspace}</span>{" "}
+                <span className="band-figure">{tree.items.length}</span>
               </button>
+              {treeLines(tree).map((line) => (
+                <p key={line} className="band-note">
+                  {line}
+                </p>
+              ))}
+              {tree.items.length > 0 && (
+                <ul className="band-items">
+                  {tree.items.map((item) => {
+                    const target = itemTarget(tree, item);
+                    return (
+                      <li key={itemKey(item)}>
+                        {item.kind === "wait" ? (
+                          <Entry entry={item.entry} className="band-entry" lead={bandLead(item.entry, waitWord(item.entry.task))} selected={selected} onSelect={onSelect} now={now} />
+                        ) : (
+                          <NeedItem
+                            need={item.need}
+                            raiser={item.raiser?.task}
+                            onSelect={() => onSelect(target.task.id)}
+                            selected={target.task.id === selected}
+                            className="band-need"
+                          />
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
             </li>
           ))}
         </ul>
+      )}
+      {settled && band.turnEnded.length > 0 && (
+        <>
+          <h3 className="turn-heading">{TURN_ENDED}</h3>
+          <ul className="turn-entries">
+            {band.turnEnded.map((entry) => (
+              <li key={entry.task.id}>
+                <Entry entry={entry} className="turn-entry" lead={bandLead(entry)} selected={selected} onSelect={onSelect} now={now} />
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </section>
   );
