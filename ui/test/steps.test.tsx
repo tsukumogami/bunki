@@ -7,6 +7,7 @@ import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { FETCH_TIMEOUT_MS, type Fetch } from "../src/api";
 import { App, POLL_MS } from "../src/App";
+import { withNeeds } from "./needsfake";
 import { Conversation } from "../src/Conversation";
 import { UNREADABLE_HISTORY, UNREADABLE_STEP } from "../src/StepLine";
 import type { Conversation as ConversationDoc, Item, StepEntry, Steps, TaskEntry, TaskList as TaskListDoc } from "../src/types";
@@ -111,7 +112,7 @@ async function selected(fake: { fetch: Fetch }, body: (section: FakeElement[], t
   const root = createRoot(container as unknown as Element);
   try {
     await act(async () => {
-      root.render(<App fetchFn={fake.fetch} />);
+      root.render(<App fetchFn={withNeeds(fake.fetch)} />);
     });
     await settle();
     const button = elements(container).find((e) => e.localName === "button" && e.hasClass("task") && e.textContent.includes("fix-report-export"));
@@ -377,7 +378,7 @@ async function withSteps(
   dom.document.body.appendChild(container);
   const root = createRoot(container as unknown as Element);
   await act(async () => {
-    root.render(<App fetchFn={fake.fetch} />);
+    root.render(<App fetchFn={withNeeds(fake.fetch)} />);
   });
   await settle();
   const byClass = (name: string) => elements(container).filter((e) => e.hasClass(name));

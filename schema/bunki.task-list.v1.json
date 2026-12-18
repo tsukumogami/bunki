@@ -139,6 +139,16 @@
           "current_name": {
             "type": "string"
           },
+          "dialog_needs": {
+            "items": {
+              "pattern": "^[A-Za-z0-9_~-][A-Za-z0-9._~-]{0,127}/[0-9]{12}$",
+              "type": "string"
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
+          },
           "dispatch_role": {
             "enum": [
               "director",

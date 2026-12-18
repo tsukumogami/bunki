@@ -1,13 +1,15 @@
 // Package kotorun is the only package in bunki-core that starts koto, and it
-// starts it in two shapes only, `koto session list --steps --execution-dir
+// starts it in three shapes only: `koto session list --steps --execution-dir
 // <folder>` and `koto session list --execution-dir <folder>`, each run with
-// <folder> as its working folder. koto is looked up only on the
+// <folder> as its working folder, and `koto decisions open --person owner
+// --at <anchor> --format v1`, run from RootDir. koto is looked up only on the
 // absolute directories of the search path the appenv seam resolved, never in
-// the working folder, which the task's agent can write to. The argument
-// list is built from constants and one validated Dir, whose same Arg() is the
-// working folder (core/tools/readonlycheck holds this package to that), and
-// each run gets niwa's environment plus KOTO_SESSION_BACKEND=local, a time
-// limit and its own process group.
+// the working folder, which the task's agent can write to. Each argument
+// list is built from constants and one validated value: a Dir, whose same
+// Arg() is the working folder, or an Anchor, whose run folder is RootDir
+// (core/tools/readonlycheck holds this package to that). Each run gets
+// niwa's environment plus KOTO_SESSION_BACKEND=local, a time limit, a cap on
+// what it may print and its own process group.
 package kotorun
 
 import (
@@ -18,6 +20,7 @@ import (
 	"io"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -31,22 +34,40 @@ import (
 // killed with its whole process group.
 const Timeout = 3 * time.Second
 
-// MaxAnswer is the most koto standard output the core keeps. A run that
-// prints more fails with ErrAnswerTooLarge.
+// MaxAnswer is the most standard output the core keeps from a folder
+// listing. A run that prints more fails with ErrAnswerTooLarge.
 const MaxAnswer = 1 << 20
+
+// NeedsMaxAnswer is the most standard output the core keeps from a needs
+// read. koto bounds a question at 16 KiB, so a tree's open needs fit well
+// within it. A run that prints more fails with ErrAnswerTooLarge.
+const NeedsMaxAnswer = 4 << 20
+
+// RootDir is the folder a needs read runs from. The read names its anchor
+// and never a folder, so it runs from one no session can write to. NewDir
+// refuses /, so this is a constant of its own.
+const RootDir = "/"
 
 // ErrNotFound is returned when no directory of the search path holds koto.
 var ErrNotFound = errors.New(`"koto" not found in any absolute directory of PATH`)
 
-// ErrAnswerTooLarge is returned when koto prints more than MaxAnswer bytes.
-var ErrAnswerTooLarge = errors.New("koto printed more than 1 MiB")
+// ErrAnswerTooLarge is returned when koto prints more than the run's cap:
+// MaxAnswer bytes for a listing, NeedsMaxAnswer for a needs read.
+var ErrAnswerTooLarge = errors.New("koto printed more than its answer may hold")
 
-// The argument words of the two commands.
+// The argument words of the three commands.
 const (
 	subSession       = "session"
 	subList          = "list"
 	flagSteps        = "--steps"
 	flagExecutionDir = "--execution-dir"
+	subDecisions     = "decisions"
+	subOpen          = "open"
+	flagPerson       = "--person"
+	personOwner      = "owner"
+	flagAt           = "--at"
+	flagFormat       = "--format"
+	formatV1         = "v1"
 )
 
 // localBackend has koto read its session store on this host and nothing
@@ -63,7 +84,9 @@ const localBackend = "KOTO_SESSION_BACKEND=local"
 // control character.
 type Dir struct{ s string }
 
-// NewDir accepts p only when it's a clean absolute path other than /, with
+// NewDir is the only way to make a Dir that isn't empty
+// (core/tools/readonlycheck refuses a Dir literal with a value anywhere
+// else). It accepts p only when it's a clean absolute path other than /, with
 // no control character, so it can't read as a flag and names the folder it
 // says.
 func NewDir(p string) (Dir, error) {
@@ -79,6 +102,56 @@ func NewDir(p string) (Dir, error) {
 // Arg is the folder as koto gets it.
 func (d Dir) Arg() string { return d.s }
 
+// anchorPrefix starts the name koto gives a top session's anchor.
+const anchorPrefix = "anchor-"
+
+// Anchor is the koto anchor of one harness session: "anchor-" and a session
+// id that passed niwarun.SessionID's check, so it starts with a letter and
+// can't read as a flag. AnchorFor is the only way to make one that isn't
+// empty (core/tools/readonlycheck refuses an Anchor literal with a value
+// anywhere else), and Needs refuses an empty one.
+type Anchor struct{ s string }
+
+// AnchorFor is the anchor of the session id, or an empty Anchor when the id
+// is the zero SessionID.
+func AnchorFor(id niwarun.SessionID) Anchor {
+	if id.Arg() == "" {
+		return Anchor{}
+	}
+	return Anchor{anchorPrefix + id.Arg()}
+}
+
+// Arg is the anchor as koto gets it.
+func (a Anchor) Arg() string { return a.s }
+
+// laterAnchor matches what follows anchorPrefix in the name koto gives a
+// later anchor of a family: <id>-s<n>, with n a number of 2 or more written
+// without a leading zero.
+var laterAnchor = regexp.MustCompile(`^(.+)-s([2-9]|[1-9][0-9]+)$`)
+
+// AnchorSessions reads a session name koto gave back, such as a need's
+// raiser, as AnchorFor names anchors: for anchor-<id>, the session id <id>
+// first, then, when the name also reads as a later anchor of the same
+// family, anchor-<id>-s<n>, that family's <id>. The whole rest comes first
+// because a session id may itself end in -s<n>. A name that isn't an
+// anchor gives none. The ids are unchecked; the caller matches them only
+// against session ids it already holds.
+func AnchorSessions(name string) []string {
+	rest, ok := strings.CutPrefix(name, anchorPrefix)
+	if !ok || rest == "" {
+		return nil
+	}
+	ids := []string{rest}
+	if m := laterAnchor.FindStringSubmatch(rest); m != nil {
+		ids = append(ids, m[1])
+	}
+	return ids
+}
+
+// ErrNoAnchor is returned by Needs for an empty Anchor, without running
+// koto.
+var ErrNoAnchor = errors.New("no anchor to read")
+
 // Result is what one koto run printed and how it exited.
 type Result struct {
 	Stdout   []byte
@@ -93,11 +166,14 @@ type Runner struct {
 }
 
 // invocation is one koto run. args is always a []string literal of
-// constants and dir's Arg(), and dir is that same Arg(); readonlycheck holds
-// this package to that.
+// constants and one validated value's Arg(): for a listing, a Dir's, with
+// dir that same Arg(); for a needs read, an Anchor's, with dir RootDir.
+// readonlycheck holds this package to that. max is the most standard output
+// the run may print.
 type invocation struct {
 	args []string
 	dir  string
+	max  int
 }
 
 // List runs `koto session list --execution-dir <dir>` from dir. A run that
@@ -106,7 +182,7 @@ type invocation struct {
 // koto couldn't be found or started, was killed at the time limit, or
 // printed too much.
 func (r Runner) List(ctx context.Context, dir Dir) (Result, error) {
-	return r.run(ctx, invocation{args: []string{subSession, subList, flagExecutionDir, dir.Arg()}, dir: dir.Arg()})
+	return r.run(ctx, invocation{args: []string{subSession, subList, flagExecutionDir, dir.Arg()}, dir: dir.Arg(), max: MaxAnswer})
 }
 
 // ListSteps runs `koto session list --steps --execution-dir <dir>` from
@@ -115,7 +191,20 @@ func (r Runner) List(ctx context.Context, dir Dir) (Result, error) {
 // ends the argument list. It returns what List does, the same way; a koto
 // that doesn't accept --steps exits 2, which the caller reads.
 func (r Runner) ListSteps(ctx context.Context, dir Dir) (Result, error) {
-	return r.run(ctx, invocation{args: []string{subSession, subList, flagSteps, flagExecutionDir, dir.Arg()}, dir: dir.Arg()})
+	return r.run(ctx, invocation{args: []string{subSession, subList, flagSteps, flagExecutionDir, dir.Arg()}, dir: dir.Arg(), max: MaxAnswer})
+}
+
+// Needs runs `koto decisions open --person owner --at <a> --format v1` from
+// RootDir: the open questions waiting on the person anywhere in the tree
+// under the anchor a, its later anchors included. It returns what List
+// does, the same way, with the answer capped at NeedsMaxAnswer; the caller
+// reads koto's exit code and answer. An empty a returns ErrNoAnchor and
+// starts nothing.
+func (r Runner) Needs(ctx context.Context, a Anchor) (Result, error) {
+	if a.Arg() == "" {
+		return Result{}, ErrNoAnchor
+	}
+	return r.run(ctx, invocation{args: []string{subDecisions, subOpen, flagPerson, personOwner, flagAt, a.Arg(), flagFormat, formatV1}, dir: RootDir, max: NeedsMaxAnswer})
 }
 
 // run starts koto as inv says and waits for it.
@@ -140,7 +229,7 @@ func (r Runner) run(ctx context.Context, inv invocation) (Result, error) {
 		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	}
 	cmd.WaitDelay = niwarun.KillWait
-	out := &cappedBuffer{max: MaxAnswer}
+	out := &cappedBuffer{max: inv.max}
 	cmd.Stdout = out
 	cmd.Stderr = io.Discard
 	cmd.Stdin = bytes.NewReader(nil)

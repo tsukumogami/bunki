@@ -1,0 +1,464 @@
+// Covers what waits on the person: needsBand, which turns the arranged rail,
+// the marks, dialog_needs and each top session's needs read into trees with
+// items, the Turn ended list, the one count and the read state; NeedsPoller,
+// which reads each top session's needs on its own cycle; and getNeeds.
+import { strict as assert } from "node:assert";
+import { test } from "node:test";
+import { getNeeds, needsPath, type Fetch, type NeedsResult } from "../src/api";
+import { arrange, needsBand, needsTops, type LineageByRoot, type NeedsBand, type NeedsByTop, type RootLineage, type TreeRead } from "../src/lineage";
+import { NEEDS_CYCLE_MS, NEEDS_IN_FLIGHT, NEEDS_RETRY_MS, NeedsPoller, treeRead, type Clock } from "../src/needsPoll";
+import type { Need, Needs, TaskEntry } from "../src/types";
+
+const WS = "/ws";
+const OTHER = "/other";
+
+function ago(minutes: number): string {
+  return new Date(Date.now() - minutes * 60_000).toISOString();
+}
+
+function task(id: string, extra: Partial<TaskEntry> = {}): TaskEntry {
+  return { id, name: id, created: ago(10), agent: "claude", workspace_root: WS, mark: "working", ...extra };
+}
+
+function waiting(id: string, extra: Partial<TaskEntry> = {}): TaskEntry {
+  return task(id, { mark: "waiting", wait: { kind: "dialog", card: false }, ...extra });
+}
+
+function question(id: string, tags: string[], extra: Partial<TaskEntry> = {}): TaskEntry {
+  return task(id, { mark: "waiting", wait: { kind: "question", card: false }, dialog_needs: tags, ...extra });
+}
+
+function need(identity: string, age: number, raisedBy?: string): Need {
+  return {
+    identity,
+    need_kind: "ask",
+    text: `question ${identity}`,
+    shortened: false,
+    choices: [],
+    age_seconds: age,
+    raised_by: raisedBy === undefined ? { name: "someone" } : { name: `anchor-${raisedBy}`, task_id: raisedBy },
+  };
+}
+
+type Link = [child: string, parent: string];
+
+function lineage(links: Link[], roots: string[] = [WS]): LineageByRoot {
+  return new Map<string, RootLineage>(roots.map((r) => [r, { state: "ok", links: r === WS ? links.map(([id, parent]) => ({ id, parent })) : [] }]));
+}
+
+function ok(...needs: Need[]): TreeRead {
+  return { state: "ok", needs, unread: false, familyUnread: false };
+}
+
+function band(tasks: TaskEntry[], links: Link[], needs: NeedsByTop, roots?: string[]): NeedsBand {
+  return needsBand(arrange(tasks, lineage(links, roots), undefined), needs);
+}
+
+// shape draws a band as plain data: each tree's top and its items, a wait by
+// its session, a need by its identity and any wait merged into it.
+function shape(b: NeedsBand): string[][] {
+  return b.trees.map((t) => [
+    t.top.task.id + (t.failed ? " failed" : "") + (t.updateKoto ? " update_koto" : "") + (t.unread ? " unread" : ""),
+    ...t.items.map((i) => (i.kind === "wait" ? `wait ${i.entry.task.id}` : `need ${i.need.identity}${i.wait === undefined ? "" : ` + ${i.wait.task.id}`}`)),
+  ]);
+}
+
+test("a Waiting session is one item under its tree, and a need is one item", () => {
+  const tasks = [task("top"), waiting("child")];
+  const b = band(tasks, [["child", "top"]], new Map([["top", ok(need("n1", 30))]]));
+  assert.deepEqual(shape(b), [["top", "wait child", "need n1"]]);
+  assert.equal(b.count, 2);
+  assert.equal(b.state, "read");
+});
+
+test("harness waits come first in the rail's order, then needs oldest first", () => {
+  const tasks = [task("top", { created: ago(30) }), waiting("old", { created: ago(20) }), waiting("new", { created: ago(5) })];
+  const b = band(tasks, [["old", "top"], ["new", "top"]], new Map([["top", ok(need("young", 10), need("aged", 500), need("mid", 60))]]));
+  assert.deepEqual(shape(b), [["top", "wait new", "wait old", "need aged", "need mid", "need young"]]);
+  assert.equal(b.count, 5);
+});
+
+test("trees with items come newest first, and a tree with no item and a read that answered is absent", () => {
+  const tasks = [waiting("older", { created: ago(50) }), task("quiet", { created: ago(1) }), task("newer", { created: ago(2) })];
+  const needs = new Map([
+    ["older", ok()],
+    ["quiet", ok()],
+    ["newer", ok(need("n", 5))],
+  ]);
+  const b = band(tasks, [], needs);
+  assert.deepEqual(shape(b), [["newer", "need n"], ["older", "wait older"]]);
+  assert.deepEqual(b.turnEnded, []);
+  assert.equal(b.count, 2);
+});
+
+test("a question wait tagged with an open need of its tree that it raised merges into the need and counts once", () => {
+  const tasks = [task("top"), question("asker", ["n1"])];
+  const b = band(tasks, [["asker", "top"]], new Map([["top", ok(need("n1", 40, "asker"))]]));
+  assert.deepEqual(shape(b), [["top", "need n1 + asker"]]);
+  assert.equal(b.count, 1);
+});
+
+test("a tag naming another session's need, another tree's need or no open need leaves the wait its own item", () => {
+  // Another session's need in the same tree.
+  let b = band([task("top"), question("asker", ["n1"]), task("raiser")], [["asker", "top"], ["raiser", "top"]], new Map([["top", ok(need("n1", 40, "raiser"))]]));
+  assert.deepEqual(shape(b), [["top", "wait asker", "need n1"]]);
+  assert.equal(b.count, 2);
+
+  // Another tree's need, raised by the asking session itself as koto tells it.
+  b = band(
+    [task("top", { created: ago(5) }), question("asker", ["n1"]), task("other", { created: ago(20) })],
+    [["asker", "top"]],
+    new Map([
+      ["top", ok()],
+      ["other", ok(need("n1", 40, "asker"))],
+    ]),
+  );
+  assert.deepEqual(shape(b), [["top", "wait asker"], ["other", "need n1"]]);
+  assert.equal(b.count, 2);
+
+  // No open need.
+  b = band([task("top"), question("asker", ["gone-need"])], [["asker", "top"]], new Map([["top", ok(need("n1", 40, "asker"))]]));
+  assert.deepEqual(shape(b), [["top", "wait asker", "need n1"]]);
+  assert.equal(b.count, 2);
+
+  // A wait that isn't a question doesn't merge, whatever it carries.
+  b = band([task("top"), waiting("asker", { dialog_needs: ["n1"] })], [["asker", "top"]], new Map([["top", ok(need("n1", 40, "asker"))]]));
+  assert.deepEqual(shape(b), [["top", "wait asker", "need n1"]]);
+});
+
+test("one koto identity in two trees' answers counts once, under the tree that holds its raiser", () => {
+  // The older tree holds the raiser, so the need goes there though the
+  // newer tree comes first.
+  const tasks = [task("newer", { created: ago(1) }), task("older", { created: ago(9) }), task("raiser", { created: ago(8) })];
+  const shared = need("shared", 30, "raiser");
+  const b = band(
+    tasks,
+    [["raiser", "older"]],
+    new Map([
+      ["newer", ok(shared, need("own", 10))],
+      ["older", ok(shared)],
+    ]),
+  );
+  assert.deepEqual(shape(b), [["newer", "need own"], ["older", "need shared"]]);
+  assert.equal(b.count, 2);
+
+  // A raiser neither tree holds leaves the need under the newest tree.
+  const away = need("away", 30, "elsewhere");
+  const c = band(
+    tasks,
+    [["raiser", "older"]],
+    new Map([
+      ["newer", ok(away)],
+      ["older", ok(away)],
+    ]),
+  );
+  assert.deepEqual(shape(c), [["newer", "need away"]]);
+  assert.equal(c.count, 1);
+});
+
+test("counted and empty say whether the count shows and whether nothing waits", () => {
+  const tasks = [task("a")];
+  const reading = needsBand(arrange(tasks, lineage([]), undefined), new Map());
+  assert.deepEqual([reading.state, reading.counted, reading.empty], ["reading", false, false], "nothing is said while reading");
+  const nothing = band(tasks, [], new Map([["a", ok()]]));
+  assert.deepEqual([nothing.counted, nothing.empty], [false, true]);
+  const one = band(tasks, [], new Map([["a", ok(need("n", 3))]]));
+  assert.deepEqual([one.counted, one.empty], [true, false]);
+  const failed = band(tasks, [], new Map<string, TreeRead>([["a", { state: "failed" }]]));
+  assert.deepEqual([failed.count, failed.counted, failed.empty], [0, true, false], "a failed read shows the count with its ending");
+});
+
+test("one koto identity in two trees' answers with no listed raiser counts once, under the tree that comes first", () => {
+  const tasks = [task("first", { created: ago(1) }), task("second", { created: ago(9) })];
+  const b = band(
+    tasks,
+    [],
+    new Map([
+      ["first", ok(need("shared", 30))],
+      ["second", ok(need("shared", 30), need("own", 10))],
+    ]),
+  );
+  assert.deepEqual(shape(b), [["first", "need shared"], ["second", "need own"]]);
+  assert.equal(b.count, 2);
+});
+
+test("a top session at its turn with no item is under Turn ended; with an item or a failed read it is a tree, never both", () => {
+  const turn = (id: string, created: string) => task(id, { mark: "your_turn", created });
+  const tasks = [turn("idle", ago(1)), turn("asked", ago(2)), turn("broken", ago(3)), task("parent", { created: ago(4) }), task("below", { mark: "your_turn", created: ago(5) })];
+  const b = band(
+    tasks,
+    [["below", "parent"]],
+    new Map<string, TreeRead>([
+      ["idle", ok()],
+      ["asked", ok(need("n", 1))],
+      ["broken", { state: "failed" }],
+      ["parent", ok()],
+    ]),
+  );
+  assert.deepEqual(shape(b), [["asked", "need n"], ["broken failed"]]);
+  assert.deepEqual(
+    b.turnEnded.map((p) => p.task.id),
+    ["idle"],
+    "a session at its turn below a listed session is in neither",
+  );
+  assert.equal(b.count, 1);
+  assert.equal(b.state, "some_unreadable");
+});
+
+test("the state is reading until every root's lineage has answered and every top session has had a needs answer", () => {
+  const tasks = [task("a"), task("b", { workspace_root: OTHER })];
+  const pending = new Map<string, RootLineage>([
+    [WS, { state: "ok", links: [] }],
+    [OTHER, { state: "pending" }],
+  ]);
+  const unsettled = arrange(tasks, pending, undefined);
+  assert.equal(needsBand(unsettled, new Map([["a", ok()], ["b", ok()]])).state, "reading");
+  assert.deepEqual(needsTops(unsettled), [], "no needs read before the rail is settled");
+
+  const settled = arrange(tasks, lineage([], [WS, OTHER]), undefined);
+  assert.deepEqual(needsTops(settled), ["a", "b"]);
+  assert.equal(needsBand(settled, new Map([["a", ok()]])).state, "reading", "b has had no needs answer");
+  assert.equal(needsBand(settled, new Map([["a", ok()], ["b", ok()]])).state, "read");
+});
+
+test("a failed, update_koto or unread tree keeps its harness waits and makes the count's ending show", () => {
+  const tasks = [task("top"), waiting("child")];
+  const links: Link[] = [["child", "top"]];
+  for (const [read, label] of [
+    [{ state: "failed" }, "top failed"],
+    [{ state: "update_koto" }, "top failed update_koto"],
+  ] as const) {
+    const b = band(tasks, links, new Map<string, TreeRead>([["top", read]]));
+    assert.deepEqual(shape(b), [[label, "wait child"]]);
+    assert.equal(b.count, 1);
+    assert.equal(b.state, "some_unreadable");
+  }
+  const unread = band(tasks, links, new Map<string, TreeRead>([["top", { state: "ok", needs: [need("n", 1)], unread: true, familyUnread: false }]]));
+  assert.deepEqual(shape(unread), [["top unread", "wait child", "need n"]]);
+  assert.equal(unread.state, "some_unreadable");
+
+  // An unread tree with nothing open is still in the band, so its ending shows.
+  const empty = band([task("top")], [], new Map<string, TreeRead>([["top", { state: "ok", needs: [], unread: true, familyUnread: false }]]));
+  assert.deepEqual(shape(empty), [["top unread"]]);
+  assert.equal(empty.count, 0);
+  assert.equal(empty.state, "some_unreadable");
+});
+
+test("a tree koto read only as the session's own is read, not unreadable: counted, and drawn only for its items", () => {
+  const tasks = [task("top"), waiting("child")];
+  const links: Link[] = [["child", "top"]];
+  const own = band(tasks, links, new Map<string, TreeRead>([["top", { state: "ok", needs: [need("n", 1)], unread: false, familyUnread: true }]]));
+  assert.deepEqual(shape(own), [["top", "wait child", "need n"]]);
+  assert.equal(own.count, 2);
+  assert.equal(own.state, "read", "the count doesn't end with some can't be read");
+  assert.equal(own.trees[0]?.familyUnread, true);
+  assert.equal(own.trees[0]?.failed, false);
+
+  // With nothing open the tree isn't drawn: the band says nothing waits,
+  // and the top session at its turn goes under Turn ended.
+  const idle = band([task("top", { mark: "your_turn" })], [], new Map<string, TreeRead>([["top", { state: "ok", needs: [], unread: false, familyUnread: true }]]));
+  assert.deepEqual(shape(idle), []);
+  assert.equal(idle.empty, true);
+  assert.equal(idle.state, "read");
+  assert.deepEqual(
+    idle.turnEnded.map((p) => p.task.id),
+    ["top"],
+  );
+});
+
+test("a gone session is never a tree: the sessions under it top their own", () => {
+  const tasks = [task("old", { mark: "gone" }), waiting("orphan")];
+  const arranged = arrange(tasks, lineage([["orphan", "old"]]), undefined);
+  assert.deepEqual(needsTops(arranged), ["orphan"]);
+  assert.deepEqual(shape(needsBand(arranged, new Map([["orphan", ok()]]))), [["orphan", "wait orphan"]]);
+});
+
+// FakeClock runs the poller's timers when the test moves time on.
+class FakeClock implements Clock {
+  now = 0;
+  private timers = new Map<number, { at: number; fn: () => void }>();
+  private next = 0;
+
+  set(fn: () => void, ms: number): unknown {
+    const id = ++this.next;
+    this.timers.set(id, { at: this.now + ms, fn });
+    return id;
+  }
+
+  clear(handle: unknown): void {
+    this.timers.delete(handle as number);
+  }
+
+  // advance moves time on by ms, running each timer due on the way in order.
+  async advance(ms: number): Promise<void> {
+    const end = this.now + ms;
+    for (;;) {
+      const due = [...this.timers.entries()].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at || a[0] - b[0])[0];
+      if (due === undefined) {
+        break;
+      }
+      this.timers.delete(due[0]);
+      this.now = due[1].at;
+      due[1].fn();
+      await flush();
+    }
+    this.now = end;
+    await flush();
+  }
+}
+
+async function flush(): Promise<void> {
+  for (let i = 0; i < 5; i++) {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+}
+
+function doc(id: string, extra: Partial<Needs> = {}): NeedsResult {
+  return { ok: true, value: { schema: "bunki.needs/v1", task_id: id, status: "ok", needs: [], unread: false, ...extra } };
+}
+
+// FakeReads answers each read when the test says, and counts what's in flight.
+class FakeReads {
+  asked: string[] = [];
+  inFlight = 0;
+  most = 0;
+  private waiting: { id: string; resolve: (r: NeedsResult) => void }[] = [];
+
+  read = (id: string): Promise<NeedsResult> => {
+    this.asked.push(id);
+    this.inFlight++;
+    this.most = Math.max(this.most, this.inFlight);
+    return new Promise((resolve) => this.waiting.push({ id, resolve }));
+  };
+
+  answer(id: string, r: NeedsResult): void {
+    const i = this.waiting.findIndex((w) => w.id === id);
+    assert.ok(i >= 0, `a read of ${id} is in flight`);
+    const [w] = this.waiting.splice(i, 1);
+    this.inFlight--;
+    w?.resolve(r);
+  }
+
+  pending(): string[] {
+    return this.waiting.map((w) => w.id);
+  }
+}
+
+function poller(reads: FakeReads, clock: FakeClock): { p: NeedsPoller; last: () => NeedsByTop } {
+  let last: NeedsByTop = new Map();
+  const p = new NeedsPoller(reads.read, (a) => (last = a), undefined, clock);
+  return { p, last: () => last };
+}
+
+test("each top session's needs are read every 5 seconds, at most 2 in flight", async () => {
+  assert.equal(NEEDS_CYCLE_MS, 5000);
+  assert.equal(NEEDS_IN_FLIGHT, 2);
+  const clock = new FakeClock();
+  const reads = new FakeReads();
+  const { p, last } = poller(reads, clock);
+  p.start();
+  p.setTops(["a", "b", "c"]);
+  await flush();
+  assert.deepEqual(reads.pending(), ["a", "b"], "two reads start, the third waits");
+  reads.answer("a", doc("a"));
+  await flush();
+  assert.deepEqual(reads.pending(), ["b", "c"]);
+  reads.answer("b", doc("b"));
+  reads.answer("c", doc("c", { unread: true }));
+  await flush();
+  assert.equal(reads.most, 2);
+  assert.deepEqual([...last().entries()].sort(), [
+    ["a", { state: "ok", needs: [], unread: false, familyUnread: false }],
+    ["b", { state: "ok", needs: [], unread: false, familyUnread: false }],
+    ["c", { state: "ok", needs: [], unread: true, familyUnread: false }],
+  ]);
+
+  await clock.advance(NEEDS_CYCLE_MS - 1);
+  assert.equal(reads.asked.length, 3, "nothing more until the cycle ends");
+  await clock.advance(1);
+  assert.deepEqual(reads.pending(), ["a", "b"], "the next cycle reads each again");
+  p.stop();
+});
+
+test("a busy answer is asked again once after 1 second within the cycle", async () => {
+  assert.equal(NEEDS_RETRY_MS, 1000);
+  const clock = new FakeClock();
+  const reads = new FakeReads();
+  const { p, last } = poller(reads, clock);
+  p.start();
+  // Two cycles run before the busy answer. The top joins just after a
+  // cycle began, so its first read belongs to the next cycle, and that read
+  // answers ok, so the busy answer later has an earlier answer to keep.
+  await clock.advance(NEEDS_CYCLE_MS);
+  p.setTops(["a"]);
+  await flush();
+  await clock.advance(NEEDS_CYCLE_MS);
+  reads.answer("a", doc("a"));
+  await flush();
+  // The next cycle: a busy answer, then the retry a second later.
+  await clock.advance(NEEDS_CYCLE_MS);
+  assert.deepEqual(reads.pending(), ["a"]);
+  reads.answer("a", { ok: false, reason: "busy" });
+  await flush();
+  assert.deepEqual(last().get("a"), { state: "ok", needs: [], unread: false, familyUnread: false }, "a busy answer keeps the last one for now");
+  await clock.advance(NEEDS_RETRY_MS - 1);
+  assert.deepEqual(reads.pending(), []);
+  await clock.advance(1);
+  assert.deepEqual(reads.pending(), ["a"], "asked again once");
+  reads.answer("a", { ok: false, reason: "busy" });
+  await flush();
+  assert.deepEqual(last().get("a"), { state: "failed" }, "a second busy answer is failed");
+  await clock.advance(NEEDS_RETRY_MS);
+  assert.deepEqual(reads.pending(), [], "no second retry");
+  p.stop();
+});
+
+test("a tree whose cycle ends unanswered drops its old answer and reads failed", async () => {
+  const clock = new FakeClock();
+  const reads = new FakeReads();
+  const { p, last } = poller(reads, clock);
+  p.start();
+  p.setTops(["a"]);
+  await flush();
+  reads.answer("a", doc("a", { needs: [need("n", 3)] }));
+  await flush();
+  assert.equal(last().get("a")?.state, "ok");
+
+  // The next read hangs past the cycle's end.
+  await clock.advance(NEEDS_CYCLE_MS);
+  assert.deepEqual(reads.pending(), ["a"]);
+  assert.equal(last().get("a")?.state, "ok", "the old answer stands while the read is in flight");
+  await clock.advance(NEEDS_CYCLE_MS);
+  assert.deepEqual(last().get("a"), { state: "failed" });
+  assert.deepEqual(reads.pending(), ["a"], "no second read of a top whose read is in flight");
+
+  // A session no longer named loses its answer.
+  p.setTops([]);
+  assert.equal(last().has("a"), false);
+  p.stop();
+});
+
+test("treeRead keeps ok, update_koto and failed apart, and a document for another session is failed", () => {
+  assert.deepEqual(treeRead("a", doc("a", { status: "update_koto" })), { state: "update_koto" });
+  assert.deepEqual(treeRead("a", doc("a")), { state: "ok", needs: [], unread: false, familyUnread: false }, "family_unread left out reads false");
+  assert.deepEqual(treeRead("a", doc("a", { family_unread: true })), { state: "ok", needs: [], unread: false, familyUnread: true });
+  assert.deepEqual(treeRead("a", doc("a", { status: "unreadable" })), { state: "failed" });
+  assert.deepEqual(treeRead("a", doc("b")), { state: "failed" });
+  assert.deepEqual(treeRead("a", { ok: false, reason: "failed" }), { state: "failed" });
+  const read = treeRead("a", doc("a", { needs: [{ ...need("n", 1), need_kind: "strange" as Need["need_kind"] }] }));
+  assert.equal(read.state === "ok" ? read.needs[0]?.need_kind : undefined, "ask", "a kind the page doesn't know reads ask");
+});
+
+test("getNeeds asks for the session's own path and reads a 503 as busy", async () => {
+  let asked = "";
+  const fetchFn: Fetch = async (input) => {
+    asked = input;
+    return new Response(JSON.stringify({ schema: "bunki.needs/v1", task_id: "a/b", status: "ok", needs: [], unread: false }), { status: 200 });
+  };
+  const r = await getNeeds(fetchFn, "a/b");
+  assert.equal(r.ok, true);
+  assert.equal(asked, "/api/tasks/a%2Fb/needs");
+  assert.equal(needsPath("a/b"), asked);
+  assert.deepEqual(await getNeeds(async () => new Response("busy", { status: 503 }), "a"), { ok: false, reason: "busy" });
+  assert.deepEqual(await getNeeds(async () => new Response("{}", { status: 500 }), "a"), { ok: false, reason: "failed" });
+});
