@@ -1,6 +1,9 @@
 package fixture
 
 import (
+	"encoding/json"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -108,6 +111,64 @@ func TestCheckCleanupCall(t *testing.T) {
 			t.Errorf("planted %s: %v doesn't name the cleanup", name, err)
 		}
 		t.Logf("planted %s: %v", name, err)
+	}
+}
+
+// runFake runs the fake at path from dir with args and stdin, and returns
+// what it printed and the last call it logged to log.
+func runFake(t *testing.T, path, dir, stdin, log string, args ...string) (string, Call) {
+	t.Helper()
+	cmd := exec.Command(path, args...)
+	cmd.Dir = dir
+	cmd.Stdin = strings.NewReader(stdin)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("%s %q: %v", filepath.Base(path), args, err)
+	}
+	data, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	var c Call
+	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &c); err != nil {
+		t.Fatal(err)
+	}
+	return string(out), c
+}
+
+// The fake koto answers the auto launch with an answer object of its own,
+// apart from the lease's, and the fake niwa answers a dispatch without
+// --interactive as it answers one with it.
+func TestFakesAnswerTheAutoLaunch(t *testing.T) {
+	l, err := Create(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	koto := filepath.Join(l.KotoDir, "koto")
+	launch := []string{"session", "mode", "launch", SessionID, "--mode", "auto", "--by", "person", "--at", "2026-12-17T20:00:00.123Z", "--label", "dispatch"}
+	out, c := runFake(t, koto, "/", "", l.KotoLog(), launch...)
+	if strings.TrimSpace(out) != LaunchAnswer {
+		t.Errorf("the fake koto answered the launch %q, want %q", out, LaunchAnswer)
+	}
+	if !slices.Equal(c.Args, launch) || c.Dir != "/" {
+		t.Errorf("the fake koto logged %q from %s, want the launch from /", c.Args, c.Dir)
+	}
+	if out, _ := runFake(t, koto, "/", "", l.KotoLog(), LeaseArgs(l.Workspace)...); strings.TrimSpace(out) != LeaseAnswer {
+		t.Errorf("the fake koto answered the lease %q beside the launch's answer, want %q", out, LeaseAnswer)
+	}
+
+	niwa := filepath.Join(l.NiwaDir, "niwa")
+	stdin := `{"path":["/bin"]}`
+	interactive := []string{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--permission-mode", "default", "--environment", "-", "--", "fix it"}
+	auto := slices.DeleteFunc(slices.Clone(interactive), func(a string) bool { return a == "--interactive" })
+	want, _ := runFake(t, niwa, l.Workspace, stdin, l.CallsLog(), interactive...)
+	out, c = runFake(t, niwa, l.Workspace, stdin, l.CallsLog(), auto...)
+	if out != want || strings.TrimSpace(out) != DispatchStarted(l) {
+		t.Errorf("the fake niwa answered the auto dispatch %q, want %q, as with --interactive", out, want)
+	}
+	if !slices.Equal(c.Args, auto) || c.Stdin != stdin {
+		t.Errorf("the fake niwa logged %q reading %q, want the auto dispatch reading %q", c.Args, c.Stdin, stdin)
 	}
 }
 

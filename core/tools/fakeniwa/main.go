@@ -40,6 +40,16 @@
 // and ignore-term.txt in that folder instead, so each tree can have an
 // answer of its own.
 //
+// As koto, a `session mode launch ...` run answers the auto launch from
+// launch.stdout.txt, launch.stderr.txt, launch.exit.txt, launch.sleep.txt
+// and launch.ignore-term.txt only, never from the session.mode. files the
+// lease's take and release answer from; a missing launch.stdout.txt prints
+// nothing.
+//
+// As niwa, a dispatch is answered from the dispatch. files whatever its
+// flags, so a dispatch without --interactive gets the same answer as one
+// with it.
+//
 // A sleep.txt holds seconds, whole or with a fraction (0.5); cloud.sleep.txt
 // holds whole seconds.
 //
@@ -193,6 +203,10 @@ func main() {
 				file = func(name string) string { return filepath.Join(own, name) }
 			}
 		}
+	}
+
+	if logName == "koto-calls.log" && sub == "session" && second == "mode" && len(os.Args) > 3 && os.Args[3] == "launch" {
+		file = func(name string) string { return filepath.Join(dir, "launch."+name) }
 	}
 
 	if _, err := os.Stat(file("ignore-term.txt")); err == nil {

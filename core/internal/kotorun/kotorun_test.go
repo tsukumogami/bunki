@@ -88,7 +88,7 @@ func mustSession(t *testing.T, id string) niwarun.SessionID {
 	return s
 }
 
-// reads are the three ways the package runs koto. Each is given a folder
+// reads are the six ways the package runs koto. Each is given a folder
 // to run in, which only the listings use; words gives the arguments koto
 // gets for that folder and dir the folder it runs from, and max is the
 // read's answer cap.
@@ -119,7 +119,19 @@ var reads = []struct {
 	}, func(string) string {
 		return "session|mode|lease|" + testSession + "|--holder|" + testHolder + "|--release|"
 	}, func(string) string { return "/" }, LeaseMaxAnswer},
+	{"Launch", func(r Runner, ctx context.Context, _ Dir) (Result, error) {
+		id, _ := niwarun.NewSessionID(testSession)
+		return r.Launch(ctx, id, LaunchTimeOf(testLaunchAt))
+	}, func(string) string {
+		return "session|mode|launch|" + testSession + "|--mode|auto|--by|person|--at|" + testLaunchTime + "|--label|dispatch|"
+	}, func(string) string { return "/" }, LeaseMaxAnswer},
 }
+
+// testLaunchAt is the moment the launch runs give, in a zone other than
+// UTC, and testLaunchTime that moment as koto gets it.
+var testLaunchAt = time.Date(2026, 12, 17, 15, 0, 0, 123456789, time.FixedZone("EST", -5*60*60))
+
+const testLaunchTime = "2026-12-17T20:00:00.123Z"
 
 // testRoot is the workspace root the lease runs hold under, and testHolder
 // its holder: "bunki:" and the first 16 hex digits of SHA-256("/home/dev/ws").
@@ -220,6 +232,43 @@ func TestLeaseAndReleaseRefuseAnEmptyIDOrHolderWithoutRunningKoto(t *testing.T) 
 	}
 	if _, err := os.Stat(marker); err == nil {
 		t.Fatal("koto ran with nothing to lease")
+	}
+}
+
+func TestLaunchTimeOfIsUTCToTheMillisecond(t *testing.T) {
+	for _, c := range []struct {
+		at   time.Time
+		want string
+	}{
+		{testLaunchAt, testLaunchTime},
+		{time.Date(2026, 12, 17, 20, 0, 0, 0, time.UTC), "2026-12-17T20:00:00.000Z"},
+		{time.Date(2026, 1, 2, 3, 4, 5, 999999999, time.UTC), "2026-01-02T03:04:05.999Z"},
+	} {
+		if got := LaunchTimeOf(c.at).Arg(); got != c.want {
+			t.Errorf("LaunchTimeOf(%v) = %q, want %q", c.at, got, c.want)
+		}
+	}
+	if got := LaunchTimeOf(time.Time{}).Arg(); got != "" {
+		t.Errorf("LaunchTimeOf of the zero time = %q, want an empty launch time", got)
+	}
+}
+
+func TestLaunchRefusesAnEmptyIDOrTimeWithoutRunningKoto(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "ran")
+	r := Runner{SearchPath: []string{fakeKoto(t, "touch "+marker+"\n"), "/usr/bin", "/bin"}}
+	id, at := mustSession(t, testSession), LaunchTimeOf(testLaunchAt)
+	for name, run := range map[string]func() (Result, error){
+		"launch without an id":           func() (Result, error) { return r.Launch(context.Background(), niwarun.SessionID{}, at) },
+		"launch without a time":          func() (Result, error) { return r.Launch(context.Background(), id, LaunchTime{}) },
+		"launch at the zero time":        func() (Result, error) { return r.Launch(context.Background(), id, LaunchTimeOf(time.Time{})) },
+		"launch without an id or a time": func() (Result, error) { return r.Launch(context.Background(), niwarun.SessionID{}, LaunchTime{}) },
+	} {
+		if _, err := run(); !errors.Is(err, ErrNoLaunch) {
+			t.Errorf("%s = %v, want ErrNoLaunch", name, err)
+		}
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("koto ran with nothing to launch")
 	}
 }
 

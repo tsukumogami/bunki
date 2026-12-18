@@ -89,6 +89,31 @@ func leasePlant(file, body string) Package {
 	return source(kotoPkg, file, leasePrelude+body)
 }
 
+// launchPrelude is what each planted auto launch shares: kotorun's words,
+// the words a launch bunki-core never runs would use, its invocation, the
+// LaunchTime type, niwarun's session id, the pinned run folder and a run to
+// hand the invocation to.
+const launchPrelude = `package kotorun
+import ("context"; "os/exec"; "github.com/tsukumogami/bunki/core/internal/niwarun")
+const (subSession = "session"; subMode = "mode"; subLaunch = "launch"; flagMode = "--mode"; modeAuto = "auto"; flagBy = "--by"; byPerson = "person"; flagAt = "--at"; flagLabel = "--label"; labelDispatch = "dispatch"; RootDir = "/"; Elsewhere = "/home")
+const (modeInteractive = "interactive"; byAgent = "agent"; labelResume = "resume"; flagForce = "--force")
+type invocation struct{ args []string; dir string }
+type LaunchTime struct{ s string }
+func (l LaunchTime) Arg() string { return l.s }
+type Runner struct{}
+func (Runner) run(ctx context.Context, inv invocation) error { _ = exec.CommandContext; return nil }
+`
+
+// launchPlant is a kotorun file holding the launch prelude and body.
+func launchPlant(file, body string) Package {
+	return source(kotoPkg, file, launchPrelude+body)
+}
+
+// dispatchPrelude is what each planted niwa dispatch shares.
+const dispatchPrelude = `package niwarun
+type invocation struct{ args []string }
+`
+
 const plantPkg = Module + "/core/internal/planted"
 
 var sourcePlants = []plant{
@@ -352,6 +377,16 @@ func message(a answerer) { _ = a.ApplyAnswer("t", "r", false) }
 	{"the dispatch shape without --permission-mode default", RuleRunnerShape, source(niwaPkg, "olddispatch.go", `package niwarun
 type invocation struct{ args []string }
 func f() invocation { return invocation{args: []string{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "--", "x"}} }
+`)},
+	{"an auto dispatch with a flag added", RuleRunnerShape, source(niwaPkg, "autodispatchflag.go", dispatchPrelude+`func f() invocation { return invocation{args: []string{"dispatch", "--detach", "--json", "--keep-alive=false", "--dangerously-skip-permissions", "--permission-mode", "default", "--environment", "-", "--", "x"}} }
+`)},
+	{"an auto dispatch with its flags reordered", RuleRunnerShape, source(niwaPkg, "autodispatchorder.go", dispatchPrelude+`func f() invocation { return invocation{args: []string{"dispatch", "--detach", "--json", "--permission-mode", "default", "--keep-alive=false", "--environment", "-", "--", "x"}} }
+`)},
+	{"an auto dispatch with --interactive moved", RuleRunnerShape, source(niwaPkg, "autodispatchmoved.go", dispatchPrelude+`func f() invocation { return invocation{args: []string{"dispatch", "--detach", "--interactive", "--json", "--keep-alive=false", "--permission-mode", "default", "--environment", "-", "--", "x"}} }
+`)},
+	{"an auto dispatch without --keep-alive=false", RuleRunnerShape, source(niwaPkg, "autodispatchkeep.go", dispatchPrelude+`func f() invocation { return invocation{args: []string{"dispatch", "--detach", "--json", "--permission-mode", "default", "--environment", "-", "--", "x"}} }
+`)},
+	{"an auto dispatch in another permission mode", RuleRunnerShape, source(niwaPkg, "autodispatchmode.go", dispatchPrelude+`func f() invocation { return invocation{args: []string{"dispatch", "--detach", "--json", "--keep-alive=false", "--permission-mode", "bypassPermissions", "--environment", "-", "--", "x"}} }
 `)},
 	{"a read of a test-only environment variable", RuleTestEnv, source(plantPkg, "testenv.go", `package planted
 import "os"
@@ -664,6 +699,36 @@ func (r Runner) Release(ctx context.Context, id niwarun.SessionID, h Holder) err
 	return r.run(ctx, invocation{args: []string{subSession, subMode, subLease, id.Arg(), flagHolder, h.Arg(), flagRelease}, dir: RootDir})
 }
 `)},
+	{"a launch with a flag added", RuleRunnerShape, launchPlant("launchflag.go", `func (r Runner) Launch(ctx context.Context, id niwarun.SessionID, at LaunchTime) error { return r.run(ctx, invocation{args: []string{subSession, subMode, subLaunch, id.Arg(), flagMode, modeAuto, flagBy, byPerson, flagAt, at.Arg(), flagLabel, labelDispatch, flagForce}, dir: RootDir}) }
+`)},
+	{"a launch with a flag added before the session", RuleRunnerShape, launchPlant("launchflagbefore.go", `func (r Runner) Launch(ctx context.Context, id niwarun.SessionID, at LaunchTime) error { return r.run(ctx, invocation{args: []string{subSession, subMode, subLaunch, flagForce, id.Arg(), flagMode, modeAuto, flagBy, byPerson, flagAt, at.Arg(), flagLabel, labelDispatch}, dir: RootDir}) }
+`)},
+	{"a launch in interactive mode", RuleRunnerShape, launchPlant("launchinteractive.go", `func (r Runner) Launch(ctx context.Context, id niwarun.SessionID, at LaunchTime) error { return r.run(ctx, invocation{args: []string{subSession, subMode, subLaunch, id.Arg(), flagMode, modeInteractive, flagBy, byPerson, flagAt, at.Arg(), flagLabel, labelDispatch}, dir: RootDir}) }
+`)},
+	{"an auto launch by the agent", RuleRunnerShape, launchPlant("launchagent.go", `func (r Runner) Launch(ctx context.Context, id niwarun.SessionID, at LaunchTime) error { return r.run(ctx, invocation{args: []string{subSession, subMode, subLaunch, id.Arg(), flagMode, modeAuto, flagBy, byAgent, flagAt, at.Arg(), flagLabel, labelDispatch}, dir: RootDir}) }
+`)},
+	{"a launch under another label", RuleRunnerShape, launchPlant("launchlabel.go", `func (r Runner) Launch(ctx context.Context, id niwarun.SessionID, at LaunchTime) error { return r.run(ctx, invocation{args: []string{subSession, subMode, subLaunch, id.Arg(), flagMode, modeAuto, flagBy, byPerson, flagAt, at.Arg(), flagLabel, labelResume}, dir: RootDir}) }
+`)},
+	{"a launch at a literal time", RuleRunnerShape, launchPlant("launchatlit.go", `func (r Runner) Launch(ctx context.Context, id niwarun.SessionID) error { return r.run(ctx, invocation{args: []string{subSession, subMode, subLaunch, id.Arg(), flagMode, modeAuto, flagBy, byPerson, flagAt, "2026-12-17T20:00:00.123Z", flagLabel, labelDispatch}, dir: RootDir}) }
+`)},
+	{"a launch at a plain string time", RuleRunnerArgs, launchPlant("launchatstring.go", `func (r Runner) Launch(ctx context.Context, id niwarun.SessionID, at string) error { return r.run(ctx, invocation{args: []string{subSession, subMode, subLaunch, id.Arg(), flagMode, modeAuto, flagBy, byPerson, flagAt, at, flagLabel, labelDispatch}, dir: RootDir}) }
+`)},
+	{"a launch with no --at", RuleRunnerShape, launchPlant("launchnoat.go", `func (r Runner) Launch(ctx context.Context, id niwarun.SessionID) error { return r.run(ctx, invocation{args: []string{subSession, subMode, subLaunch, id.Arg(), flagMode, modeAuto, flagBy, byPerson, flagLabel, labelDispatch}, dir: RootDir}) }
+`)},
+	{"a launch with the session and time swapped", RuleRunnerShape, launchPlant("launchswap.go", `func (r Runner) Launch(ctx context.Context, id niwarun.SessionID, at LaunchTime) error { return r.run(ctx, invocation{args: []string{subSession, subMode, subLaunch, at.Arg(), flagMode, modeAuto, flagBy, byPerson, flagAt, id.Arg(), flagLabel, labelDispatch}, dir: RootDir}) }
+`)},
+	{"a launch run from another folder", RuleRunDir, launchPlant("launchelsewhere.go", `func (r Runner) Launch(ctx context.Context, id niwarun.SessionID, at LaunchTime) error { return r.run(ctx, invocation{args: []string{subSession, subMode, subLaunch, id.Arg(), flagMode, modeAuto, flagBy, byPerson, flagAt, at.Arg(), flagLabel, labelDispatch}, dir: Elsewhere}) }
+`)},
+	{"a literal koto session mode launch call", RuleRunnerShape, launchPlant("launchexec.go", `func f(ctx context.Context) { _ = exec.CommandContext(ctx, "koto", "session", "mode", "launch", "s1", "--mode", "auto", "--by", "person", "--at", "2026-12-17T20:00:00.123Z", "--label", "dispatch") }
+`)},
+	{"a LaunchTime built with a value outside LaunchTimeOf", RuleValidatedLit, launchPlant("evillaunchtime.go", `func Evil() LaunchTime { return LaunchTime{"--force"} }
+`)},
+	{"kotorun's real launch (control)", "", launchPlant("oklaunch.go", `func LaunchTimeOf(s string) LaunchTime { if s == "" { return LaunchTime{} }; return LaunchTime{s} }
+func (r Runner) Launch(ctx context.Context, id niwarun.SessionID, at LaunchTime) error {
+	if id.Arg() == "" || at.Arg() == "" { return nil }
+	return r.run(ctx, invocation{args: []string{subSession, subMode, subLaunch, id.Arg(), flagMode, modeAuto, flagBy, byPerson, flagAt, at.Arg(), flagLabel, labelDispatch}, dir: RootDir})
+}
+`)},
 	{"a SessionID built with a value outside NewSessionID", RuleValidatedLit, cleanupPlant("evilsession.go", `func Evil() SessionID { return SessionID{"--force"} }
 `)},
 	{"a Folder built with a value outside NewFolder", RuleValidatedLit, cleanupPlant("evilfolder.go", `func Evil() Folder { return Folder{"/"} }
@@ -828,6 +893,8 @@ func (s *Server) answerRequest() { _ = s.requests.ApplyAnswer("t", "r", true) }
 	{"the runner's dispatch (control)", "", source(niwaPkg, "okdispatch.go", `package niwarun
 type invocation struct{ args []string }
 func f() invocation { return invocation{args: []string{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--permission-mode", "default", "--environment", "-", "--", "x"}} }
+`)},
+	{"the runner's auto dispatch, without --interactive (control)", "", source(niwaPkg, "okautodispatch.go", dispatchPrelude+`func f() invocation { return invocation{args: []string{"dispatch", "--detach", "--json", "--keep-alive=false", "--permission-mode", "default", "--environment", "-", "--", "x"}} }
 `)},
 	{"another of bunki's environment variables (control)", "", source(Module+"/core/cmd/bunki-core", "okenv.go", `package main
 const writerEnv = "BUNKI_CORE_AS_WRITER"

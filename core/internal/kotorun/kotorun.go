@@ -1,15 +1,17 @@
 // Package kotorun is the only package in bunki-core that starts koto, and it
-// starts it in five shapes only: `koto session list --steps --execution-dir
+// starts it in six shapes only: `koto session list --steps --execution-dir
 // <folder>` and `koto session list --execution-dir <folder>`, each run with
 // <folder> as its working folder, `koto decisions open --person owner --at
-// <anchor> --format v1`, and the presence lease's take and release, `koto
+// <anchor> --format v1`, the presence lease's take and release, `koto
 // session mode lease <session id> --holder <holder> --for 120` and `koto
-// session mode lease <session id> --holder <holder> --release`, each run
-// from RootDir. koto is looked up only on the absolute directories of the
+// session mode lease <session id> --holder <holder> --release`, and the
+// auto launch, `koto session mode launch <session id> --mode auto --by
+// person --at <time> --label dispatch`, each run from RootDir. koto is looked up only on the absolute directories of the
 // search path the appenv seam resolved, never in the working folder, which
 // the task's agent can write to. Each argument list is built from constants
 // and validated values: a Dir, whose same Arg() is the working folder, an
-// Anchor, or a niwarun.SessionID and a Holder, whose run folder is RootDir
+// Anchor, or a niwarun.SessionID and a Holder or a LaunchTime, whose run
+// folder is RootDir
 // (core/tools/readonlycheck holds this package to that). Each run gets
 // niwa's environment plus KOTO_SESSION_BACKEND=local, a time limit, a cap on
 // what it may print and its own process group.
@@ -61,7 +63,7 @@ var ErrNotFound = errors.New(`"koto" not found in any absolute directory of PATH
 // MaxAnswer bytes for a listing, NeedsMaxAnswer for a needs read.
 var ErrAnswerTooLarge = errors.New("koto printed more than its answer may hold")
 
-// The argument words of the five commands.
+// The argument words of the six commands.
 const (
 	subSession       = "session"
 	subList          = "list"
@@ -80,6 +82,13 @@ const (
 	flagFor          = "--for"
 	leaseSeconds     = "120"
 	flagRelease      = "--release"
+	subLaunch        = "launch"
+	flagMode         = "--mode"
+	modeAuto         = "auto"
+	flagBy           = "--by"
+	byPerson         = "person"
+	flagLabel        = "--label"
+	labelDispatch    = "dispatch"
 )
 
 // localBackend has koto read its session store on this host and nothing
@@ -180,7 +189,8 @@ type Runner struct {
 // invocation is one koto run. args is always a []string literal of
 // constants and validated values' Arg(): for a listing, a Dir's, with dir
 // that same Arg(); for a needs read, an Anchor's, with dir RootDir; for a
-// lease take or release, a niwarun.SessionID's and a Holder's, with dir
+// lease take or release, a niwarun.SessionID's and a Holder's, and for the
+// auto launch a niwarun.SessionID's and a LaunchTime's, each with dir
 // RootDir.
 // readonlycheck holds this package to that. max is the most standard output
 // the run may print.
@@ -274,6 +284,46 @@ func (r Runner) Release(ctx context.Context, id niwarun.SessionID, h Holder) (Re
 		return Result{}, ErrNoLease
 	}
 	return r.run(ctx, invocation{args: []string{subSession, subMode, subLease, id.Arg(), flagHolder, h.Arg(), flagRelease}, dir: RootDir, max: LeaseMaxAnswer})
+}
+
+// launchTimeLayout writes a launch time as koto reads it: UTC to the
+// millisecond, ending in Z.
+const launchTimeLayout = "2006-01-02T15:04:05.000Z"
+
+// LaunchTime is the moment an auto launch says the person chose auto mode,
+// written as koto reads it, such as 2026-12-17T20:00:00.123Z, so it can't
+// read as a flag. LaunchTimeOf is the only way to make one that isn't empty
+// (core/tools/readonlycheck refuses a LaunchTime literal with a value
+// anywhere else), and Launch refuses an empty one.
+type LaunchTime struct{ s string }
+
+// LaunchTimeOf is t in UTC to the millisecond, or an empty LaunchTime when t
+// is the zero time.
+func LaunchTimeOf(t time.Time) LaunchTime {
+	if t.IsZero() {
+		return LaunchTime{}
+	}
+	return LaunchTime{t.UTC().Format(launchTimeLayout)}
+}
+
+// Arg is the time as koto gets it.
+func (l LaunchTime) Arg() string { return l.s }
+
+// ErrNoLaunch is returned by Launch for an empty session id or launch time,
+// without running koto.
+var ErrNoLaunch = errors.New("no session or time to launch")
+
+// Launch runs `koto session mode launch <id> --mode auto --by person --at
+// <at> --label dispatch` from RootDir: it records that the person started
+// the session in auto mode at the time at. It returns what List does, the
+// same way, with the answer capped at LeaseMaxAnswer. An empty id or at
+// returns ErrNoLaunch and starts nothing. Nothing in bunki-core calls it
+// yet.
+func (r Runner) Launch(ctx context.Context, id niwarun.SessionID, at LaunchTime) (Result, error) {
+	if id.Arg() == "" || at.Arg() == "" {
+		return Result{}, ErrNoLaunch
+	}
+	return r.run(ctx, invocation{args: []string{subSession, subMode, subLaunch, id.Arg(), flagMode, modeAuto, flagBy, byPerson, flagAt, at.Arg(), flagLabel, labelDispatch}, dir: RootDir, max: LeaseMaxAnswer})
 }
 
 // The outcomes of a lease take or release, as LeaseOutcome reads them.

@@ -64,7 +64,7 @@ const (
 // unchecked. An empty literal is the zero value, which every runner
 // refuses or treats as nothing to run, and is allowed.
 var validatedTypes = map[string]map[string]string{
-	kotoPkg: {"Anchor": "AnchorFor", "Dir": "NewDir", "Holder": "HolderFor"},
+	kotoPkg: {"Anchor": "AnchorFor", "Dir": "NewDir", "Holder": "HolderFor", "LaunchTime": "LaunchTimeOf"},
 	niwaPkg: {"SessionID": "NewSessionID", "Folder": "NewFolder"},
 }
 
@@ -268,9 +268,10 @@ type exactShape struct {
 }
 
 // runners are the packages that start programs. niwarun runs niwa in the
-// designs' seven shapes and the one exact removal, `cleanup --json --
-// <session-id>` from the session's workspace root; kotorun runs koto in
-// five exact shapes only, `session list --steps --execution-dir <folder>`
+// designs' seven shapes, the dispatch in two forms, with --interactive and,
+// for the auto launch, without it, and the one exact removal, `cleanup
+// --json -- <session-id>` from the session's workspace root; kotorun runs
+// koto in six exact shapes only, `session list --steps --execution-dir <folder>`
 // and `session list --execution-dir <folder>`, each with <folder> a Dir
 // parameter's Arg() and run from that same Arg(), the needs read,
 // `decisions open --person owner --at <anchor> --format v1`, with <anchor>
@@ -278,13 +279,17 @@ type exactShape struct {
 // `session mode lease <session id> --holder <holder> --for 120` and
 // `session mode lease <session id> --holder <holder> --release`, with
 // <session id> a niwarun.SessionID parameter's Arg() and <holder> a Holder
-// parameter's Arg(), each from RootDir, which is "/". No other `session
-// mode` command, a `set` or an `activity` among them, is a shape.
+// parameter's Arg(), and the auto launch, `session mode launch <session id>
+// --mode auto --by person --at <time> --label dispatch`, with <time> a
+// LaunchTime parameter's Arg(), each from RootDir, which is "/". No other
+// `session mode` command, a `set`, an `activity` or a launch in another
+// mode, by another actor or under another label among them, is a shape.
 var runners = []runner{
 	{pkg: niwaPkg, program: "niwa", shapes: [][]string{
 		{"sessions", "--json"},
 		{"workspace", "list", "--json"},
 		{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--permission-mode", "default", "--environment", "-"},
+		{"dispatch", "--detach", "--json", "--keep-alive=false", "--permission-mode", "default", "--environment", "-"},
 		{"retask", "--json"},
 		{"workspace", "make", "--json"},
 		{"workspace", "retry", "--json"},
@@ -303,6 +308,9 @@ var runners = []runner{
 		{words: []string{"session", "mode", "lease"}, value: niwaPkg + ".SessionID",
 			mid: []string{"--holder"}, value2: "Holder",
 			after: []string{"--release"}, dirConst: "RootDir", dirValue: "/"},
+		{words: []string{"session", "mode", "launch"}, value: niwaPkg + ".SessionID",
+			mid: []string{"--mode", "auto", "--by", "person", "--at"}, value2: "LaunchTime",
+			after: []string{"--label", "dispatch"}, dirConst: "RootDir", dirValue: "/"},
 	}},
 }
 

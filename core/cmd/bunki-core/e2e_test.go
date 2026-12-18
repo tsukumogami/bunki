@@ -758,10 +758,10 @@ func TestEndToEnd(t *testing.T) {
 		for _, p := range problems {
 			t.Error(p)
 		}
-		// The run exercises every shape, so each of them is seen under
-		// strace.
-		if want := len(niwaShapes) + len(kotoShapes); len(shapes) != want {
-			t.Errorf("niwa and koto ran shapes %q, want all %d", shapes, want)
+		// The run exercises every shape but those not yet called, so each
+		// of them is seen under strace, and none of those is.
+		for _, p := range shapesSeenProblems(shapes) {
+			t.Error(p)
 		}
 		t.Logf("programs started: bunki-core, the fake niwa and the fake koto; shapes run: %q; the core connected nowhere and bound and listened only on the hook socket and 127.0.0.1", shapes)
 	})
@@ -1449,8 +1449,9 @@ func straceArray(s string) ([]string, string, bool) {
 }
 
 // niwaShapes are the niwa command shapes bunki-core may run, the designs'
-// eight: the session listing (with the version probe's one target), the
-// workspace list, the one dispatch shape with its optional name and skill,
+// eight and the auto dispatch: the session listing (with the version
+// probe's one target), the workspace list, the dispatch with its optional
+// name and skill, the same without --interactive for the auto launch,
 // retask with its optional --interrupt, workspace make with one or more
 // repositories, workspace retry of one repository of one workspace, the
 // lineage listing, which takes no argument after --json, and the cleanup of
@@ -1465,6 +1466,7 @@ var niwaShapes = []struct {
 	{"sessions --json [target]", []string{"sessions", "--json", "[bunki-version-probe]"}},
 	{"workspace list --json", []string{"workspace", "list", "--json"}},
 	{"dispatch", []string{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--permission-mode", "default", "--environment", "-", "[--name]", "[<name>]", "[--skill]", "[<skill>]", "--", "<text>"}},
+	{autoDispatchShape, []string{"dispatch", "--detach", "--json", "--keep-alive=false", "--permission-mode", "default", "--environment", "-", "[--name]", "[<name>]", "[--skill]", "[<skill>]", "--", "<text>"}},
 	{"retask --json [--interrupt] -- <target> <prompt>", []string{"retask", "--json", "[--interrupt]", "--", "<target>", "<text>"}},
 	{"workspace make --json", []string{"workspace", "make", "--json", "{--repo <line>}+", "<name>", "<folder>"}},
 	{"workspace retry --json", []string{"workspace", "retry", "--json", "<name>", "<repo>"}},
@@ -1476,14 +1478,48 @@ var niwaShapes = []struct {
 // twice.
 const cleanupShape = "cleanup --json -- <session-id>"
 
+// autoDispatchShape names the dispatch of a session the person starts in
+// auto mode: the dispatch shape without --interactive.
+const autoDispatchShape = "dispatch without --interactive"
+
+// notYetCalled are the shapes bunki-core may run but doesn't call yet, so
+// the scripted session can't run them: the auto dispatch and the auto
+// launch. The every-shape-seen rule leaves out exactly these, and fails if
+// either runs. The auto launch removes them from this list once it calls
+// them.
+var notYetCalled = []string{autoDispatchShape, launchShape}
+
+// shapesSeenProblems checks the shapes a traced run saw against niwaShapes
+// and kotoShapes: every shape must be seen but those in notYetCalled, and
+// none of those may be.
+func shapesSeenProblems(seen []string) []string {
+	var problems []string
+	for _, group := range [][]struct {
+		name  string
+		words []string
+	}{niwaShapes, kotoShapes} {
+		for _, shape := range group {
+			ran := slices.Contains(seen, shape.name)
+			switch held := slices.Contains(notYetCalled, shape.name); {
+			case held && ran:
+				problems = append(problems, fmt.Sprintf("the run ran %q, which bunki-core doesn't call yet", shape.name))
+			case !held && !ran:
+				problems = append(problems, fmt.Sprintf("the run never ran %q", shape.name))
+			}
+		}
+	}
+	return problems
+}
+
 // kotoShapes are the koto command shapes bunki-core may run: the two
 // session listings of a task's folder, with each row's steps and without,
-// the read of the open needs waiting on the person under one anchor, and
-// the presence lease's take and release on one session under one holder.
-// "<folder>" stands for one argument, "(anchor)" for one argument that
-// reads as an anchor name, anchor- and a session id (anchorArg),
-// "(session-id)" for one that reads as a session id (sessionIDArg) and
-// "(holder)" for one that reads as a holder (holderArg).
+// the read of the open needs waiting on the person under one anchor, the
+// presence lease's take and release on one session under one holder, and
+// the auto launch of one session. "<folder>" stands for one argument,
+// "(anchor)" for one argument that reads as an anchor name, anchor- and a
+// session id (anchorArg), "(session-id)" for one that reads as a session id
+// (sessionIDArg), "(holder)" for one that reads as a holder (holderArg)
+// and "(launch-time)" for one that reads as a launch time (launchTimeArg).
 var kotoShapes = []struct {
 	name  string
 	words []string
@@ -1493,7 +1529,15 @@ var kotoShapes = []struct {
 	{needsShape, []string{"decisions", "open", "--person", "owner", "--at", "(anchor)", "--format", "v1"}},
 	{leaseShape, []string{"session", "mode", "lease", "(session-id)", "--holder", "(holder)", "--for", "120"}},
 	{releaseShape, []string{"session", "mode", "lease", "(session-id)", "--holder", "(holder)", "--release"}},
+	{launchShape, []string{"session", "mode", "launch", "(session-id)", "--mode", "auto", "--by", "person", "--at", "(launch-time)", "--label", "dispatch"}},
 }
+
+// launchTimeArg is the one form "(launch-time)" stands for: a UTC time to
+// the millisecond, as kotorun.LaunchTimeOf writes it.
+var launchTimeArg = regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$`)
+
+// launchShape names the auto launch of one session.
+const launchShape = "koto session mode launch <session-id> --mode auto --by person --at <time> --label dispatch"
 
 // anchorArg is the one form "(anchor)" stands for: anchor- and a session
 // id, which starts with a letter or digit.
@@ -1589,6 +1633,10 @@ func matchShape(words, args []string) bool {
 		}
 	case w == "(session-id)":
 		if !sessionIDArg.MatchString(args[0]) {
+			return false
+		}
+	case w == "(launch-time)":
+		if !launchTimeArg.MatchString(args[0]) {
 			return false
 		}
 	case strings.HasPrefix(w, "("):
