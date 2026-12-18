@@ -559,8 +559,13 @@ niwa and links a niwa issue instead of a bunki one.
    - a session dispatched with no `--dispatch-role`;
    - a top-level director, manager and worker, each stopped with `niwa stop`
      (it needs a terminal: run it over `ssh -tt`), so each reads Not running;
-   - inside a tree, a session that ran tools and stops on a permission
-     request, and one that asks the person a question;
+   - a session that ran tools and stops on a permission request, and one
+     that asks the person a question, both started from bunki's New
+     session form: only a start bunki makes carries its permission hook, so
+     a request in a session `niwa dispatch` started, from the shell or from
+     a parent, shows the hand-off notice and never a card, and J7c and J7j
+     need the card. These are top-level rows, not inside a tree; say so in
+     the results;
    - a session kept working (for example a long `sleep`).
    Record each session by role, shape and creation order, never by id or
    name.
@@ -648,8 +653,11 @@ niwa and links a niwa issue instead of a bunki one.
   permission card's top edge colour beside the band's; every element that
   computed to a gold token.
 - **Expect:** no "task", the band at the top of the list, the card's edge a
-  gold the band uses, and gold on the band, the permission card and the
-  Your turn and Waiting marks only.
+  gold the band uses, and gold on the band and the permission card only.
+  Gold on the Your turn and Waiting marks, which the design draws gold,
+  makes J7c not held while
+  [bunki#174](https://github.com/tsukumogami/bunki/issues/174) is open;
+  once it's settled, follow what it decides.
 - **Result line:** `- J7c, Ubuntu: <value>. <search and result>; <band>; <card edge and band>; <where gold showed>.`
 
 ### J7d: The tree and the flat list
