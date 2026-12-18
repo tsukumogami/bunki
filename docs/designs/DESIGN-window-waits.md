@@ -1022,7 +1022,59 @@ koto to read it."
 
 ## Security Considerations
 
-Not written yet: a later /design phase replaces this line.
+**What bunki-core runs.** The design adds three koto argument shapes and no
+other program, file write or connection. All three only read: koto's
+`session mode get` writes its caller record only when a `--caller-*` flag is
+passed, and the exact shape ends at the id, so a flag can't be added
+without failing `readonlycheck`, and the strace sentinel fails a run that
+uses any other shape. The environment rule (local backend, no other
+`KOTO_SESSION_` variable), the 3-second cut and the process-group kill are
+the existing ones.
+
+**koto's answers are untrusted input.** Item targets, check names, notes,
+session names and need text are written by agent sessions. A value reaches
+koto's arguments only as a validated type: a harness id that passes koto's
+own token rule, or a session name that passes koto's name grammar (starting
+with a letter, so it can't read as a flag) and was parsed from koto's own
+needs answer for that tree within the last 10 seconds. The raiser route
+looks the request's name up and passes the stored value, so a page can name
+only a raiser koto itself just returned. Answers are capped at 1 MiB,
+checked for shape and mapped to a closed status; every string goes through
+`shown` (control, bidirectional and invisible characters escaped) and the
+page renders it as text, never as markup.
+
+**Load.** The new reads run in slots of their own (4 wait, 2 mode), answer
+503 at once when full, and are reached only with the per-start credential,
+as every `/api/` route is. A page asking too often gets 503s, not more koto
+processes. The raiser-name map is bounded by the needs answers' own items
+and expires names after 10 seconds.
+
+**The preload.** The desktop app gains its first preload and IPC: four
+functions, on bunki-core's windows only, with no `ipcRenderer` and no
+generic send, and a test that fails on any added key. A page that ran
+hostile script could call them. The main process takes a window's root from
+its own record, drops a message from any frame but a tracked window's main
+frame at bunki-core's origin, checks a closed shape and lengths, takes one
+batch a second per window, ignores observations older than 10 seconds,
+strips and cuts title and body again, and selects only an id in that
+window's listing. At worst such a page could raise a deduplicated, one-a-second
+notification with chosen text of 100 characters and no actions; it already
+holds the start credential, which lets it start sessions, so this adds
+little. The notification is a main-process `Notification`, so the web
+permission handler still denies every permission but the clipboard write.
+
+**Need text outside the window.** A notification shows up to 100
+characters of a need's question on the system's notification surface,
+which can include the lock screen, depending on the system's settings. The
+text is written by an agent and could hold a path or a secret it read. This
+is residual: the requirements ask for the need's text in the notification,
+and bunki doesn't control the system's lock-screen setting. Nothing leaves
+the machine; the raiser-name map and the main process's memory of needs are
+in memory only and go when bunki stops.
+
+**Dependencies.** None are added. koto is found as today, on the absolute
+entries of the search path, and the Electron APIs used ship with the
+runtime bunki already packages.
 
 ## Consequences
 
