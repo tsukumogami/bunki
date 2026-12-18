@@ -62,7 +62,7 @@ scripts on the guest read the page there for J7a, J7b, J7c, J7e, J7g, J7j
 and the later tree of J7h. J7a's dark reading and J7g each started that
 DevTools run again.
 
-Retake after review: J7a, J7g and J7h were held at review, J7a for having
+Retake after review: review questioned J7a, J7g and J7h, J7a for having
 no system-level switch to dark, J7g for computed families the notes hadn't
 kept, and J7h for an expected order worked out after the app was read. The
 walker went back to the guest the same night, from 01:50 to 02:05, and
@@ -74,11 +74,11 @@ The walk workspace: made with `niwa workspace make` from a bare repository
 on the guest itself, with no remote, and `trust_instances = true` added
 under its `[claude]`. Its sessions, in creation order:
 
-- a director, top level, later stopped;
+- a director, top level, later stopped (the stopped director);
 - a manager, top level, dispatched from the walker's shell so it has no
   parent (the older manager without a director);
-- a second manager, top level, later stopped;
-- a worker, top level, later stopped;
+- a second manager, top level, later stopped (the stopped manager);
+- a worker, top level, later stopped (the stopped worker);
 - a worker with no manager (the worker without a manager);
 - a session dispatched with no `--dispatch-role`, which `niwa sessions
   --json` reports with `dispatch_role` `none` (the role-less session);
@@ -110,20 +110,21 @@ its dispatch lines from its own Bash tool in auto permission mode, so niwa
 recorded the link as observed. The question and the permission request
 were raised by top-level sessions started from the form, not inside a tree
 as the PRD's workspace asks; J7j read them there.
-The managers' group holds two top-level sessions made three minutes apart,
-and the running workers' group, with the sessions of no role in it, holds
-five made between 01:02:44 and 01:19:22. At the retake the directors' Not
-running group held two made 01:01:38 and 01:03:13, and the running workers'
-group the role-less session and the worker without a manager, made a
-second apart.
+The running managers' group holds the two managers without a director,
+made three minutes apart (01:01:42 and 01:04:51), and the running
+workers' group, with the sessions of no role in it, holds five made
+between 01:02:44 and 01:19:22. At the retake the Not running directors'
+group held the stopped director and the running director, made 01:01:38
+and 01:03:13, and the running workers' group the role-less session and
+the worker without a manager, made a second apart.
 
-The states: Not running by `niwa stop` on the top-level director, manager
-and worker, run over `ssh -tt` since it needs a terminal (each printed that
-the session was busy though bunki showed it at its turn). Unknown by
-pausing bunki-core with `SIGSTOP` from 01:23:03 to 01:23:33 and resuming
-it. Refused by moving the stopped manager's niwa instance folder aside and
-sending it a message from its conversation at 01:21:06; the folder was put
-back at 01:29.
+The states: Not running by `niwa stop` on the stopped director, the
+stopped manager and the stopped worker, run over `ssh -tt` since it needs
+a terminal (each printed that the session was busy though bunki showed it
+at its turn). Unknown by pausing bunki-core with `SIGSTOP` from 01:23:03
+to 01:23:33 and resuming it. Refused by moving the stopped manager's niwa
+instance folder aside and sending it a message from its conversation at
+01:21:06; the folder was put back at 01:29.
 
 Left as found, after the retake: the four sessions it woke or dispatched
 stopped with `niwa stop` at about 02:05, as every other walk session
@@ -222,7 +223,9 @@ workspace.
   under the workspace's name, every session showed as a top-level row with
   no branch line and no collapse control, and nothing of the tree was left;
   the band's entries lost "started by you", and the band held every session
-  at its turn, 12. From 01:22:01 the same stand-in failed `niwa sessions`
+  at its turn, 12, since with no lineage no session at its turn is drawn
+  under the one that dispatched it; with the tree read, the band leaves
+  those out, which is why J7f's home view, at 01:12, counted 5. From 01:22:01 the same stand-in failed `niwa sessions`
   instead, a side reading: the page said it was reading niwa's session
   records directly, and didn't mark the sessions Unknown. The wrapper was
   put back at 01:22:43, byte for byte equal to the copy kept, and the tree
@@ -264,8 +267,8 @@ workspace.
   state: running, the childless director; the older manager without a
   director; the role-less session, then the worker without a manager; Not
   running, the director with its tree (the running director of the earlier
-  readings), then the older director; the newer manager without a director
-  with its tree, then the older stopped manager; the question session, the
+  readings), then the stopped director; the newer manager without a director
+  with its tree, then the stopped manager; the question session, the
   long-running session and the permission session, then the stopped
   worker. Twelve top-level rows. Shown at 01:56:22, with the rail switched
   from its stored Flat to Tree: those twelve rows in exactly that order,
