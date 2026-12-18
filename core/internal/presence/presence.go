@@ -58,6 +58,9 @@ type Table struct {
 // entry is one holder's state.
 type entry struct {
 	holder kotorun.Holder
+	// workspace is the root the page named, as niwa lists it; the loop
+	// finds the task's session under it.
+	workspace string
 	// task is the task the page named last; "" for none.
 	task  string
 	state string
@@ -101,7 +104,7 @@ func (t *Table) Record(workspace, task, state string) string {
 	}
 	e := t.entries[h.Arg()]
 	if e == nil {
-		e = &entry{holder: h}
+		e = &entry{holder: h, workspace: workspace}
 		t.entries[h.Arg()] = e
 	}
 	if state == Left || (task != "" && task != e.task) {
@@ -182,9 +185,11 @@ func (t *Table) tick(ctx context.Context) {
 // takeDue reports whether a take should start for e now: the page says
 // present for a task, no take runs, and nothing was tried yet for the task
 // or koto last answered pending. A take that held or failed isn't run
-// again.
+// again. No take starts while a release waits or runs: the release may be
+// of the same session (left, then present again), and run after the take
+// it would drop the lease the page is told is held.
 func takeDue(e *entry) bool {
-	if e.state != Present || e.task == "" || e.taking {
+	if e.state != Present || e.task == "" || e.taking || e.releasing || len(e.releases) > 0 {
 		return false
 	}
 	return e.outcome == "" || e.outcome == kotorun.LeasePending
@@ -195,7 +200,7 @@ func takeDue(e *entry) bool {
 // is released at once.
 func (t *Table) take(ctx context.Context, e *entry, task string) {
 	defer t.runs.Done()
-	id, found := t.session(ctx, task)
+	id, found := t.session(ctx, e.workspace, task)
 	if !found {
 		// The listing doesn't name a session for the task yet; look again
 		// on the next tick.
@@ -226,8 +231,10 @@ func (t *Table) take(ctx context.Context, e *entry, task string) {
 	}
 }
 
-// session finds the session id of task in the listing.
-func (t *Table) session(ctx context.Context, task string) (niwarun.SessionID, bool) {
+// session finds the session id of task in workspace in the listing,
+// matching both as the route checked them, so a task id another workspace
+// also uses never leads to that workspace's session.
+func (t *Table) session(ctx context.Context, workspace, task string) (niwarun.SessionID, bool) {
 	if t.Tasks == nil {
 		return niwarun.SessionID{}, false
 	}
@@ -236,7 +243,7 @@ func (t *Table) session(ctx context.Context, task string) (niwarun.SessionID, bo
 		return niwarun.SessionID{}, false
 	}
 	for _, tk := range found {
-		if tk.Entry.ID != task {
+		if tk.Entry.ID != task || tk.Entry.WorkspaceRoot != workspace {
 			continue
 		}
 		id, err := niwarun.NewSessionID(tk.Session.SessionID)

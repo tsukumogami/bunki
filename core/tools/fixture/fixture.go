@@ -126,11 +126,6 @@ func needsAnswer(open, covered bool) string {
 // which bunki-core reads as the lease held, or as released.
 const LeaseAnswer = `{"session":"` + SessionID + `","mode":"interactive"}`
 
-// LeaseNoAnchor is koto's refusal, printed with exit 2, of a lease on a
-// session whose start hook hasn't run yet, which bunki-core reads as
-// pending.
-const LeaseNoAnchor = `{"error":{"code":"no_anchor","message":"the session has no anchor yet"}}`
-
 // SetLease makes every `session mode` command the fake koto in dir runs,
 // the lease's take and its release, answer r from now on, through its
 // session.mode.-prefixed files.

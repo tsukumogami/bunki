@@ -77,10 +77,12 @@ var (
 	freeCall  = "release " + sid + " " + holder
 )
 
-// listing is a task list naming each task id with its session id.
+// listing is a task list naming each task id in root with its session id,
+// plus the tasks of other workspaces in elsewhere.
 type listing struct {
-	mu   sync.Mutex
-	byID map[string]string
+	mu        sync.Mutex
+	byID      map[string]string
+	elsewhere []tasks.Task
 }
 
 func (l *listing) set(id, session string) {
@@ -92,7 +94,7 @@ func (l *listing) set(id, session string) {
 func (l *listing) read(context.Context) ([]tasks.Task, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	var out []tasks.Task
+	out := slices.Clone(l.elsewhere)
 	for id, s := range l.byID {
 		out = append(out, tasks.Task{Entry: pagedata.TaskEntry{ID: id, WorkspaceRoot: root}, Session: tasks.Session{SessionID: s, WorkspaceRoot: root}})
 	}
@@ -233,9 +235,41 @@ func TestAPresentForAnotherTaskReleasesTheOldLease(t *testing.T) {
 	h.step()
 	h.expect(leaseCall)
 	h.say(other, Present, kotorun.LeasePending)
+	// The old lease goes first; the new take waits for it.
 	h.step()
-	h.expect(freeCall, "lease "+otherSID+" "+holder)
+	h.expect(freeCall)
+	h.step()
+	h.expect("lease " + otherSID + " " + holder)
 	h.say(other, Present, kotorun.LeaseHeld)
+}
+
+func TestLeftThenPresentReleasesBeforeTakingAgain(t *testing.T) {
+	h := newHarness(t)
+	h.say(task, Present, kotorun.LeasePending)
+	h.step()
+	h.expect(leaseCall)
+	h.say(task, Left, LeaseNone)
+	h.say(task, Present, kotorun.LeasePending)
+	h.step()
+	h.expect(freeCall)
+	h.step()
+	h.expect(leaseCall)
+	h.say(task, Present, kotorun.LeaseHeld)
+}
+
+func TestASessionUnderAnotherWorkspaceIsNotTaken(t *testing.T) {
+	h := newHarness(t)
+	h.list.set(task, "")
+	h.list.mu.Lock()
+	h.list.elsewhere = append(h.list.elsewhere, tasks.Task{
+		Entry:   pagedata.TaskEntry{ID: task, WorkspaceRoot: "/home/dev/other"},
+		Session: tasks.Session{SessionID: sid, WorkspaceRoot: "/home/dev/other"},
+	})
+	h.list.mu.Unlock()
+	h.say(task, Present, kotorun.LeasePending)
+	h.step()
+	h.expect()
+	h.say(task, Present, kotorun.LeasePending)
 }
 
 func TestATaskWithNoSessionYetStaysPendingWithoutKoto(t *testing.T) {
