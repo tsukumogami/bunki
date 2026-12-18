@@ -1,11 +1,13 @@
-# bunki app walks: from install to a finished session (FV9, FV10, FV15)
+# bunki app walks: from install to a finished session (FV9, FV10, FV11, FV15)
 
 This procedure walks the first-version roadmap's FV10 clauses, J1a to J4,
 and FV15 clause 1, J5a to J5e, in the installed app on Ubuntu 24.04 or
-macOS, and FV9, J6a to J6f, which walks the install itself on Ubuntu 24.04
-only, since the owner cut macOS walks. It names no release: the walker
-writes the release, its assets and digests in that release's results file
-(`walks-<version>.md` next to this one), along with one line per clause.
+macOS, FV9, J6a to J6f, which walks the install itself, and FV11, J7a to
+J7k, which walks the visual design, the session tree and the home view,
+both on Ubuntu 24.04 only, since the owner cut macOS walks. It names no
+release: the walker writes the release, its assets and digests in that
+release's results file (`walks-<version>.md` next to this one), along with
+one line per clause.
 
 The quoted words are bunki's as its source has them now. A later release
 whose words differ isn't wrong on that account: record what the screen
@@ -497,3 +499,264 @@ doesn't, and names any part of the clause the owner cut.
 | 4, the long conversation | J6d |
 | 5, niwa missing and too old | J6e |
 | 6, no process after the close | J6f |
+
+## J7: FV11, bunki in its own visual design on Ubuntu
+
+J7a to J7k walk FV11's eleven Evidence clauses, one sub-clause per clause
+in the order FV11 lists them: the design's tokens and type in light and
+dark, the marks in greyscale, the page's words and its gold, the session
+tree and the flat list, a failed lineage read, the home view, the fonts
+offline, the tree's order by role, the tree's collapse controls, the tool
+calls' shortcut and a renamed session. J7 is walked on Ubuntu only: the
+owner cut macOS walks, so every clause's macOS line in the results file
+reads `cut by the owner (<date>)`. The visual design is
+`docs/wireframes/visual-design/index.html`.
+
+A sub-clause reads held when every reading it names was taken and matched
+what it expects; not held when a reading was taken and contradicted it,
+naming the part that failed, with its bunki issue; and not walked when a
+reading it needs couldn't be taken, saying which and why. Where niwa's own
+output is at fault (`niwa lineage list` and `niwa sessions --json`
+disagree, or `current_name` is wrong), the line reads not walked, names
+niwa and links a niwa issue instead of a bunki one.
+
+### J7 setup
+
+1. **The machine and the tools.** A machine kept for walks, on Ubuntu
+   24.04, that didn't build the package, with an Xvfb display running
+   openbox. Record the point release, the kernel and the display's size.
+   Install the release (J6's routes; `docs/install/tsuku.md` or
+   `docs/install/deb.md`), check its download against `checksums.txt` and
+   record the installed version. niwa must be at or above the version whose
+   `niwa sessions --json` carries `dispatch_role` and whose `niwa dispatch`
+   takes `--dispatch-role`, and report `current_name`; record niwa, koto,
+   shirabe, Claude Code and tsuku versions, a version not read written "not
+   read". Bring in no git, GitHub or other credential, read nothing under
+   `~/.claude` or `~/.claude.json`, and let the sessions run on the Claude
+   Code sign-in the machine already holds.
+2. **The walk workspace.** Make a niwa workspace from a small repository
+   on the machine itself (a local bare repository, no remote), and add
+   `trust_instances = true` under its `[claude]`. Dispatch its sessions with
+   `niwa dispatch --detach --interactive --dispatch-role <role>`, each with
+   a one-line prompt that names exactly the dispatches it makes. A parent
+   dispatches its children itself, by running a script that holds its
+   dispatch lines from its own Bash tool, so niwa records it as their
+   parent; a session dispatched from the walker's shell has no parent. The
+   workspace holds:
+   - a director with a manager under it and a worker under that manager,
+     three levels;
+   - a manager with no director and two workers under it, one of which
+     dispatches a worker of its own;
+   - a second manager with no director, made at another time, so the
+     managers' group holds two of different ages;
+   - a worker with no manager;
+   - a session dispatched with no `--dispatch-role`;
+   - a top-level director, manager and worker, each stopped with `niwa stop`
+     (it needs a terminal: run it over `ssh -t`), so each reads Not running;
+   - a session that ran tools and stops on a permission request, and one
+     that asks the person a question, either started from bunki's New
+     session form or dispatched in a tree;
+   - a session kept working (for example a long `sleep`).
+   Record each session by role, shape and creation order, never by id or
+   name.
+3. **The launcher window and the DevTools run.** Open bunki from rofi's
+   application window, `rofi -show drun -show-icons` started with an empty
+   environment and `PATH=/usr/bin:/bin`, as J6 setup step 4 does. Readings
+   of what a person sees may come from that window. Readings of what the
+   page computes come from a second run: close the window, then start the
+   launcher entry's command with the same empty environment plus
+   `--remote-debugging-port=<port>`, and read the page with DevTools-protocol
+   scripts on the walk machine itself. Each result line says which run its
+   readings came from; a reading that needs the port reads not walked when
+   no port listens.
+4. **Screenshots and greyscale.** Take a screenshot of the window
+   (`import -window root`) at each visual reading, keep it outside the
+   repository and describe it in words in the results file. The greyscale
+   view for J7b is a crop of the screenshot converted with ImageMagick
+   (`-colorspace Gray`), so the page itself is untouched.
+5. **The failing lineage read.** For J7e, a stand-in `niwa` put where the
+   app finds niwa (ahead of it on the path, or in place of a wrapper a tool
+   installer wrote), which exits 1 for `niwa lineage` and hands every other
+   call to the real niwa by its full path. Keep a copy of what it replaced
+   and check the restored file equals it.
+6. **The network cut.** For J7g, firewall rules that accept loopback and
+   established traffic and reject every other outbound packet (iptables and
+   ip6tables, or an nftables table), with their removal scheduled before
+   they're added. Check a request to an outside host fails while they hold
+   and works once they're gone. The sessions lose their model connection
+   while the rules hold, so walk J7g last.
+7. **Leave the machine as found.** After the last sub-clause, stop every
+   walk session, remove the stand-in and the firewall rules, and put the
+   colour scheme back to its starting value; record each.
+
+### J7a: Light and dark
+
+- **Do:** With the system's colour scheme on light (the desktop's
+  `org.gnome.desktop.interface color-scheme` at `default`), open the app.
+  Then set it to dark (`prefer-dark` with the settings portal running, or,
+  where that doesn't reach Chromium, GTK's own theme setting, a dark
+  Adwaita, for the app's start) and open the app again. Compare the layout
+  with the design's views: The window · tree, The window · nothing selected
+  and The window · flat, dark.
+- **Readings:** over DevTools, per mode, `prefers-color-scheme`, every
+  custom property the design's stylesheet defines for that mode beside the
+  page's computed value, and the body's `font-family`; the design views
+  compared and each difference seen; the CI run of the release's commit and
+  its ui job's steps Contrast and Contrast check catches every planted
+  failure.
+- **Expect:** the page follows the system each time, every token equals the
+  design's (a token the design defines as another token's value compares by
+  that value), the type families are the design's, and both CI steps passed.
+  Held only when a system-level setting switched the mode; with only
+  DevTools media emulation, not walked, recording the emulated readings.
+- **Result line:** `- J7a, Ubuntu: <value>. <how each mode was set>; <tokens equal per mode>; <families>; <views and differences>; <CI run, steps, result>.`
+
+### J7b: The states in greyscale
+
+- **Do:** Bring about each state: Working (a session kept running), Your
+  turn (a session whose turn ended), Not running (a session stopped with
+  `niwa stop`), Unknown (bunki-core can't be read, for example paused with
+  `SIGSTOP` for half a minute and resumed) and a session niwa refuses a
+  message to (move its instance folder aside, send it a message from its
+  conversation, and put the folder back). Open each one's conversation and
+  take a screenshot of the header.
+- **Readings:** from the greyscale crops, each state's shape and word,
+  named before the colour shot is looked at; the word bunki showed for the
+  refused session.
+- **Expect:** five different shapes with five different words.
+- **Result line:** `- J7b, Ubuntu: <value>. <state: how it was made, shape, word>, for each of the five.`
+
+### J7c: Words, band and gold
+
+- **Do:** Over DevTools, on the home view, a conversation, the New session
+  form and the flat list, search the page's visible text plus `title`,
+  `aria-label`, `placeholder` and `alt` for `task` as a whole word in any
+  case. With a permission request waiting, sweep every visible element's
+  computed colours (text, background, border, fill, stroke, outline)
+  against the gold tokens, on the conversation and on the home view.
+- **Readings:** the lines found; where the band sat in the rail; the
+  permission card's top edge colour beside the band's; every element that
+  computed to a gold token.
+- **Expect:** no "task", the band at the top of the list, the card's edge a
+  gold the band uses, and gold on the band, the permission card and the
+  Your turn and Waiting marks only.
+- **Result line:** `- J7c, Ubuntu: <value>. <search and result>; <band>; <card edge and band>; <where gold showed>.`
+
+### J7d: The tree and the flat list
+
+- **Do:** In the walk workspace's window, read the tree, then run `niwa
+  lineage list` and `niwa sessions --json` in the workspace. Switch the
+  list to Flat and back to Tree.
+- **Readings:** each child under its parent with its branch line, against
+  niwa's parent for it; a session at its turn shown in the band and in its
+  place in the tree; the flat list and the tree again.
+- **Expect:** every parent the tree draws is the one niwa names, a waiting
+  session in both places, and both switches.
+- **Result line:** `- J7d, Ubuntu: <value>. <the links read and niwa's>; <the waiting session>; <the switches>.`
+
+### J7e: A failed lineage read
+
+- **Do:** With the tree on screen, put the stand-in (setup step 5) in
+  place, wait past the page's refresh, read the rail, then restore niwa and
+  wait again.
+- **Readings:** the line the rail showed, quoted; whether any nesting,
+  branch line or collapse control was left; the tree after the restore.
+- **Expect:** the line saying the tree can't be read, every session a
+  top-level row, nothing of the old tree left, and the tree back afterwards.
+- **Result line:** `- J7e, Ubuntu: <value>. <stand-in>; <the line>; <what the rail showed>; <restored>.`
+
+### J7f: The home view
+
+- **Do:** Select a session, press Esc outside a field; select it again and
+  click its row a second time; select it again and click the wordmark.
+- **Readings:** the main area after each, and what the home view showed at
+  its top.
+- **Expect:** the home view each time, with what waits on the person at its
+  top.
+- **Result line:** `- J7f, Ubuntu: <value>. <each way back>; <the home view's top>.`
+
+### J7g: The fonts with the network off
+
+- **Do:** Cut the network (setup step 6), check an outside request fails,
+  and start the packaged app with it cut. Over DevTools, read
+  `document.fonts` and the resources the page loaded, and the computed
+  `font-family` of the wordmark, the body, a heading and code text. Remove
+  the rules and check the outside request works.
+- **Readings:** the loaded faces beside the design's families (Shippori
+  Mincho B1, Zen Kaku Gothic New, M PLUS 1 Code); any resource from outside
+  bunki's own origin; each element's family.
+- **Expect:** every face loaded, nothing from outside the origin, each
+  element's family a loaded face.
+- **Result line:** `- J7g, Ubuntu: <value>. <the cut and its check>; <faces>; <families>; <restored>.`
+
+### J7h: The tree's top-level order
+
+- **Do:** Before reading the app, write the expected top-level order from
+  `niwa sessions --json` (each session's `dispatch_role` and creation time)
+  and `niwa lineage list` (which sessions have a parent), with the Not
+  running ones those the walker stopped. Then read the tree's top level.
+- **Readings:** the expected order and the tree's, by role and state only.
+- **Expect:** directors with their trees, then managers without a
+  director, then workers without a manager with the sessions of no role
+  among them, then the Not running top-level sessions in the same group
+  order, newest first within each group. The line says where the role-less
+  session sat and names a group where newest first was seen.
+- **Result line:** `- J7h, Ubuntu: <value>. <expected>; <shown>; <the role-less session>; <the group>.`
+
+### J7i: Collapse controls
+
+- **Do:** Find the control on every node with children, at each level of
+  the tree. Collapse a top-level node and a second-level one, then expand
+  them.
+- **Readings:** the nodes that showed a control, by level; what the
+  collapsed row showed; the rows after expanding.
+- **Expect:** a control on every node with children and on no other, a
+  collapsed node hiding its whole subtree with a count, and the subtree
+  back once expanded. At least three levels checked.
+- **Result line:** `- J7i, Ubuntu: <value>. <levels and controls>; <collapse>; <expand>.`
+
+### J7j: The tool calls' shortcut
+
+- **Do:** Open the conversation of a session that ran tools and has a
+  permission request waiting; press Ctrl+O, then again. Do the same on a
+  session with a question waiting.
+- **Readings:** whether a tool call showed on opening; the control's label
+  and the tool-call lines after each press; the card or the hand-off notice
+  each time.
+- **Expect:** no tool call on opening, Ctrl+O showing them and hiding them
+  again, and the card or notice shown both ways.
+- **Result line:** `- J7j, Ubuntu: <value>. <the conversation>; <each press>; <the card or notice>.`
+
+### J7k: A renamed session
+
+- **Do:** Rename a session after its dispatch with Claude Code's
+  `/rename <new name>` typed at its own prompt (attach to it with
+  `claude attach <id>`; a message sent through niwa arrives as text, not as
+  the command). Then run `niwa sessions --json`.
+- **Readings:** its `session_name` and `current_name`; its tree row and its
+  conversation header.
+- **Expect:** `current_name` differs from `session_name`, and both the row
+  and the header show the new name.
+- **Result line:** `- J7k, Ubuntu: <value>. <how it was renamed>; <niwa's names>; <row and header>.`
+
+### J7 and FV11's clauses
+
+The results file quotes each of FV11's eleven Evidence clauses and, under
+it, an Ubuntu line naming the sub-clause it rests on with that
+sub-clause's verdict word, and a macOS line reading cut by the owner with
+the decision's date. The tool-calls clause's "on either system" is
+answered on Ubuntu by Ctrl+O only.
+
+| FV11 clause | Rests on |
+|---|---|
+| 1, light and dark, the contrast check | J7a |
+| 2, the states in greyscale | J7b |
+| 3, no "task", the band on top, gold | J7c |
+| 4, the tree under its parents, the flat list | J7d |
+| 5, a failed lineage read | J7e |
+| 6, back to the home view | J7f |
+| 7, the fonts with the network off | J7g |
+| 8, the top level grouped by role | J7h |
+| 9, collapse controls at every level | J7i |
+| 10, the tool calls' shortcut | J7j |
+| 11, the current name | J7k |
