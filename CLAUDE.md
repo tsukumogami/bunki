@@ -312,7 +312,9 @@ answers `unreadable` without koto. Exit 2 is `update_koto`; any other
 non-zero exit, a run error and an answer out of shape (not an object, an
 `error` member, `v` not 1, a reason koto doesn't write, `armed` not a
 boolean, a wait or need out of shape) are `unreadable`; a wait in effect
-whose `activity_hook` is `unseen` is `unconfirmed`; anything else is `ok`,
+whose `activity_hook` is `unseen` is `unconfirmed` (`seen` and `host`, which
+koto v0.56.1 writes for a wait the host ends, are trusted alike); anything
+else is `ok`,
 with `armed`, `reason`, the wait (its `recorded_at`, `activity_hook`, items
 and `ended_at`), the needs and koto's session name. Only `ok` carries more
 than `status`. Every string from koto passes through `shown.Show`, and a
@@ -535,7 +537,10 @@ the hand-off notice's Copy needs. A window showing bunki-core's page has a
 sandboxed preload (`desktop/src/preload/`, built to `dist/preload.js`) that,
 only on an `http:` page, exposes `window.bunki`: five functions (`observe`,
 `listed`, `onSelect`, `notificationsOff`, `onNotificationsOff`) and never
-the IPC, which `desktop/test/bridge.test.mjs` checks. At the end of each
+the IPC, which `desktop/test/bridge.test.mjs` checks; that holds only while
+every window is sandboxed, isolated and without Node, which
+`desktop/test/webprefs.test.mjs` holds each `new BrowserWindow` in `src` to,
+with planted cases. At the end of each
 5-second wait cycle the page sends a snapshot of the needs its band drew
 with a stop mark that can tell (`notifyBatch` in `ui/src/notify.ts`, each
 with its read's time, raiser, title, body and the task a click selects), and
