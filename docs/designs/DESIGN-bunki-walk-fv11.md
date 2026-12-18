@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Accepted
+status: Planned
 problem: |
   The FV11 walk on bunki v0.7.0 hasn't been done. It has to be run in the
   Ubuntu 24.04 walk VM against a niwa workspace built for it, and written
@@ -36,7 +36,7 @@ decision_provenance: inline-resolved
 
 ## Status
 
-Accepted
+Planned
 
 ## Context and Problem Statement
 
