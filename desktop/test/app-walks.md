@@ -537,12 +537,18 @@ niwa and links a niwa issue instead of a bunki one.
 2. **The walk workspace.** Make a niwa workspace from a small repository
    on the machine itself (a local bare repository, no remote), and add
    `trust_instances = true` under its `[claude]`. Dispatch its sessions with
-   `niwa dispatch --detach --interactive --dispatch-role <role>`, each with
+   `niwa dispatch --detach --json --interactive --keep-alive=false
+   --permission-mode <mode> --name <name> --dispatch-role <role>`, each with
    a one-line prompt that names exactly the dispatches it makes. A parent
    dispatches its children itself, by running a script that holds its
    dispatch lines from its own Bash tool, so niwa records it as their
-   parent; a session dispatched from the walker's shell has no parent. The
-   workspace holds:
+   parent; a session dispatched from the walker's shell has no parent. A
+   parent needs `--permission-mode auto`, or its Bash tool stops on a
+   permission prompt and its children never appear; every other session
+   takes `default`. niwa can't message a session launched in `auto` mode
+   again (`niwa retask` refuses it as `invalid-record`), so a parent can't
+   be woken after it stops: dispatch a fresh one when a reading needs that
+   role running. The workspace holds:
    - a director with a manager under it and a worker under that manager,
      three levels;
    - a manager with no director and two workers under it, one of which
@@ -633,7 +639,7 @@ niwa and links a niwa issue instead of a bunki one.
 
 - **Do:** Over DevTools, on the home view, a conversation, the New session
   form and the flat list, search the page's visible text plus `title`,
-  `aria-label`, `placeholder` and `alt` for `task` as a whole word in any
+  `aria-label`, `placeholder` and `alt` for `tasks?` as a whole word in any
   case. With a permission request waiting, sweep every visible element's
   computed colours (text, background, border, fill, stroke, outline)
   against the gold tokens, on the conversation and on the home view.
@@ -694,12 +700,15 @@ niwa and links a niwa issue instead of a bunki one.
 
 ### J7h: The tree's top-level order
 
-- **Do:** Before reading the app, write the expected top-level order from
+- **Do:** With the app closed, write the expected top-level order from
   `niwa sessions --json` (each session's `dispatch_role` and creation time)
   and `niwa lineage list --json` (which sessions have a parent). niwa
   reports no process state, so count a session running when a Claude Code
-  process has its instance folder as its working folder. Then read the
-  tree's top level.
+  process has its instance folder as its working folder (read through
+  `/proc/<pid>/cwd`). Then open the app and read the tree's top level
+  before any other reading in that run. Writing it after J7d or any other
+  look at the tree leaves J7h not walked. Run `niwa lineage list --json`
+  beside that reading too, since J7d may rest on it.
 - **Readings:** the expected order and the tree's, by role and state only.
 - **Expect:** directors with their trees, then managers without a
   director, then workers without a manager with the sessions of no role

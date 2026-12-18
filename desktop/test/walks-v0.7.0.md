@@ -110,9 +110,9 @@ its dispatch lines from its own Bash tool in auto permission mode, so niwa
 recorded the link as observed. The question and the permission request
 were raised by top-level sessions started from the form, not inside a tree
 as the PRD's workspace asks; J7j read them there.
-The running managers' group holds the two managers without a director,
+At the first reading the running managers' group held the two managers without a director,
 made three minutes apart (01:01:42 and 01:04:51), and the running
-workers' group, with the sessions of no role in it, holds five made
+workers' group, with the sessions of no role in it, held five made
 between 01:02:44 and 01:19:22. At the retake the Not running directors'
 group held the stopped director and the running director, made 01:01:38
 and 01:03:13, and the running workers' group the role-less session and
@@ -186,7 +186,9 @@ workspace.
   detail line under the header. The question session's Waiting on you, a
   diamond with an exclamation mark knocked out, read apart from all five.
   Five shapes, five words.
-- J7c, Ubuntu: held. DevTools run. The page's visible text plus every
+- J7c, Ubuntu: not held. Gold also on the Your turn and Waiting on you
+  marks ([bunki#174](https://github.com/tsukumogami/bunki/issues/174)).
+  DevTools run. The page's visible text plus every
   `title`, `aria-label`, `placeholder`, `alt` and `aria-description`, the
   buttons' and fields' values and the document title, searched for `tasks?`
   as a whole word in any case on the home view, the conversation of the
@@ -201,18 +203,22 @@ workspace.
   home view with the card in place, found gold on the band's heading, its
   count (fill and text), its entries' edges and tints, the permission
   card's top edge, and the Your turn and Waiting on you marks (in the rail,
-  the conversation header and the home view's entries). The marks are read
-  as outside the clause's "gold used nowhere else", since the design draws
-  those two marks in gold and FV11 asks for its marks. Nothing else computed
-  to a gold token.
+  the conversation header and the home view's entries). Nothing else
+  computed to a gold token. The marks sit outside the band and the card, so
+  the clause's "gold used nowhere else" isn't met. The design draws those
+  two marks in gold and the page follows it; #174 asks which of the two
+  should change. The words, the band and the card's edge were as the clause
+  expects.
 - J7d, Ubuntu: held. Launcher window, 01:08:35 and 01:08:46, and again in
   the DevTools run. Five links drawn, each with a branch line from parent
   to child: the running director over its manager, that manager over its
   worker, the newer manager without a director over both its workers, and
-  the first of those workers over its own worker. `niwa lineage list` run
-  in the walk workspace (the plain form, read at the walk's end rather
-  than beside the tree) names exactly those five parents, each `observed`, and no
-  parent for any other session. The running director, at its turn, showed
+  the first of those workers over its own worker. At the retake,
+  `niwa lineage list --json` run in the walk workspace at 01:55:50 named
+  exactly those five parents and no parent for any other session, and the
+  tree read over DevTools at 01:56:22 drew each of the five under the parent
+  it names, at the levels J7h gives. (The plain `niwa lineage list` read at
+  the walk's end named the same five, each `observed`.) The running director, at its turn, showed
   both in the band and at the head of its tree, as did the newer manager
   without a director. Flat listed every session in one run with the band
   still on top, and Tree brought the tree back.
@@ -375,9 +381,10 @@ macOS: cut by the owner (2026-12-16).
 > waiting on them above the rest of the list, the permission card's gold edge
 > (once FV7 has landed) matching that band, and gold used nowhere else."
 
-Ubuntu: held. Rests on J7c, held: no "task" in five views, the band on top,
-the card's edge the band's count gold, and gold only on the band, the card
-and the marks the design draws gold.
+Ubuntu: not held. Rests on J7c, not held: no "task" in five views, the band
+on top and the card's edge the band's count gold, but gold also on the Your
+turn and Waiting on you marks, which the design draws gold
+([bunki#174](https://github.com/tsukumogami/bunki/issues/174)).
 
 macOS: cut by the owner (2026-12-16).
 
@@ -387,7 +394,8 @@ macOS: cut by the owner (2026-12-16).
 > session that waits on them shows both in the band on top and in its place
 > in the tree. They switch to the flat list and back."
 
-Ubuntu: held. Rests on J7d, held.
+Ubuntu: held. Rests on J7d, held: the five links matched `niwa lineage list
+--json` read beside the tree at the retake.
 
 macOS: cut by the owner (2026-12-16).
 
@@ -462,8 +470,8 @@ macOS: cut by the owner (2026-12-16).
 
 ## Defects
 
-Filed for this walk; it changes no FV11 verdict, since what each clause
-expects was still seen.
+Filed for this walk. #170 changes no verdict, since what each clause
+expects was still seen; #174 makes J7c and its clause not held.
 
 - [bunki#170](https://github.com/tsukumogami/bunki/issues/170): the home
   view leaves some sessions' closing lines blank, and the same ones stay
@@ -473,5 +481,14 @@ expects was still seen.
   view's conversation reads; the search found
   [bunki#103](https://github.com/tsukumogami/bunki/issues/103), which asks
   for a cap on those reads for load, not the blank lines, so #170 was filed
-  apart and links it. The exact search terms weren't kept in the walker's
-  notes. Open.
+  apart and links it. Search terms: `home closing 503 OR conversation slots
+  OR ConversationSlots` over all states, then a read of the titles of every
+  open issue. Open.
+- [bunki#174](https://github.com/tsukumogami/bunki/issues/174): gold on the
+  Your turn and Waiting on you marks, where FV11 asks for gold nowhere but
+  the band and the permission card; the design draws those marks gold, so
+  the issue asks whether the marks or the clause should change (J7c).
+  Search terms: `gold marks OR "gold used nowhere else" OR "your turn gold"`,
+  then the titles of the last 200 issues in every state for gold, mark,
+  colour or band; #80, on the card and the band against the design, is the
+  nearest and doesn't cover the marks. Changes J7c's verdict. Open.
