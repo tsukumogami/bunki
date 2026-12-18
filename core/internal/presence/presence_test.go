@@ -478,10 +478,13 @@ func TestRenewClockStartsAtTheFirstHeldTakeAfterPending(t *testing.T) {
 
 func TestLapseAfterAwayAndAReturnRenewsOnTheNextTick(t *testing.T) {
 	h, c, _ := newClocked(t)
-	const change = 50
+	// The away comes 5 s before the 80-second renewal, and the page keeps
+	// saying away every 10 s after it, so the 30-second cutoff never applies:
+	// away alone is what stops the renewal.
+	const change = 75
 	runs := h.walk(c, 0, 200, func(s int) {
-		h.beat(40)(s)
-		if s == change {
+		h.beat(70)(s)
+		if s >= change && (s-change)%10 == 0 {
 			h.table.Record(root, task, Away)
 		}
 	})
@@ -530,31 +533,48 @@ func TestCutoffStopsRenewalThirtySecondsAfterTheLastWord(t *testing.T) {
 }
 
 func TestATakeRunningAtAwayOrTheCutoffFinishesAndIsNotRenewed(t *testing.T) {
-	for name, cut := range map[string]func(h *harness, c *clock){
-		"away": func(h *harness, c *clock) { h.table.Record(root, task, Away) },
-		"cutoff": func(h *harness, c *clock) {
-			// The page goes quiet past the cutoff while the take runs; ticks
-			// in between start nothing beside it.
-			for s := 1; s <= 35; s++ {
-				c.to(s)
-				h.table.tick(context.Background())
-			}
+	for name, c := range map[string]struct {
+		cut func(h *harness, c *clock)
+		// after is what the page says once the take finished.
+		after func(h *harness) func(s int)
+	}{
+		"away": {
+			cut: func(h *harness, c *clock) { h.table.Record(root, task, Away) },
+			// The page goes on saying away, so the cutoff never applies.
+			after: func(h *harness) func(s int) {
+				return func(s int) {
+					if s%10 == 0 {
+						h.table.Record(root, task, Away)
+					}
+				}
+			},
+		},
+		"cutoff": {
+			cut: func(h *harness, c *clock) {
+				// The page goes quiet past the cutoff while the take runs;
+				// ticks in between start nothing beside it.
+				for s := 1; s <= 35; s++ {
+					c.to(s)
+					h.table.tick(context.Background())
+				}
+			},
+			after: func(*harness) func(int) { return nil },
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			h, c, _ := newClocked(t)
+			h, clk, _ := newClocked(t)
 			h.koto.gate = make(chan struct{})
 			h.say(task, Present, kotorun.LeasePending)
 			h.table.tick(context.Background())
 			h.waitRuns(1)
-			cut(h, c)
+			c.cut(h, clk)
 			close(h.koto.gate)
 			h.table.runs.Wait()
 			h.expect(leaseCall)
 			if !h.table.Holds(root, task) {
 				t.Fatal("the take that finished after the change wasn't recorded as held")
 			}
-			runs := h.walk(c, 36, 130, nil)
+			runs := h.walk(clk, 36, 130, c.after(h))
 			expectRuns(t, runs)
 		})
 	}
