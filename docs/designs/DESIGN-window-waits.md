@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Proposed
+status: Accepted
 problem: |
   Every stopped session in the window reads "Your turn" whatever it waits
   for, the band can't say which open need holds a session up, and nothing
@@ -45,7 +45,7 @@ rationale: |
 
 ## Status
 
-Proposed
+Accepted
 
 ## Context and Problem Statement
 
