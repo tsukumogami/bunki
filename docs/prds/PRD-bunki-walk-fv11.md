@@ -15,7 +15,8 @@ goals: |
   owner, with the tree's order checked against niwa's own output and every
   defect linked to its bunki issue, plus a release-free J7 procedure a later
   walker can repeat.
-upstream: docs/briefs/BRIEF-bunki-walk-fv11.md
+absorbed:
+  - docs/briefs/BRIEF-bunki-walk-fv11.md
 ---
 
 # PRD: bunki FV11 walk on v0.7.0
@@ -23,6 +24,27 @@ upstream: docs/briefs/BRIEF-bunki-walk-fv11.md
 ## Status
 
 Accepted
+
+Absorbed [BRIEF-bunki-walk-fv11](docs/briefs/BRIEF-bunki-walk-fv11.md); carried in Absorbed Brief.
+
+## Absorbed Brief
+
+The brief framed this as a gap in the record rather than in the product:
+every piece of FV11 shipped in v0.7.0 and niwa v0.60.0 reports the role a
+session was dispatched with, but nobody has seen the packaged app meet
+FV11's eleven Evidence clauses on a real desktop against real niwa sessions,
+so FV11 can't be closed or kept open on evidence, and a defect that only
+shows with a real workspace would go unfound. The outcome it set: a reviewer
+who wasn't at the desktop reads one results file and calls FV11 on Ubuntu
+clause by clause, with the two clauses that waited on niwa judged against
+what niwa reports, macOS reading as cut by the owner, and every defect
+leading to its bunki issue. Its three journeys, the owner calling FV11, a
+walker repeating the walk on a later release and a maintainer following a
+defect to its issue, are the User Stories below; its boundary, walk all
+eleven clauses on Ubuntu 24.04 in the existing walk VM with a workspace
+whose roles niwa gave at dispatch, write one results file and a J7
+procedure in one docs pull request, and fix, release or decide nothing
+else, is the Requirements and Out of Scope below.
 
 ## Problem Statement
 
