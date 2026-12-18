@@ -1114,7 +1114,8 @@ populated band's heading, count and entries and the permission card's edge, chec
 with a session at its turn (under Turn ended, uncounted, the band saying
 nothing waits) and again with a permission request open, on the
 home view, where the card shows in place, and in the conversation; rail
-rows drawn mark first on one line at 1440 pixels, light and dark; the home
+rows drawn mark first with their first line one line tall at 1440 pixels,
+light and dark, a stopped session's wait line wholly under it; the home
 view on opening, with the main
 area's right edge at the window's, Tab reaching the wordmark, the rail's
 controls and rows and the home view's with a 2 pixel outline of `--rail-ink`
