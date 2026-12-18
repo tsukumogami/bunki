@@ -91,7 +91,8 @@ started with `niwa dispatch --detach --json --interactive
 <role>`. Each parent dispatched its children itself, by running a script of
 its dispatch lines from its own Bash tool in auto permission mode, so niwa
 recorded the link as observed. The question and the permission request
-were raised by top-level sessions started from the form, not inside a tree.
+were raised by top-level sessions started from the form, not inside a tree
+as the PRD's workspace asks; J7j read them there.
 The managers' group holds two top-level sessions made three minutes apart,
 and the running workers' group, with the sessions of no role in it, holds
 five made between 01:02:44 and 01:19:22.
@@ -112,9 +113,12 @@ scheme at `default`, its starting value.
   `org.gnome.desktop.interface color-scheme` at `default`, its starting
   value; the page's `prefers-color-scheme: dark` read false. Dark: the app
   started again from the launcher's command with GTK's theme setting
-  `GTK_THEME=Adwaita:dark` in its environment at 01:25:50, a system
-  setting Chromium reads on Linux, not DevTools emulation; the page's
-  `prefers-color-scheme: dark` read true. In each mode, 48 of the design's
+  `GTK_THEME=Adwaita:dark` in its environment at 01:25:50; the page's
+  `prefers-color-scheme: dark` read true. That is the GTK theme, the
+  design's fallback route, set for the app's process rather than for the
+  whole desktop, and not DevTools emulation; the desktop's `color-scheme`
+  with the settings portal wasn't tried. Light was the starting setting,
+  not switched to. In each mode, 48 of the design's
   49 tokens computed to exactly the design's value, and the 49th,
   `--knock`, which the design defines as `var(--surface)`, computed to the
   surface's value: `#FFFFFF` in light and `#141C30` in dark. The table
@@ -163,15 +167,17 @@ scheme at `default`, its starting value.
   home view with the card in place, found gold on the band's heading, its
   count (fill and text), its entries' edges and tints, the permission
   card's top edge, and the Your turn and Waiting on you marks (in the rail,
-  the conversation header and the home view's entries), which the design
-  draws in gold. Nothing else computed to a gold token.
+  the conversation header and the home view's entries). The marks are read
+  as outside the clause's "gold used nowhere else", since the design draws
+  those two marks in gold and FV11 asks for its marks. Nothing else computed
+  to a gold token.
 - J7d, Ubuntu: held. Launcher window, 01:08:35 and 01:08:46, and again in
   the DevTools run. Five links drawn, each with a branch line from parent
   to child: the running director over its manager, that manager over its
   worker, the newer manager without a director over both its workers, and
   the first of those workers over its own worker. `niwa lineage list` run
-  in the walk workspace, read at the walk's end, names exactly those five
-  parents, each `observed`, and no
+  in the walk workspace (the plain form, read at the walk's end rather
+  than beside the tree) names exactly those five parents, each `observed`, and no
   parent for any other session. The running director, at its turn, showed
   both in the band and at the head of its tree, as did the newer manager
   without a director. Flat listed every session in one run with the band
@@ -183,9 +189,11 @@ scheme at `default`, its starting value.
   under the workspace's name, every session showed as a top-level row with
   no branch line and no collapse control, and nothing of the tree was left;
   the band's entries lost "started by you", and the band held every session
-  at its turn, 12. The wrapper was put back at 01:22:43, byte for byte equal
-  to the copy kept, and the tree returned with its branch lines and
-  controls.
+  at its turn, 12. From 01:22:01 the same stand-in failed `niwa sessions`
+  instead, a side reading: the page said it was reading niwa's session
+  records directly, and didn't mark the sessions Unknown. The wrapper was
+  put back at 01:22:43, byte for byte equal to the copy kept, and the tree
+  returned with its branch lines and controls (screenshot just after).
 - J7f, Ubuntu: held. Launcher window, around 01:12. With a session
   selected each time (the running director's worker, then the worker
   without a manager), Esc, a second click on the selected row and a click
@@ -205,9 +213,11 @@ scheme at `default`, its starting value.
   weren't kept in the walker's notes. The rules were flushed on schedule,
   and the guest's output chain held none at the walk's end.
 - J7h, Ubuntu: held. Launcher window at 01:08, and the DevTools run after
-  the three plain requests were started. Expected, from `niwa sessions
-  --json` (`dispatch_role` and creation time), `niwa lineage list` (which
-  sessions have a parent) and the three the walker stopped: the running
+  the three plain requests were started. Expected, worked out from niwa's
+  reads at the walk's end rather than written before the app was read:
+  `niwa sessions --json` (`dispatch_role` and creation time), `niwa lineage
+  list` in its plain form (which sessions have a parent) and the three the
+  walker stopped: the running
   director with its tree; the newer manager without a director with its
   tree, then the older one; then the question session, the long-running
   session, the permission session, the role-less session and the worker
@@ -233,8 +243,8 @@ scheme at `default`, its starting value.
   calls (Ctrl+O)"; Ctrl+O at 01:17:16 hid them. The permission card ("Asks
   to use Bash" with its command, Allow once and Deny, the gold top edge)
   showed both times. In the question session's conversation, Ctrl+O at
-  01:20:09 and 01:20:12 showed and hid its tool calls with the hand-off
-  notice ("This session is waiting on a question. The page can't answer
+  01:20:09 turned the label to "Hide tool calls (Ctrl+O)" and at 01:20:12
+  back, with the hand-off notice ("This session is waiting on a question. The page can't answer
   it.", with the `claude attach` command and Copy) shown both times.
 - J7k, Ubuntu: held. Launcher window. A message sent through `niwa retask`
   reached the newer manager's second worker as text, not as the command, so

@@ -552,10 +552,9 @@ niwa and links a niwa issue instead of a bunki one.
    - a worker with no manager;
    - a session dispatched with no `--dispatch-role`;
    - a top-level director, manager and worker, each stopped with `niwa stop`
-     (it needs a terminal: run it over `ssh -t`), so each reads Not running;
-   - a session that ran tools and stops on a permission request, and one
-     that asks the person a question, either started from bunki's New
-     session form or dispatched in a tree;
+     (it needs a terminal: run it over `ssh -tt`), so each reads Not running;
+   - inside a tree, a session that ran tools and stops on a permission
+     request, and one that asks the person a question;
    - a session kept working (for example a long `sleep`).
    Record each session by role, shape and creation order, never by id or
    name.
@@ -644,8 +643,8 @@ niwa and links a niwa issue instead of a bunki one.
 
 ### J7d: The tree and the flat list
 
-- **Do:** In the walk workspace's window, read the tree, then run `niwa
-  lineage list` and `niwa sessions --json` in the workspace. Switch the
+- **Do:** In the walk workspace's window, read the tree, and at the same
+  time run `niwa lineage list` and `niwa sessions --json` in the workspace. Switch the
   list to Flat and back to Tree.
 - **Readings:** each child under its parent with its branch line, against
   niwa's parent for it; a session at its turn shown in the band and in its
@@ -693,7 +692,7 @@ niwa and links a niwa issue instead of a bunki one.
 
 - **Do:** Before reading the app, write the expected top-level order from
   `niwa sessions --json` (each session's `dispatch_role` and creation time)
-  and `niwa lineage list` (which sessions have a parent), with the Not
+  and `niwa lineage list --json` (which sessions have a parent), with the Not
   running ones those the walker stopped. Then read the tree's top level.
 - **Readings:** the expected order and the tree's, by role and state only.
 - **Expect:** directors with their trees, then managers without a
