@@ -63,6 +63,12 @@ func (k *fakeKoto) take() []string {
 	return out
 }
 
+func (k *fakeKoto) set(answer kotorun.Result, err error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.answer, k.err = answer, err
+}
+
 var (
 	held      = kotorun.Result{Stdout: []byte(`{"mode":"interactive"}`)}
 	noAnchor  = kotorun.Result{Stdout: []byte(`{"error":{"code":"no_anchor"}}`), ExitCode: 2}
@@ -93,25 +99,22 @@ func (l *listing) read(context.Context) ([]tasks.Task, bool) {
 	return out, true
 }
 
-// harness is a table on a fake clock, koto and listing.
+// harness is a table on a fake koto and listing, ticked by hand.
 type harness struct {
 	t     *testing.T
 	table *Table
 	koto  *fakeKoto
 	list  *listing
-	at    time.Time
 }
 
 func newHarness(t *testing.T) *harness {
-	h := &harness{t: t, koto: &fakeKoto{answer: held}, list: &listing{byID: map[string]string{task: sid}}, at: time.Unix(1_800_000_000, 0)}
+	h := &harness{t: t, koto: &fakeKoto{answer: held}, list: &listing{byID: map[string]string{task: sid}}}
 	h.table = New(h.koto, h.list.read)
-	h.table.now = func() time.Time { return h.at }
 	return h
 }
 
-// step moves the clock on by d and runs one tick to its end.
-func (h *harness) step(d time.Duration) {
-	h.at = h.at.Add(d)
+// step runs one tick to its end.
+func (h *harness) step() {
 	h.table.tick(context.Background())
 	h.table.runs.Wait()
 }
@@ -135,106 +138,91 @@ func (h *harness) say(task, state, want string) {
 	}
 }
 
+func (h *harness) entries() int {
+	h.table.mu.Lock()
+	defer h.table.mu.Unlock()
+	return len(h.table.entries)
+}
+
 func TestPresentTakesALeaseAndLeftReleasesIt(t *testing.T) {
 	h := newHarness(t)
 	h.say(task, Present, kotorun.LeasePending)
-	h.step(Tick)
+	h.step()
 	h.expect(leaseCall)
 	h.say(task, Present, kotorun.LeaseHeld)
-	h.say(task, Left, LeaseNone)
-	h.step(Tick)
-	h.expect(freeCall)
-	h.step(Tick)
+	// A held lease isn't taken again on later ticks.
+	h.step()
 	h.expect()
 	h.say(task, Left, LeaseNone)
-}
-
-func TestALeaseIsRenewedEvery40SecondsWhileThePageSpeaks(t *testing.T) {
-	h := newHarness(t)
-	h.say(task, Present, kotorun.LeasePending)
-	h.step(Tick)
-	h.expect(leaseCall)
-	for range 3 {
-		// The page speaks every 10 seconds; the take 40 seconds on renews.
-		for range 3 {
-			h.step(10 * time.Second)
-			h.say(task, Present, kotorun.LeaseHeld)
-			h.expect()
-		}
-		h.step(10 * time.Second)
-		h.expect(leaseCall)
+	h.step()
+	h.expect(freeCall)
+	h.step()
+	h.expect()
+	if n := h.entries(); n != 0 {
+		t.Fatalf("%d entries left after left, want none", n)
 	}
+	h.say(task, Left, LeaseNone)
 }
 
 func TestNoAnchorIsPendingAndTriedEachTick(t *testing.T) {
 	h := newHarness(t)
-	h.koto.answer = noAnchor
+	h.koto.set(noAnchor, nil)
 	h.say(task, Present, kotorun.LeasePending)
-	h.step(Tick)
+	h.step()
 	h.expect(leaseCall)
 	h.say(task, Present, kotorun.LeasePending)
-	h.step(Tick)
+	h.step()
 	h.expect(leaseCall)
-	h.koto.answer = held
-	h.step(Tick)
+	h.koto.set(held, nil)
+	h.step()
 	h.expect(leaseCall)
 	h.say(task, Present, kotorun.LeaseHeld)
 }
 
-func TestAFailedTakeIsFailedAndTriedAtTheNextRenewal(t *testing.T) {
+func TestAFailedTakeIsFailedAndNotRunAgain(t *testing.T) {
 	for name, set := range map[string]func(k *fakeKoto){
-		"a refusal":         func(k *fakeKoto) { k.answer = refused },
-		"unreadable output": func(k *fakeKoto) { k.answer = kotorun.Result{Stdout: []byte("ok")} },
-		"koto missing":      func(k *fakeKoto) { k.err = kotorun.ErrNotFound },
-		"a time-out":        func(k *fakeKoto) { k.err = errors.New("koto didn't finish within 3s") },
+		"a refusal":         func(k *fakeKoto) { k.set(refused, nil) },
+		"unreadable output": func(k *fakeKoto) { k.set(kotorun.Result{Stdout: []byte("ok")}, nil) },
+		"koto missing":      func(k *fakeKoto) { k.set(kotorun.Result{}, kotorun.ErrNotFound) },
+		"a time-out":        func(k *fakeKoto) { k.set(kotorun.Result{}, errors.New("koto didn't finish within 3s")) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t)
 			set(h.koto)
 			h.say(task, Present, kotorun.LeasePending)
-			h.step(Tick)
+			h.step()
 			h.expect(leaseCall)
 			h.say(task, Present, kotorun.LeaseFailed)
-			for range 3 {
-				h.step(10 * time.Second)
-				h.say(task, Present, kotorun.LeaseFailed)
-			}
-			h.step(Renew - 31*time.Second)
+			h.step()
 			h.expect()
-			h.koto.answer, h.koto.err = held, nil
-			h.step(time.Second)
-			h.expect(leaseCall)
-			h.say(task, Present, kotorun.LeaseHeld)
+			h.say(task, Present, kotorun.LeaseFailed)
 		})
 	}
 }
 
-func TestAwayOrASilentPageStopsRenewing(t *testing.T) {
-	for _, away := range []bool{true, false} {
-		h := newHarness(t)
-		h.say(task, Present, kotorun.LeasePending)
-		h.step(Tick)
-		h.expect(leaseCall)
-		if away {
-			h.say(task, Away, kotorun.LeaseHeld)
-		}
-		// Past every renewal and the lease's own bound, nothing is taken.
-		for range 20 {
-			h.step(10 * time.Second)
-		}
-		h.expect()
-		// The lease lapsed on koto's clock; the entry is gone.
-		h.table.mu.Lock()
-		n := len(h.table.entries)
-		h.table.mu.Unlock()
-		if n != 0 {
-			t.Fatalf("away %t: %d entries left, want none", away, n)
-		}
-		// A return takes again on the next tick.
-		h.say(task, Present, kotorun.LeasePending)
-		h.step(Tick)
-		h.expect(leaseCall)
-	}
+func TestAwayKeepsTheLeaseAndItsTask(t *testing.T) {
+	h := newHarness(t)
+	h.say(task, Present, kotorun.LeasePending)
+	h.step()
+	h.expect(leaseCall)
+	h.say(task, Away, kotorun.LeaseHeld)
+	// An away word with no task keeps the task and its lease.
+	h.say("", Away, kotorun.LeaseHeld)
+	h.step()
+	h.expect()
+	h.say(task, Present, kotorun.LeaseHeld)
+	h.step()
+	h.expect()
+}
+
+func TestAwayWithNothingHeldTakesNothing(t *testing.T) {
+	h := newHarness(t)
+	h.say(task, Away, LeaseNone)
+	h.step()
+	h.expect()
+	h.say(task, Present, kotorun.LeasePending)
+	h.step()
+	h.expect(leaseCall)
 }
 
 func TestAPresentForAnotherTaskReleasesTheOldLease(t *testing.T) {
@@ -242,41 +230,23 @@ func TestAPresentForAnotherTaskReleasesTheOldLease(t *testing.T) {
 	const other, otherSID = "task-2", "9a8b7c6d-0000-4000-8000-000000000002"
 	h.list.set(other, otherSID)
 	h.say(task, Present, kotorun.LeasePending)
-	h.step(Tick)
+	h.step()
 	h.expect(leaseCall)
 	h.say(other, Present, kotorun.LeasePending)
-	h.step(Tick)
+	h.step()
 	h.expect(freeCall, "lease "+otherSID+" "+holder)
 	h.say(other, Present, kotorun.LeaseHeld)
-}
-
-func TestANewSessionIDReleasesTheOldOneAndTakesTheNew(t *testing.T) {
-	h := newHarness(t)
-	const resumed = "1b2c3d4e-0000-4000-8000-000000000003"
-	h.say(task, Present, kotorun.LeasePending)
-	h.step(Tick)
-	h.expect(leaseCall)
-	h.list.set(task, resumed)
-	for range 4 {
-		h.step(10 * time.Second)
-		h.say(task, Present, kotorun.LeaseHeld)
-	}
-	// The renewal found the new id: the take runs, and the old id's
-	// release on the next tick.
-	h.expect("lease " + resumed + " " + holder)
-	h.step(Tick)
-	h.expect(freeCall)
 }
 
 func TestATaskWithNoSessionYetStaysPendingWithoutKoto(t *testing.T) {
 	h := newHarness(t)
 	h.list.set(task, "")
 	h.say(task, Present, kotorun.LeasePending)
-	h.step(Tick)
+	h.step()
 	h.expect()
 	h.say(task, Present, kotorun.LeasePending)
 	h.list.set(task, sid)
-	h.step(Tick)
+	h.step()
 	h.expect(leaseCall)
 }
 
@@ -284,10 +254,7 @@ func TestOneTakeAtATimeAndALeaveDuringItReleases(t *testing.T) {
 	h := newHarness(t)
 	h.koto.gate = make(chan struct{})
 	h.say(task, Present, kotorun.LeasePending)
-	h.at = h.at.Add(Tick)
-	h.table.tick(context.Background())
-	for range 3 {
-		h.at = h.at.Add(Tick)
+	for range 4 {
 		h.table.tick(context.Background())
 	}
 	// Wait for the one take to be running.
@@ -303,24 +270,12 @@ func TestOneTakeAtATimeAndALeaveDuringItReleases(t *testing.T) {
 	close(h.koto.gate)
 	h.table.runs.Wait()
 	h.expect(leaseCall)
-	h.step(Tick)
+	h.step()
 	h.expect(freeCall)
-}
-
-func TestReleaseAllDropsEveryLeaseHeld(t *testing.T) {
-	h := newHarness(t)
-	h.say(task, Present, kotorun.LeasePending)
-	h.step(Tick)
-	h.expect(leaseCall)
-	h.table.ReleaseAll(context.Background())
-	h.expect(freeCall)
-	h.table.ReleaseAll(context.Background())
-	h.expect()
 }
 
 func TestRunStopsWithItsContextAndTakesNothingAfter(t *testing.T) {
 	h := newHarness(t)
-	h.table.now = nil
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
@@ -338,9 +293,8 @@ func TestRunStopsWithItsContextAndTakesNothingAfter(t *testing.T) {
 	cancel()
 	<-done
 	h.expect(leaseCall)
+	h.table.Record(root, "task-2", Present)
 	h.table.tick(ctx)
 	h.table.runs.Wait()
 	h.expect()
-	h.table.ReleaseAll(context.Background())
-	h.expect(freeCall)
 }

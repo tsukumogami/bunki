@@ -36,7 +36,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/tsukumogami/bunki/core/internal/api"
 	"github.com/tsukumogami/bunki/core/internal/appdata"
@@ -288,11 +287,9 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		<-delivered
 	}()
 
-	// The presence loop takes and renews koto leases while the page says
-	// the owner is in a task. It stops with ctx, so no lease is taken once
-	// bunki-core is told to stop or its standard input closes; every lease
-	// it holds is then released, all at once, inside api.ShutdownLimit, and
-	// one cut off there lapses on koto's clock.
+	// The presence loop takes and releases koto leases as the page says the
+	// owner is in a task or left it. It stops with ctx; a lease still held
+	// then lapses on koto's clock.
 	present := presence.New(kotorun.Runner{SearchPath: niwa.SearchPath}, server.Tasks)
 	server.SetPresence(present)
 	presenceDone := make(chan struct{})
@@ -300,18 +297,9 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		defer close(presenceDone)
 		present.Run(ctx)
 	}()
-	var releaseOnce sync.Once
-	releaseLeases := func(limit context.Context) {
-		releaseOnce.Do(func() {
-			cancelRun()
-			<-presenceDone
-			present.ReleaseAll(limit)
-		})
-	}
 	defer func() {
-		limit, cancel := context.WithTimeout(context.Background(), api.ShutdownLimit)
-		defer cancel()
-		releaseLeases(limit)
+		cancelRun()
+		<-presenceDone
 	}()
 
 	fmt.Fprintln(stdout, g.Link())
@@ -340,16 +328,8 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	}()
 	shutdown, cancel := context.WithTimeout(context.Background(), api.ShutdownLimit)
 	defer cancel()
-	// The leases are released while the server drains, under the same
-	// limit.
-	leasesReleased := make(chan struct{})
-	go func() {
-		defer close(leasesReleased)
-		releaseLeases(shutdown)
-	}()
 	err = srv.Shutdown(shutdown)
 	<-runsStopped
-	<-leasesReleased
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		fmt.Fprintf(stderr, "bunki-core: shutting down: %v\n", err)
 		return 1
