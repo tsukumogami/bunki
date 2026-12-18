@@ -122,8 +122,23 @@ type entry struct {
 	// the holder: at most one of each at a time.
 	taking    bool
 	releasing bool
+	// releasingID is the session the release in flight is for, zero when
+	// none runs.
+	releasingID niwarun.SessionID
 	// releases are the sessions waiting for their lease to be released.
 	releases []niwarun.SessionID
+}
+
+// unqueue drops id from the releases waiting, so a take that holds id
+// again isn't undone by a release queued before it.
+func (e *entry) unqueue(id niwarun.SessionID) {
+	kept := e.releases[:0]
+	for _, r := range e.releases {
+		if r != id {
+			kept = append(kept, r)
+		}
+	}
+	e.releases = kept
 }
 
 // New returns a table that takes leases through k and finds sessions
@@ -326,6 +341,7 @@ func (t *Table) tick(ctx context.Context) {
 			id := e.releases[0]
 			e.releases = e.releases[1:]
 			e.releasing = true
+			e.releasingID = id
 			t.runs.Add(1)
 			go t.release(ctx, e, id)
 		}
@@ -420,6 +436,19 @@ func (t *Table) take(ctx context.Context, e *entry, task string, start time.Time
 		}
 		return
 	}
+	if outcome == kotorun.LeaseHeld {
+		// The page may have switched away and back while the take ran,
+		// queueing a release of this same session. A queued one is
+		// dropped. One already running may reach koto after the take, so
+		// the take doesn't count: the next tick after that release takes
+		// again.
+		e.unqueue(id)
+		if e.releasing && e.releasingID == id {
+			e.outcome = kotorun.LeasePending
+			e.returned = true
+			return
+		}
+	}
 	e.outcome = outcome
 	switch outcome {
 	case kotorun.LeaseHeld:
@@ -462,6 +491,7 @@ func (t *Table) release(ctx context.Context, e *entry, id niwarun.SessionID) {
 	_, _ = t.Koto.Release(ctx, id, e.holder)
 	t.mu.Lock()
 	e.releasing = false
+	e.releasingID = niwarun.SessionID{}
 	t.releaseAll(ctx, e)
 	t.mu.Unlock()
 }

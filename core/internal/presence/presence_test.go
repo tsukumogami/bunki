@@ -687,6 +687,88 @@ func (k slowRelease) Release(ctx context.Context, id niwarun.SessionID, h kotoru
 	return res, err
 }
 
+// waitTaken waits until no take runs for the holder.
+func (h *harness) waitTaken() {
+	h.t.Helper()
+	for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		h.table.mu.Lock()
+		e := h.table.entries[holder]
+		taking := e != nil && e.taking
+		h.table.mu.Unlock()
+		if !taking {
+			return
+		}
+		if time.Now().After(deadline) {
+			h.t.Fatal("the take didn't finish within 2s")
+		}
+	}
+}
+
+// switchAwayAndBack holds a lease on task, starts a renewal that waits on
+// the take gate, and has the page switch to another task and back to task
+// while it runs.
+func switchAwayAndBack(h *harness, between func()) {
+	const other, otherSID = "task-2", "9a8b7c6d-0000-4000-8000-000000000002"
+	h.list.set(other, otherSID)
+	h.say(task, Present, kotorun.LeasePending)
+	h.step()
+	h.expect(leaseCall)
+	// Away and back makes the next tick renew at once.
+	h.say(task, Away, kotorun.LeaseHeld)
+	h.koto.gate = make(chan struct{})
+	h.say(task, Present, kotorun.LeaseHeld)
+	h.table.tick(context.Background())
+	h.waitRuns(1)
+	h.say(other, Present, kotorun.LeasePending)
+	between()
+	h.say(task, Present, kotorun.LeasePending)
+}
+
+func TestASwitchBackDuringARenewalKeepsTheLease(t *testing.T) {
+	h := newHarness(t)
+	// No tick between the switch and the return, so the release of task's
+	// session is still queued when the renewal comes back held.
+	switchAwayAndBack(h, func() {})
+	close(h.koto.gate)
+	h.waitTaken()
+	h.say(task, Present, kotorun.LeaseHeld)
+	h.table.runs.Wait()
+	h.expect(leaseCall)
+	// The queued release was dropped: nothing releases the lease the page
+	// is told is held.
+	h.step()
+	h.step()
+	h.expect()
+	if !h.table.Holds(root, task) {
+		t.Fatal("the table doesn't hold the lease after the switch back")
+	}
+}
+
+func TestASwitchBackDuringARenewalAndItsReleaseTakesAgain(t *testing.T) {
+	h := newHarness(t)
+	release := slowRelease{fakeKoto: h.koto, gate: make(chan struct{})}
+	h.table.Koto = release
+	// A tick between the switch and the return starts the release of
+	// task's session beside the renewal.
+	switchAwayAndBack(h, func() {
+		h.table.tick(context.Background())
+		h.waitRuns(2)
+	})
+	close(h.koto.gate)
+	h.waitTaken()
+	// The release may reach koto after the renewal, so the renewal
+	// doesn't count as held.
+	h.say(task, Present, kotorun.LeasePending)
+	h.expect(leaseCall, freeCall)
+	close(release.gate)
+	h.table.runs.Wait()
+	h.step()
+	h.expect(leaseCall)
+	h.say(task, Present, kotorun.LeaseHeld)
+	h.step()
+	h.expect()
+}
+
 func TestOneTakeAndOneReleaseInFlightPerHolderAcrossASessionChange(t *testing.T) {
 	h, c, _ := newClocked(t)
 	release := slowRelease{fakeKoto: h.koto, gate: make(chan struct{})}

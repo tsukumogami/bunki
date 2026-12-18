@@ -41,18 +41,24 @@ export interface PresenceHost {
   addEventListener(type: string, fn: (event: InputEvent) => void, capture: boolean): void;
   removeEventListener(type: string, fn: (event: InputEvent) => void, capture: boolean): void;
   hasFocus(): boolean;
+  // hidden says whether the page can't be seen: another tab, a minimized
+  // window, a locked screen.
+  hidden(): boolean;
   now(): number;
   setTimeout(fn: () => void, ms: number): unknown;
   clearTimeout(handle: unknown): void;
 }
 
 // browserHost is the tracker's host in the page: the window's events and
-// focus, Date.now and the window's timers.
+// focus, Date.now and the window's timers. visibilitychange is the
+// document's event, so it's listened to there.
 export function browserHost(win: Window): PresenceHost {
+  const target = (type: string): EventTarget => (type === "visibilitychange" ? win.document : win);
   return {
-    addEventListener: (type, fn, capture) => win.addEventListener(type, fn as unknown as EventListener, capture),
-    removeEventListener: (type, fn, capture) => win.removeEventListener(type, fn as unknown as EventListener, capture),
+    addEventListener: (type, fn, capture) => target(type).addEventListener(type, fn as unknown as EventListener, capture),
+    removeEventListener: (type, fn, capture) => target(type).removeEventListener(type, fn as unknown as EventListener, capture),
     hasFocus: () => win.document.hasFocus(),
+    hidden: () => win.document.hidden,
     now: () => Date.now(),
     setTimeout: (fn, ms) => win.setTimeout(fn, ms),
     clearTimeout: (handle) => win.clearTimeout(handle as number),
@@ -87,6 +93,12 @@ export class PresenceTracker {
   // earlier word doesn't replace a newer one.
   private readonly outcomes = new Map<string, { lease: Lease; word: number }>();
   private words = 0;
+  // leaving settles once the left said for the session the window last
+  // left has been answered, or has failed. Every word but one sent as the
+  // page goes away waits for it, so bunki-core never hears a new session's
+  // present before the old one's left: heard the other way round, it would
+  // release the new session's lease.
+  private leaving: Promise<void> | null = null;
   private readonly watchers = new Set<() => void>();
 
   constructor(
@@ -110,15 +122,18 @@ export class PresenceTracker {
     this.host.addEventListener("focus", this.onFocus, false);
     this.host.addEventListener("blur", this.onBlur, false);
     this.host.addEventListener("pagehide", this.onPageHide, false);
+    this.host.addEventListener("visibilitychange", this.onVisibility, false);
     this.update();
   }
 
-  // stop stops listening and stops the timers. It posts nothing: a page
-  // going away says left on pagehide, and a lease nobody renews lapses.
+  // stop stops listening and stops the timers, and says left for the open
+  // session with keepalive, as the page going away does: the tracker goes
+  // when the view that holds it does, and nothing would say left after.
   stop(): void {
     if (!this.started) {
       return;
     }
+    this.sayLeft();
     this.started = false;
     for (const type of COUNTED) {
       this.host.removeEventListener(type, this.onInput, true);
@@ -126,19 +141,26 @@ export class PresenceTracker {
     this.host.removeEventListener("focus", this.onFocus, false);
     this.host.removeEventListener("blur", this.onBlur, false);
     this.host.removeEventListener("pagehide", this.onPageHide, false);
+    this.host.removeEventListener("visibilitychange", this.onVisibility, false);
     this.stopBeat();
     this.stopIdle();
   }
 
   // setOpen sets the session the window shows, or null for none. Leaving a
-  // session says left for it first.
+  // session says left for it first, and the words that follow wait for
+  // that left to be answered.
   setOpen(next: OpenSession | null): void {
     const was = this.open;
     if (was?.task === next?.task && was?.workspace === next?.workspace) {
       return;
     }
     if (was !== null && this.sent !== null && this.sent.state !== "left") {
-      this.send(was, "left", false);
+      const gate: Promise<void> = this.send(was, "left", false).then(() => {
+        if (this.leaving === gate) {
+          this.leaving = null;
+        }
+      });
+      this.leaving = gate;
     }
     this.open = next;
     this.sent = null;
@@ -160,7 +182,7 @@ export class PresenceTracker {
   }
 
   private present(): boolean {
-    return this.open !== null && this.focused && this.host.now() - this.lastInput < IDLE_MS;
+    return this.open !== null && this.focused && !this.host.hidden() && this.host.now() - this.lastInput < IDLE_MS;
   }
 
   // update works out the state and posts it if it changed. While present,
@@ -215,13 +237,34 @@ export class PresenceTracker {
     }
   }
 
-  private send(session: OpenSession, state: PresenceState, keepalive: boolean): void {
+  // send posts one word and settles once its answer is taken. A word sent
+  // while a left is still unanswered waits for it, but for one sent with
+  // keepalive as the page goes away, which can't wait.
+  private send(session: OpenSession, state: PresenceState, keepalive: boolean): Promise<void> {
     if (session === this.open) {
       this.sent = { task: session.task, state };
     }
     const word = ++this.words;
     const task = session.task;
-    void this.post({ workspace: session.workspace, task, state }, keepalive).then((r) => this.answered(task, word, r));
+    const go = (): Promise<void> =>
+      this.post({ workspace: session.workspace, task, state }, keepalive).then(
+        (r) => this.answered(task, word, r),
+        () => undefined,
+      );
+    if (this.leaving !== null && !keepalive) {
+      return this.leaving.then(go);
+    }
+    return go();
+  }
+
+  // sayLeft says left with keepalive for the open session, unless left was
+  // the last word for it, and stops the timers.
+  private sayLeft(): void {
+    this.stopBeat();
+    this.stopIdle();
+    if (this.open !== null && this.sent?.state !== "left") {
+      void this.send(this.open, "left", true);
+    }
   }
 
   // answered keeps a lease outcome for its session. A refusal or an answer
@@ -285,11 +328,13 @@ export class PresenceTracker {
   // outlives the page. If it never arrives, the lease lapses once bunki-core
   // hears nothing more.
   private readonly onPageHide = (): void => {
-    this.stopBeat();
-    this.stopIdle();
-    if (this.open !== null && this.sent?.state !== "left") {
-      this.send(this.open, "left", true);
-    }
+    this.sayLeft();
+  };
+
+  // onVisibility follows the page being hidden or shown: hidden reads as
+  // away, and shown again as present when the rest still holds.
+  private readonly onVisibility = (): void => {
+    this.update();
   };
 }
 

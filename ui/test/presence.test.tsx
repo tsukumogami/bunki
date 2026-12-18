@@ -48,6 +48,18 @@ class Host implements PresenceHost {
     return this.focus;
   }
 
+  isHidden = false;
+
+  hidden(): boolean {
+    return this.isHidden;
+  }
+
+  // show sets whether the page can be seen and sends visibilitychange.
+  show(visible: boolean): void {
+    this.isHidden = !visible;
+    this.fire("visibilitychange");
+  }
+
   now(): number {
     return this.time;
   }
@@ -285,11 +297,12 @@ test("an agent's output streaming into a focused, untouched window doesn't keep 
   assert.equal(away?.at, IDLE_MS, "away on time");
 });
 
-test("selecting another session says left for the old one before present for the new one; home says left once", () => {
+test("selecting another session says left for the old one before present for the new one; home says left once", async () => {
   const { host, posts, t } = tracker();
   t.setOpen(A);
   host.advance(2000);
   t.setOpen(B);
+  await answers();
   assert.deepEqual(posts.said(), ["t-a present", "t-a left", "t-b present"]);
   posts.clear();
   t.setOpen(null);
@@ -299,7 +312,70 @@ test("selecting another session says left for the old one before present for the
   host.fire("keydown");
   assert.deepEqual(posts.said(), ["t-b left"], "nothing more until a conversation opens");
   t.setOpen(A);
+  await answers();
   assert.deepEqual(posts.said(), ["t-b left", "t-a present"]);
+});
+
+test("the new session's present waits for the old one's left to be answered", async () => {
+  const host = new Host(true);
+  const sent: string[] = [];
+  const pending: (() => void)[] = [];
+  // Each word is answered only when the test says so.
+  const post = (word: PresenceWord): Promise<PresenceResult> => {
+    sent.push(`${word.task} ${word.state}`);
+    return new Promise((resolve) => pending.push(() => resolve({ result: "lease", lease: "held" })));
+  };
+  const t = new PresenceTracker(host, post);
+  t.start();
+  t.setOpen(A);
+  t.setOpen(B);
+  await answers();
+  assert.deepEqual(sent, ["t-a present", "t-a left"], "nothing for t-b while t-a's left is unanswered");
+  // A change for t-b while the left is unanswered waits too.
+  host.blurOut();
+  await answers();
+  assert.deepEqual(sent, ["t-a present", "t-a left"]);
+  pending[1]?.();
+  await answers();
+  assert.deepEqual(sent, ["t-a present", "t-a left", "t-b present", "t-b away"], "the words for t-b follow, in order");
+});
+
+test("a left that fails or is never read still lets the next words go", async () => {
+  const host = new Host(true);
+  const sent: string[] = [];
+  const post = (word: PresenceWord): Promise<PresenceResult> => {
+    sent.push(`${word.task} ${word.state}`);
+    return word.state === "left" ? Promise.reject(new Error("gone")) : Promise.resolve({ result: "unreadable" });
+  };
+  const t = new PresenceTracker(host, post);
+  t.start();
+  t.setOpen(A);
+  t.setOpen(B);
+  await answers();
+  assert.deepEqual(sent, ["t-a present", "t-a left", "t-b present"]);
+});
+
+test("a hidden page says away, and shown again says present", () => {
+  const { host, posts, t } = tracker();
+  t.setOpen(A);
+  host.show(false);
+  assert.deepEqual(posts.said(), ["t-a present", "t-a away"]);
+  host.advance(3 * BEAT_MS);
+  assert.deepEqual(posts.said(), ["t-a present", "t-a away"], "no beat while hidden");
+  host.fire("keydown");
+  assert.deepEqual(posts.said(), ["t-a present", "t-a away"], "input doesn't make a hidden page present");
+  host.show(true);
+  assert.deepEqual(posts.said(), ["t-a present", "t-a away", "t-a present"]);
+});
+
+test("a page opened hidden says away", () => {
+  const host = new Host(true);
+  host.isHidden = true;
+  const posts = new Posts(host);
+  const t = new PresenceTracker(host, posts.post);
+  t.start();
+  t.setOpen(A);
+  assert.deepEqual(posts.said(), ["t-a away"]);
 });
 
 test("pagehide says left for the open session with keepalive", () => {
@@ -387,13 +463,25 @@ test("a refused or unreadable answer neither shows nor clears the notice, and th
   assert.equal(t.failed(), true);
 });
 
-test("stop takes the tracker's listeners and timers away and says nothing", () => {
+test("stop says left with keepalive for the open session and takes the listeners and timers away", () => {
   const { host, posts, t } = tracker();
   t.setOpen(A);
   t.stop();
   assert.equal(host.listening(), 0);
   host.advance(IDLE_MS * 2);
-  assert.deepEqual(posts.said(), ["t-a present"]);
+  assert.deepEqual(posts.said(), ["t-a present", "t-a left"]);
+  assert.equal(posts.words[1]?.keepalive, true);
+});
+
+test("stop with no session open, or after left, says nothing", () => {
+  const { posts, t } = tracker();
+  t.stop();
+  assert.deepEqual(posts.said(), []);
+  const second = tracker();
+  second.t.setOpen(A);
+  second.host.fire("pagehide");
+  second.t.stop();
+  assert.deepEqual(second.posts.said(), ["t-a present", "t-a left"]);
 });
 
 function json(doc: unknown, status = 200): Response {
