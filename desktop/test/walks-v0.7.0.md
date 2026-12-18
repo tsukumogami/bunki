@@ -166,13 +166,14 @@ workspace.
   with the same lines was added and the app started again at 01:57:36: still
   false. The guest's Xvfb and openbox display runs no settings daemon
   (neither xsettingsd nor gnome-settings-daemon) and no
-  xdg-desktop-portal, so it holds no system-level colour scheme Chromium
-  reads; `color-scheme` is `default` and unread without a portal. Both
+  xdg-desktop-portal, so GNOME's colour scheme can't reach Chromium there;
+  `color-scheme` is `default` and unread without a portal, which is why
+  GTK's theme set dark for the verdict. Both
   files were removed at 01:57:55. The dark readings below come from the
   earlier start at 01:25:50 with GTK's theme setting `GTK_THEME=Adwaita:dark`
   in the app's own environment, where `prefers-color-scheme: dark` read
-  true; that set the app's process, not the system, and wasn't DevTools
-  emulation. Light was the starting setting, not switched to. In each
+  true; it was GTK's theme for the app's start, counted as the system's
+  GTK theme under the manager's reading, not DevTools emulation. Light was the starting setting, not switched to. In each
   mode, 48 of the design's 49 tokens computed to exactly the design's
   value, and the 49th, `--knock`, which the design defines as
   `var(--surface)`, computed to the surface's value: `#FFFFFF` in light and
@@ -226,7 +227,7 @@ workspace.
   and those two marks. FV11 names the visual design, which draws the Your
   turn and Waiting on you marks in gold as the same "waits on you" signal
   shown on one session, so the clause's "gold used nowhere else" is read as
-  nowhere but those three; the manager settled that reading after
+  nowhere but those four places; the manager settled that reading after
   [bunki#174](https://github.com/tsukumogami/bunki/issues/174) asked it.
 - J7d, Ubuntu: held. Launcher window, 01:08:35 and 01:08:46, and again in
   the DevTools run. Five links drawn, each with a branch line from parent

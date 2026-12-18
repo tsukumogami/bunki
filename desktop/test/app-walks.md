@@ -606,9 +606,12 @@ niwa and links a niwa issue instead of a bunki one.
   Then set it to dark (`prefer-dark` with the settings portal running, or
   a dark Adwaita in GTK's own `settings.ini`) and open the app again. A
   display with no settings daemon and no portal, such as Xvfb with openbox,
-  may offer no system-level switch Chromium reads; then a dark Adwaita in
-  `GTK_THEME` for the app's start still gives the dark readings, but it
-  sets the app's process, not the system. Compare the layout
+  lets GNOME's colour scheme reach no app; there, start the app with no
+  `GTK_THEME` for light and with a dark Adwaita in `GTK_THEME`
+  (`Adwaita:dark`) for dark, which counts as the system's GTK theme on
+  that display. Don't use DevTools' media emulation
+  (`Emulation.setEmulatedMedia` or the Rendering panel's
+  `prefers-color-scheme`) to set a mode. Compare the layout
   with the design's views: The window · tree, The window · nothing selected
   and The window · flat, dark.
 - **Readings:** over DevTools, per mode, `prefers-color-scheme`, every
@@ -625,7 +628,7 @@ niwa and links a niwa issue instead of a bunki one.
   portal (say so in the line, and that a desktop session with the portal
   wasn't tried); with only DevTools media emulation, not walked, recording
   those readings.
-- **Result line:** `- J7a, Ubuntu: <value>. <how each mode was set>; <tokens equal per mode>; <families>; <views and differences>; <CI run, steps, result>.`
+- **Result line:** `- J7a, Ubuntu: <value>. <how each mode was set, naming any GTK_THEME stand-in and that a portal session wasn't tried>; <tokens equal per mode>; <families>; <views and differences>; <CI run, steps, result>.`
 
 ### J7b: The states in greyscale
 
@@ -648,7 +651,8 @@ niwa and links a niwa issue instead of a bunki one.
   form and the flat list, search the page's visible text plus `title`,
   `aria-label`, `aria-description`, `placeholder` and `alt`, the buttons'
   and fields' values and the document title for `tasks?` as a whole word in any
-  case. With a permission request waiting, sweep every visible element's
+  case. With a permission request waiting and a session at its turn
+  listed, so both gold marks are on the page, sweep every visible element's
   computed colours (text, background, border, fill, stroke, outline)
   against the gold tokens, on the conversation and on the home view.
 - **Readings:** the lines found; where the band sat in the rail; the
@@ -658,9 +662,9 @@ niwa and links a niwa issue instead of a bunki one.
   gold the band uses, and gold only on the band, the permission card's
   edge and the Your turn and Waiting on you marks. The design draws those
   two marks in gold as the same "waits on you" signal shown on one session,
-  so FV11's "gold used nowhere else" means nowhere but those three
-  ([bunki#174](https://github.com/tsukumogami/bunki/issues/174)).
-- **Result line:** `- J7c, Ubuntu: <value>. <search and result>; <band>; <card edge and band>; <where gold showed>.`
+  so FV11's "gold used nowhere else" means nowhere but those four places
+  (settled in [bunki#174](https://github.com/tsukumogami/bunki/issues/174)).
+- **Result line:** `- J7c, Ubuntu: <value>. <search and result>; <band>; <card edge and band>; <each place gold showed, marks named>.`
 
 ### J7d: The tree and the flat list
 
