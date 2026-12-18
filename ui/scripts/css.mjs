@@ -600,8 +600,10 @@ const DANGER = /^--(danger(-[a-z0-9-]+)?|rail-danger)$/;
 // Gold means "waiting on you" and nothing else: the Your turn and Waiting
 // marks, the band, and the permission request's edge.
 const GOLD_CLASSES = [/^\.mark-your-turn$/, /^\.mark-asks$/, /^\.band(-[a-z0-9-]+)?$/, /^\.permission(-[a-z0-9-]+)?$/];
-// Danger is for errors and refusals, never a session's mark.
+// Danger is for errors and refusals, and among the marks only for the
+// Unarmed fault.
 const DANGER_CLASSES = [
+  /^\.mark-unarmed$/,
   /^\.problem$/,
   /^\.refused$/,
   /^\.unreadable$/,

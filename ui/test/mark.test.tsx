@@ -1,5 +1,5 @@
 // A session's state is drawn as a shape and its word (src/Mark.tsx). These
-// tests hold what the drawing promises: eight states whose shapes differ
+// tests hold what the drawing promises: nine states whose shapes differ
 // without colour, but for gone and refused, which share the design's m-gone,
 // and are the visual design's, a word a screen reader hears once, no
 // inline style, and the stylesheet's side of it, where each shape takes its
@@ -22,7 +22,7 @@ function entry(id: string, mark: MarkValue, over: Partial<TaskEntry> = {}): Task
   return { id, name: id, created: null, agent: "claude", workspace_root: "/ws", mark, ...over };
 }
 
-// The eight states a session is drawn in, each with the class, the word and
+// The nine states a session is drawn in, each with the class, the word and
 // the design's symbol it should show. The refused one keeps the mark value
 // the core still reports for it, your_turn. Gone is a session niwa says no
 // longer exists; it shares m-gone with the refused one, whose reason says
@@ -30,7 +30,9 @@ function entry(id: string, mark: MarkValue, over: Partial<TaskEntry> = {}): Task
 // an exclamation mark knocked out, the design's symbol for a session asking
 // the person something. Waiting, the ring with a clock hand, is drawn from a
 // stopped session's wait rather than its mark value: the session is at its
-// turn, armed on something that isn't the person.
+// turn, armed on something that isn't the person. Unarmed, the danger
+// triangle, is drawn from a wait too: the session isn't interactive and
+// stopped with nothing that will wake it.
 const states: { state: string; task: TaskEntry; className: string; word: string; symbol: string; wait?: WaitMarkValue }[] = [
   { state: "working", task: entry("row-a", "working"), className: "mark-working", word: "Working", symbol: "m-working" },
   { state: "your turn", task: entry("row-b", "your_turn"), className: "mark-your-turn", word: "Your turn", symbol: "m-you" },
@@ -46,6 +48,7 @@ const states: { state: string; task: TaskEntry; className: string; word: string;
   { state: "waiting", task: entry("row-f", "waiting"), className: "mark-asks", word: "Waiting on you", symbol: "m-perm" },
   { state: "gone", task: entry("row-g", "gone"), className: "mark-gone", word: "Session gone", symbol: "m-gone" },
   { state: "wait", task: entry("row-h", "your_turn"), className: "mark-wait", word: "Waiting", symbol: "m-wait", wait: "wait" },
+  { state: "unarmed", task: entry("row-i", "your_turn"), className: "mark-unarmed", word: "Unarmed", symbol: "m-unarmed", wait: "unarmed" },
 ];
 
 // waitOf is what a state's wait says, for the row and the header.
@@ -162,7 +165,7 @@ test("each state shows its shape followed by its word, in the rail's rows and in
   }
 });
 
-test("the eight shapes differ with their classes and colours taken away, but for gone and refused", () => {
+test("the nine shapes differ with their classes and colours taken away, but for gone and refused", () => {
   const shapes = states.map((s): [string, string] => [s.state, drawn(renderToStaticMarkup(<Mark task={s.task} wait={s.wait} />)).shape]);
   assert.deepEqual(sameDrawing(shapes), []);
   for (const [state, shape] of shapes) {
@@ -292,8 +295,8 @@ test("no mark carries a style attribute", () => {
   const html =
     renderToStaticMarkup(<TaskList list={list} rail={answeredRail(list)} waits={waits} selected="row-a" failed={false} onSelect={noop} />) + states.map((s) => header(s.task, waitOf(s))).join("");
   // Each state's row and header, and the band's: the Waiting session's tree
-  // heading and its wait, and the two at their turn under Turn ended.
-  assert.equal(times(html, '<span class="mark '), states.length * 2 + 4);
+  // heading and its wait, and the three at their turn under Turn ended.
+  assert.equal(times(html, '<span class="mark '), states.length * 2 + 5);
   assert.deepEqual(html.match(/\sstyle=/g) ?? [], []);
 });
 
@@ -322,6 +325,7 @@ const colours: Record<string, [string, string]> = {
   "mark-refused": ["--off", "--rail-off"],
   "mark-gone": ["--off", "--rail-off"],
   "mark-wait": ["--idle", "--rail-idle"],
+  "mark-unarmed": ["--danger", "--rail-danger"],
 };
 
 test("each shape takes its state's token on the main area and the rail's variant on the rail", () => {

@@ -513,7 +513,7 @@ function checkWrites(home, before) {
 }
 
 test("the installed app finds the toolkit, shows the task list and leaves nothing behind", async (t) => {
-  const { home, tools, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0" });
+  const { home, tools, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
   const before = walk(home);
   const { app, exited } = await launch(t, env);
 
@@ -557,7 +557,7 @@ test("the installed app finds the toolkit, shows the task list and leaves nothin
 });
 
 test("with niwa missing and koto too old, the installed app shows the tool check and starts nothing", async (t) => {
-  const { home, tools, env } = setUp(t, { withNiwa: false, kotoVersion: "0.47.9" });
+  const { home, tools, env } = setUp(t, { withNiwa: false, kotoVersion: "0.55.0" });
   const before = walk(home);
   const { app, exited } = await launch(t, env);
 
@@ -573,8 +573,8 @@ test("with niwa missing and koto too old, the installed app shows the tool check
     "https://github.com/tsukumogami/niwa",
     "koto",
     join(tools, "koto"),
-    "0.47.9",
-    "0.48.0",
+    "0.55.0",
+    "0.56.0",
     "https://github.com/tsukumogami/koto",
   ]) {
     assert.ok(text.includes(want), `the tool-check page doesn't show ${JSON.stringify(want)}:\n${text}`);
@@ -591,7 +591,7 @@ test("with niwa missing and koto too old, the installed app shows the tool check
 });
 
 test("with every tool fine but no shirabe plugin, the installed app names the plugin and starts nothing", async (t) => {
-  const { home, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0" });
+  const { home, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
   const record = join(home, ".claude", "plugins", "installed_plugins.json");
   rmSync(record);
   const before = walk(home);
@@ -623,7 +623,7 @@ test("with every tool fine but no shirabe plugin, the installed app names the pl
 });
 
 test("killing the app's main process takes bunki-core and a hanging niwa with it", async (t) => {
-  const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0" });
+  const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
   const { app, proc, exited } = await launch(t, env);
   const win = await app.firstWindow();
   await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
@@ -655,7 +655,7 @@ test("killing the app's main process takes bunki-core and a hanging niwa with it
 });
 
 test("a second launch over the task list brings the first window forward and starts no second bunki-core", async (t) => {
-  const { env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0" });
+  const { env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
   const { app, proc, exited } = await launch(t, env);
   const win = await app.firstWindow();
   await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
@@ -684,7 +684,7 @@ test("a second launch over the task list brings the first window forward and sta
 });
 
 test("a second launch over the tool-check page exits and starts nothing", async (t) => {
-  const { env } = setUp(t, { withNiwa: false, kotoVersion: "0.48.0" });
+  const { env } = setUp(t, { withNiwa: false, kotoVersion: "0.56.0" });
   const { app, exited } = await launch(t, env);
   const win = await app.firstWindow();
   await win.locator("main table").waitFor({ state: "visible", timeout: 10_000 });
@@ -699,7 +699,7 @@ test("a second launch over the tool-check page exits and starts nothing", async 
 });
 
 test("with port 7471 taken, the app says the port is busy and leaves nothing running", async (t) => {
-  const { env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0" });
+  const { env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
   const server = createServer();
   await new Promise((resolve, reject) => {
     server.once("error", reject);
@@ -719,7 +719,7 @@ test("with port 7471 taken, the app says the port is busy and leaves nothing run
 });
 
 test("a bunki-core that exits 3 shows the stopped-core page with the status and its last error line as text", async (t) => {
-  const { env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0" });
+  const { env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
   const line = "bunki-core: stand-in failure <b>not bold</b>";
   swapCore(t, `echo 'an earlier line' >&2\necho '${line}' >&2\nexit 3`);
 
@@ -735,7 +735,7 @@ test("a bunki-core that exits 3 shows the stopped-core page with the status and 
 });
 
 test(`a bunki-core that prints nothing is killed after ${startLimit} and the stopped-core page shows`, async (t) => {
-  const { work, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0" });
+  const { work, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
   const pidFile = join(work, "stand-in.pid");
   // exec keeps the shell's pid, so the pid written is the one that sleeps.
   swapCore(t, `echo $$ > '${pidFile}'\nexec sleep 60`);
@@ -751,7 +751,7 @@ test(`a bunki-core that prints nothing is killed after ${startLimit} and the sto
 });
 
 test("a bunki-core killed while the task list shows is replaced by the stopped-core page", async (t) => {
-  const { env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0" });
+  const { env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
   const { app, exited } = await launch(t, env);
   const win = await app.firstWindow();
   await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
@@ -770,7 +770,7 @@ test("a bunki-core killed while the task list shows is replaced by the stopped-c
 });
 
 test("a healthy install whose niwa lists no tasks shows bunki-core's empty list", async (t) => {
-  const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0" });
+  const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
   const listing = join(layout.NiwaDir, "stdout.txt");
   const doc = JSON.parse(readFileSync(listing, "utf8"));
   doc.sessions = [];
@@ -790,7 +790,7 @@ test("a healthy install whose niwa lists no tasks shows bunki-core's empty list"
 });
 
 test("the window loads the exact address bunki-core prints, its start code and query included", async (t) => {
-  const { work, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0" });
+  const { work, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
   // bunki-core prints its address with a single-use start code as the
   // fragment. The stand-in runs the real bunki-core, puts a query before that
   // fragment, and records the line it prints; the rest of the output passes
@@ -835,7 +835,7 @@ test("the window loads the exact address bunki-core prints, its start code and q
 });
 
 test("outside links open in the default browser and the window stays on bunki-core", async (t) => {
-  const { work, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0" });
+  const { work, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
   // A stand-in xdg-open, the program Electron runs to open the default
   // browser on Linux, records each address it's given and the XDG data and
   // cache folders it was started with. The app points its own at
@@ -951,7 +951,7 @@ test("outside links open in the default browser and the window stays on bunki-co
 });
 
 test("every permission the window asks for or checks is denied, writing to the clipboard aside", async (t) => {
-  const { env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0" });
+  const { env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
   // Chromium's stand-in camera and microphone, so a request for them gets as
   // far as asking for the permission on a machine with neither.
   const { app, exited } = await launch(t, env, ["--use-fake-device-for-media-stream"]);
@@ -1014,7 +1014,7 @@ test("every permission the window asks for or checks is denied, writing to the c
 });
 
 test("with ELECTRON_RUN_AS_NODE set, the installed app still runs as bunki, not as Node", async (t) => {
-  const { work, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0" });
+  const { work, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
   const marker = join(work, "ran-as-node");
   const script = `require("fs").writeFileSync(${JSON.stringify(marker)}, "node"); process.exit(7)`;
   let started;
@@ -1034,7 +1034,7 @@ test("with ELECTRON_RUN_AS_NODE set, the installed app still runs as bunki, not 
 
 test("a 500-item conversation scrolls from its first item to its last with every item drawn", async (t) => {
   const items = 500;
-  const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0", items });
+  const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0", items });
   // bunki-core reads the harness's records from CLAUDE_CONFIG_DIR, which the
   // launcher environment passes on to it.
   const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
@@ -1197,7 +1197,7 @@ function niwaCalls(layout) {
 }
 
 test("a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook", async (t) => {
-  const { work, home, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0" });
+  const { work, home, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
   // bunki-core reads the harness's records from CLAUDE_CONFIG_DIR, which the
   // launcher environment passes on to it.
   const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
@@ -1322,7 +1322,7 @@ test("a permission request shows as a card in the window and Allow once, Deny an
 });
 
 test("a task waiting on a question shows the hand-off notice, and Copy puts exactly its attach command on the clipboard", async (t) => {
-  const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0" });
+  const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
   processRecord(layout, "waiting", "input needed");
   const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
   const win = await app.firstWindow();
@@ -1389,7 +1389,7 @@ test("the process checks leave out a bunki-core hook and still see any other bun
 // The app runs with every host name mapped to nothing, so a fetch of a font
 // from anywhere else would fail and be recorded.
 test("the page draws in the design's colours and typefaces, light and dark, and asks no other origin for anything", async (t) => {
-  const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0", items: 4 });
+  const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0", items: 4 });
   // The rule covers address literals too, so bunki-core's own is left out.
   const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome }, [
     "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
@@ -1594,7 +1594,7 @@ test("the page draws in the design's colours and typefaces, light and dark, and 
 // conversation's header; and it's drawn with no style attribute, so the
 // page's content policy has nothing to refuse.
 test("the Working mark's arc turns, stops but stays drawn under reduced motion, and takes each surface's colour", async (t) => {
-  const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0", items: 4 });
+  const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0", items: 4 });
   const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
   const win = await app.firstWindow();
   const task = win.locator(".task-list li button.task").first();
@@ -1708,7 +1708,7 @@ test("the Working mark's arc turns, stops but stays drawn under reduced motion, 
 // across a reload once chosen, and Tree again for any stored value that
 // isn't exactly "flat".
 test("the rail opens as a tree, keeps Flat across a reload, and reads any other stored value as Tree", async (t) => {
-  const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0", items: 4 });
+  const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0", items: 4 });
   const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
   const win = await app.firstWindow();
   const row = win.locator(".task-list li button.task").first();
@@ -1753,7 +1753,7 @@ test("the rail opens as a tree, keeps Flat across a reload, and reads any other 
 // the home view's heading and the wordmark are never gold. Once nothing
 // waits, nothing is gold.
 test("gold is drawn only on Your turn and Waiting marks, a populated band's heading, count and entries and the permission card's edge", async (t) => {
-  const { work, home, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0", items: 4 });
+  const { work, home, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0", items: 4 });
   const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
   const win = await app.firstWindow();
   const row = win.locator(".task-list li button.task").first();
@@ -1953,7 +1953,7 @@ test("gold is drawn only on Your turn and Waiting marks, a populated band's head
 // the new-session form in the main area. Nothing here asks another origin
 // for anything.
 test("the window opens on the home view, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home", async (t) => {
-  const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0", items: 4 });
+  const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0", items: 4 });
   const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
   const win = await app.firstWindow();
   const origin = new URL(win.url()).origin;
@@ -2275,7 +2275,7 @@ function readWindowRecord(home) {
 }
 
 test("the first start asks which workspace the window shows, and the next start opens on it without asking", async (t) => {
-  const { work, home, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0", windowRecord: null });
+  const { work, home, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0", windowRecord: null });
   const other = addOtherWorkspace(work, layout);
 
   const first = await launch(t, env);
@@ -2308,7 +2308,7 @@ test("the first start asks which workspace the window shows, and the next start 
 });
 
 test("two windows on two workspaces each list their own sessions, a quit reopens both, and only bunki-core's page opens a window", async (t) => {
-  const { work, home, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0" });
+  const { work, home, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
   const other = addOtherWorkspace(work, layout);
   // A stand-in default browser, so a refused window.open can be seen to go
   // nowhere else.
@@ -2411,7 +2411,7 @@ test("two windows on two workspaces each list their own sessions, a quit reopens
 test("a window whose workspace niwa no longer lists opens on the chooser, saying so, and the record waits for a pick", async (t) => {
   const { work, home, layout, env } = setUp(t, {
     withNiwa: true,
-    kotoVersion: "0.48.0",
+    kotoVersion: "0.56.0",
     windowRecord: { version: 1, default: "/gone/workspace", open: ["/gone/workspace"] },
   });
   addOtherWorkspace(work, layout);
@@ -2490,7 +2490,7 @@ async function xclick(at, repeat = 1) {
 }
 
 test("the window has no system title bar: the top bar drags and maximizes it, its controls and the window controls work, and every edge resizes it", async (t) => {
-  const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.48.0", items: 4 });
+  const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0", items: 4 });
   // The window controls follow the desktop's button layout, which a GNOME
   // session without its settings daemon leaves at close alone. Name the
   // three this case clicks, as Ubuntu's default does.

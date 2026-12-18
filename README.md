@@ -55,7 +55,8 @@ workflow is at and the steps it entered: `koto session list --steps
 v0.51.0 and older do) or answers with more than 1 MiB, `koto session list
 --execution-dir <folder>`. It needs niwa v0.49.0 or
 later; with an older niwa, or none on its `PATH`, the page says so and doesn't
-offer to start a session. It needs koto v0.48.0 or later; without koto, the
+offer to start a session. It needs koto v0.56.0 or later, the first koto
+with `wait show` and `session mode get`; without koto, the
 step line reads "The workflow step can't be read." The step history needs
 koto v0.52.0 or later; with an older koto each run says "The step history
 can't be read."

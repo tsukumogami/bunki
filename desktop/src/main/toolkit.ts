@@ -21,7 +21,7 @@ import type { PluginResult, ShellRead, ToolName, ToolResult } from "../shared/to
 /** The lowest version of each tool bunki works with. */
 export const MINIMUMS: Record<ToolName, string> = {
   niwa: "0.49.0",
-  koto: "0.48.0",
+  koto: "0.56.0",
   shirabe: "0.66.0",
   claude: "2.1.183",
 };

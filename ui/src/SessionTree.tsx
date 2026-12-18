@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import type { Group, Placed, TreeNode } from "./lineage";
+import { UnarmedShape } from "./Mark";
 import type { TaskEntry } from "./types";
+import { unarmedHidden, type SessionWaits } from "./waits";
 
 // TREE_UNREADABLE is shown in a workspace's group while its lineage can't be
 // read. Its sessions are then all at the top level.
@@ -21,11 +23,33 @@ export type RowOf = (task: TaskEntry, workspace?: string, folded?: number, holds
 // Fold is which tree nodes are collapsed, by session id, and how a toggle
 // asks to change one. A node that isn't in collapsed is expanded, so every
 // node opens expanded. selected is the selected session's id, so a collapsed
-// node that hides it can say so.
+// node that hides it can say so. waits is what each session's wait says, so
+// a collapsed node can count the Unarmed sessions it hides.
 export interface Fold {
   collapsed: ReadonlySet<string>;
   onToggle: (id: string) => void;
   selected?: string | null;
+  waits?: SessionWaits | undefined;
+}
+
+// unarmedLabel is what a collapsed node's unarmed count says to assistive
+// technology.
+export function unarmedLabel(n: number): string {
+  return n === 1 ? "1 unarmed session hidden below" : `${n} unarmed sessions hidden below`;
+}
+
+// UnarmedCount is a collapsed node's small Unarmed mark and the number of
+// Unarmed sessions it hides, beside its toggle, so a fault folded away still
+// shows. It's drawn only while the number is above zero.
+function UnarmedCount({ n }: { n: number }) {
+  return (
+    <span className="tree-unarmed mark-unarmed" role="img" aria-label={unarmedLabel(n)} title={unarmedLabel(n)}>
+      <svg className="mark-shape" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+        <UnarmedShape />
+      </svg>
+      <span aria-hidden="true">{n}</span>
+    </span>
+  );
 }
 
 // toggleLabel is what a node's toggle says to assistive technology.
@@ -69,16 +93,18 @@ function Toggle({ node, open, fold }: { node: TreeNode; open: boolean; fold: Fol
 
 // nodeRow draws a node's row with its toggle beside it, or the toggle's
 // empty place when it has no children, so every row in the tree ends at the
-// same edge. A collapsed node says how many sessions it hides, and whether
-// the selected session is one of them.
+// same edge. A collapsed node says how many sessions it hides, whether the
+// selected session is one of them, and how many of them are Unarmed.
 function nodeRow(node: TreeNode, row: RowOf, fold: Fold): ReactNode {
   const parent = node.children.length > 0;
   const open = !fold.collapsed.has(node.task.id);
   const hidden = parent && !open ? below(node) : undefined;
   const holds = hidden?.some((n) => n.task.id === fold.selected) === true;
+  const unarmed = hidden === undefined || fold.waits === undefined ? 0 : unarmedHidden(hidden.map((n) => n.task.id), fold.waits);
   return (
     <div className="tree-node">
       {row(node.task, undefined, hidden?.length, holds)}
+      {unarmed > 0 && <UnarmedCount n={unarmed} />}
       {parent ? <Toggle node={node} open={open} fold={fold} /> : <span className="tree-toggle-place" />}
     </div>
   );

@@ -9,9 +9,10 @@
 //     single spaces). An exception that matches nothing is a problem too.
 //   - a gold token only under the Your turn mark, the permission request's
 //     mark (mark-asks), the band or the permission card, whose edge may
-//     take one; a danger token only under an error or a refusal. A selector
-//     naming a mark must name an allowed one: the band's class doesn't let
-//     gold onto another mark drawn inside it.
+//     take one; a danger token only under an error, a refusal or the
+//     Unarmed fault mark (mark-unarmed). A selector naming a mark must name
+//     an allowed one: the band's class doesn't let gold onto another mark
+//     drawn inside it, and an error's class doesn't let danger onto one.
 //   - anything outside the reader's subset of CSS is an error naming the line.
 //
 //   node scripts/lint-css.mjs              lint the committed stylesheets
@@ -130,6 +131,16 @@ function selfTest() {
       name: "a danger token outside its selectors",
       sheets: one(".mark-not-running {\n  color: var(--danger);\n}\n"),
       expect: [/^plant\.css:2: --danger is a danger token, and "\.mark-not-running" is not/],
+    },
+    {
+      name: "a gold token on the Unarmed mark",
+      sheets: one(".mark-unarmed .mark-shape {\n  color: var(--waiting);\n}\n"),
+      expect: [/^plant\.css:2: --waiting is a gold token, and "\.mark-unarmed \.mark-shape" is not/],
+    },
+    {
+      name: "a danger token on a mark not allowed it, inside an error",
+      sheets: one(".problem .mark-wait .mark-shape {\n  color: var(--danger);\n}\n"),
+      expect: [/^plant\.css:2: --danger is a danger token, and "\.problem \.mark-wait \.mark-shape" is not/],
     },
     {
       name: "a rail danger token on a mark",

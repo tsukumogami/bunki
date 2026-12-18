@@ -67,7 +67,7 @@ test("the conversation header shows the selected task's mark", () => {
     ["unknown", "Unknown"],
   ] as const) {
     const html = renderToStaticMarkup(<Conversation name="t" mark={mark} conversation={null} state="loading" />);
-    const header = /<header>.*<\/header>/.exec(html)?.[0] ?? "";
+    const header = /<header[^>]*>.*<\/header>/.exec(html)?.[0] ?? "";
     assert.ok(header.includes(`>${label}</span>`), header);
     assert.equal(header.includes("mark-your-turn"), mark === "your_turn");
   }
@@ -90,7 +90,7 @@ test("a task niwa said can't take messages shows why in place of its mark, witho
     assert.ok(b.includes(`>${label.replace("'", "&#x27;")}</span>`), `${reason}: ${b}`);
     assert.ok(!b.includes("mark-your-turn"), `${reason}: ${b}`);
 
-    const header = /<header>.*<\/header>/.exec(
+    const header = /<header[^>]*>.*<\/header>/.exec(
       renderToStaticMarkup(<Conversation name="t" mark="your_turn" gone={reason} conversation={null} state="loading" />),
     )?.[0] ?? "";
     assert.ok(!header.includes("Your turn"), `${reason}: ${header}`);

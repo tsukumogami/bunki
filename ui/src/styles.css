@@ -188,11 +188,34 @@ time,
   font-size: var(--t-band);
 }
 
-/* A tree row with its collapse toggle, or the toggle's empty place, after it. */
+/*
+ * A tree row with its collapse toggle, or the toggle's empty place, after it.
+ * A collapsed node that hides Unarmed sessions has their count between the
+ * two.
+ */
 .tree-node {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 20px;
+  grid-template-columns: minmax(0, 1fr) auto 20px;
   align-items: center;
+}
+
+.tree-node > .tree-toggle,
+.tree-node > .tree-toggle-place {
+  grid-column: 3;
+}
+
+.tree-unarmed {
+  grid-column: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  color: var(--rail-ink-2);
+  font-family: var(--f-mono);
+  font-size: var(--t-band);
+}
+
+.tree-unarmed .mark-shape {
+  margin-right: 0;
 }
 
 .tree-toggle {
@@ -461,7 +484,7 @@ time,
   color: var(--rail-ink-2);
 }
 
-/* Danger is for errors and refusals, never a task's mark. */
+/* Danger is for errors, refusals and the Unarmed fault, never another mark. */
 .problem,
 .refused,
 .unreadable,
@@ -732,8 +755,9 @@ time,
  * keeps a text colour, since the mark tokens are held to 3:1 against their
  * surfaces and a word needs 4.5:1. The shape takes its state's token, the
  * rail's variant on the rail. Gold is for what waits on the person, so only
- * the Your turn and Waiting shapes have it, and no mark is drawn in a danger
- * colour: a session that can't take messages is off, not an error.
+ * the Your turn and Waiting shapes have it. Danger is a fault's, so only the
+ * Unarmed shape has it: a session that can't take messages is off, not an
+ * error.
  */
 .mark {
   color: var(--ink-3);
@@ -807,6 +831,18 @@ time,
 
 .tasks .mark-wait .mark-shape {
   color: var(--rail-idle);
+}
+
+/*
+ * Unarmed is the danger colour: the session isn't interactive and stopped
+ * with nothing that will wake it, a fault.
+ */
+.mark-unarmed .mark-shape {
+  color: var(--danger);
+}
+
+.tasks .mark-unarmed .mark-shape {
+  color: var(--rail-danger);
 }
 
 .mark-not-running .mark-shape,

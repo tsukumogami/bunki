@@ -48,5 +48,5 @@ test("a Waiting session is drawn as the gold diamond in its row and in the heade
     checkDiamond(`the ${name} row`, row(html, name));
   }
   const page = renderToStaticMarkup(<Conversation name="t" mark="waiting" conversation={null} state="loading" />);
-  checkDiamond("the header", /<header>.*<\/header>/.exec(page)?.[0] ?? "");
+  checkDiamond("the header", /<header[^>]*>.*<\/header>/.exec(page)?.[0] ?? "");
 });

@@ -147,6 +147,7 @@ export function TaskList({
   const fold = {
     collapsed,
     selected,
+    waits,
     onToggle: (id: string) =>
       setCollapsed((prev) => {
         const next = new Set(prev);

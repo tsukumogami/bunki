@@ -20,6 +20,9 @@ export interface PollerRules<R, A> {
   // retryMs is how long after a busy answer (503) a read is asked again,
   // once, within its cycle.
   retryMs: number;
+  // newcomersFirst, when set, asks a key newly named before every key
+  // already queued, instead of after them.
+  newcomersFirst?: boolean;
   read: (key: string) => Promise<R>;
   // thrown is the result of a read that threw.
   thrown: R;
@@ -108,11 +111,15 @@ export class KeyedPoller<R, A> {
       }
     }
     this.queue = this.queue.filter((id) => wanted.has(id));
-    for (const id of wanted) {
-      if (!this.keys.has(id)) {
-        this.keys.set(id, { due: false, answered: false, inFlight: false, queued: false, retried: false, retry: undefined });
-        this.enqueue(id);
-      }
+    const newcomers = [...wanted].filter((id) => !this.keys.has(id));
+    for (const id of newcomers) {
+      this.keys.set(id, { due: false, answered: false, inFlight: false, queued: false, retried: false, retry: undefined });
+    }
+    // Ahead of the queue, newcomers are put in reverse so they keep their
+    // order; the keys keep it either way, for the cycles after.
+    const first = this.rules.newcomersFirst === true;
+    for (const id of first ? [...newcomers].reverse() : newcomers) {
+      this.enqueue(id, first);
     }
     if (changed) {
       this.emit();
@@ -150,11 +157,17 @@ export class KeyedPoller<R, A> {
     this.pump();
   }
 
-  private enqueue(id: string): void {
+  // enqueue queues a key's read, at the queue's end or, with first, ahead
+  // of every key already queued.
+  private enqueue(id: string, first = false): void {
     const key = this.keys.get(id);
     if (key !== undefined && !key.queued && !key.inFlight) {
       key.queued = true;
-      this.queue.push(id);
+      if (first) {
+        this.queue.unshift(id);
+      } else {
+        this.queue.push(id);
+      }
     }
   }
 

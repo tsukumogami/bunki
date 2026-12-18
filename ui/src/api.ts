@@ -1,4 +1,4 @@
-import { WAIT_STATUSES, type Conversation, type Lineage, type Makes, type Needs, type RunAsList, type Steps, type TaskList, type WaitDoc, type WaitStatus, type Workspaces } from "./types";
+import { MODE_STATUSES, WAIT_STATUSES, type Conversation, type Lineage, type Makes, type ModeDoc, type ModeStatus, type Needs, type RunAsList, type Steps, type TaskList, type WaitDoc, type WaitStatus, type Workspaces } from "./types";
 
 // Fetch is the part of window.fetch the page uses, so tests can pass a fake.
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
@@ -141,6 +141,26 @@ export function isWaitDoc(doc: object): boolean {
 // getWait reads what koto says a stopped session waits for.
 export function getWait(fetchFn: Fetch, id: string): Promise<WaitResult> {
   return readOrBusy<WaitDoc>(fetchFn, waitPath(id), isWaitDoc, FETCH_TIMEOUT_MS, true);
+}
+
+// ModeResult is a mode read's result. busy means both of the core's mode
+// slots were taken and it answered 503 at once; the read can be asked
+// again.
+export type ModeResult = Result<ModeDoc> | { ok: false; reason: "busy" };
+
+export function modePath(id: string): string {
+  return `/api/tasks/${encodeURIComponent(id)}/mode`;
+}
+
+// isModeDoc accepts a mode document: like the wait document it carries no
+// schema name, so its status must be one the core writes.
+export function isModeDoc(doc: object): boolean {
+  return MODE_STATUSES.includes((doc as { status?: unknown }).status as ModeStatus);
+}
+
+// getMode reads whether koto counts a stopped session as interactive.
+export function getMode(fetchFn: Fetch, id: string): Promise<ModeResult> {
+  return readOrBusy<ModeDoc>(fetchFn, modePath(id), isModeDoc, FETCH_TIMEOUT_MS, true);
 }
 
 // LINEAGE_TIMEOUT_MS is how long a lineage read waits for the core, which may

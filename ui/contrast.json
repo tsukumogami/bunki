@@ -56,6 +56,10 @@
     { "fg": "--rail-waiting", "bg": "--rail-selected", "kind": "mark" },
     { "fg": "--rail-idle", "bg": "--rail-selected", "kind": "mark" },
     { "fg": "--rail-off", "bg": "--rail-selected", "kind": "mark" },
+    { "fg": "--danger", "bg": "--surface", "kind": "mark" },
+    { "fg": "--danger", "bg": "--canvas", "kind": "mark" },
+    { "fg": "--rail-danger", "bg": "--rail-selected", "kind": "mark" },
+    { "fg": "--rail-danger", "bg": "--rail-waiting-tint", "kind": "mark" },
 
     { "fg": "--accent", "bg": "--canvas", "kind": "mark" },
     { "fg": "--accent", "bg": "--surface", "kind": "mark" },

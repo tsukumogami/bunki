@@ -255,7 +255,7 @@ describe("findToolkit", { concurrency: true }, () => {
     }
   });
 
-  const below = { niwa: "0.48.9", koto: "0.47.9", shirabe: "0.65.9", claude: "2.1.182" };
+  const below = { niwa: "0.48.9", koto: "0.55.9", shirabe: "0.65.9", claude: "2.1.182" };
   for (const [label, versionOf, problem] of [
     ["one patch below the minimum is too old", (n) => below[n], "too-old"],
     ["exactly the minimum is fine", (n) => MINIMUMS[n], "ok"],
@@ -275,6 +275,21 @@ describe("findToolkit", { concurrency: true }, () => {
       }
     });
   }
+
+  test("koto 0.55.0, without the wait and mode reads, is too old, and 0.56.0 is fine", async (t) => {
+    assert.equal(MINIMUMS.koto, "0.56.0");
+    for (const [version, problem] of [
+      ["0.55.0", "too-old"],
+      ["0.56.0", "ok"],
+    ]) {
+      const home = newHome(t);
+      writeTools(current(home), { koto: versionOutput("koto", version) });
+      const kit = await findToolkit(launchEnv(home), { shell: "/nonexistent/fish", home, platform, systemDirs: [] });
+      const koto = byName(kit).koto;
+      assert.equal(koto.version, version);
+      assert.equal(koto.problem, problem, `koto ${version}: ${JSON.stringify(koto)}`);
+    }
+  });
 
   test("a tool with no file on the PATH is missing", async (t) => {
     const home = newHome(t);

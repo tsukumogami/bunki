@@ -14,11 +14,16 @@ import type { RailViewStore } from "./railView";
 import { lostLine, stepLineState, type StepLineState } from "./StepLine";
 import { goneReason, TaskList } from "./TaskList";
 import type { Conversation as ConversationDoc, Item, TaskList as TaskListDoc, Workspaces } from "./types";
-import { sessionWaits, stopped, useWaits, type SessionWaits } from "./waits";
+import { modeIds, sessionWaits, stopped, useModes, useWaits, type SessionWaits } from "./waits";
 import type { WindowWorkspace } from "./windowWorkspace";
 
 // The page refreshes the list and the selected conversation this often.
 export const POLL_MS = 5000;
+
+// WAIT_CLOCK_MS is how often the time the wait lines are worked out at moves
+// on, so a "today" time and "Recorded Nm" don't go stale while the list and
+// the waits stay the same.
+export const WAIT_CLOCK_MS = 30_000;
 
 // The wordmark's text, and the name assistive technology reads for it: the
 // button goes home, which the two characters and the name alone don't say.
@@ -176,6 +181,19 @@ export function App({ fetchFn, onRefused, viewStore, workspace }: Props) {
   // read; while the connection is lost none is, and no row draws a line.
   const stoppedIds = useMemo(() => (listFailed ? [] : (list?.tasks ?? []).filter(stopped).map((t) => t.id)), [list, listFailed]);
   const waits = useWaits(fetchFn, stoppedIds, onRefused);
+  // Each session whose wait answer has nothing armed is asked whether it's
+  // interactive, on the mode poller's 5-second cycle, two at a time: a
+  // session at its turn with no hold whose wait is ok and not armed, null
+  // or ended. No other session's mode is read.
+  const modeSessions = useMemo(() => (listFailed ? [] : modeIds(list?.tasks ?? [], waits)), [list, listFailed, waits]);
+  const modes = useModes(fetchFn, modeSessions, onRefused);
+  // The time the wait lines are worked out at, moved on every
+  // WAIT_CLOCK_MS.
+  const [clock, setClock] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setClock(Date.now()), WAIT_CLOCK_MS);
+    return () => clearInterval(timer);
+  }, []);
   // What each listed session's wait says, worked out once per draw: its
   // mark, its line and, for the header, the whole wait. The line's words
   // name a session by its listed name and a need by the text the needs
@@ -183,8 +201,8 @@ export function App({ fetchFn, onRefused, viewStore, workspace }: Props) {
   const shownWaits = useMemo((): SessionWaits => {
     const tasks = list?.tasks ?? [];
     const names = new Map(tasks.map((t) => [t.id, t.name]));
-    return sessionWaits(tasks, waits, { needs, names, now: Date.now(), lost: listFailed });
-  }, [list, listFailed, waits, needs]);
+    return sessionWaits(tasks, waits, { needs, names, now: clock, lost: listFailed }, modes);
+  }, [list, listFailed, waits, needs, modes, clock]);
   // What waits on the person, worked out once for the band and the home
   // view.
   const rail = useMemo((): Rail => ({ arranged, band: needsBand(arranged, needs) }), [arranged, needs]);

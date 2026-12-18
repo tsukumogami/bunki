@@ -105,9 +105,26 @@ const waitRow: Row = {
   ),
 };
 
+// UnarmedShape is the Unarmed fault's shape: an outlined triangle with a bar
+// and a dot inside, drawn in the danger colour. It's the only triangle among
+// the marks, so a fault reads as a family of its own: the session isn't
+// interactive and stopped with nothing that will wake it. A collapsed tree
+// node draws it too, beside its count.
+export function UnarmedShape() {
+  return (
+    <>
+      <path d="M8 1.8 14.6 13.6H1.4Z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+      <path d="M8 6v3.6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+      <circle cx="8" cy="11.6" r="0.95" fill="currentColor" />
+    </>
+  );
+}
+
+const unarmedRow: Row = { word: "Unarmed", className: "mark-unarmed", shape: <UnarmedShape /> };
+
 // WaitMarkValue is the mark a session's wait draws in place of its harness
-// mark (waits.ts): Waiting on you, Your turn or Waiting.
-export type WaitMarkValue = "waiting" | "your_turn" | "wait";
+// mark (waits.ts): Waiting on you, Your turn, Waiting or Unarmed.
+export type WaitMarkValue = "waiting" | "your_turn" | "wait" | "unarmed";
 
 // goneLabels are the words a session shows in place of its mark once niwa
 // refused a message to it with a reason saying it can't take messages any
@@ -155,6 +172,9 @@ function rowFor(task: Marked, lost: boolean, wait?: WaitMarkValue): Row {
   }
   if (wait === "wait") {
     return waitRow;
+  }
+  if (wait === "unarmed") {
+    return unarmedRow;
   }
   if (wait !== undefined) {
     return marks[wait];

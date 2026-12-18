@@ -277,6 +277,7 @@ th{color:var(--ink-3);font-weight:700}
     <symbol id="m-wait" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 4.6V8l2.6 1.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="m-unknown" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="1.2 2.4" stroke-linecap="round"/><circle cx="8" cy="8" r="1.4" fill="currentColor"/></symbol>
     <symbol id="m-gone" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="3 2"/><path d="M4 12 12 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="m-unarmed" viewBox="0 0 16 16"><path d="M8 1.8 14.6 13.6H1.4Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M8 6v3.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="11.6" r="0.95" fill="currentColor"/></symbol>
     <symbol id="m-err" viewBox="0 0 16 16"><rect x="2" y="2" width="12" height="12" rx="3" fill="currentColor"/><path d="M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8" stroke="var(--knock)" stroke-width="1.8" stroke-linecap="round"/></symbol>
   </defs>
 </svg>
@@ -347,13 +348,14 @@ th{color:var(--ink-3);font-weight:700}
 <!-- ================= MARKS ================= -->
 <section class="sheet">
   <header><span class="kicker">Status</span><h2>Marks, by shape, word and colour</h2>
-  <p>Every mark has its own shape and is always followed by its word, so none depends on colour. Diamonds mean a turn is waiting on someone: filled gold means it's waiting on you, hollow means it's waiting on the session above it. Circles are for everything else.</p></header>
+  <p>Every mark has its own shape and is always followed by its word, so none depends on colour. Diamonds mean a turn is waiting on someone: filled gold means it's waiting on you, hollow means it's waiting on the session above it. The one triangle is a fault. Circles are for everything else. The danger colour is for errors, refusals and that fault, never for another mark.</p></header>
   <div class="legend">
     <div class="item"><svg class="mk c-working"><use href="#m-working"/></svg><b>Working</b><span>A turn is running. The arc turns, and holds still under reduced motion. <code>working</code></span></div>
     <div class="item"><svg class="mk c-you"><use href="#m-you"/></svg><b>Your turn</b><span>The turn ended and the next message is yours: a session you started, or one you've written to. <code>your_turn</code></span></div>
     <div class="item"><svg class="mk c-you"><use href="#m-perm"/></svg><b>Asks permission</b><span>A tool call is held on a card for you to allow or deny, however deep the session sits.</span></div>
     <div class="item"><svg class="mk c-idle"><use href="#m-idle"/></svg><b>Waiting on its manager</b><span>The worker finished its turn and its manager owes the next message, not you: <code>your_turn</code> on a session that has a parent and that you've never written to. <i>Proposal.</i></span></div>
     <div class="item"><svg class="mk c-idle"><use href="#m-wait"/></svg><b>Waiting</b><span>Stopped on an armed wait that isn't yours to answer: checks, another session, a background task, a time or an event. The line under the name says which. Never gold.</span></div>
+    <div class="item"><svg class="mk c-danger"><use href="#m-unarmed"/></svg><b>Unarmed</b><span>A fault: the session isn't interactive and stopped with nothing that will wake it. The line says why: nothing declared, a wait no signal will settle, or a wait that's over with nothing to wake it. A session whose mode can't be read says it can't tell instead.</span></div>
     <div class="item"><svg class="mk c-off"><use href="#m-off"/></svg><b>Not running</b><span>No process holds the session. It can still be messaged. <code>not_running</code></span></div>
     <div class="item"><svg class="mk c-off"><use href="#m-unknown"/></svg><b>Unknown</b><span>A read bunki couldn't trust, or lost connection. Never shown as Working. <code>unknown</code></span></div>
     <div class="item"><svg class="mk c-off"><use href="#m-gone"/></svg><b>Instance gone</b><span>Replaces the mark once niwa says the session can't take messages. The word is niwa's reason: Instance gone, Session gone, Record gone, Unknown to niwa.</span></div>

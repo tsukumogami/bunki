@@ -314,11 +314,27 @@ than `status`. Every string from koto passes through `shown.Show`, and a
 A harness session has at most one koto read at a time, shared as the needs
 route's are, and at most four wait reads start koto at once (`WaitSlots` in
 `core/internal/api/waits.go`), counted apart from the steps and needs
-slots. The task list,
-conversation, lineage, steps, needs and wait documents' schemas, `schema/bunki.task-list.v1.json`,
+slots. `GET /api/tasks/{id}/mode` answers the `bunki.mode/v1` document,
+whether koto counts a stopped session as interactive, which decides a stop
+with nothing armed. Only a session bunki-core marks Your turn (stopped, no
+harness hold) is read; any other answers `{"status":"not_asked"}` without
+koto. bunki-core runs `koto session mode get <id>` from `/`, through
+`kotorun`'s `Mode`, with the same `HarnessID`, environment rule, timeout,
+kill and cap. `core/internal/waits.ReadMode` maps exit 0 with `v` 1 and
+`interactive` true to `interactive` (whatever `because` says) and with
+`interactive` false to `not_interactive`; anything else, exit 2 from a
+koto without the command included, is `unreadable`. A harness session has
+at most one mode read at a time, shared the same way, and at most two start
+koto at once (`ModeSlots` in `core/internal/api/mode.go`), counted apart
+from every other route's slots. The page asks for it only for a session
+whose wait answer is `ok` with nothing armed (`armed` false, or a wait
+that's null or ended): interactive reads Your turn, "Turn ended"; not
+interactive is the Unarmed fault, the danger triangle, with its reason's
+line; unreadable or a failed read is can't tell. The task list,
+conversation, lineage, steps, needs, wait and mode documents' schemas, `schema/bunki.task-list.v1.json`,
 `schema/bunki.conversation.v1.json`, `schema/bunki.lineage.v1.json`,
-`schema/bunki.steps.v1.json`, `schema/bunki.needs.v1.json` and
-`schema/bunki.wait.v1.json`, are
+`schema/bunki.steps.v1.json`, `schema/bunki.needs.v1.json`,
+`schema/bunki.wait.v1.json` and `schema/bunki.mode.v1.json`, are
 generated from the Go types by
 `core/tools/schemagen`; rerun it after changing them.
 
@@ -551,11 +567,12 @@ Without the plugin a session started as a skill there records only
 "Unknown command". bunki-core opens no outbound
 connection but the hook's dial of `hook.sock`, and runs no program but niwa
 and koto, both found on the absolute entries of its PATH that exist as
-directories (niwa refuses a search path holding any other). koto runs in four
+directories (niwa refuses a search path holding any other). koto runs in five
 shapes only, `koto session list --steps --execution-dir <folder>` and `koto
 session list --execution-dir <folder>`, each run from that folder, and `koto
-decisions open --person owner --at <anchor> --format v1` and `koto wait show
---harness-session <id> --format v1`, each run from `/`, with
+decisions open --person owner --at <anchor> --format v1`, `koto wait show
+--harness-session <id> --format v1` and `koto session mode get <id>`, each
+run from `/`, with
 niwa's environment plus `KOTO_SESSION_BACKEND=local` and no other
 `KOTO_SESSION_` variable. That's enforced, not just stated.
 `.golangci.yml` bans write calls, network clients and process starts (only
@@ -564,7 +581,7 @@ write, and only under the data directory, `core/internal/wstrust` aside, only `c
 dial, only `core/internal/niwarun` may
 run niwa and only `core/internal/kotorun` may run koto), `core/tools/readonlycheck` checks the whole dependency graph of the
 binary the same way and holds niwa's arguments to constants and validated
-values and koto's to four exact shapes: the two listings, each ending in
+values and koto's to five exact shapes: the two listings, each ending in
 one unchanged `Dir` parameter's `Arg()` with `dir:` that same parameter's
 `Arg()` (a planted `--steps` after the folder, `--steps=` value, added flag,
 `Anchor`'s `Arg()` as the folder or other run folder fails it), and the
@@ -575,6 +592,10 @@ folder or added `KOTO_SESSION_` variable fails it), and the wait read,
 `wait show --harness-session`, one unchanged `HarnessID` parameter's `Arg()`
 and `--format v1`, with `dir:` `RootDir` (a planted `--dialog-text`, changed
 word, plain string, `Dir` or `Anchor` value, other run folder or added
+`KOTO_SESSION_` variable fails it), and the mode read, `session mode get`
+and one unchanged `HarnessID` parameter's `Arg()`, with `dir:` `RootDir` (a
+planted `--caller-mode` or `--window` after the id, `session mode set`,
+plain string, `Dir` or `Anchor` value, other run folder or added
 `KOTO_SESSION_` variable fails it). A call matches the longest shape that
 leads it, so a shorter shape listed first can't capture a longer one's
 calls; the self-test plants one to show it. A literal of a runner's
@@ -887,7 +908,10 @@ nothing when `needs.stdout.txt` is missing, or, when a folder
 `needs-at/<anchor>` is beside it, from the unprefixed files in that folder;
 a `sleep.txt` may hold a fraction of a second. A `wait show` run answers
 the same way from the `wait.`-prefixed files, or from `wait-at/<id>/`,
-`<id>` the value after `--harness-session`. The scripted session requires
+`<id>` the value after `--harness-session`. A `session mode get <id>` run
+answers from the `mode.`-prefixed files, or from `mode-at/<id>/`; the
+fixture's `SetModeInteractive`, `SetModeNotInteractive`, `SetModeFailing`
+and `SetModeAt` write them. The scripted session requires
 its five needs reads, from `/`, and the needs route tests read `at` to check
 that an anchor's requests share one koto run.
 On Linux, CI also sets `BUNKI_E2E_STRACE=1` for the end-to-end test, which then
@@ -901,13 +925,14 @@ runs niwa with a shape other than the eight on its allow-list
 `workspace make --json --repo <line> [--repo <line> ...] <name> <folder>`,
 `workspace retry --json <name> <repo>`, `lineage list --json` and
 `cleanup --json -- <session-id>`, whose one value mustn't start with `-`), or koto
-with any shape but the four, `session list --steps --execution-dir <folder>`,
+with any shape but the five, `session list --steps --execution-dir <folder>`,
 `session list --execution-dir <folder>`, `decisions open --person owner
 --at <anchor> --format v1`, whose anchor must be `anchor-` and a session id (`^anchor-[A-Za-z0-9][A-Za-z0-9._-]*$`),
-and `wait show --harness-session <id> --format v1`, whose id must pass koto's
-token rule (`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`), and fails unless the run uses
-every shape on both lists but the wait read, which `TestEndToEndWait` runs
-under the same sentinel;
+`wait show --harness-session <id> --format v1` and `session mode get <id>`,
+whose id must pass koto's token rule (`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`),
+and fails unless the run uses every shape on both lists but the wait and
+mode reads, which `TestEndToEndWait` and `TestEndToEndMode` run under the
+same sentinel;
 `readonlycheck` holds the source to the same words, so a planted
 `workspace destroy`, `lineage show` or `lineage list` without `--json` fails
 it. It holds `cleanup` tighter, as an exact shape: niwarun's `Remove` is the

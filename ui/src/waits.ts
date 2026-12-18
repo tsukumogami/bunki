@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { getWait, type Fetch, type WaitResult } from "./api";
+import { getMode, getWait, type Fetch, type ModeResult, type WaitResult } from "./api";
 import { KeyedPoller, realClock, type Clock } from "./poller";
 import { age, type NeedsByTop } from "./lineage";
 import { kindWords } from "./NeedItem";
-import type { Need, NeedKind, TaskEntry, WaitDoc, WaitItem } from "./types";
+import type { ModeDoc, Need, NeedKind, TaskEntry, WaitDoc, WaitItem } from "./types";
 
 // WAIT_CYCLE_MS is how often each stopped session's wait is read.
 export const WAIT_CYCLE_MS = 5000;
@@ -13,6 +13,11 @@ export const WAIT_IN_FLIGHT = 4;
 // WAIT_RETRY_MS is how long after a busy answer (503) a read is asked again,
 // once, within its cycle.
 export const WAIT_RETRY_MS = 1000;
+
+// MODE_IN_FLIGHT is how many mode reads the window has in flight at once,
+// the number of mode slots bunki-core has. Mode reads share the wait
+// reads' cycle and retry.
+export const MODE_IN_FLIGHT = 2;
 
 // WaitRead is the page's last wait answer for a session: the document the
 // core gave, or failed when the read got none.
@@ -24,6 +29,20 @@ export type WaitsBySession = ReadonlyMap<string, WaitRead>;
 
 // waitRead is what a read's result says of a session's wait.
 export function waitRead(_id: string, r: WaitResult): WaitRead {
+  return r.ok ? { state: "read", doc: r.value } : { state: "failed" };
+}
+
+// ModeRead is the page's last mode answer for a session: the document the
+// core gave, or failed when the read got none.
+export type ModeRead = { state: "read"; doc: ModeDoc } | { state: "failed" };
+
+// ModesBySession holds the latest mode read of each session whose wait
+// asked for one, by its id. A session it doesn't hold hasn't had an answer
+// yet.
+export type ModesBySession = ReadonlyMap<string, ModeRead>;
+
+// modeRead is what a read's result says of a session's mode.
+export function modeRead(_id: string, r: ModeResult): ModeRead {
   return r.ok ? { state: "read", doc: r.value } : { state: "failed" };
 }
 
@@ -47,6 +66,16 @@ export const RECORDED = "Recorded";
 export const CANT_TELL = "Can't tell what it waits for";
 export const CANT_TELL_UPDATE = "Can't tell what it waits for. Update koto to read it.";
 export const CANT_TELL_UNCONFIRMED = "Can't tell what it waits for (its record can't be confirmed)";
+// The line of an interactive session stopped with nothing armed: the
+// person's turn.
+export const OWNER_TURN = "Turn ended";
+// The lines of a session that isn't interactive and stopped with nothing
+// armed, by koto's reason: nothing declared (or a wait that's null or
+// ended), a lead item no signal will settle, and a wait whose items are all
+// met.
+export const UNARMED_NONE = "Stopped with nothing declared";
+export const UNARMED_NO_SIGNAL = ", but nothing will wake it";
+export const UNARMED_ALL_MET = "Its wait is over, but nothing woke it";
 
 // holdWords name what a harness hold is stopped on.
 export const holdWords: Record<string, string> = {
@@ -64,8 +93,10 @@ export const LEAD_ORDER = ["need", "next-instruction", "session", "checks", "tas
 
 // WaitMark is the mark a wait draws in place of the harness mark: the gold
 // Waiting on you for a need or a hold, the gold Your turn for a next
-// instruction, and the new Waiting for anything else armed.
-export type WaitMark = "waiting" | "your_turn" | "wait";
+// instruction or an interactive session's own turn, the Waiting mark for
+// anything else armed, and the Unarmed fault for a session that isn't
+// interactive and stopped with nothing that will wake it.
+export type WaitMark = "waiting" | "your_turn" | "wait" | "unarmed";
 
 // SessionWait is what the page draws for a stopped session's wait. kind
 // says which rule gave it:
@@ -74,12 +105,16 @@ export type WaitMark = "waiting" | "your_turn" | "wait";
 //   - hold: the harness holds it on a permission, question or dialog.
 //   - cant_tell: the read can't tell. The harness mark.
 //   - need, next, other: an armed wait in effect, by its lead item.
-//   - pending: no answer yet, or an answer that isn't armed, whose wait is
-//     null or ended. The harness mark and no line, until the mode read
-//     decides it.
+//   - owner_turn: nothing armed, and the mode read says the session is
+//     interactive. Your turn, "Turn ended".
+//   - unarmed: nothing armed, and the mode read says the session isn't
+//     interactive. The Unarmed fault and its reason's line.
+//   - pending: no wait answer yet, or one with nothing armed (not armed, or
+//     a wait that is null or ended) and no mode answer yet. The harness
+//     mark and no line.
 // items and recorded are the whole wait, for the selected session's header.
 export interface SessionWait {
-  kind: "none" | "hold" | "cant_tell" | "need" | "next" | "other" | "pending";
+  kind: "none" | "hold" | "cant_tell" | "need" | "next" | "other" | "owner_turn" | "unarmed" | "pending";
   mark?: WaitMark;
   line?: string;
   items?: string[];
@@ -251,13 +286,91 @@ function harnessHold(t: TaskEntry, ctx: WaitContext): SessionWait {
   return { kind: "hold", mark: "waiting", line: cutLine(tagged === undefined ? words : needLine(tagged, undefined, ctx)) };
 }
 
+// needsMode says a wait answer leaves the stop to the mode read: an ok
+// answer with nothing armed, whether koto says it isn't armed or its wait
+// is null or ended.
+export function needsMode(read: WaitRead | undefined): boolean {
+  if (read?.state !== "read" || read.doc.status !== "ok") {
+    return false;
+  }
+  const wait = read.doc.wait;
+  return read.doc.armed !== true || wait === null || wait === undefined || wait.ended_at !== null;
+}
+
+// leadLine is a wait's line from its first unmet item in lead order, with
+// " +N more" for the other unmet ones, cut to max; undefined when no item
+// is unmet.
+function leadLine(open: readonly WaitItem[], doc: WaitDoc, ctx: WaitContext, max: number = LINE_MAX): string | undefined {
+  const lead = open[0];
+  if (lead === undefined) {
+    return undefined;
+  }
+  const more = open.length - 1;
+  return cutLine(more > 0 ? `${itemWords(lead, doc, ctx)} +${more} ${MORE}` : itemWords(lead, doc, ctx), max);
+}
+
+// whole is the header's full list of a wait's items, unmet first, then met
+// with " (done)", each group in lead order, and when it was recorded.
+function whole(ordered: readonly WaitItem[], recordedAt: string, doc: WaitDoc, ctx: WaitContext): Pick<SessionWait, "items" | "recorded"> {
+  const items = [
+    ...ordered.filter(unmet).map((i) => cutLine(itemWords(i, doc, ctx))),
+    ...ordered.filter((i) => !unmet(i)).map((i) => cutLine(`${itemWords(i, doc, ctx)} ${DONE}`)),
+  ];
+  const ago = age(recordedAt, ctx.now);
+  return ago === "" ? { items } : { items, recorded: `${RECORDED} ${ago}` };
+}
+
+// unarmedLine is the line of a session that isn't interactive and stopped
+// with nothing armed, from koto's reason. A wait that's null or ended has
+// nothing declared whatever the reason says. A no-signal wait names its
+// lead, cut so the ending still fits.
+function unarmedLine(doc: WaitDoc, ctx: WaitContext): string {
+  const wait = doc.wait;
+  if (wait === null || wait === undefined || wait.ended_at !== null) {
+    return UNARMED_NONE;
+  }
+  if (doc.reason === "all-met") {
+    return UNARMED_ALL_MET;
+  }
+  if (doc.reason === "no-signal") {
+    const lead = leadLine(inLeadOrder(wait.items).filter(unmet), doc, ctx, LINE_MAX - [...UNARMED_NO_SIGNAL].length);
+    if (lead !== undefined) {
+      return `${lead}${UNARMED_NO_SIGNAL}`;
+    }
+  }
+  return UNARMED_NONE;
+}
+
+// modeWait is rule 5: an ok wait answer with nothing armed, decided by the
+// mode read. Interactive is the person's turn, not interactive the Unarmed
+// fault, a mode read that can't tell or failed is can't tell, and no mode
+// answer yet (or one the core didn't ask koto for, as the session's mark
+// moved on) is pending.
+function modeWait(doc: WaitDoc, mode: ModeRead | undefined, ctx: WaitContext): SessionWait {
+  if (mode === undefined) {
+    return PENDING;
+  }
+  if (mode.state !== "read" || mode.doc.status === "unreadable") {
+    return { kind: "cant_tell", line: CANT_TELL };
+  }
+  const wait = doc.wait;
+  const header = wait === null || wait === undefined ? {} : whole(inLeadOrder(wait.items), wait.recorded_at, doc, ctx);
+  switch (mode.doc.status) {
+    case "interactive":
+      return { kind: "owner_turn", mark: "your_turn", line: OWNER_TURN, ...header };
+    case "not_interactive":
+      return { kind: "unarmed", mark: "unarmed", line: unarmedLine(doc, ctx), ...header };
+  }
+  return PENDING;
+}
+
 // sessionWait is what one session's wait read says, by the design's rules
 // in order: a session that isn't stopped, or is lost, gone or refused, has
 // none; a harness hold keeps Waiting on you and its words; a read that
 // can't tell keeps the harness mark with its can't-tell line; an armed wait
-// in effect leads with its first unmet item; anything else waits on the
-// mode read and shows the harness mark with no line.
-export function sessionWait(t: TaskEntry, read: WaitRead | undefined, ctx: WaitContext): SessionWait {
+// in effect leads with its first unmet item; anything else is decided by
+// the mode read, and shows the harness mark with no line until it answers.
+export function sessionWait(t: TaskEntry, read: WaitRead | undefined, ctx: WaitContext, mode?: ModeRead): SessionWait {
   if (!stopped(t) || ctx.lost === true || t.can_message === false) {
     return NONE;
   }
@@ -282,42 +395,51 @@ export function sessionWait(t: TaskEntry, read: WaitRead | undefined, ctx: WaitC
       return NONE;
   }
   const wait = doc.wait;
-  if (doc.armed !== true || wait === null || wait === undefined || wait.ended_at !== null) {
-    return PENDING;
+  if (needsMode(read) || wait === null || wait === undefined) {
+    return modeWait(doc, mode, ctx);
   }
   const ordered = inLeadOrder(wait.items);
   const open = ordered.filter(unmet);
   const lead = open[0];
-  if (lead === undefined) {
+  const line = leadLine(open, doc, ctx);
+  if (lead === undefined || line === undefined) {
     return { kind: "cant_tell", line: CANT_TELL };
   }
-  const more = open.length - 1;
-  const line = cutLine(more > 0 ? `${itemWords(lead, doc, ctx)} +${more} ${MORE}` : itemWords(lead, doc, ctx));
-  const items = [
-    ...open.map((i) => cutLine(itemWords(i, doc, ctx))),
-    ...ordered.filter((i) => !unmet(i)).map((i) => cutLine(`${itemWords(i, doc, ctx)} ${DONE}`)),
-  ];
-  const ago = age(wait.recorded_at, ctx.now);
-  const whole: Pick<SessionWait, "items" | "recorded"> = ago === "" ? { items } : { items, recorded: `${RECORDED} ${ago}` };
+  const header = whole(ordered, wait.recorded_at, doc, ctx);
   if (lead.kind === "need") {
-    return { kind: "need", mark: "waiting", line, ...whole };
+    return { kind: "need", mark: "waiting", line, ...header };
   }
   if (lead.kind === "next-instruction") {
-    return { kind: "next", mark: "your_turn", line, ...whole };
+    return { kind: "next", mark: "your_turn", line, ...header };
   }
-  return { kind: "other", mark: "wait", line, ...whole };
+  return { kind: "other", mark: "wait", line, ...header };
 }
 
 // SessionWaits holds what each listed session's wait says, by its id.
 export type SessionWaits = ReadonlyMap<string, SessionWait>;
 
 // sessionWaits works out every listed session's wait once per draw.
-export function sessionWaits(tasks: readonly TaskEntry[], waits: WaitsBySession, ctx: WaitContext): SessionWaits {
+export function sessionWaits(tasks: readonly TaskEntry[], waits: WaitsBySession, ctx: WaitContext, modes: ModesBySession = new Map()): SessionWaits {
   const out = new Map<string, SessionWait>();
   for (const t of tasks) {
-    out.set(t.id, sessionWait(t, waits.get(t.id), ctx));
+    out.set(t.id, sessionWait(t, waits.get(t.id), ctx, modes.get(t.id)));
   }
   return out;
+}
+
+// modeIds are the sessions whose mode is read, in the order given: each
+// stopped at its turn with no harness hold, still able to take a message,
+// whose current wait answer leaves the stop to the mode read. A session
+// whose wait answer is anything else, or that has none yet, gets no mode
+// read.
+export function modeIds(tasks: readonly TaskEntry[], waits: WaitsBySession): string[] {
+  return tasks.filter((t) => t.mark === "your_turn" && t.can_message !== false && needsMode(waits.get(t.id))).map((t) => t.id);
+}
+
+// unarmedHidden counts the sessions a collapsed node hides whose wait reads
+// as the Unarmed fault.
+export function unarmedHidden(hidden: readonly string[], waits: SessionWaits): number {
+  return hidden.filter((id) => waits.get(id)?.kind === "unarmed").length;
 }
 
 // WaitPoller reads each stopped session's wait once a cycle, at most
@@ -342,6 +464,63 @@ export class WaitPoller extends KeyedPoller<WaitResult, WaitRead> {
       clock,
     );
   }
+}
+
+// ModePoller reads the mode of each session named once a cycle, on the
+// wait reads' cycle, at most MODE_IN_FLIGHT at a time, asks a busy answer
+// again once after WAIT_RETRY_MS within the cycle, and asks a session newly
+// named before any already queued, so a stop that just lost its wait is
+// decided first.
+export class ModePoller extends KeyedPoller<ModeResult, ModeRead> {
+  constructor(read: (id: string) => Promise<ModeResult>, onChange: (answers: ModesBySession) => void, onRefused: () => void = () => {}, clock: Clock = realClock) {
+    super(
+      {
+        cycleMs: WAIT_CYCLE_MS,
+        inFlight: MODE_IN_FLIGHT,
+        retryMs: WAIT_RETRY_MS,
+        newcomersFirst: true,
+        read,
+        thrown: { ok: false, reason: "failed" },
+        busy: (r) => !r.ok && r.reason === "busy",
+        refused: (r) => !r.ok && r.reason === "refused",
+        answer: modeRead,
+        failed: { state: "failed" },
+      },
+      onChange,
+      onRefused,
+      clock,
+    );
+  }
+}
+
+// useModes keeps a ModePoller running while the view is mounted, reading
+// the modes of the sessions named, and gives the answers it holds.
+export function useModes(fetchFn: Fetch, ids: string[], onRefused?: () => void): ModesBySession {
+  const [answers, setAnswers] = useState<ModesBySession>(() => new Map());
+  const latest = useRef({ fetchFn, onRefused });
+  latest.current = { fetchFn, onRefused };
+  const poller = useRef<ModePoller | null>(null);
+  const key = ids.join("\n");
+
+  useEffect(() => {
+    const p = new ModePoller(
+      (id) => getMode(latest.current.fetchFn, id),
+      setAnswers,
+      () => latest.current.onRefused?.(),
+    );
+    poller.current = p;
+    p.start();
+    return () => {
+      p.stop();
+      poller.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    poller.current?.setKeys(key === "" ? [] : key.split("\n"));
+  }, [key]);
+
+  return answers;
 }
 
 // useWaits keeps a WaitPoller running while the view is mounted, reading
