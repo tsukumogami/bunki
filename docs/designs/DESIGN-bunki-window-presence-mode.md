@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Draft
+status: Proposed
 problem: |
   bunki-core starts every session with `niwa dispatch --interactive`, so each
   one reads as a session a person is talking to for its whole life, and
@@ -11,13 +11,40 @@ problem: |
   unattended. bunki has to record the launch as unattended, hold a koto
   lease only while the owner is really in a session, and have that lease
   end on its own within a bounded time by every route, a crash included.
+decision: |
+  A window start drops `--interactive` only in a workspace whose sessions
+  load koto's start hook and whose root configuration names niwa's mode
+  command, with niwa new enough to ask it. For such a start bunki-core keeps
+  a pending launch and runs `koto session mode launch <id> --mode auto --by
+  person --at <time> --label dispatch` once a second until koto holds the
+  anchor. The page computes presence (open conversation, window focus,
+  trusted input in the last 300 seconds) and posts `present`, `away` or
+  `left` to a new route, beating every 10 seconds. A one-second loop in a new
+  `presence` package holds one 120-second lease per window's holder,
+  renewed every 40 seconds while the page says `present` and spoke in the
+  last 30 seconds, released on a deliberate leave and at shutdown, and never
+  started once bunki-core's context ends. Three new `kotorun` shapes on
+  validated types are admitted exactly by readonlycheck and the strace
+  allow-list.
+rationale: |
+  Each fact is computed where it can be seen: input and focus in the page,
+  timers and koto runs in bunki-core, the only process that can run koto and
+  the one whose cutoff still applies when the page hangs. koto's clock ends
+  every lease with nothing running, so a crash costs at most about two
+  minutes. bunki writes the launch record because niwa's adapter asks koto
+  only on a dialog or at removal, which would leave a quiet session reading
+  interactive forever; koto's start hook would be better but needs koto and
+  niwa changes. Every doubt falls back to `--interactive` at launch, the
+  lesser harm, except a failed lease, which the requirements answer with a
+  notice.
+decision_provenance: inline-resolved
 ---
 
 # DESIGN: window presence and the session mode
 
 ## Status
 
-Draft
+Proposed
 
 ## Context and Problem Statement
 
@@ -123,6 +150,8 @@ close the page itself is being torn down by.
 
 ### Decision 1: Who writes the launch record
 
+Resolved inline.
+
 The session has to read `auto` with origin `launch` soon after its anchor
 exists, and before any of niwa's or koto's unattended checks first read it.
 
@@ -182,6 +211,8 @@ interactive: the safe direction.
 
 ### Decision 2: When a window start drops `--interactive`
 
+Resolved inline.
+
 #### Chosen: per workspace, from the plugin settings and the workspace's mode command, with a raised niwa minimum
 
 A start drops `--interactive` only when all of these read true for the
@@ -229,6 +260,8 @@ session the owner is typing into could have its dialog dismissed.
   the workspace's own configuration already states.
 
 ### Decision 3: Where presence is computed
+
+Resolved inline.
 
 #### Chosen: the page computes it, bunki-core holds the lease state
 
@@ -281,6 +314,8 @@ koto and outlives nothing it shouldn't.
   120-second bound.
 
 ### Decision 4: The renewal loop, its cutoffs and its releases
+
+Resolved inline.
 
 #### Chosen: a one-second loop in a new `presence` package
 
@@ -358,6 +393,8 @@ with a 10-second beat that survives one lost beat with room to spare.
 
 ### Decision 5: Whether a message from the window stretches presence
 
+Resolved inline.
+
 #### Chosen: nothing on the path reports one, and the guards keep it so
 
 A message the owner sends from the window must not keep the session
@@ -390,6 +427,8 @@ as intended.
   owner while they type.
 
 ### Decision 6: How the new koto shapes are held
+
+Resolved inline.
 
 #### Chosen: three `kotorun` invocations on validated types, admitted exactly by every guard
 
