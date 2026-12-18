@@ -64,7 +64,7 @@ const (
 // unchecked. An empty literal is the zero value, which every runner
 // refuses or treats as nothing to run, and is allowed.
 var validatedTypes = map[string]map[string]string{
-	kotoPkg: {"Anchor": "AnchorFor", "Dir": "NewDir"},
+	kotoPkg: {"Anchor": "AnchorFor", "Dir": "NewDir", "Holder": "HolderFor"},
 	niwaPkg: {"SessionID": "NewSessionID", "Folder": "NewFolder"},
 }
 
@@ -239,8 +239,13 @@ type runner struct {
 
 // exactShape is a command a runner may run only one way: its words, then
 // exactly one value, the Arg() of a parameter declared with the type named
-// value, then the constant words of after and nothing else, in a keyed args:
-// literal of an invocation (never appended to or spread). The invocation's
+// value, then, with value2 set, the constant words of mid and the Arg() of
+// a parameter declared with the type named value2, then the constant words
+// of after and nothing else, in a keyed args: literal of an invocation
+// (never appended to or spread). A type is named by its plain name in the
+// runner's own package, or by its package path, a dot and its name in
+// another, as niwaPkg + ".SessionID". Several shapes may share their words;
+// an argument list passes when it has any one of them whole. The invocation's
 // dir: is the Arg() of a parameter declared with the type named dir; with
 // dirIsValue, the Arg() of the very parameter whose Arg() is the value, so
 // the folder koto is told about and the one it runs in can't differ; or,
@@ -253,6 +258,8 @@ type runner struct {
 type exactShape struct {
 	words      []string
 	value      string
+	mid        []string
+	value2     string
 	after      []string
 	dir        string
 	dirIsValue bool
@@ -263,11 +270,16 @@ type exactShape struct {
 // runners are the packages that start programs. niwarun runs niwa in the
 // designs' seven shapes and the one exact removal, `cleanup --json --
 // <session-id>` from the session's workspace root; kotorun runs koto in
-// three exact shapes only, `session list --steps --execution-dir <folder>`
+// five exact shapes only, `session list --steps --execution-dir <folder>`
 // and `session list --execution-dir <folder>`, each with <folder> a Dir
-// parameter's Arg() and run from that same Arg(), and the needs read,
+// parameter's Arg() and run from that same Arg(), the needs read,
 // `decisions open --person owner --at <anchor> --format v1`, with <anchor>
-// an Anchor parameter's Arg(), from RootDir, which is "/".
+// an Anchor parameter's Arg(), and the presence lease's take and release,
+// `session mode lease <session id> --holder <holder> --for 120` and
+// `session mode lease <session id> --holder <holder> --release`, with
+// <session id> a niwarun.SessionID parameter's Arg() and <holder> a Holder
+// parameter's Arg(), each from RootDir, which is "/". No other `session
+// mode` command, a `set` or an `activity` among them, is a shape.
 var runners = []runner{
 	{pkg: niwaPkg, program: "niwa", shapes: [][]string{
 		{"sessions", "--json"},
@@ -285,6 +297,12 @@ var runners = []runner{
 		{words: []string{"session", "list", "--execution-dir"}, value: "Dir", dirIsValue: true},
 		{words: []string{"decisions", "open", "--person", "owner", "--at"}, value: "Anchor",
 			after: []string{"--format", "v1"}, dirConst: "RootDir", dirValue: "/"},
+		{words: []string{"session", "mode", "lease"}, value: niwaPkg + ".SessionID",
+			mid: []string{"--holder"}, value2: "Holder",
+			after: []string{"--for", "120"}, dirConst: "RootDir", dirValue: "/"},
+		{words: []string{"session", "mode", "lease"}, value: niwaPkg + ".SessionID",
+			mid: []string{"--holder"}, value2: "Holder",
+			after: []string{"--release"}, dirConst: "RootDir", dirValue: "/"},
 	}},
 }
 
@@ -953,18 +971,17 @@ func (c *fileChecker) shape(pos token.Pos, elts []ast.Expr) {
 	if !c.isRunner {
 		program = "a program"
 	}
-	if es, ok := c.exactShapeOf(words); ok {
-		n := len(es.words)
-		if len(elts) == n+1+len(es.after) && slices.Equal(c.leadWords(elts[n+1:]), es.after) {
-			if name, ok := argCall(elts[n]); ok && c.isParam(name, es.value) {
+	if shapes := c.exactShapesOf(words); len(shapes) > 0 {
+		for _, es := range shapes {
+			if c.hasExactShape(elts, es) {
 				return
 			}
 		}
-		then := "nothing else"
-		if len(es.after) > 0 {
-			then = fmt.Sprintf("%q and nothing else", strings.Join(es.after, " "))
+		var forms []string
+		for _, es := range shapes {
+			forms = append(forms, c.describeShape(es))
 		}
-		c.add(RuleRunnerShape, pos, fmt.Sprintf("%s command %q must be followed by exactly one Arg() of the function's unchanged %s parameter, then %s", program, strings.Join(es.words, " "), es.value, then))
+		c.add(RuleRunnerShape, pos, fmt.Sprintf("%s command %q must be followed by exactly %s", program, strings.Join(shapes[0].words, " "), strings.Join(forms, ", or by ")))
 		return
 	}
 	for _, s := range c.runner.shapes {
@@ -999,17 +1016,94 @@ func (c *fileChecker) leadWords(elts []ast.Expr) []string {
 	return words
 }
 
-// exactShapeOf returns the runner's exact shape whose words lead words.
+// exactShapeOf returns the runner's first exact shape whose words lead
+// words.
 func (c *fileChecker) exactShapeOf(words []string) (exactShape, bool) {
-	if !c.isRunner {
-		return exactShape{}, false
+	if shapes := c.exactShapesOf(words); len(shapes) > 0 {
+		return shapes[0], true
 	}
+	return exactShape{}, false
+}
+
+// exactShapesOf returns every exact shape of the runner whose words lead
+// words, in the runner's order.
+func (c *fileChecker) exactShapesOf(words []string) []exactShape {
+	if !c.isRunner {
+		return nil
+	}
+	var out []exactShape
 	for _, es := range c.runner.exactShapes {
 		if len(words) >= len(es.words) && slices.Equal(words[:len(es.words)], es.words) {
+			out = append(out, es)
+		}
+	}
+	return out
+}
+
+// exactShapeFor returns the exact shape elts have whole, or, when they have
+// none whole, the first whose words lead them.
+func (c *fileChecker) exactShapeFor(elts []ast.Expr) (exactShape, bool) {
+	shapes := c.exactShapesOf(c.leadWords(elts))
+	for _, es := range shapes {
+		if c.hasExactShape(elts, es) {
 			return es, true
 		}
 	}
+	if len(shapes) > 0 {
+		return shapes[0], true
+	}
 	return exactShape{}, false
+}
+
+// hasExactShape reports whether elts are es whole: its words, the Arg() of
+// the function's unchanged parameter of its value type, with value2 its mid
+// words and the Arg() of the unchanged parameter of its value2 type, then
+// its after words and nothing else.
+func (c *fileChecker) hasExactShape(elts []ast.Expr, es exactShape) bool {
+	want := len(es.words) + 1 + len(es.after)
+	if es.value2 != "" {
+		want += len(es.mid) + 1
+	}
+	if len(elts) != want {
+		return false
+	}
+	i := len(es.words)
+	if name, ok := argCall(elts[i]); !ok || !c.isParam(name, es.value) {
+		return false
+	}
+	i++
+	if es.value2 != "" {
+		if !slices.Equal(c.leadWords(elts[i:i+len(es.mid)]), es.mid) {
+			return false
+		}
+		i += len(es.mid)
+		if name, ok := argCall(elts[i]); !ok || !c.isParam(name, es.value2) {
+			return false
+		}
+		i++
+	}
+	return slices.Equal(c.leadWords(elts[i:]), es.after) && len(elts[i:]) == len(es.after)
+}
+
+// describeShape says what follows es's words, for a finding.
+func (c *fileChecker) describeShape(es exactShape) string {
+	s := fmt.Sprintf("one Arg() of the function's unchanged %s parameter", shortType(es.value))
+	if es.value2 != "" {
+		s += fmt.Sprintf(", then %q and one Arg() of the function's unchanged %s parameter", strings.Join(es.mid, " "), shortType(es.value2))
+	}
+	if len(es.after) > 0 {
+		return s + fmt.Sprintf(", then %q and nothing else", strings.Join(es.after, " "))
+	}
+	return s + ", then nothing else"
+}
+
+// shortType is a type name as a finding says it: a qualified name's
+// package path cut to its last element.
+func shortType(typ string) string {
+	if i := strings.LastIndex(typ, "/"); i >= 0 {
+		return typ[i+1:]
+	}
+	return typ
 }
 
 // exactLit checks, in a runner with exact shapes, a composite literal. A
@@ -1039,7 +1133,7 @@ func (c *fileChecker) exactLit(lit *ast.CompositeLit) {
 		}
 	}
 	if args != nil && isStringSlice(args.Type) {
-		if es, ok := c.exactShapeOf(c.leadWords(args.Elts)); ok {
+		if es, ok := c.exactShapeFor(args.Elts); ok {
 			c.exactArg[args] = true
 			switch {
 			case es.dirConst != "":
@@ -1194,9 +1288,25 @@ func (c *fileChecker) isPinnedDir(dir ast.Expr, es exactShape) bool {
 	return !shadowed
 }
 
+// typeName names the type expression e as isParam's typ does: a plain
+// name, or an imported type's package path, a dot and its name. Any other
+// type, a pointer or a slice among them, has no name.
+func (c *fileChecker) typeName(e ast.Expr) string {
+	if id, ok := e.(*ast.Ident); ok {
+		return id.Name
+	}
+	if p, name, ok := c.qualified(e); ok {
+		return p + "." + name
+	}
+	return ""
+}
+
 // isParam reports whether name is a parameter of the function being checked,
-// declared with the plain type typ, and never assigned, redeclared or has its
-// address taken in the function's body, closures included.
+// declared with the type typ, and never assigned, redeclared or has its
+// address taken in the function's body, closures included. typ is a plain
+// name for a type of the file's own package, or a package path, a dot and
+// a name for an imported one, which the parameter names through the
+// file's import of that path.
 func (c *fileChecker) isParam(name, typ string) bool {
 	fn := c.fnDecl
 	if fn == nil || fn.Type.Params == nil || fn.Body == nil {
@@ -1204,8 +1314,7 @@ func (c *fileChecker) isParam(name, typ string) bool {
 	}
 	declared := false
 	for _, f := range fn.Type.Params.List {
-		id, ok := f.Type.(*ast.Ident)
-		if !ok || id.Name != typ {
+		if c.typeName(f.Type) != typ {
 			continue
 		}
 		for _, n := range f.Names {

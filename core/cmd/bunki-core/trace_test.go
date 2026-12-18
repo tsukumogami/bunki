@@ -156,10 +156,30 @@ var (
 	portRe    = regexp.MustCompile(`sin6?_port=htons\((\d+)\)`)
 )
 
+// kotoEnvProblems lists what in one koto run's environment, as strace -v
+// printed it, could make koto act for a session other than the one its
+// arguments name: the harness's session id, an anchor, or a KOTO_SESSION_
+// variable other than KOTO_SESSION_BACKEND=local. A trace without -v has
+// no environment to read, and nothing is listed.
+func kotoEnvProblems(args, env []string) []string {
+	var problems []string
+	for _, kv := range env {
+		name, _, _ := strings.Cut(kv, "=")
+		switch {
+		case kv == "KOTO_SESSION_BACKEND=local":
+		case name == "CLAUDE_CODE_SESSION_ID", name == "KOTO_ANCHOR",
+			strings.HasPrefix(name, "KOTO_SESSION_"):
+			problems = append(problems, fmt.Sprintf("koto was started with %q under %s in its environment", args, name))
+		}
+	}
+	return problems
+}
+
 // traceProblems reads an strace log of a bunki-core run and lists what
 // breaks the rule. Programs: one other than the binary, niwa and koto
 // started, any of them never started, niwa run with arguments of no shape in
-// niwaShapes, or koto with arguments of no shape in kotoShapes. Network: any connect by bunki-core's own threads, a bind by
+// niwaShapes, koto with arguments of no shape in kotoShapes, or koto with
+// an environment kotoEnvProblems lists. Network: any connect by bunki-core's own threads, a bind by
 // them to anything but the hook socket, 127.0.0.1 on the port it was given
 // and Go's loopback probes, and a listen on anything but the hook socket
 // and that port. niwa's and koto's threads may connect, bind and listen as
@@ -174,9 +194,12 @@ func traceProblems(trace string, r traceRule) (problems, shapes []string) {
 	for _, c := range calls {
 		switch c.name {
 		case "execve":
-			path, args, ok := parseExecve(c.line)
+			path, args, env, ok := parseExecveEnv(c.line)
 			if !ok {
 				continue
+			}
+			if path == r.koto {
+				problems = append(problems, kotoEnvProblems(args, env)...)
 			}
 			started[path] = true
 			var shape, name string

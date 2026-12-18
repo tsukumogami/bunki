@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/api"
+	"github.com/tsukumogami/bunki/core/internal/kotorun"
 	"github.com/tsukumogami/bunki/core/internal/makes"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/refusal"
@@ -97,6 +98,16 @@ func fixtureTask(ts []scriptTask) (scriptTask, error) {
 		return scriptTask{}, fmt.Errorf("the task list holds %+v, want %s once", ts, TaskName)
 	}
 	return own[0], nil
+}
+
+// TaskID is the id of the fixture's own task in bunki-core's task list.
+func (c Client) TaskID() (string, error) {
+	ts, err := c.tasks()
+	if err != nil {
+		return "", err
+	}
+	own, err := fixtureTask(ts)
+	return own.ID, err
 }
 
 // MakeLimit is how long the script waits for a make or a retry to end.
@@ -257,6 +268,10 @@ func RunScript(l Layout, c Client, logf func(format string, args ...any)) error 
 		return err
 	}
 
+	if err := c.presenceRoundTrip(l, id, logf); err != nil {
+		return err
+	}
+
 	start, err := json.Marshal(map[string]string{"workspace": l.Workspace, "run_as": ScriptRunAs, "text": ScriptStartText, "name": ScriptStartName})
 	if err != nil {
 		return err
@@ -371,6 +386,93 @@ func (c Client) readNeeds(id string) error {
 	return nil
 }
 
+// LeaseLimit is how long the script waits for bunki-core's presence loop
+// to take a lease after the page says the owner is there, and to release
+// it after the page says the owner left. The loop ticks every second.
+const LeaseLimit = 5 * time.Second
+
+// Presence posts one presence word for task id in workspace and returns
+// the lease state bunki-core answers. A null task is sent when id is
+// empty.
+func (c Client) Presence(workspace, id, state string) (string, error) {
+	word := map[string]any{"workspace": workspace, "task": nil, "state": state}
+	if id != "" {
+		word["task"] = id
+	}
+	body, err := json.Marshal(word)
+	if err != nil {
+		return "", err
+	}
+	var answer struct {
+		Lease string `json:"lease"`
+	}
+	if err := c.Do("POST", "api/presence", string(body), &answer); err != nil {
+		return "", err
+	}
+	return answer.Lease, nil
+}
+
+// presenceRoundTrip says the owner is there with task id open until
+// bunki-core answers the lease held, then says the owner left, and waits
+// for the release: one take and one release of the fixture session's
+// lease, LeaseArgs and ReleaseArgs, each run from /.
+func (c Client) presenceRoundTrip(l Layout, id string, logf func(format string, args ...any)) error {
+	said := time.Now()
+	for {
+		got, err := c.Presence(l.Workspace, id, "present")
+		if err != nil {
+			return err
+		}
+		if got == "held" {
+			break
+		}
+		if got != "pending" {
+			return fmt.Errorf("present answered the lease %q, want pending until held", got)
+		}
+		if time.Since(said) > LeaseLimit {
+			return fmt.Errorf("the lease wasn't held within %s of saying present", LeaseLimit)
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	logf("said present with the task open: the lease held after %s", time.Since(said).Round(100*time.Millisecond))
+
+	got, err := c.Presence(l.Workspace, id, "left")
+	if err != nil {
+		return err
+	}
+	if got != "none" {
+		return fmt.Errorf("left answered the lease %q, want none", got)
+	}
+	left := time.Now()
+	release := ReleaseArgs(l.Workspace)
+	for {
+		calls, err := ReadCalls(l.KotoLog())
+		if err != nil {
+			return err
+		}
+		if slices.ContainsFunc(calls, func(c Call) bool { return slices.Equal(c.Args, release) }) {
+			break
+		}
+		if time.Since(left) > LeaseLimit {
+			return fmt.Errorf("koto ran no %q within %s of saying left", release, LeaseLimit)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	logf("said left: the lease released after %s", time.Since(left).Round(100*time.Millisecond))
+	return nil
+}
+
+// LeaseArgs is the koto command that takes the fixture session's lease
+// for the bunki-core whose workspace root is root.
+func LeaseArgs(root string) []string {
+	return []string{"session", "mode", "lease", SessionID, "--holder", kotorun.HolderFor(root).Arg(), "--for", "120"}
+}
+
+// ReleaseArgs is the koto command that releases that lease.
+func ReleaseArgs(root string) []string {
+	return []string{"session", "mode", "lease", SessionID, "--holder", kotorun.HolderFor(root).Arg(), "--release"}
+}
+
 // ScriptNeedsReads is how many needs reads RunScript makes, each of the
 // fixture session's anchor.
 const ScriptNeedsReads = 5
@@ -436,7 +538,7 @@ func checkKotoCalls(l Layout) error {
 	if err != nil {
 		return err
 	}
-	return kotoCallsProblem(calls, l.Instance)
+	return kotoCallsProblem(calls, l.Instance, l.Workspace)
 }
 
 // kotoCallsProblem fails unless calls hold at least the script's reads: a
@@ -445,20 +547,33 @@ func checkKotoCalls(l Layout) error {
 // is `session list --steps --execution-dir <instance>` or `session list
 // --execution-dir <instance>`, run from the instance, each plain one coming
 // right after a steps one from the same folder, as the read lists without
-// --steps only when koto has just refused it; or the fixture session's
-// needs read, NeedsArgs, run from /.
-func kotoCallsProblem(calls []Call, instance string) error {
+// --steps only when koto has just refused it; the fixture session's
+// needs read, NeedsArgs, run from /; or the script's one take of the
+// fixture session's lease under workspace's holder and its one release,
+// LeaseArgs and ReleaseArgs, run from /, the release after the take.
+func kotoCallsProblem(calls []Call, instance, workspace string) error {
 	steps := []string{"session", "list", "--steps", "--execution-dir", instance}
 	plain := []string{"session", "list", "--execution-dir", instance}
 	needs := NeedsArgs()
-	plains, reads := 0, 0
+	lease, release := LeaseArgs(workspace), ReleaseArgs(workspace)
+	plains, reads, leases, releases := 0, 0, 0, 0
 	for i, c := range calls {
 		switch {
-		case slices.Equal(c.Args, needs):
+		case slices.Equal(c.Args, needs), slices.Equal(c.Args, lease), slices.Equal(c.Args, release):
 			if c.Dir != "/" {
 				return fmt.Errorf("koto ran %q from %s, want it run from /", c.Args, c.Dir)
 			}
-			reads++
+			switch {
+			case slices.Equal(c.Args, needs):
+				reads++
+			case slices.Equal(c.Args, lease):
+				leases++
+			default:
+				if leases == 0 {
+					return fmt.Errorf("koto ran %q before any %q", c.Args, lease)
+				}
+				releases++
+			}
 			continue
 		case slices.Equal(c.Args, steps):
 		case slices.Equal(c.Args, plain):
@@ -478,6 +593,9 @@ func kotoCallsProblem(calls []Call, instance string) error {
 	}
 	if reads < ScriptNeedsReads {
 		return fmt.Errorf("koto ran %d times with %d needs reads, want at least the script's %d, %q from /", len(calls), reads, ScriptNeedsReads, needs)
+	}
+	if leases != 1 || releases != 1 {
+		return fmt.Errorf("koto took the lease %d times and released it %d times, want the script's one %q and one %q from /", leases, releases, lease, release)
 	}
 	return nil
 }

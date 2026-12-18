@@ -3,6 +3,8 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -76,7 +78,7 @@ func TestEndToEnd(t *testing.T) {
 		if err != nil {
 			t.Fatalf("BUNKI_E2E_STRACE=1 but strace isn't on PATH: %v", err)
 		}
-		argv = append([]string{strace, "-f", "-qq", "-s", "4096", "-e", traceCalls, "-o", traceFile}, argv...)
+		argv = append([]string{strace, "-f", "-qq", "-v", "-s", "4096", "-e", traceCalls, "-o", traceFile}, argv...)
 	}
 
 	cmd := exec.Command(argv[0], argv[1:]...)
@@ -673,13 +675,17 @@ func TestEndToEnd(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if want := 4 + 1 + fixture.ScriptNeedsReads; len(calls) != want {
-			t.Fatalf("koto was called %d times, want %d (the steps subtest's read and the script's, each refused and listed again, the needs subtest's read and the script's %d): %+v", len(calls), want, fixture.ScriptNeedsReads, calls)
+		if want := 4 + 1 + fixture.ScriptNeedsReads + 2; len(calls) != want {
+			t.Fatalf("koto was called %d times, want %d (the steps subtest's read and the script's, each refused and listed again, the needs subtest's read and the script's %d, and the script's one lease take and release): %+v", len(calls), want, fixture.ScriptNeedsReads, calls)
 		}
 		stepsArgs := []string{"session", "list", "--steps", "--execution-dir", l.Instance}
 		plainArgs := []string{"session", "list", "--execution-dir", l.Instance}
 		needsArgs := fixture.NeedsArgs()
-		needsReads := 0
+		leaseArgs, releaseArgs := fixture.LeaseArgs(l.Workspace), fixture.ReleaseArgs(l.Workspace)
+		fromRoot := func(args []string) bool {
+			return slices.Equal(args, needsArgs) || slices.Equal(args, leaseArgs) || slices.Equal(args, releaseArgs)
+		}
+		needsReads, leases := 0, 0
 		for i, c := range calls {
 			switch {
 			case slices.Equal(c.Args, needsArgs):
@@ -687,15 +693,20 @@ func TestEndToEnd(t *testing.T) {
 					t.Errorf("koto's needs read ran in %s, want /", c.Dir)
 				}
 				needsReads++
+			case slices.Equal(c.Args, leaseArgs), slices.Equal(c.Args, releaseArgs):
+				if c.Dir != "/" {
+					t.Errorf("koto's %q ran in %s, want /", c.Args, c.Dir)
+				}
+				leases++
 			case slices.Equal(c.Args, stepsArgs):
 			case slices.Equal(c.Args, plainArgs):
 				if i == 0 || !slices.Equal(calls[i-1].Args, stepsArgs) || calls[i-1].Dir != c.Dir {
 					t.Errorf("koto call %d is the plain listing without a steps listing of %s right before it", i, c.Dir)
 				}
 			default:
-				t.Errorf("koto called with %q, want %q, %q or %q", c.Args, stepsArgs, plainArgs, needsArgs)
+				t.Errorf("koto called with %q, want %q, %q, %q, %q or %q", c.Args, stepsArgs, plainArgs, needsArgs, leaseArgs, releaseArgs)
 			}
-			if !slices.Equal(c.Args, needsArgs) && !sameDir(t, c.Dir, l.Instance) {
+			if !fromRoot(c.Args) && !sameDir(t, c.Dir, l.Instance) {
 				t.Errorf("koto ran in %s, want the instance %s", c.Dir, l.Instance)
 			}
 			local := false
@@ -726,7 +737,10 @@ func TestEndToEnd(t *testing.T) {
 		if needsReads != 1+fixture.ScriptNeedsReads {
 			t.Errorf("koto's needs read ran %d times, want %d", needsReads, 1+fixture.ScriptNeedsReads)
 		}
-		t.Logf("koto was called %d times: `session list --steps --execution-dir <instance>` then `session list --execution-dir <instance>` from the instance, and `decisions open ... --format v1` from /", len(calls))
+		if leases != 2 {
+			t.Errorf("koto's lease take and release ran %d times, want 2", leases)
+		}
+		t.Logf("koto was called %d times: `session list --steps --execution-dir <instance>` then `session list --execution-dir <instance>` from the instance, and `decisions open ... --format v1` and `session mode lease ...` from /", len(calls))
 	})
 
 	t.Run("programs started", func(t *testing.T) {
@@ -750,6 +764,158 @@ func TestEndToEnd(t *testing.T) {
 		}
 		t.Logf("programs started: bunki-core, the fake niwa and the fake koto; shapes run: %q; the core connected nowhere and bound and listened only on the hook socket and 127.0.0.1", shapes)
 	})
+}
+
+// TestEndToEndPresenceLease runs a built bunki-core, named by
+// BUNKI_CORE_BIN, against the fixture, with the harness's session id, an
+// anchor and a koto session id in its own environment. A presence word
+// that names no task, or a workspace or task bunki-core doesn't list, is
+// refused and runs no koto. Saying present with the fixture's task open
+// takes the session's lease under the workspace's holder, from /, with
+// none of those variables reaching koto, and bunki-core answers held;
+// saying left releases it within 5 seconds and answers none.
+func TestEndToEndPresenceLease(t *testing.T) {
+	bin := os.Getenv("BUNKI_CORE_BIN")
+	if bin == "" {
+		t.Skip("set BUNKI_CORE_BIN to a built bunki-core to run the end-to-end test")
+	}
+	l, err := fixture.Create(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(bin, "--port", "0", "--data-dir", l.DataDir())
+	cmd.Env = []string{
+		"HOME=" + l.Home,
+		"CLAUDE_CONFIG_DIR=" + l.ClaudeHome,
+		"PATH=" + l.Path(),
+		"CLAUDE_CODE_SESSION_ID=11111111-2222-4333-8444-555555555555",
+		"KOTO_ANCHOR=anchor-11111111-2222-4333-8444-555555555555",
+		"KOTO_SESSION_ID=some-other-session",
+	}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGINT)
+		done := make(chan error, 1)
+		go func() { done <- cmd.Wait() }()
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			<-done
+		}
+	})
+	c, err := fixture.Connect(readLines(t, stdout, 1)[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := c.TaskID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	headers := map[string]string{"Origin": c.Origin, "X-Bunki-Credential": c.Credential}
+	leaseRuns := func() []fixture.Call {
+		calls, err := fixture.ReadCalls(l.KotoLog())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []fixture.Call
+		for _, call := range calls {
+			if len(call.Args) > 1 && call.Args[0] == "session" && call.Args[1] == "mode" {
+				out = append(out, call)
+			}
+		}
+		return out
+	}
+
+	for name, want := range map[string]struct {
+		body   string
+		status int
+	}{
+		"present with no task":      {`{"workspace":` + strconv.Quote(l.Workspace) + `,"task":null,"state":"present"}`, 400},
+		"an unknown workspace":      {`{"workspace":"/nowhere","task":` + strconv.Quote(id) + `,"state":"present"}`, 404},
+		"a task bunki doesn't list": {`{"workspace":` + strconv.Quote(l.Workspace) + `,"task":"no-such-task","state":"present"}`, 404},
+	} {
+		status, body := do(t, "POST", c.Base+"api/presence", want.body, headers)
+		if status != want.status {
+			t.Errorf("%s: answered %d %s, want %d", name, status, body, want.status)
+		}
+	}
+	// Give a wrongly recorded word a tick to run koto before checking it
+	// didn't.
+	time.Sleep(1500 * time.Millisecond)
+	if runs := leaseRuns(); len(runs) != 0 {
+		t.Fatalf("refused presence words ran koto: %+v", runs)
+	}
+
+	said := time.Now()
+	var answer string
+	for {
+		answer, err = c.Presence(l.Workspace, id, "present")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if answer == "held" || time.Since(said) > fixture.LeaseLimit {
+			break
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	t.Logf("present answered {\"lease\":%q} after %s", answer, time.Since(said).Round(100*time.Millisecond))
+	if answer != "held" {
+		t.Fatalf("present answered the lease %q within %s, want held; stderr: %s", answer, fixture.LeaseLimit, stderr.String())
+	}
+	runs := leaseRuns()
+	if len(runs) != 1 {
+		t.Fatalf("koto ran %d session mode commands by the time the lease held, want 1: %+v", len(runs), runs)
+	}
+	take := runs[0]
+	if want := fixture.LeaseArgs(l.Workspace); !slices.Equal(take.Args, want) {
+		t.Errorf("the lease ran %q, want %q", take.Args, want)
+	}
+	holder := sha256.Sum256([]byte(filepath.Clean(l.Workspace)))
+	if want := "bunki:" + hex.EncodeToString(holder[:8]); len(take.Args) < 6 || take.Args[5] != want {
+		t.Errorf("the lease's holder is %q, want %q, from the workspace root %s", take.Args, want, l.Workspace)
+	}
+	if take.Dir != "/" {
+		t.Errorf("the lease ran from %s, want /", take.Dir)
+	}
+	for _, kv := range take.Env {
+		name, value, _ := strings.Cut(kv, "=")
+		switch {
+		case name == "KOTO_SESSION_BACKEND" && value == "local":
+		case name == "CLAUDE_CODE_SESSION_ID", name == "KOTO_ANCHOR", strings.HasPrefix(name, "KOTO_"):
+			t.Errorf("the lease ran with %s in its environment", kv)
+		}
+	}
+
+	answer, err = c.Presence(l.Workspace, id, "left")
+	if err != nil || answer != "none" {
+		t.Fatalf("left answered the lease %q (%v), want none", answer, err)
+	}
+	left := time.Now()
+	release := fixture.ReleaseArgs(l.Workspace)
+	for {
+		runs = leaseRuns()
+		if len(runs) == 2 && slices.Equal(runs[1].Args, release) {
+			break
+		}
+		if time.Since(left) > fixture.LeaseLimit {
+			t.Fatalf("koto ran %+v within %s of saying left, want the take then %q", runs, fixture.LeaseLimit, release)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if runs[1].Dir != "/" {
+		t.Errorf("the release ran from %s, want /", runs[1].Dir)
+	}
+	t.Logf("left answered {\"lease\":\"none\"}; koto ran %q from / %s later", release, time.Since(left).Round(100*time.Millisecond))
 }
 
 // TestEndToEndExitWithStdin runs a built bunki-core, named by
@@ -1127,32 +1293,105 @@ func checkSecurityHeaders(t *testing.T, resp *http.Response, api bool) {
 	}
 }
 
-// execveRe matches a successful execve line from strace -s 4096: the path,
-// then the argument array.
-var execveRe = regexp.MustCompile(`^(?:\d+\s+)?execve\("((?:[^"\\]|\\.)*)", \[(.*)\], .*\)\s+= 0$`)
-
-// stringRe matches one quoted strace string.
-var stringRe = regexp.MustCompile(`"((?:[^"\\]|\\.)*)"`)
+// execveRe matches a successful execve line from strace -s 4096 and splits
+// it into its pid, if any, and its arguments, which parseExecve reads.
+var execveRe = regexp.MustCompile(`^(?:\d+\s+)?execve\((.*)\)\s+= 0$`)
 
 // parseExecve returns the program path and its arguments after argv[0] from
 // one strace line, or false when the line isn't a successful execve.
 func parseExecve(line string) (string, []string, bool) {
+	path, argv, _, ok := parseExecveEnv(line)
+	return path, argv, ok
+}
+
+// parseExecveEnv returns the program path, its arguments after argv[0] and
+// its environment from one strace line, or false when the line isn't a
+// successful execve. The environment is there only when strace ran with -v,
+// which prints envp as an array; without it strace prints a pointer and a
+// count, and env is nil.
+func parseExecveEnv(line string) (path string, argv, env []string, ok bool) {
 	m := execveRe.FindStringSubmatch(line)
 	if m == nil {
-		return "", nil, false
+		return "", nil, nil, false
 	}
-	var argv []string
-	for _, a := range stringRe.FindAllStringSubmatch(m[2], -1) {
-		s, err := strconv.Unquote(`"` + a[1] + `"`)
-		if err != nil {
-			s = a[1]
-		}
-		argv = append(argv, s)
+	rest := m[1]
+	path, rest, ok = straceString(rest)
+	if !ok {
+		return "", nil, nil, false
+	}
+	rest, ok = strings.CutPrefix(rest, ", ")
+	if !ok {
+		return "", nil, nil, false
+	}
+	argv, rest, ok = straceArray(rest)
+	if !ok {
+		return "", nil, nil, false
 	}
 	if len(argv) > 0 {
 		argv = argv[1:]
 	}
-	return filepath.Clean(m[1]), argv, true
+	rest, ok = strings.CutPrefix(rest, ", ")
+	if !ok {
+		return "", nil, nil, false
+	}
+	if strings.HasPrefix(rest, "[") {
+		env, _, ok = straceArray(rest)
+		if !ok {
+			return "", nil, nil, false
+		}
+		if env == nil {
+			env = []string{}
+		}
+	}
+	return filepath.Clean(path), argv, env, true
+}
+
+// straceString reads one quoted strace string from the start of s, with any
+// "..." strace adds after a string it cut, and returns it unquoted and what
+// follows it.
+func straceString(s string) (string, string, bool) {
+	if !strings.HasPrefix(s, `"`) {
+		return "", s, false
+	}
+	for i := 1; i < len(s); i++ {
+		switch s[i] {
+		case '\\':
+			i++
+		case '"':
+			raw := s[:i+1]
+			v, err := strconv.Unquote(raw)
+			if err != nil {
+				v = raw[1 : len(raw)-1]
+			}
+			return v, strings.TrimPrefix(s[i+1:], "..."), true
+		}
+	}
+	return "", s, false
+}
+
+// straceArray reads one strace array of quoted strings, [] included, from
+// the start of s, and returns its strings and what follows its ]. An array
+// strace cut short ends in "...", which ends the array too.
+func straceArray(s string) ([]string, string, bool) {
+	rest, ok := strings.CutPrefix(s, "[")
+	if !ok {
+		return nil, s, false
+	}
+	var out []string
+	for {
+		if r, ok := strings.CutPrefix(rest, "]"); ok {
+			return out, r, true
+		}
+		if r, ok := strings.CutPrefix(rest, "...]"); ok {
+			return out, r, true
+		}
+		v, r, ok := straceString(rest)
+		if !ok {
+			return nil, s, false
+		}
+		out = append(out, v)
+		rest = strings.TrimPrefix(r, ", ")
+	}
 }
 
 // niwaShapes are the niwa command shapes bunki-core may run, the designs'
@@ -1185,9 +1424,12 @@ const cleanupShape = "cleanup --json -- <session-id>"
 
 // kotoShapes are the koto command shapes bunki-core may run: the two
 // session listings of a task's folder, with each row's steps and without,
-// and the read of the open needs waiting on the person under one anchor.
+// the read of the open needs waiting on the person under one anchor, and
+// the presence lease's take and release on one session under one holder.
 // "<folder>" stands for one argument, "(anchor)" for one argument that
-// reads as an anchor name, anchor- and a session id (anchorArg).
+// reads as an anchor name, anchor- and a session id (anchorArg),
+// "(session-id)" for one that reads as a session id (sessionIDArg) and
+// "(holder)" for one that reads as a holder (holderArg).
 var kotoShapes = []struct {
 	name  string
 	words []string
@@ -1195,11 +1437,27 @@ var kotoShapes = []struct {
 	{"koto session list --steps --execution-dir <folder>", []string{"session", "list", "--steps", "--execution-dir", "<folder>"}},
 	{"koto session list --execution-dir <folder>", []string{"session", "list", "--execution-dir", "<folder>"}},
 	{needsShape, []string{"decisions", "open", "--person", "owner", "--at", "(anchor)", "--format", "v1"}},
+	{leaseShape, []string{"session", "mode", "lease", "(session-id)", "--holder", "(holder)", "--for", "120"}},
+	{releaseShape, []string{"session", "mode", "lease", "(session-id)", "--holder", "(holder)", "--release"}},
 }
 
 // anchorArg is the one form "(anchor)" stands for: anchor- and a session
 // id, which starts with a letter or digit.
 var anchorArg = regexp.MustCompile(`^anchor-[A-Za-z0-9][A-Za-z0-9._-]*$`)
+
+// sessionIDArg is the one form "(session-id)" stands for, the session id
+// niwarun.SessionID checks: it starts with a letter or digit.
+var sessionIDArg = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+
+// holderArg is the one form "(holder)" stands for: bunki: and the 16
+// lower-case hex digits kotorun.HolderFor makes.
+var holderArg = regexp.MustCompile(`^bunki:[0-9a-f]{16}$`)
+
+// The names of the lease's take and release on one session.
+const (
+	leaseShape   = "koto session mode lease <session-id> --holder <holder> --for 120"
+	releaseShape = "koto session mode lease <session-id> --holder <holder> --release"
+)
 
 // needsShape names the needs read of one anchor.
 const needsShape = "koto decisions open --person owner --at <anchor> --format v1"
@@ -1269,6 +1527,14 @@ func matchShape(words, args []string) bool {
 	case strings.HasPrefix(w, "<"):
 	case w == "(anchor)":
 		if !anchorArg.MatchString(args[0]) {
+			return false
+		}
+	case w == "(holder)":
+		if !holderArg.MatchString(args[0]) {
+			return false
+		}
+	case w == "(session-id)":
+		if !sessionIDArg.MatchString(args[0]) {
 			return false
 		}
 	case strings.HasPrefix(w, "("):

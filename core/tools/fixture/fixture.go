@@ -121,6 +121,23 @@ func needsAnswer(open, covered bool) string {
 		tail
 }
 
+// LeaseAnswer is the fake koto's answer to `session mode lease <session>
+// --holder <holder> --for 120` and to its --release: an answer object,
+// which bunki-core reads as the lease held, or as released.
+const LeaseAnswer = `{"session":"` + SessionID + `","mode":"interactive"}`
+
+// LeaseNoAnchor is koto's refusal, printed with exit 2, of a lease on a
+// session whose start hook hasn't run yet, which bunki-core reads as
+// pending.
+const LeaseNoAnchor = `{"error":{"code":"no_anchor","message":"the session has no anchor yet"}}`
+
+// SetLease makes every `session mode` command the fake koto in dir runs,
+// the lease's take and its release, answer r from now on, through its
+// session.mode.-prefixed files.
+func SetLease(dir string, r NeedsReply) error {
+	return writeReply(dir, "session.mode.", r)
+}
+
 // NeedsReply is one answer of the fake koto's needs read: what it prints,
 // the code it exits with and the seconds it waits first.
 type NeedsReply struct {
@@ -316,6 +333,9 @@ func Create(root string) (Layout, error) {
 		return l, err
 	}
 	if err := os.WriteFile(filepath.Join(l.KotoDir, "needs.stdout.txt"), []byte(NeedsAnswer+"\n"), 0o600); err != nil {
+		return l, err
+	}
+	if err := SetLease(l.KotoDir, NeedsReply{Stdout: LeaseAnswer}); err != nil {
 		return l, err
 	}
 	if err := BuildFakeNiwa(filepath.Join(l.KotoDir, "koto")); err != nil {

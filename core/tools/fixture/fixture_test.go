@@ -2,6 +2,7 @@ package fixture
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -112,9 +113,17 @@ func TestCheckCleanupCall(t *testing.T) {
 
 // The koto call check admits the steps listing, the plain one only right
 // after a steps one from the same folder, and the fixture session's needs
-// read from /, and wants a plain listing and a needs read.
+// read from /, and wants a plain listing, the needs reads and one take and
+// one release of the lease, from /.
 func TestKotoCallsProblem(t *testing.T) {
-	const inst = "/w/inst-1"
+	const inst, ws = "/w/inst-1", "/w"
+	lease := Call{Args: LeaseArgs(ws), Dir: "/"}
+	release := Call{Args: ReleaseArgs(ws), Dir: "/"}
+	leaseInInstance := lease
+	leaseInInstance.Dir = inst
+	otherHolder := Call{Args: LeaseArgs("/elsewhere"), Dir: "/"}
+	leaseFor60 := Call{Args: append(slices.Clone(LeaseArgs(ws)[:6]), "--for", "60"), Dir: "/"}
+	modeSet := Call{Args: []string{"session", "mode", "set", SessionID, "--mode", "interactive"}, Dir: "/"}
 	steps := Call{Args: []string{"session", "list", "--steps", "--execution-dir", inst}, Dir: inst, At: time.Now()}
 	plain := Call{Args: []string{"session", "list", "--execution-dir", inst}, Dir: inst, At: time.Now()}
 	needs := Call{Args: NeedsArgs(), Dir: "/", At: time.Now()}
@@ -127,8 +136,17 @@ func TestKotoCallsProblem(t *testing.T) {
 	needsInInstance.Dir = inst
 	otherAnchor := Call{Args: []string{"decisions", "open", "--person", "owner", "--at", "anchor-other", "--format", "v1"}, Dir: "/"}
 	needsMore := Call{Args: append(NeedsArgs(), "--all"), Dir: "/"}
-	// reads are the script's needs reads, after the given calls.
+	// reads are the script's needs reads and its lease round trip, after
+	// the given calls.
 	reads := func(calls ...Call) []Call {
+		for range ScriptNeedsReads {
+			calls = append(calls, needs)
+		}
+		return append(calls, lease, release)
+	}
+	// needsOnly are the given calls and the script's needs reads, with no
+	// lease.
+	needsOnly := func(calls ...Call) []Call {
 		for range ScriptNeedsReads {
 			calls = append(calls, needs)
 		}
@@ -141,7 +159,7 @@ func TestKotoCallsProblem(t *testing.T) {
 		"a steps read kept":     reads(steps, steps, plain),
 		"a needs read between":  append(reads(steps, plain), needs),
 	} {
-		if err := kotoCallsProblem(calls, inst); err != nil {
+		if err := kotoCallsProblem(calls, inst, ws); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -160,8 +178,16 @@ func TestKotoCallsProblem(t *testing.T) {
 		"a needs read from the instance":  append(reads(steps, plain), needsInInstance),
 		"a needs read of another anchor":  append(reads(steps, plain), otherAnchor),
 		"a needs read with a flag more":   append(reads(steps, plain), needsMore),
+		"no lease":                        needsOnly(steps, plain),
+		"a lease never released":          append(needsOnly(steps, plain), lease),
+		"a release before the lease":      append(needsOnly(steps, plain), release, lease),
+		"two leases":                      append(reads(steps, plain), lease),
+		"a lease from the instance":       append(needsOnly(steps, plain), leaseInInstance, release),
+		"a lease under another holder":    append(reads(steps, plain), otherHolder),
+		"a lease for 60 seconds":          append(reads(steps, plain), leaseFor60),
+		"a session mode set":              append(reads(steps, plain), modeSet),
 	} {
-		if err := kotoCallsProblem(calls, inst); err == nil {
+		if err := kotoCallsProblem(calls, inst, ws); err == nil {
 			t.Errorf("%s: no problem reported", name)
 		}
 	}

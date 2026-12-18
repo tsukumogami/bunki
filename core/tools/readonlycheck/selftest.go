@@ -69,6 +69,26 @@ func needsPlant(file, body string) Package {
 	return source(kotoPkg, file, needsPrelude+body)
 }
 
+// leasePrelude is what each planted lease take or release shares:
+// kotorun's words, the words of the session mode commands bunki-core never
+// runs, its invocation, the Holder type, niwarun's session id, the pinned
+// run folder and a run to hand the invocation to.
+const leasePrelude = `package kotorun
+import ("context"; "os/exec"; "github.com/tsukumogami/bunki/core/internal/niwarun")
+const (subSession = "session"; subMode = "mode"; subLease = "lease"; flagHolder = "--holder"; flagFor = "--for"; leaseSeconds = "120"; flagRelease = "--release"; RootDir = "/"; Elsewhere = "/home")
+const (subSet = "set"; subActivity = "activity"; subLaunch = "launch"; flagMode = "--mode"; modeInteractive = "interactive"; flagBy = "--by"; byAgent = "agent")
+type invocation struct{ args []string; dir string }
+type Holder struct{ s string }
+func (h Holder) Arg() string { return h.s }
+type Runner struct{}
+func (Runner) run(ctx context.Context, inv invocation) error { _ = exec.CommandContext; return nil }
+`
+
+// leasePlant is a kotorun file holding the lease prelude and body.
+func leasePlant(file, body string) Package {
+	return source(kotoPkg, file, leasePrelude+body)
+}
+
 const plantPkg = Module + "/core/internal/planted"
 
 var sourcePlants = []plant{
@@ -593,6 +613,56 @@ func (r Runner) find() (string, error) { return filepath.Join(r.SearchPath[0], "
 	{"a kotorun Anchor built with a value in another package", RuleValidatedLit, source(plantPkg, "otheranchor.go", `package planted
 import "github.com/tsukumogami/bunki/core/internal/kotorun"
 var evil = kotorun.Anchor{"--all"}
+`)},
+	{"a lease for 60 seconds", RuleRunnerShape, leasePlant("lease60.go", `func (r Runner) Lease(ctx context.Context, id niwarun.SessionID, h Holder) error { return r.run(ctx, invocation{args: []string{subSession, subMode, subLease, id.Arg(), flagHolder, h.Arg(), flagFor, "60"}, dir: RootDir}) }
+`)},
+	{"a lease with no --for", RuleRunnerShape, leasePlant("leasenofor.go", `func (r Runner) Lease(ctx context.Context, id niwarun.SessionID, h Holder) error { return r.run(ctx, invocation{args: []string{subSession, subMode, subLease, id.Arg(), flagHolder, h.Arg()}, dir: RootDir}) }
+`)},
+	{"a lease with a flag added", RuleRunnerShape, leasePlant("leaseflag.go", `func (r Runner) Lease(ctx context.Context, id niwarun.SessionID, h Holder) error { return r.run(ctx, invocation{args: []string{subSession, subMode, subLease, id.Arg(), flagHolder, h.Arg(), flagFor, leaseSeconds, flagMode, modeInteractive}, dir: RootDir}) }
+`)},
+	{"a lease with a flag added before the session", RuleRunnerShape, leasePlant("leaseflagbefore.go", `func (r Runner) Lease(ctx context.Context, id niwarun.SessionID, h Holder) error { return r.run(ctx, invocation{args: []string{subSession, subMode, subLease, flagRelease, id.Arg(), flagHolder, h.Arg(), flagFor, leaseSeconds}, dir: RootDir}) }
+`)},
+	{"a lease under a holder literal", RuleRunnerShape, leasePlant("leaseholderlit.go", `func (r Runner) Lease(ctx context.Context, id niwarun.SessionID) error { return r.run(ctx, invocation{args: []string{subSession, subMode, subLease, id.Arg(), flagHolder, "bunki:0123456789abcdef", flagFor, leaseSeconds}, dir: RootDir}) }
+`)},
+	{"a lease under a plain string holder", RuleRunnerShape, leasePlant("leaseholderstring.go", `type Label struct{ s string }
+func (l Label) Arg() string { return l.s }
+func (r Runner) Lease(ctx context.Context, id niwarun.SessionID, h Label) error { return r.run(ctx, invocation{args: []string{subSession, subMode, subLease, id.Arg(), flagHolder, h.Arg(), flagFor, leaseSeconds}, dir: RootDir}) }
+`)},
+	{"a lease with the session and holder swapped", RuleRunnerShape, leasePlant("leaseswap.go", `func (r Runner) Lease(ctx context.Context, id niwarun.SessionID, h Holder) error { return r.run(ctx, invocation{args: []string{subSession, subMode, subLease, h.Arg(), flagHolder, id.Arg(), flagFor, leaseSeconds}, dir: RootDir}) }
+`)},
+	{"a lease of a reassigned holder", RuleRunnerShape, leasePlant("leaseassigned.go", `func (r Runner) Lease(ctx context.Context, id niwarun.SessionID, h, other Holder) error { h = other; return r.run(ctx, invocation{args: []string{subSession, subMode, subLease, id.Arg(), flagHolder, h.Arg(), flagFor, leaseSeconds}, dir: RootDir}) }
+`)},
+	{"a release that also renews", RuleRunnerShape, leasePlant("releasefor.go", `func (r Runner) Release(ctx context.Context, id niwarun.SessionID, h Holder) error { return r.run(ctx, invocation{args: []string{subSession, subMode, subLease, id.Arg(), flagHolder, h.Arg(), flagRelease, flagFor, leaseSeconds}, dir: RootDir}) }
+`)},
+	{"a session mode set", RuleRunnerShape, leasePlant("modeset.go", `func (r Runner) Set(ctx context.Context, id niwarun.SessionID) error { return r.run(ctx, invocation{args: []string{subSession, subMode, subSet, id.Arg(), flagMode, modeInteractive}, dir: RootDir}) }
+`)},
+	{"a session mode activity", RuleRunnerShape, leasePlant("modeactivity.go", `func (r Runner) Activity(ctx context.Context, id niwarun.SessionID) error { return r.run(ctx, invocation{args: []string{subSession, subMode, subActivity, id.Arg()}, dir: RootDir}) }
+`)},
+	{"a session mode launch by the agent", RuleRunnerShape, leasePlant("modelaunch.go", `func (r Runner) Launch(ctx context.Context, id niwarun.SessionID) error { return r.run(ctx, invocation{args: []string{subSession, subMode, subLaunch, id.Arg(), flagBy, byAgent}, dir: RootDir}) }
+`)},
+	{"a literal koto session mode set call", RuleRunnerShape, leasePlant("modesetexec.go", `func f(ctx context.Context) { _ = exec.CommandContext(ctx, "koto", "session", "mode", "set", "s1", "--mode", "interactive") }
+`)},
+	{"a lease run from another folder", RuleRunDir, leasePlant("leaseelsewhere.go", `func (r Runner) Lease(ctx context.Context, id niwarun.SessionID, h Holder) error { return r.run(ctx, invocation{args: []string{subSession, subMode, subLease, id.Arg(), flagHolder, h.Arg(), flagFor, leaseSeconds}, dir: Elsewhere}) }
+`)},
+	{"a release with no dir", RuleRunDir, leasePlant("releasenodir.go", `func (r Runner) Release(ctx context.Context, id niwarun.SessionID, h Holder) error { return r.run(ctx, invocation{args: []string{subSession, subMode, subLease, id.Arg(), flagHolder, h.Arg(), flagRelease}}) }
+`)},
+	{"a lease appended its --for", RuleRunnerArgs, leasePlant("leaseappend.go", `func (r Runner) Lease(ctx context.Context, id niwarun.SessionID, h Holder) error { return r.run(ctx, invocation{args: append([]string{subSession, subMode, subLease, id.Arg(), flagHolder, h.Arg()}, flagFor, leaseSeconds), dir: RootDir}) }
+`)},
+	{"a Holder built with a value outside HolderFor", RuleValidatedLit, leasePlant("evilholder.go", `func Evil() Holder { return Holder{"bunki:0123456789abcdef"} }
+`)},
+	{"a kotorun Holder built with a value in another package", RuleValidatedLit, source(plantPkg, "otherholder.go", `package planted
+import "github.com/tsukumogami/bunki/core/internal/kotorun"
+var evil = kotorun.Holder{"bunki:0123456789abcdef"}
+`)},
+	{"kotorun's real lease take and release (control)", "", leasePlant("oklease.go", `func HolderFor(root string) Holder { if root == "" { return Holder{} }; return Holder{"bunki:" + root} }
+func (r Runner) Lease(ctx context.Context, id niwarun.SessionID, h Holder) error {
+	if id.Arg() == "" || h.Arg() == "" { return nil }
+	return r.run(ctx, invocation{args: []string{subSession, subMode, subLease, id.Arg(), flagHolder, h.Arg(), flagFor, leaseSeconds}, dir: RootDir})
+}
+func (r Runner) Release(ctx context.Context, id niwarun.SessionID, h Holder) error {
+	if id.Arg() == "" || h.Arg() == "" { return nil }
+	return r.run(ctx, invocation{args: []string{subSession, subMode, subLease, id.Arg(), flagHolder, h.Arg(), flagRelease}, dir: RootDir})
+}
 `)},
 	{"a SessionID built with a value outside NewSessionID", RuleValidatedLit, cleanupPlant("evilsession.go", `func Evil() SessionID { return SessionID{"--force"} }
 `)},

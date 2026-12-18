@@ -107,7 +107,26 @@ var reads = []struct {
 	}, func(string) string {
 		return "decisions|open|--person|owner|--at|anchor-" + testSession + "|--format|v1|"
 	}, func(string) string { return "/" }, NeedsMaxAnswer},
+	{"Lease", func(r Runner, ctx context.Context, _ Dir) (Result, error) {
+		id, _ := niwarun.NewSessionID(testSession)
+		return r.Lease(ctx, id, HolderFor(testRoot))
+	}, func(string) string {
+		return "session|mode|lease|" + testSession + "|--holder|" + testHolder + "|--for|120|"
+	}, func(string) string { return "/" }, LeaseMaxAnswer},
+	{"Release", func(r Runner, ctx context.Context, _ Dir) (Result, error) {
+		id, _ := niwarun.NewSessionID(testSession)
+		return r.Release(ctx, id, HolderFor(testRoot))
+	}, func(string) string {
+		return "session|mode|lease|" + testSession + "|--holder|" + testHolder + "|--release|"
+	}, func(string) string { return "/" }, LeaseMaxAnswer},
 }
+
+// testRoot is the workspace root the lease runs hold under, and testHolder
+// its holder: "bunki:" and the first 16 hex digits of SHA-256("/home/dev/ws").
+const (
+	testRoot   = "/home/dev/ws"
+	testHolder = "bunki:225ddb44308fcb62"
+)
 
 func same(folder string) string { return folder }
 
@@ -169,14 +188,79 @@ func TestNeedsRefusesAnEmptyAnchorWithoutRunningKoto(t *testing.T) {
 	}
 }
 
+func TestHolderForIsBunkiAndTheRootsHash(t *testing.T) {
+	for _, root := range []string{testRoot, testRoot + "/", "/home/dev/./ws", "/home/dev/x/../ws"} {
+		if got := HolderFor(root).Arg(); got != testHolder {
+			t.Errorf("HolderFor(%q) = %q, want %q", root, got, testHolder)
+		}
+	}
+	for _, bad := range []string{"", "ws", "./ws", "-x"} {
+		if got := HolderFor(bad).Arg(); got != "" {
+			t.Errorf("HolderFor(%q) = %q, want an empty holder", bad, got)
+		}
+	}
+	if HolderFor("/home/dev/other").Arg() == testHolder {
+		t.Error("two roots share a holder")
+	}
+}
+
+func TestLeaseAndReleaseRefuseAnEmptyIDOrHolderWithoutRunningKoto(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "ran")
+	r := Runner{SearchPath: []string{fakeKoto(t, "touch "+marker+"\n"), "/usr/bin", "/bin"}}
+	id, h := mustSession(t, testSession), HolderFor(testRoot)
+	for name, run := range map[string]func() (Result, error){
+		"lease without an id":      func() (Result, error) { return r.Lease(context.Background(), niwarun.SessionID{}, h) },
+		"lease without a holder":   func() (Result, error) { return r.Lease(context.Background(), id, Holder{}) },
+		"release without an id":    func() (Result, error) { return r.Release(context.Background(), niwarun.SessionID{}, h) },
+		"release without a holder": func() (Result, error) { return r.Release(context.Background(), id, Holder{}) },
+	} {
+		if _, err := run(); !errors.Is(err, ErrNoLease) {
+			t.Errorf("%s = %v, want ErrNoLease", name, err)
+		}
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("koto ran with nothing to lease")
+	}
+}
+
+func TestLeaseOutcomeReadsKotosAnswer(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		res  Result
+		err  error
+		want string
+	}{
+		{"an answer object", Result{Stdout: []byte(`{"session":"s1","mode":"interactive","lease":{"holder":"bunki:x"}}` + "\n")}, nil, LeaseHeld},
+		{"an empty answer object", Result{Stdout: []byte(`{}`)}, nil, LeaseHeld},
+		{"no_anchor with exit 2", Result{Stdout: []byte(`{"error":{"code":"no_anchor","message":"no anchor yet"}}`), ExitCode: 2}, nil, LeasePending},
+		{"no_anchor with exit 1", Result{Stdout: []byte(`{"error":{"code":"no_anchor"}}`), ExitCode: 1}, nil, LeaseFailed},
+		{"another refusal with exit 2", Result{Stdout: []byte(`{"error":{"code":"in_session"}}`), ExitCode: 2}, nil, LeaseFailed},
+		{"an answer object with a failing exit", Result{Stdout: []byte(`{"mode":"interactive"}`), ExitCode: 1}, nil, LeaseFailed},
+		{"no output", Result{}, nil, LeaseFailed},
+		{"null", Result{Stdout: []byte("null")}, nil, LeaseFailed},
+		{"an array", Result{Stdout: []byte("[]")}, nil, LeaseFailed},
+		{"text", Result{Stdout: []byte("leased\n")}, nil, LeaseFailed},
+		{"koto missing", Result{}, ErrNotFound, LeaseFailed},
+		{"a time-out", Result{}, errors.New("koto didn't finish"), LeaseFailed},
+	} {
+		if got := LeaseOutcome(c.res, c.err); got != c.want {
+			t.Errorf("%s: LeaseOutcome = %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
 func TestEachReadRunsKotoOnTheLocalBackend(t *testing.T) {
 	t.Setenv("KOTO_SESSION_BACKEND", "cloud")
 	t.Setenv("KOTO_SESSION_CANARY", "reaches-nobody")
 	t.Setenv("BUNKI_CANARY", "reaches-nobody")
+	// Started from a shell inside an agent session, bunki-core carries the
+	// session's variables, which would have koto refuse a lease.
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "agent-session")
+	t.Setenv("KOTO_ANCHOR", "anchor-agent-session")
 	for _, read := range reads {
 		t.Run(read.name, func(t *testing.T) {
 			// Only the names are printed: a host's own settings can be credentials.
-			bin := fakeKoto(t, "env | cut -d= -f1 | grep -E '^(KOTO_SESSION_|BUNKI_)'; printf 'backend=%s\\n' \"$KOTO_SESSION_BACKEND\"\n")
+			bin := fakeKoto(t, "env | cut -d= -f1 | grep -E '^(KOTO_|BUNKI_|CLAUDE_CODE_)'; printf 'backend=%s\\n' \"$KOTO_SESSION_BACKEND\"\n")
 			res, err := read.run(Runner{SearchPath: []string{bin, "/usr/bin", "/bin"}}, context.Background(), mustDir(t, cleanTemp(t)))
 			if err != nil {
 				t.Fatal(err)

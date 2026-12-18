@@ -1,12 +1,15 @@
 // Package kotorun is the only package in bunki-core that starts koto, and it
-// starts it in three shapes only: `koto session list --steps --execution-dir
+// starts it in five shapes only: `koto session list --steps --execution-dir
 // <folder>` and `koto session list --execution-dir <folder>`, each run with
-// <folder> as its working folder, and `koto decisions open --person owner
-// --at <anchor> --format v1`, run from RootDir. koto is looked up only on the
-// absolute directories of the search path the appenv seam resolved, never in
-// the working folder, which the task's agent can write to. Each argument
-// list is built from constants and one validated value: a Dir, whose same
-// Arg() is the working folder, or an Anchor, whose run folder is RootDir
+// <folder> as its working folder, `koto decisions open --person owner --at
+// <anchor> --format v1`, and the presence lease's take and release, `koto
+// session mode lease <session id> --holder <holder> --for 120` and `koto
+// session mode lease <session id> --holder <holder> --release`, each run
+// from RootDir. koto is looked up only on the absolute directories of the
+// search path the appenv seam resolved, never in the working folder, which
+// the task's agent can write to. Each argument list is built from constants
+// and validated values: a Dir, whose same Arg() is the working folder, an
+// Anchor, or a niwarun.SessionID and a Holder, whose run folder is RootDir
 // (core/tools/readonlycheck holds this package to that). Each run gets
 // niwa's environment plus KOTO_SESSION_BACKEND=local, a time limit, a cap on
 // what it may print and its own process group.
@@ -15,6 +18,9 @@ package kotorun
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -55,7 +61,7 @@ var ErrNotFound = errors.New(`"koto" not found in any absolute directory of PATH
 // MaxAnswer bytes for a listing, NeedsMaxAnswer for a needs read.
 var ErrAnswerTooLarge = errors.New("koto printed more than its answer may hold")
 
-// The argument words of the three commands.
+// The argument words of the five commands.
 const (
 	subSession       = "session"
 	subList          = "list"
@@ -68,6 +74,12 @@ const (
 	flagAt           = "--at"
 	flagFormat       = "--format"
 	formatV1         = "v1"
+	subMode          = "mode"
+	subLease         = "lease"
+	flagHolder       = "--holder"
+	flagFor          = "--for"
+	leaseSeconds     = "120"
+	flagRelease      = "--release"
 )
 
 // localBackend has koto read its session store on this host and nothing
@@ -166,8 +178,10 @@ type Runner struct {
 }
 
 // invocation is one koto run. args is always a []string literal of
-// constants and one validated value's Arg(): for a listing, a Dir's, with
-// dir that same Arg(); for a needs read, an Anchor's, with dir RootDir.
+// constants and validated values' Arg(): for a listing, a Dir's, with dir
+// that same Arg(); for a needs read, an Anchor's, with dir RootDir; for a
+// lease take or release, a niwarun.SessionID's and a Holder's, with dir
+// RootDir.
 // readonlycheck holds this package to that. max is the most standard output
 // the run may print.
 type invocation struct {
@@ -205,6 +219,100 @@ func (r Runner) Needs(ctx context.Context, a Anchor) (Result, error) {
 		return Result{}, ErrNoAnchor
 	}
 	return r.run(ctx, invocation{args: []string{subDecisions, subOpen, flagPerson, personOwner, flagAt, a.Arg(), flagFormat, formatV1}, dir: RootDir, max: NeedsMaxAnswer})
+}
+
+// LeaseMaxAnswer is the most standard output the core keeps from a lease
+// take or release. koto answers either with one small object.
+const LeaseMaxAnswer = 64 << 10
+
+// holderPrefix starts every holder bunki-core leases under.
+const holderPrefix = "bunki:"
+
+// Holder is the label a lease is held under: "bunki:" and the first 16
+// lower-case hex digits of the SHA-256 of a workspace's clean absolute root,
+// so it never holds the root itself and can't read as a flag. HolderFor is
+// the only way to make one that isn't empty (core/tools/readonlycheck
+// refuses a Holder literal with a value anywhere else), and Lease and
+// Release refuse an empty one.
+type Holder struct{ s string }
+
+// HolderFor is the holder for the workspace root, or an empty Holder when
+// root isn't an absolute path. The root is cleaned first, so a trailing
+// slash names the same holder.
+func HolderFor(root string) Holder {
+	if !filepath.IsAbs(root) {
+		return Holder{}
+	}
+	sum := sha256.Sum256([]byte(filepath.Clean(root)))
+	return Holder{holderPrefix + hex.EncodeToString(sum[:8])}
+}
+
+// Arg is the holder as koto gets it.
+func (h Holder) Arg() string { return h.s }
+
+// ErrNoLease is returned by Lease and Release for an empty session id or
+// holder, without running koto.
+var ErrNoLease = errors.New("no session or holder to lease under")
+
+// Lease runs `koto session mode lease <id> --holder <h> --for 120` from
+// RootDir: it takes, or renews, a 120-second lease on the session under h.
+// It returns what List does, the same way, with the answer capped at
+// LeaseMaxAnswer; LeaseOutcome reads it. An empty id or h returns
+// ErrNoLease and starts nothing.
+func (r Runner) Lease(ctx context.Context, id niwarun.SessionID, h Holder) (Result, error) {
+	if id.Arg() == "" || h.Arg() == "" {
+		return Result{}, ErrNoLease
+	}
+	return r.run(ctx, invocation{args: []string{subSession, subMode, subLease, id.Arg(), flagHolder, h.Arg(), flagFor, leaseSeconds}, dir: RootDir, max: LeaseMaxAnswer})
+}
+
+// Release runs `koto session mode lease <id> --holder <h> --release` from
+// RootDir: it drops the lease h holds on the session. It returns what Lease
+// does, the same way.
+func (r Runner) Release(ctx context.Context, id niwarun.SessionID, h Holder) (Result, error) {
+	if id.Arg() == "" || h.Arg() == "" {
+		return Result{}, ErrNoLease
+	}
+	return r.run(ctx, invocation{args: []string{subSession, subMode, subLease, id.Arg(), flagHolder, h.Arg(), flagRelease}, dir: RootDir, max: LeaseMaxAnswer})
+}
+
+// The outcomes of a lease take or release, as LeaseOutcome reads them.
+const (
+	// LeaseHeld: koto answered with an answer object.
+	LeaseHeld = "held"
+	// LeasePending: koto answered no_anchor with exit 2, as it does before
+	// the session's start hook has run.
+	LeasePending = "pending"
+	// LeaseFailed: anything else, koto missing, a time-out, another
+	// refusal or output that isn't koto's JSON.
+	LeaseFailed = "failed"
+)
+
+// LeaseOutcome reads a lease run's result. An exit of 0 with a JSON object
+// that isn't an error is LeaseHeld; exit 2 with {"error":{"code":
+// "no_anchor"}} is LeasePending; everything else is LeaseFailed.
+func LeaseOutcome(res Result, err error) string {
+	if err != nil {
+		return LeaseFailed
+	}
+	var doc map[string]json.RawMessage
+	if json.Unmarshal(bytes.TrimSpace(res.Stdout), &doc) != nil || doc == nil {
+		return LeaseFailed
+	}
+	raw, isErr := doc["error"]
+	if !isErr {
+		if res.ExitCode == 0 {
+			return LeaseHeld
+		}
+		return LeaseFailed
+	}
+	var refusal struct {
+		Code string `json:"code"`
+	}
+	if res.ExitCode == 2 && json.Unmarshal(raw, &refusal) == nil && refusal.Code == "no_anchor" {
+		return LeasePending
+	}
+	return LeaseFailed
 }
 
 // run starts koto as inv says and waits for it.

@@ -368,11 +368,23 @@ func TestStraceAllowList(t *testing.T) {
 	if _, _, ok := parseExecve(`4242  execve("/tmp/bin/niwa", ["niwa"], 0xc000 /* 5 vars */) = -1 ENOENT (No such file or directory)`); ok {
 		t.Fatal("a failed execve parsed")
 	}
+	// Under -v strace prints the environment as an array, which is read
+	// apart from argv, a "]" or ", " inside a string included.
+	vline := `4242  execve("/tmp/koto-bin/koto", ["koto", "session", "a], [b"], ["HOME=/h", "X=a\", \"b"]) = 0`
+	path, args, env, ok := parseExecveEnv(vline)
+	if !ok || path != "/tmp/koto-bin/koto" || !slices.Equal(args, []string{"session", "a], [b"}) || !slices.Equal(env, []string{"HOME=/h", `X=a", "b`}) {
+		t.Fatalf("parsed -v line as %q %q %q %v", path, args, env, ok)
+	}
+	if _, _, env, ok := parseExecveEnv(line); !ok || env != nil {
+		t.Fatalf("a line without -v gave the environment %q, %v", env, ok)
+	}
 
 	for _, args := range [][]string{
 		{"session", "list", "--execution-dir", "/w/inst-1"},
 		{"session", "list", "--steps", "--execution-dir", "/w/inst-1"},
 		{"decisions", "open", "--person", "owner", "--at", "anchor-7f3c2a10-4b5d-4e6f-8a9b-0c1d2e3f4a5b", "--format", "v1"},
+		{"session", "mode", "lease", "7f3c2a10-4b5d-4e6f-8a9b-0c1d2e3f4a5b", "--holder", "bunki:225ddb44308fcb62", "--for", "120"},
+		{"session", "mode", "lease", "7f3c2a10-4b5d-4e6f-8a9b-0c1d2e3f4a5b", "--holder", "bunki:225ddb44308fcb62", "--release"},
 	} {
 		if kotoShape(args) == "" {
 			t.Errorf("koto %q refused", args)
@@ -403,6 +415,20 @@ func TestStraceAllowList(t *testing.T) {
 		{"decisions", "open", "--person", "owner", "--at", "/w/inst-1", "--format", "v1"},
 		{"decisions", "open", "--person", "owner", "--format", "v1"},
 		{"decisions", "settle", "--person", "owner", "--at", "anchor-s1", "--format", "v1"},
+		{"session", "mode", "lease", "s1", "--holder", "bunki:225ddb44308fcb62", "--for", "60"},
+		{"session", "mode", "lease", "s1", "--holder", "bunki:225ddb44308fcb62"},
+		{"session", "mode", "lease", "s1", "--holder", "bunki:225ddb44308fcb62", "--for", "120", "--release"},
+		{"session", "mode", "lease", "s1", "--holder", "bunki:225ddb44308fcb62", "--release", "--for", "120"},
+		{"session", "mode", "lease", "s1", "--holder", "bunki:225ddb44308fcb62", "--for", "120", "--mode", "interactive"},
+		{"session", "mode", "lease", "s1", "--holder", "someone", "--for", "120"},
+		{"session", "mode", "lease", "s1", "--holder", "bunki:225DDB44308FCB62", "--for", "120"},
+		{"session", "mode", "lease", "s1", "--holder", "bunki:225ddb44", "--for", "120"},
+		{"session", "mode", "lease", "--release", "--holder", "bunki:225ddb44308fcb62", "--for", "120"},
+		{"session", "mode", "lease", "-s1", "--holder", "bunki:225ddb44308fcb62", "--for", "120"},
+		{"session", "mode", "lease", "s1", "--for", "120"},
+		{"session", "mode", "set", "s1", "--mode", "interactive"},
+		{"session", "mode", "activity", "s1"},
+		{"session", "mode", "launch", "s1", "--by", "agent"},
 		{"sessions", "--json"},
 		{},
 	} {
@@ -425,11 +451,13 @@ func TestStraceAllowList(t *testing.T) {
 		`108   execve("/tmp/koto-bin/koto", ["koto", "session", "list", "--execution-dir", "/w/inst-1"], 0xc000 /* 5 vars */) = 0`,
 		`109   execve("/tmp/koto-bin/koto", ["koto", "session", "list", "--steps", "--execution-dir", "/w/inst-1"], 0xc000 /* 5 vars */) = 0`,
 		`113   execve("/tmp/koto-bin/koto", ["koto", "decisions", "open", "--person", "owner", "--at", "anchor-s1", "--format", "v1"], 0xc000 /* 5 vars */) = 0`,
+		`114   execve("/tmp/koto-bin/koto", ["koto", "session", "mode", "lease", "s1", "--holder", "bunki:225ddb44308fcb62", "--for", "120"], ["HOME=/h", "PATH=/tmp/koto-bin", "KOTO_SESSION_BACKEND=local"]) = 0`,
+		`115   execve("/tmp/koto-bin/koto", ["koto", "session", "mode", "lease", "s1", "--holder", "bunki:225ddb44308fcb62", "--release"], ["HOME=/h", "PATH=/tmp/koto-bin", "KOTO_SESSION_BACKEND=local"]) = 0`,
 		`111   execve("/tmp/bin/niwa", ["niwa", "lineage", "list", "--json"], 0xc000 /* 5 vars */) = 0`,
 		`112   execve("/tmp/bin/niwa", ["niwa", "cleanup", "--json", "--", "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a"], 0xc000 /* 5 vars */) = 0`,
 	}, "\n")
-	if problems, shapes := traceProblems(clean, rule); len(problems) != 0 || len(shapes) != 11 {
-		t.Fatalf("a clean trace gave %q, shapes %q, want no problems and the eight niwa shapes and koto's three", problems, shapes)
+	if problems, shapes := traceProblems(clean, rule); len(problems) != 0 || len(shapes) != 13 {
+		t.Fatalf("a clean trace gave %q, shapes %q, want no problems and the eight niwa shapes and koto's five", problems, shapes)
 	}
 	// A call strace split around another thread's call is read whole: the
 	// make passes, and a split start of another program is still caught.
@@ -439,7 +467,7 @@ func TestStraceAllowList(t *testing.T) {
 		`108   execve("/tmp/bin/niwa", ["niwa", "sessions", "--json"], 0xc000 /* 5 vars */) = 0`,
 		`107   <... execve resumed>)            = 0`,
 	}, "\n")
-	if problems, shapes := traceProblems(split, rule); len(problems) != 0 || len(shapes) != 11 {
+	if problems, shapes := traceProblems(split, rule); len(problems) != 0 || len(shapes) != 13 {
 		t.Fatalf("a trace with a split execve gave %q, shapes %q", problems, shapes)
 	}
 	if problems, _ := traceProblems(clean+"\n"+`109   execve("/bin/sh", ["sh"], 0xc000 /* 5 vars */ <unfinished ...>`+"\n"+`109   <... execve resumed>) = 0`, rule); len(problems) == 0 {
@@ -465,6 +493,14 @@ func TestStraceAllowList(t *testing.T) {
 		"koto's shape under niwa's name":        `109   execve("/tmp/bin/niwa", ["niwa", "session", "list", "--execution-dir", "/w/inst-1"], 0xc000 /* 5 vars */) = 0`,
 		"niwa's shape under koto's name":        `109   execve("/tmp/koto-bin/koto", ["koto", "sessions", "--json"], 0xc000 /* 5 vars */) = 0`,
 		"koto from another folder":              `109   execve("/tmp/inst/koto", ["koto", "session", "list", "--execution-dir", "/w/inst-1"], 0xc000 /* 5 vars */) = 0`,
+		"koto session mode set":                 `109   execve("/tmp/koto-bin/koto", ["koto", "session", "mode", "set", "s1", "--mode", "interactive"], 0xc000 /* 5 vars */) = 0`,
+		"koto session mode activity":            `109   execve("/tmp/koto-bin/koto", ["koto", "session", "mode", "activity", "s1"], 0xc000 /* 5 vars */) = 0`,
+		"a lease for 60 seconds":                `109   execve("/tmp/koto-bin/koto", ["koto", "session", "mode", "lease", "s1", "--holder", "bunki:225ddb44308fcb62", "--for", "60"], 0xc000 /* 5 vars */) = 0`,
+		"a lease under another holder":          `109   execve("/tmp/koto-bin/koto", ["koto", "session", "mode", "lease", "s1", "--holder", "someone", "--for", "120"], 0xc000 /* 5 vars */) = 0`,
+		"a lease with the harness's session id": `109   execve("/tmp/koto-bin/koto", ["koto", "session", "mode", "lease", "s1", "--holder", "bunki:225ddb44308fcb62", "--for", "120"], ["HOME=/h", "CLAUDE_CODE_SESSION_ID=abc", "KOTO_SESSION_BACKEND=local"]) = 0`,
+		"a release under an anchor":             `109   execve("/tmp/koto-bin/koto", ["koto", "session", "mode", "lease", "s1", "--holder", "bunki:225ddb44308fcb62", "--release"], ["HOME=/h", "KOTO_ANCHOR=anchor-x", "KOTO_SESSION_BACKEND=local"]) = 0`,
+		"a listing with a session id":           `109   execve("/tmp/koto-bin/koto", ["koto", "session", "list", "--execution-dir", "/w/inst-1"], ["HOME=/h", "KOTO_SESSION_ID=s2", "KOTO_SESSION_BACKEND=local"]) = 0`,
+		"koto on the cloud backend":             `109   execve("/tmp/koto-bin/koto", ["koto", "session", "list", "--execution-dir", "/w/inst-1"], ["HOME=/h", "KOTO_SESSION_BACKEND=cloud"]) = 0`,
 	} {
 		problems, _ := traceProblems(clean+"\n"+planted, rule)
 		if len(problems) != 1 {
@@ -500,7 +536,7 @@ func TestStraceAllowList(t *testing.T) {
 		`120   bind(4, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0`,
 		`120   listen(4, 128)                  = 0`,
 	}, "\n")
-	if problems, shapes := traceProblems(network, rule); len(problems) != 0 || len(shapes) != 11 {
+	if problems, shapes := traceProblems(network, rule); len(problems) != 0 || len(shapes) != 13 {
 		t.Fatalf("a run's own binds and listens, and niwa's connects, gave %q, shapes %q, want no problems", problems, shapes)
 	}
 	for name, planted := range map[string]string{

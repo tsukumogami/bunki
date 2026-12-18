@@ -1,0 +1,115 @@
+package api
+
+import (
+	"encoding/json"
+	"net/http"
+	"path/filepath"
+)
+
+// maxPresenceBody bounds a presence word's body: a workspace root, a task
+// id and a state.
+const maxPresenceBody = 8 << 10
+
+// The page's presence states.
+const (
+	presencePresent = "present"
+	presenceAway    = "away"
+	presenceLeft    = "left"
+)
+
+// Refusals of a presence word.
+const (
+	reasonNoTask            = "task-unknown"
+	reasonWorkspacesUnread  = "workspaces-unreadable"
+	reasonTasksUnread       = "tasks-unreadable"
+	reasonPresenceUnhandled = "presence-unavailable"
+)
+
+// Presence records the page's word about the owner and answers the lease's
+// last known outcome without waiting on koto. presence.Table is the real
+// one.
+type Presence interface {
+	Record(workspace, task, state string) string
+}
+
+// SetPresence has the server hand the page's presence words to p. Without
+// it, every word is refused and no lease is taken.
+func (s *Server) SetPresence(p Presence) {
+	s.presence = p
+}
+
+// presenceWord takes the page's word on whether the owner is in a task:
+// {"workspace": <root>, "task": <id or null>, "state": "present" | "away" |
+// "left"}. A present names a task. The workspace must be one niwa lists
+// and the task one the latest task listing holds in that workspace; both
+// are checked before the word is recorded, so nothing the page made up
+// reaches koto. The answer is {"lease": "held" | "pending" | "failed" |
+// "none"}, the lease's last known outcome, at once.
+func (s *Server) presenceWord(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Workspace string  `json:"workspace"`
+		Task      *string `json:"task"`
+		State     string  `json:"state"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxPresenceBody)).Decode(&body); err != nil {
+		writeStatus(w, http.StatusBadRequest, map[string]string{"reason": "bad-request"})
+		return
+	}
+	switch {
+	case body.State != presencePresent && body.State != presenceAway && body.State != presenceLeft,
+		!filepath.IsAbs(body.Workspace),
+		body.State == presencePresent && body.Task == nil,
+		body.Task != nil && *body.Task == "":
+		writeStatus(w, http.StatusBadRequest, map[string]string{"reason": "bad-request"})
+		return
+	}
+	if s.presence == nil || s.starting.Niwa == nil {
+		writeStatus(w, http.StatusServiceUnavailable, map[string]string{"reason": reasonPresenceUnhandled})
+		return
+	}
+
+	listed, err := s.starting.Niwa.Workspaces(r.Context())
+	if err != nil {
+		if r.Context().Err() == nil {
+			writeStatus(w, http.StatusServiceUnavailable, map[string]string{"reason": reasonWorkspacesUnread})
+		}
+		return
+	}
+	known := false
+	for _, ws := range listed {
+		if ws.Root == body.Workspace {
+			known = true
+			break
+		}
+	}
+	if !known {
+		writeStatus(w, http.StatusNotFound, map[string]string{"reason": reasonNoWorkspace})
+		return
+	}
+
+	task := ""
+	if body.Task != nil {
+		task = *body.Task
+		found, _, unread, ok := s.listTasksRead(r.Context())
+		if !ok {
+			// The request ended before the list was read.
+			return
+		}
+		held := false
+		for _, t := range found {
+			if t.Entry.ID == task && t.Entry.WorkspaceRoot == body.Workspace {
+				held = true
+				break
+			}
+		}
+		if !held {
+			if unread {
+				writeStatus(w, http.StatusServiceUnavailable, map[string]string{"reason": reasonTasksUnread})
+				return
+			}
+			writeStatus(w, http.StatusNotFound, map[string]string{"reason": reasonNoTask})
+			return
+		}
+	}
+	writeJSON(w, map[string]string{"lease": s.presence.Record(body.Workspace, task, body.State)})
+}

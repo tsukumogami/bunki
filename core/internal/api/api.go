@@ -165,6 +165,10 @@ type Server struct {
 	// lineageReads reads which session dispatched which, per workspace root
 	// (lineage.go).
 	lineageReads lineageReads
+
+	// presence takes the page's word on whether the owner is in a task;
+	// without it, every word is refused (presence.go).
+	presence Presence
 }
 
 // taskRead is one shared read of the task list: the roots are checked and the
@@ -241,6 +245,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/makes", s.startMake)
 	mux.HandleFunc("POST /api/makes/{id}/retry", s.retryMake)
 	mux.HandleFunc("DELETE /api/makes/{id}", s.dismissMake)
+	mux.HandleFunc("POST /api/presence", s.presenceWord)
 	return s.guarded(mux)
 }
 

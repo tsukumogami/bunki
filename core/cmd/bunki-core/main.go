@@ -3,13 +3,17 @@
 // harness already record, starts tasks and sends them messages through niwa,
 // and makes a niwa workspace when the person asks. It reads each task's
 // running workflow step, and the steps the workflow entered, and the open
-// needs of the session tree each task tops, through koto.
+// needs of the session tree each task tops, through koto, and holds a koto
+// lease on the session of the task the owner has open while the page says
+// the owner is there (core/internal/presence).
 // It writes files only under the data directory it's given
 // (core/internal/appdata) and never starts any program
-// but niwa (core/internal/niwarun) and koto, in its three shapes `koto
+// but niwa (core/internal/niwarun) and koto, in its five shapes `koto
 // session list --steps --execution-dir <folder>` and `koto session list
 // --execution-dir <folder>`, each run from that folder, and `koto decisions
-// open --person owner --at <anchor> --format v1`, run from /
+// open --person owner --at <anchor> --format v1`, `koto session mode lease
+// <session id> --holder <holder> --for 120` and `koto session mode lease
+// <session id> --holder <holder> --release`, each run from /
 // (core/internal/kotorun), both found on the absolute entries of its PATH
 // that exist as directories (core/internal/appenv).
 //
@@ -32,6 +36,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/tsukumogami/bunki/core/internal/api"
 	"github.com/tsukumogami/bunki/core/internal/appdata"
@@ -45,6 +50,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/marks"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/permreq"
+	"github.com/tsukumogami/bunki/core/internal/presence"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
 	"github.com/tsukumogami/bunki/core/internal/tasks/listing"
 	"github.com/tsukumogami/bunki/core/internal/tasks/records"
@@ -282,6 +288,32 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		<-delivered
 	}()
 
+	// The presence loop takes and renews koto leases while the page says
+	// the owner is in a task. It stops with ctx, so no lease is taken once
+	// bunki-core is told to stop or its standard input closes; every lease
+	// it holds is then released, all at once, inside api.ShutdownLimit, and
+	// one cut off there lapses on koto's clock.
+	present := presence.New(kotorun.Runner{SearchPath: niwa.SearchPath}, server.Tasks)
+	server.SetPresence(present)
+	presenceDone := make(chan struct{})
+	go func() {
+		defer close(presenceDone)
+		present.Run(ctx)
+	}()
+	var releaseOnce sync.Once
+	releaseLeases := func(limit context.Context) {
+		releaseOnce.Do(func() {
+			cancelRun()
+			<-presenceDone
+			present.ReleaseAll(limit)
+		})
+	}
+	defer func() {
+		limit, cancel := context.WithTimeout(context.Background(), api.ShutdownLimit)
+		defer cancel()
+		releaseLeases(limit)
+	}()
+
 	fmt.Fprintln(stdout, g.Link())
 
 	served := make(chan error, 1)
@@ -308,8 +340,16 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	}()
 	shutdown, cancel := context.WithTimeout(context.Background(), api.ShutdownLimit)
 	defer cancel()
+	// The leases are released while the server drains, under the same
+	// limit.
+	leasesReleased := make(chan struct{})
+	go func() {
+		defer close(leasesReleased)
+		releaseLeases(shutdown)
+	}()
 	err = srv.Shutdown(shutdown)
 	<-runsStopped
+	<-leasesReleased
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		fmt.Fprintf(stderr, "bunki-core: shutting down: %v\n", err)
 		return 1
