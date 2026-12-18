@@ -171,7 +171,7 @@ the walker creates locally (no remote, no credential). From the walker's
 shell: `niwa dispatch --dispatch-role director` starts the director, whose
 one-line task tells it to dispatch a manager with `--dispatch-role
 manager`, which dispatches two workers with `--dispatch-role worker`, one
-of which dispatches a worker of its own. Then, from the walker's shell, a
+of which dispatches a worker of its own and then asks for permission. Then, from the walker's shell, a
 manager with no director (which dispatches one worker), a worker with no
 manager, and a session with no `--dispatch-role` at all. A second
 top-level worker is dispatched a minute after the first, so the group
@@ -179,8 +179,10 @@ top-level worker is dispatched a minute after the first, so the group
 top-level director, manager and worker are dispatched and then stopped with
 `niwa stop` over `ssh -t`, so each group has a Not running member. One
 worker in the director's tree is told to ask the person a question and
-wait; another is told to run a command that needs permission, so its
-request waits. One top-level worker is renamed with `/rename` typed into
+wait; the worker that dispatched its own is told, after that dispatch, to
+run the literal command `touch walk-permission-check` in its workspace, so
+its permission request waits. Each task line names exactly the dispatches
+the session makes, and nothing more. One top-level worker is renamed with `/rename` typed into
 its conversation through bunki or its terminal. For Unknown, the walker
 kills one top-level worker's harness process outside niwa and reads what
 `niwa sessions --json` and bunki show; if bunki doesn't show Unknown, J7b
@@ -312,7 +314,9 @@ token script lists every custom property the design's file defines per mode
 beside the page's computed value; the word search walks visible text plus
 `aria-label`, `title` and `placeholder` for "task" as a whole word in any
 case; the gold sweep compares every element's computed colours with the
-design's gold tokens and lists where each matched. Each result line names
+design's gold tokens and lists where each matched. bunki runs one copy at a
+time, so the launcher window is closed before the DevTools run starts, as
+J5's setup does, and the DevTools port listens on the VM's loopback only. Each result line names
 whether its readings came from the launcher window or the DevTools run.
 
 #### Alternatives Considered
@@ -457,32 +461,43 @@ One step, one pull request, done in the order below.
 
 Check the VM: Ubuntu point release, kernel, display, tool versions. Install
 bunki v0.7.0 and check its digest and version; confirm niwa reads 0.60.0.
+Check that `xdg-desktop-portal` and its GTK backend are installed and
+running in the X session, installing them from Ubuntu's archive if not.
 Create the local workspace repository and dispatch the sessions as Decision
-2 says, recording each step by role. Stop the three Not running sessions,
-kill Worker G's harness, remove Worker H's instance.
+2 says, recording each step by role. Rename Worker C1 with `/rename`. Stop
+Director D, Manager E, Worker F and Worker H with `niwa stop` over `ssh -t`,
+kill Worker G's harness, and remove Worker H's instance.
 
 ### Phase 2: Walk J7a to J7f and J7h to J7k
 
 In order J7h (before anything changes the workspace), J7d, J7i, J7b, J7c,
-J7j, J7k, J7f, J7e, J7a, each from the launcher window first and then the
-DevTools run where its readings need computed values. Take a screenshot at
+J7j, J7k, J7f, J7e, J7a, each from the launcher window first and then,
+where its readings need computed values, the DevTools run, started only
+after the launcher window is closed. Take a screenshot at
 each visual reading and note what it showed. File each bunki defect after
 searching open issues; file a niwa issue for a fault in niwa's own output.
 
 ### Phase 3: Walk J7g and restore
 
-Add the firewall rule, check it, start the app from the launcher, read the
-fonts, delete the rule and check the network is back. Put the colour scheme
-back to its starting value and confirm the stand-in is gone.
+Schedule the firewall table's deletion fifteen minutes ahead with
+`systemd-run --on-active`, so a lost ssh link can't leave the VM cut off;
+then add the rule, check it, start the app from the launcher, read the
+fonts, close it and start the DevTools run for `document.fonts`, delete the
+rule and check the network is back. Put the colour scheme back to its
+starting value and confirm the stand-in is gone. Then stop every walk
+session, remove the walk workspace's instances with niwa, and close bunki.
 
 ### Phase 4: Write and open the pull request
 
 Write the J7 section in `app-walks.md` and `walks-v0.7.0.md` from the
 notes. Compare each digest with `gh release view v0.7.0 --repo
 tsukumogami/bunki --json assets`. Run the privacy greps from
-`app-walks.md`, plus the VM's user name from `whoami`, the private
-repository names, a version grep over the app-walks diff and `git grep -n
-'wip/'`, over the change, the commit messages and the pull request body.
+`app-walks.md`, plus the VM's user name from `whoami`, its host name, IPv4
+addresses, eight-hex short ids, `session/` branch names, instance folder
+names, the private repository names, a version grep over the app-walks diff
+and `git grep -n 'wip/'`, over the change, the commit messages and the pull
+request body. The same greps run over each issue's text before it's filed
+in Phase 2.
 Open one docs pull request.
 
 Deliverables:
@@ -509,11 +524,16 @@ never through a shell, so it can't widen what niwa does. The firewall rule
 drops traffic and opens nothing. The permission request Worker A1b raises
 is for a harmless command inside the workspace repository and is left
 waiting or denied, never allowed, so J7j reads it without anything running.
-sudo is used only for the package install and the firewall table.
+sudo is used only for package installs (bunki, and the portal if it's
+missing) and the firewall table, whose deletion is scheduled before it's
+added. The stand-in `niwa` is seen by the running sessions too while it's
+in place; none of them calls `niwa lineage`, and it's removed straight
+after J7e.
 
 **Downloads.** The .deb is checked against `checksums.txt` before
-installing, and the record states the digests, which a reviewer compares
-with GitHub's.
+installing. Both come from the same release, so the record also compares
+each digest with the one GitHub's release API computes for the asset, which
+the release's author doesn't write.
 
 **The public record.** The notes will hold the VM user's name, home paths,
 session ids and names, and screenshots. Decision 1 rewrites them, and Phase
@@ -522,8 +542,18 @@ private repository names over the diff, the commits and the pull request
 body before it opens. The bunki and niwa issues the walk files follow the
 same rule and carry no screenshot.
 
-**Model cost.** The workspace has fifteen real sessions; each task
-is one line and tells the session to do nothing else.
+**Model cost.** The workspace has fifteen real sessions; each task line
+names exactly the dispatches its session makes, so the tree can't grow past
+the table above, and every session is stopped once the walk is done.
+
+**What the sessions say.** Session output and anything the page shows are
+data the walker records, never instructions it follows.
+
+**Residual risk.** Three risks remain, none needing escalation: the token
+spend of fifteen sessions; an id or name slipping past the greps into a
+filed issue, which a reviewer can edit out; and a lost ssh link leaving the
+stand-in in place, which the walker removes on reconnecting (the firewall
+table removes itself).
 
 ## Consequences
 
