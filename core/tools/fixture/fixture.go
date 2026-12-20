@@ -835,6 +835,9 @@ type Listed struct {
 	// WorkspaceRoot is the workspace the session is in; empty means the
 	// fixture's own.
 	WorkspaceRoot string
+	// Mode and Activity are the row's members of those names, left out when
+	// nil.
+	Mode, Activity map[string]any
 }
 
 // SessionListing is the niwa.session.list/v1 document reporting sessions,
@@ -853,7 +856,7 @@ func SessionListing(l Layout, sessions ...Listed) ([]byte, error) {
 			seen[root] = true
 			workspaces = append(workspaces, map[string]any{"root": root, "names": []string{filepath.Base(root)}, "state": "ok"})
 		}
-		rows = append(rows, map[string]any{
+		row := map[string]any{
 			"session": map[string]any{
 				"session_id":     s.SessionID,
 				"short_id":       s.SessionID[:8],
@@ -866,7 +869,14 @@ func SessionListing(l Layout, sessions ...Listed) ([]byte, error) {
 			"exists":       s.Exists,
 			"has_instance": true,
 			"created":      fmt.Sprintf("2026-11-30T10:%02d:00Z", i),
-		})
+		}
+		if s.Mode != nil {
+			row["mode"] = s.Mode
+		}
+		if s.Activity != nil {
+			row["activity"] = s.Activity
+		}
+		rows = append(rows, row)
 	}
 	return json.Marshal(map[string]any{
 		"schema":     "niwa.session.list/v1",

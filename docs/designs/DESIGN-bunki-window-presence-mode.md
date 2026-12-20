@@ -189,7 +189,9 @@ harness starts, which the walks measure against the 2-second bound. A pending
 launch held in memory is lost when bunki quits or crashes before the anchor
 exists; niwa's adapter then records the same value the first time niwa asks
 about the session, and until then the session reads `no-record`, which is
-interactive: the safe direction.
+interactive: the safe direction for what niwa and koto act on. What bunki shows
+for a stopped session follows the mode in niwa's listing while koto has no
+record (`DESIGN-window-waits.md`), which changes nothing koto holds.
 
 #### Alternatives Considered
 
