@@ -360,9 +360,11 @@ kill and cap. `core/internal/waits.ReadMode` maps exit 0 with `v` 1 and
 `not_interactive`; anything else, exit 2 from a koto without the command
 included, is `unreadable`. One answer follows niwa instead: when `because`
 is `no-record`, a session whose row in niwa's listing has the mode `auto`
-reads `not_interactive`, unless the row's activity is in the last 900
-seconds (`waits.PersonWindow`, koto's default window) or up to 60 seconds
-ahead. A harness session has
+reads `not_interactive` when niwa can tell that no person was active in it
+in the last 900 seconds (`waits.PersonWindow`, koto's default window): its
+activity is `none`, `beyond-read`, or a time outside the window (up to 60
+seconds ahead is inside it). Any other activity, or none given, leaves it
+`interactive`. A harness session has
 at most one mode read at a time, shared the same way, and at most two start
 koto at once (`ModeSlots` in `core/internal/api/mode.go`), counted apart
 from every other route's slots. The page asks for it only for a session
