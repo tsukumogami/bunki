@@ -357,11 +357,21 @@ Unlike the needs read, exit 1 is never "nothing there": koto's reader rule
 makes any non-zero exit can't tell.
 
 The mode read's status: `interactive` on exit 0 with `v: 1` and
-`interactive: true` whatever `because` says (`no-record` included);
-`not_interactive` on exit 0 with `v: 1` and `interactive: false`;
-`unreadable` for everything else, an older koto's exit 2 included. It has no
-`update_koto`, since R25 makes a missing mode read the same can't tell as any
-other.
+`interactive: true`, with the one exception below; `not_interactive` on exit 0
+with `v: 1` and `interactive: false`; `unreadable` for everything else, an
+older koto's exit 2 included. It has no `update_koto`, since R25 makes a
+missing mode read the same can't tell as any other.
+
+The exception is `because: "no-record"`. `niwa dispatch` doesn't tell koto a
+session's mode, so most dispatched sessions read `no-record`, and a worker that
+stopped with nothing armed would show as the person's turn. For that answer
+alone, bunki-core uses the `mode` and `activity` in the session's row of `niwa
+sessions --json`, which the route already reads. `auto` is `not_interactive`,
+unless a person was active in the session in the last 900 seconds, koto's
+default window. A time up to 60 seconds ahead counts as recent; one further
+ahead counts as no activity. niwa's `interactive`, no mode and an unreadable
+one all stay `interactive`. A mode set by hand, a lease, recent activity and a
+launch record each give another `because`, so koto's answer stands over niwa's.
 
 The routes decode koto's strings through `core/internal/shown` before they
 reach the page, as the needs route does, and the wait route marks each name

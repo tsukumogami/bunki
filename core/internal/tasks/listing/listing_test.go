@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
@@ -144,6 +145,35 @@ func TestListingWithoutDispatchRole(t *testing.T) {
 	_, list := tasks.Shape(r, tasks.Roots{})
 	if e := list.Tasks[0]; e.DispatchRole != "" {
 		t.Fatalf("task dispatch_role = %q, want it left out", e.DispatchRole)
+	}
+}
+
+// TestListingWithMode reads a row's mode and activity: a row without them, as
+// niwa writes them for a session it dispatched, a mode and an activity niwa
+// couldn't read, and a time that doesn't parse.
+func TestListingWithMode(t *testing.T) {
+	at := time.Date(2026, 12, 20, 2, 33, 29, 0, time.UTC)
+	for _, c := range []struct {
+		facts string
+		mode  string
+		at    *time.Time
+	}{
+		{``, "", nil},
+		{`"mode":{"value":"auto","set_by":"dispatch"},"activity":{"state":"none"},`, "auto", nil},
+		{`"mode":{"value":"interactive","set_by":"dispatch"},"activity":{"state":"at","at":"2026-12-20T02:33:29Z"},`, "interactive", &at},
+		{`"mode":{"unreadable":true},"activity":{"state":"unknown","reason":"no-transcript"},`, "", nil},
+		{`"mode":{"value":"auto","unreadable":true},`, "", nil},
+		{`"mode":{"value":"auto"},"activity":{"state":"at","at":"yesterday"},`, "auto", nil},
+	} {
+		out := strings.Replace(oneSession, `"exists":"yes"`, c.facts+`"exists":"yes"`, 1)
+		r := printing(out, 0).Sessions(context.Background(), tasks.Roots{})
+		if r.Unread || len(r.Sessions) != 1 {
+			t.Fatalf("%s: unread %v with %d sessions, want one", c.facts, r.Unread, len(r.Sessions))
+		}
+		s := r.Sessions[0]
+		if s.NiwaMode != c.mode || (s.ActiveAt == nil) != (c.at == nil) || (c.at != nil && !s.ActiveAt.Equal(*c.at)) {
+			t.Errorf("%s: mode %q active at %v, want %q and %v", c.facts, s.NiwaMode, s.ActiveAt, c.mode, c.at)
+		}
 	}
 }
 

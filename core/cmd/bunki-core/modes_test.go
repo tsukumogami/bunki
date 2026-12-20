@@ -234,6 +234,59 @@ func TestModeRouteStatuses(t *testing.T) {
 	})
 }
 
+// TestModeRouteNoRecordFollowsNiwa reads, through the route, stopped sessions
+// koto holds no mode for: the mode and activity in niwa's listing decide each,
+// with one koto run.
+func TestModeRouteNoRecordFollowsNiwa(t *testing.T) {
+	l, err := fixture.Create(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	auto := map[string]any{"value": "auto", "set_by": "dispatch"}
+	cases := []struct {
+		name           string
+		mode, activity map[string]any
+		want           string
+	}{
+		{"nr-auto", auto, map[string]any{"state": "none"}, pagedata.ModeNotInteractive},
+		{"nr-chatting", auto, map[string]any{"state": "at", "at": time.Now().UTC().Format(time.RFC3339)}, pagedata.ModeInteractive},
+		{"nr-interactive", map[string]any{"value": "interactive", "set_by": "dispatch"}, nil, pagedata.ModeInteractive},
+		{"nr-none", nil, nil, pagedata.ModeInteractive},
+		{"nr-unreadable", map[string]any{"unreadable": true}, nil, pagedata.ModeInteractive},
+	}
+	var listed []fixture.Listed
+	sid := map[string]string{}
+	for i, c := range cases {
+		s := markSession{id: "c4000000-0000-4000-8000-00000000000" + string(rune('1'+i)), name: c.name, pid: 4401 + i, status: "idle", lines: []string{markPrompt, markReply, markTurnEnd}}
+		row := writeMarkSession(t, l, s)
+		row.Mode, row.Activity = c.mode, c.activity
+		listed = append(listed, row)
+		sid[c.name] = s.id
+	}
+	listSessions(t, l, listed)
+	if err := fixture.SetModeInteractive(l.KotoDir); err != nil {
+		t.Fatal(err)
+	}
+	s := start(t, l, l.Path())
+	cred := s.exchange(t)
+	ids := map[string]string{}
+	for name, e := range s.entriesByName(t, cred) {
+		ids[name] = e.ID
+	}
+	e := modesEnv{stepsEnv: stepsEnv{l: l, s: s, cred: cred}, ids: ids, sid: sid}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			body, calls := e.mode(t, c.name)
+			if body != `{"status":"`+c.want+`"}` {
+				t.Fatalf("mode = %s, want status %s alone", body, c.want)
+			}
+			if len(calls) != 1 || !slices.Equal(calls[0].Args, fixture.ModeArgs(sid[c.name])) {
+				t.Fatalf("koto calls = %+v, want one mode read", calls)
+			}
+		})
+	}
+}
+
 type modeFetched struct {
 	status int
 	body   string

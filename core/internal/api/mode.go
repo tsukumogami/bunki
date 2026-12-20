@@ -22,7 +22,9 @@ func (s *Server) SetModes(koto waits.ModeReader) {
 
 // taskMode answers the bunki.mode/v1 document of a listed task: whether
 // koto counts the session as interactive, read by the listed task's own
-// harness session id, never one from the request. Only a session bunki-core
+// harness session id, never one from the request. When koto holds no mode for
+// the session, the mode and activity in niwa's listing decide (see
+// waits.ReadMode). Only a session bunki-core
 // marks Your turn is read, since that's a stop with no harness hold; a
 // Working session, one the harness holds on a person, and any other
 // answers not_asked without koto. Reads are shared and bounded as wait
@@ -41,8 +43,10 @@ func (s *Server) taskMode(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, pagedata.ModeDoc{Status: pagedata.ModeUnreadable})
 		return
 	}
+	niwa := waits.NiwaFacts{Mode: task.Session.NiwaMode, ActiveAt: task.Session.ActiveAt}
+	now := s.now()
 	read, ok := s.modeReads.get(s.life, h.Arg(), s.modeJoined, func(ctx context.Context) pagedata.ModeDoc {
-		return waits.ReadMode(ctx, s.modesKoto, h)
+		return waits.ReadMode(ctx, s.modesKoto, h, niwa, now)
 	})
 	if !ok {
 		busy(w)

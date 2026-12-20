@@ -605,7 +605,8 @@ const ModeSchema = "bunki.mode/v1"
 
 // Mode document statuses. Interactive means koto counts the session as
 // interactive, so a stop with nothing armed is the person's turn;
-// NotInteractive means it doesn't, so such a stop is a fault. Unreadable
+// NotInteractive means it doesn't, or that koto holds no mode for the session
+// and niwa says it runs unattended, so such a stop is a fault. Unreadable
 // means the read failed, koto's answer wasn't in shape, or the koto on the
 // search path has no mode read: unlike the wait read there's no update_koto,
 // since a missing mode read can't tell either way. NotAsked means

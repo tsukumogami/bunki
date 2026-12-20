@@ -40,6 +40,15 @@ type Session struct {
 	// niwa from before the field, or the records fallback, gives.
 	DispatchRole *string
 
+	// NiwaMode is the mode niwa holds for the session, "auto" or
+	// "interactive", as niwa wrote it. It's empty when niwa gives none or
+	// couldn't read it, which is also what the records fallback gives.
+	NiwaMode string
+
+	// ActiveAt is when a person was last active in the session, as niwa
+	// reports it; nil when niwa knows of no such time.
+	ActiveAt *time.Time
+
 	// Exists is niwa's answer to whether the session still exists: "yes",
 	// "no", or anything else, such as "unknown" or nothing at all, when niwa
 	// couldn't tell or a source doesn't say.

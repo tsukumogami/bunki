@@ -24,6 +24,9 @@ const (
 // a workspace's session records.
 const unreadableState = "sessions-unreadable"
 
+// activityAt is the one activity state niwa gives a time with.
+const activityAt = "at"
+
 // Runner runs `niwa sessions --json`. niwarun.Sessions is the real one.
 type Runner func(ctx context.Context) (niwarun.Result, error)
 
@@ -65,6 +68,17 @@ type row struct {
 	// DispatchRole is niwa's dispatch_role for the row (niwa#1173); nil
 	// when niwa leaves the key out because it predates it.
 	DispatchRole *string `json:"dispatch_role"`
+
+	// Mode and Activity are niwa's own facts about the session (niwa
+	// v0.49.0); nil when niwa leaves them out.
+	Mode *struct {
+		Value      string `json:"value"`
+		Unreadable bool   `json:"unreadable"`
+	} `json:"mode"`
+	Activity *struct {
+		State string `json:"state"`
+		At    string `json:"at"`
+	} `json:"activity"`
 }
 
 type refusal struct {
@@ -138,6 +152,14 @@ func fromListing(doc sessionList) tasks.SourceResult {
 		}
 		if t, err := time.Parse(time.RFC3339, r.Created); err == nil {
 			s.Created = &t
+		}
+		if m := r.Mode; m != nil && !m.Unreadable {
+			s.NiwaMode = m.Value
+		}
+		if a := r.Activity; a != nil && a.State == activityAt {
+			if t, err := time.Parse(time.RFC3339, a.At); err == nil {
+				s.ActiveAt = &t
+			}
 		}
 		out.Sessions = append(out.Sessions, s)
 	}
