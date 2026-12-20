@@ -7,6 +7,7 @@ import (
 
 	"github.com/tsukumogami/bunki/core/internal/kotorun"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/tasks"
 )
 
 // ModeReader runs koto's mode read of one harness session. kotorun.Runner
@@ -33,22 +34,23 @@ const niwaAuto = "auto"
 
 // NiwaFacts are what niwa's listing says about a session's mode: the mode,
 // empty when niwa gives none, and when a person was last active in the
-// session, nil when niwa knows of no time.
+// session.
 type NiwaFacts struct {
 	Mode     string
-	ActiveAt *time.Time
+	Activity tasks.Activity
 }
 
 // unattended reports whether niwa says the session runs on its own: its mode
-// is auto and no person was active in it within PersonWindow of now.
+// is auto and niwa can tell that no person was active in it within
+// PersonWindow of now.
 func (f NiwaFacts) unattended(now time.Time) bool {
-	if f.Mode != niwaAuto {
+	if f.Mode != niwaAuto || !f.Activity.Known {
 		return false
 	}
-	if f.ActiveAt == nil {
+	if f.Activity.At == nil {
 		return true
 	}
-	age := now.Sub(*f.ActiveAt)
+	age := now.Sub(*f.Activity.At)
 	return age < -personAhead || age >= PersonWindow
 }
 

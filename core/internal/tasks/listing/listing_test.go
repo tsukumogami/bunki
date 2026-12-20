@@ -148,22 +148,33 @@ func TestListingWithoutDispatchRole(t *testing.T) {
 	}
 }
 
-// TestListingWithMode reads a row's mode and activity: a row without them, as
-// niwa writes them for a session it dispatched, a mode and an activity niwa
-// couldn't read, and a time that doesn't parse.
+// TestListingWithMode reads a row's mode and activity: a row without them,
+// each activity niwa writes, a mode it couldn't read, and an activity bunki
+// doesn't know. Only a time, none and beyond-read say when a person was there;
+// everything else is can't tell.
 func TestListingWithMode(t *testing.T) {
 	at := time.Date(2026, 12, 20, 2, 33, 29, 0, time.UTC)
 	for _, c := range []struct {
 		facts string
 		mode  string
+		known bool
 		at    *time.Time
 	}{
-		{``, "", nil},
-		{`"mode":{"value":"auto","set_by":"dispatch"},"activity":{"state":"none"},`, "auto", nil},
-		{`"mode":{"value":"interactive","set_by":"dispatch"},"activity":{"state":"at","at":"2026-12-20T02:33:29Z"},`, "interactive", &at},
-		{`"mode":{"unreadable":true},"activity":{"state":"unknown","reason":"no-transcript"},`, "", nil},
-		{`"mode":{"value":"auto","unreadable":true},`, "", nil},
-		{`"mode":{"value":"auto"},"activity":{"state":"at","at":"yesterday"},`, "auto", nil},
+		{``, "", false, nil},
+		{`"mode":{"value":"auto","set_by":"dispatch"},`, "auto", false, nil},
+		{`"mode":{"value":"interactive","set_by":"dispatch"},`, "interactive", false, nil},
+		{`"mode":{"unreadable":true},`, "", false, nil},
+		{`"mode":{"value":"auto","unreadable":true},`, "", false, nil},
+		{`"activity":{"state":"at","at":"2026-12-20T02:33:29Z"},`, "", true, &at},
+		{`"activity":{"state":"none"},`, "", true, nil},
+		{`"activity":{"state":"unknown","reason":"beyond-read"},`, "", true, nil},
+		{`"activity":{"state":"unknown","reason":"ambiguous-claim"},`, "", false, nil},
+		{`"activity":{"state":"unknown","reason":"no-transcript"},`, "", false, nil},
+		{`"activity":{"state":"unknown","reason":"agent-unsupported"},`, "", false, nil},
+		{`"activity":{"state":"unknown","reason":"later"},`, "", false, nil},
+		{`"activity":{"state":"unknown"},`, "", false, nil},
+		{`"activity":{"state":"later"},`, "", false, nil},
+		{`"activity":{"state":"at","at":"yesterday"},`, "", false, nil},
 	} {
 		out := strings.Replace(oneSession, `"exists":"yes"`, c.facts+`"exists":"yes"`, 1)
 		r := printing(out, 0).Sessions(context.Background(), tasks.Roots{})
@@ -171,8 +182,9 @@ func TestListingWithMode(t *testing.T) {
 			t.Fatalf("%s: unread %v with %d sessions, want one", c.facts, r.Unread, len(r.Sessions))
 		}
 		s := r.Sessions[0]
-		if s.NiwaMode != c.mode || (s.ActiveAt == nil) != (c.at == nil) || (c.at != nil && !s.ActiveAt.Equal(*c.at)) {
-			t.Errorf("%s: mode %q active at %v, want %q and %v", c.facts, s.NiwaMode, s.ActiveAt, c.mode, c.at)
+		a := s.Activity
+		if s.NiwaMode != c.mode || a.Known != c.known || (a.At == nil) != (c.at == nil) || (c.at != nil && !a.At.Equal(*c.at)) {
+			t.Errorf("%s: mode %q, known %v at %v, want %q, %v at %v", c.facts, s.NiwaMode, a.Known, a.At, c.mode, c.known, c.at)
 		}
 	}
 }

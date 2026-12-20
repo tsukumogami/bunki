@@ -250,9 +250,13 @@ func TestModeRouteNoRecordFollowsNiwa(t *testing.T) {
 	}{
 		{"nr-auto", auto, map[string]any{"state": "none"}, pagedata.ModeNotInteractive},
 		{"nr-chatting", auto, map[string]any{"state": "at", "at": time.Now().UTC().Format(time.RFC3339)}, pagedata.ModeInteractive},
-		{"nr-interactive", map[string]any{"value": "interactive", "set_by": "dispatch"}, nil, pagedata.ModeInteractive},
-		{"nr-none", nil, nil, pagedata.ModeInteractive},
-		{"nr-unreadable", map[string]any{"unreadable": true}, nil, pagedata.ModeInteractive},
+		{"nr-long-ago", auto, map[string]any{"state": "at", "at": "2026-11-30T10:00:00Z"}, pagedata.ModeNotInteractive},
+		{"nr-beyond-read", auto, map[string]any{"state": "unknown", "reason": "beyond-read"}, pagedata.ModeNotInteractive},
+		{"nr-ambiguous", auto, map[string]any{"state": "unknown", "reason": "ambiguous-claim"}, pagedata.ModeInteractive},
+		{"nr-no-activity", auto, nil, pagedata.ModeInteractive},
+		{"nr-interactive", map[string]any{"value": "interactive", "set_by": "dispatch"}, map[string]any{"state": "none"}, pagedata.ModeInteractive},
+		{"nr-none", nil, map[string]any{"state": "none"}, pagedata.ModeInteractive},
+		{"nr-unreadable", map[string]any{"unreadable": true}, map[string]any{"state": "none"}, pagedata.ModeInteractive},
 	}
 	var listed []fixture.Listed
 	sid := map[string]string{}

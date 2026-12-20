@@ -24,8 +24,16 @@ const (
 // a workspace's session records.
 const unreadableState = "sessions-unreadable"
 
-// activityAt is the one activity state niwa gives a time with.
-const activityAt = "at"
+// The activity states and the one unknown reason that say something about when
+// a person was last active. beyondRead means no person's turn sits in the last
+// 8 MiB of the transcript, which is far more than a session writes in the time
+// bunki asks about, so it's read as nobody there recently.
+const (
+	activityAt      = "at"
+	activityNone    = "none"
+	activityUnknown = "unknown"
+	beyondRead      = "beyond-read"
+)
 
 // Runner runs `niwa sessions --json`. niwarun.Sessions is the real one.
 type Runner func(ctx context.Context) (niwarun.Result, error)
@@ -75,10 +83,30 @@ type row struct {
 		Value      string `json:"value"`
 		Unreadable bool   `json:"unreadable"`
 	} `json:"mode"`
-	Activity *struct {
-		State string `json:"state"`
-		At    string `json:"at"`
-	} `json:"activity"`
+	Activity *activity `json:"activity"`
+}
+
+type activity struct {
+	State  string `json:"state"`
+	At     string `json:"at"`
+	Reason string `json:"reason"`
+}
+
+// read is the session's activity as bunki uses it. A missing member, a state
+// or reason that says nothing about a person, or one bunki doesn't know, and a
+// time that doesn't parse are all can't tell.
+func (a *activity) read() tasks.Activity {
+	switch {
+	case a == nil:
+		return tasks.Activity{}
+	case a.State == activityNone, a.State == activityUnknown && a.Reason == beyondRead:
+		return tasks.Activity{Known: true}
+	case a.State == activityAt:
+		if t, err := time.Parse(time.RFC3339, a.At); err == nil {
+			return tasks.Activity{Known: true, At: &t}
+		}
+	}
+	return tasks.Activity{}
 }
 
 type refusal struct {
@@ -149,17 +177,13 @@ func fromListing(doc sessionList) tasks.SourceResult {
 			Agent:         r.Session.Agent,
 			Exists:        r.Exists,
 			DispatchRole:  r.DispatchRole,
+			Activity:      r.Activity.read(),
 		}
 		if t, err := time.Parse(time.RFC3339, r.Created); err == nil {
 			s.Created = &t
 		}
 		if m := r.Mode; m != nil && !m.Unreadable {
 			s.NiwaMode = m.Value
-		}
-		if a := r.Activity; a != nil && a.State == activityAt {
-			if t, err := time.Parse(time.RFC3339, a.At); err == nil {
-				s.ActiveAt = &t
-			}
 		}
 		out.Sessions = append(out.Sessions, s)
 	}

@@ -45,14 +45,24 @@ type Session struct {
 	// couldn't read it, which is also what the records fallback gives.
 	NiwaMode string
 
-	// ActiveAt is when a person was last active in the session, as niwa
-	// reports it; nil when niwa knows of no such time.
-	ActiveAt *time.Time
+	// Activity is when a person was last active in the session, as niwa
+	// reports it.
+	Activity Activity
 
 	// Exists is niwa's answer to whether the session still exists: "yes",
 	// "no", or anything else, such as "unknown" or nothing at all, when niwa
 	// couldn't tell or a source doesn't say.
 	Exists string
+}
+
+// Activity is what niwa knows of a person's last activity in a session. The
+// zero value is that niwa can't tell, so a source that says nothing is never
+// taken for one that found nobody there.
+type Activity struct {
+	// Known is set when niwa could tell: a person was last active at At, or,
+	// with At nil, not recently.
+	Known bool
+	At    *time.Time
 }
 
 // Answered reports whether niwa answered for the session, whichever way.

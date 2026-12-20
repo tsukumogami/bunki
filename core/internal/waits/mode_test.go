@@ -8,6 +8,7 @@ import (
 
 	"github.com/tsukumogami/bunki/core/internal/kotorun"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/tasks"
 )
 
 // modeFake answers every mode read with res and err, and counts the reads.
@@ -65,25 +66,27 @@ func TestReadModeMapsEachAnswer(t *testing.T) {
 // it within PersonWindow, and anything else niwa says leaves it interactive.
 func TestReadModeNoRecordFollowsNiwa(t *testing.T) {
 	now := time.Date(2026, 12, 20, 3, 0, 0, 0, time.UTC)
-	at := func(d time.Duration) *time.Time {
+	at := func(d time.Duration) tasks.Activity {
 		when := now.Add(d)
-		return &when
+		return tasks.Activity{Known: true, At: &when}
 	}
+	notRecent := tasks.Activity{Known: true}
 	for _, c := range []struct {
 		name string
 		niwa NiwaFacts
 		want string
 	}{
-		{"auto", NiwaFacts{Mode: "auto"}, pagedata.ModeNotInteractive},
-		{"interactive", NiwaFacts{Mode: "interactive"}, pagedata.ModeInteractive},
-		{"interactive, active long ago", NiwaFacts{Mode: "interactive", ActiveAt: at(-24 * time.Hour)}, pagedata.ModeInteractive},
-		{"no mode, or one niwa couldn't read", NiwaFacts{}, pagedata.ModeInteractive},
-		{"a mode bunki doesn't know", NiwaFacts{Mode: "Auto"}, pagedata.ModeInteractive},
-		{"auto, active now", NiwaFacts{Mode: "auto", ActiveAt: at(0)}, pagedata.ModeInteractive},
-		{"auto, active 899 seconds ago", NiwaFacts{Mode: "auto", ActiveAt: at(-899 * time.Second)}, pagedata.ModeInteractive},
-		{"auto, active 900 seconds ago", NiwaFacts{Mode: "auto", ActiveAt: at(-900 * time.Second)}, pagedata.ModeNotInteractive},
-		{"auto, active 60 seconds ahead", NiwaFacts{Mode: "auto", ActiveAt: at(60 * time.Second)}, pagedata.ModeInteractive},
-		{"auto, active 61 seconds ahead", NiwaFacts{Mode: "auto", ActiveAt: at(61 * time.Second)}, pagedata.ModeNotInteractive},
+		{"auto, nobody active recently", NiwaFacts{Mode: "auto", Activity: notRecent}, pagedata.ModeNotInteractive},
+		{"auto, niwa can't tell", NiwaFacts{Mode: "auto"}, pagedata.ModeInteractive},
+		{"interactive", NiwaFacts{Mode: "interactive", Activity: notRecent}, pagedata.ModeInteractive},
+		{"interactive, active long ago", NiwaFacts{Mode: "interactive", Activity: at(-24 * time.Hour)}, pagedata.ModeInteractive},
+		{"no mode, or one niwa couldn't read", NiwaFacts{Activity: notRecent}, pagedata.ModeInteractive},
+		{"a mode bunki doesn't know", NiwaFacts{Mode: "Auto", Activity: notRecent}, pagedata.ModeInteractive},
+		{"auto, active now", NiwaFacts{Mode: "auto", Activity: at(0)}, pagedata.ModeInteractive},
+		{"auto, active 899 seconds ago", NiwaFacts{Mode: "auto", Activity: at(-899 * time.Second)}, pagedata.ModeInteractive},
+		{"auto, active 900 seconds ago", NiwaFacts{Mode: "auto", Activity: at(-900 * time.Second)}, pagedata.ModeNotInteractive},
+		{"auto, active 60 seconds ahead", NiwaFacts{Mode: "auto", Activity: at(60 * time.Second)}, pagedata.ModeInteractive},
+		{"auto, active 61 seconds ahead", NiwaFacts{Mode: "auto", Activity: at(61 * time.Second)}, pagedata.ModeNotInteractive},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := &modeFake{res: kotorun.Result{Stdout: []byte(`{"v":1,"interactive":true,"because":"no-record"}`)}}
@@ -118,7 +121,7 @@ func TestReadModeKotoWinsOverNiwa(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := &modeFake{res: kotorun.Result{Stdout: []byte(c.stdout), ExitCode: c.exit}}
-			if got := ReadMode(context.Background(), f, harness(t), NiwaFacts{Mode: c.niwa}, time.Now()); got.Status != c.want {
+			if got := ReadMode(context.Background(), f, harness(t), NiwaFacts{Mode: c.niwa, Activity: tasks.Activity{Known: true}}, time.Now()); got.Status != c.want {
 				t.Fatalf("ReadMode = %s, want %s", got.Status, c.want)
 			}
 		})

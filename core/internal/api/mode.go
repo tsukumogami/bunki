@@ -43,7 +43,7 @@ func (s *Server) taskMode(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, pagedata.ModeDoc{Status: pagedata.ModeUnreadable})
 		return
 	}
-	niwa := waits.NiwaFacts{Mode: task.Session.NiwaMode, ActiveAt: task.Session.ActiveAt}
+	niwa := waits.NiwaFacts{Mode: task.Session.NiwaMode, Activity: task.Session.Activity}
 	now := s.now()
 	read, ok := s.modeReads.get(s.life, h.Arg(), s.modeJoined, func(ctx context.Context) pagedata.ModeDoc {
 		return waits.ReadMode(ctx, s.modesKoto, h, niwa, now)
