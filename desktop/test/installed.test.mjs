@@ -389,6 +389,40 @@ function alive(pid) {
   }
 }
 
+/**
+ * Kills, with SIGKILL, every bunki and bunki-core process (hooks aside) whose
+ * environment has HOME set to home, so only the processes of the case that
+ * owns that home, and each pid in also with its process group. A case that
+ * kills the app registers it, so a failure there leaves nothing running that
+ * would fail the next case's launch.
+ */
+function killLeftovers(home, also = []) {
+  for (const pid of [...pids("bunki"), ...pids("bunki-core")]) {
+    let environ;
+    try {
+      environ = readFileSync(`/proc/${pid}/environ`, "utf8").split("\0");
+    } catch {
+      continue;
+    }
+    if (environ.includes(`HOME=${home}`)) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        // Gone already.
+      }
+    }
+  }
+  for (const pid of also) {
+    for (const target of [-pid, pid]) {
+      try {
+        process.kill(target, "SIGKILL");
+      } catch {
+        // Gone already, or not a group leader.
+      }
+    }
+  }
+}
+
 /** The pids of running processes called exactly name. */
 function pids(name) {
   const out = pgrep(name);
@@ -633,8 +667,13 @@ test("with every tool fine but no shirabe plugin, the installed app names the pl
 });
 
 test("killing the app's main process takes bunki-core and a hanging niwa with it", async (t) => {
-  const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
+  const { home, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
   const { app, proc, exited } = await launch(t, env);
+  // Whatever this case finds, it leaves none of its processes running: a
+  // niwa or a Chromium helper still up would fail every later case at its
+  // launch, hiding what they check behind this case's failure.
+  let niwaPid = 0;
+  t.after(() => killLeftovers(home, niwaPid > 0 ? [niwaPid] : []));
   const win = await app.firstWindow();
   await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
   assert.equal(pids("bunki-core").length, 1, "one bunki-core should be running");
@@ -652,14 +691,29 @@ test("killing the app's main process takes bunki-core and a hanging niwa with it
   const before = calls().length;
   writeFileSync(join(layout.NiwaDir, "sleep.txt"), "60\n");
   assert.ok(await waitFor(() => calls().length > before, 15_000), "niwa wasn't run again");
-  const niwaPid = calls().at(-1).pid;
+  niwaPid = calls().at(-1).pid;
   assert.ok(alive(niwaPid), "the hanging niwa isn't running");
 
   proc.kill("SIGKILL");
+  const killed = Date.now();
   await exited;
-  await sleep(5_000);
-  assert.equal(pgrep("bunki-core"), "", "bunki-core is still running 5 seconds after the app was killed");
-  assert.ok(!alive(niwaPid), "niwa is still running 5 seconds after the app was killed");
+  // When bunki-core and niwa ended, for the message if either outlives the
+  // 5 seconds.
+  let coreGone = -1;
+  let niwaGone = -1;
+  while (Date.now() - killed < 5_000) {
+    const now = Date.now() - killed;
+    if (coreGone < 0 && pgrep("bunki-core") === "") {
+      coreGone = now;
+    }
+    if (niwaGone < 0 && !alive(niwaPid)) {
+      niwaGone = now;
+    }
+    await sleep(100);
+  }
+  const timeline = `bunki-core gone ${coreGone < 0 ? "never" : `${coreGone} ms`} after the kill, niwa ${niwaGone < 0 ? `still running (state ${procState(niwaPid) || "gone"})` : `gone ${niwaGone} ms`} after it`;
+  assert.equal(pgrep("bunki-core"), "", `bunki-core is still running 5 seconds after the app was killed; ${timeline}`);
+  assert.ok(!alive(niwaPid), `niwa is still running 5 seconds after the app was killed; ${timeline}`);
   // Chromium's helper processes notice the main process is gone too.
   assert.ok(await waitFor(() => pgrep("bunki") === "", 10_000), `bunki processes remain: ${pgrep("bunki")}`);
 });
