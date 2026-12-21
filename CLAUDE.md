@@ -96,7 +96,20 @@ only to its first user or assistant line); any read it can't trust gives
 transcript's last turn-bearing line ends the turn or the process has been idle
 3 seconds, counted from the record's `statusUpdatedAt` (or from when
 bunki-core first saw it idle, when that time is missing or later than now), so
-the first list read after a cold start marks it as later reads do. A session
+the first list read after a cold start marks it as later reads do. An `idle`
+record reads `working` instead while the session's job state,
+`<harness home>/jobs/<short id>/state.json` (the record niwa reads to decide
+whether a session is busy, at most 256 KiB, its `sessionId` matching), reads
+`tempo` `active` or lists work in flight other than an armed self-wake
+(`session_cron`), counted as niwa's `jobActivityFromState` counts it, and
+nothing in it waits on a person (`state` or `tempo` `blocked`, a `block` or `needs`): Your
+turn means the session finished what it was doing. This follows niwa's busy
+rule, and is a guard: Claude Code's process record already reads `busy` while a
+background subagent runs and `shell` while a background shell or Monitor runs.
+The job state's `state:
+working` alone never counts, since it sticks after the turn ends (niwa#1136);
+once `niwa sessions --json` reports niwa's own activity reading
+(tsukumogami/niwa#1528), the mark should follow that instead. A session
 with no process record
 reads `gone` when niwa's `exists` is `no` and `not_running` when it's `yes`;
 a live record wins over `exists`, and a reading with a stray record gives
