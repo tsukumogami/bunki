@@ -256,6 +256,18 @@ function sha256(text: string): string {
   return createHash("sha256").update(text, "utf8").digest("hex");
 }
 
+// The page's digest comes from crypto.subtle, which Node answers from its
+// thread pool, so an allow's answer can take longer than clickButton's
+// turns of the event loop on a busy machine. Wait for what the test expects,
+// up to two seconds.
+async function waitUntil(done: () => boolean) {
+  await act(async () => {
+    for (let waited = 0; !done() && waited < 2000; waited += 10) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 10));
+    }
+  });
+}
+
 test("answerRequest sends the digest of the shown text with an allow, and reads not_shown", async () => {
   const bodies: string[] = [];
   const fetchFn: Fetch = async (_input, init) => {
@@ -284,6 +296,7 @@ test("Allow once on a shortened card sends the digest of the whole text it showe
   const { container, root } = await render(<PermissionCard taskId="d1" card={long} fetchFn={fetchFn} onAnswered={() => {}} />);
   await clickButton(container, "Show all");
   await clickButton(container, "Allow once");
+  await waitUntil(() => asked.length > 0);
   assert.deepEqual(asked, [
     `POST /api/tasks/d1/requests/r2 {"answer":"allow","shown_sha256":"${sha256(long.full_text ?? "")}"}`,
   ]);
@@ -302,6 +315,7 @@ test("an allow bunki refuses as not shown says so, keeps the card and shortens i
   );
   await clickButton(container, "Show all");
   await clickButton(container, "Allow once");
+  await waitUntil(() => container.textContent.includes(NOT_SHOWN));
   assert.ok(container.textContent.includes(NOT_SHOWN), container.textContent);
   assert.ok(!container.textContent.includes(ENDED), container.textContent);
   assert.ok(container.textContent.includes("(shortened)"), container.textContent);
