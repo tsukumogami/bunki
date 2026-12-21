@@ -1086,7 +1086,7 @@ func TestChanges(t *testing.T) {
 		t.Fatalf("a refused and an unmatched request counted: changes = %d, want 1", got)
 	}
 
-	if tb.ApplyAnswer("d1", id, true) != "" {
+	if tb.ApplyAnswer("d1", id, true, "") != "" {
 		t.Fatal("allow didn't apply")
 	}
 	readAnswer(t, conn)
