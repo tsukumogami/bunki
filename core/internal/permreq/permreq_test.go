@@ -458,6 +458,54 @@ func TestTouchesBunki(t *testing.T) {
 	}
 }
 
+// The data directory written any other way than its plain spellings still
+// counts: JSON-escaped, under ${HOME}, with `..` segments or doubled
+// slashes, split by shell quoting or a backslash escape, or as a glob. A
+// sibling directory or a path that only starts the same way doesn't.
+func TestTouchesBunkiSpellings(t *testing.T) {
+	linux := []string{"/home/me/.config/bunki", "~/.config/bunki", "$HOME/.config/bunki", "${HOME}/.config/bunki"}
+	mac := []string{"/Users/me/Library/Application Support/bunki", "~/Library/Application Support/bunki",
+		"$HOME/Library/Application Support/bunki", "${HOME}/Library/Application Support/bunki"}
+	for _, c := range []struct {
+		name, text string
+		dirs       []string
+		want       bool
+	}{
+		{"the plain path", "cat /home/me/.config/bunki/hook-path", linux, true},
+		{"JSON-escaped slashes", `{"path": "\/home\/me\/.config\/bunki\/held"}`, linux, true},
+		{"JSON unicode-escaped slashes", `{"path": "\u002fhome\u002fme\u002f.config\u002fbunki"}`, linux, true},
+		{"${HOME}", "rm -rf ${HOME}/.config/bunki", linux, true},
+		{"${HOME} with a doubled slash", "rm -rf ${HOME}//.config/bunki", linux, true},
+		{"a .. segment", "cat /home/me/project/../.config/bunki/hook-path", linux, true},
+		{"two .. segments", "cat /home/me/a/b/../../.config/bunki", linux, true},
+		{"a .. segment under ~", "ls ~/src/../.config/bunki", linux, true},
+		{"a .. segment at the root", "ls /../home/me/.config/bunki", linux, true},
+		{"a .. after a command word", "cd /tmp/x/../../home/me/.config//bunki && ls", linux, true},
+		{"a . segment", "ls /home/me/./.config/./bunki", linux, true},
+		{"doubled slashes", "ls /home//me///.config//bunki", linux, true},
+		{"split double quoting", `cat "/home/me/.config/"bunki/hook-path`, linux, true},
+		{"split single quoting", `cat '/home/me/.con'fig/bunki`, linux, true},
+		{"a backslash escape", `cat /home/me/.config/bun\ki`, linux, true},
+		{"JSON-escaped and split quoting", `{"command":"cat \"/home/me/.config/\"bunki"}`, linux, true},
+		{"a glob on the last segment", "rm -rf ~/.config/bun*", linux, true},
+		{"a glob on every child", "rm -rf ~/.config/*", linux, true},
+		{"a glob on an earlier segment", "cat /home/me/.c?nfig/bunki/hook-path", linux, true},
+		{"a bracket glob", "cat $HOME/.config/[b]unki", linux, true},
+		{"a quoted path with a space", `ls "/Users/me/Library/Application Support/bunki"`, mac, true},
+		{"a backslash-escaped space", `ls ~/Library/Application\ Support/bunki`, mac, true},
+		{"a glob over the space", "ls ~/Library/Appl*/bunki", mac, true},
+		{"a sibling directory", "ls /home/me/.config/other", linux, false},
+		{"a glob that doesn't match it", "ls ~/.config/z*", linux, false},
+		{"the parent only", "ls /home/me/.config", linux, false},
+		{"a .. that leaves it", "ls /home/me/.config/bunki/../other", linux, false},
+		{"another home", "ls /home/you/.config/bunki-not", linux, false},
+	} {
+		if got := touchesBunki(c.text, c.dirs); got != c.want {
+			t.Errorf("%s: touchesBunki(%q) = %v, want %v", c.name, c.text, got, c.want)
+		}
+	}
+}
+
 // The card carries the shortened text, the mark and the whole text.
 func TestCardShortened(t *testing.T) {
 	tb, path := table(t)
