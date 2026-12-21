@@ -1121,9 +1121,10 @@ row. Next it starts the built bunki-core with `--exit-with-stdin`. It checks
 that the session is listed at its turn, that its conversation and step are
 served, and that a send answers delivered through `niwa retask` for that
 session, and that bunki-core ran no dispatch. Last, it closes bunki-core's
-standard input. bunki-core must exit 0 within `ShutdownLimit`, the session's
-process must still run with its record, conversation and instance unchanged,
-and a `niwa retask` from the terminal must answer. A real dispatch, the
+standard input. bunki-core must exit 0 within `ShutdownLimit`, the stand-in
+process must still run (bunki-core didn't kill it; a real `niwa retask`
+resumes a session under a new pid), its record, conversation and instance
+must be unchanged, and a `niwa retask` from the terminal must answer. A real dispatch, the
 session's reply and its answer after bunki-core stops need a real harness.
 They're the hand walk in `docs/walks/WALK-terminal-sessions.md`, which also
 writes down the two known limits: the permission card covers only sessions

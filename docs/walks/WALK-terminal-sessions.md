@@ -50,7 +50,8 @@ term() { env -i HOME="$HOME" USER="$USER" SHELL=/bin/zsh TERM=xterm LANG=en_US.U
 3. With bunki-core running, check that:
    - `GET /api/tasks` lists the session under its `dispatch_id`, marked `your_turn` once it has answered;
    - `GET /api/tasks/{id}/conversation` answers `ok` with the prompt and the reply;
-   - `GET /api/tasks/{id}/steps` answers (`none` for a session that runs no workflow).
+   - `GET /api/tasks/{id}/steps` answers (`none` for a session that runs no workflow);
+   - `GET /api/tasks/{id}/needs` answers `ok`.
 
    Then send `PING` with `POST /api/tasks/{id}/messages`, body `{"text":"PING","mode":"now"}`. It should answer `delivered`, and `GOT PING` should show in bunki's conversation.
 
@@ -64,7 +65,7 @@ term() { env -i HOME="$HOME" USER="$USER" SHELL=/bin/zsh TERM=xterm LANG=en_US.U
 
 ### 2026-12-21, macOS
 
-macOS 27.0 on Apple Silicon. niwa 0.65.0, koto 0.58.0 and Claude Code 2.1.353, all from the login shell's `PATH`. bunki-core was built from `main` at 6809b58. The installed bunki app was running on port 7471 the whole time and wasn't touched. Everything held:
+macOS 27.0 on Apple Silicon. niwa 0.65.0, koto 0.58.0 and Claude Code 2.1.353, all from the login shell's `PATH`. bunki-core was built from `main` at 6809b58. The installed bunki app was running on port 7471 the whole time and wasn't touched. Steps 1 to 5 held:
 
 - `niwa dispatch` from the terminal started session `64a43497` in a one-repository workspace.
 - bunki-core listed it under its dispatch id, in the right workspace, marked `your_turn`. It served the conversation (`ok`, the prompt and the replies), the step (`none`, since the session runs no workflow) and the needs (`ok`, none).

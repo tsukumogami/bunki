@@ -182,12 +182,13 @@ func TestEndToEndTerminalSession(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
+	// exited holds Wait's answer. Whoever takes it puts it back, so the
+	// shutdown check below and this cleanup can each read it once.
 	exited := make(chan error, 1)
 	go func() { exited <- cmd.Wait() }()
 	t.Cleanup(func() {
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		<-exited
-		exited <- nil
+		exited <- <-exited
 	})
 	link := readLines(t, stdout, 1)[0]
 	if !linkRe.MatchString(link) {
@@ -335,7 +336,7 @@ func TestEndToEndTerminalSession(t *testing.T) {
 		}
 		// Since bunki-core stopped, niwa ran only the terminal's retask.
 		for _, c := range niwaCalls(t, l) {
-			if c.At.After(stopped) && c.Args[0] != "retask" {
+			if c.At.After(stopped) && (len(c.Args) == 0 || c.Args[0] != "retask") {
 				t.Errorf("niwa ran %q after bunki-core stopped", c.Args)
 			}
 		}
