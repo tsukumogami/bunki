@@ -49,15 +49,16 @@ const MaxNotify = 100
 // Notify is s as a desktop notification may carry it: every character Show
 // would escape is removed instead, newlines and tabs too, since a
 // notification draws no escape and lays out no lines, and the rest is cut
-// at MaxNotify characters. A run of spaces, newlines and tabs between two
-// words leaves one space, so the words don't run together, and none is left
-// at either end.
+// at MaxNotify characters. A run of spaces (U+0020 or any other space
+// separator, such as a no-break space), newlines and tabs between two words
+// leaves one space, so the words don't run together, and none is left at
+// either end.
 func Notify(s string) string {
 	var out strings.Builder
 	count := 0
 	space := false
 	for _, r := range strings.TrimSpace(s) {
-		if r == '\n' || r == '\t' || r == ' ' {
+		if r == '\n' || r == '\t' || unicode.Is(unicode.Zs, r) {
 			space = count > 0
 			continue
 		}
@@ -109,11 +110,19 @@ func escapeRune(r rune) string {
 // invisible reports whether r is a control character, a format character
 // (bidirectional overrides and isolates, zero-width spaces and joiners, the
 // byte-order mark, tag characters and the like), a line or paragraph
-// separator, the replacement for bytes that weren't UTF-8, or one of the
-// characters that draw as blank without being spaces.
+// separator, a space separator other than U+0020 (the no-break, en, em,
+// thin, ideographic and other spaces, which look like a space but aren't
+// one to a shell), a private-use character (which draws as whatever the
+// font puts there, often nothing or a lookalike), the replacement for bytes
+// that weren't UTF-8, or one of the characters that draw as blank without
+// being spaces.
 func invisible(r rune) bool {
 	switch {
 	case unicode.IsControl(r), unicode.Is(unicode.Cf, r), unicode.In(r, unicode.Zl, unicode.Zp):
+		return true
+	case r != ' ' && unicode.Is(unicode.Zs, r):
+		return true
+	case unicode.Is(unicode.Co, r):
 		return true
 	case r == utf8.RuneError:
 		return true
