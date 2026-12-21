@@ -646,7 +646,13 @@ run outlives it; a send cut off that way is kept as a returned held message,
 shown after the next start. The steps and needs reads in flight are cancelled and
 waited for in the same shutdown: the cancel kills each koto's process group
 and `kotorun` stops waiting for it soon after, well inside `ShutdownLimit`,
-so no koto run outlives bunki-core either. The task-list and lineage reads,
+so no koto run outlives bunki-core either. The server's drain closes at
+once every connection that hasn't sent a request yet, such as a spare one
+Go's HTTP client dialed or a browser's preconnect (`unusedConns` in
+`core/internal/api/conns.go`): net/http's Shutdown counts one as busy until
+it's 5 seconds old, past `ShutdownLimit`, so a stop with one open used to
+exit 1 (bunki#182). `TestStopUnusedConn` and `TestStopWhilePolling` in
+`core/cmd/bunki-core/shutdown_test.go` cover it. The task-list and lineage reads,
 which run niwa apart from the request that asked, end with the server's
 context, and the shutdown waits for them too (`Server.WaitReads` in
 `core/internal/api/niwareads.go`), beside the drain and under the same

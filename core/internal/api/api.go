@@ -256,10 +256,14 @@ func (s *Server) SetMarks(m Marker) {
 // start's dispatch and a send's retask run apart from the request's
 // cancellation, so a page that goes away doesn't cut them short; StopRuns
 // gives them a grace period when the server stops and then ends them.
+// Shutdown closes at once every connection that hasn't sent a request,
+// which it would otherwise wait on past ShutdownLimit (see unusedConns).
 func (s *Server) HTTPServer(ctx context.Context) *http.Server {
 	s.life = ctx
-	return &http.Server{
+	unused := &unusedConns{}
+	srv := &http.Server{
 		Handler:           s.Handler(),
+		ConnState:         unused.track,
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
@@ -269,6 +273,8 @@ func (s *Server) HTTPServer(ctx context.Context) *http.Server {
 		IdleTimeout:    60 * time.Second,
 		MaxHeaderBytes: 32 << 10,
 	}
+	srv.RegisterOnShutdown(unused.closeAll)
+	return srv
 }
 
 // Handler is the guarded router.
