@@ -102,9 +102,35 @@ export const TASKS_TIMEOUT_MS = 15_000;
 // which a busy host does, so the page keeps the last list it drew.
 export type TaskListResult = Result<TaskList> | { ok: false; reason: "timeout" };
 
-export async function getTasks(fetchFn: Fetch): Promise<TaskListResult> {
-  const r = await readTimed<TaskList>(fetchFn, "/api/tasks", "bunki.task-list/v1", TASKS_TIMEOUT_MS, false);
+// getTasks reads the task list. With recent, the core may answer from its
+// last list read, up to five seconds old, with every mark read afresh: the
+// page asks so when the change count moved, since only marks have changed.
+export async function getTasks(fetchFn: Fetch, recent = false): Promise<TaskListResult> {
+  const r = await readTimed<TaskList>(fetchFn, recent ? "/api/tasks?recent=1" : "/api/tasks", "bunki.task-list/v1", TASKS_TIMEOUT_MS, false);
   return r.ok || r.reason !== "busy" ? r : { ok: false, reason: "failed" };
+}
+
+// CHANGES_PATH is the change count's address: how many times the set of
+// permission requests bunki-core holds has changed since it started.
+export const CHANGES_PATH = "/api/changes";
+
+// CHANGES_TIMEOUT_MS is how long a change-count read waits. The core answers
+// from one counter, so a read that takes longer than the page's one-second
+// check is dropped and the next check reads again.
+export const CHANGES_TIMEOUT_MS = 1000;
+
+// Changes is the change count's document.
+export interface Changes {
+  schema: "bunki.changes/v1";
+  seq: number;
+}
+
+// getChanges reads the change count. Any failure, 404 from a core without
+// the route included, is just a check that saw nothing: the 5-second
+// refresh still runs.
+export async function getChanges(fetchFn: Fetch): Promise<Result<Changes>> {
+  const r = await read<Changes>(fetchFn, CHANGES_PATH, "bunki.changes/v1", CHANGES_TIMEOUT_MS);
+  return r.ok && typeof r.value.seq === "number" ? r : { ok: false, reason: r.ok ? "failed" : r.reason };
 }
 
 // ConversationWindow names the part of a conversation to read: with from, the

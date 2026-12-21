@@ -4,7 +4,7 @@
 import { strict as assert } from "node:assert";
 import { test, type TestContext } from "node:test";
 import { act } from "react";
-import { LINEAGE_TIMEOUT_MS, lineagePath, type Fetch } from "../src/api";
+import { CHANGES_PATH, LINEAGE_TIMEOUT_MS, lineagePath, type Fetch } from "../src/api";
 import { App, POLL_MS } from "../src/App";
 import { withNeeds } from "./needsfake";
 import { arrange, lineageRoots, type LineageByRoot, type RootLineage, type TreeNode } from "../src/lineage";
@@ -81,8 +81,10 @@ class FakeCore {
     }
   }
 
+  // callsSince leaves out the change count read every second, which
+  // test/changes.test.tsx covers.
   callsSince(n: number): string[] {
-    return this.calls.slice(n).sort();
+    return this.calls.slice(n).filter((c) => c !== CHANGES_PATH).sort();
   }
 
   // asked counts the requests for path since call n.

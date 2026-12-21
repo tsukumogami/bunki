@@ -409,7 +409,26 @@ never dials, and `permreq` closes one it's sent unanswered, with no card
 and no line, so the question stands in the session and the page shows
 only the hand-off notice. `core/internal/permreq` holds
 one request per session, matched to a listed task by session id, and shows
-it as the conversation document's `card`. The card's text is a Bash call's
+it as the conversation document's `card`. The match (`Server.TaskForSession`
+in `core/internal/api/changes.go`) looks in the last task-list read that gave
+a list while it's at most `RecentList` old, and only when the session isn't
+there, one started since, in one fresh read, so a request is held without
+waiting for a whole niwa listing. The table counts every change to the set
+it holds (`Table.Changes`: a request held, and one ended however it ends,
+answered, declined, replaced, dropped or closed by readings), and `GET
+/api/changes` answers that count as `{"schema":"bunki.changes/v1","seq":N}`,
+0 without a hook socket, reading nothing else. The page reads it every second
+(`CHANGE_CHECK_MS` in `ui/src/App.tsx`, one read at a time, a short read
+rather than one held open, since Chromium's six connections per host are
+shared by every window) and, when it
+moved, reads `GET /api/tasks?recent=1` once, after any refresh in flight:
+that answers from the same recent read as the needs route, running no niwa
+while it's that recent, with every mark read afresh, so a session the window
+doesn't have open is marked Waiting on you about a second after it asks
+rather than at the next 5-second refresh (bunki#121). Without `recent=1` the
+task list always reads niwa, and a count that doesn't move reads no list.
+`ui/test/changes.test.tsx` and `core/internal/api/changes_test.go` cover it.
+The card's text is a Bash call's
 command, after a "Runs outside the sandbox." line when the call sets
 `dangerouslyDisableSandbox`; an `Edit`, `Write` or `NotebookEdit` call's file
 path, then its new content; and any other call's input as indented JSON.

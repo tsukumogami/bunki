@@ -945,3 +945,93 @@ func TestQuestionNotHeld(t *testing.T) {
 		t.Fatalf("card = %+v, want the Bash request", c)
 	}
 }
+
+// waitChanges waits for the table's change count to reach want, failing
+// when it's still short after 5 seconds or goes past it.
+func waitChanges(t *testing.T, tb *Table, want uint64) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		got := tb.Changes()
+		if got == want {
+			return
+		}
+		if got > want {
+			t.Fatalf("changes = %d, want %d", got, want)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("changes = %d, want %d", tb.Changes(), want)
+}
+
+// The change count moves once for each request held and once for each one
+// that stops being held, whichever way it ends, and not for a request the
+// table doesn't hold.
+func TestChanges(t *testing.T) {
+	tb, path := table(t)
+	if got := tb.Changes(); got != 0 {
+		t.Fatalf("a new table counts %d changes", got)
+	}
+
+	conn := raise(t, path, "s1", "Bash", `{"command":"ls"}`)
+	id := waitCard(t, tb, "d1")
+	waitChanges(t, tb, 1)
+	t.Log("held: 1")
+
+	// A second request while the first is held, and one for a session no
+	// task lists, are closed unanswered and change nothing held.
+	second := raise(t, path, "s1", "Bash", `{"command":"pwd"}`)
+	waitConnClosed(t, second)
+	unmatched := raise(t, path, "s9", "Bash", `{"command":"pwd"}`)
+	waitConnClosed(t, unmatched)
+	if got := tb.Changes(); got != 1 {
+		t.Fatalf("a refused and an unmatched request counted: changes = %d, want 1", got)
+	}
+
+	if tb.ApplyAnswer("d1", id, true) != "" {
+		t.Fatal("allow didn't apply")
+	}
+	readAnswer(t, conn)
+	waitChanges(t, tb, 2)
+	t.Log("answered: 2")
+
+	raise(t, path, "s2", "Bash", `{"command":"make release"}`)
+	id = waitCard(t, tb, "d2")
+	waitChanges(t, tb, 3)
+	if !tb.Decline("d2", id) {
+		t.Fatal("decline didn't apply")
+	}
+	waitChanges(t, tb, 4)
+	t.Log("held and declined: 4")
+
+	conn = raise(t, path, "s2", "Bash", `{"command":"go vet ./..."}`)
+	waitCard(t, tb, "d2")
+	waitChanges(t, tb, 5)
+	_ = conn.Close()
+	waitNoCard(t, tb, "d2")
+	waitChanges(t, tb, 6)
+	t.Log("held and its hook gone: 6")
+
+	conn = raise(t, path, "s1", "Bash", `{"command":"git status"}`)
+	waitCard(t, tb, "d1")
+	waitChanges(t, tb, 7)
+	at := gaps(time.Now())
+	tb.Observe("s1", at(1), false, false)
+	tb.Observe("s1", at(2), false, false)
+	waitConnClosed(t, conn)
+	waitChanges(t, tb, 8)
+	t.Log("held and closed by two readings: 8")
+}
+
+// A request dropped at the standing time counts as a change too.
+func TestChangesStandingTime(t *testing.T) {
+	tb, path := tableStanding(t, 150*time.Millisecond)
+	conn := raise(t, path, "s1", "Bash", `{"command":"ls"}`)
+	waitCard(t, tb, "d1")
+	waitChanges(t, tb, 1)
+	if got := readAnswer(t, conn); got != "" {
+		t.Fatalf("the standing time wrote %q", got)
+	}
+	waitNoCard(t, tb, "d1")
+	waitChanges(t, tb, 2)
+}
