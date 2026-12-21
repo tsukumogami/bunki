@@ -680,9 +680,10 @@ test("SIGTERM during a send quits as closing the window does: the send's niwa ge
   proc.kill("SIGTERM");
   // bunki-core gives a send still waiting on niwa 2 seconds (RunGrace)
   // before it kills that run's group, and the app waits for bunki-core, so
-  // a second on both are still running. An app that ended on the signal
-  // would have closed bunki-core's input at once, and bunki-core would
-  // still give the grace, so the app is what this tells apart.
+  // a second on, all three are still running. niwa still running says only
+  // that bunki-core gives the grace, which it would also do for an app that
+  // died on the signal; the app still running, not killed, is what shows
+  // the app took the quit path.
   await sleep(1_000);
   assert.equal(proc.exitCode, null, "the app ended at once on SIGTERM instead of stopping bunki-core first");
   assert.equal(proc.signalCode, null, "the app was killed by SIGTERM instead of quitting");

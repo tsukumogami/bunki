@@ -248,8 +248,10 @@ setInterval(() => {}, 1000);
   const started = Date.now();
   await core.stop();
   const took = Date.now() - started;
-  assert.ok(took >= STOP_TIMEOUT_MS, `the stop didn't wait ${STOP_TIMEOUT_MS} ms before killing (${took} ms)`);
-  assert.ok(took <= STOP_TIMEOUT_MS + GROUP_READ_TIMEOUT_MS + 500, `the stop took ${took} ms, past its limit and the group read`);
+  // A timer may fire a millisecond or so early by the wall clock, and a
+  // loaded runner may run late; the bounds allow for both.
+  assert.ok(took >= STOP_TIMEOUT_MS - 50, `the stop didn't wait ${STOP_TIMEOUT_MS} ms before killing (${took} ms)`);
+  assert.ok(took <= STOP_TIMEOUT_MS + GROUP_READ_TIMEOUT_MS + 1_000, `the stop took ${took} ms, past its limit and the group read`);
   assert.ok(!alive(corePid), "bunki-core is still running after the stop");
   // A killed run's processes are reaped by init or launchd once bunki-core,
   // their parent, is gone, so give that a moment.

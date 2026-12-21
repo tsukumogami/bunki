@@ -306,7 +306,12 @@ limit, and when it prints something other than its address. This works the
 same on Linux and macOS and needs no change to bunki-core, and a group a run
 started that left its parent's group on purpose (the detached session
 `niwa dispatch --detach` starts) isn't touched, just as bunki-core's own
-cancel leaves it.
+cancel leaves it. Three things it can't reach: a process a run started that
+left the run's group on its own (with `setsid`, say), a group whose leader
+has already exited, so that no child of bunki-core leads it any more, and,
+if the app itself is killed during the read, bunki-core, which is then left
+stopped. Each needs a run to misbehave or the app to die inside a window of
+a quarter of a second, after bunki-core had already ignored its stop.
 
 #### Alternatives Considered
 
