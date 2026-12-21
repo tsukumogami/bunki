@@ -145,19 +145,19 @@ func TestDenyAndAllow(t *testing.T) {
 	if card.Tool != "Bash" || card.Text != "rm -rf build" || card.RaisedAt == "" || len(card.ID) != 32 {
 		t.Fatalf("card = %+v", card)
 	}
-	if tb.ApplyAnswer("d2", id, false) == "" {
+	if tb.ApplyAnswer("d2", id, false, "") == "" {
 		t.Fatal("an answer under another task applied")
 	}
-	if tb.ApplyAnswer("d1", "other", false) == "" {
+	if tb.ApplyAnswer("d1", "other", false, "") == "" {
 		t.Fatal("an answer to another id applied")
 	}
-	if tb.ApplyAnswer("d1", id, false) != "" {
+	if tb.ApplyAnswer("d1", id, false, "") != "" {
 		t.Fatal("deny didn't apply")
 	}
 	if got := readAnswer(t, conn); got != `{"v":1,"decision":"deny","message":"The person denied this in bunki."}`+"\n" {
 		t.Fatalf("deny wrote %q", got)
 	}
-	if tb.ApplyAnswer("d1", id, true) == "" {
+	if tb.ApplyAnswer("d1", id, true, "") == "" {
 		t.Fatal("a second answer applied")
 	}
 	if tb.Card("d1") != nil {
@@ -169,7 +169,7 @@ func TestDenyAndAllow(t *testing.T) {
 	if second == id {
 		t.Fatal("the second request has the first one's id")
 	}
-	if tb.ApplyAnswer("d1", second, true) != "" {
+	if tb.ApplyAnswer("d1", second, true, "") != "" {
 		t.Fatal("allow didn't apply")
 	}
 	if got := readAnswer(t, conn); got != `{"v":1,"decision":"allow"}`+"\n" {
@@ -202,7 +202,7 @@ func TestAnswerNotDelivered(t *testing.T) {
 		tb, path := tableWrapped(t, 0, func(c net.Conn) net.Conn { return failingConn{c} })
 		conn := raise(t, path, "s1", "Bash", `{"command":"make deploy"}`)
 		id := waitCard(t, tb, "d1")
-		if got := tb.ApplyAnswer("d1", id, allow); got != AnswerNotDelivered {
+		if got := tb.ApplyAnswer("d1", id, allow, ""); got != AnswerNotDelivered {
 			t.Fatalf("allow=%v: ApplyAnswer = %q, want %q", allow, got, AnswerNotDelivered)
 		}
 		if got := readAnswer(t, conn); got != "" {
@@ -220,7 +220,7 @@ func TestAnswerNotDelivered(t *testing.T) {
 		if tb.HandOff("s2") != "" || tb.StoodTooLong("s1") {
 			t.Fatalf("allow=%v: another session remembered, or s1 as stood too long", allow)
 		}
-		if got := tb.ApplyAnswer("d1", id, allow); got != AnswerEnded {
+		if got := tb.ApplyAnswer("d1", id, allow, ""); got != AnswerEnded {
 			t.Fatalf("allow=%v: a second answer gave %q, want %q", allow, got, AnswerEnded)
 		}
 		// Still waiting, or unread, keeps it; out of waiting forgets it.
@@ -239,7 +239,7 @@ func TestAnswerNotDelivered(t *testing.T) {
 	tb, path := tableWrapped(t, 0, func(c net.Conn) net.Conn { return failingConn{c} })
 	raise(t, path, "s1", "Bash", `{"command":"ls"}`)
 	id := waitCard(t, tb, "d1")
-	_ = tb.ApplyAnswer("d1", id, true)
+	_ = tb.ApplyAnswer("d1", id, true, "")
 	waitNoCard(t, tb, "d1")
 	raise(t, path, "s1", "Bash", `{"command":"pwd"}`)
 	waitCard(t, tb, "d1")
@@ -258,7 +258,7 @@ func TestAnswerAfterEndedInSession(t *testing.T) {
 		id := waitCard(t, tb, "d1")
 		at := gaps(time.Now())
 		tb.Observe("s1", at(1), false, true)
-		if got := tb.ApplyAnswer("d1", id, allow); got != AnswerEnded {
+		if got := tb.ApplyAnswer("d1", id, allow, ""); got != AnswerEnded {
 			t.Fatalf("allow=%v: ApplyAnswer = %q, want %q", allow, got, AnswerEnded)
 		}
 		if ls := tb.Lines("d1"); len(ls) != 0 {
@@ -289,7 +289,7 @@ func TestAnswerLineAfterWrite(t *testing.T) {
 	conn := raise(t, path, "s1", "Bash", `{"command":"go test ./..."}`)
 	id := waitCard(t, tb, "d1")
 	done := make(chan string, 1)
-	go func() { done <- tb.ApplyAnswer("d1", id, true) }()
+	go func() { done <- tb.ApplyAnswer("d1", id, true, "") }()
 	waitNoCard(t, tb, "d1")
 	time.Sleep(50 * time.Millisecond)
 	if ls := tb.Lines("d1"); len(ls) != 0 {
@@ -366,7 +366,7 @@ func TestHookGoneDropsCard(t *testing.T) {
 	id := waitCard(t, tb, "d1")
 	conn.Close()
 	waitNoCard(t, tb, "d1")
-	if tb.ApplyAnswer("d1", id, true) == "" {
+	if tb.ApplyAnswer("d1", id, true, "") == "" {
 		t.Fatal("an answer to a gone hook applied")
 	}
 }
@@ -466,6 +466,53 @@ func TestCardShortened(t *testing.T) {
 	c := tb.Card("d1")
 	if !c.Shortened || len(c.Text) != shown.MaxText || len(c.FullText) != 3000 {
 		t.Fatalf("card shortened %v, text %d, full %d", c.Shortened, len(c.Text), len(c.FullText))
+	}
+}
+
+// An allow for a shortened request needs the digest of its whole text: one
+// with no digest, or the shortened text's, is refused as not shown and the
+// request keeps waiting with no line; the whole text's digest allows it. A
+// request that isn't shortened needs none.
+func TestAllowShortenedNeedsDigest(t *testing.T) {
+	tb, path := table(t)
+	conn := raise(t, path, "s1", "Bash", `{"command":"`+strings.Repeat("z", 3000)+`"}`)
+	id := waitCard(t, tb, "d1")
+	c := tb.Card("d1")
+	for _, shownText := range []string{"", ShownDigest(c.Text), ShownDigest(c.FullText) + "0"} {
+		if got := tb.ApplyAnswer("d1", id, true, shownText); got != AnswerNotShown {
+			t.Fatalf("allow with %q gave %q, want %q", shownText, got, AnswerNotShown)
+		}
+	}
+	if tb.Pending("d1") != id || len(tb.Lines("d1")) != 0 {
+		t.Fatalf("pending %q, lines %v: a refused allow ended the request", tb.Pending("d1"), tb.Lines("d1"))
+	}
+	if got := tb.ApplyAnswer("d1", id, true, ShownDigest(c.FullText)); got != "" {
+		t.Fatalf("allow with the whole text's digest gave %q", got)
+	}
+	if got := readAnswer(t, conn); !strings.Contains(got, `"decision":"allow"`) {
+		t.Fatalf("hook got %q, want allow", got)
+	}
+
+	conn = raise(t, path, "s2", "Bash", `{"command":"ls"}`)
+	id = waitCard(t, tb, "d2")
+	if got := tb.ApplyAnswer("d2", id, true, ""); got != "" {
+		t.Fatalf("allow of a whole card gave %q", got)
+	}
+	if got := readAnswer(t, conn); !strings.Contains(got, `"decision":"allow"`) {
+		t.Fatalf("hook got %q, want allow", got)
+	}
+}
+
+// A deny for a shortened request needs no digest.
+func TestDenyShortenedNeedsNoDigest(t *testing.T) {
+	tb, path := table(t)
+	conn := raise(t, path, "s1", "Bash", `{"command":"`+strings.Repeat("z", 3000)+`"}`)
+	id := waitCard(t, tb, "d1")
+	if got := tb.ApplyAnswer("d1", id, false, ""); got != "" {
+		t.Fatalf("deny gave %q", got)
+	}
+	if got := readAnswer(t, conn); !strings.Contains(got, `"decision":"deny"`) {
+		t.Fatalf("hook got %q, want deny", got)
 	}
 }
 
@@ -592,7 +639,7 @@ func TestReadingsInsideGap(t *testing.T) {
 		t.Fatalf("ended %v, misses %d after readings inside the gap, want neither", ended, misses)
 	}
 	// The request is still answerable from the page.
-	if got := tb.ApplyAnswer("d1", id, true); got != "" {
+	if got := tb.ApplyAnswer("d1", id, true, ""); got != "" {
 		t.Fatalf("ApplyAnswer = %q, want applied", got)
 	}
 	if got := readAnswer(t, conn); got != `{"v":1,"decision":"allow"}`+"\n" {
@@ -613,7 +660,7 @@ func TestReadingsSpacedByGap(t *testing.T) {
 	if c := tb.Card("d1"); c == nil || c.ID != id {
 		t.Fatalf("card %+v after one counted reading, want it kept", c)
 	}
-	if got := tb.ApplyAnswer("d1", id, true); got != AnswerEnded {
+	if got := tb.ApplyAnswer("d1", id, true, ""); got != AnswerEnded {
 		t.Fatalf("ApplyAnswer = %q, want %q", got, AnswerEnded)
 	}
 	tb.Observe("s1", at(2), false, true)
@@ -648,10 +695,10 @@ func TestLines(t *testing.T) {
 	tb, path := tableStanding(t, 300*time.Millisecond)
 	raise(t, path, "s1", "Bash", `{"command":"make"}`)
 	id := waitCard(t, tb, "d1")
-	tb.ApplyAnswer("d1", id, true)
+	tb.ApplyAnswer("d1", id, true, "")
 	raise(t, path, "s1", "Write", `{"file_path":"/w/a","content":"x"}`)
 	id = waitCard(t, tb, "d1")
-	tb.ApplyAnswer("d1", id, false)
+	tb.ApplyAnswer("d1", id, false, "")
 	gone := raise(t, path, "s1", "Bash", `{"command":"pwd"}`)
 	waitCard(t, tb, "d1")
 	gone.Close()
@@ -699,7 +746,7 @@ func TestStandingTimeDrop(t *testing.T) {
 	if tb.StoodTooLong("s2") {
 		t.Fatal("another session is remembered")
 	}
-	if tb.ApplyAnswer("d1", id, true) == "" {
+	if tb.ApplyAnswer("d1", id, true, "") == "" {
 		t.Fatal("an answer to a dropped request applied")
 	}
 }
@@ -782,7 +829,7 @@ func TestOnlyStandingTimeRemembers(t *testing.T) {
 	}
 	conn = raise(t, path, "s2", "Bash", `{"command":"ls"}`)
 	id := waitCard(t, tb, "d2")
-	if tb.ApplyAnswer("d2", id, true) != "" {
+	if tb.ApplyAnswer("d2", id, true, "") != "" {
 		t.Fatal("allow didn't apply")
 	}
 	_ = readAnswer(t, conn)
@@ -877,7 +924,7 @@ func TestDecline(t *testing.T) {
 	if tb.Decline("d1", id) {
 		t.Fatal("a second decline applied")
 	}
-	if tb.ApplyAnswer("d1", id, true) == "" {
+	if tb.ApplyAnswer("d1", id, true, "") == "" {
 		t.Fatal("an answer to a declined request applied")
 	}
 	lines := tb.Lines("d1")
@@ -895,7 +942,7 @@ func TestDeclineAfterHookGone(t *testing.T) {
 	tb, path := table(t)
 	raise(t, path, "s1", "Bash", `{"command":"make"}`)
 	allowed := waitCard(t, tb, "d1")
-	tb.ApplyAnswer("d1", allowed, true)
+	tb.ApplyAnswer("d1", allowed, true, "")
 	other := raise(t, path, "s1", "Bash", `{"command":"pwd"}`)
 	waitCard(t, tb, "d1")
 	other.Close()

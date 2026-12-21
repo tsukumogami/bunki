@@ -168,7 +168,7 @@ func (r *requests) Card(taskID string) *pagedata.Card {
 	return nil
 }
 
-func (r *requests) ApplyAnswer(taskID, id string, allow bool) string {
+func (r *requests) ApplyAnswer(taskID, id string, allow bool, _ string) string {
 	if r.outcome != "" {
 		return r.outcome
 	}
@@ -255,8 +255,8 @@ func TestAnswerNotDelivered(t *testing.T) {
 }
 
 // A request the table refuses as ended, as it does one a reading saw end in
-// the session, is 409 ended; an outcome the table doesn't name is a 500,
-// never ended.
+// the session, is 409 ended, and one it refuses as not shown is 409 not_shown;
+// an outcome the table doesn't name is a 500, never ended.
 func TestAnswerOutcomes(t *testing.T) {
 	srv := testServer(nil, &source{}, &conversations{}, nil)
 	reqs := &requests{card: &pagedata.Card{ID: "r1", Tool: "Bash", Text: "ls"}}
@@ -269,6 +269,7 @@ func TestAnswerOutcomes(t *testing.T) {
 	}{
 		{permreq.AnswerEnded, 409, `{"applied":false,"reason":"ended"}`},
 		{permreq.AnswerNotDelivered, 409, `{"applied":false,"reason":"not_delivered"}`},
+		{permreq.AnswerNotShown, 409, `{"applied":false,"reason":"not_shown"}`},
 		{"something else", 500, `{"reason":"unknown-outcome"}`},
 	} {
 		reqs.outcome = c.outcome
