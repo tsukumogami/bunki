@@ -31,8 +31,18 @@ in a new throwaway workspace, never in one holding real work.
    that Claude Code has no `rm`, use the removal it has and record which.
 5. **B, Not running.** Leave B as it is.
 6. **C, unpushed work.** In C's instance, in the cloned repository, make a
-   commit and don't push it (for example
-   `git commit --allow-empty -m 'walk: unpushed'`).
+   commit that adds a file and don't push it:
+
+   ```bash
+   echo walk > walk-unpushed.txt
+   git add walk-unpushed.txt
+   git commit -m 'walk: unpushed file'
+   ```
+
+   `git status -sb` then reads `[ahead 1]`. The commit has to change a
+   file: niwa treats a commit that changes nothing, such as one made with
+   `git commit --allow-empty`, as already on the remote's default branch,
+   so it removes C instead of refusing it.
 7. **D, nothing unpushed.** Leave D as it is.
 8. Run `niwa sessions --json` again and confirm before opening bunki: A's
    `exists` reads `no`, and B's, C's and D's read `yes`. A setup that
@@ -83,7 +93,8 @@ The section's setup notes say how each state was made.
 
 ## Cleaning up
 
-Drop C's commit once the walk is recorded, remove the throwaway
+Drop C's commit and the file it added once the walk is recorded
+(`git reset --hard @{upstream}` in C's clone), remove the throwaway
 workspace's remaining sessions and then the workspace itself, and close
 bunki.
 
