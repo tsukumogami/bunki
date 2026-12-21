@@ -296,6 +296,20 @@ func List(dir, suffix string) ([]string, error) {
 	return names, nil
 }
 
+// Names returns the names of every entry in dir, in the order the system
+// lists them, without looking any entry up. That is what /dev/fd needs: on
+// macOS a lookup of an entry whose descriptor closed while the directory
+// was read fails the whole read (bunki#73), and the descriptor this read
+// opens is one of those entries.
+func Names(dir string) ([]string, error) {
+	f, err := os.Open(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return f.Readdirnames(-1)
+}
+
 // Dirs returns the names of the directories in dir, sorted. Symlinks and
 // every other kind of entry are left out. A missing dir returns an error that
 // matches fs.ErrNotExist.

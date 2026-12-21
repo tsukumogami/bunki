@@ -19,10 +19,12 @@
 // bunki-core runs.
 //
 // The rest check the failure cases: the main process killed with SIGKILL
-// while niwa hangs, SIGTERM while a send's niwa hangs (the app quits as a
-// window close does, so niwa gets bunki-core's grace and then ends), a
-// bunki-core that ignores the stop and is killed with its hanging niwa's
-// process group, a second launch over the task list and over the
+// while niwa hangs, a niwa run holding none of the window's descriptors
+// while the app listens on a fixed debugging port, and the app starting
+// again on that port once it quits, SIGTERM while a send's niwa hangs (the
+// app quits as a window close does, so niwa gets bunki-core's grace and then
+// ends), a bunki-core that ignores the stop and is killed with its hanging
+// niwa's process group, a second launch over the task list and over the
 // tool-check page, port 7471 already taken, a bunki-core that exits 3 or
 // prints nothing, a bunki-core killed while its page shows, and a fixture
 // with no tasks. The stand-in bunki-core cases replace the bunki-core in the
@@ -85,6 +87,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -259,16 +262,17 @@ function setUp(t, { withNiwa, kotoVersion, items, windowRecord }) {
 
 /**
  * Starts the app with env and any extra args, and connects to it over the
- * DevTools protocol. Returns the driver, the app's process, a promise of its
+ * DevTools protocol, on debugPort when it's given and on a port the system
+ * picks otherwise. Returns the driver, the app's process, a promise of its
  * exit (the signal's name or the status), and its error output so far.
  */
-async function launch(t, env, args = []) {
+async function launch(t, env, args = [], { debugPort = 0 } = {}) {
   // A case before this one that was killed can leave its children ending for
   // a moment after its own exit; give them that, then require none.
   await waitFor(() => pgrep("bunki") === "" && pgrep("bunki-core") === "", 5_000);
   assert.equal(pgrep("bunki"), "", "a bunki process is already running");
   assert.equal(pgrep("bunki-core"), "", "a bunki-core process is already running");
-  const proc = spawn(appPath, [...extraArgs, ...args, "--remote-debugging-port=0"], {
+  const proc = spawn(appPath, [...extraArgs, ...args, `--remote-debugging-port=${debugPort}`], {
     env,
     stdio: ["ignore", "ignore", "pipe"],
   });
@@ -658,6 +662,125 @@ test("killing the app's main process takes bunki-core and a hanging niwa with it
   assert.ok(!alive(niwaPid), "niwa is still running 5 seconds after the app was killed");
   // Chromium's helper processes notice the main process is gone too.
   assert.ok(await waitFor(() => pgrep("bunki") === "", 10_000), `bunki processes remain: ${pgrep("bunki")}`);
+});
+
+/**
+ * What each of pid's descriptors refers to, as /proc/<pid>/fd links read:
+ * a path, or socket:[inode], pipe:[inode] and the like, by descriptor.
+ */
+function fdTargets(pid) {
+  const dir = `/proc/${pid}/fd`;
+  const out = new Map();
+  for (const fd of readdirSync(dir)) {
+    try {
+      out.set(fd, readlinkSync(join(dir, fd)));
+    } catch {
+      // Closed between the listing and the read.
+    }
+  }
+  return out;
+}
+
+/** A loopback port nothing listens on right now, found by binding port 0. */
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address();
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+/**
+ * The socket:[inode] names of the TCP sockets listening on port, read from
+ * /proc/net/tcp and /proc/net/tcp6.
+ */
+function listeningSockets(port) {
+  const hex = port.toString(16).toUpperCase().padStart(4, "0");
+  const out = [];
+  for (const table of ["/proc/net/tcp", "/proc/net/tcp6"]) {
+    let text = "";
+    try {
+      text = readFileSync(table, "utf8");
+    } catch {
+      continue;
+    }
+    for (const line of text.split("\n").slice(1)) {
+      const fields = line.trim().split(/\s+/);
+      // local_address is fields[1], st fields[3] (0A is LISTEN), inode fields[9].
+      if (fields.length > 9 && fields[1].endsWith(`:${hex}`) && fields[3] === "0A") {
+        out.push(`socket:[${fields[9]}]`);
+      }
+    }
+  }
+  return out;
+}
+
+// Electron opens some descriptors without close-on-exec (app.asar, files
+// under ~/.config/bunki, the DevTools listening socket), and on Linux Node's
+// spawn passes them to bunki-core. bunki-core must not pass them on: a niwa
+// that outlives the app, as its observer does, would keep the window's
+// files open and its debugging port taken (bunki#73). The case uses a fixed
+// debugging port, as a person driving the app over DevTools would, and
+// starts the app on that port again once it quits.
+test("a niwa run holds none of the window's descriptors, and the app starts again on the same fixed debugging port", async (t) => {
+  // A port picked once and given on both command lines, as a fixed port
+  // would be.
+  const debugPort = await freePort();
+  const { home, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
+  const { app, proc, exited } = await launch(t, env, [], { debugPort });
+  const win = await app.firstWindow();
+  await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
+
+  // The page reads the list every 5 seconds; make the next read's niwa hang
+  // so its descriptors can be read while it runs.
+  const callsLog = join(layout.NiwaDir, "calls.log");
+  const calls = () =>
+    readFileSync(callsLog, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line))
+      .filter((call) => call.args[0] === "sessions");
+  const before = calls().length;
+  const sleepFile = join(layout.NiwaDir, "sleep.txt");
+  writeFileSync(sleepFile, "60\n");
+  assert.ok(await waitFor(() => calls().length > before, 15_000), "niwa wasn't run again");
+  const niwaPid = calls().at(-1).pid;
+  assert.ok(alive(niwaPid), "the hanging niwa isn't running");
+
+  const windowTargets = new Set(fdTargets(proc.pid).values());
+  const devtools = listeningSockets(debugPort).filter((socket) => windowTargets.has(socket));
+  assert.notDeepEqual(devtools, [], `the app's main process holds no socket listening on port ${debugPort}`);
+  const niwaTargets = fdTargets(niwaPid);
+  t.diagnostic(`the window holds ${windowTargets.size} descriptors, the hanging niwa ${niwaTargets.size}`);
+  // Only targets that name one object count: a socket or a pipe by its
+  // inode, or a file under the test's home or the app's own folder.
+  // anon_inode:[eventpoll] and the like read the same in every process, and
+  // /dev/null is every process's ignored standard stream.
+  const appDir = dirname(appPath);
+  const names = (target) =>
+    /^(socket|pipe):\[\d+\]$/.test(target) ||
+    target.startsWith(home + sep) ||
+    target.startsWith(appDir + sep);
+  const shared = [...niwaTargets].filter(([, target]) => names(target) && windowTargets.has(target));
+  assert.deepEqual(
+    shared.map(([fd, target]) => `${fd} -> ${target}`),
+    [],
+    "the niwa bunki-core ran holds descriptors of the app's main process",
+  );
+  // The next start's version probe mustn't hang.
+  rmSync(sleepFile);
+
+  await closeAndCheckGone(t, app, exited);
+  assert.ok(await waitFor(() => !alive(niwaPid), 5_000), "the hanging niwa is still running after the app quit");
+
+  // Nothing the first run started holds the port, so the app starts on it
+  // again and prints its DevTools address.
+  const again = await launch(t, env, [], { debugPort });
+  await again.app.firstWindow();
+  await closeAndCheckGone(t, again.app, again.exited);
 });
 
 test("SIGTERM during a send quits as closing the window does: the send's niwa gets its grace, then ends with bunki-core", async (t) => {
