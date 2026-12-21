@@ -51,6 +51,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -124,7 +125,18 @@ const (
 	// AnswerNotDelivered: the write to the hook failed, so the request
 	// stands in the session.
 	AnswerNotDelivered = "not_delivered"
+	// AnswerNotShown: an allow for a shortened request that doesn't carry
+	// the digest of its whole text, so nothing shows the person read it all;
+	// the request keeps waiting.
+	AnswerNotShown = "not_shown"
 )
+
+// ShownDigest is the digest an allow for a shortened request carries: the
+// SHA-256 of the whole escaped text the page showed, in lowercase hex.
+func ShownDigest(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(sum[:])
+}
 
 // Lookup finds the listed task whose session is sessionID and returns the
 // task's id.
@@ -636,13 +648,20 @@ func (t *Table) Decline(taskID, id string) bool {
 // ApplyAnswer answers request id of task taskID, allowing it or denying it,
 // and gives "" when the answer reached the hook, AnswerEnded when id isn't
 // the task's current request or a reading has marked it ended in the
-// session, or AnswerNotDelivered when the write to the hook failed. The request stops being held before the write, so no second
-// answer races it, and its allowed or denied line is recorded only once the
-// write has succeeded; a failed write records no line, leaves the request
-// standing in the session and remembers that the answer didn't reach it.
-// readonlycheck lets only the answer endpoint's handler in core/internal/api
-// call it, so no request is answered without a person's click.
-func (t *Table) ApplyAnswer(taskID, id string, allow bool) string {
+// session, AnswerNotShown when it allows a shortened request and shown
+// isn't the ShownDigest of the request's whole text, or AnswerNotDelivered
+// when the write to the hook failed. A person allows only what they could
+// read in full, and the page sends the digest of the text it showed, so a
+// page that showed only the shortened text, or a client that never showed
+// any, can't allow the request; it keeps waiting, with nothing written and
+// no line. A deny needs no digest. The request stops being held before the
+// write, so no second answer races it, and its allowed or denied line is
+// recorded only once the write has succeeded; a failed write records no
+// line, leaves the request standing in the session and remembers that the
+// answer didn't reach it. readonlycheck lets only the answer endpoint's
+// handler in core/internal/api call it, so no request is answered without
+// a person's click.
+func (t *Table) ApplyAnswer(taskID, id string, allow bool, shown string) string {
 	t.mu.Lock()
 	var r *request
 	for _, held := range t.bySession {
@@ -657,6 +676,14 @@ func (t *Table) ApplyAnswer(taskID, id string, allow bool) string {
 		// session's next request closes it.
 		t.mu.Unlock()
 		return AnswerEnded
+	}
+	// This check comes before the request is taken out of the table and its
+	// timer stopped: a refused allow must leave the request standing, with
+	// nothing written to the hook and no line, so the person can show the
+	// whole text and answer again.
+	if allow && r.shown.Shortened && shown != ShownDigest(r.shown.Full) {
+		t.mu.Unlock()
+		return AnswerNotShown
 	}
 	delete(t.bySession, r.session)
 	t.changes.Add(1)
