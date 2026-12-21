@@ -274,7 +274,9 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	srv := server.HTTPServer(ctx)
 
 	// The delivery loop runs whether or not a page is open, and stops
-	// before the data directory is closed.
+	// before the data directory is closed. It stops ticking when ctx ends,
+	// but a retask it has in flight runs under the server's runs, so
+	// StopRuns below gives it RunGrace as it gives a send from the page.
 	delivering, stopDelivering := context.WithCancel(ctx)
 	delivered := make(chan struct{})
 	go func() {
@@ -317,11 +319,12 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	}
 
 	// The server drains while StopRuns gives a task start or a send in
-	// flight up to api.RunGrace to finish, then kills what's left, so no
-	// niwa run outlives bunki-core. niwa's make was told to end when ctx
-	// ended, so it ends meanwhile. The drain is bounded by api.ShutdownLimit;
-	// StopRuns and the make by RunGrace and niwarun.KillWait, which fit
-	// inside it.
+	// flight, a held message's delivery among them, up to api.RunGrace to
+	// finish, then kills what's left, so no niwa run outlives bunki-core.
+	// Closing stdin and SIGTERM both end ctx, so both come through here.
+	// niwa's make was told to end when ctx ended, so it ends meanwhile. The
+	// drain is bounded by api.ShutdownLimit; StopRuns and the make by
+	// RunGrace and niwarun.KillWait, which fit inside it.
 	runsStopped := make(chan struct{})
 	go func() {
 		defer close(runsStopped)
@@ -371,6 +374,10 @@ func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, version niwa
 		// A delivery refused because the task can't take messages any more
 		// takes the message box away, as a refused send does.
 		Refused: srv.NoteRefusal,
+		// Each retask is counted in with the page's sends, so shutdown
+		// gives it RunGrace before killing it, whether the window closed
+		// or the app sent SIGTERM (bunki#22).
+		Begin: srv.BeginRun,
 	}
 	return srv, d, marker
 }

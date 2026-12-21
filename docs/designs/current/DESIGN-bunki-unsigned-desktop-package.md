@@ -269,9 +269,49 @@ process group too; the whole shutdown takes at most 3 seconds.
 The app starts bunki-core with a pipe on standard input and never writes to
 it. On quit it closes the pipe and waits up to 3.5 seconds for bunki-core to
 exit, longer than bunki-core's own shutdown, then kills
-it, which leaves the app 1.5 of the PRD's 5 seconds for its own exit. If the main process dies, the pipe closes by itself. The
+it, which leaves the app 1.25 of the PRD's 5 seconds for its own exit once
+the kill below has read bunki-core's process groups. If the main process dies, the pipe closes by itself. The
 change uses `io` and `os` only, so the lint bans and dependency allowlist
 don't move, and without the flag bunki-core behaves exactly as today.
+
+SIGTERM to the main process, as a logout, a system shutdown or `kill` sends
+it, quits the app exactly as closing its last window does. Electron's main
+process handles SIGTERM, SIGINT and SIGHUP itself: Chromium's shutdown
+handler turns the first one into the app's ordinary quit, so `before-quit`
+runs (every window open stays in the window record) and then `will-quit`,
+which closes bunki-core's standard input and waits for it as above. A task
+start or a send still waiting on niwa gets the same 2 seconds as at a window
+close before bunki-core kills its process group, and the app exits only once
+bunki-core has. The app adds no signal handler of its own: Chromium installs
+its handler over Node's, so a `process.on('SIGTERM')` in the main process is
+never called, and the installed-app test sends SIGTERM during a send and
+holds the app to this. A second signal during that wait ends the main
+process at once, as Chromium's handler allows only one graceful quit;
+bunki-core then stops on its closed standard input, as it does when the app
+is killed.
+
+When bunki-core doesn't exit within the 3.5 seconds, the app ends the
+process groups bunki-core started before it kills bunki-core, since a
+bunki-core that is killed outright runs none of its own shutdown. It stops
+bunki-core with SIGSTOP, so it can neither start another run nor reap one;
+lists, with `ps`, every process whose parent is bunki-core and which leads
+its own process group, which is each niwa and koto run bunki-core started;
+sends SIGKILL to each of those groups; and then sends SIGKILL to bunki-core.
+Reading the list while bunki-core is stopped means none of those process ids
+can be reused before its group is killed. The read is limited to 250
+milliseconds (`GROUP_READ_TIMEOUT_MS` in `desktop/src/main/core.ts`), and a
+read that fails or runs out kills bunki-core alone, as before. The same
+kill is used wherever the app kills bunki-core: at the stop, at the start
+limit, and when it prints something other than its address. This works the
+same on Linux and macOS and needs no change to bunki-core, and a group a run
+started that left its parent's group on purpose (the detached session
+`niwa dispatch --detach` starts) isn't touched, just as bunki-core's own
+cancel leaves it. Three things it can't reach: a process a run started that
+left the run's group on its own (with `setsid`, say), a group whose leader
+has already exited, so that no child of bunki-core leads it any more, and,
+if the app itself is killed during the read, bunki-core, which is then left
+stopped. Each needs a run to misbehave or the app to die inside a window of
+a quarter of a second, after bunki-core had already ignored its stop.
 
 #### Alternatives Considered
 
@@ -281,6 +321,15 @@ don't move, and without the flag bunki-core behaves exactly as today.
 - **Linux parent-death signal.** Linux only, and needs `syscall` too.
 - **Poll the parent's process id.** Adds latency to every exit, and a reused
   process id can keep an orphan alive.
+- **A signal handler in the main process for SIGTERM.** Chromium's handler
+  replaces Node's, so `process.on('SIGTERM')` never runs, and Electron's own
+  handling already does what the window close does.
+- **A parent-death signal on every niwa run, for the kill.** Linux has one
+  (bunki-core already sets it for a workspace make), macOS has none, so it
+  would leave the kill's orphans on macOS.
+- **bunki-core writing the process groups it started to a file the app
+  reads.** Another write the read-only guards would have to allow, and a file
+  left by a crash could name a group whose id was since reused.
 
 ### Decision 4: Where the app keeps its files
 
@@ -413,8 +462,8 @@ launcher
   printing: the 10-second version probe and, when held messages are left
   over, the 10-second workspace list, both limits in
   `core/internal/niwarun/niwarun.go`), recognizes the busy-port exit, keeps the last line of its error
-  output, and stops it on quit, killing it if it's still running after 6
-  seconds.
+  output, and stops it on quit, killing it, with the process groups it
+  started, if it's still running after 3.5 seconds.
 - **`desktop/src/main/window.ts`**: the `BrowserWindow` with
   `sandbox: true`, `contextIsolation: true`, `nodeIntegration: false`,
   `webviewTag: false` and no preload script. `will-navigate`,
@@ -512,13 +561,15 @@ app changes its own. The options exist for tests; the app passes none.
    bunki-core passes niwa only its existing cut-down environment, so the extra
    variables stay with bunki-core for a later feature.
 4. The page fetches `/api/...` from bunki-core as in a browser.
-5. Quit closes bunki-core's standard input. bunki-core cancels every request
+5. Quit, from the last window closing or from SIGTERM, closes bunki-core's
+   standard input. bunki-core cancels every request
    context, which kills any running listing niwa's process group within
    niwarun's half-second wait, and shuts the server down. A dispatch or
    retask still running gets 2 seconds, then is cancelled the same way, so
    bunki-core exits within 3 seconds. If bunki-core is somehow still
-   there after 3.5 seconds, the app kills it and exits; by then its niwa is
-   already gone, so the kill can't leave one behind.
+   there after 3.5 seconds, the app stops it, kills the process group of
+   each niwa or koto run it started, then kills it and exits, so the kill
+   can't leave a run behind.
 
 No state is written besides Chromium's own files, the app log and
 bunki-core's data folder (`core/`, its lock and held messages) under the

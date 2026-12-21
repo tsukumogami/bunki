@@ -626,20 +626,35 @@ points its own XDG_DATA_HOME and XDG_CACHE_HOME inside its config folder, so
 it starts `xdg-open` itself, detached, with the launcher's values put back
 (`browserEnv` in navigation.ts); macOS uses `shell.openExternal`. Electron's
 default menu, with Reload and Toggle Developer Tools, is replaced: Linux has
-none, macOS only the app, Edit and Window menus. When the app quits it closes
+none, macOS only the app, Edit and Window menus. SIGTERM to the main process
+(a logout, a shutdown, `kill`) quits the app as closing its last window
+does: Electron's own handler for SIGTERM, SIGINT and SIGHUP calls the app's
+quit, so `before-quit` and `will-quit` run, and the app adds no signal
+handler of its own (Chromium's replaces Node's, so a `process.on` one never
+runs); a second signal ends the app at once, and bunki-core then stops on
+its closed standard input. When the app quits it closes
 bunki-core's standard input and kills it only after 3.5 seconds
 (`STOP_TIMEOUT_MS` in `desktop/src/main/core.ts`), longer than bunki-core's
 own shutdown of at most 3 seconds (`ShutdownLimit` in
 `core/internal/api/runs.go`). In that shutdown a task start or a send still
-waiting on niwa gets 2 seconds (`RunGrace`, beside it)
+waiting on niwa (a send from the page, or a held message's delivery, whose
+loop counts each retask in through `BeginRun`) gets 2 seconds (`RunGrace`,
+beside it), whether the window closed or the app sent SIGTERM,
 before bunki-core kills that niwa run's process group and waits up to half a
 second for it (`KillWait` in `core/internal/niwarun/niwarun.go`), so no niwa
 run outlives it; a send cut off that way is kept as a returned held message,
 shown after the next start. The steps and needs reads in flight are cancelled and
 waited for in the same shutdown: the cancel kills each koto's process group
 and `kotorun` stops waiting for it soon after, well inside `ShutdownLimit`,
-so no koto run outlives bunki-core either. All four fit inside the 5 seconds the PRD gives a
-quit to end every bunki process, with 1.5 seconds left for the app's own
+so no koto run outlives bunki-core either. A bunki-core the app has to kill
+runs none of that, so the kill (`killCore` in `desktop/src/main/core.ts`, used
+at the stop, the start limit and a first line that isn't the address) first
+stops bunki-core with SIGSTOP, lists with `ps` its children that lead their
+own process group, each niwa and koto run, sends each group SIGKILL and
+only then kills bunki-core; the list read is limited to 250 milliseconds
+(`GROUP_READ_TIMEOUT_MS`), and one that fails kills bunki-core alone. The
+four numbers and that read fit inside the 5 seconds the PRD gives a
+quit to end every bunki process, with 1.25 seconds left for the app's own
 exit, which `npm test` checks. Change the four numbers together, and
 `stopTimeout` in `core/cmd/bunki-core/e2e_test.go` with them. The packaged
 runtime's fuses (`electronFuses` in `electron-builder.yml`) turn off
@@ -1152,6 +1167,27 @@ more than one read of its raiser in a wait cycle. A change to one session's
 wait must show within 10 seconds, and every task-list and conversation
 request must answer within 4 seconds. It takes about 40 seconds.
 
+`TestEndToEndTerminalSession` (`core/cmd/bunki-core/terminal_test.go`, run
+by CI's end-to-end step) keeps bunki from splitting sessions into its own and
+the terminal's. With no bunki-core running, it runs `niwa dispatch --detach
+--json` from the workspace folder as a terminal would, without bunki's
+`--environment`. It then stands in for what niwa and the harness leave for
+the session that answer names: a live process in its own session with its
+status record, the instance folder, the conversation record and the listing
+row. Next it starts the built bunki-core with `--exit-with-stdin`. It checks
+that the session is listed at its turn, that its conversation and step are
+served, and that a send answers delivered through `niwa retask` for that
+session, and that bunki-core ran no dispatch. Last, it closes bunki-core's
+standard input. bunki-core must exit 0 within `ShutdownLimit`, the stand-in
+process must still run (bunki-core didn't kill it; a real `niwa retask`
+resumes a session under a new pid), its record, conversation and instance
+must be unchanged, and a `niwa retask` from the terminal must answer. A real dispatch, the
+session's reply and its answer after bunki-core stops need a real harness.
+They're the hand walk in `docs/walks/WALK-terminal-sessions.md`, which also
+writes down the two known limits: the permission card covers only sessions
+bunki started, and a Claude Code session started without niwa isn't listed.
+Add a record there when you run it.
+
 The desktop app's Ubuntu package, from `desktop/` (Node 22.18 or later, whose
 type stripping `npm test` relies on, and Go as above, Linux, after the page's
 build). `npm ci --ignore-scripts` leaves out the Electron runtime, so the next
@@ -1165,7 +1201,10 @@ the task list; with niwa missing and koto too old, where it shows the
 tool-check page and no bunki-core runs; with that record removed, where the
 tool-check page names the shirabe plugin and its commands and no bunki-core
 runs; and through the failure cases (the
-main process killed, a second launch, port 7471 taken, bunki-core exiting,
+main process killed, SIGTERM while a send's niwa hangs, which must quit as a
+window close does, giving niwa bunki-core's grace and ending it, a
+bunki-core that ignores the stop, killed with its hanging niwa's process
+group, a second launch, port 7471 taken, bunki-core exiting,
 silent or killed, and an empty task list), then the window itself (the exact
 link bunki-core prints, its start code and an added query included; outside links reaching a
 stand-in `xdg-open`, which must see the launcher's XDG data and cache
