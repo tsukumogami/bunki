@@ -461,7 +461,9 @@ func TestTouchesBunki(t *testing.T) {
 // The data directory written any other way than its plain spellings still
 // counts: JSON-escaped, under ${HOME}, with `..` segments or doubled
 // slashes, split by shell quoting or a backslash escape, or as a glob. A
-// sibling directory or a path that only starts the same way doesn't.
+// sibling directory, the parent alone and another home's directory don't.
+// A sibling whose name starts with the directory's (bunkix) still counts,
+// as it did before: the warning is a hint and errs toward showing.
 func TestTouchesBunkiSpellings(t *testing.T) {
 	linux := []string{"/home/me/.config/bunki", "~/.config/bunki", "$HOME/.config/bunki", "${HOME}/.config/bunki"}
 	mac := []string{"/Users/me/Library/Application Support/bunki", "~/Library/Application Support/bunki",
@@ -494,6 +496,7 @@ func TestTouchesBunkiSpellings(t *testing.T) {
 		{"a quoted path with a space", `ls "/Users/me/Library/Application Support/bunki"`, mac, true},
 		{"a backslash-escaped space", `ls ~/Library/Application\ Support/bunki`, mac, true},
 		{"a glob over the space", "ls ~/Library/Appl*/bunki", mac, true},
+		{"a longer name that starts the same way", "ls /home/me/.config/bunkix", linux, true},
 		{"a sibling directory", "ls /home/me/.config/other", linux, false},
 		{"a glob that doesn't match it", "ls ~/.config/z*", linux, false},
 		{"the parent only", "ls /home/me/.config", linux, false},
