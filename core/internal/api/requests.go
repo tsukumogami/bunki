@@ -17,9 +17,11 @@ type Requests interface {
 	// ApplyAnswer answers request id of task taskID and gives "" when the
 	// answer reached the request's hook, or why it didn't:
 	// permreq.AnswerEnded when the request isn't the task's current one or
-	// has ended in the session, permreq.AnswerNotDelivered when the write
-	// to the hook failed.
-	ApplyAnswer(taskID, id string, allow bool) string
+	// has ended in the session, permreq.AnswerNotShown when it allows a
+	// shortened request and shown isn't the digest of the whole text
+	// (permreq.ShownDigest), permreq.AnswerNotDelivered when the write to
+	// the hook failed.
+	ApplyAnswer(taskID, id string, allow bool, shown string) string
 	// HandOff is why the session's last request was left to the session,
 	// "stood_too_long" or "not_delivered", or "".
 	HandOff(sessionID string) string
@@ -32,6 +34,9 @@ type Requests interface {
 	// niwa delivered, closing its hook's connection unanswered, and
 	// reports whether it changed anything.
 	Decline(taskID, id string) bool
+	// Changes counts the changes to the set of held requests since the
+	// table started (GET /api/changes).
+	Changes() uint64
 }
 
 // SetRequests has the server show the requests r holds as cards and apply
@@ -142,10 +147,14 @@ type AnswerResult struct {
 // and its hook is still waiting; otherwise nothing is applied and the
 // answer is 409, the request having ended. An answer whose write to the
 // hook failed is 409 too, with reason not_delivered: the request stands in
-// the session and the task gets a hand-off notice.
+// the session and the task gets a hand-off notice. An allow for a
+// shortened request carries shown_sha256, the digest of the text the page
+// showed when the person clicked; one that isn't the whole text's digest
+// is 409 not_shown and the request keeps waiting. A deny needs none.
 func (s *Server) answerRequest(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Answer string `json:"answer"`
+		Shown  string `json:"shown_sha256"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxAnswerBody)).Decode(&body); err != nil ||
 		(body.Answer != answerAllow && body.Answer != answerDeny) {
@@ -160,9 +169,9 @@ func (s *Server) answerRequest(w http.ResponseWriter, r *http.Request) {
 		writeStatus(w, http.StatusConflict, AnswerResult{Applied: false, Reason: permreq.AnswerEnded})
 		return
 	}
-	switch why := s.requests.ApplyAnswer(task.Entry.ID, r.PathValue("request"), body.Answer == answerAllow); why {
+	switch why := s.requests.ApplyAnswer(task.Entry.ID, r.PathValue("request"), body.Answer == answerAllow, body.Shown); why {
 	case "":
-	case permreq.AnswerEnded, permreq.AnswerNotDelivered:
+	case permreq.AnswerEnded, permreq.AnswerNotDelivered, permreq.AnswerNotShown:
 		writeStatus(w, http.StatusConflict, AnswerResult{Applied: false, Reason: why})
 		return
 	default:

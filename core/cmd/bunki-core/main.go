@@ -227,18 +227,11 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	// away, the standing time runs out, or bunki-core stops, which closes
 	// every one unanswered before the data directory is closed.
 	if hookLn != nil {
-		requests := permreq.New(func(ctx context.Context, sessionID string) (string, bool) {
-			found, ok := server.Tasks(ctx)
-			if !ok {
-				return "", false
-			}
-			for _, t := range found {
-				if t.Session.SessionID == sessionID {
-					return t.Entry.ID, true
-				}
-			}
-			return "", false
-		}, standingTime)
+		// A request is matched in the recent task-list read when it names
+		// the session, and in one fresh read when it doesn't, so a request
+		// is held, and its task marked Waiting, without waiting for a whole
+		// niwa listing first (bunki#121).
+		requests := permreq.New(server.TaskForSession, standingTime)
 		// A card whose text names the data directory, in any spelling,
 		// warns that it touches bunki's own files.
 		requests.SetDataDir(dataDirSpellings(env.DataDir)...)

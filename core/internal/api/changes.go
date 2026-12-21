@@ -1,0 +1,82 @@
+package api
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/tsukumogami/bunki/core/internal/tasks"
+)
+
+// changesSchema names the document GET /api/changes answers.
+const changesSchema = "bunki.changes/v1"
+
+// Changes is the document GET /api/changes answers: how many times the set
+// of permission requests bunki holds has changed since bunki-core started
+// (permreq.Table.Changes), 0 without a hook socket. A held request marks
+// its task Waiting whatever its status record says, so a change of the
+// count means a mark the page drew may be out of date. The page reads it
+// every second and, when it moved, reads the task list again from the
+// recent read (GET /api/tasks?recent=1), so a session it doesn't have open
+// is marked Waiting about a second after it asks rather than at the next
+// 5-second refresh (bunki#121). Answering reads one counter: no niwa run,
+// no file read.
+type Changes struct {
+	Schema string `json:"schema"`
+	Seq    uint64 `json:"seq"`
+}
+
+func (s *Server) changes(w http.ResponseWriter, _ *http.Request) {
+	var seq uint64
+	if s.requests != nil {
+		seq = s.requests.Changes()
+	}
+	writeJSON(w, Changes{Schema: changesSchema, Seq: seq})
+}
+
+// RecentTasks is Tasks for a caller that only needs a session's listed task
+// and can take a list up to RecentList old: the last read that gave a list,
+// while it's that recent, else the read in flight or a new one. It returns
+// false when ctx ended first.
+func (s *Server) RecentTasks(ctx context.Context) ([]tasks.Task, bool) {
+	found, _, _, ok := s.listFrom(ctx, s.recentRead(ctx))
+	return found, ok
+}
+
+// TaskForSession is the id of the listed task whose harness session is
+// sessionID, which the permission hook's request names. It looks in the
+// recent read first, so a request is held without waiting for a whole niwa
+// listing; a session that isn't there, one started since that read, is
+// looked up in one fresh read (the read in flight or a new one). It returns
+// false when no listed task has the session, or ctx ended first.
+func (s *Server) TaskForSession(ctx context.Context, sessionID string) (string, bool) {
+	if sessionID == "" {
+		return "", false
+	}
+	if found, ok := s.RecentTasks(ctx); ok {
+		if id, ok := taskWithSession(found, sessionID); ok {
+			return id, true
+		}
+	}
+	found, ok := s.freshTasks(ctx)
+	if !ok {
+		return "", false
+	}
+	return taskWithSession(found, sessionID)
+}
+
+// freshTasks is the task list from the read in flight or a new one, never
+// the recent read: the lookup the hook made before TaskForSession looked in
+// the recent read first.
+func (s *Server) freshTasks(ctx context.Context) ([]tasks.Task, bool) {
+	found, _, _, ok := s.listFrom(ctx, s.sharedRead(ctx))
+	return found, ok
+}
+
+func taskWithSession(found []tasks.Task, sessionID string) (string, bool) {
+	for _, t := range found {
+		if t.Session.SessionID == sessionID {
+			return t.Entry.ID, true
+		}
+	}
+	return "", false
+}

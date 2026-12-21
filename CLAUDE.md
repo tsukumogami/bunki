@@ -409,24 +409,61 @@ never dials, and `permreq` closes one it's sent unanswered, with no card
 and no line, so the question stands in the session and the page shows
 only the hand-off notice. `core/internal/permreq` holds
 one request per session, matched to a listed task by session id, and shows
-it as the conversation document's `card`. The card's text is a Bash call's
+it as the conversation document's `card`. The match (`Server.TaskForSession`
+in `core/internal/api/changes.go`) looks in the last task-list read that gave
+a list while it's at most `RecentList` old, and only when the session isn't
+there, one started since, in one fresh read, so a request is held without
+waiting for a whole niwa listing. The table counts every change to the set
+it holds (`Table.Changes`: a request held, and one ended however it ends,
+answered, declined, replaced, dropped or closed by readings), and `GET
+/api/changes` answers that count as `{"schema":"bunki.changes/v1","seq":N}`,
+0 without a hook socket, reading nothing else. The page reads it every second
+(`CHANGE_CHECK_MS` in `ui/src/App.tsx`, one read at a time, a short read
+rather than one held open, since Chromium's six connections per host are
+shared by every window) and, when it
+moved, reads `GET /api/tasks?recent=1` once, after any refresh in flight:
+that answers from the same recent read as the needs route, running no niwa
+while it's that recent, with every mark read afresh, so a session the window
+doesn't have open is marked Waiting on you about a second after it asks
+rather than at the next 5-second refresh (bunki#121). Without `recent=1` the
+task list always reads niwa, and a count that doesn't move reads no list.
+`ui/test/changes.test.tsx` and `core/internal/api/changes_test.go` cover it.
+The card's text is a Bash call's
 command, after a "Runs outside the sandbox." line when the call sets
 `dangerouslyDisableSandbox`; an `Edit`, `Write` or `NotebookEdit` call's file
 path, then its new content; and any other call's input as indented JSON.
 `core/internal/shown` owns the escaping and the cut, for the card and for a
 need's question and choices alike: control, bidirectional, zero-width and
-other invisible format characters show as escapes (`\u202e`), newlines and tabs excepted; a text past 2,000
+other invisible format characters show as escapes (`\u202e`), newlines and tabs excepted, and so do every
+space separator but U+0020 (the no-break, fixed-width and ideographic
+spaces, which look like a space but aren't one to a shell) and every
+private-use character; a text past 2,000
 characters is cut there, never inside an escape, with `shortened` set and
 the whole escaped text in `full_text`; `touches_bunki` is set when the text
-names the data directory as given, symlinks resolved, or under `~/` or
-`$HOME/`. The page's `PermissionCard` renders the text as text, says
+names the data directory as given, symlinks resolved, or under `~/`,
+`$HOME/` or `${HOME}/`, matched against the text as it is and as a shell or
+JSON reader would read it (JSON escapes decoded, quotes and backslash
+escapes removed, doubled slashes collapsed, `.` and `..` segments
+resolved, and a glob segment counting when it matches the directory's).
+It's a hint: a path relative to a directory under the data directory,
+another variable or a command substitution isn't followed. The page's
+`PermissionCard` renders the text as text, says
 "(shortened)" with "Show all", keeps Allow once off until the whole text
 has been shown (Deny never waits), warns when the request touches bunki's
 own files, and posts to `POST /api/tasks/{id}/requests/{request}`,
 which answers 200 `{"applied":true}` or 409 `{"applied":false,"reason":...}`
-with reason `ended` or `not_delivered`: `ended` when the request isn't the
+with reason `ended`, `not_delivered` or `not_shown`: `ended` when the request isn't the
 task's current one or a reading has marked it ended in the session,
-`not_delivered` when the write to the hook failed. The
+`not_delivered` when the write to the hook failed, `not_shown` when an
+allow for a shortened request doesn't carry `shown_sha256`, the SHA-256 in
+lowercase hex of the text the card showed, equal to the whole text's
+(`permreq.ShownDigest` of `full_text`). bunki-core holds that rule, not
+only the page: a refused allow writes nothing to the hook, records no line
+and leaves the request waiting, and the page then says the whole text has
+to be shown first and shortens the card again. A deny needs no digest. The
+digest shows the client held the whole text, which the conversation
+document carries, not that a person read it: it stops a page bug or a
+client that sends the shortened text, not a client written to get past it. The
 `allowed` or `denied` line is recorded only once that write succeeds, so a
 failed one records nothing and leaves the request standing in the session.
 The harness doesn't end a hook whose request was answered in the session,
