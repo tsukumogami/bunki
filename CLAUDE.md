@@ -646,7 +646,14 @@ run outlives it; a send cut off that way is kept as a returned held message,
 shown after the next start. The steps and needs reads in flight are cancelled and
 waited for in the same shutdown: the cancel kills each koto's process group
 and `kotorun` stops waiting for it soon after, well inside `ShutdownLimit`,
-so no koto run outlives bunki-core either. A bunki-core the app has to kill
+so no koto run outlives bunki-core either. The task-list and lineage reads,
+which run niwa apart from the request that asked, end with the server's
+context, and the shutdown waits for them too (`Server.WaitReads` in
+`core/internal/api/niwareads.go`), beside the drain and under the same
+`ShutdownLimit`: each ends within `KillWait` once its niwa's process group
+is killed, so bunki-core never exits before that kill is sent, even with no
+page request open (bunki#59; `TestEndToEndExitWithStdinEndsTheListingNiwa`
+stops the built binary 40 times on one scheduler thread to check it). A bunki-core the app has to kill
 runs none of that, so the kill (`killCore` in `desktop/src/main/core.ts`, used
 at the stop, the start limit and a first line that isn't the address) first
 stops bunki-core with SIGSTOP, lists with `ps` its children that lead their
