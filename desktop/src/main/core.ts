@@ -1,12 +1,14 @@
 // Starting and stopping bunki-core. The app owns its lifetime: bunki-core
 // runs with --exit-with-stdin and a pipe on its standard input that the app
 // never writes to, so when the app quits, or is killed, the pipe closes and
-// bunki-core stops with whatever niwa run it had in flight.
+// bunki-core stops with whatever niwa run it had in flight. A bunki-core the
+// app has to kill instead runs none of its own shutdown, so the kill
+// (killCore) ends the process group of each run it started first.
 //
 // This module imports nothing from electron and uses only erasable
 // TypeScript syntax, so `npm test` runs it under plain Node against
 // stand-in bunki-core scripts.
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { execFile, spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createInterface } from "node:readline";
 import type { CoreStopKind, CoreStoppedReport } from "../shared/corestopped.ts";
 
@@ -31,11 +33,20 @@ export const START_TIMEOUT_MS = 25000;
  * (RunGrace in core/internal/api/runs.go), after which bunki-core kills that
  * niwa run's process group and waits up to half a second for it to end
  * (niwarun.KillWait). This is longer than that, with half a second for the
- * process to exit, and leaves the app 1.5 seconds of the 5 a quit has to
- * end every bunki process. Change it with RunGrace, ShutdownLimit and its
- * copy, stopTimeout, in core/cmd/bunki-core/e2e_test.go.
+ * process to exit. A kill that follows spends up to GROUP_READ_TIMEOUT_MS
+ * reading bunki-core's process groups, which leaves the app 1.25 seconds of
+ * the 5 a quit has to end every bunki process. Change
+ * it with RunGrace, ShutdownLimit and its copy, stopTimeout, in
+ * core/cmd/bunki-core/e2e_test.go.
  */
 export const STOP_TIMEOUT_MS = 3500;
+
+/**
+ * How long a kill of bunki-core may spend listing the process groups it
+ * started. ps answers in a few milliseconds; one that hasn't answered by
+ * then is killed, and bunki-core is killed alone.
+ */
+export const GROUP_READ_TIMEOUT_MS = 250;
 
 /** How long to wait, once bunki-core has exited, for the rest of its error output. */
 const STDERR_DRAIN_MS = 500;
@@ -43,7 +54,10 @@ const STDERR_DRAIN_MS = 500;
 export interface RunningCore {
   /** The address bunki-core printed, exactly as printed. */
   url: string;
-  /** Closes bunki-core's standard input and waits for it to exit, killing it after STOP_TIMEOUT_MS. */
+  /**
+   * Closes bunki-core's standard input and waits for it to exit, killing it,
+   * with the process groups it started, after STOP_TIMEOUT_MS.
+   */
   stop(): Promise<void>;
   /**
    * Calls listener once if bunki-core exits without stop() having asked it
@@ -90,6 +104,65 @@ export function isBusyPort(exitCode: number | null, lastErrorLine: string, port:
 }
 
 /**
+ * The process groups led by a child of parent, read from `ps -A -o
+ * pid=,ppid=,pgid=` output: each line whose parent is parent and whose
+ * process id is its group id. bunki-core starts every niwa and koto run in a
+ * group of its own, so these are its runs; a child left in bunki-core's own
+ * group, or a group a run started apart from itself, isn't one.
+ */
+export function childGroups(psOutput: string, parent: number): number[] {
+  const groups: number[] = [];
+  for (const line of psOutput.split("\n")) {
+    const fields = line.trim().split(/\s+/);
+    if (fields.length !== 3 || !fields.every((f) => /^[0-9]+$/.test(f))) {
+      continue;
+    }
+    const [pid, ppid, pgid] = fields.map(Number);
+    if (ppid === parent && pid === pgid && pid > 1) {
+      groups.push(pgid);
+    }
+  }
+  return groups;
+}
+
+/** Runs ps for childGroups, resolving to no groups when it fails or runs out of time. */
+function readChildGroups(parent: number): Promise<number[]> {
+  return new Promise((resolve) => {
+    execFile(
+      "/bin/ps",
+      ["-A", "-o", "pid=,ppid=,pgid="],
+      { env: { PATH: "/usr/bin:/bin", LC_ALL: "C" }, timeout: GROUP_READ_TIMEOUT_MS, killSignal: "SIGKILL", maxBuffer: 4 << 20 },
+      (err, stdout) => resolve(err ? [] : childGroups(stdout, parent)),
+    );
+  });
+}
+
+/**
+ * Kills bunki-core and the process group of each run it started. bunki-core
+ * is stopped first, so it can neither start a run nor reap one while its
+ * groups are read and killed, and no process id read can be reused before
+ * its group is killed. Resolves once every signal is sent.
+ */
+export async function killCore(child: ChildProcessWithoutNullStreams): Promise<void> {
+  const pid = child.pid;
+  if (pid !== undefined && child.exitCode === null && child.signalCode === null) {
+    try {
+      process.kill(pid, "SIGSTOP");
+      for (const group of await readChildGroups(pid)) {
+        try {
+          process.kill(-group, "SIGKILL");
+        } catch {
+          // The group ended on its own.
+        }
+      }
+    } catch {
+      // bunki-core has already exited.
+    }
+  }
+  child.kill("SIGKILL");
+}
+
+/**
  * Starts bunki-core and resolves once it has printed its address. It rejects
  * with a CoreStartError when bunki-core can't be started, exits first, or
  * prints nothing within the start limit (then it's killed).
@@ -133,7 +206,7 @@ export function startCore(opts: StartOptions): Promise<RunningCore> {
     child.stdin.end();
     const timer = new Promise<"timeout">((resolve) => setTimeout(() => resolve("timeout"), STOP_TIMEOUT_MS));
     if ((await Promise.race([exited, timer])) === "timeout") {
-      child.kill("SIGKILL");
+      await killCore(child);
       await exited;
     }
   };
@@ -166,7 +239,7 @@ export function startCore(opts: StartOptions): Promise<RunningCore> {
     };
     const timer = setTimeout(() => {
       fail(`bunki-core didn't print its address within ${startTimeoutMs} ms`, "start-timeout", null, "SIGKILL");
-      child.kill("SIGKILL");
+      void killCore(child);
     }, startTimeoutMs);
 
     child.once("error", (err) => fail(`bunki-core couldn't be started: ${err.message}`, "start-failed", null, null));
@@ -193,7 +266,7 @@ export function startCore(opts: StartOptions): Promise<RunningCore> {
       }
       if (!/^http:\/\/127\.0\.0\.1:\d+\/\S*$/.test(line)) {
         fail(`bunki-core printed ${JSON.stringify(line)} instead of its address`, "start-failed", null, null);
-        child.kill("SIGKILL");
+        void killCore(child);
         return;
       }
       settled = true;

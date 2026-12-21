@@ -6,22 +6,70 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CoreStartError, START_TIMEOUT_MS, STOP_TIMEOUT_MS, isBusyPort, startCore } from "../src/main/core.ts";
+import {
+  CoreStartError,
+  GROUP_READ_TIMEOUT_MS,
+  START_TIMEOUT_MS,
+  STOP_TIMEOUT_MS,
+  childGroups,
+  isBusyPort,
+  startCore,
+} from "../src/main/core.ts";
 
 // The PRD gives a quit 5 seconds to end every bunki process. The app waits
-// STOP_TIMEOUT_MS for bunki-core before killing it, and then needs time of
-// its own to exit; this much of the 5 seconds is kept for that. The margin
-// is a budget, not a measurement: this only checks the numbers add up, and
-// the installed-app test times real quits.
+// STOP_TIMEOUT_MS for bunki-core, may spend GROUP_READ_TIMEOUT_MS reading
+// its process groups before killing it, and then needs time of its own to
+// exit; this much of the 5 seconds is kept for that. The margin is a
+// budget, not a measurement: this only checks the numbers add up, and the
+// installed-app test times real quits.
 const QUIT_LIMIT_MS = 5000;
-const APP_EXIT_MARGIN_MS = 1500;
+const APP_EXIT_MARGIN_MS = 1250;
 
 test("the stop limit leaves the app time to quit within 5 seconds", () => {
   assert.ok(
-    STOP_TIMEOUT_MS + APP_EXIT_MARGIN_MS <= QUIT_LIMIT_MS,
-    `by its own limits the app's quit can't finish within 5 s every time: it waits ${STOP_TIMEOUT_MS} ms for bunki-core and keeps ${APP_EXIT_MARGIN_MS} ms to exit, over ${QUIT_LIMIT_MS} ms`,
+    STOP_TIMEOUT_MS + GROUP_READ_TIMEOUT_MS + APP_EXIT_MARGIN_MS <= QUIT_LIMIT_MS,
+    `by its own limits the app's quit can't finish within 5 s every time: it waits ${STOP_TIMEOUT_MS} ms for bunki-core, up to ${GROUP_READ_TIMEOUT_MS} ms reading its groups and keeps ${APP_EXIT_MARGIN_MS} ms to exit, over ${QUIT_LIMIT_MS} ms`,
   );
 });
+
+test("the groups killed with bunki-core are the ones its children lead", () => {
+  const ps = [
+    "    1     0     1",
+    "  500     1   500", // bunki-core's own parent
+    "  600   500   500", // bunki-core, in the app's group
+    "  700   600   700", // a niwa run, leading its own group
+    "  701   700   700", // that run's child, in its group
+    "  800   600   500", // a child left in bunki-core's own group
+    "  900   600   900", // a koto run
+    "  950   700   950", // a group a run started apart from itself
+    "  pid  ppid  pgid", // a header, were one printed
+    "  1000 600", // a short line
+    "",
+  ].join("\n");
+  assert.deepEqual(childGroups(ps, 600), [700, 900]);
+  assert.deepEqual(childGroups(ps, 4242), [], "a process with no children leads no groups");
+  assert.deepEqual(childGroups("", 600), []);
+});
+
+function alive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function waitFor(check, ms) {
+  const deadline = Date.now() + ms;
+  while (!check()) {
+    if (Date.now() >= deadline) {
+      return false;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return true;
+}
 
 function standIn(t, body) {
   const dir = mkdtempSync(join(tmpdir(), "bunki-core-test-"));
@@ -145,4 +193,68 @@ test("a running bunki-core that is killed is reported once, and a stopped one is
   await quiet.stop();
   await new Promise((resolve) => setTimeout(resolve, 700));
   assert.equal(told, false, "a stop asked for counted as bunki-core stopping on its own");
+});
+
+test("a bunki-core that ignores the stop is killed with the process group of each run it started", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "bunki-core-test-"));
+  const pidsFile = join(dir, "pids");
+  // A Node stand-in, since sh has no portable way to start a child in a
+  // group of its own: the run is spawned detached, so it leads its own
+  // group as niwa and koto runs do, and it starts a child of its own in that
+  // group. A second child stays in bunki-core's own group, which isn't a
+  // run's and must not be killed. The stand-in reads its standard input and
+  // ignores its end, as a stuck bunki-core would.
+  const binary = join(dir, "bunki-core");
+  writeFileSync(
+    binary,
+    `#!${process.execPath}
+const { spawn } = require("node:child_process");
+const { readFileSync, writeFileSync } = require("node:fs");
+const run = spawn("/bin/sh", ["-c", "sleep 60 & echo $! > '${pidsFile}.kid'; exec sleep 60"], { detached: true, stdio: "ignore" });
+const stay = spawn("/bin/sleep", ["60"], { stdio: "ignore" });
+const ready = () => {
+  let kid = "";
+  try {
+    kid = readFileSync("${pidsFile}.kid", "utf8").trim();
+  } catch {}
+  if (kid === "") {
+    setTimeout(ready, 20);
+    return;
+  }
+  writeFileSync("${pidsFile}", [process.pid, run.pid, kid, stay.pid].join(" "));
+  console.log("http://127.0.0.1:7471/");
+};
+ready();
+process.stdin.on("data", () => {});
+process.stdin.on("end", () => {});
+setInterval(() => {}, 1000);
+`,
+  );
+  chmodSync(binary, 0o755);
+  const core = await startCore({ binary, env, dataDir });
+  const [corePid, runPid, kidPid, stayPid] = readFileSync(pidsFile, "utf8").trim().split(" ").map(Number);
+  t.after(() => {
+    for (const pid of [corePid, runPid, kidPid, stayPid]) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        // Already gone.
+      }
+    }
+    rmSync(dir, { recursive: true, force: true });
+  });
+  assert.ok(alive(runPid) && alive(kidPid) && alive(stayPid), "the stand-in's children aren't running");
+
+  const started = Date.now();
+  await core.stop();
+  const took = Date.now() - started;
+  // A timer may fire a millisecond or so early by the wall clock, and a
+  // loaded runner may run late; the bounds allow for both.
+  assert.ok(took >= STOP_TIMEOUT_MS - 50, `the stop didn't wait ${STOP_TIMEOUT_MS} ms before killing (${took} ms)`);
+  assert.ok(took <= STOP_TIMEOUT_MS + GROUP_READ_TIMEOUT_MS + 1_000, `the stop took ${took} ms, past its limit and the group read`);
+  assert.ok(!alive(corePid), "bunki-core is still running after the stop");
+  // A killed run's processes are reaped by init or launchd once bunki-core,
+  // their parent, is gone, so give that a moment.
+  assert.ok(await waitFor(() => !alive(runPid) && !alive(kidPid), 2_000), "the run's process group outlived bunki-core's kill");
+  assert.ok(alive(stayPid), "a child in bunki-core's own group was killed, so the kill reached a group that isn't a run's");
 });
