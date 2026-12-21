@@ -1,9 +1,10 @@
 package niwarun
 
 import (
-	"os"
 	"strconv"
 	"syscall"
+
+	"github.com/tsukumogami/bunki/core/internal/fsread"
 )
 
 // descriptorDir lists the process's open descriptors, one entry each, named
@@ -29,14 +30,14 @@ const descriptorDir = "/dev/fd"
 // The descriptors stay open, and bunki-core keeps whatever it inherited;
 // only what its children get changes. It closes nothing and stops nothing.
 func KeepInheritedFromChildren() error {
-	// The listing opens a descriptor of its own, close-on-exec already;
-	// marking it again does no harm.
-	entries, err := os.ReadDir(descriptorDir)
+	// The listing opens a descriptor of its own, close-on-exec already, and
+	// closes it before the loop; marking a closed one fails harmlessly.
+	names, err := fsread.Names(descriptorDir)
 	if err != nil {
 		return err
 	}
-	for _, e := range entries {
-		fd, err := strconv.Atoi(e.Name())
+	for _, name := range names {
+		fd, err := strconv.Atoi(name)
 		if err != nil || fd <= 2 {
 			continue
 		}
