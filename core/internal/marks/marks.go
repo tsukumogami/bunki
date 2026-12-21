@@ -3,7 +3,7 @@
 // status records, <harness home>/sessions/<pid>.json, through fsread, and
 // keeps only each record's sessionId, status, waitingFor and
 // statusUpdatedAt. It combines a
-// session's record with niwa's exists answer, the kind of the last
+// session's record with its job state's work in flight, niwa's exists answer, the kind of the last
 // turn-bearing line of the session's transcript, and whether bunki-core
 // holds a permission request for the task.
 //
@@ -32,6 +32,28 @@
 // whose hook the harness leaves running. The reading is the record's,
 // before a held request marks the task Waiting, so a held session whose
 // record reads busy counts as out of waiting.
+//
+// Which source each mark follows, and why. Your turn promises that the
+// session has finished what it was doing, not only that the person could
+// type. The process record says whether a turn is running: busy and shell
+// are Working, waiting is Waiting. It doesn't always say whether work the
+// session started is still running after its turn: a session can read idle
+// there while a subagent or background task it started is in flight. So for
+// an idle record marks also reads the session's job state,
+// <harness home>/jobs/<short id>/state.json, the record niwa reads to decide
+// whether a session is busy, and keeps only its sessionId, state, tempo,
+// block, needs and inFlight. While it lists work in flight other than an
+// armed self-wake (kind session_cron), counted the way niwa counts it, and
+// nothing in it says the session waits on a person (state or tempo blocked,
+// a block or needs), the task is Working, so the window never calls Your
+// turn on a session niwa counts as working. Its state word alone never makes
+// a task Working: Claude Code sets state working from the wording of the
+// session's last message, and it stays working after the turn ends
+// (niwa#1136), which niwa itself reads as a turn that's over. A job state
+// that can't be read, or that names another session, leaves the process
+// record's answer. niwa doesn't yet report this reading itself; once
+// `niwa sessions --json` does (tsukumogami/niwa#1528), the mark should
+// follow niwa's field instead of the job file.
 //
 // The records aren't a documented contract, so every read bunki can't trust
 // gives Unknown, never Working. Marks starts no program and writes no file.
@@ -72,7 +94,13 @@ const (
 	MaxRecords = 1024
 	// MaxRecordBytes is the largest record read.
 	MaxRecordBytes = 64 << 10
+	// MaxJobStateBytes is the largest job state read.
+	MaxJobStateBytes = 256 << 10
 )
+
+// sessionCron is the in-flight kind of an armed self-wake, which keeps a
+// job state's task count up while the session sits idle.
+const sessionCron = "session_cron"
 
 // The statuses a record may carry.
 const (
@@ -380,6 +408,10 @@ func (m *Marker) mark(t tasks.Task, r reading, now time.Time, seen map[process]b
 		}
 		m.idleSince[p] = since
 	}
+	if m.workInFlight(t) {
+		// The turn ended, but work the session started is still running.
+		return plain(pagedata.MarkWorking)
+	}
 	if now.Sub(since) >= IdleSettle {
 		return plain(pagedata.MarkYourTurn)
 	}
@@ -421,6 +453,58 @@ func NoticeFor(t tasks.Task, m Mark, handOff HandOff) *pagedata.Notice {
 		n.Attach = "claude attach " + id
 	}
 	return n
+}
+
+// jobState is the part of a session's job state marks keeps.
+type jobState struct {
+	SessionID string          `json:"sessionId"`
+	State     string          `json:"state"`
+	Tempo     string          `json:"tempo"`
+	Block     json.RawMessage `json:"block"`
+	Needs     string          `json:"needs"`
+	InFlight  *struct {
+		Tasks int      `json:"tasks"`
+		Kinds []string `json:"kinds"`
+	} `json:"inFlight"`
+}
+
+// workInFlight reports whether t's job state lists work in flight other than
+// an armed self-wake, with nothing in it waiting on a person. Tasks count as
+// niwa counts them: when kinds are listed, one per kind other than
+// session_cron; when none are, every task. A job state that can't be read,
+// doesn't decode or names another session reports false.
+func (m *Marker) workInFlight(t tasks.Task) bool {
+	dir := t.Session.ShortID
+	if dir == "" && len(t.Session.SessionID) >= 8 {
+		dir = t.Session.SessionID[:8]
+	}
+	if !attachID.MatchString(dir) {
+		return false
+	}
+	data, err := fsread.ReadSmall(filepath.Join(m.home, "jobs", dir, "state.json"), MaxJobStateBytes)
+	if err != nil {
+		return false
+	}
+	var js jobState
+	if json.Unmarshal(data, &js) != nil || js.SessionID != t.Session.SessionID || js.InFlight == nil {
+		return false
+	}
+	blocked := len(js.Block) > 0 && string(js.Block) != "null"
+	if js.State == "blocked" || js.Tempo == "blocked" || blocked || js.Needs != "" {
+		return false
+	}
+	if len(js.InFlight.Kinds) == 0 {
+		return js.InFlight.Tasks > 0
+	}
+	if js.InFlight.Tasks <= 0 {
+		return false
+	}
+	for _, k := range js.InFlight.Kinds {
+		if k != sessionCron {
+			return true
+		}
+	}
+	return false
 }
 
 // read reads every record in the sessions directory. A missing directory
