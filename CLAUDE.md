@@ -652,7 +652,14 @@ Go's HTTP client dialed or a browser's preconnect (`unusedConns` in
 `core/internal/api/conns.go`): net/http's Shutdown counts one as busy until
 it's 5 seconds old, past `ShutdownLimit`, so a stop with one open used to
 exit 1 (bunki#182). `TestStopUnusedConn` and `TestStopWhilePolling` in
-`core/cmd/bunki-core/shutdown_test.go` cover it. A bunki-core the app has to kill
+`core/cmd/bunki-core/shutdown_test.go` cover it. The task-list and lineage reads,
+which run niwa apart from the request that asked, end with the server's
+context, and the shutdown waits for them too (`Server.WaitReads` in
+`core/internal/api/niwareads.go`), beside the drain and under the same
+`ShutdownLimit`: each ends within `KillWait` once its niwa's process group
+is killed, so bunki-core never exits before that kill is sent, even with no
+page request open (bunki#59; `TestEndToEndExitWithStdinEndsTheListingNiwa`
+stops the built binary 40 times on one scheduler thread to check it). A bunki-core the app has to kill
 runs none of that, so the kill (`killCore` in `desktop/src/main/core.ts`, used
 at the stop, the start limit and a first line that isn't the address) first
 stops bunki-core with SIGSTOP, lists with `ps` its children that lead their

@@ -324,16 +324,36 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	// Closing stdin and SIGTERM both end ctx, so both come through here.
 	// niwa's make was told to end when ctx ended, so it ends meanwhile. The
 	// drain is bounded by api.ShutdownLimit; StopRuns and the make by
-	// RunGrace and niwarun.KillWait, which fit inside it.
+	// RunGrace and niwarun.KillWait, which fit inside it, and the wait for
+	// the task-list and lineage reads below by KillWait too.
 	runsStopped := make(chan struct{})
 	go func() {
 		defer close(runsStopped)
 		server.StopRuns(api.RunGrace)
 	}()
+	// The task-list and lineage reads ended with ctx, which kills each one's
+	// niwa, but that kill is sent from os/exec's own goroutine; with no
+	// request open to hold the drain, bunki-core could exit before it went
+	// out and leave niwa running (bunki#59). So the shutdown also waits for
+	// those reads. The wait runs in a goroutine of its own so it overlaps
+	// the drain rather than adding to it, and it has its own context so the
+	// drain's is left as it is: each read ends within niwarun.KillWait of
+	// ctx ending, and the wait is cut off at api.ShutdownLimit whatever
+	// happens, which it says.
+	readsEnded := make(chan struct{})
+	go func() {
+		defer close(readsEnded)
+		reads, cancelReads := context.WithTimeout(context.Background(), api.ShutdownLimit)
+		defer cancelReads()
+		if !server.WaitReads(reads) {
+			fmt.Fprintf(stderr, "bunki-core: a niwa read was still running %v after the stop\n", api.ShutdownLimit)
+		}
+	}()
 	shutdown, cancel := context.WithTimeout(context.Background(), api.ShutdownLimit)
 	defer cancel()
 	err = srv.Shutdown(shutdown)
 	<-runsStopped
+	<-readsEnded
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		fmt.Fprintf(stderr, "bunki-core: shutting down: %v\n", err)
 		return 1

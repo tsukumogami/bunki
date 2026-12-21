@@ -163,7 +163,9 @@ func (s *Server) sharedLineage(ctx context.Context, root string) *lineageRead {
 	if limit == 0 {
 		limit = LineageLimit
 	}
+	s.niwaReads.begin()
 	go func() {
+		defer s.niwaReads.end()
 		defer func() {
 			// As in sharedRead: a panic here would stop the server, so the
 			// waiters get an unreadable answer instead.
