@@ -47,6 +47,13 @@ type Deliverer struct {
 	// task id and reason word, so the task list can stop offering to send
 	// to a task that can't take messages.
 	Refused func(id, reason string)
+	// Begin, when set, counts an attempt in with bunki-core's other niwa
+	// runs, as api.Server.BeginRun does, so that shutdown gives its retask
+	// the same grace as a send from the page: it returns the context the
+	// retask runs under and the function that counts it out, or false once
+	// bunki-core is stopping, when no attempt starts. Without it a retask
+	// runs under the loop's context and ends the moment the loop does.
+	Begin func() (context.Context, func(), bool)
 
 	now func() time.Time
 
@@ -56,8 +63,9 @@ type Deliverer struct {
 }
 
 // Run ticks every Tick until ctx ends, then waits for the attempts in
-// flight. An attempt cut short by ctx ending is returned as unreadable,
-// as a crash would leave it.
+// flight. An attempt cut short is returned as unreadable, as a crash would
+// leave it: with Begin, by bunki-core's shutdown once the grace is over,
+// and without it by ctx ending.
 func (d *Deliverer) Run(ctx context.Context) {
 	t := time.NewTicker(Tick)
 	defer t.Stop()
@@ -179,10 +187,22 @@ func (d *Deliverer) busy(id string) bool {
 
 // attempt marks the message sending and runs one retask for it in the
 // background; the task's mutex isn't held while niwa runs. turnEnded says
-// the task's mark read its turn as ended when the attempt was made.
+// the task's mark read its turn as ended when the attempt was made. With
+// Begin, the retask runs under the context it gives and is counted out once
+// its answer is recorded; when Begin refuses, bunki-core is stopping and
+// the message is left waiting, untouched, for the next start.
 func (d *Deliverer) attempt(ctx context.Context, id string, turnEnded bool) {
+	done := func() {}
+	if d.Begin != nil {
+		runCtx, end, ok := d.Begin()
+		if !ok {
+			return
+		}
+		ctx, done = runCtx, end
+	}
 	m, ok, err := d.Store.begin(id)
 	if err != nil || !ok {
+		done()
 		return
 	}
 	d.mu.Lock()
@@ -194,6 +214,7 @@ func (d *Deliverer) attempt(ctx context.Context, id string, turnEnded bool) {
 	d.wg.Add(1)
 	go func() {
 		defer d.wg.Done()
+		defer done()
 		defer func() {
 			d.mu.Lock()
 			delete(d.inFlight, id)
