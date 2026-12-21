@@ -391,8 +391,10 @@ function alive(pid) {
 
 /**
  * Kills, with SIGKILL, every bunki and bunki-core process (hooks aside) whose
- * environment has HOME set to home, so only the processes of the case that
- * owns that home, and each pid in also with its process group. A case that
+ * environment has HOME set to home, and each pid in also with its process
+ * group. Every case's setUp makes a home of its own, which the app and
+ * everything it starts inherit, so this reaches only that case's
+ * processes; pids leaves out `bunki-core hook` (isHook). A case that
  * kills the app registers it, so a failure there leaves nothing running that
  * would fail the next case's launch.
  */

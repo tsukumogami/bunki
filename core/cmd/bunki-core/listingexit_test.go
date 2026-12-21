@@ -18,9 +18,10 @@ import (
 )
 
 // listingExitRuns is how many times TestEndToEndExitWithStdinEndsTheListingNiwa
-// stops bunki-core. One stop rarely shows the race it checks; before the
-// shutdown waited for the listing read, about one stop in fifteen left niwa
-// running with bunki-core on one scheduler thread.
+// stops bunki-core. One stop often misses the race it checks: before the
+// shutdown waited for the listing read, 10 of 40 stops left niwa running
+// with bunki-core on one scheduler thread on a Mac, and a loaded runner
+// differs. The 40 stops take about 16 seconds.
 const listingExitRuns = 40
 
 // TestEndToEndExitWithStdinEndsTheListingNiwa is bunki#59: the desktop app
