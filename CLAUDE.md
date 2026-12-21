@@ -405,7 +405,9 @@ it holds (`Table.Changes`: a request held, and one ended however it ends,
 answered, declined, replaced, dropped or closed by readings), and `GET
 /api/changes` answers that count as `{"schema":"bunki.changes/v1","seq":N}`,
 0 without a hook socket, reading nothing else. The page reads it every second
-(`CHANGE_CHECK_MS` in `ui/src/App.tsx`, one read at a time) and, when it
+(`CHANGE_CHECK_MS` in `ui/src/App.tsx`, one read at a time, a short read
+rather than one held open, since Chromium's six connections per host are
+shared by every window) and, when it
 moved, reads `GET /api/tasks?recent=1` once, after any refresh in flight:
 that answers from the same recent read as the needs route, running no niwa
 while it's that recent, with every mark read afresh, so a session the window

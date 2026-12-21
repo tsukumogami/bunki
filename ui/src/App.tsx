@@ -28,7 +28,11 @@ export const POLL_MS = 5000;
 // core's recent read, which runs no niwa, so a session it doesn't have open
 // is marked Waiting on you about a second after it asks rather than at the
 // next 5-second refresh (bunki#121). Each check reads one counter in the
-// core; only a check that sees the count move reads the list.
+// core; only a check that sees the count move reads the list. It's a short
+// read rather than a request the core holds open until something changes:
+// Chromium allows six connections per host, shared by every bunki window
+// in the app, so one held request per window would leave the other reads
+// too few.
 export const CHANGE_CHECK_MS = 1000;
 
 // LOST_AFTER_TIMEOUTS is how many list reads in a row may run past their
