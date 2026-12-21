@@ -102,9 +102,35 @@ export const TASKS_TIMEOUT_MS = 15_000;
 // which a busy host does, so the page keeps the last list it drew.
 export type TaskListResult = Result<TaskList> | { ok: false; reason: "timeout" };
 
-export async function getTasks(fetchFn: Fetch): Promise<TaskListResult> {
-  const r = await readTimed<TaskList>(fetchFn, "/api/tasks", "bunki.task-list/v1", TASKS_TIMEOUT_MS, false);
+// getTasks reads the task list. With recent, the core may answer from its
+// last list read, up to five seconds old, with every mark read afresh: the
+// page asks so when the change count moved, since only marks have changed.
+export async function getTasks(fetchFn: Fetch, recent = false): Promise<TaskListResult> {
+  const r = await readTimed<TaskList>(fetchFn, recent ? "/api/tasks?recent=1" : "/api/tasks", "bunki.task-list/v1", TASKS_TIMEOUT_MS, false);
   return r.ok || r.reason !== "busy" ? r : { ok: false, reason: "failed" };
+}
+
+// CHANGES_PATH is the change count's address: how many times the set of
+// permission requests bunki-core holds has changed since it started.
+export const CHANGES_PATH = "/api/changes";
+
+// CHANGES_TIMEOUT_MS is how long a change-count read waits. The core answers
+// from one counter, so a read that takes longer than the page's one-second
+// check is dropped and the next check reads again.
+export const CHANGES_TIMEOUT_MS = 1000;
+
+// Changes is the change count's document.
+export interface Changes {
+  schema: "bunki.changes/v1";
+  seq: number;
+}
+
+// getChanges reads the change count. Any failure, 404 from a core without
+// the route included, is just a check that saw nothing: the 5-second
+// refresh still runs.
+export async function getChanges(fetchFn: Fetch): Promise<Result<Changes>> {
+  const r = await read<Changes>(fetchFn, CHANGES_PATH, "bunki.changes/v1", CHANGES_TIMEOUT_MS);
+  return r.ok && typeof r.value.seq === "number" ? r : { ok: false, reason: r.ok ? "failed" : r.reason };
 }
 
 // ConversationWindow names the part of a conversation to read: with from, the
@@ -838,19 +864,37 @@ export type Answer = "allow" | "deny";
 // AnswerResult is what came of answering a request: applied, or why not.
 // "ended" means the request was already answered, withdrawn or timed out;
 // "not_delivered" means the answer didn't reach the session, where the
-// request still stands.
+// request still stands; "not_shown" means bunki-core refused an allow for a
+// shortened request because the text the page showed wasn't the whole of
+// it, and the request still waits.
 export type AnswerResult =
   | { ok: true }
-  | { ok: false; reason: "ended" | "not_delivered" | "gone" | "credential" | "failed" };
+  | { ok: false; reason: "ended" | "not_delivered" | "not_shown" | "gone" | "credential" | "failed" };
+
+// sha256Hex is the SHA-256 of text's UTF-8 bytes, in lowercase hex.
+export async function sha256Hex(text: string): Promise<string> {
+  const sum = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(sum), (b) => b.toString(16).padStart(2, "0")).join("");
+}
 
 // answerRequest posts the person's answer to the task's permission request.
-export async function answerRequest(fetchFn: Fetch, taskId: string, requestId: string, answer: Answer): Promise<AnswerResult> {
+// An allow for a shortened request passes shown, the text the card showed
+// when the person clicked, and carries its digest as shown_sha256:
+// bunki-core allows the request only when that is the whole text's digest.
+export async function answerRequest(
+  fetchFn: Fetch,
+  taskId: string,
+  requestId: string,
+  answer: Answer,
+  shown?: string,
+): Promise<AnswerResult> {
   try {
+    const body = answer === "allow" && shown !== undefined ? { answer, shown_sha256: await sha256Hex(shown) } : { answer };
     const resp = await fetchFn(`/api/tasks/${encodeURIComponent(taskId)}/requests/${encodeURIComponent(requestId)}`, {
       method: "POST",
       headers: { Accept: "application/json", "Content-Type": "application/json" },
       cache: "no-store",
-      body: JSON.stringify({ answer }),
+      body: JSON.stringify(body),
     });
     if (resp.status === 403) {
       return { ok: false, reason: (await refusalReason(resp)) === "credential-refused" ? "credential" : "failed" };
@@ -859,7 +903,8 @@ export async function answerRequest(fetchFn: Fetch, taskId: string, requestId: s
       return { ok: false, reason: "gone" };
     }
     if (resp.status === 409) {
-      return { ok: false, reason: (await refusalReason(resp)) === "not_delivered" ? "not_delivered" : "ended" };
+      const why = await refusalReason(resp);
+      return { ok: false, reason: why === "not_delivered" || why === "not_shown" ? why : "ended" };
     }
     const doc: unknown = resp.ok ? await resp.json() : null;
     const applied = typeof doc === "object" && doc !== null ? (doc as { applied?: unknown }).applied : undefined;

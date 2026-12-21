@@ -1,8 +1,10 @@
 package shown
 
 import (
+	"fmt"
 	"strings"
 	"testing"
+	"unicode"
 )
 
 // Control, bidirectional and invisible format characters show as escapes;
@@ -122,5 +124,73 @@ func TestNotify(t *testing.T) {
 	spaced := strings.Repeat("x", MaxNotify-1) + " y"
 	if got := Notify(spaced); got != strings.Repeat("x", MaxNotify-1) {
 		t.Errorf("a cut at a space gave %q, want no space at its end", got)
+	}
+}
+
+// Every space separator but U+0020 and every private-use character show as
+// escapes: each looks like a space, or like nothing, without being one.
+func TestLookalikeSpacesAndPrivateUseEscaped(t *testing.T) {
+	escaped := []struct {
+		class string
+		r     rune
+		want  string
+	}{
+		{"the no-break space", 0x00a0, `\u00a0`},
+		{"the Ogham space mark", 0x1680, `\u1680`},
+		{"the narrow no-break space", 0x202f, `\u202f`},
+		{"the medium mathematical space", 0x205f, `\u205f`},
+		{"the ideographic space", 0x3000, `\u3000`},
+		{"the first private-use character", 0xe000, `\ue000`},
+		{"the last private-use character", 0xf8ff, `\uf8ff`},
+		{"the first of supplementary private-use plane A", 0xf0000, `\U000f0000`},
+		{"the last of supplementary private-use plane A", 0xffffd, `\U000ffffd`},
+		{"the first of supplementary private-use plane B", 0x100000, `\U00100000`},
+		{"the last of supplementary private-use plane B", 0x10fffd, `\U0010fffd`},
+	}
+	for r := rune(0x2000); r <= 0x200a; r++ {
+		escaped = append(escaped, struct {
+			class string
+			r     rune
+			want  string
+		}{"a fixed-width space", r, fmt.Sprintf(`\u%04x`, r)})
+	}
+	for _, c := range escaped {
+		in := "rm -rf /tmp/x" + string(c.r) + "/"
+		want := "rm -rf /tmp/x" + c.want + "/"
+		if got := Show(in); got.Text != want {
+			t.Errorf("%s (U+%04X) shown as %q, want %q", c.class, c.r, got.Text, want)
+		}
+		if Plain(string(c.r)) {
+			t.Errorf("%s (U+%04X) reads as plain", c.class, c.r)
+		}
+	}
+	// Every space separator is in the table, so a new one in a later
+	// Unicode version can't slip through untested.
+	for _, rg := range unicode.Zs.R16 {
+		for r := rune(rg.Lo); r <= rune(rg.Hi); r += rune(rg.Stride) {
+			if r != ' ' && Show(string(r)).Text == string(r) {
+				t.Errorf("space separator U+%04X isn't escaped", r)
+			}
+		}
+	}
+	if got := Show("a b"); got.Text != "a b" {
+		t.Errorf("U+0020 shown as %q", got.Text)
+	}
+	t.Logf("%d look-alike spaces and private-use characters, each shown as its escape", len(escaped))
+}
+
+// A notification turns a look-alike space into a plain one, so the words
+// either side of it stay apart, and drops a private-use character.
+func TestNotifyLookalikeSpaces(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"Ship\u00a0it", "Ship it"},
+		{"Ship\u2003\u3000it", "Ship it"},
+		{"\u00a0padded\u202f", "padded"},
+		{"pri\ue000vate", "private"},
+	}
+	for _, c := range cases {
+		if got := Notify(c.in); got != c.want {
+			t.Errorf("Notify(%q) = %q, want %q", c.in, got, c.want)
+		}
 	}
 }

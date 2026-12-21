@@ -9,6 +9,10 @@ export const ENDED = "This request has already ended.";
 // still stands.
 export const NOT_DELIVERED = "Your answer didn't reach the session. Answer it in a terminal attached to the session.";
 
+// NOT_SHOWN says bunki refused an allow because the whole text hadn't been
+// shown; the request still waits.
+export const NOT_SHOWN = "Nothing was allowed: bunki needs the whole text shown first. Show all, then allow it again.";
+
 interface Props {
   taskId: string;
   card: Card;
@@ -23,7 +27,10 @@ interface Props {
 // on, with Allow once and Deny. The command or input goes in as a text
 // child, which React escapes. A shortened card offers Show all, and Allow
 // once stays off until the whole text has been shown; Deny never waits on
-// that. A card whose text names bunki's own data directory says so above it.
+// that. An allow for a shortened card sends the digest of the text the card
+// shows, and bunki-core refuses it unless that is the whole text, so the
+// rule holds even if this page lets the click through. A card whose text
+// names bunki's own data directory says so above it.
 export function PermissionCard({ taskId, card, fetchFn, onRefused, onAnswered }: Props) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -38,7 +45,7 @@ export function PermissionCard({ taskId, card, fetchFn, onRefused, onAnswered }:
   const answer = async (a: Answer) => {
     setBusy(true);
     setNote(null);
-    const r = await answerRequest(fetchFn, taskId, card.id, a);
+    const r = await answerRequest(fetchFn, taskId, card.id, a, card.shortened ? text : undefined);
     setBusy(false);
     if (r.ok) {
       onAnswered();
@@ -55,6 +62,12 @@ export function PermissionCard({ taskId, card, fetchFn, onRefused, onAnswered }:
       case "not_delivered":
         setNote(NOT_DELIVERED);
         onAnswered();
+        return;
+      case "not_shown":
+        // The request still waits, so the card stays and starts shortened
+        // again.
+        setShownFor(null);
+        setNote(NOT_SHOWN);
         return;
       case "gone":
         setNote("This session is no longer listed.");
