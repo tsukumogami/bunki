@@ -1660,6 +1660,138 @@ func TestEndToEndExitWithStdinEndsRunsInFlight(t *testing.T) {
 	}
 }
 
+// A retask the delivery loop runs for a held message gets the same grace on
+// shutdown as a send from the page (bunki#22), whether the window closed
+// (stdin) or the app sent SIGTERM: a retask that answers inside RunGrace
+// delivers and bunki-core waits for it, and one that hangs is killed after
+// RunGrace, inside ShutdownLimit, with its message handed back as returned.
+func TestEndToEndHeldDeliveryGetsGrace(t *testing.T) {
+	bin := os.Getenv("BUNKI_CORE_BIN")
+	if bin == "" {
+		t.Skip("set BUNKI_CORE_BIN to a built bunki-core to run the end-to-end test")
+	}
+	stops := []struct {
+		name string
+		stop func(stdin io.Closer, cmd *exec.Cmd) error
+	}{
+		{"window closed", func(stdin io.Closer, _ *exec.Cmd) error { return stdin.Close() }},
+		{"SIGTERM", func(_ io.Closer, cmd *exec.Cmd) error { return cmd.Process.Signal(syscall.SIGTERM) }},
+	}
+	retasks := []struct {
+		name      string
+		secs      int
+		delivered bool
+	}{
+		// One second is well inside RunGrace, so the retask answers.
+		{"answers inside the grace", 1, true},
+		{"hangs past the grace", 60, false},
+	}
+	for _, st := range stops {
+		for _, rt := range retasks {
+			t.Run(st.name+"/"+rt.name, func(t *testing.T) {
+				heldDeliveryOnStop(t, bin, st.stop, rt.secs, rt.delivered)
+			})
+		}
+	}
+}
+
+// heldDeliveryOnStop holds a message for the fixture's idle task, so the
+// delivery loop sends it at once with a retask that takes secs seconds, stops
+// bunki-core with stop while that retask runs, and checks what the next
+// start shows: delivered when the retask answers inside the grace, else
+// returned as unreadable.
+func heldDeliveryOnStop(t *testing.T, bin string, stop func(io.Closer, *exec.Cmd) error, secs int, delivered bool) {
+	l, err := fixture.Create(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdin, c, cmd, stderr := startCore(t, bin, l)
+	var list pagedata.TaskList
+	if err := c.Do("GET", "api/tasks", "", &list); err != nil || len(list.Tasks) != 1 {
+		t.Fatalf("task list = %+v %v", list, err)
+	}
+	taskID := list.Tasks[0].ID
+	if err := l.HangOn("retask", secs); err != nil {
+		t.Fatal(err)
+	}
+	logged := func() []fixture.Call {
+		data, _ := os.ReadFile(l.CallsLog())
+		var calls []fixture.Call
+		for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+			var call fixture.Call
+			if json.Unmarshal([]byte(line), &call) == nil && len(call.Args) > 0 {
+				calls = append(calls, call)
+			}
+		}
+		return calls
+	}
+	var held struct {
+		Result string `json:"result"`
+	}
+	if err := c.Do("POST", "api/tasks/"+taskID+"/messages", `{"text":"plover","mode":"hold"}`, &held); err != nil || held.Result != "held" {
+		t.Fatalf("hold answered %q %v, want held", held.Result, err)
+	}
+
+	// The fixture's session is idle, so the loop sends the message on its
+	// next tick.
+	pid := 0
+	for deadline := time.Now().Add(10 * time.Second); pid == 0 && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		for _, call := range logged() {
+			if call.Args[0] == "retask" {
+				pid = call.Pid
+			}
+		}
+	}
+	if pid == 0 {
+		t.Fatal("the delivery loop never ran retask")
+	}
+
+	exited := make(chan error, 1)
+	go func() { exited <- cmd.Wait() }()
+	stopped := time.Now()
+	if err := stop(stdin, cmd); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-exited:
+		if err != nil {
+			t.Fatalf("bunki-core exited with %v after it was told to stop, stderr %q", err, stderr.String())
+		}
+	case <-time.After(stopTimeout):
+		t.Fatalf("bunki-core still running %v after it was told to stop, stderr %q", stopTimeout, stderr.String())
+	}
+	took := time.Since(stopped)
+	t.Logf("bunki-core exited %s after it was told to stop, with a held delivery's %ds retask in flight", took.Round(time.Millisecond), secs)
+	if took > api.ShutdownLimit {
+		t.Errorf("bunki-core exited %v after it was told to stop, past its shutdown limit of %v", took, api.ShutdownLimit)
+	}
+	if !delivered && took < api.RunGrace {
+		t.Errorf("the held delivery's retask was killed at once with no grace: bunki-core exited %v after it was told to stop, before RunGrace %v", took, api.RunGrace)
+	}
+	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
+		t.Errorf("the fake niwa's retask (pid %d) is still running after bunki-core exited", pid)
+	}
+
+	// The next start shows what became of the message, and sends nothing.
+	runs := len(logged())
+	_, c, _, _ = startCore(t, bin, l)
+	if err := c.Do("GET", "api/tasks", "", &list); err != nil || len(list.Tasks) != 1 {
+		t.Fatalf("task list after the restart = %+v %v", list, err)
+	}
+	h := list.Tasks[0].Held
+	switch {
+	case delivered && (h == nil || h.State != pagedata.HeldDelivered || h.Text != "plover"):
+		t.Errorf("the held delivery's retask was killed at once with no grace: after the restart the message is %+v, want plover delivered", h)
+	case !delivered && (h == nil || h.State != pagedata.HeldReturned || h.Reason != "unreadable" || h.Text != "plover"):
+		t.Errorf("after the restart the message is %+v, want plover returned as unreadable", h)
+	}
+	for _, call := range logged()[runs:] {
+		if call.Args[0] == "retask" {
+			t.Errorf("the restarted core ran retask %q", call.Args)
+		}
+	}
+}
+
 // readLines reads n lines from r, failing after 20 seconds.
 func readLines(t *testing.T, r io.Reader, n int) []string {
 	t.Helper()
