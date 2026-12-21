@@ -19,7 +19,10 @@
 // bunki-core runs.
 //
 // The rest check the failure cases: the main process killed with SIGKILL
-// while niwa hangs, a second launch over the task list and over the
+// while niwa hangs, SIGTERM while a send's niwa hangs (the app quits as a
+// window close does, so niwa gets bunki-core's grace and then ends), a
+// bunki-core that ignores the stop and is killed with its hanging niwa's
+// process group, a second launch over the task list and over the
 // tool-check page, port 7471 already taken, a bunki-core that exits 3 or
 // prints nothing, a bunki-core killed while its page shows, and a fixture
 // with no tasks. The stand-in bunki-core cases replace the bunki-core in the
@@ -652,6 +655,85 @@ test("killing the app's main process takes bunki-core and a hanging niwa with it
   assert.ok(!alive(niwaPid), "niwa is still running 5 seconds after the app was killed");
   // Chromium's helper processes notice the main process is gone too.
   assert.ok(await waitFor(() => pgrep("bunki") === "", 10_000), `bunki processes remain: ${pgrep("bunki")}`);
+});
+
+test("SIGTERM during a send quits as closing the window does: the send's niwa gets its grace, then ends with bunki-core", async (t) => {
+  const { home, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
+  // An idle record marks the session Your turn, so the message box sends at
+  // once; the retask then hangs, as a send waiting on niwa does.
+  processRecord(layout, "idle", null);
+  writeFileSync(join(layout.NiwaDir, "retask.sleep.txt"), "60\n");
+  const { app, proc, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
+  const win = await app.firstWindow();
+  const task = win.locator(".task-list li button.task").first();
+  await task.waitFor({ state: "visible", timeout: 10_000 });
+  await task.click();
+  const box = win.locator("form.message-box");
+  await box.locator("textarea#message-text").fill("Wrap up and push.");
+  await box.getByRole("button", { name: "Send" }).click();
+  const retask = () => niwaCalls(layout).find((c) => c.args[0] === "retask");
+  assert.ok(await waitFor(() => retask() !== undefined, 10_000), "the send ran no retask");
+  const niwaPid = retask().pid;
+  assert.ok(alive(niwaPid), "the send's niwa isn't running");
+
+  const termAt = Date.now();
+  proc.kill("SIGTERM");
+  // bunki-core gives a send still waiting on niwa 2 seconds (RunGrace)
+  // before it kills that run's group, and the app waits for bunki-core, so
+  // a second on both are still running. An app that ended on the signal
+  // would have closed bunki-core's input at once, and bunki-core would
+  // still give the grace, so the app is what this tells apart.
+  await sleep(1_000);
+  assert.equal(proc.exitCode, null, "the app ended at once on SIGTERM instead of stopping bunki-core first");
+  assert.equal(proc.signalCode, null, "the app was killed by SIGTERM instead of quitting");
+  assert.ok(alive(niwaPid), "the send's niwa ended inside bunki-core's grace");
+
+  const how = await Promise.race([exited, sleep(Math.max(0, termAt + 5_000 - Date.now())).then(() => "timeout")]);
+  t.diagnostic(`the app exited (${how}) ${Date.now() - termAt} ms after SIGTERM`);
+  assert.notEqual(how, "timeout", "the app didn't quit within 5 seconds of SIGTERM");
+  assert.equal(how, 0, "the app's quit on SIGTERM didn't exit 0");
+  assert.ok(!alive(niwaPid), "the send's niwa outlived the app's quit");
+  assert.ok(
+    await waitFor(() => pgrep("bunki") === "" && pgrep("bunki-core") === "", Math.max(0, termAt + 5_000 - Date.now())),
+    `a bunki or bunki-core process was still running 5 seconds after SIGTERM: ${pgrep("bunki")} ${pgrep("bunki-core")}`,
+  );
+  // A send cut off at the grace is kept as a returned held message, as at a
+  // window close.
+  const held = readdirSync(join(coreDataDir(home), "held"));
+  assert.equal(held.length, 1, `the cut-off send wasn't kept as a held message: ${held}`);
+});
+
+test("a bunki-core that ignores the stop is killed with its niwa's process group within the quit limit", async (t) => {
+  const { work, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
+  // The stand-in runs the real bunki-core in its own place (exec keeps the
+  // process the app started) with its standard input on a fifo that a
+  // background sleep holds open, so closing the app's pipe never reaches it
+  // and only the app's kill ends it.
+  const fifo = join(work, "core-stdin");
+  const writerPid = join(work, "writer.pid");
+  swapCore(t, (real) => `mkfifo '${fifo}'\nsleep 600 > '${fifo}' &\necho $! > '${writerPid}'\nexec '${real}' "$@" < '${fifo}'`);
+  t.after(() => {
+    try {
+      process.kill(Number(readFileSync(writerPid, "utf8").trim()), "SIGKILL");
+    } catch {
+      // Gone already, or never started.
+    }
+  });
+  const { app, exited } = await launch(t, env);
+  const win = await app.firstWindow();
+  await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
+
+  // Make the next list read's niwa hang, as in the killed-app case, and
+  // wait for it to start. niwarun starts it in a process group of its own.
+  const lists = () => niwaCalls(layout).filter((call) => call.args[0] === "sessions");
+  const before = lists().length;
+  writeFileSync(join(layout.NiwaDir, "sleep.txt"), "60\n");
+  assert.ok(await waitFor(() => lists().length > before, 15_000), "niwa wasn't run again");
+  const niwaPid = lists().at(-1).pid;
+  assert.ok(alive(niwaPid), "the hanging niwa isn't running");
+
+  await closeAndCheckGone(t, app, exited);
+  assert.ok(!alive(niwaPid), "the hanging niwa outlived the bunki-core the app killed");
 });
 
 test("a second launch over the task list brings the first window forward and starts no second bunki-core", async (t) => {
