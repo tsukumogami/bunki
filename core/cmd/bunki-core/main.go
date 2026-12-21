@@ -330,10 +330,25 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		defer close(runsStopped)
 		server.StopRuns(api.RunGrace)
 	}()
+	// The task-list and lineage reads ended with ctx, which kills each one's
+	// niwa, but that kill is sent from os/exec's own goroutine; with no
+	// request open to hold the drain, bunki-core could exit before it went
+	// out and leave niwa running (bunki#59). So the shutdown also waits for
+	// those reads, side by side with the drain: each ends within
+	// niwarun.KillWait of ctx ending, and the wait is cut off at
+	// api.ShutdownLimit whatever happens.
+	readsEnded := make(chan struct{})
+	go func() {
+		defer close(readsEnded)
+		reads, cancelReads := context.WithTimeout(context.Background(), api.ShutdownLimit)
+		defer cancelReads()
+		server.WaitReads(reads)
+	}()
 	shutdown, cancel := context.WithTimeout(context.Background(), api.ShutdownLimit)
 	defer cancel()
 	err = srv.Shutdown(shutdown)
 	<-runsStopped
+	<-readsEnded
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		fmt.Fprintf(stderr, "bunki-core: shutting down: %v\n", err)
 		return 1

@@ -88,6 +88,10 @@ type Server struct {
 	// the reads.
 	life context.Context
 
+	// niwaReads counts the task-list and lineage reads in flight, so the
+	// shutdown can wait for their cancelled niwa runs to end (WaitReads).
+	niwaReads niwaReads
+
 	// runs tracks the niwa runs that start a task or send a message.
 	runs runs
 
@@ -724,7 +728,9 @@ func (s *Server) sharedRead(ctx context.Context) *taskRead {
 	if s.life != nil {
 		ctx = s.life
 	}
+	s.niwaReads.begin()
 	go func() {
+		defer s.niwaReads.end()
 		defer func() {
 			// net/http recovers a panic in a handler, but not in this
 			// goroutine, where it would stop the server. Every waiter gets
