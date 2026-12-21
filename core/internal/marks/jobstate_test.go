@@ -70,6 +70,7 @@ func TestIdleHarnessWorkingNiwa(t *testing.T) {
 		{"subagent in flight", idleShort, `{"sessionId":"` + idleID + `","state":"working","tempo":"idle","inFlight":{"tasks":1,"queued":0,"kinds":["local_agent"]}}`},
 		{"background shell beside a self-wake", idleShort, `{"sessionId":"` + idleID + `","state":"working","tempo":"idle","inFlight":{"tasks":2,"queued":0,"kinds":["session_cron","local_bash"]}}`},
 		{"tasks with no kinds listed", idleShort, `{"sessionId":"` + idleID + `","state":"done","tempo":"idle","inFlight":{"tasks":1,"queued":0}}`},
+		{"tempo active, nothing listed in flight", idleShort, `{"sessionId":"` + idleID + `","state":"working","tempo":"active"}`},
 		{"no short id from niwa", "", `{"sessionId":"` + idleID + `","state":"working","tempo":"idle","inFlight":{"tasks":1,"kinds":["local_agent"]}}`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -124,5 +125,18 @@ func TestJobStateShortIDMustBeSafe(t *testing.T) {
 	got := h.marker().Marks([]tasks.Task{idleTask("../jobs/" + idleShort)})
 	if got[0] != pagedata.MarkYourTurn {
 		t.Fatalf("a short id with a path in it shows %q, want %q", shown(got[0]), shown(pagedata.MarkYourTurn))
+	}
+}
+
+// TestFreshIdleWithWorkInFlight checks that work in flight wins over the
+// transcript's turn-ended line before IdleSettle has passed, too.
+func TestFreshIdleWithWorkInFlight(t *testing.T) {
+	h := newHarness(t)
+	h.write(t, "902.json", `{"sessionId":"`+idleID+`","status":"idle","statusUpdatedAt":`+strconv.FormatInt(h.clock.t.UnixMilli(), 10)+`}`)
+	h.lines[idleID] = turnEnd
+	h.writeJob(t, idleShort, `{"sessionId":"`+idleID+`","state":"working","tempo":"idle","inFlight":{"tasks":1,"kinds":["local_agent"]}}`)
+	got := h.marker().Marks([]tasks.Task{idleTask(idleShort)})
+	if got[0] != pagedata.MarkWorking {
+		t.Fatalf("a freshly idle session with work in flight shows %q, want %q", shown(got[0]), shown(pagedata.MarkWorking))
 	}
 }

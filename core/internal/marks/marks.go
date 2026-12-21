@@ -36,17 +36,20 @@
 // Which source each mark follows, and why. Your turn promises that the
 // session has finished what it was doing, not only that the person could
 // type. The process record says whether a turn is running: busy and shell
-// are Working, waiting is Waiting. It doesn't always say whether work the
-// session started is still running after its turn: a session can read idle
-// there while a subagent or background task it started is in flight. So for
-// an idle record marks also reads the session's job state,
+// are Working, waiting is Waiting. On Claude Code as of December 2026 it also
+// stays busy while a background subagent runs after the turn, and reads shell
+// while a background shell or Monitor runs, so those already read Working.
+// The process record isn't a documented contract, though, and it can lag. So
+// for an idle record marks also reads the session's job state,
 // <harness home>/jobs/<short id>/state.json, the record niwa reads to decide
 // whether a session is busy, and keeps only its sessionId, state, tempo,
-// block, needs and inFlight. While it lists work in flight other than an
-// armed self-wake (kind session_cron), counted the way niwa counts it, and
-// nothing in it says the session waits on a person (state or tempo blocked,
-// a block or needs), the task is Working, so the window never calls Your
-// turn on a session niwa counts as working. Its state word alone never makes
+// block, needs and inFlight. While its tempo is active, or it lists work in
+// flight other than an armed self-wake (kind session_cron), and nothing in
+// it says the session waits on a person (state or tempo blocked, a block or
+// needs), the task is Working. That follows niwa's own busy rule
+// (ClassifySessionActivity in niwa's internal/watch, over the job state as
+// jobActivityFromState reads it), so the window never calls Your turn on a
+// session niwa counts as working. Its state word alone never makes
 // a task Working: Claude Code sets state working from the wording of the
 // session's last message, and it stays working after the turn ends
 // (niwa#1136), which niwa itself reads as a turn that's over. A job state
@@ -468,11 +471,12 @@ type jobState struct {
 	} `json:"inFlight"`
 }
 
-// workInFlight reports whether t's job state lists work in flight other than
-// an armed self-wake, with nothing in it waiting on a person. Tasks count as
-// niwa counts them: when kinds are listed, one per kind other than
-// session_cron; when none are, every task. A job state that can't be read,
-// doesn't decode or names another session reports false.
+// workInFlight reports whether t's job state reads tempo active or lists
+// work in flight other than an armed self-wake, with nothing in it waiting on
+// a person. Tasks count as niwa's jobActivityFromState counts them: when
+// kinds are listed, one per kind other than session_cron; when none are,
+// every task. A job state that can't be read, doesn't decode or names
+// another session reports false.
 func (m *Marker) workInFlight(t tasks.Task) bool {
 	dir := t.Session.ShortID
 	if dir == "" && len(t.Session.SessionID) >= 8 {
@@ -486,11 +490,17 @@ func (m *Marker) workInFlight(t tasks.Task) bool {
 		return false
 	}
 	var js jobState
-	if json.Unmarshal(data, &js) != nil || js.SessionID != t.Session.SessionID || js.InFlight == nil {
+	if json.Unmarshal(data, &js) != nil || js.SessionID != t.Session.SessionID {
 		return false
 	}
 	blocked := len(js.Block) > 0 && string(js.Block) != "null"
 	if js.State == "blocked" || js.Tempo == "blocked" || blocked || js.Needs != "" {
+		return false
+	}
+	if js.Tempo == "active" {
+		return true
+	}
+	if js.InFlight == nil {
 		return false
 	}
 	if len(js.InFlight.Kinds) == 0 {

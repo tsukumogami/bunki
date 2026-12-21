@@ -99,10 +99,14 @@ bunki-core first saw it idle, when that time is missing or later than now), so
 the first list read after a cold start marks it as later reads do. An `idle`
 record reads `working` instead while the session's job state,
 `<harness home>/jobs/<short id>/state.json` (the record niwa reads to decide
-whether a session is busy, at most 256 KiB, its `sessionId` matching), lists
-work in flight other than an armed self-wake (`session_cron`) and nothing in it
-waits on a person (`state` or `tempo` `blocked`, a `block` or `needs`): Your
-turn means the session finished what it was doing. The job state's `state:
+whether a session is busy, at most 256 KiB, its `sessionId` matching), reads
+`tempo` `active` or lists work in flight other than an armed self-wake
+(`session_cron`), counted as niwa's `jobActivityFromState` counts it, and
+nothing in it waits on a person (`state` or `tempo` `blocked`, a `block` or `needs`): Your
+turn means the session finished what it was doing. This follows niwa's busy
+rule, and is a guard: Claude Code's process record already reads `busy` while a
+background subagent runs and `shell` while a background shell or Monitor runs.
+The job state's `state:
 working` alone never counts, since it sticks after the turn ends (niwa#1136);
 once `niwa sessions --json` reports niwa's own activity reading
 (tsukumogami/niwa#1528), the mark should follow that instead. A session
