@@ -46,13 +46,12 @@ func Show(s string) Text {
 // MaxNotify is how many characters of a text a notification may carry.
 const MaxNotify = 100
 
-// Notify is s as a desktop notification may carry it: every character Show
-// would escape is removed instead, newlines and tabs too, since a
-// notification draws no escape and lays out no lines, and the rest is cut
-// at MaxNotify characters. A run of spaces (U+0020 or any other space
-// separator, such as a no-break space), newlines and tabs between two words
-// leaves one space, so the words don't run together, and none is left at
-// either end.
+// Notify is s as a desktop notification may carry it, cut at MaxNotify
+// characters. A notification draws no escape and lays out no lines, so a run
+// of spaces (U+0020 or any other space separator, such as a no-break space),
+// newlines and tabs between two words leaves one plain space, so the words
+// don't run together, and none is left at either end; every other character
+// Show would escape is removed.
 func Notify(s string) string {
 	var out strings.Builder
 	count := 0

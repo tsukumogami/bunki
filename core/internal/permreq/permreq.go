@@ -52,7 +52,6 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -661,7 +660,11 @@ func (t *Table) ApplyAnswer(taskID, id string, allow bool, shown string) string 
 		t.mu.Unlock()
 		return AnswerEnded
 	}
-	if allow && r.shown.Shortened && !sameDigest(shown, ShownDigest(r.shown.Full)) {
+	// This check comes before the request is taken out of the table and its
+	// timer stopped: a refused allow must leave the request standing, with
+	// nothing written to the hook and no line, so the person can show the
+	// whole text and answer again.
+	if allow && r.shown.Shortened && shown != ShownDigest(r.shown.Full) {
 		t.mu.Unlock()
 		return AnswerNotShown
 	}
@@ -685,12 +688,6 @@ func (t *Table) ApplyAnswer(taskID, id string, allow bool, shown string) string 
 	}
 	t.addLine(r, outcome)
 	return ""
-}
-
-// sameDigest reports whether got is want, in time that doesn't depend on
-// where they differ.
-func sameDigest(got, want string) bool {
-	return subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
 }
 
 // write writes answer a to the hook on conn, within answerWait, and reports

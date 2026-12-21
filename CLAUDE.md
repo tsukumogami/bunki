@@ -429,6 +429,9 @@ lowercase hex of the text the card showed, equal to the whole text's
 only the page: a refused allow writes nothing to the hook, records no line
 and leaves the request waiting, and the page then says the whole text has
 to be shown first and shortens the card again. A deny needs no digest. The
+digest shows the client held the whole text, which the conversation
+document carries, not that a person read it: it stops a page bug or a
+client that sends the shortened text, not a client written to get past it. The
 `allowed` or `denied` line is recorded only once that write succeeds, so a
 failed one records nothing and leaves the request standing in the session.
 The harness doesn't end a hook whose request was answered in the session,

@@ -82,6 +82,12 @@ func touchesBunki(s string, dirs []string) bool {
 	if len(clean) == 0 {
 		return false
 	}
+	// A request's text is a shell command, a JSON document, or a command
+	// inside a JSON string (an MCP tool's input, say), so the path is
+	// looked for as written, as a shell reads it, as a JSON reader reads
+	// it, and as a shell reads what the JSON reader gave. Each form is
+	// cleaned only after it's unquoted, since quotes and escapes can hide
+	// a slash, a dot or a `..` until they're read.
 	unescaped := jsonUnescape(s)
 	for _, form := range []string{s, shellUnquote(s), unescaped, shellUnquote(unescaped)} {
 		form = cleanPath(form)
@@ -247,9 +253,16 @@ func cleanPath(s string) string {
 				// A root: `/..` is `/`.
 				continue
 			}
+			// The first segment is whatever stands before the
+			// path's first slash, a command and its arguments
+			// included, so it's never popped whole; neither is `~`
+			// or `$HOME`, since `~/..` names the folder above the
+			// home folder, which the text can't resolve, and a
+			// pop would make `~/../x` read as `x`. wordEnd marks
+			// where a shell word ends, so only the last word of a
+			// segment is taken as the path's.
 			if top != "." && top != ".." && top != "~" && top != "$HOME" {
 				if cut := strings.LastIndexFunc(top, wordEnd); cut >= 0 {
-					// Only the last word of the segment is the path's.
 					out[len(out)-1] = top[:cut+1]
 					continue
 				}
