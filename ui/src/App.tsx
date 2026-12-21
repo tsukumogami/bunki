@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { getConversation, getSteps, getTasks, type Fetch } from "./api";
+import { getChanges, getConversation, getSteps, getTasks, type Fetch } from "./api";
 import { Chooser, listedState } from "./Chooser";
 import { ContextPanel } from "./ContextPanel";
 import { Conversation, type ConversationState, type EarlierState } from "./Conversation";
@@ -21,6 +21,15 @@ import type { WindowWorkspace } from "./windowWorkspace";
 
 // The page refreshes the list and the selected conversation this often.
 export const POLL_MS = 5000;
+
+// CHANGE_CHECK_MS is how often the page reads bunki-core's change count
+// (GET /api/changes), which moves whenever a permission request is held or
+// stops being held. When it moved, the page reads the list again from the
+// core's recent read, which runs no niwa, so a session it doesn't have open
+// is marked Waiting on you about a second after it asks rather than at the
+// next 5-second refresh (bunki#121). Each check reads one counter in the
+// core; only a check that sees the count move reads the list.
+export const CHANGE_CHECK_MS = 1000;
 
 // LOST_AFTER_TIMEOUTS is how many list reads in a row may run past their
 // timeout before the page shows the connection lost. A busy host can take
@@ -272,8 +281,8 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // The ids last sent to the bridge, unfiltered, so each list read whose ids
   // changed sends them once.
   const sentIds = useRef<string[] | null>(null);
-  const loadList = useCallback(async () => {
-    const r = await getTasks(fetchFn);
+  const loadList = useCallback(async (recent: boolean) => {
+    const r = await getTasks(fetchFn, recent);
     if (!r.ok && r.reason === "timeout" && ++listTimeouts.current < LOST_AFTER_TIMEOUTS) {
       // A slow read keeps whatever the page shows: the last list, or the
       // first read's wait.
@@ -446,7 +455,10 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // the list and conversation reads rather than inside them, so a refresh
   // that joins one in flight still reads the step, unless a step read for
   // this selection is still running.
-  const refresh = useCallback((): Promise<void> => {
+  // With recent, the list comes from the core's recent read with its marks
+  // read afresh (see CHANGE_CHECK_MS); the timer and the Refresh control
+  // read niwa's list.
+  const refresh = useCallback((recent = false): Promise<void> => {
     const { id, generation } = selection.current;
     const running = inFlight.current;
     if (running !== null) {
@@ -455,7 +467,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
       }
       return running;
     }
-    const listRead = loadList();
+    const listRead = loadList(recent);
     if (id !== null) {
       void loadSteps(id, generation, listRead);
     }
@@ -483,6 +495,58 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
     }, POLL_MS);
     return () => clearInterval(timer);
   }, [refresh]);
+
+  // changed reads the marks again once the change count moved. A refresh in
+  // flight may have been answered before the change, so the read follows
+  // it rather than joining it; changes seen while one waits share it.
+  const changeQueued = useRef(false);
+  const changed = useCallback(() => {
+    const running = inFlight.current;
+    if (running === null) {
+      void refresh(true);
+      return;
+    }
+    if (changeQueued.current) {
+      return;
+    }
+    changeQueued.current = true;
+    void running.then(() => {
+      changeQueued.current = false;
+      void refresh(true);
+    });
+  }, [refresh]);
+  const changedNow = useRef(changed);
+  changedNow.current = changed;
+
+  // The change count is read every CHANGE_CHECK_MS, one read at a time. The
+  // first answer only sets where the count stands; a failed read changes
+  // nothing, and the 5-second refresh goes on whatever this check sees.
+  useEffect(() => {
+    let live = true;
+    let seen: number | null = null;
+    let checking = false;
+    const check = async () => {
+      if (checking) {
+        return;
+      }
+      checking = true;
+      const r = await getChanges(fetchFn);
+      checking = false;
+      if (!live || !r.ok) {
+        return;
+      }
+      if (seen !== null && r.value.seq !== seen) {
+        changedNow.current();
+      }
+      seen = r.value.seq;
+    };
+    void check();
+    const timer = setInterval(() => void check(), CHANGE_CHECK_MS);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [fetchFn]);
 
   // A newly shown view is read from the top. Only a switch moves the reading
   // position; a refresh never does.

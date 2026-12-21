@@ -32,6 +32,9 @@ type Requests interface {
 	// niwa delivered, closing its hook's connection unanswered, and
 	// reports whether it changed anything.
 	Decline(taskID, id string) bool
+	// Changes counts the changes to the set of held requests since the
+	// table started (GET /api/changes).
+	Changes() uint64
 }
 
 // SetRequests has the server show the requests r holds as cards and apply

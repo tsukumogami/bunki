@@ -271,6 +271,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /assets/", s.assets())
 	mux.HandleFunc("POST /api/session", s.exchange)
 	mux.HandleFunc("GET /api/tasks", s.taskList)
+	mux.HandleFunc("GET /api/changes", s.changes)
 	mux.HandleFunc("GET /api/lineage", s.lineageDoc)
 	mux.HandleFunc("GET /api/tasks/{id}/conversation", s.conversation)
 	mux.HandleFunc("GET /api/tasks/{id}/steps", s.taskSteps)
@@ -571,7 +572,16 @@ func (s *Server) assets() http.Handler {
 // every request, never shared with another request's read, so a read that
 // fails marks that refresh Unknown.
 func (s *Server) taskList(w http.ResponseWriter, r *http.Request) {
-	found, list, ok := s.listTasks(r.Context())
+	// recent=1 takes the list from the recent read, up to RecentList old,
+	// when there is one: the page asks so when the change count moved
+	// (GET /api/changes), and only the marks, read afresh below, can have
+	// changed since. Any other request reads niwa's list, or joins the read
+	// in flight.
+	read := s.sharedRead
+	if r.URL.Query().Get("recent") == "1" {
+		read = s.recentRead
+	}
+	found, list, _, ok := s.listFrom(r.Context(), read(r.Context()))
 	if !ok {
 		return
 	}
@@ -674,7 +684,12 @@ func (s *Server) listTasks(ctx context.Context) ([]tasks.Task, pagedata.TaskList
 // hold something from a list that wasn't read: unread is the read's
 // SourceResult.Unread.
 func (s *Server) listTasksRead(ctx context.Context) (found []tasks.Task, list pagedata.TaskList, unread, ok bool) {
-	read := s.sharedRead(ctx)
+	return s.listFrom(ctx, s.sharedRead(ctx))
+}
+
+// listFrom is listTasksRead from read, which may be the recent read
+// (recentRead) rather than the shared one.
+func (s *Server) listFrom(ctx context.Context, read *taskRead) (found []tasks.Task, list pagedata.TaskList, unread, ok bool) {
 	select {
 	case <-read.done:
 	case <-ctx.Done():

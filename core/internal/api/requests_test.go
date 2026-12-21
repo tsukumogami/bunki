@@ -27,7 +27,10 @@ type requests struct {
 	lost     bool
 	lines    []pagedata.Item
 	declined []string
+	changes  uint64
 }
+
+func (r *requests) Changes() uint64 { return r.changes }
 
 func (r *requests) Pending(taskID string) string {
 	if taskID != "d1" || r.card == nil {

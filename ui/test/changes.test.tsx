@@ -41,9 +41,17 @@ class FakeCore {
   cards = new Map<string, Card>();
   seq = 7;
   calls: string[] = [];
+  // held, while set, keeps a plain list read from answering until it's
+  // released; the list it answers is the one the core holds when it began.
+  held: Promise<void> | null = null;
 
   readonly fetch: Fetch = withNeeds(async (input) => {
     this.calls.push(input);
+    if (input === "/api/tasks" && this.held !== null) {
+      const doc: TaskListDoc = { schema: "bunki.task-list/v1", mode: "listing", problems: [], tasks: this.tasks };
+      await this.held;
+      return reply(200, doc);
+    }
     if (input === "/api/changes") {
       return reply(200, { schema: "bunki.changes/v1", seq: this.seq });
     }
@@ -172,6 +180,52 @@ test("a count that doesn't move reads no list beyond the 5-second refresh", asyn
       `no list read inside the 5 seconds: ${since.join(", ")}`,
     );
     assert.equal(since.filter((c) => c === "/api/changes").length, 4, `one count read a second: ${since.join(", ")}`);
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  }
+});
+
+test("a change seen while a refresh is in flight reads the list once more after it", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const core = new FakeCore();
+  core.tasks = [task("p1-one", "your_turn"), task("p1-two", "working")];
+  const container = dom.document.createElement("div");
+  dom.document.body.appendChild(container);
+  const root = createRoot(container as unknown as Element);
+  await act(async () => {
+    root.render(<App fetchFn={core.fetch} />);
+  });
+  await settle();
+  try {
+    await tick(t, 1000);
+    // The 5-second refresh starts a list read that stays in flight, made
+    // before the ask, so its answer still says Working.
+    let release = () => {};
+    core.held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await tick(t, 4000);
+    core.ask();
+    const before = core.calls.length;
+    await tick(t, 1000);
+    await tick(t, 1000);
+    assert.deepEqual(
+      core.calls.slice(before).filter((c) => c.startsWith("/api/tasks?") || c === "/api/tasks"),
+      [],
+      `no list read joins or races the one in flight: ${core.calls.slice(before).join(", ")}`,
+    );
+    core.held = null;
+    await act(async () => {
+      release();
+    });
+    await settle();
+    const reads = core.calls.slice(before).filter((c) => c === "/api/tasks?recent=1");
+    assert.equal(reads.length, 1, `one recent read follows the refresh, for both checks that saw the change: ${core.calls.slice(before).join(", ")}`);
+    const two = row(container, "p1-two").textContent;
+    assert.ok(two.includes(WAITING), `p1-two reads ${WAITING} once the read after the refresh answers: ${two}`);
   } finally {
     await act(async () => {
       root.unmount();

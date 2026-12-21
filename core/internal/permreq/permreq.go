@@ -57,6 +57,7 @@ import (
 	"io"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/hookclient"
@@ -188,6 +189,8 @@ type Table struct {
 	// dirs are the spellings of bunki's data directory a card's text is
 	// checked for.
 	dirs []string
+	// changes counts the changes to the set of held requests (see Changes).
+	changes atomic.Uint64
 
 	wg sync.WaitGroup
 }
@@ -208,6 +211,17 @@ func New(lookup Lookup, standing time.Duration) *Table {
 		handedOff: map[string]handOff{},
 		lines:     map[string][]line{},
 	}
+}
+
+// Changes counts every change to the set of held requests: a request held,
+// and one that stops being held, however it ends (answered, declined,
+// replaced, expired, its hook gone, or closed by readings of the session's
+// record). Each such change marks its task Waiting or stops doing so, so the
+// page reads the count to know when to read the marks again without waiting
+// for its next list refresh. The count only grows while bunki-core runs and
+// starts again from zero when it starts.
+func (t *Table) Changes() uint64 {
+	return t.changes.Load()
 }
 
 // SetDataDir names bunki's data directory, in each spelling a request might
@@ -372,6 +386,7 @@ func (t *Table) handle(ctx context.Context, conn net.Conn) {
 	}
 	r.timer = time.AfterFunc(t.standing, func() { t.expire(r) })
 	t.bySession[in.SessionID] = r
+	t.changes.Add(1)
 	// A new request held for the session is what the page shows now, so
 	// the one handed back to it is forgotten.
 	delete(t.handedOff, in.SessionID)
@@ -391,6 +406,7 @@ func (t *Table) handle(ctx context.Context, conn net.Conn) {
 // outcome. Call it with t.mu held; the caller closes r's connection.
 func (t *Table) end(r *request, outcome string) {
 	delete(t.bySession, r.session)
+	t.changes.Add(1)
 	r.timer.Stop()
 	t.addLine(r, outcome)
 }
@@ -491,6 +507,7 @@ func (t *Table) expire(r *request) {
 	t.mu.Lock()
 	if t.bySession[r.session] == r {
 		delete(t.bySession, r.session)
+		t.changes.Add(1)
 		r.timer.Stop()
 		t.remember(r.session, HandOffStoodTooLong)
 	}
@@ -642,6 +659,7 @@ func (t *Table) ApplyAnswer(taskID, id string, allow bool) string {
 		return AnswerEnded
 	}
 	delete(t.bySession, r.session)
+	t.changes.Add(1)
 	r.timer.Stop()
 	t.mu.Unlock()
 	defer r.conn.Close()
