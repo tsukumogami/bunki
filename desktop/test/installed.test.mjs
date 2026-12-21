@@ -284,6 +284,8 @@ async function launch(t, env, args = []) {
   // The error output is read to its end, so the app never blocks on it; only
   // its start is kept, for messages.
   let stderr = "";
+  // The last of it too, for a case that reads the app's log as it ends.
+  let tail = "";
   proc.stderr.setEncoding("utf8");
   const endpoint = await new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`the app printed no DevTools address within 30 seconds:\n${stderr}`)), 30_000);
@@ -291,6 +293,7 @@ async function launch(t, env, args = []) {
       if (stderr.length < 64 * 1024) {
         stderr += chunk;
       }
+      tail = (tail + chunk).slice(-64 * 1024);
       const m = /DevTools listening on (ws:\/\/\S+)/.exec(stderr);
       if (m) {
         clearTimeout(timer);
@@ -304,7 +307,7 @@ async function launch(t, env, args = []) {
   });
   const browser = await chromium.connectOverCDP(endpoint, { timeout: 30_000 });
   t.after(() => browser.close().catch(() => {}));
-  return { app: driver(browser), proc, exited };
+  return { app: driver(browser), proc, exited, stderrTail: () => tail };
 }
 
 /** The app's window, reached over the DevTools protocol. */
@@ -663,7 +666,11 @@ test("SIGTERM during a send quits as closing the window does: the send's niwa ge
   // once; the retask then hangs, as a send waiting on niwa does.
   processRecord(layout, "idle", null);
   writeFileSync(join(layout.NiwaDir, "retask.sleep.txt"), "60\n");
-  const { app, proc, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
+  // Chromium's log on stderr says when Electron's handler took the signal.
+  const { app, proc, exited, stderrTail } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome }, [
+    "--enable-logging=stderr",
+    "--vmodule=electron_browser_main_parts_posix=1",
+  ]);
   const win = await app.firstWindow();
   const task = win.locator(".task-list li button.task").first();
   await task.waitFor({ state: "visible", timeout: 10_000 });
@@ -676,8 +683,25 @@ test("SIGTERM during a send quits as closing the window does: the send's niwa ge
   const niwaPid = retask().pid;
   assert.ok(alive(niwaPid), "the send's niwa isn't running");
 
+  const corePid = Number(pgrep("bunki-core").split(" ")[0]);
   const termAt = Date.now();
   proc.kill("SIGTERM");
+  // When each of the three ended, for the messages below.
+  const ended = {};
+  const watch = (async () => {
+    while (Date.now() - termAt < 6_000 && Object.keys(ended).length < 3) {
+      const at = Date.now() - termAt;
+      if (ended.app === undefined && (proc.exitCode !== null || proc.signalCode !== null)) ended.app = at;
+      if (ended.core === undefined && !alive(corePid)) ended.core = at;
+      if (ended.niwa === undefined && !alive(niwaPid)) ended.niwa = at;
+      await sleep(20);
+    }
+  })();
+  const timeline = () =>
+    `ms after SIGTERM: ${JSON.stringify(ended)}; app log: ${stderrTail()
+      .split("\n")
+      .filter((l) => /shutdown|signal|quit/i.test(l))
+      .join(" | ")}`;
   // bunki-core gives a send still waiting on niwa 2 seconds (RunGrace)
   // before it kills that run's group, and the app waits for bunki-core, so
   // a second on, all three are still running. niwa still running says only
@@ -685,12 +709,14 @@ test("SIGTERM during a send quits as closing the window does: the send's niwa ge
   // died on the signal; the app still running, not killed, is what shows
   // the app took the quit path.
   await sleep(1_000);
-  assert.equal(proc.exitCode, null, "the app ended at once on SIGTERM instead of stopping bunki-core first");
-  assert.equal(proc.signalCode, null, "the app was killed by SIGTERM instead of quitting");
-  assert.ok(alive(niwaPid), "the send's niwa ended inside bunki-core's grace");
+  const early = { exitCode: proc.exitCode, signalCode: proc.signalCode, niwa: alive(niwaPid) };
 
   const how = await Promise.race([exited, sleep(Math.max(0, termAt + 5_000 - Date.now())).then(() => "timeout")]);
-  t.diagnostic(`the app exited (${how}) ${Date.now() - termAt} ms after SIGTERM`);
+  await watch;
+  t.diagnostic(`the app exited (${how}) ${Date.now() - termAt} ms after SIGTERM; ${timeline()}`);
+  assert.equal(early.exitCode, null, `the app ended at once on SIGTERM instead of stopping bunki-core first; ${timeline()}`);
+  assert.equal(early.signalCode, null, `the app was killed by SIGTERM instead of quitting; ${timeline()}`);
+  assert.ok(early.niwa, `the send's niwa ended inside bunki-core's grace; ${timeline()}`);
   assert.notEqual(how, "timeout", "the app didn't quit within 5 seconds of SIGTERM");
   assert.equal(how, 0, "the app's quit on SIGTERM didn't exit 0");
   assert.ok(!alive(niwaPid), "the send's niwa outlived the app's quit");
