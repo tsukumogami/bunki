@@ -1,12 +1,13 @@
 // Permission requests: the card a held request shows in the conversation,
 // with Allow once and Deny, and the answer it posts.
 import { strict as assert } from "node:assert";
+import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { answerRequest, type Fetch } from "../src/api";
 import { Conversation } from "../src/Conversation";
-import { ENDED, NOT_DELIVERED, PermissionCard } from "../src/PermissionCard";
+import { ENDED, NOT_DELIVERED, NOT_SHOWN, PermissionCard } from "../src/PermissionCard";
 import type { Card, Conversation as ConversationDoc, PermissionOutcome } from "../src/types";
 import { elements, FakeEvent, installDom, type FakeElement } from "./dom";
 
@@ -249,4 +250,62 @@ test("an ended permission request is one line saying how it ended", () => {
     );
     assert.ok(html.includes(`<li data-item="p1" class="permission-line">${sentence} <time dateTime="2026-12-01T10:05:00Z">`), html);
   }
+});
+
+function sha256(text: string): string {
+  return createHash("sha256").update(text, "utf8").digest("hex");
+}
+
+test("answerRequest sends the digest of the shown text with an allow, and reads not_shown", async () => {
+  const bodies: string[] = [];
+  const fetchFn: Fetch = async (_input, init) => {
+    bodies.push(String(init?.body));
+    return reply(200, { applied: true });
+  };
+  const shownText = "echo start && echo the rest of it \u00e9";
+  assert.deepEqual(await answerRequest(fetchFn, "d1", "r2", "allow", shownText), { ok: true });
+  assert.deepEqual(await answerRequest(fetchFn, "d1", "r2", "deny", shownText), { ok: true });
+  assert.deepEqual(
+    bodies.map((b) => JSON.parse(b)),
+    [{ answer: "allow", shown_sha256: sha256(shownText) }, { answer: "deny" }],
+  );
+  assert.deepEqual(await answerRequest(async () => reply(409, { applied: false, reason: "not_shown" }), "d1", "r2", "allow", "x"), {
+    ok: false,
+    reason: "not_shown",
+  });
+});
+
+test("Allow once on a shortened card sends the digest of the whole text it showed", async () => {
+  const asked: string[] = [];
+  const fetchFn: Fetch = async (input, init) => {
+    asked.push(`${init?.method} ${input} ${String(init?.body)}`);
+    return reply(200, { applied: true });
+  };
+  const { container, root } = await render(<PermissionCard taskId="d1" card={long} fetchFn={fetchFn} onAnswered={() => {}} />);
+  await clickButton(container, "Show all");
+  await clickButton(container, "Allow once");
+  assert.deepEqual(asked, [
+    `POST /api/tasks/d1/requests/r2 {"answer":"allow","shown_sha256":"${sha256(long.full_text ?? "")}"}`,
+  ]);
+  await act(() => root.unmount());
+});
+
+test("an allow bunki refuses as not shown says so, keeps the card and shortens it again", async () => {
+  let answered = 0;
+  const { container, root } = await render(
+    <PermissionCard
+      taskId="d1"
+      card={long}
+      fetchFn={async () => reply(409, { applied: false, reason: "not_shown" })}
+      onAnswered={() => answered++}
+    />,
+  );
+  await clickButton(container, "Show all");
+  await clickButton(container, "Allow once");
+  assert.ok(container.textContent.includes(NOT_SHOWN), container.textContent);
+  assert.ok(!container.textContent.includes(ENDED), container.textContent);
+  assert.ok(container.textContent.includes("(shortened)"), container.textContent);
+  assert.equal(button(container, "Allow once")?.hasAttribute("disabled"), true);
+  assert.equal(answered, 0);
+  await act(() => root.unmount());
 });

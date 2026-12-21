@@ -838,19 +838,37 @@ export type Answer = "allow" | "deny";
 // AnswerResult is what came of answering a request: applied, or why not.
 // "ended" means the request was already answered, withdrawn or timed out;
 // "not_delivered" means the answer didn't reach the session, where the
-// request still stands.
+// request still stands; "not_shown" means bunki-core refused an allow for a
+// shortened request because the text the page showed wasn't the whole of
+// it, and the request still waits.
 export type AnswerResult =
   | { ok: true }
-  | { ok: false; reason: "ended" | "not_delivered" | "gone" | "credential" | "failed" };
+  | { ok: false; reason: "ended" | "not_delivered" | "not_shown" | "gone" | "credential" | "failed" };
+
+// sha256Hex is the SHA-256 of text's UTF-8 bytes, in lowercase hex.
+export async function sha256Hex(text: string): Promise<string> {
+  const sum = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(sum), (b) => b.toString(16).padStart(2, "0")).join("");
+}
 
 // answerRequest posts the person's answer to the task's permission request.
-export async function answerRequest(fetchFn: Fetch, taskId: string, requestId: string, answer: Answer): Promise<AnswerResult> {
+// An allow for a shortened request passes shown, the text the card showed
+// when the person clicked, and carries its digest as shown_sha256:
+// bunki-core allows the request only when that is the whole text's digest.
+export async function answerRequest(
+  fetchFn: Fetch,
+  taskId: string,
+  requestId: string,
+  answer: Answer,
+  shown?: string,
+): Promise<AnswerResult> {
   try {
+    const body = answer === "allow" && shown !== undefined ? { answer, shown_sha256: await sha256Hex(shown) } : { answer };
     const resp = await fetchFn(`/api/tasks/${encodeURIComponent(taskId)}/requests/${encodeURIComponent(requestId)}`, {
       method: "POST",
       headers: { Accept: "application/json", "Content-Type": "application/json" },
       cache: "no-store",
-      body: JSON.stringify({ answer }),
+      body: JSON.stringify(body),
     });
     if (resp.status === 403) {
       return { ok: false, reason: (await refusalReason(resp)) === "credential-refused" ? "credential" : "failed" };
@@ -859,7 +877,8 @@ export async function answerRequest(fetchFn: Fetch, taskId: string, requestId: s
       return { ok: false, reason: "gone" };
     }
     if (resp.status === 409) {
-      return { ok: false, reason: (await refusalReason(resp)) === "not_delivered" ? "not_delivered" : "ended" };
+      const why = await refusalReason(resp);
+      return { ok: false, reason: why === "not_delivered" || why === "not_shown" ? why : "ended" };
     }
     const doc: unknown = resp.ok ? await resp.json() : null;
     const applied = typeof doc === "object" && doc !== null ? (doc as { applied?: unknown }).applied : undefined;
