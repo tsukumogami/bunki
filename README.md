@@ -112,6 +112,19 @@ with its text, the next time bunki-core starts. The desktop app starts it this w
 bunki-core never outlives the app even when the app is killed, with its data
 directory in a `core` folder inside the app's own folder.
 
+bunki doesn't own your sessions. A session you start from a terminal with
+`niwa dispatch` shows in the window like one bunki started: its conversation,
+its workflow step, its needs, and messages sent through `niwa retask`. Closing
+the window or stopping bunki-core leaves every session running, and you can
+keep driving it from a terminal with `niwa retask` or `claude attach`. There
+are two known limits. The permission card covers only sessions bunki started,
+because its permission hook rides on the tasks bunki launches, so a session
+started elsewhere asks in its own terminal. And a Claude Code session started
+without niwa isn't listed, since the list comes from niwa.
+`TestEndToEndTerminalSession` checks bunki's side of this in CI, and
+[docs/walks/WALK-terminal-sessions.md](docs/walks/WALK-terminal-sessions.md)
+is the hand walk against a real session, with its record.
+
 ## Install
 
 The desktop app runs on Ubuntu 24.04 desktop (x86-64) and on macOS 15 or later

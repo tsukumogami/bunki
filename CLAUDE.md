@@ -1160,6 +1160,27 @@ more than one read of its raiser in a wait cycle. A change to one session's
 wait must show within 10 seconds, and every task-list and conversation
 request must answer within 4 seconds. It takes about 40 seconds.
 
+`TestEndToEndTerminalSession` (`core/cmd/bunki-core/terminal_test.go`, run
+by CI's end-to-end step) keeps bunki from splitting sessions into its own and
+the terminal's. With no bunki-core running, it runs `niwa dispatch --detach
+--json` from the workspace folder as a terminal would, without bunki's
+`--environment`. It then stands in for what niwa and the harness leave for
+the session that answer names: a live process in its own session with its
+status record, the instance folder, the conversation record and the listing
+row. Next it starts the built bunki-core with `--exit-with-stdin`. It checks
+that the session is listed at its turn, that its conversation and step are
+served, and that a send answers delivered through `niwa retask` for that
+session, and that bunki-core ran no dispatch. Last, it closes bunki-core's
+standard input. bunki-core must exit 0 within `ShutdownLimit`, the stand-in
+process must still run (bunki-core didn't kill it; a real `niwa retask`
+resumes a session under a new pid), its record, conversation and instance
+must be unchanged, and a `niwa retask` from the terminal must answer. A real dispatch, the
+session's reply and its answer after bunki-core stops need a real harness.
+They're the hand walk in `docs/walks/WALK-terminal-sessions.md`, which also
+writes down the two known limits: the permission card covers only sessions
+bunki started, and a Claude Code session started without niwa isn't listed.
+Add a record there when you run it.
+
 The desktop app's Ubuntu package, from `desktop/` (Node 22.18 or later, whose
 type stripping `npm test` relies on, and Go as above, Linux, after the page's
 build). `npm ci --ignore-scripts` leaves out the Electron runtime, so the next
