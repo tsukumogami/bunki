@@ -61,6 +61,12 @@ import (
 const DefaultPort = 7471
 
 func main() {
+	// Before anything else, so no program bunki-core starts receives a
+	// descriptor it inherited from the desktop app (bunki#73). A failure
+	// leaves those descriptors as they came and bunki-core runs on.
+	if err := niwarun.KeepInheritedFromChildren(); err != nil {
+		fmt.Fprintf(os.Stderr, "bunki-core: can't mark inherited descriptors close-on-exec, so programs it starts may hold them: %v\n", err)
+	}
 	os.Exit(entry(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
 
