@@ -662,8 +662,11 @@ test("killing the app's main process takes bunki-core and a hanging niwa with it
 
 test("SIGTERM during a send quits as closing the window does: the send's niwa gets its grace, then ends with bunki-core", async (t) => {
   const { home, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
-  // An idle record marks the session Your turn, so the message box sends at
-  // once; the retask then hangs, as a send waiting on niwa does.
+  // An idle record marks the session Your turn once it has read idle for 3
+  // seconds, and from then the message box sends at once; the retask then
+  // hangs, as a send waiting on niwa does. Before that the session reads
+  // Working and the box would hold the message, whose delivery bunki-core
+  // ends at once when it stops, so the case waits for the mark.
   processRecord(layout, "idle", null);
   writeFileSync(join(layout.NiwaDir, "retask.sleep.txt"), "60\n");
   // Chromium's log on stderr says when Electron's handler took the signal.
@@ -674,12 +677,15 @@ test("SIGTERM during a send quits as closing the window does: the send's niwa ge
   const win = await app.firstWindow();
   const task = win.locator(".task-list li button.task").first();
   await task.waitFor({ state: "visible", timeout: 10_000 });
+  await win.locator(".task-list .mark-your-turn").first().waitFor({ state: "attached", timeout: 15_000 });
   await task.click();
   const box = win.locator("form.message-box");
   await box.locator("textarea#message-text").fill("Wrap up and push.");
   await box.getByRole("button", { name: "Send" }).click();
   const retask = () => niwaCalls(layout).find((c) => c.args[0] === "retask");
   assert.ok(await waitFor(() => retask() !== undefined, 10_000), "the send ran no retask");
+  const heldDir = join(coreDataDir(home), "held");
+  assert.equal(existsSync(heldDir) ? readdirSync(heldDir).length : 0, 0, "the send was held rather than sent now");
   const niwaPid = retask().pid;
   assert.ok(alive(niwaPid), "the send's niwa isn't running");
 
