@@ -85,7 +85,9 @@ type Server struct {
 	// ends, every request and every task-list, steps and needs read in flight is
 	// cancelled, but for the niwa runs that start a task or send a message,
 	// which runs tracks and StopRuns ends. nil means the server never stops
-	// the reads.
+	// the reads. The task-list and lineage reads are counted in niwaReads,
+	// since nothing else waits for them; the koto reads are waited for by
+	// their sharedReads, through StopRuns.
 	life context.Context
 
 	// niwaReads counts the task-list and lineage reads in flight, so the
@@ -248,8 +250,9 @@ func (s *Server) SetMarks(m Marker) {
 }
 
 // HTTPServer wraps the handler with the timeouts the core runs with. Every
-// request, and every task-list read with the niwa run it holds, is cancelled
-// when ctx ends, so a server told to stop leaves no listing niwa running. A
+// request, and every task-list and lineage read with the niwa run it holds,
+// is cancelled when ctx ends; WaitReads then waits for those reads to end,
+// so a server told to stop leaves no listing niwa running. A
 // start's dispatch and a send's retask run apart from the request's
 // cancellation, so a page that goes away doesn't cut them short; StopRuns
 // gives them a grace period when the server stops and then ends them.
