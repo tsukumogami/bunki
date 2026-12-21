@@ -675,6 +675,18 @@ function fdTargets(pid) {
   return out;
 }
 
+/** A loopback port nothing listens on right now, found by binding port 0. */
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address();
+      server.close(() => resolve(port));
+    });
+  });
+}
+
 /**
  * The socket:[inode] names of the TCP sockets listening on port, read from
  * /proc/net/tcp and /proc/net/tcp6.
@@ -708,8 +720,10 @@ function listeningSockets(port) {
 // debugging port, as a person driving the app over DevTools would, and
 // starts the app on that port again once it quits.
 test("a niwa run holds none of the window's descriptors, and the app starts again on the same fixed debugging port", async (t) => {
-  const debugPort = 9333;
-  const { layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
+  // A port picked once and given on both command lines, as a fixed port
+  // would be.
+  const debugPort = await freePort();
+  const { home, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
   const { app, proc, exited } = await launch(t, env, [], { debugPort });
   const win = await app.firstWindow();
   await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
@@ -727,7 +741,6 @@ test("a niwa run holds none of the window's descriptors, and the app starts agai
   const sleepFile = join(layout.NiwaDir, "sleep.txt");
   writeFileSync(sleepFile, "60\n");
   assert.ok(await waitFor(() => calls().length > before, 15_000), "niwa wasn't run again");
-  rmSync(sleepFile);
   const niwaPid = calls().at(-1).pid;
   assert.ok(alive(niwaPid), "the hanging niwa isn't running");
 
@@ -736,14 +749,23 @@ test("a niwa run holds none of the window's descriptors, and the app starts agai
   assert.notDeepEqual(devtools, [], `the app's main process holds no socket listening on port ${debugPort}`);
   const niwaTargets = fdTargets(niwaPid);
   t.diagnostic(`the window holds ${windowTargets.size} descriptors, the hanging niwa ${niwaTargets.size}`);
-  // /dev/null is every process's ignored standard stream, not something
-  // the window opened.
-  const shared = [...niwaTargets].filter(([, target]) => target !== "/dev/null" && windowTargets.has(target));
+  // Only targets that name one object count: a socket or a pipe by its
+  // inode, or a file under the test's home or the app's own folder.
+  // anon_inode:[eventpoll] and the like read the same in every process, and
+  // /dev/null is every process's ignored standard stream.
+  const appDir = dirname(appPath);
+  const names = (target) =>
+    /^(socket|pipe):\[\d+\]$/.test(target) ||
+    target.startsWith(home + sep) ||
+    target.startsWith(appDir + sep);
+  const shared = [...niwaTargets].filter(([, target]) => names(target) && windowTargets.has(target));
   assert.deepEqual(
     shared.map(([fd, target]) => `${fd} -> ${target}`),
     [],
     "the niwa bunki-core ran holds descriptors of the app's main process",
   );
+  // The next start's version probe mustn't hang.
+  rmSync(sleepFile);
 
   await closeAndCheckGone(t, app, exited);
   assert.ok(await waitFor(() => !alive(niwaPid), 5_000), "the hanging niwa is still running after the app quit");
