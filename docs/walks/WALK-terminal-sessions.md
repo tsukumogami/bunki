@@ -71,5 +71,6 @@ macOS 27.0 on Apple Silicon. niwa 0.65.0, koto 0.58.0 and Claude Code 2.1.353, a
 - The message sent through bunki answered `delivered`. The session's reply showed in bunki's conversation as a closing item about two seconds later.
 - Closing bunki-core's standard input made it exit 0 at once, and no bunki-core process was left. The session's process was still running and idle.
 - `niwa retask` from the terminal answered with a `niwa.retask/v1` document, and the session replied one second later.
+- Step 6 wasn't run from the terminal. It was tried from an agent session instead, and niwa refused it with `unbound-session`, since `niwa cleanup` takes only a caller it can place. The session was left for a person to remove.
 
 `niwa retask` stops the session's process and resumes it with the message (`stopped_first: true`). So the session id stays the same across a message while the harness pid changes. "Keeps running" means the session stays live and answers, not that one process lives on. The same result is posted on bunki#201.

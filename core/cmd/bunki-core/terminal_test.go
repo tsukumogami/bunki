@@ -52,7 +52,7 @@ const terminalReply = "The changelog's headings are tidy."
 //     checks that bunki-core exits 0 within its shutdown limit, that the
 //     session's process is still running and its record, conversation
 //     and instance are as they were, and that `niwa retask` run from the
-//     terminal reaches the session.
+//     terminal answers for the session.
 //
 // A real harness session can't run in CI, so the parts only it can show (a
 // real dispatch starting Claude Code, the reply to a message, the session
@@ -300,7 +300,8 @@ func TestEndToEndTerminalSession(t *testing.T) {
 	case <-time.After(api.ShutdownLimit):
 		t.Fatalf("bunki-core still running %v after stdin closed, stderr %q", api.ShutdownLimit, stderr.String())
 	}
-	t.Logf("bunki-core exited %s after stdin closed", time.Since(closed).Round(time.Millisecond))
+	stopped := time.Now()
+	t.Logf("bunki-core exited %s after stdin closed", stopped.Sub(closed).Round(time.Millisecond))
 
 	t.Run("outlives bunki-core", func(t *testing.T) {
 		if err := syscall.Kill(pid, 0); err != nil {
@@ -334,7 +335,7 @@ func TestEndToEndTerminalSession(t *testing.T) {
 		}
 		// Since bunki-core stopped, niwa ran only the terminal's retask.
 		for _, c := range niwaCalls(t, l) {
-			if c.At.After(closed) && c.Args[0] != "retask" {
+			if c.At.After(stopped) && c.Args[0] != "retask" {
 				t.Errorf("niwa ran %q after bunki-core stopped", c.Args)
 			}
 		}
