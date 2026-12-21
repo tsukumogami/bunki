@@ -665,3 +665,72 @@ func TestDelivererHandsBackAGoneSessionsMessage(t *testing.T) {
 		t.Fatalf("a later pass acted on it: %d retasks, %+v", r.count(), s.All()["d1"])
 	}
 }
+
+// ctxRetasker answers after its release closes, or unreadable once the
+// context its retask runs under ends, as niwarun does when it kills niwa.
+type ctxRetasker struct {
+	started chan struct{}
+	release chan struct{}
+}
+
+func (r *ctxRetasker) Retask(ctx context.Context, _ string, _ niwarun.Target, _ niwarun.Prompt) niwarun.Answer {
+	close(r.started)
+	select {
+	case <-r.release:
+		return niwarun.Answer{Outcome: niwarun.Delivered}
+	case <-ctx.Done():
+		return niwarun.Answer{Outcome: niwarun.Unreadable}
+	}
+}
+
+// With Begin, an attempt's retask runs under the context Begin gives, not
+// the loop's: the loop ending doesn't cut it short, and it's counted out
+// only once its answer is recorded. A Begin that refuses, as bunki-core's
+// does once it's stopping, starts nothing and leaves the message waiting.
+func TestDelivererRunsEachAttemptUnderBegin(t *testing.T) {
+	d, _ := openDir(t)
+	c := &clock{t: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)}
+	s := newStore(t, d, c)
+	if _, err := s.Hold(task1, "heron"); err != nil {
+		t.Fatal(err)
+	}
+	r := &ctxRetasker{started: make(chan struct{}), release: make(chan struct{})}
+	stopping := true
+	runCtx, cancelRun := context.WithCancel(context.Background())
+	defer cancelRun()
+	ended := make(chan pagedata.Held, 1)
+	dl := &Deliverer{
+		Store: s, Niwa: r, now: c.now,
+		Tasks: func(context.Context) ([]tasks.Task, bool) { return nil, true },
+		Mark:  func(tasks.Task) string { return pagedata.MarkYourTurn },
+		Begin: func() (context.Context, func(), bool) {
+			if stopping {
+				return nil, nil, false
+			}
+			return runCtx, func() { ended <- pagedata.Held{State: s.All()["d1"].State} }, true
+		},
+	}
+
+	before := s.All()["d1"]
+	dl.tick(context.Background())
+	dl.wg.Wait()
+	if got := s.All()["d1"]; got.State != pagedata.HeldWaiting || got.LastAttempt != before.LastAttempt {
+		t.Fatalf("with Begin refusing, the message is %+v, want it waiting and untried", got)
+	}
+
+	stopping = false
+	loop, endLoop := context.WithCancel(context.Background())
+	dl.tick(loop)
+	<-r.started
+	endLoop()
+	select {
+	case <-ended:
+		t.Fatal("the attempt was counted out while its retask still ran")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(r.release)
+	dl.wg.Wait()
+	if got := <-ended; got.State != pagedata.HeldDelivered {
+		t.Fatalf("counted out with the message %s, want it already recorded as delivered", got.State)
+	}
+}

@@ -632,7 +632,9 @@ bunki-core's standard input and kills it only after 3.5 seconds
 (`STOP_TIMEOUT_MS` in `desktop/src/main/core.ts`), longer than bunki-core's
 own shutdown of at most 3 seconds (`ShutdownLimit` in
 `core/internal/api/runs.go`). In that shutdown a task start or a send still
-waiting on niwa gets 2 seconds (`RunGrace`, beside it)
+waiting on niwa (a send from the page, or a held message's delivery, whose
+loop counts each retask in through `BeginRun`) gets 2 seconds (`RunGrace`,
+beside it), whether the window closed or the app sent SIGTERM,
 before bunki-core kills that niwa run's process group and waits up to half a
 second for it (`KillWait` in `core/internal/niwarun/niwarun.go`), so no niwa
 run outlives it; a send cut off that way is kept as a returned held message,

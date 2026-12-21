@@ -7,8 +7,9 @@ import (
 )
 
 // RunGrace is how long StopRuns lets a task start's dispatch or a send's
-// retask go on once bunki-core is told to stop, before it cancels the run
-// and niwarun kills niwa's process group. ShutdownLimit, bunki-core's own
+// retask, from the page or from the held-message loop, go on once
+// bunki-core is told to stop, before it cancels the run and niwarun kills
+// niwa's process group. ShutdownLimit, bunki-core's own
 // limit, is longer, and the desktop app's STOP_TIMEOUT_MS in
 // desktop/src/main/core.ts longer again, each counting on niwarun.KillWait
 // for the kill; change them together, with stopTimeout in
@@ -35,7 +36,8 @@ const RunGrace = 2 * time.Second
 // a quit has to end every bunki process; change them together.
 const ShutdownLimit = 3 * time.Second
 
-// runs tracks the niwa runs that start a task or send a message. They run
+// runs tracks the niwa runs that start a task or send a message, a held
+// message's delivery among them (see BeginRun). They run
 // apart from the request that asked for them, so a page that goes away
 // doesn't cut one short, but not apart from bunki-core: every one runs under
 // one context that StopRuns cancels once the grace period is over. Each run
@@ -71,6 +73,16 @@ func (r *runs) begin() (context.Context, func(), bool) {
 	r.n++
 	var once sync.Once
 	return r.ctx, func() { once.Do(r.end) }, true
+}
+
+// BeginRun counts in a niwa run that runs apart from any request, such as
+// the retask the held-message loop sends, so that StopRuns treats it as it
+// treats a send from the page: it returns the context the run runs under and
+// the function that counts it out, which the caller calls once the run's
+// answer is recorded. It returns false once bunki-core is stopping, and then
+// the run mustn't start.
+func (s *Server) BeginRun() (context.Context, func(), bool) {
+	return s.runs.begin()
 }
 
 // isStopping reports whether stop has been called.
