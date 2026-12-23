@@ -215,8 +215,8 @@ func TestProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pid != c.cmd.Process.Pid || started <= 0 || started != info.started {
-		t.Errorf("process %d is reported as %d, started %d, and reads as started %d", c.cmd.Process.Pid, pid, started, info.started)
+	if pid != c.command.cmd.Process.Pid || started <= 0 || started != info.started {
+		t.Errorf("process %d is reported as %d, started %d, and reads as started %d", c.command.cmd.Process.Pid, pid, started, info.started)
 	}
 }
 

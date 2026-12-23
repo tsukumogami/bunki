@@ -63,6 +63,8 @@ const (
 	RuleModuleImport   = "module-import"
 	RuleTestProgram    = "test-program"
 	RuleDotImport      = "dot-import"
+	RulePinned         = "pinned-file"
+	RuleCommandField   = "command-field"
 )
 
 // niwaModule is niwa's Go module, the only one outside the standard library
@@ -170,6 +172,7 @@ type Package struct {
 	Dir        string
 	Standard   bool
 	Module     string // module path; empty for the standard library
+	Imports    []string
 	GoFiles    []string
 	CgoFiles   []string
 	SFiles     []string
@@ -220,11 +223,17 @@ func set(rule string, names ...string) map[string]string {
 }
 
 // CheckDeps checks the module allowlist: the binary may be built from the
-// standard library, this module and the modules in allowed only, and from no
-// package under core/tools.
+// standard library, this module and the modules in allowed only, from no
+// standard package that starts programs but os/exec itself, and from no package
+// under core/tools.
 func CheckDeps(pkgs []Package, allowed map[string]bool) []Violation {
 	var out []Violation
 	for _, p := range pkgs {
+		// Beside os and syscall, whose calls the source rules ban, a standard
+		// package starts a program only through os/exec, as net/http/cgi does.
+		if p.Standard && p.ImportPath != "os/exec" && slices.Contains(p.Imports, "os/exec") {
+			out = append(out, Violation{RuleExecImport, p.ImportPath, "a standard package that can start a program is in the binary"})
+		}
 		switch {
 		case p.Standard || allowed[p.Module]:
 		case p.Module != Module:
@@ -549,6 +558,7 @@ func checkFile(pkgPath, name string, src []byte, consts map[string]string, valid
 		})
 	}
 	c.indirect(file)
+	c.pin(name, src, file)
 	return c.out, c.dials
 }
 
@@ -614,7 +624,7 @@ func (c *fileChecker) testProgram(n ast.Node) {
 		return
 	}
 	isField := func(e ast.Expr) bool {
-		sel, ok := e.(*ast.SelectorExpr)
+		sel, ok := ast.Unparen(e).(*ast.SelectorExpr)
 		return ok && sel.Sel.Name == testProgramField
 	}
 	bad := false
@@ -627,8 +637,13 @@ func (c *fileChecker) testProgram(n ast.Node) {
 		id, ok := n.Key.(*ast.Ident)
 		bad = ok && id.Name == testProgramField
 	case *ast.CompositeLit:
-		id, ok := n.Type.(*ast.Ident)
-		bad = ok && id.Name == "options" && len(n.Elts) > 0
+		if n.Type != nil && len(n.Elts) > 0 { // a list of options holds it too
+			ast.Inspect(n.Type, func(t ast.Node) bool {
+				id, ok := t.(*ast.Ident)
+				bad = bad || ok && id.Name == "options"
+				return true
+			})
+		}
 	}
 	if bad {
 		c.add(RuleTestProgram, n.Pos(), "only a test file may replace the program "+childPkg+" starts")
@@ -934,6 +949,9 @@ func (c *fileChecker) answer(sel *ast.SelectorExpr) {
 // constants and validated values.
 func (c *fileChecker) programArgs(call *ast.CallExpr, i int) {
 	if len(call.Args) <= i {
+		if c.isRunner {
+			c.add(RuleRunnerArgs, call.Pos(), c.runner.program+" is started with no arguments, which is none of its shapes")
+		}
 		return
 	}
 	if call.Ellipsis.IsValid() {

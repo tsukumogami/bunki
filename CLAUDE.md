@@ -766,9 +766,11 @@ launch holding this start's API credential or naming a plugin folder that is,
 or is inside, bunki's own, and it sends no message: the caller checks the
 session and then calls `Send`. An exit's reason is a failed turn's error only
 when the process exits by itself within 2 seconds of it (`failureLasts`) with
-nothing said in between. Every flag and message of the stream protocol is in
-`core/internal/child/protocol.go`, whose header lists the ones not yet
-confirmed against a real Claude Code. `End` closes the input, waits 2 seconds
+nothing said in between. Everything that decides which program runs, and with
+which arguments, is in `core/internal/child/command.go`, whose exact source
+`readonlycheck` holds. Every message of the stream protocol is in
+`core/internal/child/protocol.go`, whose header lists the flags and messages not
+yet confirmed against a real Claude Code. `End` closes the input, waits 2 seconds
 (`Grace`), sends the process group SIGTERM, waits 2 more and sends SIGKILL;
 `EndNow`, and `EndAll` for a quit, start from SIGTERM so they fit
 `ShutdownLimit`, which `core/internal/child/limits_test.go` checks. `EndOrphan`
@@ -843,7 +845,16 @@ folder, an args list read outside the exec call or held by a type that isn't
 `invocation`, a type made from `invocation` or a validated type, a validated
 type's field set outside its constructor's literal, and a name that hides a
 shape's constant, `append` or `find`; and in any package a dot import (rule
-`dot-import`). `unsafe` has one exception,
+`dot-import`). Rules on syntax catch a mistake, not code written to get around
+them, so child is held one way more (`core/tools/readonlycheck/pinned.go`):
+`command.go` alone may import `os/exec` there or name the field `cmd` (rules
+`exec-import` and `command-field`), no file of the package may give a
+predeclared name a meaning of its own, and `command.go` and `proc_darwin.go`
+must match the SHA-256 kept in `pinned.go` (rule `pinned-file`). After a
+reviewed change to either file, set the digest the violation prints; macOS
+alone checks `proc_darwin.go`'s. The binary may hold no standard package but
+`os/exec` that imports `os/exec`, as `net/http/cgi` and `go/build` do.
+`unsafe` has one exception,
 `core/internal/child/proc_darwin.go`, for one `syscall.Syscall6` of
 `SYS___SYSCTL` that sets nothing: macOS gives a process's arguments no other
 way, and a second call, another call or `unsafe` outside that call's arguments

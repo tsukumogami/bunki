@@ -119,7 +119,7 @@ func send(t *testing.T, c Child, msgs ...string) {
 // gone fails unless nothing is left of a process and its group.
 func gone(t *testing.T, p *process) {
 	t.Helper()
-	if err := syscall.Kill(-p.cmd.Process.Pid, 0); !errors.Is(err, syscall.ESRCH) {
+	if err := syscall.Kill(-p.command.cmd.Process.Pid, 0); !errors.Is(err, syscall.ESRCH) {
 		t.Errorf("signalling the group answers %v, so something is left in it", err)
 	}
 }
@@ -433,7 +433,7 @@ func TestExitReasonAfterAFailedTurn(t *testing.T) {
 	}{
 		{"killed in the next turn", "signal: killed", func(t *testing.T, c *process) { send(t, c, "die") }},
 		{"killed while idle", "signal: killed", func(t *testing.T, c *process) {
-			if err := c.cmd.Process.Kill(); err != nil {
+			if err := c.command.cmd.Process.Kill(); err != nil {
 				t.Fatal(err)
 			}
 		}},

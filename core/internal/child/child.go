@@ -15,8 +15,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"os"
-	"os/exec"
 	"sync"
 	"syscall"
 	"time"
@@ -205,7 +203,7 @@ type interrupt struct {
 
 // process is a Child.
 type process struct {
-	cmd     *exec.Cmd
+	command *command
 	started int64 // in the form of Leftover's, or 0
 	stdin   io.WriteCloser
 	lines   *mailbox[any]   // to write to the process
@@ -231,12 +229,6 @@ type process struct {
 	dropped    int
 }
 
-// invocation is the one command this package runs.
-type invocation struct {
-	args []string
-	dir  string
-}
-
 // Start starts the session l describes and sends it no message: the caller
 // checks the session first and then calls Send. id is the session l's
 // arguments start or resume, and own is what the session must not be given. A
@@ -255,38 +247,15 @@ func Start(l Launch, id niwarun.SessionID, own Own, answer Answerer, opts ...Opt
 	if err := l.check(own); err != nil {
 		return nil, fmt.Errorf("start the session: %w", err)
 	}
-	args, err := NewArgs(l.Args, id)
-	if err != nil {
-		return nil, fmt.Errorf("start the session: %w", err)
-	}
-	p, err := start(l, args, answer)
+	p, err := start(l, id, answer)
 	if err != nil {
 		return nil, fmt.Errorf("start the session: %w", err)
 	}
 	return p, nil
 }
 
-func start(l Launch, args Args, answer Answerer) (*process, error) {
-	inv := invocation{
-		args: append([]string{flagPrint, flagInputFormat, formatStream, flagOutputFormat, formatStream, flagVerbose, flagPromptTool, promptToolStream}, args.Args()...),
-		dir:  l.Folder,
-	}
-	path, err := l.Program.find()
-	if err != nil {
-		return nil, err
-	}
-	cmd := exec.Command("claude", inv.args...)
-	// exec looked "claude" up on bunki-core's own PATH; that answer is
-	// discarded for the launch's.
-	cmd.Path = path
-	cmd.Err = nil
-	cmd.Dir = inv.dir
-	cmd.Env = l.Env
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	// Standard error stays unset, which discards it.
-
+func start(l Launch, id niwarun.SessionID, answer Answerer) (*process, error) {
 	p := &process{
-		cmd:        cmd,
 		lines:      newMailbox[any](),
 		events:     newMailbox[Event](),
 		answer:     answer,
@@ -295,22 +264,21 @@ func start(l Launch, args Args, answer Answerer) (*process, error) {
 		requests:   map[string]context.CancelFunc{},
 		interrupts: map[string]interrupt{},
 	}
-	// exec copies the output to a writer itself and Wait returns after the
+	// Before the start: a request may come as soon as the process runs.
+	p.ctx, p.cancel = context.WithCancel(context.Background())
+	// exec copies the output to a writer itself and wait returns after the
 	// last of it, or DrainWait after the exit.
 	out := &splitter{max: maxLine, line: p.line}
-	cmd.Stdout = out
-	cmd.WaitDelay = DrainWait
-	if p.stdin, err = cmd.StdinPipe(); err != nil {
-		return nil, err
-	}
-	if err := cmd.Start(); err != nil {
+	var err error
+	p.command, p.stdin, err = startCommand(l.Program, l.Args, id, place{folder: l.Folder, env: l.Env, out: out, drain: DrainWait})
+	if err != nil {
+		p.cancel()
 		return nil, err
 	}
 	// Before anything waits for the process, so its id can't be another's yet.
-	if info, err := readProc(cmd.Process.Pid); err == nil {
+	if info, err := readProc(p.command.pid()); err == nil {
 		p.started = info.started
 	}
-	p.ctx, p.cancel = context.WithCancel(context.Background())
 
 	for _, line := range openingLines() {
 		p.lines.put(line)
@@ -320,7 +288,7 @@ func start(l Launch, args Args, answer Answerer) (*process, error) {
 	go p.write()
 	reaped := make(chan struct{})
 	go func() {
-		_ = cmd.Wait() // how it ended is read from cmd.ProcessState
+		p.command.wait()
 		out.flush()
 		close(reaped)
 	}()
@@ -405,7 +373,7 @@ func (p *process) Interrupt() error {
 	}
 }
 
-func (p *process) Process() (int, int64) { return p.cmd.Process.Pid, p.started }
+func (p *process) Process() (int, int64) { return p.command.pid(), p.started }
 
 func (p *process) Events() <-chan Event { return p.events.out }
 
@@ -442,7 +410,7 @@ func (p *process) end(ctx context.Context, from rung) error {
 	case <-p.done:
 		return p.left
 	case <-time.After(killWait):
-		return fmt.Errorf("process %d is still there after SIGKILL", p.cmd.Process.Pid)
+		return fmt.Errorf("process %d is still there after SIGKILL", p.command.pid())
 	}
 }
 
@@ -495,7 +463,7 @@ func (p *process) supervise(reaped <-chan struct{}) {
 				break
 			}
 			if gone {
-				p.left = fmt.Errorf("process group %d is still there after SIGKILL", p.cmd.Process.Pid)
+				p.left = fmt.Errorf("process group %d is still there after SIGKILL", p.command.pid())
 			}
 			after = nil
 		case <-reaped:
@@ -539,7 +507,7 @@ func (p *process) stop() {
 // what decides whether it did.
 func (p *process) signal(sig syscall.Signal) {
 	if !p.groupGone() {
-		_ = syscall.Kill(-p.cmd.Process.Pid, sig)
+		_ = syscall.Kill(-p.command.pid(), sig)
 	}
 }
 
@@ -547,8 +515,7 @@ func (p *process) signal(sig syscall.Signal) {
 func (p *process) groupGone() bool {
 	// exec reaps the process up to DrainWait before Wait returns, so this
 	// asks the process and not the ladder.
-	reaped := errors.Is(p.cmd.Process.Signal(syscall.Signal(0)), os.ErrProcessDone)
-	return reaped && !groupLeft(p.cmd.Process.Pid, syscall.Kill)
+	return p.command.reaped() && !groupLeft(p.command.pid(), syscall.Kill)
 }
 
 // groupLeft reports whether a session's group outlives its leader, pid, which
@@ -566,7 +533,7 @@ func (p *process) exited() {
 	p.mu.Lock()
 	ev := Event{
 		Kind:    Exited,
-		Status:  p.cmd.ProcessState.String(),
+		Status:  p.command.state().String(),
 		Ended:   p.byUs,
 		Unsent:  p.waiting,
 		Dropped: p.dropped,
@@ -575,9 +542,11 @@ func (p *process) exited() {
 		ev.Message = p.open.message
 	}
 	// A failure is the reason only of an exit that follows it. A process
-	// that something killed, or that went on after it, ended for another.
+	// that something killed, or that went on after it, ended for another. One
+	// that exits by itself soon after the next message, with nothing said
+	// yet, looks the same as one the failure ended, and is given its reason.
 	ev.Reason = ev.Status
-	if p.failure != "" && !p.byUs && p.cmd.ProcessState.Exited() && p.exitedAt.Sub(p.failedAt) < failureLasts {
+	if p.failure != "" && !p.byUs && p.command.state().Exited() && p.exitedAt.Sub(p.failedAt) < failureLasts {
 		ev.Reason = p.failure
 	}
 	p.events.put(ev)

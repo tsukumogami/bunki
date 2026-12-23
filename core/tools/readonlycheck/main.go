@@ -56,9 +56,14 @@
 // another. And child's option that replaces the program it starts may be set
 // only in a test file, which this check doesn't read.
 //
+// child is held one way more, since rules on syntax can be got around by code
+// written to: pinned.go holds the SHA-256 of its command.go, which alone may
+// import os/exec and name the exec.Cmd, and of its proc_darwin.go.
+//
 // The dependency allowlist fails when the binary is built from any package
 // outside the standard library, this module and the modules listed in
-// modules.txt, or from a package under core/tools.
+// modules.txt, from a standard package that starts programs through os/exec, as
+// net/http/cgi and go/build do, or from a package under core/tools.
 //
 // Both checks also read every package under core/internal the binary doesn't
 // hold yet, so one is held to the rules before anything uses it.
@@ -159,6 +164,7 @@ type goListPackage struct {
 	Dir        string
 	Standard   bool
 	Module     *struct{ Path string }
+	Imports    []string
 	GoFiles    []string
 	CgoFiles   []string
 	SFiles     []string
@@ -216,6 +222,7 @@ func parseGoList(r io.Reader) ([]Package, error) {
 			ImportPath: g.ImportPath,
 			Dir:        g.Dir,
 			Standard:   g.Standard,
+			Imports:    g.Imports,
 			GoFiles:    g.GoFiles,
 			CgoFiles:   g.CgoFiles,
 			SFiles:     g.SFiles,

@@ -10,7 +10,8 @@ import (
 )
 
 // This file holds everything the package knows about how Claude Code is
-// spoken to: the flags, the lines written to it and the lines read from it.
+// spoken to but its flags, which are in command.go: the lines written to it and
+// the lines read from it.
 //
 // Most of it was exercised against niwa's stand-in host and its scripted
 // child. These parts are unconfirmed: they come from the public Agent SDK or
@@ -31,32 +32,6 @@ import (
 //     of those could end that turn early in the events.
 //   - Whether a running claude keeps the arguments it was started with
 //     readable to EndOrphan. If it doesn't, EndOrphan leaves it alone.
-
-// The flags this package adds, the whole of what it puts on a command line.
-const (
-	flagPrint        = "-p"
-	flagInputFormat  = "--input-format"
-	flagOutputFormat = "--output-format"
-	formatStream     = "stream-json"
-	flagVerbose      = "--verbose" // stream output needs it
-	flagPromptTool   = "--permission-prompt-tool"
-	promptToolStream = "stdio"
-)
-
-// refusedFlags are the flags a launch's arguments may not hold: the ones
-// above, those that change what the stream carries, those that would make the
-// process another session's, and the two that skip permissions beside the
-// permission mode. The mode is the caller's to choose, and a session that is to
-// ask for nothing has to say so there.
-var refusedFlags = []string{
-	flagPrint, "--print", flagInputFormat, flagOutputFormat, flagVerbose, flagPromptTool,
-	"--include-partial-messages", "--replay-user-messages",
-	"-c", "--continue", "--fork-session", "--",
-	"--dangerously-skip-permissions", "--allow-dangerously-skip-permissions",
-}
-
-// sessionFlags are the flags that name the session a process is.
-var sessionFlags = []string{"--session-id", "--resume", "-r"}
 
 // questionTool is the tool Claude Code asks a person a question with.
 const questionTool = "AskUserQuestion"

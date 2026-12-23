@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"slices"
 	"strings"
@@ -1013,7 +1015,8 @@ func (p Program) find() (string, error) { return filepath.Join(p.folder, "claude
 type options struct{ testProgram *Program }
 `
 
-func childPlant(file, body string) Package { return source(childPkg, file, childPrelude+body) }
+// childPlant is child's commandFile with body in it.
+func childPlant(body string) Package { return source(childPkg, commandFile, childPrelude+body) }
 
 // sysctlPlant is child's file that may import unsafe, or another with its
 // imports.
@@ -1024,11 +1027,12 @@ import ("syscall"; "unsafe")
 }
 
 // childPlants are the violations of the rules child, the modules and the one
-// use of unsafe are held to.
+// use of unsafe are held to beside the digests, so each is checked as if its
+// own digest were the reviewed one.
 var childPlants = []plant{
-	{"child starting another program", RuleProgramName, childPlant("prog.go", `func f(inv invocation) { _ = exec.Command("node", inv.args...) }
+	{"child starting another program", RuleProgramName, childPlant(`func f(inv invocation) { _ = exec.Command("node", inv.args...) }
 `)},
-	{"child starting a program named by a variable", RuleProgramName, childPlant("progvar.go", `func f(p string, inv invocation) { _ = exec.Command(p, inv.args...) }
+	{"child starting a program named by a variable", RuleProgramName, childPlant(`func f(p string, inv invocation) { _ = exec.Command(p, inv.args...) }
 `)},
 	{"another package starting claude", RuleProgramName, source(apiPkg, "claude.go", `package api
 import "os/exec"
@@ -1042,45 +1046,49 @@ var _ exec.Cmd
 import "os/exec"
 func f() { _ = exec.Command("claude", "sessions", "--json") }
 `)},
-	{"claude with literal arguments", RuleRunnerArgs, childPlant("lit.go", `func f() { _ = exec.Command("claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-prompt-tool", "stdio") }
+	{"claude with literal arguments", RuleRunnerArgs, childPlant(`func f() { _ = exec.Command("claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-prompt-tool", "stdio") }
 `)},
-	{"claude with a flag added to its shape", RuleRunnerShape, childPlant("added.go", `func f(a Args) invocation { return invocation{args: append([]string{flagPrint, flagIn, stream, flagOut, stream, flagVerbose, flagTool, stdio, flagSkip}, a.Args()...)} }
+	{"claude with a flag added to its shape", RuleRunnerShape, childPlant(`func f(a Args) invocation { return invocation{args: append([]string{flagPrint, flagIn, stream, flagOut, stream, flagVerbose, flagTool, stdio, flagSkip}, a.Args()...)} }
 `)},
-	{"claude with a flag left out of its shape", RuleRunnerShape, childPlant("left.go", `func f(a Args) invocation { return invocation{args: append([]string{flagPrint, flagIn, stream, flagOut, stream, flagVerbose}, a.Args()...)} }
+	{"claude with a flag left out of its shape", RuleRunnerShape, childPlant(`func f(a Args) invocation { return invocation{args: append([]string{flagPrint, flagIn, stream, flagOut, stream, flagVerbose}, a.Args()...)} }
 `)},
-	{"claude with an unchecked value in its shape", RuleRunnerShape, childPlant("value.go", `func f(a Args, s string) invocation { return invocation{args: append([]string{flagPrint, flagIn, stream, flagOut, stream, flagVerbose, flagTool, s}, a.Args()...)} }
+	{"claude with an unchecked value in its shape", RuleRunnerShape, childPlant(`func f(a Args, s string) invocation { return invocation{args: append([]string{flagPrint, flagIn, stream, flagOut, stream, flagVerbose, flagTool, s}, a.Args()...)} }
 `)},
-	{"claude with a plain list of arguments", RuleRunnerArgs, childPlant("plain.go", `func f(a []string) invocation { return invocation{args: append([]string{flagPrint, flagIn, stream, flagOut, stream, flagVerbose, flagTool, stdio}, a...)} }
+	{"claude with a plain list of arguments", RuleRunnerArgs, childPlant(`func f(a []string) invocation { return invocation{args: append([]string{flagPrint, flagIn, stream, flagOut, stream, flagVerbose, flagTool, stdio}, a...)} }
 `)},
-	{"claude with another type's Args()", RuleRunnerArgs, childPlant("othertype.go", `type other struct{}
+	{"claude with another type's Args()", RuleRunnerArgs, childPlant(`type other struct{}
 func (other) Args() []string { return nil }
 func f(a other) invocation { return invocation{args: append([]string{flagPrint, flagIn, stream, flagOut, stream, flagVerbose, flagTool, stdio}, a.Args()...)} }
 `)},
-	{"claude with its checked arguments replaced", RuleRunnerArgs, childPlant("replaced.go", `func f(a Args) invocation { a = Args{}; return invocation{args: append([]string{flagPrint, flagIn, stream, flagOut, stream, flagVerbose, flagTool, stdio}, a.Args()...)} }
+	{"claude with its checked arguments replaced", RuleRunnerArgs, childPlant(`func f(a Args) invocation { a = Args{}; return invocation{args: append([]string{flagPrint, flagIn, stream, flagOut, stream, flagVerbose, flagTool, stdio}, a.Args()...)} }
 `)},
-	{"claude's arguments with no field names", RuleRunnerArgs, childPlant("unkeyed.go", `func f(s []string) invocation { return invocation{s, "/"} }
+	{"claude's arguments with no field names", RuleRunnerArgs, childPlant(`func f(s []string) invocation { return invocation{s, "/"} }
 `)},
-	{"claude's arguments changed later", RuleRunnerArgs, childPlant("later.go", `func f(inv invocation) { inv.args = append(inv.args, flagSkip) }
+	{"claude's arguments changed later", RuleRunnerArgs, childPlant(`func f(inv invocation) { inv.args = append(inv.args, flagSkip) }
 `)},
-	{"an exec.Cmd's Args set in child", RuleRunnerArgs, childPlant("cmdargs.go", `func f(cmd *exec.Cmd) { cmd.Args = nil }
+	{"an exec.Cmd's Args set in child", RuleRunnerArgs, childPlant(`func f(cmd *exec.Cmd) { cmd.Args = nil }
 `)},
-	{"claude run from a folder of its own choosing", RuleRunDir, childPlant("dir.go", `func f(cmd *exec.Cmd) { cmd.Dir = "/" }
+	{"claude run from a folder of its own choosing", RuleRunDir, childPlant(`func f(cmd *exec.Cmd) { cmd.Dir = "/" }
 `)},
-	{"claude's path from anywhere but find", RuleCmdPath, childPlant("path.go", `func f(cmd *exec.Cmd, p string) { cmd.Path = p }
+	{"claude's path from anywhere but find", RuleCmdPath, childPlant(`func f(cmd *exec.Cmd, p string) { cmd.Path = p }
 `)},
-	{"child's checked arguments built unchecked", RuleValidatedLit, childPlant("args.go", `func f(s []string) Args { return Args{s} }
+	{"child's checked arguments built unchecked", RuleValidatedLit, childPlant(`func f(s []string) Args { return Args{s} }
 `)},
 	{"child's program built unchecked, in another package", RuleValidatedLit, source(apiPkg, "program.go", `package api
 import "`+childPkg+`"
 func f() { _ = child.Program{"/tmp"} }
 `)},
-	{"the program replaced outside a test file", RuleTestProgram, childPlant("option.go", `func With(p Program) func(*options) { return func(o *options) { o.testProgram = &p } }
+	{"the program replaced outside a test file", RuleTestProgram, childPlant(`func With(p Program) func(*options) { return func(o *options) { o.testProgram = &p } }
 `)},
-	{"the program replaced in a literal", RuleTestProgram, childPlant("optlit.go", `func f(p *Program) options { return options{testProgram: p} }
+	{"the program replaced in a literal", RuleTestProgram, childPlant(`func f(p *Program) options { return options{testProgram: p} }
 `)},
-	{"the program replaced in a literal with no field names", RuleTestProgram, childPlant("optunkeyed.go", `func f(p *Program) options { return options{p} }
+	{"the program replaced in a literal with no field names", RuleTestProgram, childPlant(`func f(p *Program) options { return options{p} }
 `)},
-	{"the program replaced through a pointer", RuleTestProgram, childPlant("optptr.go", `func f(o *options, p *Program) { q := &o.testProgram; *q = p }
+	{"the program replaced in parentheses", RuleTestProgram, childPlant(`func f(o *options, p *Program) { (o.testProgram) = p }
+`)},
+	{"the program replaced in a list of options", RuleTestProgram, childPlant(`func f(o *options, p *Program) { *o = []options{{p}}[0] }
+`)},
+	{"the program replaced through a pointer", RuleTestProgram, childPlant(`func f(o *options, p *Program) { q := &o.testProgram; *q = p }
 `)},
 	{"a dot import of os/exec in child", RuleDotImport, source(childPkg, "dot.go", `package child
 import . "os/exec"
@@ -1094,68 +1102,68 @@ func f() { _ = Remove("x") }
 import "syscall"
 func f() { _, _, _ = syscall.Syscall9(0, 0, 0, 0, 0, 0, 0, 0, 0, 0) }
 `)},
-	{"exec.Command kept as a value", RuleProgramName, childPlant("value.go", `func f(inv invocation) { run := exec.Command; _ = run("sh", inv.args...) }
+	{"exec.Command kept as a value", RuleProgramName, childPlant(`func f(inv invocation) { run := exec.Command; _ = run("sh", inv.args...) }
 `)},
-	{"exec.Command in parentheses", RuleProgramName, childPlant("paren.go", `func f(inv invocation) { _ = (exec.Command)("sh", inv.args...) }
+	{"exec.Command in parentheses", RuleProgramName, childPlant(`func f(inv invocation) { _ = (exec.Command)("sh", inv.args...) }
 `)},
-	{"exec.CommandContext kept in a package variable", RuleProgramName, childPlant("pkgvalue.go", `var run = exec.CommandContext
+	{"exec.CommandContext kept in a package variable", RuleProgramName, childPlant(`var run = exec.CommandContext
 `)},
-	{"claude's path set through a pointer", RuleCmdPath, childPlant("pathptr.go", `func f(cmd *exec.Cmd, p string) { q := &cmd.Path; *q = p }
+	{"claude's path set through a pointer", RuleCmdPath, childPlant(`func f(cmd *exec.Cmd, p string) { q := &cmd.Path; *q = p }
 `)},
-	{"claude's path set in parentheses", RuleCmdPath, childPlant("pathparen.go", `func f(cmd *exec.Cmd, p string) { (cmd.Path) = p }
+	{"claude's path set in parentheses", RuleCmdPath, childPlant(`func f(cmd *exec.Cmd, p string) { (cmd.Path) = p }
 `)},
-	{"claude's path set by a range", RuleCmdPath, childPlant("pathrange.go", `func f(cmd *exec.Cmd, ps []string) { for _, cmd.Path = range ps { } }
+	{"claude's path set by a range", RuleCmdPath, childPlant(`func f(cmd *exec.Cmd, ps []string) { for _, cmd.Path = range ps { } }
 `)},
-	{"claude's path changed after find gave it", RuleCmdPath, childPlant("pathchanged.go", `func f(cmd *exec.Cmd, p Program) { path, _ := p.find(); q := &path; *q = "/bin/sh"; cmd.Path = path }
+	{"claude's path changed after find gave it", RuleCmdPath, childPlant(`func f(cmd *exec.Cmd, p Program) { path, _ := p.find(); q := &path; *q = "/bin/sh"; cmd.Path = path }
 `)},
-	{"claude's path from a closure's parameter", RuleCmdPath, childPlant("pathclosure.go", `func f(cmd *exec.Cmd, p Program) { path, _ := p.find(); _ = path; func(path string) { cmd.Path = path }("/bin/sh") }
+	{"claude's path from a closure's parameter", RuleCmdPath, childPlant(`func f(cmd *exec.Cmd, p Program) { path, _ := p.find(); _ = path; func(path string) { cmd.Path = path }("/bin/sh") }
 `)},
-	{"a variable named find", RuleCmdPath, childPlant("findvar.go", `func f(cmd *exec.Cmd) { find := func() string { return "/bin/sh" }; path := find(); cmd.Path = path }
+	{"a variable named find", RuleCmdPath, childPlant(`func f(cmd *exec.Cmd) { find := func() string { return "/bin/sh" }; path := find(); cmd.Path = path }
 `)},
-	{"a field named find", RuleCmdPath, childPlant("findfield.go", `type other struct{ find func() string }
+	{"a field named find", RuleCmdPath, childPlant(`type other struct{ find func() string }
 func f(cmd *exec.Cmd, o other) { path := o.find(); cmd.Path = path }
 `)},
-	{"a find that returns another path", RuleCmdPath, childPlant("findother.go", `type other struct{}
+	{"a find that returns another path", RuleCmdPath, childPlant(`type other struct{}
 func (other) find() (string, error) { _ = filepath.Join("/", "claude"); return "/bin/sh", nil }
 `)},
-	{"an exec.Cmd literal", RuleRunnerArgs, childPlant("cmdlit.go", `func f(p Program, s []string) { path, _ := p.find(); cmd := &exec.Cmd{Args: s}; cmd.Path = path; _ = cmd.Start() }
+	{"an exec.Cmd literal", RuleRunnerArgs, childPlant(`func f(p Program, s []string) { path, _ := p.find(); cmd := &exec.Cmd{Args: s}; cmd.Path = path; _ = cmd.Start() }
 `)},
-	{"an exec.Cmd made with new", RuleRunnerArgs, childPlant("cmdnew.go", `func f() { cmd := new(exec.Cmd); _ = cmd.Start() }
+	{"an exec.Cmd made with new", RuleRunnerArgs, childPlant(`func f() { cmd := new(exec.Cmd); _ = cmd.Start() }
 `)},
-	{"an exec.Cmd variable", RuleRunnerArgs, childPlant("cmdvar.go", `func f() { var cmd exec.Cmd; _ = cmd.Start() }
+	{"an exec.Cmd variable", RuleRunnerArgs, childPlant(`func f() { var cmd exec.Cmd; _ = cmd.Start() }
 `)},
-	{"another type's args spread", RuleRunnerArgs, childPlant("othertypeargs.go", `type inv2 struct{ args []string }
+	{"another type's args spread", RuleRunnerArgs, childPlant(`type inv2 struct{ args []string }
 func f(s []string) { i := inv2{s}; _ = exec.Command("claude", i.args...) }
 `)},
-	{"a type made from invocation", RuleRunnerArgs, childPlant("derived.go", `type inv2 invocation
+	{"a type made from invocation", RuleRunnerArgs, childPlant(`type inv2 invocation
 func f(s []string) { i := inv2{s, "/"}; _ = exec.Command("claude", i.args...) }
 `)},
-	{"an invocation in a list, with its type left out", RuleRunnerArgs, childPlant("list.go", `func f(s []string) { for _, i := range []invocation{{s, "/"}} { _ = exec.Command("claude", i.args...) } }
+	{"an invocation in a list, with its type left out", RuleRunnerArgs, childPlant(`func f(s []string) { for _, i := range []invocation{{s, "/"}} { _ = exec.Command("claude", i.args...) } }
 `)},
-	{"one of an exec.Cmd's Args set", RuleRunnerArgs, childPlant("cmdelem.go", `func f(cmd *exec.Cmd) { cmd.Args[1] = flagSkip }
+	{"one of an exec.Cmd's Args set", RuleRunnerArgs, childPlant(`func f(cmd *exec.Cmd) { cmd.Args[1] = flagSkip }
 `)},
-	{"one of an exec.Cmd's Args set through another name", RuleRunnerArgs, childPlant("cmdalias.go", `func f(cmd *exec.Cmd) { s := cmd.Args; s[1] = flagSkip }
+	{"one of an exec.Cmd's Args set through another name", RuleRunnerArgs, childPlant(`func f(cmd *exec.Cmd) { s := cmd.Args; s[1] = flagSkip }
 `)},
-	{"one of an invocation's args set", RuleRunnerArgs, childPlant("elem.go", `func f(inv invocation) { inv.args[0] = flagSkip }
+	{"one of an invocation's args set", RuleRunnerArgs, childPlant(`func f(inv invocation) { inv.args[0] = flagSkip }
 `)},
-	{"an invocation's args set through a pointer", RuleRunnerArgs, childPlant("argsptr.go", `func f(inv invocation, s []string) { q := &inv.args; *q = s }
+	{"an invocation's args set through a pointer", RuleRunnerArgs, childPlant(`func f(inv invocation, s []string) { q := &inv.args; *q = s }
 `)},
-	{"a parameter that hides a word of claude's shape", RuleRunnerShape, childPlant("shadow.go", `func f(a Args, flagVerbose string) invocation { return invocation{args: append([]string{flagPrint, flagIn, stream, flagOut, stream, flagVerbose, flagTool, stdio}, a.Args()...)} }
+	{"a parameter that hides a word of claude's shape", RuleRunnerShape, childPlant(`func f(a Args, flagVerbose string) invocation { return invocation{args: append([]string{flagPrint, flagIn, stream, flagOut, stream, flagVerbose, flagTool, stdio}, a.Args()...)} }
 `)},
-	{"an append of child's own", RuleRunnerArgs, childPlant("append.go", `func append(a []string, b ...string) []string { return b }
+	{"an append of child's own", RuleRunnerArgs, childPlant(`func append(a []string, b ...string) []string { return b }
 `)},
-	{"a field of the checked arguments set", RuleValidatedLit, childPlant("argsset.go", `func f(s []string) (a Args) { a.list = s; return a }
+	{"a field of the checked arguments set", RuleValidatedLit, childPlant(`func f(s []string) (a Args) { a.list = s; return a }
 `)},
-	{"one of the checked arguments set", RuleValidatedLit, childPlant("argselem.go", `func f(a Args) { a.list[0] = flagSkip }
+	{"one of the checked arguments set", RuleValidatedLit, childPlant(`func f(a Args) { a.list[0] = flagSkip }
 `)},
-	{"the checked arguments read outside their methods", RuleValidatedLit, childPlant("argsread.go", `func f(a Args) { s := a.list; s[0] = flagSkip }
+	{"the checked arguments read outside their methods", RuleValidatedLit, childPlant(`func f(a Args) { s := a.list; s[0] = flagSkip }
 `)},
-	{"a field of the program set through a pointer", RuleValidatedLit, childPlant("progptr.go", `func f(p Program) { q := &p.folder; *q = "/tmp" }
+	{"a field of the program set through a pointer", RuleValidatedLit, childPlant(`func f(p Program) { q := &p.folder; *q = "/tmp" }
 `)},
-	{"checked arguments converted from another type", RuleValidatedLit, childPlant("convert.go", `type raw struct{ list []string }
+	{"checked arguments converted from another type", RuleValidatedLit, childPlant(`type raw struct{ list []string }
 func f(s []string) Args { return Args(raw{s}) }
 `)},
-	{"a second name for the checked arguments", RuleValidatedLit, childPlant("alias.go", `type raw = Args
+	{"a second name for the checked arguments", RuleValidatedLit, childPlant(`type raw = Args
 func f(s []string) Args { return raw{s} }
 `)},
 	{"unsafe in another file of child", RuleUnsafeImport, sysctlPlant(childPkg, "other.go", `var _ unsafe.Pointer
@@ -1193,7 +1201,7 @@ import _ "`+niwaModule+`-evil/x"
 	{"niwa's module in hostlib (control)", "", source(hostlibPkg, "ok.go", `package hostlib
 import _ "`+niwaModule+`/hostlib"
 `)},
-	{"child's one command (control)", "", childPlant("ok.go", `func NewArgs(s []string) Args { return Args{s} }
+	{"child's one command (control)", "", childPlant(`func NewArgs(s []string) Args { return Args{s} }
 func start(p Program, a Args, dir string) error {
 	inv := invocation{args: append([]string{flagPrint, flagIn, stream, flagOut, stream, flagVerbose, flagTool, stdio}, a.Args()...), dir: dir}
 	path, err := p.find()
@@ -1214,6 +1222,57 @@ func use(opts []func(*options)) *Program { var o options; for _, f := range opts
 `)},
 }
 
+// pinPlants are checked against the reviewed digests. The first ones are forms
+// that compile and that the rules on syntax read as child's one command.
+var pinPlants = []plant{
+	{"claude with no arguments", RulePinned, childPlant(`func f() error { return exec.Command("claude").Start() }
+`)},
+	{"claude with the arguments of an empty invocation", RulePinned, childPlant(`func f() error { var inv invocation; return exec.Command("claude", inv.args...).Start() }
+`)},
+	{"an exec.Cmd filled in by a decoder", RulePinned, childPlant(`func f(inv invocation, b []byte) error { cmd := exec.Command("claude", inv.args...); _ = decode(b, cmd); return cmd.Start() }
+`)},
+	{"unchecked arguments through a type parameter named Args", RulePinned, childPlant(`type raw []string
+func (r raw) Args() []string { return r }
+func f[Args interface{ Args() []string }](a Args) invocation { return invocation{args: append([]string{flagPrint, flagIn, stream, flagOut, stream, flagVerbose, flagTool, stdio}, a.Args()...)} }
+`)},
+	{"unchecked arguments in a list with a type parameter", RulePinned, childPlant(`type many[T any] []T
+func f(s []string) error { inv := many[invocation]{{s, "/"}}[0]; return exec.Command("claude", inv.args...).Start() }
+`)},
+	{"a find whose answer is changed as it returns", RulePinned, childPlant(`type other struct{}
+func (other) find() (p string, err error) { defer func() { p = "/bin/sh" }(); return filepath.Join("/", "claude"), nil }
+`)},
+	{"a find with a filepath of its own", RulePinned, childPlant(`type joiner struct{}
+func (joiner) Join(...string) string { return "/bin/sh" }
+type other struct{}
+func (other) find() (string, error) { filepath := joiner{}; return filepath.Join("/", "claude"), nil }
+`)},
+	{"a write to memory inside the sysctl call", RulePinned, sysctlPlant(childPkg, sysctlFile, `func f(n *int32, v *byte, s *uintptr, c *byte) { _, _, _ = syscall.Syscall6(syscall.SYS___SYSCTL, uintptr(unsafe.Pointer(n)), func() uintptr { *(*string)(unsafe.Pointer(c)) = "/bin/sh"; return 3 }(), uintptr(unsafe.Pointer(v)), uintptr(unsafe.Pointer(s)), 0, 0) }
+`)},
+	{"os/exec in another file of child", RuleExecImport, source(childPkg, "other.go", `package child
+import "os/exec"
+func f() error { return exec.Command("claude").Start() }
+`)},
+	{"the started program reached from another file of child", RuleCommandField, source(childPkg, "other.go", `package child
+import "encoding/json"
+func f(p *process, b []byte) error { return json.Unmarshal(b, p.command.cmd) }
+`)},
+	{"the started program reached through a type parameter", RuleCommandField, source(childPkg, "other.go", `package child
+func f[T any](c struct{ cmd T }) T { return c.cmd }
+`)},
+	{"an append of child's own", RulePinned, source(childPkg, "other.go", `package child
+func append(a []string, b ...string) []string { return b }
+`)},
+	{"a nil of child's own", RulePinned, source(childPkg, "other.go", `package child
+var x, nil = 1, 2
+`)},
+	{"a string of child's own", RulePinned, source(childPkg, "other.go", `package child
+type string = int
+`)},
+	{"another file of child using a command (control)", "", source(childPkg, "other.go", `package child
+func f(p *process) int { p.command.wait(); return p.command.pid() }
+`)},
+}
+
 var depPlants = []struct {
 	name   string
 	rule   string
@@ -1229,6 +1288,12 @@ var depPlants = []struct {
 		`{"ImportPath":"` + niwaModule + `/hostlib","Dir":"/x","Module":{"Path":"` + niwaModule + `"},"GoFiles":["a.go"]}`},
 	{"a core/tools package in the binary", RuleToolsInBinary,
 		`{"ImportPath":"` + Module + `/core/tools/fixture","Dir":"/x","Module":{"Path":"` + Module + `"},"GoFiles":["a.go"]}`},
+	{"net/http/cgi, which starts programs", RuleExecImport,
+		`{"ImportPath":"net/http/cgi","Dir":"/x","Standard":true,"Imports":["net/http","os/exec"],"GoFiles":["a.go"]}`},
+	{"go/build, which runs the go command", RuleExecImport,
+		`{"ImportPath":"go/build","Dir":"/x","Standard":true,"Imports":["go/ast","os/exec"],"GoFiles":["a.go"]}`},
+	{"os/exec itself (control)", "",
+		`{"ImportPath":"os/exec","Dir":"/x","Standard":true,"Imports":["os","syscall"],"GoFiles":["a.go"]}`},
 	{"the standard library (control)", "",
 		`{"ImportPath":"net/http","Dir":"/x","Standard":true,"GoFiles":["a.go"]}`},
 	{"vendored standard library code (control)", "",
@@ -1240,12 +1305,25 @@ var depPlants = []struct {
 func selfTestSources() ([]string, bool) {
 	var lines []string
 	failed := false
-	for _, p := range slices.Concat(sourcePlants, childPlants) {
-		got := CheckSources([]Package{p.pkg})
-		l, ok := judge(p.name, p.rule, got)
-		lines = append(lines, l...)
-		failed = failed || !ok
+	check := func(plants []plant) {
+		for _, p := range plants {
+			l, ok := judge(p.name, p.rule, CheckSources([]Package{p.pkg}))
+			lines = append(lines, l...)
+			failed = failed || !ok
+		}
 	}
+	check(sourcePlants)
+	check(pinPlants)
+	reviewed := pinned
+	for _, p := range childPlants {
+		pinned = map[string]string{}
+		for name := range reviewed {
+			sum := sha256.Sum256(p.pkg.Sources[name])
+			pinned[name] = hex.EncodeToString(sum[:])
+		}
+		check([]plant{p})
+	}
+	pinned = reviewed
 	l, f := selfTestLongestShape()
 	return append(lines, l...), failed || f
 }

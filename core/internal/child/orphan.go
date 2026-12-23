@@ -54,8 +54,9 @@ type procInfo struct {
 // arguments and started at l.Started. A claude that was replaced on disk since,
 // or one that runs as a script under another program, isn't confirmed: a
 // process that should have been ended and wasn't is better than the wrong one
-// ended. Whatever it started that outlives it is left alone too, since nothing
-// is left to confirm that by.
+// ended. A process read as it exits can come back unconfirmed as well, so a
+// caller may ask once more. Whatever it started that outlives it is left alone
+// too, since nothing is left to confirm that by.
 func EndOrphan(ctx context.Context, l Leftover) error {
 	return endOrphan(ctx, l, readProc, syscall.Kill)
 }

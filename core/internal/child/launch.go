@@ -5,11 +5,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/tsukumogami/bunki/core/internal/fsread"
-	"github.com/tsukumogami/bunki/core/internal/niwarun"
 )
 
 // Launch is a finished launch of one session. The caller composes all of it;
@@ -37,75 +35,6 @@ type Own struct {
 	// PluginFolder is the folder of the plugin bunki gives the sessions it
 	// starts through niwa, whose hook these don't need.
 	PluginFolder string
-}
-
-// Program is where a claude is installed. NewProgram is the only way to make
-// one that isn't empty.
-type Program struct{ folder string }
-
-// NewProgram takes the absolute path of a program named claude.
-func NewProgram(path string) (Program, error) {
-	if !filepath.IsAbs(path) || filepath.Base(path) != "claude" {
-		return Program{}, errors.New("the program must be the absolute path of claude")
-	}
-	return Program{filepath.Dir(path)}, nil
-}
-
-// find returns the program's path once it is an executable file.
-func (p Program) find() (string, error) {
-	if p.folder == "" {
-		return "", errors.New("no program was given")
-	}
-	path := filepath.Join(p.folder, "claude")
-	info, err := fsread.Stat(path)
-	if err != nil {
-		return "", err
-	}
-	if !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
-		return "", fmt.Errorf("%s isn't an executable file", path)
-	}
-	return path, nil
-}
-
-// Args are a launch's arguments once checked. NewArgs is the only way to make
-// one that isn't empty.
-type Args struct{ list []string }
-
-// Args returns the arguments for the command line.
-func (a Args) Args() []string { return slices.Clone(a.list) }
-
-// NewArgs checks a launch's arguments: they name session id once, to start it
-// or resume it, and hold no flag that belongs to this package or would make
-// the process another session's.
-func NewArgs(args []string, id niwarun.SessionID) (Args, error) {
-	if id.Arg() == "" {
-		return Args{}, errors.New("no session id was given")
-	}
-	for _, arg := range args {
-		if name, _, _ := strings.Cut(arg, "="); slices.Contains(refusedFlags, name) {
-			return Args{}, fmt.Errorf("the arguments already hold %s", name)
-		}
-	}
-	if named := sessionsNamed(args); len(named) != 1 || named[0] != id.Arg() {
-		return Args{}, errors.New("the arguments must name the session once, with --session-id or --resume")
-	}
-	return Args{slices.Clone(args)}, nil
-}
-
-// sessionsNamed returns the value of every flag in args that names a session.
-func sessionsNamed(args []string) []string {
-	var ids []string
-	for i, arg := range args {
-		name, value, joined := strings.Cut(arg, "=")
-		if !slices.Contains(sessionFlags, name) {
-			continue
-		}
-		if !joined && i+1 < len(args) {
-			value = args[i+1]
-		}
-		ids = append(ids, value)
-	}
-	return ids
 }
 
 // check refuses a launch that isn't finished or that would hand a session
