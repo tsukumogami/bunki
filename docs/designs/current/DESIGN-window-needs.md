@@ -297,8 +297,10 @@ works out trees, items and the count in one pure function the band and the
 home view both draw.
 
 When the page has arranged the rail, `needsBand` names the top sessions. For
-each one the page asks `GET /api/tasks/{id}/needs` each 5-second cycle, two
-at a time. bunki-core resolves the task from its list, builds
+each one the page asks `GET /api/tasks/{id}/needs` each cycle, two at a time.
+A cycle lasts four times as long as its reads took, at least 5 seconds and at
+most 9, so many trees don't keep koto running all the time and a change still
+shows within about 10 seconds. bunki-core resolves the task from its list, builds
 `anchor-<SessionID>`, and runs koto's scoped read once for that anchor,
 sharing the run among concurrent askers within two slots. koto reads every
 anchor of the family and what sits below each, then answers with the needs,

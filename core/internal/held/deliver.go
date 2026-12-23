@@ -48,6 +48,9 @@ type Deliverer struct {
 	// task id and reason word, so the task list can stop offering to send
 	// to a task that can't take messages.
 	Refused func(id, reason string)
+	// Sent, when set, is told of each delivery niwa didn't refuse, once its
+	// answer is recorded, so the next lookup of a task lists sessions again.
+	Sent func()
 	// Begin, when set, counts an attempt in with bunki-core's other niwa
 	// runs, as api.Server.BeginRun does, so that shutdown gives its retask
 	// the same grace as a send from the page: it returns the context the
@@ -225,6 +228,9 @@ func (d *Deliverer) attempt(ctx context.Context, id string, turnEnded bool) {
 		_ = d.Store.finishAt(id, answer, turnEnded)
 		if answer.Outcome == niwarun.Refused && d.Refused != nil {
 			d.Refused(id, answer.Reason)
+		}
+		if answer.Outcome != niwarun.Refused && d.Sent != nil {
+			d.Sent()
 		}
 	}()
 }

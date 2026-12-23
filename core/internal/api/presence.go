@@ -42,7 +42,8 @@ func (s *Server) SetPresence(p Presence) {
 // presenceWord takes the page's word on whether the owner is in a task:
 // {"workspace": <root>, "task": <id or null>, "state": "present" | "away" |
 // "left"}. A present names a task. The workspace must be one niwa lists
-// and the task one the latest task listing holds in that workspace; both
+// and the task one the last task list, at most RecentList old, or a new one
+// holds in that workspace; both
 // are checked before the word is recorded, so nothing the page made up
 // reaches koto. The one exception is a left or away naming the task the
 // workspace's lease is held on: it is let through after the task has

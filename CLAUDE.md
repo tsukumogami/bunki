@@ -354,8 +354,9 @@ raiser name an `ok` needs read of that top returned, with the time, before
 the document is written; a needs read that isn't `ok` records nothing and
 renews nothing. The route looks `{name}` up by equality under that top and
 hands koto the stored `SessionName`, never the request's string; a name
-not recorded for that top, named under another top only, or last named 10
-seconds ago or more (`RaiserTTL`) is 404 without koto, and the map drops
+not recorded for that top, named under another top only, or last named 20
+seconds ago or more (`RaiserTTL`, over twice the page's longest needs cycle)
+is 404 without koto, and the map drops
 expired names on each record. There's no stopped check: a Working raiser
 is read too. The read shares `waitReads`, its four slots and the 503 at
 once, with the harness reads, single-flight keyed by top and name
@@ -434,10 +435,18 @@ mode, the lineage, a presence word) and bunki-core's own loops take the read
 in flight, else the last list while it's at most `RecentList` (10 s, twice the
 refresh) old, else a new one (`lookupRead` in `core/internal/api/api.go`). A
 message, a removal and a permission answer look their session up in the read
-in flight or a new one, and once niwa answers a start, a removal or a message
-it didn't refuse, `dropReads` forgets the last list and detaches the read in
-flight, so the next list is read after the change. Marks, waits and permission
-requests never come from the list; every request reads them afresh. The
+in flight or a new one. Once niwa answers a start or a removal, `dropReads`
+forgets the last list and detaches the read in flight, so the next list is
+read after the change. Once niwa takes a message, or its answer can't be read,
+sent from the page or held and delivered later, `markSent` detaches the read
+in flight and has the next lookup start a new one, but keeps the last list for
+the permission hook's match, `recent=1` and the needs reads, which only need
+the session to be listed: a permission request raised just after a message is
+held and marked without waiting for a listing. Marks, waits and permission
+requests are read afresh on every request, not taken from the list, but for
+two things only niwa reports: a session with no process record reads `gone` or
+`not_running` from the list's `exists`, and the mode route takes niwa's mode
+and person activity from it. The
 page's timer also waits, after a list read slower than about 3.3 seconds
 ends, half as long as it took (`listRest` in `ui/src/App.tsx`), so slow
 listings don't run back to back; the Refresh control, a start and a moved
@@ -895,14 +904,17 @@ waits on the person, so a new way of waiting is added there. It takes the
 arranged rail and each top session's needs, which `useNeeds` in
 `ui/src/needsPoll.ts` reads from `GET /api/tasks/{id}/needs` once the rail
 has settled, with two reads in flight, from one queue in turn: each
-5-second cycle adds every top session not already queued or in flight to
+cycle adds every top session not already queued or in flight to
 its end, so one a cycle didn't reach goes first in the next, and it's never
-marked failed for that. A busy answer changes nothing; a failed or
+marked failed for that. A cycle lasts four times as long as its reads took,
+at least 5 seconds (`NEEDS_CYCLE_MS`) and at most 9 (`NEEDS_CYCLE_MAX_MS`),
+since each read runs koto over the whole session store: few trees are read
+every 5 seconds, many less often (bunki#215). A busy answer changes nothing; a failed or
 `update_koto` read keeps the last good answer, marked `held`, and a partial
 one the last whole read's needs, so a read's trouble never moves a row
 (bunki#178). bunki-core answers a needs request from the last task-list
 read that gave a list while it's at most `RecentList` (10 s) old and no list
-read failed and niwa answered no start, message or removal since, rather than
+read failed and niwa answered no start or removal since, rather than
 waiting for niwa each time;
 while the connection is lost or a root's lineage hasn't answered, App keeps
 the poller on the last settled rail's top sessions, so a tree keeps its last
@@ -1165,8 +1177,8 @@ twice, from the workspace's folder. `TestStraceAllowList`
 is that check's self-test, planting among its cases a connect, a bind and
 a listen the core's own process mustn't make. `TestPromptness` lists 26
 tasks in four workspaces, reads each one's 200-entry lineage every second,
-reads 20 trees' needs as the page does (each tree every 5 seconds, two at a
-time) through a fake koto that answers each anchor from its own
+reads 20 trees' needs as the page does (each tree every 5 seconds, the page's
+shortest cycle, two at a time) through a fake koto that answers each anchor from its own
 `needs-at` folder after half a second, and measures how soon a started
 task, a new conversation item, a mark change, a task turning Waiting, its
 leaving Waiting, a permission request's card, that card's going once its
@@ -1185,7 +1197,7 @@ seconds. `TestLoadWaits` is the load run, filtered by its name: 20 trees of
 40 stopped sessions, 10 of them unarmed so their mode is read, and 4 working
 ones, every fake koto read taking half a second, read for at least three
 wait cycles as the page reads them (needs 2 at a time, waits and the raisers
-of shown needs 4 at a time, modes 2 at a time, all every 5 seconds, and the
+of shown needs 4 at a time, modes 2 at a time, all every 5 seconds, the shortest needs cycle, and the
 task list and a conversation each cycle). From each read's start and end in
 `koto-calls.log` it fails when wait reads (harness and raiser together) run
 more than 4 at once, mode reads more than 2 or needs reads more than 2, when

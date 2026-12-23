@@ -6,7 +6,7 @@ import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { getNeeds, needsPath, type Fetch, type NeedsResult } from "../src/api";
 import { arrange, needsBand, needsTops, railOrder, type LineageByRoot, type NeedsBand, type NeedsByTop, type RootLineage, type TreeNode, type TreeRead } from "../src/lineage";
-import { NEEDS_CYCLE_MS, NEEDS_IN_FLIGHT, NEEDS_RETRY_MS, NeedsPoller, treeRead, type Clock } from "../src/needsPoll";
+import { NEEDS_CYCLE_MAX_MS, NEEDS_CYCLE_MS, NEEDS_IN_FLIGHT, NEEDS_RETRY_MS, NeedsPoller, treeRead, type Clock } from "../src/needsPoll";
 import type { Need, Needs, TaskEntry } from "../src/types";
 
 const WS = "/ws";
@@ -294,6 +294,10 @@ class FakeClock implements Clock {
     this.timers.delete(handle as number);
   }
 
+  time(): number {
+    return this.now;
+  }
+
   // advance moves time on by ms, running each timer due on the way in order.
   async advance(ms: number): Promise<void> {
     const end = this.now + ms;
@@ -383,6 +387,42 @@ test("each top session's needs are read every 5 seconds, at most 2 in flight", a
   await clock.advance(1);
   assert.deepEqual(reads.pending(), ["a", "b"], "the next cycle reads each again");
   p.stop();
+});
+
+// passGaps reads tops top sessions' needs for a few cycles, each read taking
+// readMs, and gives the times between one top's reads starting.
+async function passGaps(tops: number, readMs: number): Promise<number[]> {
+  const clock = new FakeClock();
+  const starts: number[] = [];
+  const read = (id: string): Promise<NeedsResult> => {
+    if (id === "t0") {
+      starts.push(clock.time());
+    }
+    return new Promise((resolve) => clock.set(() => resolve(doc(id)), readMs));
+  };
+  const p = new NeedsPoller(read, () => {}, undefined, clock);
+  p.start();
+  p.setTops(Array.from({ length: tops }, (_, i) => `t${i}`));
+  await clock.advance(60_000);
+  p.stop();
+  return starts.slice(1).map((at, i) => at - (starts[i] ?? 0));
+}
+
+test("few top sessions are read every 5 seconds, many less often but never over 10 apart (bunki#215)", async () => {
+  assert.ok(NEEDS_CYCLE_MAX_MS < 10_000);
+  const each = async (tops: number, readMs: number, want: number) => {
+    const gaps = await passGaps(tops, readMs);
+    assert.ok(gaps.length >= 5, `${tops} tops were read ${gaps.length + 1} times in a minute`);
+    assert.deepEqual([...new Set(gaps)], [want], `${tops} tops at ${readMs} ms a read`);
+  };
+  // Reads two at a time: 3 tops take 800 ms, well within a quarter of 5 s.
+  await each(1, 400, NEEDS_CYCLE_MS);
+  await each(3, 400, NEEDS_CYCLE_MS);
+  // 8 take 1.6 s, so the poller rests 4.8 s more.
+  await each(8, 400, 6400);
+  // 14 take 2.8 s and 40 take 8 s: the longest cycle holds for both.
+  await each(14, 400, NEEDS_CYCLE_MAX_MS);
+  await each(40, 400, NEEDS_CYCLE_MAX_MS);
 });
 
 test("a busy answer is asked again once after 1 second within the cycle", async () => {
@@ -482,7 +522,7 @@ test("with more top sessions than a cycle can read, each is read in turn and non
       reads.answer(id, doc(id));
     }
     await flush();
-    await clock.advance(NEEDS_CYCLE_MS);
+    await clock.advance(NEEDS_CYCLE_MAX_MS);
     for (const read of last().values()) {
       assert.equal(read.state, "ok", "a session the reads didn't reach is never failed");
     }

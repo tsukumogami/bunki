@@ -8,11 +8,13 @@ import (
 )
 
 // RaiserTTL is how long a raiser name stays readable by name after the last
-// ok needs read of its top that named it. A page reads needs and waits on
-// the same 5-second cycle, so a raiser still shown is named again well
-// within it, and one no longer raising anything under that top stops being
-// readable soon after.
-const RaiserTTL = 10 * time.Second
+// ok needs read of its top that named it. A page reads each top's needs at
+// most 9 seconds apart by design (NEEDS_CYCLE_MAX_MS in ui/src/needsPoll.ts)
+// and its raisers' waits every 5, so this is over twice the longest gap: a
+// raiser still shown is named again well within it, one failed needs read
+// included, and one no longer raising anything under that top stops being
+// readable soon after. Change the two together.
+const RaiserTTL = 20 * time.Second
 
 // raiserNames is the raiser-name map: per top task id, each raiser name an
 // ok needs read of that top returned, with the time it was last named. It
@@ -42,7 +44,7 @@ func newRaiserNames(now func() time.Time) *raiserNames {
 // it, and only with an ok answer's names, so a failed needs read leaves
 // what an earlier one recorded to expire on its own. Every entry past
 // RaiserTTL is dropped on the way, under any top, so the map holds no more
-// than the names of the last 10 seconds' needs answers.
+// than the names of the last RaiserTTL's needs answers.
 func (m *raiserNames) record(top string, names []kotorun.SessionName) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

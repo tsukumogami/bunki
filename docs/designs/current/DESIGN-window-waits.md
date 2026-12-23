@@ -16,7 +16,7 @@ decision: |
   bunki-core runs three exact, read-only koto shapes from `/`: `wait show
   --harness-session <id> --format v1` for a listed stopped session, `wait
   show <name> --format v1` for a need's raiser named by bunki-core's own
-  needs answer for that tree in the last 10 seconds, and `session mode get
+  needs answer for that tree in the last 20 seconds, and `session mode get
   <id>` after a wait reads `armed: false`. Each sits behind its own route,
   in its own slots (4 wait, 2 mode), with the 3-second cut, and maps koto's
   answer to a closed status in which only `ok` carries koto's fields. The
@@ -427,7 +427,8 @@ Key assumptions:
 - A listed task's harness session id is the id both koto reads take.
 - `blocking` in a wait read covers only needs the reading session raised.
 - The page keeps a needs answer at most about one cycle past its time, so a
-  raiser named within the last 10 seconds covers every need a window shows.
+  raiser named within the last 20 seconds covers every need a window shows.
+  (It was 10 seconds until the needs cycle could reach 9; see Load.)
 
 #### Chosen: page-driven routes per target; bunki-core bounds them and authorizes raiser reads from its own needs answers
 
@@ -883,7 +884,7 @@ drew.
 - `core/internal/api/raisers.go` (new): the raiser-name map. On each ok
   needs answer, the needs route records, under the top's task id, every
   raiser name with the time; `Lookup(top, name)` returns the stored
-  `SessionName` while it was named in the last 10 seconds. A failed needs
+  `SessionName` while it was named in the last 20 seconds. A failed needs
   read records nothing, and nothing in the map is ever shown.
 - `core/internal/api/waits.go` (new): `GET /api/tasks/{id}/wait`, `GET
   /api/tasks/{top}/raisers/{name}/wait` and `GET /api/tasks/{id}/mode`, with
@@ -964,7 +965,7 @@ answer `bunki.wait/v1`:
 field but `status` is present only on `ok`. A session that isn't stopped
 answers `{"status": "not_stopped"}` without running koto. An id that isn't
 listed is 404; on the raiser route, so is a name the top's needs reads
-didn't return in the last 10 seconds.
+didn't return in the last 20 seconds.
 
 `GET /api/tasks/{id}/mode` answers `bunki.mode/v1`: `{"status":
 "interactive" | "not_interactive" | "unreadable"}`, or `{"status":
@@ -1112,7 +1113,7 @@ session names and need text are written by agent sessions. A value reaches
 koto's arguments only as a validated type: a harness id that passes koto's
 own token rule and starts with a letter or digit, or a session name that passes koto's name grammar (starting
 with a letter, so it can't read as a flag) and was parsed from koto's own
-needs answer for that tree within the last 10 seconds. The raiser route
+needs answer for that tree within the last 20 seconds. The raiser route
 looks the request's name up and passes the stored value, so a page can name
 only a raiser koto itself just returned. Answers are capped at 1 MiB,
 checked for shape and mapped to a closed status; every string goes through
@@ -1130,7 +1131,9 @@ nothing of that session but whether it stopped on the need.
 503 at once when full, and are reached only with the per-start credential,
 as every `/api/` route is. A page asking too often gets 503s, not more koto
 processes. The raiser-name map is bounded by the needs answers' own items
-and expires names after 10 seconds.
+and expires names after 20 seconds. The page reads needs less often when a
+pass over the trees takes long: a needs cycle lasts four times its reads, from
+5 to 9 seconds, while waits and modes stay on 5.
 
 **The preload.** The desktop app gains its first preload and IPC: five
 functions, on bunki-core's windows only, with no `ipcRenderer` and no
@@ -1217,7 +1220,7 @@ runtime bunki already packages.
 - Separate slots, single-flight, the 3-second cut and the 503 at once keep
   the extra reads off the list, conversation, steps and needs reads; the load
   run in Phase 6 checks the bounds, and the walk records real read times.
-- The raiser map only authorizes reads, expires names after 10 seconds, and
+- The raiser map only authorizes reads, expires names after 20 seconds, and
   is never shown, so it can't stand in for a failed read.
 - The preload exposes five functions to bunki-core windows only, every
   message is checked against the sender's own window record, and a test
