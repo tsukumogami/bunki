@@ -1,0 +1,88 @@
+{
+  "schema": "shirabe-verification-map/v1",
+  "commands": {
+    "gofmt": {
+      "run": ["sh", "-c", "F=$(git ls-files --cached --others --exclude-standard \"*.go\") && [ -n \"$F\" ] && out=$(printf \"%s\\n\" \"$F\" | xargs gofmt -l) && { [ -z \"$out\" ] || { printf \"not gofmt-formatted:\\n%s\\n\" \"$out\"; false; }; }"]
+    },
+    "go-vet": {
+      "run": ["go", "vet", "./..."],
+      "network": true,
+      "unattended": true
+    },
+    "go-test-race": {
+      "run": ["go", "test", "-race", "./..."],
+      "network": true,
+      "unattended": true,
+      "max_procs": 1024
+    },
+    "schema-check": {
+      "run": ["go", "run", "./core/tools/schemagen", "-check"],
+      "network": true,
+      "unattended": true
+    },
+    "ui-install": {
+      "run": ["npm", "--prefix", "ui", "ci", "--ignore-scripts"],
+      "network": true,
+      "unattended": true
+    },
+    "ui-typecheck": {
+      "run": ["npm", "--prefix", "ui", "run", "typecheck"]
+    },
+    "ui-lint": {
+      "run": ["npm", "--prefix", "ui", "run", "lint"]
+    },
+    "ui-test": {
+      "run": ["npm", "--prefix", "ui", "test"]
+    },
+    "desktop-install": {
+      "run": ["npm", "--prefix", "desktop", "ci", "--ignore-scripts"],
+      "network": true,
+      "unattended": true
+    },
+    "desktop-typecheck": {
+      "run": ["npm", "--prefix", "desktop", "run", "typecheck"]
+    },
+    "desktop-test": {
+      "run": ["npm", "--prefix", "desktop", "test"]
+    },
+    "ci-only-strace-end-to-end": {
+      "run": ["sh", "-c", "BUNKI_E2E_STRACE=1 BUNKI_CORE_BIN=\"$RUNNER_TEMP/bunki-core\" go test -run TestEndToEnd -v ./core/cmd/bunki-core"],
+      "network": true,
+      "unattended": false,
+      "hosted": [
+        {
+          "workflow": ".github/workflows/ci.yml",
+          "job": "core (ubuntu-latest)",
+          "runs": "BUNKI_CORE_BIN=\"$RUNNER_TEMP/bunki-core\" go test -run TestEndToEnd -v ./core/cmd/bunki-core"
+        }
+      ]
+    },
+    "ci-only-installed-app": {
+      "run": ["sh", "-c", "cd desktop && xvfb-run -a -s \"-screen 0 1600x1000x24\" sh -c 'openbox & npm run test:installed'"],
+      "network": true,
+      "unattended": false,
+      "hosted": [
+        {
+          "workflow": ".github/workflows/ci.yml",
+          "job": "desktop",
+          "runs": "xvfb-run -a -s \"-screen 0 1600x1000x24\" sh -c 'openbox & npm run test:installed'"
+        }
+      ]
+    }
+  },
+  "entries": [
+    {
+      "paths": ["**.go", "go.mod", "go.sum", "core/**", "schema/**", "testdata/**", "ui/placeholder/**", "desktop/src/main/core.ts"],
+      "commands": ["gofmt", "go-vet", "go-test-race", "schema-check"]
+    },
+    {
+      "paths": ["ui/**", "core/**.go", "testdata/**", "docs/wireframes/visual-design/**"],
+      "commands": ["ui-install", "ui-typecheck", "ui-lint", "ui-test"]
+    },
+    {
+      "paths": ["desktop/**", "testdata/notify/**", "ui/src/tokens.css", "ui/src/styles.css"],
+      "commands": ["desktop-install", "desktop-typecheck", "desktop-test"]
+    }
+  ],
+  "default": ["gofmt", "go-vet", "go-test-race", "schema-check"]
+}
