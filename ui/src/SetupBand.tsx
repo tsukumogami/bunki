@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import type { SetupItem, Workspaces } from "./types";
 
 // CHECK_AGAIN is the button that has the desktop app check the setup again.
+// The tool-check page has the same words in desktop/src/shared/toolcheck.ts,
+// whose sentences name this button by them.
 export const CHECK_AGAIN = "Check again";
 
 // SETUP_LABEL names the band for assistive technology.

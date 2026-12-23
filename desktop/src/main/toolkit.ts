@@ -7,10 +7,11 @@
 // checks that Claude Code has the shirabe plugin (checkPlugin), which the
 // shirabe program doesn't install.
 //
-// This module doesn't import electron, and imports only types from other
-// local files, so its tests load it under plain Node with the types stripped.
-// That also means it uses only erasable TypeScript syntax: no enums,
-// namespaces or constructor parameter properties.
+// This module doesn't import electron, and imports values only from
+// shared/toolcheck.ts, which doesn't either, so its tests load both under
+// plain Node with the types stripped. That also means they use only erasable
+// TypeScript syntax: no enums, namespaces or constructor parameter
+// properties.
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { accessSync, constants, readFileSync, statSync } from "node:fs";
@@ -124,7 +125,8 @@ export function buildPath(
     join(home, ".tsuku", "tools", "current"),
     join(home, ".local", "bin"),
     join(home, ".claude", "local"),
-    // Where each tool's own install.sh puts it.
+    // Where each tool's own install.sh puts it. They come after the folders
+    // above so a tool that's also in one of those still resolves there.
     join(home, ".niwa", "bin"),
     join(home, ".koto", "bin"),
     join(home, ".shirabe", "bin"),

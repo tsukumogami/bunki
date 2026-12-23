@@ -93,7 +93,11 @@ export const INSTALL_COMMANDS: Record<Exclude<ToolName, "claude">, string> = {
 /** The page that says how to install Claude Code, which bunki gives in place of a command. */
 export const CLAUDE_INSTALL_PAGE = "https://docs.anthropic.com/en/docs/claude-code/setup";
 
-/** The words on the button both pages ask for a new check with. */
+/**
+ * The words on the tool-check page's button for a new check. bunki-core's
+ * page has the same words in ui/src/SetupBand.tsx, and the sentences here
+ * and in the install guides name the button by them, so change them together.
+ */
 export const CHECK_AGAIN = "Check again";
 
 /** The commands the install guides give for the plugin, user scope. */
@@ -262,11 +266,11 @@ export const SIGN_IN_ITEM_ID = "claude-sign-in";
 /** The command that signs Claude Code in, the sign-in item's one fix line. */
 export const SIGN_IN_FIX = "claude auth login";
 
-/** What bunki-core's page says when Claude Code is signed out. */
+/** What both pages, bunki-core's and the tool-check page, say when Claude Code is signed out. */
 export const SIGN_IN_FAILING_SENTENCE =
   "Claude Code isn't signed in. Run claude auth login in a terminal, then press Check again.";
 
-/** What it says when the check couldn't tell either way. */
+/** What they say when the check couldn't tell either way. */
 export const SIGN_IN_UNKNOWN_SENTENCE =
   "bunki couldn't tell whether Claude Code is signed in. If a session doesn't start, run claude auth login in a terminal, then press Check again.";
 

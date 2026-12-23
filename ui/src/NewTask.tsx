@@ -224,7 +224,7 @@ interface Props {
   // then.
   lost?: boolean | undefined;
   // onWorkspaces is called with each workspaces document the box reads, so
-  // the rail can name workspaces from the one read the page already makes.
+  // the rail can name workspaces from the reads the box makes anyway.
   onWorkspaces?: ((doc: Workspaces) => void) | undefined;
   // setupReads goes up each time the desktop app has checked the setup
   // again: the form then reads the workspaces document again, keeping what
@@ -233,8 +233,9 @@ interface Props {
 }
 
 // NewTask is the new-session form, which the page shows in its main area and
-// keeps mounted while hidden: it reads the workspaces and run-as choices
-// once, then starts a task with one niwa dispatch.
+// keeps mounted while hidden: it reads the run-as choices once and the
+// workspaces once and again after each setup check, then starts a task with
+// one niwa dispatch.
 export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspaces, hidden = false, workspace, setupReads = 0 }: Props) {
   const [workspaces, setWorkspaces] = useState<Workspaces | "failed" | null>(null);
   useEffect(() => {
@@ -367,12 +368,10 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
     [fetchFn, onRefused, showRecord],
   );
 
-  useEffect(() => {
-    let live = true;
-    void getWorkspaces(fetchFn).then((r) => {
-      if (!live) {
-        return;
-      }
+  // showWorkspaces takes one read of the workspaces document: a good one is
+  // drawn, and gives the form its first workspace unless one is chosen.
+  const showWorkspaces = useCallback(
+    (r: Awaited<ReturnType<typeof getWorkspaces>>) => {
       if (r.ok) {
         setWorkspaces(r.value);
         const first = r.value.workspaces[0];
@@ -381,7 +380,19 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
         }
       } else if (r.reason === "refused") {
         onRefused?.();
-      } else {
+      }
+    },
+    [onRefused],
+  );
+
+  useEffect(() => {
+    let live = true;
+    void getWorkspaces(fetchFn).then((r) => {
+      if (!live) {
+        return;
+      }
+      showWorkspaces(r);
+      if (!r.ok && r.reason !== "refused") {
         setWorkspaces("failed");
       }
     });
@@ -405,7 +416,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
     return () => {
       live = false;
     };
-  }, [fetchFn, onRefused]);
+  }, [fetchFn, showWorkspaces]);
 
   // After a new setup check the workspaces are read again; a read that fails
   // leaves the last document.
@@ -415,23 +426,14 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
     }
     let current = true;
     void getWorkspaces(fetchFn).then((r) => {
-      if (!current) {
-        return;
-      }
-      if (r.ok) {
-        setWorkspaces(r.value);
-        const first = r.value.workspaces[0];
-        if (first !== undefined) {
-          setForm((f) => (f.workspace === "" ? { ...f, workspace: first.root } : f));
-        }
-      } else if (r.reason === "refused") {
-        onRefused?.();
+      if (current) {
+        showWorkspaces(r);
       }
     });
     return () => {
       current = false;
     };
-  }, [setupReads, fetchFn, onRefused]);
+  }, [setupReads, fetchFn, showWorkspaces]);
 
   // While a make runs, the box reads it every second until it ends.
   useEffect(() => {

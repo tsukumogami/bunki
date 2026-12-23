@@ -28,7 +28,7 @@ function fakeIpc(off = false) {
     },
     async invoke(...args) {
       sent.push(args);
-      return args[0] === ASK_OFF ? off : args[0] === OBSERVE ? undefined : { answer: args[0] };
+      return args[0] === ASK_OFF ? off : { answer: args[0] };
     },
     on(channel, fn) {
       listeners.set(channel, [...(listeners.get(channel) ?? []), fn]);

@@ -71,8 +71,9 @@ export interface RunningCore {
    * line break. It never throws: a line for a bunki-core that has exited, or
    * whose input is closed, is dropped, as is one with a line break in it.
    *
-   * The first line, from the launch check, goes through this same function;
-   * later ones come from the page's "Check again" (main.ts).
+   * The first line, from the check that let bunki-core start (the launch's,
+   * or the tool-check page's "Check again"), goes through this same
+   * function; later ones come from the band's "Check again" (main.ts).
    */
   sendSetup(line: string): void;
   /**
