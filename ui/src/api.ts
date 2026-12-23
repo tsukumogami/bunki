@@ -103,7 +103,7 @@ export const TASKS_TIMEOUT_MS = 15_000;
 export type TaskListResult = Result<TaskList> | { ok: false; reason: "timeout" };
 
 // getTasks reads the task list. With recent, the core may answer from its
-// last list read, up to five seconds old, with every mark read afresh: the
+// last list read, up to ten seconds old, with every mark read afresh: the
 // page asks so when the change count moved, since only marks have changed.
 export async function getTasks(fetchFn: Fetch, recent = false): Promise<TaskListResult> {
   const r = await readTimed<TaskList>(fetchFn, recent ? "/api/tasks?recent=1" : "/api/tasks", "bunki.task-list/v1", TASKS_TIMEOUT_MS, false);

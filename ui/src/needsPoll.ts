@@ -1,11 +1,26 @@
 import { useEffect, useRef, useState } from "react";
 import { getNeeds, type Fetch, type NeedsResult } from "./api";
 import type { NeedsByTop, TreeRead } from "./lineage";
-import { realClock, type Clock } from "./poller";
+import { realClock, type Clock as Timers } from "./poller";
 import type { Need, NeedChoice, NeedKind } from "./types";
 
-// NEEDS_CYCLE_MS is how often each top session's needs are read.
+// NEEDS_CYCLE_MS is how often each top session's needs are read, while
+// reading them all takes no longer than a quarter of it.
 export const NEEDS_CYCLE_MS = 5000;
+// NEEDS_CYCLE_MAX_MS is the longest a cycle gets, however many top sessions
+// there are. A need has to show within 10 seconds of being raised (R12 in
+// docs/prds/PRD-window-needs.md): it can wait a whole
+// cycle for the next read of its tree and then for that read, which bunki-core
+// cuts at 3 seconds. Requests waiting on a niwa listing
+// can also hold the browser's connections, and a needs read behind them, for
+// as long as the listing runs. bunki-core keeps a raiser's name
+// readable for over twice as long (RaiserTTL in core/internal/api/raisers.go).
+export const NEEDS_CYCLE_MAX_MS = 7000;
+// NEEDS_REST is how many times as long as a cycle's reads took the poller
+// rests after them, between the two bounds above. Each read runs koto over
+// the whole session store, so with many top sessions a fixed cycle keeps a
+// processor busy for as long as the window is open (bunki#215).
+export const NEEDS_REST = 3;
 // NEEDS_IN_FLIGHT is how many needs reads the window has in flight at once,
 // the number of needs slots bunki-core has.
 export const NEEDS_IN_FLIGHT = 2;
@@ -13,7 +28,19 @@ export const NEEDS_IN_FLIGHT = 2;
 // once, within its cycle.
 export const NEEDS_RETRY_MS = 1000;
 
-export type { Clock } from "./poller";
+// needsCycle is how long a cycle whose reads ran for readMs lasts, from its
+// start.
+export function needsCycle(readMs: number): number {
+  return Math.min(NEEDS_CYCLE_MAX_MS, Math.max(NEEDS_CYCLE_MS, readMs * (1 + NEEDS_REST)));
+}
+
+// Clock is the poller's timers and the time they run on, so tests can run
+// both by hand.
+export interface Clock extends Timers {
+  time(): number;
+}
+
+const pageClock: Clock = { ...realClock, time: () => performance.now() };
 
 // Top is what the poller tracks of one top session. retried says its one
 // retry after a busy answer this cycle was used; retry is that retry's
@@ -35,7 +62,8 @@ interface Top {
 // a cycle can read, the ones a cycle didn't reach go first in the next, and
 // every session is read within a bounded time. A session the reads haven't
 // reached yet keeps its last answer, or has none; it never reads failed for
-// that. A busy answer is asked again once after NEEDS_RETRY_MS within the
+// that. A cycle lasts NEEDS_CYCLE_MS, or longer when its reads took long
+// (needsCycle). A busy answer is asked again once after NEEDS_RETRY_MS within the
 // cycle, and otherwise waits for the next cycle, its last answer standing.
 //
 // A read that fails, or says koto is too old, keeps the session's last good
@@ -50,13 +78,18 @@ export class NeedsPoller {
   private queue: string[] = [];
   private running = 0;
   private cycle: unknown = undefined;
+  // When this cycle began, how long reads have run in it so far, and since
+  // when some have been running, if any are.
+  private began = 0;
+  private readMs = 0;
+  private readingSince: number | undefined = undefined;
   private stopped = true;
 
   constructor(
     private readonly read: (id: string) => Promise<NeedsResult>,
     private readonly onChange: (answers: NeedsByTop) => void,
     private readonly onRefused: () => void = () => {},
-    private readonly clock: Clock = realClock,
+    private readonly clock: Clock = pageClock,
   ) {}
 
   // start begins the cycles; the first starts now.
@@ -126,8 +159,30 @@ export class NeedsPoller {
       top.retried = false;
       this.enqueue(id);
     }
-    this.cycle = this.clock.set(() => this.boundary(), NEEDS_CYCLE_MS);
+    this.began = this.clock.time();
+    this.readMs = 0;
+    this.readingSince = this.running > 0 ? this.began : undefined;
+    this.endCycleAfter(this.running > 0 ? NEEDS_CYCLE_MAX_MS : NEEDS_CYCLE_MS);
     this.pump();
+  }
+
+  // endCycleAfter sets this cycle to end ms after it began.
+  private endCycleAfter(ms: number): void {
+    this.clock.clear(this.cycle);
+    this.cycle = this.clock.set(() => this.boundary(), Math.max(0, this.began + ms - this.clock.time()));
+  }
+
+  // drained sets this cycle's end once no read is running or queued, since
+  // how long its reads took is then known; until then the cycle runs to its
+  // longest. A retry, or a session first named later in the cycle, reads
+  // again and sets it again.
+  private drained(): void {
+    if (this.stopped || this.running > 0 || this.readingSince === undefined) {
+      return;
+    }
+    this.readMs += this.clock.time() - this.readingSince;
+    this.readingSince = undefined;
+    this.endCycleAfter(needsCycle(this.readMs));
   }
 
   private enqueue(id: string): void {
@@ -153,12 +208,17 @@ export class NeedsPoller {
       top.queued = false;
       top.inFlight = true;
       this.running++;
+      if (this.readingSince === undefined) {
+        this.readingSince = this.clock.time();
+        this.endCycleAfter(NEEDS_CYCLE_MAX_MS);
+      }
       void this.read(id)
         .catch((): NeedsResult => ({ ok: false, reason: "failed" }))
         .then((r) => {
           this.running--;
           this.answer(id, top, r);
           this.pump();
+          this.drained();
         });
     }
   }

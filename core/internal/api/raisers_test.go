@@ -46,10 +46,10 @@ func sessionNames(t *testing.T, names ...string) []kotorun.SessionName {
 	return out
 }
 
-// A name is found under the top that named it, by equality, until 10
-// seconds after it was last named; naming it again starts the 10 seconds
-// over, and another top never finds it.
-func TestRaiserNamesExpireTenSecondsAfterLastNamed(t *testing.T) {
+// A name is found under the top that named it, by equality, until RaiserTTL
+// after it was last named; naming it again starts that time over, and
+// another top never finds it.
+func TestRaiserNamesExpireAfterLastNamed(t *testing.T) {
 	c := &clock{at: time.Unix(1_800_000_000, 0)}
 	m := newRaiserNames(c.now)
 	m.record("t1", sessionNames(t, "anchor-a", "anchor-b"))
@@ -61,21 +61,21 @@ func TestRaiserNamesExpireTenSecondsAfterLastNamed(t *testing.T) {
 			t.Errorf("lookup(%q, %q) found a name", miss.top, miss.name)
 		}
 	}
-	c.add(6 * time.Second)
+	c.add(RaiserTTL - 4*time.Second)
 	m.record("t1", sessionNames(t, "anchor-b"))
 	c.add(4*time.Second - time.Nanosecond)
 	if _, ok := m.lookup("t1", "anchor-a"); !ok {
-		t.Fatal("anchor-a expired before 10 seconds")
+		t.Fatal("anchor-a expired before RaiserTTL")
 	}
 	c.add(time.Nanosecond)
 	if _, ok := m.lookup("t1", "anchor-a"); ok {
-		t.Fatal("anchor-a was still found 10 seconds after it was last named")
+		t.Fatal("anchor-a was still found RaiserTTL after it was last named")
 	}
 	if _, ok := m.lookup("t1", "anchor-b"); !ok {
 		t.Fatal("anchor-b, named again 4 seconds ago, expired")
 	}
 	// A record prunes every entry past its time, under any top.
-	c.add(10 * time.Second)
+	c.add(RaiserTTL)
 	m.record("t2", nil)
 	if len(m.byTop) != 0 {
 		t.Fatalf("the map kept %v after every name expired", m.byTop)
@@ -206,10 +206,10 @@ func readNeeds(t *testing.T, h http.Handler, top, want string) {
 	}
 }
 
-// The route reads a raiser only by a name its top's last 10 seconds of ok
-// needs reads gave, handing koto the stored name: a top niwa doesn't list,
-// a name never named, one named under another top and one named over 10
-// seconds ago are 404 with no koto, and a request without the credential
+// The route reads a raiser only by a name its top's ok needs reads of the
+// last RaiserTTL gave, handing koto the stored name: a top niwa doesn't list,
+// a name never named, one named under another top and one named longer ago
+// are 404 with no koto, and a request without the credential
 // is 403.
 func TestRaiserRouteReadsOnlyNamesItsTopsNeedsGave(t *testing.T) {
 	c := &clock{at: time.Unix(1_800_000_000, 0)}
@@ -256,10 +256,10 @@ func TestRaiserRouteReadsOnlyNamesItsTopsNeedsGave(t *testing.T) {
 		}
 	}
 
-	// Ten seconds after it was last named, the name is gone.
+	// RaiserTTL after it was last named, the name is gone.
 	c.add(RaiserTTL)
 	if rec := get(t, h, "GET", raiserPath("t1", "anchor-unlisted"), nil); rec.Code != http.StatusNotFound {
-		t.Fatalf("a raiser named 10 seconds ago = %d, want 404", rec.Code)
+		t.Fatalf("a raiser named RaiserTTL ago = %d, want 404", rec.Code)
 	}
 	if n := waitsKoto.callsFor("anchor-unlisted"); n != 1 {
 		t.Fatalf("koto read an expired name; %d reads, want still one", n)
@@ -267,8 +267,8 @@ func TestRaiserRouteReadsOnlyNamesItsTopsNeedsGave(t *testing.T) {
 }
 
 // A needs read that fails records nothing: a name it printed isn't
-// readable, and a name an earlier ok read gave stays only until its own 10
-// seconds end.
+// readable, and a name an earlier ok read gave stays only until its own
+// RaiserTTL ends.
 func TestRaiserRouteFailedNeedsReadRecordsNothing(t *testing.T) {
 	c := &clock{at: time.Unix(1_800_000_000, 0)}
 	needsKoto := &scriptedNeeds{res: map[string]kotorun.Result{
@@ -283,16 +283,16 @@ func TestRaiserRouteFailedNeedsReadRecordsNothing(t *testing.T) {
 
 	needsKoto.set("anchor-s1", kotorun.Result{Stdout: []byte(raisedBy("anchor-s1", "anchor-earlier"))})
 	readNeeds(t, h, "t1", pagedata.NeedsOK)
-	c.add(5 * time.Second)
+	c.add(RaiserTTL - 5*time.Second)
 	needsKoto.set("anchor-s1", kotorun.Result{ExitCode: 3})
 	readNeeds(t, h, "t1", pagedata.NeedsUnreadable)
 	waitsKoto.release("anchor-earlier")
 	if rec := get(t, h, "GET", raiserPath("t1", "anchor-earlier"), nil); rec.Code != 200 {
-		t.Fatalf("a raiser an ok read named 5 seconds ago, after a failed read = %d, want 200", rec.Code)
+		t.Fatalf("a raiser an ok read named within RaiserTTL, after a failed read = %d, want 200", rec.Code)
 	}
 	c.add(5 * time.Second)
 	if rec := get(t, h, "GET", raiserPath("t1", "anchor-earlier"), nil); rec.Code != http.StatusNotFound {
-		t.Fatalf("a raiser last named by an ok read 10 seconds ago = %d, want 404: the failed read mustn't renew it", rec.Code)
+		t.Fatalf("a raiser last named by an ok read RaiserTTL ago = %d, want 404: the failed read mustn't renew it", rec.Code)
 	}
 	if n := waitsKoto.callsFor("anchor-failed"); n != 0 {
 		t.Fatalf("koto read a name only a failed needs read printed")

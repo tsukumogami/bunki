@@ -734,3 +734,35 @@ func TestDelivererRunsEachAttemptUnderBegin(t *testing.T) {
 		t.Fatalf("counted out with the message %s, want it already recorded as delivered", got.State)
 	}
 }
+
+// A delivery niwa took, or one whose answer can't be read, is told to Sent,
+// so the next lookup of a task lists sessions again; a refused one isn't.
+func TestDelivererTellsOfADeliveryNiwaDidntRefuse(t *testing.T) {
+	for _, c := range []struct {
+		answer niwarun.Answer
+		want   int
+	}{
+		{niwarun.Answer{Outcome: niwarun.Delivered}, 1},
+		{niwarun.Answer{Outcome: niwarun.Unreadable}, 1},
+		{niwarun.Answer{Outcome: niwarun.Refused, Reason: "unknown-target"}, 0},
+	} {
+		d, _ := openDir(t)
+		ck := &clock{t: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)}
+		s := newStore(t, d, ck)
+		if _, err := s.Hold(task1, "heron"); err != nil {
+			t.Fatal(err)
+		}
+		told := 0
+		dl := &Deliverer{
+			Store: s, Niwa: &retasker{answer: c.answer}, now: ck.now,
+			Tasks: func(context.Context) ([]tasks.Task, bool) { return nil, true },
+			Mark:  func(tasks.Task) string { return pagedata.MarkYourTurn },
+			Sent:  func() { told++ },
+		}
+		dl.tick(context.Background())
+		dl.wg.Wait()
+		if told != c.want {
+			t.Errorf("%v: told %d times, want %d", c.answer.Outcome, told, c.want)
+		}
+	}
+}
