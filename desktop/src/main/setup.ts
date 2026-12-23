@@ -68,6 +68,13 @@ export function sessionEnv(env: Record<string, string | undefined>): Record<stri
 // its command here to finish, and the next check for the same program and
 // environment waits on it instead of starting a second beside it. An entry
 // leaves when its command exits.
+//
+// The app checks once per launch today, so within one launch nothing makes
+// that next check yet. The rule is the design's
+// (docs/designs/DESIGN-bw2-newcomer-fifteen.md: "a later check waits on that
+// same process") and it's what bounds the commands a hung `claude` can pile
+// up to one, so the check has it from the start, before "Check again" can
+// ask for a second check while the first one's command still runs.
 const running = new Map<string, Promise<SignInResult>>();
 
 /** Starts `claude auth status` and resolves with what its exit says. */

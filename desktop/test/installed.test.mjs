@@ -18,6 +18,16 @@
 // tool-check page names the plugin and its install commands and that no
 // bunki-core runs.
 //
+// Two more give the stand-in claude an `auth status` that prints a marker on
+// both its streams. Exiting 1, a signed-out Claude Code: the window is still
+// bunki-core's page with its task list and a conversation that opens, a band
+// across it carries the sign-in sentence and `claude auth login` as text
+// that can be selected, no control offers a new session, bunki-core's
+// workspaces answer holds the failing item, a start is refused as
+// setup-incomplete without niwa being run, and the marker is nowhere on the
+// page, in those answers or in the app's error output. Exiting 2, a sign-in
+// the app couldn't determine: the band says so and New session stays.
+//
 // The rest check the failure cases: the main process killed with SIGKILL
 // while niwa hangs, a niwa run holding none of the window's descriptors
 // while the app listens on a fixed debugging port, and the app starting
@@ -100,6 +110,8 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 // core.ts uses only erasable TypeScript, so Node runs it as npm test does.
 import { START_TIMEOUT_MS } from "../src/main/core.ts";
+// So does toolcheck.ts, which has the sentences the app writes on the setup line.
+import { SIGN_IN_FAILING_SENTENCE, SIGN_IN_FIX, SIGN_IN_UNKNOWN_SENTENCE } from "../src/shared/toolcheck.ts";
 
 /** The start limit as the stopped-core page says it. */
 const startLimit = `${START_TIMEOUT_MS / 1000} seconds`;
@@ -666,6 +678,108 @@ test("with every tool fine but no shirabe plugin, the installed app names the pl
 
   await closeAndCheckGone(t, app, exited);
   checkWrites(home, before);
+});
+
+/** What the stand-in claude prints for `auth status`; it must reach nothing the app shows or logs. */
+const AUTH_MARKER = "MARKER-account@example.test";
+
+/**
+ * Makes the stand-in claude answer `auth status` with the marker on both
+ * streams and the given exit status, and anything else with its version as
+ * before.
+ */
+function setSignIn(tools, status) {
+  writeExec(
+    join(tools, "claude"),
+    `if [ "$*" = "auth status" ]; then echo '${AUTH_MARKER}'; echo '${AUTH_MARKER}' >&2; exit ${status}; fi\necho '2.1.183 (Claude Code)'`,
+  );
+}
+
+/** Asks bunki-core from its own page, with the credential the page holds. */
+function askCore(win, method, path, body) {
+  return win.evaluate(
+    async ([m, p, b]) => {
+      const headers = { "X-Bunki-Credential": window.localStorage.getItem("bunki.credential") ?? "" };
+      if (b !== null) {
+        headers["Content-Type"] = "application/json";
+      }
+      const res = await fetch(p, { method: m, headers, body: b });
+      return res.text();
+    },
+    [method, path, body === undefined ? null : JSON.stringify(body)],
+  );
+}
+
+test("with Claude Code signed out, the window keeps the task list, shows the sign-in band and offers no new session", async (t) => {
+  const { tools, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
+  setSignIn(tools, 1);
+  const { app, exited, stderrTail } = await launch(t, env);
+
+  const win = await app.firstWindow();
+  const firstTask = win.locator(".task-list li button.task").first();
+  await firstTask.waitFor({ state: "visible", timeout: 10_000 });
+  assert.match(win.url(), /^http:\/\/127\.0\.0\.1:7471\//, "the window isn't on bunki-core's page");
+  assert.equal((await firstTask.locator(".task-name").textContent())?.trim(), layout.TaskName);
+
+  const item = win.locator('.setup-band .setup-item[data-setup="claude-sign-in"]');
+  await item.waitFor({ state: "visible", timeout: 10_000 });
+  assert.equal(await win.locator(".setup-band .setup-item").count(), 1, "the band doesn't hold exactly one item");
+  assert.equal((await item.locator(".setup-sentence").innerText()).trim(), SIGN_IN_FAILING_SENTENCE);
+  const fix = item.locator("code.setup-fix");
+  assert.equal((await fix.innerText()).trim(), SIGN_IN_FIX);
+  assert.equal(
+    await fix.evaluate((el) => getComputedStyle(el).userSelect),
+    "text",
+    "the fix line can't be selected",
+  );
+  assert.equal(await win.locator(".main .home button.primary", { hasText: "New session" }).count(), 0, "the home view offers a new session");
+  assert.equal(await win.locator(".tasks button.rail-new").count(), 0, "the rail offers a new session");
+
+  const workspaces = await askCore(win, "GET", "/api/workspaces");
+  assert.deepEqual(JSON.parse(workspaces).setup, [
+    { id: "claude-sign-in", state: "failing", sentence: SIGN_IN_FAILING_SENTENCE, fix: [SIGN_IN_FIX] },
+  ]);
+  const dispatches = () => niwaCalls(layout).filter((c) => JSON.stringify(c).includes("dispatch")).length;
+  const before = dispatches();
+  const refusal = await askCore(win, "POST", "/api/tasks", { workspace: layout.Workspace, run_as: "plain", text: "hello" });
+  const answer = JSON.parse(refusal);
+  assert.equal(answer.result, "refused");
+  assert.equal(answer.reason, "setup-incomplete");
+  assert.equal(answer.sentence, SIGN_IN_FAILING_SENTENCE);
+  assert.equal(dispatches(), before, "niwa was run for a start refused as setup-incomplete");
+
+  // A session that's already there still opens.
+  await firstTask.click();
+  await win.locator(".conversation").waitFor({ state: "visible", timeout: 10_000 });
+  await item.waitFor({ state: "visible", timeout: 5_000 });
+
+  const page = await win.locator("body").innerText();
+  for (const [where, text] of [
+    ["the page", page],
+    ["the workspaces answer", workspaces],
+    ["the refusal", refusal],
+    ["the app's error output", stderrTail()],
+  ]) {
+    assert.ok(!text.includes("MARKER"), `claude auth status output reached ${where}`);
+  }
+
+  await closeAndCheckGone(t, app, exited);
+});
+
+test("with a sign-in the app couldn't determine, the band says so and New session stays", async (t) => {
+  const { tools, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
+  setSignIn(tools, 2);
+  const { app, exited } = await launch(t, env);
+
+  const win = await app.firstWindow();
+  await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
+  const item = win.locator('.setup-band .setup-item[data-setup="claude-sign-in"]');
+  await item.waitFor({ state: "visible", timeout: 10_000 });
+  assert.equal((await item.locator(".setup-sentence").innerText()).trim(), SIGN_IN_UNKNOWN_SENTENCE);
+  await win.locator(".main .home button.primary", { hasText: "New session" }).waitFor({ state: "visible", timeout: 5_000 });
+  assert.equal(await win.locator(".tasks button.rail-new").count(), 1, "the rail offers no new session");
+
+  await closeAndCheckGone(t, app, exited);
 });
 
 test("killing the app's main process takes bunki-core and a hanging niwa with it", async (t) => {
