@@ -34,8 +34,9 @@ type Manager interface {
 	// its hooks, which can take 30 seconds, and then the first message is
 	// sent. The session is listed, and can be stopped, from the moment it has
 	// a process. When Start fails after niwa registered the session, it
-	// returns the session, stopped and resumable, along with the error. Before
-	// that it returns a zero Session.
+	// returns the session along with the error: stopped and resumable, or still
+	// running when its process couldn't be ended. Before that it returns a zero
+	// Session.
 	Start(ctx context.Context, r StartRequest) (Session, error)
 
 	// Message sends text to a running session. One sent in the middle of a
@@ -152,7 +153,9 @@ type Processes interface {
 	// EndOrphan ends a process an earlier bunki left behind, and returns nil
 	// once it's gone. It may have been gone already: no process has its id, or
 	// one that started at another time does. It signals nothing it can't
-	// confirm is the session's own process, and returns an error instead.
+	// confirm is the session's own process, and returns an error instead. Like
+	// EndNow it gives up on its own, whatever ctx says: opening the manager
+	// waits for it.
 	EndOrphan(ctx context.Context, p hostlib.LiveProcess, id hostlib.SessionID) error
 }
 

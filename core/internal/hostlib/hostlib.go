@@ -81,7 +81,9 @@ type Library interface {
 	// ComposeResume returns every later start, one after a restart included.
 	// A resume that says NotStarted is refused with ReasonSessionStarted when
 	// the session has a conversation, which a process that was sent nothing can
-	// leave behind too: it doesn't mean the first message arrived. It doesn't
+	// leave behind too: it doesn't mean the first message arrived. One that
+	// doesn't say it is to work with no conversation too, since a process can
+	// take its first message and die before it leaves one. It doesn't
 	// look for a live process: that no other process runs the session is the
 	// caller's to make sure of.
 	ComposeResume(ctx context.Context, r Resume) (Launch, error)

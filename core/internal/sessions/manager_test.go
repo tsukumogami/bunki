@@ -1144,7 +1144,7 @@ func TestOddHoldsAndFiles(t *testing.T) {
 	wantState(t, only(t, w.restart()), Finished, "")
 }
 
-// A process shows its session started, whatever became of the log.
+// With no log bunki doesn't know the first message, so a resume passes none.
 func TestALostLogWithALiveProcess(t *testing.T) {
 	w := newWorld(t)
 	w.open()
@@ -1324,6 +1324,30 @@ func TestNothingIsSentOnceBunkiQuits(t *testing.T) {
 	w.wantLog(s.ID, "prepared", "registered", "starting", "started", "stopped "+WhyAppQuit)
 	if got := w.procs.latest().messages(); len(got) != 0 {
 		t.Errorf("sent %q", got)
+	}
+}
+
+// An event an old process left unread says nothing about the one that a resume
+// started since.
+func TestALateEventOfAnOldProcess(t *testing.T) {
+	w := newWorld(t)
+	m := w.open()
+	id := w.start().ID
+	old := w.procs.latest()
+	if err := m.Stop(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Resume(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	w.procs.latest().events <- Event{Kind: TurnStarted}
+	eventually(t, "the turn's start", func() bool { return only(t, m).Working })
+	late := &fakeProcess{f: w.procs, pid: old.pid, id: id, events: make(chan Event, 1)}
+	late.events <- Event{Kind: TurnEnded}
+	close(late.events)
+	m.follow(m.sessions[id], late)
+	if got := only(t, m); got.State != Running || !got.Working {
+		t.Errorf("session = %+v", got)
 	}
 }
 

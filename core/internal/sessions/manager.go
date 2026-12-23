@@ -91,8 +91,11 @@ type session struct {
 	mu       sync.Mutex
 	history  history
 	warnings []string
-	removed  bool
-	proc     Process // nil when it has none
+	// removed is whether it reads removed: its hold is gone and so, as far as
+	// its log can tell, is its process. history.removed is only the log's word
+	// for it, which a hold found at open overrules.
+	removed bool
+	proc    Process // nil when it has none
 	// confirm ends the wait for proc's hooks. It's nil once they're confirmed,
 	// and until then proc is sent nothing. It's called with mu held.
 	confirm func()
@@ -479,9 +482,9 @@ const (
 // The log's first line comes before Register, so a restart can find a session
 // that was registered just before a crash. The registered line waits for
 // composing: a crash before it leaves a held session with no conversation, as
-// one after it does, and a resume writes the line. held is whether niwa holds
-// the session, even when composing then failed. When it doesn't, no log is
-// left.
+// one after it does. A restart takes the dispatch id from the hold, or, where
+// holds aren't listed, a resume logs it. held is whether niwa holds the
+// session, even when composing then failed. When it doesn't, no log is left.
 func (m *manager) register(ctx context.Context, s *session, r StartRequest) (l hostlib.Launch, held bool, err error) {
 	p, err := m.Library.Prepare(ctx, hostlib.PrepareOptions{
 		Workspace: r.Workspace,
@@ -589,7 +592,8 @@ func (m *manager) whyFailed(err error) string {
 
 // run is every start: it starts a session's process and logs event, has niwa
 // confirm the process's hooks, and only then sends the first message. A failure
-// at any of them leaves no process, and the session can be resumed.
+// at any of them leaves no process, and the session can be resumed, unless the
+// process can't be ended: then it still reads running.
 func (m *manager) run(ctx context.Context, s *session, l hostlib.Launch, event string) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -726,7 +730,9 @@ func (m *manager) follow(s *session, p Process) {
 		switch e.Kind {
 		case TurnStarted, TurnEnded:
 			s.mu.Lock()
-			s.working = s.proc == p && e.Kind == TurnStarted
+			if s.proc == p { // a resume may have started another
+				s.working = e.Kind == TurnStarted
+			}
 			s.mu.Unlock()
 		case Exited:
 			why = e.Why
@@ -973,7 +979,8 @@ func (m *manager) resume(ctx context.Context, s *session) error {
 	}
 	m.acted(s, "resume")
 	if s.history.dispatchID == "" {
-		// bunki was killed between registering it and logging that.
+		// bunki was killed between registering it and logging that, and no
+		// hold said the id at open.
 		if err := m.record(s, entry{Event: eventRegistered, DispatchID: l.DispatchID}); err != nil {
 			return err
 		}
