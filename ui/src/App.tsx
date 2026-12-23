@@ -83,6 +83,9 @@ interface Props {
   // and input, the clock and timers. main.tsx always passes one; without it
   // (as in tests of other views) the page says nothing about presence.
   presence?: PresenceHost | undefined;
+  // checkOnOpen says the page asks the desktop app for a new setup check as
+  // it opens, since its window opened after the app's own check.
+  checkOnOpen?: boolean | undefined;
 }
 
 // Selection is the selected task as the fetches see it. generation goes up on
@@ -134,7 +137,7 @@ function inHidden(element: Element): boolean {
   return false;
 }
 
-export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence }: Props) {
+export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence, checkOnOpen = false }: Props) {
   const [fullList, setList] = useState<TaskListDoc | null>(null);
   // The window's workspace root; undefined when the page has no window
   // workspace and lists every workspace's sessions.
@@ -208,6 +211,28 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   const setup = useMemo(() => setupItems(workspaces), [workspaces]);
   const withheld = startsWithheld(workspaces);
   const formOpen = formAsked && !withheld;
+  // checkAgain has the desktop app check the setup again, then the form read
+  // the workspaces document again (setupReads), which carries the result. A
+  // check the app refuses or fails changes nothing, and the document read
+  // then says what bunki-core was last told.
+  const [setupReads, setSetupReads] = useState(0);
+  const checkAgain = useMemo(
+    () =>
+      bridge === undefined
+        ? undefined
+        : async () => {
+            await bridge.recheck().catch(() => {});
+            setSetupReads((n) => n + 1);
+          },
+    [bridge],
+  );
+  const askedOnOpen = useRef(false);
+  useEffect(() => {
+    if (checkOnOpen && checkAgain !== undefined && !askedOnOpen.current) {
+      askedOnOpen.current = true;
+      void checkAgain();
+    }
+  }, [checkOnOpen, checkAgain]);
   useEffect(() => {
     if (withheld) {
       setFormOpen(false);
@@ -817,7 +842,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
           Refresh
         </button>
       </header>
-      <SetupBand items={setup} />
+      <SetupBand items={setup} onCheckAgain={checkAgain} />
       <aside className="column tasks">
         <TaskList
           list={list}
@@ -924,6 +949,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
             onWorkspaces={gotWorkspaces}
             hidden={!formOpen}
             workspace={root}
+            setupReads={setupReads}
           />
         </div>
       </main>

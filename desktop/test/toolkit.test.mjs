@@ -98,15 +98,27 @@ test("compareVersions compares numbers, not text, and ignores a suffix", () => {
   assert.equal(compareVersions("1.0.0", "1.0.0"), 0);
 });
 
+// The home folders buildPath searches, in order: the installers' own three
+// come last, so a tool that's also in an earlier folder resolves there.
+const HOME_DIRS = [
+  "/h/.tsuku/bin",
+  "/h/.tsuku/tools/current",
+  "/h/.local/bin",
+  "/h/.claude/local",
+  "/h/.niwa/bin",
+  "/h/.koto/bin",
+  "/h/.shirabe/bin",
+];
+
 test("buildPath puts the shell's PATH first, then the fixed list, and drops empty, relative and repeated entries", () => {
   const p = buildPath("/a::rel/dir:/b:/a:.", "/h", "linux", ["/sys"]);
   assert.equal(
     p,
-    ["/a", "/b", "/h/.tsuku/bin", "/h/.tsuku/tools/current", "/h/.local/bin", "/h/.claude/local", "/sys"].join(":"),
+    ["/a", "/b", ...HOME_DIRS, "/sys"].join(":"),
   );
-  assert.equal(buildPath(undefined, "/h", "linux", []), "/h/.tsuku/bin:/h/.tsuku/tools/current:/h/.local/bin:/h/.claude/local");
+  assert.equal(buildPath(undefined, "/h", "linux", []), HOME_DIRS.join(":"));
   const linux = buildPath(undefined, "/h", "linux").split(":");
-  assert.deepEqual(linux.slice(4), [
+  assert.deepEqual(linux.slice(HOME_DIRS.length), [
     "/usr/local/bin",
     "/home/linuxbrew/.linuxbrew/bin",
     "/usr/local/sbin",
@@ -119,6 +131,39 @@ test("buildPath puts the shell's PATH first, then the fixed list, and drops empt
 });
 
 describe("findToolkit", { concurrency: true }, () => {
+  test("niwa, koto and shirabe are found in their installers' folders with an unread shell and PATH=/usr/bin:/bin", async (t) => {
+    const home = newHome(t);
+    writeTools(join(home, ".niwa", "bin"), { koto: null, shirabe: null, claude: null });
+    writeTools(join(home, ".koto", "bin"), { niwa: null, shirabe: null, claude: null });
+    writeTools(join(home, ".shirabe", "bin"), { niwa: null, koto: null, claude: null });
+    writeTools(join(home, ".claude", "local"), { niwa: null, koto: null, shirabe: null });
+    // fish isn't read, so only the fixed list is searched.
+    const env = { ...launchEnv(home), PATH: "/usr/bin:/bin" };
+    const kit = await findToolkit(env, { shell: "/usr/bin/fish", home, platform, systemDirs: [] });
+    assert.equal(kit.shellRead, "unsupported-shell");
+    assert.deepEqual(
+      kit.tools.map((r) => [r.name, r.problem, r.path]),
+      [
+        ["niwa", "ok", join(home, ".niwa", "bin", "niwa")],
+        ["koto", "ok", join(home, ".koto", "bin", "koto")],
+        ["shirabe", "ok", join(home, ".shirabe", "bin", "shirabe")],
+        ["claude", "ok", join(home, ".claude", "local", "claude")],
+      ],
+    );
+  });
+
+  test("a tool also in ~/.tsuku/bin or ~/.local/bin resolves there, before its installer's folder", async (t) => {
+    const home = newHome(t);
+    writeTools(join(home, ".niwa", "bin"), { koto: null, shirabe: null, claude: null });
+    writeTools(join(home, ".koto", "bin"), { niwa: null, shirabe: null, claude: null });
+    writeTools(join(home, ".tsuku", "bin"), { koto: null, shirabe: null, claude: null });
+    writeTools(join(home, ".local", "bin"), { niwa: null, shirabe: null, claude: null });
+    const kit = await findToolkit(launchEnv(home), { shell: "/usr/bin/fish", home, platform, systemDirs: [] });
+    const tools = byName(kit);
+    assert.equal(tools.niwa.path, join(home, ".tsuku", "bin", "niwa"));
+    assert.equal(tools.koto.path, join(home, ".local", "bin", "koto"));
+  });
+
   test("the shell's PATH finds a tool, and a shell function of its name doesn't count", async (t) => {
     const home = newHome(t);
     writeTools(join(home, "extra"), { koto: null, shirabe: null, claude: null });

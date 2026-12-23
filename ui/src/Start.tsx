@@ -89,7 +89,19 @@ export function Start({ fetchFn, store, code, viewStore, workspace, bridge, pres
   const authed = useMemo(() => (credential === null ? null : withCredential(fetchFn, credential)), [fetchFn, credential]);
 
   if (authed !== null) {
-    return <App fetchFn={authed} onRefused={refused} viewStore={viewStore} workspace={workspace} bridge={bridge} presence={presence} />;
+    // The window holding the start code opened right after the app's own
+    // check. Any other window opened later, so its page asks for a new one.
+    return (
+      <App
+        fetchFn={authed}
+        onRefused={refused}
+        viewStore={viewStore}
+        workspace={workspace}
+        bridge={bridge}
+        presence={presence}
+        checkOnOpen={code === null}
+      />
+    );
   }
   if ("kind" in state || state.ok) {
     return <p className="notice start">Starting...</p>;

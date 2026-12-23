@@ -70,6 +70,10 @@ class FakeBridge implements Bridge {
   notificationsOff(): Promise<boolean> {
     return Promise.resolve(this.off);
   }
+  recheck(): Promise<void> {
+    return Promise.resolve();
+  }
+
   onNotificationsOff(fn: () => void): () => void {
     this.offs.add(fn);
     return () => this.offs.delete(fn);

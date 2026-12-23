@@ -1,11 +1,15 @@
 // bunki's main process: it finds the toolkit (niwa, koto, shirabe and Claude
 // Code) and asks Claude Code whether it's signed in (setup.ts), starts
-// bunki-core with the environment the finder built and the sign-in result
+// bunki-core with the environment the finder built and what the check found
 // as its first setup line, shows its
 // page in one window per workspace (the windows open at the last quit, else
 // the default workspace, else a chooser; shared/windows.ts), and quits,
-// taking bunki-core with it, when the last window closes. When a tool is missing or too old it shows the
-// tool-check page instead and starts nothing. When bunki-core can't start,
+// taking bunki-core with it, when the last window closes. When a tool is missing or too old, or
+// the shirabe plugin isn't there, it shows the tool-check page instead and
+// starts nothing until that page's "Check again" finds everything in order;
+// it then starts bunki-core and opens its windows in that page's place. The
+// same control on bunki-core's page sends bunki-core a new setup line; a
+// check never stops a bunki-core that runs. When bunki-core can't start,
 // or stops while its page shows, every window shows the stopped-core page
 // and nothing else starts. Only one copy runs: a second launch brings the
 // first one's window forward and exits. Every permission a page asks for is denied
@@ -19,10 +23,10 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, session, type WebContents, type WebFrameMain } from "electron";
 import { startCore, CoreStartError, type RunningCore } from "./core.ts";
-import { checkSetup, type SetupCheck } from "./setup.ts";
+import { asksFromPage, checkSetup, Rechecker, type SetupCheck } from "./setup.ts";
 import { originOf, permissionGranted } from "./navigation.ts";
 import { desktopNotifier } from "./notifier.ts";
-import { ASK_OFF, LISTED, OBSERVE, OFF, SELECT } from "../shared/channels.ts";
+import { ASK_OFF, LISTED, OBSERVE, OFF, RECHECK, SELECT, SETUP_RECHECK } from "../shared/channels.ts";
 import { clickWindow, NotifyState, type Shown } from "../shared/notify.ts";
 import {
   CLOSE_GRACE_MS,
@@ -45,8 +49,9 @@ import {
   setAppMenu,
   setLaunchEnv,
   showCoreStopped,
+  TOOL_CHECK_ADDRESS,
 } from "./window.ts";
-import { toSetupLine } from "../shared/toolcheck.ts";
+import { needsToolCheck, toSetupLine, type ToolCheckReport } from "../shared/toolcheck.ts";
 
 // The name decides where Electron keeps its files: ~/.config/bunki (or
 // $XDG_CONFIG_HOME/bunki) on Linux, ~/Library/Application Support/bunki on
@@ -59,10 +64,13 @@ app.setAppLogsPath();
 // its own. The toolkit finder builds bunki-core's environment from it.
 const launchEnv: NodeJS.ProcessEnv = { ...process.env };
 
+/** Every setup check goes through this one, the launch's included. */
+const setupChecks = new Rechecker(() => checkSetup(launchEnv));
+
 function main(): void {
   // Started now, so reading the login shell, and asking Claude Code whether
   // it's signed in, overlap Electron's start-up.
-  const setupPromise: Promise<SetupCheck> = checkSetup(launchEnv);
+  const setupPromise: Promise<SetupCheck> = setupChecks.run();
   // start() handles a failure once the app is ready; this keeps a failure
   // before then from counting as an unhandled rejection.
   setupPromise.catch(() => {});
@@ -168,24 +176,60 @@ async function start(setupPromise: Promise<SetupCheck>): Promise<void> {
     app.quit();
     return;
   }
-  const { toolkit, report } = setup;
-  // Only a tool or the plugin leads to the tool-check page. The sign-in
-  // result never does: bunki-core starts with it and its page says it.
-  if (!toolkit.tools.every((t) => t.problem === "ok") || toolkit.plugin.problem !== "ok") {
-    // Nothing else starts. Closing this window quits the app through
-    // window-all-closed, and will-quit has no bunki-core to stop.
-    openToolCheckWindow(report);
+  if (needsToolCheck(setup.report)) {
+    // Nothing else starts until the page's "Check again" passes. Closing
+    // this window quits the app through window-all-closed, and will-quit has
+    // no bunki-core to stop.
+    showToolCheck(setup.report);
     return;
   }
+  await openCore(setup);
+}
+
+/**
+ * Shows the tool-check page and answers its "Check again". A check that
+ * still finds something wrong only redraws the page. The first that finds
+ * nothing starts bunki-core, once: opening holds that start, so a press
+ * meanwhile begins no other.
+ */
+function showToolCheck(report: ToolCheckReport): void {
+  const win = openToolCheckWindow(report);
+  let opening = false;
+  ipcMain.handle(SETUP_RECHECK, async (event): Promise<ToolCheckReport> => {
+    if (win.isDestroyed() || event.sender !== win.webContents || !asksFromPage(event.senderFrame, win.webContents.mainFrame, TOOL_CHECK_ADDRESS)) {
+      throw new Error("not the tool-check page");
+    }
+    const setup = await setupChecks.run();
+    if (!needsToolCheck(setup.report) && !opening && !quitting) {
+      opening = true;
+      // The page closes last: the app quits when its last window closes.
+      void openCore(setup).finally(() => {
+        if (!win.isDestroyed()) {
+          win.close();
+        }
+      });
+    }
+    return setup.report;
+  });
+}
+
+/**
+ * Starts bunki-core with the environment and result of a check that passed,
+ * and opens its windows, or the stopped-core page when it can't start.
+ */
+async function openCore(setup: SetupCheck): Promise<void> {
   let running: RunningCore;
   try {
     running = await startCore({
       binary: coreBinary(),
-      env: toolkit.env,
+      env: setup.toolkit.env,
       dataDir: coreDataDir(),
-      setupLine: toSetupLine(report),
+      setupLine: toSetupLine(setup.report),
     });
   } catch (err) {
+    if (quitting) {
+      return;
+    }
     if (err instanceof CoreStartError) {
       // Nothing is running and nothing else starts; closing this window
       // quits the app.
@@ -196,12 +240,29 @@ async function start(setupPromise: Promise<SetupCheck>): Promise<void> {
     }
     return;
   }
+  if (quitting) {
+    // The tool-check window closed while bunki-core started.
+    void running.stop();
+    return;
+  }
   core = running;
+  toldCore = setup;
   const origin = new URL(running.url).origin;
   pageOrigin = origin;
   const record = readRecord();
   windows = new OpenWindows(record);
   startNotify(origin);
+  ipcMain.handle(RECHECK, async (event): Promise<void> => {
+    if (fromPage(event) === null || !asksFromPage(event.senderFrame, event.sender.mainFrame, `${origin}/`)) {
+      throw new Error("not bunki-core's page");
+    }
+    const again = await setupChecks.run();
+    // Callers that shared one check share one line too.
+    if (again !== toldCore) {
+      toldCore = again;
+      core?.sendSetup(toSetupLine(again.report));
+    }
+  });
   // The first window gets the address bunki-core printed, whose fragment
   // carries the start code; the others load bunki-core's page without one
   // and take the credential the first stores.
@@ -218,6 +279,9 @@ async function start(setupPromise: Promise<SetupCheck>): Promise<void> {
     }
   });
 }
+
+// toldCore is the check whose setup line bunki-core was last sent.
+let toldCore: SetupCheck | null = null;
 
 // windows tracks the workspace windows once bunki-core runs; quitting is
 // set once the app has begun to quit.

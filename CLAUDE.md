@@ -542,13 +542,25 @@ On that same pipe the app writes the setup lines: one JSON document per line
 saying what the app's setup check (`desktop/src/main/setup.ts`) found failing.
 That check is the toolkit check and, when Claude Code passed, `claude auth
 status` run with a session's environment and read by its exit status alone (0
-signed in, 1 not, anything else or no answer in five seconds unknown).
+signed in, 1 not, anything else or no answer in five seconds unknown). A line
+names each failing item by one of six ids, `niwa`, `koto`, `shirabe`, `claude`,
+`plugin` and `claude-sign-in`, in constant words only. bunki-core starts only
+once the tools and the plugin pass, so the first line can hold only the
+sign-in; a later check, which never stops a running bunki-core, can send any.
 bunki-core reads the lines in `core/cmd/bunki-core/main.go`, drops any outside
 the limits in `core/internal/api/setup.go`, waits up to five seconds for the
 first before printing its link, carries the items as `setup` on `GET
 /api/workspaces` and refuses `POST /api/tasks` with `setup-incomplete` while
 one is `failing`; the page draws them in a band (`ui/src/SetupBand.tsx`) and
-withholds the new-session control and form while one is failing.
+withholds the new-session control and form while one is failing. In the app
+the band has a "Check again" button (none in a page without the bridge):
+`recheck` has main run the check and write the new line, and the page then
+reads `GET /api/workspaces` again, whose `setup` bunki-core reads last, after
+niwa answers. The form stays mounted, so what was typed is there when the
+last failing item clears. A window opened later than the first asks for one
+check as its page opens (`checkOnOpen` in `ui/src/Start.tsx`). A bunki-core
+keeps the search path it started with, so a tool that moved to a folder that
+didn't exist then needs the app restarted.
 A window with no workspace, or one niwa's ready or empty answer no longer
 lists, shows the chooser (`ui/src/Chooser.tsx`), saying so in the second case;
 a failed read leaves the window on its workspace. A window lists only its
@@ -585,7 +597,22 @@ Wayland and under openbox. Closing it means dropping the overlay and drawing
 the window controls in the page, which bunki#102 tracks; the first version's walk weighs the gap, since Ubuntu's default session is Wayland. Otherwise it shows its bundled tool-check page,
 `desktop/src/pages/tool-check`, naming the failing tools, and starts nothing;
 a missing or unreadable plugin there gets a note with the install guides'
-two user-scope `claude plugin` commands and "Then open bunki again."
+two user-scope `claude plugin` commands and "Then press Check again." Under
+the table each failing tool has its fix as text to copy: niwa's, koto's and
+shirabe's own install command (`INSTALL_COMMANDS` in
+`desktop/src/shared/toolcheck.ts`, the text `docs/install/` gives, which
+`npm test` compares) or Claude Code's install page, and a signed-out or
+undetermined sign-in shows too, though it never opens the page by itself
+(`needsToolCheck`). The page's "Check again" runs the check anew through a
+preload of its own (`desktop/src/preload/setup.ts`, built to
+`dist/setup-preload.js`, whose `window.bunki` is `recheck` alone): while
+something still fails the page is redrawn from the new report, and once
+nothing does the app starts bunki-core, opens its windows and closes this one.
+Every check goes through one `Rechecker` (`desktop/src/main/setup.ts`), the
+one at launch included: calls made while a check runs share it, and one within
+2 seconds of its finish (`RECHECK_REUSE_MS`) gets its result and starts
+nothing. Both "Check again" handlers in `main.ts` answer only the window's
+top frame at the page main loaded (`asksFromPage`) and take no argument.
 `desktop/src/main/core.ts` watches bunki-core: when it can't start, prints
 nothing within 25 seconds (longer than its niwa version probe and its
 `niwa workspace list`, 10 seconds each, which can run back to back before it
@@ -608,8 +635,8 @@ bunki-core's own page may write text to the clipboard
 (`clipboard-sanitized-write`, `permissionGranted` in navigation.ts), which
 the hand-off notice's Copy needs. A window showing bunki-core's page has a
 sandboxed preload (`desktop/src/preload/`, built to `dist/preload.js`) that,
-only on an `http:` page, exposes `window.bunki`: five functions (`observe`,
-`listed`, `onSelect`, `notificationsOff`, `onNotificationsOff`) and never
+only on an `http:` page, exposes `window.bunki`: six functions (`observe`,
+`listed`, `onSelect`, `notificationsOff`, `onNotificationsOff`, `recheck`) and never
 the IPC, which `desktop/test/bridge.test.mjs` checks; that holds only while
 every window is sandboxed, isolated and without Node, which
 `desktop/test/webprefs.test.mjs` holds each `new BrowserWindow` in `src` to,

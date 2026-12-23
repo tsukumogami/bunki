@@ -21,7 +21,8 @@ import { App } from "../src/App";
 import { Chooser, MAKE_WORKSPACE } from "../src/Chooser";
 import { NEW_SESSION } from "../src/Home";
 import { afterStart, NewTask, SETUP_INCOMPLETE, type Form } from "../src/NewTask";
-import { SETUP_LABEL, SetupBand, setupItems, startsWithheld } from "../src/SetupBand";
+import type { Bridge } from "../src/notify";
+import { CHECK_AGAIN, SETUP_LABEL, SetupBand, setupItems, startsWithheld } from "../src/SetupBand";
 import type { SetupItem, TaskEntry } from "../src/types";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 import { withNeeds } from "./needsfake";
@@ -35,7 +36,7 @@ Reflect.set(dom.document, "oninput", null);
 const { createRoot } = await import("react-dom/client");
 
 const WS = "/work/ws";
-const SENTENCE = "Claude Code isn't signed in. Run claude auth login in a terminal, then open bunki again.";
+const SENTENCE = "Claude Code isn't signed in. Run claude auth login in a terminal, then press Check again.";
 const FIX = "claude auth login";
 const UNKNOWN_SENTENCE = "bunki couldn't tell whether Claude Code is signed in.";
 
@@ -216,7 +217,7 @@ test("with a failing sign-in item, the setup band shows its sentence and claude 
     assert.equal(byClass(found, "setup-sentence")[0]?.textContent, SENTENCE);
     const fixes = byClass(found, "setup-fix");
     assert.deepEqual(fixes.map((e) => `${e.localName}:${e.textContent}`), [`code:${FIX}`]);
-    assert.equal(elements(found).filter((e) => e.localName === "button").length, 0, "the band has no button");
+    assert.equal(elements(found).filter((e) => e.localName === "button").length, 0, "without the app's bridge the band has no button");
 
     // The band is a child of the page's grid, after the top bar and before
     // the rail and the main area, so it's there whichever view shows.
@@ -530,5 +531,102 @@ test("page: after a start refused with setup-incomplete the page reads the works
     assert.ok(main);
     assert.equal(elements(main).filter((e) => e.localName === "section" && e.hasClass("home")).length, 1);
     assert.equal(rows(root).length, 1);
+  });
+});
+
+// appBridge is the desktop app's bridge with recheck given; it counts the
+// arguments each call passes.
+function appBridge(recheck: () => Promise<void>): { bridge: Bridge; asked: number[] } {
+  const asked: number[] = [];
+  const bridge: Bridge = {
+    observe: () => {},
+    listed: () => {},
+    onSelect: () => () => {},
+    notificationsOff: async () => false,
+    onNotificationsOff: () => () => {},
+    recheck: (...args: unknown[]) => {
+      asked.push(args.length);
+      return recheck();
+    },
+  };
+  return { bridge, asked };
+}
+
+function checkButton(root: FakeElement): FakeElement | undefined {
+  return byClass(root, "setup-check")[0];
+}
+
+test("Check again on the band reads the workspaces again: the band goes, and the form comes back with what was typed", async (t) => {
+  const core = new FakeCore();
+  core.workspaces = workspaces([]);
+  core.start = { result: "refused", reason: SETUP_INCOMPLETE, sentence: SENTENCE };
+  core.onStart = () => {
+    core.workspaces = workspaces([SIGN_IN]);
+  };
+  let finish: (() => void) | undefined;
+  const { bridge, asked } = appBridge(() => new Promise<void>((resolve) => (finish = resolve)));
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  await mounted(<App fetchFn={withNeeds(core.fetch)} bridge={bridge} />, async (root) => {
+    assert.equal(asked.length, 0, "a window that opened with the app asks for no check of its own");
+    await dispatch(byClass(root, "rail-new")[0], "click");
+    await type(byId(root, "new-task-text"), "fix the login redirect");
+    await submitForm(root, byId(root, "new-task-text"));
+    assert.ok(band(root), "the setup changed under the form");
+    assert.equal(forms(root).length, 0);
+
+    const button = checkButton(root);
+    assert.equal(button?.textContent, CHECK_AGAIN);
+    const reads = core.count("GET /api/workspaces");
+    await dispatch(button, "click");
+    assert.deepEqual(asked, [0], "asked once, with no argument");
+    assert.ok(checkButton(root)?.hasAttribute("disabled"), "a second press can't start another while it runs");
+    assert.equal(core.count("GET /api/workspaces"), reads, "nothing is read before the check is over");
+
+    core.workspaces = workspaces([]);
+    await act(async () => finish?.());
+    await settle();
+    assert.equal(core.count("GET /api/workspaces"), reads + 1);
+    assert.equal(band(root), undefined);
+    assert.equal(newControls(root).length, 2);
+    await dispatch(byClass(root, "rail-new")[0], "click");
+    const text = byId(root, "new-task-text");
+    assert.ok(text && shown(text));
+    assert.equal(Reflect.get(text, "value"), "fix the login redirect");
+  });
+});
+
+test("a check that still fails keeps the band with its new item, and one the app refuses leaves the button to press", async (t) => {
+  const core = new FakeCore();
+  core.workspaces = workspaces([SIGN_IN]);
+  let refuse = false;
+  const { bridge, asked } = appBridge(async () => {
+    if (refuse) {
+      throw new Error("refused");
+    }
+    core.workspaces = workspaces([{ id: "niwa", state: "failing", sentence: "bunki can't find niwa.", fix: ["install niwa"] }]);
+  });
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  await mounted(<App fetchFn={withNeeds(core.fetch)} bridge={bridge} />, async (root) => {
+    await dispatch(checkButton(root), "click");
+    assert.deepEqual(byClass(root, "setup-item").map((e) => e.getAttribute("data-setup")), ["niwa"]);
+    assert.equal(newControls(root).length, 0);
+    refuse = true;
+    await dispatch(checkButton(root), "click");
+    assert.equal(asked.length, 2);
+    assert.equal(checkButton(root)?.hasAttribute("disabled"), false);
+    assert.equal(checkButton(root)?.textContent, CHECK_AGAIN);
+  });
+});
+
+test("a window opened later asks for one check as it opens and draws what it found", async (t) => {
+  const core = new FakeCore();
+  core.workspaces = workspaces([]);
+  const { bridge, asked } = appBridge(async () => {
+    core.workspaces = workspaces([SIGN_IN]);
+  });
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  await mounted(<App fetchFn={withNeeds(core.fetch)} bridge={bridge} checkOnOpen />, async (root) => {
+    assert.deepEqual(asked, [0]);
+    assert.equal(byClass(root, "setup-sentence")[0]?.textContent, SENTENCE);
   });
 });

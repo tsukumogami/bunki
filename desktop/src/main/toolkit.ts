@@ -16,7 +16,7 @@ import { randomBytes } from "node:crypto";
 import { accessSync, constants, readFileSync, statSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { basename, isAbsolute, join } from "node:path";
-import type { PluginResult, ShellRead, ToolName, ToolResult } from "../shared/toolcheck.ts";
+import { CLAUDE_INSTALL_PAGE, type PluginResult, type ShellRead, type ToolName, type ToolResult } from "../shared/toolcheck.ts";
 
 /** The lowest version of each tool bunki works with. */
 export const MINIMUMS: Record<ToolName, string> = {
@@ -30,7 +30,7 @@ export const INSTALL_URLS: Record<ToolName, string> = {
   niwa: "https://github.com/tsukumogami/niwa",
   koto: "https://github.com/tsukumogami/koto",
   shirabe: "https://github.com/tsukumogami/shirabe",
-  claude: "https://docs.anthropic.com/en/docs/claude-code/setup",
+  claude: CLAUDE_INSTALL_PAGE,
 };
 
 /** The order results come in, and the page lists them in. */
@@ -124,6 +124,10 @@ export function buildPath(
     join(home, ".tsuku", "tools", "current"),
     join(home, ".local", "bin"),
     join(home, ".claude", "local"),
+    // Where each tool's own install.sh puts it.
+    join(home, ".niwa", "bin"),
+    join(home, ".koto", "bin"),
+    join(home, ".shirabe", "bin"),
   ];
   let system: string[];
   if (systemDirs !== undefined) {

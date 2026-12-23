@@ -1,5 +1,6 @@
 // The preload's bridge (src/preload/api.ts and bridge.ts): bunki-core's
-// page gets exactly five functions and never the IPC. makeBridge runs here
+// page gets exactly six functions and never the IPC, and the tool-check
+// page, through src/preload/setup.ts, gets recheck alone. makeBridge runs here
 // against a fake IPC; bridge.ts is read with the TypeScript parser, since
 // it imports electron, and must expose makeBridge(ipcRenderer) under the
 // bridge's name and nothing else, and only on a page served over http:.
@@ -9,8 +10,8 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
-import { makeBridge } from "../src/preload/api.ts";
-import { ASK_OFF, BRIDGE_KEYS, BRIDGE_NAME, LISTED, OBSERVE, OFF, SELECT } from "../src/shared/channels.ts";
+import { makeBridge, makeSetupBridge } from "../src/preload/api.ts";
+import { ASK_OFF, BRIDGE_KEYS, BRIDGE_NAME, LISTED, OBSERVE, OFF, RECHECK, SELECT, SETUP_RECHECK } from "../src/shared/channels.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -25,9 +26,9 @@ function fakeIpc(off = false) {
     send(channel, value) {
       sent.push([channel, value]);
     },
-    async invoke(channel) {
-      sent.push([channel]);
-      return channel === ASK_OFF ? off : undefined;
+    async invoke(...args) {
+      sent.push(args);
+      return args[0] === ASK_OFF ? off : args[0] === OBSERVE ? undefined : { answer: args[0] };
     },
     on(channel, fn) {
       listeners.set(channel, [...(listeners.get(channel) ?? []), fn]);
@@ -46,7 +47,7 @@ function fakeIpc(off = false) {
   };
 }
 
-// shape fails unless the bridge is exactly the five functions.
+// shape fails unless the bridge is exactly the six functions.
 function shape(bridge) {
   const keys = Object.keys(bridge).sort();
   assert.deepEqual(keys, [...BRIDGE_KEYS]);
@@ -55,7 +56,7 @@ function shape(bridge) {
   }
 }
 
-test("the bridge is exactly five functions", () => {
+test("the bridge is exactly six functions", () => {
   shape(makeBridge(fakeIpc()));
   assert.throws(() => shape({ ...makeBridge(fakeIpc()), ipc: fakeIpc() }), "a planted extra key fails the shape");
   assert.throws(() => shape({ ...makeBridge(fakeIpc()), send: () => {} }), "a planted send fails the shape");
@@ -121,4 +122,26 @@ test("the preload exposes makeBridge(ipcRenderer) under the bridge's name, once,
   for (const p of plants) {
     assert.notDeepEqual(exposures(p), ["BRIDGE_NAME:makeBridge(ipcRenderer)"], p);
   }
+});
+
+test("recheck asks on its channel with no argument, whatever the page passes, and bunki-core's page is told nothing", async () => {
+  const ipc = fakeIpc();
+  assert.equal(await makeBridge(ipc).recheck({ launchEnv: "x" }, "y"), undefined);
+  assert.deepEqual(await makeSetupBridge(ipc).recheck({ launchEnv: "x" }), { answer: SETUP_RECHECK });
+  assert.deepEqual(ipc.sent, [[RECHECK], [SETUP_RECHECK]]);
+});
+
+test("a recheck the main process refuses rejects on both pages", async () => {
+  const ipc = { ...fakeIpc(), invoke: async () => Promise.reject(new Error("refused")) };
+  await assert.rejects(makeBridge(ipc).recheck(), /refused/);
+  await assert.rejects(makeSetupBridge(ipc).recheck(), /refused/);
+});
+
+test("the tool-check page's preload exposes recheck and nothing else, and only on that page's file", () => {
+  assert.deepEqual(Object.keys(makeSetupBridge(fakeIpc())), ["recheck"]);
+  const text = readFileSync(join(root, "src/preload/setup.ts"), "utf8");
+  assert.deepEqual(exposures(text), ["BRIDGE_NAME:makeSetupBridge(ipcRenderer)"]);
+  assert.match(text, /protocol === "file:" && .*endsWith\("\/pages\/tool-check\.html"\) === true\) \{\n\s+contextBridge\.exposeInMainWorld/);
+  const planted = text.replace("makeSetupBridge(ipcRenderer)", "{ ...makeSetupBridge(ipcRenderer), send: ipcRenderer.send }");
+  assert.notDeepEqual(exposures(planted), ["BRIDGE_NAME:makeSetupBridge(ipcRenderer)"]);
 });

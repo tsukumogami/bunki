@@ -56,13 +56,15 @@ export interface Batch {
 // send, onSelect hears a task to select after a click on a notification,
 // notificationsOff asks whether a refusal has turned them off and
 // onNotificationsOff hears when one does. Each on function answers one that
-// stops it.
+// stops it. recheck has the app check the machine's setup again, and settles
+// once bunki-core has been sent the result.
 export interface Bridge {
   observe(batch: Batch): void;
   listed(ids: string[]): void;
   onSelect(fn: (id: string) => void): () => void;
   notificationsOff(): Promise<boolean>;
   onNotificationsOff(fn: () => void): () => void;
+  recheck(): Promise<void>;
 }
 
 // KOTO_NAME is koto's grammar for a session name; the main process drops a
@@ -118,13 +120,13 @@ export function sameIds(a: readonly string[] | null, b: readonly string[]): bool
 }
 
 // windowBridge is the bridge the desktop app's preload put on win, or
-// undefined when there's none or it isn't the five functions.
+// undefined when there's none or it isn't the six functions.
 export function windowBridge(win: Window): Bridge | undefined {
   const b = (win as unknown as Record<string, unknown>)[BRIDGE_NAME];
   if (typeof b !== "object" || b === null) {
     return undefined;
   }
   const fns = b as Record<string, unknown>;
-  const names = ["observe", "listed", "onSelect", "notificationsOff", "onNotificationsOff"];
+  const names = ["observe", "listed", "onSelect", "notificationsOff", "onNotificationsOff", "recheck"];
   return names.every((n) => typeof fns[n] === "function") ? (b as Bridge) : undefined;
 }

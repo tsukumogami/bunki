@@ -1,4 +1,8 @@
+import { useEffect, useRef, useState } from "react";
 import type { SetupItem, Workspaces } from "./types";
+
+// CHECK_AGAIN is the button that has the desktop app check the setup again.
+export const CHECK_AGAIN = "Check again";
 
 // SETUP_LABEL names the band for assistive technology.
 export const SETUP_LABEL = "Setup";
@@ -29,7 +33,19 @@ export function startsWithheld(doc: Workspaces | "failed" | null): boolean {
 // as a workspace that isn't finished is in the form. It isn't the rail's
 // band (Band.tsx), which holds what waits on the person and takes the gold;
 // this one has no gold and no danger colour.
-export function SetupBand({ items }: { items: SetupItem[] }) {
+//
+// onCheckAgain asks the desktop app for a new check and settles once the
+// page may read the result. A page without the app has none, and the band
+// then has no button.
+export function SetupBand({ items, onCheckAgain }: { items: SetupItem[]; onCheckAgain?: (() => Promise<void>) | undefined }) {
+  const [checking, setChecking] = useState(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   if (items.length === 0) {
     return null;
   }
@@ -48,6 +64,23 @@ export function SetupBand({ items }: { items: SetupItem[] }) {
           </li>
         ))}
       </ul>
+      {onCheckAgain !== undefined && (
+        <button
+          type="button"
+          className="setup-check"
+          disabled={checking}
+          onClick={() => {
+            setChecking(true);
+            void onCheckAgain().finally(() => {
+              if (mounted.current) {
+                setChecking(false);
+              }
+            });
+          }}
+        >
+          {checking ? "Checking..." : CHECK_AGAIN}
+        </button>
+      )}
     </section>
   );
 }

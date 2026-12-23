@@ -226,12 +226,16 @@ interface Props {
   // onWorkspaces is called with each workspaces document the box reads, so
   // the rail can name workspaces from the one read the page already makes.
   onWorkspaces?: ((doc: Workspaces) => void) | undefined;
+  // setupReads goes up each time the desktop app has checked the setup
+  // again: the form then reads the workspaces document again, keeping what
+  // was typed.
+  setupReads?: number | undefined;
 }
 
 // NewTask is the new-session form, which the page shows in its main area and
 // keeps mounted while hidden: it reads the workspaces and run-as choices
 // once, then starts a task with one niwa dispatch.
-export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspaces, hidden = false, workspace }: Props) {
+export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspaces, hidden = false, workspace, setupReads = 0 }: Props) {
   const [workspaces, setWorkspaces] = useState<Workspaces | "failed" | null>(null);
   useEffect(() => {
     if (workspaces !== null && workspaces !== "failed") {
@@ -402,6 +406,32 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       live = false;
     };
   }, [fetchFn, onRefused]);
+
+  // After a new setup check the workspaces are read again; a read that fails
+  // leaves the last document.
+  useEffect(() => {
+    if (setupReads === 0) {
+      return;
+    }
+    let current = true;
+    void getWorkspaces(fetchFn).then((r) => {
+      if (!current) {
+        return;
+      }
+      if (r.ok) {
+        setWorkspaces(r.value);
+        const first = r.value.workspaces[0];
+        if (first !== undefined) {
+          setForm((f) => (f.workspace === "" ? { ...f, workspace: first.root } : f));
+        }
+      } else if (r.reason === "refused") {
+        onRefused?.();
+      }
+    });
+    return () => {
+      current = false;
+    };
+  }, [setupReads, fetchFn, onRefused]);
 
   // While a make runs, the box reads it every second until it ends.
   useEffect(() => {

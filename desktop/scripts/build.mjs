@@ -27,12 +27,13 @@ await esbuild.build({
   logLevel: "info",
 });
 
-// The preload of the windows on bunki-core's page runs sandboxed, where
-// require reaches only electron's renderer modules, so it's one file.
+// The preload of the windows on bunki-core's page, and the tool-check page's
+// own, run sandboxed, where require reaches only electron's renderer modules,
+// so each is one file.
 await esbuild.build({
   absWorkingDir: root,
-  entryPoints: ["src/preload/bridge.ts"],
-  outfile: "dist/preload.js",
+  entryPoints: { preload: "src/preload/bridge.ts", "setup-preload": "src/preload/setup.ts" },
+  outdir: "dist",
   bundle: true,
   platform: "node",
   format: "cjs",

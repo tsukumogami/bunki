@@ -11,8 +11,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
+  RECHECK_REUSE_MS,
+  Rechecker,
   SIGN_IN_KILL_AFTER_MS,
   SIGN_IN_TIMEOUT_MS,
+  asksFromPage,
   checkSetup,
   checkSignIn,
 } from "../src/main/setup.ts";
@@ -316,7 +319,8 @@ test("checkSetup with Claude Code not ok reports signIn not-checked and runs no 
     // Long enough for a command started by mistake to have written its line.
     await sleep(150);
     assert.ok(!existsSync(callsFile), `auth status ran for a Claude Code that is ${problem}`);
-    assert.deepEqual(JSON.parse(toSetupLine(report)).items, []);
+    // The line names Claude Code itself, and says nothing about a sign-in.
+    assert.deepEqual(JSON.parse(toSetupLine(report)).items.map((i) => i.id), ["claude"]);
   }
 });
 
@@ -357,4 +361,120 @@ test("the sign-in options reach checkSetup's check", async (t) => {
   const { report } = await checkSetup({}, { findToolkit: async () => toolkit(dir, path, "ok"), signIn: { timeoutMs: 200 } });
   assert.equal(report.signIn, "unknown");
   assert.ok(Date.now() - started < 3000, "the shortened limit wasn't used");
+});
+
+/**
+ * A Rechecker over checkSetup with a counted toolkit finder (standing for the
+ * login-shell read) and a stand-in claude that logs each auth status, on a
+ * clock the test moves.
+ */
+function rechecker(t, body = "sleep 0.3\nexit 1") {
+  const dir = newDir(t);
+  const callsFile = join(dir, "calls");
+  const { path } = standIn(t, `echo called >> '${callsFile}'\n${body}`);
+  const counts = { finds: 0, now: 0 };
+  const checks = new Rechecker(
+    () =>
+      checkSetup(
+        {},
+        {
+          findToolkit: async () => {
+            counts.finds += 1;
+            return toolkit(dir, path, "ok");
+          },
+        },
+      ),
+    () => counts.now,
+  );
+  const statuses = () => (existsSync(callsFile) ? readFileSync(callsFile, "utf8").trim().split("\n").length : 0);
+  return { checks, counts, statuses };
+}
+
+test("single-flight join: calls made while a check runs share one toolkit read, one auth status and one result", async (t) => {
+  const { checks, counts, statuses } = rechecker(t);
+  const got = await Promise.all([checks.run(), checks.run(), sleep(100).then(() => checks.run())]);
+  assert.equal(counts.finds, 1);
+  assert.equal(statuses(), 1);
+  assert.equal(got[0].report.signIn, "missing");
+  assert.ok(got.every((g) => g === got[0]), "two callers of one check got different results");
+});
+
+test("two-second reuse: a call within 2 seconds of a check finishing gets its result and starts nothing, and a later one checks again", async (t) => {
+  assert.equal(RECHECK_REUSE_MS, 2000);
+  const { checks, counts, statuses } = rechecker(t, "exit 0");
+  const first = await checks.run();
+  counts.now = 1999;
+  assert.equal(await checks.run(), first);
+  assert.deepEqual([counts.finds, statuses()], [1, 1]);
+  counts.now = 2000;
+  const second = await checks.run();
+  assert.notEqual(second, first);
+  assert.deepEqual([counts.finds, statuses()], [2, 2]);
+  // Counted from when that check finished, not from the first one.
+  counts.now = 3999;
+  assert.equal(await checks.run(), second);
+  assert.deepEqual([counts.finds, statuses()], [2, 2]);
+});
+
+test("a check that throws answers only those waiting on it, and the next call checks again at once", async () => {
+  let n = 0;
+  const checks = new Rechecker(
+    async () => {
+      n += 1;
+      throw new Error(`check ${n}`);
+    },
+    () => 0,
+  );
+  const both = await Promise.allSettled([checks.run(), checks.run()]);
+  assert.deepEqual(both.map((b) => b.reason?.message), ["check 1", "check 1"]);
+  await assert.rejects(checks.run(), /check 2/);
+});
+
+test("refused frame: only the window's top frame, at the address main loaded, may ask for a check", () => {
+  const top = (url) => ({ processId: 3, routingId: 7, url });
+  const core = "http://127.0.0.1:7471/";
+  const page = "file:///Applications/My%20Apps/bunki.app/pages/tool-check.html";
+  const asks = (frame, main, loaded) => asksFromPage(frame, main, loaded);
+  assert.equal(asks(top(`${core}?workspace=%2Fw#x`), top(`${core}?workspace=%2Fw#x`), core), true);
+  assert.equal(asks(top(`${page}?report=%7B%7D`), top(`${page}?report=%7B%7D`), page), true);
+  // The same file, with the space written as it is.
+  assert.equal(asks(top(`${page.replace("%20", " ")}?report=1`), top(page), page), true);
+
+  assert.equal(asks(null, top(core), core), false, "a frame that's gone");
+  assert.equal(asks({ processId: 3, routingId: 8, url: core }, top(core), core), false, "a sub-frame at the same address");
+  assert.equal(asks({ processId: 4, routingId: 7, url: core }, top(core), core), false, "a frame of another process");
+  for (const url of [
+    "http://127.0.0.1:7472/",
+    "http://127.0.0.1:7471/other",
+    "https://127.0.0.1:7471/",
+    "http://127.0.0.1:7471.example.test/",
+    "http://localhost:7471/",
+    "file:///Applications/My%20Apps/bunki.app/pages/core-stopped.html",
+    page,
+    "about:blank",
+    "",
+    "file:///%E0%A4%A",
+  ]) {
+    assert.equal(asks(top(url), top(url), core), false, `${url} asked as bunki-core's page`);
+  }
+  for (const url of [core, page.replace("tool-check", "core-stopped"), page.replace("My%20Apps", "Other"), "file://host/pages/tool-check.html"]) {
+    assert.equal(asks(top(url), top(url), page), false, `${url} asked as the tool-check page`);
+  }
+});
+
+// main.ts imports electron, so its two handlers are read rather than run:
+// each must refuse the asker before anything is checked or sent.
+test("both recheck handlers refuse the wrong frame before a check runs or a setup line is sent, and take no argument", () => {
+  const text = readFileSync(join(import.meta.dirname, "..", "src", "main", "main.ts"), "utf8");
+  for (const channel of ["RECHECK", "SETUP_RECHECK"]) {
+    const start = text.indexOf(`ipcMain.handle(${channel}, async (event)`);
+    assert.ok(start >= 0, `${channel} has no handler taking the event alone`);
+    const body = text.slice(start, text.indexOf("\n  });", start));
+    const refuses = body.search(/if \([^\n]*!asksFromPage\([^\n]*\n\s+throw /);
+    const checks = body.indexOf("setupChecks.run()");
+    assert.ok(refuses >= 0 && checks > refuses, `${channel} doesn't refuse before it checks`);
+    const sends = body.indexOf("sendSetup(");
+    assert.ok(sends === -1 || sends > checks);
+  }
+  assert.equal(text.split("checkSetup(").length - 1, 1, "a check runs outside the one Rechecker");
 });

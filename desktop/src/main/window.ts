@@ -2,10 +2,12 @@
 // with no address bar and no system title bar. Each shows bunki-core's page
 // on one workspace, the tool-check page the app ships when a tool is missing
 // or too old, or the stopped-core page when bunki-core can't start or stops.
-// Only a window opened on bunki-core's page has a preload script, the
-// sandboxed bridge in preload/bridge.ts, and it keeps its pace without the
-// focus (backgroundThrottling off), so its wait reads still come every 5
-// seconds while another app is in front.
+// A window opened on bunki-core's page has a preload script, the sandboxed
+// bridge in preload/bridge.ts, and it keeps its pace without the focus
+// (backgroundThrottling off), so its wait reads still come every 5 seconds
+// while another app is in front. The tool-check window has a preload of its
+// own, preload/setup.ts, whose one function asks for a new check. A window
+// opened on the stopped-core page has none.
 //
 // Page content can't take a window anywhere but bunki-core's origin:
 // navigations elsewhere are cancelled and an outside http: or https: link
@@ -19,6 +21,7 @@
 // menu at all, and on macOS only the app, Edit and Window menus.
 import { spawn } from "node:child_process";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { BrowserWindow, Menu, shell, type WebContents } from "electron";
 import type { CoreStoppedReport } from "../shared/corestopped.ts";
 import type { ToolCheckReport } from "../shared/toolcheck.ts";
@@ -137,7 +140,10 @@ export function followTheme(dark: boolean): void {
   }
 }
 
-function newWindow(width: number, height: number, coreOrigin: string | null, openOwn: OpenOwn | null, bridge = false): BrowserWindow {
+/** Which preload a window gets: bunki-core's page's, the tool-check page's, or none. */
+type Preload = "core" | "tool-check" | "none";
+
+function newWindow(width: number, height: number, coreOrigin: string | null, openOwn: OpenOwn | null, preload: Preload): BrowserWindow {
   const win = new BrowserWindow({
     title: "bunki",
     width,
@@ -158,8 +164,9 @@ function newWindow(width: number, height: number, coreOrigin: string | null, ope
       contextIsolation: true,
       nodeIntegration: false,
       webviewTag: false,
-      // preload.js is bundled into dist/ beside main.js.
-      ...(bridge ? { preload: join(__dirname, "preload.js"), backgroundThrottling: false } : {}),
+      // Both preloads are bundled into dist/ beside main.js.
+      ...(preload === "core" ? { preload: join(__dirname, "preload.js"), backgroundThrottling: false } : {}),
+      ...(preload === "tool-check" ? { preload: join(__dirname, "setup-preload.js") } : {}),
     },
   });
   // The page sets its own title; keep the window named after the app.
@@ -180,7 +187,7 @@ export function openWindow(
   openOwn: OpenOwn,
   onAddress: (address: string, inPage: boolean) => void,
 ): BrowserWindow {
-  const win = newWindow(1200, 800, new URL(address).origin, openOwn, true);
+  const win = newWindow(1200, 800, new URL(address).origin, openOwn, "core");
   win.webContents.on("did-navigate", (_event, url) => onAddress(url, false));
   win.webContents.on("did-navigate-in-page", (_event, url, isMainFrame) => {
     if (isMainFrame) {
@@ -191,16 +198,22 @@ export function openWindow(
   return win;
 }
 
+// main.js is bundled into dist/, and the page is built into dist/pages/
+// beside it, inside the app's asar archive when packaged.
+const TOOL_CHECK_FILE = join(__dirname, "pages", "tool-check.html");
+
+/** The tool-check page's address, without its query: the one address its "Check again" is answered at. */
+export const TOOL_CHECK_ADDRESS = pathToFileURL(TOOL_CHECK_FILE).href;
+
 /**
  * Shows which tools are missing or too old. The report travels as JSON in
- * the query string and the page sets it as text. It holds no environment,
- * which can carry tokens.
+ * the query string and the page sets it as text; a later one is the answer
+ * to the page's "Check again". It holds no environment, which can carry
+ * tokens.
  */
 export function openToolCheckWindow(report: ToolCheckReport): BrowserWindow {
-  const win = newWindow(900, 600, null, null);
-  // main.js is bundled into dist/, and the page is built into dist/pages/
-  // beside it, inside the app's asar archive when packaged.
-  void win.loadFile(join(__dirname, "pages", "tool-check.html"), { query: { report: JSON.stringify(report) } });
+  const win = newWindow(900, 600, null, null, "tool-check");
+  void win.loadFile(TOOL_CHECK_FILE, { query: { report: JSON.stringify(report) } });
   return win;
 }
 
@@ -215,7 +228,7 @@ export function showCoreStopped(win: BrowserWindow, report: CoreStoppedReport): 
 
 /** Opens a window on the stopped-core page, for a bunki-core that never started. */
 export function openCoreStoppedWindow(report: CoreStoppedReport): BrowserWindow {
-  const win = newWindow(900, 600, null, null);
+  const win = newWindow(900, 600, null, null, "none");
   showCoreStopped(win, report);
   return win;
 }

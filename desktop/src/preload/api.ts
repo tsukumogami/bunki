@@ -1,11 +1,13 @@
 // The bridge the preload exposes to bunki-core's page, built from the
 // renderer's IPC without importing electron, so `npm test` checks its shape
-// under plain Node. It exposes five functions and never the IPC itself: the
+// under plain Node. It exposes six functions and never the IPC itself: the
 // page sends its batches and listings, hears a selection and whether
-// notifications are off, and asks the latter once as it mounts. A listener
+// notifications are off, asks the latter once as it mounts, and asks for a
+// new setup check. The tool-check page's bridge, recheck alone, is here too.
+// A listener
 // is handed only what it expects (a string for a selection, nothing for
 // off), never the IPC event.
-import { ASK_OFF, LISTED, OBSERVE, OFF, SELECT } from "../shared/channels.ts";
+import { ASK_OFF, LISTED, OBSERVE, OFF, RECHECK, SELECT, SETUP_RECHECK } from "../shared/channels.ts";
 
 /** The part of ipcRenderer the bridge uses. */
 export interface BridgeIpc {
@@ -21,6 +23,23 @@ export interface Bridge {
   onSelect(fn: (id: string) => void): () => void;
   notificationsOff(): Promise<boolean>;
   onNotificationsOff(fn: () => void): () => void;
+  /**
+   * Checks the setup again. Resolves once bunki-core has been sent the
+   * result; the page then reads it from bunki-core. It rejects when the main
+   * process refuses the asker.
+   */
+  recheck(): Promise<void>;
+}
+
+/** What the tool-check page gets, and nothing else. */
+export interface SetupBridge {
+  /** Checks the setup again and resolves with the new ToolCheckReport. */
+  recheck(): Promise<unknown>;
+}
+
+/** The invoke calls pass the channel alone, so an argument from the page goes nowhere. */
+export function makeSetupBridge(ipc: Pick<BridgeIpc, "invoke">): SetupBridge {
+  return { recheck: () => ipc.invoke(SETUP_RECHECK) };
 }
 
 export function makeBridge(ipc: BridgeIpc): Bridge {
@@ -45,6 +64,9 @@ export function makeBridge(ipc: BridgeIpc): Bridge {
       return () => {
         ipc.removeListener(OFF, listener);
       };
+    },
+    recheck: async () => {
+      await ipc.invoke(RECHECK);
     },
   };
 }

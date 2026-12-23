@@ -2,13 +2,19 @@
 // `npm test`; Node strips the types from the .ts module it imports.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
+  CLAUDE_INSTALL_PAGE,
+  INSTALL_COMMANDS,
+  PLUGIN_COMMANDS,
   SETUP_SCHEMA,
   SIGN_IN_FAILING_SENTENCE,
   SIGN_IN_FIX,
   SIGN_IN_ITEM_ID,
   SIGN_IN_UNKNOWN_SENTENCE,
   describeToolCheck,
+  needsToolCheck,
   toSetupLine,
 } from "../src/shared/toolcheck.ts";
 
@@ -54,6 +60,8 @@ test("niwa missing and koto too old are listed together, with what was found and
       needed: "0.49.0",
       install: "https://github.com/tsukumogami/niwa",
       problem: "not found",
+      fixNote: "To install or update niwa, run this in a terminal:",
+      fix: "curl -fsSL https://raw.githubusercontent.com/tsukumogami/niwa/main/install.sh | sh",
     },
     {
       name: "koto",
@@ -62,6 +70,8 @@ test("niwa missing and koto too old are listed together, with what was found and
       needed: "0.48.0",
       install: "https://github.com/tsukumogami/koto",
       problem: "too old",
+      fixNote: "To install or update koto, run this in a terminal:",
+      fix: "curl -fsSL https://raw.githubusercontent.com/tsukumogami/koto/main/install.sh | bash",
     },
   ]);
   assert.match(text.heading, /tools/);
@@ -75,6 +85,7 @@ test("an unreadable version says why", () => {
   assert.equal(text.rows.length, 1);
   assert.equal(text.rows[0].name, "Claude Code");
   assert.equal(text.rows[0].version, "couldn't be read: timeout");
+  assert.equal(text.rows[0].fix, "https://docs.anthropic.com/en/docs/claude-code/setup", "Claude Code gets its install page, not a command");
 });
 
 test("the page says when the login shell wasn't read, and why", () => {
@@ -116,7 +127,7 @@ test("with every tool fine and the shirabe plugin missing, the page names the pl
     'claude plugin marketplace add "tsukumogami/shirabe" --scope user',
     "claude plugin install shirabe@shirabe --scope user",
   ]);
-  assert.equal(text.plugin.after, "Then open bunki again.");
+  assert.equal(text.plugin.after, "Then press Check again.");
 });
 
 test("an unreadable plugin record says bunki couldn't tell, with the same commands", () => {
@@ -175,7 +186,7 @@ test("the setup line for a signed-out Claude Code is one failing claude-sign-in 
     {
       id: "claude-sign-in",
       state: "failing",
-      sentence: "Claude Code isn't signed in. Run claude auth login in a terminal, then open bunki again.",
+      sentence: "Claude Code isn't signed in. Run claude auth login in a terminal, then press Check again.",
       fix: ["claude auth login"],
     },
   ]);
@@ -188,7 +199,7 @@ test("the setup line for a sign-in bunki couldn't tell is one unknown claude-sig
       id: "claude-sign-in",
       state: "unknown",
       sentence:
-        "bunki couldn't tell whether Claude Code is signed in. If a session doesn't start, run claude auth login in a terminal, then open bunki again.",
+        "bunki couldn't tell whether Claude Code is signed in. If a session doesn't start, run claude auth login in a terminal, then press Check again.",
       fix: ["claude auth login"],
     },
   ]);
@@ -244,5 +255,92 @@ test("nothing from the report's paths, versions or details leaks into the setup 
     for (const part of ["MARKER", "script", "quoted", "newline", "/home/", "SECRET_THING"]) {
       assert.ok(!line.includes(part), `"${part}" from the report reached the setup line (signIn ${signIn})`);
     }
+  }
+});
+
+/** A report with every tool, the plugin and the sign-in in the given problem. */
+const allWrong = (problem, plugin, signIn) => ({
+  shellRead: "ok",
+  shellTimeoutMs: 5000,
+  tools: allOk().map((tool) => ({ ...tool, problem, path: "/MARKER/bin", version: "MARKER", installUrl: "MARKER", detail: "MARKER" })),
+  plugin: { problem: plugin, record: "/MARKER/record" },
+  signIn,
+});
+
+test("the setup line names each failing item by one of the six item ids, none twice, inside bunki-core's limits", () => {
+  for (const problem of ["missing", "too-old", "unreadable"]) {
+    for (const plugin of ["missing", "unreadable"]) {
+      const line = toSetupLine(allWrong(problem, plugin, "missing"));
+      const { items } = parseSetupLine(line);
+      assert.deepEqual(
+        items.map((i) => i.id),
+        ["niwa", "koto", "shirabe", "claude", "plugin", "claude-sign-in"],
+      );
+      assert.ok(!line.includes("MARKER"), "something from the report reached the line");
+      assert.deepEqual(
+        items.map((i) => i.fix),
+        [[INSTALL_COMMANDS.niwa], [INSTALL_COMMANDS.koto], [INSTALL_COMMANDS.shirabe], [CLAUDE_INSTALL_PAGE], [...PLUGIN_COMMANDS], [SIGN_IN_FIX]],
+      );
+      assert.equal(new Set(items.map((i) => i.sentence)).size, 6, "two items say the same");
+      for (const item of items) {
+        assert.equal(item.state, "failing", item.id);
+        assert.ok(item.sentence.length < 500 && item.fix.length <= 4 && item.fix.every((f) => f.length < 300), item.id);
+        assert.match(item.sentence, /press Check again\.$/, item.id);
+        assert.doesNotMatch(item.sentence, /open bunki again|\btasks?\b/i, item.id);
+      }
+    }
+  }
+});
+
+test("one failing tool is the setup line's one item, under its own item id", () => {
+  for (const name of ["niwa", "koto", "shirabe", "claude"]) {
+    const report = setupReport(name === "claude" ? "not-checked" : "ok");
+    report.tools = report.tools.map((tool) => (tool.name === name ? { ...tool, problem: "missing" } : tool));
+    assert.deepEqual(
+      parseSetupLine(toSetupLine(report)).items.map((i) => [i.id, i.state]),
+      [[name, "failing"]],
+    );
+  }
+});
+
+test("a tool or the plugin leads to the tool-check page, and a sign-in alone never does", () => {
+  for (const signIn of ["ok", "missing", "unknown", "not-checked", undefined]) {
+    assert.equal(needsToolCheck(setupReport(signIn)), false, `signIn ${signIn}`);
+  }
+  for (const problem of ["missing", "too-old", "unreadable"]) {
+    for (let i = 0; i < 4; i++) {
+      const report = setupReport("ok");
+      report.tools = report.tools.map((tool, n) => (n === i ? { ...tool, problem } : tool));
+      assert.equal(needsToolCheck(report), true, `${report.tools[i].name} ${problem}`);
+    }
+  }
+  for (const problem of ["missing", "unreadable"]) {
+    assert.equal(needsToolCheck({ ...setupReport("ok"), plugin: { problem, record } }), true, `plugin ${problem}`);
+  }
+});
+
+test("the tool-check page says the sign-in only when it's missing or unknown, and never to open bunki again", () => {
+  assert.deepEqual(describeToolCheck(allWrong("missing", "missing", "missing")).signIn, { note: SIGN_IN_FAILING_SENTENCE, command: SIGN_IN_FIX });
+  assert.deepEqual(describeToolCheck(allWrong("missing", "missing", "unknown")).signIn, { note: SIGN_IN_UNKNOWN_SENTENCE, command: SIGN_IN_FIX });
+  for (const signIn of ["ok", "not-checked", undefined]) {
+    assert.equal(describeToolCheck(allWrong("missing", "missing", signIn)).signIn, null);
+  }
+  const text = describeToolCheck(allWrong("missing", "missing", "missing"));
+  assert.match(text.closing, /press Check again\.$/);
+  assert.doesNotMatch(JSON.stringify(text), /open bunki again/i);
+});
+
+test("every install guide gives the same install commands as the pages do", () => {
+  const dir = join(import.meta.dirname, "..", "..", "docs", "install");
+  const guides = readdirSync(dir).filter((f) => f.endsWith(".md"));
+  assert.ok(guides.length >= 6, "the install guides aren't where this test looks");
+  for (const guide of guides) {
+    const text = readFileSync(join(dir, guide), "utf8");
+    const given = text.split("\n").filter((line) => /^curl .*tsukumogami\/(niwa|koto|shirabe)\//.test(line));
+    assert.deepEqual(given, Object.values(INSTALL_COMMANDS), guide);
+    for (const command of PLUGIN_COMMANDS) {
+      assert.ok(text.includes(`\n${command}\n`), `${guide} lacks ${command}`);
+    }
+    assert.ok(text.includes(CLAUDE_INSTALL_PAGE), `${guide} lacks Claude Code's page`);
   }
 });

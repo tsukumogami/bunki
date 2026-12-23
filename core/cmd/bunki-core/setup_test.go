@@ -512,3 +512,40 @@ func TestSetupFeedHandsOnTheLatest(t *testing.T) {
 		t.Fatalf("the sink got %+v, want %+v", got, want)
 	}
 }
+
+// What "Check again" does to a running core: a second setup line with
+// nothing in it turns a refused start into an accepted one, and one naming a
+// tool turns it back, refused with that tool's own sentence.
+func TestSetupSecondLineTurnsARefusedStartIntoAnAcceptedOne(t *testing.T) {
+	l, err := fixture.Create(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := startSetupCore(t, l, l.NiwaDir, "--exit-with-stdin", "--setup-on-stdin")
+	c.line(t, setupDoc(t, signInFailing))
+	c.connect(t)
+	cred := c.exchange(t)
+	body := startBody(t, l.Workspace, "plain", "fix it", "")
+	if res := c.start(t, cred, body); res.Result != "refused" || res.Sentence != signInFailing.Sentence {
+		t.Fatalf("start with the first line = %+v, want refused with its sentence", res)
+	}
+
+	c.line(t, setupDoc(t))
+	if doc, raw := c.workspacesBody(t, cred); len(doc.Setup) != 0 || !strings.Contains(raw, `"setup":[]`) {
+		t.Fatalf("workspaces after the second line = %s, want an empty setup list", raw)
+	}
+	if res := c.start(t, cred, body); res.Result != "started" {
+		t.Fatalf("start after the second line = %+v, want started", res)
+	}
+
+	for _, id := range []string{"niwa", "koto", "shirabe", "claude", "plugin"} {
+		item := api.SetupItem{ID: id, State: "failing", Sentence: "bunki can't find " + id + ". Install it, then press Check again.", Fix: []string{"install " + id}}
+		c.line(t, setupDoc(t, item))
+		if doc, raw := c.workspacesBody(t, cred); !reflect.DeepEqual(doc.Setup, []api.SetupItem{item}) {
+			t.Fatalf("workspaces = %s, want the %s item", raw, id)
+		}
+		if res := c.start(t, cred, body); res.Result != "refused" || res.Reason != "setup-incomplete" || res.Sentence != item.Sentence {
+			t.Fatalf("start with %s failing = %+v, want refused with its sentence", id, res)
+		}
+	}
+}

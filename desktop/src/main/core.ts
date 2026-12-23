@@ -71,12 +71,8 @@ export interface RunningCore {
    * line break. It never throws: a line for a bunki-core that has exited, or
    * whose input is closed, is dropped, as is one with a line break in it.
    *
-   * The app checks its setup once, at launch, so only the first line is sent
-   * today and that one goes through this same function. It's on the
-   * interface now because the design gives startCore this shape (it
-   * "writes the first line and returns a sendSetup(line) for later ones"): the "Check again"
-   * control is its caller, and the pipe's rules (one document per line,
-   * never a throw on a closed pipe) are tested here once for both.
+   * The first line, from the launch check, goes through this same function;
+   * later ones come from the page's "Check again" (main.ts).
    */
   sendSetup(line: string): void;
   /**

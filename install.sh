@@ -234,7 +234,8 @@ check_niwa() {
       printf '%s\n' "$dir"
     done
   ) >"$tmp/search-dirs"
-  printf '%s\n' "$HOME/.tsuku/bin" "$HOME/.tsuku/tools/current" "$HOME/.local/bin" "$HOME/.claude/local" >>"$tmp/search-dirs"
+  printf '%s\n' "$HOME/.tsuku/bin" "$HOME/.tsuku/tools/current" "$HOME/.local/bin" "$HOME/.claude/local" \
+    "$HOME/.niwa/bin" "$HOME/.koto/bin" "$HOME/.shirabe/bin" >>"$tmp/search-dirs"
   if [ "$platform" = macos ]; then
     printf '%s\n' /opt/homebrew/bin /usr/local/bin /usr/bin /bin /usr/sbin /sbin >>"$tmp/search-dirs"
   else

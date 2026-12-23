@@ -69,11 +69,8 @@ export function sessionEnv(env: Record<string, string | undefined>): Record<stri
 // environment waits on it instead of starting a second beside it. An entry
 // leaves when its command exits.
 //
-// The app checks once per launch today, so within one launch nothing makes
-// that next check yet. The rule is the design's ("a later check waits on
-// that same process") and it's what bounds the commands a hung `claude` can pile
-// up to one, so the check has it from the start, before "Check again" can
-// ask for a second check while the first one's command still runs.
+// "Check again" is what makes that next check. Waiting on the same process
+// bounds the commands a hung `claude` can pile up to one.
 const running = new Map<string, Promise<SignInResult>>();
 
 /** Starts `claude auth status` and resolves with what its exit says. */
@@ -200,4 +197,81 @@ export async function checkSetup(launchEnv: NodeJS.ProcessEnv, opts: SetupOption
     signIn = await checkSignIn(toolkit.env, claude.path, opts.signIn);
   }
   return { toolkit, report: toReport(toolkit, signIn) };
+}
+
+/** How long a finished check answers for the next ones, in milliseconds. */
+export const RECHECK_REUSE_MS = 2000;
+
+/**
+ * The one way the app runs the setup check, at launch and for every "Check
+ * again". Calls made while a check runs share it, and one made within
+ * RECHECK_REUSE_MS of a check finishing gets that check's result, so pressing
+ * the button many times, or in several windows, never starts two login shells
+ * or two `claude auth status` runs at once. A check that threw answers only
+ * those already waiting on it.
+ */
+export class Rechecker {
+  readonly #check: () => Promise<SetupCheck>;
+  readonly #now: () => number;
+  #running: Promise<SetupCheck> | null = null;
+  #last: { setup: SetupCheck; at: number } | null = null;
+
+  /** now is a clock that never goes back, in milliseconds. */
+  constructor(check: () => Promise<SetupCheck>, now: () => number = () => performance.now()) {
+    this.#check = check;
+    this.#now = now;
+  }
+
+  run(): Promise<SetupCheck> {
+    if (this.#running !== null) {
+      return this.#running;
+    }
+    if (this.#last !== null && this.#now() - this.#last.at < RECHECK_REUSE_MS) {
+      return Promise.resolve(this.#last.setup);
+    }
+    const running = this.#check().then(
+      (setup) => {
+        this.#last = { setup, at: this.#now() };
+        this.#running = null;
+        return setup;
+      },
+      (err: unknown) => {
+        this.#running = null;
+        throw err;
+      },
+    );
+    this.#running = running;
+    return running;
+  }
+}
+
+/** The part of Electron's WebFrameMain the frame rule reads. */
+export interface Frame {
+  processId: number;
+  routingId: number;
+  url: string;
+}
+
+/** An address down to its page: no query, no fragment, percent-encoding undone. */
+function pageOf(address: string): string | null {
+  try {
+    const url = new URL(address);
+    return `${url.protocol}//${url.host}${decodeURIComponent(url.pathname)}`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether a request for a check came from the page the main process loaded:
+ * the frame asking is its window's top frame, and shows the page at loaded.
+ * The query and fragment aren't compared, since both pages carry their own
+ * data there.
+ */
+export function asksFromPage(frame: Frame | null, top: Frame, loaded: string): boolean {
+  if (frame === null || frame.processId !== top.processId || frame.routingId !== top.routingId) {
+    return false;
+  }
+  const page = pageOf(frame.url);
+  return page !== null && page === pageOf(loaded);
 }

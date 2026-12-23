@@ -28,6 +28,12 @@
 // page, in those answers or in the app's error output. Exiting 2, a sign-in
 // the app couldn't determine: the band says so and New session stays.
 //
+// Two press "Check again". On the tool-check page with niwa missing it
+// redraws the page and starts nothing; once niwa is in ~/.niwa/bin it opens
+// the session list in the page's place with one bunki-core. On the band,
+// once Claude Code is signed in, it takes the band away and brings New
+// session back with the same bunki-core.
+//
 // The rest check the failure cases: the main process killed with SIGKILL
 // while niwa hangs, a niwa run holding none of the window's descriptors
 // while the app listens on a fixed debugging port, and the app starting
@@ -111,7 +117,7 @@ import { chromium } from "playwright-core";
 // core.ts uses only erasable TypeScript, so Node runs it as npm test does.
 import { START_TIMEOUT_MS } from "../src/main/core.ts";
 // So does toolcheck.ts, which has the sentences the app writes on the setup line.
-import { SIGN_IN_FAILING_SENTENCE, SIGN_IN_FIX, SIGN_IN_UNKNOWN_SENTENCE } from "../src/shared/toolcheck.ts";
+import { INSTALL_COMMANDS, SIGN_IN_FAILING_SENTENCE, SIGN_IN_FIX, SIGN_IN_UNKNOWN_SENTENCE } from "../src/shared/toolcheck.ts";
 
 /** The start limit as the stopped-core page says it. */
 const startLimit = `${START_TIMEOUT_MS / 1000} seconds`;
@@ -634,6 +640,8 @@ test("with niwa missing and koto too old, the installed app shows the tool check
     "0.55.9",
     "0.56.0",
     "https://github.com/tsukumogami/koto",
+    INSTALL_COMMANDS.niwa,
+    INSTALL_COMMANDS.koto,
   ]) {
     assert.ok(text.includes(want), `the tool-check page doesn't show ${JSON.stringify(want)}:\n${text}`);
   }
@@ -666,7 +674,7 @@ test("with every tool fine but no shirabe plugin, the installed app names the pl
     record,
     'claude plugin marketplace add "tsukumogami/shirabe" --scope user',
     "claude plugin install shirabe@shirabe --scope user",
-    "Then open bunki again.",
+    "Then press Check again.",
   ]) {
     assert.ok(text.includes(want), `the tool-check page doesn't show ${JSON.stringify(want)}:\n${text}`);
   }
@@ -779,6 +787,59 @@ test("with a sign-in the app couldn't determine, the band says so and New sessio
   await win.locator(".main .home button.primary", { hasText: "New session" }).waitFor({ state: "visible", timeout: 5_000 });
   assert.equal(await win.locator(".tasks button.rail-new").count(), 1, "the rail offers no new session");
 
+  await closeAndCheckGone(t, app, exited);
+});
+
+test("Check again on the tool-check page finds niwa put in ~/.niwa/bin and opens the session list with one bunki-core", async (t) => {
+  const { home, layout, env } = setUp(t, { withNiwa: false, kotoVersion: "0.56.0" });
+  const { app, exited } = await launch(t, env);
+  const page = await app.firstWindow();
+  await page.locator("main table").waitFor({ state: "visible", timeout: 10_000 });
+  assert.deepEqual(await page.evaluate(() => Object.keys(window.bunki)), ["recheck"], "the page's bridge isn't recheck alone");
+  assert.equal(
+    await page.locator("main pre.commands").first().evaluate((el) => getComputedStyle(el).userSelect),
+    "text",
+    "the install command can't be selected",
+  );
+  // Still missing: the page stays, drawn again, and nothing starts.
+  await page.locator("button.check-again").click();
+  await page.locator(".check-said", { hasText: "still needs fixing" }).waitFor({ state: "visible", timeout: 15_000 });
+  assert.equal(pgrep("bunki-core"), "", "a bunki-core started with niwa missing");
+  assert.equal(await page.evaluate(async () => "env" in (await window.bunki.recheck())), false, "the report carries an environment");
+
+  mkdirSync(join(home, ".niwa", "bin"), { recursive: true });
+  symlinkSync(join(layout.NiwaDir, "niwa"), join(home, ".niwa", "bin", "niwa"));
+  // Past the two seconds a finished check answers for.
+  await sleep(2_500);
+  await page.locator("button.check-again").click();
+  assert.ok(
+    await waitFor(() => corePages(app).length === 1 && app.pages().length === 1, 20_000),
+    `the session list didn't take the page's place: ${app.pages().map((p) => p.url())}`,
+  );
+  assert.equal(await app.windowCount(), 1, "the tool-check window is still open");
+  const [win] = corePages(app);
+  await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
+  assert.equal(pgrep("bunki-core").split("\n").length, 1, "not exactly one bunki-core runs");
+  await closeAndCheckGone(t, app, exited);
+});
+
+test("Check again on the band clears it once Claude Code is signed in, and New session comes back with no restart", async (t) => {
+  const { tools, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
+  setSignIn(tools, 1);
+  const { app, exited } = await launch(t, env);
+  const win = await app.firstWindow();
+  const band = win.locator(".setup-band");
+  await band.waitFor({ state: "visible", timeout: 10_000 });
+  const cores = pgrep("bunki-core");
+  setSignIn(tools, 0);
+  await sleep(2_500);
+  await band.locator("button.setup-check").click();
+  await band.waitFor({ state: "detached", timeout: 15_000 });
+  await win.locator(".main .home button.primary", { hasText: "New session" }).waitFor({ state: "visible", timeout: 5_000 });
+  assert.deepEqual(JSON.parse(await askCore(win, "GET", "/api/workspaces")).setup, []);
+  const answer = JSON.parse(await askCore(win, "POST", "/api/tasks", { workspace: layout.Workspace, run_as: "plain", text: "hello" }));
+  assert.equal(answer.result, "started", JSON.stringify(answer));
+  assert.equal(pgrep("bunki-core"), cores, "bunki-core was restarted");
   await closeAndCheckGone(t, app, exited);
 });
 

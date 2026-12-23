@@ -137,7 +137,7 @@ const GOOD = "sandbox: true, contextIsolation: true, nodeIntegration: false, web
 
 test("planted windows that could reach Node are caught", () => {
   assert.deepEqual(
-    windowProblems("good.ts", window(`${GOOD}, ...(bridge ? { preload: "p.js", backgroundThrottling: false } : {})`, "...(mac ? { titleBarOverlay: true } : { titleBarOverlay: overlay }),")),
+    windowProblems("good.ts", window(`${GOOD}, ...(preload === "core" ? { preload: "p.js", backgroundThrottling: false } : {}), ...(preload === "tool-check" ? { preload: "s.js" } : {})`, "...(mac ? { titleBarOverlay: true } : { titleBarOverlay: overlay }),")),
     [],
     "the shape window.ts uses passes",
   );

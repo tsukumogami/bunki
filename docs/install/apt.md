@@ -35,6 +35,23 @@ later. These are the minimums the app's `toolkit-minimums` file records:
 If one is missing or older, bunki opens a page naming it and the version it
 needs.
 
+### Installing the tools
+
+niwa, koto and shirabe each have an installer that also updates them. Run the
+ones you need in a terminal:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/tsukumogami/niwa/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/tsukumogami/koto/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/tsukumogami/shirabe/main/install.sh | bash
+```
+
+They install into `~/.niwa/bin`, `~/.koto/bin` and `~/.shirabe/bin`, which
+bunki searches whether or not your shell does. For Claude Code, follow
+[its setup page](https://docs.anthropic.com/en/docs/claude-code/setup). If
+bunki is open, press **Check again** once they're in; there's no need to
+restart it.
+
 ### The shirabe plugin for Claude Code
 
 A session runs shirabe's skills through shirabe's Claude Code plugin, and
@@ -52,8 +69,8 @@ The first command registers shirabe's plugin marketplace from GitHub. The
 second installs the plugin for your user, which is the install bunki reads.
 shirabe's own README installs it for one project with `--scope project`;
 bunki's sessions start in many workspaces, so install it for your user
-instead. Then open bunki again: it checks for the plugin when it starts, and
-reads the skills when its window opens.
+instead. Then open bunki, or press **Check again** if its tool-check page is
+open.
 
 ## Install
 

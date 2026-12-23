@@ -131,10 +131,17 @@ func (s *Server) notReady() (string, string) {
 }
 
 func (s *Server) workspaces(w http.ResponseWriter, r *http.Request) {
-	doc := Workspaces{Schema: workspacesSchema, Workspaces: []WorkspaceRow{}, Setup: s.setupItems()}
+	doc := Workspaces{Schema: workspacesSchema, Workspaces: []WorkspaceRow{}}
+	// The setup is read last, once niwa has answered: a page that has just
+	// had the setup checked again asks right after the new line was written,
+	// which may be a moment before it's read here.
+	answer := func() {
+		doc.Setup = s.setupItems()
+		writeJSON(w, doc)
+	}
 	if state, sentence := s.notReady(); state != "" {
 		doc.State, doc.Sentence = state, sentence
-		writeJSON(w, doc)
+		answer()
 		return
 	}
 	found, err := s.starting.Niwa.Workspaces(r.Context())
@@ -157,7 +164,7 @@ func (s *Server) workspaces(w http.ResponseWriter, r *http.Request) {
 			doc.State = StateReady
 		}
 	}
-	writeJSON(w, doc)
+	answer()
 }
 
 // markNotFinished marks each row bunki keeps a make record for: the row
