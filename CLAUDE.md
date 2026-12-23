@@ -744,13 +744,14 @@ reason, `resumed`, `ended`, `acted` with the act's name, and `removed`. A log
 holds no message, environment, argument, folder or error text, and a dispatch
 id names a file only once `DispatchID.Valid` passes it. At open the manager
 joins the logs with niwa's holds and ends every process an earlier bunki left,
-which nothing can talk to any more:
-a log whose last line, `acted` aside, is `registered`, `started` or `resumed`
-reads stopped, `app ended`, unless niwa reports a live process the manager
-couldn't confirm as the session's own and so didn't end, which is then the
-reason, since a resume and an end are refused while it lives; one with no hold reads removed until it's
-dismissed, which deletes the log; a hold with no log reads stopped, and says
-bunki has no log for it; an ended one reads finished. Every 4 seconds it reads
+which nothing can talk to any more: a log whose last line, `acted` aside, is
+`registered`, `started` or `resumed` reads stopped, `app ended`, unless niwa
+reports a live process the manager couldn't confirm as the session's own and
+so didn't end, which is then the reason, since a resume and an end are refused
+while it lives; one with no hold reads removed until it's dismissed, which
+deletes the log; a hold with no log reads stopped, and says bunki has no log
+for it; a log that can't be read, or is past 8 MiB, reads stopped and says so,
+and can't be ended; an ended one reads finished. Every 4 seconds it reads
 the holds again, and a session whose hold is gone has its process ended before
 it reads removed, within ten seconds. Its tests start no process
 (`TestKilledAfterEachStep` ends a manager after each step of a start and opens

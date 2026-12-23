@@ -41,11 +41,9 @@ const (
 type entry struct {
 	Time  time.Time `json:"time"`
 	Event string    `json:"event"`
-	// Kind, DispatchID, SessionID and From are on the registered line.
-	Kind       string             `json:"kind,omitempty"`
+	// DispatchID and SessionID are on the registered line.
 	DispatchID hostlib.DispatchID `json:"dispatch_id,omitempty"`
 	SessionID  hostlib.SessionID  `json:"session_id,omitempty"`
-	From       string             `json:"from,omitempty"`
 	// Why is on a stopped line, Act on an acted one.
 	Why string `json:"why,omitempty"`
 	Act string `json:"act,omitempty"`

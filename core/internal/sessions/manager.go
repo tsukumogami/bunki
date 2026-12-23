@@ -183,7 +183,8 @@ func (m *manager) load(ctx context.Context) error {
 //
 // The reason is that bunki ended, but for a process that couldn't be ended
 // because it might not be the session's: a resume is refused while that one
-// lives, and the reason has to say so.
+// lives, and the reason has to say so. A log that can't be read comes before
+// either.
 func (m *manager) settle(ctx context.Context, s *session, live *hostlib.LiveProcess) {
 	unconfirmed := live != nil && m.Processes.EndOrphan(ctx, *live, s.history.sessionID) != nil
 	if s.history.why == WhyUnreadable {
@@ -449,7 +450,7 @@ func (m *manager) Start(ctx context.Context, r StartRequest) (Session, error) {
 
 	s := &session{id: reg.DispatchID, instance: reg.Instance, warnings: slices.Clone(reg.Warnings)}
 	s.history.sessionID = id
-	err = m.record(s, entry{Event: eventRegistered, Kind: program, DispatchID: s.id, SessionID: id, From: "window"})
+	err = m.record(s, entry{Event: eventRegistered, DispatchID: s.id, SessionID: id})
 	if err == nil {
 		m.after(stepLogged)
 		err = composeErr
@@ -650,8 +651,13 @@ func (m *manager) End(ctx context.Context, id hostlib.DispatchID) error {
 	return m.locked(ctx, id, []State{Running, Stopped}, func(ctx context.Context, s *session) error {
 		p, err := s.running()
 		if err != nil {
+			// A session whose process may be alive isn't finished.
 			if err := m.idle(ctx, s); err != nil {
 				return err
+			}
+			// The ended line would go where no restart can read it.
+			if s.view().Why == WhyUnreadable {
+				return errors.New(WhyUnreadable)
 			}
 		}
 		m.acted(s, "end")

@@ -676,6 +676,10 @@ func TestAnUnreadableLog(t *testing.T) {
 	}
 	m := w.restart()
 	wantState(t, only(t, m), Stopped, WhyUnreadable)
+	if m.End(t.Context(), s.ID) == nil {
+		t.Error("it was ended where a restart can't read it")
+	}
+	wantState(t, only(t, m), Stopped, WhyUnreadable)
 	if len(w.procs.orphans) != 1 {
 		t.Error("the process wasn't ended")
 	}
