@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Draft
+status: Proposed
 problem: |
   bunki's install script brings the app alone, its tool search doesn't cover
   the folders niwa, koto and shirabe install into, its first-run page can't
@@ -9,14 +9,37 @@ problem: |
   following the README therefore can't reach a running task without guessing,
   and nothing warns them about a missing GitHub sign-in before a pull-request
   task fails on it.
+decision: |
+  The install script runs each tool's own installer with its defaults and
+  adds the shirabe plugin through Claude Code's plugin commands, and bunki's
+  search list gains the three folders those installers use. The app's main
+  process checks the tools, the plugin and the Claude Code sign-in, and
+  passes what's failing to bunki-core as data on the standard-input pipe it
+  already holds, so the core can refuse a start without running anything
+  new. The first-run page gains copyable fixes and a "Check again" button, a
+  missing sign-in shows as a band over the session list, and the new-task
+  form shows a GitHub sign-in notice for the kinds of task that open a pull
+  request. The README's release link and install steps are tied to tests
+  and to a check in both release workflows.
+rationale: |
+  Each choice keeps an existing boundary in place. The tools install the
+  way their own documentation says, so nothing in them changes and they
+  never learn bunki exists. bunki-core still runs only niwa and koto. The
+  first-run page appears exactly when it does today, so sessions started
+  from a terminal keep showing and stay drivable. Installing the tools into
+  a folder of bunki's own, or letting the core run the status commands,
+  would each have been tidier for bunki and broken one of those. The cost
+  accepted is a route that installs whatever the tools' latest releases
+  are and edits startup files through their installers.
 upstream: docs/prds/PRD-bw2-newcomer-fifteen.md
+decision_provenance: inline-resolved
 ---
 
 # DESIGN: A newcomer's first fifteen minutes
 
 ## Status
 
-Draft
+Proposed
 
 ## Context and Problem Statement
 
