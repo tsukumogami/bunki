@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"sync"
 	"syscall"
@@ -499,12 +500,26 @@ func (p *process) stop() {
 
 // signal ignores the error: the group may have just gone, and groupGone is
 // what decides whether it did.
-func (p *process) signal(sig syscall.Signal) { _ = syscall.Kill(-p.cmd.Process.Pid, sig) }
+func (p *process) signal(sig syscall.Signal) {
+	if !p.groupGone() {
+		_ = syscall.Kill(-p.cmd.Process.Pid, sig)
+	}
+}
 
-// groupGone reports whether nothing is left in the process's group. It means
-// something only once the process itself has been reaped.
+// groupGone reports whether nothing of the session's is left in its group.
 func (p *process) groupGone() bool {
-	return errors.Is(syscall.Kill(-p.cmd.Process.Pid, 0), syscall.ESRCH)
+	// exec reaps the process up to DrainWait before Wait returns, so this
+	// asks the process and not the ladder.
+	reaped := errors.Is(p.cmd.Process.Signal(syscall.Signal(0)), os.ErrProcessDone)
+	return reaped && !groupLeft(p.cmd.Process.Pid, syscall.Kill)
+}
+
+// groupLeft reports whether a session's group outlives its leader, pid, which
+// has been reaped. The system gives no process an id that a group still has,
+// so a process with this one means the group emptied and the id was given out
+// again: the group it may lead now is someone else's.
+func groupLeft(pid int, kill func(int, syscall.Signal) error) bool {
+	return errors.Is(kill(pid, 0), syscall.ESRCH) && !errors.Is(kill(-pid, 0), syscall.ESRCH)
 }
 
 // exited reports the exit and lets everything that waits go.

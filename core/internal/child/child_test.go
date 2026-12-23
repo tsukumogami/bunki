@@ -171,7 +171,16 @@ func TestStartPassesTheLaunchOn(t *testing.T) {
 	// macOS adds a variable of its own to some processes.
 	env := slices.DeleteFunc(start.Env, func(e string) bool { return strings.HasPrefix(e, "__CF") || strings.HasPrefix(e, "PWD=") })
 	if !slices.Equal(env, l.Env) {
-		t.Errorf("started with the environment %q, want %q", env, l.Env)
+		// Only names: a value here could be one of the environment the tests
+		// run in.
+		names := func(env []string) (names []string) {
+			for _, e := range env {
+				name, _, _ := strings.Cut(e, "=")
+				names = append(names, name)
+			}
+			return names
+		}
+		t.Errorf("started with the variables %q, want %q with the launch's values", names(env), names(l.Env))
 	}
 	if dir, _ := filepath.EvalSymlinks(l.Folder); start.Dir != dir && start.Dir != l.Folder {
 		t.Errorf("started in %s, want %s", start.Dir, l.Folder)
@@ -327,6 +336,37 @@ func TestExitByItself(t *testing.T) {
 			}
 			gone(t, c)
 		})
+	}
+}
+
+// Once the process is reaped its id can be given out again, and a group of
+// that id is then another's, never to be signalled.
+func TestGroupLeft(t *testing.T) {
+	t.Parallel()
+	const pid = 1234
+	for _, tc := range []struct {
+		name           string
+		process, group error // what signalling each answers
+		want           bool
+	}{
+		{"nothing left", syscall.ESRCH, syscall.ESRCH, false},
+		{"something left in the group", syscall.ESRCH, nil, true},
+		{"something of another user's left in it", syscall.ESRCH, syscall.EPERM, true},
+		{"the id reused, leading a group", nil, nil, false},
+		{"the id reused by another user", syscall.EPERM, syscall.EPERM, false},
+	} {
+		got := groupLeft(pid, func(id int, sig syscall.Signal) error {
+			if sig != 0 {
+				t.Errorf("%s: sent %v", tc.name, sig)
+			}
+			if id == pid {
+				return tc.process
+			}
+			return tc.group
+		})
+		if got != tc.want {
+			t.Errorf("%s: answers %v", tc.name, got)
+		}
 	}
 }
 
