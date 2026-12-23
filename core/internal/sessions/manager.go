@@ -81,6 +81,9 @@ type manager struct {
 // held across a call to niwa or to a process.
 type session struct {
 	id hostlib.DispatchID
+	// unreadable is whether its log couldn't be read at open. It's set there
+	// and never changes.
+	unreadable bool
 
 	mu       sync.Mutex
 	history  history
@@ -153,6 +156,7 @@ func (m *manager) load(ctx context.Context) error {
 			s.history = replay(data)
 		} else {
 			// It's there, so take it that the session has a conversation.
+			s.unreadable = true
 			s.history.started = true
 			s.history.why = WhyUnreadable
 		}
@@ -187,7 +191,7 @@ func (m *manager) load(ctx context.Context) error {
 // either.
 func (m *manager) settle(ctx context.Context, s *session, live *hostlib.LiveProcess) {
 	unconfirmed := live != nil && m.Processes.EndOrphan(ctx, *live, s.history.sessionID) != nil
-	if s.history.why == WhyUnreadable {
+	if s.unreadable {
 		return // a line added to it couldn't be read either
 	}
 	last := s.history.last
@@ -649,15 +653,15 @@ func (m *manager) Stop(ctx context.Context, id hostlib.DispatchID) error {
 
 func (m *manager) End(ctx context.Context, id hostlib.DispatchID) error {
 	return m.locked(ctx, id, []State{Running, Stopped}, func(ctx context.Context, s *session) error {
+		if s.unreadable {
+			// The ended line would go where no restart can read it.
+			return errors.New(WhyUnreadable)
+		}
 		p, err := s.running()
 		if err != nil {
 			// A session whose process may be alive isn't finished.
 			if err := m.idle(ctx, s); err != nil {
 				return err
-			}
-			// The ended line would go where no restart can read it.
-			if s.view().Why == WhyUnreadable {
-				return errors.New(WhyUnreadable)
 			}
 		}
 		m.acted(s, "end")

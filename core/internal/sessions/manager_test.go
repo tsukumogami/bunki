@@ -676,13 +676,27 @@ func TestAnUnreadableLog(t *testing.T) {
 	}
 	m := w.restart()
 	wantState(t, only(t, m), Stopped, WhyUnreadable)
-	if m.End(t.Context(), s.ID) == nil {
-		t.Error("it was ended where a restart can't read it")
-	}
-	wantState(t, only(t, m), Stopped, WhyUnreadable)
 	if len(w.procs.orphans) != 1 {
 		t.Error("the process wasn't ended")
 	}
+
+	// No restart would see it end, so it can't be, whatever it does next.
+	refused := func(state State, why string) {
+		t.Helper()
+		if m.End(t.Context(), s.ID) == nil {
+			t.Errorf("it was ended while %s", state)
+		}
+		wantState(t, only(t, m), state, why)
+	}
+	refused(Stopped, WhyUnreadable)
+	if err := m.Resume(t.Context(), s.ID); err != nil {
+		t.Fatal(err)
+	}
+	refused(Running, "")
+	if err := m.Stop(t.Context(), s.ID); err != nil {
+		t.Fatal(err)
+	}
+	refused(Stopped, WhyStopped)
 }
 
 func TestOpenFailsWhenTheHoldsCantBeRead(t *testing.T) {
