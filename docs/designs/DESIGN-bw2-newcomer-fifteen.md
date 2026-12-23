@@ -294,9 +294,11 @@ word for word and composes nothing. A new line replaces the state. A
 line that's too long, isn't that JSON, or names an id outside the set is
 dropped, and the previous state stays. End of input still stops the core.
 
-With the flag, the core waits for the first line before it listens, for at
-most five seconds. The main process writes that line as it starts the
-core, so in practice no request arrives ahead of the first check; a line
+With the flag, the core holds back its link until the first line is
+applied, for at most five seconds. Its port may already be listening, but
+nothing is answered without the start code the link carries, so no request
+is answered ahead of the first check. The main process writes that line as
+it starts the core, so in practice there's no wait; a line
 that's five seconds late leaves the core starting with no setup state, as
 a core run by hand has. The main process writes another line after each
 later check. The app passes the new flag together with
@@ -307,10 +309,12 @@ list, so the page can show it and withhold the new-task control. And
 `POST /api/tasks` refuses, with a new reason `setup-incomplete` and the
 first failing item's sentence, while any item is `failing`. An item that is
 `unknown` is shown and refuses nothing, which is what "couldn't tell" asks
-for (R26). Nothing else consults the state: the task list, a session's
-conversation, sending a message and making a workspace behave as they do
-today, so a missing sign-in hides no session and blocks no message (R24,
-R25).
+for (R26). Nothing else in the core consults the state: the task list, a
+session's conversation and sending a message behave as they do today, so a
+missing sign-in hides no session and blocks no message (R24, R25). In the
+page, the form that makes a workspace is part of the new-session form, so
+it's withheld with it while an item is failing and comes back when the
+check passes. The core still accepts a request to make one.
 
 #### Alternatives Considered
 
