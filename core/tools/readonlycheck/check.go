@@ -62,6 +62,7 @@ const (
 	RuleCtorCaller     = "ctor-caller"
 	RuleModuleImport   = "module-import"
 	RuleTestProgram    = "test-program"
+	RuleDotImport      = "dot-import"
 )
 
 // niwaModule is niwa's Go module, the only one outside the standard library
@@ -186,7 +187,7 @@ var banned = map[string]map[string]string{
 		"Exec", "ForkExec", "StartProcess", "Creat", "Unlink", "Unlinkat", "Rmdir", "Mkdir", "Mkdirat",
 		"Rename", "Renameat", "Link", "Symlink", "Chmod", "Fchmod", "Chown", "Fchown", "Lchown",
 		"Truncate", "Ftruncate", "Write", "Pwrite", "Setenv", "Unsetenv", "Clearenv", "Chdir",
-		"Syscall", "Syscall6", "RawSyscall", "RawSyscall6"),
+		"Syscall", "Syscall6", "Syscall9", "RawSyscall", "RawSyscall6", "AllThreadsSyscall", "AllThreadsSyscall6"),
 	"io/ioutil": set(RuleWriteCall, "WriteFile", "TempFile", "TempDir"),
 	"net": set(RuleNetworkClient,
 		"Dial", "DialTimeout", "DialTCP", "DialUDP", "DialIP", "DialUnix", "Dialer"),
@@ -260,9 +261,10 @@ func CheckSources(pkgs []Package) []Violation {
 		}
 		sort.Strings(names)
 		consts := packageConsts(p, names)
+		validated := validatedFields(p, names)
 		dials := 0
 		for _, name := range names {
-			vs, n := checkFile(p.ImportPath, name, p.Sources[name], consts)
+			vs, n := checkFile(p.ImportPath, name, p.Sources[name], consts, validated)
 			out = append(out, vs...)
 			dials += n
 		}
@@ -403,6 +405,27 @@ func runnerOf(pkg string) (runner, bool) {
 	return runner{}, false
 }
 
+// typeSpecs returns the package-level types declared in p's files.
+func typeSpecs(p Package, names []string) []*ast.TypeSpec {
+	var specs []*ast.TypeSpec
+	for _, name := range names {
+		file, err := parser.ParseFile(token.NewFileSet(), name, p.Sources[name], 0)
+		if err != nil {
+			continue
+		}
+		for _, d := range file.Decls {
+			gen, ok := d.(*ast.GenDecl)
+			if !ok || gen.Tok != token.TYPE {
+				continue
+			}
+			for _, spec := range gen.Specs {
+				specs = append(specs, spec.(*ast.TypeSpec))
+			}
+		}
+	}
+	return specs
+}
+
 // packageConsts returns the package-level constants declared in p's files,
 // each with its value when that's a string literal and "" otherwise.
 func packageConsts(p Package, names []string) map[string]string {
@@ -437,13 +460,13 @@ func packageConsts(p Package, names []string) map[string]string {
 
 // checkFile checks one file and returns its violations and how many
 // allowed dials of the hook socket it makes.
-func checkFile(pkgPath, name string, src []byte, consts map[string]string) ([]Violation, int) {
+func checkFile(pkgPath, name string, src []byte, consts map[string]string, validated map[string]bool) ([]Violation, int) {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, path.Join(pkgPath, name), src, parser.ParseComments)
 	if err != nil {
 		return []Violation{{RuleUnparsableFile, path.Join(pkgPath, name), err.Error()}}, 0
 	}
-	c := fileChecker{fset: fset, imports: map[string]string{}, pkg: pkgPath, consts: consts, allowed: map[token.Pos]bool{}, exactArg: map[*ast.CompositeLit]bool{}}
+	c := fileChecker{fset: fset, imports: map[string]string{}, pkg: pkgPath, consts: consts, validated: validated, allowed: map[token.Pos]bool{}, exactArg: map[*ast.CompositeLit]bool{}}
 	c.runner, c.isRunner = runnerOf(pkgPath)
 	c.mayUnsafe = pkgPath == childPkg && name == sysctlFile
 
@@ -525,22 +548,24 @@ func checkFile(pkgPath, name string, src []byte, consts map[string]string) ([]Vi
 			return true
 		})
 	}
+	c.indirect(file)
 	return c.out, c.dials
 }
 
 type fileChecker struct {
-	fset     *token.FileSet
-	imports  map[string]string          // local name -> import path
-	pkg      string                     // the file's import path
-	consts   map[string]string          // the package's package-level constants and their string values
-	fn       string                     // the function declaration being checked; "" outside one
-	fnDecl   *ast.FuncDecl              // that declaration; nil outside one
-	exactArg map[*ast.CompositeLit]bool // []string literals checked as an exact shape's keyed args: value
-	allowed  map[token.Pos]bool         // selectors of the allowed hook dial, which the banned list doesn't report
-	dials    int                        // allowed hook dials in the file
-	runner   runner                     // the runner the file's package is, when isRunner
-	isRunner bool
-	out      []Violation
+	fset      *token.FileSet
+	imports   map[string]string          // local name -> import path
+	pkg       string                     // the file's import path
+	consts    map[string]string          // the package's package-level constants and their string values
+	validated map[string]bool            // the fields of the package's validated types, true for a list
+	fn        string                     // the function declaration being checked; "" outside one
+	fnDecl    *ast.FuncDecl              // that declaration; nil outside one
+	exactArg  map[*ast.CompositeLit]bool // []string literals checked as an exact shape's keyed args: value
+	allowed   map[token.Pos]bool         // selectors of the allowed hook dial, which the banned list doesn't report
+	dials     int                        // allowed hook dials in the file
+	runner    runner                     // the runner the file's package is, when isRunner
+	isRunner  bool
+	out       []Violation
 
 	mayUnsafe bool          // the file is the one that may import unsafe
 	sysctl    *ast.CallExpr // its one allowed system call, once seen
@@ -610,11 +635,11 @@ func (c *fileChecker) testProgram(n ast.Node) {
 	}
 }
 
-// unkeyedRun refuses, in a runner with spread, an invocation whose fields
+// unkeyedRun refuses, in a runner, an invocation whose fields
 // aren't named, which argsField wouldn't see.
 func (c *fileChecker) unkeyedRun(lit *ast.CompositeLit) {
 	id, ok := lit.Type.(*ast.Ident)
-	if c.runner.spread == "" || !ok || id.Name != "invocation" {
+	if !c.isRunner || !ok || id.Name != "invocation" {
 		return
 	}
 	for _, el := range lit.Elts {
@@ -1036,37 +1061,7 @@ func (c *fileChecker) cmdPath(fn *ast.FuncDecl) {
 	if !c.isRunner || fn.Body == nil {
 		return
 	}
-	// sources maps each local name to the values assigned to it in fn.
-	sources := map[string][]ast.Expr{}
-	note := func(lhs []ast.Expr, rhs []ast.Expr) {
-		for i, l := range lhs {
-			id, ok := l.(*ast.Ident)
-			if !ok {
-				continue
-			}
-			var v ast.Expr
-			switch {
-			case len(rhs) == len(lhs):
-				v = rhs[i]
-			case len(rhs) == 1 && i == 0:
-				v = rhs[0]
-			}
-			sources[id.Name] = append(sources[id.Name], v)
-		}
-	}
-	ast.Inspect(fn.Body, func(n ast.Node) bool {
-		switch n := n.(type) {
-		case *ast.AssignStmt:
-			note(n.Lhs, n.Rhs)
-		case *ast.ValueSpec:
-			lhs := make([]ast.Expr, len(n.Names))
-			for i, id := range n.Names {
-				lhs[i] = id
-			}
-			note(lhs, n.Values)
-		}
-		return true
-	})
+	from := sources(fn)
 	ast.Inspect(fn.Body, func(n ast.Node) bool {
 		as, ok := n.(*ast.AssignStmt)
 		if !ok {
@@ -1082,7 +1077,7 @@ func (c *fileChecker) cmdPath(fn *ast.FuncDecl) {
 				v = as.Rhs[i]
 			}
 			id, ok := v.(*ast.Ident)
-			if !ok || len(sources[id.Name]) != 1 || !isFindCall(sources[id.Name][0]) {
+			if !ok || len(from[id.Name]) != 1 || !isFindCall(from[id.Name][0]) {
 				c.add(RuleCmdPath, l.Pos(), "an exec.Cmd's Path must be a variable set only from the package's find()")
 			}
 		}
@@ -1108,7 +1103,7 @@ func isFindCall(e ast.Expr) bool {
 
 // findFunc checks, in a runner, its find: the path it looks up is built
 // with filepath.Join, every one of which ends in the literal name of the
-// runner's program.
+// runner's program, and that path or "" is all it returns.
 func (c *fileChecker) findFunc(fn *ast.FuncDecl) {
 	if !c.isRunner || fn.Name.Name != "find" || fn.Body == nil {
 		return
@@ -1131,6 +1126,32 @@ func (c *fileChecker) findFunc(fn *ast.FuncDecl) {
 		if lit == nil || lit.Value != strconv.Quote(c.runner.program) {
 			c.add(RuleCmdPath, call.Pos(), "find must look up the literal name "+strconv.Quote(c.runner.program))
 		}
+		return true
+	})
+	from := sources(fn)
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		if _, ok := n.(*ast.FuncLit); ok {
+			return false
+		}
+		ret, ok := n.(*ast.ReturnStmt)
+		if !ok {
+			return true
+		}
+		if len(ret.Results) > 0 {
+			e := ret.Results[0]
+			if lit, ok := e.(*ast.BasicLit); ok && lit.Value == `""` {
+				return true
+			}
+			if id, ok := e.(*ast.Ident); ok && len(from[id.Name]) == 1 {
+				e = from[id.Name][0]
+			}
+			if call, ok := e.(*ast.CallExpr); ok {
+				if p, name, ok := c.qualified(call.Fun); ok && p == "path/filepath" && name == "Join" {
+					return true
+				}
+			}
+		}
+		c.add(RuleCmdPath, ret.Pos(), "find must return the path it joined, or none")
 		return true
 	})
 	if joins == 0 {
@@ -1470,56 +1491,7 @@ func (c *fileChecker) isPinnedDir(dir ast.Expr, es exactShape) bool {
 	if !ok || id.Name != es.dirConst || c.consts[es.dirConst] != es.dirValue || c.fnDecl == nil {
 		return false
 	}
-	shadowed := false
-	names := func(ids []*ast.Ident) {
-		for _, n := range ids {
-			if n.Name == es.dirConst {
-				shadowed = true
-			}
-		}
-	}
-	fields := func(l *ast.FieldList) {
-		if l == nil {
-			return
-		}
-		for _, f := range l.List {
-			names(f.Names)
-		}
-	}
-	if c.fnDecl.Recv != nil {
-		fields(c.fnDecl.Recv)
-	}
-	fields(c.fnDecl.Type.Params)
-	fields(c.fnDecl.Type.Results)
-	ast.Inspect(c.fnDecl, func(n ast.Node) bool {
-		switch n := n.(type) {
-		case *ast.AssignStmt:
-			if n.Tok == token.DEFINE {
-				for _, l := range n.Lhs {
-					if lid, ok := l.(*ast.Ident); ok {
-						names([]*ast.Ident{lid})
-					}
-				}
-			}
-		case *ast.RangeStmt:
-			if n.Tok == token.DEFINE {
-				for _, e := range []ast.Expr{n.Key, n.Value} {
-					if lid, ok := e.(*ast.Ident); ok {
-						names([]*ast.Ident{lid})
-					}
-				}
-			}
-		case *ast.ValueSpec:
-			names(n.Names)
-		case *ast.TypeSpec:
-			names([]*ast.Ident{n.Name})
-		case *ast.FuncLit:
-			fields(n.Type.Params)
-			fields(n.Type.Results)
-		}
-		return true
-	})
-	return !shadowed
+	return c.timesDeclared(es.dirConst) == 0
 }
 
 // typeName names the type expression e as isParam's typ does: a plain
@@ -1630,8 +1602,8 @@ func rootIdent(e ast.Expr) *ast.Ident {
 	}
 }
 
-// constWord returns the value of a string literal or a string package
-// constant.
+// constWord returns the value of a string literal or of a string package
+// constant that no name in the function hides.
 func (c *fileChecker) constWord(e ast.Expr) (string, bool) {
 	switch e := e.(type) {
 	case *ast.BasicLit:
@@ -1642,20 +1614,20 @@ func (c *fileChecker) constWord(e ast.Expr) (string, bool) {
 		return v, err == nil
 	case *ast.Ident:
 		v, ok := c.consts[e.Name]
-		return v, ok && v != ""
+		return v, ok && v != "" && c.timesDeclared(e.Name) == 0
 	}
 	return "", false
 }
 
-// fixedArg reports whether e is a string literal, a package constant or a
-// call of a no-argument Arg method.
+// fixedArg reports whether e is a string literal, a package constant that no
+// name in the function hides, or a call of a no-argument Arg method.
 func (c *fileChecker) fixedArg(e ast.Expr) bool {
 	switch e := e.(type) {
 	case *ast.BasicLit:
 		return e.Kind == token.STRING
 	case *ast.Ident:
 		_, ok := c.consts[e.Name]
-		return ok
+		return ok && c.timesDeclared(e.Name) == 0
 	case *ast.CallExpr:
 		sel, ok := e.Fun.(*ast.SelectorExpr)
 		return ok && sel.Sel.Name == "Arg" && len(e.Args) == 0

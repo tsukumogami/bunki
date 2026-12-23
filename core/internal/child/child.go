@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"sync"
@@ -25,6 +26,10 @@ import (
 
 // Child is one running session.
 type Child interface {
+	// Process returns the process's id and when it started, for a Leftover
+	// that finds it again after bunki-core has died. A start time of 0 is one
+	// the system wouldn't give, and EndOrphan then ends nothing.
+	Process() (pid int, started int64)
 	// Send passes on a person's message. While a turn runs it waits its turn,
 	// in order.
 	Send(msg string) error
@@ -70,7 +75,8 @@ const (
 type Event struct {
 	Kind Kind
 
-	// Message is the message a started turn answers.
+	// Message is the message a started turn answers, or, for an exit, the
+	// one whose turn was running. It may not have reached Claude Code.
 	Message string
 	// Outcome is how an ended turn ended.
 	Outcome Outcome
@@ -147,6 +153,10 @@ const (
 	pollEvery = 10 * time.Millisecond
 )
 
+// failureLasts is how soon after an error result the process has to exit for
+// the error to be the reason.
+const failureLasts = 2 * time.Second
+
 // interruptWait is how long Interrupt waits for an answer.
 const interruptWait = 5 * time.Second
 
@@ -170,6 +180,9 @@ const (
 	killing
 )
 
+// signals are what the steps after closing send.
+var signals = map[rung]syscall.Signal{terminating: syscall.SIGTERM, killing: syscall.SIGKILL}
+
 // demand asks for the ladder to be at a step.
 type demand struct {
 	to     rung
@@ -178,20 +191,28 @@ type demand struct {
 
 // turn is one message Claude Code is working on.
 type turn struct {
-	uuid        string
-	interrupted bool // an interrupt was sent; guarded by process.mu
-	ended       chan struct{}
+	uuid       string
+	message    string
+	interrupts int // sent and not refused; guarded by process.mu
+	ended      chan struct{}
+}
+
+// interrupt is one that Claude Code hasn't answered.
+type interrupt struct {
+	turn     *turn
+	answered chan error
 }
 
 // process is a Child.
 type process struct {
-	cmd    *exec.Cmd
-	stdin  io.WriteCloser
-	lines  *mailbox[any]   // to write to the process
-	events *mailbox[Event] // to hand to the caller
-	answer Answerer
-	ctx    context.Context // ends with the process
-	cancel context.CancelFunc
+	cmd     *exec.Cmd
+	started int64 // in the form of Leftover's, or 0
+	stdin   io.WriteCloser
+	lines   *mailbox[any]   // to write to the process
+	events  *mailbox[Event] // to hand to the caller
+	answer  Answerer
+	ctx     context.Context // ends with the process
+	cancel  context.CancelFunc
 
 	asks chan demand   // steps someone wants the ladder to be at
 	done chan struct{} // closed once the process and its group are gone
@@ -203,8 +224,10 @@ type process struct {
 	open       *turn
 	waiting    []string
 	requests   map[string]context.CancelFunc
-	interrupts map[string]chan error
-	failure    string // the reason of the last result, when that was an error
+	interrupts map[string]interrupt
+	failure    string    // the reason of the last result, when that was an error
+	failedAt   time.Time // when it came
+	exitedAt   time.Time // when the process was reaped
 	dropped    int
 }
 
@@ -214,9 +237,10 @@ type invocation struct {
 	dir  string
 }
 
-// Start starts the session l describes. id is the session l's arguments start
-// or resume, and own is what the session must not be given. A nil answer
-// denies every request.
+// Start starts the session l describes and sends it no message: the caller
+// checks the session first and then calls Send. id is the session l's
+// arguments start or resume, and own is what the session must not be given. A
+// nil answer denies every request.
 func Start(l Launch, id niwarun.SessionID, own Own, answer Answerer, opts ...Option) (Child, error) {
 	var o options
 	for _, opt := range opts {
@@ -238,11 +262,6 @@ func Start(l Launch, id niwarun.SessionID, own Own, answer Answerer, opts ...Opt
 	p, err := start(l, args, answer)
 	if err != nil {
 		return nil, fmt.Errorf("start the session: %w", err)
-	}
-	if l.FirstMessage != "" {
-		// It fails only when the process has already gone, which the
-		// events report.
-		_ = p.Send(l.FirstMessage)
 	}
 	return p, nil
 }
@@ -274,7 +293,7 @@ func start(l Launch, args Args, answer Answerer) (*process, error) {
 		asks:       make(chan demand),
 		done:       make(chan struct{}),
 		requests:   map[string]context.CancelFunc{},
-		interrupts: map[string]chan error{},
+		interrupts: map[string]interrupt{},
 	}
 	// exec copies the output to a writer itself and Wait returns after the
 	// last of it, or DrainWait after the exit.
@@ -286,6 +305,10 @@ func start(l Launch, args Args, answer Answerer) (*process, error) {
 	}
 	if err := cmd.Start(); err != nil {
 		return nil, err
+	}
+	// Before anything waits for the process, so its id can't be another's yet.
+	if info, err := readProc(cmd.Process.Pid); err == nil {
+		p.started = info.started
 	}
 	p.ctx, p.cancel = context.WithCancel(context.Background())
 
@@ -342,7 +365,7 @@ func (p *process) next() {
 	}
 	msg := p.waiting[0]
 	p.waiting = p.waiting[1:]
-	p.open = &turn{uuid: newUUID(), ended: make(chan struct{})}
+	p.open = &turn{uuid: newUUID(), message: msg, ended: make(chan struct{})}
 	p.lines.put(userLine(p.open.uuid, msg))
 	p.events.put(Event{Kind: TurnStarted, Message: msg, Dropped: p.dropped})
 }
@@ -358,28 +381,31 @@ func (p *process) Interrupt() error {
 		p.mu.Unlock()
 		return ErrNoTurn
 	}
-	t.interrupted = true
+	t.interrupts++
 	id, answered := newUUID(), make(chan error, 1)
-	p.interrupts[id] = answered
+	p.interrupts[id] = interrupt{t, answered}
 	p.lines.put(interruptLine(id))
 	p.mu.Unlock()
 
-	defer func() {
-		p.mu.Lock()
-		delete(p.interrupts, id)
-		p.mu.Unlock()
-	}()
 	select {
 	case err := <-answered:
 		return err
 	case <-t.ended:
-		return nil
+		// The answer comes before the end when there is one.
+		select {
+		case err := <-answered:
+			return err
+		default:
+			return nil
+		}
 	case <-p.done:
 		return ErrEnded
 	case <-time.After(interruptWait):
 		return errors.New("claude didn't answer the interrupt")
 	}
 }
+
+func (p *process) Process() (int, int64) { return p.cmd.Process.Pid, p.started }
 
 func (p *process) Events() <-chan Event { return p.events.out }
 
@@ -445,12 +471,11 @@ func (p *process) supervise(reaped <-chan struct{}) {
 		}
 		at = to
 		p.stop()
+		if to >= terminating {
+			p.signal(signals[to])
+		}
 		wait := Grace
-		switch to {
-		case terminating:
-			p.signal(syscall.SIGTERM)
-		case killing:
-			p.signal(syscall.SIGKILL)
+		if to == killing {
 			wait = killWait
 		}
 		after = time.After(wait)
@@ -475,11 +500,23 @@ func (p *process) supervise(reaped <-chan struct{}) {
 			after = nil
 		case <-reaped:
 			gone, reaped = true, nil
+			p.mu.Lock()
+			p.exitedAt = time.Now()
+			p.mu.Unlock()
 			ticker = time.NewTicker(pollEvery)
 			defer ticker.Stop()
 			poll = ticker.C
-			if !p.groupGone() {
-				climb(terminating) // what the process started and left behind
+			// What the process started and left behind. A signal sent as it
+			// was reaped may have been held back, so the step's is sent again.
+			switch {
+			case p.groupGone():
+			case at < terminating:
+				climb(terminating)
+			default:
+				p.signal(signals[at])
+				if after == nil {
+					after = time.After(killWait)
+				}
 			}
 		case <-poll:
 		}
@@ -534,8 +571,13 @@ func (p *process) exited() {
 		Unsent:  p.waiting,
 		Dropped: p.dropped,
 	}
+	if p.open != nil {
+		ev.Message = p.open.message
+	}
+	// A failure is the reason only of an exit that follows it. A process
+	// that something killed, or that went on after it, ended for another.
 	ev.Reason = ev.Status
-	if p.failure != "" && !p.byUs {
+	if p.failure != "" && !p.byUs && p.cmd.ProcessState.Exited() && p.exitedAt.Sub(p.failedAt) < failureLasts {
 		ev.Reason = p.failure
 	}
 	p.events.put(ev)
@@ -563,22 +605,33 @@ func (p *process) turnEnded(r resultLine) {
 	t := p.open
 	ev := Event{Kind: TurnEnded, Outcome: Finished, Dropped: p.dropped}
 	switch {
-	case r.interrupted(t != nil && t.interrupted):
+	case r.interrupted(t != nil && t.interrupts > 0):
 		ev.Outcome = Interrupted
 	case r.IsError:
 		ev.Outcome, ev.Reason = Failed, r.reason()
 	}
-	p.failure = ev.Reason
+	p.failure, p.failedAt = ev.Reason, time.Now()
 	if t == nil || !r.answers(t.uuid) {
 		return
 	}
 	p.open = nil
+	maps.DeleteFunc(p.interrupts, func(_ string, i interrupt) bool { return i.turn == t })
 	close(t.ended)
 	p.events.put(ev)
 	p.next()
 }
 
-// asked hands a request to the Answerer and writes its reply.
+// working notes that the process went on after its last failure, which then
+// isn't what ends it.
+func (p *process) working() {
+	p.mu.Lock()
+	p.failure = ""
+	p.mu.Unlock()
+}
+
+// asked hands a request to the Answerer and writes its reply. A request stays
+// open when its turn ends: Claude Code takes back one it no longer needs, and
+// work it left running in the background may still wait on this one.
 func (p *process) asked(req Request) {
 	ctx, cancel := context.WithCancel(p.ctx)
 	p.mu.Lock()
@@ -614,14 +667,15 @@ func (p *process) takenBack(id string) bool {
 func (p *process) interruptAnswered(id string, taken bool, detail string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	answered, ok := p.interrupts[id]
+	i, ok := p.interrupts[id]
 	if !ok {
 		return
 	}
 	delete(p.interrupts, id)
 	if taken {
-		answered <- nil
+		i.answered <- nil
 		return
 	}
-	answered <- fmt.Errorf("claude refused the interrupt: %s", detail)
+	i.turn.interrupts--
+	i.answered <- fmt.Errorf("claude refused the interrupt: %s", detail)
 }

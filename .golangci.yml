@@ -36,7 +36,7 @@ linters:
           msg: "read-only: bunki-core never changes its environment or directory"
         - pattern: ^os\.StartProcess$
           msg: "read-only: bunki-core starts no program but niwa, koto and claude, through exec in core/internal/niwarun, core/internal/kotorun and core/internal/child"
-        - pattern: ^syscall\.(Exec|ForkExec|StartProcess|Creat|Unlink|Unlinkat|Rmdir|Mkdir|Mkdirat|Rename|Renameat|Link|Symlink|Chmod|Fchmod|Chown|Fchown|Lchown|Truncate|Ftruncate|Write|Pwrite|Setenv|Unsetenv|Clearenv|Chdir|Syscall|Syscall6|RawSyscall|RawSyscall6|O_WRONLY|O_RDWR|O_CREAT|O_APPEND|O_TRUNC|O_EXCL)$
+        - pattern: ^syscall\.(Exec|ForkExec|StartProcess|Creat|Unlink|Unlinkat|Rmdir|Mkdir|Mkdirat|Rename|Renameat|Link|Symlink|Chmod|Fchmod|Chown|Fchown|Lchown|Truncate|Ftruncate|Write|Pwrite|Setenv|Unsetenv|Clearenv|Chdir|Syscall|Syscall6|Syscall9|RawSyscall|RawSyscall6|AllThreadsSyscall|AllThreadsSyscall6|O_WRONLY|O_RDWR|O_CREAT|O_APPEND|O_TRUNC|O_EXCL)$
           msg: "read-only: bunki-core makes no writing or process-starting system call"
         - pattern: ^net\.(Dial|DialTimeout|DialTCP|DialUDP|DialIP|DialUnix|Dialer)(\..+)?$
           msg: "read-only: bunki-core opens no outbound connection"

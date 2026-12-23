@@ -19,11 +19,8 @@ func orphan(t *testing.T, flags ...string) (*process, Leftover) {
 	c := begin(t, testLaunch(t, append(flags, "--fake-ignore-close")...), nil)
 	send(t, c, "hello")
 	wait(t, c, TurnEnded)
-	info, err := readProc(c.cmd.Process.Pid)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return c, Leftover{PID: c.cmd.Process.Pid, Started: info.started, Program: scripted, Session: sessionID(t)}
+	pid, started := c.Process()
+	return c, Leftover{PID: pid, Started: started, Program: scripted, Session: sessionID(t)}
 }
 
 func TestEndOrphan(t *testing.T) {
@@ -92,19 +89,29 @@ func TestEndOrphanLeavesOthersAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, change := range map[string]func(*Leftover){
-		"another program":    func(l *Leftover) { l.Program = copied },
-		"no program":         func(l *Leftover) { l.Program = Program{} },
-		"another session":    func(l *Leftover) { l.Session = other },
-		"no session":         func(l *Leftover) { l.Session = niwarun.SessionID{} },
-		"another start time": func(l *Leftover) { l.Started++ },
-		"process 0":          func(l *Leftover) { l.PID = 0 },
-		"process 1":          func(l *Leftover) { l.PID = 1 },
-		"a group":            func(l *Leftover) { l.PID = -l.PID },
+		"another program": func(l *Leftover) { l.Program = copied },
+		"no program":      func(l *Leftover) { l.Program = Program{} },
+		"another session": func(l *Leftover) { l.Session = other },
+		"no session":      func(l *Leftover) { l.Session = niwarun.SessionID{} },
+		"no start time":   func(l *Leftover) { l.Started = 0 },
+		"process 0":       func(l *Leftover) { l.PID = 0 },
+		"process 1":       func(l *Leftover) { l.PID = 1 },
+		"a group":         func(l *Leftover) { l.PID = -l.PID },
 	} {
 		changed := l
 		change(&changed)
 		if err := EndOrphan(context.Background(), changed); !errors.Is(err, ErrNotConfirmed) {
 			t.Errorf("%s: answers %v", name, err)
+		}
+	}
+	// With another start time it is a later process under a used id, whatever
+	// else is known of the one described.
+	for _, p := range []Program{l.Program, {}} {
+		reused := l
+		reused.Started--
+		reused.Program = p
+		if err := EndOrphan(context.Background(), reused); err != nil {
+			t.Errorf("a used id: answers %v", err)
 		}
 	}
 	send(t, c, "still there?")
@@ -127,7 +134,7 @@ func TestEndOrphanChecksBeforeEachSignal(t *testing.T) {
 		change        func(*procInfo)
 		err           error // of the read
 		first, second []syscall.Signal
-		secondOK      bool // it answers nil when that is found only the second time
+		gone          bool // it answers nil
 	}{
 		{name: "another user", change: func(i *procInfo) { i.uid++ }, second: term},
 		{name: "another program", change: func(i *procInfo) { i.program = "/bin/sh" }, second: term},
@@ -136,8 +143,9 @@ func TestEndOrphanChecksBeforeEachSignal(t *testing.T) {
 		{name: "the session outside a session flag", change: func(i *procInfo) { i.argv = []string{"claude", testSession} }, second: term},
 		{name: "unreadable arguments", change: func(i *procInfo) { i.argv = nil }, second: term},
 		{name: "unreadable", err: errors.New("no"), second: term},
-		// Another start time the second time is another process: ours went.
-		{name: "another start time", change: func(i *procInfo) { i.started++ }, second: term, secondOK: true},
+		{name: "an unreadable start time", change: func(i *procInfo) { i.started = 0 }, second: term},
+		// Another start time is another process: the one described went.
+		{name: "another start time", change: func(i *procInfo) { i.started++ }, second: term, gone: true},
 	} {
 		for _, at := range []int{1, 2} {
 			var sent []syscall.Signal
@@ -154,14 +162,14 @@ func TestEndOrphanChecksBeforeEachSignal(t *testing.T) {
 				return info, nil
 			}
 			err := endOrphan(hurry, l, read, func(_ int, s syscall.Signal) error { sent = append(sent, s); return nil })
-			want, wantOK := tc.first, false
+			want := tc.first
 			if at == 2 {
-				want, wantOK = tc.second, tc.secondOK
+				want = tc.second
 			}
 			if !slices.Equal(sent, want) {
 				t.Errorf("%s at signal %d: sent %v, want %v", tc.name, at, sent, want)
 			}
-			if wantOK != (err == nil) || err != nil && !errors.Is(err, ErrNotConfirmed) {
+			if tc.gone != (err == nil) || err != nil && !errors.Is(err, ErrNotConfirmed) {
 				t.Errorf("%s at signal %d: answers %v", tc.name, at, err)
 			}
 		}
@@ -181,6 +189,37 @@ func TestEndOrphanChecksBeforeEachSignal(t *testing.T) {
 	}
 }
 
+// macOS refuses a signal to a group that has ended and isn't reaped yet.
+func TestEndOrphanRefusedSignal(t *testing.T) {
+	t.Parallel()
+	ok := procInfo{uid: os.Getuid(), started: 7, program: filepath.Join(scripted.folder, "claude"), argv: []string{"claude", "--resume", testSession}}
+	l := Leftover{PID: 1 << 30, Started: 7, Program: scripted, Session: sessionID(t)}
+	for _, dies := range []bool{true, false} {
+		info := ok
+		read := func(int) (procInfo, error) { return info, nil }
+		err := endOrphan(context.Background(), l, read, func(int, syscall.Signal) error {
+			info.dead = dies
+			return syscall.EPERM
+		})
+		if dies != (err == nil) {
+			t.Errorf("refused, with the process ended %v, it answers %v", dies, err)
+		}
+	}
+}
+
+func TestProcess(t *testing.T) {
+	t.Parallel()
+	c := begin(t, testLaunch(t), nil)
+	pid, started := c.Process()
+	info, err := readProc(pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pid != c.cmd.Process.Pid || started <= 0 || started != info.started {
+		t.Errorf("process %d is reported as %d, started %d, and reads as started %d", c.cmd.Process.Pid, pid, started, info.started)
+	}
+}
+
 func TestReadProc(t *testing.T) {
 	t.Parallel()
 	info, err := readProc(os.Getpid())
@@ -195,7 +234,9 @@ func TestReadProc(t *testing.T) {
 		t.Fatal(err)
 	}
 	if info.uid != os.Getuid() || info.started <= 0 || info.dead || !samePath(info.program, exe) || !slices.Equal(info.argv, os.Args) {
-		t.Errorf("this process reads as %+v", info)
+		// Never the arguments themselves: on macOS they are cut from memory
+		// that this process's environment follows.
+		t.Errorf("this process reads as uid %d, started %d, dead %v, program %s and %d arguments, want %d", info.uid, info.started, info.dead, info.program, len(info.argv), len(os.Args))
 	}
 	if _, err := readProc(1 << 30); !errors.Is(err, errNoProcess) {
 		t.Errorf("no process reads as %v", err)

@@ -10,6 +10,7 @@
 //	fail          the turn ends in an error
 //	fail and exit the same, and the process exits with status 1
 //	exit          the process exits with status 3 in mid-turn
+//	say and exit  the same, after part of an answer
 //	die           the process is killed in mid-turn
 //	garbage       a line that isn't JSON and one of 17 MiB come first
 //	permission    permission for a Bash call is asked for; the answer is echoed
@@ -135,6 +136,7 @@ func (s *session) take(l line) {
 		}
 		if s.refuse {
 			print(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "error", "request_id": l.RequestID, "error": "not now"}})
+			s.end(map[string]any{"subtype": "error_during_execution", "is_error": true})
 			return
 		}
 		print(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": l.RequestID, "response": map[string]any{}}})
@@ -160,6 +162,9 @@ func (s *session) answer(msg string) {
 		if msg != "fail" {
 			fail(1, "a word on standard error")
 		}
+	case "say and exit":
+		s.say(msg)
+		fail(3, "a word on standard error")
 	case "exit":
 		fail(3, "a word on standard error")
 	case "die":
@@ -195,9 +200,13 @@ func (s *session) ask(tool string, input any) {
 		"request": map[string]any{"subtype": "can_use_tool", "tool_name": tool, "input": input}})
 }
 
-func (s *session) reply(text string) {
+func (s *session) say(text string) {
 	print(map[string]any{"type": "assistant", "message": map[string]any{"role": "assistant",
 		"content": []any{map[string]any{"type": "text", "text": "echo: " + text}}}})
+}
+
+func (s *session) reply(text string) {
+	s.say(text)
 	s.end(map[string]any{"subtype": "success", "is_error": false, "result": "echo: " + text})
 }
 

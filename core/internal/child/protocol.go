@@ -45,7 +45,9 @@ const (
 
 // refusedFlags are the flags a launch's arguments may not hold: the ones
 // above, those that change what the stream carries, those that would make the
-// process another session's, and those that skip permissions.
+// process another session's, and the two that skip permissions beside the
+// permission mode. The mode is the caller's to choose, and a session that is to
+// ask for nothing has to say so there.
 var refusedFlags = []string{
 	flagPrint, "--print", flagInputFormat, flagOutputFormat, flagVerbose, flagPromptTool,
 	"--include-partial-messages", "--replay-user-messages",
@@ -196,6 +198,8 @@ func (p *process) read(line []byte) bool {
 		return false
 	}
 	switch kind.Type {
+	case "assistant":
+		p.working()
 	case "result":
 		var r resultLine
 		if json.Unmarshal(line, &r) != nil {
@@ -211,6 +215,7 @@ func (p *process) read(line []byte) bool {
 			p.lines.put(refusalLine(c.RequestID))
 			break
 		}
+		p.working()
 		p.asked(Request{
 			ID:       c.RequestID,
 			Tool:     c.Request.ToolName,

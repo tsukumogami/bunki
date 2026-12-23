@@ -18,7 +18,8 @@ type Leftover struct {
 	PID int
 	// Started is when the process started, in the form niwa records it:
 	// microseconds since 1970 on macOS, clock ticks since boot on Linux. It
-	// tells the process from a later one with the same id.
+	// tells the process from a later one with the same id. Child's Process
+	// gives it.
 	Started int64
 	// Program is the claude bunki-core would start.
 	Program Program
@@ -36,14 +37,16 @@ var errNoProcess = errors.New("no such process")
 // procInfo is what the system says of a process. What it won't say is empty.
 type procInfo struct {
 	uid     int
-	started int64
+	started int64    // as in Leftover, and never 0 or less for a real process
 	program string   // the path of the executable
 	argv    []string // with the program's name first
 	dead    bool     // it has exited and only its entry is left
 }
 
 // EndOrphan ends a leftover process, and returns nil only once it's gone,
-// which it may be already. It sends SIGTERM, waits, and sends SIGKILL; when
+// which it may be already: a process with the same id and another start time
+// is a later one, so the one described has gone, and nothing is signalled. A
+// start time that is missing, there or in l, shows neither. It sends SIGTERM, waits, and sends SIGKILL; when
 // ctx ends first it sends SIGKILL at once.
 //
 // Before each signal it reads the process again and signals it only when it
@@ -62,25 +65,19 @@ func endOrphan(ctx context.Context, l Leftover, read func(int) (procInfo, error)
 	if l.PID <= 1 {
 		return fmt.Errorf("%w: %d is no session's process id", ErrNotConfirmed, l.PID)
 	}
-	program, err := l.Program.find()
-	if err == nil {
-		program, err = fsread.Resolve(program)
+	if l.Started <= 0 {
+		return fmt.Errorf("%w: its start time isn't known", ErrNotConfirmed)
 	}
-	if err != nil {
-		return fmt.Errorf("%w: %w", ErrNotConfirmed, err)
-	}
-	for i, step := range []struct {
+	for _, step := range []struct {
 		sig  syscall.Signal
 		wait time.Duration
 	}{{syscall.SIGTERM, Grace}, {syscall.SIGKILL, killWait}} {
 		info, err := read(l.PID)
-		// Once it has been confirmed, another start time means it went and
-		// its id was given out again.
-		if errors.Is(err, errNoProcess) || err == nil && (info.dead || i > 0 && info.started != l.Started) {
+		if l.gone(info, err) {
 			return nil
 		}
 		if err == nil {
-			err = l.confirm(info, program)
+			err = l.confirm(info)
 		}
 		if err != nil {
 			return fmt.Errorf("%w: %w", ErrNotConfirmed, err)
@@ -91,7 +88,9 @@ func endOrphan(ctx context.Context, l Leftover, read func(int) (procInfo, error)
 		if pgid, err := syscall.Getpgid(l.PID); err == nil && pgid == l.PID {
 			target = -l.PID
 		}
-		if err := kill(target, step.sig); err != nil && !errors.Is(err, syscall.ESRCH) {
+		// A group that has ended and isn't reaped yet refuses the signal on
+		// macOS, so a refusal counts only while the process is there.
+		if err := kill(target, step.sig); err != nil && !errors.Is(err, syscall.ESRCH) && !l.waitGone(read, pollEvery, nil) {
 			return fmt.Errorf("signal process %d: %w", l.PID, err)
 		}
 		hurry := ctx.Done()
@@ -105,13 +104,27 @@ func endOrphan(ctx context.Context, l Leftover, read func(int) (procInfo, error)
 	return fmt.Errorf("process %d is still there after SIGKILL", l.PID)
 }
 
+// gone reports whether what readProc answered shows that the process has gone.
+func (l Leftover) gone(info procInfo, err error) bool {
+	if err != nil {
+		return errors.Is(err, errNoProcess)
+	}
+	return info.dead || info.started > 0 && info.started != l.Started
+}
+
 // confirm reports the first thing about a process that isn't as described.
-func (l Leftover) confirm(info procInfo, program string) error {
+func (l Leftover) confirm(info procInfo) error {
+	program, err := l.Program.find()
+	if err == nil {
+		program, err = fsread.Resolve(program)
+	}
 	switch {
+	case err != nil:
+		return err
 	case info.uid != os.Getuid():
 		return errors.New("it belongs to another user")
 	case info.started != l.Started:
-		return errors.New("it started at another time")
+		return errors.New("its start time can't be read")
 	case info.program == "" || !samePath(info.program, program):
 		return errors.New("it runs another program")
 	case l.Session.Arg() == "" || len(info.argv) == 0 || !slices.Equal(sessionsNamed(info.argv[1:]), []string{l.Session.Arg()}):
@@ -130,8 +143,7 @@ func samePath(path, resolved string) bool {
 func (l Leftover) waitGone(read func(int) (procInfo, error), limit time.Duration, hurry <-chan struct{}) bool {
 	deadline := time.After(limit)
 	for {
-		info, err := read(l.PID)
-		if errors.Is(err, errNoProcess) || err == nil && (info.dead || info.started != l.Started) {
+		if l.gone(read(l.PID)) {
 			return true
 		}
 		select {

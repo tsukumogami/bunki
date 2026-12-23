@@ -763,14 +763,19 @@ stream-json --output-format stream-json --verbose --permission-prompt-tool
 stdio` and then the launch's own arguments (`child.Args`), which must name the
 session id once and carry no flag the package sets itself. `Start` refuses a
 launch holding this start's API credential or naming a plugin folder that is,
-or is inside, bunki's own. Every flag and message of the stream protocol is in
+or is inside, bunki's own, and it sends no message: the caller checks the
+session and then calls `Send`. An exit's reason is a failed turn's error only
+when the process exits by itself within 2 seconds of it (`failureLasts`) with
+nothing said in between. Every flag and message of the stream protocol is in
 `core/internal/child/protocol.go`, whose header lists the ones not yet
 confirmed against a real Claude Code. `End` closes the input, waits 2 seconds
 (`Grace`), sends the process group SIGTERM, waits 2 more and sends SIGKILL;
 `EndNow`, and `EndAll` for a quit, start from SIGTERM so they fit
 `ShutdownLimit`, which `core/internal/child/limits_test.go` checks. `EndOrphan`
 ends a process left by a bunki-core that was killed, and rechecks its user,
-program, session id and start time before each signal. Its tests run
+program, session id and start time before each signal; another start time means
+the process is gone, and a missing one leaves it alone, unconfirmed. `Process`
+gives the id and start time to keep for it. Its tests run
 `core/tools/fakeclaude`, never a real Claude Code; only a test file may
 replace the program. That's enforced, not just stated.
 `.golangci.yml` bans write calls, network clients and process starts (only
@@ -830,7 +835,15 @@ with the plugin key a validated value's `Arg()` and no writer from `io` or
 `fmt` (rule `trust-write`). It holds child's one command to
 `append([]string{<the shape's words>}, x.Args()...)`, `x` the function's
 unchanged `Args` parameter, and `testProgram`, the option that replaces the
-program, to test files (rule `test-program`). `unsafe` has one exception,
+program, to test files (rule `test-program`). Since it reads syntax only,
+`core/tools/readonlycheck/indirect.go` refuses the ways to write those things
+that the rules can't read: in a runner, an exec function kept as a value or in
+parentheses, an `exec.Cmd` made any other way, a pointer to `Path` or a
+folder, an args list read outside the exec call or held by a type that isn't
+`invocation`, a type made from `invocation` or a validated type, a validated
+type's field set outside its constructor's literal, and a name that hides a
+shape's constant, `append` or `find`; and in any package a dot import (rule
+`dot-import`). `unsafe` has one exception,
 `core/internal/child/proc_darwin.go`, for one `syscall.Syscall6` of
 `SYS___SYSCTL` that sets nothing: macOS gives a process's arguments no other
 way, and a second call, another call or `unsafe` outside that call's arguments

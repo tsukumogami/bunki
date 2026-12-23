@@ -156,9 +156,10 @@ func TestStartPassesTheLaunchOn(t *testing.T) {
 	t.Parallel()
 	log := filepath.Join(t.TempDir(), "log")
 	l := testLaunch(t, "--model", "opus", "--fake-log", log)
-	l.FirstMessage = "  first,\nas it is "
+	const message = "  first,\nas it is "
 	c := begin(t, l, nil)
-	if ev := wait(t, c, TurnStarted); ev.Message != l.FirstMessage {
+	send(t, c, message)
+	if ev := wait(t, c, TurnStarted); ev.Message != message {
 		t.Errorf("the turn started for %q", ev.Message)
 	}
 	if ev := wait(t, c, TurnEnded); ev.Outcome != Finished || ev.Reason != "" {
@@ -185,9 +186,45 @@ func TestStartPassesTheLaunchOn(t *testing.T) {
 	if dir, _ := filepath.EvalSymlinks(l.Folder); start.Dir != dir && start.Dir != l.Folder {
 		t.Errorf("started in %s, want %s", start.Dir, l.Folder)
 	}
-	if len(lines) != 1 || lines[0]["message"].(map[string]any)["content"] != l.FirstMessage {
+	if len(lines) != 1 || lines[0]["message"].(map[string]any)["content"] != message {
 		t.Errorf("sent %v", lines)
 	}
+}
+
+// The caller checks the session between Start and Send, so Start itself sends
+// nothing.
+func TestStartSendsNothing(t *testing.T) {
+	t.Parallel()
+	log := filepath.Join(t.TempDir(), "log")
+	c := begin(t, testLaunch(t, "--fake-log", log), nil)
+	// The scripted program reads its input to the end before it exits.
+	if err := c.End(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, lines := readLog(t, log); len(lines) != 0 {
+		t.Errorf("sent %v", lines)
+	}
+	for ev := range c.Events() {
+		if ev.Kind != Exited || ev.Message != "" || !ev.Ended {
+			t.Errorf("reported %+v", ev)
+		}
+	}
+}
+
+func TestEndNowWithoutAMessage(t *testing.T) {
+	t.Parallel()
+	c := begin(t, testLaunch(t, "--fake-ignore-close"), nil)
+	began := time.Now()
+	if err := c.EndNow(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(began); took > Grace {
+		t.Errorf("took %v", took)
+	}
+	if ev := wait(t, c, Exited); !ev.Ended {
+		t.Errorf("exited as %+v", ev)
+	}
+	gone(t, c)
 }
 
 func TestSendWaitsBehindATurn(t *testing.T) {
@@ -237,6 +274,10 @@ func TestInterruptRefused(t *testing.T) {
 	send(t, c, "long")
 	if err := c.Interrupt(); err == nil || !strings.Contains(err.Error(), "not now") {
 		t.Errorf("a refused interrupt answers %v", err)
+	}
+	// The turn then fails by itself.
+	if ev := wait(t, c, TurnEnded); ev.Outcome != Failed {
+		t.Errorf("the turn ended as %+v", ev)
 	}
 }
 
@@ -331,8 +372,8 @@ func TestExitByItself(t *testing.T) {
 				t.Errorf("exited as %+v", ev)
 			}
 			// After an error result the next message may already have gone.
-			if tc.message != "fail and exit" && !slices.Equal(ev.Unsent, []string{"never sent"}) {
-				t.Errorf("unsent are %q", ev.Unsent)
+			if tc.message != "fail and exit" && (ev.Message != tc.message || !slices.Equal(ev.Unsent, []string{"never sent"})) {
+				t.Errorf("exited while answering %q, with %q unsent", ev.Message, ev.Unsent)
 			}
 			gone(t, c)
 		})
@@ -379,6 +420,41 @@ func TestExitReasonForgetsAnOldFailure(t *testing.T) {
 	}
 	if ev := wait(t, c, Exited); ev.Reason != "exit status 3" {
 		t.Errorf("exited for %q", ev.Reason)
+	}
+}
+
+// A failed turn isn't why a process ends that is killed, that worked on
+// something else since or that was still there long after.
+func TestExitReasonAfterAFailedTurn(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, reason string
+		then         func(*testing.T, *process)
+	}{
+		{"killed in the next turn", "signal: killed", func(t *testing.T, c *process) { send(t, c, "die") }},
+		{"killed while idle", "signal: killed", func(t *testing.T, c *process) {
+			if err := c.cmd.Process.Kill(); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"exited in the middle of the next answer", "exit status 3", func(t *testing.T, c *process) { send(t, c, "say and exit") }},
+		{"exited much later", "exit status 3", func(t *testing.T, c *process) {
+			time.Sleep(failureLasts + 100*time.Millisecond)
+			send(t, c, "exit")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			c := begin(t, testLaunch(t), nil)
+			send(t, c, "fail")
+			if ev := wait(t, c, TurnEnded); ev.Outcome != Failed {
+				t.Fatalf("the turn ended as %+v", ev)
+			}
+			tc.then(t, c)
+			if ev := wait(t, c, Exited); ev.Reason != tc.reason {
+				t.Errorf("exited for %q, want %q", ev.Reason, tc.reason)
+			}
+		})
 	}
 }
 

@@ -27,9 +27,6 @@ type Launch struct {
 	// Env is the whole environment, as KEY=VALUE entries. Nothing of
 	// bunki-core's own environment is added to it.
 	Env []string
-	// FirstMessage is sent as soon as the process starts, exactly as it is.
-	// Empty sends nothing.
-	FirstMessage string
 }
 
 // Own is what bunki keeps from the sessions it starts. Start needs both to
@@ -75,7 +72,7 @@ func (p Program) find() (string, error) {
 type Args struct{ list []string }
 
 // Args returns the arguments for the command line.
-func (a Args) Args() []string { return a.list }
+func (a Args) Args() []string { return slices.Clone(a.list) }
 
 // NewArgs checks a launch's arguments: they name session id once, to start it
 // or resume it, and hold no flag that belongs to this package or would make
