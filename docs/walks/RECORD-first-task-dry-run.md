@@ -107,7 +107,7 @@ No guess is left open.
 
 Gaps in the tools the route relies on. None of them is fixed here.
 
-**One requirement of this step isn't met here.** Each of these was to be checked against the installer as fetched for the run. The install command pipes each installer straight into a shell and keeps no copy, and the machine's own command rules refused a separate download, so niwa's and koto's scripts weren't read. The last column says what each line rests on; the lines resting on the design still have to be checked.
+**One requirement of this step isn't met here.** Each of these was to be checked against the installer as fetched for the run. The install command downloads each installer whole to a temporary file, runs it from there and doesn't keep it. The run saved no copy of its own, and the machine's own command rules refused a separate download, so niwa's and koto's scripts weren't read. The last column says what each line rests on; the lines resting on the design still have to be checked.
 
 | Tool | What's missing | Rests on |
 |------|----------------|----------|
