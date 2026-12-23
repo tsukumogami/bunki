@@ -26,29 +26,34 @@ import (
 // to the library's Remove, which asks its caller to end the process only the
 // manager holds.
 type Manager interface {
-	// Start makes and starts a session. When it fails after niwa registered
+	// Start makes and starts a session. The process is started, niwa confirms
+	// its hooks, which can take 30 seconds, and then the first message is
+	// sent. The session is listed, and can be stopped, from the moment it has
+	// a process. When Start fails after niwa registered
 	// the session, it returns the session, stopped and resumable, along with
 	// the error. Before that it returns a zero Session.
 	Start(ctx context.Context, r StartRequest) (Session, error)
 
 	// Message sends text to a running session. One sent in the middle of a
-	// turn waits for the turn to end.
-	Message(ctx context.Context, id hostlib.DispatchID, text string) error
+	// turn waits for the turn to end. While niwa confirms a new process's
+	// hooks, a message and an interrupt are refused with ReasonStarting.
+	Message(ctx context.Context, id hostlib.SessionID, text string) error
 
 	// Interrupt stops the turn in flight. The session keeps running.
-	Interrupt(ctx context.Context, id hostlib.DispatchID) error
+	Interrupt(ctx context.Context, id hostlib.SessionID) error
 
-	// Stop ends a running session's process. The session can be resumed.
-	Stop(ctx context.Context, id hostlib.DispatchID) error
+	// Stop ends a running session's process, one still starting included. The
+	// session can be resumed.
+	Stop(ctx context.Context, id hostlib.SessionID) error
 
 	// Resume starts a stopped session's process again.
-	Resume(ctx context.Context, id hostlib.DispatchID) error
+	Resume(ctx context.Context, id hostlib.SessionID) error
 
 	// End finishes a session for good, ending its process if it has one.
-	End(ctx context.Context, id hostlib.DispatchID) error
+	End(ctx context.Context, id hostlib.SessionID) error
 
 	// Dismiss forgets a removed session and deletes its log.
-	Dismiss(ctx context.Context, id hostlib.DispatchID) error
+	Dismiss(ctx context.Context, id hostlib.SessionID) error
 
 	// List returns every session, oldest first.
 	List() []Session
@@ -61,7 +66,7 @@ type Manager interface {
 // StartRequest is what a person asks for.
 type StartRequest struct {
 	Workspace string // the workspace's root folder
-	Message   string // the first message
+	Message   string // the first message, never empty
 	Name      string // optional
 	Authority hostlib.AuthorityChoice
 }
@@ -82,16 +87,20 @@ const (
 
 // Session is one session as it is now.
 type Session struct {
-	ID        hostlib.DispatchID
-	SessionID hostlib.SessionID
+	ID         hostlib.SessionID
+	DispatchID hostlib.DispatchID // niwa's id for it
 	// Instance is the session's folder, or empty when niwa no longer has it.
 	Instance string
 	State    State
-	// Working is whether a turn is in flight. A running session that isn't
-	// working waits for the person.
+	// Working is whether a turn is in flight or the process is still starting.
+	// A running session that isn't working waits for the person.
 	Working bool
 	// Why says why a stopped session stopped.
 	Why string
+	// FirstMessageUnsure is whether the first message may not have arrived:
+	// bunki or the send failed in the middle of it. bunki doesn't send it
+	// again, and the person's next message settles it.
+	FirstMessageUnsure bool
 	// Registered is when the session was made, or zero when its log is lost.
 	Registered time.Time
 	// LastAct is when a person last acted on it.
@@ -110,7 +119,8 @@ const (
 	WhyRemoved     = "removed"
 	WhyNoLog       = "bunki has no log for this session"
 	WhyUnreadable  = "bunki can't read this session's log"
-	WhyUnconfirmed = "a process niwa reports for this session couldn't be confirmed as its own"
+	WhyUnconfirmed = "a process left running for this session couldn't be confirmed as its own"
+	WhyUnknown     = "bunki quit while starting this session's process, which may still be running"
 )
 
 // The manager's own refusals, beside the ones hostlib lists.
@@ -122,26 +132,31 @@ const (
 	ReasonRemoved         hostlib.Reason = "removed"
 	ReasonNotRemoved      hostlib.Reason = "not-removed"
 	ReasonProcessAlive    hostlib.Reason = "process-alive"
+	ReasonStarting        hostlib.Reason = "still-starting"
 	ReasonPrivateVariable hostlib.Reason = "private-variable"
 	ReasonQuitting        hostlib.Reason = "quitting"
+	ReasonNoMessage       hostlib.Reason = "no-message"
 )
 
 // Processes starts and ends the processes of sessions.
 type Processes interface {
 	// Start starts a session's process from launch, unchanged, and sends it
-	// the first message when there is one. ctx bounds the start only. An
-	// error means no process is left.
+	// nothing: every message, the first one included, is the manager's to
+	// send. ctx bounds the start only. An error means no process is left.
 	Start(ctx context.Context, launch hostlib.Launch, id hostlib.SessionID) (Process, error)
 
-	// EndOrphan ends a process an earlier bunki left behind, and returns
-	// once it has exited. It signals nothing it can't confirm is the
-	// session's own process, and returns an error instead.
+	// EndOrphan ends a process an earlier bunki left behind, and returns nil
+	// once it's gone. It may have been gone already: no process has its id, or
+	// one that started at another time does. It signals nothing it can't
+	// confirm is the session's own process, and returns an error instead.
 	EndOrphan(ctx context.Context, p hostlib.LiveProcess, id hostlib.SessionID) error
 }
 
 // Process is one session's process. Its methods are safe to call from several
 // goroutines at once, End and EndNow together included.
 type Process interface {
+	// Live is its id and when it started, which let a later bunki end it.
+	Live() hostlib.LiveProcess
 	// Send gives it text. Text sent in the middle of a turn waits for the
 	// turn to end; the manager keeps no queue of its own.
 	Send(text string) error

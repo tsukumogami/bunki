@@ -22,6 +22,9 @@ import (
 
 const credential = "the-api-credential"
 
+// began is when every fake process started.
+const began = 1700000000000000
+
 // fakeProcesses starts nothing: a process is an entry here, and in the fake
 // library's list of live ones.
 type fakeProcesses struct {
@@ -31,6 +34,8 @@ type fakeProcesses struct {
 	pid       int
 	startErr  error
 	orphanErr error
+	sendErr   error
+	gone      map[int]bool // the process ids that have exited
 	launches  []hostlib.Launch
 	last      *fakeProcess
 	orphans   []int // the process ids EndOrphan ended
@@ -38,6 +43,7 @@ type fakeProcesses struct {
 
 type fakeProcess struct {
 	f      *fakeProcesses
+	pid    int
 	id     hostlib.SessionID
 	events chan Event
 
@@ -57,17 +63,24 @@ func (f *fakeProcesses) Start(_ context.Context, l hostlib.Launch, id hostlib.Se
 	}
 	f.pid++
 	f.launches = append(f.launches, l)
-	f.last = &fakeProcess{f: f, id: id, events: make(chan Event, 16)}
-	f.lib.SetLive(id, &hostlib.LiveProcess{PID: f.pid})
+	f.last = &fakeProcess{f: f, pid: f.pid, id: id, events: make(chan Event, 16)}
+	f.lib.SetLive(id, &hostlib.LiveProcess{PID: f.pid, Started: began})
 	return f.last, nil
 }
 
 func (f *fakeProcesses) EndOrphan(_ context.Context, p hostlib.LiveProcess, id hostlib.SessionID) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.gone[p.PID] {
+		return nil
+	}
 	if f.orphanErr != nil {
 		return f.orphanErr
 	}
+	if p.Started != began {
+		return errors.New("it started at another time")
+	}
+	f.gone[p.PID] = true
 	f.orphans = append(f.orphans, p.PID)
 	f.lib.SetLive(id, nil)
 	return nil
@@ -86,6 +99,9 @@ func (p *fakeProcess) exit(why string) {
 		return
 	}
 	p.exited = true
+	p.f.mu.Lock()
+	p.f.gone[p.pid] = true
+	p.f.mu.Unlock()
 	p.f.lib.SetLive(p.id, nil)
 	p.events <- Event{Kind: Exited, Why: why}
 	close(p.events)
@@ -110,11 +126,26 @@ func (p *fakeProcess) End(context.Context) error    { return p.end("End") }
 func (p *fakeProcess) EndNow(context.Context) error { return p.end("EndNow") }
 func (p *fakeProcess) Events() <-chan Event         { return p.events }
 func (p *fakeProcess) Interrupt() error             { return nil }
+func (p *fakeProcess) Live() hostlib.LiveProcess {
+	return hostlib.LiveProcess{PID: p.pid, Started: began}
+}
+
+// Send begins the session's conversation, as a first message does.
 func (p *fakeProcess) Send(text string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.f.sendErr != nil {
+		return p.f.sendErr
+	}
 	p.sent = append(p.sent, text)
+	p.f.lib.SetConversation(p.id)
 	return nil
+}
+
+func (p *fakeProcess) messages() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.sent)
 }
 
 func (p *fakeProcess) endings() []string {
@@ -143,7 +174,7 @@ func newWorld(t *testing.T) *world {
 	lib := hostlibtest.New()
 	return &world{
 		t: t, path: filepath.Join(t.TempDir(), "bunki"), lib: lib,
-		procs: &fakeProcesses{lib: lib},
+		procs: &fakeProcesses{lib: lib, gone: map[int]bool{}},
 		env:   []string{"PATH=/usr/bin", "SECRET=hunter2"},
 		every: time.Hour,
 		after: func(string) {},
@@ -171,6 +202,11 @@ func (w *world) open() *manager {
 	return m
 }
 
+// unlisted has niwa refuse to list holds, as its first version does.
+func (w *world) unlisted() {
+	w.lib.Fail("OwnHolds", &hostlib.Refusal{Reason: hostlib.ReasonHoldsNotListed})
+}
+
 // kill leaves the manager as a killed bunki-core would: nothing it still does
 // reaches the disk, and its processes live on.
 func (w *world) kill() {
@@ -195,7 +231,7 @@ func (w *world) start() Session {
 }
 
 // log reads a session's events, each with its reason or act.
-func (w *world) log(id hostlib.DispatchID) []string {
+func (w *world) log(id hostlib.SessionID) []string {
 	w.t.Helper()
 	data, err := os.ReadFile(filepath.Join(w.path, logPath(id)))
 	if err != nil {
@@ -212,7 +248,7 @@ func (w *world) log(id hostlib.DispatchID) []string {
 	return out
 }
 
-func (w *world) wantLog(id hostlib.DispatchID, want ...string) {
+func (w *world) wantLog(id hostlib.SessionID, want ...string) {
 	w.t.Helper()
 	if got := w.log(id); !slices.Equal(got, want) {
 		w.t.Errorf("the log holds %q, want %q", got, want)
@@ -261,13 +297,15 @@ func TestStart(t *testing.T) {
 	if !s.Working || s.Instance == "" || s.Registered.IsZero() || !s.ID.Valid() {
 		t.Errorf("session = %+v", s)
 	}
-	want := []string{"OwnHolds", "Admission", "Prepare", "Register", "ComposeLaunch"}
+	want := []string{"OwnHolds", "Admission", "Prepare", "Register", "ComposeLaunch", "ConfirmHooks"}
 	if got := w.lib.Calls(); !slices.Equal(got, want) {
 		t.Errorf("calls = %q, want %q", got, want)
 	}
-	w.wantLog(s.ID, "registered", "started")
+	w.wantLog(s.ID, "prepared", "registered", "starting", "started", "sending", "sent")
+	_, err := m.Start(t.Context(), StartRequest{Workspace: "/work"})
+	wantRefusal(t, err, ReasonNoMessage)
 	l := w.procs.launches[0]
-	if l.DispatchID != s.ID || l.FirstMessage != "fix the private thing" || !slices.Equal(l.Args, []string{"--session-id", string(s.SessionID)}) {
+	if l.DispatchID != s.DispatchID || l.FirstMessage != "fix the private thing" || !slices.Equal(l.Args, []string{"--session-id", string(s.ID)}) {
 		t.Errorf("launch = %+v", l)
 	}
 	if got := only(t, m); got.ID != s.ID {
@@ -275,6 +313,9 @@ func TestStart(t *testing.T) {
 	}
 
 	p := w.procs.latest()
+	if got := p.messages(); !slices.Equal(got, []string{"fix the private thing"}) {
+		t.Errorf("sent %q", got)
+	}
 	p.events <- Event{Kind: TurnEnded}
 	eventually(t, "the turn's end", func() bool { return !only(t, m).Working })
 	if err := errors.Join(m.Message(t.Context(), s.ID, "more"), m.Interrupt(t.Context(), s.ID)); err != nil {
@@ -282,7 +323,7 @@ func TestStart(t *testing.T) {
 	}
 	p.events <- Event{Kind: TurnStarted}
 	eventually(t, "the turn's start", func() bool { return only(t, m).Working })
-	w.wantLog(s.ID, "registered", "started", "acted message", "acted interrupt")
+	w.wantLog(s.ID, "prepared", "registered", "starting", "started", "sending", "sent", "acted message", "acted interrupt")
 	if only(t, m).LastAct.Equal(s.LastAct) {
 		t.Error("the last act didn't move")
 	}
@@ -308,7 +349,7 @@ func TestStartRefusedBeforeRegistering(t *testing.T) {
 			w := newWorld(t)
 			m := w.open()
 			c.set(w)
-			s, err := m.Start(t.Context(), StartRequest{Workspace: "/work", Authority: c.choice})
+			s, err := m.Start(t.Context(), StartRequest{Workspace: "/work", Message: "hello", Authority: c.choice})
 			wantRefusal(t, err, c.want)
 			if s.ID != "" || len(m.List()) != 0 {
 				t.Errorf("a refused start left %+v", s)
@@ -334,7 +375,7 @@ func TestPrivateVariablesAreRefused(t *testing.T) {
 			clean := w.env
 			w.env = append(slices.Clone(clean), c.variable)
 			m := w.open()
-			_, err := m.Start(t.Context(), StartRequest{Workspace: "/work"})
+			_, err := m.Start(t.Context(), StartRequest{Workspace: "/work", Message: "hello"})
 			if r := wantRefusal(t, err, ReasonPrivateVariable); r.Detail != c.detail {
 				t.Errorf("detail = %q, want %q", r.Detail, c.detail)
 			}
@@ -361,68 +402,392 @@ func TestPrivateVariablesAreRefused(t *testing.T) {
 	}
 }
 
-// Every step of a start, with bunki killed right after it.
+// killAt starts a session and kills bunki right after the step named.
+func (w *world) killAt(step string) {
+	w.t.Helper()
+	reached := false
+	w.after = func(s string) {
+		if s == step {
+			reached = true
+			w.kill()
+			runtime.Goexit()
+		}
+	}
+	m := w.open()
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		_, _ = m.Start(context.Background(), StartRequest{Workspace: "/work", Message: "hello"})
+	}()
+	<-ended
+	if !reached {
+		w.t.Fatalf("the start never got to %q", step)
+	}
+	w.after = func(string) {}
+}
+
+// Every step of a start, with bunki killed right after it, and what a restart
+// makes of it with a niwa that lists holds and one that doesn't.
 func TestKilledAfterEachStep(t *testing.T) {
 	for _, c := range []struct {
-		step       string
-		why        string // empty when no session is left
-		notStarted bool   // what the next resume says
-		orphan     bool   // a process is left to end
+		step      string
+		held      bool // whether niwa holds the session
+		orphan    bool // a process is left to end
+		unknown   bool // the log can't say which
+		unsure    bool // nobody can tell whether the first message arrived
+		delivered bool // the log says it did
 	}{
 		{step: stepPrepared},
-		// niwa holds the session and bunki logged nothing.
-		{step: stepRegistered, why: WhyNoLog, notStarted: true},
-		{step: stepComposed, why: WhyNoLog, notStarted: true},
-		{step: stepLogged, why: WhyAppEnded, notStarted: true},
-		{step: stepProcess, why: WhyAppEnded, orphan: true},
-		{step: stepStarted, why: WhyAppEnded, orphan: true},
+		{step: stepWritten},
+		{step: stepRegistered, held: true},
+		{step: stepComposed, held: true},
+		{step: stepLogged, held: true},
+		{step: stepStarting, held: true, unknown: true},
+		{step: stepProcess, held: true, orphan: true, unknown: true},
+		{step: stepStarted, held: true, orphan: true},
+		{step: stepConfirmed, held: true, orphan: true},
+		{step: stepSending, held: true, orphan: true, unsure: true},
+		{step: stepDelivered, held: true, orphan: true, unsure: true},
+		{step: stepSent, held: true, orphan: true, delivered: true},
 	} {
-		t.Run(c.step, func(t *testing.T) {
-			w := newWorld(t)
-			reached := false
-			w.after = func(step string) {
-				if step == c.step {
-					reached = true
-					w.kill()
-					runtime.Goexit()
+		for _, listed := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, listed %v", c.step, listed), func(t *testing.T) {
+				w := newWorld(t)
+				if !listed {
+					w.unlisted()
 				}
-			}
-			m := w.open()
-			ended := make(chan struct{})
-			go func() {
-				defer close(ended)
-				_, _ = m.Start(context.Background(), StartRequest{Workspace: "/work", Message: "hello"})
-			}()
-			<-ended
-			if !reached {
-				t.Fatal("the start never got there")
-			}
+				w.killAt(c.step)
+				m := w.open()
 
-			w.after = func(string) {}
-			m = w.open()
-			if got := len(w.procs.orphans) == 1; got != c.orphan {
-				t.Errorf("ended processes %v, want one: %v", w.procs.orphans, c.orphan)
-			}
-			if c.why == "" {
-				if l := m.List(); len(l) != 0 {
-					t.Fatalf("listed %+v", l)
+				if c.step == stepPrepared || listed && !c.held {
+					names, err := w.dir.List(logDir)
+					if l := m.List(); len(l) != 0 || len(names) != 0 || err != nil {
+						t.Fatalf("listed %+v, with the logs %q, %v", l, names, err)
+					}
+					return
 				}
-				return
+				s := only(t, m)
+				if s.Instance != "/work/instance-1" || s.Registered.IsZero() {
+					t.Errorf("session = %+v", s)
+				}
+				if !listed && c.unknown {
+					// It could be running, so nothing starts another.
+					for range 2 {
+						wantState(t, only(t, m), Stopped, WhyUnknown)
+						for _, act := range []func(context.Context, hostlib.SessionID) error{m.Resume, m.End} {
+							if r := wantRefusal(t, act(t.Context(), s.ID), ReasonProcessAlive); r.Detail != WhyUnknown {
+								t.Errorf("detail = %q", r.Detail)
+							}
+						}
+						m = w.restart()
+					}
+					if len(w.procs.orphans) != 0 {
+						t.Errorf("ended %v", w.procs.orphans)
+					}
+					return
+				}
+				if got := len(w.procs.orphans) == 1; got != c.orphan {
+					t.Errorf("ended processes %v, want one: %v", w.procs.orphans, c.orphan)
+				}
+				wantState(t, s, Stopped, WhyAppEnded)
+				m = w.restart()
+				wantState(t, only(t, m), Stopped, WhyAppEnded)
+
+				if !c.held {
+					// niwa never registered it, and says so.
+					if m.Resume(t.Context(), s.ID) == nil {
+						t.Error("it resumed a session niwa doesn't have")
+					}
+					return
+				}
+				if err := m.Resume(t.Context(), s.ID); err != nil {
+					t.Fatal(err)
+				}
+				s = only(t, m)
+				wantState(t, s, Running, "")
+				resend := !c.unsure && !c.delivered
+				if s.DispatchID == "" || s.Working != resend || s.FirstMessageUnsure != c.unsure {
+					t.Errorf("session = %+v", s)
+				}
+				r := w.lib.Resumes()
+				if (r[0].Message == "hello") == c.delivered || r[0].NotStarted == c.delivered || r[0].SessionID != s.ID || r[0].Instance != s.Instance || r[0].Shell != "/bin/zsh" {
+					t.Errorf("resume = %+v", r[0])
+				}
+				// It's sent only when the log says it never was.
+				var want []string
+				if resend {
+					want = []string{"hello"}
+				}
+				if got := w.procs.latest().messages(); !slices.Equal(got, want) {
+					t.Errorf("the resume sent %q, want %q", got, want)
+				}
+				// A session that turned out to have a conversation is asked for again.
+				again := c.step == stepDelivered
+				if again != (len(r) == 2) || again && (r[1].NotStarted || r[1].Message != "") {
+					t.Errorf("resumes = %+v", r)
+				}
+			})
+		}
+	}
+}
+
+// Once the first message has been sent, it isn't needed again.
+func TestASentFirstMessageIsNeverSentAgain(t *testing.T) {
+	w := newWorld(t)
+	m := w.open()
+	s := w.start()
+	for range 2 {
+		if err := errors.Join(m.Stop(t.Context(), s.ID), m.Resume(t.Context(), s.ID)); err != nil {
+			t.Fatal(err)
+		}
+		if got := w.procs.latest().messages(); len(got) != 0 {
+			t.Errorf("the resume sent %q", got)
+		}
+		m = w.restart()
+		if err := m.Resume(t.Context(), s.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, r := range w.lib.Resumes() {
+		if r.NotStarted || r.Message != "" {
+			t.Errorf("resume = %+v", r)
+		}
+	}
+}
+
+// A process whose hooks aren't confirmed can leave a conversation behind. The
+// first message still goes, once, when a resume works.
+func TestAHookFailureLeavesTheMessageToSend(t *testing.T) {
+	for _, conversation := range []bool{false, true} {
+		w := newWorld(t)
+		m := w.open()
+		w.lib.Fail("ConfirmHooks", &hostlib.Refusal{Reason: hostlib.ReasonHooksNotConfirmed})
+		s, err := m.Start(t.Context(), StartRequest{Workspace: "/work", Message: "hello"})
+		wantRefusal(t, err, hostlib.ReasonHooksNotConfirmed)
+		if conversation {
+			w.lib.SetConversation(s.ID)
+		}
+		var sent []string
+		for i := range 3 { // the hooks fail again, and then don't
+			if i == 1 {
+				w.lib.Fail("ConfirmHooks", nil)
 			}
-			s := only(t, m)
-			wantState(t, s, Stopped, c.why)
+			if err := m.Resume(t.Context(), s.ID); (err != nil) != (i == 0) {
+				t.Fatalf("resume %d: %v", i, err)
+			}
+			if s := only(t, m); s.FirstMessageUnsure || s.Working != (i == 1) {
+				t.Errorf("resume %d: %+v", i, s)
+			}
+			sent = append(sent, w.procs.latest().messages()...)
 			m = w.restart()
-			wantState(t, only(t, m), Stopped, c.why)
+		}
+		if !slices.Equal(sent, []string{"hello"}) {
+			t.Errorf("with a conversation %v, sent %q", conversation, sent)
+		}
+	}
+}
 
-			if err := m.Resume(t.Context(), s.ID); err != nil {
-				t.Fatal(err)
-			}
-			wantState(t, only(t, m), Running, "")
-			r := w.lib.Resumes()[0]
-			if r.NotStarted != c.notStarted || r.SessionID != s.SessionID || r.Instance != s.Instance || r.Shell != "/bin/zsh" {
-				t.Errorf("resume = %+v, want not started %v", r, c.notStarted)
-			}
-		})
+// A send that failed may have arrived, so the person decides.
+func TestAFirstMessageThatMayNotHaveArrived(t *testing.T) {
+	w := newWorld(t)
+	m := w.open()
+	w.procs.sendErr = errors.New("write: hunter2")
+	s, err := m.Start(t.Context(), StartRequest{Workspace: "/work", Message: "hello"})
+	if err == nil || !s.FirstMessageUnsure {
+		t.Fatalf("session = %+v, %v", s, err)
+	}
+	w.wantLog(s.ID, "prepared", "registered", "starting", "started", "sending", "stopped "+WhyStartFailed)
+	w.procs.sendErr = nil
+	for range 2 {
+		m = w.restart()
+		if err := m.Resume(t.Context(), s.ID); err != nil {
+			t.Fatal(err)
+		}
+		if got := w.procs.latest().messages(); len(got) != 0 {
+			t.Errorf("the resume sent %q", got)
+		}
+		if s := only(t, m); !s.FirstMessageUnsure || s.Working {
+			t.Errorf("session = %+v", s)
+		}
+	}
+	if err := m.Message(t.Context(), s.ID, "hello"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if only(t, m).FirstMessageUnsure {
+			t.Error("it's still unsure after the person's message")
+		}
+		m = w.restart()
+	}
+}
+
+// A stop ends the wait at once, however long the process takes to exit.
+func TestAStopDuringTheWaitDoesntWaitForTheExit(t *testing.T) {
+	w := newWorld(t)
+	m := w.open()
+	w.lib.HangHooks(true)
+	hold := make(chan struct{})
+	w.after = func(step string) {
+		if step == stepStarted {
+			p := w.procs.latest()
+			p.mu.Lock()
+			p.hold = hold
+			p.mu.Unlock()
+		}
+	}
+	m.after = w.after
+	started, stopped := make(chan error, 1), make(chan error, 1)
+	go func() {
+		_, err := m.Start(context.Background(), StartRequest{Workspace: "/work", Message: "hello"})
+		started <- err
+	}()
+	eventually(t, "the wait", func() bool { return slices.Contains(w.lib.Calls(), "ConfirmHooks") })
+	go func() { stopped <- m.Stop(context.Background(), only(t, m).ID) }()
+	// The start gives up its wait and ends the process too.
+	eventually(t, "the end of the wait", func() bool { return len(w.procs.latest().endings()) == 2 })
+	close(hold)
+	if err := <-stopped; err != nil {
+		t.Error(err)
+	}
+	wantRefusal(t, <-started, ReasonNotRunning)
+	wantState(t, only(t, m), Stopped, WhyStopped)
+}
+
+// A niwa that lists no holds leaves the logs to say what there is.
+func TestHoldsThatArentListed(t *testing.T) {
+	w := newWorld(t)
+	w.every = time.Millisecond
+	w.unlisted()
+	m := w.open()
+	s := w.start()
+
+	// Nothing is taken for removed, by a sweep or by a restart.
+	calls := len(w.lib.Calls())
+	eventually(t, "two sweeps", func() bool { return len(w.lib.Calls()) > calls+2 })
+	wantState(t, only(t, m), Running, "")
+	w.procs.orphanErr = errors.New("another program")
+	for range 2 {
+		m = w.restart()
+		wantState(t, only(t, m), Stopped, WhyUnconfirmed)
+		wantRefusal(t, m.Resume(t.Context(), s.ID), ReasonProcessAlive)
+		wantRefusal(t, m.End(t.Context(), s.ID), ReasonProcessAlive)
+	}
+	// Once it can be confirmed, the resume ends it first.
+	w.procs.orphanErr = nil
+	if err := m.Resume(t.Context(), s.ID); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(w.procs.orphans, []int{1}) {
+		t.Errorf("ended %v", w.procs.orphans)
+	}
+	// One that had exited is no reason to refuse.
+	w.kill()
+	w.procs.latest().exit("exit status 1")
+	m = w.open()
+	wantState(t, only(t, m), Stopped, WhyAppEnded)
+	if err := m.End(t.Context(), s.ID); err != nil {
+		t.Fatal(err)
+	}
+	wantState(t, only(t, w.restart()), Finished, "")
+
+	// A log that can't be read can't say what's running, or where.
+	if err := os.WriteFile(filepath.Join(w.path, logPath(s.ID)), make([]byte, maxLog+1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m = w.restart()
+	wantState(t, only(t, m), Stopped, WhyUnreadable)
+	if m.Resume(t.Context(), s.ID) == nil {
+		t.Error("it resumed a session whose log can't be read")
+	}
+}
+
+// A first line cut short was written before niwa was asked for the session.
+func TestAFirstLineCutShort(t *testing.T) {
+	w := newWorld(t)
+	w.unlisted()
+	w.open()
+	path := filepath.Join(w.path, logPath("1f0c9a52-7b1e-4c3d-9a10-0123456789ab"))
+	if err := os.WriteFile(path, []byte(`{"event":"prep`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if l := w.restart().List(); len(l) != 0 {
+		t.Errorf("listed %+v", l)
+	}
+	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the log is still there: %v", err)
+	}
+}
+
+// While niwa confirms a process's hooks nothing is sent to it, and whatever
+// ends it ends the wait.
+func TestWaitingForTheHooks(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		end  func(*world, hostlib.SessionID) error
+		why  string
+	}{
+		{"stop", func(w *world, id hostlib.SessionID) error { return w.m.Stop(context.Background(), id) }, WhyStopped},
+		{"quit", func(w *world, _ hostlib.SessionID) error { return w.m.Quit(context.Background()) }, WhyAppQuit},
+		{"exit", func(w *world, _ hostlib.SessionID) error { w.procs.latest().exit("exit status 1"); return nil }, "exit status 1"},
+	} {
+		for _, resumed := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, resumed %v", c.name, resumed), func(t *testing.T) {
+				w := newWorld(t)
+				m := w.open()
+				act := func() error {
+					_, err := m.Start(context.Background(), StartRequest{Workspace: "/work", Message: "hello"})
+					return err
+				}
+				if resumed {
+					s := w.start()
+					if err := m.Stop(t.Context(), s.ID); err != nil {
+						t.Fatal(err)
+					}
+					act = func() error { return m.Resume(context.Background(), s.ID) }
+				}
+				before := w.procs.latest()
+				w.lib.HangHooks(true)
+				done := make(chan error, 1)
+				go func() { done <- act() }()
+				eventually(t, "the process", func() bool {
+					l := m.List()
+					return w.procs.latest() != before && len(l) == 1 && l[0].State == Running
+				})
+				s := only(t, m)
+				if !s.Working {
+					t.Error("it reads as waiting for the person")
+				}
+				wantRefusal(t, m.Message(t.Context(), s.ID, "x"), ReasonStarting)
+				wantRefusal(t, m.Interrupt(t.Context(), s.ID), ReasonStarting)
+
+				if err := c.end(w, s.ID); err != nil {
+					t.Fatal(err)
+				}
+				select {
+				case err := <-done:
+					if err == nil {
+						t.Error("the start didn't fail")
+					}
+				case <-time.After(5 * time.Second):
+					t.Fatal("the wait went on")
+				}
+				wantState(t, only(t, m), Stopped, c.why)
+				p := w.procs.latest()
+				if got := p.messages(); len(got) != 0 || !p.exited {
+					t.Errorf("exited %v, sent %q", p.exited, got)
+				}
+				if c.name == "quit" {
+					return
+				}
+				w.lib.HangHooks(false)
+				if err := m.Resume(t.Context(), s.ID); err != nil {
+					t.Fatal(err)
+				}
+				if err := m.Message(t.Context(), s.ID, "more"); err != nil {
+					t.Error(err)
+				}
+			})
+		}
 	}
 }
 
@@ -431,29 +796,37 @@ func TestStartFailsAfterRegistering(t *testing.T) {
 		name string
 		set  func(*world)
 		why  string
+		log  []string
 	}{
-		{"composing", func(w *world) { w.lib.Fail("ComposeLaunch", &hostlib.Refusal{Reason: hostlib.ReasonLowDisk}) }, WhyStartFailed + ": low-disk"},
-		{"the process", func(w *world) { w.procs.startErr = errors.New("exec: SECRET=hunter2") }, WhyStartFailed},
+		{"composing", func(w *world) { w.lib.Fail("ComposeLaunch", &hostlib.Refusal{Reason: hostlib.ReasonLowDisk}) }, WhyStartFailed + ": low-disk", []string{"prepared", "registered"}},
+		{"the process", func(w *world) { w.procs.startErr = errors.New("exec: SECRET=hunter2") }, WhyStartFailed, []string{"prepared", "registered", "starting"}},
+		{"the hooks", func(w *world) {
+			w.lib.Fail("ConfirmHooks", &hostlib.Refusal{Reason: hostlib.ReasonHooksNotConfirmed})
+		}, WhyStartFailed + ": hooks-not-confirmed", []string{"prepared", "registered", "starting", "started"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w := newWorld(t)
 			m := w.open()
 			c.set(w)
-			s, err := m.Start(t.Context(), StartRequest{Workspace: "/work"})
+			s, err := m.Start(t.Context(), StartRequest{Workspace: "/work", Message: "hello"})
 			if err == nil {
 				t.Fatal("the start didn't fail")
 			}
 			wantState(t, s, Stopped, c.why)
-			w.wantLog(s.ID, "registered", "stopped "+c.why)
+			if p := w.procs.latest(); p != nil && (!p.exited || len(p.messages()) != 0) {
+				t.Errorf("a process is left, or was sent %q", p.messages())
+			}
+			w.wantLog(s.ID, append(c.log, "stopped "+c.why)...)
 			m = w.restart()
 			wantState(t, only(t, m), Stopped, c.why)
 			w.lib.Fail("ComposeLaunch", nil)
+			w.lib.Fail("ConfirmHooks", nil)
 			w.procs.startErr = nil
 			if err := m.Resume(t.Context(), s.ID); err != nil {
 				t.Fatal(err)
 			}
-			if !w.lib.Resumes()[0].NotStarted {
-				t.Error("the resume says the session had started")
+			if got := w.procs.latest().messages(); !slices.Equal(got, []string{"hello"}) {
+				t.Errorf("the resume sent %q", got)
 			}
 		})
 	}
@@ -470,7 +843,7 @@ func TestStartThatCantBeLogged(t *testing.T) {
 				}
 			}
 			m := w.open()
-			s, err := m.Start(t.Context(), StartRequest{Workspace: "/work"})
+			s, err := m.Start(t.Context(), StartRequest{Workspace: "/work", Message: "hello"})
 			if err == nil {
 				t.Fatal("the start didn't fail")
 			}
@@ -478,10 +851,8 @@ func TestStartThatCantBeLogged(t *testing.T) {
 			if p := w.procs.latest(); (p != nil) != (step == stepProcess) || p != nil && !p.exited {
 				t.Errorf("process = %v, want none left", p)
 			}
-			// A resume continues what a process began, logged or not.
-			_ = m.Resume(t.Context(), s.ID)
-			if r := w.lib.Resumes(); len(r) != 1 || r[0].NotStarted != (step == stepComposed) {
-				t.Errorf("resumed with %+v", r)
+			if p := w.procs.latest(); p != nil && len(p.messages()) != 0 {
+				t.Errorf("it was sent %q", p.messages())
 			}
 		})
 	}
@@ -506,7 +877,7 @@ func TestStopResumeAndEnd(t *testing.T) {
 	if err := m.Resume(ctx, s.ID); err != nil {
 		t.Fatal(err)
 	}
-	if r := w.lib.Resumes()[0]; r.NotStarted || r.SessionID != s.SessionID {
+	if r := w.lib.Resumes()[0]; r.NotStarted || r.SessionID != s.ID {
 		t.Errorf("resume = %+v", r)
 	}
 	if got := only(t, m); got.State != Running || got.Working {
@@ -515,7 +886,7 @@ func TestStopResumeAndEnd(t *testing.T) {
 	if err := m.End(ctx, s.ID); err != nil {
 		t.Fatal(err)
 	}
-	w.wantLog(s.ID, "registered", "started", "acted stop", "stopped "+WhyStopped, "acted resume", "resumed", "acted end", "stopped "+WhyStopped, "ended")
+	w.wantLog(s.ID, "prepared", "registered", "starting", "started", "sending", "sent", "acted stop", "stopped "+WhyStopped, "acted resume", "starting", "resumed", "acted end", "stopped "+WhyStopped, "ended")
 
 	for range 2 { // before a restart and after it
 		wantState(t, only(t, m), Finished, "")
@@ -548,7 +919,7 @@ func TestAHeldLockRefuses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, act := range map[string]func(context.Context, hostlib.DispatchID) error{"stop": m.Stop, "end": m.End} {
+	for name, act := range map[string]func(context.Context, hostlib.SessionID) error{"stop": m.Stop, "end": m.End} {
 		if r := wantRefusal(t, act(ctx, s.ID), hostlib.ReasonLockHeld); r.LockHolder != "a removal" {
 			t.Errorf("%s names %q", name, r.LockHolder)
 		}
@@ -557,7 +928,7 @@ func TestAHeldLockRefuses(t *testing.T) {
 	w.procs.latest().exit("exit status 1")
 	eventually(t, "the exit", func() bool { return only(t, m).State == Stopped })
 	wantRefusal(t, m.Resume(ctx, s.ID), hostlib.ReasonLockHeld)
-	w.wantLog(s.ID, "registered", "started", "stopped exit status 1")
+	w.wantLog(s.ID, "prepared", "registered", "starting", "started", "sending", "sent", "stopped exit status 1")
 
 	if err := theirs.Release(); err != nil {
 		t.Fatal(err)
@@ -582,7 +953,7 @@ func TestResumeRefusesWhileAProcessIsAlive(t *testing.T) {
 	m = w.restart()
 	wantState(t, only(t, m), Stopped, WhyUnconfirmed)
 
-	w.lib.SetLive(s.SessionID, nil)
+	w.lib.SetLive(s.ID, nil)
 	if err := m.Resume(t.Context(), s.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -609,11 +980,11 @@ func TestRestartJoinsHoldsAndLogs(t *testing.T) {
 		m = w.restart()
 		got := only(t, m)
 		wantState(t, got, Removed, "")
-		if got.Instance != "" || got.SessionID != s.SessionID {
+		if got.Instance != "" || got.ID != s.ID {
 			t.Errorf("session = %+v", got)
 		}
 	}
-	for _, act := range []func(context.Context, hostlib.DispatchID) error{m.Stop, m.Resume, m.End, m.Interrupt} {
+	for _, act := range []func(context.Context, hostlib.SessionID) error{m.Stop, m.Resume, m.End, m.Interrupt} {
 		wantRefusal(t, act(t.Context(), s.ID), ReasonRemoved)
 	}
 	if err := m.Dismiss(t.Context(), s.ID); err != nil {
@@ -630,16 +1001,16 @@ func TestRestartJoinsHoldsAndLogs(t *testing.T) {
 func TestOddHoldsAndFiles(t *testing.T) {
 	w := newWorld(t)
 	m := w.open()
-	id, good := m.copyID, hostlib.DispatchID("1f0c9a52-7b1e-4c3d-9a10-0123456789ab")
-	w.lib.AddHold(id, hostlib.Hold{DispatchID: "../../escape", SessionID: "a", Instance: "/work/a"})
-	w.lib.AddHold("another copy", hostlib.Hold{DispatchID: good, SessionID: "b", Instance: "/work/b"})
+	id, good := m.copyID, hostlib.SessionID("1f0c9a52-7b1e-4c3d-9a10-0123456789ab")
+	w.lib.AddHold(id, hostlib.Hold{DispatchID: "a", SessionID: "../../escape", Instance: "/work/a"})
+	w.lib.AddHold("another copy", hostlib.Hold{DispatchID: "b", SessionID: good, Instance: "/work/b"})
 	if err := os.WriteFile(filepath.Join(w.path, logDir, "notes.jsonl"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if l := w.restart().List(); len(l) != 0 {
 		t.Fatalf("listed %+v", l)
 	}
-	w.lib.AddHold(id, hostlib.Hold{DispatchID: good, SessionID: "c", Instance: "/work/c"})
+	w.lib.AddHold(id, hostlib.Hold{DispatchID: "c", SessionID: good, Instance: "/work/c"})
 	m = w.restart()
 	wantState(t, only(t, m), Stopped, WhyNoLog)
 	if err := m.End(t.Context(), good); err != nil {
@@ -666,8 +1037,8 @@ func TestALostLogWithALiveProcess(t *testing.T) {
 	if err := m.Resume(t.Context(), s.ID); err != nil {
 		t.Fatal(err)
 	}
-	if w.lib.Resumes()[0].NotStarted {
-		t.Error("the resume says the session never started")
+	if r := w.lib.Resumes()[0]; r.NotStarted || r.Message != "" {
+		t.Errorf("resume = %+v", r)
 	}
 }
 
@@ -733,7 +1104,7 @@ func TestTheProcessExitsByItself(t *testing.T) {
 	if got.Why == "" || len(got.Why) > maxWhy || !strings.HasPrefix(long, got.Why) || got.Working {
 		t.Errorf("session = %+v", got)
 	}
-	w.wantLog(s.ID, "registered", "started", "stopped "+got.Why)
+	w.wantLog(s.ID, "prepared", "registered", "starting", "started", "sending", "sent", "stopped "+got.Why)
 }
 
 func TestAProcessThatCantBeEndedStillReadsRunning(t *testing.T) {
@@ -746,7 +1117,7 @@ func TestAProcessThatCantBeEndedStillReadsRunning(t *testing.T) {
 		t.Fatal("it was said to have ended")
 	}
 	wantState(t, only(t, m), Running, "")
-	w.wantLog(s.ID, "registered", "started", "acted stop", "acted end")
+	w.wantLog(s.ID, "prepared", "registered", "starting", "started", "sending", "sent", "acted stop", "acted end")
 	// The failed stop's reason isn't kept for a later exit.
 	p.exit("exit status 1")
 	eventually(t, "the exit", func() bool { return only(t, m).State == Stopped })
@@ -771,12 +1142,12 @@ func TestQuit(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, s := range []Session{a, b} {
-		w.wantLog(s.ID, "registered", "started", "stopped "+WhyAppQuit)
+		w.wantLog(s.ID, "prepared", "registered", "starting", "started", "sending", "sent", "stopped "+WhyAppQuit)
 	}
 	if got := pa.endings(); !slices.Equal(got, []string{"EndNow"}) {
 		t.Errorf("the process was ended by %q", got)
 	}
-	_, err := m.Start(t.Context(), StartRequest{Workspace: "/work"})
+	_, err := m.Start(t.Context(), StartRequest{Workspace: "/work", Message: "hello"})
 	wantRefusal(t, err, ReasonQuitting)
 	wantRefusal(t, m.Resume(t.Context(), a.ID), ReasonQuitting)
 	for _, s := range w.restart().List() {
@@ -797,7 +1168,7 @@ func TestQuitDuringAStart(t *testing.T) {
 				}
 			}
 			m := w.open()
-			_, _ = m.Start(t.Context(), StartRequest{Workspace: "/work"})
+			_, _ = m.Start(t.Context(), StartRequest{Workspace: "/work", Message: "hello"})
 			if err := <-quit; err != nil {
 				t.Fatal(err)
 			}
@@ -841,7 +1212,7 @@ func TestAVanishedHold(t *testing.T) {
 
 	w.lib.DropHold(s.ID)
 	eventually(t, "the ending", func() bool { return len(first.endings()) > 0 })
-	state := func(id hostlib.DispatchID) State {
+	state := func(id hostlib.SessionID) State {
 		l := m.List()
 		return l[slices.IndexFunc(l, func(s Session) bool { return s.ID == id })].State
 	}
@@ -856,7 +1227,7 @@ func TestAVanishedHold(t *testing.T) {
 	if got := state(kept.ID); got != Running {
 		t.Errorf("the other session reads %s", got)
 	}
-	w.wantLog(s.ID, "registered", "started", "stopped removed", "removed")
+	w.wantLog(s.ID, "prepared", "registered", "starting", "started", "sending", "sent", "stopped removed", "removed")
 
 	// Not being able to read the holds removes nothing.
 	w.lib.Fail("OwnHolds", errors.New("no"))
@@ -940,13 +1311,13 @@ func TestConfigPrintsNoCredential(t *testing.T) {
 	}
 }
 
-// Nothing a session is given, and none of bunki's secrets, reaches the data
-// directory.
+// Of what a session is given, only its first message and its folder reach the
+// data directory, and none of bunki's secrets do.
 func TestTheDataDirectoryHoldsNoSecrets(t *testing.T) {
 	w := newWorld(t)
 	m := w.open()
 	s := w.start()
-	if err := errors.Join(m.Message(t.Context(), s.ID, "a private message"), m.Stop(t.Context(), s.ID)); err != nil {
+	if err := errors.Join(m.Message(t.Context(), s.ID, "a later message"), m.Stop(t.Context(), s.ID)); err != nil {
 		t.Fatal(err)
 	}
 	w.procs.startErr = errors.New("exec: SECRET=hunter2 --resume")
@@ -960,10 +1331,13 @@ func TestTheDataDirectoryHoldsNoSecrets(t *testing.T) {
 		}
 		files++
 		data, err := os.ReadFile(path)
-		for _, secret := range []string{"hunter2", "SECRET", "PATH", "private", "--session-id", "--resume", "/work", credential} {
+		for _, secret := range []string{"hunter2", "SECRET", "PATH", "a later message", "--session-id", "--resume", credential} {
 			if strings.Contains(string(data), secret) {
 				t.Errorf("%s holds %q", path, secret)
 			}
+		}
+		if i, err := d.Info(); err != nil || i.Mode().Perm() != 0o600 {
+			t.Errorf("%s can be read by others: %v, %v", path, i.Mode(), err)
 		}
 		return err
 	})
@@ -973,8 +1347,8 @@ func TestTheDataDirectoryHoldsNoSecrets(t *testing.T) {
 }
 
 func TestReplayPassesOverALineCutShort(t *testing.T) {
-	h := replay([]byte(`{"event":"registered","session_id":"s"}` + "\n" + `{"event":"sta` + "\n" + `{"event":"stopped","why":"x"}` + "\n" + `{"event":"acted","act":"message"}` + "\n" + `{"event":"later"}`))
-	if h.last != eventStopped || h.why != "x" || h.sessionID != "s" || h.started {
+	h := replay([]byte(`{"event":"registered","dispatch_id":"d"}` + "\n" + `{"event":"sta` + "\n" + `{"event":"stopped","why":"x"}` + "\n" + `{"event":"acted","act":"message"}` + "\n" + `{"event":"later"}`))
+	if h.last != eventStopped || h.why != "x" || h.dispatchID != "d" || h.left != nil {
 		t.Errorf("history = %+v", h)
 	}
 }
@@ -982,7 +1356,7 @@ func TestReplayPassesOverALineCutShort(t *testing.T) {
 func TestNewSessionID(t *testing.T) {
 	a, err := newSessionID()
 	b, err2 := newSessionID()
-	if err != nil || err2 != nil || a == b || !hostlib.DispatchID(a).Valid() {
+	if err != nil || err2 != nil || a == b || !hostlib.SessionID(a).Valid() {
 		t.Errorf("ids = %q, %q", a, b)
 	}
 }
@@ -1022,26 +1396,6 @@ func TestActsAtOnce(t *testing.T) {
 	}
 	if running {
 		t.Error("a process is left")
-	}
-}
-
-// oddID is a library that registers sessions under an id no log can be named
-// after.
-type oddID struct{ hostlib.Library }
-
-func (l oddID) Register(ctx context.Context, p hostlib.Prepared, r hostlib.Registration) (hostlib.Registered, error) {
-	reg, err := l.Library.Register(ctx, p, r)
-	reg.DispatchID = "../../elsewhere"
-	return reg, err
-}
-
-func TestADispatchIDThatCantNameALog(t *testing.T) {
-	w := newWorld(t)
-	m := w.open()
-	m.Library = oddID{w.lib}
-	s, err := m.Start(t.Context(), StartRequest{Workspace: "/work"})
-	if err == nil || s.ID != "" || len(m.List()) != 0 || len(w.procs.launches) != 0 {
-		t.Errorf("it started %+v, %v", s, err)
 	}
 }
 

@@ -70,7 +70,7 @@ func TestPrepareRefusals(t *testing.T) {
 func TestComposeCarriesTheDispatchID(t *testing.T) {
 	f := New()
 	r := register(t, f, "copy")
-	if !r.DispatchID.Valid() {
+	if r.DispatchID == "" {
 		t.Fatalf("the id %q isn't valid", r.DispatchID)
 	}
 	first, err := f.ComposeLaunch(t.Context(), r)
@@ -80,11 +80,31 @@ func TestComposeCarriesTheDispatchID(t *testing.T) {
 	if !slices.Contains(first.Env, "OTEL_RESOURCE_ATTRIBUTES=niwa.dispatch.id="+string(r.DispatchID)) {
 		t.Error("the environment doesn't name the session")
 	}
-	for _, notStarted := range []bool{true, false} {
-		l, err := f.ComposeResume(t.Context(), hostlib.Resume{Instance: r.Instance, SessionID: "s", NotStarted: notStarted})
-		if err != nil || (l.FirstMessage != "") != notStarted {
-			t.Errorf("not started %v: launch = %+v, %v", notStarted, l, err)
+
+	resume := func(notStarted bool, message string) (hostlib.Launch, error) {
+		return f.ComposeResume(t.Context(), hostlib.Resume{Instance: r.Instance, SessionID: "s", NotStarted: notStarted, Message: message})
+	}
+	for _, message := range []string{"hello", ""} {
+		l, err := resume(message != "", message)
+		if err != nil || l.FirstMessage != message || l.StartID == first.StartID {
+			t.Errorf("message %q: launch = %+v, %v", message, l, err)
 		}
+		if _, err := resume(message == "", message); err == nil {
+			t.Errorf("not started %v was taken with the message %q", message == "", message)
+		}
+	}
+	f.SetConversation("s")
+	var refusal *hostlib.Refusal
+	if _, err := resume(true, "hello"); !errors.As(err, &refusal) || refusal.Reason != hostlib.ReasonSessionStarted {
+		t.Errorf("err = %v", err)
+	}
+
+	// A launch is good for one start.
+	if err := f.ConfirmHooks(t.Context(), first); err != nil {
+		t.Error(err)
+	}
+	if f.ConfirmHooks(t.Context(), first) == nil {
+		t.Error("a launch was confirmed twice")
 	}
 }
 

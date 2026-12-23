@@ -17,19 +17,19 @@ import (
 	"time"
 )
 
-// DispatchID is niwa's id for a session, a lowercase version-4 UUID. It names
-// the session's log file, so check it with Valid before using it in a path.
+// DispatchID is niwa's id for a session.
 type DispatchID string
 
-// dispatchID is niwa's own grammar for the id.
-var dispatchID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+// uuid is a lowercase version-4 UUID, the only form Claude Code takes.
+var uuid = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
-// Valid reports whether id fits niwa's grammar.
-func (id DispatchID) Valid() bool { return dispatchID.MatchString(string(id)) }
-
-// SessionID is Claude Code's id for a session. bunki picks it before the
-// session starts, and every resume uses the same one.
+// SessionID is Claude Code's id for a session. bunki picks a new one for every
+// session it starts, and every resume uses the same one. It names the
+// session's log file, so check it with Valid before using it in a path.
 type SessionID string
+
+// Valid reports whether id is a lowercase version-4 UUID.
+func (id SessionID) Valid() bool { return uuid.MatchString(string(id)) }
 
 // Hidden is a list that can hold secrets, an environment or a program's
 // arguments. Printing it, or a struct holding it, with any fmt verb shows only
@@ -74,12 +74,24 @@ type Library interface {
 	ComposeLaunch(ctx context.Context, r Registered) (Launch, error)
 
 	// ComposeResume returns every later start, one after a restart included.
+	// A resume that says NotStarted is refused with ReasonSessionStarted when
+	// the session has a conversation, which a process that was sent nothing can
+	// leave behind too: it doesn't mean the first message arrived. It doesn't look for a live process: that
+	// no other process runs the session is the caller's to make sure of.
 	ComposeResume(ctx context.Context, r Resume) (Launch, error)
+
+	// ConfirmHooks returns once niwa's own start hook has run in the process
+	// started from l. The caller asks after every start, before it sends the
+	// process anything. It can take 30 seconds, and ends when ctx does. A
+	// process whose hook didn't run is refused with ReasonHooksNotConfirmed,
+	// and is the caller's to end.
+	ConfirmHooks(ctx context.Context, l Launch) error
 
 	// OwnHolds lists the holds registered under copyID, each with any
 	// process of the session that is still alive. The list is whole, or it's
 	// an error: a caller takes a hold that isn't listed as removed, and ends
-	// that session's process.
+	// that session's process. A library that can't list them at all refuses
+	// with ReasonHoldsNotListed.
 	OwnHolds(ctx context.Context, copyID string) ([]Hold, error)
 
 	// Remove asks niwa to judge and remove a session. niwa calls end when it
@@ -109,6 +121,9 @@ const (
 	ReasonNoConfiguration      Reason = "no-niwa-configuration"
 	ReasonNotAdmitted          Reason = "not-admitted"
 	ReasonAuthorityUnsupported Reason = "authority-not-supported"
+	ReasonSessionStarted       Reason = "session-started"
+	ReasonHoldsNotListed       Reason = "holds-not-listed"
+	ReasonHooksNotConfirmed    Reason = "hooks-not-confirmed"
 )
 
 // Refusal is an answer of no.
@@ -210,21 +225,26 @@ type Resume struct {
 	SessionID SessionID
 	Env       Hidden
 	Shell     string
-	// NotStarted says the session was registered and its process never
-	// started, so there's no conversation to continue.
+	// NotStarted says the session was registered and has no conversation to
+	// continue.
 	NotStarted bool
+	// Message is the first message, which niwa keeps nowhere. It's required
+	// with NotStarted, and an error without it.
+	Message string
 }
 
 // Launch is everything a start needs. niwa composed it, and the process gets
 // it unchanged: the settings, permission mode and model are in Args, and the
-// attribute naming the holding program is already in Env.
+// attribute naming the holding program is already in Env. It's good for one
+// start: compose another for the next.
 type Launch struct {
+	StartID string // names this one start, new at every compose
 	Dir     string // the folder the process runs in
 	Program string // an absolute path
 	Args    Hidden // every argument, the program's name left out
 	Env     Hidden // the whole environment
-	// FirstMessage is sent as it is once the process starts. It's empty when
-	// there is a conversation to continue.
+	// FirstMessage is for the caller to send as it is, once ConfirmHooks has
+	// answered. It's empty when there is a conversation to continue.
 	FirstMessage string
 	PluginDirs   []string
 	DispatchID   DispatchID
@@ -243,8 +263,10 @@ type Hold struct {
 // LiveProcess is a process niwa reports for a session.
 type LiveProcess struct {
 	PID int
-	// Started is when it started, or zero when niwa doesn't know.
-	Started time.Time
+	// Started is when it started, as the system counts it: microseconds since
+	// 1970 on macOS, clock ticks since boot on Linux. It only tells the
+	// process from a later one with the same id. Zero means nobody knows.
+	Started int64
 }
 
 // Removal names a session to remove.

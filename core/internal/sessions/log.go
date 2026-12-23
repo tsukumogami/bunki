@@ -12,7 +12,7 @@ import (
 )
 
 // logDir is the data directory's folder of logs, one per session, each named
-// by its dispatch id.
+// by its session id, which is known before niwa registers the session.
 const (
 	logDir    = "sessions"
 	logSuffix = ".jsonl"
@@ -27,46 +27,75 @@ const maxWhy = 500
 
 // The events a log line can hold.
 const (
+	eventPrepared   = "prepared"
 	eventRegistered = "registered"
+	eventStarting   = "starting" // a process is about to start
 	eventStarted    = "started"
 	eventStopped    = "stopped"
 	eventResumed    = "resumed"
+	eventSending    = "sending" // the first message is about to go
+	eventSent       = "sent"    // and went
 	eventEnded      = "ended"
 	eventRemoved    = "removed"
 	eventActed      = "acted"
 )
 
-// entry is one line of a log. It has no field for a message, an environment,
-// an argument or a folder, so none of those can reach the file.
+// actMessage is the act of sending a message.
+const actMessage = "message"
+
+// entry is one line of a log. It has no field for an environment, an argument
+// or an error's text, so none of those can reach the file.
 type entry struct {
 	Time  time.Time `json:"time"`
 	Event string    `json:"event"`
-	// DispatchID and SessionID are on the registered line.
+	// SessionID, Instance and Message are on the prepared line, written
+	// before niwa registers the session so that a crash loses neither. niwa
+	// doesn't keep the first message, and a start that failed before sending
+	// it needs it again.
+	SessionID hostlib.SessionID `json:"session_id,omitempty"`
+	Instance  string            `json:"instance,omitempty"`
+	Message   string            `json:"message,omitempty"`
+	// DispatchID is on the registered line.
 	DispatchID hostlib.DispatchID `json:"dispatch_id,omitempty"`
-	SessionID  hostlib.SessionID  `json:"session_id,omitempty"`
-	// Why is on a stopped line, Act on an acted one.
-	Why string `json:"why,omitempty"`
+	// PID and Began, the process's id and when it started, are on a started
+	// and a resumed line.
+	PID   int   `json:"pid,omitempty"`
+	Began int64 `json:"began,omitempty"`
+	// Why is on a stopped line, and Unended with it when the process may
+	// still be alive.
+	Why     string `json:"why,omitempty"`
+	Unended bool   `json:"unended,omitempty"`
+	// Act is on an acted line.
 	Act string `json:"act,omitempty"`
 }
 
 // logPath is a session's log, relative to the data directory. The caller has
 // checked id with Valid.
-func logPath(id hostlib.DispatchID) string {
+func logPath(id hostlib.SessionID) string {
 	return filepath.Join(logDir, string(id)+logSuffix)
 }
 
 // history is what a log says of its session.
 type history struct {
-	sessionID  hostlib.SessionID
+	dispatchID hostlib.DispatchID
+	instance   string
 	registered time.Time
 	lastAct    time.Time
-	// last is the last event that moved the session: neither an act nor its
-	// removal, which niwa's holds say better.
+	// last is the last event that moved the session: not an act, the first message, or
+	// its removal, which niwa's holds say better.
 	last string
 	why  string
-	// started is whether its process ever started.
-	started  bool
+	// message is the first message until it has been sent, and empty from then
+	// on, or when the log is lost. unsure is whether it was about to be sent
+	// when bunki or the send failed, so nobody can tell whether it arrived.
+	message  string
+	unsure   bool
 	finished bool
+	removed  bool
+	// left is the process the log has as running, and unknown is whether one
+	// may be running that the log can't name.
+	left    *hostlib.LiveProcess
+	unknown bool
 }
 
 // apply adds one line to what's known.
@@ -74,14 +103,34 @@ func (h *history) apply(e entry) {
 	switch e.Event {
 	case eventActed:
 		h.lastAct = e.Time
+		if e.Act == actMessage {
+			h.message, h.unsure = "", false // the person has moved on
+		}
 		return
+	case eventSending:
+		h.unsure = true
+		return
+	case eventSent:
+		h.message, h.unsure = "", false
+		return
+	case eventPrepared:
+		h.instance, h.message = e.Instance, e.Message
+		h.registered, h.lastAct = e.Time, e.Time
 	case eventRegistered:
-		h.sessionID, h.registered, h.lastAct = e.SessionID, e.Time, e.Time
+		h.dispatchID = e.DispatchID
+	case eventRemoved:
+		h.removed = true
+		return
+	case eventStarting:
+		h.why, h.left, h.unknown = "", nil, true
 	case eventStarted, eventResumed:
-		h.started = true
-		h.why = ""
+		h.why, h.unknown = "", false
+		h.left = &hostlib.LiveProcess{PID: e.PID, Started: e.Began}
 	case eventStopped:
 		h.why = e.Why
+		if !e.Unended {
+			h.left, h.unknown = nil, false
+		}
 	case eventEnded:
 		h.finished = true
 		h.why = ""

@@ -1,6 +1,7 @@
 package sessions
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/rand"
@@ -61,8 +62,8 @@ type manager struct {
 	Config
 	copyID string
 	every  time.Duration
-	// after is called as each step of a start is done, and as a resume's
-	// process starts and is logged. Tests end a manager there.
+	// after is called as each step of a start or a resume is done. Tests end
+	// a manager there.
 	after func(step string)
 
 	// ctx ends when Quit is called, and with it whatever a start or a resume
@@ -71,7 +72,7 @@ type manager struct {
 	cancel context.CancelFunc
 
 	mu       sync.Mutex // guards the fields below
-	sessions map[hostlib.DispatchID]*session
+	sessions map[hostlib.SessionID]*session
 	quitting bool
 	acts     sync.WaitGroup // acts under way; none is added once quitting
 }
@@ -79,21 +80,22 @@ type manager struct {
 // session is one session. The library's lock keeps stop, resume and end from
 // overlapping; mu guards the fields and orders the log's lines, and is never
 // held across a call to niwa or to a process. A few are read without mu: the
-// instance and the session id don't change once the session is listed, and
-// history.started changes only under the library's lock.
+// instance and the dispatch id don't change once the session is listed.
 type session struct {
-	id hostlib.DispatchID
+	id hostlib.SessionID
 	// unreadable is whether its log couldn't be read at open. It's set there
 	// and never changes.
 	unreadable bool
 
 	mu       sync.Mutex
 	history  history
-	instance string
 	warnings []string
 	removed  bool
 	proc     Process // nil when it has none
-	working  bool
+	// confirm ends the wait for proc's hooks. It's nil once they're confirmed,
+	// and until then proc is sent nothing. It's called with mu held.
+	confirm func()
+	working bool
 	// ending is why proc is being ended, when bunki is ending it. The first
 	// reason stands.
 	ending string
@@ -109,9 +111,10 @@ type session struct {
 //
 // It joins niwa's holds with the logs, and ends every process an earlier
 // bunki left behind before it returns: their pipes died with that bunki, so
-// nothing could talk to them, and a resume is refused while one lives. It
-// resumes nothing. A hold whose id isn't niwa's grammar is left out, since
-// the id names a file.
+// nothing could talk to them, and a resume is refused while one lives. With a
+// library that can't list holds, the logs alone say what there is, and no
+// session is taken for removed. It resumes nothing. A hold whose session id isn't one bunki could have made is
+// left out, since the id names a file.
 func Open(ctx context.Context, c Config) (Manager, error) {
 	return open(ctx, c, holdsEvery, func(string) {})
 }
@@ -124,7 +127,7 @@ func open(ctx context.Context, c Config, every time.Duration, after func(string)
 	if err != nil {
 		return nil, err
 	}
-	m := &manager{Config: c, copyID: copyID, every: every, after: after, sessions: map[hostlib.DispatchID]*session{}}
+	m := &manager{Config: c, copyID: copyID, every: every, after: after, sessions: map[hostlib.SessionID]*session{}}
 	if err := m.load(ctx); err != nil {
 		return nil, err
 	}
@@ -143,87 +146,123 @@ func (m *manager) load(ctx context.Context) error {
 		return err
 	}
 	holds, err := m.Library.OwnHolds(ctx, m.copyID)
-	if err != nil {
+	listed := !unlisted(err)
+	if err != nil && listed {
 		return fmt.Errorf("can't read the sessions niwa holds for bunki: %w", err)
 	}
 
+	var wg sync.WaitGroup
 	for _, name := range names {
 		base, ok := strings.CutSuffix(name, logSuffix)
-		id := hostlib.DispatchID(base)
+		id := hostlib.SessionID(base)
 		if !ok || !id.Valid() {
 			continue
 		}
-		s := &session{id: id, removed: true} // until a hold says otherwise
+		s := &session{id: id}
 		if data, err := m.Dir.ReadFile(logPath(id), maxLog); err == nil {
+			if !bytes.ContainsRune(data, '\n') {
+				// bunki was killed as it wrote the first line, so niwa was
+				// never asked for this session.
+				_ = m.Dir.Remove(logPath(id))
+				continue
+			}
 			s.history = replay(data)
 		} else {
-			// It's there, so take it that the session has a conversation.
 			s.unreadable = true
-			s.history.started = true
+			s.history.unknown = true
 			s.history.why = WhyUnreadable
 		}
+		s.removed = listed || s.history.removed // until a hold says otherwise
 		m.sessions[id] = s
+		if !s.removed {
+			wg.Go(func() { m.settle(s, m.endLeft(ctx, s)) })
+		}
 	}
 
-	var wg sync.WaitGroup
 	for _, h := range holds {
-		if !h.DispatchID.Valid() {
+		if !h.SessionID.Valid() {
 			continue
 		}
-		s := m.sessions[h.DispatchID]
+		s := m.sessions[h.SessionID]
 		if s == nil {
-			s = &session{id: h.DispatchID}
-			m.sessions[h.DispatchID] = s
+			s = &session{id: h.SessionID}
+			m.sessions[h.SessionID] = s
 		}
 		s.removed = false
-		s.instance = h.Instance
-		s.history.sessionID = h.SessionID
-		wg.Go(func() { m.settle(ctx, s, h.Live) })
+		s.history.instance, s.history.dispatchID = h.Instance, h.DispatchID
+		wg.Go(func() {
+			unended := ""
+			if h.Live != nil && m.Processes.EndOrphan(ctx, *h.Live, s.id) != nil {
+				unended = WhyUnconfirmed
+			}
+			m.settle(s, unended)
+		})
 	}
 	wg.Wait()
+
+	// bunki was killed before niwa registered these, so there's no session.
+	for id, s := range m.sessions {
+		if listed && s.removed && s.history.last == eventPrepared {
+			_ = m.Dir.Remove(logPath(id))
+			delete(m.sessions, id)
+		}
+	}
 	return nil
 }
 
-// settle brings a held session to rest after a restart: it ends a process
-// still alive, and logs why the session stopped when the log doesn't say.
+// unlisted reports whether err is a library's answer that it can't list holds.
+func unlisted(err error) bool {
+	var r *hostlib.Refusal
+	return errors.As(err, &r) && r.Reason == hostlib.ReasonHoldsNotListed
+}
+
+// endLeft ends the process a session's log has as running, which an earlier
+// bunki left, and returns why one may still be alive, or nothing. niwa composes
+// a resume whether or not a process lives, so where it lists no holds this is
+// all that keeps two processes off one conversation.
+func (m *manager) endLeft(ctx context.Context, s *session) string {
+	s.mu.Lock()
+	left, unknown := s.history.left, s.history.unknown
+	s.mu.Unlock()
+	switch {
+	case unknown:
+		return WhyUnknown
+	case left != nil && m.Processes.EndOrphan(ctx, *left, s.id) != nil:
+		return WhyUnconfirmed
+	}
+	return ""
+}
+
+// settle brings a session to rest after a restart: it logs why the session
+// stopped when the log doesn't say.
 //
-// The reason is that bunki ended, but for a process that couldn't be ended
-// because it might not be the session's: a resume is refused while that one
-// lives, and the reason has to say so. A log that can't be read comes before
-// either.
+// The reason is that bunki ended, but for a process that may be alive, which
+// unended says: a resume is refused because of it, and the reason has to say
+// so. A log that can't be read comes before either.
 //
-// Having no log, or an unconfirmed process after a logged stop, isn't logged:
-// the next open finds it again. With no log and a live process it is, since
-// the start logged just before would read app ended at the next open.
-func (m *manager) settle(ctx context.Context, s *session, live *hostlib.LiveProcess) {
-	unconfirmed := live != nil && m.Processes.EndOrphan(ctx, *live, s.history.sessionID) != nil
+// Having no log, or such a process after a logged stop, isn't logged: the next
+// open finds it again.
+func (m *manager) settle(s *session, unended string) {
 	if s.unreadable {
 		return // a line added to it couldn't be read either
 	}
 	last := s.history.last
-	if live != nil && (last == eventRegistered || last == "") {
-		// bunki was killed before it could log the start, or the log is lost.
-		// A resume needs to know the session did start.
-		_ = m.record(s, entry{Event: eventStarted})
-	}
 	switch {
 	case last == eventEnded:
-	case unconfirmed && last == eventStopped:
-		s.history.why = WhyUnconfirmed
-	case unconfirmed:
-		_ = m.record(s, entry{Event: eventStopped, Why: WhyUnconfirmed})
-	case last == "" && live != nil:
-		_ = m.record(s, entry{Event: eventStopped, Why: WhyNoLog})
+	case unended != "" && last == eventStopped:
+		s.history.why = unended
+	case unended != "":
+		_ = m.record(s, entry{Event: eventStopped, Why: unended, Unended: true})
 	case last == "":
 		s.history.why = WhyNoLog
-	case last != eventStopped:
+	case last != eventStopped || s.history.left != nil || s.history.unknown:
 		_ = m.record(s, entry{Event: eventStopped, Why: WhyAppEnded})
 	}
 }
 
-// record logs e and applies it. When the log can't be written, a stop is
-// applied all the same, since the process is gone whatever the disk says;
-// nothing else is. A removed session's log takes no more lines, so none
+// record logs e and applies it. When the log can't be written, a stop and a
+// sent message are applied all the same, since they happened whatever the disk
+// says; nothing else is. A removed session's log takes no more lines, so none
 // brings back one that was dismissed.
 func (m *manager) record(s *session, e entry) error {
 	s.mu.Lock()
@@ -241,7 +280,7 @@ func (m *manager) recordLocked(s *session, e entry) error {
 	if err == nil {
 		err = m.Dir.AppendLine(logPath(s.id), line)
 	}
-	if err == nil || e.Event == eventStopped {
+	if err == nil || e.Event == eventStopped || e.Event == eventSent {
 		s.history.apply(e)
 	}
 	if err != nil {
@@ -274,15 +313,17 @@ func (s *session) view() Session {
 	defer s.mu.Unlock()
 	v := Session{
 		ID:         s.id,
-		SessionID:  s.history.sessionID,
+		DispatchID: s.history.dispatchID,
 		State:      s.state(),
 		Working:    s.working,
 		Registered: s.history.registered,
 		LastAct:    s.history.lastAct,
-		Warnings:   slices.Clone(s.warnings),
+
+		FirstMessageUnsure: s.history.unsure,
+		Warnings:           slices.Clone(s.warnings),
 	}
 	if v.State != Removed {
-		v.Instance = s.instance
+		v.Instance = s.history.instance
 	}
 	if v.State == Stopped {
 		v.Why = s.history.why
@@ -330,7 +371,7 @@ func (m *manager) begin() (done func(), err error) {
 	return m.acts.Done, nil
 }
 
-func (m *manager) find(id hostlib.DispatchID) (*session, error) {
+func (m *manager) find(id hostlib.SessionID) (*session, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if s := m.sessions[id]; s != nil {
@@ -392,23 +433,32 @@ func (m *manager) ready(ctx context.Context) error {
 	return nil
 }
 
-// The steps of a start, as after is told them. A resume tells it the last two.
+// The steps of a start, as after is told them. A resume tells it
+// the last seven, or fewer when it has
+// nothing to send.
 const (
 	stepPrepared   = "prepared"
+	stepWritten    = "logged prepared"
 	stepRegistered = "registered"
 	stepComposed   = "composed"
 	stepLogged     = "logged registered"
+	stepStarting   = "logged starting"
 	stepProcess    = "process started"
 	stepStarted    = "logged started"
+	stepConfirmed  = "hooks confirmed"
+	stepSending    = "logged sending"
+	stepDelivered  = "first message sent"
+	stepSent       = "logged sent"
 )
 
 // register makes, registers and composes a new session, in the one place that
 // knows the order and which answer carries the dispatch id. niwa puts that id
 // in the launch, so composing comes after registering.
 //
-// The Registered it returns has a dispatch id once niwa holds the session,
-// even when composing then failed.
-func (m *manager) register(ctx context.Context, id hostlib.SessionID, r StartRequest) (hostlib.Registered, hostlib.Launch, error) {
+// The log's first line comes before Register, so a restart can find a session
+// that was registered just before a crash. held is whether niwa holds the
+// session, even when composing then failed. When it doesn't, no log is left.
+func (m *manager) register(ctx context.Context, s *session, r StartRequest) (l hostlib.Launch, held bool, err error) {
 	p, err := m.Library.Prepare(ctx, hostlib.PrepareOptions{
 		Workspace: r.Workspace,
 		Message:   r.Message,
@@ -419,25 +469,36 @@ func (m *manager) register(ctx context.Context, id hostlib.SessionID, r StartReq
 		Authority: r.Authority,
 	})
 	if err != nil {
-		return hostlib.Registered{}, hostlib.Launch{}, err
+		return l, false, err
 	}
 	m.after(stepPrepared)
-	reg, err := m.Library.Register(ctx, p, hostlib.Registration{SessionID: id, Program: program, CopyID: m.copyID})
+	defer func() {
+		if !held {
+			_ = m.Dir.Remove(logPath(s.id)) // the next open does, if this can't
+		}
+	}()
+	s.warnings = slices.Clone(p.Warnings)
+	if err := m.record(s, entry{Event: eventPrepared, SessionID: s.id, Instance: p.Instance, Message: r.Message}); err != nil {
+		return l, false, err
+	}
+	m.after(stepWritten)
+	reg, err := m.Library.Register(ctx, p, hostlib.Registration{SessionID: s.id, Program: program, CopyID: m.copyID})
 	if err != nil {
-		return hostlib.Registered{}, hostlib.Launch{}, err
+		return l, false, err
 	}
-	if !reg.DispatchID.Valid() {
-		return hostlib.Registered{}, hostlib.Launch{}, errors.New("niwa registered the session under an id bunki can't use")
-	}
+	s.history.dispatchID = reg.DispatchID
 	m.after(stepRegistered)
-	l, err := m.Library.ComposeLaunch(ctx, reg)
+	l, err = m.Library.ComposeLaunch(ctx, reg)
 	if err == nil {
 		m.after(stepComposed)
 	}
-	return reg, l, err
+	return l, true, err
 }
 
 func (m *manager) Start(ctx context.Context, r StartRequest) (Session, error) {
+	if r.Message == "" {
+		return Session{}, &hostlib.Refusal{Reason: ReasonNoMessage}
+	}
 	done, err := m.begin()
 	if err != nil {
 		return Session{}, err
@@ -453,14 +514,12 @@ func (m *manager) Start(ctx context.Context, r StartRequest) (Session, error) {
 	if err != nil {
 		return Session{}, err
 	}
-	reg, launch, composeErr := m.register(ctx, id, r)
-	if reg.DispatchID == "" {
+	s := &session{id: id}
+	launch, held, composeErr := m.register(ctx, s, r)
+	if !held {
 		return Session{}, composeErr
 	}
-
-	s := &session{id: reg.DispatchID, instance: reg.Instance, warnings: slices.Clone(reg.Warnings)}
-	s.history.sessionID = id
-	err = m.record(s, entry{Event: eventRegistered, DispatchID: s.id, SessionID: id})
+	err = m.record(s, entry{Event: eventRegistered, DispatchID: s.history.dispatchID})
 	if err == nil {
 		m.after(stepLogged)
 		err = composeErr
@@ -471,68 +530,157 @@ func (m *manager) Start(ctx context.Context, r StartRequest) (Session, error) {
 		m.failed(s, err)
 	}
 
-	// Listed only now, so nothing can act on it while it starts.
-	m.mu.Lock()
-	m.sessions[s.id] = s
-	m.mu.Unlock()
+	// One that got a process is listed already, and may even be dismissed. Any
+	// other is listed only now, so nothing can act on it while it starts.
+	if s.view().State == Stopped {
+		m.add(s)
+	}
 	return s.view(), err
 }
 
-// failed logs a start that didn't happen. It logs a refusal's one word and no
-// other error's text, which could quote what the launch held.
-func (m *manager) failed(s *session, err error) {
-	why := WhyStartFailed
-	var r *hostlib.Refusal
-	if m.ctx.Err() != nil {
-		why = WhyAppQuit
-	} else if errors.As(err, &r) {
-		why += ": " + string(r.Reason)
-	}
-	_ = m.record(s, entry{Event: eventStopped, Why: why})
+// add lists a session.
+func (m *manager) add(s *session) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.sessions[s.id] = s
 }
 
-// run starts a session's process and logs event. A session whose start can't
-// be logged isn't kept running: a restart would take it for one that never
-// started.
+// failed logs a start that got no process.
+func (m *manager) failed(s *session, err error) {
+	_ = m.record(s, entry{Event: eventStopped, Why: m.whyFailed(err)})
+}
+
+// whyFailed says why a start failed. It gives a refusal's one word and no
+// other error's text, which could quote what the launch held.
+func (m *manager) whyFailed(err error) string {
+	var r *hostlib.Refusal
+	switch {
+	case m.ctx.Err() != nil:
+		return WhyAppQuit
+	case errors.As(err, &r):
+		return WhyStartFailed + ": " + string(r.Reason)
+	}
+	return WhyStartFailed
+}
+
+// run is every start: it starts a session's process and logs event, has niwa
+// confirm the process's hooks, and only then sends the first message. A failure
+// at any of them leaves no process, and the session can be resumed.
 func (m *manager) run(ctx context.Context, s *session, l hostlib.Launch, event string) error {
-	err := checkLaunch(s.id, l)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	p, err := m.startProcess(ctx, s, l, event, cancel)
+	if p == nil {
+		m.failed(s, err)
+		return err
+	}
 	if err == nil {
-		err = ctx.Err()
+		m.after(stepStarted)
+		err = m.Library.ConfirmHooks(ctx, l)
 	}
-	if err != nil {
-		m.failed(s, err)
-		return err
+	if err == nil {
+		m.after(stepConfirmed)
+		err = m.sendFirst(s, p, l.FirstMessage)
 	}
-	p, err := m.Processes.Start(ctx, l, s.history.sessionID)
+	if err == nil {
+		return nil
+	}
+
+	// A stop, or the process's own exit, ends the wait and has its reason.
+	if s.leaving(p) {
+		err = &hostlib.Refusal{Reason: ReasonNotRunning}
+	}
+	return errors.Join(err, m.end(ctx, s, p, m.whyFailed(err), p.EndNow))
+}
+
+// startProcess starts a session's process, logs event and lists the session.
+// It returns no process when none started, and one along with an error when the
+// start couldn't be logged: nothing it did later could be either.
+//
+// The starting line comes first. A bunki killed before the process's id is
+// logged leaves a process nobody can name, and a restart has to know that.
+func (m *manager) startProcess(ctx context.Context, s *session, l hostlib.Launch, event string, cancel func()) (Process, error) {
+	if err := cmp.Or(checkLaunch(s.history.dispatchID, l), ctx.Err()); err != nil {
+		return nil, err
+	}
+	if err := m.record(s, entry{Event: eventStarting}); err != nil {
+		return nil, err
+	}
+	m.after(stepStarting)
+	p, err := m.Processes.Start(ctx, l, s.id)
 	if err != nil {
-		m.failed(s, err)
-		return err
+		return nil, err
 	}
 	m.after(stepProcess)
 
+	live := p.Live()
 	s.mu.Lock()
-	s.proc = p
-	// Whether or not the line below is written, a later resume continues what
-	// this process began.
-	s.history.started = true
-	s.ending = ""
-	s.working = l.FirstMessage != ""
+	s.proc, s.confirm, s.ending, s.working = p, cancel, "", true
 	s.warnings = append(s.warnings, l.Warnings...)
-	err = m.recordLocked(s, entry{Event: event})
+	err = m.recordLocked(s, entry{Event: event, PID: live.PID, Began: live.Started})
 	s.mu.Unlock()
+	m.add(s)
 	go m.follow(s, p)
-	if err != nil {
-		return errors.Join(err, m.end(ctx, s, p, WhyStartFailed, p.EndNow))
+	return p, err
+}
+
+// sendFirst sends p, whose hooks are confirmed, the session's first message if
+// the log says it never went, and then lets the person's messages through.
+// composed is the message as niwa's launch gave it, which has none when the
+// session has a conversation.
+//
+// A line before the send and one after it tell a later start whether the
+// message went. When only the first is there nobody knows, and it isn't sent
+// again.
+func (m *manager) sendFirst(s *session, p Process, composed string) error {
+	s.mu.Lock()
+	if s.proc != p || s.ending != "" {
+		s.mu.Unlock()
+		return &hostlib.Refusal{Reason: ReasonNotRunning}
 	}
-	m.after(stepStarted)
+	message := cmp.Or(composed, s.history.message)
+	if s.history.message == "" || s.history.unsure {
+		message = ""
+	}
+	var err error
+	if message != "" {
+		err = m.recordLocked(s, entry{Event: eventSending})
+	}
+	s.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	if message != "" {
+		m.after(stepSending)
+		if err := p.Send(message); err != nil {
+			return err
+		}
+		m.after(stepDelivered)
+		_ = m.record(s, entry{Event: eventSent})
+		m.after(stepSent)
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.proc == p {
+		s.confirm = nil
+		s.working = s.working && message != ""
+	}
 	return nil
+}
+
+// leaving reports whether p has exited or is being ended.
+func (s *session) leaving(p Process) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.proc != p || s.ending != ""
 }
 
 // checkLaunch refuses a launch that isn't this session's or that would
 // resolve a path against bunki's own folder.
 func checkLaunch(id hostlib.DispatchID, l hostlib.Launch) error {
 	switch {
-	case l.DispatchID != id:
+	case l.DispatchID == "" || l.DispatchID != id:
 		return errors.New("niwa's launch doesn't name this session")
 	case !filepath.IsAbs(l.Dir) || !filepath.IsAbs(l.Program):
 		return errors.New("niwa's launch has a path that isn't absolute")
@@ -556,6 +704,14 @@ func (m *manager) follow(s *session, p Process) {
 	m.gone(s, p, cmp.Or(why, "the process exited"))
 }
 
+// halt ends the wait for the process's hooks, if there is one. The caller holds
+// s.mu.
+func (s *session) halt() {
+	if s.confirm != nil {
+		s.confirm()
+	}
+}
+
 // gone logs that p has exited, once: follow and whoever ended p both call it.
 func (m *manager) gone(s *session, p Process, why string) {
 	s.mu.Lock()
@@ -564,7 +720,8 @@ func (m *manager) gone(s *session, p Process, why string) {
 		return
 	}
 	why = cmp.Or(s.ending, why)
-	s.proc, s.ending, s.working = nil, "", false
+	s.halt()
+	s.proc, s.confirm, s.ending, s.working = nil, nil, "", false
 	_ = m.recordLocked(s, entry{Event: eventStopped, Why: why})
 }
 
@@ -577,6 +734,7 @@ func (m *manager) end(ctx context.Context, s *session, p Process, why string, ho
 	first := s.proc == p && s.ending == ""
 	if first {
 		s.ending = why
+		s.halt()
 	}
 	s.mu.Unlock()
 	if err := how(context.WithoutCancel(ctx)); err != nil {
@@ -591,16 +749,16 @@ func (m *manager) end(ctx context.Context, s *session, p Process, why string, ho
 	return nil
 }
 
-func (m *manager) Message(_ context.Context, id hostlib.DispatchID, text string) error {
-	return m.tell(id, "message", func(p Process) error { return p.Send(text) })
+func (m *manager) Message(_ context.Context, id hostlib.SessionID, text string) error {
+	return m.tell(id, actMessage, func(p Process) error { return p.Send(text) })
 }
 
-func (m *manager) Interrupt(_ context.Context, id hostlib.DispatchID) error {
+func (m *manager) Interrupt(_ context.Context, id hostlib.SessionID) error {
 	return m.tell(id, "interrupt", Process.Interrupt)
 }
 
 // tell passes one act on to a running session's process.
-func (m *manager) tell(id hostlib.DispatchID, act string, do func(Process) error) error {
+func (m *manager) tell(id hostlib.SessionID, act string, do func(Process) error) error {
 	done, err := m.begin()
 	if err != nil {
 		return err
@@ -614,6 +772,12 @@ func (m *manager) tell(id hostlib.DispatchID, act string, do func(Process) error
 	if err != nil {
 		return err
 	}
+	s.mu.Lock()
+	starting := s.confirm != nil
+	s.mu.Unlock()
+	if starting {
+		return &hostlib.Refusal{Reason: ReasonStarting}
+	}
 	if err := do(p); err != nil {
 		return err
 	}
@@ -624,7 +788,7 @@ func (m *manager) tell(id hostlib.DispatchID, act string, do func(Process) error
 // locked runs do on a session in one of the states given, holding its
 // instance's lock. It checks the state before the lock, since a removed
 // session has no instance to lock, and again under it.
-func (m *manager) locked(ctx context.Context, id hostlib.DispatchID, states []State, do func(context.Context, *session) error) error {
+func (m *manager) locked(ctx context.Context, id hostlib.SessionID, states []State, do func(context.Context, *session) error) error {
 	done, err := m.begin()
 	if err != nil {
 		return err
@@ -639,7 +803,10 @@ func (m *manager) locked(ctx context.Context, id hostlib.DispatchID, states []St
 	if err := s.only(states...); err != nil {
 		return err
 	}
-	l, err := m.Library.Lock(ctx, s.instance, program)
+	if s.history.instance == "" {
+		return errors.New(WhyUnreadable) // the log had it, and niwa lists no holds
+	}
+	l, err := m.Library.Lock(ctx, s.history.instance, program)
 	if err != nil {
 		return err
 	}
@@ -649,18 +816,36 @@ func (m *manager) locked(ctx context.Context, id hostlib.DispatchID, states []St
 	return errors.Join(do(ctx, s), l.Release())
 }
 
-func (m *manager) Stop(ctx context.Context, id hostlib.DispatchID) error {
-	return m.locked(ctx, id, []State{Running}, func(ctx context.Context, s *session) error {
+func (m *manager) Stop(ctx context.Context, id hostlib.SessionID) error {
+	stop := func(ctx context.Context, s *session) error {
 		p, err := s.running()
 		if err != nil {
 			return err
 		}
 		m.acted(s, "stop")
 		return m.end(ctx, s, p, WhyStopped, p.End)
-	})
+	}
+	done, err := m.begin()
+	if err != nil {
+		return err
+	}
+	defer done()
+	if s, err := m.find(id); err == nil && s.resuming() {
+		return stop(ctx, s)
+	}
+	return m.locked(ctx, id, []State{Running}, stop)
 }
 
-func (m *manager) End(ctx context.Context, id hostlib.DispatchID) error {
+// resuming reports whether a resume waits for its new process's hooks. The
+// resume holds the instance's lock, so a stop that asked for it would be
+// refused until the wait was over.
+func (s *session) resuming() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.abandon != nil && s.confirm != nil && s.proc != nil
+}
+
+func (m *manager) End(ctx context.Context, id hostlib.SessionID) error {
 	return m.locked(ctx, id, []State{Running, Stopped}, func(ctx context.Context, s *session) error {
 		if s.unreadable {
 			// The ended line would go where no restart can read it.
@@ -683,14 +868,20 @@ func (m *manager) End(ctx context.Context, id hostlib.DispatchID) error {
 	})
 }
 
-// idle refuses unless niwa still holds the session and reports no live process
-// for it.
+// idle refuses unless niwa still holds the session and it has no live process.
+// Where niwa lists no holds, only the process can be checked.
 func (m *manager) idle(ctx context.Context, s *session) error {
 	holds, err := m.Library.OwnHolds(ctx, m.copyID)
+	if unlisted(err) {
+		if why := m.endLeft(ctx, s); why != "" {
+			return &hostlib.Refusal{Reason: ReasonProcessAlive, Detail: why}
+		}
+		return nil
+	}
 	if err != nil {
 		return err
 	}
-	i := slices.IndexFunc(holds, func(h hostlib.Hold) bool { return h.DispatchID == s.id })
+	i := slices.IndexFunc(holds, func(h hostlib.Hold) bool { return h.SessionID == s.id })
 	if i < 0 {
 		return &hostlib.Refusal{Reason: ReasonRemoved}
 	}
@@ -700,7 +891,7 @@ func (m *manager) idle(ctx context.Context, s *session) error {
 	return nil
 }
 
-func (m *manager) Resume(ctx context.Context, id hostlib.DispatchID) error {
+func (m *manager) Resume(ctx context.Context, id hostlib.SessionID) error {
 	return m.locked(ctx, id, []State{Stopped}, func(ctx context.Context, s *session) error {
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
@@ -730,24 +921,46 @@ func (m *manager) resume(ctx context.Context, s *session) error {
 	if err := m.idle(ctx, s); err != nil {
 		return err
 	}
-	l, err := m.Library.ComposeResume(ctx, hostlib.Resume{
-		Instance:   s.instance,
-		SessionID:  s.history.sessionID,
-		Env:        slices.Clone(m.Env),
-		Shell:      m.Shell,
-		NotStarted: !s.history.started,
-	})
+	s.mu.Lock()
+	first := s.history.message
+	s.mu.Unlock()
+	l, err := m.composeResume(ctx, s, first)
+	var r *hostlib.Refusal
+	if first != "" && errors.As(err, &r) && r.Reason == hostlib.ReasonSessionStarted {
+		// An earlier process left a conversation. Whether the first message is
+		// in it is the log's to say (sendFirst).
+		l, err = m.composeResume(ctx, s, "")
+	}
 	if err != nil {
 		return err
 	}
 	m.acted(s, "resume")
+	if s.history.dispatchID == "" {
+		// bunki was killed between registering it and logging that.
+		if err := m.record(s, entry{Event: eventRegistered, DispatchID: l.DispatchID}); err != nil {
+			return err
+		}
+	}
 	s.mu.Lock()
 	s.warnings = nil
 	s.mu.Unlock()
 	return m.run(ctx, s, l, eventResumed)
 }
 
-func (m *manager) Dismiss(_ context.Context, id hostlib.DispatchID) error {
+// composeResume asks niwa for a resume, of a session that may have no
+// conversation when first, its first message, isn't empty.
+func (m *manager) composeResume(ctx context.Context, s *session, first string) (hostlib.Launch, error) {
+	return m.Library.ComposeResume(ctx, hostlib.Resume{
+		Instance:   s.history.instance,
+		SessionID:  s.id,
+		Env:        slices.Clone(m.Env),
+		Shell:      m.Shell,
+		NotStarted: first != "",
+		Message:    first,
+	})
+}
+
+func (m *manager) Dismiss(_ context.Context, id hostlib.SessionID) error {
 	done, err := m.begin()
 	if err != nil {
 		return err
@@ -793,9 +1006,9 @@ func (m *manager) sweep() {
 	if err != nil {
 		return
 	}
-	held := map[hostlib.DispatchID]bool{}
+	held := map[hostlib.SessionID]bool{}
 	for _, h := range holds {
-		held[h.DispatchID] = true
+		held[h.SessionID] = true
 	}
 	for _, s := range known {
 		if held[s.id] {

@@ -28,11 +28,15 @@ type Fake struct {
 	locks     map[string]string // holder by instance
 	kept      []hostlib.RemovalReason
 	holder    hostlib.Holder
+	starts    int             // how many launches were composed
+	confirms  map[string]bool // the start ids ConfirmHooks has yet to see
+	hang      bool
 }
 
 type hold struct {
 	hostlib.Hold
 	copyID string
+	talked bool // whether it has a conversation
 }
 
 var _ hostlib.Library = (*Fake)(nil)
@@ -44,6 +48,7 @@ func New() *Fake {
 		fail:      map[string]error{},
 		made:      map[string]hostlib.PrepareOptions{},
 		locks:     map[string]string{},
+		confirms:  map[string]bool{},
 	}
 }
 
@@ -53,6 +58,15 @@ func (f *Fake) Fail(method string, err error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.fail[method] = err
+}
+
+// HangHooks sets whether ConfirmHooks waits for its context to end, as it does
+// while a hook hasn't run. Without it, a hook is confirmed at once; Fail
+// refuses one.
+func (f *Fake) HangHooks(hang bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.hang = hang
 }
 
 // SetAdmission sets what Admission answers.
@@ -73,6 +87,17 @@ func (f *Fake) SetLive(id hostlib.SessionID, p *hostlib.LiveProcess) {
 	}
 }
 
+// SetConversation gives a session a conversation, as its first turn does.
+func (f *Fake) SetConversation(id hostlib.SessionID) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, h := range f.holds {
+		if h.SessionID == id {
+			h.talked = true
+		}
+	}
+}
+
 // AddHold adds a hold no Register made.
 func (f *Fake) AddHold(copyID string, h hostlib.Hold) {
 	f.mu.Lock()
@@ -81,10 +106,10 @@ func (f *Fake) AddHold(copyID string, h hostlib.Hold) {
 }
 
 // DropHold takes a session's hold away, as a removal at a terminal does.
-func (f *Fake) DropHold(id hostlib.DispatchID) {
+func (f *Fake) DropHold(id hostlib.SessionID) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.drop(func(h *hold) bool { return h.DispatchID == id })
+	f.drop(func(h *hold) bool { return h.SessionID == id })
 }
 
 func (f *Fake) drop(match func(*hold) bool) {
@@ -249,8 +274,12 @@ func (f *Fake) find(instance string, id hostlib.SessionID) *hold {
 	return nil
 }
 
-func compose(h *hold, env hostlib.Hidden, message string, args ...string) hostlib.Launch {
+func (f *Fake) compose(h *hold, env hostlib.Hidden, message string, args ...string) hostlib.Launch {
+	f.starts++
+	start := fmt.Sprintf("start-%d", f.starts)
+	f.confirms[start] = true
 	return hostlib.Launch{
+		StartID:      start,
 		Dir:          h.Instance,
 		Program:      "/fake/claude",
 		Args:         append(args, string(h.SessionID)),
@@ -272,7 +301,7 @@ func (f *Fake) ComposeLaunch(ctx context.Context, r hostlib.Registered) (hostlib
 		return hostlib.Launch{}, fmt.Errorf("the session isn't registered")
 	}
 	o := f.made[r.Instance]
-	return compose(h, o.Env, o.Message, "--session-id"), nil
+	return f.compose(h, o.Env, o.Message, "--session-id"), nil
 }
 
 // ComposeResume composes a later start.
@@ -287,10 +316,31 @@ func (f *Fake) ComposeResume(ctx context.Context, r hostlib.Resume) (hostlib.Lau
 	if h == nil {
 		return hostlib.Launch{}, fmt.Errorf("the session isn't registered")
 	}
-	if r.NotStarted {
-		return compose(h, r.Env, f.made[r.Instance].Message, "--session-id"), nil
+	switch {
+	case r.NotStarted != (r.Message != ""):
+		return hostlib.Launch{}, fmt.Errorf("a first message goes with a session that hasn't started, and only with one")
+	case r.NotStarted && h.talked:
+		return hostlib.Launch{}, &hostlib.Refusal{Reason: hostlib.ReasonSessionStarted}
+	case r.NotStarted:
+		return f.compose(h, r.Env, r.Message, "--session-id"), nil
 	}
-	return compose(h, r.Env, "", "--resume"), nil
+	return f.compose(h, r.Env, "", "--resume"), nil
+}
+
+// ConfirmHooks confirms a launch once, since each is good for one start.
+func (f *Fake) ConfirmHooks(ctx context.Context, l hostlib.Launch) error {
+	f.mu.Lock()
+	err, hang := f.enter(ctx, "ConfirmHooks"), f.hang
+	if err == nil && !f.confirms[l.StartID] {
+		err = fmt.Errorf("no start waits to be confirmed as %q", l.StartID)
+	}
+	delete(f.confirms, l.StartID)
+	f.mu.Unlock()
+	if err == nil && hang {
+		<-ctx.Done()
+		err = ctx.Err()
+	}
+	return err
 }
 
 // OwnHolds lists the holds registered under copyID.
