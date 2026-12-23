@@ -198,7 +198,7 @@ export function getWait(fetchFn: Fetch, id: string): Promise<WaitResult> {
 
 // raiserWaitPath is the raiser route: a need's raiser read by koto's name,
 // under the top session whose needs read named it. The core answers only a
-// name its own needs read of that top returned in the last 10 seconds, so
+// name its own needs read of that top returned in the last 20 seconds, so
 // the page can't make it run koto on a name of its own choosing.
 export function raiserWaitPath(top: string, name: string): string {
   return `/api/tasks/${encodeURIComponent(top)}/raisers/${encodeURIComponent(name)}/wait`;

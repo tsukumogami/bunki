@@ -33,10 +33,12 @@ func (s *Server) changes(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, Changes{Schema: changesSchema, Seq: seq})
 }
 
-// RecentTasks is Tasks for a caller that only needs a session's listed task
-// and can take a list up to RecentList old: the last read that gave a list,
-// while it's that recent, else the read in flight or a new one. It returns
-// false when ctx ended first.
+// RecentTasks is the task list for a caller that only needs a session's
+// listed task: the last read that gave a list, while it's at most RecentList
+// old, else the read in flight or a new one (recentRead). Tasks takes the
+// read in flight first, and no list from before a start or a message
+// (markStale); this one goes on using that list. It returns false when ctx
+// ended first.
 func (s *Server) RecentTasks(ctx context.Context) ([]tasks.Task, bool) {
 	found, _, _, ok := s.listFrom(ctx, s.recentRead(ctx))
 	return found, ok
