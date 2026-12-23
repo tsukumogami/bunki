@@ -14,7 +14,8 @@ goals: |
   names anything still missing, with the command that fixes it, before it
   starts a session, and a person who did none of this work has a script for
   timing the walk.
-upstream: docs/briefs/BRIEF-bw2-newcomer-fifteen.md
+absorbed:
+  - docs/briefs/BRIEF-bw2-newcomer-fifteen.md
 ---
 
 # PRD: A newcomer's first fifteen minutes
@@ -22,6 +23,37 @@ upstream: docs/briefs/BRIEF-bw2-newcomer-fifteen.md
 ## Status
 
 Accepted
+
+Absorbed [BRIEF-bw2-newcomer-fifteen](docs/briefs/BRIEF-bw2-newcomer-fifteen.md); carried in Absorbed Brief.
+
+## Absorbed Brief
+
+The feature exists because a newcomer with Claude Code installed and signed
+in can't get from bunki's README to a running task without guessing: the
+README says there's no release, the install routes bring the app without
+niwa, koto, shirabe or the plugin, and the window notices a missing sign-in
+only when a task fails on it. This document's Problem Statement states that
+in full.
+
+The outcome it asked for is a newcomer who follows the README alone on a
+clean Ubuntu 24.04 or macOS 15 machine and watches a task they started run
+in the window within fifteen minutes; a window that names whatever is
+missing, with what to do, and starts no session until it's there; a warning
+about a missing GitHub sign-in ahead of a task that opens a pull request;
+and a script for the person who later times the walk. The Goals and User
+Stories carry that, along with the four people it was framed around: the
+newcomer on a clean machine, the newcomer who skipped a step, the newcomer
+whose task would open a pull request, and the person timing the walk.
+
+Its boundary held in the README's status and install steps, the tools and
+the plugin arriving by the same path as the app, the first-run check with
+the Claude Code sign-in, the GitHub notice, a dry run and a walk script. It
+held out the timed walks themselves, signing or notarizing, an installer or
+bundled tools, sessions bunki runs itself, any change to niwa, koto, shirabe
+or tsuku, signing anybody in, and any change to how sessions started from a
+terminal behave in the window. The Requirements and Out of Scope sections
+carry both lists. The three questions it left open are settled under
+Decisions and Trade-offs.
 
 ## Problem Statement
 
