@@ -54,8 +54,9 @@ const (
 )
 
 // The needs the promptness test reads while it measures: this many trees,
-// one per prompt session's anchor, read as the page reads them, every
-// needsCycle with needsInFlight reads at a time, through a fake koto that
+// one per prompt session's anchor, needsInFlight reads at a time as the page
+// reads them, every needsCycle, the page's shortest cycle, though for this
+// many trees the page's own would be longer, through a fake koto that
 // takes needsReadSleep seconds a read. bunki-core runs at most needsOverlap
 // of them at once (api.NeedsSlots).
 const (

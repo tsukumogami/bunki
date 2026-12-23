@@ -7,7 +7,7 @@ problem: |
   koto command per top session, map koto's answer to the page, tell a store it
   can't read from a session with no records, cover a top session's later koto
   records, merge a question dialog with the need it asks, and keep 20 trees
-  inside the 5-second cycle without crowding the reads the page already makes.
+  inside the page's read cycle without crowding the reads the page already makes.
 decision: |
   koto's `decisions open --format v1` read gains three changes. It covers a
   top session's whole anchor family. It refuses in the shared read-error
@@ -97,7 +97,7 @@ input of its last `AskUserQuestion` tool call.
 
 **Cost.** Each scoped read scans koto's whole local store: about 40 ms at 100
 sessions, under 5 seconds at 1,000 in koto's own tests. The window reads
-every tree each 5-second cycle. With 20 trees, the requirements ask that a
+every tree each cycle of 5 to 7 seconds. With 20 trees, the requirements ask that a
 change still shows within 10 seconds, at most 2 koto needs reads run at once,
 each cut at 3 seconds, and the task list and conversation reads keep
 answering within the page's 4-second timeout. The step line already holds 2
@@ -247,8 +247,8 @@ and it's the prose inference the requirements forbid. Rejected.
 Resolved inline.
 
 **Chosen: the page paces, and bunki-core bounds the way it does for steps.**
-The page asks for each tree's needs on its 5-second timer, at most 2
-requests in flight per window. bunki-core keeps its own `NeedsSlots` (2),
+The page asks for each tree's needs once a cycle, 5 seconds long or up to 7
+when its reads take long (bunki#215), at most 2 requests in flight per window. bunki-core keeps its own `NeedsSlots` (2),
 apart from `StepSlots`, shared by every window. A request that finds both
 slots taken answers 503 at once, as the steps route does. Requests for one
 anchor share a single koto run and its answer, so windows on one workspace
@@ -297,8 +297,10 @@ works out trees, items and the count in one pure function the band and the
 home view both draw.
 
 When the page has arranged the rail, `needsBand` names the top sessions. For
-each one the page asks `GET /api/tasks/{id}/needs` each 5-second cycle, two
-at a time. bunki-core resolves the task from its list, builds
+each one the page asks `GET /api/tasks/{id}/needs` each cycle, two at a time.
+A cycle lasts four times as long as its reads took, at least 5 seconds and at
+most 7, so many trees don't keep koto running all the time and a change still
+shows within about 10 seconds. bunki-core resolves the task from its list, builds
 `anchor-<SessionID>`, and runs koto's scoped read once for that anchor,
 sharing the run among concurrent askers within two slots. koto reads every
 anchor of the family and what sits below each, then answers with the needs,
@@ -398,7 +400,7 @@ first adds it, and the other adopts it.
 ### Page
 
 - `ui/src/api.ts`: `readNeeds(taskId)`, with the needs document's types.
-- `ui/src/needsPoll.ts` (new): on the 5-second timer, asks each top
+- `ui/src/needsPoll.ts` (new): once a cycle of 5 to 7 seconds, asks each top
   session's needs, at most 2 in flight, and keeps the latest answer per top
   session along with whether it's the first.
 - `ui/src/lineage.ts`: `needsBand(arranged, tasks, answers, settled)` returns
