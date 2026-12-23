@@ -754,12 +754,31 @@ with `--release` in place of `--for 120`, and the auto launch, `koto session
 mode launch <session-id> --mode auto --by person --at <time> --label
 dispatch`, which nothing calls yet, each run from `/`, with
 niwa's environment plus `KOTO_SESSION_BACKEND=local` and no other
-`KOTO_SESSION_` variable. That's enforced, not just stated.
+`KOTO_SESSION_` variable. One more package may start a program:
+`core/internal/child`, which starts, feeds, interrupts and ends one Claude
+Code process for a session. Nothing calls it yet, so bunki-core runs no
+claude. It runs the `claude` its launch names (`child.Program`), never one
+from bunki-core's own PATH, in one shape, `claude -p --input-format
+stream-json --output-format stream-json --verbose --permission-prompt-tool
+stdio` and then the launch's own arguments (`child.Args`), which must name the
+session id once and carry no flag the package sets itself. `Start` refuses a
+launch holding this start's API credential or naming a plugin folder that is,
+or is inside, bunki's own. Every flag and message of the stream protocol is in
+`core/internal/child/protocol.go`, whose header lists the ones not yet
+confirmed against a real Claude Code. `End` closes the input, waits 2 seconds
+(`Grace`), sends the process group SIGTERM, waits 2 more and sends SIGKILL;
+`EndNow`, and `EndAll` for a quit, start from SIGTERM so they fit
+`ShutdownLimit`, which `core/internal/child/limits_test.go` checks. `EndOrphan`
+ends a process left by a bunki-core that was killed, and rechecks its user,
+program, session id and start time before each signal. Its tests run
+`core/tools/fakeclaude`, never a real Claude Code; only a test file may
+replace the program. That's enforced, not just stated.
 `.golangci.yml` bans write calls, network clients and process starts (only
 `core/internal/fsread` may open files to read, only `core/internal/appdata` may
 write, and only under the data directory, `core/internal/wstrust` aside, only `core/internal/hookclient` may
 dial, only `core/internal/niwarun` may
-run niwa and only `core/internal/kotorun` may run koto), `core/tools/readonlycheck` checks the whole dependency graph of the
+run niwa, only `core/internal/kotorun` may run koto and only
+`core/internal/child` may run claude), `core/tools/readonlycheck` checks the whole dependency graph of the
 binary the same way and holds niwa's arguments to constants and validated
 values and koto's to nine exact shapes, the lease's take and release and
 the auto launch among them, each built from a `niwarun.SessionID` and a
@@ -790,9 +809,11 @@ shapes, so the by-name one is listed first, and checks a harness call with
 an added flag still fails and the real reads still pass. A literal of a
 runner's validated type holding a value, `kotorun.Anchor`, `kotorun.Dir`,
 `kotorun.HarnessID`, `kotorun.SessionName`, `kotorun.Holder` and
-`kotorun.LaunchTime`, `niwarun.SessionID` and `niwarun.Folder`, may appear
+`kotorun.LaunchTime`, `niwarun.SessionID` and `niwarun.Folder`,
+`child.Args` and `child.Program`, may appear
 only in that type's constructor, `AnchorFor`, `NewDir`, `HarnessIDFor`,
-`NewSessionName`, `HolderFor`, `LaunchTimeOf`, `NewSessionID` or `NewFolder`
+`NewSessionName`, `HolderFor`, `LaunchTimeOf`, `NewSessionID`, `NewFolder`,
+`NewArgs` or `NewProgram`
 (rule `validated-literal`; the empty literal, the zero value, is allowed),
 so no value reaches a shape unchecked. `NewSessionName` checks a name's
 form, not whose it is, so any reference to it, a call or a function value,
@@ -806,7 +827,19 @@ to the answer endpoint's handler in `core/internal/api`, and koto's session
 settings to `kotorun`'s one `KOTO_SESSION_BACKEND=local`, and `wstrust`'s
 write to one `WriteString` of its `block` function, which makes no call,
 with the plugin key a validated value's `Arg()` and no writer from `io` or
-`fmt` (rule `trust-write`). The sentinel runs the built binary and fails if any file under its
+`fmt` (rule `trust-write`). It holds child's one command to
+`append([]string{<the shape's words>}, x.Args()...)`, `x` the function's
+unchanged `Args` parameter, and `testProgram`, the option that replaces the
+program, to test files (rule `test-program`). `unsafe` has one exception,
+`core/internal/child/proc_darwin.go`, for one `syscall.Syscall6` of
+`SYS___SYSCTL` that sets nothing: macOS gives a process's arguments no other
+way, and a second call, another call or `unsafe` outside that call's arguments
+fails. Only `core/internal/hostlib`, which doesn't exist yet, may import
+niwa's Go module, and no package may import another (rule `module-import`);
+the modules the binary may hold are listed in
+`core/tools/readonlycheck/modules.txt`, so an import that brings more modules
+adds them there. Every package under `core/internal` is checked, whether or
+not the binary holds it yet, but `core/internal/lintfixture`. The sentinel runs the built binary and fails if any file under its
 home, harness home or workspace changes. Each guard has a self-test with planted
 violations, so a guard that stops catching things fails CI too.
 

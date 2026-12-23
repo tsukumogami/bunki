@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "embed"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -19,6 +20,8 @@ const Module = "github.com/tsukumogami/bunki"
 const (
 	niwaPkg    = Module + "/core/internal/niwarun"
 	kotoPkg    = Module + "/core/internal/kotorun"
+	childPkg   = Module + "/core/internal/child"
+	hostlibPkg = Module + "/core/internal/hostlib"
 	readerPkg  = Module + "/core/internal/fsread"
 	appdataPkg = Module + "/core/internal/appdata"
 	wstrustPkg = Module + "/core/internal/wstrust"
@@ -57,7 +60,45 @@ const (
 	RuleTrustWrite     = "trust-write"
 	RuleValidatedLit   = "validated-literal"
 	RuleCtorCaller     = "ctor-caller"
+	RuleModuleImport   = "module-import"
+	RuleTestProgram    = "test-program"
 )
+
+// niwaModule is niwa's Go module, the only one outside the standard library
+// a package here may import, and only hostlibPkg may.
+const niwaModule = "github.com/tsukumogami/niwa"
+
+// modulesTxt lists the modules the binary may hold beside this one: niwa's
+// and those niwa's packages bring with them.
+//
+//go:embed modules.txt
+var modulesTxt string
+
+// allowedModules reads a list of module paths, one a line; a line starting
+// with # is a comment.
+func allowedModules(list string) map[string]bool {
+	mods := map[string]bool{}
+	for line := range strings.Lines(list) {
+		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
+			mods[line] = true
+		}
+	}
+	return mods
+}
+
+// The one file that may import unsafe, and the one system call it may make
+// with it. macOS gives a process's arguments and executable only through
+// sysctl with the process id in the name, which the standard library has no
+// call for. The call's last two arguments are the new value to set and its
+// size; both must be the literal 0, so it can only read.
+const (
+	sysctlFile   = "proc_darwin.go"
+	sysctlNumber = "SYS___SYSCTL"
+)
+
+// testProgramField is the option that replaces the program child starts.
+// Only a test file may set it.
+const testProgramField = "testProgram"
 
 // validatedTypes are the runners' validated argument types, each with the
 // one function that may build one with a value: an Anchor, a Dir, a
@@ -66,8 +107,9 @@ const (
 // the shape and dir rules unchecked. An empty literal is the zero value,
 // which every runner refuses or treats as nothing to run, and is allowed.
 var validatedTypes = map[string]map[string]string{
-	kotoPkg: {"Anchor": "AnchorFor", "Dir": "NewDir", "HarnessID": "HarnessIDFor", "SessionName": "NewSessionName", "Holder": "HolderFor", "LaunchTime": "LaunchTimeOf"},
-	niwaPkg: {"SessionID": "NewSessionID", "Folder": "NewFolder"},
+	kotoPkg:  {"Anchor": "AnchorFor", "Dir": "NewDir", "HarnessID": "HarnessIDFor", "SessionName": "NewSessionName", "Holder": "HolderFor", "LaunchTime": "LaunchTimeOf"},
+	niwaPkg:  {"SessionID": "NewSessionID", "Folder": "NewFolder"},
+	childPkg: {"Args": "NewArgs", "Program": "NewProgram"},
 }
 
 // ctorCallers names, per package, the constructors only one other package
@@ -177,20 +219,20 @@ func set(rule string, names ...string) map[string]string {
 }
 
 // CheckDeps checks the module allowlist: the binary may be built from the
-// standard library and this module only, and from no package under
-// core/tools.
-func CheckDeps(pkgs []Package) []Violation {
+// standard library, this module and the modules in allowed only, and from no
+// package under core/tools.
+func CheckDeps(pkgs []Package, allowed map[string]bool) []Violation {
 	var out []Violation
 	for _, p := range pkgs {
 		switch {
-		case p.Standard:
+		case p.Standard || allowed[p.Module]:
 		case p.Module != Module:
 			mod := p.Module
 			if mod == "" {
 				mod = "(no module)"
 			}
 			out = append(out, Violation{RuleModule, p.ImportPath,
-				"module " + mod + " isn't on the allowlist (the standard library and " + Module + ")"})
+				"module " + mod + " isn't on the allowlist (the standard library, " + Module + " and modules.txt)"})
 		case p.ImportPath == toolsPkg || strings.HasPrefix(p.ImportPath, toolsPkg+"/"):
 			out = append(out, Violation{RuleToolsInBinary, p.ImportPath,
 				"test tooling under core/tools is in the binary's dependencies"})
@@ -248,6 +290,11 @@ type runner struct {
 	shapes      [][]string
 	exact       bool
 	exactShapes []exactShape
+	// spread, when set, is the validated type that ends every command of the
+	// runner: args is an append to a []string literal holding one of shapes
+	// and nothing more, of the Args() of the function's unchanged parameter
+	// of that type.
+	spread string
 }
 
 // exactShape is a command a runner may run only one way: its words, then
@@ -305,7 +352,8 @@ type exactShape struct {
 // takes nothing after the id: a --caller-* flag would have koto write a
 // caller record. No other `session mode` command, a `set`, an `activity` or
 // a launch in another mode, by another actor or under another label among
-// them, is a shape.
+// them, is a shape. child runs claude in one shape, the stream protocol's
+// flags followed by a launch's checked arguments.
 var runners = []runner{
 	{pkg: niwaPkg, program: "niwa", shapes: [][]string{
 		{"sessions", "--json"},
@@ -339,6 +387,9 @@ var runners = []runner{
 		{words: []string{"session", "mode", "launch"}, value: niwaPkg + ".SessionID",
 			mid: []string{"--mode", "auto", "--by", "person", "--at"}, value2: "LaunchTime",
 			after: []string{"--label", "dispatch"}, dirConst: "RootDir", dirValue: "/"},
+	}},
+	{pkg: childPkg, program: "claude", spread: "Args", shapes: [][]string{
+		{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-prompt-tool", "stdio"},
 	}},
 }
 
@@ -394,6 +445,7 @@ func checkFile(pkgPath, name string, src []byte, consts map[string]string) ([]Vi
 	}
 	c := fileChecker{fset: fset, imports: map[string]string{}, pkg: pkgPath, consts: consts, allowed: map[token.Pos]bool{}, exactArg: map[*ast.CompositeLit]bool{}}
 	c.runner, c.isRunner = runnerOf(pkgPath)
+	c.mayUnsafe = pkgPath == childPkg && name == sysctlFile
 
 	for _, group := range file.Comments {
 		for _, cm := range group.List {
@@ -420,12 +472,19 @@ func checkFile(pkgPath, name string, src []byte, consts map[string]string) ([]Vi
 		switch {
 		case p == "C":
 			c.add(RuleCgo, imp.Pos(), `import "C" is cgo`)
+		case p == "unsafe" && c.mayUnsafe:
 		case p == "unsafe" || p == "plugin":
 			c.add(RuleUnsafeImport, imp.Pos(), "package "+p+" isn't allowed")
 		case p == "os/exec" && !c.isRunner:
-			c.add(RuleExecImport, imp.Pos(), "os/exec is imported outside "+niwaPkg+" and "+kotoPkg)
+			c.add(RuleExecImport, imp.Pos(), "os/exec is imported outside "+runnerPkgs())
 		case (p == "syscall" || strings.HasPrefix(p, "golang.org/x/sys")) && !c.isRunner && pkgPath != readerPkg && pkgPath != appdataPkg:
 			c.add(RuleSyscallImport, imp.Pos(), p+" is imported outside the runners, the file reader and the data directory")
+		case p == niwaModule || strings.HasPrefix(p, niwaModule+"/"):
+			if pkgPath != hostlibPkg {
+				c.add(RuleModuleImport, imp.Pos(), "niwa's module is imported outside "+hostlibPkg)
+			}
+		case !standardPath(p) && p != Module && !strings.HasPrefix(p, Module+"/"):
+			c.add(RuleModuleImport, imp.Pos(), p+" is from a module no package here may import")
 		}
 	}
 
@@ -437,6 +496,7 @@ func checkFile(pkgPath, name string, src []byte, consts map[string]string) ([]Vi
 			c.fnDecl = fd
 		}
 		ast.Inspect(decl, func(n ast.Node) bool {
+			c.testProgram(n)
 			switch n := n.(type) {
 			case *ast.SelectorExpr:
 				c.selector(n)
@@ -452,6 +512,7 @@ func checkFile(pkgPath, name string, src []byte, consts map[string]string) ([]Vi
 				c.runDir(n)
 				c.exactLit(n)
 				c.validatedLit(n)
+				c.unkeyedRun(n)
 			case *ast.AssignStmt:
 				c.assign(n)
 			case *ast.BasicLit:
@@ -480,6 +541,112 @@ type fileChecker struct {
 	runner   runner                     // the runner the file's package is, when isRunner
 	isRunner bool
 	out      []Violation
+
+	mayUnsafe bool          // the file is the one that may import unsafe
+	sysctl    *ast.CallExpr // its one allowed system call, once seen
+}
+
+// runnerPkgs names the packages that may start a program.
+func runnerPkgs() string {
+	names := make([]string, len(runners))
+	for i, r := range runners {
+		names[i] = r.pkg
+	}
+	return strings.Join(names, ", ")
+}
+
+// standardPath reports whether an import path is the standard library's: its
+// first element has no dot, which every module fetched from a host has.
+func standardPath(p string) bool {
+	first, _, _ := strings.Cut(p, "/")
+	return !strings.Contains(first, ".")
+}
+
+// readsSysctl allows the one sysctl call of the file that may import unsafe:
+// the first in the file, with the system call's own constant and nothing to
+// set. A second one, or one of another form, stays banned.
+func (c *fileChecker) readsSysctl(call *ast.CallExpr) {
+	if !c.mayUnsafe || c.sysctl != nil || len(call.Args) != 7 {
+		return
+	}
+	if p, name, ok := c.qualified(call.Args[0]); !ok || p != "syscall" || name != sysctlNumber {
+		return
+	}
+	for _, a := range call.Args[5:] {
+		if lit, ok := a.(*ast.BasicLit); !ok || lit.Value != "0" {
+			return
+		}
+	}
+	c.sysctl = call
+	c.allowed[call.Fun.Pos()] = true
+}
+
+// testProgram refuses, in child, anything that sets the option replacing the
+// program it starts. The check reads no test file, which is where the option
+// is defined.
+func (c *fileChecker) testProgram(n ast.Node) {
+	if c.pkg != childPkg {
+		return
+	}
+	isField := func(e ast.Expr) bool {
+		sel, ok := e.(*ast.SelectorExpr)
+		return ok && sel.Sel.Name == testProgramField
+	}
+	bad := false
+	switch n := n.(type) {
+	case *ast.AssignStmt:
+		bad = slices.ContainsFunc(n.Lhs, isField)
+	case *ast.UnaryExpr:
+		bad = n.Op == token.AND && isField(n.X)
+	case *ast.KeyValueExpr:
+		id, ok := n.Key.(*ast.Ident)
+		bad = ok && id.Name == testProgramField
+	case *ast.CompositeLit:
+		id, ok := n.Type.(*ast.Ident)
+		bad = ok && id.Name == "options" && len(n.Elts) > 0
+	}
+	if bad {
+		c.add(RuleTestProgram, n.Pos(), "only a test file may replace the program "+childPkg+" starts")
+	}
+}
+
+// unkeyedRun refuses, in a runner with spread, an invocation whose fields
+// aren't named, which argsField wouldn't see.
+func (c *fileChecker) unkeyedRun(lit *ast.CompositeLit) {
+	id, ok := lit.Type.(*ast.Ident)
+	if c.runner.spread == "" || !ok || id.Name != "invocation" {
+		return
+	}
+	for _, el := range lit.Elts {
+		if _, ok := el.(*ast.KeyValueExpr); !ok {
+			c.add(RuleRunnerArgs, el.Pos(), "an invocation's fields must be named")
+			return
+		}
+	}
+}
+
+// spreadArgs checks the args value of a runner with spread.
+func (c *fileChecker) spreadArgs(e ast.Expr) {
+	bad := func(rule string) {
+		c.add(rule, e.Pos(), fmt.Sprintf("%s's arguments must be append([]string{%q}, x.Args()...), x the function's unchanged %s parameter",
+			c.runner.program, strings.Join(c.runner.shapes[0], " "), c.runner.spread))
+	}
+	call, ok := e.(*ast.CallExpr)
+	if !ok || !call.Ellipsis.IsValid() || len(call.Args) != 2 || !isArgsCall(call.Args[1]) {
+		bad(RuleRunnerArgs)
+		return
+	}
+	fn, isID := call.Fun.(*ast.Ident)
+	from, isName := call.Args[1].(*ast.CallExpr).Fun.(*ast.SelectorExpr).X.(*ast.Ident)
+	lit, isLit := call.Args[0].(*ast.CompositeLit)
+	if !isID || fn.Name != "append" || !isName || !c.isParam(from.Name, c.runner.spread) || !isLit || !isStringSlice(lit.Type) {
+		bad(RuleRunnerArgs)
+		return
+	}
+	words := c.leadWords(lit.Elts)
+	if len(words) != len(lit.Elts) || !slices.ContainsFunc(c.runner.shapes, func(s []string) bool { return slices.Equal(s, words) }) {
+		bad(RuleRunnerShape)
+	}
 }
 
 // testEnvPrefix starts the names of the environment variables only a test
@@ -565,6 +732,9 @@ func (c *fileChecker) selector(sel *ast.SelectorExpr) {
 		}
 		c.add(rule, sel.Pos(), p+"."+name+" is banned in bunki-core")
 	}
+	if p == "unsafe" && c.mayUnsafe && (c.sysctl == nil || sel.Pos() < c.sysctl.Pos() || sel.End() > c.sysctl.End()) {
+		c.add(RuleUnsafeImport, sel.Pos(), "unsafe may be used only in the arguments of the one sysctl call")
+	}
 	// The workspace-trust package may open one root, at a workspace's
 	// folder, to append to the config niwa made there when the person asked
 	// (core/internal/wstrust); it gets os.OpenRoot alone.
@@ -603,6 +773,8 @@ func (c *fileChecker) call(call *ast.CallExpr) {
 	case p == "os/exec" && name == "CommandContext":
 		c.program(call, 1)
 		c.programArgs(call, 2)
+	case p == "syscall" && name == "Syscall6":
+		c.readsSysctl(call)
 	case p == "net" && banned["net"][name] != "":
 		c.dial(call, name)
 	case p == "net" && name == "Listen":
@@ -746,6 +918,10 @@ func (c *fileChecker) programArgs(call *ast.CallExpr, i int) {
 		}
 		return
 	}
+	if c.runner.spread != "" {
+		c.add(RuleRunnerArgs, call.Pos(), c.runner.program+"'s arguments must be an invocation's args spread alone")
+		return
+	}
 	for _, a := range call.Args[i:] {
 		if lit, ok := a.(*ast.BasicLit); !ok || lit.Kind != token.STRING {
 			c.add(RuleRunnerArgs, a.Pos(), "a program's arguments must be string literals or an invocation's args spread alone")
@@ -764,6 +940,10 @@ func (c *fileChecker) argsField(kv *ast.KeyValueExpr) {
 		return
 	}
 	if key, ok := kv.Key.(*ast.Ident); !ok || key.Name != "args" {
+		return
+	}
+	if c.runner.spread != "" {
+		c.spreadArgs(kv.Value)
 		return
 	}
 	if _, isLit := kv.Value.(*ast.CompositeLit); c.runner.exact && !isLit {
@@ -1524,9 +1704,9 @@ func (c *fileChecker) assign(as *ast.AssignStmt) {
 
 // dirRules reports whether the runner holds an invocation's dir to its
 // literal and an exec.Cmd's Dir to an invocation's dir: one with exact
-// shapes, of either kind, does.
+// shapes, of either kind, or with spread does.
 func (c *fileChecker) dirRules() bool {
-	return c.runner.exact || len(c.runner.exactShapes) > 0
+	return c.runner.spread != "" || c.runner.exact || len(c.runner.exactShapes) > 0
 }
 
 // program checks that argument i of an exec call is the literal name of
@@ -1538,7 +1718,7 @@ func (c *fileChecker) program(call *ast.CallExpr, i int) {
 		return
 	}
 	if !c.isRunner {
-		c.add(RuleProgramName, call.Pos(), "a program is started outside "+niwaPkg+" and "+kotoPkg)
+		c.add(RuleProgramName, call.Pos(), "a program is started outside "+runnerPkgs())
 		return
 	}
 	lit, ok := call.Args[i].(*ast.BasicLit)
