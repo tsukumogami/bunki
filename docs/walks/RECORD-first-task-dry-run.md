@@ -20,7 +20,7 @@ It isn't the timed walk. Nobody read and typed at a newcomer's pace, and whoever
 - **The controls were driven by a script**, through the window's DevTools connection.
 - **The prerequisites were there already:** git, curl, Apple's command line tools and Claude Code 2.1.357. Nothing was installed for them.
 - **Claude Code wasn't signed in.** The window's later steps used a stand-in for `claude`; the steps table says which screens those are.
-- **The install ran inside a fence.** macOS's sandbox refused it any write to the machine's real home and any read of the SSH, Git and Claude Code files there. A first try, in another private home and without the fence, was set aside: see [the first try](#the-first-try).
+- **The install ran inside a fence, and only the install.** macOS's sandbox refused it any write to the machine's real home and any read of the SSH, Git and Claude Code files there. It didn't block the socket of an SSH agent. The windows, and the workspace niwa made and cloned from one of them, ran outside the fence. A first try, in another private home and without the fence, was set aside: see [the first try](#the-first-try).
 
 ## The steps
 
@@ -70,6 +70,23 @@ Before each plugin command ran, a small wrapper around `claude` checked that the
 
 **A second run** of the command took 4 seconds. It put the app in again and reported niwa, koto, shirabe and the plugin as `skipped`. Nothing outside `~/Applications` changed.
 
+### The tools' installers on this machine
+
+The three installers ran on this machine twice, in the first try and in the run on this page. The second run of the command skipped them. Times are UTC; the tools' are the log's start plus its count of whole seconds.
+
+| Run | Command started | niwa | koto | shirabe |
+|-----|-----------------|------|------|---------|
+| First try | 19:11:31 | 19:11:34 | 19:11:36 | 19:11:39 |
+| The run on this page | 19:13:51 | 19:13:54 | 19:13:57 | 19:14:01 |
+| Second run of the command | 19:14:17 | skipped | skipped | skipped |
+
+- **Shown by the logs and the listings:** each installer looked up its latest release, downloaded the version named above and said it was verifying the checksum. The programs and `env` files went into `.niwa`, `.koto` and `.shirabe` in the private home, and the lines into its `.zshenv`. The plugin's repository was cloned from GitHub into the private configuration folder.
+- **Inferred from the scripts:** bunki's `install.sh` fetched each installer from the tool's main branch on `raw.githubusercontent.com`. Each installer asked `api.github.com` for the latest release and took the program and its `checksums.txt` from that release on `github.com`. Temporary files went to the run's own temporary folder.
+
+At 19:17:09 a separate download of the three scripts, to read them, was refused by the machine's command rules. No installer ran after that, and nobody tried another way to download them.
+
+**This run isn't the proof that the installers work.** That's the hosted `install-route` job, which runs `install.sh` with the tools' real installers in a fresh home: CI run 51418848441, jobs 158882345981 (Ubuntu) and 158882345834 (macOS), at commit bf52ba6e060bd00c9ab73904723ba47bb5a4cc58. A later change to `install.sh` or the packages needs a green run at the new commit.
+
 ### Which `claude` each screen came from
 
 | Screen | `claude` |
@@ -80,6 +97,8 @@ Before each plugin command ran, a small wrapper around `claude` checked that the
 With the real `claude`, the window said "Claude Code isn't signed in. Run claude auth login in a terminal, then press Check again.", with `claude auth login` to copy and a **Check again** button. It had no **New session** button and no **Make a workspace** button, so it offered no start. With the stand-in in place, **Check again** cleared the message and both buttons appeared, without a restart.
 
 The stand-in answers the version and the sign-in check and refuses everything else. The real `claude` ran four things only: those two checks and the two plugin commands the install command calls. The workspace was made by the real niwa.
+
+No Claude Code session is known to have started, on evidence with two limits. The private configuration folder held no session files after either run of the install command, but those listings were taken before the windows opened. And the wrapper and the stand-in log only the calls that go through them; for the windows those were the version and the sign-in check, and Start wasn't pressed.
 
 ## Times
 
@@ -129,7 +148,9 @@ The run set no install folder, so it shows none of the last two.
 
 The run itself found two more:
 
-- **Claude Code** cloned the plugin's marketplace over SSH in the first try and over HTTPS in the run on this page, where the machine's SSH files couldn't be read. So it seems to use SSH when a key GitHub accepts is there; that's inferred from those two runs. Neither showed a prompt. A key locked with a passphrase might raise one, against the README's "no prompt", and that wasn't tried. The walk script has the timer look for a key first.
+- **Claude Code** looks at SSH before HTTPS when it adds the plugin's marketplace. In the first try it said it was cloning over SSH. In the run on this page, where the SSH files couldn't be read, it said SSH wasn't configured, cloned over HTTPS and finished, with no prompt and no stall: the whole plugin step took about 5 seconds.
+  - **Someone with no SSH key at all:** not tested. The fenced run is the nearest thing to it, but there the files were unreadable, not missing. It suggests they'd get HTTPS and see nothing unusual.
+  - **Someone whose key has a passphrase, or whose key GitHub doesn't know:** not tested. The first might see a prompt, against the README's "no prompt". The walk script has the timer look for a key first.
 - **niwa** writes `~/.config/niwa` and more of `~/.niwa` when it makes a workspace, and adds a `niwa` folder to Claude Code's plugin marketplaces. The README's table covers the install command only, and doesn't claim otherwise.
 
 ## What changed outside the private home
@@ -137,15 +158,17 @@ The run itself found two more:
 The machine's own bunki kept running as the same process. Names, sizes and times were listed before and after for its app, its data folder, its tools, the shell startup files, the top of the home folder, the top of the Claude Code folder and the parts of the Library where macOS keeps apps' files, and the plugin and marketplace lists were compared by checksum. No file's contents were printed.
 
 - The app was unchanged. Files elsewhere did change. A listing can't show which program wrote a file; apart from the three below, they're all files that the machine's own programs, in use throughout, keep writing, so the run is taken not to have caused them.
-- The plugin list never changed. The marketplace list changed once, 55 seconds before the first install began, and not after. By then the run had asked the real `claude` only for its version and its sign-in, both with the private configuration folder, so another Claude Code session on the machine most likely wrote it.
-- **The window did write outside the private home.** macOS kept a preferences file and a recent-documents list for the second build's application id in the real home's Library. Both were new, both belonged to this run alone, and both were removed.
-- **So did the bare Electron program.** It rewrote Electron's own preferences file, which was there already. Its size stayed the same and its time changed.
+- The plugin list never changed. The marketplace list changed once, at 19:10:36 UTC, and not after. The first install began at 19:11:31. By the time of the change the run had asked the real `claude` only for its version and its sign-in, both with the private configuration folder. So it was most likely another Claude Code session on the machine that wrote it; that's inferred, not seen.
+- **The window did write outside the private home.** macOS made a preferences file and a recent-documents list in the real home's Library under the second build's own application id, which was made up for this run. Both were removed. That the run had made them was known for the first by the listing, which didn't have it before, and by its time, while that build's window was open. For the second it was known by its name only: the listing didn't reach its folder, and its time wasn't written down.
+- **So did the bare Electron program.** It rewrote Electron's own preferences file, which was there already. Its size stayed the same and its time changed. Every unpackaged Electron program shares that file, so a later run should leave this program out.
 
 So the requirement that nothing outside the private home changes was met for bunki's and Claude Code's files, but not for those three.
 
 ### The first try
 
-The first install ran without the fence, and all five items were `installed` in 18 seconds. Its marketplace clone went over SSH, although the private home held no key. On macOS `ssh` looks for keys in the account's own folder and not in `HOME`, so that clone most likely used the machine's own key, to read a public repository. The run was to use no one's credentials, so that try doesn't count. The run on this page used a new private home and the fence, and its clone went over HTTPS.
+A first attempt most likely used an SSH key from outside the private home, and was discarded. That install ran without the fence, and all five items were `installed` in 18 seconds. Its marketplace clone went over SSH, although the private home held no key and `SSH_AUTH_SOCK`, which names an SSH agent, wasn't set. (In the run on this page that variable wasn't checked.) On macOS `ssh` looks for keys in the account's own folder and not in `HOME`, so the key was most likely the machine's own, used to read a public repository. That's inferred: no key file or SSH log was opened to check.
+
+The run was to use no one's credentials, so that try doesn't count. The run on this page used a new private home and the fence, and its clone went over HTTPS.
 
 ## Afterwards
 

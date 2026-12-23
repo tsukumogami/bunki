@@ -12,6 +12,11 @@ Can someone who has never seen bunki go from the README to a running session in 
 curl -fsSLI -o /dev/null -w '%{url_effective}\n' https://github.com/tsukumogami/bunki/releases/latest
 ```
 
+**Open the README's web links once.** They weren't checked in the dry run. The timer opens each one before the walk, on another machine so the clean one stays clean, and writes down any that doesn't open or isn't what the README says. Two depend on the release:
+
+- the v0.10.0 release link under "Status", which can't open before 0.10.0 is published;
+- `https://github.com/tsukumogami/bunki/releases/latest/download/install.sh`, the address in the install command, which before then gives an older release's script or none. It downloads the script; don't run it.
+
 **Two people take part.**
 
 - **The walker** has never installed or used bunki. They read the README, starting from the project's page on GitHub, and nothing else: no install guide, no other page of the project, no search. They may follow the README's own link to a tool's setup page if they think they need it.
