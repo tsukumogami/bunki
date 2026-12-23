@@ -1,6 +1,6 @@
 ---
 schema: brief/v1
-status: Draft
+status: Accepted
 problem: |
   A newcomer with Claude Code installed and signed in can't get from bunki's
   README to a task running in the window without guessing. The README says
@@ -16,7 +16,7 @@ outcome: |
 
 ## Status
 
-Draft
+Accepted
 
 ## Problem Statement
 
@@ -143,15 +143,3 @@ is the evidence for whether fifteen minutes holds.
 - Changing how sessions started from a terminal behave in the window. They
   keep showing there and stay drivable, and sessions keep outliving the
   window.
-
-## Open Questions
-
-- What exactly does the README ask a newcomer to install: the three tools and the
-  plugin one by one, a package manager that brings them, or a single script?
-- Does the newcomer's first task have to reach GitHub inside the fifteen
-  minutes, or does a task that stays on the machine count?
-- Is the system's warning about an unsigned package part of the fifteen
-  minutes, and does the README have to walk the newcomer through it?
-
-None of these blocks the brief; the requirements settle each one or name it
-as left for a person.
