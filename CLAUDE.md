@@ -179,7 +179,8 @@ check has planted cases. A task niwa refused a message to with `unknown-target`,
 delivery) is listed with `can_message: false` and the reason's sentence; that
 is kept in memory only, so the data directory still holds just `lock`,
 `held/`, `makes/`, `plugin/` and `hook-path`, and `hook.sock` while
-bunki-core runs. The page then shows that reason in place of the task's
+bunki-core runs (and `copy-id` and `sessions/` once bunki-core opens the
+session manager, below). The page then shows that reason in place of the task's
 mark (Instance gone, say), in the list and the conversation header, since
 the harness process may still read idle and the mark alone would say Your
 turn. `POST /api/tasks/{id}/remove` (`core/internal/api/remove.go`) removes a
@@ -719,6 +720,38 @@ and `homebrew` jobs read, so add a name there when a job reads a new one.
 Homebrew cask's `zap` also lists. Change all of them together. The niwa
 minimum isn't repeated: `install.sh` reads it from the package's
 `toolkit-minimums`, which `npm run build` writes from `toolkit.ts`.
+
+`core/internal/sessions` is the session manager: it starts, stops, resumes
+and ends sessions whose process bunki holds itself, and reads them back after
+a restart. bunki-core doesn't open it yet, so nothing on the page comes from
+it. It starts no program: niwa's side is `hostlib.Library`
+(`core/internal/hostlib`), an interface with only a fake so far
+(`core/internal/hostlib/hostlibtest`), and a session's process is the
+`Processes` interface in `sessions.go`. A start checks the tools and niwa's
+admission, picks the session id, then calls Prepare, Register and
+ComposeLaunch in that order (`manager.register`, the one place that knows it),
+logs `registered`, starts the process and logs `started`. Before Prepare and
+before ComposeResume it refuses, rather than strips, an environment that holds
+a `BUNKI_` variable or the API's credential, naming the variable and never a
+value; `hostlib.Hidden` keeps an environment and a program's arguments out of
+anything printed. Stop, resume and end take the library's lock on the instance
+and refuse when it's held. The manager's records are two, both through
+`appdata`: `<data dir>/copy-id`, 32 hex digits written once and never
+replaced (`Dir.CopyID`), which niwa's holds name, and
+`<data dir>/sessions/<dispatch id>.jsonl`, one append-only log per session
+(`Dir.AppendLine`), whose lines are `registered`, `started`, `stopped` with a
+reason, `resumed`, `ended`, `acted` with the act's name, and `removed`. A log
+holds no message, environment, argument, folder or error text, and a dispatch
+id names a file only once `DispatchID.Valid` passes it. At open the manager
+joins the logs with niwa's holds and ends every process an earlier bunki left:
+a log whose last line, `acted` aside, is `registered`, `started` or `resumed`
+reads stopped, `app ended`; one with no hold reads removed until it's
+dismissed, which deletes the log; a hold with no log reads stopped, and says
+bunki has no log for it; an ended one reads finished. Every 4 seconds it reads
+the holds again, and a session whose hold is gone has its process ended before
+it reads removed, within ten seconds. Its tests start no process
+(`TestKilledAfterEachStep` ends a manager after each step of a start and opens
+another).
 
 bunki-core writes files only under its `--data-dir`, with one exception:
 `core/internal/wstrust` appends one `[claude]` block to the

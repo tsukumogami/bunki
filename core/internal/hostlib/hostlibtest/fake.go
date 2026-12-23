@@ -251,7 +251,7 @@ func (f *Fake) find(instance string, id hostlib.SessionID) *hold {
 	return nil
 }
 
-func compose(h *hold, env []string, message string, args ...string) hostlib.Launch {
+func compose(h *hold, env hostlib.Hidden, message string, args ...string) hostlib.Launch {
 	return hostlib.Launch{
 		Dir:          h.Instance,
 		Program:      "/fake/claude",

@@ -12,6 +12,7 @@ package hostlib
 
 import (
 	"context"
+	"fmt"
 	"regexp"
 	"time"
 )
@@ -29,6 +30,16 @@ func (id DispatchID) Valid() bool { return dispatchID.MatchString(string(id)) }
 // SessionID is Claude Code's id for a session. bunki picks it before the
 // session starts, and every resume uses the same one.
 type SessionID string
+
+// Hidden is a list that can hold secrets, an environment or a program's
+// arguments. Printing it, or a struct holding it, with any fmt verb shows only
+// how long it is.
+type Hidden []string
+
+// Format implements fmt.Formatter, which every verb goes through.
+func (h Hidden) Format(w fmt.State, _ rune) {
+	_, _ = fmt.Fprintf(w, "[%d hidden]", len(h))
+}
 
 // Library is what the session manager asks of niwa.
 //
@@ -160,7 +171,7 @@ type PrepareOptions struct {
 	NiwaPath string
 	// Env is this process's own environment. The library takes one with
 	// variables removed, and none added or changed.
-	Env []string
+	Env Hidden
 	// Shell is the person's login shell, an absolute path.
 	Shell     string
 	Authority AuthorityChoice
@@ -194,7 +205,7 @@ type Registered struct {
 type Resume struct {
 	Instance  string
 	SessionID SessionID
-	Env       []string
+	Env       Hidden
 	Shell     string
 	// NotStarted says the session was registered and its process never
 	// started, so there's no conversation to continue.
@@ -203,13 +214,12 @@ type Resume struct {
 
 // Launch is everything a start needs. niwa composed it, and the process gets
 // it unchanged: the settings, permission mode and model are in Args, and the
-// attribute naming the holding program is already in Env. Env can hold
-// secrets, so none of it goes in a log or a message.
+// attribute naming the holding program is already in Env.
 type Launch struct {
-	Dir     string   // the folder the process runs in
-	Program string   // an absolute path
-	Args    []string // every argument, the program's name left out
-	Env     []string // the whole environment
+	Dir     string // the folder the process runs in
+	Program string // an absolute path
+	Args    Hidden // every argument, the program's name left out
+	Env     Hidden // the whole environment
 	// FirstMessage is sent as it is once the process starts. It's empty when
 	// there is a conversation to continue.
 	FirstMessage string

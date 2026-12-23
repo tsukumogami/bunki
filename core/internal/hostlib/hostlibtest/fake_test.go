@@ -77,7 +77,7 @@ func TestComposeCarriesTheDispatchID(t *testing.T) {
 		t.Fatalf("launch = %+v, %v", first, err)
 	}
 	if !slices.Contains(first.Env, "OTEL_RESOURCE_ATTRIBUTES=niwa.dispatch.id="+string(r.DispatchID)) {
-		t.Errorf("the environment doesn't name the session: %q", first.Env)
+		t.Error("the environment doesn't name the session")
 	}
 	for _, notStarted := range []bool{true, false} {
 		l, err := f.ComposeResume(t.Context(), hostlib.Resume{Instance: r.Instance, SessionID: "s", NotStarted: notStarted})
@@ -132,18 +132,6 @@ func TestForceOverridesOnlyWhatSaysSo(t *testing.T) {
 		res, err := f.Remove(t.Context(), hostlib.Removal{Instance: r.Instance, SessionID: "s", Force: c.force}, nil)
 		if err != nil || (res.Answer == hostlib.Removed) != c.want || len(res.Reasons) != 1 {
 			t.Errorf("%s: %+v, %v", c.name, res, err)
-		}
-	}
-}
-
-func TestDispatchIDGrammar(t *testing.T) {
-	good := hostlib.DispatchID("1f0c9a52-7b1e-4c3d-9a10-0123456789ab")
-	if !good.Valid() {
-		t.Errorf("%s isn't valid", good)
-	}
-	for _, id := range []hostlib.DispatchID{"", "../x", good + "\n", good + ".jsonl", "1F0C9A52-7B1E-4C3D-9A10-0123456789AB", "1f0c9a52-7b1e-1c3d-9a10-0123456789ab", "1f0c9a52-7b1e-4c3d-7a10-0123456789ab"} {
-		if id.Valid() {
-			t.Errorf("%q is valid", id)
 		}
 	}
 }

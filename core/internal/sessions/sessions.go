@@ -122,7 +122,8 @@ const (
 // Processes starts and ends the processes of sessions.
 type Processes interface {
 	// Start starts a session's process from launch, unchanged, and sends it
-	// the first message when there is one. ctx bounds the start only.
+	// the first message when there is one. ctx bounds the start only. An
+	// error means no process is left.
 	Start(ctx context.Context, launch hostlib.Launch, id hostlib.SessionID) (Process, error)
 
 	// EndOrphan ends a process an earlier bunki left behind, and returns
@@ -131,7 +132,8 @@ type Processes interface {
 	EndOrphan(ctx context.Context, p hostlib.LiveProcess, id hostlib.SessionID) error
 }
 
-// Process is one session's process.
+// Process is one session's process. Its methods are safe to call from several
+// goroutines at once, End and EndNow together included.
 type Process interface {
 	Send(text string) error
 	Interrupt() error
