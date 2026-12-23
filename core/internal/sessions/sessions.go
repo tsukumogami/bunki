@@ -22,9 +22,13 @@ import (
 // niwa's lock couldn't be released after it. An act refused before it began
 // changed nothing.
 //
-// Removing a session isn't here yet. It belongs here and not in a direct call
-// to the library's Remove, which asks its caller to end the process only the
-// manager holds.
+// Start and Resume last as long as ctx does, the wait for the hooks included:
+// when it ends, the start fails. A caller whose own request can be cut short,
+// as a page's can, passes one that outlives it.
+//
+// Three of the library's calls aren't used yet: Remove, Authority and
+// ServeHolder. Removing a session belongs here and not in a direct call to
+// Remove, which asks its caller to end the process only the manager holds.
 type Manager interface {
 	// Start makes and starts a session. The process is started, niwa confirms
 	// its hooks, which can take 30 seconds, and then the first message is
@@ -158,7 +162,11 @@ type Process interface {
 	// Live is its id and when it started, which let a later bunki end it.
 	Live() hostlib.LiveProcess
 	// Send gives it text. Text sent in the middle of a turn waits for the
-	// turn to end; the manager keeps no queue of its own.
+	// turn to end; the manager keeps no queue of its own. It returns nil only
+	// once the process has the whole text, since the first message then never
+	// goes again. After an error the text may have arrived or not. It returns
+	// an error at once when the process exits or is being ended, however far
+	// it got: nothing else ends a send that is stuck.
 	Send(text string) error
 	// Interrupt stops the turn in flight and leaves the process running.
 	Interrupt() error

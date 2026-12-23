@@ -35,6 +35,7 @@ type fakeProcesses struct {
 	startErr  error
 	orphanErr error
 	sendErr   error
+	sendStuck bool         // a send waits until the process has exited
 	gone      map[int]bool // the process ids that have exited
 	launches  []hostlib.Launch
 	last      *fakeProcess
@@ -46,6 +47,7 @@ type fakeProcess struct {
 	pid    int
 	id     hostlib.SessionID
 	events chan Event
+	quit   chan struct{} // closed once it has exited
 
 	mu     sync.Mutex
 	exited bool
@@ -63,7 +65,7 @@ func (f *fakeProcesses) Start(_ context.Context, l hostlib.Launch, id hostlib.Se
 	}
 	f.pid++
 	f.launches = append(f.launches, l)
-	f.last = &fakeProcess{f: f, pid: f.pid, id: id, events: make(chan Event, 16)}
+	f.last = &fakeProcess{f: f, pid: f.pid, id: id, events: make(chan Event, 16), quit: make(chan struct{})}
 	f.lib.SetLive(id, &hostlib.LiveProcess{PID: f.pid, Started: began})
 	return f.last, nil
 }
@@ -99,6 +101,7 @@ func (p *fakeProcess) exit(why string) {
 		return
 	}
 	p.exited = true
+	close(p.quit)
 	p.f.mu.Lock()
 	p.f.gone[p.pid] = true
 	p.f.mu.Unlock()
@@ -132,6 +135,10 @@ func (p *fakeProcess) Live() hostlib.LiveProcess {
 
 // Send begins the session's conversation, as a first message does.
 func (p *fakeProcess) Send(text string) error {
+	if p.f.sendStuck {
+		<-p.quit
+		return errors.New("the process has exited")
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.f.sendErr != nil {
@@ -998,6 +1005,82 @@ func TestRestartJoinsHoldsAndLogs(t *testing.T) {
 	}
 }
 
+// A hold that went while bunki wasn't running, or while the process an earlier
+// bunki left couldn't be confirmed, doesn't hide that process: the session
+// reads removed only once it's gone.
+func TestAVanishedHoldWithAProcessLeft(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		confirmed bool // the process can be confirmed at open
+		held      bool // the hold is still there at open
+		noLog     bool
+	}{
+		{name: "gone at open", confirmed: true},
+		{name: "gone at open, unconfirmed"},
+		{name: "gone later", held: true},
+		{name: "gone later, with no log", held: true, noLog: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld(t)
+			w.open()
+			s := w.start()
+			w.kill()
+			if !c.held {
+				w.lib.DropHold(s.ID)
+			}
+			if c.noLog {
+				if err := os.Remove(filepath.Join(w.path, logPath(s.ID))); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if !c.confirmed {
+				w.procs.orphanErr = errors.New("another program")
+			}
+			m := w.restart()
+			if !c.confirmed {
+				wantState(t, only(t, m), Stopped, WhyUnconfirmed)
+				w.lib.DropHold(s.ID)
+				m.sweep()
+				m.acts.Wait()
+				wantState(t, only(t, m), Stopped, WhyUnconfirmed)
+				wantRefusal(t, m.Resume(t.Context(), s.ID), ReasonRemoved)
+				wantRefusal(t, m.Dismiss(t.Context(), s.ID), ReasonNotRemoved)
+
+				w.procs.orphanErr = nil
+				m.sweep()
+				m.acts.Wait()
+			}
+			wantState(t, only(t, m), Removed, "")
+			if !slices.Equal(w.procs.orphans, []int{1}) {
+				t.Errorf("ended %v", w.procs.orphans)
+			}
+			// Another program may have the process id by the next open.
+			w.procs.gone = map[int]bool{}
+			w.procs.orphanErr = errors.New("another program")
+			m = w.restart()
+			wantState(t, only(t, m), Removed, "")
+			if err := m.Dismiss(t.Context(), s.ID); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// Having no log is said again once a process that couldn't be confirmed is
+// gone.
+func TestALostLogWithAnUnconfirmedProcess(t *testing.T) {
+	w := newWorld(t)
+	w.open()
+	s := w.start()
+	if err := os.Remove(filepath.Join(w.path, logPath(s.ID))); err != nil {
+		t.Fatal(err)
+	}
+	w.procs.orphanErr = errors.New("another program")
+	wantState(t, only(t, w.restart()), Stopped, WhyUnconfirmed)
+	w.procs.orphanErr = nil
+	wantState(t, only(t, w.restart()), Stopped, WhyNoLog)
+}
+
 func TestOddHoldsAndFiles(t *testing.T) {
 	w := newWorld(t)
 	m := w.open()
@@ -1275,6 +1358,32 @@ func TestAHoldVanishesDuringAResume(t *testing.T) {
 			t.Error("the process is left running")
 		}
 	}
+}
+
+// Nothing but the process's end stops a send that is stuck.
+func TestAHoldVanishesDuringAStuckSend(t *testing.T) {
+	w := newWorld(t)
+	m := w.open()
+	w.lib.Fail("ConfirmHooks", errors.New("no hooks"))
+	if _, err := m.Start(t.Context(), StartRequest{Workspace: "/work", Message: "x"}); err == nil {
+		t.Fatal("it started without its hooks")
+	}
+	w.lib.Fail("ConfirmHooks", nil)
+	s := only(t, m)
+	w.procs.sendStuck = true
+	sending := make(chan struct{})
+	m.after = func(step string) {
+		if step == stepSending {
+			close(sending)
+		}
+	}
+	resumed := make(chan error, 1)
+	go func() { resumed <- m.Resume(t.Context(), s.ID) }()
+	<-sending
+	w.lib.DropHold(s.ID)
+	m.sweep()
+	wantRefusal(t, <-resumed, ReasonRemoved)
+	wantState(t, only(t, m), Removed, "")
 }
 
 // A process that won't end holds up no other session's removal.

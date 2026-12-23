@@ -79,8 +79,9 @@ type manager struct {
 
 // session is one session. The library's lock keeps stop, resume and end from
 // overlapping; mu guards the fields and orders the log's lines, and is never
-// held across a call to niwa or to a process. A few are read without mu: the
-// instance and the dispatch id don't change once the session is listed.
+// held across a call to niwa or to a process. Two are read without mu: the
+// instance, which doesn't change once the session is listed, and the dispatch
+// id, which only the start or the resume that reads it can still set.
 type session struct {
 	id hostlib.SessionID
 	// unreadable is whether its log couldn't be read at open. It's set there
@@ -194,8 +195,26 @@ func (m *manager) load(ctx context.Context) error {
 			unended := ""
 			if h.Live != nil && m.Processes.EndOrphan(ctx, *h.Live, s.id) != nil {
 				unended = WhyUnconfirmed
+				s.history.left = h.Live // tried again if the hold goes
 			}
 			m.settle(s, unended)
+		})
+	}
+	for _, s := range m.sessions {
+		if !s.removed || s.history.left == nil {
+			continue
+		}
+		// Its hold went while bunki wasn't running, and its process may not
+		// have. It reads removed only once that's gone.
+		wg.Go(func() {
+			unended := m.endLeft(ctx, s)
+			s.removed = false // or its log would take no line
+			if unended != "" {
+				m.settle(s, unended)
+				return
+			}
+			_ = m.record(s, entry{Event: eventRemoved})
+			s.removed = true
 		})
 	}
 	wg.Wait()
@@ -240,8 +259,8 @@ func (m *manager) endLeft(ctx context.Context, s *session) string {
 // unended says: a resume is refused because of it, and the reason has to say
 // so. A log that can't be read comes before either.
 //
-// Having no log, or such a process after a logged stop, isn't logged: the next
-// open finds it again.
+// Having no log, or such a process with no log or after a logged stop, isn't
+// logged: the next open finds it again.
 func (m *manager) settle(s *session, unended string) {
 	if s.unreadable {
 		return // a line added to it couldn't be read either
@@ -249,7 +268,7 @@ func (m *manager) settle(s *session, unended string) {
 	last := s.history.last
 	switch {
 	case last == eventEnded:
-	case unended != "" && last == eventStopped:
+	case unended != "" && (last == eventStopped || last == ""):
 		s.history.why = unended
 	case unended != "":
 		_ = m.record(s, entry{Event: eventStopped, Why: unended, Unended: true})
@@ -1024,29 +1043,39 @@ func (m *manager) sweep() {
 	}
 }
 
-// removed ends the process of a session niwa no longer holds, then marks it.
-// One whose process can't be ended is tried again at the next sweep.
+// removed ends the process of a session niwa no longer holds, one an earlier
+// bunki left included, then marks it. One whose process can't be ended is
+// tried again at the next sweep.
 func (m *manager) removed(s *session) {
 	s.mu.Lock()
-	if s.abandon != nil {
-		s.abandon()
-	}
-	if s.abandon != nil || s.removing || s.removed {
+	if s.removing || s.removed {
 		s.mu.Unlock()
 		return
 	}
-	s.removing = true
-	p := s.proc
+	p, left, resuming := s.proc, s.history.left, s.abandon != nil
+	if resuming {
+		s.abandon()
+	} else {
+		s.removing = true
+	}
 	s.mu.Unlock()
 
-	if p != nil {
-		_ = m.end(m.ctx, s, p, WhyRemoved, p.EndNow)
+	ended := true
+	switch {
+	case p != nil:
+		// A resume sending the first message wouldn't notice it was abandoned.
+		ended = m.end(m.ctx, s, p, WhyRemoved, p.EndNow) == nil
+	case left != nil && !resuming:
+		ended = m.Processes.EndOrphan(m.ctx, *left, s.id) == nil
+	}
+	if resuming {
+		return // the resume marks it
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.removing = false
-	if s.proc == nil && s.abandon == nil {
+	if ended && s.proc == nil && s.abandon == nil {
 		_ = m.recordLocked(s, entry{Event: eventRemoved})
 		s.removed = true
 	}

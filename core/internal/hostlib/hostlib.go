@@ -3,8 +3,13 @@
 //
 // Library is an interface only: niwa doesn't offer these calls yet, so there
 // is no implementation of it here, and hostlibtest holds an in-memory one for
-// tests. When the library lands, its mapping goes in this package and nothing
-// outside it changes.
+// tests. When the library lands, its mapping goes in this package.
+//
+// Three things aren't settled in the library: the order of Register and
+// ComposeLaunch, which of them returns the dispatch id, and whether bunki
+// reports a started process to niwa, which no call here does yet. The session
+// manager keeps the first two in one function, register, and starts every
+// process in another, startProcess, so that a change to any stays there.
 //
 // niwa stays the only writer of its own records. Every hold, launch record
 // and removal below is niwa's to write; bunki asks.
@@ -76,8 +81,9 @@ type Library interface {
 	// ComposeResume returns every later start, one after a restart included.
 	// A resume that says NotStarted is refused with ReasonSessionStarted when
 	// the session has a conversation, which a process that was sent nothing can
-	// leave behind too: it doesn't mean the first message arrived. It doesn't look for a live process: that
-	// no other process runs the session is the caller's to make sure of.
+	// leave behind too: it doesn't mean the first message arrived. It doesn't
+	// look for a live process: that no other process runs the session is the
+	// caller's to make sure of.
 	ComposeResume(ctx context.Context, r Resume) (Launch, error)
 
 	// ConfirmHooks returns once niwa's own start hook has run in the process

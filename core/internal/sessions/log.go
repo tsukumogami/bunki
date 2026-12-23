@@ -120,6 +120,7 @@ func (h *history) apply(e entry) {
 		h.dispatchID = e.DispatchID
 	case eventRemoved:
 		h.removed = true
+		h.left, h.unknown = nil, false // it's only written once they're gone
 		return
 	case eventStarting:
 		h.why, h.left, h.unknown = "", nil, true
