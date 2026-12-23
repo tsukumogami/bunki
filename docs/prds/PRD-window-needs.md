@@ -387,8 +387,9 @@ read the window says so instead of showing an empty list.
 - **Read frequency: every 5 seconds, up to 7 with many trees, bound by 10
   seconds.** The page already refreshes every 5 seconds, and few trees are read
   as often. Each read runs koto over the whole session store, so with many
-  trees the cycle lasts four times its reads, at most 7 seconds, so a
-  change still shows in time when its read runs to the 3-second cut (bunki#215). A push from koto was
+  trees the cycle lasts four times its reads, at most 7 seconds, which
+  with the 3-second cut makes 10. A read can also wait behind the page's
+  requests while a niwa listing runs (bunki#215). A push from koto was
   rejected: koto has no watch, and adding one for this window would make koto
   serve a reader it mustn't know.
 - **Needs from another machine: not shown.** bunki reads koto with its local
