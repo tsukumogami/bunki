@@ -62,12 +62,19 @@
 # claude receives holding "bunki". --uninstall after the whole route leaves
 # the tools, the plugin and the startup files as they were.
 #
+# Before any case, on both, it reads README.md: the command under each
+# system's heading must be the one the cases stand for (install.sh from the
+# latest release, piped to bash with no option), and the table under "What the
+# install changes" must hold the paths of the guide's table and the app's own
+# places, no more and no fewer. A read that finds nothing fails.
+#
 # With --real-installers it runs one case only: the whole route with the
 # tools' real installers from GitHub, and claude still a stand-in. It then
 # checks that the only files added, changed or removed in the home are ones
-# the table under "What the script changes" in
-# docs/install/install-script.md names, that the app's own check passes every
-# tool and the plugin, and that a second run skips them all. It needs Node
+# both the table under "What the script changes" in
+# docs/install/install-script.md and the README's table name, that the app's
+# own check passes every tool and the plugin, and that a second run skips them
+# all. It needs Node
 # 22.18 or later, and runs on GitHub Actions only, since it runs whatever the
 # tools' main branches hold; GITHUB_TOKEN, when set, is passed on for the
 # installers' release lookups.
@@ -488,6 +495,50 @@ old_copy() {
 
 base="file://$serve"
 
+# readme_command <heading>: the lines of the first bash block under that
+# heading of the README, before the next heading of any level.
+readme_command() {
+  awk -v heading="$1" '
+    !block && /^#+ / { on = ($0 == heading); next }
+    on && !done && $0 == "```bash" { block = 1; next }
+    block && $0 == "```" { block = 0; done = 1; next }
+    block { print }' "$repo/README.md"
+}
+
+# table_paths <file> <heading>: the path in the first column of each row of
+# the table under that heading, sorted.
+table_paths() {
+  awk -v heading="$2" '/^#+ / { on = ($0 == heading) } on && /^\| `/ { print $2 }' "$1" | LC_ALL=C sort
+}
+
+echo "== the README's command and list of changed files"
+# run_installer runs install.sh as this command would once curl has fetched
+# it, so the cases below say nothing about any other command.
+route_command='curl -fsSL https://github.com/tsukumogami/bunki/releases/latest/download/install.sh | bash'
+for heading in "### Ubuntu" "### macOS"; do
+  command=$(readme_command "$heading")
+  if [ -z "$command" ]; then
+    fail "the README has no command under \"$heading\""
+  elif [ "$command" = "$route_command" ]; then
+    pass "the README's command under \"$heading\" is the one the cases stand for"
+  else
+    fail "the README's command under \"$heading\" isn't the one the cases stand for: $command"
+  fi
+done
+table_paths "$repo/docs/install/install-script.md" "## What the script changes" > "$work/guide-table"
+table_paths "$repo/README.md" "### What the install changes" > "$work/readme-table"
+[ -s "$work/guide-table" ] && pass "the guide's table names files" || fail "no table under \"What the script changes\" in docs/install/install-script.md"
+[ -s "$work/readme-table" ] && pass "the README's table names files" || fail "no table under \"What the install changes\" in README.md"
+# The guide's table leaves out the app itself, which the README's has.
+# shellcheck disable=SC2016 # the backquotes are the tables' own
+{ cat "$work/guide-table"; printf '%s\n' '`/opt/bunki`' '`~/Applications/bunki.app`'; } | LC_ALL=C sort > "$work/route-table"
+if diff "$work/route-table" "$work/readme-table" > "$work/table.diff"; then
+  pass "the README's table names the guide's paths and the app's"
+else
+  fail "the README's table differs from the guide's paths and the app's (< missing from the README, > only in the README):"
+  cat "$work/table.diff" >&2
+fi
+
 # The version the closing line gives: the one in the package's name, where a
 # .deb writes a release's first '-' as '~'.
 if [ "$platform" = macos ]; then
@@ -562,13 +613,13 @@ if [ "$real_installers" = true ]; then
   if TEST_PATH=$route_path EXTRA_ENV="${GITHUB_TOKEN:+GITHUB_TOKEN=$GITHUB_TOKEN}" run_installer "$h" "$base" "$work/real1"; then pass "the route exits 0"; else fail "the route failed"; fi
   cat "$work/real1"
   snapshot "$h" > "$work/after"
-  # A changed file is reported as the guide's table names it, by its first
-  # folder, or as the app's own path, which the table leaves out.
+  # A changed file is reported as the tables name it, by its first folder, or
+  # as the app's own path, which the guide's table leaves out.
   LC_ALL=C comm -3 "$work/before" "$work/after" | tr -d '\t' | sed 's|^[^.]*\./||' | awk -F/ '$1 == "Applications" { print $1 "/" $2; next } { print $1 }' | sort -u > "$work/changed"
-  awk '/^## / { on = ($0 == "## What the script changes") } on && /^\| `/ { print $2 }' "$repo/docs/install/install-script.md" > "$work/table"
-  echo "\`~/Applications/bunki.app\`" >> "$work/table"
+  [ -s "$work/changed" ] && pass "the route changed files in the home" || fail "the route changed no file in the home"
   while IFS= read -r path; do
-    grep -qxF "\`~/$path\`" "$work/table" && pass "the guide's table names ~/$path" || fail "the route changed ~/$path, which the table in docs/install/install-script.md doesn't name"
+    grep -qxF "\`~/$path\`" "$work/route-table" && pass "the guide's table names ~/$path" || fail "the route changed ~/$path, which the table in docs/install/install-script.md doesn't name"
+    grep -qxF "\`~/$path\`" "$work/readme-table" && pass "the README's table names ~/$path" || fail "the route changed ~/$path, which the table in README.md doesn't name"
   done < "$work/changed"
   for name in niwa koto shirabe plugin; do
     grep -Eq "^bunki: $name +installed" "$work/real1" && pass "$name is reported installed" || fail "$name isn't reported installed"

@@ -762,6 +762,24 @@ from `toolkit.ts`. The table under "What the script changes" in
 `install-script.md` names every file and folder the tools' installers and
 Claude Code may change, and the CI job `install-route` fails on a changed one it doesn't name.
 
+The README is the newcomer's path: the release it describes, what to have
+first, one install command per system, what that changes, and a first task.
+`docs/bunki-core.md` holds the longer account of bunki-core and the run from
+a clone. Three checks read the README. `scripts/check-readme-version.sh
+<version>` compares the version with the first link ending
+`/releases/tag/v<version>` under its "Status" heading (see Releases).
+`packaging/test-install.sh`, before its cases, takes the first bash block
+under "### Ubuntu" and "### macOS", which must be the command the cases stand
+for, and the table under "### What the install changes", which must hold the
+paths of `install-script.md`'s table plus `/opt/bunki` and
+`~/Applications/bunki.app`; with `--real-installers` a changed file must be in
+both tables. `ui/test/readme.test.ts` hands the workspace name and repository
+address printed under "Start your first task" to the make form's
+`checkFields`, and holds the controls named there to the page's own words.
+Each fails when it finds nothing to read, so change a heading and its check
+together. The install script is the recommended route; the other guides say
+so, and that their route leaves the tools and the plugin to the reader.
+
 bunki-core writes files only under its `--data-dir`, with one exception:
 `core/internal/wstrust` appends one `[claude]` block to the
 `.niwa/workspace.toml` of a workspace a make just made, when the make form
@@ -1531,15 +1549,23 @@ commit `v<version>` with the notes as the tag's message and pushes the tag
 with the secret `RELEASE_PAT` (a tag pushed with github.token starts no
 workflow). bunki has no `.release/set-version.sh`: the version lives only in
 the tag, so the push carries no commit, which main's branch protection would
-refuse. `release-required-checks.yml` runs
+refuse. Before that call, the job `readme-version` runs
+`scripts/check-readme-version.sh` on the commit being released with a
+read-only token, and the `release` job needs it, so a README that names
+another release pushes no tag. Changing the link under the README's Status
+heading is part of preparing a release. `release-required-checks.yml` runs
 `scripts/check-release-required-checks.sh` on any pull request that changes
-a workflow, so a renamed `ci.yml` job can't silently refuse every release,
-and tests it and the preflight. The dispatch takes `dry-run: true` to check
-everything and tag nothing.
+a workflow, `scripts/` or the README, so a renamed `ci.yml` job can't silently
+refuse every release, and tests it, the preflight and the README's version
+check. The dispatch takes `dry-run: true` to check everything, the README's
+version included, and tag nothing.
 
 Pushing a version tag (`v<major>.<minor>.<patch>`, optionally `-suffix`) runs
 `.github/workflows/release.yml`; a prerelease tag, which the skill doesn't
-cut, is still pushed by hand. Its `linux` and `macos` jobs build, check and
+cut, is still pushed by hand, and needs the README to name that prerelease.
+Its `version` job, which every build job waits on, checks the tag's form and
+runs `scripts/check-readme-version.sh` on the tagged commit, so a mismatch
+builds nothing. Its `linux` and `macos` jobs build, check and
 install-test the deb, the Linux tarball and the two macOS zips, and build
 and check the two macOS disk images, from the tagged commit, as above, with
 a read-only token. So does the `core` job,
@@ -1706,7 +1732,7 @@ and `security` answering as the runner did, and fails if it runs either.
   Apple Silicon zip on `macos-latest`, and runs `packaging/test-install.sh`
   with `--real-installers`: `install.sh` with the real install scripts of
   niwa, koto and shirabe and a stand-in `claude`, in a fresh home. It fails on
-  a changed file the guide doesn't name, on a tool or plugin the app's own
+  a changed file the guide or the README doesn't name, on a tool or plugin the app's own
   check refuses, and on a second run that doesn't skip them all. It has the
   read-only token and uploads nothing, and no other job runs those
   installers. `prepare-release.yml`'s `required-checks` names both runs.

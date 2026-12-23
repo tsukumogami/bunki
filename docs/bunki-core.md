@@ -1,0 +1,172 @@
+# How bunki works
+
+bunki has two parts. bunki-core is a small local server that shows a page of
+the sessions niwa knows about. The desktop app checks that the tools are in
+order, starts bunki-core and shows that page in its windows.
+
+This page describes what bunki-core does and how to run it from a clone. To
+install the app, start from the [README](../README.md).
+
+## The page
+
+Each session in the list is marked Working, Your turn, Waiting on you, Not
+running, Session gone or Unknown. A selected session shows its conversation:
+every prompt, one line per burst of tool calls, and every message the agent
+writes, the last one in each turn marked as its closing message. The newest
+comes first. A long conversation opens on its latest few dozen items, read
+from the end of the record, and "Earlier messages" loads the ones before them.
+
+### Starting a session
+
+You start a session in one of niwa's workspaces, as a plain request or as a
+shirabe skill, and bunki hands it to `niwa dispatch`.
+
+When the workspace you want doesn't exist yet, "Make a workspace" takes a
+name, the repositories to clone and a folder. The folder starts out beside
+most of your existing workspaces, or in your home folder when you have none,
+and follows the name until you change it. The form checks the name, the
+repository lines and that the folder's parent exists before anything runs, and
+bunki creates no directory itself. It hands them to `niwa workspace make` and
+shows niwa's steps and each repository's clone as niwa reports them. Once the
+workspace is made, the new-session form comes back with it chosen.
+
+A repository that didn't clone shows why, with Retry, which hands it to
+`niwa workspace retry`. You can go on without it instead, and the workspace
+shows as "Not finished" until every repository is cloned or you dismiss
+bunki's record of it. bunki stops a make that runs past 60 minutes, or a retry
+past 30, and says it couldn't read niwa's answer. A make bunki was quitting
+during, or one it finds still running when it starts, shows as cut off.
+
+### Sending a message
+
+A message goes to a session through `niwa retask`. While a session is Working
+you choose between interrupting it and holding the message until its turn
+ends, the default. A send that finds the session still working is held too.
+bunki keeps one held message per session, survives its own restart with it,
+delivers it once the turn ends, and gives the text back whenever niwa refuses
+it or bunki can't tell whether niwa got it.
+
+Every refusal reads as a sentence for niwa's reason word, with niwa's own
+detail under it. Once niwa says a session can't take messages any more (it no
+longer knows the session, or its harness entry, instance or conversation
+record is gone), the page stops offering to send to it until bunki restarts.
+
+If the page loses its connection to bunki, it says "Lost connection to
+bunki.", shows every session as Unknown, and starts or sends nothing until
+bunki answers again.
+
+## Sessions are niwa's, not bunki's
+
+bunki doesn't own your sessions. A session you start from a terminal with
+`niwa dispatch` shows in the window like one bunki started: its conversation,
+its workflow step, its needs, and messages sent through `niwa retask`. Closing
+the window or stopping bunki-core leaves every session running, and you can
+keep driving it from a terminal with `niwa retask` or `claude attach`.
+
+There are two known limits. The permission card covers only sessions bunki
+started, because its permission hook rides on the tasks bunki launches, so a
+session started elsewhere asks in its own terminal. And a Claude Code session
+started without niwa isn't listed, since the list comes from niwa.
+
+`TestEndToEndTerminalSession` checks bunki's side of this in CI, and
+[the terminal sessions walk](walks/WALK-terminal-sessions.md) is the hand walk
+against a real session, with its record.
+
+## What bunki-core reads, runs and writes
+
+It reads niwa's session and workspace listings, the agent's own conversation
+record, Claude Code's status records for its processes and jobs, its list of
+installed plugins, and the settings that say which plugins a workspace's
+sessions load.
+
+It writes files only under its data directory, with one exception. When you
+make a workspace with the form's boxes ticked, bunki adds one `[claude]` block
+to that new workspace's `.niwa/workspace.toml`, so sessions can start there
+and run shirabe's skills.
+
+It runs no program but niwa and koto. It asks koto which step a session's
+workflow is at, what a session needs from you, what a stopped session is
+waiting for and whether a session is interactive. While you have a session
+open in a window, it also tells koto you're there. When koto can't be run, the
+step line reads "The workflow step can't be read."
+
+It needs niwa 0.49.0 or later. With an older niwa, or none on its `PATH`, the
+page says so and doesn't offer to start a session. It needs koto 0.56.0 or
+later, the first with `wait show` and `session mode get`.
+
+## Build and run it from a clone
+
+With Node 22 and the Go version in `go.mod`:
+
+```bash
+(cd ui && npm ci --ignore-scripts && npm run build)
+go build -tags embedui -o bunki-core ./core/cmd/bunki-core
+./bunki-core --data-dir ~/.bunki
+```
+
+bunki-core prints one line, the address to open, on 127.0.0.1 (port 7471
+unless you pass `--port`), ending in a one-time start code after `#`. Opening
+it lets that browser use the page. The page keeps the credential it gets for
+that start, so a reload or a second tab keeps working. Restarting bunki-core
+prints a new link.
+
+### The data directory
+
+`--data-dir` names the directory bunki keeps its own files in. It's created
+owner-only if missing, and bunki refuses one that's a symlink, someone else's,
+or readable by others. It holds:
+
+- `lock`, held while bunki-core runs;
+- `held/`, one file per held message;
+- `makes/`, the record of a workspace make while niwa runs it, kept afterwards
+  when the make didn't finish, until a retry clones every repository or you
+  dismiss it;
+- `plugin/`, the permission hook every session bunki starts carries;
+- `hook-path`, the program that hook runs;
+- `hook.sock`, a socket, while bunki-core runs.
+
+A session still running after you remove bunki asks for permission in its own
+terminal again, since the hook finds nothing to run.
+
+### Which sessions it lists
+
+By default bunki-core lists the sessions of every workspace niwa knows about.
+Pass `--workspace-root <dir>` (repeat it for more than one) to list only those
+workspaces. A niwa older than the session listing (`niwa sessions --json`)
+can't list sessions itself. bunki-core then reads niwa's session records under
+each `--workspace-root` directly, says so above the list, and shows nothing
+until you name at least one root.
+
+To see that fallback without a real niwa, put a fake one that has no session
+listing first on `PATH`. `testdata/niwa/v0.45.0` holds what it prints and
+`testdata/niwa/workspaces/` holds fixture workspace roots:
+
+```bash
+mkdir -p /tmp/fake-niwa
+cp testdata/niwa/v0.45.0/* /tmp/fake-niwa/
+go build -o /tmp/fake-niwa/niwa ./core/tools/fakeniwa
+PATH=/tmp/fake-niwa ./bunki-core --data-dir /tmp/bunki-data --workspace-root "$PWD/testdata/niwa/workspaces/alpha"
+```
+
+### Stopping it
+
+bunki-core stops on Ctrl-C. With `--exit-with-stdin` it also stops when its
+standard input closes, and a `niwa sessions --json` it's running at that
+moment is stopped too. A session start or a message already handed to niwa
+gets 2 seconds to finish and is then stopped, so bunki-core is gone within 3
+seconds and leaves no niwa running. A message cut off that way shows up as
+returned, with its text, the next time bunki-core starts.
+
+## How the app runs it
+
+The app starts bunki-core with `--exit-with-stdin`, holding the other end of a
+pipe, so bunki-core never outlives the app even when the app is killed. Its
+data directory is a `core` folder inside the app's own folder.
+
+The app also passes `--setup-on-stdin` and writes on that pipe, one JSON
+document per line, what its setup check found failing: niwa, koto, shirabe,
+Claude Code, the shirabe plugin, or Claude Code's sign-in, which it learns from
+the exit status of `claude auth status`. bunki-core shows the items in a band
+over the page, and refuses a session start with the reason `setup-incomplete`
+while one is failing. A sign-in the app couldn't determine is shown and
+refuses nothing. `--setup-on-stdin` without `--exit-with-stdin` is refused.

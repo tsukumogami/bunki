@@ -37,8 +37,8 @@ on:
 permissions: {}
 
 jobs:
-  # The version every file is named by, checked once, and the deb's version
-  # made from it. Later jobs read both from here, through env.
+  # The version every file is named by, checked once and against the release
+  # the README names, and the deb's version made from it. Later jobs read both from here, through env.
   version:
     runs-on: ubuntu-latest
     permissions:
@@ -67,8 +67,17 @@ jobs:
             echo "deb_version=$deb_version"
           } >> "$GITHUB_OUTPUT"
 
+      # prepare-release.yml checks this before it pushes a tag; a tag pushed
+      # by hand meets it here first. Every build job waits on this one, so a
+      # mismatch builds nothing.
+      - name: The README names this version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: bash scripts/check-readme-version.sh "$VERSION"
+
   # The page, built once and embedded in every bunki-core the packages carry.
   ui:
+    needs: version
     runs-on: ubuntu-latest
     permissions:
       contents: read

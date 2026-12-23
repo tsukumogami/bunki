@@ -17,8 +17,13 @@ name: Prepare Release
 # github.token starts no workflow, so release.yml would never run. The token
 # must be able to push to this repository.
 #
-# dry-run: true checks everything, the required checks included, and prints
-# what the release would tag and push, without tagging or pushing anything.
+# Before any of that, the readme-version job checks that the README of the
+# commit being released names this version, and the release job waits on it:
+# a mismatch pushes no tag.
+#
+# dry-run: true checks everything, the README's version and the required
+# checks included, and prints what the release would tag and push, without
+# tagging or pushing anything.
 
 on:
   workflow_dispatch:
@@ -50,7 +55,27 @@ on:
 permissions: {}
 
 jobs:
+  # The README's Status section names the release it describes. release.yml
+  # checks it again on the tagged commit, which covers a branch that moved
+  # between this job and the tag.
+  readme-version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ inputs.commit || inputs.ref }}
+          persist-credentials: false
+
+      - name: The README names this version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: bash scripts/check-readme-version.sh "$VERSION"
+
   release:
+    needs: readme-version
     # github.token is used only by the release's required-checks step: it
     # reads the release commit's check runs and statuses, and re-runs a
     # required check that failed there (actions: write). The tag and the push

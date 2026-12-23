@@ -8,8 +8,12 @@ whether or not Ubuntu restricts unprivileged user namespaces.
 
 The package isn't signed. You check it against the release's `checksums.txt`
 before installing it. If you'd rather have apt fetch it and its updates, see
-[Install bunki from the apt repository](apt.md); the
-[install script](install-script.md) also installs this same package.
+[Install bunki from the apt repository](apt.md), once that's published. The
+install script installs this same package.
+
+The recommended route is [the install script](install-script.md), which also
+installs niwa, koto, shirabe and the shirabe plugin. This one installs bunki
+alone.
 
 ## Supported systems
 
@@ -32,8 +36,9 @@ needs.
 
 ### Installing the tools
 
-niwa, koto and shirabe each have an installer that also updates them. Run the
-ones you need in a terminal:
+This route installs bunki alone, so the tools and the plugin are yours to
+install. niwa, koto and shirabe each have an installer that also updates them.
+Run the ones you need in a terminal:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/tsukumogami/niwa/main/install.sh | sh
@@ -42,7 +47,10 @@ curl -fsSL https://raw.githubusercontent.com/tsukumogami/shirabe/main/install.sh
 ```
 
 They install into `~/.niwa/bin`, `~/.koto/bin` and `~/.shirabe/bin`, which
-bunki searches whether or not your shell does. For Claude Code, follow
+bunki searches whether or not your shell does. Each installer also adds a line
+to your shell startup files;
+[the install script's guide](install-script.md#what-the-script-changes) lists
+which ones. For Claude Code, follow
 [its setup page](https://docs.anthropic.com/en/docs/claude-code/setup). If
 bunki is showing its tool-check page, press **Check again** once they're in;
 there's no need to restart it.

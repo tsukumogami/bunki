@@ -1,5 +1,8 @@
 # Install bunki with the install script
 
+This is the recommended route on Ubuntu and on macOS, and the one
+[the README](../../README.md) gives.
+
 Each bunki release carries `install.sh`, a script that downloads that
 release's package for your system from
 [bunki's releases](https://github.com/tsukumogami/bunki/releases/), checks it
