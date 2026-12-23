@@ -264,9 +264,10 @@ async function openCore(setup: SetupCheck): Promise<void> {
     }
   });
   // Asked when a person picks, or starts, a kind of session that opens a pull
-  // request. gh is looked for on the PATH of the latest setup check, so a gh
-  // installed since the launch is found once "Check again" has run. bunki-core
-  // is told nothing: the answer is one word, for the page alone.
+  // request. gh is looked for afresh each time, on the PATH of the latest setup
+  // check: one installed since the launch is found when its folder is already
+  // on that PATH, and otherwise after the next setup check. bunki-core is told
+  // nothing: the answer is one word, for the page alone.
   const githubChecks = new Rechecker(() => checkGithub((toldCore ?? setup).toolkit.env));
   ipcMain.handle(GITHUB_SIGN_IN, async (event): Promise<GithubSignIn> => {
     if (fromPage(event) === null || !asksFromPage(event.senderFrame, event.sender.mainFrame, `${origin}/`)) {

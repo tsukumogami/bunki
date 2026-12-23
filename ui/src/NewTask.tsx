@@ -658,7 +658,9 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       setNotice(null);
       // The person may have signed in since the pick, so gh is asked again.
       // A case the form is already showing doesn't hold the start; a new one
-      // shows first, and the next press starts.
+      // shows first, and the next press starts. An answer that's no longer
+      // current means what Run as offers changed while gh was asked, so this
+      // press isn't sent as something the person didn't choose.
       if (opens !== null && bridge !== undefined) {
         const ask = ++githubAsk.current;
         const problem = await askGithub(bridge);

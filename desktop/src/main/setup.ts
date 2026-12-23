@@ -254,7 +254,9 @@ function runGh(path: string, args: string[], env: Record<string, string>, timeou
     };
     // Unlike `claude auth status`, a gh past the limit is ended: with
     // --no-refresh it renews no token, so stopping it leaves nothing half
-    // written. A gh that has exited while something it started still holds
+    // written. The second run, which only a gh too old for that flag gets,
+    // is ended too, or a stuck network would leave one running after every
+    // pick. A gh that has exited while something it started still holds
     // its error stream answers by the status it gave.
     const timer = setTimeout(() => {
       if (pid !== undefined) {
@@ -275,8 +277,9 @@ function runGh(path: string, args: string[], env: Record<string, string>, timeou
     child.once("error", done);
     child.once("exit", (status) => {
       code = status;
-      // Only a refused flag exits 1 with something to read, so any other
-      // status answers at once.
+      // Status 1 alone needs the error text, to tell a refused flag from a
+      // signed-out gh, so it waits for the stream to end. Any other status
+      // answers at once.
       if (status !== 1) {
         done();
       }
