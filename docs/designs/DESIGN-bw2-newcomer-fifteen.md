@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Accepted
+status: Planned
 problem: |
   bunki's install script brings the app alone, its tool search doesn't cover
   the folders niwa, koto and shirabe install into, its first-run page can't
@@ -39,7 +39,7 @@ decision_provenance: inline-resolved
 
 ## Status
 
-Accepted
+Planned
 
 ## Context and Problem Statement
 
