@@ -167,8 +167,9 @@ interface Props {
   // lost says the last list read got no answer.
   lost?: boolean | undefined;
   onSelect: (id: string) => void;
-  // onNew opens the new-session form.
-  onNew: () => void;
+  // onNew opens the new-session form. Without it the view offers no way to
+  // start a session, as while a setup item is failing.
+  onNew?: (() => void) | undefined;
   // now is the time ages are counted from, in milliseconds; the time of the
   // draw when it isn't given.
   now?: number | undefined;
@@ -335,12 +336,14 @@ export function Home({ list, rail, lost = false, onSelect, onNew, now, fetchFn, 
           )}
         </>
       )}
-      <div className="home-new">
-        <button type="button" className="primary" onClick={onNew}>
-          {NEW_SESSION}
-        </button>{" "}
-        <span className="home-or">{OR_PICK}</span>
-      </div>
+      {onNew !== undefined && (
+        <div className="home-new">
+          <button type="button" className="primary" onClick={onNew}>
+            {NEW_SESSION}
+          </button>{" "}
+          <span className="home-or">{OR_PICK}</span>
+        </div>
+      )}
     </section>
   );
 }

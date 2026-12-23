@@ -11,8 +11,13 @@ import {
   type StartTaskResult,
 } from "./api";
 import { EMPTY_FIELDS, MakeForm, MakeNoticeView, withParent, type MakeFields, type MakeNotice } from "./MakeForm";
+import { startsWithheld } from "./SetupBand";
 import { MakeView, RecordView, RETRY, UNREADABLE_RECORD, type RecordNotice } from "./MakeView";
 import type { MakeLast, MakeRecord, MakeRun, Makes, RunAs, Workspace, Workspaces } from "./types";
+
+// SETUP_INCOMPLETE is the reason of the core's refusal to start a session
+// while a setup item is failing.
+export const SETUP_INCOMPLETE = "setup-incomplete";
 
 // PLAIN is the run-as choice for a plain request; the list always has it.
 export const PLAIN: RunAs = { id: "plain", label: "Plain request" };
@@ -592,9 +597,31 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       if (r.result === "started") {
         onStarted?.(r.id, sent.workspace);
       }
+      // The core refuses a start while a setup item is failing. The page
+      // offers no start then, so this refusal means the setup changed after
+      // the page last read it: the workspaces are read again, and the page
+      // draws the band from what they say now.
+      if (r.result === "refused" && r.reason === SETUP_INCOMPLETE) {
+        const again = await getWorkspaces(fetchFn);
+        if (!live.current) {
+          return;
+        }
+        if (again.ok) {
+          setWorkspaces(again.value);
+        } else if (again.reason === "refused") {
+          onRefused?.();
+        }
+      }
     },
     [fetchFn, form, starting, lost, workspaces, runAs, onRefused, onStarted],
   );
+
+  // While a setup item is failing the form isn't drawn at all, whatever it
+  // was showing. It stays mounted, so what was typed, a make's progress and
+  // the workspaces it reads are still here when the setup passes.
+  if (startsWithheld(workspaces)) {
+    return null;
+  }
 
   if (mode === "make-form") {
     return (

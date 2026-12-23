@@ -526,8 +526,20 @@ a record it can't read or parse, or past 4 MiB, is unreadable.
 That module doesn't import `electron`, so its tests run under plain Node. With
 every tool and the plugin in order the app starts bunki-core from its resources with that
 environment, `--data-dir` set to the `core` folder inside the app's own
-folder (`app.getPath('userData')`), and `--exit-with-stdin`, holding the other
-end of that pipe so bunki-core never outlives the app (on Linux, Node's spawn
+folder (`app.getPath('userData')`), `--exit-with-stdin` and `--setup-on-stdin`,
+holding the other end of that pipe so bunki-core never outlives the app, and
+writing on it the setup lines: one JSON document per line
+(`bunki-setup/1`, built by `toSetupLine` in `desktop/src/shared/toolcheck.ts`)
+saying what the app's setup check (`desktop/src/main/setup.ts`) found failing.
+That check is the toolkit check and, when Claude Code passed, `claude auth
+status` run with a session's environment and read by its exit status alone (0
+signed in, 1 not, anything else or no answer in five seconds unknown).
+bunki-core reads the lines in `core/cmd/bunki-core/main.go`, drops any outside
+the limits in `core/internal/api/setup.go`, waits up to five seconds for the
+first before printing its link, carries the items as `setup` on `GET
+/api/workspaces` and refuses `POST /api/tasks` with `setup-incomplete` while
+one is `failing`; the page draws them in a band (`ui/src/SetupBand.tsx`) and
+withholds the new-session control and form while one is failing (on Linux, Node's spawn
 also hands bunki-core every descriptor Electron opened without close-on-exec,
 so bunki-core's first act is to mark each descriptor above 2 close-on-exec,
 `niwarun.KeepInheritedFromChildren`, and no niwa or koto it starts, the

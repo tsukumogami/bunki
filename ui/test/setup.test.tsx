@@ -1,0 +1,534 @@
+// The setup band and what it withholds. The workspaces document carries a
+// setup list, what the desktop app's check found failing or couldn't tell
+// about: the page draws it as a band under the top bar, as text, and while
+// an item is failing it draws neither the new-task control nor the new-task
+// form. The session list, a conversation and its message box go on as
+// before. The whole page is rendered into the fake DOM (see dom.ts) against
+// a fake core, with node:test's mocked setInterval standing in for the
+// page's 5-second refresh.
+//
+// The fake DOM lays nothing out and selects nothing, so whether a fix line
+// can be selected is read from the stylesheet here and from the window in
+// the installed-app test.
+import { strict as assert } from "node:assert";
+import { readFileSync } from "node:fs";
+import { test, type TestContext } from "node:test";
+import { act, type ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { readStylesheet, type CssNode } from "../scripts/css.mjs";
+import { getWorkspaces, readSetup, type Fetch } from "../src/api";
+import { App } from "../src/App";
+import { Chooser, MAKE_WORKSPACE } from "../src/Chooser";
+import { NEW_SESSION } from "../src/Home";
+import { afterStart, NewTask, SETUP_INCOMPLETE, type Form } from "../src/NewTask";
+import { SETUP_LABEL, SetupBand, setupItems, startsWithheld } from "../src/SetupBand";
+import type { SetupItem, TaskEntry } from "../src/types";
+import { elements, FakeElement, FakeEvent, installDom } from "./dom";
+import { withNeeds } from "./needsfake";
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+const dom = installDom();
+// React handles typing through input events only when the document has
+// oninput; this file types into the message box and the form.
+Reflect.set(dom.document, "oninput", null);
+// Imported only now: react-dom decides at load time whether there's a DOM.
+const { createRoot } = await import("react-dom/client");
+
+const WS = "/work/ws";
+const SENTENCE = "Claude Code isn't signed in. Run claude auth login in a terminal, then open bunki again.";
+const FIX = "claude auth login";
+const UNKNOWN_SENTENCE = "bunki couldn't tell whether Claude Code is signed in.";
+
+const SIGN_IN: SetupItem = { id: "claude-sign-in", state: "failing", sentence: SENTENCE, fix: [FIX] };
+const CANT_TELL: SetupItem = { id: "claude-sign-in", state: "unknown", sentence: UNKNOWN_SENTENCE, fix: [FIX] };
+
+// workspaces is the document the core answers: without a setup list when
+// setup isn't given, as a core that doesn't send one answers.
+function workspaces(setup?: unknown): unknown {
+  const doc = { schema: "bunki.workspaces/v1", state: "ready", workspaces: [{ name: "tsuku", root: WS, skills: true }] };
+  return setup === undefined ? doc : { ...doc, setup };
+}
+
+function task(id: string, over: Partial<TaskEntry> = {}): TaskEntry {
+  return { id, name: id, created: "2026-11-30T10:00:00Z", agent: "claude", workspace_root: WS, mark: "your_turn", ...over };
+}
+
+function reply(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+}
+
+// FakeCore answers the page's reads and records every request as
+// "<method> <path>". workspaces is the document it answers now; start is
+// what it answers a start with.
+class FakeCore {
+  tasks: TaskEntry[] = [task("t-a")];
+  workspaces: unknown = workspaces();
+  start: unknown = { result: "started", id: "started-1" };
+  // onStart runs when a start is asked for, before it's answered.
+  onStart: (() => void) | null = null;
+  calls: string[] = [];
+
+  readonly fetch: Fetch = async (input, init) => {
+    const method = init?.method ?? "GET";
+    this.calls.push(`${method} ${input}`);
+    if (method === "POST" && input === "/api/tasks") {
+      this.onStart?.();
+      return reply(200, this.start);
+    }
+    if (method === "POST" && input.endsWith("/messages")) {
+      return reply(200, { result: "delivered", declined: [] });
+    }
+    if (method !== "GET") {
+      return reply(404, {});
+    }
+    if (input === "/api/tasks") {
+      return reply(200, { schema: "bunki.task-list/v1", mode: "listing", problems: [], tasks: this.tasks });
+    }
+    if (input === "/api/workspaces") {
+      return reply(200, this.workspaces);
+    }
+    if (input === "/api/run-as") {
+      return reply(200, { schema: "bunki.run-as/v1", options: [] });
+    }
+    if (input === "/api/makes") {
+      return reply(200, { schema: "bunki.makes/v1", current: null, last: null, records: [] });
+    }
+    if (input.startsWith("/api/lineage?root=")) {
+      const root = decodeURIComponent(input.slice("/api/lineage?root=".length));
+      return reply(200, { schema: "bunki.lineage/v1", workspace_root: root, status: "ok", links: [] });
+    }
+    const m = /^\/api\/tasks\/([^/]+)\/conversation$/.exec(input);
+    if (m !== null && m[1] !== undefined) {
+      const id = decodeURIComponent(m[1]);
+      return reply(200, { schema: "bunki.conversation/v1", task: { id, name: id }, status: "ok", items: [] });
+    }
+    return reply(404, {});
+  };
+
+  count(call: string): number {
+    return this.calls.filter((c) => c === call).length;
+  }
+}
+
+async function settle(): Promise<void> {
+  await act(async () => {
+    for (let i = 0; i < 20; i++) {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+  });
+}
+
+// mounted draws ui into the fake DOM and hands its container to body.
+async function mounted(ui: ReactElement, body: (root: FakeElement) => Promise<void>): Promise<void> {
+  const container = dom.document.createElement("div");
+  dom.document.body.appendChild(container);
+  const root = createRoot(container as unknown as Element);
+  await act(async () => {
+    root.render(ui);
+  });
+  await settle();
+  try {
+    await body(container);
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  }
+}
+
+async function withPage(t: TestContext, core: FakeCore, body: (root: FakeElement) => Promise<void>): Promise<void> {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  await mounted(<App fetchFn={withNeeds(core.fetch)} />, body);
+}
+
+async function dispatch(el: FakeElement | undefined, type: string): Promise<void> {
+  assert.ok(el, "the control is there");
+  await act(async () => {
+    el.dispatchEvent(new FakeEvent(type));
+  });
+  await settle();
+}
+
+async function type(el: FakeElement | undefined, text: string): Promise<void> {
+  assert.ok(el, "the field is there");
+  Reflect.set(el, "value", text);
+  await dispatch(el, "input");
+}
+
+function byClass(root: FakeElement, name: string): FakeElement[] {
+  return elements(root).filter((e) => e.hasClass(name));
+}
+
+function byId(root: FakeElement, id: string): FakeElement | undefined {
+  return elements(root).find((e) => e.getAttribute("id") === id);
+}
+
+// shown says no element from e up to the page carries the hidden attribute.
+function shown(e: FakeElement): boolean {
+  for (let n: unknown = e; n instanceof FakeElement; n = n.parentNode) {
+    if (n.hasAttribute("hidden")) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function band(root: FakeElement): FakeElement | undefined {
+  return byClass(root, "setup-band")[0];
+}
+
+// newControls are the page's ways to the new-session form: the rail's
+// button and the home view's, both reading "New session".
+function newControls(root: FakeElement): FakeElement[] {
+  return elements(root).filter((e) => e.localName === "button" && e.textContent === NEW_SESSION);
+}
+
+// forms are the new-session form's sections, hidden or not. The tests
+// compare how many of these and of newControls there are, never the
+// elements themselves: a failed comparison of fake elements would write out
+// the whole page for each.
+function forms(root: FakeElement): FakeElement[] {
+  return elements(root).filter((e) => e.localName === "section" && e.hasClass("new-task"));
+}
+
+function rows(root: FakeElement): FakeElement[] {
+  return elements(root).filter((e) => e.localName === "button" && e.hasClass("task"));
+}
+
+// submitForm sends the form holding field, as pressing its button does.
+async function submitForm(root: FakeElement, field: FakeElement | undefined): Promise<void> {
+  assert.ok(field, "the field is there");
+  await dispatch(
+    elements(root).find((e) => e.localName === "form" && elements(e).includes(field)),
+    "submit",
+  );
+}
+
+test("with a failing sign-in item, the setup band shows its sentence and claude auth login as selectable text, under the top bar", async (t) => {
+  const core = new FakeCore();
+  core.workspaces = workspaces([SIGN_IN]);
+  await withPage(t, core, async (root) => {
+    const found = band(root);
+    assert.ok(found, root.textContent);
+    assert.equal(found.getAttribute("role"), "status", "a standing notice, not an alert");
+    assert.equal(found.getAttribute("aria-label"), SETUP_LABEL);
+    assert.equal(byClass(found, "setup-sentence")[0]?.textContent, SENTENCE);
+    const fixes = byClass(found, "setup-fix");
+    assert.deepEqual(fixes.map((e) => `${e.localName}:${e.textContent}`), [`code:${FIX}`]);
+    assert.equal(elements(found).filter((e) => e.localName === "button").length, 0, "the band has no button");
+
+    // The band is a child of the page's grid, after the top bar and before
+    // the rail and the main area, so it's there whichever view shows.
+    const layout = byClass(root, "layout")[0];
+    assert.ok(layout);
+    const order = (layout.childNodes as unknown[]).filter((n): n is FakeElement => n instanceof FakeElement).map((e) => e.localName);
+    assert.deepEqual(order.slice(0, 4), ["header", "section", "aside", "main"]);
+    assert.equal(found.parentNode, layout);
+  });
+});
+
+test("the stylesheet lets a setup band fix line be selected, puts the band on a row of its own across the page, and gives it no gold or danger", () => {
+  const STYLES = "src/styles.css";
+  type Rule = Extract<CssNode, { type: "rule" }>;
+  const rules = readStylesheet(readFileSync(STYLES, "utf8"), STYLES).filter((n): n is Rule => n.type === "rule");
+  const value = (selector: string, property: string): string | undefined => {
+    let found: string | undefined;
+    for (const r of rules) {
+      if (r.selectors.includes(selector)) {
+        for (const d of r.declarations) {
+          if (d.property === property) {
+            found = d.value;
+          }
+        }
+      }
+    }
+    return found;
+  };
+  assert.equal(value(".setup-fix", "user-select"), "text");
+  // Selection is turned off only on the top bar, which the band isn't in.
+  for (const r of rules) {
+    for (const d of r.declarations) {
+      if (d.property === "user-select" && d.value !== "text") {
+        assert.deepEqual(r.selectors, [".topbar"], `${r.selectors.join(", ")} turns selection off`);
+      }
+    }
+  }
+  // The band's row is between the top bar's and the regions', which name
+  // theirs so they don't move into it while there's no band.
+  assert.equal(value(".layout", "grid-template-rows"), "44px auto minmax(0, 1fr)");
+  assert.equal(value(".setup-band", "grid-row"), "2");
+  assert.equal(value(".setup-band", "grid-column"), "1 / -1");
+  assert.equal(value(".column", "grid-row"), "3");
+  for (const r of rules) {
+    if (r.selectors.some((s) => s.includes(".setup-"))) {
+      for (const d of r.declarations) {
+        assert.ok(!/--(?:rail-)?(?:waiting|danger)|--on-waiting-fill/.test(d.value), `${r.selectors.join(", ")} sets ${d.property} to ${d.value}`);
+      }
+    }
+  }
+});
+
+test("with a failing item, the new-task control and the new-task form aren't in the document, in the rail, the home view or the chooser", async (t) => {
+  const core = new FakeCore();
+  core.workspaces = workspaces([SIGN_IN]);
+  await withPage(t, core, async (root) => {
+    assert.ok(band(root));
+    assert.equal(newControls(root).length, 0, "no New session button, shown or hidden");
+    assert.equal(byClass(root, "rail-new").length, 0);
+    assert.equal(byClass(root, "home-new").length, 0);
+    assert.equal(forms(root).length, 0, "no new-session form, shown or hidden");
+    assert.equal(byId(root, "new-task-text"), undefined);
+    assert.equal(elements(root).filter((e) => e.localName === "form").length, 0);
+    assert.ok(!root.textContent.includes(MAKE_WORKSPACE));
+    assert.equal(core.count("POST /api/tasks"), 0);
+  });
+
+  // A window with no workspace shows the chooser, whose Make a workspace
+  // opens the same form: it isn't offered either.
+  const chooserCore = new FakeCore();
+  chooserCore.workspaces = workspaces([SIGN_IN]);
+  const none = { root: null, choose: () => {}, open: () => {} };
+  await mounted(<App fetchFn={withNeeds(chooserCore.fetch)} workspace={none} />, async (root) => {
+    assert.ok(band(root), "the band shows over the chooser too");
+    assert.equal(byClass(root, "chooser").length, 1);
+    assert.equal(byClass(root, "chooser-choice").length, 1, "a workspace can still be chosen");
+    assert.equal(byClass(root, "chooser-make").length, 0);
+    assert.equal(newControls(root).length, 0);
+    assert.equal(forms(root).length, 0);
+  });
+  const html = renderToStaticMarkup(<Chooser workspaces={null} onChoose={() => {}} />);
+  assert.ok(!html.includes(MAKE_WORKSPACE), html);
+});
+
+test("with a failing item, the session list still shows, a session's conversation opens and a message can be sent, the setup band staying", async (t) => {
+  const core = new FakeCore();
+  core.tasks = [task("t-a"), task("t-b", { mark: "working" })];
+  core.workspaces = workspaces([SIGN_IN]);
+  await withPage(t, core, async (root) => {
+    assert.deepEqual(
+      rows(root).map((r) => byClass(r, "task-name")[0]?.textContent),
+      ["t-a", "t-b"],
+    );
+    await dispatch(rows(root)[0], "click");
+    const conversation = elements(root).find((e) => e.localName === "section" && e.hasClass("conversation"));
+    assert.ok(conversation, root.textContent);
+    assert.equal(core.count("GET /api/tasks/t-a/conversation") > 0, true);
+    assert.ok(band(root), "the band shows over a conversation too");
+
+    const box = byId(root, "message-text");
+    assert.ok(box && shown(box), "the message box is there");
+    await type(box, "carry on");
+    await submitForm(root, box);
+    assert.equal(core.count("POST /api/tasks/t-a/messages"), 1, core.calls.join("\n"));
+    assert.ok(band(root));
+    assert.equal(newControls(root).length, 0);
+  });
+});
+
+test("a setup band sentence or fix line holding <b>bold</b> shows those characters as text and makes no b element", async (t) => {
+  const sentence = "Run <b>bold</b> & <script>alert(1)</script> now.";
+  const fix = "echo <b>bold</b> && <img src=x onerror=alert(1)>";
+  const core = new FakeCore();
+  core.workspaces = workspaces([{ id: "claude-sign-in", state: "failing", sentence, fix: [fix] }]);
+  await withPage(t, core, async (root) => {
+    const found = band(root);
+    assert.ok(found);
+    assert.equal(byClass(found, "setup-sentence")[0]?.textContent, sentence);
+    assert.equal(byClass(found, "setup-fix")[0]?.textContent, fix);
+    const made = elements(root).filter((e) => ["b", "script", "img"].includes(e.localName));
+    assert.equal(made.length, 0, "no element was made from the text");
+  });
+  const html = renderToStaticMarkup(<SetupBand items={[{ id: "x", state: "unknown", sentence, fix: [fix] }]} />);
+  assert.ok(html.includes("&lt;b&gt;bold&lt;/b&gt;") && !html.includes("<b>") && !html.includes("<img") && !html.includes("<script"), html);
+});
+
+test("the setup band draws whatever items arrive the same way, each fix line a block of its own", () => {
+  const items: SetupItem[] = [
+    { id: "niwa", state: "failing", sentence: "bunki can't find niwa.", fix: ["curl -fsSL https://example.invalid/install.sh | sh", "niwa --version"] },
+    { id: "plugin", state: "unknown", sentence: "bunki couldn't tell whether the plugin is installed.", fix: [] },
+    { id: "niwa", state: "unknown", sentence: "A second item with the same id.", fix: [] },
+  ];
+  const html = renderToStaticMarkup(<SetupBand items={items} />);
+  assert.equal(html.split('class="setup-sentence"').length - 1, 3, html);
+  assert.equal(html.split('class="setup-fix"').length - 1, 2, html);
+  assert.ok(html.includes('data-setup="niwa"') && html.includes('data-setup="plugin"'), html);
+  assert.ok(html.includes("setup-failing") && html.includes("setup-unknown"), html);
+  assert.ok(!html.includes("<button"), html);
+  assert.equal(renderToStaticMarkup(<SetupBand items={[]} />), "", "no items, no band");
+});
+
+test("with an unknown item, the setup band shows its sentence and the new-task control is there and opens the form", async (t) => {
+  const core = new FakeCore();
+  core.workspaces = workspaces([CANT_TELL]);
+  await withPage(t, core, async (root) => {
+    const found = band(root);
+    assert.ok(found, root.textContent);
+    assert.equal(byClass(found, "setup-sentence")[0]?.textContent, UNKNOWN_SENTENCE);
+    assert.equal(byClass(found, "setup-fix")[0]?.textContent, FIX);
+    assert.equal(newControls(root).length, 2, "the rail's button and the home view's");
+    assert.equal(forms(root).length, 1);
+    await dispatch(byClass(root, "rail-new")[0], "click");
+    const text = byId(root, "new-task-text");
+    assert.ok(text && shown(text), "the form opened");
+    assert.ok(band(root), "the band shows over the form too");
+  });
+});
+
+for (const [what, setup] of [
+  ["empty", []],
+  ["absent", undefined],
+] as const) {
+  test(`with setup ${what}, there is no setup band and the new-task control is there`, async (t) => {
+    const core = new FakeCore();
+    core.workspaces = workspaces(setup);
+    await withPage(t, core, async (root) => {
+      assert.equal(band(root), undefined);
+      assert.equal(byClass(root, "setup-band").length + byClass(root, "setup-fix").length, 0);
+      assert.equal(newControls(root).length, 2, "the rail's button and the home view's");
+      assert.equal(forms(root).length, 1, "the form is mounted, hidden");
+      await dispatch(byClass(root, "primary")[0], "click");
+      const text = byId(root, "new-task-text");
+      assert.ok(text && shown(text), "the form opened");
+    });
+  });
+}
+
+test("a malformed setup is read as far as it is well formed and never throws", async () => {
+  for (const raw of [undefined, null, "failing", 7, true, {}, { id: "niwa", state: "failing", sentence: "S" }]) {
+    assert.deepEqual(readSetup(raw), [], JSON.stringify(raw));
+  }
+  const mixed = [
+    null,
+    "claude-sign-in",
+    7,
+    ["claude-sign-in", "failing", "S"],
+    {},
+    { id: 3, state: "failing", sentence: "a number for an id" },
+    { id: "niwa", state: "failing" },
+    { id: "niwa", state: "failing", sentence: ["a list for a sentence"] },
+    { id: "koto", state: "passing", sentence: "a state the page doesn't know" },
+    { id: "koto", state: 1, sentence: "a number for a state" },
+    { state: "failing", sentence: "no id" },
+    { id: "shirabe", state: "unknown", sentence: "kept, with no fix" },
+    { id: "claude", state: "failing", sentence: "kept, its fix not a list", fix: "claude auth login" },
+    { id: "plugin", state: "failing", sentence: "kept, with the strings of its fix", fix: ["one", 2, null, { line: "x" }, "two"], extra: true },
+  ];
+  const want: SetupItem[] = [
+    { id: "shirabe", state: "unknown", sentence: "kept, with no fix", fix: [] },
+    { id: "claude", state: "failing", sentence: "kept, its fix not a list", fix: [] },
+    { id: "plugin", state: "failing", sentence: "kept, with the strings of its fix", fix: ["one", "two"] },
+  ];
+  assert.deepEqual(readSetup(mixed), want);
+
+  // getWorkspaces reads the list the same way, and leaves a document
+  // without one as it came.
+  const read = async (setup?: unknown) => getWorkspaces(async () => reply(200, workspaces(setup)));
+  const got = await read(mixed);
+  assert.ok(got.ok);
+  assert.deepEqual(got.value.setup, want);
+  assert.equal(startsWithheld(got.value), true);
+  for (const raw of [null, "failing", { id: "niwa" }, 7]) {
+    const r = await read(raw);
+    assert.ok(r.ok, JSON.stringify(raw));
+    assert.deepEqual(r.value.setup, []);
+    assert.equal(startsWithheld(r.value), false);
+  }
+  const old = await read();
+  assert.ok(old.ok);
+  assert.equal("setup" in old.value, false);
+  assert.deepEqual(setupItems(old.value), []);
+  assert.deepEqual(setupItems(null), []);
+  assert.deepEqual(setupItems("failed"), []);
+  assert.equal(startsWithheld(null), false);
+  assert.equal(startsWithheld("failed"), false);
+  assert.equal(startsWithheld({ schema: "bunki.workspaces/v1", state: "ready", workspaces: [], setup: [CANT_TELL] }), false);
+});
+
+test("page: a malformed setup draws the setup band for its well-formed items and the page still shows the session list", async (t) => {
+  const core = new FakeCore();
+  core.workspaces = workspaces([{ id: "niwa" }, 4, { id: "claude-sign-in", state: "unknown", sentence: UNKNOWN_SENTENCE, fix: [FIX, 9] }]);
+  await withPage(t, core, async (root) => {
+    assert.deepEqual(byClass(root, "setup-sentence").map((e) => e.textContent), [UNKNOWN_SENTENCE]);
+    assert.deepEqual(byClass(root, "setup-fix").map((e) => e.textContent), [FIX]);
+    assert.equal(rows(root).length, 1);
+    assert.equal(newControls(root).length, 2);
+  });
+  const odd = new FakeCore();
+  odd.workspaces = workspaces("failing");
+  await mounted(<App fetchFn={withNeeds(odd.fetch)} />, async (root) => {
+    assert.equal(band(root), undefined, "a setup that isn't a list reads as empty: no band");
+    assert.equal(rows(root).length, 1);
+    assert.equal(newControls(root).length, 2);
+  });
+});
+
+const FORM: Form = { workspace: WS, runAs: "plain", name: "", text: "fix the login redirect" };
+
+test("a start refused with setup-incomplete shows its sentence as other refusals do, and keeps the request", async () => {
+  assert.deepEqual(afterStart(FORM, { result: "refused", reason: SETUP_INCOMPLETE, sentence: SENTENCE, detail: "" }), {
+    form: FORM,
+    notice: { kind: "refused", sentence: SENTENCE, detail: "" },
+  });
+
+  // The form on its own, against a core whose setup still can't be told
+  // when it's read again: the refusal stays in the form, as an alert.
+  const core = new FakeCore();
+  core.workspaces = workspaces([CANT_TELL]);
+  core.start = { result: "refused", reason: SETUP_INCOMPLETE, sentence: SENTENCE };
+  await mounted(<NewTask fetchFn={core.fetch} />, async (root) => {
+    const text = byId(root, "new-task-text");
+    await type(text, "fix the login redirect");
+    assert.equal(core.count("GET /api/workspaces"), 1);
+    await submitForm(root, text);
+    assert.equal(core.count("POST /api/tasks"), 1);
+    const alert = elements(root).find((e) => e.getAttribute("role") === "alert" && e.hasClass("refused"));
+    assert.ok(alert, root.textContent);
+    assert.equal(alert.textContent, SENTENCE);
+    assert.equal(core.count("GET /api/workspaces"), 2, "the workspaces are read again after the refusal");
+    assert.ok(byId(root, "new-task-text"), "the form is still there: nothing is failing");
+  });
+
+  // Another refusal reads nothing again.
+  const disk = new FakeCore();
+  disk.start = { result: "refused", reason: "disk-floor", sentence: "There isn't enough free disk space to start a session." };
+  await mounted(<NewTask fetchFn={disk.fetch} />, async (root) => {
+    const text = byId(root, "new-task-text");
+    await type(text, "fix the login redirect");
+    await submitForm(root, text);
+    assert.equal(disk.count("POST /api/tasks"), 1);
+    assert.equal(disk.count("GET /api/workspaces"), 1);
+  });
+});
+
+test("page: after a start refused with setup-incomplete the page reads the workspaces again, and the setup band shows the sentence in place of the new-task control and form", async (t) => {
+  const core = new FakeCore();
+  core.workspaces = workspaces([]);
+  core.start = { result: "refused", reason: SETUP_INCOMPLETE, sentence: SENTENCE };
+  // The sign-in went between the page's read and the press.
+  core.onStart = () => {
+    core.workspaces = workspaces([SIGN_IN]);
+  };
+  await withPage(t, core, async (root) => {
+    assert.equal(band(root), undefined);
+    await dispatch(byClass(root, "rail-new")[0], "click");
+    const text = byId(root, "new-task-text");
+    await type(text, "fix the login redirect");
+    assert.equal(core.count("GET /api/workspaces"), 1);
+    await submitForm(root, text);
+    assert.equal(core.count("POST /api/tasks"), 1);
+    assert.equal(core.count("GET /api/workspaces"), 2, "read again after the refusal");
+
+    const found = band(root);
+    assert.ok(found, root.textContent);
+    assert.equal(byClass(found, "setup-sentence")[0]?.textContent, SENTENCE);
+    assert.equal(byClass(found, "setup-fix")[0]?.textContent, FIX);
+    assert.equal(newControls(root).length, 0);
+    assert.equal(forms(root).length, 0);
+    // The form gave way to the home view, and the list is still there.
+    const main = elements(root).find((e) => e.localName === "main");
+    assert.ok(main);
+    assert.equal(elements(main).filter((e) => e.localName === "section" && e.hasClass("home")).length, 1);
+    assert.equal(rows(root).length, 1);
+  });
+});

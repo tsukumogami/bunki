@@ -110,7 +110,14 @@ seconds to finish and is then stopped, so bunki-core is gone within 3 seconds
 and leaves no niwa running; a message cut off that way shows up as returned,
 with its text, the next time bunki-core starts. The desktop app starts it this way, holding the other end of a pipe, so
 bunki-core never outlives the app even when the app is killed, with its data
-directory in a `core` folder inside the app's own folder.
+directory in a `core` folder inside the app's own folder. The app also passes
+`--setup-on-stdin` and writes on that pipe, one JSON document per line, what
+its setup check found failing: today whether Claude Code is signed in, which
+it learns from the exit status of `claude auth status`. bunki-core shows the
+items in a band over the page and refuses a session start with the reason
+`setup-incomplete` while one is failing; a sign-in the app couldn't
+determine is shown and refuses nothing. `--setup-on-stdin` without
+`--exit-with-stdin` is refused.
 
 bunki doesn't own your sessions. A session you start from a terminal with
 `niwa dispatch` shows in the window like one bunki started: its conversation,
