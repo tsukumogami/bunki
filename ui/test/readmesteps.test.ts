@@ -139,8 +139,11 @@ async function follow(t: TestContext, root: FakeElement, step: string): Promise<
     Reflect.set(el, "value", typed[2]);
     await dispatch(el, "input");
   } else if (chosen?.[1] !== undefined) {
-    const option = elements(field(root, chosen[1])).find((e) => e.localName === "option" && e.textContent === chosen[2]);
+    const select = field(root, chosen[1]);
+    const option = select.options.find((o) => o.textContent === chosen[2]);
     assert.ok(option, `"${chosen[1]}" doesn't offer "${chosen[2]}"`);
+    Reflect.set(select, "value", option.value);
+    await dispatch(select, "change");
   } else if (pressed?.[1] !== undefined) {
     await press(root, pressed[1]);
     // A make is read every second until it ends.
@@ -185,9 +188,11 @@ test("the README's steps, followed in order, make the workspace and start the re
   const { core, opened } = await firstTask(t, steps(README));
   const make = core.bodies.get("/api/makes");
   assert.deepEqual([make?.["name"], make?.["folder"], make?.["repos"]], ["first-task", `${HOME}/first-task`, ["https://github.com/tsukumogami/bunki"]]);
-  const start = JSON.stringify(core.bodies.get("/api/tasks"));
-  assert.ok(start.includes("Read README.md and tell me in three sentences what this project does. Don't change any files."), start);
-  assert.ok(start.includes(`${HOME}/first-task`), start);
+  const start = core.bodies.get("/api/tasks");
+  assert.deepEqual(
+    [start?.["workspace"], start?.["run_as"], start?.["text"]],
+    [`${HOME}/first-task`, "plain", "Read README.md and tell me in three sentences what this project does. Don't change any files."],
+  );
   assert.deepEqual(opened, [`${HOME}/first-task`], "the start opens the workspace's own window");
 });
 

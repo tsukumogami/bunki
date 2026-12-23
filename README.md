@@ -41,7 +41,8 @@ You need:
   ```
 
   It opens a window from Apple. Follow it, and wait until it says the software
-  was installed before you go on.
+  was installed before you go on. If it says the tools are already installed
+  instead, there's nothing to wait for.
 
 ### What the install changes
 
@@ -71,7 +72,8 @@ under `~/.local/share`, that copy is removed.
 ## Install
 
 One command installs everything. It ends with a line each for the app, niwa,
-koto, shirabe and the plugin, saying what happened to it.
+koto, shirabe and the plugin, saying what happened to it. If a line says
+`failed`, run the command on that line before you open bunki.
 
 ### Ubuntu
 
