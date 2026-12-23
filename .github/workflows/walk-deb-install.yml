@@ -1,0 +1,175 @@
+# Temporary: follows docs/install/deb.md on a throwaway Ubuntu 24.04 machine,
+# as a new user with a password. Never merged.
+name: Walk the deb install page
+
+on:
+  push:
+    branches: [session/34d527d2]
+
+permissions:
+  contents: read
+
+jobs:
+  walk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: The machine
+        run: |
+          . /etc/os-release; echo "$PRETTY_NAME $(uname -m) $(uname -r)"
+          echo "userns restriction as found: $(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)"
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+
+      - name: A display, and a new user with a password
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq expect xvfb openbox dbus-x11 imagemagick xdotool libgtk-3-bin >/dev/null
+          sudo useradd -m -s /bin/bash -G sudo walker
+          echo 'walker:walk-Pass-1' | sudo chpasswd
+          sudo chmod 750 /home/walker
+          sudo -u walker mkdir -p /home/walker/Downloads /home/walker/shots
+          sudo -u walker sudo -n true 2>&1 | sed 's/^/without a password: /' || true
+
+      - name: Write the walk's scripts
+        run: |
+          mkdir -p /tmp/w && cd /tmp/w
+          cat > pty.exp <<'EOF'
+          # pty.exp <command>: types the password and Enter when asked, and shows all prompts.
+          set timeout 600
+          spawn -noecho bash -lc [lindex $argv 0]
+          expect {
+            -re {\[sudo\] password for [a-z]+: ?$} { send "walk-Pass-1\r"; exp_continue }
+            -re {Do you want to continue\? \[Y/n\] ?$} { send "\r"; exp_continue }
+            timeout { puts "TIMED OUT"; exit 99 }
+            eof
+          }
+          catch wait r
+          puts "\nexit status: [lindex $r 3]"
+          EOF
+          cat > open.sh <<'EOF'
+          #!/bin/bash
+          # open.sh <name> <seconds>: opens bunki through its app-grid entry and takes a picture.
+          export XDG_RUNTIME_DIR=/tmp/run-walker
+          mkdir -p -m 700 "$XDG_RUNTIME_DIR"
+          openbox >/dev/null 2>&1 &
+          sleep 2
+          cd "$HOME"
+          gtk-launch bunki >"$HOME/shots/$1.log" 2>&1
+          echo "gtk-launch exit: $?"
+          sleep "$2"
+          import -window root "$HOME/shots/$1.png"
+          for w in $(xdotool search --onlyvisible --name '.' 2>/dev/null); do
+            echo "window title: $(xdotool getwindowname "$w")"
+          done | sort -u
+          ps -u "$(id -un)" -o pid,args | grep '[/]opt/bunki' | cut -c1-170
+          p=$(pgrep -u "$(id -un)" -x bunki | head -1)
+          [ -n "$p" ] && echo "AppArmor label: $(cat /proc/$p/attr/current)"
+          for w in $(xdotool search --onlyvisible --class bunki 2>/dev/null); do xdotool windowclose "$w"; done
+          sleep 6
+          echo "still running after the close: $(ps -u "$(id -un)" -o args | grep -c '[/]opt/bunki')"
+          true
+          EOF
+          chmod 755 /tmp/w /tmp/w/open.sh; chmod 644 pty.exp
+
+      - name: Step 1, download
+        run: |
+          sudo -iu walker bash <<'EOF'
+          cd ~/Downloads
+          curl -sSIL -o /dev/null -w 'latest release page: %{url_effective}\n' https://github.com/tsukumogami/bunki/releases/latest
+          base=https://github.com/tsukumogami/bunki/releases/latest/download
+          curl -fsSLO $base/checksums.txt
+          f=$(grep -o 'bunki_.*_amd64.deb' checksums.txt); echo "package: $f"
+          curl -fsSLO "$base/$f"; ls -l
+          EOF
+
+      - name: Step 2, check the download
+        run: |
+          sudo -iu walker bash <<'EOF'
+          cd ~/Downloads
+          sha256sum --check --ignore-missing checksums.txt; echo "exit $?"
+          EOF
+
+      - name: Step 3, install
+        run: |
+          sudo -u walker -H expect /tmp/w/pty.exp 'cd ~/Downloads && sudo apt install ./bunki_*_amd64.deb'
+          dpkg -s bunki | grep -E '^(Status|Version|Architecture)'
+          ls -l /etc/apparmor.d/bunki /opt/bunki/bunki
+          cat /usr/share/applications/bunki.desktop
+
+      - name: Step 4, open bunki before the tools are there
+        if: always()
+        run: sudo -iu walker dbus-run-session -- xvfb-run -a -s '-screen 0 1440x900x24' /tmp/w/open.sh 1-no-tools 25
+
+      - name: What bunki needs, the four tools
+        if: always()
+        env:
+          T: ${{ github.token }}
+        run: |
+          cat > /tmp/w/tools.sh <<'EOF'
+          for t in niwa koto shirabe; do
+            curl -fsSL "https://raw.githubusercontent.com/tsukumogami/$t/main/install.sh" | bash 2>&1 | tail -3
+          done
+          curl -fsSL https://claude.ai/install.sh | bash 2>&1 | tail -3
+          EOF
+          sudo -iu walker env GITHUB_TOKEN="$T" GH_TOKEN="$T" bash /tmp/w/tools.sh
+          sudo -iu walker bash -ic 'niwa --version; koto version; shirabe --version; claude --version; command -v niwa koto shirabe claude' 2>/dev/null || true
+
+      - name: Step 4 again, tools there but no plugin
+        if: always()
+        run: sudo -iu walker dbus-run-session -- xvfb-run -a -s '-screen 0 1440x900x24' /tmp/w/open.sh 2-no-plugin 25
+
+      - name: The shirabe plugin
+        if: always()
+        run: |
+          cat > /tmp/w/plugin.sh <<'EOF'
+          export PATH="$HOME/.local/bin:$PATH"
+          claude plugin marketplace add "tsukumogami/shirabe" --scope user; echo "exit $?"
+          claude plugin install shirabe@shirabe --scope user; echo "exit $?"
+          EOF
+          sudo -iu walker bash /tmp/w/plugin.sh
+
+      - name: Step 4 once more, all in place
+        if: always()
+        run: |
+          sudo -iu walker dbus-run-session -- xvfb-run -a -s '-screen 0 1440x900x24' /tmp/w/open.sh 3-ready 35
+          sudo ls -A /home/walker/.config/bunki; sudo ls -d /home/walker/.cache/fontconfig || true
+
+      - name: Uninstall
+        if: always()
+        run: |
+          sudo -u walker -H expect /tmp/w/pty.exp 'sudo apt remove bunki'
+          ls -d /opt/bunki /etc/apparmor.d/bunki /usr/share/applications/bunki.desktop 2>&1 || true
+          dpkg -l bunki | tail -1
+          sudo -u walker -H expect /tmp/w/pty.exp 'sudo apt purge bunki'
+          dpkg -l bunki 2>&1 | tail -1
+          sudo -iu walker bash <<'EOF'
+          ls -d ~/.config/bunki
+          rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/bunki"
+          ls -d ~/.config/bunki 2>&1 || true
+          EOF
+
+      - name: Upgrade, from v0.9.7
+        if: always()
+        run: |
+          sudo -iu walker bash <<'EOF'
+          mkdir -p ~/old && cd ~/old
+          curl -fsSLO https://github.com/tsukumogami/bunki/releases/download/v0.9.7/bunki_0.9.7_amd64.deb
+          EOF
+          sudo -u walker -H expect /tmp/w/pty.exp 'cd ~/old && sudo apt install ./bunki_0.9.7_amd64.deb' | tail -4
+          dpkg -s bunki | grep '^Version'
+          sudo -u walker -H expect /tmp/w/pty.exp 'cd ~/Downloads && sudo apt install ./bunki_*_amd64.deb'
+          dpkg -s bunki | grep '^Version'
+
+      - name: Collect the pictures
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/shots"
+          sudo cp -r /home/walker/shots/. "$RUNNER_TEMP/shots/"
+          sudo chown -R "$(id -u)" "$RUNNER_TEMP/shots"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: ${{ runner.temp }}/shots
+          retention-days: 3
