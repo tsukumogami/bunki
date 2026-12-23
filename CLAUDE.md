@@ -1252,7 +1252,9 @@ in `~/.claude`: with a fake niwa, where the window shows
 the task list; with niwa missing and koto too old, where it shows the
 tool-check page and no bunki-core runs; with that record removed, where the
 tool-check page names the shirabe plugin and its commands and no bunki-core
-runs; and through the failure cases (the
+runs; with niwa missing until it's put in `~/.niwa/bin`, where "Check again"
+opens the session list with one bunki-core; with Claude Code signed out until
+"Check again" on the band clears it; and through the failure cases (the
 main process killed, SIGTERM while a send's niwa hangs, which must quit as a
 window close does, giving niwa bunki-core's grace and ending it, a
 bunki-core that ignores the stop, killed with its hanging niwa's process

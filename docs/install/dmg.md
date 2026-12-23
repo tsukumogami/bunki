@@ -41,8 +41,8 @@ curl -fsSL https://raw.githubusercontent.com/tsukumogami/shirabe/main/install.sh
 They install into `~/.niwa/bin`, `~/.koto/bin` and `~/.shirabe/bin`, which
 bunki searches whether or not your shell does. For Claude Code, follow
 [its setup page](https://docs.anthropic.com/en/docs/claude-code/setup). If
-bunki is open, press **Check again** once they're in; there's no need to
-restart it.
+bunki is showing its tool-check page, press **Check again** once they're in;
+there's no need to restart it.
 
 ### The shirabe plugin for Claude Code
 

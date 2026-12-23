@@ -90,7 +90,9 @@ export function Start({ fetchFn, store, code, viewStore, workspace, bridge, pres
 
   if (authed !== null) {
     // The window holding the start code opened right after the app's own
-    // check. Any other window opened later, so its page asks for a new one.
+    // check. Any other window's page asks for a new one, since it usually
+    // opens later. The windows reopened at launch ask too; the app answers
+    // them all from one check, its own when that finished moments ago.
     return (
       <App
         fetchFn={authed}
