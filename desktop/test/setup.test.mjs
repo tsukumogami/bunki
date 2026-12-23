@@ -1,21 +1,23 @@
 // Unit tests for the setup check, run under plain Node with `npm test`
-// against stand-in claude scripts; Node strips the types from the .ts
-// modules it imports. No real claude is ever run, and the toolkit finder is
+// against stand-in claude and gh scripts; Node strips the types from the .ts
+// modules it imports. No real claude or gh is ever run, and the toolkit finder is
 // replaced in every checkSetup case, so nothing here looks at the machine's
 // own tools or sign-in. Linux and macOS only.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
+  GITHUB_TIMEOUT_MS,
   RECHECK_REUSE_MS,
   Rechecker,
   SIGN_IN_KILL_AFTER_MS,
   SIGN_IN_TIMEOUT_MS,
   asksFromPage,
+  checkGithub,
   checkSetup,
   checkSignIn,
 } from "../src/main/setup.ts";
@@ -462,19 +464,174 @@ test("refused frame: only the window's top frame, at the address main loaded, ma
   }
 });
 
-// main.ts imports electron, so its two handlers are read rather than run:
+// main.ts imports electron, so its three handlers are read rather than run:
 // each must refuse the asker before anything is checked or sent.
-test("both recheck handlers refuse the wrong frame before a check runs or a setup line is sent, and take no argument", () => {
+test("every handler that runs a check refuses the wrong frame before it runs or a setup line is sent, and takes no argument", () => {
   const text = readFileSync(join(import.meta.dirname, "..", "src", "main", "main.ts"), "utf8");
-  for (const channel of ["RECHECK", "SETUP_RECHECK"]) {
+  for (const [channel, run] of [["RECHECK", "setupChecks.run()"], ["SETUP_RECHECK", "setupChecks.run()"], ["GITHUB_SIGN_IN", "githubChecks.run()"]]) {
     const start = text.indexOf(`ipcMain.handle(${channel}, async (event)`);
     assert.ok(start >= 0, `${channel} has no handler taking the event alone`);
     const body = text.slice(start, text.indexOf("\n  });", start));
     const refuses = body.search(/if \([^\n]*!asksFromPage\([^\n]*\n\s+throw /);
-    const checks = body.indexOf("setupChecks.run()");
+    const checks = body.indexOf(run);
     assert.ok(refuses >= 0 && checks > refuses, `${channel} doesn't refuse before it checks`);
     const sends = body.indexOf("sendSetup(");
     assert.ok(sends === -1 || sends > checks);
   }
   assert.equal(text.split("checkSetup(").length - 1, 1, "a check runs outside the one Rechecker");
+  assert.equal(text.split("checkGithub(").length - 1, 1, "a gh runs outside the one Rechecker");
+  assert.equal(text.split("githubChecks.run()").length - 1, 1, "gh is asked outside its handler");
+});
+
+// The GitHub check. Every gh below is a stand-in in a folder of its own, put
+// first on a PATH the case gives, and every token value is made up.
+
+/** A stand-in gh that appends its arguments, one line a run, to calls. */
+function standInGh(t, body) {
+  const dir = newDir(t);
+  const calls = join(newDir(t), "calls");
+  const path = join(dir, "gh");
+  writeFileSync(path, `#!/bin/sh\necho "$*" >> '${calls}'\n${body}\n`);
+  chmodSync(path, 0o755);
+  const home = newDir(t);
+  return {
+    home,
+    env: { PATH: `${dir}:/usr/bin:/bin`, HOME: home },
+    calls: () => (existsSync(calls) ? readFileSync(calls, "utf8").trim().split("\n") : []),
+  };
+}
+
+const GH_CALL = "auth status --hostname github.com --no-refresh";
+
+test("with no gh on the toolkit's PATH the answer is gh-missing", async (t) => {
+  const dir = newDir(t);
+  assert.equal(await checkGithub({ PATH: dir, HOME: dir }), "gh-missing");
+  assert.equal(await checkGithub({ HOME: dir }), "gh-missing");
+  // A file by that name that isn't a program isn't gh.
+  writeFileSync(join(dir, "gh"), "not a program\n");
+  chmodSync(join(dir, "gh"), 0o644);
+  assert.equal(await checkGithub({ PATH: dir, HOME: dir }), "gh-missing");
+});
+
+for (const [body, answer] of [
+  ["exit 0", "signed-in"],
+  ["exit 1", "not-signed-in"],
+  ["echo 'not logged in' >&2\nexit 1", "not-signed-in"],
+  ["exit 2", "unknown"],
+  ["kill -KILL $$", "unknown"],
+]) {
+  test(`a gh that does "${body.replace("\n", "; ")}" is ${answer}, asked once with the recorded arguments`, async (t) => {
+    const gh = standInGh(t, body);
+    assert.equal(await checkGithub(gh.env), answer);
+    assert.deepEqual(gh.calls(), [GH_CALL]);
+  });
+}
+
+test("a gh that can't be started is unknown", async (t) => {
+  const dir = newDir(t);
+  writeFileSync(join(dir, "gh"), "#!/no/such/interpreter\n");
+  chmodSync(join(dir, "gh"), 0o755);
+  assert.equal(await checkGithub({ PATH: dir, HOME: dir }), "unknown");
+});
+
+test("a gh that sleeps past the limit is unknown, and is ended with what it started", async (t) => {
+  assert.equal(GITHUB_TIMEOUT_MS, 5000);
+  const pids = join(newDir(t), "pids");
+  const gh = standInGh(t, `echo $$ > '${pids}'\nsleep 30 &\necho $! >> '${pids}'\nwait`);
+  const started = Date.now();
+  assert.equal(await checkGithub(gh.env, { timeoutMs: 700 }), "unknown");
+  assert.ok(Date.now() - started < 3000);
+  const [pid, kid] = readFileSync(pids, "utf8").trim().split("\n").map(Number);
+  assert.ok(await waitFor(() => !alive(pid) && !alive(kid), 4000), "gh outlived its limit");
+});
+
+test("a gh that has exited answers by its status even while something it started holds its error stream", async (t) => {
+  const gh = standInGh(t, "sleep 30 &\nexit 1");
+  assert.equal(await checkGithub(gh.env, { timeoutMs: 700 }), "not-signed-in");
+});
+
+test("a gh that refuses --no-refresh is asked once more without it", async (t) => {
+  for (const [status, answer] of [
+    [0, "signed-in"],
+    [1, "not-signed-in"],
+    [4, "unknown"],
+  ]) {
+    const gh = standInGh(t, `case "$*" in *--no-refresh*) echo 'unknown flag: --no-refresh' >&2; exit 1;; esac\nexit ${status}`);
+    assert.equal(await checkGithub(gh.env), answer);
+    assert.deepEqual(gh.calls(), [GH_CALL, "auth status --hostname github.com"]);
+  }
+  // It's asked twice at most, and both share the one limit.
+  const always = standInGh(t, "echo 'unknown flag: --no-refresh' >&2\nexit 1");
+  assert.equal(await checkGithub(always.env), "not-signed-in");
+  assert.equal(always.calls().length, 2);
+  const slow = standInGh(t, `case "$*" in *--no-refresh*) echo 'unknown flag: --no-refresh' >&2; exit 1;; esac\nexec sleep 30`);
+  const started = Date.now();
+  assert.equal(await checkGithub(slow.env, { timeoutMs: 900 }), "unknown");
+  assert.ok(Date.now() - started < 3000);
+});
+
+test("gh gets only PATH, HOME, the locale and XDG_ variables, so a token only in the app's environment doesn't count", async (t) => {
+  const dump = join(newDir(t), "env");
+  const gh = standInGh(t, `/usr/bin/env > '${dump}'\n[ -n "$GH_TOKEN$GITHUB_TOKEN$GH_CONFIG_DIR$BUNKI_TEST_GH" ] && exit 0\nexit 1`);
+  process.env.BUNKI_TEST_GH = "made-up-0";
+  t.after(() => {
+    delete process.env.BUNKI_TEST_GH;
+  });
+  const given = {
+    ...gh.env,
+    LANG: "C.UTF-8",
+    LC_ALL: "C",
+    XDG_CONFIG_HOME: join(gh.home, "config"),
+    GH_TOKEN: "made-up-1",
+    GITHUB_TOKEN: "made-up-2",
+    GH_CONFIG_DIR: "/made-up-3",
+    CLAUDE_CONFIG_DIR: "/made-up-4",
+    GH_HOST: "made-up-5",
+  };
+  assert.equal(await checkGithub(given), "not-signed-in");
+  const text = readFileSync(dump, "utf8");
+  const names = text.trim().split("\n").map((line) => line.slice(0, line.indexOf("=")));
+  // The stand-in's shell adds these three of its own.
+  const passed = names.filter((n) => !["PWD", "SHLVL", "_"].includes(n)).sort();
+  assert.deepEqual(passed, ["HOME", "LANG", "LC_ALL", "PATH", "XDG_CONFIG_HOME"]);
+  assert.doesNotMatch(text, /made-up/);
+});
+
+test("what gh prints on either stream reaches nothing, however much it is, and the home folder is left as it was", async (t) => {
+  const marker = "MARKER-made-up-token-91c2";
+  // More than a pipe holds, so a check that stopped reading would hang.
+  const gh = standInGh(t, `i=0\nwhile [ $i -lt 4000 ]; do echo '${marker} ${"x".repeat(40)}'; echo '${marker} ${"x".repeat(40)}' >&2; i=$((i+1)); done\nexit 1`);
+  writeFileSync(join(gh.home, "kept"), "as it was\n");
+  const script = join(newDir(t), "run.mjs");
+  writeFileSync(
+    script,
+    `import { checkGithub } from ${JSON.stringify(pathToFileURL(join(import.meta.dirname, "..", "src", "main", "setup.ts")).href)};
+console.log(JSON.stringify(await checkGithub(${JSON.stringify(gh.env)})));
+`,
+  );
+  const run = spawnSync(process.execPath, ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", script], {
+    env: { PATH: "/usr/bin:/bin", HOME: gh.home },
+    encoding: "utf8",
+    timeout: 30_000,
+  });
+  assert.equal(run.status, 0, "the stand-in app failed");
+  assert.equal(run.stdout.trim(), '"not-signed-in"');
+  assert.equal(run.stderr, "");
+  assert.equal(gh.calls().length, 1);
+  assert.deepEqual(readdirSync(gh.home), ["kept"]);
+  assert.equal(readFileSync(join(gh.home, "kept"), "utf8"), "as it was\n");
+});
+
+test("two GitHub checks at once share one gh, and one within two seconds of its finish starts none", async (t) => {
+  const gh = standInGh(t, "sleep 0.3\nexit 0");
+  let now = 0;
+  const checks = new Rechecker(() => checkGithub(gh.env), () => now);
+  assert.deepEqual(await Promise.all([checks.run(), checks.run()]), ["signed-in", "signed-in"]);
+  assert.equal(gh.calls().length, 1);
+  now = RECHECK_REUSE_MS - 1;
+  assert.equal(await checks.run(), "signed-in");
+  assert.equal(gh.calls().length, 1);
+  now = RECHECK_REUSE_MS;
+  assert.equal(await checks.run(), "signed-in");
+  assert.equal(gh.calls().length, 2);
 });

@@ -950,6 +950,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
             hidden={!formOpen}
             workspace={root}
             setupReads={setupReads}
+            bridge={bridge}
           />
         </div>
       </main>

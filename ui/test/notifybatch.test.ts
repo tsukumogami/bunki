@@ -140,11 +140,12 @@ test("the body is the kind word, a space and the text, at most 100 characters; t
   assert.equal(u1?.select, "top", "an unlisted raiser's click selects the tree's top session");
 });
 
-test("windowBridge takes the preload's bridge only when it's the six functions", () => {
+test("windowBridge takes the preload's bridge only when it's the seven functions", () => {
   const fn = () => () => {};
-  const six = { observe: fn, listed: fn, onSelect: fn, notificationsOff: fn, onNotificationsOff: fn, recheck: fn };
-  assert.equal(windowBridge({ bunki: six } as unknown as Window), six);
+  const seven = { observe: fn, listed: fn, onSelect: fn, notificationsOff: fn, onNotificationsOff: fn, recheck: fn, githubSignIn: fn };
+  assert.equal(windowBridge({ bunki: seven } as unknown as Window), seven);
   assert.equal(windowBridge({} as unknown as Window), undefined, "a plain browser tab has none");
-  assert.equal(windowBridge({ bunki: { ...six, observe: "no" } } as unknown as Window), undefined);
+  assert.equal(windowBridge({ bunki: { ...seven, observe: "no" } } as unknown as Window), undefined);
+  assert.equal(windowBridge({ bunki: { ...seven, githubSignIn: undefined } } as unknown as Window), undefined);
   assert.equal(windowBridge({ bunki: { recheck: fn } } as unknown as Window), undefined, "the tool-check page's bridge isn't it");
 });

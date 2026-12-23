@@ -73,6 +73,9 @@ class FakeBridge implements Bridge {
   recheck(): Promise<void> {
     return Promise.resolve();
   }
+  githubSignIn(): Promise<unknown> {
+    return Promise.resolve("signed-in");
+  }
 
   onNotificationsOff(fn: () => void): () => void {
     this.offs.add(fn);

@@ -371,6 +371,10 @@ export interface Workspaces {
 export interface RunAs {
   id: string;
   label: string;
+  // opensPullRequest says a session run this way ends by opening a pull
+  // request, so the page looks at gh's sign-in before starting one. A
+  // bunki-core that leaves it out names no such kind.
+  opensPullRequest?: boolean;
 }
 
 export interface RunAsList {

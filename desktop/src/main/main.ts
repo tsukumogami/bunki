@@ -23,10 +23,10 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, session, type WebContents, type WebFrameMain } from "electron";
 import { startCore, CoreStartError, type RunningCore } from "./core.ts";
-import { asksFromPage, checkSetup, Rechecker, type SetupCheck } from "./setup.ts";
+import { asksFromPage, checkGithub, checkSetup, type GithubSignIn, Rechecker, type SetupCheck } from "./setup.ts";
 import { originOf, permissionGranted } from "./navigation.ts";
 import { desktopNotifier } from "./notifier.ts";
-import { ASK_OFF, LISTED, OBSERVE, OFF, RECHECK, SELECT, SETUP_RECHECK } from "../shared/channels.ts";
+import { ASK_OFF, GITHUB_SIGN_IN, LISTED, OBSERVE, OFF, RECHECK, SELECT, SETUP_RECHECK } from "../shared/channels.ts";
 import { clickWindow, NotifyState, type Shown } from "../shared/notify.ts";
 import {
   CLOSE_GRACE_MS,
@@ -262,6 +262,17 @@ async function openCore(setup: SetupCheck): Promise<void> {
       toldCore = again;
       core?.sendSetup(toSetupLine(again.report));
     }
+  });
+  // Asked when a person picks, or starts, a kind of session that opens a pull
+  // request. gh is looked for on the PATH of the latest setup check, so a gh
+  // installed since the launch is found once "Check again" has run. bunki-core
+  // is told nothing: the answer is one word, for the page alone.
+  const githubChecks = new Rechecker(() => checkGithub((toldCore ?? setup).toolkit.env));
+  ipcMain.handle(GITHUB_SIGN_IN, async (event): Promise<GithubSignIn> => {
+    if (fromPage(event) === null || !asksFromPage(event.senderFrame, event.sender.mainFrame, `${origin}/`)) {
+      throw new Error("not bunki-core's page");
+    }
+    return githubChecks.run();
   });
   // The first window gets the address bunki-core printed, whose fragment
   // carries the start code; the others load bunki-core's page without one

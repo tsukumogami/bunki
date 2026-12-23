@@ -595,6 +595,16 @@ time,
   overflow-wrap: anywhere;
 }
 
+.github-notice {
+  display: grid;
+  gap: var(--s-1);
+  justify-items: start;
+}
+
+.github-notice p {
+  margin: 0;
+}
+
 .new-task .make-open {
   margin-top: var(--s-2);
 }
@@ -1391,7 +1401,8 @@ time,
   margin: 0;
 }
 
-.setup-fix {
+.setup-fix,
+.github-fix {
   padding: var(--s-1) var(--s-2);
   border: 1px solid var(--line);
   border-radius: var(--r-1);

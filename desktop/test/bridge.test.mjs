@@ -1,5 +1,5 @@
 // The preload's bridge (src/preload/api.ts and bridge.ts): bunki-core's
-// page gets exactly six functions and never the IPC, and the tool-check
+// page gets exactly seven functions and never the IPC, and the tool-check
 // page, through src/preload/setup.ts, gets recheck alone. makeBridge runs here
 // against a fake IPC; bridge.ts is read with the TypeScript parser, since
 // it imports electron, and must expose makeBridge(ipcRenderer) under the
@@ -11,7 +11,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { makeBridge, makeSetupBridge } from "../src/preload/api.ts";
-import { ASK_OFF, BRIDGE_KEYS, BRIDGE_NAME, LISTED, OBSERVE, OFF, RECHECK, SELECT, SETUP_RECHECK } from "../src/shared/channels.ts";
+import { ASK_OFF, BRIDGE_KEYS, BRIDGE_NAME, GITHUB_SIGN_IN, LISTED, OBSERVE, OFF, RECHECK, SELECT, SETUP_RECHECK } from "../src/shared/channels.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -47,7 +47,7 @@ function fakeIpc(off = false) {
   };
 }
 
-// shape fails unless the bridge is exactly the six functions.
+// shape fails unless the bridge is exactly the seven functions.
 function shape(bridge) {
   const keys = Object.keys(bridge).sort();
   assert.deepEqual(keys, [...BRIDGE_KEYS]);
@@ -56,7 +56,8 @@ function shape(bridge) {
   }
 }
 
-test("the bridge is exactly six functions", () => {
+test("the bridge is exactly seven functions", () => {
+  assert.equal(BRIDGE_KEYS.length, 7);
   shape(makeBridge(fakeIpc()));
   assert.throws(() => shape({ ...makeBridge(fakeIpc()), ipc: fakeIpc() }), "a planted extra key fails the shape");
   assert.throws(() => shape({ ...makeBridge(fakeIpc()), send: () => {} }), "a planted send fails the shape");
@@ -129,6 +130,15 @@ test("recheck asks on its channel with no argument, whatever the page passes, an
   assert.equal(await makeBridge(ipc).recheck({ launchEnv: "x" }, "y"), undefined);
   assert.deepEqual(await makeSetupBridge(ipc).recheck({ launchEnv: "x" }), { answer: SETUP_RECHECK });
   assert.deepEqual(ipc.sent, [[RECHECK], [SETUP_RECHECK]]);
+});
+
+test("githubSignIn asks on its channel with no argument, whatever the page passes, and gives back the answer", async () => {
+  assert.equal(GITHUB_SIGN_IN, "bunki:github-sign-in");
+  const ipc = fakeIpc();
+  assert.deepEqual(await makeBridge(ipc).githubSignIn({ host: "example.invalid" }, "y"), { answer: GITHUB_SIGN_IN });
+  assert.deepEqual(ipc.sent, [[GITHUB_SIGN_IN]]);
+  const refusing = { ...fakeIpc(), invoke: async () => Promise.reject(new Error("refused")) };
+  await assert.rejects(makeBridge(refusing).githubSignIn(), /refused/);
 });
 
 test("a recheck the main process refuses rejects on both pages", async () => {

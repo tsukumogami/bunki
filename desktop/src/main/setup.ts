@@ -4,12 +4,17 @@
 // output can name the account, so it's never piped: its three streams go
 // nowhere, and no part of it can reach a log, a page or bunki-core.
 //
+// Beside it is the GitHub check (checkGithub): whether `gh` is there and signed
+// in, asked when a person picks a kind of session that opens a pull request.
+// It isn't part of the setup check and nothing waits on it but the page. It
+// too answers by exit status; its error text is read only for one marker.
+//
 // This module imports nothing from electron and uses only erasable
 // TypeScript syntax, so `npm test` runs it under plain Node against
-// stand-in claude scripts.
+// stand-in claude and gh scripts.
 import { spawn } from "node:child_process";
 import type { SignIn, ToolCheckReport } from "../shared/toolcheck.ts";
-import { findToolkit, type Toolkit } from "./toolkit.ts";
+import { findToolkit, lookPath, type Toolkit } from "./toolkit.ts";
 
 /** How long a check waits for `claude auth status` to exit. */
 export const SIGN_IN_TIMEOUT_MS = 5000;
@@ -199,41 +204,151 @@ export async function checkSetup(launchEnv: NodeJS.ProcessEnv, opts: SetupOption
   return { toolkit, report: toReport(toolkit, signIn) };
 }
 
+/** What the GitHub check answers, one word that says nothing about the account. */
+export type GithubSignIn = "gh-missing" | "signed-in" | "not-signed-in" | "unknown";
+
+/** How long the GitHub check waits for `gh`, over both runs when there are two. */
+export const GITHUB_TIMEOUT_MS = 5000;
+
+/** The most of gh's error text that's kept to look for the marker in. */
+const GITHUB_ERROR_LIMIT = 4096;
+
+/** What a gh older than --no-refresh prints when it's given the flag. */
+const NO_REFRESH_UNKNOWN = /unknown (?:flag|option)[^\n]*--no-refresh/;
+
+export interface GithubOptions {
+  /** How long to wait for gh, in milliseconds. GITHUB_TIMEOUT_MS when absent. */
+  timeoutMs?: number;
+}
+
+/**
+ * The environment `gh` gets: sessionEnv without Claude Code's own folder. A
+ * GH_TOKEN, GITHUB_TOKEN or GH_CONFIG_DIR in the app's environment isn't
+ * passed: no session sees it, so it mustn't make the check pass.
+ */
+function githubEnv(env: Record<string, string | undefined>): Record<string, string> {
+  const kept = sessionEnv(env);
+  delete kept.CLAUDE_CONFIG_DIR;
+  return kept;
+}
+
+/** Runs gh once: its exit status, null when it has none to give, and whether it refused --no-refresh. */
+function runGh(path: string, args: string[], env: Record<string, string>, timeoutMs: number): Promise<{ code: number | null; refused: boolean }> {
+  return new Promise((resolve) => {
+    let child: ReturnType<typeof spawn>;
+    try {
+      // No shell and fixed arguments, in a process group of its own so the
+      // kill below reaches whatever gh started too. Its output goes nowhere.
+      child = spawn(path, args, { env, detached: true, stdio: ["ignore", "ignore", "pipe"] });
+    } catch {
+      resolve({ code: null, refused: false });
+      return;
+    }
+    const pid = child.pid;
+    let errors = "";
+    let code: number | null = null;
+    const done = (): void => {
+      clearTimeout(timer);
+      child.stderr?.destroy();
+      resolve({ code, refused: NO_REFRESH_UNKNOWN.test(errors) });
+    };
+    // Unlike `claude auth status`, a gh past the limit is ended: with
+    // --no-refresh it renews no token, so stopping it leaves nothing half
+    // written. A gh that has exited while something it started still holds
+    // its error stream answers by the status it gave.
+    const timer = setTimeout(() => {
+      if (pid !== undefined) {
+        try {
+          process.kill(-pid, "SIGKILL");
+        } catch {
+          // The group ended on its own.
+        }
+      }
+      done();
+    }, timeoutMs);
+    child.stderr?.setEncoding("utf8");
+    child.stderr?.on("data", (text: string) => {
+      // Read to the end so gh never blocks on a full pipe; kept to the limit.
+      errors = (errors + text).slice(0, GITHUB_ERROR_LIMIT);
+    });
+    child.stderr?.on("error", () => {});
+    child.once("error", done);
+    child.once("exit", (status) => {
+      code = status;
+      // Only a refused flag exits 1 with something to read, so any other
+      // status answers at once.
+      if (status !== 1) {
+        done();
+      }
+    });
+    child.once("close", done);
+  });
+}
+
+/**
+ * Whether `gh`, looked for on the PATH the toolkit built, is signed in to
+ * github.com, by the exit status of `gh auth status`: 0 is signed in and 1
+ * isn't. Anything else, no answer within the limit included, is "unknown". A
+ * gh too old for --no-refresh is asked once more without it, in the time
+ * that's left.
+ *
+ * It never throws, and nothing gh prints is returned or logged.
+ */
+export async function checkGithub(env: Record<string, string | undefined>, opts: GithubOptions = {}): Promise<GithubSignIn> {
+  const path = lookPath("gh", env.PATH ?? "");
+  if (path === null) {
+    return "gh-missing";
+  }
+  const kept = githubEnv(env);
+  const deadline = performance.now() + (opts.timeoutMs ?? GITHUB_TIMEOUT_MS);
+  const args = ["auth", "status", "--hostname", "github.com"];
+  let run = await runGh(path, [...args, "--no-refresh"], kept, deadline - performance.now());
+  if (run.code === 1 && run.refused) {
+    const left = deadline - performance.now();
+    if (left <= 0) {
+      return "unknown";
+    }
+    run = await runGh(path, args, kept, left);
+  }
+  return run.code === 0 ? "signed-in" : run.code === 1 ? "not-signed-in" : "unknown";
+}
+
 /** How long a finished check answers for the next ones, in milliseconds. */
 export const RECHECK_REUSE_MS = 2000;
 
 /**
- * The one way the app runs the setup check, at launch and for every "Check
- * again". Calls made while a check runs share it, and one made within
+ * The one way the app runs a check: the setup check, at launch and for every
+ * "Check again", and the GitHub check, each through a Rechecker of its own.
+ * Calls made while a check runs share it, and one made within
  * RECHECK_REUSE_MS of a check finishing gets that check's result, so pressing
- * the button many times, or in several windows, never starts two login shells
- * or two `claude auth status` runs at once. A check that threw answers only
- * those already waiting on it.
+ * the button many times, or in several windows, never starts two login shells,
+ * two `claude auth status` runs or two `gh` checks at once. A check that threw
+ * answers only those already waiting on it.
  */
-export class Rechecker {
-  readonly #check: () => Promise<SetupCheck>;
+export class Rechecker<T> {
+  readonly #check: () => Promise<T>;
   readonly #now: () => number;
-  #running: Promise<SetupCheck> | null = null;
-  #last: { setup: SetupCheck; at: number } | null = null;
+  #running: Promise<T> | null = null;
+  #last: { result: T; at: number } | null = null;
 
   /** now is a clock that never goes back, in milliseconds. */
-  constructor(check: () => Promise<SetupCheck>, now: () => number = () => performance.now()) {
+  constructor(check: () => Promise<T>, now: () => number = () => performance.now()) {
     this.#check = check;
     this.#now = now;
   }
 
-  run(): Promise<SetupCheck> {
+  run(): Promise<T> {
     if (this.#running !== null) {
       return this.#running;
     }
     if (this.#last !== null && this.#now() - this.#last.at < RECHECK_REUSE_MS) {
-      return Promise.resolve(this.#last.setup);
+      return Promise.resolve(this.#last.result);
     }
     const running = this.#check().then(
-      (setup) => {
-        this.#last = { setup, at: this.#now() };
+      (result) => {
+        this.#last = { result, at: this.#now() };
         this.#running = null;
-        return setup;
+        return result;
       },
       (err: unknown) => {
         this.#running = null;

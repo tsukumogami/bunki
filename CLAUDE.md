@@ -28,7 +28,11 @@ plugins`, and from that `plugins` line itself in the root's
 when it makes or applies the workspace; a workspace made from the page names
 shirabe only when the make form's skills box asked for it, and where none is
 named the form offers only a plain request and a skill start is refused as
-`skill-unavailable` before niwa is asked), sends a message to a task with
+`skill-unavailable` before niwa is asked; each `GET /api/run-as` option says,
+as `opensPullRequest`, whether a session of that kind ends by opening a pull
+request, from bunki's own list, `pullRequestKinds` in
+`core/internal/skills/skills.go`, which is raised by hand together with the
+shirabe tag CI's `core` job checks it against), sends a message to a task with
 `niwa retask --json [--interrupt] -- <target> <text>`, holds a message for a
 task's turn end in `core/internal/held` (one owner-only file per task under
 `<data dir>/held/`, written through `appdata`, delivered by a loop that ticks
@@ -561,6 +565,24 @@ last failing item clears. A window opened later than the first asks for one
 check as its page opens (`checkOnOpen` in `ui/src/Start.tsx`). A bunki-core
 keeps the search path it started with, so a tool that moved to a folder that
 didn't exist then needs the app restarted.
+Beside that check is the GitHub one, which isn't part of the setup and which
+bunki-core knows nothing of. When a person picks a kind with
+`opensPullRequest`, and again when they press Start on one, the form
+(`ui/src/NewTask.tsx`) asks the app through `githubSignIn`, and main runs
+`checkGithub` (`desktop/src/main/setup.ts`): `gh auth status --hostname
+github.com --no-refresh`, without a shell, `gh` looked for on the PATH of the
+latest setup check, and once more without `--no-refresh` when gh refuses that
+flag. The answer is one word, by exit status alone: `gh-missing`, `signed-in`
+(0), `not-signed-in` (1) or `unknown` (anything else, or no answer in five
+seconds over both runs, when gh's process group is killed). gh gets PATH,
+HOME, LANG and the `LC_` and `XDG_` variables only, so a token in the app's
+environment never makes it pass; its output is discarded, its error text read
+up to 4 KiB for the refused flag and dropped. A `Rechecker` of its own shares
+one run as the setup check's does. The notice (`ui/src/GithubNotice.tsx`)
+gives the command to copy and only advises: with the notice for the same case
+already showing, Start posts; a case that wasn't showing shows first, and the
+next press starts. An unlisted kind, or a page without the bridge, asks
+nothing. `ui/test/github.test.tsx` covers the form.
 A window with no workspace, or one niwa's ready or empty answer no longer
 lists, shows the chooser (`ui/src/Chooser.tsx`), saying so in the second case;
 a failed read leaves the window on its workspace. A window lists only its
@@ -635,9 +657,9 @@ bunki-core's own page may write text to the clipboard
 (`clipboard-sanitized-write`, `permissionGranted` in navigation.ts), which
 the hand-off notice's Copy needs. A window showing bunki-core's page has a
 sandboxed preload (`desktop/src/preload/`, built to `dist/preload.js`) that,
-only on an `http:` page, exposes `window.bunki`: six functions (`observe`,
-`listed`, `onSelect`, `notificationsOff`, `onNotificationsOff`, `recheck`) and never
-the IPC, which `desktop/test/bridge.test.mjs` checks; that holds only while
+only on an `http:` page, exposes `window.bunki`: seven functions (`observe`,
+`listed`, `onSelect`, `notificationsOff`, `onNotificationsOff`, `recheck`,
+`githubSignIn`) and never the IPC, which `desktop/test/bridge.test.mjs` checks; that holds only while
 every window is sandboxed, isolated and without Node, which
 `desktop/test/webprefs.test.mjs` holds each `new BrowserWindow` in `src` to,
 with planted cases. At the end of each
@@ -1090,7 +1112,14 @@ BUNKI_CORE_BIN="$RUNNER_TEMP/bunki-core" go test -run TestEndToEnd -v ./core/cmd
 go run ./core/tools/sentinel -bin "$RUNNER_TEMP/bunki-core"
 go test -c -o "$RUNNER_TEMP/bunki-core-writer" ./core/cmd/bunki-core
 go run ./core/tools/sentinel -bin "$RUNNER_TEMP/bunki-core-writer" -expect-change -env BUNKI_CORE_AS_WRITER=1
+BUNKI_TEST_SHIRABE="$GITHUB_WORKSPACE/_shirabe" go test -count=1 -run '^TestPullRequestKindsAreSkills$' -v ./core/internal/skills | tee "$RUNNER_TEMP/kinds.txt"
+grep -q -e '^--- PASS: TestPullRequestKindsAreSkills' "$RUNNER_TEMP/kinds.txt" || { echo "the list wasn't checked against shirabe"; exit 1; }
 ```
+
+The last two need `BUNKI_TEST_SHIRABE` to name a checkout of
+`tsukumogami/shirabe` at v0.75.0, which CI fetches into `_shirabe`; nothing
+from it is run. Without the variable the test says it's skipped, and the
+`grep` then fails.
 
 Set `RUNNER_TEMP` to any scratch directory when running these locally. The
 sentinel and the end-to-end test run the same scripted session
@@ -1260,7 +1289,10 @@ tool-check page and no bunki-core runs; with that record removed, where the
 tool-check page names the shirabe plugin and its commands and no bunki-core
 runs; with niwa missing until it's put in `~/.niwa/bin`, where "Check again"
 opens the session list with one bunki-core; with Claude Code signed out until
-"Check again" on the band clears it; and through the failure cases (the
+"Check again" on the band clears it; with a stand-in `gh` first on the launch
+PATH that exits 1, where picking a kind that opens a pull request shows the
+GitHub notice and Start still starts it, and then exits 0, where the next
+start shows none; and through the failure cases (the
 main process killed, SIGTERM while a send's niwa hangs, which must quit as a
 window close does, giving niwa bunki-core's grace and ending it, a
 bunki-core that ignores the stop, killed with its hanging niwa's process
@@ -1646,7 +1678,10 @@ and `security` answering as the runner did, and fails if it runs either.
 - `core` downloads `ui-dist` and runs the core's commands above, on Linux and
   macOS. gofmt, golangci-lint, the lint-guard fixture and govulncheck run on Linux
   only, since what they check doesn't differ by OS; strace runs on Linux only,
-  since macOS runners have no equivalent. The workflow says why at each step.
+  since macOS runners have no equivalent. On Linux it also checks out shirabe
+  at v0.75.0 and checks bunki's list of the kinds that open a pull request
+  against it, failing if that test was skipped. The workflow says why at each
+  step.
 - `desktop` downloads `ui-dist` and runs the desktop app's commands above on
   `ubuntu-24.04` (adding `bunki-launcher` to the tarball, running
   `check-launcher.sh` and checking the deb holds no `bunki-launcher`),

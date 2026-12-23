@@ -1,13 +1,12 @@
 // The bridge the preload exposes to bunki-core's page, built from the
 // renderer's IPC without importing electron, so `npm test` checks its shape
-// under plain Node. It exposes six functions and never the IPC itself: the
+// under plain Node. It exposes seven functions and never the IPC itself: the
 // page sends its batches and listings, hears a selection and whether
-// notifications are off, asks the latter once as it mounts, and asks for a
-// new setup check. The tool-check page's bridge, recheck alone, is here too.
-// A listener
-// is handed only what it expects (a string for a selection, nothing for
-// off), never the IPC event.
-import { ASK_OFF, LISTED, OBSERVE, OFF, RECHECK, SELECT, SETUP_RECHECK } from "../shared/channels.ts";
+// notifications are off, asks the latter once as it mounts, asks for a
+// new setup check, and asks whether gh is signed in to GitHub. The tool-check
+// page's bridge, recheck alone, is here too. A listener is handed only what it
+// expects (a string for a selection, nothing for off), never the IPC event.
+import { ASK_OFF, GITHUB_SIGN_IN, LISTED, OBSERVE, OFF, RECHECK, SELECT, SETUP_RECHECK } from "../shared/channels.ts";
 
 /** The part of ipcRenderer the bridge uses. */
 export interface BridgeIpc {
@@ -29,6 +28,11 @@ export interface Bridge {
    * process refuses the asker.
    */
   recheck(): Promise<void>;
+  /**
+   * Whether gh is signed in to GitHub: one word of GithubSignIn
+   * (main/setup.ts). It rejects when the main process refuses the asker.
+   */
+  githubSignIn(): Promise<unknown>;
 }
 
 /** What the tool-check page gets, and nothing else. */
@@ -68,5 +72,6 @@ export function makeBridge(ipc: BridgeIpc): Bridge {
     recheck: async () => {
       await ipc.invoke(RECHECK);
     },
+    githubSignIn: () => ipc.invoke(GITHUB_SIGN_IN),
   };
 }

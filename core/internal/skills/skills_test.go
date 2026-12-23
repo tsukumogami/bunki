@@ -114,6 +114,42 @@ func TestListIsEmptyWhenNothingCanBeRead(t *testing.T) {
 	}
 }
 
+func TestOpensPullRequest(t *testing.T) {
+	want := "brief|coordinate|deliver|design|execute|roadmap|scope|strategy|work-on"
+	if got := strings.Join(pullRequestKinds, "|"); got != want {
+		t.Fatalf("pullRequestKinds = %q, want %q", got, want)
+	}
+	for _, name := range pullRequestKinds {
+		if !OpensPullRequest(name) {
+			t.Errorf("OpensPullRequest(%q) = false", name)
+		}
+	}
+	for _, name := range []string{"", "plain", "explore", "decision", "Work-On", "shirabe:work-on", "work-on-2"} {
+		if OpensPullRequest(name) {
+			t.Errorf("OpensPullRequest(%q) = true", name)
+		}
+	}
+}
+
+// TestPullRequestKindsAreSkills holds the list to shirabe itself: each name
+// has to be one of the skills in the checkout BUNKI_TEST_SHIRABE names. CI's
+// core job hands it one at the tag the list was written against, and fails if
+// this test was skipped there.
+func TestPullRequestKindsAreSkills(t *testing.T) {
+	checkout := os.Getenv("BUNKI_TEST_SHIRABE")
+	if checkout == "" {
+		t.Skip("skipped: no shirabe checkout given; set BUNKI_TEST_SHIRABE to one to check the list against it")
+	}
+	for _, name := range pullRequestKinds {
+		info, err := os.Lstat(filepath.Join(checkout, "skills", name, "SKILL.md"))
+		if err != nil {
+			t.Errorf("%s isn't a skill in the shirabe checkout: %v", name, err)
+		} else if !info.Mode().IsRegular() {
+			t.Errorf("%s's SKILL.md in the shirabe checkout isn't a regular file", name)
+		}
+	}
+}
+
 func TestCompareVersions(t *testing.T) {
 	for _, c := range []struct {
 		a, b string

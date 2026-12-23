@@ -10,7 +10,9 @@ import {
   type Fetch,
   type StartTaskResult,
 } from "./api";
+import { askGithub, GithubNotice, type GithubProblem } from "./GithubNotice";
 import { EMPTY_FIELDS, MakeForm, MakeNoticeView, withParent, type MakeFields, type MakeNotice } from "./MakeForm";
+import type { Bridge } from "./notify";
 import { startsWithheld } from "./SetupBand";
 import { MakeView, RecordView, RETRY, UNREADABLE_RECORD, type RecordNotice } from "./MakeView";
 import type { MakeLast, MakeRecord, MakeRun, Makes, RunAs, Workspace, Workspaces } from "./types";
@@ -198,6 +200,13 @@ export function offeredRunAs(runAs: RunAs[], chosen: Workspace | undefined): Run
   return chosen?.skills === true ? runAs : [PLAIN];
 }
 
+// pullRequestKind is the id of the kind Run as shows for the form's workspace
+// when a session run as it opens a pull request, and null for any other.
+export function pullRequestKind(form: Form, runAs: RunAs[], chosen: Workspace | undefined): string | null {
+  const kind = offeredRunAs(runAs, chosen).find((o) => o.id === form.runAs);
+  return kind?.opensPullRequest === true ? kind.id : null;
+}
+
 // chooseWorkspace is the form once root is chosen, its run-as choice put
 // back to Plain request when the new workspace doesn't offer it.
 export function chooseWorkspace(form: Form, root: string, workspaces: Workspace[], runAs: RunAs[]): Form {
@@ -230,13 +239,17 @@ interface Props {
   // again: the form then reads the workspaces document again, keeping what
   // was typed.
   setupReads?: number | undefined;
+  // bridge is the desktop app's, which the form asks whether gh is signed in
+  // when the kind of session opens a pull request. A page outside the app has
+  // none, and asks nothing.
+  bridge?: Pick<Bridge, "githubSignIn"> | undefined;
 }
 
 // NewTask is the new-session form, which the page shows in its main area and
 // keeps mounted while hidden: it reads the run-as choices once and the
 // workspaces once and again after each setup check, then starts a task with
 // one niwa dispatch.
-export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspaces, hidden = false, workspace, setupReads = 0 }: Props) {
+export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspaces, hidden = false, workspace, setupReads = 0, bridge }: Props) {
   const [workspaces, setWorkspaces] = useState<Workspaces | "failed" | null>(null);
   useEffect(() => {
     if (workspaces !== null && workspaces !== "failed") {
@@ -282,6 +295,32 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
   const [unread, setUnread] = useState<MakeRecord[]>([]);
   const [defaultParent, setDefaultParent] = useState("");
   const live = useRef(true);
+  // busy is starting, known at once: a second submit before the form is
+  // drawn again finds it set.
+  const busy = useRef(false);
+  const chosen = workspaces !== null && workspaces !== "failed" ? workspaces.workspaces.find((w) => w.root === form.workspace) : undefined;
+  const opens = pullRequestKind(form, runAs, chosen);
+  // github is the GitHub notice and the kind it was asked for; it's drawn
+  // only while that kind is the one chosen. githubAsk goes up with each pick
+  // and each Start, so an answer to an earlier question is dropped.
+  const [github, setGithub] = useState<{ kind: string; problem: GithubProblem } | null>(null);
+  const githubAsk = useRef(0);
+  const githubShown = github !== null && github.kind === opens ? github.problem : null;
+
+  useEffect(() => {
+    setGithub(null);
+    if (opens !== null && bridge !== undefined) {
+      const ask = ++githubAsk.current;
+      void askGithub(bridge).then((problem) => {
+        if (ask === githubAsk.current && problem !== null) {
+          setGithub({ kind: opens, problem });
+        }
+      });
+    }
+    return () => {
+      githubAsk.current++;
+    };
+  }, [opens, bridge]);
 
   useEffect(() => {
     live.current = true;
@@ -609,15 +648,32 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
   const submit = useCallback(
     async (e: FormEvent) => {
       e.preventDefault();
-      if (!canStart(form, starting, lost, notFinished(workspaces, form.workspace))) {
+      if (busy.current || !canStart(form, starting, lost, notFinished(workspaces, form.workspace))) {
         return;
       }
       // A choice Run as doesn't show for the chosen workspace isn't sent.
-      const chosen = workspaces !== null && workspaces !== "failed" ? workspaces.workspaces.find((w) => w.root === form.workspace) : undefined;
       const sent = offeredRunAs(runAs, chosen).some((o) => o.id === form.runAs) ? form : { ...form, runAs: PLAIN.id };
+      busy.current = true;
       setStarting(true);
       setNotice(null);
+      // The person may have signed in since the pick, so gh is asked again.
+      // A case the form is already showing doesn't hold the start; a new one
+      // shows first, and the next press starts.
+      if (opens !== null && bridge !== undefined) {
+        const ask = ++githubAsk.current;
+        const problem = await askGithub(bridge);
+        const current = ask === githubAsk.current;
+        if (current) {
+          setGithub(problem === null ? null : { kind: opens, problem });
+        }
+        if (!current || (problem !== null && problem !== githubShown)) {
+          busy.current = false;
+          setStarting(false);
+          return;
+        }
+      }
       const r = await startTask(fetchFn, { workspace: sent.workspace, run_as: sent.runAs, text: sent.text, name: sent.name.trim() });
+      busy.current = false;
       setStarting(false);
       const next = afterStart(sent, r);
       if (next === null) {
@@ -645,7 +701,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
         }
       }
     },
-    [fetchFn, form, starting, lost, workspaces, runAs, onRefused, onStarted],
+    [fetchFn, form, starting, lost, workspaces, runAs, chosen, opens, bridge, githubShown, onRefused, onStarted],
   );
 
   // While a setup item is failing the form isn't drawn at all, whatever it
@@ -716,6 +772,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       starting={starting}
       lost={lost}
       notice={notice}
+      github={githubShown}
       onChange={setForm}
       onSubmit={(e) => void submit(e)}
     />
@@ -729,6 +786,8 @@ interface ViewProps {
   starting: boolean;
   lost?: boolean | undefined;
   notice: StartNotice | null;
+  // github is what's wrong with gh's sign-in for the chosen kind, if anything.
+  github?: GithubProblem | null | undefined;
   // makeNotice is how the last make ended, when it didn't finish.
   makeNotice?: MakeNotice | null | undefined;
   onChange: (f: Form) => void;
@@ -750,6 +809,7 @@ export function NewTaskView({
   starting,
   lost = false,
   notice,
+  github = null,
   makeNotice = null,
   onChange,
   onSubmit,
@@ -837,6 +897,7 @@ export function NewTaskView({
           rows={3}
           onChange={(e) => onChange({ ...form, text: e.target.value })}
         />
+        {github !== null && <GithubNotice problem={github} />}
         <button type="submit" disabled={!canStart(form, starting, lost, unfinished)}>
           {starting ? STARTING : "Start"}
         </button>

@@ -98,6 +98,9 @@ func TestStartTask(t *testing.T) {
 	}
 	var labels []string
 	for _, o := range runAs.Options {
+		if o.OpensPullRequest != (o.ID == "shirabe:work-on") {
+			t.Fatalf("run-as %s says opensPullRequest %v", o.ID, o.OpensPullRequest)
+		}
 		labels = append(labels, o.Label)
 	}
 	if !slices.Equal(labels, []string{"Plain request", "shirabe:work-on"}) {

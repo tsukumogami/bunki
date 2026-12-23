@@ -548,6 +548,7 @@ function appBridge(recheck: () => Promise<void>): { bridge: Bridge; asked: numbe
       asked.push(args.length);
       return recheck();
     },
+    githubSignIn: async () => "signed-in",
   };
   return { bridge, asked };
 }

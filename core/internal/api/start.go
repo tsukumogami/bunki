@@ -110,6 +110,10 @@ type WorkspaceRow struct {
 type RunAs struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
+	// OpensPullRequest says a session run this way ends by opening a pull
+	// request, so the desktop app's page looks at gh's sign-in before starting
+	// one. It's advice for the page: a start is never refused for it.
+	OpensPullRequest bool `json:"opensPullRequest"`
 }
 
 // RunAsList is the document behind the new-task box's run-as list.
@@ -210,7 +214,7 @@ func (s *Server) runAsOptions() []RunAs {
 	opts := []RunAs{{ID: plainRunAs, Label: plainRunAsLabel}}
 	for _, name := range skills.List(s.starting.HarnessHome) {
 		id := skills.Plugin + ":" + name
-		opts = append(opts, RunAs{ID: id, Label: id})
+		opts = append(opts, RunAs{ID: id, Label: id, OpensPullRequest: skills.OpensPullRequest(name)})
 	}
 	return opts
 }

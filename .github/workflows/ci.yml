@@ -234,6 +234,27 @@ jobs:
           go test -c -o "$RUNNER_TEMP/bunki-core-writer" ./core/cmd/bunki-core
           go run ./core/tools/sentinel -bin "$RUNNER_TEMP/bunki-core-writer" -expect-change -env BUNKI_CORE_AS_WRITER=1
 
+      # bunki's list of the kinds that open a pull request
+      # (pullRequestKinds in core/internal/skills/skills.go), checked against
+      # shirabe at the tag it was written for. The files are only looked for;
+      # nothing from the checkout is run. Raise the tag and the list together,
+      # by hand. The folder's name starts with "_" so "./..." never walks into
+      # it. Linux only, since the list doesn't differ by OS.
+      - name: Fetch shirabe at the tag the pull request list was written for
+        if: runner.os == 'Linux'
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          repository: tsukumogami/shirabe
+          ref: v0.75.0
+          path: _shirabe
+          persist-credentials: false
+
+      - name: Every kind on the pull request list is a shirabe skill
+        if: runner.os == 'Linux'
+        run: |
+          BUNKI_TEST_SHIRABE="$GITHUB_WORKSPACE/_shirabe" go test -count=1 -run '^TestPullRequestKindsAreSkills$' -v ./core/internal/skills | tee "$RUNNER_TEMP/kinds.txt"
+          grep -q -e '^--- PASS: TestPullRequestKindsAreSkills' "$RUNNER_TEMP/kinds.txt" || { echo "the list wasn't checked against shirabe"; exit 1; }
+
   # The desktop app on Ubuntu 24.04: run the toolkit finder's unit tests,
   # build bunki-core with the page embedded, package the app as a deb and a
   # tarball, check both, install the deb with apt and run the installed-app

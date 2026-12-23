@@ -34,6 +34,13 @@
 // once Claude Code is signed in, it takes the band away and brings New
 // session back with the same bunki-core.
 //
+// One picks a kind of session that opens a pull request, with a stand-in gh
+// that exits 1: the form shows the GitHub notice and Start still starts it.
+// Once the stand-in exits 0 the next start shows no notice. The stand-in's
+// folder leads the launch PATH, since the app searches /usr/bin, where a
+// runner has a real gh, before the home's own folders; the stand-in's log
+// shows it was the one asked.
+//
 // The rest check the failure cases: the main process killed with SIGKILL
 // while niwa hangs, a niwa run holding none of the window's descriptors
 // while the app listens on a fixed debugging port, and the app starting
@@ -840,6 +847,62 @@ test("Check again on the band clears it once Claude Code is signed in, and New s
   const answer = JSON.parse(await askCore(win, "POST", "/api/tasks", { workspace: layout.Workspace, run_as: "plain", text: "hello" }));
   assert.equal(answer.result, "started", JSON.stringify(answer));
   assert.equal(pgrep("bunki-core"), cores, "bunki-core was restarted");
+  await closeAndCheckGone(t, app, exited);
+});
+
+test("picking a kind that opens a pull request shows the GitHub notice while gh is signed out, and holds back no start", async (t) => {
+  const { work, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
+  const ghDir = join(work, "gh-bin");
+  mkdirSync(ghDir);
+  const ghLog = join(work, "gh.log");
+  const setGh = (status) => writeExec(join(ghDir, "gh"), `echo "$*" >> '${ghLog}'\nexit ${status}`);
+  const ghRuns = () => (existsSync(ghLog) ? readFileSync(ghLog, "utf8").split("\n").filter((l) => l !== "") : []);
+  const dispatches = () => niwaCalls(layout).filter((c) => JSON.stringify(c).includes('"dispatch"')).length;
+  setGh(1);
+  // The fixture's harness home turns shirabe on, so Run as offers its kinds.
+  const { app, exited } = await launch(t, { ...env, PATH: `${ghDir}:${env.PATH}`, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
+  const win = await app.firstWindow();
+  await win.locator(".task-list li button.task").first().waitFor({ state: "visible", timeout: 10_000 });
+
+  const form = win.locator(".main .new-task-form");
+  const notice = form.locator(".github-notice");
+  const start = form.locator('button[type="submit"]');
+  await win.locator(".tasks button.rail-new").click();
+  await form.waitFor({ state: "visible", timeout: 10_000 });
+  assert.deepEqual(ghRuns(), [], "gh was asked before a kind was picked");
+  await form.locator("#new-task-run-as").selectOption("shirabe:work-on");
+  await notice.waitFor({ state: "visible", timeout: 10_000 });
+  assert.deepEqual(await notice.locator("code").allInnerTexts(), ["gh auth login"]);
+  assert.equal(
+    await notice.locator("code").evaluate((el) => getComputedStyle(el).userSelect),
+    "text",
+    "the sign-in command can't be selected",
+  );
+  assert.ok((await win.locator(".task-list li button.task").count()) > 0, "the notice took the session list away");
+
+  // The notice is showing, so this press starts the session.
+  const before = dispatches();
+  await form.locator("#new-task-text").fill("fix the login redirect");
+  await start.click();
+  assert.ok(await waitFor(() => dispatches() === before + 1, 15_000), "the session didn't start with the notice showing");
+  await form.waitFor({ state: "hidden", timeout: 10_000 });
+
+  setGh(0);
+  // Past the two seconds a finished check answers for.
+  await sleep(2_500);
+  const asked = ghRuns().length;
+  await win.locator(".tasks button.rail-new").click();
+  await form.waitFor({ state: "visible", timeout: 10_000 });
+  await form.locator("#new-task-run-as").selectOption("shirabe:work-on");
+  await form.locator("#new-task-text").fill("tidy the notes");
+  await start.click();
+  assert.ok(await waitFor(() => dispatches() === before + 2, 15_000), "the session didn't start once gh was signed in");
+  assert.equal(await notice.count(), 0, "the notice shows with gh signed in");
+
+  const runs = ghRuns();
+  assert.ok(runs.length > asked, "gh wasn't asked again at the second start");
+  assert.deepEqual([...new Set(runs)], ["auth status --hostname github.com --no-refresh"], "gh was run some other way");
+
   await closeAndCheckGone(t, app, exited);
 });
 

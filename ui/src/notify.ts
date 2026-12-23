@@ -57,7 +57,8 @@ export interface Batch {
 // notificationsOff asks whether a refusal has turned them off and
 // onNotificationsOff hears when one does. Each on function answers one that
 // stops it. recheck has the app check the machine's setup again, and settles
-// once bunki-core has been sent the result.
+// once bunki-core has been sent the result. githubSignIn answers with one word
+// about gh's sign-in, which askGithub in GithubNotice.tsx reads.
 export interface Bridge {
   observe(batch: Batch): void;
   listed(ids: string[]): void;
@@ -65,6 +66,7 @@ export interface Bridge {
   notificationsOff(): Promise<boolean>;
   onNotificationsOff(fn: () => void): () => void;
   recheck(): Promise<void>;
+  githubSignIn(): Promise<unknown>;
 }
 
 // KOTO_NAME is koto's grammar for a session name; the main process drops a
@@ -120,13 +122,13 @@ export function sameIds(a: readonly string[] | null, b: readonly string[]): bool
 }
 
 // windowBridge is the bridge the desktop app's preload put on win, or
-// undefined when there's none or it isn't the six functions.
+// undefined when there's none or it isn't the seven functions.
 export function windowBridge(win: Window): Bridge | undefined {
   const b = (win as unknown as Record<string, unknown>)[BRIDGE_NAME];
   if (typeof b !== "object" || b === null) {
     return undefined;
   }
   const fns = b as Record<string, unknown>;
-  const names = ["observe", "listed", "onSelect", "notificationsOff", "onNotificationsOff", "recheck"];
+  const names = ["observe", "listed", "onSelect", "notificationsOff", "onNotificationsOff", "recheck", "githubSignIn"];
   return names.every((n) => typeof fns[n] === "function") ? (b as Bridge) : undefined;
 }

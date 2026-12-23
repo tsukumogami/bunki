@@ -301,7 +301,7 @@ function parseEnvBlock(block: string): Record<string, string> {
  * alias of that name lives in the shell, which bunki-core never runs tools
  * through.
  */
-function lookPath(name: string, path: string): string | null {
+export function lookPath(name: string, path: string): string | null {
   for (const dir of path.split(":")) {
     if (dir === "") {
       continue;
