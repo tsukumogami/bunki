@@ -175,9 +175,10 @@ func replay(data []byte) history {
 	return h
 }
 
-// clip makes a reason fit a log line.
+// clip makes a reason fit a log line. Bytes that aren't UTF-8 become a
+// question mark, since the page's fonts don't draw U+FFFD.
 func clip(why string) string {
-	why = strings.ToValidUTF8(why, "\uFFFD")
+	why = strings.ToValidUTF8(why, "?")
 	if len(why) <= maxWhy {
 		return why
 	}

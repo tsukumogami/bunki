@@ -1431,6 +1431,17 @@ func TestTheProcessExitsByItself(t *testing.T) {
 	w.wantLog(s.ID, "prepared", "registered", "starting", "started", "sending", "sent", "stopped "+got.Why)
 }
 
+// The page's fonts don't draw U+FFFD, so the reason mustn't hold it.
+func TestAReasonThatIsntUTF8(t *testing.T) {
+	w := newWorld(t)
+	m := w.open()
+	s := w.start()
+	w.procs.latest().exit("exit \xff\xfe 1")
+	eventually(t, "the exit", func() bool { return only(t, m).State == Stopped })
+	wantState(t, only(t, m), Stopped, "exit ? 1")
+	w.wantLog(s.ID, "prepared", "registered", "starting", "started", "sending", "sent", "stopped exit ? 1")
+}
+
 func TestAProcessThatCantBeEndedStillReadsRunning(t *testing.T) {
 	w := newWorld(t)
 	m := w.open()
