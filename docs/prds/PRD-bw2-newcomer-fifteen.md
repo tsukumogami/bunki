@@ -1,6 +1,6 @@
 ---
 schema: prd/v1
-status: Draft
+status: Accepted
 problem: |
   A newcomer with Claude Code installed and signed in can't get from bunki's
   README to a task running in the window without guessing. The README says
@@ -21,7 +21,7 @@ upstream: docs/briefs/BRIEF-bw2-newcomer-fifteen.md
 
 ## Status
 
-Draft
+Accepted
 
 ## Problem Statement
 
