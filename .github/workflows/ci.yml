@@ -910,7 +910,8 @@ jobs:
 
       # GITHUB_TOKEN is the job's own read-only token, for the installers'
       # release lookups: a runner's shared address runs into GitHub's limit
-      # for calls without one. BUNKI_TEST_APT is read on Linux only.
+      # for calls without one. The installers aren't pinned, so they get no
+      # token that can write. BUNKI_TEST_APT is read on Linux only.
       - name: install.sh installs bunki, the real tools and the plugin, and skips them the second time
         working-directory: .
         env:

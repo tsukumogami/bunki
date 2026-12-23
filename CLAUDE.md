@@ -734,11 +734,11 @@ stay the ones the app keeps its files in, which the Homebrew cask's `zap` also
 lists. Change all of them together. Its `plugin_listed` judges the
 installed-plugins record as `checkPlugin` does, and `tool_command` and
 `plugin_command` print `INSTALL_COMMANDS` and `PLUGIN_COMMANDS`; `npm test`
-holds those three to the app's. The minimums aren't repeated: `install.sh`
+holds those three and the search folders to the app's. The minimums aren't repeated: `install.sh`
 reads them from the package's `toolkit-minimums`, which `npm run build` writes
 from `toolkit.ts`. The table under "What the script changes" in
-`install-script.md` names every file and folder the tools' installers may
-change, and the CI job `install-route` fails on a changed one it doesn't name.
+`install-script.md` names every file and folder the tools' installers and
+Claude Code may change, and the CI job `install-route` fails on a changed one it doesn't name.
 
 bunki-core writes files only under its `--data-dir`, with one exception:
 `core/internal/wstrust` appends one `[claude]` block to the

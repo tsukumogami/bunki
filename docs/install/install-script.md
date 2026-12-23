@@ -30,6 +30,7 @@ folder:
 | `~/.bash_profile` | each tool's installer, when your shell is bash; created when neither it nor `~/.profile` exists |
 | `~/.profile` | each tool's installer, when your shell is bash, the file exists and `~/.bash_profile` doesn't |
 | `~/.claude` | Claude Code, when the script has it add the shirabe plugin (the folder `CLAUDE_CONFIG_DIR` names, when you've set it) |
+| `~/.claude.json` | Claude Code, which keeps its own state there and may write it whenever it runs |
 
 In a startup file each installer adds one line, under a comment with the
 tool's name, that reads the tool's `env` file, so a new terminal finds the
@@ -207,8 +208,9 @@ The second word is what happened:
 
 - `installed`: it wasn't in any folder bunki searches, and now it is.
 - `updated`: it was older than bunki needs, and now it isn't.
-- `skipped`: it was already new enough, and nothing changed. The line gives
-  the version and where it is.
+- `skipped`: it was already new enough, and nothing changed. A tool's line
+  gives the version and where it is. The plugin is skipped when Claude Code
+  already has it, and its line gives neither.
 - `failed`: bunki still wouldn't accept it. The line gives the command to run
   by hand after `run:`, and a line above the list says what went wrong.
 

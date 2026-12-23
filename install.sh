@@ -7,11 +7,11 @@
 #
 # The app. On Ubuntu (x86-64) it installs the release's .deb through apt, with
 # `sudo apt-get install`, after saying it's about to ask for an administrator
-# password. sudo runs apt-get alone: to install the .deb, and with
-# --uninstall to remove it. Once the .deb is in, it removes the per-user copy
-# an earlier version of this script unpacked under $XDG_DATA_HOME
-# (~/.local/share), printing each path it removes, and drops the cached
-# administrator password (sudo -k) before anything else runs. On macOS 15 or
+# password. The one program sudo runs is apt-get: to install the .deb, and
+# with --uninstall to remove it. Once the .deb is in, it drops the cached
+# administrator password (sudo -k), then removes the per-user copy an earlier
+# version of this script unpacked under $XDG_DATA_HOME (~/.local/share),
+# printing each path it removes. On macOS 15 or
 # later it installs per user, with no sudo: bunki.app goes in ~/Applications.
 #
 # The tools. It looks for each one where the app looks. One the app would
@@ -50,7 +50,7 @@
 set -euo pipefail
 
 REPO="tsukumogami/bunki"
-# Every download the script makes is under this address, unless
+# bunki's own package and its checksums.txt are under this address, unless
 # BUNKI_DOWNLOAD_BASE replaces it.
 RELEASES="https://github.com/$REPO/releases"
 # The tools' install scripts are under this address, as
@@ -224,7 +224,8 @@ version_older() {
 # The login shell starts with the PATH a launcher gives the app, not this
 # terminal's: a folder only this terminal knows is one the app won't search.
 # It's read again after each tool's installer, which may have edited a
-# startup file.
+# startup file. The first call also exports SHELL when it isn't set, for those
+# installers.
 read_search_dirs() {
   local user marker launcher_path dir shell_path=""
   if [ -z "$login_shell" ]; then
@@ -365,6 +366,8 @@ ensure_tool() {
   local name=$1 minimum change status=0 script="$tmp/tool-install.sh"
   minimum=$(awk -v n="$name" '$1 == n { print $2; exit }' "$minimums" 2>/dev/null || true)
   if [ -z "$minimum" ]; then
+    # An older release, picked with BUNKI_VERSION, carries no
+    # toolkit-minimums.
     say "this bunki lists no minimum for $name, so any version counts."
     minimum=0.0.0
   fi
@@ -414,8 +417,9 @@ ensure_tool() {
 # a shirabe plugin the app accepts: a "shirabe@<marketplace>" key with an
 # entry whose installPath is absolute, in a record of at most 4 MiB
 # (checkPlugin in desktop/src/main/toolkit.ts, which a test there holds this
-# to). macOS and Ubuntu both have perl; without it the record's text is
-# matched instead, and one that doesn't end as an object does is refused.
+# to). perl's JSON::PP reads it. Where perl or that module is missing, which
+# a stock macOS or Ubuntu never is, the record's text is matched instead, and
+# one that doesn't end as an object does is refused.
 plugin_listed() {
   local record=$1
   [ -f "$record" ] && [ -r "$record" ] || return 1
@@ -647,10 +651,11 @@ do_install() {
     fi
   fi
 
-  # Downloads go over HTTPS only, redirects included, and only from the
-  # release's download folder. The one exception is for tests: a
-  # BUNKI_DOWNLOAD_BASE that is itself a file:// address may be read as
-  # files.
+  # Every download goes over HTTPS only, redirects included: bunki's package
+  # from the release's download folder, and each tool's installer from that
+  # tool's main branch, below. The exception is for tests: a
+  # BUNKI_DOWNLOAD_BASE or BUNKI_TOOL_INSTALLER_BASE that is itself a file://
+  # address is read as files.
   if [ -n "${BUNKI_DOWNLOAD_BASE:-}" ]; then
     base=${BUNKI_DOWNLOAD_BASE%/}
     case "$base" in

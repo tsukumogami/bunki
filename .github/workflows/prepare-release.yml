@@ -73,6 +73,8 @@ jobs:
       # running is waited on, and one that failed has its failed jobs re-run.
       # scripts/check-release-required-checks.sh, run by
       # release-required-checks.yml, holds each line to a job of ci.yml.
+      # install-route runs the installers on niwa's, koto's and shirabe's main
+      # branches, so one that's broken there holds up a release here.
       required-checks: |
         skeleton
         ui

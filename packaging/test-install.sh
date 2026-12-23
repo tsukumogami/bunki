@@ -24,8 +24,9 @@
 #
 # - a clean install runs `sudo apt-get install -y ./<deb>` from an
 #   owner-only folder, after the line about the password prompt, after
-#   which dpkg reports bunki installed; sudo runs nothing else; the download
-#   address is printed; a second install over the first works;
+#   which dpkg reports bunki installed; sudo runs nothing else but its own
+#   -v and -k; the download address is printed; a second install over the
+#   first works;
 # - --uninstall runs `sudo apt-get remove -y bunki` and keeps ~/.config/bunki,
 #   and --uninstall --purge removes that too; with the real apt, the remove
 #   prints no update-alternatives warning and leaves neither /usr/bin/bunki
@@ -63,7 +64,8 @@
 #
 # With --real-installers it runs one case only: the whole route with the
 # tools' real installers from GitHub, and claude still a stand-in. It then
-# checks that the only files changed in the home are ones
+# checks that the only files added, changed or removed in the home are ones
+# the table under "What the script changes" in
 # docs/install/install-script.md names, that the app's own check passes every
 # tool and the plugin, and that a second run skips them all. It needs Node
 # 22.18 or later, and runs on GitHub Actions only, since it runs whatever the
@@ -560,11 +562,13 @@ if [ "$real_installers" = true ]; then
   if TEST_PATH=$route_path EXTRA_ENV="${GITHUB_TOKEN:+GITHUB_TOKEN=$GITHUB_TOKEN}" run_installer "$h" "$base" "$work/real1"; then pass "the route exits 0"; else fail "the route failed"; fi
   cat "$work/real1"
   snapshot "$h" > "$work/after"
-  # A changed file is reported as the guide names it: its first folder, or
-  # the app's own path.
-  LC_ALL=C comm -13 "$work/before" "$work/after" | sed 's|^[^.]*\./||' | awk -F/ '$1 == "Applications" { print $1 "/" $2; next } { print $1 }' | sort -u > "$work/changed"
+  # A changed file is reported as the guide's table names it, by its first
+  # folder, or as the app's own path, which the table leaves out.
+  LC_ALL=C comm -3 "$work/before" "$work/after" | tr -d '\t' | sed 's|^[^.]*\./||' | awk -F/ '$1 == "Applications" { print $1 "/" $2; next } { print $1 }' | sort -u > "$work/changed"
+  awk '/^## / { on = ($0 == "## What the script changes") } on && /^\| `/ { print $2 }' "$repo/docs/install/install-script.md" > "$work/table"
+  echo "\`~/Applications/bunki.app\`" >> "$work/table"
   while IFS= read -r path; do
-    grep -qF "\`~/$path\`" "$repo/docs/install/install-script.md" && pass "the guide names ~/$path" || fail "the route changed ~/$path, which docs/install/install-script.md doesn't name"
+    grep -qxF "\`~/$path\`" "$work/table" && pass "the guide's table names ~/$path" || fail "the route changed ~/$path, which the table in docs/install/install-script.md doesn't name"
   done < "$work/changed"
   for name in niwa koto shirabe plugin; do
     grep -Eq "^bunki: $name +installed" "$work/real1" && pass "$name is reported installed" || fail "$name isn't reported installed"

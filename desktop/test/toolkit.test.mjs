@@ -438,6 +438,33 @@ describe("checkPlugin", () => {
   });
 });
 
+/** install.sh's functions without its last line, which runs it. */
+function functionsOnly(dir) {
+  const script = readFileSync(join(import.meta.dirname, "..", "..", "install.sh"), "utf8");
+  const last = 'main "$@"\n';
+  assert.ok(script.endsWith(`\n${last}`), "install.sh no longer ends by calling main");
+  const file = join(dir, "functions.sh");
+  writeFileSync(file, script.slice(0, -last.length));
+  return file;
+}
+
+// install.sh repeats buildPath's folders. A login shell it doesn't start (fish)
+// leaves the fixed list alone.
+describe("install.sh searches the folders buildPath does, in its order", () => {
+  for (const [name, platform] of [["macos", "darwin"], ["linux", "linux"]]) {
+    test(name, (t) => {
+      const home = newHome(t);
+      const r = spawnSync(
+        "/bin/bash",
+        ["-c", '. "$1"; platform=$2 tmp=$HOME login_shell=/usr/bin/fish; read_search_dirs; printf %s "$search_path"', "bash", functionsOnly(home), name],
+        { env: { HOME: home, PATH: "/usr/bin:/bin" }, encoding: "utf8" },
+      );
+      assert.equal(r.stderr, "");
+      assert.equal(r.stdout, buildPath(undefined, home, platform));
+    });
+  }
+});
+
 // install.sh decides for itself whether the plugin is there, before the app
 // has run. Its plugin_listed must say yes for exactly the records checkPlugin
 // accepts, with perl reading the JSON and with the text match it falls back to.
@@ -460,16 +487,6 @@ describe("install.sh judges the plugin's record as checkPlugin does", () => {
     ["unreadable: plugins is a list", { version: 2, plugins: [] }, "unreadable"],
     ["unreadable: over 4 MiB", JSON.stringify(shirabeRecord("/opt/shirabe")) + " ".repeat(4 * 1024 * 1024), "unreadable"],
   ];
-
-  /** install.sh's functions without its last line, which runs it. */
-  function functionsOnly(dir) {
-    const script = readFileSync(join(import.meta.dirname, "..", "..", "install.sh"), "utf8");
-    const last = 'main "$@"\n';
-    assert.ok(script.endsWith(`\n${last}`), "install.sh no longer ends by calling main");
-    const file = join(dir, "functions.sh");
-    writeFileSync(file, script.slice(0, -last.length));
-    return file;
-  }
 
   /** A PATH holding what the text match needs and no perl. */
   function pathWithoutPerl(dir) {
