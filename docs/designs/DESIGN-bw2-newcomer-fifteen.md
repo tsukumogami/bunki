@@ -265,14 +265,19 @@ A new flag, `--setup-on-stdin`, tells bunki-core to read that pipe as
 lines. Each line is one JSON document, the whole current setup state: a
 list of items, each with an id from a closed set (`niwa`, `koto`,
 `shirabe`, `claude`, `plugin`, `claude-sign-in`), a state (`failing` or
-`unknown`), a sentence and the fix lines. A new line replaces the state. A
+`unknown`), a sentence that says what's wrong and what to do, and the fix
+lines. The main process writes the sentence whole; the core passes it on
+word for word and composes nothing. A new line replaces the state. A
 line that's too long, isn't that JSON, or names an id outside the set is
 dropped, and the previous state stays. End of input still stops the core.
 
 With the flag, the core waits for the first line before it listens, for at
-most five seconds, so no request can arrive ahead of the first check. The
-main process writes that line as it starts the core and writes another
-after each later check.
+most five seconds. The main process writes that line as it starts the
+core, so in practice no request arrives ahead of the first check; a line
+that's five seconds late leaves the core starting with no setup state, as
+a core run by hand has. The main process writes another line after each
+later check. The app passes the new flag together with
+`--exit-with-stdin`; the new flag alone is refused.
 
 The core uses the state in two places. `GET /api/workspaces` carries the
 list, so the page can show it and withhold the new-task control. And
@@ -424,7 +429,9 @@ starts. So a start never leaves before the person has seen the notice that
 applies, and the notice never refuses.
 
 A test keeps the list honest: it fails when a listed name isn't a skill of
-the shirabe release CI checks out for it.
+the shirabe release CI checks out for it. The workflow names that release
+by tag (v0.75.0 to begin with) and it's raised by hand together with the
+list, so a new shirabe release can't fail bunki's CI unasked.
 
 #### Alternatives Considered
 
@@ -586,7 +593,8 @@ documents. No file under niwa, koto, shirabe or tsuku changes.
 - `find_tool <name>`: today's `check_niwa` search made general. It builds
   the search folders (login-shell `PATH`, then `~/.tsuku/bin`,
   `~/.tsuku/tools/current`, `~/.local/bin`, `~/.claude/local`,
-  `~/.niwa/bin`, `~/.koto/bin`, `~/.shirabe/bin`, then the system's),
+  `~/.niwa/bin`, `~/.koto/bin`, `~/.shirabe/bin`, then Homebrew's and
+  the system's, as today),
   takes the first executable file of that name and reads its version with
   the command the app uses (`koto version --json` for koto, `--version`
   for the others).
@@ -611,12 +619,18 @@ Ubuntu (R39), then drops the cached administrator credential with
 
 **`desktop/src/main/toolkit.ts`**: `buildPath` gains the three folders.
 
-**`desktop/src/main/setup.ts`** (new): `checkSetup()` returns a
-`SetupReport`: the existing toolkit and plugin results plus
-`signIn: "ok" | "missing" | "unknown" | "not-checked"`. `checkSignIn(env,
-claudePath)` runs `claude auth status` through the existing `runCommand`
-(no shell, own process group; at five seconds it's sent a terminate
-signal and killed a second later if still running).
+**`desktop/src/main/setup.ts`** (new): `checkSetup()` returns the
+toolkit (with its environment, which stays in the main process) and a
+`ToolCheckReport`, the type both pages already share, which gains one
+optional field, `signIn: "ok" | "missing" | "unknown" | "not-checked"`.
+`checkSignIn(env, claudePath)` runs `claude auth status` with no shell, in
+its own process group, and with the environment a session would get
+(`PATH`, `HOME`, the locale and `XDG_` variables, `CLAUDE_CONFIG_DIR`), so
+a credential that only the app's environment holds can't make it pass. It
+waits five seconds for an exit status. A command still running then is
+reported as "couldn't tell" and left to finish; it's ended only if it's
+still there after a minute, and a later check waits on that same process
+instead of starting a second.
 `checkGithub(env)` runs the `gh` command described in Decision 4 and
 returns `"signed-in" | "not-signed-in" | "gh-missing" | "unknown"`.
 
@@ -628,13 +642,21 @@ text; a test fails when a guide's command differs from the constant.
 
 **`desktop/src/main/main.ts`**: `start()` calls `checkSetup()`, opens the
 first-run page or starts the core as described in Decision 3, and
-registers two handlers: `bunki:recheck` and `bunki:github-sign-in`.
-`startCore` passes `--setup-on-stdin` and writes the first line; a
-`sendSetup(report)` writes later ones.
+registers three handlers: `bunki:recheck` (the core's page; resolves with
+nothing), `bunki:setup-recheck` (the first-run page; resolves with the new
+report) and `bunki:github-sign-in`. The channel names live in
+`desktop/src/shared/channels.ts`.
+
+**`desktop/src/main/core.ts`**: `startCore`, which builds bunki-core's
+arguments and owns its standard input, passes `--setup-on-stdin`, writes
+the first line and returns a `sendSetup(line)` for later ones.
+
+**`desktop/src/main/window.ts`**: the first-run window is opened with the
+new preload, and can be replaced by the core's window.
 
 **`desktop/src/preload`**: the bridge gains `recheck()` and
 `githubSignIn()`; a second, smaller preload for the first-run page exposes
-`recheck()` alone.
+`recheck()` alone, on its own channel.
 
 **`desktop/src/pages/tool-check.ts`**: draws the fix for each item in a
 selectable block, adds the sign-in item, the "Check again" button and a
@@ -666,12 +688,13 @@ The setup line, one per line on bunki-core's standard input:
 ```json
 {"schema":"bunki-setup/1","items":[
   {"id":"claude-sign-in","state":"failing",
-   "sentence":"Claude Code isn't signed in.",
+   "sentence":"Claude Code isn't signed in. Run claude auth login in a terminal, then press Check again.",
    "fix":["claude auth login"]}]}
 ```
 
 An empty `items` list means nothing is failing. Limits the core applies: a
-line of at most 64 KiB, at most 16 items, a sentence of at most 500
+line of at most 64 KiB, at most six items and no id twice, a sentence of
+at most 500
 characters, at most 4 fix lines of 300 characters each, ids from the
 closed set, states `failing` or `unknown`. A line outside them is dropped
 whole.
@@ -683,9 +706,11 @@ The workspaces document gains the same list:
  "setup":[{"id":"claude-sign-in","state":"failing","sentence":"...","fix":["claude auth login"]}]}
 ```
 
-A refused start: `{"result":"refused","reason":"setup-incomplete",
-"sentence":"Claude Code isn't signed in. Run claude auth login in a
-terminal, then press Check again."}`.
+A refused start carries the first failing item's sentence unchanged:
+`{"result":"refused","reason":"setup-incomplete","sentence":"Claude Code
+isn't signed in. Run claude auth login in a terminal, then press Check
+again."}`. The existing refusal for a missing or old niwa is checked
+first and keeps its own reason.
 
 A run-as option: `{"id":"shirabe:work-on","label":"...",
 "opensPullRequest":true}`.
@@ -696,7 +721,8 @@ The bridge: `recheck(): Promise<void>` and
 Promise<ToolCheckReport>`, where the report now carries the sign-in item.
 Each handler takes no argument from the page, answers only a window's top
 frame at the address the main process loaded, and is single-flight: a call
-made while a check is running joins it.
+made while a check is running joins it, and a call within two seconds of
+the last check finishing gets that check's result.
 
 The install script's closing lines, one per item, in a fixed order:
 
@@ -742,11 +768,22 @@ change. Stand-in runs point `BUNKI_TOOL_INSTALLER_BASE` at recording
 scripts to cover one item failing, an old tool, a tool outside the search,
 no `claude`, `--app-only`, an unsupported system, and the absence of
 "bunki" in anything an installer received. Stand-ins for `sudo` and `gh`
-record their arguments. It runs on the Ubuntu and macOS jobs that run it
-today.
+record their arguments.
+
+Where each kind runs matters. The stand-in runs execute nothing fetched
+from another repository, and run wherever the install test runs today,
+the release workflow's package jobs included. The real run executes the
+tools' unpinned installers, so it never runs in a job whose output is
+published or uploaded: it gets a CI job of its own, on Ubuntu and on
+macOS, with a read-only token, that builds or downloads the package,
+runs the route and uploads nothing. `release.yml` doesn't run it.
 
 The dry run follows the README by hand in a private home folder with none
-of bunki or the tools on the search path. Claude Code's sign-in can't be
+of bunki or the tools on the search path. The release the README names
+doesn't exist until after the merge, so the dry run runs the branch's
+`install.sh` with `BUNKI_DOWNLOAD_BASE` pointing at a package built from
+the branch, and the record says so; every other step is the README's as
+printed. Claude Code's sign-in can't be
 created or copied for it. The install steps run with a private Claude
 Code configuration folder, which also shows the window naming the missing
 sign-in. The first-task step needs a signed-in Claude Code, so it runs
@@ -780,7 +817,10 @@ Written down, not built (R34):
 ## Implementation Approach
 
 The work lands as one pull request. The phases below are an order of work
-inside it, each one a commit that leaves the tests passing.
+inside it, each one a commit that leaves the tests passing. They're cut by
+process boundary (the check, the core, the window, the form), then the
+route, then the documents that describe the route, so that nothing is
+written about a behavior before a test can run it.
 
 ### Phase 1: The search and the setup check
 
@@ -791,8 +831,10 @@ sleeps past the limit).
 Deliverables:
 
 - `desktop/src/main/toolkit.ts`, `desktop/src/main/setup.ts`
-- `desktop/src/shared/toolcheck.ts` (words and fixes)
+- `desktop/src/shared/toolcheck.ts` (words, fixes and `toSetupLine`)
 - `desktop/test/toolkit.test.mjs`, a new `desktop/test/setup.test.mjs`
+- one check by hand that a sign-in survives a `claude auth status` that is
+  ended early, noted for the dry-run record
 
 ### Phase 2: The core's setup state
 
@@ -813,8 +855,8 @@ the band and the withheld control. Depends on Phases 1 and 2.
 
 Deliverables:
 
-- `desktop/src/main/main.ts`, `desktop/src/main/window.ts`,
-  `desktop/src/preload/`, `desktop/src/shared/channels.ts`,
+- `desktop/src/main/main.ts`, `desktop/src/main/core.ts`,
+  `desktop/src/main/window.ts`, `desktop/src/preload/`, `desktop/src/shared/channels.ts`,
   `desktop/src/pages/tool-check.ts`
 - `ui/src` (band, new-task control), `desktop/test/installed.test.mjs`
 
@@ -827,7 +869,8 @@ Deliverables:
 
 - `core/internal/skills`, `core/internal/api/start.go`
 - `desktop/src/main/setup.ts`, `ui/src/NewTask.tsx` and tests
-- a CI step that checks out shirabe's latest release for the list test
+- a CI step that checks out shirabe at a pinned release tag for the list
+  test
 
 ### Phase 5: The install route
 
@@ -837,6 +880,7 @@ the route test. Depends on Phase 1 for the search list both sides share.
 Deliverables:
 
 - `install.sh`, `packaging/test-install.sh`, the CI jobs that run it
+- the parity test for the plugin check
 
 ### Phase 6: The README, the guides and the release check
 
@@ -847,7 +891,9 @@ Deliverables:
 
 - `README.md`, `docs/install/*.md`
 - `scripts/check-readme-version.sh` and its test, the two workflow steps
-- the tests that read the README
+- the tests that read the README and the guides, and the route test's
+  comparison with the README's list, which is wired here because the list
+  doesn't exist before
 
 ### Phase 7: The dry run and the walk script
 
@@ -882,12 +928,14 @@ script. What the route adds, it bounds:
 - None runs with administrator rights. On Ubuntu the route has just used
   `sudo` for the app's package, which leaves a cached credential a later
   script could use without a prompt; the route runs `sudo -k` straight
-  after the package step and before it runs anything it fetched.
+  after the package step and before it runs anything it fetched. On a
+  machine where `sudo` never asks for a password, as on CI runners, that
+  bounds nothing.
 - `BUNKI_TOOL_INSTALLER_BASE` can point the fetch elsewhere. It accepts
-  only an `https://` or `file://` address, the script prints the address
-  it's using, and it's read from the environment of a person who could
-  already run anything; it isn't accepted as an option, so a copied
-  command line can't carry it.
+  only an `https://` or `file://` address. A command line someone copies
+  can set it, like any variable, so the script prints the address on a
+  line of its own before it fetches anything from it and again in its
+  closing lines.
 - Each tool's script checks the binary it downloads against its release's
   checksums. bunki's script keeps checking the app's package against
   `checksums.txt` before installing it.
@@ -898,7 +946,14 @@ the install guides give today, now run for the person.
 
 Residual risk, accepted and recorded as a finding for the tools: the
 route installs whatever each tool's default branch and latest release hold
-that day, with no pin and no checksum on the install scripts themselves.
+that day, with no pin and no checksum on the install scripts themselves,
+and whatever the shirabe marketplace holds for the plugin. Whoever
+approves this design is accepting that.
+
+Because of it, the route test's real run is kept away from anything that
+gets published: it runs in a CI job that uploads nothing, and never in
+the release workflow's package jobs, where a fetched script could alter a
+package before it's checksummed.
 
 ### Programs the app starts
 
@@ -910,26 +965,32 @@ on that `PATH` is no new exposure.
 
 For `claude auth status` only the exit status is read. Its output, which
 can name the account, is discarded: not parsed, logged or sent to a page.
-bunki opens nothing in Claude Code's stored sign-in and runs no command
-that signs in or out. Whether the command contacts a server or renews a
-sign-in isn't documented. A check that passes five seconds is ended with
-a terminate signal, and killed only if it's still there a second later,
-so a renewal in progress gets a chance to finish; that this is enough is
-an assumption, and the walk records any sign-in lost after a slow check.
+It runs with the short environment a session gets, so the answer is about
+the sign-in a session would have. bunki opens nothing in Claude Code's
+stored sign-in and runs no command that signs in or out. Whether the
+command contacts a server or renews a sign-in isn't documented, so bunki
+doesn't stop it at five seconds: it stops waiting, reports "couldn't
+tell", and lets the command finish, ending it only after a minute. The
+first phase of the work includes one check by hand that a sign-in
+survives a status command ended that way, recorded with the dry run.
 
 `gh auth status` gets a short, fixed environment (`PATH`, `HOME`, the
 locale and `XDG_` variables), so no token in the app's environment
 reaches it. It's passed `--no-refresh`, because `gh` warns that stopping
 it during a token refresh can lose the sign-in, and never the option that
-prints a token. Its standard output is discarded; its error text is read
+prints a token. A `gh` too old to know `--no-refresh` is run once more
+without it; that such a `gh` doesn't refresh during a status check is an
+assumption, stated in Decision 4. Its standard output is discarded; its error text is read
 up to a fixed size for one marker (an unknown option) and dropped. The
 page receives one of four words.
 
 ### The channels added
 
-**Setup lines into bunki-core.** Only the process holding the write end of
-the core's standard input can send them, and that is the app's main
-process. The core still treats each line as data it didn't write: a size
+**Setup lines into bunki-core.** The write end of the core's standard
+input belongs to the app's main process. Another process of the same user
+can sometimes reach it (on Linux, through the core's entry under
+`/proc`), and such a process can already start sessions with niwa
+directly. The core treats each line as data it didn't write: a size
 limit, a closed set of ids and states, bounded text, and a line outside
 those dropped whole. Sentences and fix lines are shown as text by the
 page and never run or interpreted as markup. The gate is a convenience
@@ -943,7 +1004,9 @@ text written by agents, so the handlers assume a page could misbehave.
 They take no arguments. Each answers only a window's top frame at the
 address the main process loaded into it. Each is single-flight: a call
 made while a check is running joins that check and starts no second
-process, so a page can't multiply login shells. `recheck` gives the core's
+process, and a call within two seconds of the last one finishing gets its
+result, so a page can neither multiply login shells nor run them in a
+tight loop. `recheck` gives the core's
 page nothing back and the first-run page a report without the
 environment, which never leaves the main process, as today.
 `githubSignIn` gives back one word.
