@@ -38,7 +38,8 @@ permissions: {}
 
 jobs:
   # The version every file is named by, checked once and against the release
-  # the README names, and the deb's version made from it. Later jobs read both from here, through env.
+  # the README names, and the deb's version made from it. Later jobs read both
+  # from here, through env.
   version:
     runs-on: ubuntu-latest
     permissions:
