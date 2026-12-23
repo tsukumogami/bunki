@@ -861,8 +861,10 @@ Written down, not built (R34):
   in the folder's parent when the folder is named `bin`, and in the folder
   itself otherwise. koto writes its in the folder it's given, with the
   binary in `bin` under it, and that file names `bin` under `KOTO_HOME`, or
-  `~/.koto`, whatever the override. So tools that share a folder overwrite
-  each other's `env` file.
+  `~/.koto`, whatever the override. So niwa and shirabe, given the same
+  folder, overwrite each other's `env` file, and koto, given that folder
+  too, overwrites the same file unless the folder is named `bin`: then
+  theirs is in the parent and koto's is in the folder itself.
 
 ## Implementation Approach
 
