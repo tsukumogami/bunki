@@ -22,7 +22,7 @@ Draft
 
 Someone who has never used bunki, niwa, koto or shirabe, and who has Claude
 Code installed and signed in, should be able to read bunki's README and have
-a task running in the window a quarter of an hour later. Today they can't do
+a task running in the window fifteen minutes later. Today they can't do
 that without knowing things the README doesn't tell them.
 
 The README turns them away first. Its status paragraph says there's no
@@ -33,21 +33,19 @@ there, or sets out to build from a clone.
 A newcomer who finds the install section anyway gets the app and nothing it
 runs on. Every install route puts bunki on the machine and leaves niwa, koto,
 shirabe and the shirabe plugin for Claude Code to be found somewhere else:
-the install script checks for one of the four at the end and mentions the
-rest in a sentence. The window then opens on a page listing what's missing,
+the install script checks for niwa at the end and mentions the rest in a
+sentence. The window then opens on a page listing what's missing,
 each with a link to another project's front page, and the newcomer works
 through several other READMEs, each with its own install conventions,
 before bunki starts anything.
 
 The last gaps show up late. The window's first-run check covers the tools
 and the plugin, but not whether Claude Code is signed in, so a session can
-start and then stall on a login nobody was told about. A task that ends by
+start and then stall on a sign-in nobody was told about. A task that ends by
 opening a pull request needs a GitHub sign-in the window never looks for,
-and the newcomer learns that from a failed step deep inside the task. In
-both cases the first sign of trouble is a task that went wrong, not a line
-that said what to do.
+and the newcomer learns that from a failed step deep inside the task.
 
-Nobody has measured the walk either. There's no written start state, no
+Nobody has measured the walk from README to running task either. There's no written start state, no
 agreed points to start and stop a stopwatch, and no record of which steps
 need a guess, so nobody can say whether fifteen minutes is close or far.
 
@@ -86,8 +84,8 @@ documentation.
 ### A newcomer who skipped a step
 
 A developer installs the app but misses a step: a tool didn't install, the
-plugin wasn't added, or they've signed out of Claude Code since. They open
-the window. It names each thing that's missing or too old and gives the
+plugin wasn't added, or they've signed out of Claude Code since. Believing
+the install finished, they open the window. It names each thing that's missing or too old and gives the
 step that fixes it, and offers nothing that would start a session. They fix
 what it names, come back, and the window lets them start.
 
@@ -140,7 +138,7 @@ is the evidence for whether fifteen minutes holds.
 - Any change to niwa, koto, shirabe or tsuku. Where the install path needs
   something from one of them, it uses what that tool already offers to any
   program, and a gap is written down as a finding, not built.
-- Signing the person in. bunki never touches the Claude Code login or the
+- Signing the person in. bunki never touches the Claude Code sign-in or the
   GitHub one; it says what's missing and which command the person runs.
 - Changing how sessions started from a terminal behave in the window. They
   keep showing there and stay drivable, and sessions keep outliving the
@@ -148,8 +146,8 @@ is the evidence for whether fifteen minutes holds.
 
 ## Open Questions
 
-- What exactly does the README ask a newcomer to install: the four tools one
-  by one, a package manager that brings them, or a single script?
+- What exactly does the README ask a newcomer to install: the three tools and the
+  plugin one by one, a package manager that brings them, or a single script?
 - Does the newcomer's first task have to reach GitHub inside the fifteen
   minutes, or does a task that stays on the machine count?
 - Is the system's warning about an unsigned package part of the fifteen
