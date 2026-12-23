@@ -1,5 +1,7 @@
 // bunki's main process: it finds the toolkit (niwa, koto, shirabe and Claude
-// Code), starts bunki-core with the environment the finder built, shows its
+// Code) and asks Claude Code whether it's signed in (setup.ts), starts
+// bunki-core with the environment the finder built and the sign-in result
+// as its first setup line, shows its
 // page in one window per workspace (the windows open at the last quit, else
 // the default workspace, else a chooser; shared/windows.ts), and quits,
 // taking bunki-core with it, when the last window closes. When a tool is missing or too old it shows the
@@ -17,7 +19,7 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, session, type WebContents, type WebFrameMain } from "electron";
 import { startCore, CoreStartError, type RunningCore } from "./core.ts";
-import { findToolkit, type Toolkit } from "./toolkit.ts";
+import { checkSetup, type SetupCheck } from "./setup.ts";
 import { originOf, permissionGranted } from "./navigation.ts";
 import { desktopNotifier } from "./notifier.ts";
 import { ASK_OFF, LISTED, OBSERVE, OFF, SELECT } from "../shared/channels.ts";
@@ -44,7 +46,7 @@ import {
   setLaunchEnv,
   showCoreStopped,
 } from "./window.ts";
-import type { ToolCheckReport } from "../shared/toolcheck.ts";
+import { toSetupLine } from "../shared/toolcheck.ts";
 
 // The name decides where Electron keeps its files: ~/.config/bunki (or
 // $XDG_CONFIG_HOME/bunki) on Linux, ~/Library/Application Support/bunki on
@@ -58,11 +60,12 @@ app.setAppLogsPath();
 const launchEnv: NodeJS.ProcessEnv = { ...process.env };
 
 function main(): void {
-  // Started now, so reading the login shell overlaps Electron's start-up.
-  const toolkitPromise: Promise<Toolkit> = findToolkit(launchEnv);
+  // Started now, so reading the login shell, and asking Claude Code whether
+  // it's signed in, overlap Electron's start-up.
+  const setupPromise: Promise<SetupCheck> = checkSetup(launchEnv);
   // start() handles a failure once the app is ready; this keeps a failure
   // before then from counting as an unhandled rejection.
-  toolkitPromise.catch(() => {});
+  setupPromise.catch(() => {});
 
   // On Linux, Chromium's network process creates an NSS certificate store in
   // $XDG_DATA_HOME/pki, and GTK keeps its dconf cache in $XDG_CACHE_HOME.
@@ -93,7 +96,7 @@ function main(): void {
     saveRecord();
   });
   app.on("will-quit", onWillQuit);
-  void start(toolkitPromise);
+  void start(setupPromise);
 }
 
 let core: RunningCore | null = null;
@@ -129,17 +132,6 @@ function onWillQuit(event: Electron.Event): void {
   });
 }
 
-/** What the tool-check page gets: the results without the environment, which can hold tokens. */
-function toReport(toolkit: Toolkit): ToolCheckReport {
-  return {
-    shellRead: toolkit.shellRead,
-    shell: toolkit.shell,
-    shellTimeoutMs: toolkit.shellTimeoutMs,
-    tools: toolkit.tools,
-    plugin: toolkit.plugin,
-  };
-}
-
 // pageOrigin is bunki-core's origin once its page is in the window, the one
 // origin permissionGranted lets write to the clipboard.
 let pageOrigin: string | null = null;
@@ -162,29 +154,37 @@ function denyPermissions(): void {
   ses.setDevicePermissionHandler(() => false);
 }
 
-async function start(toolkitPromise: Promise<Toolkit>): Promise<void> {
+async function start(setupPromise: Promise<SetupCheck>): Promise<void> {
   await app.whenReady();
   setAppMenu();
   followTheme(nativeTheme.shouldUseDarkColors);
   nativeTheme.on("updated", () => followTheme(nativeTheme.shouldUseDarkColors));
   denyPermissions();
-  let toolkit: Toolkit;
+  let setup: SetupCheck;
   try {
-    toolkit = await toolkitPromise;
+    setup = await setupPromise;
   } catch (err) {
     dialog.showErrorBox("bunki couldn't check its tools", String(err));
     app.quit();
     return;
   }
+  const { toolkit, report } = setup;
+  // Only a tool or the plugin leads to the tool-check page. The sign-in
+  // result never does: bunki-core starts with it and its page says it.
   if (!toolkit.tools.every((t) => t.problem === "ok") || toolkit.plugin.problem !== "ok") {
     // Nothing else starts. Closing this window quits the app through
     // window-all-closed, and will-quit has no bunki-core to stop.
-    openToolCheckWindow(toReport(toolkit));
+    openToolCheckWindow(report);
     return;
   }
   let running: RunningCore;
   try {
-    running = await startCore({ binary: coreBinary(), env: toolkit.env, dataDir: coreDataDir() });
+    running = await startCore({
+      binary: coreBinary(),
+      env: toolkit.env,
+      dataDir: coreDataDir(),
+      setupLine: toSetupLine(report),
+    });
   } catch (err) {
     if (err instanceof CoreStartError) {
       // Nothing is running and nothing else starts; closing this window

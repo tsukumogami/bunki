@@ -42,7 +42,22 @@ export interface ToolCheckReport {
    * shirabe's skills. Absent in a report from before the check existed.
    */
   plugin?: PluginResult;
+  /**
+   * Whether Claude Code is signed in (SignIn). Absent in a report from
+   * before the check existed. It never decides whether the tool-check page
+   * shows: bunki-core's page says it, from the setup line (toSetupLine).
+   */
+  signIn?: SignIn;
 }
+
+/**
+ * Whether Claude Code is signed in, from the exit status of `claude auth
+ * status` alone: "ok" for status 0, "missing" for status 1 (signed out),
+ * "unknown" when the command gave anything else, couldn't be run or hadn't
+ * answered in time, and "not-checked" when Claude Code itself wasn't found
+ * at or above its minimum, so the command was never run.
+ */
+export type SignIn = "ok" | "missing" | "unknown" | "not-checked";
 
 /**
  * The shirabe plugin for Claude Code: "ok" when the harness's
@@ -167,4 +182,56 @@ export function describeToolCheck(report: ToolCheckReport): ToolCheckText {
         : "bunki needs the shirabe plugin for Claude Code before it can start"
       : "bunki needs these tools before it can start";
   return { heading, shellNote: shellNote(report), rows, plugin };
+}
+
+// The setup line: what the main process tells bunki-core about the machine's
+// setup, one JSON document per line on bunki-core's standard input (its
+// --setup-on-stdin). bunki-core passes each sentence on word for word, and
+// drops a line over 64 KiB, or with a sentence over 500 characters, more
+// than 4 fix lines or a fix line over 300 characters, so the words here stay
+// well inside those.
+
+/** The setup line's schema name; bunki-core reads no other. */
+export const SETUP_SCHEMA = "bunki-setup/1";
+
+/** The id of the setup item for Claude Code's sign-in. */
+export const SIGN_IN_ITEM_ID = "claude-sign-in";
+
+/** The command that signs Claude Code in, the sign-in item's one fix line. */
+export const SIGN_IN_FIX = "claude auth login";
+
+/** What bunki-core's page says when Claude Code is signed out. */
+export const SIGN_IN_FAILING_SENTENCE =
+  "Claude Code isn't signed in. Run claude auth login in a terminal, then open bunki again.";
+
+/** What it says when the check couldn't tell either way. */
+export const SIGN_IN_UNKNOWN_SENTENCE =
+  "bunki couldn't tell whether Claude Code is signed in. If a session doesn't start, run claude auth login in a terminal, then open bunki again.";
+
+export interface SetupItem {
+  id: string;
+  /** "failing" when the thing is known to be wrong, "unknown" when the check couldn't tell. */
+  state: "failing" | "unknown";
+  sentence: string;
+  /** The commands that put it right, one per line. */
+  fix: string[];
+}
+
+/**
+ * The setup line for a report: one line of JSON with no line break in it and
+ * none at its end, so whoever writes it adds exactly one "\n". Its items
+ * are what's failing or unknown, and it has none when nothing is. Only the
+ * sign-in result is sent: "missing" is a failing item, "unknown" an unknown
+ * one, and "ok", "not-checked" or no result at all send nothing. Every word
+ * in the line is a constant from this file; nothing else in the report (a
+ * path, a version, a detail) is ever copied into it.
+ */
+export function toSetupLine(report: ToolCheckReport): string {
+  const items: SetupItem[] = [];
+  if (report.signIn === "missing") {
+    items.push({ id: SIGN_IN_ITEM_ID, state: "failing", sentence: SIGN_IN_FAILING_SENTENCE, fix: [SIGN_IN_FIX] });
+  } else if (report.signIn === "unknown") {
+    items.push({ id: SIGN_IN_ITEM_ID, state: "unknown", sentence: SIGN_IN_UNKNOWN_SENTENCE, fix: [SIGN_IN_FIX] });
+  }
+  return JSON.stringify({ schema: SETUP_SCHEMA, items });
 }

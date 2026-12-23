@@ -2,7 +2,15 @@
 // `npm test`; Node strips the types from the .ts module it imports.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { describeToolCheck } from "../src/shared/toolcheck.ts";
+import {
+  SETUP_SCHEMA,
+  SIGN_IN_FAILING_SENTENCE,
+  SIGN_IN_FIX,
+  SIGN_IN_ITEM_ID,
+  SIGN_IN_UNKNOWN_SENTENCE,
+  describeToolCheck,
+  toSetupLine,
+} from "../src/shared/toolcheck.ts";
 
 const ok = (name, minimum) => ({
   name,
@@ -140,5 +148,101 @@ test("every plugin word says session, never task", () => {
     const text = describeToolCheck({ shellRead: "ok", tools: allOk(), plugin: { problem, record } });
     const words = [text.heading, text.plugin.note, text.plugin.after].join(" ");
     assert.doesNotMatch(words, /\btasks?\b/i);
+  }
+});
+
+// The setup line: what the main process writes on bunki-core's standard
+// input. bunki-core drops a line over 64 KiB, or with a sentence over 500
+// characters, more than 4 fix lines or a fix line over 300 characters.
+
+/** Parses a setup line after checking it's one line of JSON under the size limit. */
+function parseSetupLine(line) {
+  assert.equal(typeof line, "string");
+  assert.ok(!line.includes("\n") && !line.includes("\r"), "the setup line holds a line break");
+  assert.ok(Buffer.byteLength(line) + 1 <= 64 * 1024, "the setup line is over 64 KiB");
+  const doc = JSON.parse(line);
+  assert.equal(doc.schema, "bunki-setup/1");
+  assert.deepEqual(Object.keys(doc).sort(), ["items", "schema"]);
+  assert.ok(Array.isArray(doc.items));
+  return doc;
+}
+
+const setupReport = (signIn) => ({ shellRead: "ok", shellTimeoutMs: 5000, tools: allOk(), plugin: { problem: "ok", record }, signIn });
+
+test("the setup line for a signed-out Claude Code is one failing claude-sign-in item with its sentence and fix", () => {
+  const doc = parseSetupLine(toSetupLine(setupReport("missing")));
+  assert.deepEqual(doc.items, [
+    {
+      id: "claude-sign-in",
+      state: "failing",
+      sentence: "Claude Code isn't signed in. Run claude auth login in a terminal, then open bunki again.",
+      fix: ["claude auth login"],
+    },
+  ]);
+});
+
+test("the setup line for a sign-in bunki couldn't tell is one unknown claude-sign-in item saying so", () => {
+  const doc = parseSetupLine(toSetupLine(setupReport("unknown")));
+  assert.deepEqual(doc.items, [
+    {
+      id: "claude-sign-in",
+      state: "unknown",
+      sentence:
+        "bunki couldn't tell whether Claude Code is signed in. If a session doesn't start, run claude auth login in a terminal, then open bunki again.",
+      fix: ["claude auth login"],
+    },
+  ]);
+});
+
+test("the setup line has no items when Claude Code is signed in, wasn't checked, or the report has no sign-in result", () => {
+  for (const signIn of ["ok", "not-checked", undefined]) {
+    const line = toSetupLine(setupReport(signIn));
+    assert.equal(line, '{"schema":"bunki-setup/1","items":[]}', `signIn ${signIn}`);
+    assert.deepEqual(parseSetupLine(line).items, []);
+  }
+  // A report from before the check existed has no such field at all.
+  const old = setupReport("ok");
+  delete old.signIn;
+  assert.deepEqual(parseSetupLine(toSetupLine(old)).items, []);
+});
+
+test("the setup line's words are the exported constants and fit bunki-core's limits", () => {
+  assert.equal(SETUP_SCHEMA, "bunki-setup/1");
+  assert.equal(SIGN_IN_ITEM_ID, "claude-sign-in");
+  assert.equal(SIGN_IN_FIX, "claude auth login");
+  for (const sentence of [SIGN_IN_FAILING_SENTENCE, SIGN_IN_UNKNOWN_SENTENCE]) {
+    assert.ok(sentence.length > 0 && sentence.length < 500, `a sentence of ${sentence.length} characters`);
+    assert.ok(sentence.includes(SIGN_IN_FIX), "the sentence doesn't name the command");
+    assert.doesNotMatch(sentence, /\btasks?\b/i);
+  }
+  for (const signIn of ["missing", "unknown"]) {
+    for (const item of parseSetupLine(toSetupLine(setupReport(signIn))).items) {
+      assert.ok(item.sentence.length < 500);
+      assert.ok(item.fix.length >= 1 && item.fix.length <= 4);
+      for (const fix of item.fix) {
+        assert.ok(fix.length < 300);
+      }
+    }
+  }
+});
+
+test("nothing from the report's paths, versions or details leaks into the setup line", () => {
+  const marker = "MARKER-<script>alert(1)</script>-\"quoted\"-\nnewline";
+  for (const signIn of ["missing", "unknown", "ok", "not-checked", undefined]) {
+    const report = {
+      shellRead: "unsupported-shell",
+      shell: marker,
+      shellTimeoutMs: 5000,
+      tools: allOk().map((tool) => ({ ...tool, path: `/home/${marker}/bin`, version: marker, installUrl: marker, detail: marker })),
+      plugin: { problem: "ok", record: marker },
+      signIn,
+      // Not a field of the report; a stray one must not be sent either.
+      env: { SECRET_THING: marker },
+    };
+    const line = toSetupLine(report);
+    parseSetupLine(line);
+    for (const part of ["MARKER", "script", "quoted", "newline", "/home/", "SECRET_THING"]) {
+      assert.ok(!line.includes(part), `"${part}" from the report reached the setup line (signIn ${signIn})`);
+    }
   }
 });

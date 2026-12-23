@@ -1,0 +1,360 @@
+// Unit tests for the setup check, run under plain Node with `npm test`
+// against stand-in claude scripts; Node strips the types from the .ts
+// modules it imports. No real claude is ever run, and the toolkit finder is
+// replaced in every checkSetup case, so nothing here looks at the machine's
+// own tools or sign-in. Linux and macOS only.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import {
+  SIGN_IN_KILL_AFTER_MS,
+  SIGN_IN_TIMEOUT_MS,
+  checkSetup,
+  checkSignIn,
+} from "../src/main/setup.ts";
+import { toSetupLine } from "../src/shared/toolcheck.ts";
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function newDir(t) {
+  const dir = mkdtempSync(join(tmpdir(), "bunki-setup-test-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+/** A stand-in claude: a /bin/sh script in a fresh folder. Returns the folder and the script. */
+function standIn(t, body) {
+  const dir = newDir(t);
+  const path = join(dir, "claude");
+  writeFileSync(path, `#!/bin/sh\n${body}\n`);
+  chmodSync(path, 0o755);
+  return { dir, path };
+}
+
+/** Whether a process with this pid is still there (a zombie counts until reaped). */
+function alive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err.code !== "ESRCH";
+  }
+}
+
+async function waitFor(check, ms) {
+  const deadline = Date.now() + ms;
+  while (!check()) {
+    if (Date.now() >= deadline) {
+      return false;
+    }
+    await sleep(25);
+  }
+  return true;
+}
+
+/** Ends a stand-in's process group at the end of a test, whatever the test did. */
+function killGroupAfter(t, pidFile) {
+  t.after(() => {
+    try {
+      process.kill(-Number(readFileSync(pidFile, "utf8").trim()), "SIGKILL");
+    } catch {
+      // Never started, or already gone.
+    }
+  });
+}
+
+/** The environment the toolkit would build, as far as these checks care. */
+const env = (dir, extra = {}) => ({ PATH: "/usr/bin:/bin", HOME: dir, ...extra });
+
+/** A toolkit as findToolkit returns it, with claude at path and in the given state. */
+function toolkit(dir, claudePath, claudeProblem, extraEnv = {}) {
+  const tool = (name, path, problem) => ({
+    name,
+    path,
+    version: "1.0.0",
+    minimum: "1.0.0",
+    installUrl: `https://example.invalid/${name}`,
+    problem,
+  });
+  return {
+    env: env(dir, extraEnv),
+    shellRead: "ok",
+    shell: "bash",
+    shellTimeoutMs: 5000,
+    tools: [
+      tool("niwa", "/x/niwa", "ok"),
+      tool("koto", "/x/koto", "ok"),
+      tool("shirabe", "/x/shirabe", "ok"),
+      tool("claude", claudePath, claudeProblem),
+    ],
+    plugin: { problem: "ok", record: "/x/installed_plugins.json" },
+  };
+}
+
+test("the sign-in limits are five seconds to answer and one minute before the command is ended", () => {
+  assert.equal(SIGN_IN_TIMEOUT_MS, 5000);
+  assert.equal(SIGN_IN_KILL_AFTER_MS, 60_000);
+});
+
+test("a claude whose auth status exits 0 is signed in (ok)", async (t) => {
+  const { dir, path } = standIn(t, "exit 0");
+  assert.equal(await checkSignIn(env(dir), path), "ok");
+});
+
+test("a claude whose auth status exits 1 is not signed in (missing)", async (t) => {
+  const { dir, path } = standIn(t, "exit 1");
+  assert.equal(await checkSignIn(env(dir), path), "missing");
+});
+
+test("a claude whose auth status exits 2 is unknown", async (t) => {
+  const { dir, path } = standIn(t, "exit 2");
+  assert.equal(await checkSignIn(env(dir), path), "unknown");
+});
+
+test("a claude whose auth status is ended by a signal is unknown", async (t) => {
+  const { dir, path } = standIn(t, "kill -KILL $$\nexit 0");
+  assert.equal(await checkSignIn(env(dir), path), "unknown");
+});
+
+test("a claude that can't be started is unknown", async (t) => {
+  const dir = newDir(t);
+  assert.equal(await checkSignIn(env(dir), join(dir, "no-such-claude")), "unknown");
+  // A file that is there but isn't a program.
+  const plain = join(dir, "claude");
+  writeFileSync(plain, "not a program\n");
+  chmodSync(plain, 0o644);
+  assert.equal(await checkSignIn(env(dir), plain), "unknown");
+});
+
+test("auth status still running at the default five-second limit is unknown, and is left running", async (t) => {
+  const dir = newDir(t);
+  const pidFile = join(dir, "pid");
+  // exec keeps the shell's pid, so the pid written is the one that sleeps.
+  const { path } = standIn(t, `echo $$ > '${pidFile}'\nexec sleep 30`);
+  killGroupAfter(t, pidFile);
+  const started = Date.now();
+  // No limits given: this is the one test that shows the defaults.
+  const result = await checkSignIn(env(dir), path);
+  const took = Date.now() - started;
+  assert.equal(result, "unknown");
+  // A timer may fire a millisecond or so early by the wall clock, and a
+  // loaded runner may run late; the bounds allow for both.
+  assert.ok(took >= SIGN_IN_TIMEOUT_MS - 50, `the check answered after ${took} ms, before its limit`);
+  assert.ok(took <= SIGN_IN_TIMEOUT_MS + 1500, `the check answered after ${took} ms, well past its limit`);
+  const pid = Number(readFileSync(pidFile, "utf8").trim());
+  assert.ok(alive(pid), "the slow auth status was killed at the limit instead of left to finish");
+});
+
+test("a later check while a slow auth status is still running waits on it and starts no second process", async (t) => {
+  const dir = newDir(t);
+  const pidFile = join(dir, "pid");
+  const callsFile = join(dir, "calls");
+  const { path } = standIn(t, `echo called >> '${callsFile}'\necho $$ > '${pidFile}'\nexec sleep 30`);
+  killGroupAfter(t, pidFile);
+  assert.equal(await checkSignIn(env(dir), path, { timeoutMs: 300 }), "unknown");
+  const pid = Number(readFileSync(pidFile, "utf8").trim());
+  assert.ok(alive(pid), "the first auth status isn't running any more");
+  assert.equal(await checkSignIn(env(dir), path, { timeoutMs: 300 }), "unknown");
+  assert.equal(await checkSignIn(env(dir), path, { timeoutMs: 300 }), "unknown");
+  assert.deepEqual(readFileSync(callsFile, "utf8").trim().split("\n"), ["called"], "a second auth status was started");
+  assert.equal(Number(readFileSync(pidFile, "utf8").trim()), pid);
+});
+
+test("a later check gets the answer of the slow auth status it waited on, and the next one starts afresh", async (t) => {
+  const dir = newDir(t);
+  const callsFile = join(dir, "calls");
+  const { path } = standIn(t, `echo called >> '${callsFile}'\nsleep 1\nexit 1`);
+  assert.equal(await checkSignIn(env(dir), path, { timeoutMs: 200 }), "unknown");
+  assert.equal(await checkSignIn(env(dir), path, { timeoutMs: 5000 }), "missing", "the later check didn't get the first command's answer");
+  assert.equal(readFileSync(callsFile, "utf8").trim().split("\n").length, 1);
+  // That command has exited, so this check runs one of its own.
+  assert.equal(await checkSignIn(env(dir), path, { timeoutMs: 5000 }), "missing");
+  assert.equal(readFileSync(callsFile, "utf8").trim().split("\n").length, 2);
+});
+
+test("an auth status still running after the kill limit is ended with its whole process group", async (t) => {
+  const dir = newDir(t);
+  const pidFile = join(dir, "pid");
+  const kidFile = join(dir, "kid");
+  // The stand-in starts a child of its own, which stays in its group.
+  const { path } = standIn(t, `echo $$ > '${pidFile}'\nsleep 30 &\necho $! > '${kidFile}'\nwait`);
+  killGroupAfter(t, pidFile);
+  assert.equal(await checkSignIn(env(dir), path, { timeoutMs: 300, killAfterMs: 1200 }), "unknown");
+  const pid = Number(readFileSync(pidFile, "utf8").trim());
+  const kid = Number(readFileSync(kidFile, "utf8").trim());
+  assert.ok(alive(pid) && alive(kid), "the stand-in and its child were gone before the kill limit");
+  assert.ok(await waitFor(() => !alive(pid) && !alive(kid), 4000), "the process group outlived the kill limit");
+});
+
+test("auth status gets only PATH, HOME, the locale and XDG_ variables and CLAUDE_CONFIG_DIR", async (t) => {
+  const dir = newDir(t);
+  const envFile = join(dir, "env");
+  // A /bin/sh stand-in printing its environment with /usr/bin/env. The
+  // shell adds PWD, SHLVL and _ of its own (which of them depends on the
+  // shell), so exactly those three names are allowed besides the ones given.
+  const { path } = standIn(t, `/usr/bin/env > '${envFile}'\nexit 0`);
+  const given = {
+    PATH: "/usr/bin:/bin",
+    HOME: dir,
+    LANG: "C.UTF-8",
+    LC_ALL: "C",
+    LC_MESSAGES: "C",
+    XDG_CONFIG_HOME: join(dir, "config"),
+    XDG_DATA_HOME: join(dir, "data"),
+    CLAUDE_CONFIG_DIR: join(dir, "claude-config"),
+    ANTHROPIC_API_KEY: "sk-leak-1",
+    GH_TOKEN: "leak-2",
+    CLAUDE_CODE_OAUTH_TOKEN: "leak-3",
+    SECRET_THING: "leak-4",
+    LANGUAGE: "leak-5",
+    CLAUDE_CONFIG_DIR_OTHER: "leak-6",
+    NODE_OPTIONS: "",
+    UNSET: undefined,
+  };
+  assert.equal(await checkSignIn(given, path), "ok");
+  const dump = readFileSync(envFile, "utf8");
+  const got = Object.fromEntries(
+    dump
+      .trim()
+      .split("\n")
+      .map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]),
+  );
+  const shellAdded = new Set(["PWD", "SHLVL", "_"]);
+  const passed = Object.keys(got).filter((name) => !shellAdded.has(name)).sort();
+  assert.deepEqual(passed, ["CLAUDE_CONFIG_DIR", "HOME", "LANG", "LC_ALL", "LC_MESSAGES", "PATH", "XDG_CONFIG_HOME", "XDG_DATA_HOME"]);
+  for (const name of passed) {
+    assert.equal(got[name], given[name], `${name} wasn't passed as given`);
+  }
+  for (const name of ["ANTHROPIC_API_KEY", "GH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "SECRET_THING"]) {
+    assert.ok(!(name in got), `${name} reached auth status`);
+  }
+  assert.doesNotMatch(dump, /leak-/);
+});
+
+test("a claude that is signed in only through a variable of the app's own environment is reported as not signed in (missing)", async (t) => {
+  // The stand-in exits 0 only when it can see the token. The token is in
+  // this process's own environment, as it would be in the app's, and in the
+  // environment handed to the check; a session gets neither, so the answer
+  // has to be the one without it.
+  const { dir, path } = standIn(t, '[ -n "$BUNKI_TEST_APP_TOKEN" ] && exit 0\n[ -n "$ANTHROPIC_API_KEY" ] && exit 0\nexit 1');
+  process.env.BUNKI_TEST_APP_TOKEN = "app-own-token";
+  t.after(() => {
+    delete process.env.BUNKI_TEST_APP_TOKEN;
+  });
+  assert.equal(
+    await checkSignIn(env(dir, { BUNKI_TEST_APP_TOKEN: "app-own-token", ANTHROPIC_API_KEY: "sk-app-own" }), path),
+    "missing",
+  );
+});
+
+test("the command is run with exactly the arguments auth status", async (t) => {
+  const dir = newDir(t);
+  const argsFile = join(dir, "args");
+  const { path } = standIn(t, `echo "$#" > '${argsFile}'\nprintf '%s\\n' "$@" >> '${argsFile}'\nexit 0`);
+  assert.equal(await checkSignIn(env(dir), path), "ok");
+  assert.deepEqual(readFileSync(argsFile, "utf8").trim().split("\n"), ["2", "auth", "status"]);
+});
+
+test("what auth status prints never reaches the result, the setup line or the app's own output and error streams", async (t) => {
+  const dir = newDir(t);
+  const callsFile = join(dir, "calls");
+  const marker = "MARKER-account-someone@example.invalid-7f3a";
+  const { path } = standIn(
+    t,
+    `echo called >> '${callsFile}'\necho '${marker}'\necho '${marker}' >&2\nprintf '{"email":"${marker}"}\\n'\nexit 1`,
+  );
+  // The check runs in a Node process of its own, standing in for the app,
+  // and everything that process writes to its output and error streams is
+  // captured. It prints the result and the setup line itself, so the
+  // marker's absence from them is checked through the same capture.
+  const script = join(dir, "run.mjs");
+  writeFileSync(
+    script,
+    `import { checkSetup } from ${JSON.stringify(pathToFileURL(join(import.meta.dirname, "..", "src", "main", "setup.ts")).href)};
+import { toSetupLine } from ${JSON.stringify(pathToFileURL(join(import.meta.dirname, "..", "src", "shared", "toolcheck.ts")).href)};
+const toolkit = ${JSON.stringify(toolkit(dir, path, "ok"))};
+const { report } = await checkSetup({}, { findToolkit: async () => toolkit });
+console.log(JSON.stringify({ report, line: toSetupLine(report) }));
+console.error("done");
+`,
+  );
+  const run = spawnSync(process.execPath, ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", script], {
+    env: { PATH: "/usr/bin:/bin", HOME: dir },
+    encoding: "utf8",
+    timeout: 30_000,
+  });
+  assert.equal(run.status, 0, `the stand-in app failed: ${run.stderr}`);
+  assert.equal(readFileSync(callsFile, "utf8").trim(), "called", "the stand-in claude didn't run once");
+  const printed = JSON.parse(run.stdout);
+  assert.equal(printed.report.signIn, "missing");
+  assert.match(printed.line, /"claude-sign-in"/);
+  assert.equal(run.stderr.trim(), "done", "the app's error stream holds something the check wrote");
+  for (const [name, text] of [
+    ["output stream", run.stdout],
+    ["error stream", run.stderr],
+    ["result", JSON.stringify(printed.report)],
+    ["setup line", printed.line],
+  ]) {
+    assert.ok(!text.includes(marker), `the marker reached the app's ${name}`);
+    assert.ok(!text.includes("someone@example.invalid"), `part of the marker reached the app's ${name}`);
+  }
+});
+
+test("checkSetup with Claude Code not ok reports signIn not-checked and runs no auth status", async (t) => {
+  for (const problem of ["missing", "too-old", "unreadable"]) {
+    const dir = newDir(t);
+    const callsFile = join(dir, "calls");
+    const { path } = standIn(t, `echo called >> '${callsFile}'\nexit 0`);
+    const found = toolkit(dir, problem === "missing" ? null : path, problem);
+    const { toolkit: got, report } = await checkSetup({ HOME: dir }, { findToolkit: async () => found });
+    assert.equal(report.signIn, "not-checked", `Claude Code ${problem}`);
+    assert.equal(got, found);
+    // Long enough for a command started by mistake to have written its line.
+    await sleep(150);
+    assert.ok(!existsSync(callsFile), `auth status ran for a Claude Code that is ${problem}`);
+    assert.deepEqual(JSON.parse(toSetupLine(report)).items, []);
+  }
+});
+
+test("checkSetup with Claude Code ok puts the sign-in result in the report, which carries no env", async (t) => {
+  for (const [status, signIn] of [
+    [0, "ok"],
+    [1, "missing"],
+    [2, "unknown"],
+  ]) {
+    const { dir, path } = standIn(t, `exit ${status}`);
+    const found = toolkit(dir, path, "ok", { SECRET_THING: "leak-in-the-toolkit-env" });
+    let asked;
+    const { toolkit: got, report } = await checkSetup(
+      { HOME: dir, LAUNCH_ONLY: "1" },
+      {
+        findToolkit: async (launchEnv) => {
+          asked = launchEnv;
+          return found;
+        },
+      },
+    );
+    assert.deepEqual(asked, { HOME: dir, LAUNCH_ONLY: "1" }, "the toolkit finder didn't get the launch environment");
+    assert.equal(report.signIn, signIn, `exit status ${status}`);
+    assert.equal(got, found, "the toolkit, with its environment, isn't returned beside the report");
+    assert.ok(!("env" in report), "the report carries the environment");
+    assert.ok(!JSON.stringify(report).includes("leak-in-the-toolkit-env"));
+    assert.deepEqual(Object.keys(report).sort(), ["plugin", "shell", "shellRead", "shellTimeoutMs", "signIn", "tools"]);
+    assert.deepEqual(report.tools, found.tools);
+  }
+});
+
+test("the sign-in options reach checkSetup's check", async (t) => {
+  const dir = newDir(t);
+  const pidFile = join(dir, "pid");
+  const { path } = standIn(t, `echo $$ > '${pidFile}'\nexec sleep 30`);
+  killGroupAfter(t, pidFile);
+  const started = Date.now();
+  const { report } = await checkSetup({}, { findToolkit: async () => toolkit(dir, path, "ok"), signIn: { timeoutMs: 200 } });
+  assert.equal(report.signIn, "unknown");
+  assert.ok(Date.now() - started < 3000, "the shortened limit wasn't used");
+});
