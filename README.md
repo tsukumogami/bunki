@@ -75,6 +75,10 @@ One command installs everything. It ends with a line each for the app, niwa,
 koto, shirabe and the plugin, saying what happened to it. If a line says
 `failed`, run the command on that line before you open bunki.
 
+On the way, niwa, koto and shirabe may each tell you to restart your shell or
+run a line. bunki doesn't need you to. The last line says to open bunki, and
+[Start your first task](#start-your-first-task) shows how.
+
 ### Ubuntu
 
 In a terminal, run:

@@ -195,7 +195,9 @@ later, or from Launchpad on macOS 15.
 
 The script looks for niwa, koto and shirabe in the folders bunki searches,
 runs the installer of each one that's missing or too old, and then adds the
-shirabe plugin. Each installer prints its own progress. The run ends with one
+shirabe plugin. Each installer prints its own progress, and may tell you to
+restart your shell or run a line so your terminal finds the tool. bunki finds
+it without that. The run ends with one
 line for each item, so a home with none of them ends like this:
 
 ```text
