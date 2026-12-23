@@ -762,21 +762,23 @@ logs with niwa's holds and ends every process an earlier bunki left, which
 nothing can talk to any more: a session the log has as started or starting
 reads stopped, `app ended`, unless a process of its may be alive that the
 manager couldn't confirm and so didn't end, which is then the reason, since a
-resume and an end are refused while it may live; one with no hold has the
-process its log names ended, then reads removed until it's dismissed, which
-deletes the log, but for one whose log stops at `prepared`, which niwa never
-held and which is dropped; a hold with no log reads stopped, and says bunki has
-no log for it; a log that can't be read, or is past 8 MiB, reads stopped and
-says so, and can't be ended; an ended one reads finished. A library that can't
-list holds refuses `OwnHolds` as `holds-not-listed`: the logs alone then say
-what there is, nothing is taken for removed, and the process a log names is
-ended before a resume, which is refused when that can't be confirmed or when
-the log stops at `starting` with no process id. niwa composes a resume while a
-process lives, so this check is all that keeps two off one conversation. Every
-4 seconds the manager reads the holds again, and a session whose hold is gone
-has its process ended before it reads removed, within ten seconds. Its tests
-start no process (`TestKilledAfterEachStep` ends a manager after each step of a
-start and opens another, with holds listed and not).
+resume and an end are refused while it may live, each trying once more to end
+it; one with no hold has the process its log names ended, then reads removed
+until it's dismissed, which deletes the log (a log that stops at `starting` or
+can't be read names no process, so one may still live), but for one whose log
+stops at `prepared`, which niwa never held and which is dropped; a hold with no
+log reads stopped, and says bunki has no log for it; a log that can't be read,
+or is past 8 MiB, reads stopped and says so, and can't be ended; an ended one
+reads finished. A library that can't list holds refuses `OwnHolds` as
+`holds-not-listed`: the logs alone then say what there is, nothing is taken for
+removed, so no session can be dismissed and no log is deleted, and the process
+a log names is ended before a resume, which is refused when that can't be
+confirmed or when the log stops at `starting` with no process id. niwa composes
+a resume while a process lives, so this check is all that keeps two off one
+conversation. Every 4 seconds the manager reads the holds again, and a session
+whose hold is gone has its process ended before it reads removed, within ten
+seconds. Its tests start no process (`TestKilledAfterEachStep` ends a manager
+after each step of a start and opens another, with holds listed and not).
 
 bunki-core writes files only under its `--data-dir`, with one exception:
 `core/internal/wstrust` appends one `[claude]` block to the

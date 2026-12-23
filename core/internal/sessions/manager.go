@@ -192,10 +192,13 @@ func (m *manager) load(ctx context.Context) error {
 		s.removed = false
 		s.history.instance, s.history.dispatchID = h.Instance, h.DispatchID
 		wg.Go(func() {
+			// niwa may not have seen a process that bunki logged just before
+			// it was killed.
+			live := cmp.Or(h.Live, s.history.left)
 			unended := ""
-			if h.Live != nil && m.Processes.EndOrphan(ctx, *h.Live, s.id) != nil {
+			if live != nil && m.Processes.EndOrphan(ctx, *live, s.id) != nil {
 				unended = WhyUnconfirmed
-				s.history.left = h.Live // tried again if the hold goes
+				s.history.left = live // tried again before a resume, or if the hold goes
 			}
 			m.settle(s, unended)
 		})
@@ -474,8 +477,11 @@ const (
 // in the launch, so composing comes after registering.
 //
 // The log's first line comes before Register, so a restart can find a session
-// that was registered just before a crash. held is whether niwa holds the
-// session, even when composing then failed. When it doesn't, no log is left.
+// that was registered just before a crash. The registered line waits for
+// composing: a crash before it leaves a held session with no conversation, as
+// one after it does, and a resume writes the line. held is whether niwa holds
+// the session, even when composing then failed. When it doesn't, no log is
+// left.
 func (m *manager) register(ctx context.Context, s *session, r StartRequest) (l hostlib.Launch, held bool, err error) {
 	p, err := m.Library.Prepare(ctx, hostlib.PrepareOptions{
 		Workspace: r.Workspace,
@@ -598,7 +604,7 @@ func (m *manager) run(ctx context.Context, s *session, l hostlib.Launch, event s
 	}
 	if err == nil {
 		m.after(stepConfirmed)
-		err = m.sendFirst(s, p, l.FirstMessage)
+		err = m.sendFirst(ctx, s, p, l.FirstMessage)
 	}
 	if err == nil {
 		return nil
@@ -650,11 +656,18 @@ func (m *manager) startProcess(ctx context.Context, s *session, l hostlib.Launch
 // A line before the send and one after it tell a later start whether the
 // message went. When only the first is there nobody knows, and it isn't sent
 // again.
-func (m *manager) sendFirst(s *session, p Process, composed string) error {
+//
+// Nothing is sent once ctx is cancelled: a quit may have looked for processes
+// to end before this one was there, and then waits for this start.
+func (m *manager) sendFirst(ctx context.Context, s *session, p Process, composed string) error {
 	s.mu.Lock()
 	if s.proc != p || s.ending != "" {
 		s.mu.Unlock()
 		return &hostlib.Refusal{Reason: ReasonNotRunning}
+	}
+	if err := cmp.Or(m.ctx.Err(), ctx.Err()); err != nil { // ctx hears of a quit a little later
+		s.mu.Unlock()
+		return err
 	}
 	message := cmp.Or(composed, s.history.message)
 	if s.history.message == "" || s.history.unsure {
@@ -886,12 +899,15 @@ func (m *manager) End(ctx context.Context, id hostlib.SessionID) error {
 	})
 }
 
-// idle refuses unless niwa still holds the session and it has no live process.
-// Where niwa lists no holds, only the process can be checked.
+// idle refuses unless niwa still holds the session and it has no live process,
+// after one more try at ending one an earlier bunki left. Where niwa lists no
+// holds, only the process can be checked, and one whose id was never logged
+// counts as alive.
 func (m *manager) idle(ctx context.Context, s *session) error {
+	why := m.endLeft(ctx, s)
 	holds, err := m.Library.OwnHolds(ctx, m.copyID)
 	if unlisted(err) {
-		if why := m.endLeft(ctx, s); why != "" {
+		if why != "" {
 			return &hostlib.Refusal{Reason: ReasonProcessAlive, Detail: why}
 		}
 		return nil
@@ -905,6 +921,9 @@ func (m *manager) idle(ctx context.Context, s *session) error {
 	}
 	if live := holds[i].Live; live != nil {
 		return &hostlib.Refusal{Reason: ReasonProcessAlive, Detail: fmt.Sprintf("process %d", live.PID)}
+	}
+	if why == WhyUnconfirmed {
+		return &hostlib.Refusal{Reason: ReasonProcessAlive, Detail: why}
 	}
 	return nil
 }

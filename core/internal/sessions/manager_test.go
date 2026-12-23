@@ -960,10 +960,52 @@ func TestResumeRefusesWhileAProcessIsAlive(t *testing.T) {
 	m = w.restart()
 	wantState(t, only(t, m), Stopped, WhyUnconfirmed)
 
+	// niwa seeing none isn't enough while the log's own can't be confirmed.
 	w.lib.SetLive(s.ID, nil)
+	wantRefusal(t, m.Resume(t.Context(), s.ID), ReasonProcessAlive)
+
+	// The resume tries again to end it.
+	w.procs.orphanErr = nil
 	if err := m.Resume(t.Context(), s.ID); err != nil {
 		t.Fatal(err)
 	}
+	if !slices.Equal(w.procs.orphans, []int{1}) {
+		t.Errorf("ended %v", w.procs.orphans)
+	}
+}
+
+// bunki was killed after logging a process and before niwa saw it.
+func TestAProcessNiwaDoesntReport(t *testing.T) {
+	w := newWorld(t)
+	w.open()
+	s := w.start()
+	w.lib.SetLive(s.ID, nil)
+	m := w.restart()
+	wantState(t, only(t, m), Stopped, WhyAppEnded)
+	if !slices.Equal(w.procs.orphans, []int{1}) {
+		t.Errorf("ended %v", w.procs.orphans)
+	}
+}
+
+// An ended session has no process, whatever its log named before: another
+// program with that process id by now doesn't keep it from reading removed.
+func TestAnEndedSessionForgetsItsProcess(t *testing.T) {
+	w := newWorld(t)
+	w.open()
+	s := w.start()
+	w.procs.orphanErr = errors.New("another program")
+	m := w.restart()
+	wantState(t, only(t, m), Stopped, WhyUnconfirmed)
+	w.procs.orphanErr = nil
+	if err := m.End(t.Context(), s.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	w.procs.gone = map[int]bool{}
+	w.procs.orphanErr = errors.New("another program")
+	wantState(t, only(t, w.restart()), Finished, "")
+	w.lib.DropHold(s.ID)
+	wantState(t, only(t, w.restart()), Removed, "")
 }
 
 func TestRestartJoinsHoldsAndLogs(t *testing.T) {
@@ -1260,6 +1302,28 @@ func TestQuitDuringAStart(t *testing.T) {
 				t.Error("a process is left")
 			}
 		})
+	}
+}
+
+// A quit that looked for processes just before a start had one finds none to
+// end, and waits for the start: it must send nothing, which could hold it up.
+func TestNothingIsSentOnceBunkiQuits(t *testing.T) {
+	w := newWorld(t)
+	w.after = func(step string) {
+		if step == stepConfirmed {
+			w.m.cancel()
+		}
+	}
+	m := w.open()
+	_, err := m.Start(t.Context(), StartRequest{Workspace: "/work", Message: "hello"})
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v", err)
+	}
+	s := only(t, m)
+	wantState(t, s, Stopped, WhyAppQuit)
+	w.wantLog(s.ID, "prepared", "registered", "starting", "started", "stopped "+WhyAppQuit)
+	if got := w.procs.latest().messages(); len(got) != 0 {
+		t.Errorf("sent %q", got)
 	}
 }
 

@@ -135,6 +135,7 @@ func (h *history) apply(e entry) {
 	case eventEnded:
 		h.finished = true
 		h.why = ""
+		h.left, h.unknown = nil, false // it's logged only once no process is left
 	default:
 		return
 	}
