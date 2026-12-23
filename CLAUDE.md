@@ -743,9 +743,12 @@ replaced (`Dir.CopyID`), which niwa's holds name, and
 reason, `resumed`, `ended`, `acted` with the act's name, and `removed`. A log
 holds no message, environment, argument, folder or error text, and a dispatch
 id names a file only once `DispatchID.Valid` passes it. At open the manager
-joins the logs with niwa's holds and ends every process an earlier bunki left:
+joins the logs with niwa's holds and ends every process an earlier bunki left,
+which nothing can talk to any more:
 a log whose last line, `acted` aside, is `registered`, `started` or `resumed`
-reads stopped, `app ended`; one with no hold reads removed until it's
+reads stopped, `app ended`, unless niwa reports a live process the manager
+couldn't confirm as the session's own and so didn't end, which is then the
+reason, since a resume and an end are refused while it lives; one with no hold reads removed until it's
 dismissed, which deletes the log; a hold with no log reads stopped, and says
 bunki has no log for it; an ended one reads finished. Every 4 seconds it reads
 the holds again, and a session whose hold is gone has its process ended before

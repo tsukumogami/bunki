@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -41,7 +42,9 @@ type Config struct {
 
 	// Env is bunki-core's own environment, with its private variables
 	// already removed. A start is refused while one is still there: the
-	// session, and every setup script niwa runs for it, would get it.
+	// session, and every setup script niwa runs for it, would get it. It's
+	// refused, not removed here, since finding one means the caller has a
+	// bug that removing it would hide.
 	Env hostlib.Hidden
 	// Credential is the credential bunki's API asks for, so the manager can
 	// tell when Env holds it.
@@ -50,6 +53,9 @@ type Config struct {
 	NiwaPath string // the niwa bunki runs, an absolute path
 	Shell    string // the person's login shell, an absolute path
 }
+
+// Format keeps the credential out of anything printed.
+func (Config) Format(w fmt.State, _ rune) { _, _ = io.WriteString(w, "sessions.Config") }
 
 type manager struct {
 	Config
@@ -86,13 +92,21 @@ type session struct {
 	// ending is why proc is being ended, when bunki is ending it. The first
 	// reason stands.
 	ending string
+	// abandon is set while a resume is under way. It stops the resume, which
+	// then marks the session removed itself: marked any earlier, it could be
+	// dismissed with a process about to start.
+	abandon func()
+	// removing is whether removed is at work on it.
+	removing bool
 }
 
 // Open reads the sessions of this data directory back and returns the manager.
 //
 // It joins niwa's holds with the logs, and ends every process an earlier
-// bunki left behind before it returns. It resumes nothing. A hold whose id
-// isn't niwa's grammar is left out, since the id names a file.
+// bunki left behind before it returns: their pipes died with that bunki, so
+// nothing could talk to them, and a resume is refused while one lives. It
+// resumes nothing. A hold whose id isn't niwa's grammar is left out, since
+// the id names a file.
 func Open(ctx context.Context, c Config) (Manager, error) {
 	return open(ctx, c, holdsEvery, func(string) {})
 }
@@ -138,8 +152,9 @@ func (m *manager) load(ctx context.Context) error {
 		if data, err := m.Dir.ReadFile(logPath(id), maxLog); err == nil {
 			s.history = replay(data)
 		} else {
-			// It's there, so the session got as far as having a log.
+			// It's there, so take it that the session has a conversation.
 			s.history.started = true
+			s.history.why = WhyUnreadable
 		}
 		m.sessions[id] = s
 	}
@@ -165,31 +180,33 @@ func (m *manager) load(ctx context.Context) error {
 
 // settle brings a held session to rest after a restart: it ends a process
 // still alive, and logs why the session stopped when the log doesn't say.
+//
+// The reason is that bunki ended, but for a process that couldn't be ended
+// because it might not be the session's: a resume is refused while that one
+// lives, and the reason has to say so.
 func (m *manager) settle(ctx context.Context, s *session, live *hostlib.LiveProcess) {
-	unconfirmed := false
-	if live != nil {
-		if err := m.Processes.EndOrphan(ctx, *live, s.history.sessionID); err != nil {
-			unconfirmed = true
-		}
-		if s.history.last == eventRegistered {
-			// bunki was killed before it could log the start.
-			_ = m.record(s, entry{Event: eventStarted})
-		}
-		s.history.started = true
+	unconfirmed := live != nil && m.Processes.EndOrphan(ctx, *live, s.history.sessionID) != nil
+	if s.history.why == WhyUnreadable {
+		return // a line added to it couldn't be read either
 	}
-	switch s.history.last {
-	case eventRegistered, eventStarted, eventResumed:
-		why := WhyAppEnded
-		if unconfirmed {
-			why = WhyUnconfirmed
-		}
-		_ = m.record(s, entry{Event: eventStopped, Why: why})
-	case "":
+	last := s.history.last
+	if live != nil && (last == eventRegistered || last == "") {
+		// bunki was killed before it could log the start, or the log is lost.
+		// A resume needs to know the session did start.
+		_ = m.record(s, entry{Event: eventStarted})
+	}
+	switch {
+	case last == eventEnded:
+	case unconfirmed && last == eventStopped:
+		s.history.why = WhyUnconfirmed
+	case unconfirmed:
+		_ = m.record(s, entry{Event: eventStopped, Why: WhyUnconfirmed})
+	case last == "" && live != nil:
+		_ = m.record(s, entry{Event: eventStopped, Why: WhyNoLog})
+	case last == "":
 		s.history.why = WhyNoLog
-	case eventStopped:
-		if unconfirmed {
-			s.history.why = WhyUnconfirmed
-		}
+	case last != eventStopped:
+		_ = m.record(s, entry{Event: eventStopped, Why: WhyAppEnded})
 	}
 }
 
@@ -631,8 +648,14 @@ func (m *manager) Stop(ctx context.Context, id hostlib.DispatchID) error {
 
 func (m *manager) End(ctx context.Context, id hostlib.DispatchID) error {
 	return m.locked(ctx, id, []State{Running, Stopped}, func(ctx context.Context, s *session) error {
+		p, err := s.running()
+		if err != nil {
+			if err := m.idle(ctx, s); err != nil {
+				return err
+			}
+		}
 		m.acted(s, "end")
-		if p, err := s.running(); err == nil {
+		if p != nil {
 			if err := m.end(ctx, s, p, WhyStopped, p.End); err != nil {
 				return err
 			}
@@ -641,38 +664,68 @@ func (m *manager) End(ctx context.Context, id hostlib.DispatchID) error {
 	})
 }
 
+// idle refuses unless niwa still holds the session and reports no live process
+// for it.
+func (m *manager) idle(ctx context.Context, s *session) error {
+	holds, err := m.Library.OwnHolds(ctx, m.copyID)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(holds, func(h hostlib.Hold) bool { return h.DispatchID == s.id })
+	if i < 0 {
+		return &hostlib.Refusal{Reason: ReasonRemoved}
+	}
+	if live := holds[i].Live; live != nil {
+		return &hostlib.Refusal{Reason: ReasonProcessAlive, Detail: fmt.Sprintf("process %d", live.PID)}
+	}
+	return nil
+}
+
 func (m *manager) Resume(ctx context.Context, id hostlib.DispatchID) error {
 	return m.locked(ctx, id, []State{Stopped}, func(ctx context.Context, s *session) error {
-		if err := m.ready(ctx); err != nil {
-			return err
-		}
-		holds, err := m.Library.OwnHolds(ctx, m.copyID)
-		if err != nil {
-			return err
-		}
-		i := slices.IndexFunc(holds, func(h hostlib.Hold) bool { return h.DispatchID == id })
-		if i < 0 {
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		lost := false
+		s.mu.Lock()
+		s.abandon = func() { lost = true; cancel() }
+		s.mu.Unlock()
+
+		err := m.resume(ctx, s)
+
+		s.mu.Lock()
+		s.abandon = nil
+		gone := lost
+		s.mu.Unlock()
+		if gone {
+			m.removed(s)
 			return &hostlib.Refusal{Reason: ReasonRemoved}
 		}
-		if live := holds[i].Live; live != nil {
-			return &hostlib.Refusal{Reason: ReasonProcessAlive, Detail: fmt.Sprintf("process %d", live.PID)}
-		}
-		l, err := m.Library.ComposeResume(ctx, hostlib.Resume{
-			Instance:   s.instance,
-			SessionID:  s.history.sessionID,
-			Env:        slices.Clone(m.Env),
-			Shell:      m.Shell,
-			NotStarted: !s.history.started,
-		})
-		if err != nil {
-			return err
-		}
-		m.acted(s, "resume")
-		s.mu.Lock()
-		s.warnings = nil
-		s.mu.Unlock()
-		return m.run(ctx, s, l, eventResumed)
+		return err
 	})
+}
+
+func (m *manager) resume(ctx context.Context, s *session) error {
+	if err := m.ready(ctx); err != nil {
+		return err
+	}
+	if err := m.idle(ctx, s); err != nil {
+		return err
+	}
+	l, err := m.Library.ComposeResume(ctx, hostlib.Resume{
+		Instance:   s.instance,
+		SessionID:  s.history.sessionID,
+		Env:        slices.Clone(m.Env),
+		Shell:      m.Shell,
+		NotStarted: !s.history.started,
+	})
+	if err != nil {
+		return err
+	}
+	m.acted(s, "resume")
+	s.mu.Lock()
+	s.warnings = nil
+	s.mu.Unlock()
+	return m.run(ctx, s, l, eventResumed)
 }
 
 func (m *manager) Dismiss(_ context.Context, id hostlib.DispatchID) error {
@@ -711,15 +764,9 @@ func (m *manager) watch() {
 	}
 }
 
-// sweep marks the sessions whose hold is gone as removed, each once its
-// process has ended. One whose process can't be ended is tried again at the
-// next sweep.
+// sweep has every session whose hold is gone marked as removed. It doesn't
+// wait for them, so a process slow to end holds up no other session.
 func (m *manager) sweep() {
-	done, err := m.begin()
-	if err != nil {
-		return
-	}
-	defer done()
 	// Taken before the holds are read: a session registered in between would
 	// have no hold in the answer.
 	known := m.all()
@@ -731,32 +778,44 @@ func (m *manager) sweep() {
 	for _, h := range holds {
 		held[h.DispatchID] = true
 	}
-	var wg sync.WaitGroup
 	for _, s := range known {
-		if !held[s.id] {
-			wg.Go(func() { m.removed(s) })
+		if held[s.id] {
+			continue
 		}
+		done, err := m.begin()
+		if err != nil {
+			return
+		}
+		go func() {
+			defer done()
+			m.removed(s)
+		}()
 	}
-	wg.Wait()
 }
 
 // removed ends the process of a session niwa no longer holds, then marks it.
+// One whose process can't be ended is tried again at the next sweep.
 func (m *manager) removed(s *session) {
-	if s.only(Removed) == nil {
+	s.mu.Lock()
+	if s.abandon != nil {
+		s.abandon()
+	}
+	if s.abandon != nil || s.removing || s.removed {
+		s.mu.Unlock()
 		return
 	}
-	for {
-		p, err := s.running()
-		if err != nil {
-			break
-		}
-		if m.end(m.ctx, s, p, "removed", p.EndNow) != nil {
-			return
-		}
+	s.removing = true
+	p := s.proc
+	s.mu.Unlock()
+
+	if p != nil {
+		_ = m.end(m.ctx, s, p, "removed", p.EndNow)
 	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.proc == nil {
+	s.removing = false
+	if s.proc == nil && s.abandon == nil {
 		_ = m.recordLocked(s, entry{Event: eventRemoved})
 		s.removed = true
 	}

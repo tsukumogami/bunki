@@ -103,6 +103,7 @@ const (
 	WhyStopped     = "stopped by you"
 	WhyStartFailed = "couldn't start"
 	WhyNoLog       = "bunki has no log for this session"
+	WhyUnreadable  = "bunki can't read this session's log"
 	WhyUnconfirmed = "a process niwa reports for this session couldn't be confirmed as its own"
 )
 
@@ -143,14 +144,18 @@ type Process interface {
 	// End closes its input, then signals it, and returns nil only once it
 	// has exited.
 	End(ctx context.Context) error
-	// EndNow is End without the wait after closing its input.
+	// EndNow is End without the wait after closing its input. Both give up
+	// with an error, whatever ctx says, on a process that won't exit: the
+	// manager waits for them, and a session whose hold is gone has ten seconds
+	// to read removed.
 	EndNow(ctx context.Context) error
 }
 
 // Event is one thing that happened to a process.
 type Event struct {
 	Kind EventKind
-	// Why says why the process exited.
+	// Why says why the process exited, as an exit status or a signal. It's
+	// logged and shown, so it holds nothing the process printed.
 	Why string
 }
 

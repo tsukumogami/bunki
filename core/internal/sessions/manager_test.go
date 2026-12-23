@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -571,6 +572,8 @@ func TestResumeRefusesWhileAProcessIsAlive(t *testing.T) {
 	m := w.restart()
 	wantState(t, only(t, m), Stopped, WhyUnconfirmed)
 	wantRefusal(t, m.Resume(t.Context(), s.ID), ReasonProcessAlive)
+	// Nor can it be called finished.
+	wantRefusal(t, m.End(t.Context(), s.ID), ReasonProcessAlive)
 	m = w.restart()
 	wantState(t, only(t, m), Stopped, WhyUnconfirmed)
 
@@ -649,15 +652,32 @@ func TestALostLogWithALiveProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := w.restart()
-	wantState(t, only(t, m), Stopped, WhyNoLog)
 	if len(w.procs.orphans) != 1 {
 		t.Error("the process wasn't ended")
 	}
+	wantState(t, only(t, m), Stopped, WhyNoLog)
+	m = w.restart()
+	wantState(t, only(t, m), Stopped, WhyNoLog)
 	if err := m.Resume(t.Context(), s.ID); err != nil {
 		t.Fatal(err)
 	}
 	if w.lib.Resumes()[0].NotStarted {
 		t.Error("the resume says the session never started")
+	}
+}
+
+func TestAnUnreadableLog(t *testing.T) {
+	w := newWorld(t)
+	w.open()
+	s := w.start()
+	path := filepath.Join(w.path, logPath(s.ID))
+	if err := os.WriteFile(path, make([]byte, maxLog+1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m := w.restart()
+	wantState(t, only(t, m), Stopped, WhyUnreadable)
+	if len(w.procs.orphans) != 1 {
+		t.Error("the process wasn't ended")
 	}
 }
 
@@ -781,9 +801,8 @@ func TestQuitGivesUpWithItsContext(t *testing.T) {
 }
 
 func TestAVanishedHold(t *testing.T) {
-	// A sweep can start as late as the end of one that ended a process, and
-	// ending one from a signal takes up to two seconds and the kill.
-	if ending := 3 * time.Second; ending+holdsEvery+ending > 10*time.Second {
+	// Ending a process from a signal takes up to two seconds and the kill.
+	if ending := 3 * time.Second; holdsEvery+ending > 10*time.Second {
 		t.Errorf("sweeping every %s can take more than ten seconds", holdsEvery)
 	}
 	w := newWorld(t)
@@ -822,6 +841,79 @@ func TestAVanishedHold(t *testing.T) {
 	eventually(t, "two more sweeps", func() bool { return len(w.lib.Calls()) > calls+2 })
 	if got := state(kept.ID); got != Running {
 		t.Errorf("the other session reads %s", got)
+	}
+}
+
+// A hold that goes while its session is resumed takes the new process with it.
+func TestAHoldVanishesDuringAResume(t *testing.T) {
+	for _, stuck := range []bool{false, true} {
+		w := newWorld(t)
+		m := w.open()
+		s := w.start()
+		if err := m.Stop(t.Context(), s.ID); err != nil {
+			t.Fatal(err)
+		}
+		w.after = func(step string) {
+			if step != stepProcess {
+				return
+			}
+			if stuck {
+				w.procs.latest().stuck = errors.New("still there")
+			}
+			w.lib.DropHold(s.ID)
+			m.removed(m.sessions[s.ID])
+			wantRefusal(t, m.Dismiss(t.Context(), s.ID), ReasonNotRemoved)
+		}
+		m.after = w.after
+		wantRefusal(t, m.Resume(t.Context(), s.ID), ReasonRemoved)
+		p := w.procs.latest()
+		if stuck {
+			// It's still reachable, by the next sweep and by a quit.
+			wantState(t, only(t, m), Running, "")
+			p.mu.Lock()
+			p.stuck = nil
+			p.mu.Unlock()
+			m.sweep()
+			eventually(t, "the removal", func() bool { return only(t, m).State == Removed })
+		}
+		wantState(t, only(t, m), Removed, "")
+		if !p.exited {
+			t.Error("the process is left running")
+		}
+	}
+}
+
+// A process that won't end holds up no other session's removal.
+func TestAStuckEndingHoldsUpNoOther(t *testing.T) {
+	w := newWorld(t)
+	w.every = 5 * time.Millisecond
+	m := w.open()
+	a := w.start()
+	hold := make(chan struct{})
+	defer close(hold)
+	p := w.procs.latest()
+	p.mu.Lock()
+	p.hold = hold
+	p.mu.Unlock()
+	b := w.start()
+	w.lib.DropHold(a.ID)
+	eventually(t, "the first ending", func() bool { return len(p.endings()) > 0 })
+	w.lib.DropHold(b.ID)
+	eventually(t, "the other's removal", func() bool {
+		l := m.List()
+		return l[slices.IndexFunc(l, func(s Session) bool { return s.ID == b.ID })].State == Removed
+	})
+	if n := len(p.endings()); n != 1 {
+		t.Errorf("the stuck process was ended %d times at once", n)
+	}
+}
+
+func TestConfigPrintsNoCredential(t *testing.T) {
+	c := Config{Credential: credential}
+	for _, v := range []any{c, &c, &manager{Config: c}} {
+		if got := fmt.Sprintf("%+v", v); strings.Contains(got, credential) {
+			t.Errorf("a %T prints as %s", v, got)
+		}
 	}
 }
 
