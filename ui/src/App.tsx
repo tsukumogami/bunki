@@ -212,8 +212,8 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // The rail arranged once per draw, in the rail's order, for the rail and
   // the home view alike.
   const arranged = useMemo(() => arrange(list?.tasks ?? [], lineage, names, listFailed, railOrder), [list, lineage, names, listFailed]);
-  // Each top session's needs, read on the needs poller's own 5-second
-  // cycle, two at a time, once the rail is settled. While the connection is
+  // Each top session's needs, read on the needs poller's own cycle
+  // of 5 to 7 seconds, two at a time, once the rail is settled. While the connection is
   // lost or a root's lineage hasn't answered, the poller keeps the last
   // settled rail's top sessions, so a tree keeps its last answer rather
   // than losing it until the rail settles again.

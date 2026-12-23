@@ -825,7 +825,7 @@ status in which only `ok` carries koto's fields. It keeps one new piece of
 state, per tree top the raiser names its ok needs reads returned, with times,
 and that state only authorizes reads.
 
-The page asks for those reads on its 5-second cycle beside the needs reads:
+The page asks for those reads on its 5-second cycle, beside the needs reads on theirs:
 the wait of every listed stopped session, the wait of each shown need's raiser
 under the tree that owns the need, and the mode of a stopped session whose
 wait came back `armed: false` with no harness hold. A pure module,

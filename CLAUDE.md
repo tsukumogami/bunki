@@ -915,7 +915,7 @@ every 5 seconds, many less often (bunki#215). A busy answer changes nothing; a f
 one the last whole read's needs, so a read's trouble never moves a row
 (bunki#178). bunki-core answers a needs request from the last task-list
 read that gave a list while it's at most `RecentList` (10 s) old and no list
-read failed and niwa answered no start or removal since, rather than
+read failed and niwa answered no removal since, rather than
 waiting for niwa each time;
 while the connection is lost or a root's lineage hasn't answered, App keeps
 the poller on the last settled rail's top sessions, so a tree keeps its last
