@@ -1,0 +1,284 @@
+// Package hostlib is what bunki needs from niwa's Go library to hold a
+// session itself, written in bunki's own terms.
+//
+// Library is an interface only: niwa doesn't offer these calls yet, so there
+// is no implementation of it here, and hostlibtest holds an in-memory one for
+// tests. When the library lands, its mapping goes in this package and nothing
+// outside it changes.
+//
+// niwa stays the only writer of its own records. Every hold, launch record
+// and removal below is niwa's to write; bunki asks.
+package hostlib
+
+import (
+	"context"
+	"regexp"
+	"time"
+)
+
+// DispatchID is niwa's id for a session, a lowercase version-4 UUID. It names
+// the session's log file, so check it with Valid before using it in a path.
+type DispatchID string
+
+// dispatchID is niwa's own grammar for the id.
+var dispatchID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+
+// Valid reports whether id fits niwa's grammar.
+func (id DispatchID) Valid() bool { return dispatchID.MatchString(string(id)) }
+
+// SessionID is Claude Code's id for a session. bunki picks it before the
+// session starts, and every resume uses the same one.
+type SessionID string
+
+// Library is what the session manager asks of niwa.
+//
+// An answer of no is a *Refusal. Any other error means the library couldn't
+// answer. No method waits for another program to let go of something.
+type Library interface {
+	// Lock takes the instance's lock, the one niwa's commands take before
+	// they resume or remove. It never waits: a lock that's held is a refusal
+	// with ReasonLockHeld naming its holder, and so is a second take from
+	// this process. holder is the name others are told, 1 to 64 printable
+	// ASCII characters that don't start with "niwa". The caller releases it.
+	Lock(ctx context.Context, instance, holder string) (Lock, error)
+
+	// Authority reads the grant niwa records for a session.
+	Authority(ctx context.Context, instance string, id SessionID) (Authority, error)
+
+	// Admission reads whether a person has admitted this program. It
+	// prepares nothing and admits nothing.
+	Admission(ctx context.Context) (Admission, error)
+
+	// Prepare makes an instance for a launch and starts nothing. An instance
+	// that is never registered is niwa's to remove, so a caller that stops
+	// here cleans nothing up.
+	Prepare(ctx context.Context, o PrepareOptions) (Prepared, error)
+
+	// Register writes the hold and the launch records, before any process
+	// exists. From here on niwa keeps the instance until it's removed.
+	Register(ctx context.Context, p Prepared, r Registration) (Registered, error)
+
+	// ComposeLaunch returns a registered session's first start.
+	ComposeLaunch(ctx context.Context, r Registered) (Launch, error)
+
+	// ComposeResume returns every later start, one after a restart included.
+	ComposeResume(ctx context.Context, r Resume) (Launch, error)
+
+	// OwnHolds lists the holds registered under copyID, each with any
+	// process of the session that is still alive.
+	OwnHolds(ctx context.Context, copyID string) ([]Hold, error)
+
+	// Remove asks niwa to judge and remove a session. niwa calls end when it
+	// needs the session's process gone; end returns once it is. Only an
+	// Answer of Removed means the session was removed.
+	Remove(ctx context.Context, r Removal, end func(context.Context) error) (RemovalResult, error)
+
+	// ServeHolder answers niwa's questions about held sessions with h until
+	// ctx ends.
+	ServeHolder(ctx context.Context, h Holder) error
+}
+
+// Lock is a lock that was taken.
+type Lock interface {
+	Release() error
+}
+
+// Reason is the one word a refusal carries. The words stand for what niwa
+// refuses; the library will choose its own names, and its mapping turns them
+// into these.
+type Reason string
+
+// The refusals known so far. A caller passes on one it doesn't know.
+const (
+	ReasonLockHeld             Reason = "lock-held"
+	ReasonLowDisk              Reason = "low-disk"
+	ReasonNoConfiguration      Reason = "no-niwa-configuration"
+	ReasonNotAdmitted          Reason = "not-admitted"
+	ReasonAuthorityUnsupported Reason = "authority-not-supported"
+)
+
+// Refusal is an answer of no.
+type Refusal struct {
+	Reason Reason
+	// Detail says more in a sentence, when there is more to say.
+	Detail string
+	// LockHolder names who holds the lock, with ReasonLockHeld.
+	LockHolder string
+}
+
+func (r *Refusal) Error() string {
+	s := string(r.Reason)
+	if r.LockHolder != "" {
+		s += " by " + r.LockHolder
+	}
+	if r.Detail != "" {
+		s += ": " + r.Detail
+	}
+	return s
+}
+
+// AuthorityChoice is what a person may choose for a new session. The zero
+// value takes the workspace's defaults, and is all the library accepts today:
+// anything else is refused with ReasonAuthorityUnsupported.
+type AuthorityChoice struct {
+	Grants []string
+	Reason string
+	Level  string
+	PassOn bool
+}
+
+// Default reports whether nothing was chosen.
+func (c AuthorityChoice) Default() bool {
+	return len(c.Grants) == 0 && c.Reason == "" && c.Level == "" && !c.PassOn
+}
+
+// Authority is the grant niwa records for a session.
+type Authority struct {
+	Level  string
+	Grants []string
+	// PendingNotice is set when niwa has a change to tell the session about.
+	PendingNotice string
+}
+
+// Admission is whether a person has admitted this program.
+type Admission struct {
+	Admitted bool
+	// Act is what the person does to admit it, in niwa's words. bunki shows
+	// it and never does it.
+	Act string
+}
+
+// PrepareOptions is what an instance is made for.
+type PrepareOptions struct {
+	// Workspace is the workspace's root folder.
+	Workspace string
+	// Message is the session's first message.
+	Message string
+	// Name is the session's name, or empty for niwa's choice.
+	Name string
+	// NiwaPath is the absolute path of the niwa bunki runs.
+	NiwaPath string
+	// Env is this process's own environment. The library takes one with
+	// variables removed, and none added or changed.
+	Env []string
+	// Shell is the person's login shell, an absolute path.
+	Shell     string
+	Authority AuthorityChoice
+}
+
+// Prepared is an instance made for a launch and not yet registered.
+type Prepared struct {
+	Instance string // the instance's folder, an absolute path
+	Name     string
+	Warnings []string
+}
+
+// Registration says whose session it is.
+type Registration struct {
+	SessionID SessionID
+	// Program is the holding program's name, as niwa shows it.
+	Program string
+	// CopyID tells one installation of the program from another. It stays
+	// the same across restarts.
+	CopyID string
+}
+
+// Registered is a session niwa holds for this program.
+type Registered struct {
+	Prepared
+	SessionID  SessionID
+	DispatchID DispatchID
+}
+
+// Resume is what a later start is composed from.
+type Resume struct {
+	Instance  string
+	SessionID SessionID
+	Env       []string
+	Shell     string
+	// NotStarted says the session was registered and its process never
+	// started, so there's no conversation to continue.
+	NotStarted bool
+}
+
+// Launch is everything a start needs. niwa composed it, and the process gets
+// it unchanged: the settings, permission mode and model are in Args, and the
+// attribute naming the holding program is already in Env. Env can hold
+// secrets, so none of it goes in a log or a message.
+type Launch struct {
+	Dir     string   // the folder the process runs in
+	Program string   // an absolute path
+	Args    []string // every argument, the program's name left out
+	Env     []string // the whole environment
+	// FirstMessage is sent as it is once the process starts. It's empty when
+	// there is a conversation to continue.
+	FirstMessage string
+	PluginDirs   []string
+	DispatchID   DispatchID
+	Warnings     []string
+}
+
+// Hold is one of this copy's holds.
+type Hold struct {
+	DispatchID DispatchID
+	SessionID  SessionID
+	Instance   string
+	// Live is the session's process, when one is alive.
+	Live *LiveProcess
+}
+
+// LiveProcess is a process niwa reports for a session.
+type LiveProcess struct {
+	PID int
+	// Started is when it started, or zero when niwa doesn't know.
+	Started time.Time
+}
+
+// Removal names a session to remove.
+type Removal struct {
+	Instance  string
+	SessionID SessionID
+	Force     bool
+}
+
+// RemovalAnswer is how a removal came out.
+type RemovalAnswer string
+
+// Removed is the one answer that means the session was removed. Any other,
+// an empty one included, means it may still be there.
+const Removed RemovalAnswer = "removed"
+
+// RemovalResult is niwa's answer to a removal.
+type RemovalResult struct {
+	Answer RemovalAnswer
+	// Reasons is what niwa found. An empty list doesn't mean a removal is
+	// safe.
+	Reasons []RemovalReason
+}
+
+// RemovalReason is one of niwa's findings.
+type RemovalReason struct {
+	Check    string // what niwa looked at
+	Answer   string // what it found
+	Evidence string
+	// ForceOverrides says whether a forced removal goes ahead in spite of
+	// it, or is nil when niwa doesn't say.
+	ForceOverrides *bool
+}
+
+// Holder answers niwa's questions about the sessions this program holds. The
+// answers are this program's reports, not proof.
+type Holder interface {
+	Held(ctx context.Context, id DispatchID) (HeldStatus, error)
+}
+
+// HeldStatus is what a holder knows of a session.
+type HeldStatus struct {
+	Running bool
+	// Ended says why the last turn or process ended.
+	Ended string
+	// LimitResets is when a usage limit ends, or zero.
+	LimitResets time.Time
+	// LastAct is when a person last acted on the session.
+	LastAct time.Time
+}
