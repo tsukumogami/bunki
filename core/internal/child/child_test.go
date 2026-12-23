@@ -574,6 +574,8 @@ func TestStartRefuses(t *testing.T) {
 		"another session id":         only("--session-id", "other"),
 		"two session ids":            with("--resume", testSession),
 		"a session flag at the end":  only("--resume"),
+		"another session, joined":    with("-rother"),
+		"short flags together":       with("-cp"),
 		"-p":                         with("-p"),
 		"an output format":           with("--output-format=json"),
 		"a permission prompt tool":   with("--permission-prompt-tool", "x"),

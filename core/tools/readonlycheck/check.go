@@ -66,6 +66,7 @@ const (
 	RulePinned         = "pinned-file"
 	RuleUncheckedStart = "unchecked-start"
 	RuleReflectImport  = "reflect-import"
+	RuleRunnerCmd      = "runner-cmd"
 )
 
 // niwaModule is niwa's Go module, the only one outside the standard library

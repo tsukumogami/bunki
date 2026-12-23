@@ -109,6 +109,10 @@ func NewArgs(args []string, id niwarun.SessionID) (Args, error) {
 		if name, _, _ := strings.Cut(arg, "="); refusedFlag(name) {
 			return Args{}, fmt.Errorf("the arguments already hold %s", name)
 		}
+		// Claude Code may read -rID as -r ID, and -cp as -c -p.
+		if len(arg) > 2 && slices.Contains([]string{"-r", "-c", flagPrint}, arg[:2]) {
+			return Args{}, fmt.Errorf("the arguments join something to %s, which has to stand alone", arg[:2])
+		}
 	}
 	if named := sessionsNamed(args); len(named) != 1 || named[0] != id.Arg() {
 		return Args{}, errors.New("the arguments must name the session once, with --session-id or --resume")

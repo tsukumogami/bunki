@@ -34,7 +34,8 @@
 // constructor, on a reference to kotorun.NewSessionName outside
 // core/internal/needs, on an
 // exec.Cmd's Path set from anything but the runner's own
-// lookup of its program, on an outbound network client, on os/exec, syscall, unsafe,
+// lookup of its program, on an *exec.Cmd a runner names or keeps in a package
+// variable, which another package could change, on an outbound network client, on os/exec, syscall, unsafe,
 // plugin or cgo imports where they aren't allowed, on assembly, and on
 // //nolint and //go:linkname comments, and on a string literal naming a
 // test-only environment variable (BUNKI_TEST_...), which only a test build
@@ -69,6 +70,10 @@
 // Both checks also read every package under core/internal the binary doesn't
 // hold yet, so one is held to the rules before anything uses it.
 // core/internal/lintfixture, which breaks them on purpose, is left out.
+//
+// Both read the files built for the system they run on. CI runs them on Linux
+// amd64 and macOS arm64, so a file built only for Linux arm64 or macOS amd64,
+// which bunki has none of, would be read by nobody here.
 //
 // Where this guard's job ends: it stops a change that starts a program in any
 // ordinary way, and in the indirect ways listed here and in indirect.go and

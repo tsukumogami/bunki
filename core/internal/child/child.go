@@ -4,8 +4,9 @@
 // only ways bunki-core ends one.
 //
 // It keeps nothing on disk, and it never keeps or passes on what a process
-// writes to standard error. Texts in an Event come from Claude Code as they
-// are; the caller escapes them before a page shows them.
+// writes to standard error. Texts in an Event, and in the error of a refused
+// Interrupt, come from Claude Code as they are; the caller escapes them before a
+// page shows them.
 package child
 
 import (
@@ -506,7 +507,10 @@ func (p *process) stop() {
 
 // signal ignores the error: the group may have just gone, and groupGone is
 // what decides whether it did. An id is reused only after the whole group is
-// gone, so what's left open is the instant between that check and the kill.
+// gone. What's left open is the instant between that check and the kill, and
+// one case groupLeft can't tell: within DrainWait of the exit the group empties,
+// the id goes to a process that leads a group of its own, and that one exits
+// too and leaves others in it.
 func (p *process) signal(sig syscall.Signal) {
 	if !p.groupGone() {
 		_ = syscall.Kill(-p.command.pid, sig)
@@ -648,5 +652,5 @@ func (p *process) interruptAnswered(id string, taken bool, detail string) {
 		return
 	}
 	i.turn.interrupts--
-	i.answered <- fmt.Errorf("claude refused the interrupt: %s", detail)
+	i.answered <- fmt.Errorf("claude refused the interrupt: %s", shorten(detail))
 }

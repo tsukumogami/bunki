@@ -41,7 +41,7 @@ func (f Folder) Parent() string { return f.s }
 type Target struct{ s string }
 func (t Target) Arg() string { return t.s }
 type Runner struct{}
-func (Runner) run(ctx context.Context, inv invocation) error { var _ *exec.Cmd; return nil }
+func (Runner) run(ctx context.Context, inv invocation) error { _ = exec.ErrNotFound; return nil }
 `
 
 // cleanupPlant is a niwarun file holding the cleanup prelude and body.
@@ -68,7 +68,7 @@ func (h HarnessID) Arg() string { return h.s }
 type SessionName struct{ s string }
 func (n SessionName) Arg() string { return n.s }
 type Runner struct{}
-func (Runner) run(ctx context.Context, inv invocation) error { var _ *exec.Cmd; return nil }
+func (Runner) run(ctx context.Context, inv invocation) error { _ = exec.ErrNotFound; return nil }
 `
 
 // needsPlant is a kotorun file holding the needs prelude and body. The
@@ -90,7 +90,7 @@ type invocation struct{ args []string; dir string }
 type Holder struct{ s string }
 func (h Holder) Arg() string { return h.s }
 type Runner struct{}
-func (Runner) run(ctx context.Context, inv invocation) error { var _ *exec.Cmd; return nil }
+func (Runner) run(ctx context.Context, inv invocation) error { _ = exec.ErrNotFound; return nil }
 `
 
 // leasePlant is a kotorun file holding the lease prelude and body.
@@ -110,7 +110,7 @@ type invocation struct{ args []string; dir string }
 type LaunchTime struct{ s string }
 func (l LaunchTime) Arg() string { return l.s }
 type Runner struct{}
-func (Runner) run(ctx context.Context, inv invocation) error { var _ *exec.Cmd; return nil }
+func (Runner) run(ctx context.Context, inv invocation) error { _ = exec.ErrNotFound; return nil }
 `
 
 // launchPlant is a kotorun file holding the launch prelude and body.
@@ -246,7 +246,37 @@ func f(inv invocation, s string) { inv.args = append(inv.args, s) }
 `)},
 	{"an exec.Cmd's Args set directly", RuleRunnerArgs, source(niwaPkg, "cmdargs.go", `package niwarun
 import ("context"; "os/exec")
-func f(ctx context.Context, s string) { cmd := exec.CommandContext(ctx, "niwa"); cmd.Args = []string{"niwa", s} }
+func f(ctx context.Context, s string) { cmd := exec.CommandContext(ctx, "niwa", "sessions", "--json"); cmd.Args = []string{"niwa", s} }
+`)},
+	{"koto with no arguments", RuleRunnerArgs, source(kotoPkg, "noargs.go", `package kotorun
+import "os/exec"
+func f() error { return exec.Command("koto").Run() }
+`)},
+	{"a runner returning its command", RuleRunnerCmd, source(kotoPkg, "prepare.go", `package kotorun
+import ("context"; "os/exec")
+type invocation struct{ args []string; dir string }
+func f(ctx context.Context, inv invocation) (*exec.Cmd, error) { cmd := exec.CommandContext(ctx, "koto", inv.args...); cmd.Dir = inv.dir; return cmd, nil }
+`)},
+	{"a runner keeping its command in a field", RuleRunnerCmd, source(niwaPkg, "field.go", `package niwarun
+import "os/exec"
+type Run struct{ Cmd *exec.Cmd }
+func f() Run { return Run{exec.Command("niwa", "sessions", "--json")} }
+`)},
+	{"a runner embedding its command", RuleRunnerCmd, source(niwaPkg, "embed.go", `package niwarun
+import "os/exec"
+type Run struct{ *exec.Cmd }
+`)},
+	{"a runner handing its command to a callback", RuleRunnerCmd, source(niwaPkg, "callback.go", `package niwarun
+import "os/exec"
+func Do(change func(*exec.Cmd)) error { cmd := exec.Command("niwa", "sessions", "--json"); change(cmd); return cmd.Run() }
+`)},
+	{"a runner's command in a package variable", RuleRunnerCmd, source(niwaPkg, "variable.go", `package niwarun
+import "os/exec"
+var List = exec.Command("niwa", "sessions", "--json")
+`)},
+	{"a runner's command under another name", RuleRunnerCmd, source(niwaPkg, "alias.go", `package niwarun
+import "os/exec"
+type Cmd = *exec.Cmd
 `)},
 	{"a niwarun function that builds `workspace destroy` from constants", RuleRunnerShape, source(niwaPkg, "destroy.go", `package niwarun
 const (subWorkspace = "workspace"; subDestroy = "destroy"; flagJSON = "--json")
@@ -846,10 +876,10 @@ func NewFolder(s string) (Folder, error) { return Folder{s}, nil }
 `)},
 	{"the runner's real niwa call (control)", "", source(niwaPkg, "ok.go", `package niwarun
 import ("context"; "os/exec"; "syscall")
-func f(ctx context.Context) *exec.Cmd {
+func f(ctx context.Context) error {
 	cmd := exec.CommandContext(ctx, "niwa", "sessions", "--json")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	return cmd
+	return cmd.Run()
 }
 `)},
 	{"the runner's validated retask (control)", "", source(niwaPkg, "okretask.go", `package niwarun

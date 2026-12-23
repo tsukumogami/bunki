@@ -44,9 +44,17 @@ func (c *fileChecker) indirect(file *ast.File) {
 			switch n := n.(type) {
 			case *ast.CallExpr:
 				c.indirectCall(n, fine)
+				if c.fnDecl == nil && c.isExec(n.Fun, "Command", "CommandContext") {
+					c.add(RuleRunnerCmd, n.Pos(), "a runner makes its command inside a function, never in a package variable another package could change")
+				}
 			case *ast.StarExpr:
+				// The function that makes a command also runs it. A result,
+				// a field or a parameter of this type would let another
+				// package, which needs no import of os/exec to do it, change
+				// the program and its arguments first.
 				if c.isExec(n.X, "Cmd") {
 					fine[n.X] = true
+					c.add(RuleRunnerCmd, n.Pos(), "a runner may not name *exec.Cmd: its command stays in the function that makes it, so nothing else can change what it starts")
 				}
 			case *ast.SelectorExpr:
 				if !fine[n] {

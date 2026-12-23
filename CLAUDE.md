@@ -840,8 +840,9 @@ unchanged `Args` parameter, and `testProgram`, the option that replaces the
 program, to test files (rule `test-program`). Since it reads syntax only,
 `core/tools/readonlycheck/indirect.go` refuses the ways to write those things
 that the rules can't read: in a runner, an exec function kept as a value or in
-parentheses, an `exec.Cmd` made any other way, a pointer to `Path` or a
-folder, an args list read outside the exec call or held by a type that isn't
+parentheses, an `exec.Cmd` made any other way, an `*exec.Cmd` in a result, a
+field, a parameter or a package variable, where another package could change it
+(rule `runner-cmd`), a pointer to `Path` or a folder, an args list read outside the exec call or held by a type that isn't
 `invocation`, a type made from `invocation` or a validated type, a validated
 type's field set outside its constructor's literal, and a name that hides a
 shape's constant, `append` or `find`; and in any package a dot import (rule
@@ -857,7 +858,9 @@ prints; macOS alone checks `proc_darwin.go`'s. The guard's job ends there: it
 stops a change that starts a program in any ordinary way, and in the indirect
 ways listed here. It can't stop code written to hide what it does; code review
 covers that. A new way past it that ordinary code could plausibly contain is a
-fault in the guard, and gets a rule and a plant. The binary may hold no standard package but
+fault in the guard, and gets a rule and a plant. It reads only the files built
+for the system it runs on, so none built for Linux arm64 or macOS amd64 alone.
+The binary may hold no standard package but
 `os/exec` that imports `os/exec`, as `net/http/cgi` and `go/build` do.
 `unsafe` has one exception,
 `core/internal/child/proc_darwin.go`, for one `syscall.Syscall6` of

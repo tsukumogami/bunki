@@ -22,7 +22,7 @@ import (
 // niwarun and kotorun aren't pinned, and the package comment says where all of
 // this ends.
 var pinned = map[string]string{
-	commandFile: "75422499a1586c4194f71d21f0c1e363d3b9c0664a518815daafa081740a8d23",
+	commandFile: "f6270ad3932e17830cd2e5176cfce4cfe66c6db9f966a1287ce3221ed323c98d",
 	sysctlFile:  "163f5066d86157436efceb26cfd7e98865e68df70246cf001b352572ba0d7826",
 }
 

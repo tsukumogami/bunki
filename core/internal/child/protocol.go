@@ -14,8 +14,9 @@ import (
 // the lines read from it.
 //
 // Most of it was exercised against niwa's stand-in host and its scripted
-// child. These parts are unconfirmed: they come from the public Agent SDK or
-// from reading, and nothing here has seen a real Claude Code accept them.
+// child, neither of which is Claude Code. These parts are unconfirmed: they
+// come from the public Agent SDK or from reading, and nothing here has seen a
+// real Claude Code accept them.
 //
 //   - Whether an "initialize" control request has to come first. The SDK sends
 //     one before anything else; niwa's stand-in host doesn't, and neither does
@@ -25,6 +26,13 @@ import (
 //   - That a question reaches the stream as a "can_use_tool" request for
 //     questionTool.
 //   - "control_cancel_request", which takes a request back.
+//   - The "interrupt" control request, its "control_response", and that the
+//     process lives on and takes the next message.
+//   - A message's "uuid", and "user_message_uuid" and "user_message_uuids" in a
+//     result, which say whose result it is.
+//   - "terminal_reason", with "aborted_streaming" or "aborted_tools" for a turn
+//     that was interrupted. That an older Claude Code ends one with
+//     "error_during_execution" and no terminal reason is an assumption.
 //   - --session-id and --resume together with stream input.
 //   - The "errors" list of an error result.
 //   - Turns Claude Code starts by itself, for a finished background task say.
@@ -104,7 +112,8 @@ func (r resultLine) answers(uuid string) bool {
 }
 
 // interrupted reports whether the turn was cut short. An older Claude Code
-// gives no terminal reason; its result counts only when an interrupt was sent.
+// is assumed to give no terminal reason; its result counts only when an
+// interrupt was sent.
 func (r resultLine) interrupted(asked bool) bool {
 	switch r.TerminalReason {
 	case "aborted_streaming", "aborted_tools":
@@ -134,14 +143,19 @@ func (r resultLine) reason() string {
 	if text == "" {
 		text = "the turn ended in an error"
 	}
-	if len(text) > maxReason {
-		cut := maxReason
-		for !utf8.RuneStart(text[cut]) {
-			cut--
-		}
-		text = text[:cut]
+	return shorten(text)
+}
+
+// shorten cuts text to maxReason, never inside a character.
+func shorten(text string) string {
+	if len(text) <= maxReason {
+		return text
 	}
-	return text
+	cut := maxReason
+	for !utf8.RuneStart(text[cut]) {
+		cut--
+	}
+	return text[:cut]
 }
 
 // controlLine is a request Claude Code makes, or takes back.
