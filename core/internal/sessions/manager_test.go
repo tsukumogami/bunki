@@ -1,7 +1,6 @@
 package sessions
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -126,13 +125,21 @@ func (p *fakeProcess) end(how string) error {
 	return nil
 }
 
-// End and EndNow give up at once when ctx is over, as a real one may.
+// End and EndNow end nothing when ctx is already over, as a real one may.
 func (p *fakeProcess) End(ctx context.Context) error {
-	return cmp.Or(ctx.Err(), p.end("End"))
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return p.end("End")
 }
+
 func (p *fakeProcess) EndNow(ctx context.Context) error {
-	return cmp.Or(ctx.Err(), p.end("EndNow"))
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return p.end("EndNow")
 }
+
 func (p *fakeProcess) Events() <-chan Event { return p.events }
 func (p *fakeProcess) Interrupt() error     { return nil }
 func (p *fakeProcess) Live() hostlib.LiveProcess {

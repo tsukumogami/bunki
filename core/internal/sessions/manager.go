@@ -117,9 +117,10 @@ type session struct {
 // It joins niwa's holds with the logs, and ends every process an earlier
 // bunki left behind before it returns: their pipes died with that bunki, so
 // nothing could talk to them, and a resume is refused while one lives. With a
-// library that can't list holds, the logs alone say what there is, and no
-// session is taken for removed. It resumes nothing. A hold whose session id
-// isn't one bunki could have made is left out, since the id names a file.
+// library that can't list holds, the logs alone say what there is, and only a
+// session whose log already says removed reads so. It resumes nothing. A hold
+// whose session id isn't one bunki could have made is left out, since the id
+// names a file.
 func Open(ctx context.Context, c Config) (Manager, error) {
 	return open(ctx, c, holdsEvery, func(string) {})
 }
