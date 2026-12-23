@@ -40,6 +40,9 @@ You need:
   xcode-select --install
   ```
 
+  It opens a window from Apple. Follow it, and wait until it says the software
+  was installed before you go on.
+
 ### What the install changes
 
 The install command brings the app and what it works with: niwa, koto,
@@ -62,7 +65,8 @@ write to:
 
 The lines in the shell startup files let a new terminal find the tools. bunki
 finds them either way. A tool you already have at a version bunki accepts is
-left as it is.
+left as it is. On Ubuntu, if an earlier version of the script installed bunki
+under `~/.local/share`, that copy is removed.
 
 ## Install
 
@@ -121,16 +125,17 @@ Then, on both:
 
 1. The window asks "Which workspace should this window show?". Press
    **Make a workspace**.
-2. In **Workspace name**, type `first-task`.
-3. In **Repositories (one per line)**, type
+2. The **New session** form opens. Press its **Make a workspace** button too.
+3. In **Workspace name**, type `first-task`.
+4. In **Repositories (one per line)**, type
    `https://github.com/tsukumogami/bunki`.
-4. Leave the folder and the ticked boxes as they are, and press **Make**.
+5. Leave the folder and the ticked boxes as they are, and press **Make**.
    bunki shows the repository being cloned. When it's done, the
    **New session** form comes back with your workspace chosen.
-5. In **Run as**, choose **Plain request**.
-6. In **Request**, type
+6. In **Run as**, choose **Plain request**.
+7. In **Request**, type
    `Read README.md and tell me in three sentences what this project does. Don't change any files.`
-7. Press **Start**.
+8. Press **Start**.
 
 A window for your workspace opens and lists the session. It's marked Working
 until the answer is in, then Your turn. Closing the window doesn't stop it.

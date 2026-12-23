@@ -765,7 +765,7 @@ Claude Code may change, and the CI job `install-route` fails on a changed one it
 The README is the newcomer's path: the release it describes, what to have
 first, one install command per system, what that changes, and a first task.
 `docs/bunki-core.md` holds the longer account of bunki-core and the run from
-a clone. Three checks read the README. `scripts/check-readme-version.sh
+a clone. Four checks read the README. `scripts/check-readme-version.sh
 <version>` compares the version with the first link ending
 `/releases/tag/v<version>` under its "Status" heading (see Releases).
 `packaging/test-install.sh`, before its cases, takes the first bash block
@@ -776,6 +776,11 @@ paths of `install-script.md`'s table plus `/opt/bunki` and
 both tables. `ui/test/readme.test.ts` hands the workspace name and repository
 address printed under "Start your first task" to the make form's
 `checkFields`, and holds the controls named there to the page's own words.
+`ui/test/readmesteps.test.ts` follows the numbered steps after "Then, on both:"
+in the page, from the chooser with no workspace to the started session, and
+fails with any acting step left out but the one choosing Plain request, which
+the form starts on. It reads a step as "In **field**, type `text`", "In
+**field**, choose **option**" or "press **button**", so keep to those forms.
 Each fails when it finds nothing to read, so change a heading and its check
 together. The install script is the recommended route; the other guides say
 so, and that their route leaves the tools and the plugin to the reader.

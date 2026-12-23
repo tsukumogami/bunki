@@ -9,8 +9,21 @@ install the app, start from the [README](../README.md).
 
 ## The page
 
-Each session in the list is marked Working, Your turn, Waiting on you, Not
-running, Session gone or Unknown. A selected session shows its conversation:
+Each session in the list carries a mark:
+
+| Mark | What it means |
+|------|---------------|
+| Working | the agent is working |
+| Your turn | its turn ended, and the next message is yours |
+| Waiting on you | it's stopped on a permission, a question or something else only you can settle |
+| Waiting | it's stopped until something other than you happens, such as a check, another session or a time |
+| Unarmed | it stopped with nothing set to wake it, though nobody is expected to answer it |
+| Not running | its process has ended, and a message starts it again |
+| Session gone | it no longer exists |
+| Unknown | bunki can't tell |
+
+A session that niwa refused a message to shows the reason in place of its
+mark, such as "Instance gone". A selected session shows its conversation:
 every prompt, one line per burst of tool calls, and every message the agent
 writes, the last one in each turn marked as its closing message. The newest
 comes first. A long conversation opens on its latest few dozen items, read
@@ -86,9 +99,12 @@ and run shirabe's skills.
 
 It runs no program but niwa and koto. It asks koto which step a session's
 workflow is at, what a session needs from you, what a stopped session is
-waiting for and whether a session is interactive. While you have a session
-open in a window, it also tells koto you're there. When koto can't be run, the
-step line reads "The workflow step can't be read."
+waiting for and whether a session is interactive. It also tells koto you're
+there while a session is open in the window you're using, and stops once you
+move to another window or touch nothing for five minutes. When koto can't be
+run, the step line reads "The workflow step can't be read." When koto gives a
+run's step but not the steps before it, its history reads "The step history
+can't be read."
 
 It needs niwa 0.49.0 or later. With an older niwa, or none on its `PATH`, the
 page says so and doesn't offer to start a session. It needs koto 0.56.0 or
@@ -96,7 +112,9 @@ later, the first with `wait show` and `session mode get`.
 
 ## Build and run it from a clone
 
-With Node 22 and the Go version in `go.mod`:
+Each release also carries bunki-core on its own, already built, as
+`bunki-core_<version>_<system>_<processor>.tar.gz`. To build it yourself,
+with Node 22 and the Go version in `go.mod`:
 
 ```bash
 (cd ui && npm ci --ignore-scripts && npm run build)
