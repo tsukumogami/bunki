@@ -112,7 +112,7 @@ is a list bunki keeps itself.
 The README's status paragraph says there's no release while the latest is
 v0.9.8, it offers six routes with none recommended, and it stops at the
 install. The requirement is a status paragraph that names a release version,
-a release process that refuses a tag the README doesn't name, one
+a release process that refuses a tag the README doesn't cover, one
 recommended route per system with every changed file listed before the first
 command, and steps that continue to a first plain request in a workspace
 made from a public repository that clones without a credential. A dry run of
@@ -479,12 +479,12 @@ can sign in while they write the request.
 **Have bunki-core run `gh`.** Rejected for the reason in Decision 2: the
 core runs niwa and koto only.
 
-### Decision 5: Keeping the README equal to the release and the route
+### Decision 5: Keeping the README in step with the release and the route
 
 Resolved inline.
 
 The README has to name a release by version (R1), the release process has
-to refuse a tag the README doesn't name (R2), and the install command, the
+to refuse a tag the README doesn't cover (R2), and the install command, the
 list of changed files and the workspace address the README prints have to
 be what the route and the window accept (R4, R6, R7). bunki's version
 lives only in the tag: nothing in the tree carries it, and main is
@@ -500,12 +500,16 @@ Key assumptions:
 The status paragraph names the release as a link whose address ends in
 `/releases/tag/v<version>`. A script, `scripts/check-readme-version.sh`,
 takes a version, finds the first such link under the README's Status
-heading and exits non-zero when there's none or the versions differ. It
+heading and exits non-zero when there's none or the version it names
+doesn't cover the one given. A minor or major release (patch number 0) and a
+prerelease need the exact version. A patch release also passes when the
+README names the same major and minor version with a lower patch number and
+no suffix, so a fix can go out without a README change. A README naming a
+newer version than the one being cut never passes. It
 runs in `prepare-release.yml` before the tag is pushed, so a mismatch
 stops a release before a tag exists, and in `release.yml` against the
 tagged commit before anything is built, which is the check the requirement
-names. A test script runs it once with a matching version and once with
-another.
+names. A test script runs it with versions on both sides of each rule.
 
 Three tests read the README itself. One extracts the install command for
 each system and fails when it differs from the command the route test
@@ -520,6 +524,12 @@ address and hands it to the workspace form's own input check.
 never be behind. Rejected because the release can't push to protected
 main, and a README changed only in the release's artifacts isn't the one
 people read.
+
+**Ask for the exact version on every release.** The simplest check, and
+the README would always show the newest number. Rejected because every patch
+release would wait for a README pull request that changes a number and
+nothing a reader acts on: the install command fetches the latest release, and
+an earlier release's page stays up.
 
 **Check every pull request against the latest published release.**
 Rejected because the pull request that describes the next release's
@@ -586,7 +596,7 @@ sign-in it couldn't determine is shown and blocks nothing.
 On the new-task form, picking one of nine listed kinds of task makes the
 page ask the main process whether `gh` has a stored sign-in; the answer
 shows as a notice with what to do, checked again on start, and never
-refuses. The README names its release with a link a script compares with
+refuses. The README names its release with a link a script holds against
 the tag in both release workflows, recommends the script on both systems,
 lists what it installs and changes, and continues to a first plain request
 in a workspace made from bunki's own repository. A dry-run record and a
@@ -1054,7 +1064,8 @@ host name, account name or address.
 
 `scripts/check-readme-version.sh` receives the version as an argument,
 checks it against the release-version pattern before using it, and never
-evaluates it. The workflow steps pass it through an environment variable,
+evaluates it. The version read from the README is held to the same pattern
+before its numbers are compared. The workflow steps pass it through an environment variable,
 not by writing it into the step's script. The CI step that checks out
 shirabe for the list test uses a release tag, keeps no credential, and
 only lists directory names; nothing from the checkout is run. The route
@@ -1096,7 +1107,9 @@ what the installers already do, or widens what bunki-core may run.
   who is signed in.
 - The script's plugin check is a text match, narrower than the app's
   reading of the same record.
-- Every later release needs a README bump merged before it.
+- Every later minor or major release, and every prerelease, needs a README
+  change merged before it. After a patch release the README names an earlier
+  release than the latest.
 - The real route test downloads from the network in CI.
 
 ### Mitigations

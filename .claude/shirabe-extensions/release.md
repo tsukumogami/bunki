@@ -8,13 +8,16 @@ draft and publishes it.
 
 ## Before a release
 
-Changing the README's version is part of preparing a release. The link under
-the README's Status heading, `/releases/tag/v<version>`, has to name the
-version being released on the commit being released, so merge a pull request
-that changes it first. `scripts/check-readme-version.sh <version>` checks it:
-`prepare-release.yml` runs it before it pushes a tag, a dry run included, and
-`release.yml` runs it on the tagged commit before it builds anything. The
-link opens once the release is published.
+The README of the commit being released has to cover the version. A minor or
+major release needs the link under the README's Status heading,
+`/releases/tag/v<version>`, to name exactly that version, and the pull request
+that brings its feature is the one that changes it. A patch release needs no
+README change while the README names the same minor version and nothing newer:
+a README naming 0.10.0 covers 0.10.1 and 0.10.2.
+`scripts/check-readme-version.sh <version>` checks it: `prepare-release.yml`
+runs it before it pushes a tag, a dry run included, and `release.yml` runs it
+on the tagged commit before it builds anything. The link opens once the
+release it names is published.
 
 A prerelease tag, which is pushed by hand, needs the README of the commit it
 tags to name that prerelease (`/releases/tag/v0.11.0-rc.1`, say).

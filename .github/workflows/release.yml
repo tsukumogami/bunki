@@ -37,9 +37,9 @@ on:
 permissions: {}
 
 jobs:
-  # The version every file is named by, checked once and against the release
-  # the README names, and the deb's version made from it. Later jobs read both
-  # from here, through env.
+  # The version every file is named by, checked once and held against the
+  # release the README names, and the deb's version made from it. Later jobs
+  # read both from here, through env.
   version:
     runs-on: ubuntu-latest
     permissions:
@@ -69,9 +69,11 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       # prepare-release.yml checks this before it pushes a tag; a tag pushed
-      # by hand meets it here first. Every build job waits on this one, so a
-      # mismatch builds nothing.
-      - name: The README names this version
+      # by hand meets it here first. A minor, a major and a prerelease need the
+      # README to name exactly that version; a patch release also passes on an
+      # earlier release of its minor version. Every build job waits on this one,
+      # so a README that doesn't cover the version builds nothing.
+      - name: The README covers this version
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: bash scripts/check-readme-version.sh "$VERSION"

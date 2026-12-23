@@ -18,8 +18,10 @@ name: Prepare Release
 # must be able to push to this repository.
 #
 # Before any of that, the readme-version job checks that the README of the
-# commit being released names this version, and the release job waits on it:
-# a mismatch pushes no tag.
+# commit being released covers this version, and the release job waits on it: a
+# README that doesn't pushes no tag. A minor or major release and a prerelease
+# need the README to name exactly that version. A patch release also passes on
+# an earlier release of the same minor version with no suffix.
 #
 # dry-run: true checks everything, the README's version and the required
 # checks included, and prints what the release would tag and push, without
@@ -69,7 +71,7 @@ jobs:
           ref: ${{ inputs.commit || inputs.ref }}
           persist-credentials: false
 
-      - name: The README names this version
+      - name: The README covers this version
         env:
           VERSION: ${{ inputs.version }}
         run: bash scripts/check-readme-version.sh "$VERSION"

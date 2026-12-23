@@ -766,8 +766,9 @@ The README is the newcomer's path: the release it describes, what to have
 first, one install command per system, what that changes, and a first task.
 `docs/bunki-core.md` holds the longer account of bunki-core and the run from
 a clone. Four checks read the README. `scripts/check-readme-version.sh
-<version>` compares the version with the first link ending
-`/releases/tag/v<version>` under its "Status" heading (see Releases).
+<version>` holds the version against the first link ending
+`/releases/tag/v<version>` under its "Status" heading (the rule is under
+Releases).
 `packaging/test-install.sh`, before its cases, takes the first bash block
 under "### Ubuntu" and "### macOS", which must be the command the cases stand
 for, and the table under "### What the install changes", which must hold the
@@ -1556,9 +1557,14 @@ workflow). bunki has no `.release/set-version.sh`: the version lives only in
 the tag, so the push carries no commit, which main's branch protection would
 refuse. Before that call, the job `readme-version` runs
 `scripts/check-readme-version.sh` on the commit being released with a
-read-only token, and the `release` job needs it, so a README that names
-another release pushes no tag. Changing the link under the README's Status
-heading is part of preparing a release. `release-required-checks.yml` runs
+read-only token, and the `release` job needs it, so a README that
+doesn't cover the version pushes no tag. A minor or major release and a
+prerelease need the link under the README's Status heading to name exactly
+that version, and the pull request that brings a minor or major release's
+feature changes it. A patch release (patch above 0, no suffix) also passes
+when the README names the same major and minor version with a lower patch
+number and no suffix, so it needs no README change; a README naming a newer
+version never passes. `release-required-checks.yml` runs
 `scripts/check-release-required-checks.sh` on any pull request that changes
 a workflow, `scripts/`, the README or the release extension, so a renamed
 `ci.yml` job can't silently refuse every release, and tests it, the preflight
@@ -1569,8 +1575,8 @@ Pushing a version tag (`v<major>.<minor>.<patch>`, optionally `-suffix`) runs
 `.github/workflows/release.yml`; a prerelease tag, which the skill doesn't
 cut, is still pushed by hand, and needs the README to name that prerelease.
 Its `version` job, which every build job waits on, checks the tag's form and
-runs `scripts/check-readme-version.sh` on the tagged commit, so a mismatch
-builds nothing. Its `linux` and `macos` jobs build, check and
+runs `scripts/check-readme-version.sh` on the tagged commit, so a README
+that doesn't cover the version builds nothing. Its `linux` and `macos` jobs build, check and
 install-test the deb, the Linux tarball and the two macOS zips, and build
 and check the two macOS disk images, from the tagged commit, as above, with
 a read-only token. So does the `core` job,

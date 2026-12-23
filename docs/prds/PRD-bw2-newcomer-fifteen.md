@@ -162,11 +162,18 @@ Terms used below:
   release. The version it names is the release that carries the behavior
   the README describes: the latest published release when the change
   merges, or the release the pull request says will be cut from that merge.
-  Once that release is published, the two are the same.
-- **R2.** The release process includes an automated check that compares the
-  version being tagged with the version in the README's status paragraph in
-  the tagged commit, and fails the release when they differ. Bumping that
-  version is therefore part of preparing each later release.
+  Once that release is published, it's the latest one until a later release
+  is cut.
+- **R2.** The release process includes an automated check that holds the
+  version being tagged against the version in the README's status paragraph
+  in the tagged commit, and fails the release when the README doesn't cover
+  it. A minor or major release, and a prerelease, needs the README to name
+  exactly that version. A patch release passes when the README names the
+  same major and minor version, with a patch number no higher than its own
+  and no prerelease suffix: a README naming 0.10.0 covers 0.10.1 and 0.10.2.
+  Changing the README's version is therefore part of the pull request that
+  brings a minor or major release's feature, and a patch release needs no
+  README change.
 - **R3.** The README states the prerequisites before any install step:
   Ubuntu 24.04 on x86-64, or macOS 15 on Apple silicon or Intel; Claude Code
   installed and signed in; git and curl on the machine. For Claude Code it
@@ -191,7 +198,7 @@ Terms used below:
   reader's system, with nothing to fill in and no choice of file, version
   or processor type. Each command runs as printed.
 - **R8.** The README's recommended path describes only behavior present in
-  the release it names under R1.
+  the release it names under R1, and in the patch releases R2 lets follow it.
 
 ### The install path
 
@@ -375,10 +382,11 @@ that system.
       pull request that changes the README names the release that carries
       the behavior it describes, and that is the version the README names.
       Once that release is published, it is the latest published release.
-- [ ] The release workflow has a step that fails when the tag's version
-      differs from the version in the README's status paragraph, shown by a test that runs
-      the step's check once with a matching version (passes) and once with
-      a different one (fails).
+- [ ] The release workflow has a step that fails when the README's status
+      paragraph doesn't cover the tag's version, shown by a test that runs
+      the step's check with these: the README's own version passes; a README
+      at 0.10.0 passes for 0.10.1 and fails for 0.11.0, 1.0.0 and
+      0.10.1-rc.1; a README at 0.10.2 fails for 0.10.1.
 - [ ] Ahead of the first install command, the README has a prerequisites
       list naming Ubuntu 24.04 on x86-64, macOS 15 on Apple silicon or
       Intel, Claude Code installed and signed in with a link to its install
@@ -686,6 +694,10 @@ receive and is left out of this work.
 
 **The README and the release it names.** Decided: the README names a
 version, and the release process refuses a tag whose version the README
-doesn't name. The alternative, a README that names no version and only
-links to the latest release, can't fall behind but also can't be checked
-against what a reader will get.
+doesn't cover. A patch release is covered by a README naming an earlier
+release of the same minor version, since a patch brings no feature the README
+would have to describe, and the install command fetches the latest release
+either way. Asking for the exact version there too would hold every fix back
+until a README change had merged. The alternative, a README that names no
+version and only links to the latest release, can't fall behind but also
+can't be checked against what a reader will get.
