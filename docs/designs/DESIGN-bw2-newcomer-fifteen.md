@@ -819,15 +819,23 @@ The dry run follows the README by hand in a private home folder with none
 of bunki or the tools on the search path. The release the README names
 doesn't exist until after the merge, so the dry run runs the branch's
 `install.sh` with `BUNKI_DOWNLOAD_BASE` pointing at a package built from
-the branch, and the record says so; every other step is the README's as
-printed. Claude Code's sign-in can't be
-created or copied for it. The install steps run with a private Claude
-Code configuration folder, which also shows the window naming the missing
-sign-in. The first-task step needs a signed-in Claude Code, so it runs
-with `CLAUDE_CONFIG_DIR` naming the machine's own configuration, which
-the dry run never opens. The record says which steps ran under which, and
-a step the environment can't run is listed as open with the reason. The
-record carries a duration, the prompts shown and a guess column per step,
+the branch, and the record says so.
+
+Claude Code's sign-in can't be created or copied for it, and the dry run
+never uses the machine's own Claude Code configuration. Every step runs
+with a private Claude Code configuration folder, which also shows the
+window naming the missing sign-in and offering no start. The steps in the
+window after that run with a stand-in `claude` that answers only the
+version and the sign-in check, and they stop at the form ready for Start.
+Pressing Start and the first task running are left to the timed walk, and
+so is the elapsed time they're part of.
+
+The window comes from a second build of the same commit with only the
+port and the application id changed, so that it can run beside a bunki
+already open on the machine. It's started directly with its data folder
+given, since `open` would use the account's real home folder. The record
+says which screens came from the stand-in, and a step the environment
+can't run is listed as open with the reason. The record carries a duration, the prompts shown and a guess column per step,
 and names the system it didn't run on.
 
 The walk script gives, for each system, the start state (a clean install,
