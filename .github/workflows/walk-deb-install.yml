@@ -20,6 +20,14 @@ jobs:
           echo "userns restriction as found: $(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)"
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
 
+      - name: Undo what the hosted image sets and stock Ubuntu doesn't
+        run: |
+          echo "as found in /etc/environment:"; grep -n XDG /etc/environment || true
+          echo "as found in apt's settings:"; grep -rniE 'assume-yes|"-y"' /etc/apt/apt.conf.d || true
+          sudo sed -i '/^XDG_/d' /etc/environment
+          for f in $(grep -rliE 'assume-yes' /etc/apt/apt.conf.d); do sudo rm "$f"; done
+          apt-config dump | grep -i assume || echo "apt no longer answers yes by itself"
+
       - name: A display, and a new user with a password
         run: |
           sudo apt-get update -qq
@@ -54,6 +62,7 @@ jobs:
           openbox >/dev/null 2>&1 &
           sleep 2
           cd "$HOME"
+          echo "XDG_CONFIG_HOME: ${XDG_CONFIG_HOME:-not set}; ~/.config there before: $([ -d ~/.config ] && echo yes || echo no)"
           gtk-launch bunki >"$HOME/shots/$1.log" 2>&1
           echo "gtk-launch exit: $?"
           sleep "$2"
@@ -61,6 +70,7 @@ jobs:
           for w in $(xdotool search --onlyvisible --name '.' 2>/dev/null); do
             echo "window title: $(xdotool getwindowname "$w")"
           done | sort -u
+          grep -A2 Exception "$HOME/shots/$1.log"
           ps -u "$(id -un)" -o pid,args | grep '[/]opt/bunki' | cut -c1-170
           p=$(pgrep -u "$(id -un)" -x bunki | head -1)
           [ -n "$p" ] && echo "AppArmor label: $(cat /proc/$p/attr/current)"
@@ -112,7 +122,7 @@ jobs:
           curl -fsSL https://claude.ai/install.sh | bash 2>&1 | tail -3
           EOF
           sudo -iu walker env GITHUB_TOKEN="$T" GH_TOKEN="$T" bash /tmp/w/tools.sh
-          sudo -iu walker bash -ic 'niwa --version; koto version; shirabe --version; claude --version; command -v niwa koto shirabe claude' 2>/dev/null || true
+          sudo -iu walker bash -ic 'export PATH="$HOME/.local/bin:$PATH"; niwa --version; koto version; shirabe --version; claude --version; command -v niwa koto shirabe claude' 2>/dev/null || true
 
       - name: Step 4 again, tools there but no plugin
         if: always()
@@ -132,7 +142,7 @@ jobs:
         if: always()
         run: |
           sudo -iu walker dbus-run-session -- xvfb-run -a -s '-screen 0 1440x900x24' /tmp/w/open.sh 3-ready 35
-          sudo ls -A /home/walker/.config/bunki; sudo ls -d /home/walker/.cache/fontconfig || true
+          sudo ls -A /home/walker/.config/bunki || true; sudo ls -d /home/walker/.cache/fontconfig || true
 
       - name: Uninstall
         if: always()
