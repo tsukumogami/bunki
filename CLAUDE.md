@@ -771,15 +771,16 @@ stops at `prepared`, which niwa never held and which is dropped; a hold with no
 log reads stopped, and says bunki has no log for it; a log that can't be read,
 or is past 8 MiB, reads stopped and says so, and can't be ended; an ended one
 reads finished. A library that can't list holds refuses `OwnHolds` as
-`holds-not-listed`: the logs alone then say what there is, nothing is taken for
-removed, so no session can be dismissed and no log is deleted, and the process
-a log names is ended before a resume, which is refused when that can't be
-confirmed or when the log stops at `starting` with no process id. niwa composes
-a resume while a process lives, so this check is all that keeps two off one
-conversation. Every 4 seconds the manager reads the holds again, and a session
-whose hold is gone has its process ended before it reads removed, within ten
-seconds. Its tests start no process (`TestKilledAfterEachStep` ends a manager
-after each step of a start and opens another, with holds listed and not).
+`holds-not-listed`: the logs alone then say what there is, nothing new is taken
+for removed, so only a session whose log already says `removed` can be
+dismissed, and the process a log names is ended before a resume, which is
+refused when that can't be confirmed or when the log stops at `starting` with
+no process id. niwa composes a resume while a process lives, so this check is
+all that keeps two off one conversation. Every 4 seconds the manager reads the
+holds again, and a session whose hold is gone has its process ended before it
+reads removed, within ten seconds. Its tests start no process
+(`TestKilledAfterEachStep` ends a manager after each step of a start and opens
+another, with holds listed and not).
 
 bunki-core writes files only under its `--data-dir`, with one exception:
 `core/internal/wstrust` appends one `[claude]` block to the

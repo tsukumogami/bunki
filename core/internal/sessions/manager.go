@@ -196,8 +196,8 @@ func (m *manager) load(ctx context.Context) error {
 		s.removed = false
 		s.history.instance, s.history.dispatchID = h.Instance, h.DispatchID
 		wg.Go(func() {
-			// niwa may not have seen a process that bunki logged just before
-			// it was killed, or may name another one.
+			// The log's is ended too when niwa doesn't name it, or names
+			// another one.
 			left := withLive(s.history.left, h.Live)
 			unended := ""
 			if !m.endOrphans(ctx, s.id, left) {

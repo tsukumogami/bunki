@@ -96,7 +96,10 @@ type Library interface {
 	ConfirmHooks(ctx context.Context, l Launch) error
 
 	// OwnHolds lists the holds registered under copyID, each with any
-	// process of the session that is still alive. The list is whole, or it's
+	// process of the session that is still alive, one whose start hook hasn't
+	// run included: a caller that crashed right after starting it may not know
+	// it. It answers or fails within a few seconds, whatever ctx says, since
+	// the caller asks on a timer. The list is whole, or it's
 	// an error: a caller takes a hold that isn't listed as removed, and ends
 	// that session's process. A library that can't list them at all refuses
 	// with ReasonHoldsNotListed.

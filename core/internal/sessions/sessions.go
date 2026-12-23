@@ -24,7 +24,8 @@ import (
 //
 // Start and Resume last as long as ctx does, the wait for the hooks included:
 // when it ends, the start fails. A caller whose own request can be cut short,
-// as a page's can, passes one that outlives it.
+// as a page's can, passes one that outlives it. The first message, once it's
+// being sent, is not cut short by ctx: only the process's end stops it.
 //
 // Three of the library's calls aren't used yet: Remove, Authority and
 // ServeHolder. Removing a session belongs here and not in a direct call to

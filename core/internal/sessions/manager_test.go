@@ -1,6 +1,7 @@
 package sessions
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -125,10 +126,15 @@ func (p *fakeProcess) end(how string) error {
 	return nil
 }
 
-func (p *fakeProcess) End(context.Context) error    { return p.end("End") }
-func (p *fakeProcess) EndNow(context.Context) error { return p.end("EndNow") }
-func (p *fakeProcess) Events() <-chan Event         { return p.events }
-func (p *fakeProcess) Interrupt() error             { return nil }
+// End and EndNow give up at once when ctx is over, as a real one may.
+func (p *fakeProcess) End(ctx context.Context) error {
+	return cmp.Or(ctx.Err(), p.end("End"))
+}
+func (p *fakeProcess) EndNow(ctx context.Context) error {
+	return cmp.Or(ctx.Err(), p.end("EndNow"))
+}
+func (p *fakeProcess) Events() <-chan Event { return p.events }
+func (p *fakeProcess) Interrupt() error     { return nil }
 func (p *fakeProcess) Live() hostlib.LiveProcess {
 	return hostlib.LiveProcess{PID: p.pid, Started: began}
 }
@@ -697,6 +703,13 @@ func TestHoldsThatArentListed(t *testing.T) {
 	}
 	wantState(t, only(t, w.restart()), Finished, "")
 
+	// One already logged as removed, when holds were listed, stays so.
+	if err := w.dir.AppendLine(logPath(s.ID), []byte(`{"event":"removed"}`)); err != nil {
+		t.Fatal(err)
+	}
+	m = w.restart()
+	wantState(t, only(t, m), Removed, "")
+
 	// A log that can't be read can't say what's running, or where.
 	if err := os.WriteFile(filepath.Join(w.path, logPath(s.ID)), make([]byte, maxLog+1), 0o600); err != nil {
 		t.Fatal(err)
@@ -974,6 +987,108 @@ func TestResumeRefusesWhileAProcessIsAlive(t *testing.T) {
 	}
 }
 
+// lockAfter is a library whose next Lock first waits for something else that
+// holds it.
+type lockAfter struct {
+	hostlib.Library
+	first func()
+}
+
+func (l *lockAfter) Lock(ctx context.Context, instance, holder string) (hostlib.Lock, error) {
+	if f := l.first; f != nil {
+		l.first = nil
+		f()
+	}
+	return l.Library.Lock(ctx, instance, holder)
+}
+
+// The session may change between an act's first look and its lock.
+func TestAnActLooksAgainUnderTheLock(t *testing.T) {
+	w := newWorld(t)
+	m := w.open()
+	s := w.start()
+	if err := m.Stop(t.Context(), s.ID); err != nil {
+		t.Fatal(err)
+	}
+	m.Library = &lockAfter{w.lib, func() {
+		if err := m.End(t.Context(), s.ID); err != nil {
+			t.Error(err)
+		}
+	}}
+	if m.Resume(t.Context(), s.ID) == nil {
+		t.Error("it resumed a finished session")
+	}
+	wantState(t, only(t, m), Finished, "")
+	if n := len(w.lib.Resumes()); n != 0 {
+		t.Errorf("composed %d resumes", n)
+	}
+}
+
+// The first message goes only after its sending line is on disk, to a process
+// that isn't being ended. Until then a later resume still has it to send.
+func TestTheFirstMessageWaitsForItsLine(t *testing.T) {
+	for name, interrupt := range map[string]func(*world, *manager){
+		"the disk fails": func(w *world, _ *manager) { w.dir.Close() },
+		"it's stopped": func(w *world, m *manager) {
+			if err := m.Stop(context.Background(), m.List()[0].ID); err != nil {
+				w.t.Error(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			var m *manager
+			w.after = func(step string) {
+				if step == stepConfirmed {
+					w.after = func(string) {}
+					interrupt(w, m)
+				}
+			}
+			m = w.open()
+			if _, err := m.Start(t.Context(), StartRequest{Workspace: "/work", Message: "go"}); err == nil {
+				t.Fatal("the start didn't fail")
+			}
+			if got := w.procs.latest().messages(); len(got) != 0 {
+				t.Fatalf("sent %q", got)
+			}
+			w.after = func(string) {}
+			m = w.restart()
+			s := only(t, m)
+			if s.FirstMessageUnsure {
+				t.Error("it can't tell whether the message went")
+			}
+			if err := m.Resume(t.Context(), s.ID); err != nil {
+				t.Fatal(err)
+			}
+			if got := w.procs.latest().messages(); !slices.Equal(got, []string{"go"}) {
+				t.Errorf("sent %q", got)
+			}
+		})
+	}
+}
+
+// bunki left nothing running, but the session was resumed somewhere else since.
+func TestResumeRefusesAProcessOnlyNiwaKnows(t *testing.T) {
+	w := newWorld(t)
+	m := w.open()
+	s := w.start()
+	if err := m.Stop(t.Context(), s.ID); err != nil {
+		t.Fatal(err)
+	}
+	w.lib.SetLive(s.ID, &hostlib.LiveProcess{PID: 99, Started: began})
+	for _, act := range []func(context.Context, hostlib.SessionID) error{m.Resume, m.End} {
+		err := act(t.Context(), s.ID)
+		wantRefusal(t, err, ReasonProcessAlive)
+		if !strings.Contains(err.Error(), "99") {
+			t.Errorf("%q doesn't name the process", err)
+		}
+	}
+	if len(w.lib.Resumes()) != 0 || len(w.procs.orphans) != 0 {
+		t.Errorf("composed %v, ended %v", w.lib.Resumes(), w.procs.orphans)
+	}
+	wantState(t, only(t, m), Stopped, WhyStopped)
+}
+
 // niwa's word of a session's process and the log's needn't agree. Every process
 // either names is ended before the session comes to rest.
 func TestNiwaAndTheLogNameDifferentProcesses(t *testing.T) {
@@ -1173,11 +1288,15 @@ func TestOddHoldsAndFiles(t *testing.T) {
 	id, good := m.copyID, hostlib.SessionID("1f0c9a52-7b1e-4c3d-9a10-0123456789ab")
 	w.lib.AddHold(id, hostlib.Hold{DispatchID: "a", SessionID: "../../escape", Instance: "/work/a"})
 	w.lib.AddHold("another copy", hostlib.Hold{DispatchID: "b", SessionID: good, Instance: "/work/b"})
-	if err := os.WriteFile(filepath.Join(w.path, logDir, "notes.jsonl"), nil, 0o600); err != nil {
+	notes := filepath.Join(w.path, logDir, "notes.jsonl")
+	if err := os.WriteFile(notes, []byte("mine\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if l := w.restart().List(); len(l) != 0 {
 		t.Fatalf("listed %+v", l)
+	}
+	if _, err := os.Stat(notes); err != nil {
+		t.Error(err)
 	}
 	w.lib.AddHold(id, hostlib.Hold{DispatchID: "c", SessionID: good, Instance: "/work/c"})
 	m = w.restart()
