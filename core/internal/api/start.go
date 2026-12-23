@@ -80,11 +80,16 @@ func (s *Server) SetStarting(st Starting) {
 }
 
 // Workspaces is the document behind the new-task box's workspace list.
+// Setup holds what's failing in the person's setup, in every state of the
+// document, and is empty when nothing is or when bunki-core wasn't started
+// with --setup-on-stdin. State says nothing about it: a ready document
+// with a failing setup item still has its start refused.
 type Workspaces struct {
 	Schema     string         `json:"schema"`
 	State      string         `json:"state"`
 	Sentence   string         `json:"sentence,omitempty"`
 	Workspaces []WorkspaceRow `json:"workspaces"`
+	Setup      []SetupItem    `json:"setup"`
 }
 
 // WorkspaceRow is one workspace the new-task box offers. A workspace bunki
@@ -126,7 +131,7 @@ func (s *Server) notReady() (string, string) {
 }
 
 func (s *Server) workspaces(w http.ResponseWriter, r *http.Request) {
-	doc := Workspaces{Schema: workspacesSchema, Workspaces: []WorkspaceRow{}}
+	doc := Workspaces{Schema: workspacesSchema, Workspaces: []WorkspaceRow{}, Setup: s.setupItems()}
 	if state, sentence := s.notReady(); state != "" {
 		doc.State, doc.Sentence = state, sentence
 		writeJSON(w, doc)
@@ -211,7 +216,8 @@ type StartResult struct {
 
 // start starts one task: it checks the request, checks the workspace against
 // niwa's latest list, builds the prompt and runs one niwa dispatch from the
-// workspace's folder. Only one start runs at a time.
+// workspace's folder. Only one start runs at a time. While a setup item is
+// failing (setup.go) it refuses instead, without running niwa.
 func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Workspace string `json:"workspace"`
@@ -239,6 +245,13 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 
 	if state, sentence := s.notReady(); state != "" {
 		writeJSON(w, refused(state, sentence))
+		return
+	}
+	// A failing setup item refuses the start with that item's own sentence,
+	// after niwa's own refusal, which keeps its reason, and before the start
+	// lock and any niwa run, so a setup refusal runs nothing.
+	if sentence, failing := s.setupRefusal(); failing {
+		writeJSON(w, refused(ReasonSetupIncomplete, sentence))
 		return
 	}
 	if !s.dispatching.TryLock() {

@@ -17,6 +17,14 @@
 // (core/internal/kotorun), both found on the absolute entries of its PATH
 // that exist as directories (core/internal/appenv).
 //
+// With --exit-with-stdin it stops when its standard input closes, and
+// discards whatever arrives there. With --setup-on-stdin as well, it reads
+// what arrives as lines instead: each is one JSON document saying what's
+// failing in the person's setup (api.ParseSetup), which the workspace list
+// then carries and a session start is refused over. bunki-core checks
+// nothing of that itself and runs no program for it; the desktop app does
+// the checking and writes the lines.
+//
 // Run as `bunki-core hook`, it's instead the permission hook of a task it
 // started (core/internal/hookclient): it hands the harness's request to the
 // running bunki-core over the hook socket in the data directory and prints
@@ -24,6 +32,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"flag"
@@ -36,6 +45,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/api"
 	"github.com/tsukumogami/bunki/core/internal/appdata"
@@ -90,13 +101,17 @@ func serve(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 // run starts the server and blocks until ctx is done or the server fails.
 // With --exit-with-stdin it also stops, as on an interrupt, when stdin
-// reaches end of file. It returns the process exit code.
+// reaches end of file; with --setup-on-stdin as well, the lines read until
+// then set the server's setup state. It returns the process exit code.
 func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("bunki-core", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	port := flags.Int("port", DefaultPort, "loopback port to listen on (0 picks a free one)")
 	exitWithStdin := flags.Bool("exit-with-stdin", false, "stop when standard input closes, as on an interrupt; "+
-		"the desktop app holds a pipe open so bunki-core never outlives it")
+		"the desktop app holds a pipe open so bunki-core never outlives it. "+
+		"What arrives is discarded unless --setup-on-stdin is given")
+	setupOnStdin := flags.Bool("setup-on-stdin", false, "read standard input as lines, each one JSON document saying what's failing "+
+		"in the person's setup, shown with the workspace list and refusing a session start; needs --exit-with-stdin")
 	dataDir := flags.String("data-dir", "", "the `dir` bunki keeps its own files in, created owner-only if missing (required)")
 	var roots []string
 	flags.Func("workspace-root", "show only the sessions of the niwa workspace at `dir`; repeat for more than one. "+
@@ -122,16 +137,44 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		fmt.Fprintf(stderr, "bunki-core: port %d is out of range\n", *port)
 		return 2
 	}
+	// The setup lines arrive on the pipe --exit-with-stdin watches, and the
+	// end of that pipe has to stop the core whoever reads it, so the one
+	// flag without the other is refused before anything is opened.
+	if *setupOnStdin && !*exitWithStdin {
+		fmt.Fprintln(stderr, "bunki-core: --setup-on-stdin needs --exit-with-stdin: the setup lines arrive on the standard input that flag watches")
+		return 2
+	}
 
 	// The watch starts before the version probe and the held messages are
 	// read, so a closed stdin cancels those too.
 	ctx, cancelRun := context.WithCancel(ctx)
 	defer cancelRun()
+	// With --setup-on-stdin the same watch reads setup lines. The server
+	// they're for doesn't exist until the listener does, so the lines go to
+	// a feed that keeps the latest and hands it on once the server is
+	// attached. The time bunki-core waits for the first line is counted
+	// from here, where the reading starts, and not from where the wait
+	// sits further down, so the wait overlaps the version probe and the
+	// rest of the start-up work: a start that takes longer than setupWait
+	// anyway, as one with a slow niwa does, waits no longer for the line.
+	var setup *setupFeed
+	var setupDeadline <-chan time.Time
+	if *setupOnStdin {
+		setup = newSetupFeed()
+		timer := time.NewTimer(setupWait)
+		defer timer.Stop()
+		setupDeadline = timer.C
+	}
 	if *exitWithStdin {
 		go func() {
-			// Whatever arrives is discarded; end of file, or a read error,
-			// means whoever held the other end is gone.
-			_, _ = io.Copy(io.Discard, stdin)
+			// End of file, or a read error, means whoever held the other
+			// end is gone. Until then what arrives is discarded, unless
+			// it's read as setup lines.
+			if setup != nil {
+				readSetupLines(stdin, setup.apply)
+			} else {
+				_, _ = io.Copy(io.Discard, stdin)
+			}
 			cancelRun()
 		}()
 	}
@@ -209,6 +252,11 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	server, deliverer, marker := newServer(g, roots, niwa, version, store)
 	if requestsInTerminal {
 		server.SetRequestsInTerminal()
+	}
+	// The latest setup line read so far, if any, is applied here, and each
+	// later one as it's read.
+	if setup != nil {
+		setup.attach(server.SetSetup)
 	}
 	// A make runs under ctx, so bunki ending ends niwa's make, which gets
 	// SIGTERM and then SIGKILL api.RunGrace later; Wait lets the run write
@@ -305,7 +353,40 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		<-presenceDone
 	}()
 
-	fmt.Fprintln(stdout, g.Link())
+	// With --setup-on-stdin the link is held back until the first setup
+	// line is applied, so the first read of the workspace list already
+	// carries it. The port is listening by now, but nothing gets past the
+	// guard without the start code the link holds, so no request is
+	// answered ahead of the line. The desktop app writes the line as it
+	// starts bunki-core, so this rarely waits at all. The deadline was set
+	// when the reading started, before the niwa runs above; those take up
+	// to niwarun.ProbeTimeout and niwarun.WorkspacesTimeout, 20 seconds
+	// together, and the wait adds nothing to that: without a line the
+	// link is printed setupWait after the reading started or when the
+	// start-up work is done, whichever is later, inside the 25 seconds the
+	// desktop app allows. A line that comes after the deadline still
+	// applies. A standard input closed during the wait stops the core, and
+	// then no link is printed.
+	printLink := true
+	if setup != nil {
+		select {
+		case <-setup.first:
+		case <-ctx.Done():
+			printLink = false
+		case <-setupDeadline:
+			// The deadline may have passed during the start-up work with
+			// the line long since applied, and a select with both ready
+			// picks either, so the line is looked for once more.
+			select {
+			case <-setup.first:
+			default:
+				fmt.Fprintf(stderr, "bunki-core: no setup line arrived on standard input within %v, so it starts with no setup state\n", setupWait)
+			}
+		}
+	}
+	if printLink {
+		fmt.Fprintln(stdout, g.Link())
+	}
 
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(ln) }()
@@ -400,6 +481,90 @@ func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, version niwa
 		Begin: srv.BeginRun,
 	}
 	return srv, d, marker
+}
+
+// setupWait is how long bunki-core started with --setup-on-stdin holds its
+// link back for the first setup line, counted from when it starts reading
+// standard input. A test may shorten it before calling run; nothing in the
+// binary reads an environment variable for it.
+var setupWait = 5 * time.Second
+
+// setupFeed carries setup lines from the standard-input reader, which
+// starts before the server exists, to the server. It keeps the latest
+// items until a sink is attached, gives the sink those, and from then on
+// gives it each line's items as they're read, in the order they came.
+type setupFeed struct {
+	// first is closed once the first valid line has been taken, and, when
+	// a sink is attached by then, given to it.
+	first chan struct{}
+
+	// mu guards the rest, and is held while the sink runs, so two lines
+	// can't reach the sink out of order and attach can't miss one.
+	mu     sync.Mutex
+	latest []api.SetupItem
+	any    bool
+	sink   func([]api.SetupItem)
+}
+
+func newSetupFeed() *setupFeed {
+	return &setupFeed{first: make(chan struct{})}
+}
+
+// apply takes one valid line's items, replacing any taken before.
+func (f *setupFeed) apply(items []api.SetupItem) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.latest = items
+	if f.sink != nil {
+		f.sink(items)
+	}
+	if !f.any {
+		f.any = true
+		close(f.first)
+	}
+}
+
+// attach sets where the items go, and sends the latest there when a line
+// has been taken already.
+func (f *setupFeed) attach(sink func([]api.SetupItem)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.sink = sink
+	if f.any {
+		sink(f.latest)
+	}
+}
+
+// readSetupLines reads r as lines until end of input or a read error, and
+// calls apply with the items of each valid setup line (api.ParseSetup); a
+// line that isn't one is dropped. A line is ended by a newline, so what's
+// left without one at the end of input is dropped too: it may be the cut
+// start of a longer line.
+//
+// The buffer holds one line of api.MaxSetupLine bytes and its newline, and
+// nothing more is ever kept: a longer line is read through that same buffer
+// up to its newline and thrown away piece by piece, so whoever writes to
+// standard input can't make bunki-core hold more than that.
+func readSetupLines(r io.Reader, apply func([]api.SetupItem)) {
+	br := bufio.NewReaderSize(r, api.MaxSetupLine+1)
+	for {
+		line, err := br.ReadSlice('\n')
+		if errors.Is(err, bufio.ErrBufferFull) {
+			for errors.Is(err, bufio.ErrBufferFull) {
+				_, err = br.ReadSlice('\n')
+			}
+			if err != nil {
+				return
+			}
+			continue
+		}
+		if err != nil {
+			return
+		}
+		if items, ok := api.ParseSetup(line[:len(line)-1]); ok {
+			apply(items)
+		}
+	}
 }
 
 // dataDirSpellings are the ways a request might name the data directory

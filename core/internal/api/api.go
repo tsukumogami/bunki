@@ -167,6 +167,12 @@ type Server struct {
 	starting    Starting
 	dispatching sync.Mutex
 
+	// setup is what's failing in the person's setup, as the last valid
+	// line on standard input said (setup.go); nil until one arrives. Only
+	// the workspaces document and a start read it.
+	setupMu sync.Mutex
+	setup   []SetupItem
+
 	// makes runs the one workspace make at a time; without it, no make is
 	// offered.
 	makes Maker
