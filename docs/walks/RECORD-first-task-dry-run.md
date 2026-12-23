@@ -85,7 +85,9 @@ The three installers ran on this machine twice, in the first try and in the run 
 
 At 19:17:09 a separate download of the three scripts, to read them, was refused by the machine's command rules. No installer ran after that, and nobody tried another way to download them.
 
-**This run isn't the proof that the installers work.** That's the hosted `install-route` job, which runs `install.sh` with the tools' real installers in a fresh home: CI run 51418848441, jobs 158882345981 (Ubuntu) and 158882345834 (macOS), at commit bf52ba6e060bd00c9ab73904723ba47bb5a4cc58. A later change to `install.sh` or the packages needs a green run at the new commit.
+**This run isn't the proof that the installers work.** That's the hosted `install-route` job, which runs `install.sh` with the tools' real installers in a fresh home. It passed in CI run 51418848441, jobs 158882345981 (Ubuntu) and 158882345834 (macOS), which tested commit a3cd0d46630f247462b9334f8fe7882892cb0d2e merged with `main` at b6e58fd. There `install.sh` ran each tool's own installer and got niwa 0.67.17, koto 0.60.1 and shirabe 0.76.1, the versions this run got. The app's own check accepted the three tools and the plugin, and a second run exited 0 and skipped them all.
+
+That job's `claude` is a stand-in, so it proves the three installers and not the plugin step with a real Claude Code. The evidence for that step is the run on this page. If `install.sh` or anything under `packaging/` changes after a3cd0d4, a green run at the newer commit is needed. Neither had changed when this was written.
 
 ### Which `claude` each screen came from
 
