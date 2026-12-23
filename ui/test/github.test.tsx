@@ -208,7 +208,7 @@ for (const problem of ["gh-missing", "not-signed-in", "unknown"] as const) {
 }
 
 test("the notices name the address and the sign-in command", () => {
-  assert.equal(GH_ADDRESS, "https://cli.github.com");
+  assert.equal(GH_ADDRESS, "cli.github.com");
   assert.equal(GH_SIGN_IN, "gh auth login");
   assert.match(GITHUB_SENTENCES["gh-missing"], /isn't installed/);
   assert.match(GITHUB_SENTENCES["not-signed-in"], /isn't signed in/);

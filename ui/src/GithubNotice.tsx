@@ -22,7 +22,9 @@ export async function askGithub(bridge: Pick<Bridge, "githubSignIn">): Promise<G
   }
 }
 
-export const GH_ADDRESS = "https://cli.github.com";
+// GH_ADDRESS has no scheme: it is text to copy, not a link, and the lint
+// refuses a string that holds one.
+export const GH_ADDRESS = "cli.github.com";
 export const GH_SIGN_IN = "gh auth login";
 
 export const GITHUB_SENTENCES: Record<GithubProblem, string> = {
