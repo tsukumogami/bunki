@@ -107,16 +107,25 @@ No guess is left open.
 
 Gaps in the tools the route relies on. None of them is fixed here.
 
-**One requirement of this step isn't met here.** Each of these was to be checked against the installer as fetched for the run. The install command downloads each installer whole to a temporary file, runs it from there and doesn't keep it. The run saved no copy of its own, and the machine's own command rules refused a separate download, so niwa's and koto's scripts weren't read. The last column says what each line rests on; the lines resting on the design still have to be checked.
+The install command doesn't keep the installers it runs, so these come from reading each tool's `install.sh` in a clone of its main branch made earlier the same day. **They aren't the copies the run fetched.** Those came from main too, some hours later.
 
-| Tool | What's missing | Rests on |
-|------|----------------|----------|
-| niwa | its installer takes no version | the design's reading; not checked again |
-| shirabe | its installer takes no version | its `install.sh` in the marketplace copy this run cloned |
-| niwa, koto, shirabe | none publishes a checksum for its install script; each checks its program against the release's checksums | the design's reading for the first part; this run's output for the second |
-| niwa, koto | with an install-folder override, the `env` file goes in that folder's parent | the design's reading; not checked again |
-| shirabe | the same | its `install.sh`, as above |
-| koto | with an install-folder override, its `env` file still names `~/.koto/bin` | the design's reading. The run used no override, so it can't show this; the file it wrote does take its folder from `KOTO_HOME`, or else `~/.koto` |
+| Tool | Commit read |
+|------|-------------|
+| niwa | 6ee51e3b08edbd609adaccde3a9f07b45c1b43cd |
+| koto | 72751e80cfa6a2155851d7916cea8c232d0ad3dc |
+| shirabe | 53f83eece4ee7e19b3781ffac005995eb035a8b1 |
+
+Each file was the one its clone had checked out: its Git object id is the one in the clone's index, and nothing else had been checked out there since cloning. It wasn't compared with the commit itself.
+
+| Tool | What's missing |
+|------|----------------|
+| niwa, shirabe | The installer takes no version and always installs the latest release. koto's takes `--version=`. |
+| niwa, koto, shirabe | No checksum for the install script was found, in the script or in the repository's README and workflows. koto's workflows record one for an old version, for its own tests. |
+| niwa, koto, shirabe | The installer checks the program it downloads against the release's `checksums.txt`, but when the machine has neither `sha256sum` nor `shasum` it only prints a warning and installs anyway. The run printed no such warning. |
+| niwa, shirabe | With `INSTALL_DIR` set, the `env` file goes in the folder's parent when the folder's name is `bin`, and in the folder itself otherwise. It names the folder it was given. |
+| koto | With `KOTO_INSTALL_DIR` set, the program goes in that folder's `bin` and the `env` file in the folder itself. The `env` file ignores the override: it names `bin` under `KOTO_HOME`, or under `~/.koto` when that isn't set. |
+
+The run set no install folder, so it shows none of the last two.
 
 The run itself found two more:
 

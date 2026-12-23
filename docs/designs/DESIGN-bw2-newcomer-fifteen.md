@@ -855,10 +855,14 @@ Written down, not built (R34):
   can't pin the tools to versions bunki was tested with.
 - None of the three publishes a checksum for its install script. The
   script is trusted as served over HTTPS from the tool's default branch;
-  each then checks its binary against the release's checksums.
-- With an install-folder override, all three write an `env` file in the
-  folder's parent, and koto's names `~/.koto/bin` regardless. Two tools
-  can't share an install folder.
+  each then checks its binary against the release's checksums, but only
+  warns and installs anyway when neither `sha256sum` nor `shasum` is there.
+- With an install-folder override, niwa and shirabe write their `env` file
+  in the folder's parent when the folder is named `bin`, and in the folder
+  itself otherwise. koto writes its in the folder it's given, with the
+  binary in `bin` under it, and that file names `bin` under `KOTO_HOME`, or
+  `~/.koto`, whatever the override. So tools that share a folder overwrite
+  each other's `env` file.
 
 ## Implementation Approach
 
@@ -983,7 +987,7 @@ script. What the route adds, it bounds:
   line of its own before it fetches anything from it and again in its
   closing lines.
 - Each tool's script checks the binary it downloads against its release's
-  checksums. bunki's script keeps checking the app's package against
+  checksums, when `sha256sum` or `shasum` is there to do it. bunki's script keeps checking the app's package against
   `checksums.txt` before installing it.
 
 The plugin commands make Claude Code clone the shirabe marketplace and
