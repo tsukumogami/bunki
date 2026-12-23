@@ -113,8 +113,8 @@ type session struct {
 // bunki left behind before it returns: their pipes died with that bunki, so
 // nothing could talk to them, and a resume is refused while one lives. With a
 // library that can't list holds, the logs alone say what there is, and no
-// session is taken for removed. It resumes nothing. A hold whose session id isn't one bunki could have made is
-// left out, since the id names a file.
+// session is taken for removed. It resumes nothing. A hold whose session id
+// isn't one bunki could have made is left out, since the id names a file.
 func Open(ctx context.Context, c Config) (Manager, error) {
 	return open(ctx, c, holdsEvery, func(string) {})
 }
@@ -433,9 +433,8 @@ func (m *manager) ready(ctx context.Context) error {
 	return nil
 }
 
-// The steps of a start, as after is told them. A resume tells it
-// the last seven, or fewer when it has
-// nothing to send.
+// The steps of a start, as after is told them. A resume tells it the last
+// seven, or fewer when it has nothing to send.
 const (
 	stepPrepared   = "prepared"
 	stepWritten    = "logged prepared"

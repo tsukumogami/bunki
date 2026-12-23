@@ -29,9 +29,9 @@ type Manager interface {
 	// Start makes and starts a session. The process is started, niwa confirms
 	// its hooks, which can take 30 seconds, and then the first message is
 	// sent. The session is listed, and can be stopped, from the moment it has
-	// a process. When Start fails after niwa registered
-	// the session, it returns the session, stopped and resumable, along with
-	// the error. Before that it returns a zero Session.
+	// a process. When Start fails after niwa registered the session, it
+	// returns the session, stopped and resumable, along with the error. Before
+	// that it returns a zero Session.
 	Start(ctx context.Context, r StartRequest) (Session, error)
 
 	// Message sends text to a running session. One sent in the middle of a

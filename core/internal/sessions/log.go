@@ -81,8 +81,8 @@ type history struct {
 	instance   string
 	registered time.Time
 	lastAct    time.Time
-	// last is the last event that moved the session: not an act, the first message, or
-	// its removal, which niwa's holds say better.
+	// last is the last event that moved the session: not an act, the first
+	// message, or its removal, which niwa's holds say better.
 	last string
 	why  string
 	// message is the first message until it has been sent, and empty from then
