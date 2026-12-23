@@ -758,8 +758,9 @@ wait, since that resume holds it. The manager's records are two, both through
 (`Dir.AppendLine`), whose lines are those above and `stopped` with a reason,
 `ended`, `acted` with the act's name, and `removed`. A log holds no later
 message, environment, argument or error text. At open the manager joins the
-logs with niwa's holds and ends every process an earlier bunki left, which
-nothing can talk to any more: a session the log has as started or starting
+logs with niwa's holds and ends every process an earlier bunki left (both,
+when niwa and the log name different ones), which nothing can talk to any
+more: a session the log has as started or starting
 reads stopped, `app ended`, unless a process of its may be alive that the
 manager couldn't confirm and so didn't end, which is then the reason, since a
 resume and an end are refused while it may live, each trying once more to end

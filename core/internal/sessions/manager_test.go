@@ -974,16 +974,60 @@ func TestResumeRefusesWhileAProcessIsAlive(t *testing.T) {
 	}
 }
 
-// bunki was killed after logging a process and before niwa saw it.
-func TestAProcessNiwaDoesntReport(t *testing.T) {
-	w := newWorld(t)
-	w.open()
-	s := w.start()
-	w.lib.SetLive(s.ID, nil)
-	m := w.restart()
-	wantState(t, only(t, m), Stopped, WhyAppEnded)
-	if !slices.Equal(w.procs.orphans, []int{1}) {
-		t.Errorf("ended %v", w.procs.orphans)
+// niwa's word of a session's process and the log's needn't agree. Every process
+// either names is ended before the session comes to rest.
+func TestNiwaAndTheLogNameDifferentProcesses(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		live *hostlib.LiveProcess
+		want []int
+	}{
+		// bunki was killed after logging it and before niwa saw it.
+		{name: "none", want: []int{1}},
+		{name: "the same with no start time", live: &hostlib.LiveProcess{PID: 1}, want: []int{1}},
+		{name: "another", live: &hostlib.LiveProcess{PID: 7, Started: began}, want: []int{1, 7}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld(t)
+			w.open()
+			s := w.start()
+			w.lib.SetLive(s.ID, c.live)
+
+			w.procs.orphanErr = errors.New("can't tell")
+			m := w.restart()
+			wantState(t, only(t, m), Stopped, WhyUnconfirmed)
+			wantRefusal(t, m.Resume(t.Context(), s.ID), ReasonProcessAlive)
+
+			w.procs.orphanErr = nil
+			m = w.restart()
+			wantState(t, only(t, m), Stopped, WhyAppEnded)
+			slices.Sort(w.procs.orphans)
+			if !slices.Equal(w.procs.orphans, c.want) {
+				t.Errorf("ended %v, want %v", w.procs.orphans, c.want)
+			}
+			if err := m.Resume(t.Context(), s.ID); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestWithLive(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		log, niwa hostlib.LiveProcess
+		want      []hostlib.LiveProcess
+	}{
+		{"the same", hostlib.LiveProcess{PID: 1, Started: 5}, hostlib.LiveProcess{PID: 1, Started: 5}, []hostlib.LiveProcess{{PID: 1, Started: 5}}},
+		{"no time from niwa", hostlib.LiveProcess{PID: 1, Started: 5}, hostlib.LiveProcess{PID: 1}, []hostlib.LiveProcess{{PID: 1, Started: 5}}},
+		{"no time in the log", hostlib.LiveProcess{PID: 1}, hostlib.LiveProcess{PID: 1, Started: 5}, []hostlib.LiveProcess{{PID: 1, Started: 5}}},
+		{"a reused id", hostlib.LiveProcess{PID: 1, Started: 5}, hostlib.LiveProcess{PID: 1, Started: 9}, []hostlib.LiveProcess{{PID: 1, Started: 5}, {PID: 1, Started: 9}}},
+		{"another id", hostlib.LiveProcess{PID: 1, Started: 5}, hostlib.LiveProcess{PID: 2, Started: 5}, []hostlib.LiveProcess{{PID: 1, Started: 5}, {PID: 2, Started: 5}}},
+	} {
+		log := []hostlib.LiveProcess{c.log}
+		if got := withLive(log, &c.niwa); !slices.Equal(got, c.want) || log[0] != c.log {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
 	}
 }
 

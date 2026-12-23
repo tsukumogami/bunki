@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/appdata"
@@ -196,18 +197,18 @@ func (m *manager) load(ctx context.Context) error {
 		s.history.instance, s.history.dispatchID = h.Instance, h.DispatchID
 		wg.Go(func() {
 			// niwa may not have seen a process that bunki logged just before
-			// it was killed.
-			live := cmp.Or(h.Live, s.history.left)
+			// it was killed, or may name another one.
+			left := withLive(s.history.left, h.Live)
 			unended := ""
-			if live != nil && m.Processes.EndOrphan(ctx, *live, s.id) != nil {
+			if !m.endOrphans(ctx, s.id, left) {
 				unended = WhyUnconfirmed
-				s.history.left = live // tried again before a resume, or if the hold goes
+				s.history.left = left // tried again before a resume, or if the hold goes
 			}
 			m.settle(s, unended)
 		})
 	}
 	for _, s := range m.sessions {
-		if !s.removed || s.history.left == nil {
+		if !s.removed || len(s.history.left) == 0 {
 			continue
 		}
 		// Its hold went while bunki wasn't running, and its process may not
@@ -241,10 +242,10 @@ func unlisted(err error) bool {
 	return errors.As(err, &r) && r.Reason == hostlib.ReasonHoldsNotListed
 }
 
-// endLeft ends the process a session's log has as running, which an earlier
-// bunki left, and returns why one may still be alive, or nothing. niwa composes
-// a resume whether or not a process lives, so where it lists no holds this is
-// all that keeps two processes off one conversation.
+// endLeft ends what an earlier bunki left running of a session, and returns
+// why something may still be alive, or nothing. niwa composes a resume whether
+// or not a process lives, so where it lists no holds this is all that keeps
+// two processes off one conversation.
 func (m *manager) endLeft(ctx context.Context, s *session) string {
 	s.mu.Lock()
 	left, unknown := s.history.left, s.history.unknown
@@ -252,10 +253,26 @@ func (m *manager) endLeft(ctx context.Context, s *session) string {
 	switch {
 	case unknown:
 		return WhyUnknown
-	case left != nil && m.Processes.EndOrphan(ctx, *left, s.id) != nil:
+	case !m.endOrphans(ctx, s.id, left):
 		return WhyUnconfirmed
 	}
 	return ""
+}
+
+// endOrphans ends a session's processes at once and reports whether all of
+// them are gone.
+func (m *manager) endOrphans(ctx context.Context, id hostlib.SessionID, left []hostlib.LiveProcess) bool {
+	var alive atomic.Bool
+	var wg sync.WaitGroup
+	for _, p := range left {
+		wg.Go(func() {
+			if m.Processes.EndOrphan(ctx, p, id) != nil {
+				alive.Store(true)
+			}
+		})
+	}
+	wg.Wait()
+	return !alive.Load()
 }
 
 // settle brings a session to rest after a restart: it logs why the session
@@ -280,7 +297,7 @@ func (m *manager) settle(s *session, unended string) {
 		_ = m.record(s, entry{Event: eventStopped, Why: unended, Unended: true})
 	case last == "":
 		s.history.why = WhyNoLog
-	case last != eventStopped || s.history.left != nil || s.history.unknown:
+	case last != eventStopped || len(s.history.left) > 0 || s.history.unknown:
 		_ = m.record(s, entry{Event: eventStopped, Why: WhyAppEnded})
 	}
 }
@@ -1091,8 +1108,8 @@ func (m *manager) removed(s *session) {
 	case p != nil:
 		// A resume sending the first message wouldn't notice it was abandoned.
 		ended = m.end(m.ctx, s, p, WhyRemoved, p.EndNow) == nil
-	case left != nil && !resuming:
-		ended = m.Processes.EndOrphan(m.ctx, *left, s.id) == nil
+	case !resuming:
+		ended = m.endOrphans(m.ctx, s.id, left)
 	}
 	if resuming {
 		return // the resume marks it

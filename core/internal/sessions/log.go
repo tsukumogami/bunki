@@ -2,8 +2,10 @@ package sessions
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -92,10 +94,28 @@ type history struct {
 	unsure   bool
 	finished bool
 	removed  bool
-	// left is the process the log has as running, and unknown is whether one
-	// may be running that the log can't name.
-	left    *hostlib.LiveProcess
+	// left is the process the log has as running, along with one niwa named at
+	// open when they couldn't all be ended. unknown is whether one may be
+	// running that the log can't name.
+	left    []hostlib.LiveProcess
 	unknown bool
+}
+
+// withLive is left with the process niwa names, if any, added. One with the
+// same id is the same process when either start time is unknown, and then the
+// known time is kept, since a process can't be confirmed without it.
+func withLive(left []hostlib.LiveProcess, live *hostlib.LiveProcess) []hostlib.LiveProcess {
+	if live == nil {
+		return left
+	}
+	all := slices.Clone(left)
+	for i, p := range all {
+		if p.PID == live.PID && (p.Started == live.Started || p.Started == 0 || live.Started == 0) {
+			all[i].Started = cmp.Or(p.Started, live.Started)
+			return all
+		}
+	}
+	return append(all, *live)
 }
 
 // apply adds one line to what's known.
@@ -126,7 +146,7 @@ func (h *history) apply(e entry) {
 		h.why, h.left, h.unknown = "", nil, true
 	case eventStarted, eventResumed:
 		h.why, h.unknown = "", false
-		h.left = &hostlib.LiveProcess{PID: e.PID, Started: e.Began}
+		h.left = []hostlib.LiveProcess{{PID: e.PID, Started: e.Began}}
 	case eventStopped:
 		h.why = e.Why
 		if !e.Unended {
