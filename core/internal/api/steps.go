@@ -27,7 +27,7 @@ func (s *Server) SetSteps(koto steps.Lister) {
 // goes away stops waiting and writes nothing, and the read goes on for the
 // others.
 func (s *Server) taskSteps(w http.ResponseWriter, r *http.Request) {
-	task, ok := s.findTask(w, r)
+	task, _, ok := s.findListed(w, r)
 	if !ok {
 		return
 	}

@@ -301,6 +301,9 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 	}
 	answer := s.starting.Niwa.Dispatch(ctx, dir, req)
 	done()
+	// Whatever niwa answered, the next list the page asks for is read after
+	// it, so a started task is in it.
+	s.dropReads()
 	if answer.Outcome == niwarun.Started {
 		writeJSON(w, StartResult{ActResult: ActResult{Result: resultStarted, Declined: []niwarun.Declined{}}, ID: answer.ID})
 		return

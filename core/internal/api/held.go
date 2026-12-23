@@ -40,10 +40,12 @@ func (s *Server) SetHeld(st *held.Store) {
 	s.held = st
 }
 
-// Tasks reads the task list as the routes do, sharing a read in flight. It
-// returns false when ctx ended first.
+// Tasks is the task list for bunki-core's own loops, the held messages' and
+// the presence leases', which look their tasks up as often as every second:
+// the read a lookup uses (lookupRead), so neither adds listings of its own
+// while a page is refreshing. It returns false when ctx ended first.
 func (s *Server) Tasks(ctx context.Context) ([]tasks.Task, bool) {
-	found, _, ok := s.listTasks(ctx)
+	found, _, _, ok := s.listFrom(ctx, s.lookupRead(ctx))
 	return found, ok
 }
 

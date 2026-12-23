@@ -114,12 +114,8 @@ func (s *Server) claimRemoval(id string) bool {
 func (s *Server) endRemoval(id string, answer niwarun.Answer) {
 	s.mu.Lock()
 	delete(s.removing, id)
-	// Any read in flight now started before the removal ended. It still
-	// answers the requests already waiting on it; sharedRead clears only
-	// its own read, so this one finishing can't clear a newer one.
-	s.reading = nil
-	s.recent = nil
 	s.mu.Unlock()
+	s.dropReads()
 	if answer.Outcome == niwarun.Removed {
 		s.goneMu.Lock()
 		delete(s.gone, id)

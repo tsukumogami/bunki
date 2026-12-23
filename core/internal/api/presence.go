@@ -99,7 +99,7 @@ func (s *Server) presenceWord(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, map[string]string{"lease": s.presence.Record(body.Workspace, task, body.State)})
 			return
 		}
-		found, _, unread, ok := s.listTasksRead(r.Context())
+		found, _, unread, ok := s.listFrom(r.Context(), s.lookupRead(r.Context()))
 		if !ok {
 			// The request ended before the list was read.
 			return

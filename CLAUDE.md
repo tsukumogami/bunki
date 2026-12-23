@@ -428,6 +428,21 @@ doesn't have open is marked Waiting on you about a second after it asks
 rather than at the next 5-second refresh (bunki#121). Without `recent=1` the
 task list always reads niwa, and a count that doesn't move reads no list.
 `ui/test/changes.test.tsx` and `core/internal/api/changes_test.go` cover it.
+The page's refresh sets how often niwa lists sessions (bunki#215): a request
+that only looks a session up (its conversation, steps, wait, raiser's wait and
+mode, the lineage, a presence word) and bunki-core's own loops take the read
+in flight, else the last list while it's at most `RecentList` (10 s, twice the
+refresh) old, else a new one (`lookupRead` in `core/internal/api/api.go`). A
+message, a removal and a permission answer look their session up in the read
+in flight or a new one, and once niwa answers a start, a removal or a message
+it didn't refuse, `dropReads` forgets the last list and detaches the read in
+flight, so the next list is read after the change. Marks, waits and permission
+requests never come from the list; every request reads them afresh. The
+page's timer also waits, after a list read slower than about 3.3 seconds
+ends, half as long as it took (`listRest` in `ui/src/App.tsx`), so slow
+listings don't run back to back; the Refresh control, a start and a moved
+change count don't wait, and a read that timed out sets no wait. `core/internal/api/pace_test.go` counts the fake niwa's listings
+over the page's requests, and `ui/test/listrest.test.tsx` covers the timer.
 The card's text is a Bash call's
 command, after a "Runs outside the sandbox." line when the call sets
 `dangerouslyDisableSandbox`; an `Edit`, `Write` or `NotebookEdit` call's file
@@ -886,8 +901,9 @@ marked failed for that. A busy answer changes nothing; a failed or
 `update_koto` read keeps the last good answer, marked `held`, and a partial
 one the last whole read's needs, so a read's trouble never moves a row
 (bunki#178). bunki-core answers a needs request from the last task-list
-read that gave a list while it's at most `RecentList` (5 s) old and no list
-read failed or removal ended since, rather than waiting for niwa each time;
+read that gave a list while it's at most `RecentList` (10 s) old and no list
+read failed and niwa answered no start, message or removal since, rather than
+waiting for niwa each time;
 while the connection is lost or a root's lineage hasn't answered, App keeps
 the poller on the last settled rail's top sessions, so a tree keeps its last
 answer. App works out `arrange` (in the rail's order, `railOrder`) and

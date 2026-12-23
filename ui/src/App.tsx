@@ -22,6 +22,18 @@ import type { WindowWorkspace } from "./windowWorkspace";
 // The page refreshes the list and the selected conversation this often.
 export const POLL_MS = 5000;
 
+// listRest is how long the timer waits after a list read ends before it asks
+// for the next: half as long as that read took, once that's long enough for a
+// tick to fall inside it, and nothing for a quicker read. niwa works on a
+// listing the whole time it runs, so one that takes about as long as the timer
+// would otherwise start again the moment it ended and keep a processor busy
+// for as long as the page is open; with the rest, the timer's listings run at
+// most two thirds of the time (bunki#215).
+export function listRest(tookMs: number): number {
+  const rest = tookMs / 2;
+  return tookMs + rest > POLL_MS ? rest : 0;
+}
+
 // CHANGE_CHECK_MS is how often the page reads bunki-core's change count
 // (GET /api/changes), which moves whenever a permission request is held or
 // stops being held. When it moved, the page reads the list again from the
@@ -275,6 +287,12 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // through refresh(), and one asked for while another runs joins it rather
   // than starting a second pair of fetches.
   const inFlight = useRef<Promise<void> | null>(null);
+  // When the timer may next ask for niwa's list (see listRest), on the clock
+  // of performance.now, which setting the system's clock doesn't move. Only
+  // the timer keeps to it: the Refresh control, a start and a change of the
+  // change count read at once. A read bunki-core never answered sets no rest,
+  // so a lost connection shows as soon as it would without one.
+  const listDue = useRef(0);
   // The selection generation of the step read in flight, if any. It runs
   // beside the list and conversation reads, not inside their refresh, so a
   // slow koto never holds up their next poll; a step read asked for while
@@ -286,6 +304,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // changed sends them once.
   const sentIds = useRef<string[] | null>(null);
   const loadList = useCallback(async (recent: boolean) => {
+    const asked = performance.now();
     const r = await getTasks(fetchFn, recent);
     if (!r.ok && r.reason === "timeout" && ++listTimeouts.current < LOST_AFTER_TIMEOUTS) {
       // A slow read keeps whatever the page shows: the last list, or the
@@ -294,6 +313,10 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
     }
     if (r.ok || r.reason !== "timeout") {
       listTimeouts.current = 0;
+      if (!recent) {
+        const ended = performance.now();
+        listDue.current = ended + listRest(ended - asked);
+      }
     }
     if (r.ok) {
       listFailedNow.current = false;
@@ -493,11 +516,24 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
 
   useEffect(() => {
     void refresh();
-    const timer = setInterval(() => {
+    const poll = () => {
       void refresh();
       setTick((n) => n + 1);
+    };
+    let resting: ReturnType<typeof setTimeout> | undefined;
+    const timer = setInterval(() => {
+      clearTimeout(resting);
+      const rest = listDue.current - performance.now();
+      if (rest > 0) {
+        resting = setTimeout(poll, rest);
+      } else {
+        poll();
+      }
     }, POLL_MS);
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+      clearTimeout(resting);
+    };
   }, [refresh]);
 
   // changed reads the marks again once the change count moved. A refresh in

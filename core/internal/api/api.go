@@ -5,8 +5,11 @@
 // the page's exact Origin. Every answer carries the security headers. Requests
 // in flight at the same time share one task-list read, so a request that
 // joins a read already running can get a result up to about one niwa run
-// old; a request that finds none starts a fresh one. The server keeps no data
-// once a read is done.
+// old. The task list itself, and a request that acts on a task, start a read
+// when none is running; a request that only looks a task up takes the last
+// list instead, while it's at most RecentList old, so the page's refresh sets
+// how often niwa lists sessions and its other requests add nothing to it.
+// That list is all the server keeps once a read is done.
 package api
 
 import (
@@ -472,6 +475,10 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		s.handBack(task, body.Text)
 	}
 	done()
+	if answer.Outcome != niwarun.Refused {
+		// niwa may have restarted the session to deliver it.
+		s.dropReads()
+	}
 	if answer.Outcome == niwarun.Refused {
 		s.NoteRefusal(task.Entry.ID, answer.Reason)
 	}
@@ -504,20 +511,26 @@ func (s *Server) markOf(task tasks.Task) string {
 	return read[0].Mark
 }
 
-// findTask finds the listed task the request's path names. It answers 404
-// itself when there's none, and nothing when the request ended first.
+// findTask finds the listed task the request's path names, for a request
+// that acts on it: a message, a removal or an answer. It looks in the read in
+// flight or a new one, never the recent read, so bunki acts on what niwa
+// lists now. It answers 404 itself when there's none, and nothing when the
+// request ended first.
 func (s *Server) findTask(w http.ResponseWriter, r *http.Request) (tasks.Task, bool) {
-	t, _, ok := s.findListed(w, r)
+	t, _, ok := s.findIn(w, r, s.sharedRead(r.Context()))
 	return t, ok
 }
 
-// findListed is findTask that also returns every task listed in the same
-// read.
+// findListed is findTask for a request that only reads something of the
+// task, which the page repeats every few seconds: it looks in lookupRead, so
+// it starts no listing while the page's refresh keeps the list recent. It
+// also returns every task listed in the same read.
 func (s *Server) findListed(w http.ResponseWriter, r *http.Request) (tasks.Task, []tasks.Task, bool) {
-	return s.findIn(w, r, s.sharedRead(r.Context()))
+	return s.findIn(w, r, s.lookupRead(r.Context()))
 }
 
-// findIn is findListed over read, waiting for it to finish.
+// findIn finds the listed task the request's path names in read, waiting for
+// it to finish.
 func (s *Server) findIn(w http.ResponseWriter, r *http.Request, read *taskRead) (tasks.Task, []tasks.Task, bool) {
 	select {
 	case <-read.done:
@@ -655,7 +668,7 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 	}
 	defer release(s.convSlots)
 
-	found, _, ok := s.listTasks(r.Context())
+	found, _, _, ok := s.listFrom(r.Context(), s.lookupRead(r.Context()))
 	if !ok {
 		return
 	}
@@ -683,25 +696,13 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 	http.Error(w, "no session with that id is listed", http.StatusNotFound)
 }
 
-// listTasks reads the current task list: it joins the read in flight or
-// starts one, waits for its result and shapes it. Roots are checked on every
-// read, so a root created or removed after start counts at once. It returns
-// false without writing anything when ctx ends first; the read goes on for
-// the others waiting on it.
-func (s *Server) listTasks(ctx context.Context) ([]tasks.Task, pagedata.TaskList, bool) {
-	found, list, _, ok := s.listTasksRead(ctx)
-	return found, list, ok
-}
-
-// listTasksRead is listTasks for a caller that must tell a list that doesn't
-// hold something from a list that wasn't read: unread is the read's
-// SourceResult.Unread.
-func (s *Server) listTasksRead(ctx context.Context) (found []tasks.Task, list pagedata.TaskList, unread, ok bool) {
-	return s.listFrom(ctx, s.sharedRead(ctx))
-}
-
-// listFrom is listTasksRead from read, which may be the recent read
-// (recentRead) rather than the shared one.
+// listFrom waits for read's result and shapes it. read is the shared read
+// (sharedRead), the recent one (recentRead) or whichever a lookup takes
+// (lookupRead). Roots are checked on every read, so a root created or removed
+// after start counts from the next one. unread is the read's
+// SourceResult.Unread, for a caller that must tell a list that doesn't hold
+// something from a list that wasn't read. ok is false when ctx ends first;
+// the read goes on for the others waiting on it.
 func (s *Server) listFrom(ctx context.Context, read *taskRead) (found []tasks.Task, list pagedata.TaskList, unread, ok bool) {
 	select {
 	case <-read.done:
@@ -718,9 +719,10 @@ func (s *Server) listFrom(ctx context.Context, read *taskRead) (found []tasks.Ta
 // so a starter whose client goes away doesn't end the read others wait on;
 // niwarun bounds each niwa run, and the server stopping cancels it. Once the read is
 // done it's cleared before done is closed, so a request arriving after that
-// starts a new read rather than getting an old result. A removal detaches
-// the read in flight when niwa answers (detachRead), so a request after the
-// removal's answer doesn't join a read that started before it.
+// starts a new read rather than getting an old result. A start, a delivered
+// message and a removal detach the read in flight when niwa answers
+// (dropReads), so a request after that answer doesn't join a read that
+// started before it.
 func (s *Server) sharedRead(ctx context.Context) *taskRead {
 	s.mu.Lock()
 	if read := s.reading; read != nil {
@@ -748,11 +750,11 @@ func (s *Server) sharedRead(ctx context.Context) *taskRead {
 			if recover() != nil {
 				read.result = readFailed()
 			}
-			// A removal may have detached this read already and a newer
+			// dropReads may have detached this read already and a newer
 			// one may be in flight; only this read is cleared. A read that
-			// gave a list becomes the recent one, unless a removal detached
-			// it; one that gave none ends the recent one, so no list
-			// outlives a failed read.
+			// gave a list becomes the recent one, unless it was detached;
+			// one that gave none ends the recent one, so no list outlives a
+			// failed read.
 			s.mu.Lock()
 			if s.reading == read {
 				s.reading = nil
@@ -775,24 +777,68 @@ func (s *Server) sharedRead(ctx context.Context) *taskRead {
 }
 
 // RecentList is how long a finished task-list read may stand in for a new
-// one in a needs request: the page's 5-second refresh, so a needs read never
-// sees a list older than the one the page last drew could be.
-const RecentList = 5 * time.Second
+// one: twice the page's 5-second refresh. While a page is open its own
+// refresh replaces the list well before that, so a lookup sees the list the
+// page last drew and never starts a listing of its own, even when a refresh
+// runs a little late. With no page refreshing, a lookup's list is never older
+// than this.
+const RecentList = 10 * time.Second
 
 // recentRead is the task-list read a needs request uses: the last read that
 // gave a list, while it's at most RecentList old and no read has failed or
-// removal ended since, else the read in flight or a new one (sharedRead).
-// A needs request otherwise waits for a whole niwa listing, seconds on a
-// busy workspace, before koto even starts, and the page can read only a few
-// trees a cycle (bunki#178).
+// niwa changed the set of sessions for bunki since (dropReads), else the read
+// in flight or a new one (sharedRead). A needs request otherwise waits for a
+// whole niwa listing, seconds on a busy workspace, before koto even starts,
+// and the page can read only a few trees a cycle (bunki#178).
 func (s *Server) recentRead(ctx context.Context) *taskRead {
 	s.mu.Lock()
-	if read := s.recent; read != nil && s.now().Sub(s.recentAt) <= RecentList {
-		s.mu.Unlock()
+	read := s.recentLocked()
+	s.mu.Unlock()
+	if read != nil {
 		return read
 	}
-	s.mu.Unlock()
 	return s.sharedRead(ctx)
+}
+
+// lookupRead is the task-list read a request that looks one task up uses, and
+// bunki-core's own loops: the read in flight, else the recent one, else a new
+// one. It prefers the read in flight, which is newer, so what a request made
+// with the page's refresh answers is as new as the list beside it. Before
+// this, each lookup that came just after a listing ended started another, and
+// the page's lookups kept niwa listing back to back (bunki#215).
+func (s *Server) lookupRead(ctx context.Context) *taskRead {
+	s.mu.Lock()
+	var read *taskRead
+	if s.reading == nil {
+		read = s.recentLocked()
+	}
+	s.mu.Unlock()
+	if read != nil {
+		return read
+	}
+	return s.sharedRead(ctx)
+}
+
+// recentLocked is the last read that gave a list while it's at most
+// RecentList old, or nil. The caller holds mu.
+func (s *Server) recentLocked() *taskRead {
+	if s.recent != nil && s.now().Sub(s.recentAt) <= RecentList {
+		return s.recent
+	}
+	return nil
+}
+
+// dropReads makes the next request for the task list start a listing of its
+// own, once niwa has started, sent to or removed a session for bunki: the
+// recent read is forgotten and the read in flight, which began before niwa
+// answered, is detached. That read still answers the requests already waiting
+// on it, and sharedRead clears only its own read, so its finishing can't
+// clear a newer one.
+func (s *Server) dropReads() {
+	s.mu.Lock()
+	s.reading = nil
+	s.recent = nil
+	s.mu.Unlock()
 }
 
 // readFailed is the result of a read whose task source panicked. Like a niwa
