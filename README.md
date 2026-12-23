@@ -48,7 +48,9 @@ record, the harness's per-process status records and its list of installed
 plugins, writes files only under its
 data directory (and, when the make form's trust box is ticked, the
 `[claude] trust_instances = true` line in the configuration of the workspace
-it just made, so a session can start there), and runs no program but niwa and koto. koto runs in two shapes
+it just made, so a session can start there), and runs no program but niwa and
+koto. (The code that will start Claude Code itself is in
+`core/internal/child`; nothing uses it yet.) koto runs in two shapes
 only, both from a session's instance folder, to read the step its running
 workflow is at and the steps it entered: `koto session list --steps
 --execution-dir <folder>`, and, only when koto refuses `--steps` (as koto

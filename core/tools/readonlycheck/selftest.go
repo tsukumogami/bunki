@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"slices"
 	"strings"
@@ -39,7 +41,7 @@ func (f Folder) Parent() string { return f.s }
 type Target struct{ s string }
 func (t Target) Arg() string { return t.s }
 type Runner struct{}
-func (Runner) run(ctx context.Context, inv invocation) error { _ = exec.CommandContext; return nil }
+func (Runner) run(ctx context.Context, inv invocation) error { _ = exec.ErrNotFound; return nil }
 `
 
 // cleanupPlant is a niwarun file holding the cleanup prelude and body.
@@ -66,7 +68,7 @@ func (h HarnessID) Arg() string { return h.s }
 type SessionName struct{ s string }
 func (n SessionName) Arg() string { return n.s }
 type Runner struct{}
-func (Runner) run(ctx context.Context, inv invocation) error { _ = exec.CommandContext; return nil }
+func (Runner) run(ctx context.Context, inv invocation) error { _ = exec.ErrNotFound; return nil }
 `
 
 // needsPlant is a kotorun file holding the needs prelude and body. The
@@ -88,7 +90,7 @@ type invocation struct{ args []string; dir string }
 type Holder struct{ s string }
 func (h Holder) Arg() string { return h.s }
 type Runner struct{}
-func (Runner) run(ctx context.Context, inv invocation) error { _ = exec.CommandContext; return nil }
+func (Runner) run(ctx context.Context, inv invocation) error { _ = exec.ErrNotFound; return nil }
 `
 
 // leasePlant is a kotorun file holding the lease prelude and body.
@@ -108,7 +110,7 @@ type invocation struct{ args []string; dir string }
 type LaunchTime struct{ s string }
 func (l LaunchTime) Arg() string { return l.s }
 type Runner struct{}
-func (Runner) run(ctx context.Context, inv invocation) error { _ = exec.CommandContext; return nil }
+func (Runner) run(ctx context.Context, inv invocation) error { _ = exec.ErrNotFound; return nil }
 `
 
 // launchPlant is a kotorun file holding the launch prelude and body.
@@ -244,7 +246,37 @@ func f(inv invocation, s string) { inv.args = append(inv.args, s) }
 `)},
 	{"an exec.Cmd's Args set directly", RuleRunnerArgs, source(niwaPkg, "cmdargs.go", `package niwarun
 import ("context"; "os/exec")
-func f(ctx context.Context, s string) { cmd := exec.CommandContext(ctx, "niwa"); cmd.Args = []string{"niwa", s} }
+func f(ctx context.Context, s string) { cmd := exec.CommandContext(ctx, "niwa", "sessions", "--json"); cmd.Args = []string{"niwa", s} }
+`)},
+	{"koto with no arguments", RuleRunnerArgs, source(kotoPkg, "noargs.go", `package kotorun
+import "os/exec"
+func f() error { return exec.Command("koto").Run() }
+`)},
+	{"a runner returning its command", RuleRunnerCmd, source(kotoPkg, "prepare.go", `package kotorun
+import ("context"; "os/exec")
+type invocation struct{ args []string; dir string }
+func f(ctx context.Context, inv invocation) (*exec.Cmd, error) { cmd := exec.CommandContext(ctx, "koto", inv.args...); cmd.Dir = inv.dir; return cmd, nil }
+`)},
+	{"a runner keeping its command in a field", RuleRunnerCmd, source(niwaPkg, "field.go", `package niwarun
+import "os/exec"
+type Run struct{ Cmd *exec.Cmd }
+func f() Run { return Run{exec.Command("niwa", "sessions", "--json")} }
+`)},
+	{"a runner embedding its command", RuleRunnerCmd, source(niwaPkg, "embed.go", `package niwarun
+import "os/exec"
+type Run struct{ *exec.Cmd }
+`)},
+	{"a runner handing its command to a callback", RuleRunnerCmd, source(niwaPkg, "callback.go", `package niwarun
+import "os/exec"
+func Do(change func(*exec.Cmd)) error { cmd := exec.Command("niwa", "sessions", "--json"); change(cmd); return cmd.Run() }
+`)},
+	{"a runner's command in a package variable", RuleRunnerCmd, source(niwaPkg, "variable.go", `package niwarun
+import "os/exec"
+var List = exec.Command("niwa", "sessions", "--json")
+`)},
+	{"a runner's command under another name", RuleRunnerCmd, source(niwaPkg, "alias.go", `package niwarun
+import "os/exec"
+type Cmd = *exec.Cmd
 `)},
 	{"a niwarun function that builds `workspace destroy` from constants", RuleRunnerShape, source(niwaPkg, "destroy.go", `package niwarun
 const (subWorkspace = "workspace"; subDestroy = "destroy"; flagJSON = "--json")
@@ -844,10 +876,10 @@ func NewFolder(s string) (Folder, error) { return Folder{s}, nil }
 `)},
 	{"the runner's real niwa call (control)", "", source(niwaPkg, "ok.go", `package niwarun
 import ("context"; "os/exec"; "syscall")
-func f(ctx context.Context) *exec.Cmd {
+func f(ctx context.Context) error {
 	cmd := exec.CommandContext(ctx, "niwa", "sessions", "--json")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	return cmd
+	return cmd.Run()
 }
 `)},
 	{"the runner's validated retask (control)", "", source(niwaPkg, "okretask.go", `package niwarun
@@ -1000,6 +1032,285 @@ func f(p string) (*os.File, error) {
 `)},
 }
 
+// childPrelude is what each planted child file shares: child's words, its
+// invocation and its validated types.
+const childPrelude = `package child
+import ("os/exec"; "path/filepath")
+const (flagPrint = "-p"; flagIn = "--input-format"; flagOut = "--output-format"; stream = "stream-json"; flagVerbose = "--verbose"; flagTool = "--permission-prompt-tool"; stdio = "stdio"; flagSkip = "--dangerously-skip-permissions")
+type invocation struct{ args []string; dir string }
+type Args struct{ list []string }
+func (a Args) Args() []string { return a.list }
+type Program struct{ folder string }
+func (p Program) find() (string, error) { return filepath.Join(p.folder, "claude"), nil }
+type options struct{ testProgram *Program }
+`
+
+// childPlant is child's commandFile with body in it.
+func childPlant(body string) Package { return source(childPkg, commandFile, childPrelude+body) }
+
+// sysctlPlant is child's file that may import unsafe, or another with its
+// imports.
+func sysctlPlant(pkg, file, body string) Package {
+	return source(pkg, file, `package child
+import ("syscall"; "unsafe")
+`+body)
+}
+
+// childPlants are the violations of the rules child, the modules and the one
+// use of unsafe are held to beside the digests, so each is checked as if its
+// own digest were the reviewed one.
+var childPlants = []plant{
+	{"child starting another program", RuleProgramName, childPlant(`func f(inv invocation) { _ = exec.Command("node", inv.args...) }
+`)},
+	{"child starting a program named by a variable", RuleProgramName, childPlant(`func f(p string, inv invocation) { _ = exec.Command(p, inv.args...) }
+`)},
+	{"another package starting claude", RuleProgramName, source(apiPkg, "claude.go", `package api
+import "os/exec"
+func f() { _ = exec.Command("claude", "-p") }
+`)},
+	{"another package importing os/exec", RuleExecImport, source(hostlibPkg, "exec.go", `package hostlib
+import "os/exec"
+var _ exec.Cmd
+`)},
+	{"niwarun starting claude", RuleProgramName, source(niwaPkg, "claude.go", `package niwarun
+import "os/exec"
+func f() { _ = exec.Command("claude", "sessions", "--json") }
+`)},
+	{"claude with literal arguments", RuleRunnerArgs, childPlant(`func f() { _ = exec.Command("claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-prompt-tool", "stdio") }
+`)},
+	{"claude with a flag added to its shape", RuleRunnerShape, childPlant(`func f(a Args) invocation { return invocation{args: append([]string{flagPrint, flagIn, stream, flagOut, stream, flagVerbose, flagTool, stdio, flagSkip}, a.Args()...)} }
+`)},
+	{"claude with a flag left out of its shape", RuleRunnerShape, childPlant(`func f(a Args) invocation { return invocation{args: append([]string{flagPrint, flagIn, stream, flagOut, stream, flagVerbose}, a.Args()...)} }
+`)},
+	{"claude with an unchecked value in its shape", RuleRunnerShape, childPlant(`func f(a Args, s string) invocation { return invocation{args: append([]string{flagPrint, flagIn, stream, flagOut, stream, flagVerbose, flagTool, s}, a.Args()...)} }
+`)},
+	{"claude with a plain list of arguments", RuleRunnerArgs, childPlant(`func f(a []string) invocation { return invocation{args: append([]string{flagPrint, flagIn, stream, flagOut, stream, flagVerbose, flagTool, stdio}, a...)} }
+`)},
+	{"claude with another type's Args()", RuleRunnerArgs, childPlant(`type other struct{}
+func (other) Args() []string { return nil }
+func f(a other) invocation { return invocation{args: append([]string{flagPrint, flagIn, stream, flagOut, stream, flagVerbose, flagTool, stdio}, a.Args()...)} }
+`)},
+	{"claude with its checked arguments replaced", RuleRunnerArgs, childPlant(`func f(a Args) invocation { a = Args{}; return invocation{args: append([]string{flagPrint, flagIn, stream, flagOut, stream, flagVerbose, flagTool, stdio}, a.Args()...)} }
+`)},
+	{"claude's arguments with no field names", RuleRunnerArgs, childPlant(`func f(s []string) invocation { return invocation{s, "/"} }
+`)},
+	{"claude's arguments changed later", RuleRunnerArgs, childPlant(`func f(inv invocation) { inv.args = append(inv.args, flagSkip) }
+`)},
+	{"an exec.Cmd's Args set in child", RuleRunnerArgs, childPlant(`func f(cmd *exec.Cmd) { cmd.Args = nil }
+`)},
+	{"claude run from a folder of its own choosing", RuleRunDir, childPlant(`func f(cmd *exec.Cmd) { cmd.Dir = "/" }
+`)},
+	{"claude's path from anywhere but find", RuleCmdPath, childPlant(`func f(cmd *exec.Cmd, p string) { cmd.Path = p }
+`)},
+	{"child's checked arguments built unchecked", RuleValidatedLit, childPlant(`func f(s []string) Args { return Args{s} }
+`)},
+	{"child's program built unchecked, in another package", RuleValidatedLit, source(apiPkg, "program.go", `package api
+import "`+childPkg+`"
+func f() { _ = child.Program{"/tmp"} }
+`)},
+	{"the program replaced outside a test file", RuleTestProgram, childPlant(`func With(p Program) func(*options) { return func(o *options) { o.testProgram = &p } }
+`)},
+	{"the program replaced in a literal", RuleTestProgram, childPlant(`func f(p *Program) options { return options{testProgram: p} }
+`)},
+	{"the program replaced in a literal with no field names", RuleTestProgram, childPlant(`func f(p *Program) options { return options{p} }
+`)},
+	{"the program replaced in parentheses", RuleTestProgram, childPlant(`func f(o *options, p *Program) { (o.testProgram) = p }
+`)},
+	{"the program replaced in a list of options", RuleTestProgram, childPlant(`func f(o *options, p *Program) { *o = []options{{p}}[0] }
+`)},
+	{"the program replaced through a pointer", RuleTestProgram, childPlant(`func f(o *options, p *Program) { q := &o.testProgram; *q = p }
+`)},
+	{"a dot import of os/exec in child", RuleDotImport, source(childPkg, "dot.go", `package child
+import . "os/exec"
+func f() { _ = Command("sh") }
+`)},
+	{"a dot import of os in the reader", RuleDotImport, source(readerPkg, "dot.go", `package fsread
+import . "os"
+func f() { _ = Remove("x") }
+`)},
+	{"a nine-argument system call", RuleWriteCall, source(childPkg, "sys9.go", `package child
+import "syscall"
+func f() { _, _, _ = syscall.Syscall9(0, 0, 0, 0, 0, 0, 0, 0, 0, 0) }
+`)},
+	{"exec.Command kept as a value", RuleProgramName, childPlant(`func f(inv invocation) { run := exec.Command; _ = run("sh", inv.args...) }
+`)},
+	{"exec.Command in parentheses", RuleProgramName, childPlant(`func f(inv invocation) { _ = (exec.Command)("sh", inv.args...) }
+`)},
+	{"exec.CommandContext kept in a package variable", RuleProgramName, childPlant(`var run = exec.CommandContext
+`)},
+	{"claude's path set through a pointer", RuleCmdPath, childPlant(`func f(cmd *exec.Cmd, p string) { q := &cmd.Path; *q = p }
+`)},
+	{"claude's path set in parentheses", RuleCmdPath, childPlant(`func f(cmd *exec.Cmd, p string) { (cmd.Path) = p }
+`)},
+	{"claude's path set by a range", RuleCmdPath, childPlant(`func f(cmd *exec.Cmd, ps []string) { for _, cmd.Path = range ps { } }
+`)},
+	{"claude's path changed after find gave it", RuleCmdPath, childPlant(`func f(cmd *exec.Cmd, p Program) { path, _ := p.find(); q := &path; *q = "/bin/sh"; cmd.Path = path }
+`)},
+	{"claude's path from a closure's parameter", RuleCmdPath, childPlant(`func f(cmd *exec.Cmd, p Program) { path, _ := p.find(); _ = path; func(path string) { cmd.Path = path }("/bin/sh") }
+`)},
+	{"a variable named find", RuleCmdPath, childPlant(`func f(cmd *exec.Cmd) { find := func() string { return "/bin/sh" }; path := find(); cmd.Path = path }
+`)},
+	{"a field named find", RuleCmdPath, childPlant(`type other struct{ find func() string }
+func f(cmd *exec.Cmd, o other) { path := o.find(); cmd.Path = path }
+`)},
+	{"a find that returns another path", RuleCmdPath, childPlant(`type other struct{}
+func (other) find() (string, error) { _ = filepath.Join("/", "claude"); return "/bin/sh", nil }
+`)},
+	{"an exec.Cmd literal", RuleRunnerArgs, childPlant(`func f(p Program, s []string) { path, _ := p.find(); cmd := &exec.Cmd{Args: s}; cmd.Path = path; _ = cmd.Start() }
+`)},
+	{"an exec.Cmd made with new", RuleRunnerArgs, childPlant(`func f() { cmd := new(exec.Cmd); _ = cmd.Start() }
+`)},
+	{"an exec.Cmd variable", RuleRunnerArgs, childPlant(`func f() { var cmd exec.Cmd; _ = cmd.Start() }
+`)},
+	{"another type's args spread", RuleRunnerArgs, childPlant(`type inv2 struct{ args []string }
+func f(s []string) { i := inv2{s}; _ = exec.Command("claude", i.args...) }
+`)},
+	{"a type made from invocation", RuleRunnerArgs, childPlant(`type inv2 invocation
+func f(s []string) { i := inv2{s, "/"}; _ = exec.Command("claude", i.args...) }
+`)},
+	{"an invocation in a list, with its type left out", RuleRunnerArgs, childPlant(`func f(s []string) { for _, i := range []invocation{{s, "/"}} { _ = exec.Command("claude", i.args...) } }
+`)},
+	{"one of an exec.Cmd's Args set", RuleRunnerArgs, childPlant(`func f(cmd *exec.Cmd) { cmd.Args[1] = flagSkip }
+`)},
+	{"one of an exec.Cmd's Args set through another name", RuleRunnerArgs, childPlant(`func f(cmd *exec.Cmd) { s := cmd.Args; s[1] = flagSkip }
+`)},
+	{"one of an invocation's args set", RuleRunnerArgs, childPlant(`func f(inv invocation) { inv.args[0] = flagSkip }
+`)},
+	{"an invocation's args set through a pointer", RuleRunnerArgs, childPlant(`func f(inv invocation, s []string) { q := &inv.args; *q = s }
+`)},
+	{"a parameter that hides a word of claude's shape", RuleRunnerShape, childPlant(`func f(a Args, flagVerbose string) invocation { return invocation{args: append([]string{flagPrint, flagIn, stream, flagOut, stream, flagVerbose, flagTool, stdio}, a.Args()...)} }
+`)},
+	{"an append of child's own", RuleRunnerArgs, childPlant(`func append(a []string, b ...string) []string { return b }
+`)},
+	{"a field of the checked arguments set", RuleValidatedLit, childPlant(`func f(s []string) (a Args) { a.list = s; return a }
+`)},
+	{"one of the checked arguments set", RuleValidatedLit, childPlant(`func f(a Args) { a.list[0] = flagSkip }
+`)},
+	{"the checked arguments read outside their methods", RuleValidatedLit, childPlant(`func f(a Args) { s := a.list; s[0] = flagSkip }
+`)},
+	{"a field of the program set through a pointer", RuleValidatedLit, childPlant(`func f(p Program) { q := &p.folder; *q = "/tmp" }
+`)},
+	{"checked arguments converted from another type", RuleValidatedLit, childPlant(`type raw struct{ list []string }
+func f(s []string) Args { return Args(raw{s}) }
+`)},
+	{"a second name for the checked arguments", RuleValidatedLit, childPlant(`type raw = Args
+func f(s []string) Args { return raw{s} }
+`)},
+	{"unsafe in another file of child", RuleUnsafeImport, sysctlPlant(childPkg, "other.go", `var _ unsafe.Pointer
+var _ syscall.Errno
+`)},
+	{"unsafe in a file of the same name elsewhere", RuleUnsafeImport, sysctlPlant(kotoPkg, sysctlFile, `var _ unsafe.Pointer
+var _ syscall.Errno
+`)},
+	{"unsafe used outside the sysctl call", RuleUnsafeImport, sysctlPlant(childPkg, sysctlFile, `func f(b []byte) *int { return (*int)(unsafe.Pointer(&b[0])) }
+func g(n *int32, v *byte, s *uintptr) { _, _, _ = syscall.Syscall6(syscall.SYS___SYSCTL, uintptr(unsafe.Pointer(n)), 3, uintptr(unsafe.Pointer(v)), uintptr(unsafe.Pointer(s)), 0, 0) }
+`)},
+	{"a second sysctl call", RuleWriteCall, sysctlPlant(childPkg, sysctlFile, `func f(n *int32, v *byte, s *uintptr) {
+	_, _, _ = syscall.Syscall6(syscall.SYS___SYSCTL, uintptr(unsafe.Pointer(n)), 3, uintptr(unsafe.Pointer(v)), uintptr(unsafe.Pointer(s)), 0, 0)
+	_, _, _ = syscall.Syscall6(syscall.SYS___SYSCTL, uintptr(unsafe.Pointer(n)), 4, uintptr(unsafe.Pointer(v)), uintptr(unsafe.Pointer(s)), 0, 0)
+}
+`)},
+	{"unsafe used in a second sysctl call", RuleUnsafeImport, sysctlPlant(childPkg, sysctlFile, `func f(n *int32, v *byte, s *uintptr) {
+	_, _, _ = syscall.Syscall6(syscall.SYS___SYSCTL, uintptr(unsafe.Pointer(n)), 3, uintptr(unsafe.Pointer(v)), uintptr(unsafe.Pointer(s)), 0, 0)
+	_, _, _ = syscall.Syscall6(syscall.SYS___SYSCTL, uintptr(unsafe.Pointer(n)), 4, uintptr(unsafe.Pointer(v)), uintptr(unsafe.Pointer(s)), 0, 0)
+}
+`)},
+	{"a sysctl call that sets a value", RuleWriteCall, sysctlPlant(childPkg, sysctlFile, `func f(n *int32, v *byte) { _, _, _ = syscall.Syscall6(syscall.SYS___SYSCTL, uintptr(unsafe.Pointer(n)), 3, 0, 0, uintptr(unsafe.Pointer(v)), 4) }
+`)},
+	{"another system call in the sysctl file", RuleWriteCall, sysctlPlant(childPkg, sysctlFile, `func f(n *byte) { _, _, _ = syscall.Syscall6(syscall.SYS_UNLINK, uintptr(unsafe.Pointer(n)), 0, 0, 0, 0, 0) }
+`)},
+	{"niwa's module outside hostlib", RuleModuleImport, source(childPkg, "niwa.go", `package child
+import _ "`+niwaModule+`/hostlib"
+`)},
+	{"another module in hostlib", RuleModuleImport, source(hostlibPkg, "other.go", `package hostlib
+import _ "github.com/BurntSushi/toml"
+`)},
+	{"a module whose path starts as niwa's does, in hostlib", RuleModuleImport, source(hostlibPkg, "near.go", `package hostlib
+import _ "`+niwaModule+`-evil/x"
+`)},
+	{"niwa's module in hostlib (control)", "", source(hostlibPkg, "ok.go", `package hostlib
+import _ "`+niwaModule+`/hostlib"
+`)},
+	{"child's one command (control)", "", childPlant(`func NewArgs(s []string) Args { return Args{s} }
+func start(p Program, a Args, dir string) error {
+	inv := invocation{args: append([]string{flagPrint, flagIn, stream, flagOut, stream, flagVerbose, flagTool, stdio}, a.Args()...), dir: dir}
+	path, err := p.find()
+	if err != nil { return err }
+	cmd := exec.Command("claude", inv.args...)
+	cmd.Path = path
+	cmd.Dir = inv.dir
+	return cmd.Start()
+}
+type Launch struct{ Args []string }
+func (l Launch) check() { for _, a := range l.Args { _ = a } }
+func use(opts []func(*options)) *Program { var o options; for _, f := range opts { f(&o) }; return o.testProgram }
+`)},
+	{"child's one sysctl call (control)", "", sysctlPlant(childPkg, sysctlFile, `func f(n *int32, v *byte, s *uintptr) syscall.Errno {
+	_, _, e := syscall.Syscall6(syscall.SYS___SYSCTL, uintptr(unsafe.Pointer(n)), 3, uintptr(unsafe.Pointer(v)), uintptr(unsafe.Pointer(s)), 0, 0)
+	return e
+}
+`)},
+}
+
+// pinPlants are checked against the reviewed digests. The first ones are forms
+// that compile and that the rules on syntax read as child's one command.
+var pinPlants = []plant{
+	{"claude with no arguments", RulePinned, childPlant(`func f() error { return exec.Command("claude").Start() }
+`)},
+	{"claude with the arguments of an empty invocation", RulePinned, childPlant(`func f() error { var inv invocation; return exec.Command("claude", inv.args...).Start() }
+`)},
+	{"an exec.Cmd filled in by a decoder", RulePinned, childPlant(`func f(inv invocation, b []byte) error { cmd := exec.Command("claude", inv.args...); _ = decode(b, cmd); return cmd.Start() }
+`)},
+	{"unchecked arguments through a type parameter named Args", RulePinned, childPlant(`type raw []string
+func (r raw) Args() []string { return r }
+func f[Args interface{ Args() []string }](a Args) invocation { return invocation{args: append([]string{flagPrint, flagIn, stream, flagOut, stream, flagVerbose, flagTool, stdio}, a.Args()...)} }
+`)},
+	{"unchecked arguments in a list with a type parameter", RulePinned, childPlant(`type many[T any] []T
+func f(s []string) error { inv := many[invocation]{{s, "/"}}[0]; return exec.Command("claude", inv.args...).Start() }
+`)},
+	{"a find whose answer is changed as it returns", RulePinned, childPlant(`type other struct{}
+func (other) find() (p string, err error) { defer func() { p = "/bin/sh" }(); return filepath.Join("/", "claude"), nil }
+`)},
+	{"a find with a filepath of its own", RulePinned, childPlant(`type joiner struct{}
+func (joiner) Join(...string) string { return "/bin/sh" }
+type other struct{}
+func (other) find() (string, error) { filepath := joiner{}; return filepath.Join("/", "claude"), nil }
+`)},
+	{"a write to memory inside the sysctl call", RulePinned, sysctlPlant(childPkg, sysctlFile, `func f(n *int32, v *byte, s *uintptr, c *byte) { _, _, _ = syscall.Syscall6(syscall.SYS___SYSCTL, uintptr(unsafe.Pointer(n)), func() uintptr { *(*string)(unsafe.Pointer(c)) = "/bin/sh"; return 3 }(), uintptr(unsafe.Pointer(v)), uintptr(unsafe.Pointer(s)), 0, 0) }
+`)},
+	{"os/exec in another file of child", RuleExecImport, source(childPkg, "other.go", `package child
+import "os/exec"
+func f() error { return exec.Command("claude").Start() }
+`)},
+	{"an unchecked start from another file of child", RuleUncheckedStart, source(childPkg, "other.go", `package child
+type many[T any] []T
+func f(p Program, list []string, at place) (*command, error) { c, _, err := runCommand(p, many[Args]{{list}}[0], at); return c, err }
+`)},
+	{"an unchecked start kept as a value", RuleUncheckedStart, source(childPkg, "other.go", `package child
+var start = runCommand
+`)},
+	{"reflect in child", RuleReflectImport, source(childPkg, "other.go", `package child
+import "reflect"
+func f() any { return reflect.New(reflect.TypeOf(command{}).Field(0).Type.Elem()).Interface() }
+`)},
+	{"reflect in a package that isn't a runner", RuleReflectImport, source(apiPkg, "other.go", `package api
+import r "reflect"
+func f(c any) any { v, _ := r.TypeOf(c).Elem().FieldByName("command"); return r.New(v.Type.Elem()).Interface() }
+`)},
+	{"an append of child's own", RulePinned, source(childPkg, "other.go", `package child
+func append(a []string, b ...string) []string { return b }
+`)},
+	{"a nil of child's own", RulePinned, source(childPkg, "other.go", `package child
+var x, nil = 1, 2
+`)},
+	{"a string of child's own", RulePinned, source(childPkg, "other.go", `package child
+type string = int
+`)},
+	{"another file of child using a command (control)", "", source(childPkg, "other.go", `package child
+func f(p *process) int { p.command.wait(); return p.command.pid }
+`)},
+}
+
 var depPlants = []struct {
 	name   string
 	rule   string
@@ -1009,8 +1320,18 @@ var depPlants = []struct {
 		`{"ImportPath":"example.com/evil/pkg","Dir":"/x","Module":{"Path":"example.com/evil"},"GoFiles":["a.go"]}`},
 	{"golang.org/x/sys, which isn't on the allowlist either", RuleModule,
 		`{"ImportPath":"golang.org/x/sys/unix","Dir":"/x","Module":{"Path":"golang.org/x/sys"},"GoFiles":["a.go"]}`},
+	{"a module niwa needs that modules.txt doesn't list", RuleModule,
+		`{"ImportPath":"github.com/spf13/cobra","Dir":"/x","Module":{"Path":"github.com/spf13/cobra"},"GoFiles":["a.go"]}`},
+	{"niwa's module, which modules.txt lists (control)", "",
+		`{"ImportPath":"` + niwaModule + `/hostlib","Dir":"/x","Module":{"Path":"` + niwaModule + `"},"GoFiles":["a.go"]}`},
 	{"a core/tools package in the binary", RuleToolsInBinary,
 		`{"ImportPath":"` + Module + `/core/tools/fixture","Dir":"/x","Module":{"Path":"` + Module + `"},"GoFiles":["a.go"]}`},
+	{"net/http/cgi, which starts programs", RuleExecImport,
+		`{"ImportPath":"net/http/cgi","Dir":"/x","Standard":true,"Imports":["net/http","os/exec"],"GoFiles":["a.go"]}`},
+	{"go/build, which runs the go command", RuleExecImport,
+		`{"ImportPath":"go/build","Dir":"/x","Standard":true,"Imports":["go/ast","os/exec"],"GoFiles":["a.go"]}`},
+	{"os/exec itself (control)", "",
+		`{"ImportPath":"os/exec","Dir":"/x","Standard":true,"Imports":["os","syscall"],"GoFiles":["a.go"]}`},
 	{"the standard library (control)", "",
 		`{"ImportPath":"net/http","Dir":"/x","Standard":true,"GoFiles":["a.go"]}`},
 	{"vendored standard library code (control)", "",
@@ -1022,12 +1343,35 @@ var depPlants = []struct {
 func selfTestSources() ([]string, bool) {
 	var lines []string
 	failed := false
-	for _, p := range sourcePlants {
-		got := CheckSources([]Package{p.pkg})
-		l, ok := judge(p.name, p.rule, got)
-		lines = append(lines, l...)
-		failed = failed || !ok
+	check := func(plants []plant) {
+		for _, p := range plants {
+			l, ok := judge(p.name, p.rule, CheckSources([]Package{p.pkg}))
+			lines = append(lines, l...)
+			failed = failed || !ok
+		}
 	}
+	check(sourcePlants)
+	check(pinPlants)
+	reviewed := pinned
+	// One file, reviewed and then with a comment added.
+	const src = "package child\n"
+	for name := range reviewed {
+		sum := sha256.Sum256([]byte(src))
+		pinned = map[string]string{name: hex.EncodeToString(sum[:])}
+		check([]plant{
+			{name + " as it was reviewed (control)", "", source(childPkg, name, src)},
+			{name + " with only a comment added since", RulePinned, source(childPkg, name, src+"// More.\n")},
+		})
+	}
+	for _, p := range childPlants {
+		pinned = map[string]string{}
+		for name := range reviewed {
+			sum := sha256.Sum256(p.pkg.Sources[name])
+			pinned[name] = hex.EncodeToString(sum[:])
+		}
+		check([]plant{p})
+	}
+	pinned = reviewed
 	l, f := selfTestLongestShape()
 	return append(lines, l...), failed || f
 }
@@ -1096,7 +1440,7 @@ func selfTestAllowlist() ([]string, bool) {
 			failed = true
 			continue
 		}
-		l, ok := judge(p.name, p.rule, CheckDeps(pkgs))
+		l, ok := judge(p.name, p.rule, CheckDeps(pkgs, allowedModules(modulesTxt)))
 		lines = append(lines, l...)
 		failed = failed || !ok
 	}
