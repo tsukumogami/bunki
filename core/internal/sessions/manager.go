@@ -61,8 +61,8 @@ type manager struct {
 	Config
 	copyID string
 	every  time.Duration
-	// after is called as each step of a start is done. Tests end a manager
-	// there.
+	// after is called as each step of a start is done, and as a resume's
+	// process starts and is logged. Tests end a manager there.
 	after func(step string)
 
 	// ctx ends when Quit is called, and with it whatever a start or a resume
@@ -78,7 +78,9 @@ type manager struct {
 
 // session is one session. The library's lock keeps stop, resume and end from
 // overlapping; mu guards the fields and orders the log's lines, and is never
-// held across a call to niwa or to a process.
+// held across a call to niwa or to a process. A few are read without mu: the
+// instance and the session id don't change once the session is listed, and
+// history.started changes only under the library's lock.
 type session struct {
 	id hostlib.DispatchID
 	// unreadable is whether its log couldn't be read at open. It's set there
@@ -97,7 +99,7 @@ type session struct {
 	ending string
 	// abandon is set while a resume is under way. It stops the resume, which
 	// then marks the session removed itself: marked any earlier, it could be
-	// dismissed with a process about to start.
+	// dismissed with a process about to start. It's called with mu held.
 	abandon func()
 	// removing is whether removed is at work on it.
 	removing bool
@@ -189,6 +191,10 @@ func (m *manager) load(ctx context.Context) error {
 // because it might not be the session's: a resume is refused while that one
 // lives, and the reason has to say so. A log that can't be read comes before
 // either.
+//
+// Having no log, or an unconfirmed process after a logged stop, isn't logged:
+// the next open finds it again. With no log and a live process it is, since
+// the start logged just before would read app ended at the next open.
 func (m *manager) settle(ctx context.Context, s *session, live *hostlib.LiveProcess) {
 	unconfirmed := live != nil && m.Processes.EndOrphan(ctx, *live, s.history.sessionID) != nil
 	if s.unreadable {
@@ -361,8 +367,8 @@ func (m *manager) List() []Session {
 	return out
 }
 
-// ready checks what every start and resume needs before it asks niwa for
-// anything.
+// ready checks what every start and resume needs before it asks niwa to
+// prepare or compose anything.
 func (m *manager) ready(ctx context.Context) error {
 	if err := m.CheckTools(ctx); err != nil {
 		return err
@@ -386,7 +392,7 @@ func (m *manager) ready(ctx context.Context) error {
 	return nil
 }
 
-// The steps of a start, as after is told them.
+// The steps of a start, as after is told them. A resume tells it the last two.
 const (
 	stepPrepared   = "prepared"
 	stepRegistered = "registered"
@@ -506,6 +512,9 @@ func (m *manager) run(ctx context.Context, s *session, l hostlib.Launch, event s
 
 	s.mu.Lock()
 	s.proc = p
+	// Whether or not the line below is written, a later resume continues what
+	// this process began.
+	s.history.started = true
 	s.ending = ""
 	s.working = l.FirstMessage != ""
 	s.warnings = append(s.warnings, l.Warnings...)
@@ -819,7 +828,7 @@ func (m *manager) removed(s *session) {
 	s.mu.Unlock()
 
 	if p != nil {
-		_ = m.end(m.ctx, s, p, "removed", p.EndNow)
+		_ = m.end(m.ctx, s, p, WhyRemoved, p.EndNow)
 	}
 
 	s.mu.Lock()

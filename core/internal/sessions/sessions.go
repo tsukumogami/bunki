@@ -18,8 +18,13 @@ import (
 // goroutines at once.
 //
 // An act that isn't allowed is a *hostlib.Refusal, with niwa's reason or one
-// of the Reason words below. Any other error means the act failed. An act
-// refused before it began changed nothing.
+// of the Reason words below. Any other error means the act failed, or that
+// niwa's lock couldn't be released after it. An act refused before it began
+// changed nothing.
+//
+// Removing a session isn't here yet. It belongs here and not in a direct call
+// to the library's Remove, which asks its caller to end the process only the
+// manager holds.
 type Manager interface {
 	// Start makes and starts a session. When it fails after niwa registered
 	// the session, it returns the session, stopped and resumable, along with
@@ -102,6 +107,7 @@ const (
 	WhyAppQuit     = "app quit"
 	WhyStopped     = "stopped by you"
 	WhyStartFailed = "couldn't start"
+	WhyRemoved     = "removed"
 	WhyNoLog       = "bunki has no log for this session"
 	WhyUnreadable  = "bunki can't read this session's log"
 	WhyUnconfirmed = "a process niwa reports for this session couldn't be confirmed as its own"
@@ -136,7 +142,10 @@ type Processes interface {
 // Process is one session's process. Its methods are safe to call from several
 // goroutines at once, End and EndNow together included.
 type Process interface {
+	// Send gives it text. Text sent in the middle of a turn waits for the
+	// turn to end; the manager keeps no queue of its own.
 	Send(text string) error
+	// Interrupt stops the turn in flight and leaves the process running.
 	Interrupt() error
 	// Events reports what happens to it. The last event is Exited, and then
 	// the channel closes.

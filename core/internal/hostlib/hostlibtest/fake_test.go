@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/hostlib"
 )
@@ -133,5 +134,40 @@ func TestForceOverridesOnlyWhatSaysSo(t *testing.T) {
 		if err != nil || (res.Answer == hostlib.Removed) != c.want || len(res.Reasons) != 1 {
 			t.Errorf("%s: %+v, %v", c.name, res, err)
 		}
+	}
+}
+
+type holder struct{}
+
+func (holder) Held(_ context.Context, id hostlib.DispatchID) (hostlib.HeldStatus, error) {
+	if id != "known" {
+		return hostlib.HeldStatus{}, errors.New("unknown")
+	}
+	return hostlib.HeldStatus{}, nil
+}
+
+func TestAskReachesTheHolderWhileItsServed(t *testing.T) {
+	f := New()
+	if _, err := f.Ask(t.Context(), "known"); err == nil {
+		t.Error("it answered with no holder")
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	served := make(chan error, 1)
+	go func() { served <- f.ServeHolder(ctx, holder{}) }()
+	for !slices.Contains(f.Calls(), "ServeHolder") {
+		time.Sleep(time.Millisecond)
+	}
+	if _, err := f.Ask(t.Context(), "known"); err != nil {
+		t.Error(err)
+	}
+	if _, err := f.Ask(t.Context(), "other"); err == nil {
+		t.Error("the holder's error was lost")
+	}
+	stop()
+	if err := <-served; err != nil {
+		t.Error(err)
+	}
+	if _, err := f.Ask(t.Context(), "known"); err == nil {
+		t.Error("it answered after the holder stopped")
 	}
 }

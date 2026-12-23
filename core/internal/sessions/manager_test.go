@@ -478,6 +478,11 @@ func TestStartThatCantBeLogged(t *testing.T) {
 			if p := w.procs.latest(); (p != nil) != (step == stepProcess) || p != nil && !p.exited {
 				t.Errorf("process = %v, want none left", p)
 			}
+			// A resume continues what a process began, logged or not.
+			_ = m.Resume(t.Context(), s.ID)
+			if r := w.lib.Resumes(); len(r) != 1 || r[0].NotStarted != (step == stepComposed) {
+				t.Errorf("resumed with %+v", r)
+			}
 		})
 	}
 }
@@ -1017,5 +1022,39 @@ func TestActsAtOnce(t *testing.T) {
 	}
 	if running {
 		t.Error("a process is left")
+	}
+}
+
+// oddID is a library that registers sessions under an id no log can be named
+// after.
+type oddID struct{ hostlib.Library }
+
+func (l oddID) Register(ctx context.Context, p hostlib.Prepared, r hostlib.Registration) (hostlib.Registered, error) {
+	reg, err := l.Library.Register(ctx, p, r)
+	reg.DispatchID = "../../elsewhere"
+	return reg, err
+}
+
+func TestADispatchIDThatCantNameALog(t *testing.T) {
+	w := newWorld(t)
+	m := w.open()
+	m.Library = oddID{w.lib}
+	s, err := m.Start(t.Context(), StartRequest{Workspace: "/work"})
+	if err == nil || s.ID != "" || len(m.List()) != 0 || len(w.procs.launches) != 0 {
+		t.Errorf("it started %+v, %v", s, err)
+	}
+}
+
+func TestCheckLaunch(t *testing.T) {
+	good := hostlib.Launch{DispatchID: "a", Dir: "/work/i", Program: "/bin/x"}
+	if err := checkLaunch("a", good); err != nil {
+		t.Error(err)
+	}
+	other, dir, program := good, good, good
+	other.DispatchID, dir.Dir, program.Program = "b", "i", "x"
+	for _, l := range []hostlib.Launch{other, dir, program} {
+		if checkLaunch("a", l) == nil {
+			t.Errorf("it took %+v", l)
+		}
 	}
 }

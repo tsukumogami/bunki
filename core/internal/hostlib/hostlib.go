@@ -66,7 +66,8 @@ type Library interface {
 	Prepare(ctx context.Context, o PrepareOptions) (Prepared, error)
 
 	// Register writes the hold and the launch records, before any process
-	// exists. From here on niwa keeps the instance until it's removed.
+	// exists. From here on niwa keeps the instance until it's removed. An
+	// error means there is no hold: the caller learns of no session.
 	Register(ctx context.Context, p Prepared, r Registration) (Registered, error)
 
 	// ComposeLaunch returns a registered session's first start.
@@ -76,7 +77,9 @@ type Library interface {
 	ComposeResume(ctx context.Context, r Resume) (Launch, error)
 
 	// OwnHolds lists the holds registered under copyID, each with any
-	// process of the session that is still alive.
+	// process of the session that is still alive. The list is whole, or it's
+	// an error: a caller takes a hold that isn't listed as removed, and ends
+	// that session's process.
 	OwnHolds(ctx context.Context, copyID string) ([]Hold, error)
 
 	// Remove asks niwa to judge and remove a session. niwa calls end when it

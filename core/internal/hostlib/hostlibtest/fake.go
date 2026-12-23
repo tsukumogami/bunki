@@ -188,12 +188,10 @@ func (f *Fake) Authority(ctx context.Context, instance string, id hostlib.Sessio
 	if err := f.enter(ctx, "Authority"); err != nil {
 		return hostlib.Authority{}, err
 	}
-	for _, h := range f.holds {
-		if h.Instance == instance && h.SessionID == id {
-			return hostlib.Authority{Level: "default"}, nil
-		}
+	if f.find(instance, id) == nil {
+		return hostlib.Authority{}, fmt.Errorf("no grant is recorded for this session")
 	}
-	return hostlib.Authority{}, fmt.Errorf("no grant is recorded for this session")
+	return hostlib.Authority{Level: "default"}, nil
 }
 
 // Admission answers what SetAdmission set.
