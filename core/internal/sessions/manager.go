@@ -97,8 +97,10 @@ type session struct {
 	// for it, which a hold found at open overrules.
 	removed bool
 	proc    Process // nil when it has none
-	// confirm ends the wait for proc's hooks. It's nil once they're confirmed,
-	// and until then proc is sent nothing. It's called with mu held.
+	// confirm ends the wait for proc's hooks. It stays set until they're
+	// confirmed and the first message, if one was due, has gone. Until then
+	// no other message is let through, and a stop needn't wait for a resume
+	// whose send is stuck. It's called with mu held.
 	confirm func()
 	working bool
 	// ending is why proc is being ended, when bunki is ending it. The first
@@ -251,10 +253,12 @@ func (m *manager) endLeft(ctx context.Context, s *session) string {
 	s.mu.Lock()
 	left, unknown := s.history.left, s.history.unknown
 	s.mu.Unlock()
+	// First, since niwa may have named one that the log couldn't.
+	ended := m.endOrphans(ctx, s.id, left)
 	switch {
 	case unknown:
 		return WhyUnknown
-	case !m.endOrphans(ctx, s.id, left):
+	case !ended:
 		return WhyUnconfirmed
 	}
 	return ""
@@ -859,7 +863,8 @@ func (m *manager) locked(ctx context.Context, id hostlib.SessionID, states []Sta
 		return err
 	}
 	if s.history.instance == "" {
-		return errors.New(WhyUnreadable) // the log had it, and niwa lists no holds
+		// The log had it, and niwa lists no holds.
+		return &hostlib.Refusal{Reason: ReasonLogUnreadable}
 	}
 	l, err := m.Library.Lock(ctx, s.history.instance, program)
 	if err != nil {
@@ -891,9 +896,9 @@ func (m *manager) Stop(ctx context.Context, id hostlib.SessionID) error {
 	return m.locked(ctx, id, []State{Running}, stop)
 }
 
-// resuming reports whether a resume waits for its new process's hooks. The
-// resume holds the instance's lock, so a stop that asked for it would be
-// refused until the wait was over.
+// resuming reports whether a resume waits for its new process's hooks or for
+// its first message to go. The resume holds the instance's lock, so a stop
+// that asked for it would be refused until the wait was over.
 func (s *session) resuming() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -904,7 +909,7 @@ func (m *manager) End(ctx context.Context, id hostlib.SessionID) error {
 	return m.locked(ctx, id, []State{Running, Stopped}, func(ctx context.Context, s *session) error {
 		if s.unreadable {
 			// The ended line would go where no restart can read it.
-			return errors.New(WhyUnreadable)
+			return &hostlib.Refusal{Reason: ReasonLogUnreadable}
 		}
 		p, err := s.running()
 		if err != nil {
@@ -946,6 +951,7 @@ func (m *manager) idle(ctx context.Context, s *session) error {
 	if live := holds[i].Live; live != nil {
 		return &hostlib.Refusal{Reason: ReasonProcessAlive, Detail: fmt.Sprintf("process %d", live.PID)}
 	}
+	// WhyUnknown doesn't count here: niwa has just said nothing is alive.
 	if why == WhyUnconfirmed {
 		return &hostlib.Refusal{Reason: ReasonProcessAlive, Detail: why}
 	}

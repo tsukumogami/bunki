@@ -83,13 +83,12 @@ for this directory, and `sessions/`, one log per session of when it started,
 stopped, resumed and ended and why, and when you sent it a message or
 interrupted it, with its folder and its first message but no later message and
 no setting in it, kept until the session has been removed and you dismiss it. A
-task
-still running after you remove bunki asks for permission in its own
-terminal again, since the hook finds nothing to run. bunki-core prints one line, the address to open, on
-127.0.0.1 (port 7471 unless you pass `--port`), ending in a one-time start code
-after `#`. Opening it lets that browser use the page; the page keeps the
-credential it gets for that start, so a reload or a second tab keeps working.
-Restarting bunki-core prints a new link.
+task still running after you remove bunki asks for permission in its own
+terminal again, since the hook finds nothing to run. bunki-core prints one
+line, the address to open, on 127.0.0.1 (port 7471 unless you pass `--port`),
+ending in a one-time start code after `#`. Opening it lets that browser use the
+page; the page keeps the credential it gets for that start, so a reload or a
+second tab keeps working. Restarting bunki-core prints a new link.
 
 By default the page lists the sessions of every workspace niwa knows about. Pass
 `--workspace-root <dir>` (repeat it for more than one) to show only those

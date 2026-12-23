@@ -739,46 +739,45 @@ resume's too, then goes through `manager.run`: log `starting`, start the
 process, log `started` (or `resumed`) with its process id and start time, wait
 for the library's `ConfirmHooks` (up to 30 seconds), and only then send the
 first message between a `sending` and a `sent` line. A failure there ends the
-process and leaves the session stopped and resumable. During the wait a message
-or an interrupt is refused as `still-starting`, and a stop, a quit or the
-process's exit ends the wait at once. The log alone says whether the first
-message went: with neither line a resume sends it, whether or not niwa refuses
-`NotStarted` as `session-started`; with `sent` it never goes again; with
-`sending` alone nobody can tell, so it isn't sent and the session says so
-(`FirstMessageUnsure`) until the person's next message. Before Prepare and
-before ComposeResume the manager refuses, rather than strips, an environment
-that holds a `BUNKI_` variable, which it names, or the API's credential, and
-never prints a value; `hostlib.Hidden` keeps an environment and a program's
-arguments out of anything printed. Stop, resume and end take the library's lock
-on the instance and refuse when it's held, but for a stop during a resume's
-wait, since that resume holds it. The manager's records are two, both through
-`appdata`: `<data dir>/copy-id`, 32 hex digits written once and never replaced
-(`Dir.CopyID`), which niwa's holds name, and
-`<data dir>/sessions/<session id>.jsonl`, one append-only log per session
+process and leaves the session stopped and resumable. Until that message has
+gone, any other or an interrupt is refused as `still-starting`, and a stop, a
+quit or the process's exit ends the wait, or the send, at once. The log alone
+says whether the first message went: with neither line a resume sends it,
+whether or not niwa refuses `NotStarted` as `session-started`; with `sent` it
+never goes again; with `sending` alone nobody can tell, so it isn't sent and
+the session says so (`FirstMessageUnsure`) until the person's next message.
+Before Prepare and before ComposeResume the manager refuses, rather than
+strips, an environment that holds a `BUNKI_` variable, which it names, or the
+API's credential, and never prints a value; `hostlib.Hidden` keeps an
+environment and a program's arguments out of anything printed. Stop, resume and
+end take the library's lock on the instance and refuse when it's held, but for
+a stop during a resume's wait or first send, since that resume holds it. The
+manager's records are two, both through `appdata`: `<data dir>/copy-id`, 32 hex
+digits written once and never replaced (`Dir.CopyID`), which niwa's holds name,
+and `<data dir>/sessions/<session id>.jsonl`, one append-only log per session
 (`Dir.AppendLine`), whose lines are those above and `stopped` with a reason,
 `ended`, `acted` with the act's name, and `removed`. A log holds no later
 message, environment, argument or error text. At open the manager joins the
-logs with niwa's holds and ends every process an earlier bunki left (both,
-when niwa and the log name different ones), which nothing can talk to any
-more: a session the log has as started or starting
-reads stopped, `app ended`, unless a process of its may be alive that the
-manager couldn't confirm and so didn't end, which is then the reason, since a
-resume and an end are refused while it may live, each trying once more to end
-it; one with no hold has the process its log names ended, then reads removed
-until it's dismissed, which deletes the log (a log that stops at `starting` or
-can't be read names no process, so one may still live), but for one whose log
-stops at `prepared`, which niwa never held and which is dropped; a hold with no
-log reads stopped, and says bunki has no log for it; a log that can't be read,
-or is past 8 MiB, reads stopped and says so, and can't be ended; an ended one
-reads finished. A library that can't list holds refuses `OwnHolds` as
-`holds-not-listed`: the logs alone then say what there is, nothing new is taken
-for removed, so only a session whose log already says `removed` can be
-dismissed, and the process a log names is ended before a resume, which is
-refused when that can't be confirmed or when the log stops at `starting` with
-no process id. niwa composes a resume while a process lives, so this check is
-all that keeps two off one conversation. Every 4 seconds the manager reads the
-holds again, and a session whose hold is gone has its process ended before it
-reads removed, within ten seconds. Its tests start no process
+logs with niwa's holds and ends every process an earlier bunki left (both, when
+niwa and the log name different ones), which nothing can talk to any more: a
+session the log has as started or starting reads stopped, `app ended`, unless a
+process of its may be alive that the manager couldn't confirm and so didn't
+end, which is then the reason, since a resume and an end are refused while it
+may live, each trying once more to end it; one with no hold has the process its
+log names ended, then reads removed until it's dismissed, which deletes the log
+(a log that stops at `starting` or can't be read names no process, so one may
+still live), but for one whose log stops at `prepared`, which niwa never held
+and which is dropped; a hold with no log reads stopped, and says bunki has no
+log for it; a log that can't be read, or is past 8 MiB, reads stopped and says
+so, and can't be ended; an ended one reads finished. A library that can't list
+holds refuses `OwnHolds` as `holds-not-listed`: the logs alone then say what
+there is, nothing new is taken for removed, so only a session whose log already
+says `removed` can be dismissed, and the process a log names is ended before a
+resume, which is refused when that can't be confirmed or when the log stops at
+`starting` with no process id. niwa composes a resume while a process lives, so
+this check is all that keeps two off one conversation. Every 4 seconds the
+manager reads the holds again, and a session whose hold is gone has its process
+ended before it reads removed, within ten seconds. Its tests start no process
 (`TestKilledAfterEachStep` ends a manager after each step of a start and opens
 another, with holds listed and not).
 

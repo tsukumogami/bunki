@@ -18,9 +18,10 @@ import (
 // goroutines at once.
 //
 // An act that isn't allowed is a *hostlib.Refusal, with niwa's reason or one
-// of the Reason words below. Any other error means the act failed, or that
-// niwa's lock couldn't be released after it. An act refused before it began
-// changed nothing.
+// of the Reason words below. It may be joined with another error, so find it
+// with errors.As. Any other error means the act failed, or that niwa's lock
+// couldn't be released after it. An act refused before it began changed
+// nothing.
 //
 // Start and Resume last as long as ctx does, the wait for the hooks included:
 // when it ends, the start fails. A caller whose own request can be cut short,
@@ -41,8 +42,10 @@ type Manager interface {
 	Start(ctx context.Context, r StartRequest) (Session, error)
 
 	// Message sends text to a running session. One sent in the middle of a
-	// turn waits for the turn to end. While niwa confirms a new process's
-	// hooks, a message and an interrupt are refused with ReasonStarting.
+	// turn waits for the turn to end. Until niwa has confirmed a new process's
+	// hooks and the first message has gone, a message and an interrupt are
+	// refused with ReasonStarting. That lasts when the start failed and its
+	// process couldn't be ended: only a stop or an end is left.
 	Message(ctx context.Context, id hostlib.SessionID, text string) error
 
 	// Interrupt stops the turn in flight. The session keeps running.
@@ -142,6 +145,7 @@ const (
 	ReasonPrivateVariable hostlib.Reason = "private-variable"
 	ReasonQuitting        hostlib.Reason = "quitting"
 	ReasonNoMessage       hostlib.Reason = "no-message"
+	ReasonLogUnreadable   hostlib.Reason = "log-unreadable"
 )
 
 // Processes starts and ends the processes of sessions.

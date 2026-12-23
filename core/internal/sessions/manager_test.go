@@ -723,9 +723,7 @@ func TestHoldsThatArentListed(t *testing.T) {
 	}
 	m = w.restart()
 	wantState(t, only(t, m), Stopped, WhyUnreadable)
-	if m.Resume(t.Context(), s.ID) == nil {
-		t.Error("it resumed a session whose log can't be read")
-	}
+	wantRefusal(t, m.Resume(t.Context(), s.ID), ReasonLogUnreadable)
 }
 
 // A first line cut short was written before niwa was asked for the session.
@@ -1134,6 +1132,39 @@ func TestNiwaAndTheLogNameDifferentProcesses(t *testing.T) {
 	}
 }
 
+// A log that stops at starting, or can't be read, names no process. niwa may,
+// and an act tries again to end that one, without another restart.
+func TestAnActEndsAProcessOnlyNiwaNamed(t *testing.T) {
+	for name, spoil := range map[string]func(*world, hostlib.SessionID) error{
+		"starting": func(w *world, id hostlib.SessionID) error {
+			return w.dir.AppendLine(logPath(id), []byte(`{"event":"starting"}`))
+		},
+		"unreadable": func(w *world, id hostlib.SessionID) error {
+			return os.WriteFile(filepath.Join(w.path, logPath(id)), make([]byte, maxLog+1), 0o600)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.open()
+			s := w.start()
+			if err := spoil(w, s.ID); err != nil {
+				t.Fatal(err)
+			}
+			w.procs.orphanErr = errors.New("can't tell")
+			m := w.restart()
+			wantRefusal(t, m.Resume(t.Context(), s.ID), ReasonProcessAlive)
+
+			w.procs.orphanErr = nil
+			if err := m.Resume(t.Context(), s.ID); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(w.procs.orphans, []int{1}) {
+				t.Errorf("ended %v", w.procs.orphans)
+			}
+		})
+	}
+}
+
 func TestWithLive(t *testing.T) {
 	for _, c := range []struct {
 		name      string
@@ -1354,9 +1385,7 @@ func TestAnUnreadableLog(t *testing.T) {
 	// No restart would see it end, so it can't be, whatever it does next.
 	refused := func(state State, why string) {
 		t.Helper()
-		if m.End(t.Context(), s.ID) == nil {
-			t.Errorf("it was ended while %s", state)
-		}
+		wantRefusal(t, m.End(t.Context(), s.ID), ReasonLogUnreadable)
 		wantState(t, only(t, m), state, why)
 	}
 	refused(Stopped, WhyUnreadable)
@@ -1642,6 +1671,35 @@ func TestAHoldVanishesDuringAStuckSend(t *testing.T) {
 	m.sweep()
 	wantRefusal(t, <-resumed, ReasonRemoved)
 	wantState(t, only(t, m), Removed, "")
+}
+
+// Meanwhile no message gets past the first one, and a stop doesn't ask for the
+// lock the resume holds.
+func TestAStopDuringAStuckSend(t *testing.T) {
+	w := newWorld(t)
+	m := w.open()
+	w.lib.Fail("ConfirmHooks", errors.New("no hooks"))
+	if _, err := m.Start(t.Context(), StartRequest{Workspace: "/work", Message: "x"}); err == nil {
+		t.Fatal("it started without its hooks")
+	}
+	w.lib.Fail("ConfirmHooks", nil)
+	s := only(t, m)
+	w.procs.sendStuck = true
+	sending := make(chan struct{})
+	m.after = func(step string) {
+		if step == stepSending {
+			close(sending)
+		}
+	}
+	resumed := make(chan error, 1)
+	go func() { resumed <- m.Resume(t.Context(), s.ID) }()
+	<-sending
+	wantRefusal(t, m.Message(t.Context(), s.ID, "y"), ReasonStarting)
+	if err := m.Stop(t.Context(), s.ID); err != nil {
+		t.Fatal(err)
+	}
+	wantRefusal(t, <-resumed, ReasonNotRunning)
+	wantState(t, only(t, m), Stopped, WhyStopped)
 }
 
 // A process that won't end holds up no other session's removal.
