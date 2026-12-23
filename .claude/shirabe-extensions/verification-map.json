@@ -2,7 +2,7 @@
   "schema": "shirabe-verification-map/v1",
   "commands": {
     "gofmt": {
-      "run": ["sh", "-c", "F=$(git ls-files --cached --others --exclude-standard \"*.go\") && [ -n \"$F\" ] && out=$(printf \"%s\\n\" \"$F\" | xargs gofmt -l) && [ -z \"$out\" ]"]
+      "run": ["sh", "-c", "F=$(git ls-files --cached --others --exclude-standard \"*.go\") && [ -n \"$F\" ] && out=$(printf \"%s\\n\" \"$F\" | xargs gofmt -l) && { [ -z \"$out\" ] || { printf \"not gofmt-formatted:\\n%s\\n\" \"$out\"; false; }; }"]
     },
     "go-vet": {
       "run": ["go", "vet", "./..."],
