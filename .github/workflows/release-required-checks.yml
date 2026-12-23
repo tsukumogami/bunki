@@ -5,9 +5,10 @@ name: Release required checks
 # any workflow, or to the release's scripts, runs this first. It also tests
 # release-preflight.sh, the release check the release extension declares, and
 # check-readme-version.sh, which refuses a release the README doesn't cover: a
-# patch release passes on an earlier release of its minor version, any other
-# needs its exact version. A README change runs it too, so one that names no
-# release fails its own pull request rather than the next release.
+# patch release passes on an earlier release of its minor version with no
+# suffix, any other needs its exact version. A README change runs it too, so
+# one that names no release fails its own pull request rather than the next
+# release.
 
 on:
   pull_request:

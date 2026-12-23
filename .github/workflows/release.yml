@@ -71,8 +71,9 @@ jobs:
       # prepare-release.yml checks this before it pushes a tag; a tag pushed
       # by hand meets it here first. A minor, a major and a prerelease need the
       # README to name exactly that version; a patch release also passes on an
-      # earlier release of its minor version. Every build job waits on this one,
-      # so a README that doesn't cover the version builds nothing.
+      # earlier release of its minor version with no suffix. Every build job
+      # waits on this one, so a README that doesn't cover the version builds
+      # nothing.
       - name: The README covers this version
         env:
           VERSION: ${{ steps.version.outputs.version }}

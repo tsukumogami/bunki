@@ -12,8 +12,9 @@ The README of the commit being released has to cover the version. A minor or
 major release needs the link under the README's Status heading,
 `/releases/tag/v<version>`, to name exactly that version, and the pull request
 that brings its feature is the one that changes it. A patch release needs no
-README change while the README names the same minor version and nothing newer:
-a README naming 0.10.0 covers 0.10.1 and 0.10.2.
+README change while the README names the same minor version, nothing newer and
+no prerelease: a README naming 0.10.0 covers 0.10.1 and 0.10.2, and one naming
+0.10.0-rc.1 covers neither.
 `scripts/check-readme-version.sh <version>` checks it: `prepare-release.yml`
 runs it before it pushes a tag, a dry run included, and `release.yml` runs it
 on the tagged commit before it builds anything. The link opens once the

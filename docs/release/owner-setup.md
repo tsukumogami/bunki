@@ -94,7 +94,7 @@ each step.
       doesn't cover, and builds nothing. Every minor or major release and
       every prerelease needs its exact version there. A later patch release,
       0.1.1 say, needs no change while the README names an earlier 0.1
-      release.
+      release that isn't a prerelease.
 - [ ] **Push the tag** from an up-to-date `main`, for example for 0.1.0:
 
       ```bash

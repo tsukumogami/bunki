@@ -86,25 +86,26 @@ lower() {
   fi
 }
 
-# covers <named>: the version being released is the patch release $minor.$patch,
-# and the README's is an earlier release of the same minor version.
+plain='^([0-9]+)\.([0-9]+)\.([0-9]+)$'
+
+# covers <named> <series> <patch>: the README's version is a plain one, in the
+# same <major>.<minor> series as the patch release and with a lower patch.
 covers() {
   [[ "$1" =~ $plain ]] || return 1
-  [ "$(number "${BASH_REMATCH[1]}").$(number "${BASH_REMATCH[2]}")" = "$minor" ] &&
-    lower "$(number "${BASH_REMATCH[3]}")" "$patch"
+  [ "$(number "${BASH_REMATCH[1]}").$(number "${BASH_REMATCH[2]}")" = "$2" ] &&
+    lower "$(number "${BASH_REMATCH[3]}")" "$3"
 }
 
-plain='^([0-9]+)\.([0-9]+)\.([0-9]+)$'
 needed=$version
 if [[ "$version" =~ $plain ]]; then
-  minor="$(number "${BASH_REMATCH[1]}").$(number "${BASH_REMATCH[2]}")"
+  series="$(number "${BASH_REMATCH[1]}").$(number "${BASH_REMATCH[2]}")"
   patch=$(number "${BASH_REMATCH[3]}")
   if [ "$patch" != 0 ]; then
-    if covers "$named"; then
+    if covers "$named" "$series" "$patch"; then
       echo "check-readme-version: the README names $named, which covers the patch release $version"
       exit 0
     fi
-    needed="$version or an earlier $minor release with no suffix"
+    needed="$version or an earlier $series release with no suffix"
   fi
 fi
 # %q because nothing has checked the form of the README's version here.

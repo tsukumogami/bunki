@@ -1064,8 +1064,9 @@ host name, account name or address.
 
 `scripts/check-readme-version.sh` receives the version as an argument,
 checks it against the release-version pattern before using it, and never
-evaluates it. The version read from the README is held to the same pattern
-before its numbers are compared. The workflow steps pass it through an environment variable,
+evaluates it. The version read from the README has to be a plain
+`<major>.<minor>.<patch>` before its numbers are compared. The workflow
+steps pass the version being released through an environment variable,
 not by writing it into the step's script. The CI step that checks out
 shirabe for the list test uses a release tag, keeps no credential, and
 only lists directory names; nothing from the checkout is run. The route
