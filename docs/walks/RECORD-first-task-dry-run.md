@@ -140,4 +140,4 @@ The first install ran without the fence, and all five items were `installed` in 
 
 ## Afterwards
 
-Every process the run started was gone when it ended. No niwa observer from the private home was found running, during the run or after it.
+Every process the run started was gone when it ended. No niwa observer from the private home was found running, during the run or after it. The private homes, both builds and the packages were then removed.
