@@ -8,7 +8,8 @@ import type { Need, NeedChoice, NeedKind } from "./types";
 // reading them all takes no longer than a quarter of it.
 export const NEEDS_CYCLE_MS = 5000;
 // NEEDS_CYCLE_MAX_MS is the longest a cycle gets, however many top sessions
-// there are. A need has to show within 10 seconds of being raised, so this
+// there are. A need has to show within 10 seconds of being raised (R12 in
+// docs/prds/PRD-window-needs.md), so this
 // leaves a second for the read itself. bunki-core keeps a raiser's name
 // readable for over twice as long (RaiserTTL in core/internal/api/raisers.go).
 export const NEEDS_CYCLE_MAX_MS = 9000;

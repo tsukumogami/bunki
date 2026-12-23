@@ -187,7 +187,8 @@ read the window says so instead of showing an empty list.
   tree (R8, R13), never under "Turn ended" as well. The home view shows the same part after its list.
 - **R11. Nothing is inferred.** No item comes from conversation text, a
   closing line, a session's name, or a mark other than Waiting on you.
-- **R12. Live.** The page reads every tree each 5-second cycle. A need opened,
+- **R12. Live.** The page reads every tree each cycle: every 5 seconds, or up
+  to 9 when reading all the trees takes long (bunki#215). A need opened,
   settled or withdrawn in koto shows in or leaves the band, and the count
   follows, within 10 seconds while the window is open, with no reload. Harness
   waits keep the timing they have today.
@@ -383,9 +384,11 @@ read the window says so instead of showing an empty list.
   and tells the person which tree to open first. Items are oldest first
   within a tree because the oldest has waited longest; trees keep the band's
   newest-first order.
-- **Read frequency: on the window's 5-second cycle, bound by 10 seconds.** The
-  page already refreshes every 5 seconds; reading needs on that cycle with a
-  3-second cut keeps a change within two cycles. A push from koto was
+- **Read frequency: every 5 seconds, up to 9 with many trees, bound by 10
+  seconds.** The page already refreshes every 5 seconds, and few trees are read
+  as often. Each read runs koto over the whole session store, so with many
+  trees the cycle lasts four times its reads, at most 9 seconds, which leaves a
+  second for the read itself (bunki#215). A push from koto was
   rejected: koto has no watch, and adding one for this window would make koto
   serve a reader it mustn't know.
 - **Needs from another machine: not shown.** bunki reads koto with its local
