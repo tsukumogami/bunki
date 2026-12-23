@@ -408,8 +408,9 @@ async function passGaps(tops: number, readMs: number): Promise<number[]> {
   return starts.slice(1).map((at, i) => at - (starts[i] ?? 0));
 }
 
-test("few top sessions are read every 5 seconds, many less often but never over 10 apart (bunki#215)", async () => {
-  assert.ok(NEEDS_CYCLE_MAX_MS < 10_000);
+test("few top sessions are read every 5 seconds, many less often, a need always showing within 10 (bunki#215)", async () => {
+  // The longest cycle and then a read that runs to bunki-core's 3-second cut.
+  assert.ok(NEEDS_CYCLE_MAX_MS + 3000 <= 10_000);
   const each = async (tops: number, readMs: number, want: number) => {
     const gaps = await passGaps(tops, readMs);
     assert.ok(gaps.length >= 5, `${tops} tops were read ${gaps.length + 1} times in a minute`);
@@ -420,9 +421,12 @@ test("few top sessions are read every 5 seconds, many less often but never over 
   await each(3, 400, NEEDS_CYCLE_MS);
   // 8 take 1.6 s, so the poller rests 4.8 s more.
   await each(8, 400, 6400);
-  // 14 take 2.8 s and 40 take 8 s: the longest cycle holds for both.
+  // 14 take 2.8 s and 30 take 6 s: the longest cycle holds for both.
   await each(14, 400, NEEDS_CYCLE_MAX_MS);
-  await each(40, 400, NEEDS_CYCLE_MAX_MS);
+  await each(30, 400, NEEDS_CYCLE_MAX_MS);
+  // 40 take 8 s, longer than a cycle: they're read back to back, and none
+  // waits longer than that for its next read.
+  assert.equal(Math.max(...(await passGaps(40, 400))), 8000);
 });
 
 test("a busy answer is asked again once after 1 second within the cycle", async () => {

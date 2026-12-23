@@ -9,7 +9,7 @@ import (
 
 // RaiserTTL is how long a raiser name stays readable by name after the last
 // ok needs read of its top that named it. A page reads each top's needs at
-// most 9 seconds apart by design (NEEDS_CYCLE_MAX_MS in ui/src/needsPoll.ts)
+// most 7 seconds apart by design (NEEDS_CYCLE_MAX_MS in ui/src/needsPoll.ts)
 // and its raisers' waits every 5, so this is over twice the longest gap: a
 // raiser still shown is named again well within it, one failed needs read
 // included, and one no longer raising anything under that top stops being

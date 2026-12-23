@@ -907,7 +907,7 @@ has settled, with two reads in flight, from one queue in turn: each
 cycle adds every top session not already queued or in flight to
 its end, so one a cycle didn't reach goes first in the next, and it's never
 marked failed for that. A cycle lasts four times as long as its reads took,
-at least 5 seconds (`NEEDS_CYCLE_MS`) and at most 9 (`NEEDS_CYCLE_MAX_MS`),
+at least 5 seconds (`NEEDS_CYCLE_MS`) and at most 7 (`NEEDS_CYCLE_MAX_MS`),
 since each read runs koto over the whole session store: few trees are read
 every 5 seconds, many less often (bunki#215). A busy answer changes nothing; a failed or
 `update_koto` read keeps the last good answer, marked `held`, and a partial

@@ -9,10 +9,11 @@ import type { Need, NeedChoice, NeedKind } from "./types";
 export const NEEDS_CYCLE_MS = 5000;
 // NEEDS_CYCLE_MAX_MS is the longest a cycle gets, however many top sessions
 // there are. A need has to show within 10 seconds of being raised (R12 in
-// docs/prds/PRD-window-needs.md), so this
-// leaves a second for the read itself. bunki-core keeps a raiser's name
+// docs/prds/PRD-window-needs.md): it can wait a whole
+// cycle for the next read of its tree and then for that read, which bunki-core
+// cuts at 3 seconds. bunki-core keeps a raiser's name
 // readable for over twice as long (RaiserTTL in core/internal/api/raisers.go).
-export const NEEDS_CYCLE_MAX_MS = 9000;
+export const NEEDS_CYCLE_MAX_MS = 7000;
 // NEEDS_REST is how many times as long as a cycle's reads took the poller
 // rests after them, between the two bounds above. Each read runs koto over
 // the whole session store, so with many top sessions a fixed cycle keeps a

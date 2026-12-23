@@ -1133,7 +1133,7 @@ as every `/api/` route is. A page asking too often gets 503s, not more koto
 processes. The raiser-name map is bounded by the needs answers' own items
 and expires names after 20 seconds. The page reads needs less often when a
 pass over the trees takes long: a needs cycle lasts four times its reads, from
-5 to 9 seconds, while waits and modes stay on 5.
+5 to 7 seconds, while waits and modes stay on 5.
 
 **The preload.** The desktop app gains its first preload and IPC: five
 functions, on bunki-core's windows only, with no `ipcRenderer` and no
