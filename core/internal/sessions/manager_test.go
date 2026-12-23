@@ -291,13 +291,13 @@ func wantState(t *testing.T, s Session, state State, why string) {
 	}
 }
 
-func wantRefusal(t *testing.T, err error, reason hostlib.Reason) *hostlib.Refusal {
+func wantRefusal(t *testing.T, err error, reason hostlib.Reason) hostlib.Refusal {
 	t.Helper()
 	var r *hostlib.Refusal
 	if !errors.As(err, &r) || r.Reason != reason {
 		t.Fatalf("err = %v, want a refusal with %s", err, reason)
 	}
-	return r
+	return *r
 }
 
 func eventually(t *testing.T, what string, ok func() bool) {

@@ -10,13 +10,13 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/hostlib"
 )
 
-func refused(t *testing.T, err error, want hostlib.Reason) *hostlib.Refusal {
+func refused(t *testing.T, err error, want hostlib.Reason) hostlib.Refusal {
 	t.Helper()
 	var r *hostlib.Refusal
 	if !errors.As(err, &r) || r.Reason != want {
 		t.Fatalf("err = %v, want a refusal with %s", err, want)
 	}
-	return r
+	return *r
 }
 
 // register prepares and registers a session.
