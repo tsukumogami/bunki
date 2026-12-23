@@ -618,7 +618,7 @@ if [ "$real_installers" = true ]; then
   LC_ALL=C comm -3 "$work/before" "$work/after" | tr -d '\t' | sed 's|^[^.]*\./||' | awk -F/ '$1 == "Applications" { print $1 "/" $2; next } { print $1 }' | sort -u > "$work/changed"
   [ -s "$work/changed" ] && pass "the route changed files in the home" || fail "the route changed no file in the home"
   while IFS= read -r path; do
-    grep -qxF "\`~/$path\`" "$work/route-table" && pass "the guide's table names ~/$path" || fail "the route changed ~/$path, which the table in docs/install/install-script.md doesn't name"
+    grep -qxF "\`~/$path\`" "$work/route-table" && pass "the guide's table names ~/$path, or it's the app itself" || fail "the route changed ~/$path, which isn't the app and which the table in docs/install/install-script.md doesn't name"
     grep -qxF "\`~/$path\`" "$work/readme-table" && pass "the README's table names ~/$path" || fail "the route changed ~/$path, which the table in README.md doesn't name"
   done < "$work/changed"
   for name in niwa koto shirabe plugin; do

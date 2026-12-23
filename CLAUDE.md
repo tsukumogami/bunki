@@ -1560,9 +1560,9 @@ read-only token, and the `release` job needs it, so a README that names
 another release pushes no tag. Changing the link under the README's Status
 heading is part of preparing a release. `release-required-checks.yml` runs
 `scripts/check-release-required-checks.sh` on any pull request that changes
-a workflow, `scripts/` or the README, so a renamed `ci.yml` job can't silently
-refuse every release, and tests it, the preflight and the README's version
-check. The dispatch takes `dry-run: true` to check everything, the README's
+a workflow, `scripts/`, the README or the release extension, so a renamed
+`ci.yml` job can't silently refuse every release, and tests it, the preflight
+and the README's version check. The dispatch takes `dry-run: true` to check everything, the README's
 version included, and tag nothing.
 
 Pushing a version tag (`v<major>.<minor>.<patch>`, optionally `-suffix`) runs
