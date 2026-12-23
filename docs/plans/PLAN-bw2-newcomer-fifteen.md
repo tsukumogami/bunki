@@ -128,7 +128,27 @@ By hand, on a machine where niwa, koto, shirabe, the plugin and Claude Code alre
 
 ### Step 4: Picking a kind of task that opens a pull request shows a GitHub sign-in notice
 
-On the new-task form, choosing one of the listed pull-request kinds with `gh` signed out or missing shows a notice with what to do, again on start, and never refuses the start.
+**Goal**: Someone about to start a session that ends by opening a pull request learns, while they write the request, that `gh` is missing, isn't signed in, or couldn't be asked, and sees the command that fixes it. They can sign in and press Start, pick another kind, or start anyway. A plain request, and any kind that opens no pull request, is untouched.
+
+**Acceptance Criteria**:
+
+- [ ] `core/internal/skills` holds bunki's own list of kinds that open a pull request: `brief`, `coordinate`, `deliver`, `design`, `execute`, `roadmap`, `scope`, `strategy` and `work-on`. Each option of `GET /api/run-as` carries the boolean `opensPullRequest`, true exactly for a `shirabe:<name>` on the list. "Plain request" always carries false. No other tool is changed to supply the list (R27).
+- [ ] A Go test fails when a listed name isn't a directory with a `SKILL.md` in the shirabe checkout CI hands it. The `core` job checks out `tsukumogami/shirabe` at the tag v0.75.0, named in the workflow, into a folder of its own with `persist-credentials: false`, and nothing from that checkout is run. The test says plainly that it's skipped when no checkout is given, and the CI step fails if it was skipped. The tag and the list are raised together, by hand, and a comment beside each says so.
+- [ ] `checkGithub` in `desktop/src/main/setup.ts` finds `gh` on the `PATH` the toolkit built, taken from the latest setup check, and runs `gh auth status --hostname github.com --no-refresh` without a shell. It answers one of four words: `gh-missing` when there's no `gh`, `signed-in` for exit 0, `not-signed-in` for exit 1, and `unknown` for any other exit, a signal, a failed start or no answer within five seconds. When it exits 1 and the error text says `--no-refresh` is an unknown option, the command runs once more without it, inside the same five seconds.
+- [ ] `gh` gets `PATH`, `HOME`, `LANG`, the `LC_` variables and the `XDG_` variables and nothing else, so a `GH_TOKEN`, `GITHUB_TOKEN` or `GH_CONFIG_DIR` in the app's environment never reaches it and can't make the check pass. No option that prints a token is passed. Standard output is discarded; the error text is read up to a fixed size for the one marker and dropped. A marker string a stand-in `gh` prints on both streams appears in no page text, log line or bridge answer, and the home folder is the same before and after the check (R30).
+- [ ] The bridge gains `githubSignIn()`, on the channel `bunki:github-sign-in`, and `BRIDGE_KEYS` and the page's own list of bridge functions both hold seven names. The handler takes no argument from the page and answers only the top frame of a window at bunki-core's page, as `bunki:recheck` does; any other asker is refused and no `gh` runs. Calls made while a check runs join it, and one within two seconds of its finish gets its result. The first-run page's bridge still carries `recheck` alone.
+- [ ] Picking a kind with `opensPullRequest` asks once and shows the notice for the answer. `gh-missing` says `gh` isn't installed and gives https://cli.github.com and then `gh auth login`; `not-signed-in` says so and gives `gh auth login`; `unknown` says bunki couldn't tell and gives `gh auth login`. The commands and the address can be selected and copied. `signed-in` shows nothing (R28).
+- [ ] Pressing Start on a listed kind asks again before posting. With `signed-in`, any notice clears and the start goes out. Otherwise the start goes out if the notice for that same case was already showing; if it wasn't, the notice appears, nothing is posted, and the next press starts. The form can't be submitted twice while the check runs. A request to the start interface is accepted whatever `gh` says: bunki-core knows nothing of this check (R29).
+- [ ] Picking a kind that isn't listed, or changing to a workspace whose sessions don't load shirabe so that Run as falls back to Plain request, clears the notice and runs no `gh`. An answer that arrives after the person picked another kind changes nothing. A bridge call that rejects is treated as `unknown`.
+- [ ] A page with no bridge, opened outside the app, runs no check, shows no notice and starts as it does today.
+- [ ] With the notice showing, the session list and an open session's conversation are the same as without it (R31).
+- [ ] No test or CI step needs a real GitHub sign-in, an Anthropic API key or any other real credential. `gh` is a recording stand-in in every run; token values in tests are made up.
+
+**Check**: At the repository root, `go vet ./...`, `go test ./...` and `go run ./core/tools/readonlycheck` pass, the last showing bunki-core still runs only niwa and koto. The list test, run against a shirabe checkout at v0.75.0 (`git archive` or a fresh clone, never a copied checkout), passes, and fails with a made-up name added to the list. In `desktop/`, `npm run typecheck` and `npm test` pass, with cases named for: no `gh`; exits 0, 1 and 2; a `gh` that sleeps past the limit; one that refuses `--no-refresh`; a token only in the app's environment; the marker on both streams; the recorded arguments; two calls at once and one within two seconds; a refused frame; and the bridge's seven functions. In `ui/`, `npm run typecheck`, `npm run lint`, `npm run contrast` and `npm test` pass, with cases for each notice, a sign-in made between pick and Start, a first press that only shows the notice, an unlisted kind asking nothing, a late answer, and no bridge. The fonts and words tests cover the new sentences. In `desktop/test/installed.test.mjs`, which CI runs against the installed package, one case picks a listed kind with a stand-in `gh` that exits 1, sees the notice, starts the session anyway, then makes the stand-in exit 0 and sees no notice on the next start. The stand-in's folder goes first on the launch `PATH`, because the app searches `/usr/bin` before the scratch home and Ubuntu's runners have a real `gh` there; its call log shows it was the one run. A local run uses a scratch home and the stand-in; it never runs, signs in or signs out the machine's own `gh`, and leaves its running bunki alone.
+
+**Dependencies**: Step 2
+
+**Files**: `core/internal/skills/skills.go`, `core/internal/skills/skills_test.go`, `core/internal/api/start.go`, `core/internal/api/start_test.go`, `core/cmd/bunki-core/start_test.go`, `desktop/src/main/setup.ts`, `desktop/src/main/main.ts`, `desktop/src/shared/channels.ts`, `desktop/src/preload/api.ts`, `desktop/test/setup.test.mjs`, `desktop/test/bridge.test.mjs`, `desktop/test/installed.test.mjs`, `ui/src/NewTask.tsx`, `ui/src/App.tsx`, `ui/src/notify.ts`, `ui/src/types.ts`, `ui/src/styles.css`, `ui/test/newtask.test.tsx`, `ui/test/runas.test.tsx`, `ui/test/bridge.test.tsx`, `ui/test/notifybatch.test.ts`, `.github/workflows/ci.yml`, `CLAUDE.md`
 
 ### Step 5: The README names its release, gives the one command and the first task, and a stale release link fails the release
 
@@ -140,8 +160,8 @@ Following the README alone installs everything and reaches a first plain request
 
 ## Implementation Sequence
 
-The steps run in order, as commits in one pull request. Step 4 needs only
-step 1 and could be done beside steps 2 and 3. The plan's owner details step
-3 once step 2's work is done, and each later step the same way, in a commit
-that touches only this plan. The timed walk on a clean machine is not part of
+The steps run in order, as commits in one pull request. Step 4
+extends the bridge step 2 left and needs nothing from step 3. The plan's owner
+details step 3 once step 2's work is done, and each later step the same way,
+in a commit that touches only this plan. The timed walk on a clean machine is not part of
 this plan: step 6 leaves the script ready for it.
