@@ -428,7 +428,8 @@ Key assumptions:
 - `blocking` in a wait read covers only needs the reading session raised.
 - The page keeps a needs answer at most about one cycle past its time, so a
   raiser named within the last 20 seconds covers every need a window shows.
-  (It was 10 seconds until the needs cycle could reach 9; see Load.)
+  (It was 10 seconds until the needs cycle could reach 7; 20 is over twice the
+  longest cycle, so one failed needs read doesn't end it. See Load.)
 
 #### Chosen: page-driven routes per target; bunki-core bounds them and authorizes raiser reads from its own needs answers
 

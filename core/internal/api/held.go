@@ -42,7 +42,7 @@ func (s *Server) SetHeld(st *held.Store) {
 
 // NoteSent is told that niwa took a held message, or may have: the next
 // lookup lists sessions again, as after a message sent from the page.
-func (s *Server) NoteSent() { s.markSent() }
+func (s *Server) NoteSent() { s.markStale() }
 
 // Tasks is the task list for bunki-core's own loops, the held messages' and
 // the presence leases', which look their tasks up as often as every second:

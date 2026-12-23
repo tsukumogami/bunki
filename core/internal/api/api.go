@@ -192,15 +192,15 @@ type Server struct {
 
 	// mu guards reading, the task-list read in flight or nil when there's
 	// none, recent and recentAt, the last task-list read that gave a list
-	// and when it finished (see recentRead), beforeSend, whether niwa has
-	// taken a message since that read (see markSent), and removing, the ids
-	// of the tasks a removal runs for now.
-	mu         sync.Mutex
-	reading    *taskRead
-	recent     *taskRead
-	recentAt   time.Time
-	beforeSend bool
-	removing   map[string]bool
+	// and when it finished (see recentRead), stale, whether niwa has started
+	// a session or taken a message since that read (see markStale), and
+	// removing, the ids of the tasks a removal runs for now.
+	mu       sync.Mutex
+	reading  *taskRead
+	recent   *taskRead
+	recentAt time.Time
+	stale    bool
+	removing map[string]bool
 
 	// now is the clock recentRead ages a read by; time.Now unless a test
 	// sets it.
@@ -478,7 +478,7 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 	}
 	done()
 	if answer.Outcome != niwarun.Refused {
-		s.markSent()
+		s.markStale()
 	}
 	if answer.Outcome == niwarun.Refused {
 		s.NoteRefusal(task.Entry.ID, answer.Reason)
@@ -722,7 +722,7 @@ func (s *Server) listFrom(ctx context.Context, read *taskRead) (found []tasks.Ta
 // done it's cleared before done is closed, so a request arriving after that
 // starts a new read rather than getting an old result. A start, a delivered
 // message and a removal detach the read in flight when niwa answers
-// (dropReads, markSent), so a request after that answer doesn't join a read
+// (dropReads, markStale), so a request after that answer doesn't join a read
 // that started before it.
 func (s *Server) sharedRead(ctx context.Context) *taskRead {
 	s.mu.Lock()
@@ -751,7 +751,7 @@ func (s *Server) sharedRead(ctx context.Context) *taskRead {
 			if recover() != nil {
 				read.result = readFailed()
 			}
-			// dropReads or markSent may have detached this read already
+			// dropReads or markStale may have detached this read already
 			// and a newer one may be in flight; only this read is cleared.
 			// A read that gave a list becomes the recent one, unless it was
 			// detached; one that gave none ends the recent one, so no list
@@ -764,7 +764,7 @@ func (s *Server) sharedRead(ctx context.Context) *taskRead {
 				} else {
 					s.recent = read
 					s.recentAt = s.now()
-					s.beforeSend = false
+					s.stale = false
 				}
 			} else if read.result.Unread {
 				s.recent = nil
@@ -788,14 +788,15 @@ const RecentList = 10 * time.Second
 
 // recentRead is the task-list read a needs request, a permission hook's
 // lookup and GET /api/tasks?recent=1 use: the last read that gave a list,
-// while it's at most RecentList old and no read has failed or niwa changed
-// the set of sessions for bunki since (dropReads), else the read in flight or
+// while it's at most RecentList old and no read has failed or niwa removed a
+// session for bunki since (dropReads), else the read in flight or
 // a new one (sharedRead). A needs request otherwise waits for a whole niwa
 // listing, seconds on a busy workspace, before koto even starts, and the page
-// can read only a few trees a cycle (bunki#178). A message doesn't end the
-// recent read here (markSent): these three only need the session to be
-// listed, and a permission request raised just after a message has to be held
-// and marked without waiting for a listing.
+// can read only a few trees a cycle (bunki#178). A start or a
+// message doesn't end the recent read here (markStale): the sessions these
+// three ask about are still listed, and a permission request raised just after
+// either has to be held and marked without waiting for a listing. The started
+// session's own request finds no match and gets a new list (TaskForSession).
 func (s *Server) recentRead(ctx context.Context) *taskRead {
 	s.mu.Lock()
 	read := s.recentLocked()
@@ -808,7 +809,7 @@ func (s *Server) recentRead(ctx context.Context) *taskRead {
 
 // lookupRead is the task-list read a request that looks one task up uses, and
 // bunki-core's own loops: the read in flight, else the recent one unless niwa
-// has taken a message since (markSent), else a new one. It prefers the read
+// has started a session or taken a message since (markStale), else a new one. It prefers the read
 // in flight, which is newer, so what a request made with the page's refresh
 // answers is as new as the list beside it. Before
 // this, each lookup that came just after a listing ended started another, and
@@ -816,7 +817,7 @@ func (s *Server) recentRead(ctx context.Context) *taskRead {
 func (s *Server) lookupRead(ctx context.Context) *taskRead {
 	s.mu.Lock()
 	var read *taskRead
-	if s.reading == nil && !s.beforeSend {
+	if s.reading == nil && !s.stale {
 		read = s.recentLocked()
 	}
 	s.mu.Unlock()
@@ -836,7 +837,7 @@ func (s *Server) recentLocked() *taskRead {
 }
 
 // dropReads makes the next request for the task list start a listing of its
-// own, once niwa has started or removed a session for bunki: the recent read
+// own, once niwa has removed a session for bunki: the recent read
 // is forgotten and the read in flight, which began before niwa answered, is
 // detached. That read still answers the requests already waiting on it, and
 // sharedRead clears only its own read, so its finishing can't clear a newer
@@ -848,15 +849,15 @@ func (s *Server) dropReads() {
 	s.mu.Unlock()
 }
 
-// markSent is dropReads for a message niwa didn't refuse, sent from the page
-// or held and delivered later. niwa may have restarted the session to deliver
-// it, so the next lookup (lookupRead) starts a listing of its own; but the
-// message neither added nor removed a session, so recentRead goes on using
-// the last list.
-func (s *Server) markSent() {
+// markStale is dropReads for a start, and for a message niwa didn't refuse,
+// sent from the page or held and delivered later. The started session isn't in
+// the last list, and niwa may have restarted a session to deliver a message,
+// so the next list request or lookup (lookupRead) starts a listing of its own;
+// but neither removed a session, so recentRead goes on using the last list.
+func (s *Server) markStale() {
 	s.mu.Lock()
 	s.reading = nil
-	s.beforeSend = true
+	s.stale = true
 	s.mu.Unlock()
 }
 

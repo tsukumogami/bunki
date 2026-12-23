@@ -82,17 +82,17 @@ func TestADeliveryIsFollowedByAFreshListRead(t *testing.T) {
 	checkTaskList(t, <-before)
 }
 
-// Once niwa took a message, sent from the page or held and delivered later,
-// the next lookup lists sessions again, but a permission request, the page's
-// recent=1 read after it and a needs read go on with the list from before:
-// the message added and removed no session, and a request raised just after
-// it has to be held and marked without waiting for a listing. The listing
+// Once niwa started a session or took a message, sent from the page or held
+// and delivered later, the next lookup lists sessions again, but a permission
+// request, the page's recent=1 read after it and a needs read go on with the
+// list from before: no session was removed, and a request raised just after
+// has to be held and marked without waiting for a listing. The listing
 // the lookup starts is held here, so anything that waited on it would hang.
-func TestAfterAMessageOnlyALookupListsAgain(t *testing.T) {
+func TestAfterAStartOrAMessageOnlyALookupListsAgain(t *testing.T) {
 	for _, c := range []struct {
 		what string
-		// before is how many listings have run once the message is sent: the
-		// page's looks its session up in a new one.
+		// before is how many listings have run once niwa has answered: a
+		// message from the page looks its session up in a new one.
 		before int
 		sent   func(t *testing.T, srv *Server)
 	}{
@@ -102,6 +102,15 @@ func TestAfterAMessageOnlyALookupListsAgain(t *testing.T) {
 			}
 		}},
 		{"a held message", 1, func(_ *testing.T, srv *Server) { srv.NoteSent() }},
+		{"a start", 1, func(t *testing.T, srv *Server) {
+			srv.SetStarting(Starting{Niwa: &starter{
+				workspaces: []niwarun.Workspace{{Name: "w", Root: "/w"}},
+				answer:     niwarun.Answer{Outcome: niwarun.Started, ID: "d2"},
+			}, Version: niwarun.VersionReady})
+			if res := decodeStart(t, postStart(t, srv, `{"workspace":"/w","run_as":"plain","text":"fix it"}`)); res.Result != "started" {
+				t.Fatalf("start got %+v", res)
+			}
+		}},
 	} {
 		t.Run(c.what, func(t *testing.T) {
 			src := &stagedSource{started: make(chan int, 10), gates: map[int]chan struct{}{c.before + 1: make(chan struct{})}}
@@ -134,7 +143,7 @@ func TestAfterAMessageOnlyALookupListsAgain(t *testing.T) {
 			}
 			fromOldList("right after it")
 			if n := src.count(); n != c.before {
-				t.Fatalf("niwa listed %d times, want only the %d up to the message", n, c.before)
+				t.Fatalf("niwa listed %d times, want only the %d up to then", n, c.before)
 			}
 
 			looked := make(chan struct{})
@@ -150,7 +159,7 @@ func TestAfterAMessageOnlyALookupListsAgain(t *testing.T) {
 			<-looked
 			srv.lookupRead(context.Background())
 			if n := src.count(); n != c.before+1 {
-				t.Fatalf("niwa listed %d times, want none more once a listing after the message answered", n)
+				t.Fatalf("niwa listed %d times, want none more once a listing after it answered", n)
 			}
 		})
 	}

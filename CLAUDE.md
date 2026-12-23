@@ -435,13 +435,14 @@ mode, the lineage, a presence word) and bunki-core's own loops take the read
 in flight, else the last list while it's at most `RecentList` (10 s, twice the
 refresh) old, else a new one (`lookupRead` in `core/internal/api/api.go`). A
 message, a removal and a permission answer look their session up in the read
-in flight or a new one. Once niwa answers a start or a removal, `dropReads`
+in flight or a new one. Once niwa answers a removal, `dropReads`
 forgets the last list and detaches the read in flight, so the next list is
-read after the change. Once niwa takes a message, or its answer can't be read,
-sent from the page or held and delivered later, `markSent` detaches the read
+read after the change. Once niwa answers a start, or takes a message or gives
+it an answer that can't be read, sent from the page or held and delivered later,
+`markStale` detaches the read
 in flight and has the next lookup start a new one, but keeps the last list for
 the permission hook's match, `recent=1` and the needs reads, which only need
-the session to be listed: a permission request raised just after a message is
+the session to be listed: a permission request raised just after either is
 held and marked without waiting for a listing. Marks, waits and permission
 requests are read afresh on every request, not taken from the list, but for
 two things only niwa reports: a session with no process record reads `gone` or
@@ -1177,8 +1178,8 @@ twice, from the workspace's folder. `TestStraceAllowList`
 is that check's self-test, planting among its cases a connect, a bind and
 a listen the core's own process mustn't make. `TestPromptness` lists 26
 tasks in four workspaces, reads each one's 200-entry lineage every second,
-reads 20 trees' needs as the page does (each tree every 5 seconds, the page's
-shortest cycle, two at a time) through a fake koto that answers each anchor from its own
+reads 20 trees' needs two at a time, each tree every 5 seconds (the page's
+shortest cycle, a heavier load than its own 7 seconds for so many trees), through a fake koto that answers each anchor from its own
 `needs-at` folder after half a second, and measures how soon a started
 task, a new conversation item, a mark change, a task turning Waiting, its
 leaving Waiting, a permission request's card, that card's going once its
