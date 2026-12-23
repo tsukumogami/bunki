@@ -88,8 +88,9 @@ func parseArgs(raw []byte) (program string, args []string) {
 
 // sysctl returns the value name leads to. The standard library's own takes a
 // name only as text, and these have no text form with a process id.
-// readonlycheck allows this one call and this file's use of unsafe, and holds
-// the call to reading.
+// readonlycheck allows this one call and this file's use of unsafe, holds the
+// call to reading, and holds this file to its exact source by a digest, which
+// only a run on macOS checks.
 func sysctl(name []int32) ([]byte, error) {
 	var size uintptr
 	if err := sysctlCall(name, nil, &size); err != nil || size == 0 {

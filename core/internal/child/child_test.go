@@ -119,7 +119,7 @@ func send(t *testing.T, c Child, msgs ...string) {
 // gone fails unless nothing is left of a process and its group.
 func gone(t *testing.T, p *process) {
 	t.Helper()
-	if err := syscall.Kill(-p.command.cmd.Process.Pid, 0); !errors.Is(err, syscall.ESRCH) {
+	if err := syscall.Kill(-p.command.pid, 0); !errors.Is(err, syscall.ESRCH) {
 		t.Errorf("signalling the group answers %v, so something is left in it", err)
 	}
 }
@@ -433,7 +433,7 @@ func TestExitReasonAfterAFailedTurn(t *testing.T) {
 	}{
 		{"killed in the next turn", "signal: killed", func(t *testing.T, c *process) { send(t, c, "die") }},
 		{"killed while idle", "signal: killed", func(t *testing.T, c *process) {
-			if err := c.command.cmd.Process.Kill(); err != nil {
+			if err := syscall.Kill(c.command.pid, syscall.SIGKILL); err != nil {
 				t.Fatal(err)
 			}
 		}},
@@ -670,5 +670,13 @@ func TestResultLines(t *testing.T) {
 	r := resultLine{UserMessageUUIDs: []string{"a", "b"}}
 	if !r.answers("b") || r.answers("c") || !(resultLine{}).answers("c") {
 		t.Error("a result is matched to the wrong message")
+	}
+}
+
+// exec reads an empty environment as the caller's own.
+func TestStartCommandNeedsAnEnvironment(t *testing.T) {
+	c, _, err := startCommand(Program{}, []string{"--session-id", testSession}, sessionID(t), place{folder: "/"})
+	if c != nil || err == nil || err.Error() != "no environment was given" {
+		t.Errorf("a start with no environment gave %v", err)
 	}
 }

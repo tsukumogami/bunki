@@ -18,14 +18,15 @@ import (
 
 // This file alone decides which program the package starts and with which
 // arguments. readonlycheck holds it to its exact source, by a digest, and
-// refuses os/exec and the field cmd in the package's other files, so a change
-// to what may be started is a change to that digest too.
+// refuses os/exec and runCommand in the package's other files, so a change to
+// what may be started is a change to that digest too.
 //
-// For that to be enough, nothing here may rest on what another file can
-// change: it uses no package variable and nothing the other files declare, and
-// startCommand checks what it's given, whoever made it.
+// For that to hold, nothing here may rest on what another file can change: it
+// uses no package variable and nothing the other files declare, startCommand
+// checks what it's given, whoever made it, and no exec.Cmd leaves this file.
 
 // The flags this package adds, the whole of what it puts on a command line.
+// protocol.go's header lists the ones no real Claude Code has confirmed.
 const (
 	flagPrint        = "-p"
 	flagInputFormat  = "--input-format"
@@ -145,9 +146,20 @@ type place struct {
 	drain  time.Duration // how long after the exit the copy may go on
 }
 
-// command is a claude that was started. Its methods are all the rest of the
-// package gets of it.
-type command struct{ cmd *exec.Cmd }
+// command is a claude that was started. It holds functions and not the
+// exec.Cmd, which nothing outside this file can then reach, by reflection
+// either.
+type command struct {
+	pid int
+	// wait returns once the process is reaped and its output copied, or drain
+	// after the exit. How it ended is state's to say.
+	wait func()
+	// reaped reports whether the process is reaped, which may be up to drain
+	// before wait returns.
+	reaped func() bool
+	// state is how the process ended, once wait has returned.
+	state func() *os.ProcessState
+}
 
 // startCommand starts program for session id with a launch's arguments, in a
 // process group of its own, and returns its standard input. The arguments are
@@ -157,9 +169,15 @@ func startCommand(program Program, list []string, id niwarun.SessionID, at place
 	if err != nil {
 		return nil, nil, err
 	}
+	if len(at.env) == 0 {
+		// exec would hand over bunki-core's own.
+		return nil, nil, errors.New("no environment was given")
+	}
 	return runCommand(program, args, at)
 }
 
+// runCommand trusts args, so only startCommand may call it; readonlycheck
+// refuses the name in every other file.
 func runCommand(program Program, args Args, at place) (*command, io.WriteCloser, error) {
 	inv := invocation{
 		args: append([]string{flagPrint, flagInputFormat, formatStream, flagOutputFormat, formatStream, flagVerbose, flagPromptTool, promptToolStream}, args.Args()...),
@@ -187,20 +205,10 @@ func runCommand(program Program, args Args, at place) (*command, io.WriteCloser,
 	if err := cmd.Start(); err != nil {
 		return nil, nil, err
 	}
-	return &command{cmd}, stdin, nil
+	return &command{
+		pid:    cmd.Process.Pid,
+		wait:   func() { _ = cmd.Wait() },
+		reaped: func() bool { return errors.Is(cmd.Process.Signal(syscall.Signal(0)), os.ErrProcessDone) },
+		state:  func() *os.ProcessState { return cmd.ProcessState },
+	}, stdin, nil
 }
-
-func (c *command) pid() int { return c.cmd.Process.Pid }
-
-// wait returns once the process is reaped and its output copied, or drain
-// after the exit. How it ended is state's to say.
-func (c *command) wait() { _ = c.cmd.Wait() }
-
-// reaped reports whether the process is reaped, which may be up to drain
-// before wait returns.
-func (c *command) reaped() bool {
-	return errors.Is(c.cmd.Process.Signal(syscall.Signal(0)), os.ErrProcessDone)
-}
-
-// state is how the process ended, once wait has returned.
-func (c *command) state() *os.ProcessState { return c.cmd.ProcessState }

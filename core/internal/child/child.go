@@ -109,7 +109,8 @@ type Answer struct {
 	Allow bool
 	// Message tells the agent why it was denied.
 	Message string
-	// Input replaces the tool's input when it's allowed; nil keeps it.
+	// Input replaces the tool's input when it's allowed; nil keeps it. It must
+	// be valid JSON: a reply that can't be written ends the session.
 	Input json.RawMessage
 }
 
@@ -276,7 +277,7 @@ func start(l Launch, id niwarun.SessionID, answer Answerer) (*process, error) {
 		return nil, err
 	}
 	// Before anything waits for the process, so its id can't be another's yet.
-	if info, err := readProc(p.command.pid()); err == nil {
+	if info, err := readProc(p.command.pid); err == nil {
 		p.started = info.started
 	}
 
@@ -373,7 +374,7 @@ func (p *process) Interrupt() error {
 	}
 }
 
-func (p *process) Process() (int, int64) { return p.command.pid(), p.started }
+func (p *process) Process() (int, int64) { return p.command.pid, p.started }
 
 func (p *process) Events() <-chan Event { return p.events.out }
 
@@ -410,7 +411,7 @@ func (p *process) end(ctx context.Context, from rung) error {
 	case <-p.done:
 		return p.left
 	case <-time.After(killWait):
-		return fmt.Errorf("process %d is still there after SIGKILL", p.command.pid())
+		return fmt.Errorf("process %d is still there after SIGKILL", p.command.pid)
 	}
 }
 
@@ -463,7 +464,7 @@ func (p *process) supervise(reaped <-chan struct{}) {
 				break
 			}
 			if gone {
-				p.left = fmt.Errorf("process group %d is still there after SIGKILL", p.command.pid())
+				p.left = fmt.Errorf("process group %d is still there after SIGKILL", p.command.pid)
 			}
 			after = nil
 		case <-reaped:
@@ -504,10 +505,11 @@ func (p *process) stop() {
 }
 
 // signal ignores the error: the group may have just gone, and groupGone is
-// what decides whether it did.
+// what decides whether it did. An id is reused only after the whole group is
+// gone, so what's left open is the instant between that check and the kill.
 func (p *process) signal(sig syscall.Signal) {
 	if !p.groupGone() {
-		_ = syscall.Kill(-p.command.pid(), sig)
+		_ = syscall.Kill(-p.command.pid, sig)
 	}
 }
 
@@ -515,7 +517,7 @@ func (p *process) signal(sig syscall.Signal) {
 func (p *process) groupGone() bool {
 	// exec reaps the process up to DrainWait before Wait returns, so this
 	// asks the process and not the ladder.
-	return p.command.reaped() && !groupLeft(p.command.pid(), syscall.Kill)
+	return p.command.reaped() && !groupLeft(p.command.pid, syscall.Kill)
 }
 
 // groupLeft reports whether a session's group outlives its leader, pid, which

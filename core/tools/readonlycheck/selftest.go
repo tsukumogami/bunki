@@ -1252,12 +1252,20 @@ func (other) find() (string, error) { filepath := joiner{}; return filepath.Join
 import "os/exec"
 func f() error { return exec.Command("claude").Start() }
 `)},
-	{"the started program reached from another file of child", RuleCommandField, source(childPkg, "other.go", `package child
-import "encoding/json"
-func f(p *process, b []byte) error { return json.Unmarshal(b, p.command.cmd) }
+	{"an unchecked start from another file of child", RuleUncheckedStart, source(childPkg, "other.go", `package child
+type many[T any] []T
+func f(p Program, list []string, at place) (*command, error) { c, _, err := runCommand(p, many[Args]{{list}}[0], at); return c, err }
 `)},
-	{"the started program reached through a type parameter", RuleCommandField, source(childPkg, "other.go", `package child
-func f[T any](c struct{ cmd T }) T { return c.cmd }
+	{"an unchecked start kept as a value", RuleUncheckedStart, source(childPkg, "other.go", `package child
+var start = runCommand
+`)},
+	{"reflect in child", RuleReflectImport, source(childPkg, "other.go", `package child
+import "reflect"
+func f() any { return reflect.New(reflect.TypeOf(command{}).Field(0).Type.Elem()).Interface() }
+`)},
+	{"reflect in a package that isn't a runner", RuleReflectImport, source(apiPkg, "other.go", `package api
+import r "reflect"
+func f(c any) any { v, _ := r.TypeOf(c).Elem().FieldByName("command"); return r.New(v.Type.Elem()).Interface() }
 `)},
 	{"an append of child's own", RulePinned, source(childPkg, "other.go", `package child
 func append(a []string, b ...string) []string { return b }
@@ -1269,7 +1277,7 @@ var x, nil = 1, 2
 type string = int
 `)},
 	{"another file of child using a command (control)", "", source(childPkg, "other.go", `package child
-func f(p *process) int { p.command.wait(); return p.command.pid() }
+func f(p *process) int { p.command.wait(); return p.command.pid }
 `)},
 }
 
@@ -1315,6 +1323,16 @@ func selfTestSources() ([]string, bool) {
 	check(sourcePlants)
 	check(pinPlants)
 	reviewed := pinned
+	// One file, reviewed and then with a comment added.
+	const src = "package child\n"
+	for name := range reviewed {
+		sum := sha256.Sum256([]byte(src))
+		pinned = map[string]string{name: hex.EncodeToString(sum[:])}
+		check([]plant{
+			{name + " as it was reviewed (control)", "", source(childPkg, name, src)},
+			{name + " with only a comment added since", RulePinned, source(childPkg, name, src+"// More.\n")},
+		})
+	}
 	for _, p := range childPlants {
 		pinned = map[string]string{}
 		for name := range reviewed {

@@ -845,14 +845,19 @@ folder, an args list read outside the exec call or held by a type that isn't
 `invocation`, a type made from `invocation` or a validated type, a validated
 type's field set outside its constructor's literal, and a name that hides a
 shape's constant, `append` or `find`; and in any package a dot import (rule
-`dot-import`). Rules on syntax catch a mistake, not code written to get around
-them, so child is held one way more (`core/tools/readonlycheck/pinned.go`):
-`command.go` alone may import `os/exec` there or name the field `cmd` (rules
-`exec-import` and `command-field`), no file of the package may give a
+`dot-import`) or `reflect` (rule `reflect-import`). child is held one way more
+(`core/tools/readonlycheck/pinned.go`): `command.go` alone may import `os/exec`
+there or name `runCommand`, which doesn't check its arguments (rules
+`exec-import` and `unchecked-start`), it hands the rest of the package
+functions and never the `exec.Cmd`, no file of the package may give a
 predeclared name a meaning of its own, and `command.go` and `proc_darwin.go`
-must match the SHA-256 kept in `pinned.go` (rule `pinned-file`). After a
-reviewed change to either file, set the digest the violation prints; macOS
-alone checks `proc_darwin.go`'s. The binary may hold no standard package but
+must match the SHA-256 kept in `pinned.go` (rule `pinned-file`). Review with
+care what a change to either file can start, then set the digest the violation
+prints; macOS alone checks `proc_darwin.go`'s. The guard's job ends there: it
+stops a change that starts a program in any ordinary way, and in the indirect
+ways listed here. It can't stop code written to hide what it does; code review
+covers that. A new way past it that ordinary code could plausibly contain is a
+fault in the guard, and gets a rule and a plant. The binary may hold no standard package but
 `os/exec` that imports `os/exec`, as `net/http/cgi` and `go/build` do.
 `unsafe` has one exception,
 `core/internal/child/proc_darwin.go`, for one `syscall.Syscall6` of

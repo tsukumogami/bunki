@@ -8,28 +8,27 @@ import (
 	"go/types"
 )
 
-// The rules on syntax can be got around by code written to get around them: a
-// shadowed name, a type parameter, an exec.Cmd filled in by a decoder. So
-// child, which runs a program with a session's own arguments, is held another
-// way. commandFile alone holds what it starts, and that file and the one that
-// uses unsafe must be, byte for byte, the source whose digest is here. The
-// compiler keeps the rest of the package away from them: with no os/exec
-// import and no use of commandField it can't make an exec.Cmd or reach one.
+// child runs a program with a session's own arguments, and the rules on syntax
+// can miss an indirect way to change which: a shadowed name, a type parameter,
+// an exec.Cmd filled in by a decoder. So commandFile alone holds what child
+// starts, and that file and the one that uses unsafe must be, byte for byte,
+// the source whose digest is here. The rest of the package has no os/exec, no
+// exec.Cmd to reach and no call of uncheckedStart, and no package has reflect.
 //
 // The other rules still read both files, so a new digest can't bring in
-// another program or shape by oversight. Change a digest only with a review of
-// the file it's for; the violation prints the new one.
+// another program or shape by oversight. Change a digest only after a careful
+// review of what the changed file can start; the violation says how.
 //
-// niwarun and kotorun aren't pinned. Their rules catch a mistake, not code
-// that sets out to hide one.
+// niwarun and kotorun aren't pinned, and the package comment says where all of
+// this ends.
 var pinned = map[string]string{
-	commandFile: "3303f4af2739ecd89bf76e832c98817ea98163f181031adb10303c53f91b24c1",
-	sysctlFile:  "d3dd76aa0a7e74c9cbe25b63a1d3bdbd822cce2fa60c861eb507c7716b62d4f8",
+	commandFile: "75422499a1586c4194f71d21f0c1e363d3b9c0664a518815daafa081740a8d23",
+	sysctlFile:  "163f5066d86157436efceb26cfd7e98865e68df70246cf001b352572ba0d7826",
 }
 
 const (
-	commandFile  = "command.go"
-	commandField = "cmd"
+	commandFile    = "command.go"
+	uncheckedStart = "runCommand"
 )
 
 // pin checks one file of child against the rules above.
@@ -40,7 +39,7 @@ func (c *fileChecker) pin(name string, src []byte, file *ast.File) {
 	if want, ok := pinned[name]; ok {
 		sum := sha256.Sum256(src)
 		if got := hex.EncodeToString(sum[:]); got != want {
-			c.add(RulePinned, file.Pos(), "the file isn't the source that was reviewed; its SHA-256 is "+got)
+			c.add(RulePinned, file.Pos(), name+" changed since it was reviewed. Review with care what the change lets "+childPkg+" start or read, then set its digest in core/tools/readonlycheck/pinned.go to "+got)
 		}
 	}
 	if name != commandFile {
@@ -50,8 +49,8 @@ func (c *fileChecker) pin(name string, src []byte, file *ast.File) {
 			}
 		}
 		ast.Inspect(file, func(n ast.Node) bool {
-			if id, ok := n.(*ast.Ident); ok && id.Name == commandField {
-				c.add(RuleCommandField, id.Pos(), "only "+commandFile+" may name "+commandField+", which holds the program it started")
+			if id, ok := n.(*ast.Ident); ok && id.Name == uncheckedStart {
+				c.add(RuleUncheckedStart, id.Pos(), "only "+commandFile+" may name "+uncheckedStart+", which starts a program with arguments it doesn't check")
 			}
 			return true
 		})

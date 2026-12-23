@@ -58,7 +58,8 @@
 //
 // child is held one way more, since rules on syntax can be got around by code
 // written to: pinned.go holds the SHA-256 of its command.go, which alone may
-// import os/exec and name the exec.Cmd, and of its proc_darwin.go.
+// import os/exec and name runCommand, and of its proc_darwin.go. And no package
+// may import reflect.
 //
 // The dependency allowlist fails when the binary is built from any package
 // outside the standard library, this module and the modules listed in
@@ -68,6 +69,13 @@
 // Both checks also read every package under core/internal the binary doesn't
 // hold yet, so one is held to the rules before anything uses it.
 // core/internal/lintfixture, which breaks them on purpose, is left out.
+//
+// Where this guard's job ends: it stops a change that starts a program in any
+// ordinary way, and in the indirect ways listed here and in indirect.go and
+// pinned.go. It can't stop code written to hide what it does, in child or
+// anywhere else, and doesn't claim to; code review covers that. A new way past
+// it that ordinary code could plausibly contain is a fault in the guard, and
+// gets a rule and a plant.
 //
 // -self-test and -self-test-deps plant a violation of each rule in memory
 // and pass only when every one is reported.

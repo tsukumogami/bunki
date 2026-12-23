@@ -64,7 +64,8 @@ const (
 	RuleTestProgram    = "test-program"
 	RuleDotImport      = "dot-import"
 	RulePinned         = "pinned-file"
-	RuleCommandField   = "command-field"
+	RuleUncheckedStart = "unchecked-start"
+	RuleReflectImport  = "reflect-import"
 )
 
 // niwaModule is niwa's Go module, the only one outside the standard library
@@ -507,6 +508,8 @@ func checkFile(pkgPath, name string, src []byte, consts map[string]string, valid
 		case p == "unsafe" && c.mayUnsafe:
 		case p == "unsafe" || p == "plugin":
 			c.add(RuleUnsafeImport, imp.Pos(), "package "+p+" isn't allowed")
+		case p == "reflect":
+			c.add(RuleReflectImport, imp.Pos(), "reflect can make or change a value the other rules can't see")
 		case p == "os/exec" && !c.isRunner:
 			c.add(RuleExecImport, imp.Pos(), "os/exec is imported outside "+runnerPkgs())
 		case (p == "syscall" || strings.HasPrefix(p, "golang.org/x/sys")) && !c.isRunner && pkgPath != readerPkg && pkgPath != appdataPkg:
