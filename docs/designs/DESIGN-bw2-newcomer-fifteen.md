@@ -606,7 +606,8 @@ documents. No file under niwa, koto, shirabe or tsuku changes.
 
 It refuses an unsupported system or processor before changing anything,
 as it does today (R18), and calls `sudo` only for the app's package on
-Ubuntu (R39). It runs no `gh` command and no `claude auth` command (R12).
+Ubuntu (R39), then drops the cached administrator credential with
+`sudo -k` before it runs anything it fetched. It runs no `gh` command and no `claude auth` command (R12).
 
 **`desktop/src/main/toolkit.ts`**: `buildPath` gains the three folders.
 
@@ -614,7 +615,8 @@ Ubuntu (R39). It runs no `gh` command and no `claude auth` command (R12).
 `SetupReport`: the existing toolkit and plugin results plus
 `signIn: "ok" | "missing" | "unknown" | "not-checked"`. `checkSignIn(env,
 claudePath)` runs `claude auth status` through the existing `runCommand`
-(no shell, own process group, killed after five seconds).
+(no shell, own process group; at five seconds it's sent a terminate
+signal and killed a second later if still running).
 `checkGithub(env)` runs the `gh` command described in Decision 4 and
 returns `"signed-in" | "not-signed-in" | "gh-missing" | "unknown"`.
 
@@ -692,7 +694,9 @@ The bridge: `recheck(): Promise<void>` and
 `githubSignIn(): Promise<"signed-in" | "not-signed-in" | "gh-missing" |
 "unknown">`. The first-run page's preload: `recheck():
 Promise<ToolCheckReport>`, where the report now carries the sign-in item.
-Each handler takes no argument from the page.
+Each handler takes no argument from the page, answers only a window's top
+frame at the address the main process loaded, and is single-flight: a call
+made while a check is running joins it.
 
 The install script's closing lines, one per item, in a fixed order:
 
@@ -857,7 +861,120 @@ Deliverables:
 
 ## Security Considerations
 
-Not written yet: a later /design phase replaces this line.
+This design downloads and runs other projects' scripts, starts two more
+programs from the app, and adds a channel into bunki-core, so each of the
+usual dimensions applies.
+
+### Scripts fetched and run by the install route
+
+The route runs three install scripts fetched from niwa's, koto's and
+shirabe's default branches. They aren't pinned to a commit and have no
+published checksum, so whoever can push to one of those branches can run
+code as the person installing. That is the same trust the route already
+asks for: bunki's own script is piped from a release of the same
+organization, and each tool's README tells people to pipe that same
+script. What the route adds, it bounds:
+
+- Each script is fetched with HTTPS required for the request and every
+  redirect, from a fixed host and path, into the script's owner-only
+  temporary folder, and is run only after the whole file has arrived, so a
+  cut connection can't run half a script.
+- None runs with administrator rights. On Ubuntu the route has just used
+  `sudo` for the app's package, which leaves a cached credential a later
+  script could use without a prompt; the route runs `sudo -k` straight
+  after the package step and before it runs anything it fetched.
+- `BUNKI_TOOL_INSTALLER_BASE` can point the fetch elsewhere. It accepts
+  only an `https://` or `file://` address, the script prints the address
+  it's using, and it's read from the environment of a person who could
+  already run anything; it isn't accepted as an option, so a copied
+  command line can't carry it.
+- Each tool's script checks the binary it downloads against its release's
+  checksums. bunki's script keeps checking the app's package against
+  `checksums.txt` before installing it.
+
+The plugin commands make Claude Code clone the shirabe marketplace and
+install a plugin whose hooks run inside sessions. That is the same step
+the install guides give today, now run for the person.
+
+Residual risk, accepted and recorded as a finding for the tools: the
+route installs whatever each tool's default branch and latest release hold
+that day, with no pin and no checksum on the install scripts themselves.
+
+### Programs the app starts
+
+`claude auth status` and `gh auth status` are started without a shell,
+with fixed arguments and nothing from a page or a document on the command
+line. Each is found on the `PATH` bunki builds, the same way
+`claude --version` is found and run today, so a planted program earlier
+on that `PATH` is no new exposure.
+
+For `claude auth status` only the exit status is read. Its output, which
+can name the account, is discarded: not parsed, logged or sent to a page.
+bunki opens nothing in Claude Code's stored sign-in and runs no command
+that signs in or out. Whether the command contacts a server or renews a
+sign-in isn't documented. A check that passes five seconds is ended with
+a terminate signal, and killed only if it's still there a second later,
+so a renewal in progress gets a chance to finish; that this is enough is
+an assumption, and the walk records any sign-in lost after a slow check.
+
+`gh auth status` gets a short, fixed environment (`PATH`, `HOME`, the
+locale and `XDG_` variables), so no token in the app's environment
+reaches it. It's passed `--no-refresh`, because `gh` warns that stopping
+it during a token refresh can lose the sign-in, and never the option that
+prints a token. Its standard output is discarded; its error text is read
+up to a fixed size for one marker (an unknown option) and dropped. The
+page receives one of four words.
+
+### The channels added
+
+**Setup lines into bunki-core.** Only the process holding the write end of
+the core's standard input can send them, and that is the app's main
+process. The core still treats each line as data it didn't write: a size
+limit, a closed set of ids and states, bounded text, and a line outside
+those dropped whole. Sentences and fix lines are shown as text by the
+page and never run or interpreted as markup. The gate is a convenience
+for the person, not a control against them: someone who can reach the
+local start interface with the page's credential can also run niwa
+directly. If no line arrives in five seconds the core starts with no
+setup state and says so on its error stream; it doesn't hang.
+
+**`recheck` and `githubSignIn` from the pages.** The core's page shows
+text written by agents, so the handlers assume a page could misbehave.
+They take no arguments. Each answers only a window's top frame at the
+address the main process loaded into it. Each is single-flight: a call
+made while a check is running joins that check and starts no second
+process, so a page can't multiply login shells. `recheck` gives the core's
+page nothing back and the first-run page a report without the
+environment, which never leaves the main process, as today.
+`githubSignIn` gives back one word.
+
+### Data
+
+Nothing new is stored. The sign-in results live in memory, in the main
+process and in bunki-core's setup state, and are gone when the app
+stops. The install script's plugin check reads the one record the app
+already reads and nothing else under Claude Code's configuration folder.
+
+The dry-run record and the walk script are committed to a public
+repository. The record names the system, the kind of machine and the
+kind of network connection. It carries no user name, home-folder path,
+host name, account name or address.
+
+### The workflows
+
+`scripts/check-readme-version.sh` receives the version as an argument,
+checks it against the release-version pattern before using it, and never
+evaluates it. The workflow steps pass it through an environment variable,
+not by writing it into the step's script. The CI step that checks out
+shirabe for the list test uses a release tag, keeps no credential, and
+only lists directory names; nothing from the checkout is run. The route
+test's real run executes the tools' installers on a CI runner in a job
+that holds no secret.
+
+### Not applicable
+
+Nothing here opens a network listener, changes file permissions outside
+what the installers already do, or widens what bunki-core may run.
 
 ## Consequences
 
