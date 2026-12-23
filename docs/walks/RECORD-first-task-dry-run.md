@@ -9,14 +9,14 @@ It isn't the timed walk. Nobody read and typed at a newcomer's pace, and whoever
 - **System:** macOS 27.0, login shell zsh.
 - **Machine:** a desktop Mac with Apple silicon (M6).
 - **Network:** Wi-Fi. Its speed wasn't measured.
-- **Home:** a private, empty home folder made for the run, with a private Claude Code configuration folder inside it. Every command started from an empty environment that named those two. None of bunki, niwa, koto or shirabe was on the search path.
+- **Home:** a new private home folder made for the run, with a private Claude Code configuration folder inside it. Before the install it held only a small wrapper around `claude`, described below, and the `.claude.json` and `backups` that Claude Code's sign-in check had made in the configuration folder. Every command started from an empty environment that named those two. None of bunki, niwa, koto or shirabe was on the search path.
 - **Not run:** Ubuntu. No clean Ubuntu machine, virtual machine or container was available. macOS 15 wasn't run either.
 
 ## How the run differs from the README
 
 - **The release doesn't exist yet.** The README's command fetches `install.sh` from the latest release. The run piped the branch's own `install.sh` to `bash`, with `BUNKI_DOWNLOAD_BASE` naming a folder that held a package built from commit b0e3ed7 and its `checksums.txt`. The app's 122 MB package was read from the disk, so its download isn't in the times below.
 - **The window came from a second build.** Another bunki was running on the machine. The second build is the same commit with its port and its application id changed and nothing else.
-- **The program was started directly**, with its data folder given. The README's `open` would have used the machine's real home. A bare Electron program with the same environment and the same argument first printed its data folder, which was inside the private home.
+- **The program was started directly**, with its data folder given. The README's `open` would have used the machine's real home. Before that, a bare Electron program with a name of its own, the same environment and the same argument printed the folders it would use. The data folder and the others that hold an app's files were inside the private home; its temporary folder was the system's.
 - **The controls were driven by a script**, through the window's DevTools connection.
 - **The prerequisites were there already:** git, curl, Apple's command line tools and Claude Code 2.1.357. Nothing was installed for them.
 - **Claude Code wasn't signed in.** The window's later steps used a stand-in for `claude`; the steps table says which screens those are.
@@ -62,9 +62,9 @@ These changed in the private home, and each is in the README's table:
 - `~/Applications/bunki.app`
 - `~/.niwa`, `~/.koto` and `~/.shirabe`: in each, the program under `bin` and an `env` file
 - `~/.zshenv`, with a line for each of the three
-- `~/.claude`: `settings.json`, `plugins`, `backups` and `.claude.json`
+- `~/.claude`: `settings.json` and `plugins`
 
-Claude Code keeps `.claude.json` inside its configuration folder when `CLAUDE_CONFIG_DIR` is set, as it was here. Without it the file is `~/.claude.json`, as the table says.
+The table also names `~/.claude.json`. The install didn't change that file here: the sign-in check had already made it, inside the configuration folder, where Claude Code keeps it when `CLAUDE_CONFIG_DIR` is set.
 
 Before each plugin command ran, a small wrapper around `claude` checked that the home and the configuration folder it had been handed both resolved inside the private home. They did. The plugin and its marketplace landed in the private configuration folder, and neither command asked for a sign-in.
 
@@ -107,7 +107,7 @@ No guess is left open.
 
 Gaps in the tools the route relies on. None of them is fixed here.
 
-The three installers couldn't be downloaded again to be read next to this record. The last column says what each line rests on.
+**One requirement of this step isn't met here.** Each of these was to be checked against the installer as fetched for the run. The install command pipes each installer straight into a shell and keeps no copy, and the machine's own command rules refused a separate download, so niwa's and koto's scripts weren't read. The last column says what each line rests on; the lines resting on the design still have to be checked.
 
 | Tool | What's missing | Rests on |
 |------|----------------|----------|
@@ -116,19 +116,19 @@ The three installers couldn't be downloaded again to be read next to this record
 | niwa, koto, shirabe | none publishes a checksum for its install script; each checks its program against the release's checksums | the design's reading for the first part; this run's output for the second |
 | niwa, koto | with an install-folder override, the `env` file goes in that folder's parent | the design's reading; not checked again |
 | shirabe | the same | its `install.sh`, as above |
-| koto | its `env` file names `~/.koto/bin` (or `KOTO_HOME`'s) and not the folder it installed into | the `env` file this run wrote |
+| koto | with an install-folder override, its `env` file still names `~/.koto/bin` | the design's reading. The run used no override, so it can't show this; the file it wrote does take its folder from `KOTO_HOME`, or else `~/.koto` |
 
 The run itself found two more:
 
-- **Claude Code** clones a plugin marketplace over SSH when the machine has an SSH key that GitHub accepts, and over HTTPS otherwise. Both worked, with no prompt. A key locked with a passphrase could raise one, which would break the README's "no prompt". That wasn't tried. A clean machine has no such key.
+- **Claude Code** cloned the plugin's marketplace over SSH in the first try and over HTTPS in the run on this page, where the machine's SSH files couldn't be read. So it seems to use SSH when a key GitHub accepts is there; that's inferred from those two runs. Neither showed a prompt. A key locked with a passphrase might raise one, against the README's "no prompt", and that wasn't tried. The walk script has the timer look for a key first.
 - **niwa** writes `~/.config/niwa` and more of `~/.niwa` when it makes a workspace, and adds a `niwa` folder to Claude Code's plugin marketplaces. The README's table covers the install command only, and doesn't claim otherwise.
 
 ## What changed outside the private home
 
-The machine's own bunki kept running as the same process. Names, sizes and times were listed before and after for its app, its data folder, its tools, the shell startup files and the top of the Claude Code folder, and the plugin and marketplace lists were compared by checksum. No file's contents were printed.
+The machine's own bunki kept running as the same process. Names, sizes and times were listed before and after for its app, its data folder, its tools, the shell startup files, the top of the home folder, the top of the Claude Code folder and the parts of the Library where macOS keeps apps' files, and the plugin and marketplace lists were compared by checksum. No file's contents were printed.
 
-- The app was unchanged. The differences elsewhere are in files the machine's own programs, in use throughout, keep writing.
-- The plugin list never changed. The marketplace list changed once, before the first install began, and not after.
+- The app was unchanged. Files elsewhere did change. A listing can't show which program wrote a file; apart from the three below, they're all files that the machine's own programs, in use throughout, keep writing, so the run is taken not to have caused them.
+- The plugin list never changed. The marketplace list changed once, 55 seconds before the first install began, and not after. By then the run had asked the real `claude` only for its version and its sign-in, both with the private configuration folder, so another Claude Code session on the machine most likely wrote it.
 - **The window did write outside the private home.** macOS kept a preferences file and a recent-documents list for the second build's application id in the real home's Library. Both were new, both belonged to this run alone, and both were removed.
 - **So did the bare Electron program.** It rewrote Electron's own preferences file, which was there already. Its size stayed the same and its time changed.
 
@@ -140,4 +140,4 @@ The first install ran without the fence, and all five items were `installed` in 
 
 ## Afterwards
 
-Every process the run started was gone when it ended. No niwa observer from the private home was found running, during the run or after it. The private homes, both builds and the packages were then removed.
+The app was stopped by its process number, and everything else the run started ended by itself. A listing of every process on the machine, searched for the run's folder, then found none left, and the second build's port was free. The one niwa observer in that listing was the machine's own, started hours before the run. The private homes, both builds and the packages were then removed.

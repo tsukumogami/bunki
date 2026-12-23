@@ -30,9 +30,11 @@ Before the clock starts, ask the walker to say out loud what they're unsure of. 
 | Window open | bunki's window asks "Which workspace should this window show?" |
 | Workspace made | the **New session** form is back, with `first-task` chosen under **Workspace** |
 | Start pressed | the walker presses **Start** |
-| **Running** (stop) | the list on the window's left shows the new session with the mark Working |
+| **Running** (stop) | a second window opens for the workspace, its list on the left shows the new session, and the session's mark is Working |
 
-If the session already says Your turn when it first shows in the list, stop the clock then and write that down.
+The list draws a mark as a small shape with no word beside it. Working is a ring with an arc turning round it. The word itself is at the top of the conversation, which opens beside the list.
+
+A short answer can be in before anyone looks. If the first mark the timer sees is Your turn, a filled gold diamond, stop the clock then and write that down. If it's any other mark, write down its word and the time, keep the clock running, and stop it at Working or Your turn; the walker does what they think the page means.
 
 Also write down how long the walker waited on the machine: from pressing Enter on the install command to the install's end, from opening bunki to its window, from **Make** to the form coming back, and from **Start** to Running. The aim is under fifteen minutes in all, and under five of them waiting.
 

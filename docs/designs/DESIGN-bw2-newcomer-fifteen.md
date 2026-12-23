@@ -835,8 +835,9 @@ port and the application id changed, so that it can run beside a bunki
 already open on the machine. It's started directly with its data folder
 given, since `open` would use the account's real home folder. The record
 says which screens came from the stand-in, and a step the environment
-can't run is listed as open with the reason. The record carries a duration, the prompts shown and a guess column per step,
-and names the system it didn't run on.
+can't run is listed as open with the reason. The record carries a
+duration, the prompts shown and a guess column per step, and names the
+system it didn't run on.
 
 The walk script gives, for each system, the start state (a clean install,
 Claude Code installed and signed in, git and curl present, none of bunki,
