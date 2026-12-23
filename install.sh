@@ -1,29 +1,41 @@
 #!/usr/bin/env bash
 # bunki installer. Installs bunki Desktop from a GitHub release of
-# tsukumogami/bunki, with no change to any shell startup file:
+# tsukumogami/bunki, then the tools it works with: niwa, koto, shirabe and
+# the shirabe plugin for Claude Code.
 #
 #   curl -fsSL https://github.com/tsukumogami/bunki/releases/latest/download/install.sh | bash
 #
-# On Ubuntu (x86-64) it installs the release's .deb through apt, with
+# The app. On Ubuntu (x86-64) it installs the release's .deb through apt, with
 # `sudo apt-get install`, after saying it's about to ask for an administrator
 # password. sudo runs apt-get alone: to install the .deb, and with
 # --uninstall to remove it. Once the .deb is in, it removes the per-user copy
 # an earlier version of this script unpacked under $XDG_DATA_HOME
-# (~/.local/share), printing each path it removes.
+# (~/.local/share), printing each path it removes, and drops the cached
+# administrator password (sudo -k) before anything else runs. On macOS 15 or
+# later it installs per user, with no sudo: bunki.app goes in ~/Applications.
 #
-# On macOS 15 or later it installs per user, with no sudo: bunki.app goes in
-# ~/Applications.
+# The tools. It looks for each one where the app looks. One the app would
+# accept is left as it is; for one that's missing or too old, it downloads the
+# tool's own install script over HTTPS from the tool's main branch and runs
+# it. Those scripts are neither pinned to a commit nor checked against a
+# checksum, and each adds a line to a shell startup file. The shirabe plugin
+# is added last, with the claude it finds. A tool or plugin that fails doesn't
+# stop the rest: the closing lines say what happened to each, with the command
+# to run by hand, and the exit status is then 1. --app-only leaves all of this
+# out, and then no startup file changes.
 #
 # It refuses a system it can't install on (another architecture, Linux
 # without apt-get, a sudo that fails, macOS older than 15) before it
-# downloads anything. Every download is checked against the release's
+# downloads anything. bunki's own package is checked against the release's
 # checksums.txt before anything is installed.
 #
-# Usage: install.sh [--uninstall [--purge]]
-#   --uninstall  remove what this script installed
+# Usage: install.sh [--app-only]
+#        install.sh --uninstall [--purge]
+#   --app-only   install bunki alone, without its tools and the plugin
+#   --uninstall  remove bunki; the tools and the plugin stay
 #   --purge      with --uninstall, also remove bunki's own data folders
 #
-# Pass options through the pipe with: curl ... | bash -s -- --uninstall
+# Pass options through the pipe with: curl ... | bash -s -- --app-only
 #
 # Environment:
 #   BUNKI_VERSION        the version to install, e.g. 0.3.0; the latest
@@ -31,12 +43,19 @@
 #   BUNKI_DOWNLOAD_BASE  where to fetch the package and checksums.txt from,
 #                        instead of the release's download folder; an
 #                        https:// or file:// address, for tests
+#   BUNKI_TOOL_INSTALLER_BASE
+#                        where to fetch the tools' install scripts from, as
+#                        <base>/<tool>/main/install.sh; an https:// or
+#                        file:// address, for tests
 set -euo pipefail
 
 REPO="tsukumogami/bunki"
 # Every download the script makes is under this address, unless
 # BUNKI_DOWNLOAD_BASE replaces it.
 RELEASES="https://github.com/$REPO/releases"
+# The tools' install scripts are under this address, as
+# <tool>/main/install.sh, unless BUNKI_TOOL_INSTALLER_BASE replaces it.
+TOOL_INSTALLERS="https://raw.githubusercontent.com/tsukumogami"
 
 say() {
   printf 'bunki: %s\n' "$*"
@@ -49,20 +68,29 @@ die() {
 
 usage() {
   cat <<'EOF'
-Usage: install.sh [--uninstall [--purge]]
+Usage: install.sh [--app-only]
+       install.sh --uninstall [--purge]
 
 Installs bunki Desktop from the latest GitHub release. On Ubuntu (x86-64) it
 installs the release's .deb with sudo apt-get and asks for an administrator
 password; on macOS 15 or later it installs bunki.app in ~/Applications for
 the current user, without sudo.
 
-  --uninstall  remove what this script installed (on Ubuntu, with
-               sudo apt-get remove)
+It then installs or updates the tools bunki needs, niwa, koto and shirabe,
+each with that tool's own install script, and adds the shirabe plugin to
+Claude Code. A tool that's already new enough is left as it is. The tools'
+installers add a line to your shell startup files.
+
+  --app-only   install bunki alone: no tool, no plugin, and no change to any
+               shell startup file
+  --uninstall  remove bunki (on Ubuntu, with sudo apt-get remove); the tools
+               and the plugin stay
   --purge      with --uninstall, also remove bunki's own data folders
   --help       show this help
 
 Environment: BUNKI_VERSION picks a version; BUNKI_DOWNLOAD_BASE fetches the
-package and checksums.txt from another https:// or file:// address.
+package and checksums.txt from another https:// or file:// address;
+BUNKI_TOOL_INSTALLER_BASE does the same for the tools' install scripts.
 EOF
 }
 
@@ -136,19 +164,19 @@ sha256_of() {
   fi
 }
 
-# Runs a command with stdin from /dev/null and its output in a file, in its
-# own session where the system allows, and kills it (with its process group)
-# after a number of seconds. Returns the command's exit status, or 124 when
-# it was killed.
+# Runs a command with stdin from /dev/null, its output in a file and its
+# errors in that file's name with .err added, in its own session where the
+# system allows, and kills it (with its process group) after a number of
+# seconds. Returns the command's exit status, or 124 when it was killed.
 run_limited() {
   local limit=$1 out=$2 pid ticks=0 status=0
   shift 2
   if command -v setsid >/dev/null 2>&1; then
-    setsid "$@" </dev/null >"$out" 2>/dev/null &
+    setsid "$@" </dev/null >"$out" 2>"$out.err" &
   elif command -v perl >/dev/null 2>&1; then
-    perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV or exit 127' -- "$@" </dev/null >"$out" 2>/dev/null &
+    perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV or exit 127' -- "$@" </dev/null >"$out" 2>"$out.err" &
   else
-    "$@" </dev/null >"$out" 2>/dev/null &
+    "$@" </dev/null >"$out" 2>"$out.err" &
   fi
   pid=$!
   while kill -0 "$pid" 2>/dev/null; do
@@ -188,89 +216,282 @@ version_older() {
   return 1
 }
 
-# Finds niwa the way the app does (desktop/src/main/toolkit.ts): the PATH of
-# the person's login shell, read with a 5-second limit, then the folders the
-# toolkit installs into, then the system's. It reports what it found against
-# the minimum the installed app carries in its toolkit-minimums file. It only
-# reports: the install stands either way.
-check_niwa() {
-  local minimums=$1 line minimum url user shell shell_path marker dir niwa="" found status
-  if [ ! -f "$minimums" ]; then
-    say "this bunki doesn't list its toolkit minimums, so niwa wasn't checked."
-    return 0
+# Writes the folders the app searches, in its order (buildPath in
+# desktop/src/main/toolkit.ts), to $tmp/search-dirs and joins them in
+# search_path: the PATH of the person's login shell, read with a 5-second
+# limit, then the folders the toolkit installs into, then the system's.
+#
+# The login shell starts with the PATH a launcher gives the app, not this
+# terminal's: a folder only this terminal knows is one the app won't search.
+# It's read again after each tool's installer, which may have edited a
+# startup file.
+read_search_dirs() {
+  local user marker launcher_path dir shell_path=""
+  if [ -z "$login_shell" ]; then
+    user=$(id -un)
+    if [ "$platform" = macos ]; then
+      login_shell=$(dscl . -read "/Users/$user" UserShell 2>/dev/null | awk '{ print $2 }' || true)
+    elif command -v getent >/dev/null 2>&1; then
+      login_shell=$(getent passwd "$user" 2>/dev/null | cut -d: -f7 || true)
+    fi
+    login_shell=${login_shell:-${SHELL:-/bin/sh}}
+    # The tools' installers read SHELL to pick the startup file they edit,
+    # and two of them stop when it isn't set.
+    export SHELL="${SHELL:-$login_shell}"
   fi
-  line=$(awk '$1 == "niwa" { print; exit }' "$minimums")
-  minimum=$(printf '%s\n' "$line" | awk '{ print $2 }')
-  url=$(printf '%s\n' "$line" | awk '{ print $3 }')
-  if [ -z "$minimum" ]; then
-    say "this bunki lists no niwa minimum, so niwa wasn't checked."
-    return 0
-  fi
-
-  user=$(id -un)
-  shell=""
   if [ "$platform" = macos ]; then
-    shell=$(dscl . -read "/Users/$user" UserShell 2>/dev/null | awk '{ print $2 }' || true)
-  elif command -v getent >/dev/null 2>&1; then
-    shell=$(getent passwd "$user" 2>/dev/null | cut -d: -f7 || true)
+    launcher_path=/usr/bin:/bin:/usr/sbin:/sbin
+  else
+    launcher_path=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
   fi
-  shell=${shell:-${SHELL:-/bin/sh}}
 
-  shell_path=""
-  case "${shell##*/}" in
+  case "${login_shell##*/}" in
     bash | zsh | sh)
-      marker="bunki-path-$$-${RANDOM}:"
+      marker="login-path-$$-${RANDOM}:"
       # shellcheck disable=SC2016 # the login shell expands $1 and $PATH
-      if run_limited 5 "$tmp/login-path" "$shell" -l -i -c 'printf "\n%s%s\n" "$1" "$PATH"' sh "$marker"; then
+      if run_limited 5 "$tmp/login-path" /usr/bin/env PATH="$launcher_path" "$login_shell" -l -i -c 'printf "\n%s%s\n" "$1" "$PATH"' sh "$marker"; then
         shell_path=$(sed -n "s/^${marker}//p" "$tmp/login-path" | tail -n 1)
       fi
       ;;
   esac
 
-  (
-    set -f
-    IFS=:
-    for dir in $shell_path; do
-      printf '%s\n' "$dir"
-    done
-  ) >"$tmp/search-dirs"
-  printf '%s\n' "$HOME/.tsuku/bin" "$HOME/.tsuku/tools/current" "$HOME/.local/bin" "$HOME/.claude/local" \
-    "$HOME/.niwa/bin" "$HOME/.koto/bin" "$HOME/.shirabe/bin" >>"$tmp/search-dirs"
-  if [ "$platform" = macos ]; then
-    printf '%s\n' /opt/homebrew/bin /usr/local/bin /usr/bin /bin /usr/sbin /sbin >>"$tmp/search-dirs"
-  else
-    printf '%s\n' /usr/local/bin /home/linuxbrew/.linuxbrew/bin /usr/local/sbin /usr/sbin /usr/bin /sbin /bin >>"$tmp/search-dirs"
-  fi
+  {
+    (
+      set -f
+      IFS=:
+      for dir in $shell_path; do
+        printf '%s\n' "$dir"
+      done
+    )
+    printf '%s\n' "$HOME/.tsuku/bin" "$HOME/.tsuku/tools/current" "$HOME/.local/bin" "$HOME/.claude/local" \
+      "$HOME/.niwa/bin" "$HOME/.koto/bin" "$HOME/.shirabe/bin"
+    if [ "$platform" = macos ]; then
+      printf '%s\n' /opt/homebrew/bin /usr/local/bin /usr/bin /bin /usr/sbin /sbin
+    else
+      printf '%s\n' /usr/local/bin /home/linuxbrew/.linuxbrew/bin /usr/local/sbin /usr/sbin /usr/bin /sbin /bin
+    fi
+  } | awk '/^\// && !seen[$0]++' >"$tmp/search-dirs"
+  search_path=$(paste -s -d : "$tmp/search-dirs")
+}
+
+# find_tool <name>: finds a tool the way the app does, as the first
+# executable file of that name in the search folders, and reads its version
+# with the command the app uses. Sets tool_path, empty when there's none, and
+# tool_version, empty when the version can't be read.
+find_tool() {
+  local name=$1 dir
+  tool_path=""
+  tool_version=""
   while IFS= read -r dir; do
-    case "$dir" in
-      /*) ;;
-      *) continue ;;
-    esac
-    if [ -f "$dir/niwa" ] && [ -x "$dir/niwa" ]; then
-      niwa="$dir/niwa"
+    if [ -f "$dir/$name" ] && [ -x "$dir/$name" ]; then
+      tool_path="$dir/$name"
       break
     fi
   done <"$tmp/search-dirs"
+  [ -n "$tool_path" ] || return 0
 
-  if [ -z "$niwa" ]; then
-    say "bunki needs niwa $minimum or later, and none was found on your login shell's PATH or in the folders bunki searches."
-    say "Install niwa from $url (with tsuku: tsuku install niwa). bunki starts once it finds it."
-    return 0
+  if [ "$name" = koto ]; then
+    run_limited 5 "$tmp/tool-version" /usr/bin/env PATH="$search_path" "$tool_path" version --json || return 0
+    grep -Eo '"version"[[:space:]]*:[[:space:]]*"[^"]*"' "$tmp/tool-version" | head -n 1 >"$tmp/tool-version.line" || true
+  else
+    run_limited 5 "$tmp/tool-version" /usr/bin/env PATH="$search_path" "$tool_path" --version || return 0
+    cat "$tmp/tool-version" "$tmp/tool-version.err" >"$tmp/tool-version.line"
+  fi
+  tool_version=$(grep -Eo '[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?' "$tmp/tool-version.line" | head -n 1 || true)
+}
+
+# 0 when the last find_tool found a version at or above a minimum.
+tool_is_current() {
+  [ -n "$tool_version" ] && ! version_older "$tool_version" "$1"
+}
+
+# tool_command <name>: the command a person can run to install or update a
+# tool, the one the app's own pages give (INSTALL_COMMANDS in
+# desktop/src/shared/toolcheck.ts).
+tool_command() {
+  printf 'curl -fsSL %s/%s/main/install.sh | %s\n' "$TOOL_INSTALLERS" "$1" "$(tool_shell "$1")"
+}
+
+# The shell each tool's README pipes its install script to.
+tool_shell() {
+  case "$1" in
+    niwa) echo sh ;;
+    *) echo bash ;;
+  esac
+}
+
+# plugin_command: the two commands that add the shirabe plugin, as one line
+# (PLUGIN_COMMANDS in desktop/src/shared/toolcheck.ts).
+plugin_command() {
+  printf '%s\n' 'claude plugin marketplace add "tsukumogami/shirabe" --scope user && claude plugin install shirabe@shirabe --scope user'
+}
+
+# Makes everything the script starts from here on, the tools' installers and
+# claude among them, run as if the person had typed it. No BUNKI_ variable
+# reaches a child process, though the script still reads its own. It works from
+# the home folder rather than wherever it was run from, so claude reads no
+# project's settings. An install-folder override would put a tool where bunki
+# doesn't look, so it's dropped.
+plain_environment() {
+  local name
+  for name in ${!BUNKI_@}; do
+    export -n "${name?}"
+  done
+  unset INSTALL_DIR KOTO_INSTALL_DIR
+  cd "$HOME" || die "can't open the home folder, $HOME."
+  unset OLDPWD
+}
+
+# result <item> <what happened> [detail]: one closing line.
+result() {
+  printf '%-9s %-10s %s\n' "$1" "$2" "${3:-}" | sed 's/ *$//' >>"$tmp/results"
+  if [ "$2" = failed ]; then
+    failed=true
+  fi
+}
+
+# note <text>: says something now and again above the closing lines, for what
+# would otherwise scroll away behind the installers' own output.
+note() {
+  say "$*"
+  printf '%s\n' "$*" >>"$tmp/notes"
+}
+
+# ensure_tool <name>: leaves a tool the app would accept as it is, and
+# otherwise runs that tool's own installer. What the search finds afterwards
+# decides the result, not the installer's exit status. It never stops the
+# script.
+ensure_tool() {
+  local name=$1 minimum change status=0 script="$tmp/tool-install.sh"
+  minimum=$(awk -v n="$name" '$1 == n { print $2; exit }' "$minimums" 2>/dev/null || true)
+  if [ -z "$minimum" ]; then
+    say "this bunki lists no minimum for $name, so any version counts."
+    minimum=0.0.0
   fi
 
-  status=0
-  run_limited 5 "$tmp/niwa-version" "$niwa" --version || status=$?
-  found=$(grep -Eo '[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?' "$tmp/niwa-version" | head -n 1 || true)
-  if [ "$status" -ne 0 ] || [ -z "$found" ]; then
-    say "couldn't read the version of $niwa (niwa --version). bunki needs niwa $minimum or later: $url"
+  find_tool "$name"
+  if tool_is_current "$minimum"; then
+    say "found $name $tool_version at $tool_path; bunki needs $minimum or later."
+    result "$name" skipped "$tool_version at $tool_path"
     return 0
   fi
-  if version_older "$found" "$minimum"; then
-    say "bunki needs niwa $minimum or later; $niwa is $found."
-    say "Update niwa from $url (with tsuku: tsuku install niwa). bunki starts once it finds a new enough one."
+  if [ -n "$tool_path" ]; then
+    change=updated
+    say "$tool_path is ${tool_version:-an unreadable version}, and bunki needs $name $minimum or later; updating it with $name's own installer."
+  else
+    change=installed
+    say "installing $name with its own installer."
+  fi
+
+  # The whole script arrives before any of it runs, so a cut connection
+  # can't run half of one.
+  rm -f "$script"
+  if ! curl -fsSL --proto "$tools_proto" --proto-redir '=https' --retry 3 -o "$script" "$tools_base/$name/main/install.sh" || [ ! -s "$script" ]; then
+    note "couldn't download $tools_base/$name/main/install.sh, so none of it was run."
+    result "$name" failed "run: $(tool_command "$name")"
     return 0
   fi
-  say "found niwa $found at $niwa; bunki needs $minimum or later."
+  "$(tool_shell "$name")" <"$script" || status=$?
+  if [ "$status" -ne 0 ]; then
+    note "$name's installer ended with status $status."
+  fi
+
+  read_search_dirs
+  find_tool "$name"
+  if tool_is_current "$minimum"; then
+    result "$name" "$change" "$tool_version"
+    return 0
+  fi
+  if [ -z "$tool_path" ]; then
+    note "$name still isn't in any folder bunki searches."
+  else
+    note "bunki still finds $tool_path first, which is ${tool_version:-an unreadable version}; it needs $name $minimum or later. Update or remove that copy."
+  fi
+  result "$name" failed "run: $(tool_command "$name")"
+}
+
+# plugin_listed <record>: 0 when Claude Code's installed-plugins record lists
+# a shirabe plugin the app accepts: a "shirabe@<marketplace>" key with an
+# entry whose installPath is absolute, in a record of at most 4 MiB
+# (checkPlugin in desktop/src/main/toolkit.ts, which a test there holds this
+# to). macOS and Ubuntu both have perl; without it the record's text is
+# matched instead, and one that doesn't end as an object does is refused.
+plugin_listed() {
+  local record=$1
+  [ -f "$record" ] && [ -r "$record" ] || return 1
+  [ "$(wc -c <"$record")" -le 4194304 ] || return 1
+  if command -v perl >/dev/null 2>&1 && perl -MJSON::PP -e 1 2>/dev/null; then
+    # shellcheck disable=SC2016 # the variables are perl's
+    perl -MJSON::PP -e '
+      local $/;
+      open(my $in, "<", $ARGV[0]) or exit 1;
+      my $doc = eval { decode_json(<$in>) };
+      exit 1 unless ref $doc eq "HASH" && ref $doc->{plugins} eq "HASH";
+      my $plugins = $doc->{plugins};
+      for my $key (grep { /^shirabe@/ } keys %$plugins) {
+        next unless ref $plugins->{$key} eq "ARRAY";
+        for my $entry (@{ $plugins->{$key} }) {
+          next unless ref $entry eq "HASH";
+          my $path = $entry->{installPath};
+          exit 0 if defined $path && !ref $path && $path =~ m{^/};
+        }
+      }
+      exit 1;
+    ' "$record" 2>/dev/null
+    return
+  fi
+  tr -d '[:space:]' <"$record" | grep -Eq '"shirabe@[^"]*":\[[^]]*"installPath":"/[^]]*\].*\}$'
+}
+
+# Adds the shirabe plugin through the claude the app would find, unless
+# Claude Code's record already lists it. What the record says afterwards
+# decides the result. It never stops the script.
+ensure_plugin() {
+  local record="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json" url
+  if plugin_listed "$record"; then
+    say "Claude Code already has the shirabe plugin."
+    result plugin skipped
+    return 0
+  fi
+  find_tool claude
+  if [ -z "$tool_path" ]; then
+    url=$(awk '$1 == "claude" { print $3; exit }' "$minimums" 2>/dev/null || true)
+    note "the shirabe plugin needs Claude Code, and no claude was found. Install it from ${url:-https://docs.anthropic.com/en/docs/claude-code/setup} first."
+  else
+    say "adding the shirabe plugin with $tool_path."
+    # The same two commands plugin_command prints. claude gets the PATH the
+    # app would give it: an npm-installed one needs node from there.
+    if /usr/bin/env PATH="$search_path" "$tool_path" plugin marketplace add "tsukumogami/shirabe" --scope user </dev/null &&
+      /usr/bin/env PATH="$search_path" "$tool_path" plugin install shirabe@shirabe --scope user </dev/null; then
+      if plugin_listed "$record"; then
+        result plugin installed
+        return 0
+      fi
+      note "claude finished, but $record doesn't list the shirabe plugin."
+    else
+      note "claude couldn't add the shirabe plugin."
+    fi
+  fi
+  result plugin failed "run: $(plugin_command)"
+}
+
+# The closing lines: anything worth repeating, then one line per item in a
+# fixed order, then the README's next step.
+print_results() {
+  local line
+  printf '\n'
+  if [ -f "$tmp/notes" ]; then
+    while IFS= read -r line; do
+      say "$line"
+    done <"$tmp/notes"
+  fi
+  if [ "$app_only" = false ] && [ -n "${BUNKI_TOOL_INSTALLER_BASE:-}" ]; then
+    say "the tools' installers came from BUNKI_TOOL_INSTALLER_BASE: $tools_base"
+  fi
+  while IFS= read -r line; do
+    say "$line"
+  done <"$tmp/results"
+  say 'next: open bunki from your applications (README, "Start your first task")'
 }
 
 install_macos() {
@@ -381,8 +602,8 @@ remove_user_copy() {
 
 install_linux() {
   local state
-  # The minimums file inside the checked .deb, for check_niwa. A .deb that
-  # doesn't hold one leaves the file absent, and check_niwa says so.
+  # The minimums file inside the checked .deb, for ensure_tool. A .deb that
+  # doesn't hold one leaves the file absent, and ensure_tool says so.
   if ! dpkg-deb --fsys-tarfile "$tmp/$artifact" 2>/dev/null | tar -xOf - ./opt/bunki/resources/toolkit-minimums >"$tmp/toolkit-minimums" 2>/dev/null; then
     rm -f "$tmp/toolkit-minimums"
   fi
@@ -392,6 +613,9 @@ install_linux() {
   if ! (cd "$tmp" && sudo apt-get install -y "./$artifact" </dev/null); then
     die "apt-get couldn't install $artifact. Any per-user copy from an earlier install was left in place."
   fi
+  # That was the last use of sudo. What's fetched after this must not find an
+  # administrator password still cached.
+  sudo -k </dev/null || true
   state=$(deb_state)
   [ "$state" = installed ] || die "apt-get finished, but dpkg doesn't report bunki as installed."
   remove_user_copy
@@ -443,6 +667,14 @@ do_install() {
     proto='=https'
   fi
 
+  tools_base=${BUNKI_TOOL_INSTALLER_BASE:-$TOOL_INSTALLERS}
+  tools_base=${tools_base%/}
+  case "$tools_base" in
+    https://*) tools_proto='=https' ;;
+    file://*) tools_proto='=file' ;;
+    *) die "BUNKI_TOOL_INSTALLER_BASE must be an https:// or file:// address, and '$tools_base' isn't. Nothing was downloaded." ;;
+  esac
+
   # Both refusals come before the first download.
   if [ "$platform" = macos ]; then
     check_macos_version
@@ -486,8 +718,23 @@ do_install() {
   else
     install_linux
   fi
-  check_niwa "$minimums"
-  say "bunki also needs koto, shirabe and Claude Code, and lists any that are missing or too old when it opens."
+  # The version in the package's name; a .deb writes a release's first '-'
+  # as '~'.
+  version=${artifact#bunki[-_]}
+  version=${version%"$suffix"}
+  result app installed "${version/\~/-}"
+
+  if [ "$app_only" = false ]; then
+    if [ -n "${BUNKI_TOOL_INSTALLER_BASE:-}" ]; then
+      say "downloading the tools' installers from BUNKI_TOOL_INSTALLER_BASE: $tools_base"
+    fi
+    read_search_dirs
+    ensure_tool niwa
+    ensure_tool koto
+    ensure_tool shirabe
+    ensure_plugin
+  fi
+  print_results
 }
 
 do_uninstall() {
@@ -518,6 +765,8 @@ do_uninstall() {
     fi
   fi
 
+  say "niwa, koto, shirabe and the shirabe plugin stay as they are; this script doesn't remove them."
+
   if [ "$purge" = true ]; then
     for path in "${data_paths[@]}"; do
       if [ -e "$path" ] || [ -L "$path" ]; then
@@ -537,8 +786,12 @@ do_uninstall() {
 main() {
   local arg uninstall=false
   purge=false
+  app_only=false
+  failed=false
+  login_shell=""
   for arg in "$@"; do
     case "$arg" in
+      --app-only) app_only=true ;;
       --uninstall) uninstall=true ;;
       --purge) purge=true ;;
       -h | --help)
@@ -551,6 +804,9 @@ main() {
   if [ "$purge" = true ] && [ "$uninstall" = false ]; then
     die "--purge goes with --uninstall."
   fi
+  if [ "$app_only" = true ] && [ "$uninstall" = true ]; then
+    die "--app-only goes with an install, not with --uninstall, which removes bunki alone anyway."
+  fi
   [ -n "${HOME:-}" ] || die "HOME isn't set."
 
   detect_platform
@@ -560,12 +816,18 @@ main() {
     return 0
   fi
 
+  plain_environment
+
   # Owner-only, so nothing else on the machine can swap the checked .deb
   # before apt-get reads it. mktemp -d makes it 0700; chmod says so.
-  tmp=$(mktemp -d "${TMPDIR:-/tmp}/bunki-install.XXXXXX")
+  # The name doesn't say bunki, since a tool's installer could see it.
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/app-install.XXXXXX")
   trap 'rm -rf "$tmp"' EXIT
   chmod 700 "$tmp"
   do_install
+  if [ "$failed" = true ]; then
+    exit 1
+  fi
 }
 
 main "$@"

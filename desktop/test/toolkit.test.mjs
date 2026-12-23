@@ -9,7 +9,8 @@
 // its absolute path. Linux and macOS only.
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -435,6 +436,70 @@ describe("checkPlugin", () => {
     writeRecord(join(home, ".claude"), shirabeRecord("/opt/shirabe"));
     assert.equal(checkPlugin({ CLAUDE_CONFIG_DIR: join(home, "empty") }, home).problem, "missing");
   });
+});
+
+// install.sh decides for itself whether the plugin is there, before the app
+// has run. Its plugin_listed must say yes for exactly the records checkPlugin
+// accepts, with perl reading the JSON and with the text match it falls back to.
+describe("install.sh judges the plugin's record as checkPlugin does", () => {
+  const listed = [{ scope: "user", installPath: "/opt/shirabe" }];
+  const cases = [
+    ["present", shirabeRecord("/opt/shirabe"), "ok"],
+    ["present, indented as Claude Code writes it", JSON.stringify(shirabeRecord("/opt/shirabe"), null, 2), "ok"],
+    ["present from another marketplace", shirabeRecord("/opt/shirabe", "shirabe@mine"), "ok"],
+    ["present beside another plugin", { version: 2, plugins: { "other@market": [{ installPath: "/opt/other" }], "shirabe@shirabe": listed } }, "ok"],
+    ["present with a relative entry first", { plugins: { "shirabe@shirabe": [{ installPath: "here" }, ...listed] } }, "ok"],
+    ["absent: no record", null, "missing"],
+    ["absent: no plugins at all", { version: 2, plugins: {} }, "missing"],
+    ["absent: no install left", { version: 2, plugins: { "shirabe@shirabe": [] } }, "missing"],
+    ["absent: only a relative path", shirabeRecord("relative/shirabe"), "missing"],
+    ["another plugin only", { version: 2, plugins: { "other@shirabe": [{ installPath: "/opt/other" }] } }, "missing"],
+    ["another plugin whose name starts the same", shirabeRecord("/opt/shirabe", "shirabe-extra@shirabe"), "missing"],
+    ["unreadable: not JSON", "{not json", "unreadable"],
+    ["unreadable: cut short", JSON.stringify(shirabeRecord("/opt/shirabe")).slice(0, -4), "unreadable"],
+    ["unreadable: plugins is a list", { version: 2, plugins: [] }, "unreadable"],
+    ["unreadable: over 4 MiB", JSON.stringify(shirabeRecord("/opt/shirabe")) + " ".repeat(4 * 1024 * 1024), "unreadable"],
+  ];
+
+  /** install.sh's functions without its last line, which runs it. */
+  function functionsOnly(dir) {
+    const script = readFileSync(join(import.meta.dirname, "..", "..", "install.sh"), "utf8");
+    const last = 'main "$@"\n';
+    assert.ok(script.endsWith(`\n${last}`), "install.sh no longer ends by calling main");
+    const file = join(dir, "functions.sh");
+    writeFileSync(file, script.slice(0, -last.length));
+    return file;
+  }
+
+  /** A PATH holding what the text match needs and no perl. */
+  function pathWithoutPerl(dir) {
+    const bin = join(dir, "bin");
+    mkdirSync(bin);
+    for (const tool of ["wc", "tr", "grep"]) {
+      symlinkSync(existsSync(`/usr/bin/${tool}`) ? `/usr/bin/${tool}` : `/bin/${tool}`, join(bin, tool));
+    }
+    return bin;
+  }
+
+  for (const [name, doc, problem] of cases) {
+    test(name, (t) => {
+      const home = newHome(t);
+      if (doc !== null) {
+        writeRecord(join(home, ".claude"), doc);
+      }
+      const { problem: found, record } = checkPlugin({}, home);
+      assert.equal(found, problem);
+      const script = functionsOnly(home);
+      for (const [reader, path] of [["perl", "/usr/bin:/bin"], ["the text match", pathWithoutPerl(home)]]) {
+        const r = spawnSync("/bin/bash", ["-c", '. "$1"; plugin_listed "$2"', "bash", script, record], {
+          env: { HOME: home, PATH: path },
+          encoding: "utf8",
+        });
+        assert.equal(r.stderr, "", reader);
+        assert.equal(r.status, problem === "ok" ? 0 : 1, reader);
+      }
+    });
+  }
 });
 
 describe("findToolkit and the shirabe plugin", { concurrency: true }, () => {

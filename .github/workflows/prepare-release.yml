@@ -80,6 +80,8 @@ jobs:
         core (macos-latest)
         desktop
         desktop-macos
+        install-route (ubuntu-24.04)
+        install-route (macos-latest)
         snapshot
     secrets:
       token: ${{ secrets.RELEASE_PAT }}

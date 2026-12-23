@@ -2,6 +2,7 @@
 // `npm test`; Node strips the types from the .ts module it imports.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -343,4 +344,18 @@ test("every install guide gives the same install commands as the pages do", () =
     }
     assert.ok(text.includes(CLAUDE_INSTALL_PAGE), `${guide} lacks Claude Code's page`);
   }
+});
+
+test("install.sh prints the same commands for a failed tool or plugin as the pages do", () => {
+  const script = readFileSync(join(import.meta.dirname, "..", "..", "install.sh"), "utf8");
+  const last = 'main "$@"\n';
+  assert.ok(script.endsWith(`\n${last}`), "install.sh no longer ends by calling main");
+  const names = Object.keys(INSTALL_COMMANDS);
+  const r = spawnSync("/bin/bash", ["-s", "--", ...names], {
+    input: `${script.slice(0, -last.length)}\nfor name in "$@"; do tool_command "$name"; done\nplugin_command\n`,
+    env: { PATH: "/usr/bin:/bin" },
+    encoding: "utf8",
+  });
+  assert.equal(r.stderr, "");
+  assert.deepEqual(r.stdout.trimEnd().split("\n"), [...Object.values(INSTALL_COMMANDS), PLUGIN_COMMANDS.join(" && ")]);
 });

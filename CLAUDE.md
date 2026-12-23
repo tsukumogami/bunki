@@ -727,12 +727,18 @@ the tsuku recipe's notice, so keep its wording. `docs/release/owner-setup.md`
 is the owner's checklist for the apt repository, the Homebrew tap and the
 first tag; it names every secret and variable the release workflow's `apt`
 and `homebrew` jobs read, so add a name there when a job reads a new one.
-`install.sh` repeats two lists from elsewhere: the folders it searches for niwa
-(in `check_niwa`) must stay the ones `toolkit.ts` searches, and the folders
-`--purge` removes must stay the ones the app keeps its files in, which the
-Homebrew cask's `zap` also lists. Change all of them together. The niwa
-minimum isn't repeated: `install.sh` reads it from the package's
-`toolkit-minimums`, which `npm run build` writes from `toolkit.ts`.
+`install.sh` repeats some things from elsewhere: the folders it searches for
+the tools (in `read_search_dirs`) must stay the ones `buildPath` in
+`toolkit.ts` searches, in its order, and the folders `--purge` removes must
+stay the ones the app keeps its files in, which the Homebrew cask's `zap` also
+lists. Change all of them together. Its `plugin_listed` judges the
+installed-plugins record as `checkPlugin` does, and `tool_command` and
+`plugin_command` print `INSTALL_COMMANDS` and `PLUGIN_COMMANDS`; `npm test`
+holds those three to the app's. The minimums aren't repeated: `install.sh`
+reads them from the package's `toolkit-minimums`, which `npm run build` writes
+from `toolkit.ts`. The table under "What the script changes" in
+`install-script.md` names every file and folder the tools' installers may
+change, and the CI job `install-route` fails on a changed one it doesn't name.
 
 bunki-core writes files only under its `--data-dir`, with one exception:
 `core/internal/wstrust` appends one `[claude]` block to the
@@ -1441,6 +1447,15 @@ scripts/check-dmg.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-x64.dm
 (cd .. && packaging/homebrew/test-cask-install.sh desktop/release "$(git rev-parse --short=7 HEAD)")
 ```
 
+The `install-route` job builds the deb, or the Apple Silicon zip, with the
+commands above and then runs the whole install route with the tools' real
+installers. Don't run this one on your own machine: the script refuses
+outside GitHub Actions, since it runs whatever the tools' main branches hold.
+
+```bash
+(cd .. && BUNKI_TEST_APT=real packaging/test-install.sh desktop/release "$(git rev-parse --short=7 HEAD)" --real-installers)
+```
+
 `test-cask-install.sh` needs Homebrew: it fills the cask from a
 `checksums.txt` over those four files, runs `brew style` and `brew audit
 --cask` on it in a local tap, installs it from the local zips into a
@@ -1525,17 +1540,34 @@ user without sudo: `~/Applications/bunki.app` (copied with `ditto`,
 signature kept). Another architecture, Linux without `apt-get`, a failing
 sudo and macOS before 15 are refused before anything is downloaded. It
 checks the download against `checksums.txt` and fails when neither
-`sha256sum` nor `shasum` is there, never edits shell startup files, and
-reports a missing or too-old niwa (read from the package's
-`toolkit-minimums`, found from the login shell's PATH and the folders
-`toolkit.ts` searches) without failing. `--uninstall` removes what it
-installed (on Ubuntu with `sudo apt-get remove -y bunki`) and `--purge` the
-app's data too; `BUNKI_VERSION` and `BUNKI_DOWNLOAD_BASE` (`https://` or
-`file://`, printed when set) override the version and the download place,
-which `packaging/test-install.sh` uses. That test stands in for sudo,
-apt-get and dpkg-query on Linux unless `BUNKI_TEST_APT=real`, which the
-`desktop` job and the release's `linux` job set so the deb is really
-installed and removed on the runner. The Homebrew cask
+`sha256sum` nor `shasum` is there. Once the app is in, and on Ubuntu after
+`sudo -k`, it brings niwa, koto and shirabe: `find_tool` looks for each where
+the app does (the login shell's PATH and the folders `toolkit.ts` searches)
+and compares its version with the package's `toolkit-minimums`; one the app
+would accept is left alone, and for any other `ensure_tool` downloads that
+tool's own `install.sh` from its main branch, whole, over HTTPS, and runs it
+from stdin with no options, `sh` for niwa and `bash` for the others. Those
+scripts aren't pinned or checked against a checksum, and they add a line to
+the shell startup files. `ensure_plugin` then adds the shirabe plugin with the
+`claude` the same search finds, unless the installed-plugins record lists it.
+No `BUNKI_` variable reaches an installer or `claude` (`plain_environment`).
+What a second search or the record says decides each result, a failed item
+never stops the next, and the closing lines give the app, niwa, koto, shirabe
+and the plugin in that order as `installed`, `updated`, `skipped` or `failed`,
+a failed one with the command to run; the exit status is 1 when any failed.
+`--app-only` leaves the tools and the plugin out, and then no startup file
+changes. `--uninstall` removes bunki alone (on Ubuntu with `sudo apt-get
+remove -y bunki`) and `--purge` the app's data too; `BUNKI_VERSION`,
+`BUNKI_DOWNLOAD_BASE` and `BUNKI_TOOL_INSTALLER_BASE` (the last two `https://`
+or `file://`, printed when set) override the version, the package's download
+place and the tools' installers' (`<base>/<tool>/main/install.sh`), which
+`packaging/test-install.sh` uses. That test's tool installers, `claude` and
+`gh` are stand-ins that record what they receive, and so are sudo, apt-get and
+dpkg-query on Linux unless `BUNKI_TEST_APT=real`, which the `desktop` and
+`install-route` jobs and the release's `linux` job set so the deb is really
+installed and removed on the runner. With `--real-installers`, which runs on
+GitHub Actions only and which the `install-route` job alone passes, it runs
+the route once with the tools' real installers instead. The Homebrew cask
 `packaging/homebrew/bunki.rb` is a template `update-cask.sh` fills from a
 release's `checksums.txt`. The `homebrew` job fills it from the published
 `checksums.txt` and pushes it to `tsukumogami/homebrew-tap` as
@@ -1602,7 +1634,7 @@ and `security` answering as the runner did, and fails if it runs either.
 
 ## CI
 
-`.github/workflows/ci.yml` runs six jobs on every pull request and on pushes to
+`.github/workflows/ci.yml` runs seven jobs on every pull request and on pushes to
 `main`:
 
 - `skeleton` checks that the required files exist and aren't empty, that
@@ -1635,6 +1667,14 @@ and `security` answering as the runner did, and fails if it runs either.
   checks, and uploads each zip and image as its
   own download kept 14 days, with their SHA-256 in the job summary. A pull
   request from a fork runs the checks but uploads nothing.
+- `install-route` downloads `ui-dist`, builds the deb on `ubuntu-24.04` and the
+  Apple Silicon zip on `macos-latest`, and runs `packaging/test-install.sh`
+  with `--real-installers`: `install.sh` with the real install scripts of
+  niwa, koto and shirabe and a stand-in `claude`, in a fresh home. It fails on
+  a changed file the guide doesn't name, on a tool or plugin the app's own
+  check refuses, and on a second run that doesn't skip them all. It has the
+  read-only token and uploads nothing, and no other job runs those
+  installers. `prepare-release.yml`'s `required-checks` names both runs.
 - `snapshot` runs the release configuration's commands above on Linux, with the
   workflow's read-only token, so a broken `.goreleaser.yaml` fails before a tag
   is pushed.
