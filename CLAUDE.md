@@ -527,8 +527,17 @@ That module doesn't import `electron`, so its tests run under plain Node. With
 every tool and the plugin in order the app starts bunki-core from its resources with that
 environment, `--data-dir` set to the `core` folder inside the app's own
 folder (`app.getPath('userData')`), `--exit-with-stdin` and `--setup-on-stdin`,
-holding the other end of that pipe so bunki-core never outlives the app, and
-writing on it the setup lines: one JSON document per line
+holding the other end of that pipe so bunki-core never outlives the app (on Linux, Node's spawn
+also hands bunki-core every descriptor Electron opened without close-on-exec,
+so bunki-core's first act is to mark each descriptor above 2 close-on-exec,
+`niwarun.KeepInheritedFromChildren`, and no niwa or koto it starts, the
+observer niwa leaves running among them, holds the window's files or its
+DevTools socket), and shows the page in
+sandboxed windows, one per workspace, all on that one bunki-core. The first
+window loads the exact link bunki-core prints, so the start code in its
+fragment reaches the page; each window's workspace is the page's
+`?workspace=<root>` query (`desktop/src/shared/windows.ts`, `ui/src/windowWorkspace.ts`).
+On that same pipe the app writes the setup lines: one JSON document per line
 (`bunki-setup/1`, built by `toSetupLine` in `desktop/src/shared/toolcheck.ts`)
 saying what the app's setup check (`desktop/src/main/setup.ts`) found failing.
 That check is the toolkit check and, when Claude Code passed, `claude auth
@@ -539,16 +548,7 @@ the limits in `core/internal/api/setup.go`, waits up to five seconds for the
 first before printing its link, carries the items as `setup` on `GET
 /api/workspaces` and refuses `POST /api/tasks` with `setup-incomplete` while
 one is `failing`; the page draws them in a band (`ui/src/SetupBand.tsx`) and
-withholds the new-session control and form while one is failing (on Linux, Node's spawn
-also hands bunki-core every descriptor Electron opened without close-on-exec,
-so bunki-core's first act is to mark each descriptor above 2 close-on-exec,
-`niwarun.KeepInheritedFromChildren`, and no niwa or koto it starts, the
-observer niwa leaves running among them, holds the window's files or its
-DevTools socket), and shows the page in
-sandboxed windows, one per workspace, all on that one bunki-core. The first
-window loads the exact link bunki-core prints, so the start code in its
-fragment reaches the page; each window's workspace is the page's
-`?workspace=<root>` query (`desktop/src/shared/windows.ts`, `ui/src/windowWorkspace.ts`).
+withholds the new-session control and form while one is failing.
 A window with no workspace, or one niwa's ready or empty answer no longer
 lists, shows the chooser (`ui/src/Chooser.tsx`), saying so in the second case;
 a failed read leaves the window on its workspace. A window lists only its

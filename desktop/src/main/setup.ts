@@ -70,9 +70,8 @@ export function sessionEnv(env: Record<string, string | undefined>): Record<stri
 // leaves when its command exits.
 //
 // The app checks once per launch today, so within one launch nothing makes
-// that next check yet. The rule is the design's
-// (docs/designs/DESIGN-bw2-newcomer-fifteen.md: "a later check waits on that
-// same process") and it's what bounds the commands a hung `claude` can pile
+// that next check yet. The rule is the design's ("a later check waits on
+// that same process") and it's what bounds the commands a hung `claude` can pile
 // up to one, so the check has it from the start, before "Check again" can
 // ask for a second check while the first one's command still runs.
 const running = new Map<string, Promise<SignInResult>>();
@@ -162,18 +161,15 @@ export function checkSignIn(
  * toolkit's results and the sign-in result, without the environment, which
  * can hold tokens and never leaves the main process.
  */
-export function toReport(toolkit: Toolkit, signIn?: SignIn): ToolCheckReport {
-  const report: ToolCheckReport = {
+function toReport(toolkit: Toolkit, signIn: SignIn): ToolCheckReport {
+  return {
     shellRead: toolkit.shellRead,
     shell: toolkit.shell,
     shellTimeoutMs: toolkit.shellTimeoutMs,
     tools: toolkit.tools,
     plugin: toolkit.plugin,
+    signIn,
   };
-  if (signIn !== undefined) {
-    report.signIn = signIn;
-  }
-  return report;
 }
 
 export interface SetupCheck {
