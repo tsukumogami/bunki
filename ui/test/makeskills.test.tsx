@@ -7,8 +7,8 @@ import { act, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { startMake, type Fetch } from "../src/api";
 import { EMPTY_FIELDS, MakeForm, MakeFormView, MakeNoticeView, runsSkills, SKILLS_HELP, SKILLS_LABEL, type MakeFields } from "../src/MakeForm";
-import { afterMakeEnded } from "../src/NewTask";
-import type { MakeLast } from "../src/types";
+import { afterMakeEnded, NewTask, PLAIN } from "../src/NewTask";
+import type { MakeLast, RunAs } from "../src/types";
 import { elements, FakeEvent, installDom, type FakeElement } from "./dom";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -113,6 +113,49 @@ test("Make asks for skills while the box is ticked, and for none once it's untic
     });
     container.remove();
   }
+});
+
+// skillsBoxOffered opens Make a workspace in the new-session box, with the core
+// offering these Run as choices, and says whether the skills box is there.
+async function skillsBoxOffered(options: RunAs[]): Promise<boolean> {
+  const answers: Record<string, unknown> = {
+    "/api/run-as": { schema: "bunki.run-as/v1", options },
+    "/api/makes": { schema: "bunki.makes/v1", current: null, last: null, records: [] },
+    "/api/workspaces": { schema: "bunki.workspaces/v1", state: "none", sentence: "No workspaces yet.", workspaces: [] },
+  };
+  const fetchFn: Fetch = async (input) =>
+    new Response(JSON.stringify(answers[input] ?? {}), {
+      status: input in answers ? 200 : 404,
+      headers: { "Content-Type": "application/json" },
+    });
+  const settle = async (change: () => void) => {
+    await act(async () => {
+      change();
+      for (let i = 0; i < 20; i++) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+    });
+  };
+  const container = dom.document.createElement("div");
+  dom.document.body.appendChild(container);
+  const root = createRoot(container as unknown as Element);
+  try {
+    await settle(() => root.render(<NewTask fetchFn={fetchFn} />));
+    const open = elements(container).find((e) => e.localName === "button" && e.textContent === "Make a workspace");
+    assert.ok(open, container.textContent);
+    await settle(() => open.dispatchEvent(new FakeEvent("click")));
+    const ids = elements(container).map((e) => e.getAttribute("id"));
+    assert.ok(ids.includes("make-trust"), container.textContent);
+    return ids.includes("make-skills");
+  } finally {
+    await settle(() => root.unmount());
+    container.remove();
+  }
+}
+
+test("page: Make a workspace offers the skills box when Run as lists a skill, and not when it lists none", async () => {
+  assert.equal(await skillsBoxOffered([PLAIN, { id: "shirabe:work-on", label: "work-on" }]), true);
+  assert.equal(await skillsBoxOffered([PLAIN]), false);
 });
 
 test("a finished make that asked for skills says what bunki did, beside trust or alone", () => {

@@ -668,9 +668,12 @@ start, and, with shirabe installed, whether it turns on shirabe's skills there.
 
 - test: `ui/test/make.test.tsx` "page: Make a workspace shows the form, Make posts once, and a refusal comes back to the form with the fields kept" 47974b8a37b3
 - test: `ui/test/makeform.test.tsx` "page: Make with fields at fault shows each sentence by its field and sends nothing" 5a582140e4bc
+- test: `ui/test/makeform.test.tsx` "page: the core's answer that the folder's parent is missing shows next to the folder, fields kept" 3f5ca2bfc7c1
+- test: `ui/test/makeform.test.tsx` "page: a refusal shows under the form with its detail as text and the fields kept" 186385944df9
 - test: `ui/test/make.test.tsx` "page: unticking the trust box sends trust false, and a finished make shows what bunki did to the config" 28e0abbf644e
 - test: `core/internal/api/makes_test.go` "TestStartMake" 269d4209279f
 - test: `core/internal/makes/trust_test.go` "TestTrustIsAddedOnlyWhenAskedAndTheMakeAnswered" bb50fc8064d0
+- test: `ui/test/makeskills.test.tsx` "page: Make a workspace offers the skills box when Run as lists a skill, and not when it lists none" cc820e625ebf
 - test: `ui/test/makeskills.test.tsx` "the skills box shows only with shirabe installed, ticked by default, saying what it does" 92c670f1da96
 - test: `ui/test/makeskills.test.tsx` "Make asks for skills while the box is ticked, and for none once it's unticked" e1bfa079cf06
 - test: `ui/test/makeskills.test.tsx` "startMake sends skills only when asked" be93c94f681e
@@ -683,11 +686,13 @@ start, and, with shirabe installed, whether it turns on shirabe's skills there.
 ### settle-an-unfinished-workspace
 
 When a repository doesn't clone into a new workspace, read why, then retry it, leave it and come
-back to it later, or dismiss what's left to do and start sessions without it. A workspace record
-bunki can't read can be dismissed too.
+back to it later, or dismiss what's left to do and start sessions without it, reading why when a
+retry or a dismissal is refused. A workspace record bunki can't read can be dismissed too.
 
 - test: `ui/test/retry.test.tsx` "page: Go on without them returns to the box with the workspace chosen, marked, and a Retry that opens the same view" 0d730345c47d
 - test: `core/cmd/bunki-core/make_test.go` "TestRetryRepository" 4bdd6ad17722
 - test: `ui/test/retry.test.tsx` "page: Retry posts web once, follows the retry, and on finished returns to the box with the workspace chosen" 2d17f41de13b
+- test: `ui/test/retry.test.tsx` "page: a retry the core refuses shows its sentence under web and keeps Retry" 353f63cedf06
+- test: `ui/test/retry.test.tsx` "page: a dismiss the core refuses stays on the view with its sentence" 96f0f12175be
 - test: `ui/test/retry.test.tsx` "page: dismiss asks first; cancel sends nothing; confirming sends one DELETE and returns to the box unmarked" 51371906eaa6
 - test: `ui/test/recovered.test.tsx` "page: a record bunki couldn't read opens to a view with dismiss only, and dismissing it removes it from the box" cc213614e5f6
