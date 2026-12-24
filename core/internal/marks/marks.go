@@ -152,7 +152,8 @@ type HandOff func(sessionID string) string
 // Reading is what one read of the status records showed for one session:
 // a permission wait (Permission), a state other than waiting (Out: Working,
 // Your turn, Not running or Gone), or neither, which is another wait or a record
-// that couldn't be read. At is when the read started.
+// that couldn't be read. At is when the read started, or, from MarkRecords,
+// its caller's Records.At.
 type Reading struct {
 	At         time.Time
 	Session    string
@@ -326,17 +327,20 @@ type Records struct {
 	// becomes each Reading's At.
 	At time.Time
 	// Err is why the harness home's sessions folder couldn't be listed, nil
-	// when it was. fs.ErrNotExist means no process is live; any other error
-	// makes every task Unknown.
+	// when it was. fs.ErrNotExist means the folder isn't there, so no process
+	// is live; any other error makes every task Unknown. A harness home that
+	// couldn't be worked out is such an other error: pass one that doesn't
+	// wrap fs.ErrNotExist, or its sessions read Not running.
 	Err error
 	// Status holds every .json file of that folder. Leaving one out says its
-	// process has ended.
+	// process has ended. More than MaxRecords makes every task Unknown.
 	Status []StatusRecord
 	// Sessions holds what was read of single sessions, by session id. Only
 	// an idle session's and one Waiting on a question's are looked at. One
 	// left out counts as holding nothing: no work running, no turn-end line.
 	// So a caller that marks once to learn which sessions are idle takes
-	// their marks from a second call, with their records in.
+	// their marks from a second call, with their records in and the same At,
+	// since each call hands its Readings to Observe.
 	Sessions map[string]SessionRecords
 }
 
@@ -448,6 +452,8 @@ func (m *Marker) markAll(ts []tasks.Task, r reading, at, now time.Time, idle fun
 			out[i] = Mark{Mark: pagedata.MarkWaiting, Wait: &pagedata.Wait{Kind: pagedata.WaitPermission, Card: true}}
 		}
 	}
+	// Handed over once every task is marked and outside m.mu, so the receiver
+	// may take locks of its own.
 	for _, rd := range readings {
 		m.observe(rd)
 	}
@@ -468,7 +474,7 @@ func (m *Marker) statuses(ts []tasks.Task, r reading, now time.Time) ([]Mark, []
 	}
 	if !r.failed {
 		// Forget processes that are gone or no longer idle, so the table
-		// holds only what the latest read saw idle.
+		// holds only what the reading last marked from shows idle.
 		for p := range m.idleSince {
 			if !r.idle(p) {
 				delete(m.idleSince, p)
