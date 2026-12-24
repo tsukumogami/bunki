@@ -150,7 +150,8 @@ func SetLease(dir string, r NeedsReply) error {
 
 // LaunchAnswer is the fake koto's answer to `session mode launch <session>
 // --mode auto --by person --at <time> --label dispatch`: an answer object,
-// the session now in auto mode.
+// the session now in auto mode. Like LeaseAnswer it isn't koto's v1 answer
+// and gets no read_at.
 const LaunchAnswer = `{"session":"` + SessionID + `","mode":"auto"}`
 
 // SetLaunch makes every `session mode launch` the fake koto in dir runs

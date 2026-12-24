@@ -1,8 +1,9 @@
 A koto store as koto 0.61.1 (5e9474c6) wrote it, and what koto printed while
 writing it. TestKotoStoreMatchesTheRecording in core/tools/fixture holds the
 store the fixture writes to this one, by path and by the shape of each file,
-and other tests there hold the fake koto's answers to the printed ones. No
-test or script runs koto. bunki-core never reads these files.
+and other tests there hold the fake koto's wait and mode answers to the
+printed ones. No test compares open.json. No test or script runs koto, and
+bunki-core never reads these files.
 
 sessions/ is koto's sessions folder. answers/ holds one command's standard
 output per file.

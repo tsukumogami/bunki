@@ -156,7 +156,10 @@ that mode. `testdata/koto/store/` holds a store koto 0.61.1 wrote, with
 made-up names, and `TestKotoStoreMatchesTheRecording` fails when the
 fixture's store and that one differ in a path or a file's shape; its README
 says how it was recorded. When koto changes its store, record again and make
-the fixture follow. `WriteMapping`, `WriteLaunch`, `WriteSessionState` and
+the fixture follow. The fixture leaves out what nothing in bunki watches, a
+closed anchor and a need's own decision files among them; the test's
+`unwritten` list names every path left out, and a change to one of those goes
+unseen. `WriteMapping`, `WriteLaunch`, `WriteSessionState` and
 `WriteLineage` write niwa's files, and `SetJob` the harness's job state. No
 recording holds those.
 
@@ -165,6 +168,10 @@ and so on, or `EveryRun`) hang, fail, print something unreadable or answer
 late, and leave the other kinds and the other fake alone. The zero `Trouble`
 takes it away, which also ends a run that hangs. `NiwaRuns` and `KotoRuns`
 count the runs so far by kind, from the `kind` each line of the logs carries.
+A run reads its answer after a hang or a late wait, so to have one come back
+with old data, set the new answer once the run has ended. A lease run writes
+nothing to koto's store: to change the mode file as koto does on a renewal,
+call `WriteKotoMode` or `SetKotoMode`.
 
 The fake koto puts the time it answers in `read_at` in every v1 mode answer: a
 read, a lease, its renewal and release, and a launch. So two answers that say

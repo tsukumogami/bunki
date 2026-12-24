@@ -658,11 +658,9 @@ func (l Layout) WriteKotoMode(id string, n int, m KotoMode) error {
 
 // SetKotoMode is WriteKotoMode, with the fake koto answering in the same
 // mode from now on: a read of id, and every lease, release and launch,
-// whichever session each names.
+// whichever session each names. The file comes last, so a read it sets off
+// gets the new answer.
 func (l Layout) SetKotoMode(id string, n int, m KotoMode) error {
-	if err := l.WriteKotoMode(id, n, m); err != nil {
-		return err
-	}
 	answer := NeedsReply{Stdout: m.Answer(id)}
 	if err := SetModeAt(l.KotoDir, id, answer); err != nil {
 		return err
@@ -670,7 +668,10 @@ func (l Layout) SetKotoMode(id string, n int, m KotoMode) error {
 	if err := SetLease(l.KotoDir, answer); err != nil {
 		return err
 	}
-	return SetLaunch(l.KotoDir, answer)
+	if err := SetLaunch(l.KotoDir, answer); err != nil {
+		return err
+	}
+	return l.WriteKotoMode(id, n, m)
 }
 
 // niwa's workspace state. A lineage record is WriteLineage's.
@@ -754,7 +755,9 @@ var (
 
 // Trouble is what a fake does in place of answering at once. The answers set
 // for it stay as they are, and stand again once the trouble is taken away
-// with the zero Trouble.
+// with the zero Trouble. A run reads its answer after a hang or a late wait,
+// so an answer set meanwhile is the one it prints: a test that wants a run to
+// come back with old data sets the new answer once the run has ended.
 type Trouble struct {
 	// Hang has the run answer nothing until its trouble changes. It then
 	// does what it says by that time.
