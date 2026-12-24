@@ -128,10 +128,10 @@ func (c lateDone) Done() <-chan struct{} {
 	return c.Context.Done()
 }
 
-// TestEndGroupCancelBeforeItsCheck: a niwa that ended by itself after the
-// cancel, before the run looked at either, isn't taken for a run that ended
-// by itself: the child it left still gets the signals. The run would
-// otherwise pick one at random, so it's tried 20 times.
+// TestEndGroupCancelBeforeItsCheck: a niwa that ended by itself around the
+// time of the cancel, before the run looked at either, isn't taken for a run
+// that ended by itself: the child it left still gets the signals. The run
+// would otherwise pick one at random, so it's tried 20 times.
 func TestEndGroupCancelBeforeItsCheck(t *testing.T) {
 	for range 20 {
 		cmd := exec.Command("/bin/sh", "-c", "/bin/sleep 60 >/dev/null 2>&1 &\necho $!")

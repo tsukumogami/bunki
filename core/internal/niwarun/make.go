@@ -317,7 +317,7 @@ func (r Runner) stream(ctx context.Context, inv invocation) (<-chan Line, func()
 		_ = cmd.Process.Release() // It's reaped; this drops what os keeps for it.
 		// A process niwa left behind may still hold the output.
 		limit := KillWait
-		if waitErr == nil { // No cancel, so the grace hasn't been given yet.
+		if waitErr == nil { // niwa ended by itself, so no grace has been given yet.
 			limit += inv.grace
 		}
 		select {
@@ -371,8 +371,8 @@ func (r Runner) stream(ctx context.Context, inv invocation) (<-chan Line, func()
 // The end of the output cuts the grace short because a niwa that has gone
 // may leave a child that ignored SIGTERM and holds no output, which nothing
 // would end later. The cost: such a child that was still cleaning up loses
-// the rest of its grace. niwa's own exit status is set before its output
-// ends, so the SIGKILL doesn't change it.
+// the rest of its grace, and so does a niwa that closed its output and went
+// on. A niwa whose output ends because it exited keeps its exit status.
 //
 // pid is niwa's process id and its group's. A process id stays taken until
 // its process is reaped, and nothing but this function signals or reaps
