@@ -656,11 +656,12 @@ window.
 
 ### make-a-workspace
 
-Make a workspace from a name, a folder and the repositories to clone, reading what's wrong with any
-of those before it starts and how far it has got after, and start sessions in it. Choose whether
-bunki has Claude Code trust the folders niwa makes there, so sessions can start, and, with shirabe
-installed, whether it turns on shirabe's skills there.
+Make a workspace to start sessions in from a name, a folder and the repositories to clone, seeing
+how far it has got or, when it can't be made, why, with what was typed kept; or go back without
+making one. Choose whether bunki has Claude Code trust the folders niwa makes there, so sessions can
+start, and, with shirabe installed, whether it turns on shirabe's skills there.
 
+- test: `ui/test/make.test.tsx` "page: Make a workspace shows the form, Make posts once, and a refusal comes back to the form with the fields kept" 47974b8a37b3
 - test: `ui/test/makeform.test.tsx` "page: Make with fields at fault shows each sentence by its field and sends nothing" 5a582140e4bc
 - test: `ui/test/make.test.tsx` "page: unticking the trust box sends trust false, and a finished make shows what bunki did to the config" 28e0abbf644e
 - test: `core/internal/api/makes_test.go` "TestStartMake" 269d4209279f
