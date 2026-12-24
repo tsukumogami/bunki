@@ -878,6 +878,33 @@ test("scrolled down into older items, the view stays put as new items arrive abo
   );
 });
 
+test("a burst split at a permission line keeps the reading position, and shows nothing twice", async (t) => {
+  const core = seeded();
+  const before = [prompt("a1", "Alpha's first prompt.", true), burst("a2", 3, ["Bash"]), prompt("a3", "Alpha's second prompt.")];
+  const line: Item = { id: "request-1", kind: "permission", time: "2026-11-30T10:00:02.5Z", tool: "Bash", text: "make two", outcome: "allowed" };
+  core.conversations.set("t-a", before);
+  t.after(laidOut());
+  await withPage(t, core, async (page) => {
+    await page.select("alpha");
+    await page.click(page.button(toolsLabel(false)));
+    const region = page.region();
+    // The burst is the first row that reaches below the top.
+    region.scrollTop = 340;
+    await act(async () => {
+      region.dispatchEvent(new FakeEvent("scroll"));
+    });
+
+    // bunki-core now gives the burst as two, with the line between.
+    core.conversations.set("t-a", [before[0] as Item, burst("a2", 2, ["Bash"]), line, burst("a2-3", 1, ["Bash"]), before[2] as Item]);
+    await page.tick(POLL_MS);
+    assert.deepEqual(
+      page.rows().map((r) => r.getAttribute("data-item")),
+      ["a3", "a2-3", "request-1", "a2", "a1"],
+    );
+    assert.equal(region.scrollTop, 540, "the first part stays where the burst was");
+  });
+});
+
 test("switching sessions starts the conversation from the top, and the next refresh leaves it there", async (t) => {
   const core = new FakeCore();
   core.tasks = [task("t-a", "alpha"), task("t-b", "beta")];

@@ -20,6 +20,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/refusal"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
+	"github.com/tsukumogami/bunki/core/internal/transcript"
 )
 
 const addr = "127.0.0.1:7471"
@@ -183,7 +184,7 @@ type conversations struct {
 	window pagedata.ConversationWindow
 }
 
-func (c *conversations) Conversation(ctx context.Context, t tasks.Task, w pagedata.ConversationWindow) pagedata.Conversation {
+func (c *conversations) ConversationWithCalls(ctx context.Context, t tasks.Task, w pagedata.ConversationWindow) (pagedata.Conversation, []transcript.Call) {
 	c.mu.Lock()
 	c.window = w
 	c.mu.Unlock()
@@ -197,7 +198,7 @@ func (c *conversations) Conversation(ctx context.Context, t tasks.Task, w pageda
 		Task:   pagedata.ConversationTask{ID: t.Entry.ID, Name: t.Entry.Name},
 		Status: pagedata.StatusOK,
 		Items:  []pagedata.Item{{ID: "u1", Kind: pagedata.KindPrompt, Text: "from " + t.Session.SessionID, Request: &yes}},
-	}
+	}, nil
 }
 
 func get(t *testing.T, h http.Handler, method, path string, headers map[string]string) *httptest.ResponseRecorder {
