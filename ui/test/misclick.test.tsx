@@ -487,14 +487,19 @@ class Page {
   // tap is a finger down and up at once. The browser says the pointer has
   // left the page as the finger does, and only then sends the click. Chrome
   // gives all of it to a button less than 16 pixels from the finger when
-  // there's none under it.
+  // there's none under it; here, the nearest.
   async tap(p: Point): Promise<void> {
     const el = this.layout.hit(p.x, p.y);
-    const by = this.find((e) => e.localName === "button").find((e) => {
-      const at = this.layout.rect(e);
-      return p.x > at.left - 16 && p.x < at.right + 16 && p.y > at.top - 16 && p.y < at.bottom + 16;
-    });
-    const on = el.localName === "button" ? el : (by ?? el);
+    const [by] = this.find((e) => e.localName === "button")
+      .map((e) => {
+        const at = this.layout.rect(e);
+        const across = Math.max(at.left - p.x, p.x - at.right, 0);
+        const down = Math.max(at.top - p.y, p.y - at.bottom, 0);
+        return { e, reached: Math.max(across, down) < 16, away: Math.hypot(across, down) };
+      })
+      .filter((b) => b.reached)
+      .sort((a, b) => a.away - b.away);
+    const on = el.localName === "button" ? el : (by?.e ?? el);
     await act(async () => {
       for (const [target, type] of [
         [on, "pointerdown"],
@@ -1124,6 +1129,16 @@ for (const view of ["conversation", "home view"]) {
     await resting(t, 50, 15, async (page, core, at) => {
       page.layout.aside = -60;
       await page.resize(0);
+      page.now += LATER;
+      await page.tap(at);
+      assert.deepEqual(core.answers, []);
+    });
+  });
+
+  test(`a card that moves down and sideways in the ${view}: Deny, brought near where a finger was on Allow once, takes nothing`, async (t) => {
+    await resting(t, 50, 5, async (page, core, at) => {
+      page.layout.aside = -57;
+      await page.resize(1);
       page.now += LATER;
       await page.tap(at);
       assert.deepEqual(core.answers, []);

@@ -89,18 +89,25 @@ function spots(place: HTMLElement): Spot[] {
     });
 }
 
-// under is which of the buttons the pointer is on or nearest to, within near
-// pixels, the room they keep from it unless given; -1 for none. up is how far
-// above their places they're looked for. The buttons stand closer together than
-// a finger's room, so more than one can be near.
-function under(at: readonly Spot[], up = 0, near = pointer?.clear ?? 0): number {
+// under is which of the buttons the pointer is within near pixels of, the room
+// they keep from it unless given, up being how far above their places they're
+// looked for. The buttons stand closer together than a finger's room, so it can
+// be near both.
+function under(at: readonly Spot[], up = 0, near = pointer?.clear ?? 0): number[] {
   const p = pointer;
   if (p === null) {
-    return -1;
+    return [];
   }
-  const away = at.map((s) => Math.max(s.left - p.x, p.x - s.right, s.top - up - p.y, p.y - s.bottom + up, 0));
-  const least = Math.min(...away);
-  return least <= near ? away.indexOf(least) : -1;
+  return at.flatMap((s, i) => (p.x >= s.left - near && p.x <= s.right + near && p.y >= s.top - up - near && p.y <= s.bottom - up + near ? [i] : []));
+}
+
+// strays says a click or a tap where the pointer rests could answer a button it
+// wasn't on before. On a button it answers that one; beside them, a tap could
+// answer any that's near.
+function strays(now: readonly Spot[], last: readonly Spot[]): boolean {
+  const on = under(now, 0, 0);
+  const was = under(last, 0, 0);
+  return (on.length > 0 ? on : under(now)).some((i) => !was.includes(i));
 }
 
 function moved(a: readonly Spot[], b: readonly Spot[]): boolean {
@@ -217,12 +224,11 @@ export function CardPlace({ className, children }: { className?: string; childre
         return;
       }
       settle();
-      const on = under(now);
-      if (on !== -1 && on !== under(last, 0, 0)) {
+      if (strays(now, last)) {
         const p = pointer;
         const top = (now[0]?.top ?? 0) - room;
         // Without any room the buttons may be clear of it.
-        const next = p === null || under(now, room) === -1 ? 0 : p.y + p.clear + 1 - top;
+        const next = p === null || under(now, room).length === 0 ? 0 : p.y + p.clear + 1 - top;
         if (next !== room) {
           room = next;
           above.style.height = `${room}px`;
@@ -230,7 +236,7 @@ export function CardPlace({ className, children }: { className?: string; childre
           // back, which can leave the buttons where they were. The room to add
           // then moves them by as much, since the page is no longer too short.
           const after = spots(place);
-          if (p !== null && under(after) !== -1) {
+          if (p !== null && under(after).length > 0) {
             room += p.y + p.clear + 1 - (after[0]?.top ?? 0);
             above.style.height = `${room}px`;
           }
