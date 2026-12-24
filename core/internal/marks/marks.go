@@ -161,8 +161,10 @@ type Reading struct {
 	Out        bool
 }
 
-// Observe is handed every Reading. A function around permreq.Table.Observe
-// is the real one; marks takes the function rather than importing permreq.
+// Observe is handed every Reading. Several callers mark at once, so one that
+// started earlier can come after one that started later; At tells them apart.
+// A function around permreq.Table.Observe is the real one; marks takes the
+// function rather than importing permreq.
 type Observe func(Reading)
 
 // Mark is one task's mark, with what it waits on when it's Waiting.

@@ -41,11 +41,12 @@ type overlap struct {
 	gate    chan struct{}
 	seen    []Reading // in the order Observe got them
 	next    Observe
+	ts      []tasks.Task // what each read marks
 }
 
 func newOverlap(t *testing.T, start time.Time) *overlap {
 	t.Helper()
-	o := &overlap{h: newHarness(t), t: start}
+	o := &overlap{h: newHarness(t), t: start, ts: []tasks.Task{task("s1", "yes")}}
 	o.m = newMarker(o.h.home, nil, func(tasks.Task) (transcript.LineKind, error) {
 		o.stop(atTranscript)
 		return transcript.LineKind{}, transcript.ErrNoTurnLine
@@ -106,7 +107,7 @@ func (o *overlap) record(t *testing.T, status string, since time.Time) {
 	o.h.write(t, "101.json", `{"sessionId":"s1","status":"`+status+`"`+extra+`}`)
 }
 
-func (o *overlap) read() string { return o.m.Marks([]tasks.Task{task("s1", "yes")})[0] }
+func (o *overlap) read() string { return o.m.Marks(o.ts)[0] }
 
 // run holds A up at place, runs between, reads B, and lets A finish. waited
 // is whether B couldn't finish until A was let go; b is B's mark.
@@ -197,7 +198,7 @@ func (o *overlap) requests(t *testing.T) (*permreq.Table, func() string) {
 // reading sees no wait. The wait lies between the two misses, so the card
 // must stay. "in order" is the same three readings with no overlap.
 func TestOverlapCardMisses(t *testing.T) {
-	for _, place := range []holdAt{"in order", atClock} {
+	for _, place := range []holdAt{"in order", atClock, atTranscript} {
 		t.Run(string(place), func(t *testing.T) {
 			o := newOverlap(t, time.Now())
 			tb, raise := o.requests(t)
