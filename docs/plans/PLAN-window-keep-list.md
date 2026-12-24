@@ -161,18 +161,30 @@ on a session", and the tests that already cover it.
 ### Step 2: the list names everything a person can do in the window
 
 **Goal**: Someone deciding what they may change finds every thing the window does on a
-niwa session in one file, with the check that proves it. The six groups Step 1 left out
-are written from what the window does today, read screen by screen in `ui/src` and
-`desktop/src`, and each entry names existing tests with their fingerprints.
+niwa session in one file, with the check that proves it. Step 1 landed the check and one
+group, "Acting on a session", with ten entries. The six groups it left out are written from
+what the window does today, read screen by screen in `ui/src` and `desktop/src`, and each
+entry names existing tests with their fingerprints: a new `test:` line takes 12 zeros, and
+`-refresh` fills them in. The check's messages also say the right next thing in three cases
+where Step 1's don't.
 
 **Acceptance Criteria**:
 
 - [ ] `grep '^## ' docs/window-list.md` prints all seven groups: Opening the app, Windows
       and moving around, The session list, What waits on the person, Reading a
-      conversation, Acting on a session, and Starting work. Each has entries under it, and
-      every id in the design's table is there or the pull request says why it was merged,
-      renamed or left out.
-- [ ] A comment on the pull request holds a walk of the window: one line for every
+      conversation, Acting on a session, and Starting work, after the headings that explain
+      the list. Each has entries under it, and every id in the design's table is there or
+      the step's summary says why it was merged, renamed or left out. The ten entries Step 1
+      wrote stay, reworded only where the walk shows they're wrong.
+- [ ] A new entry, `answer-only-on-purpose`, says a permission card doesn't take a click or
+      key press meant for what was there before. It covers a card that appears or moves
+      under the pointer, and a second click where "Show all" was. It rests on the fewest
+      tests that hold both: from `ui/test/misclick.test.tsx`, and "a second click where Show
+      all was reaches neither Allow once nor Deny, however wide the window" in
+      `desktop/test/installed.test.mjs`. With `SETTLE_MS` in `ui/src/cardPlace.tsx` set to 0,
+      at least one of the page tests it names fails.
+- [ ] The step's `summary.md` holds a walk of the window, which the session that owns the
+      pull request posts there as a comment: one line for every
       control, menu, shortcut and notification found in `ui/src` and `desktop/src`, giving
       the id of the entry that covers it or the line of the PRD's Out of Scope that leaves
       it out. A reviewer who picks any `<button`, `<select`, `<input`, `<textarea` or key
@@ -181,21 +193,20 @@ are written from what the window does today, read screen by screen in `ui/src` a
       workspace records bunki couldn't read. No line is blank or says "missing".
 - [ ] Read against the running code, no entry promises what doesn't work today: none says
       the window reopens at its last size or place, or that the edge of the session list
-      can be dragged. Every such defect met on the walk is in the same comment,
-      with what a person sees, and isn't fixed.
+      can be dragged. Every such defect met on the walk is listed after it, with what a
+      person sees, and isn't fixed.
 - [ ] Each entry's wording is one or two sentences a person could try in the window, and
       still holds if a colour, a label or the layout changes. A reviewer who reads the
       wording beside its named tests finds that losing the behaviour would fail at least
       one of them, or that the entry's hand step or person's-eye line says what the tests
       leave unproved.
-- [ ] `go run ./core/tools/windowlist` exits 0 on the whole list, and on the pull request
-      the "Window list" step of `core (ubuntu-latest)` is green at the same commit.
-      Running it with `-refresh` right after leaves `git diff` empty.
+- [ ] `go run ./core/tools/windowlist` exits 0 on the whole list, and running it with
+      `-refresh` right after leaves `git diff` empty. Once the step is pushed, the "Window
+      list" step of `core (ubuntu-latest)` is green at the same commit.
 - [ ] The proofs are tests the repository already had:
       `git diff --stat origin/main...HEAD -- ui desktop core/cmd core/internal` prints
       nothing. If a behaviour turns out to have no test that would fail without it, a test
-      file may show there, and the pull request names the entry and says why no existing
-      test did.
+      file may show there, and the summary names the entry and says why no existing test did.
 - [ ] Every hand step says what is done, what counts as a pass, and what hosted tests
       can't show about it. Those of `start-a-session` and `remove-a-session` say niwa is
       called directly, so bunki's own start and removal aren't what's tried, and that of
@@ -211,21 +222,37 @@ are written from what the window does today, read screen by screen in `ui/src` a
       and saying the test is skipped. Renaming it makes the check exit 1, naming the entry
       and saying the test can't be found. Both still exit 1 after `-refresh`, so a stale
       fingerprint isn't what was caught.
+- [ ] The message for a renamed test also says what to do about a rename: change the name
+      on the entry's `test:` line in `docs/window-list.md`, then run `-refresh`.
+- [ ] The message for a newly skipped test doesn't also tell the reader to refresh the
+      list, because refreshing doesn't settle a skip. A test that changed and isn't skipped
+      still gets that advice, unchanged.
+- [ ] A step whose command is piped, such as `go test ./core/x | tee log`, still doesn't
+      count as running a test, and the message says so. When the only other step that runs
+      the test doesn't set a variable the test needs, the message doesn't give the missing
+      variable as the whole reason: it also says a command that is piped, sent to the
+      background or followed by `||` doesn't count.
+- [ ] `TestReadGoTest` has a row that fails when the refusal of a `-run` pattern holding a
+      slash is taken out of `core/tools/windowlist/ci.go`; today's row, `-run TestHeld/part`,
+      passes without it. The three message changes each have a test in the same package that
+      fails without them.
 - [ ] A listed test that no step runs makes the check exit 1, naming the entry and what
       was looked for, in all three languages: `test/notify.test.mjs` taken out of the
       `test` script in `desktop/package.json`; a listed page test's file moved to a
       subfolder of `ui/test/`, with the list pointing at its new path; and the "End to
       end" step's `-run` pattern in `ci.yml` changed so it no longer matches
       `TestEndToEndTerminalSession`.
-- [ ] On a throwaway branch where bunki-core no longer loads held messages when it starts,
-      `core (ubuntu-latest)`, which `prepare-release.yml` requires, fails, and its log
-      holds `--- FAIL: TestHeldMessages`, the test `hold-a-message` lists. The trial
-      has its own draft pull request, closed unmerged, and the delivered branch never holds
-      the change.
+- [ ] With bunki-core changed so it no longer loads held messages when it starts,
+      `TestHeldMessages`, the test `hold-a-message` lists, fails when run alone. The
+      delivered branch never holds the change. After the step, the session that owns the pull
+      request pushes the same change to a throwaway branch with a draft pull request of its
+      own, never merged, and `core (ubuntu-latest)`, which `prepare-release.yml` requires,
+      fails there with `--- FAIL: TestHeldMessages` in its log.
 
 **Check**: from the repository root, with the work committed:
 
-1. Run `go run ./core/tools/windowlist; echo $?` and see `0`.
+1. Run `go run ./core/tools/windowlist; echo $?` and see `0`. Run
+   `go test ./core/tools/windowlist` and see it pass.
 2. Run `grep -rnE '<button|<select|<input|<textarea|addEventListener\("keydown"' ui/src`
    and read `setAppMenu` in `desktop/src/main/window.ts`, `desktop/src/main/notifier.ts`
    and `desktop/src/pages/tool-check.ts`. Match each thing a person can use to its line in
@@ -233,16 +260,22 @@ are written from what the window does today, read screen by screen in `ui/src` a
 3. In `desktop/package.json`, take `test/notify.test.mjs` out of the `test` script and run
    the list check. See exit 1 and `get-notified` named. Undo it with
    `git restore desktop/package.json`, and try the skip, the rename and the other two "no
-   step runs it" cases the same way, one at a time, restoring after each.
-4. Make `Load` in `core/internal/held/held.go` return a store with no messages, and run
+   step runs it" cases the same way, one at a time, restoring after each. The rename's
+   message says to change the list's line, and the skip's message holds no refresh advice.
+4. In `core/tools/windowlist/ci.go`, take out the refusal of a slash in a `-run` pattern
+   and run `go test -run '^TestReadGoTest$' ./core/tools/windowlist`. See it fail on the
+   row with the slash, and undo the edit with `git restore core/tools/windowlist/ci.go`.
+5. Make `Load` in `core/internal/held/held.go` return a store with no messages, and run
    `go test -run '^TestHeldMessages$' ./core/cmd/bunki-core`. See
-   `--- FAIL: TestHeldMessages` with "after a restart the held message is". Push that on a
-   throwaway branch with its own draft pull request, read the same name in its failed
-   `core (ubuntu-latest)` job, close it unmerged, and undo the edit.
+   `--- FAIL: TestHeldMessages` with "after a restart the held message is", and undo the
+   edit with `git restore core/internal/held/held.go`.
+6. Set `SETTLE_MS` in `ui/src/cardPlace.tsx` to 0 and run `npm --prefix ui test`. See a test
+   that `answer-only-on-purpose` names fail, and undo the edit with
+   `git restore ui/src/cardPlace.tsx`.
 
 **Dependencies**: Step 1
 
-**Files**: `docs/window-list.md`
+**Files**: `docs/window-list.md`, `core/tools/windowlist/`
 
 ### Step 3: one command takes a real session through every hand step, removes it and writes the record
 
