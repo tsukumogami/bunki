@@ -58,9 +58,11 @@ sessions its workspace already has. With none, it says so.
 
 When a tool bunki needs, or the shirabe plugin, is missing or too old, read which one it is and the
 command, or the page, that puts it right, as bunki starts, or in an open window once a later check
-finds it. As bunki starts it also says what it found, and once that's fixed, checking again opens
-bunki without starting it anew.
+finds it, where no session can be started until then. As bunki starts it also says what it found,
+and once that's fixed, checking again, in either place, goes on without starting bunki anew.
 
+- test: `ui/test/setup.test.tsx` "with a failing item, the new-task control and the new-task form aren't in the document, in the rail, the home view or the chooser" fa9b6dd6d511
+- test: `ui/test/setup.test.tsx` "Check again on the band reads the workspaces again: the band goes, and the form comes back with what was typed" 196b06886c01
 - test: `desktop/test/installed.test.mjs` "with niwa missing and koto too old, the installed app shows the tool check and starts nothing" 6577f941ce4f
 - test: `desktop/test/installed.test.mjs` "with every tool fine but no shirabe plugin, the installed app names the plugin and starts nothing" 7b77a22b135e
 - test: `desktop/test/installed.test.mjs` "Check again on the tool-check page finds niwa put in ~/.niwa/bin and opens the session list with one bunki-core" e6529b17fc78
@@ -77,9 +79,11 @@ go on using bunki meanwhile. Checking again after signing in clears it, with no 
 
 ### told-why-it-stopped
 
-When bunki can't start, or the part of it that reads sessions stops while it's open, the window
-says what happened in place of an empty or frozen list.
+When bunki can't start, the part of it that reads sessions stops while it's open, or the link its
+page was opened with no longer works, the window says what happened in place of an empty or frozen
+list.
 
+- test: `ui/test/session.test.tsx` "page: a spent code with no working credential says the link was used" d5db4e970b20
 - test: `desktop/test/installed.test.mjs` "a bunki-core that exits 3 shows the stopped-core page with the status and its last error line as text" 3066d85e7dc0
 - test: `desktop/test/installed.test.mjs` "a bunki-core killed while the task list shows is replaced by the stopped-core page" b150d63c2b3d
 - test: `desktop/test/installed.test.mjs` "with port 7471 taken, the app says the port is busy and leaves nothing running" f78bb86dd5a8
@@ -131,9 +135,10 @@ Switch the system between light and dark, and bunki follows, with nothing to set
 ### get-around-by-keyboard
 
 Reach every control with Tab, always seeing which one has the focus, and use it with Enter or
-Space. Outside a field, Escape goes back to the summary of every session or, while bunki asks
-whether to remove a session, cancels that.
+Space. Outside a field, Escape goes back to the summary of every session; while bunki asks whether
+to remove a session, Escape cancels that and Tab keeps to its two answers.
 
+- test: `ui/test/remove.test.tsx` "Tab and Shift+Tab go between the prompt's two buttons, never to what it's drawn over" 3b02849296a9
 - test: `desktop/test/installed.test.mjs` "the window opens on the home view, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" a12678a103c9
 - test: `ui/test/home.test.tsx` "Tab goes from the wordmark through the rail's button, the control, the band and the rows, then into the main area" f5dd756e2d83
 - test: `ui/test/home.test.tsx` "Esc outside a field goes home and clears the selected look; Esc in the message box stays" db4c35f9dca7
@@ -238,10 +243,10 @@ Know a session by its name, the new one if it was renamed, and by how long ago i
 
 ### see-home-summary
 
-Open a window on a summary of its sessions, and go back to it from any of them: how many are
-working, how many things wait on a person and what those are. A top-level session that finished its
-turn, with nothing else to wait for and nothing under it waiting on a person, shows the last line it
-wrote.
+Open a window on a summary of its sessions, and go back to it from any of them, by bunki's name, by
+Escape or by choosing that session again: how many are working, how many things wait on a person and
+what those are. A top-level session that finished its turn, with nothing else to wait for and
+nothing under it waiting on a person, shows the last line it wrote.
 
 - test: `ui/test/home.test.tsx` "on opening, the main area shows the home view: the counts, who waits, and the way to start a session" cb03781289da
 - test: `ui/test/home.test.tsx` "the home view shows each session at its turn with its closing message's last line, read again on each tick" b5a7e907e70c
@@ -251,9 +256,13 @@ wrote.
 
 ### told-what-cannot-be-read
 
-When bunki can't read a workspace, a session or who started whom, read what it couldn't, while
-everything it could read stays listed.
+When bunki can't read a workspace, a session, who started whom, what a session asks of a person or
+the messages it holds, read what it couldn't, while everything it could read stays listed. When it
+lists the sessions from niwa's records directly, it says that too.
 
+- test: `ui/test/band.test.tsx` "a tree whose needs can't be read says so under its items, and the count and the home view's line end with some can't be read" b69175786c13
+- test: `ui/test/held.test.tsx` "the list says when held messages couldn't be read and shows those of unlisted tasks" b496a776a5c4
+- test: `ui/test/page.test.tsx` "the records fallback says so above the list" 2193db8ec1e9
 - test: `core/cmd/bunki-core/tasklist_test.go` "TestTaskListRejectsInvalidSessions" 1b7936b14524
 - test: `ui/test/page.test.tsx` "the task list shows problems and a failed refresh" a65996b77f4b
 - test: `ui/test/page.test.tsx` "a list with only problems names them and doesn't say there are no tasks" 2ed002180d4b
@@ -382,8 +391,9 @@ or with Ctrl+O. A conversation opens with them hidden.
 ### follow-workflow-steps
 
 For a session running a workflow, read which step it's at and every step it went through, with
-the time it entered each.
+the time it entered each, or fold those steps away. When the step can't be read, the window says so.
 
+- test: `ui/test/steps.test.tsx` "a folded history stays folded across polls, and a switch to another session and back opens it again" 4319d50e1e84
 - test: `core/cmd/bunki-core/steps_test.go` "TestStepsRoute" 3bf82bd2d8d7
 - test: `core/cmd/bunki-core/stepsfixtures_test.go` "TestStepsFixtures" 5b05159ac563
 - test: `ui/test/steps.test.tsx` "selecting a task shows its running workflow's line between the header and the items" 02751c74cd15
@@ -397,8 +407,8 @@ the time it entered each.
 ### told-why-nothing-shows
 
 When a conversation has nothing to show, read why: nothing is recorded yet, the record can't be
-read, another agent wrote it, or the session was started with a command its workspace doesn't
-have.
+read, another agent wrote it, the session is no longer listed, or it was started with a command its
+workspace doesn't have.
 
 - test: `core/cmd/bunki-core/conversation_test.go` "TestConversationFixtures" f3994e423505
 - test: `ui/test/page.test.tsx` "conversation statuses each get a message" f24eac7a2768
@@ -444,8 +454,11 @@ that text, and the window says it was sent.
 ### hold-a-message
 
 Leave a message for a session that's working, or waiting on a person, to get when its turn ends,
-or take it back before then.
+or take it back before then. A message held for a session no longer listed shows under the session
+list, where it can be cleared once it was sent.
 
+- test: `ui/test/held.test.tsx` "the list says when held messages couldn't be read and shows those of unlisted tasks" b496a776a5c4
+- test: `ui/test/held.test.tsx` "an unlisted task's delivered message shows as sent with its declined calls, and its notice is cleared" def89f6fa29d
 - test: `core/cmd/bunki-core/held_test.go` "TestHeldMessages" b94d7570a2c3
 - test: `core/cmd/bunki-core/held_test.go` "TestSendModes" fd66931dea37
 - test: `ui/test/held.test.tsx` "while the task works the box offers holding, the default, and interrupting" 05a532ad9269
@@ -473,7 +486,8 @@ Stop what a working session is doing and give it a message to act on instead.
 
 When a message can't be delivered, read why in the window, with the text still there. Once a
 session is marked gone, a line saying so replaces its message box and what was typed there, and a
-held message that couldn't go to it shows under the session list, with why and its text.
+held message that couldn't go to it shows under the session list, with why and its text, until it's
+taken back.
 
 - test: `core/cmd/bunki-core/send_test.go` "TestSendMessageRefused" 27ff392ebe4f
 - test: `core/cmd/bunki-core/held_test.go` "TestHeldMessageReturned" e4e2c1408ab0
@@ -503,9 +517,13 @@ removal is refused, the window says why and the session stays.
 
 ### answer-a-permission-request
 
-When a session bunki started asks to use a tool, allow it once or deny it from the window, and
-the session goes on accordingly.
+When a session bunki started asks to use a tool, allow it once or deny it, from the summary or from
+its conversation, and the session goes on accordingly. When the request has already ended, or the
+answer didn't reach the session, the window says so.
 
+- test: `ui/test/home.test.tsx` "the home view shows a Waiting session's permission card in place, and it goes once answered" e84fedf6e6c1
+- test: `ui/test/permission.test.tsx` "Deny on a request that has ended says so and reads the conversation again" 6912598ba00a
+- test: `ui/test/permission.test.tsx` "an answer that didn't reach the session says so and reads the conversation again" f9224b721be8
 - test: `desktop/test/installed.test.mjs` "a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook" b62c5c93ed52
 - test: `core/internal/permreq/permreq_test.go` "TestDenyAndAllow" 3293a8cdef41
 - test: `ui/test/permission.test.tsx` "Allow once posts allow and reads the conversation again" 08631bc05c8e
@@ -600,8 +618,8 @@ niwa has started it, unless the person has moved to another view by then, and sh
 ### choose-how-it-runs
 
 Start a session as a plain request or, in a workspace set up for shirabe, as one of its skills.
-For a skill that ends in a pull request, learn before starting if GitHub isn't signed in, and start
-it anyway if wanted.
+For a skill that ends in a pull request, learn before starting if GitHub isn't signed in, with the
+command that signs in, and start it anyway if wanted.
 
 - test: `core/internal/api/start_test.go` "TestRunAsSaysWhichKindsOpenAPullRequest" 5eb71f13ef2e
 - test: `ui/test/runas.test.tsx` "Run as offers skills only in a workspace whose sessions load shirabe" e282aa00535d
@@ -638,18 +656,30 @@ window.
 
 ### make-a-workspace
 
-Make a workspace from a name, a folder and the repositories to clone, seeing how far it has got,
-and start sessions in it.
+Make a workspace from a name, a folder and the repositories to clone, reading what's wrong with any
+of those before it starts and how far it has got after, and start sessions in it. Choose whether
+bunki has Claude Code trust the folders niwa makes there, so sessions can start, and, with shirabe
+installed, whether it turns on shirabe's skills there.
 
+- test: `ui/test/makeform.test.tsx` "page: Make with fields at fault shows each sentence by its field and sends nothing" 5a582140e4bc
+- test: `ui/test/make.test.tsx` "page: unticking the trust box sends trust false, and a finished make shows what bunki did to the config" 28e0abbf644e
+- test: `core/internal/api/makes_test.go` "TestStartMake" 269d4209279f
+- test: `core/internal/makes/trust_test.go` "TestTrustIsAddedOnlyWhenAskedAndTheMakeAnswered" bb50fc8064d0
+- test: `ui/test/makeskills.test.tsx` "the skills box shows only with shirabe installed, ticked by default, saying what it does" 92c670f1da96
+- test: `ui/test/makeskills.test.tsx` "startMake sends skills only when asked" be93c94f681e
+- test: `core/internal/api/runas_test.go` "TestAMakeAsksForTheInstalledPlugin" 920032e2a63d
+- test: `core/internal/makes/plugin_test.go` "TestThePluginIsAddedWhenAskedBesideTrust" 8f5bccba3807
 - test: `core/cmd/bunki-core/make_test.go` "TestMakeWorkspace" 9fb2a821dfe9
 - test: `ui/test/readmesteps.test.ts` "the README's steps, followed in order, make the workspace and start the request" 859e13f53b48
 - test: `ui/test/make.test.tsx` "page: opened mid-make, the box follows it every second and comes back with the new workspace chosen" f094f7b93b4b
 
 ### settle-an-unfinished-workspace
 
-When a repository doesn't clone into a new workspace, read why, then retry it, or dismiss what's
-left to do and start sessions without it. A workspace record bunki can't read can be dismissed too.
+When a repository doesn't clone into a new workspace, read why, then retry it, leave it and come
+back to it later, or dismiss what's left to do and start sessions without it. A workspace record
+bunki can't read can be dismissed too.
 
+- test: `ui/test/retry.test.tsx` "page: Go on without them returns to the box with the workspace chosen, marked, and a Retry that opens the same view" 0d730345c47d
 - test: `core/cmd/bunki-core/make_test.go` "TestRetryRepository" 4bdd6ad17722
 - test: `ui/test/retry.test.tsx` "page: Retry posts web once, follows the retry, and on finished returns to the box with the workspace chosen" 2d17f41de13b
 - test: `ui/test/retry.test.tsx` "page: dismiss asks first; cancel sends nothing; confirming sends one DELETE and returns to the box unmarked" 51371906eaa6
