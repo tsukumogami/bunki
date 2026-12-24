@@ -29,8 +29,8 @@ You need:
   [Its setup page](https://docs.anthropic.com/en/docs/claude-code/setup) shows
   how to install it. In a terminal, `claude --version` gives the version,
   `claude auth status` says whether you're signed in, and `claude auth login`
-  signs you in. A key or token set only in an environment variable doesn't
-  count, because bunki's sessions don't see it.
+  signs you in. If you use a key or token from an environment variable, run
+  `claude auth login` too: bunki doesn't pass it on to its sessions.
 - git and curl. On Ubuntu this installs both:
 
   ```bash
@@ -80,8 +80,7 @@ koto, shirabe and the plugin, saying what happened to it. If a line says
 
 On the way, niwa, koto and shirabe may each tell you to restart your shell or
 run a line. bunki doesn't need you to. The last line says to open bunki from
-your applications, and [Start your first task](#start-your-first-task) gives
-the steps for that on each system.
+your applications; [Start your first task](#start-your-first-task) shows how.
 
 ### Ubuntu
 
@@ -151,8 +150,9 @@ Then, on both:
 8. Press **Start**.
 
 A window for your workspace opens on the session. The word at the top of its
-conversation is Working until the answer is in, then Your turn. The list shows
-the same state as a shape. Closing the window doesn't stop the session.
+conversation is Working until the answer is in, then Your turn, with the
+answer below it. The list shows the state only as a shape. Closing the window
+doesn't stop the session.
 
 The other choices in **Run as** are shirabe's skills. Some of them finish by
 opening a pull request, and for those bunki shows a notice when GitHub's `gh`
