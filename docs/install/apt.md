@@ -117,7 +117,22 @@ repository is signed with. Don't go on; see
 ## Open bunki
 
 Open bunki from the app grid (Show Apps, then search for `bunki`). A bunki
-window opens showing your session list, the same sessions `niwa` knows about.
+window opens and asks "Which workspace should this window show?".
+
+- If niwa already has workspaces, each one is a button. Press the one you want.
+- On a computer where niwa has none yet, the window says
+  "niwa lists no workspaces yet." The install worked; there's just nothing to
+  list. Press **Make a workspace**. The README's
+  [Start your first task](../../README.md#start-your-first-task) goes through
+  the form that opens.
+
+If the window says "Claude Code isn't signed in.", it has no
+**Make a workspace** button yet. Run `claude auth login` in a terminal, then
+press **Check again**.
+
+Once you've chosen a workspace, the window shows its session list. Starting the
+first session in a workspace you've just made opens a window on that workspace,
+with the session listed.
 
 ## Upgrade
 
