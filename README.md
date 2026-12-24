@@ -27,11 +27,14 @@ You need:
   Intel.
 - Claude Code 2.1.183 or later, installed and signed in.
   [Its setup page](https://docs.anthropic.com/en/docs/claude-code/setup) shows
-  how to install it, and `claude auth login` signs you in.
+  how to install it. In a terminal, `claude --version` gives the version,
+  `claude auth status` says whether you're signed in, and `claude auth login`
+  signs you in. A key or token set only in an environment variable doesn't
+  count, because bunki's sessions don't see it.
 - git and curl. On Ubuntu this installs both:
 
   ```bash
-  sudo apt-get install -y git curl
+  sudo apt-get update && sudo apt-get install -y git curl
   ```
 
   macOS comes with curl. This installs git, with Apple's command line tools:
@@ -41,8 +44,8 @@ You need:
   ```
 
   It opens a window from Apple. Follow it, and wait until it says the software
-  was installed before you go on. If it says the tools are already installed
-  instead, there's nothing to wait for.
+  was installed before you go on, which can take a long time. If it says the
+  tools are already installed instead, there's nothing to wait for.
 
 ### What the install changes
 
@@ -76,8 +79,9 @@ koto, shirabe and the plugin, saying what happened to it. If a line says
 `failed`, run the command on that line before you open bunki.
 
 On the way, niwa, koto and shirabe may each tell you to restart your shell or
-run a line. bunki doesn't need you to. The last line says to open bunki, and
-[Start your first task](#start-your-first-task) shows how.
+run a line. bunki doesn't need you to. The last line says to open bunki from
+your applications, and [Start your first task](#start-your-first-task) gives
+the steps for that on each system.
 
 ### Ubuntu
 
@@ -88,7 +92,8 @@ curl -fsSL https://github.com/tsukumogami/bunki/releases/latest/download/install
 ```
 
 The only thing it asks for is your administrator password, which `sudo` needs
-to install the app's package.
+to install the app's package. Nothing shows as you type it, and `sudo` may ask
+again if the download is slow.
 
 ### macOS
 
@@ -121,7 +126,8 @@ To open bunki on Ubuntu:
 2. Type `bunki`.
 3. Press Enter.
 
-To open bunki on macOS, run this in Terminal:
+To open bunki on macOS, run this in Terminal. It opens the same app as the
+bunki icon in your applications:
 
 ```bash
 open ~/Applications/bunki.app
@@ -131,20 +137,22 @@ Then, on both:
 
 1. The window asks "Which workspace should this window show?". Press
    **Make a workspace**.
-2. The **New session** form opens. Press its **Make a workspace** button too.
+2. The **New session** form opens. Press its **Make a workspace** button too:
+   this one opens the fields for the new workspace.
 3. In **Workspace name**, type `first-task`.
 4. In **Repositories (one per line)**, type
    `https://github.com/tsukumogami/bunki`.
 5. Leave the folder and the ticked boxes as they are, and press **Make**.
    bunki shows the repository being cloned. When it's done, the
    **New session** form comes back with your workspace chosen.
-6. In **Run as**, choose **Plain request**.
+6. In **Run as**, choose **Plain request** if it isn't already chosen.
 7. In **Request**, type
    `Read README.md and tell me in three sentences what this project does. Don't change any files.`
 8. Press **Start**.
 
-A window for your workspace opens and lists the session. It's marked Working
-until the answer is in, then Your turn. Closing the window doesn't stop it.
+A window for your workspace opens on the session. The word at the top of its
+conversation is Working until the answer is in, then Your turn. The list shows
+the same state as a shape. Closing the window doesn't stop the session.
 
 The other choices in **Run as** are shirabe's skills. Some of them finish by
 opening a pull request, and for those bunki shows a notice when GitHub's `gh`
