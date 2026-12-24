@@ -1,25 +1,28 @@
-# Walk: a newcomer's first task, timed
+# Walk: a newcomer's first task
 
-Can someone who has never seen bunki go from the README to a running session in fifteen minutes, with nobody's help? This walk times one person doing it on a clean machine. It's done once on Ubuntu 24.04 and once on macOS 15, by hand.
+Can someone who has never seen bunki go from the README to a running session, with nobody's help? Two things answer that: a check that runs on GitHub's machines, and a walk by hand for the part the check can't reach. Neither has a time limit.
 
-[The timer's page](TIMER-first-task.md) is the walk itself, for both systems: who takes part, which machines count, the start state and its checks, the links to open, the walker's rules, the task, the clock, when to stop and the blank record. Those rules live there and nowhere else. This page is for the person who arranges a walk: what to do before handing that page to a timer, and what to do with the record that comes back.
+## What the hosted check covers
 
-[The dry run's record](RECORD-first-task-dry-run.md) covers what could be shown without a person and without a Claude Code sign-in. It stopped before **Start**.
+The [`Published install` workflow](../../.github/workflows/published-install.yml) runs the README's install command, as printed, against the latest published release, on a clean Ubuntu and a clean macOS runner. It passes when the app, niwa, koto, shirabe and the plugin are reported installed and the installed app's own check accepts them. It runs after each release, every day and by hand, and its summary says how long the command took. That's a figure to watch, not a limit.
 
-## Before a walk
+Claude Code is a stand-in there, so it doesn't show a real sign-in, the plugin's real download, a session starting or how the README reads to a person. Its macOS runner is whichever version GitHub offers as the latest, which the summary names, so it may not be macOS 15.
 
-**The release has to be out.** The README's install command takes the latest release, so publish the one the README names under "Status", or a later patch of it, before you hand out the page. This prints the address of the latest one:
+[The dry run's record](RECORD-first-task-dry-run.md) covers the window's steps up to **Start**, on macOS.
 
-```bash
-curl -fsSLI -o /dev/null -w '%{url_effective}\n' https://github.com/tsukumogami/bunki/releases/latest
-```
+## What is left to a person
 
-The timer checks it again on the day, in [Open the links](TIMER-first-task.md#4-open-the-links).
+Do this on a clean Ubuntu 24.04 or macOS 15 machine: a clean install, a new virtual machine or, on a Mac, a fresh user account with every other account logged out. It has git, curl and a Claude Code that's installed and signed in, and it has never had bunki, niwa, koto, shirabe or the plugin.
 
-**Give the timer the page and nothing else.** It's written for someone who doesn't know the project. If a timer has to ask you something, the page has a gap: fix it there.
+1. Open the [README](../../README.md) and do what it says, up to and including "Start your first task". Use no other page. The command installs the [latest release](https://github.com/tsukumogami/bunki/releases/latest), so if the README's "Status" names a newer version, read the README at the latest release's tag instead.
+2. Write down each **guess**: a step where you chose between two readings, or did something the page doesn't say.
+3. Write down each **prompt the system shows**. On Ubuntu the README names the administrator password. On macOS it names none, so note whether macOS refused to open the app as unverified, and its exact words.
+4. Press **Start**. The walk is done when the window lists the new session as Working, or as Your turn if the answer came first.
 
-## After a walk
+Stop where the only way on is something the README doesn't give. A walk that stops early is a result too.
 
-The timer sends you the filled-in record. Read it against [what it mustn't hold](TIMER-first-task.md#9-send-it-back) before it goes anywhere public.
+## The record
 
-Then put it in a new file under `docs/walks/` named for the walk, its system and its date, such as `RECORD-first-task-ubuntu-2027-01-15.md`, and add that file with a pull request. File a walk that was stopped early the same way.
+Put what happened in a new file under `docs/walks/` named for the walk, its system and its date, such as `RECORD-first-task-ubuntu-2027-01-15.md`, and add it with a pull request. Give the system and its version, the kind of machine, the bunki release, the Claude Code version, and for each README step the result, the guesses and the prompts.
+
+The file is public: it holds no names, accounts, host names or home folder paths.
