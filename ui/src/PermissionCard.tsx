@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { answerRequest, type Answer, type Fetch } from "./api";
 import type { Card } from "./types";
 
@@ -28,14 +28,66 @@ interface Props {
   onAnswered: () => void;
 }
 
+// linesOf draws lines, each with its line break but the text's last.
+function linesOf(lines: string[], last: boolean) {
+  return lines.map((line, i) => (
+    <span key={i} className={line.includes("\t") ? "text-line tabbed" : "text-line"}>
+      {last && i === lines.length - 1 ? line : line + "\n"}
+    </span>
+  ));
+}
+
+// CardText draws the card's text with each line as a block of its own, so
+// that the piece of a long line that wraps is set in from the edge the lines
+// start at (.text-line). The page's labels and markers stand at that edge, so
+// a wrapped piece never reads as one, or as a new line. Each block keeps its
+// line break, so the text is whole and copies as it is. It's drawn again only
+// when the text changes, not on every refresh.
+//
+// text is what the card showed first and whole all of it, once shown. The
+// lines of text stay the same elements then, since the browser holds the
+// reader's place by one of them; with them gone it holds the buttons, and the
+// reader lands at the text's end. The other lines come as one new element:
+// adding lines to a list React has already drawn takes it time in the square
+// of their number, seconds for a file of 45,000 lines.
+const CardText = memo(function CardText({ text, whole }: { text: string; whole: string }) {
+  const lines = whole.split("\n");
+  const first = text.split("\n").length;
+  const more = lines.length > first;
+  return (
+    <pre className="text">
+      {linesOf(lines.slice(0, first), !more)}
+      {more && <span>{linesOf(lines.slice(first), true)}</span>}
+    </pre>
+  );
+});
+
+// unseen says how much of a shortened card's whole text comes after the part
+// it shows: the characters, counted as bunki-core counts them, and the lines
+// they're on when that's more than one, the rest of the line the cut falls in
+// among them.
+function unseen(text: string, full: string): string {
+  const rest = full.slice(text.length);
+  let characters = 0;
+  for (const _ of rest) {
+    characters++;
+  }
+  // A cut at a line's end leaves nothing of that line, and a last line break
+  // starts no line.
+  const lines = rest.replace(/^\n/, "").replace(/\n$/, "").split("\n").length;
+  const more = `${characters.toLocaleString("en-US")} more ${characters === 1 ? "character" : "characters"}`;
+  const where = lines > 1 ? ` on ${lines.toLocaleString("en-US")} lines` : "";
+  return `${more}${where} ${characters === 1 ? "isn't" : "aren't"} shown yet.`;
+}
+
 // PermissionCard shows a permission request the task's session is waiting
 // on, with Allow once and Deny. The command or input goes in as a text
-// child, which React escapes. A shortened card offers Show all, and Allow
-// once stays off until the whole text has been shown; Deny never waits on
-// that. An allow for a shortened card sends the digest of the text the card
-// shows, and bunki-core refuses it unless that is the whole text, so the
-// rule holds even if this page lets the click through. A card whose text
-// names bunki's own data directory says so above it.
+// child, which React escapes. A shortened card says how much isn't shown yet
+// and offers Show all, and Allow once stays off until the whole text has been
+// shown; Deny never waits on that. An allow for a shortened card sends the
+// digest of the text the card shows, and bunki-core refuses it unless that is
+// the whole text, so the rule holds even if this page lets the click through.
+// A card whose text names bunki's own data directory says so above it.
 export function PermissionCard({ taskId, card, fetchFn, onRefused, onAnswered }: Props) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -87,16 +139,16 @@ export function PermissionCard({ taskId, card, fetchFn, onRefused, onAnswered }:
     <section className="permission-card" aria-label="Permission request">
       <p className="label">Asks to use {card.tool}</p>
       {card.touches_bunki && <p className="warning">This touches bunki's own files.</p>}
-      <pre className="text">{text}</pre>
+      <CardText key={card.id} text={card.text} whole={text} />
       {/* The line stays once all is shown, unseen but taking the room it
           took, with SHOWN_ALL over it: without it the buttons would move up
           to where Show all stood. CardPlace (cardPlace.tsx) keeps them clear
           of the pointer and drops early clicks when they do move; this line
-          keeps them from moving up at all. */}
+          keeps Show all from moving them up at all. */}
       {card.shortened && (
         <p className="shortened">
           <span className={shownAll ? "offer spent" : "offer"} aria-hidden={shownAll}>
-            (shortened){" "}
+            (shortened){card.full_text !== undefined && ` ${unseen(card.text, card.full_text)}`}{" "}
             <button type="button" disabled={shownAll} onClick={() => setShownFor(card.id)}>
               Show all
             </button>
