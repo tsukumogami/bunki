@@ -585,7 +585,7 @@ test("a gh that refuses --no-refresh is asked once more without it", async (t) =
   assert.ok(Date.now() - started < 3000);
 });
 
-test("gh gets only PATH, HOME, the locale and XDG_ variables, so a token only in the app's environment doesn't count", async (t) => {
+test("gh gets only PATH, HOME, USER, LOGNAME, TMPDIR, the locale and XDG_ variables, so a token only in the app's environment doesn't count", async (t) => {
   const dump = join(newDir(t), "env");
   const gh = standInGh(t, `/usr/bin/env > '${dump}'\n[ -n "$GH_TOKEN$GITHUB_TOKEN$GH_CONFIG_DIR$BUNKI_TEST_GH" ] && exit 0\nexit 1`);
   process.env.BUNKI_TEST_GH = "made-up-0";
@@ -594,6 +594,9 @@ test("gh gets only PATH, HOME, the locale and XDG_ variables, so a token only in
   });
   const given = {
     ...gh.env,
+    USER: "someone",
+    LOGNAME: "someone",
+    TMPDIR: gh.home,
     LANG: "C.UTF-8",
     LC_ALL: "C",
     XDG_CONFIG_HOME: join(gh.home, "config"),
@@ -608,7 +611,7 @@ test("gh gets only PATH, HOME, the locale and XDG_ variables, so a token only in
   const names = text.trim().split("\n").map((line) => line.slice(0, line.indexOf("=")));
   // The stand-in's shell adds these three of its own.
   const passed = names.filter((n) => !["PWD", "SHLVL", "_"].includes(n)).sort();
-  assert.deepEqual(passed, ["HOME", "LANG", "LC_ALL", "PATH", "XDG_CONFIG_HOME"]);
+  assert.deepEqual(passed, ["HOME", "LANG", "LC_ALL", "LOGNAME", "PATH", "TMPDIR", "USER", "XDG_CONFIG_HOME"]);
   assert.doesNotMatch(text, /made-up/);
 });
 

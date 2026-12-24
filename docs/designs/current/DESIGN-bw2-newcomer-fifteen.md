@@ -100,7 +100,8 @@ desktop app's main process, and the result has to reach bunki-core, because
 the requirement is that bunki refuses a start request from the form and from
 its own local start interface, with a message naming what failed. The same
 limit applies to the GitHub check: a session started from the window gets
-only `PATH`, `HOME`, the locale variables, the `XDG_` variables and
+only `PATH`, `HOME`, `USER`, `LOGNAME`, `TMPDIR` (these three since #253),
+the locale variables, the `XDG_` variables and
 `CLAUDE_CONFIG_DIR` (`core/internal/niwarun`), so a token in the window's
 environment never reaches it, and the only sign-in that counts is one `gh`
 has stored. The window must look for that sign-in when the person picks a
@@ -444,7 +445,8 @@ enumerates the installed plugin's skills: `brief`, `coordinate`,
 The check runs in the main process, reached through the bridge as
 `githubSignIn()`. It finds `gh` on the `PATH` bunki built and runs
 `gh auth status --hostname github.com --no-refresh`, with the environment a
-session would get (`PATH`, `HOME`, the locale and `XDG_` variables) and
+session would get (`PATH`, `HOME`, `USER`, `LOGNAME`, `TMPDIR`, the locale
+and `XDG_` variables) and
 nothing else, so a token in the window's environment can't make it pass.
 No `gh` is the first case. Exit status 0 is signed in. Exit status 1 is
 "reports no sign-in", unless the error text says the option is unknown, in
@@ -672,7 +674,8 @@ toolkit (with its environment, which stays in the main process) and a
 optional field, `signIn: "ok" | "missing" | "unknown" | "not-checked"`.
 `checkSignIn(env, claudePath)` runs `claude auth status` with no shell, in
 its own process group, and with the environment a session would get
-(`PATH`, `HOME`, the locale and `XDG_` variables, `CLAUDE_CONFIG_DIR`), so
+(`PATH`, `HOME`, `USER`, `LOGNAME`, `TMPDIR`, the locale and `XDG_`
+variables, `CLAUDE_CONFIG_DIR`), so
 a credential that only the app's environment holds can't make it pass. It
 waits five seconds for an exit status. A command still running then is
 reported as "couldn't tell" and left to finish; the app ends it only if
@@ -1039,8 +1042,8 @@ sign-in survives a status command ended that way takes one check by hand
 with a sign-in. It hasn't been shown: the dry run's record lists it as
 open, for the timed walk or a person to do.
 
-`gh auth status` gets a short, fixed environment (`PATH`, `HOME`, the
-locale and `XDG_` variables), so no token in the app's environment
+`gh auth status` gets a short, fixed environment (`PATH`, `HOME`,
+`USER`, `LOGNAME`, `TMPDIR`, the locale and `XDG_` variables), so no token in the app's environment
 reaches it. It's passed `--no-refresh`, because `gh` warns that stopping
 it during a token refresh can lose the sign-in, and never the option that
 prints a token. A `gh` too old to know `--no-refresh` is run once more

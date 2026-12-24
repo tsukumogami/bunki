@@ -6,8 +6,9 @@ import type { SetupItem, Workspaces } from "./types";
 // whose sentences name this button by them.
 export const CHECK_AGAIN = "Check again";
 
-// CHECK_UNFINISHED is what the band says after a check that gave no answer.
-export const CHECK_UNFINISHED = "The check didn't finish. Press Check again to retry.";
+// CHECK_UNFINISHED is what the band says after a press that brought no new
+// answer: the check failed, or the page couldn't read its result.
+export const CHECK_UNFINISHED = "bunki couldn't get a new answer. Press Check again to retry.";
 
 // checkedSentence says when a check that Check again asked for was over, and
 // whether it found what the band already said: without it, the same answer

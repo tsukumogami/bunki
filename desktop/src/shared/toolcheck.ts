@@ -269,7 +269,7 @@ export const SIGN_IN_FIX = "claude auth login";
 
 /**
  * What both pages, bunki-core's and the tool-check page, say when Claude Code
- * answers that it isn't signed in. It has told signed-in people so, so the
+ * answers that it isn't signed in. A signed-in person was once told so, so the
  * sentence says it may not be.
  */
 export const SIGN_IN_FAILING_SENTENCE =

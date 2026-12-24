@@ -693,7 +693,7 @@ test("what Check again found stays as said when a later read changes the band", 
   await act(async () => root.unmount());
 });
 
-test("a check whose read gets no document says it didn't finish, and the band stays", async (t) => {
+test("a check whose read gets no document says there's no new answer, and the band stays", async (t) => {
   const core = new FakeCore();
   core.workspaces = workspaces([SIGNED_OUT]);
   const { bridge } = appBridge(async () => {
