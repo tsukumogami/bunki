@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { answerRequest, type Answer, type Fetch } from "./api";
 import type { Card } from "./types";
 
@@ -23,14 +23,51 @@ interface Props {
   onAnswered: () => void;
 }
 
+// CardText draws the card's text with each line as a block of its own, so
+// that the piece of a long line that wraps is set in from the edge the lines
+// start at (.text-line). The page's labels and markers stand at that edge, so
+// a wrapped piece never reads as one, or as a new line. Each block keeps its
+// line break, so the text is whole and copies as it is. It's drawn again only
+// when the text changes, not on every refresh.
+const CardText = memo(function CardText({ text }: { text: string }) {
+  const lines = text.split("\n");
+  return (
+    <pre className="text">
+      {lines.map((line, i) => (
+        <span key={i} className="text-line">
+          {i < lines.length - 1 ? line + "\n" : line}
+        </span>
+      ))}
+    </pre>
+  );
+});
+
+// unseen says how much of a shortened card's whole text comes after the part
+// it shows: the characters, counted as bunki-core counts them, and the lines
+// they're on when that's more than one, the rest of the line the cut falls in
+// among them.
+function unseen(text: string, full: string): string {
+  const rest = full.slice(text.length);
+  let characters = 0;
+  for (const _ of rest) {
+    characters++;
+  }
+  // A cut at a line's end leaves nothing of that line, and a last line break
+  // starts no line.
+  const lines = rest.replace(/^\n/, "").replace(/\n$/, "").split("\n").length;
+  const more = `${characters.toLocaleString("en-US")} more ${characters === 1 ? "character" : "characters"}`;
+  const where = lines > 1 ? ` on ${lines.toLocaleString("en-US")} lines` : "";
+  return `${more}${where} ${characters === 1 ? "isn't" : "aren't"} shown yet.`;
+}
+
 // PermissionCard shows a permission request the task's session is waiting
 // on, with Allow once and Deny. The command or input goes in as a text
-// child, which React escapes. A shortened card offers Show all, and Allow
-// once stays off until the whole text has been shown; Deny never waits on
-// that. An allow for a shortened card sends the digest of the text the card
-// shows, and bunki-core refuses it unless that is the whole text, so the
-// rule holds even if this page lets the click through. A card whose text
-// names bunki's own data directory says so above it.
+// child, which React escapes. A shortened card says how much isn't shown yet
+// and offers Show all, and Allow once stays off until the whole text has been
+// shown; Deny never waits on that. An allow for a shortened card sends the
+// digest of the text the card shows, and bunki-core refuses it unless that is
+// the whole text, so the rule holds even if this page lets the click through.
+// A card whose text names bunki's own data directory says so above it.
 export function PermissionCard({ taskId, card, fetchFn, onRefused, onAnswered }: Props) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -82,10 +119,13 @@ export function PermissionCard({ taskId, card, fetchFn, onRefused, onAnswered }:
     <section className="permission-card" aria-label="Permission request">
       <p className="label">Asks to use {card.tool}</p>
       {card.touches_bunki && <p className="warning">This touches bunki's own files.</p>}
-      <pre className="text">{text}</pre>
+      {/* The key draws the whole text as a new element: adding lines to
+          a list React has already drawn takes it time in the square of
+          their number, seconds for a file of 45,000 lines. */}
+      <CardText key={`${card.id} ${shownAll ? "whole" : "part"}`} text={text} />
       {card.shortened && !shownAll && (
         <p className="shortened">
-          (shortened){" "}
+          (shortened){card.full_text !== undefined && ` ${unseen(card.text, card.full_text)}`}{" "}
           <button type="button" onClick={() => setShownFor(card.id)}>
             Show all
           </button>

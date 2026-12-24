@@ -703,6 +703,14 @@ time,
   overflow-wrap: anywhere;
 }
 
+/* The labels and markers of the card's text stand at its left edge, and the
+   piece of a long line that wraps is set in from them. */
+.permission-card .text-line {
+  display: block;
+  padding-left: var(--s-4);
+  text-indent: calc(-1 * var(--s-4));
+}
+
 .permission-card .warning {
   margin: 0 0 var(--s-2);
   font-weight: 700;

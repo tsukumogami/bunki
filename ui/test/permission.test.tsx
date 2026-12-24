@@ -2,6 +2,7 @@
 // with Allow once and Deny, and the answer it posts.
 import { strict as assert } from "node:assert";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -196,6 +197,57 @@ test("a shortened card keeps Allow once off until Show all, and Deny on througho
   assert.equal(button(container, "Allow once")?.hasAttribute("disabled"), true, "a new request resets Show all");
   assert.ok(container.textContent.includes("(shortened)"), container.textContent);
   await act(() => root.unmount());
+});
+
+// shortenedLine is what a card says under its text when it's shortened.
+function shortenedLine(text: string, full: string | undefined): string {
+  const { full_text: _, ...rest } = long;
+  const c: Card = full === undefined ? { ...rest, text } : { ...rest, text, full_text: full };
+  const html = renderToStaticMarkup(<PermissionCard taskId="d1" card={c} fetchFn={async () => reply(200, {})} onAnswered={() => {}} />);
+  const line = /<p class="shortened">(.*?)<button/.exec(html)?.[1];
+  assert.ok(line !== undefined, html);
+  return line.replaceAll("&#x27;", "'").trim();
+}
+
+test("a shortened card says how much of its text isn't shown yet", () => {
+  const cases: [string, string, string][] = [
+    ["ab", "abcde", "(shortened) 3 more characters aren't shown yet."],
+    ["ab", "abc", "(shortened) 1 more character isn't shown yet."],
+    ["ab", "ab" + "x".repeat(1234567), "(shortened) 1,234,567 more characters aren't shown yet."],
+    // A character outside the basic plane counts once, as bunki-core counts it.
+    ["ab", "ab\u{1f600}\u{1f600}", "(shortened) 2 more characters aren't shown yet."],
+    // The rest of the line the cut falls in counts as a line.
+    ["ab", "abc\nd\n\ne", "(shortened) 6 more characters on 4 lines aren't shown yet."],
+    // A cut at a line's end leaves nothing of that line to show.
+    ["ab", "ab\nc", "(shortened) 2 more characters aren't shown yet."],
+    ["ab", "ab\nc\nd", "(shortened) 4 more characters on 2 lines aren't shown yet."],
+    // A last line break starts no line of its own.
+    ["ab", "abc\n", "(shortened) 2 more characters aren't shown yet."],
+    ["ab", "ab\n", "(shortened) 1 more character isn't shown yet."],
+  ];
+  for (const [text, full, want] of cases) {
+    assert.equal(shortenedLine(text, full), want);
+  }
+  assert.equal(shortenedLine("ab", undefined), "(shortened)", "with no whole text the card can't say how much");
+});
+
+test("each line of the card's text is a block of its own, with every character kept", async () => {
+  const text = "File: /w/a.go\n\nNew text:\n+ \ta  b\n+ ";
+  const { container, root } = await render(
+    <PermissionCard taskId="d1" card={{ ...card, text }} fetchFn={async () => reply(200, {})} onAnswered={() => {}} />,
+  );
+  const lines = elements(container).filter((e) => e.getAttribute("class") === "text-line");
+  assert.deepEqual(lines.map((l) => l.textContent), ["File: /w/a.go\n", "\n", "New text:\n", "+ \ta  b\n", "+ "]);
+  assert.equal(elements(container).find((e) => e.tagName.toLowerCase() === "pre")?.textContent, text);
+  await act(() => root.unmount());
+});
+
+test("a wrapped piece of a line is set in from where lines start", () => {
+  const css = readFileSync("src/styles.css", "utf8");
+  const rule = /\n\.permission-card \.text-line \{([^}]*)\}/.exec(css)?.[1] ?? "";
+  assert.match(rule, /display: block;/);
+  assert.match(rule, /padding-left: var\(--s-4\);/);
+  assert.match(rule, /text-indent: calc\(-1 \* var\(--s-4\)\);/);
 });
 
 test("Deny on a shortened card posts deny without Show all", async () => {
