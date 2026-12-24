@@ -28,6 +28,25 @@ type requests struct {
 	lines    []pagedata.Item
 	declined []string
 	changes  uint64
+	question *pagedata.Question
+	viewed   []string
+	picks    [][]permreq.Pick
+}
+
+func (r *requests) Viewed(taskID, sessionID string) {
+	r.viewed = append(r.viewed, taskID+" "+sessionID)
+}
+
+func (r *requests) Question(taskID string) *pagedata.Question {
+	if taskID != "d1" {
+		return nil
+	}
+	return r.question
+}
+
+func (r *requests) AnswerQuestion(taskID, id string, picks []permreq.Pick) string {
+	r.picks = append(r.picks, picks)
+	return r.outcome
 }
 
 func (r *requests) Changes() uint64 { return r.changes }
