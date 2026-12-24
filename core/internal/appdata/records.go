@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -72,19 +73,24 @@ func (d *Dir) AppendLine(name string, line []byte) error {
 }
 
 // ReadLines gives each the lines of the regular file name in order, never
-// following a symlink out of the data directory. A line comes with its newline, so one without is the
-// last, cut short by a crash or a full disk. It's each's only until each
-// returns: a file of any length takes the memory of its longest line. A line
-// longer than max bytes, newline included, ends the reading with ErrTooLarge,
-// once each has had the lines before it. So does a last line of max bytes with
-// no newline: it would be longer with one.
+// following a symlink out of the data directory. A line comes with its newline,
+// so one without is the last, cut short by a crash or a full disk. It's each's
+// only until each returns: a file of any length takes the memory of its longest
+// line. A line longer than max bytes, newline included, ends the reading with
+// ErrTooLarge, once each has had the lines before it. So does a last line of
+// max bytes with no newline: it would be longer with one. A read that fails
+// partway returns its error, once each has had what came before.
 func (d *Dir) ReadLines(name string, max int, each func(line []byte)) error {
 	f, err := d.openRegular(name)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	lines := bufio.NewScanner(f)
+	return readLines(f, max, each)
+}
+
+func readLines(r io.Reader, max int, each func(line []byte)) error {
+	lines := bufio.NewScanner(r)
 	lines.Buffer(nil, max)
 	lines.Split(func(data []byte, atEOF bool) (int, []byte, error) {
 		if i := bytes.IndexByte(data, '\n'); i >= 0 {

@@ -2,12 +2,14 @@ package appdata
 
 import (
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 )
 
 func openNew(t *testing.T) (*Dir, string) {
@@ -152,6 +154,17 @@ func TestReadLines(t *testing.T) {
 		if err := d.ReadLines(name, 8, func([]byte) { t.Errorf("%s gave a line", name) }); err == nil {
 			t.Errorf("%s was read", name)
 		}
+	}
+}
+
+// A read that fails partway says so, so the lines it gave aren't taken for the
+// whole file.
+func TestReadLinesFailingPartway(t *testing.T) {
+	broken := errors.New("broken disk")
+	var got []string
+	err := readLines(io.MultiReader(strings.NewReader("one\ntw"), iotest.ErrReader(broken)), 8, func(line []byte) { got = append(got, string(line)) })
+	if want := []string{"one\n", "tw"}; !errors.Is(err, broken) || !slices.Equal(got, want) {
+		t.Errorf("read %q, %v, want %q, %v", got, err, want, broken)
 	}
 }
 

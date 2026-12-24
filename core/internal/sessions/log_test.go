@@ -166,6 +166,36 @@ func TestASessionWithALongLogIsEnded(t *testing.T) {
 	wantState(t, only(t, w.restart()), Finished, "")
 }
 
+// A long log whose last line a crash cut short reads back without that line, and
+// its session can be ended.
+func TestALongLogCutShortIsEnded(t *testing.T) {
+	w := newWorld(t)
+	w.unlisted()
+	w.open()
+	s := w.start()
+	w.kill()
+	_, acted := w.grow(s.ID, oldLimit)
+	f, err := os.OpenFile(filepath.Join(w.path, logPath(s.ID)), os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.WriteString(`{"time":"2026-01-02T03:04:05Z","event":"en`)
+	if err := errors.Join(err, f.Close()); err != nil {
+		t.Fatal(err)
+	}
+
+	m := w.open()
+	got := only(t, m)
+	wantState(t, got, Stopped, WhyAppEnded)
+	if !got.LastAct.Equal(acted) {
+		t.Errorf("last acted on at %s, want %s", got.LastAct, acted)
+	}
+	if err := m.End(t.Context(), s.ID); err != nil {
+		t.Fatal(err)
+	}
+	wantState(t, only(t, w.restart()), Finished, "")
+}
+
 // A log with a line longer than bunki writes, or one bunki may not read, can't
 // be read, whatever its other lines say, and the session can't be ended.
 func TestALogThatCantBeRead(t *testing.T) {
