@@ -53,8 +53,9 @@ export interface ToolCheckReport {
 
 /**
  * Whether Claude Code is signed in, from the exit status of `claude auth
- * status` alone: "ok" for status 0, "missing" for status 1 (signed out),
- * "unknown" when the command gave anything else, couldn't be run or hadn't
+ * status` alone: "ok" for status 0, "missing" for status 1 (not logged in,
+ * by its documentation, which doesn't say what a sign-in it couldn't read
+ * gives, so "missing" is never stated as a fact), "unknown" when the command gave anything else, couldn't be run or hadn't
  * answered in time, and "not-checked" when Claude Code itself wasn't found
  * at or above its minimum, so the command was never run.
  */
@@ -266,9 +267,13 @@ export const SIGN_IN_ITEM_ID = "claude-sign-in";
 /** The command that signs Claude Code in, the sign-in item's one fix line. */
 export const SIGN_IN_FIX = "claude auth login";
 
-/** What both pages, bunki-core's and the tool-check page, say when Claude Code is signed out. */
+/**
+ * What both pages, bunki-core's and the tool-check page, say when Claude Code
+ * answers that it isn't signed in. It has told signed-in people so, so the
+ * sentence says it may not be.
+ */
 export const SIGN_IN_FAILING_SENTENCE =
-  "Claude Code isn't signed in. Run claude auth login in a terminal, then press Check again.";
+  "Claude Code may not be signed in. Its own check says it isn't, which can be wrong. If a session doesn't start, run claude auth login in a terminal, then press Check again.";
 
 /** What they say when the check couldn't tell either way. */
 export const SIGN_IN_UNKNOWN_SENTENCE =
@@ -311,9 +316,11 @@ export interface SetupItem {
  * none at its end, so whoever writes it adds exactly one "\n". Its items
  * are what's failing or unknown, each under one of six ids and none twice,
  * and it has none when nothing is: each tool that isn't fine under its name,
- * the shirabe plugin, then the sign-in, where "missing" is a failing item,
- * "unknown" an unknown one, and "ok", "not-checked" or no result send
- * nothing. Every word in the line is a constant from this file; nothing else
+ * the shirabe plugin, then the sign-in, where "missing" and "unknown" are
+ * both an unknown item, each with its own sentence, and "ok", "not-checked" or
+ * no result send nothing. The sign-in is never a failing item: a failing one
+ * takes New session and Make a workspace away and refuses every start, and
+ * no answer of that check is sure enough for it. Every word in the line is a constant from this file; nothing else
  * in the report (a path, a version, a detail) is ever copied into it.
  */
 export function toSetupLine(report: ToolCheckReport): string {
@@ -327,7 +334,7 @@ export function toSetupLine(report: ToolCheckReport): string {
     items.push({ id: PLUGIN_ITEM_ID, state: "failing", sentence: PLUGIN_SENTENCES[report.plugin.problem], fix: [...PLUGIN_COMMANDS] });
   }
   if (report.signIn === "missing") {
-    items.push({ id: SIGN_IN_ITEM_ID, state: "failing", sentence: SIGN_IN_FAILING_SENTENCE, fix: [SIGN_IN_FIX] });
+    items.push({ id: SIGN_IN_ITEM_ID, state: "unknown", sentence: SIGN_IN_FAILING_SENTENCE, fix: [SIGN_IN_FIX] });
   } else if (report.signIn === "unknown") {
     items.push({ id: SIGN_IN_ITEM_ID, state: "unknown", sentence: SIGN_IN_UNKNOWN_SENTENCE, fix: [SIGN_IN_FIX] });
   }

@@ -43,10 +43,12 @@ export interface SignInOptions {
  *
  * The names mirror Env in core/internal/niwarun/niwarun.go, which builds the
  * environment of every niwa run and so of the sessions niwa starts: PATH,
- * HOME, LANG, every LC_ variable, every XDG_ variable and CLAUDE_CONFIG_DIR.
- * Change the two together. (bunki-core replaces PATH with its own search
- * path, built from the one the toolkit gives it; here the toolkit's PATH is
- * passed as it is.)
+ * HOME, USER, LOGNAME, TMPDIR, LANG, every LC_ variable, every XDG_ variable
+ * and CLAUDE_CONFIG_DIR. Change the two together. USER, LOGNAME and TMPDIR
+ * are there because a program can need them to find what it stored for the
+ * person, a sign-in in the macOS keychain among it. (bunki-core replaces
+ * PATH with its own search path, built from the one the toolkit gives it;
+ * here the toolkit's PATH is passed as it is.)
  */
 export function sessionEnv(env: Record<string, string | undefined>): Record<string, string> {
   const kept: Record<string, string> = {};
@@ -57,6 +59,9 @@ export function sessionEnv(env: Record<string, string | undefined>): Record<stri
     if (
       name === "PATH" ||
       name === "HOME" ||
+      name === "USER" ||
+      name === "LOGNAME" ||
+      name === "TMPDIR" ||
       name === "LANG" ||
       name === "CLAUDE_CONFIG_DIR" ||
       name.startsWith("LC_") ||
@@ -114,8 +119,9 @@ function runAuthStatus(key: string, claudePath: string, env: Record<string, stri
     };
     child.once("error", () => done("unknown"));
     child.once("exit", (code) => {
-      // Status 0 is signed in and 1 is signed out. Any other status, and a
-      // command ended by a signal (code is null then), says nothing.
+      // Status 0 is signed in and 1 is "not logged in", which the page words
+      // as doubt (SignIn in toolcheck.ts). Any other status, and a command
+      // ended by a signal (code is null then), says nothing.
       done(code === 0 ? "ok" : code === 1 ? "missing" : "unknown");
     });
   });

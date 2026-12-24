@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { getChanges, getConversation, getSteps, getTasks, type Fetch } from "./api";
+import { FETCH_TIMEOUT_MS, getChanges, getConversation, getSteps, getTasks, type Fetch } from "./api";
 import { Chooser, listedState } from "./Chooser";
 import { ContextPanel } from "./ContextPanel";
 import { Conversation, type ConversationState, type EarlierState } from "./Conversation";
@@ -59,6 +59,11 @@ export const LOST_AFTER_TIMEOUTS = 3;
 // on, so a "today" time and "Recorded Nm" don't go stale while the list and
 // the waits stay the same.
 export const WAIT_CLOCK_MS = 30_000;
+
+// SETUP_READ_WAIT_MS is how long Check again waits for the workspaces
+// document after a check: past the read's own limit, so it gives up only on a
+// read that has failed.
+export const SETUP_READ_WAIT_MS = FETCH_TIMEOUT_MS + 1000;
 
 // The wordmark's text, and the name assistive technology reads for it: the
 // button goes home, which the two characters and the name alone don't say.
@@ -208,9 +213,13 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // doesn't name, the rail shows the last element of the root's path.
   const [names, setNames] = useState<WorkspaceNames>(new Map());
   const [workspaces, setWorkspaces] = useState<Workspaces | null>(null);
+  // setupRead holds the checks waiting for the document that follows them
+  // (checkAgain below).
+  const setupRead = useRef<(() => void)[]>([]);
   const gotWorkspaces = useCallback((doc: Workspaces) => {
     setNames(workspaceNames(doc));
     setWorkspaces(doc);
+    setupRead.current.splice(0).forEach((done) => done());
   }, []);
   // What the desktop app's setup check found failing or couldn't tell about,
   // from the same document: the band under the top bar draws it. While an
@@ -226,15 +235,28 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // checkAgain has the desktop app check the setup again, then the form read
   // the workspaces document again (setupReads), which carries the result. A
   // check the app refuses or fails changes nothing, and the document read
-  // then says what bunki-core was last told.
+  // then says what bunki-core was last told. It settles once that document
+  // is in, with whether there's a new answer in it: false when the app
+  // refused or failed the check, or the read gave up without a document.
   const [setupReads, setSetupReads] = useState(0);
   const checkAgain = useMemo(
     () =>
       bridge === undefined
         ? undefined
         : async () => {
-            await bridge.recheck().catch(() => {});
+            const finished = await bridge.recheck().then(
+              () => true,
+              () => false,
+            );
+            const read = new Promise<boolean>((resolve) => {
+              const timer = setTimeout(() => resolve(false), SETUP_READ_WAIT_MS);
+              setupRead.current.push(() => {
+                clearTimeout(timer);
+                resolve(true);
+              });
+            });
             setSetupReads((n) => n + 1);
+            return (await read) && finished;
           },
     [bridge],
   );

@@ -22,7 +22,7 @@ import { Chooser, MAKE_WORKSPACE } from "../src/Chooser";
 import { NEW_SESSION } from "../src/Home";
 import { afterStart, NewTask, SETUP_INCOMPLETE, type Form } from "../src/NewTask";
 import type { Bridge } from "../src/notify";
-import { CHECK_AGAIN, SETUP_LABEL, SetupBand, setupItems, startsWithheld } from "../src/SetupBand";
+import { CHECK_AGAIN, CHECK_UNFINISHED, checkedSentence, SETUP_LABEL, SetupBand, setupItems, startsWithheld } from "../src/SetupBand";
 import type { SetupItem, TaskEntry } from "../src/types";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 import { withNeeds } from "./needsfake";
@@ -36,12 +36,16 @@ Reflect.set(dom.document, "oninput", null);
 const { createRoot } = await import("react-dom/client");
 
 const WS = "/work/ws";
-const SENTENCE = "Claude Code isn't signed in. Run claude auth login in a terminal, then press Check again.";
-const FIX = "claude auth login";
+const SENTENCE = "bunki can't find niwa. Install it, then press Check again.";
+const FIX = "curl -fsSL https://example.invalid/install.sh | sh";
+const SIGN_IN_FIX = "claude auth login";
+const SIGNED_OUT_SENTENCE = "Claude Code may not be signed in.";
 const UNKNOWN_SENTENCE = "bunki couldn't tell whether Claude Code is signed in.";
 
-const SIGN_IN: SetupItem = { id: "claude-sign-in", state: "failing", sentence: SENTENCE, fix: [FIX] };
-const CANT_TELL: SetupItem = { id: "claude-sign-in", state: "unknown", sentence: UNKNOWN_SENTENCE, fix: [FIX] };
+// The app sends the sign-in only as unknown, so the failing item is a tool.
+const NO_NIWA: SetupItem = { id: "niwa", state: "failing", sentence: SENTENCE, fix: [FIX] };
+const SIGNED_OUT: SetupItem = { id: "claude-sign-in", state: "unknown", sentence: SIGNED_OUT_SENTENCE, fix: [SIGN_IN_FIX] };
+const CANT_TELL: SetupItem = { id: "claude-sign-in", state: "unknown", sentence: UNKNOWN_SENTENCE, fix: [SIGN_IN_FIX] };
 
 // workspaces is the document the core answers: without a setup list when
 // setup isn't given, as a core that doesn't send one answers.
@@ -206,9 +210,9 @@ async function submitForm(root: FakeElement, field: FakeElement | undefined): Pr
   );
 }
 
-test("with a failing sign-in item, the setup band shows its sentence and claude auth login as selectable text, under the top bar", async (t) => {
+test("with a failing item, the setup band shows its sentence and its fix as selectable text, under the top bar", async (t) => {
   const core = new FakeCore();
-  core.workspaces = workspaces([SIGN_IN]);
+  core.workspaces = workspaces([NO_NIWA]);
   await withPage(t, core, async (root) => {
     const found = band(root);
     assert.ok(found, root.textContent);
@@ -272,7 +276,7 @@ test("the stylesheet lets a setup band fix line be selected, puts the band on a 
 
 test("with a failing item, the new-task control and the new-task form aren't in the document, in the rail, the home view or the chooser", async (t) => {
   const core = new FakeCore();
-  core.workspaces = workspaces([SIGN_IN]);
+  core.workspaces = workspaces([NO_NIWA]);
   await withPage(t, core, async (root) => {
     assert.ok(band(root));
     assert.equal(newControls(root).length, 0, "no New session button, shown or hidden");
@@ -288,7 +292,7 @@ test("with a failing item, the new-task control and the new-task form aren't in 
   // A window with no workspace shows the chooser, whose Make a workspace
   // opens the same form: it isn't offered either.
   const chooserCore = new FakeCore();
-  chooserCore.workspaces = workspaces([SIGN_IN]);
+  chooserCore.workspaces = workspaces([NO_NIWA]);
   const none = { root: null, choose: () => {}, open: () => {} };
   await mounted(<App fetchFn={withNeeds(chooserCore.fetch)} workspace={none} />, async (root) => {
     assert.ok(band(root), "the band shows over the chooser too");
@@ -305,7 +309,7 @@ test("with a failing item, the new-task control and the new-task form aren't in 
 test("with a failing item, the session list still shows, a session's conversation opens and a message can be sent, the setup band staying", async (t) => {
   const core = new FakeCore();
   core.tasks = [task("t-a"), task("t-b", { mark: "working" })];
-  core.workspaces = workspaces([SIGN_IN]);
+  core.workspaces = workspaces([NO_NIWA]);
   await withPage(t, core, async (root) => {
     assert.deepEqual(
       rows(root).map((r) => byClass(r, "task-name")[0]?.textContent),
@@ -366,13 +370,39 @@ test("with an unknown item, the setup band shows its sentence and the new-task c
     const found = band(root);
     assert.ok(found, root.textContent);
     assert.equal(byClass(found, "setup-sentence")[0]?.textContent, UNKNOWN_SENTENCE);
-    assert.equal(byClass(found, "setup-fix")[0]?.textContent, FIX);
+    assert.equal(byClass(found, "setup-fix")[0]?.textContent, SIGN_IN_FIX);
     assert.equal(newControls(root).length, 2, "the rail's button and the home view's");
     assert.equal(forms(root).length, 1);
     await dispatch(byClass(root, "rail-new")[0], "click");
     const text = byId(root, "new-task-text");
     assert.ok(text && shown(text), "the form opened");
     assert.ok(band(root), "the band shows over the form too");
+  });
+});
+
+test("signed out, the window still offers New session and Make a workspace, and a start that fails shows its own error", async (t) => {
+  const core = new FakeCore();
+  core.workspaces = workspaces([SIGNED_OUT]);
+  core.start = { result: "refused", reason: "launch-failed", sentence: "Claude Code couldn't start the session." };
+  await withPage(t, core, async (root) => {
+    assert.equal(byClass(root, "setup-sentence")[0]?.textContent, SIGNED_OUT_SENTENCE);
+    assert.equal(newControls(root).length, 2, "the rail's button and the home view's");
+    await dispatch(byClass(root, "rail-new")[0], "click");
+    const text = byId(root, "new-task-text");
+    assert.ok(text && shown(text), "the form opened");
+    await type(text, "fix the login redirect");
+    await submitForm(root, text);
+    assert.equal(core.count("POST /api/tasks"), 1, "the start wasn't sent");
+    assert.ok(forms(root)[0]?.textContent.includes("Claude Code couldn't start the session."), root.textContent);
+    assert.ok(band(root));
+  });
+
+  const chooserCore = new FakeCore();
+  chooserCore.workspaces = workspaces([SIGNED_OUT]);
+  const none = { root: null, choose: () => {}, open: () => {} };
+  await mounted(<App fetchFn={withNeeds(chooserCore.fetch)} workspace={none} />, async (root) => {
+    assert.ok(band(root));
+    assert.equal(byClass(root, "chooser-make").length, 1, "Make a workspace is there");
   });
 });
 
@@ -506,9 +536,9 @@ test("page: after a start refused with setup-incomplete the page reads the works
   const core = new FakeCore();
   core.workspaces = workspaces([]);
   core.start = { result: "refused", reason: SETUP_INCOMPLETE, sentence: SENTENCE };
-  // The sign-in went between the page's read and the press.
+  // niwa went between the page's read and the press.
   core.onStart = () => {
-    core.workspaces = workspaces([SIGN_IN]);
+    core.workspaces = workspaces([NO_NIWA]);
   };
   await withPage(t, core, async (root) => {
     assert.equal(band(root), undefined);
@@ -562,7 +592,7 @@ test("Check again on the band reads the workspaces again: the band goes, and the
   core.workspaces = workspaces([]);
   core.start = { result: "refused", reason: SETUP_INCOMPLETE, sentence: SENTENCE };
   core.onStart = () => {
-    core.workspaces = workspaces([SIGN_IN]);
+    core.workspaces = workspaces([NO_NIWA]);
   };
   let finish: (() => void) | undefined;
   const { bridge, asked } = appBridge(() => new Promise<void>((resolve) => (finish = resolve)));
@@ -598,24 +628,53 @@ test("Check again on the band reads the workspaces again: the band goes, and the
 
 test("a check that still fails keeps the band with its new item, and one the app refuses leaves the button to press", async (t) => {
   const core = new FakeCore();
-  core.workspaces = workspaces([SIGN_IN]);
+  core.workspaces = workspaces([NO_NIWA]);
   let refuse = false;
   const { bridge, asked } = appBridge(async () => {
     if (refuse) {
       throw new Error("refused");
     }
-    core.workspaces = workspaces([{ id: "niwa", state: "failing", sentence: "bunki can't find niwa.", fix: ["install niwa"] }]);
+    core.workspaces = workspaces([{ id: "koto", state: "failing", sentence: "bunki can't find koto.", fix: ["install koto"] }]);
   });
   t.mock.timers.enable({ apis: ["setInterval"] });
   await mounted(<App fetchFn={withNeeds(core.fetch)} bridge={bridge} />, async (root) => {
     await dispatch(checkButton(root), "click");
-    assert.deepEqual(byClass(root, "setup-item").map((e) => e.getAttribute("data-setup")), ["niwa"]);
+    assert.deepEqual(byClass(root, "setup-item").map((e) => e.getAttribute("data-setup")), ["koto"]);
+    assert.match(byClass(root, "setup-checked")[0]?.textContent ?? "", /^Checked at .+\. The answer has changed\.$/);
     assert.equal(newControls(root).length, 0);
     refuse = true;
     await dispatch(checkButton(root), "click");
     assert.equal(asked.length, 2);
     assert.equal(checkButton(root)?.hasAttribute("disabled"), false);
     assert.equal(checkButton(root)?.textContent, CHECK_AGAIN);
+    assert.equal(byClass(root, "setup-checked")[0]?.textContent, CHECK_UNFINISHED);
+  });
+});
+
+test("Check again that finds the same answer says so with the time, and a second press shows a new time", async (t) => {
+  const core = new FakeCore();
+  core.workspaces = workspaces([SIGNED_OUT]);
+  let finish: (() => void) | undefined;
+  const { bridge } = appBridge(() => new Promise<void>((resolve) => (finish = resolve)));
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: new Date(2026, 10, 30, 10, 0, 0) });
+  await mounted(<App fetchFn={withNeeds(core.fetch)} bridge={bridge} />, async (root) => {
+    const said = (): string | undefined => byClass(root, "setup-checked")[0]?.textContent;
+    const press = async (): Promise<string> => {
+      await dispatch(checkButton(root), "click");
+      assert.equal(checkButton(root)?.textContent, "Checking...");
+      assert.equal(said(), undefined, "an old answer shows while the check runs");
+      await act(async () => finish?.());
+      await settle();
+      assert.equal(checkButton(root)?.textContent, CHECK_AGAIN);
+      return said() ?? "";
+    };
+    assert.equal(said(), undefined, "nothing is said before a press");
+    const first = await press();
+    assert.equal(first, checkedSentence(new Date().toLocaleTimeString(), true));
+    t.mock.timers.setTime(new Date(2026, 10, 30, 10, 0, 7).getTime());
+    const second = await press();
+    assert.equal(second, checkedSentence(new Date().toLocaleTimeString(), true));
+    assert.notEqual(second, first);
   });
 });
 
@@ -623,7 +682,7 @@ test("a window opened later asks for one check as it opens and draws what it fou
   const core = new FakeCore();
   core.workspaces = workspaces([]);
   const { bridge, asked } = appBridge(async () => {
-    core.workspaces = workspaces([SIGN_IN]);
+    core.workspaces = workspaces([NO_NIWA]);
   });
   t.mock.timers.enable({ apis: ["setInterval"] });
   await mounted(<App fetchFn={withNeeds(core.fetch)} bridge={bridge} checkOnOpen />, async (root) => {

@@ -149,6 +149,10 @@ Then, on both:
    `Read README.md and tell me in three sentences what this project does. Don't change any files.`
 8. Press **Start**.
 
+If a band across the window says Claude Code may not be signed in, you can
+start a session all the same. Run `claude auth login` in a terminal if it
+doesn't start.
+
 A window for your workspace opens on the session. The word at the top of its
 conversation is Working until the answer is in, then Your turn, with the
 answer below it. The list shows the same state as a shape. Closing the window

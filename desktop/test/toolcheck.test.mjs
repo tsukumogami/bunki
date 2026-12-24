@@ -181,13 +181,14 @@ function parseSetupLine(line) {
 
 const setupReport = (signIn) => ({ shellRead: "ok", shellTimeoutMs: 5000, tools: allOk(), plugin: { problem: "ok", record }, signIn });
 
-test("the setup line for a signed-out Claude Code is one failing claude-sign-in item with its sentence and fix", () => {
+test("the setup line for a signed-out Claude Code is one unknown claude-sign-in item that states no fact and refuses no start", () => {
   const doc = parseSetupLine(toSetupLine(setupReport("missing")));
   assert.deepEqual(doc.items, [
     {
       id: "claude-sign-in",
-      state: "failing",
-      sentence: "Claude Code isn't signed in. Run claude auth login in a terminal, then press Check again.",
+      state: "unknown",
+      sentence:
+        "Claude Code may not be signed in. Its own check says it isn't, which can be wrong. If a session doesn't start, run claude auth login in a terminal, then press Check again.",
       fix: ["claude auth login"],
     },
   ]);
@@ -284,7 +285,8 @@ test("the setup line names each failing item by one of the six item ids, none tw
       );
       assert.equal(new Set(items.map((i) => i.sentence)).size, 6, "two items say the same");
       for (const item of items) {
-        assert.equal(item.state, "failing", item.id);
+        // The sign-in is never failing, whatever its check said.
+        assert.equal(item.state, item.id === "claude-sign-in" ? "unknown" : "failing", item.id);
         assert.ok(item.sentence.length < 500 && item.fix.length <= 4 && item.fix.every((f) => f.length < 300), item.id);
         assert.match(item.sentence, /press Check again\.$/, item.id);
         assert.doesNotMatch(item.sentence, /open bunki again|\btasks?\b/i, item.id);

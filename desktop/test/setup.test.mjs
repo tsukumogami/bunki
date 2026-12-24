@@ -195,7 +195,7 @@ test("an auth status still running after the kill limit is ended with its whole 
   assert.ok(await waitFor(() => !alive(pid) && !alive(kid), 4000), "the process group outlived the kill limit");
 });
 
-test("auth status gets only PATH, HOME, the locale and XDG_ variables and CLAUDE_CONFIG_DIR", async (t) => {
+test("auth status gets only PATH, HOME, USER, LOGNAME, TMPDIR, the locale and XDG_ variables and CLAUDE_CONFIG_DIR", async (t) => {
   const dir = newDir(t);
   const envFile = join(dir, "env");
   // A /bin/sh stand-in printing its environment with /usr/bin/env. The
@@ -205,6 +205,9 @@ test("auth status gets only PATH, HOME, the locale and XDG_ variables and CLAUDE
   const given = {
     PATH: "/usr/bin:/bin",
     HOME: dir,
+    USER: "someone",
+    LOGNAME: "someone-else",
+    TMPDIR: dir,
     LANG: "C.UTF-8",
     LC_ALL: "C",
     LC_MESSAGES: "C",
@@ -230,7 +233,7 @@ test("auth status gets only PATH, HOME, the locale and XDG_ variables and CLAUDE
   );
   const shellAdded = new Set(["PWD", "SHLVL", "_"]);
   const passed = Object.keys(got).filter((name) => !shellAdded.has(name)).sort();
-  assert.deepEqual(passed, ["CLAUDE_CONFIG_DIR", "HOME", "LANG", "LC_ALL", "LC_MESSAGES", "PATH", "XDG_CONFIG_HOME", "XDG_DATA_HOME"]);
+  assert.deepEqual(passed, ["CLAUDE_CONFIG_DIR", "HOME", "LANG", "LC_ALL", "LC_MESSAGES", "LOGNAME", "PATH", "TMPDIR", "USER", "XDG_CONFIG_HOME", "XDG_DATA_HOME"]);
   for (const name of passed) {
     assert.equal(got[name], given[name], `${name} wasn't passed as given`);
   }

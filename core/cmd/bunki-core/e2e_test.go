@@ -630,7 +630,8 @@ func TestEndToEnd(t *testing.T) {
 					}
 				case strings.HasPrefix(name, "KOTO_SESSION_"):
 					t.Errorf("niwa got %s, which only koto may get", name)
-				case name == "HOME", name == "LANG", name == "CLAUDE_CONFIG_DIR",
+				case name == "HOME", name == "USER", name == "LOGNAME", name == "TMPDIR",
+					name == "LANG", name == "CLAUDE_CONFIG_DIR",
 					strings.HasPrefix(name, "LC_"), strings.HasPrefix(name, "XDG_"):
 				default:
 					t.Errorf("niwa got %s", name)
@@ -735,7 +736,8 @@ func TestEndToEnd(t *testing.T) {
 					local = true
 				case name == "BUNKI_E2E_CANARY", name == "KOTO_SESSION_E2E_CANARY":
 					t.Errorf("koto got %s, which neither program may get", name)
-				case name == "HOME", name == "LANG", name == "CLAUDE_CONFIG_DIR",
+				case name == "HOME", name == "USER", name == "LOGNAME", name == "TMPDIR",
+					name == "LANG", name == "CLAUDE_CONFIG_DIR",
 					strings.HasPrefix(name, "LC_"), strings.HasPrefix(name, "XDG_"):
 				default:
 					t.Errorf("koto got %s", name)
