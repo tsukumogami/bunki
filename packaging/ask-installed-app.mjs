@@ -4,14 +4,15 @@
 // shirabe, Claude Code and the shirabe plugin, it starts bunki-core and its
 // window loads bunki-core's page from 127.0.0.1:7471. When it refuses any of
 // them, the window shows the bundled tool-check page, which names them, and
-// no bunki-core runs. So the page the window opens is the app's answer. This
+// no bunki-core runs. A bunki-core that can't start or stops gives a third
+// page, core-stopped. So the page the window opens is the app's answer. This
 // reads it over the DevTools protocol, prints the page's text and exits 0 for
 // bunki-core's page and 1 for any other or none.
 //
 // The app gets this program's environment, so the caller sets HOME and PATH.
 // It needs no package: Node's own fetch and WebSocket are enough.
 //
-// Usage: node ask-installed-app.mjs <the app's program> [argument...]
+// Usage: node ask-installed-app.mjs <the app's program>
 import { spawn } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -20,13 +21,13 @@ const CORE_ORIGIN = "http://127.0.0.1:7471";
 const OPEN_LIMIT_MS = 60_000;
 const QUIT_LIMIT_MS = 10_000;
 
-const [program, ...args] = process.argv.slice(2);
+const program = process.argv[2];
 if (program === undefined) {
-  console.error("usage: ask-installed-app.mjs <the app's program> [argument...]");
+  console.error("usage: ask-installed-app.mjs <the app's program>");
   process.exit(2);
 }
 
-const app = spawn(program, [...args, "--remote-debugging-port=0"], { stdio: ["ignore", "ignore", "pipe"] });
+const app = spawn(program, ["--remote-debugging-port=0"], { stdio: ["ignore", "ignore", "pipe"] });
 let log = "";
 let ended = null;
 app.stderr.setEncoding("utf8");
@@ -100,7 +101,7 @@ try {
   console.log(`The app opened ${page}, which reads:`);
   console.log(text.replace(/^/gm, "  | "));
   accepted = url.origin === CORE_ORIGIN;
-  console.log(accepted ? "The app's own check accepted every tool and the plugin." : "The app's own check didn't accept what is installed.");
+  console.log(accepted ? "The app's own check accepted every tool and the plugin." : "That isn't bunki-core's page: the app refused what is installed, or bunki-core didn't run.");
 } catch (err) {
   console.log(`The app gave no answer: ${err.message}`);
   console.log(log.replace(/^/gm, "  | "));

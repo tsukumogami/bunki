@@ -2084,6 +2084,8 @@ command took; no duration fails the check, so its jobs set no time limit. It
 runs after each run of the Release workflow (which publishes with
 `github.token`, so its release starts no workflow by itself), on a release
 published by hand, every day, by hand, and on a pull request that changes the
-check. It installs software, so the script refuses outside GitHub Actions.
+check. It installs software, so the script refuses outside GitHub Actions. Its
+first step, `packaging/test-readme-command.sh`, tests the README reader and
+runs anywhere.
 
 Keep the commands above and the CI steps the same; change both together.

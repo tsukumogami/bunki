@@ -66,11 +66,13 @@ command="not read"
 took="not run"
 verdict="not asked"
 failures=0
+failed=""
 
 pass() { echo "ok: $*"; }
 fail() {
   echo "::error::$system: $*"
   failures=$((failures + 1))
+  failed+="- $*"$'\n'
 }
 
 # Written however the script ends, so a failed run says how far it got.
@@ -87,14 +89,22 @@ summary() {
     echo "| Time the command took (to watch, not a limit) | $took |"
     echo "| The installed app's own check | $verdict |"
     echo
+    [ -z "$failed" ] || printf 'What failed:\n\n%s\n' "$failed"
     echo "Claude Code was a stand-in that answers its version and its sign-in check and records the plugin. The tools' installers were the real ones, and had the workflow's token for their release lookups, which a person's run doesn't."
   } >> "$GITHUB_STEP_SUMMARY"
 }
 trap summary EXIT
 
-release=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+if ! latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name); then
+  fail "the latest published release can't be read from GitHub, so nothing was installed"
+  exit 1
+fi
+release=$latest
 echo "The latest published release is $release"
-gh api -H "Accept: application/vnd.github.raw+json" "repos/$GITHUB_REPOSITORY/contents/README.md?ref=refs/tags/$release" > "$work/README.md"
+if ! gh api -H "Accept: application/vnd.github.raw+json" "repos/$GITHUB_REPOSITORY/contents/README.md?ref=refs/tags/$release" > "$work/README.md"; then
+  fail "the README at $release can't be read from GitHub, so nothing was installed"
+  exit 1
+fi
 if ! command=$("$here/readme-command.sh" "$work/README.md" "$heading"); then
   command=none
   fail "the README at $release has no install command under \"$heading\""
@@ -173,7 +183,7 @@ elif env -i HOME="$h" USER="$(id -un)" PATH=/usr/bin:/bin ${display[@]+"${displa
   pass "the installed app accepts every tool and the plugin"
 else
   verdict="refused, or gave no answer: see the job's log"
-  fail "the installed app doesn't accept what the command installed"
+  fail "the installed app didn't open bunki-core's page, which it does only when it accepts every tool and the plugin"
 fi
 
 if [ "$failures" -ne 0 ]; then
