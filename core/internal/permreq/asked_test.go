@@ -293,6 +293,17 @@ func TestQuestionReplaced(t *testing.T) {
 	}
 }
 
+// One the page can't show clears the older one all the same.
+func TestQuestionReplacedByOneNotShown(t *testing.T) {
+	tb, path := table(t)
+	first, _ := askTable(t, tb, path, twoAsked)
+	second := raise(t, path, "s1", hookclient.QuestionTool, `{"questions":[]}`)
+	if line := readAnswer(t, second); line != "" {
+		t.Fatalf("the newer question's hook was sent %q", line)
+	}
+	unanswered(t, tb, first)
+}
+
 // bunki-core stopping sends a held question's hook nothing.
 func TestQuestionAtStop(t *testing.T) {
 	tb, path := table(t)

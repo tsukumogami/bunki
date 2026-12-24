@@ -79,6 +79,9 @@ func (t *Table) Viewed(taskID, sessionID string) {
 func (t *Table) holdQuestion(conn net.Conn, in hookclient.Request) {
 	qs, ok := readQuestions(in.ToolInput)
 	if !ok {
+		t.mu.Lock()
+		t.replaced(in.SessionID)
+		t.mu.Unlock()
 		return
 	}
 	id, err := newID()
@@ -98,6 +101,7 @@ func (t *Table) holdQuestion(conn net.Conn, in hookclient.Request) {
 		a.inSession = pagedata.QuestionForRecord
 	}
 	t.mu.Lock()
+	t.replaced(a.session)
 	v, open := t.views[a.session]
 	left := t.viewedFor - time.Since(v.at)
 	if t.closed || !open || left <= 0 {
@@ -105,15 +109,6 @@ func (t *Table) holdQuestion(conn net.Conn, in hookclient.Request) {
 		return
 	}
 	a.task = v.task
-	if old := t.asked[a.session]; old != nil {
-		// A session asks one thing at a time, so a new question most likely
-		// means the old one was answered in the session before a reading
-		// said so. Nothing says that it was, so only a reading leaves a line.
-		t.letGo(old)
-		if old.ended {
-			t.endedLine(old)
-		}
-	}
 	a.timer = time.AfterFunc(min(left, t.questionTime), func() { t.recheck(a) })
 	t.asked[a.session] = a
 	t.changes.Add(1)
@@ -129,6 +124,19 @@ func (t *Table) holdQuestion(conn net.Conn, in hookclient.Request) {
 	if t.asked[a.session] == a && a.inSession == "" {
 		t.letGo(a)
 		t.endedLine(a)
+	}
+}
+
+// replaced lets go of the question shown for sessionID, which has just asked
+// another. A session asks one thing at a time, so the old one was most likely
+// answered in the session before a reading said so. Nothing says that it was, so
+// only a reading that did leaves a line. Call it with t.mu held.
+func (t *Table) replaced(sessionID string) {
+	if old := t.asked[sessionID]; old != nil {
+		t.letGo(old)
+		if old.ended {
+			t.endedLine(old)
+		}
 	}
 }
 
