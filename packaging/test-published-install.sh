@@ -150,17 +150,19 @@ for name in niwa koto shirabe plugin; do
   fi
 done
 
-# Ubuntu's runner has no display, so the app draws to none there.
+# The runner's image has xvfb-run, which stands in for the display it lacks.
 if [ "$(uname -s)" = Darwin ]; then
-  app=("$h/Applications/bunki.app/Contents/MacOS/bunki")
+  app="$h/Applications/bunki.app/Contents/MacOS/bunki"
+  display=()
 else
-  app=(/opt/bunki/bunki --ozone-platform=headless)
+  app=/opt/bunki/bunki
+  display=(xvfb-run -a -s "-screen 0 1600x1000x24")
 fi
-if [ ! -x "${app[0]}" ]; then
+if [ ! -x "$app" ]; then
   verdict="not asked: the app isn't there"
-  fail "${app[0]} isn't there"
+  fail "$app isn't there"
 # The environment a launcher gives: the system's folders alone on the PATH.
-elif env -i HOME="$h" USER="$(id -un)" PATH=/usr/bin:/bin "$(command -v node)" "$here/ask-installed-app.mjs" "${app[@]}"; then
+elif env -i HOME="$h" USER="$(id -un)" PATH=/usr/bin:/bin ${display[@]+"${display[@]}"} "$(command -v node)" "$here/ask-installed-app.mjs" "$app"; then
   verdict="accepted niwa, koto, shirabe and the plugin"
   pass "the installed app accepts every tool and the plugin"
 else

@@ -35,7 +35,7 @@ upstream: docs/prds/PRD-bw2-newcomer-fifteen.md
 decision_provenance: inline-resolved
 ---
 
-# DESIGN: A newcomer's first fifteen minutes
+# DESIGN: A newcomer's first task
 
 ## Status
 
@@ -45,8 +45,8 @@ Current
 
 The goal is a newcomer who reads bunki's README on a clean Ubuntu 24.04 or
 macOS 15 machine, with Claude Code installed and signed in, and has a task
-running in the window fifteen minutes later. Four parts of the repository
-stand between today's state and that, and each one has a technical gap.
+running in the window. Four parts of the repository stand between today's
+state and that, and each one has a technical gap.
 
 **The install script installs one thing.** `install.sh` fetches the app's
 package from the release, checks it against `checksums.txt` and installs it:
@@ -109,7 +109,7 @@ kind of task that ends by opening a pull request, and again when they press
 start, and show a notice that warns without refusing. Which kinds those are
 is a list bunki keeps itself.
 
-**The README and the release can drift apart, and the walk is unmeasured.**
+**The README and the release can drift apart.**
 The README's status paragraph says there's no release while the latest is
 v0.9.8, it offers six routes with none recommended, and it stops at the
 install. The requirement is a status paragraph that names a release version,
@@ -117,16 +117,14 @@ a release process that refuses a tag the README doesn't cover, one
 recommended route per system with every changed file listed before the first
 command, and steps that continue to a first plain request in a workspace
 made from a public repository that clones without a credential. A dry run of
-those steps in a private home folder and a walk script under `docs/walks/`
-close the loop: the requirement is under fifteen minutes in all, with the
-machine-wait steps under five, and the script fixes the start state and the
-stopwatch points for the person who times it later. The dry run stopped
-before Start, so it can't show those limits are met; the timed walk has to.
+those steps in a private home folder, a hosted check of the published
+release and a page under `docs/walks/` that says what is left to a person
+close the loop.
 
 Out of scope here, as in the requirements: signing or notarizing, an
 installer program or bundled tools, sessions bunki runs itself, any change
-to niwa, koto, shirabe or tsuku, signing anybody in, and the timed walks
-themselves.
+to niwa, koto, shirabe or tsuku, signing anybody in, and a time limit for a
+first run.
 
 ## Decision Drivers
 
@@ -148,7 +146,7 @@ themselves.
 - **What the README says is checked.** The install command, the version and
   the list of changed files are each compared with what the route does by a
   test, so the README can't drift without a failure.
-- **Few moving parts for a fifteen-minute path.** One command per system
+- **Few moving parts for a newcomer.** One command per system
   for the install; no extra program a newcomer has to learn first.
 - **Testable without the network where it can be.** The route test needs
   stand-ins for the tools' installers, `claude`, `gh` and `sudo`, so the
@@ -258,7 +256,7 @@ of scope.
 
 **A second script for the tools.** `install.sh` would stay app-only and a
 new release asset would install the rest. Rejected because it adds a step
-to a path that has fifteen minutes, and leaves a state between the two
+to a newcomer's path, and leaves a state between the two
 commands where the window opens on its first-run page by design.
 
 ### Decision 2: How a check bunki-core may not run reaches the process that refuses a start
@@ -549,7 +547,7 @@ behavior has to name the next release, and would fail.
 Resolved inline.
 
 The README names one public address the workspace form accepts as written
-and that clones with no credential (R6), and the walk script's task runs
+and that clones with no credential (R6), and the walk's task runs
 there (R37).
 
 Key assumptions:
@@ -610,7 +608,7 @@ refuses. The README names its release with a link a script holds against
 the tag in both release workflows, recommends the script on both systems,
 lists what it installs and changes, and continues to a first plain request
 in a workspace made from bunki's own repository. A dry-run record and a
-walk script go under `docs/walks/`.
+walk page go under `docs/walks/`.
 
 ### Rationale
 
@@ -727,10 +725,12 @@ bridge. With no bridge (the page opened outside the app) there's no
 **Scripts and workflows**: `scripts/check-readme-version.sh` and its test;
 a step in `prepare-release.yml` and one in `release.yml`.
 `packaging/test-install.sh` grows into the route test.
+`published-install.yml` runs `packaging/test-published-install.sh`, the
+hosted check of the published release (R38).
 
 **Documents**: `README.md`; `docs/install/install-script.md`, `deb.md`,
 `dmg.md` and `tsuku.md`; `docs/walks/WALK-first-task.md` (the walk
-script) and `docs/walks/RECORD-first-task-dry-run.md`.
+page) and `docs/walks/RECORD-first-task-dry-run.md`.
 
 ### Key Interfaces
 
@@ -804,7 +804,7 @@ is `failing`, and otherwise hands the request to `niwa dispatch` as it
 does today. For a listed kind the page has already asked `githubSignIn()`
 on pick and asks once more before posting.
 
-### The route test, the dry run and the walk script
+### The route test, the dry run and the walk
 
 `packaging/test-install.sh` already serves a package from a local folder
 and installs it in a scratch home. It gains two kinds of run. A real run
@@ -840,8 +840,7 @@ with a private Claude Code configuration folder, which also shows the
 window naming the missing sign-in (and, before #253, offering no start). The steps in the
 window after that run with a stand-in `claude` that answers only the
 version and the sign-in check, and they stop at the form ready for Start.
-Pressing Start and the first task running are left to the timed walk, and
-so is the elapsed time they're part of.
+Pressing Start and the first task running are left to a person.
 
 The window comes from a second build of the same commit with only the
 port and the application id changed, so that it can run beside a bunki
@@ -852,13 +851,11 @@ can't run is listed as open with the reason. The record carries a
 duration, the prompts shown and a guess column per step, and names the
 system it didn't run on.
 
-The walk script gives, for each system, the start state (a clean install,
-Claude Code installed and signed in, git and curl present, none of bunki,
-the tools or the plugin), the stopwatch start ("README opened") and stop
-("the window lists the started task as running"), the points in between
-(install finished, window open, workspace made, start pressed), and a
-blank record with a time, a guess and a prompts column. The macOS record
-has a line for whether the system refused to open the app as unverified.
+The walk page says what the hosted check covers and what is left to a
+person: the start state (a clean install, Claude Code installed and signed
+in, git and curl present, none of bunki, the tools or the plugin), the
+README's steps through to a running task, and a record of the guesses and
+the prompts, with whether macOS refused to open the app as unverified.
 
 ### Findings for the tools
 
@@ -900,7 +897,7 @@ Deliverables:
 - `desktop/test/toolkit.test.mjs`, a new `desktop/test/setup.test.mjs`
 - one check by hand that a sign-in survives a `claude auth status` that is
   ended early. It needs a sign-in, so it wasn't shown: the dry run's record
-  lists it as open, for the timed walk or a person to do
+  lists it as open, for a person to do
 
 ### Phase 2: The core's setup state
 
@@ -961,7 +958,7 @@ Deliverables:
   comparison with the README's list, which is wired here because the list
   doesn't exist before
 
-### Phase 7: The dry run and the walk script
+### Phase 7: The dry run and the walk
 
 Last, against the finished README. Each guess the dry run finds is
 removed by a change in this pull request or listed as open with its
@@ -1040,7 +1037,7 @@ tell", and lets the command finish, ending it only after a minute. An app
 that quits before then leaves it running. That a
 sign-in survives a status command ended that way takes one check by hand
 with a sign-in. It hasn't been shown: the dry run's record lists it as
-open, for the timed walk or a person to do.
+open, for a person to do.
 
 `gh auth status` gets a short, fixed environment (`PATH`, `HOME`,
 `USER`, `LOGNAME`, `TMPDIR`, the locale and `XDG_` variables), so no token in the app's environment
@@ -1086,7 +1083,7 @@ process and in bunki-core's setup state, and are gone when the app
 stops. The install script's plugin check reads the one record the app
 already reads and nothing else under Claude Code's configuration folder.
 
-The dry-run record and the walk script are committed to a public
+The dry-run record and the walk page are committed to a public
 repository. The record names the system, the kind of machine and the
 kind of network connection. It carries no user name, home-folder path,
 host name, account name or address.

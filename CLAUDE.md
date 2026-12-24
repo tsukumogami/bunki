@@ -853,7 +853,7 @@ fail on a changed one it doesn't name.
 The README is the newcomer's path: the release it describes, what to have
 first, one install command per system, what that changes, and a first task.
 `docs/bunki-core.md` holds the longer account of bunki-core and the run from
-a clone. Four checks read the README. `scripts/check-readme-version.sh
+a clone. Five checks read the README. `scripts/check-readme-version.sh
 <version>` holds the version against the first link ending
 `/releases/tag/v<version>` under its "Status" heading (the rule is under
 Releases).
@@ -862,7 +862,10 @@ under "### Ubuntu" and "### macOS", which must be the command the cases stand
 for, and the table under "### What the install changes", which must hold the
 paths of `install-script.md`'s table plus `/opt/bunki` and
 `~/Applications/bunki.app`; with `--real-installers` a changed file must be in
-both tables. `ui/test/readme.test.ts` hands the workspace name and repository
+both tables. `packaging/test-published-install.sh` runs the same block of the
+README at the latest published release's tag (CI, below); both take it through
+`packaging/readme-command.sh`, which fails on a README without one.
+`ui/test/readme.test.ts` hands the workspace name and repository
 address printed under "Start your first task" to the make form's
 `checkFields`, and holds the controls named there to the page's own words.
 `ui/test/readmesteps.test.ts` follows the numbered steps after "Then, on both:"
@@ -2063,10 +2066,24 @@ all three ran and passed at the final head.
   niwa, koto and shirabe and a stand-in `claude`, in a fresh home. They fail on
   a changed file the guide or the README doesn't name, on a tool or plugin the app's own
   check refuses, and on a second run that doesn't skip them all. They have the
-  read-only token and upload nothing, and no other job runs those
-  installers. `prepare-release.yml`'s `required-checks` names both runs.
+  read-only token and upload nothing. Only they and `published-install.yml`
+  run those installers. `prepare-release.yml`'s `required-checks` names both runs.
 - `snapshot` runs the release configuration's commands above on Linux, with the
   workflow's read-only token, so a broken `.goreleaser.yaml` fails before a tag
   is pushed.
+
+`.github/workflows/published-install.yml` checks what a person gets today. On a
+clean `ubuntu-24.04` and a clean `macos-latest` runner it runs the README's
+install command, as printed at the latest published release's tag, against that
+release, in a fresh home with no override. `packaging/test-published-install.sh`
+passes when the command reports the app at that version and niwa, koto, shirabe
+and the plugin as `installed`, and the installed app, started by
+`packaging/ask-installed-app.mjs`, opens bunki-core's page and not its
+tool-check page. Claude Code is a stand-in. The job summary says how long the
+command took; no duration fails the check, so its jobs set no time limit. It
+runs after each run of the Release workflow (which publishes with
+`github.token`, so its release starts no workflow by itself), on a release
+published by hand, every day, by hand, and on a pull request that changes the
+check. It installs software, so the script refuses outside GitHub Actions.
 
 Keep the commands above and the CI steps the same; change both together.

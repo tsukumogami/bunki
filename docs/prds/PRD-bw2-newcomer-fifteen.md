@@ -7,18 +7,18 @@ problem: |
   there's no release, every install route brings the app without the tools it
   runs on, the README stops before the first task, and the window's first-run
   check misses the Claude Code sign-in and the GitHub sign-in a pull-request
-  task needs. Nobody has written down how the walk is timed.
+  task needs.
 goals: |
   Following only the README on a clean Ubuntu 24.04 or macOS 15 machine, a
-  newcomer has a task running in the window within fifteen minutes. The window
-  names anything still missing, with the command that fixes it, before it
-  starts a session, and a person who did none of this work has a script for
-  timing the walk.
+  newcomer has a task running in the window. The window names anything still
+  missing, with the command that fixes it, before it starts a session, and a
+  hosted check runs the README's install command against each published
+  release.
 absorbed:
   - docs/briefs/BRIEF-bw2-newcomer-fifteen.md
 ---
 
-# PRD: A newcomer's first fifteen minutes
+# PRD: A newcomer's first task
 
 ## Status
 
@@ -37,18 +37,21 @@ in full.
 
 The outcome it asked for is a newcomer who follows the README alone on a
 clean Ubuntu 24.04 or macOS 15 machine and watches a task they started run
-in the window within fifteen minutes; a window that names whatever is
-missing, with what to do, and starts no session until it's there; a warning
-about a missing GitHub sign-in ahead of a task that opens a pull request;
-and a script for the person who later times the walk. The Goals and User
-Stories carry that, along with the four people it was framed around: the
-newcomer on a clean machine, the newcomer who skipped a step, the newcomer
-whose task would open a pull request, and the person timing the walk.
+in the window; a window that names whatever is missing, with what to do, and
+starts no session until it's there; and a warning about a missing GitHub
+sign-in ahead of a task that opens a pull request. The Goals and User
+Stories carry that, along with the people it was framed around: the newcomer
+on a clean machine, the newcomer who skipped a step, and the newcomer whose
+task would open a pull request.
+
+It also asked for a time limit and a person to time the walk against it.
+Both were dropped later: a hosted check of the published release stands in
+their place, and how long its install takes is a figure to watch.
 
 Its boundary held in the README's status and install steps, the tools and
 the plugin arriving by the same path as the app, the first-run check with
-the Claude Code sign-in, the GitHub notice, a dry run and a walk script. It
-held out the timed walks themselves, signing or notarizing, an installer or
+the Claude Code sign-in, the GitHub notice, a dry run and a walk page. It
+held out signing or notarizing, an installer or
 bundled tools, sessions bunki runs itself, any change to niwa, koto, shirabe
 or tsuku, signing anybody in, and any change to how sessions started from a
 terminal behave in the window. The Requirements and Out of Scope sections
@@ -59,8 +62,8 @@ Decisions and Trade-offs.
 
 Someone who has never used bunki, niwa, koto or shirabe, and who has Claude
 Code installed and signed in, should be able to read bunki's README and have a
-task running in the window fifteen minutes later. Today that takes knowledge
-the README doesn't hold.
+task running in the window. Today that takes knowledge the README doesn't
+hold.
 
 The README's status paragraph says there's no release yet, while the releases
 page carries a series of them with packages for Ubuntu and macOS. A newcomer
@@ -84,14 +87,13 @@ task that ends by opening a pull request needs a GitHub sign-in the window
 never looks for, and the newcomer learns that from a failed step inside the
 task.
 
-Nobody has measured the walk either. There's no written start state, no
-agreed points for the stopwatch, and no record of which steps need a guess.
+There's no record either of which steps need a guess.
 
 ## Goals
 
 - A newcomer who follows the README from top to bottom reaches a running
-  task in the window within fifteen minutes on Ubuntu 24.04 and on macOS 15,
-  without opening another project's documentation.
+  task in the window on Ubuntu 24.04 and on macOS 15, without opening
+  another project's documentation.
 - Before the first command, the README has told the newcomer everything the
   install puts on the machine and every file it changes.
 - When something is missing or too old the first time the window opens, the
@@ -100,9 +102,6 @@ agreed points for the stopwatch, and no record of which steps need a guess.
 - A newcomer about to start a task that opens a pull request, with no GitHub
   sign-in the task could use, hears about it from the window before the task
   starts.
-- The person who later times the walk has a script that fixes the start
-  state, the stopwatch points and the record, so two people timing it measure
-  the same thing.
 
 ## User Stories
 
@@ -127,11 +126,6 @@ step.
 from a terminal, I want those sessions to keep showing in the window and to
 stay drivable there whatever the first-run check finds about my sign-ins, so
 that a lapsed sign-in doesn't hide work that's already running.
-
-**The person timing the walk.** As someone who didn't write the README and
-has never installed bunki, I want a walk script with the start state for each
-system, the stopwatch points and a record to fill in, so that my timing says
-whether fifteen minutes holds and where a guess was needed.
 
 ## Requirements
 
@@ -314,7 +308,7 @@ Terms used below:
 - **R31.** The notice affects only the task about to start. It never hides
   or changes sessions that already exist.
 
-### The dry run and the walk script
+### The dry run, the walk and the hosted check
 
 - **R32.** A dry run of the README's recommended path is carried out in a
   private home folder with none of bunki, niwa, koto or shirabe on the
@@ -329,40 +323,36 @@ Terms used below:
 - **R34.** Where the dry run or the design finds that the install path needs
   something a tool doesn't offer publicly, the gap is written down as a
   finding with the tool's name and what's missing. It isn't built here.
-- **R35.** A walk script is committed under `docs/walks/`. It gives, per
-  system: the exact start state, the point where the stopwatch starts, the
-  point where it stops, the points timed in between (at least: install
-  finished, window open, workspace made, start pressed), and a record a person
-  fills in with a time for each point, a column for guesses and a column
-  for prompts the system showed.
-- **R36.** The walk script fixes these terms. The start state is a clean
-  install of the system with Claude Code installed and signed in, git and
-  curl present, and no bunki, niwa, koto, shirabe or plugin. The stopwatch
-  starts when the person opens the README. It stops when the window lists
-  the task they started as running.
-- **R37.** The walk script names the task to start: a plain request in a
-  workspace made from the public repository the README names. It needs no
-  GitHub account and no GitHub sign-in.
+- **R35.** A walk page is committed under `docs/walks/`. It says what the
+  hosted check covers and what is left to a person, and what a person's
+  record holds: each README step's result, its guesses and the prompts the
+  system showed.
+- **R36.** The walk starts from a clean install of the system with Claude
+  Code installed and signed in, git and curl present, and no bunki, niwa,
+  koto, shirabe or plugin. It ends when the window lists the task as
+  running.
+- **R37.** The walk's task is the README's: a plain request in a workspace
+  made from the public repository the README names. It needs no GitHub
+  account and no GitHub sign-in.
 
 ### Non-functional
 
-- **R38.** The dry run's whole elapsed time, from its first README step to
-  the task showing as running, is under fifteen minutes, every prompt
-  included. Within it, the steps that wait on the machine (downloads,
-  installs, the workspace's clone, and the time from pressing start to the
-  task showing as running) take under five minutes. Whether a newcomer
-  meets fifteen minutes is for the later timed walk to show.
+- **R38.** A hosted check runs the install command the README prints at the
+  latest published release's tag, in a fresh home on a clean Ubuntu and a
+  clean macOS runner, against that release. It passes when the installed
+  app's own check accepts every tool and the plugin. It records how long the
+  command took, and no duration fails it.
 - **R39.** The recommended route on Ubuntu asks the person for nothing
   beyond the administrator password the app's own package needs, and the
   README says so. On macOS the README names each prompt the route shows;
-  the system's refusal to open an unverified app is not among them, and the
+  the system's refusal to open an unverified app is not among them, and a
   walk on macOS records whether it appeared.
 - **R40.** The route checks each file it downloads for the app against the
   release's published checksums before using it, and stops with a non-zero
   status, naming the file, on a mismatch. The tools' downloads are checked
   by the tools' own install methods.
 - **R41.** Committed documents pass the repository's document checks, and
-  every link in the README, the install guides and the walk script opens
+  every link in the README, the install guides and the walk page opens
   without a sign-in.
 
 ## Acceptance Criteria
@@ -532,7 +522,7 @@ that system.
 - [ ] With the notice showing and a session already running, the session
       list and that session's view are the same as without the notice.
 
-### The dry run and the walk script
+### The dry run, the walk and the hosted check
 
 - [ ] A committed dry-run record lists every step of the README's
       recommended path with its result, its duration, the prompts shown and
@@ -543,36 +533,22 @@ that system.
       removed it, or as open, with a reason.
 - [ ] Each gap found in a tool is written as a finding naming the tool and
       what's missing, and no commit in this work touches that tool.
-- [ ] A walk script exists under `docs/walks/` with, for Ubuntu 24.04 and
-      for macOS 15, a start state, a stopwatch start, a stopwatch stop, the
-      points in between (install finished, window open, workspace made,
-      start pressed), and a blank record with a time column, a guess
-      column and a prompts column.
-- [ ] The script's start state for each system lists Claude Code installed
-      and signed in, git and curl present, and bunki, niwa, koto, shirabe
-      and the plugin absent. Its clock starts at "README opened" and stops
-      at "the window lists the started task as running", and the task it
-      names is a plain request in a workspace made from the README's public
-      repository.
-- [ ] In the dry-run record, the elapsed time from the first README step
-      to the task showing as running is under fifteen minutes, and the
-      durations of the steps that wait on the machine (downloads, installs,
-      the clone, and start to running) add up to under five minutes. The
-      record says these come from one run on one system and that a
-      person's timed walk is still owed.
+- [ ] A walk page exists under `docs/walks/` with the start state, what the
+      hosted check covers, what is left to a person and what the record
+      holds.
+- [ ] The hosted check has run on Ubuntu and on macOS against a published
+      release, its summary gives each run's duration, and it fails when the
+      README has no install command.
 - [ ] The prompts the dry-run record lists for its system are the prompts
-      the README names for that system, no more and no fewer. The walk
-      script's macOS record has a line for whether the system refused to
-      open the app as unverified.
-- [ ] The repository's document checks pass on the PRD, the walk script
+      the README names for that system, no more and no fewer.
+- [ ] The repository's document checks pass on the PRD, the walk page
       and the dry-run record, and every link in the README, the install guides and
-      the walk script returns a successful response to a request made with
+      the walk page returns a successful response to a request made with
       no credential, as the pull request's description records.
 
 ## Out of Scope
 
-- The timed walks themselves and finding newcomers to do them. A person who
-  did none of this work runs them later with the walk script.
+- Finding newcomers, timing them, or setting a time limit for a first run.
 - Signing or notarizing the packages. They stay unsigned on Ubuntu and
   ad-hoc signed on macOS.
 - An installer program, or tools bundled inside the app. niwa, koto and
@@ -597,20 +573,16 @@ that system.
 
 - The list in R27 is kept by hand. A new kind of task that opens a pull
   request gets no notice until someone adds it.
-- R38 is **not met**. The dry run stopped before Start, so it reached no
-  running task and shows neither time limit. It gives part of the machine's
-  share of the time, without the app's download, and nothing about reading
-  and typing. The fifteen minutes can only be shown by a person's timed walk.
+- The dry run stopped before Start and the hosted check uses a stand-in for
+  Claude Code, so neither shows a session running. That takes a person with a
+  Claude Code sign-in.
 - R41 is **not met** for links. The committed documents pass their checks,
   and every relative link in the README, the install guides and the walk
-  script resolves, but nobody opened their web links. The v0.10.0 release
+  page resolves, but nobody opened their web links. The v0.10.0 release
   link can't open until that release is out.
-- Parts of the fifteen minutes sit outside the newcomer's control: the size
-  of the repository they clone, the network, and how long niwa takes to set
-  up a session.
 - Whether macOS 15 shows no prompt for an app fetched by the recommended
   route rests on the install guide's account, with no recorded first open
-  on that system. The walk script records it.
+  on that system. A walk by a person records it.
 - A Claude Code older than the app's minimum is already reported as too
   old; R26 covers a Claude Code that meets the minimum yet can't report its
   sign-in.
@@ -618,8 +590,7 @@ that system.
   still works. A sign-in that has expired can pass the check and fail in
   the session.
 - The dry run may cover one system only. The other system's route is then
-  shown by the route test in CI and by the later timed walk, not by a dry
-  run.
+  shown by the route test and the hosted check, not by a dry run.
 - A newcomer has no `gh` on a clean machine, so the first pull-request task
   they pick shows the notice. The README's recommended path doesn't install
   `gh`; the notice is where they learn of it.
@@ -637,29 +608,24 @@ go wrong and are what the newcomer has today. The GitHub command-line
 program is not on the list: only a task that opens a pull request needs it,
 and the notice covers that case.
 
-**Whether the task has to reach GitHub inside the fifteen minutes.**
-Decided: no. The timed task is a plain request in a workspace cloned from a
-public repository, which needs no GitHub account or sign-in. Requiring a
-pull request inside the time would add an account, a sign-in and a
-repository the newcomer can push to, none of which the README can provide,
-and would time GitHub more than bunki. The cost is that the walk doesn't
+**Whether the first task has to reach GitHub.** Decided: no. It's a plain
+request in a workspace cloned from a public repository, which needs no
+GitHub account or sign-in. Requiring a pull request would add an account, a
+sign-in and a repository the newcomer can push to, none of which the README
+can provide. The cost is that the walk doesn't
 show a pull-request task working for a newcomer; the notice is tested on its
 own.
 
-**Whether an unsigned package's warning is inside the fifteen minutes.**
-Decided: every prompt the recommended route shows is inside the time, and
-the recommended route is chosen so the macOS refusal for an unverified app
-doesn't appear on it. Warnings on the alternative routes are outside the
-timed walk, since the walk follows the README's first route. Excluding
-prompts from the clock would make the number easier to hit and less honest.
+**Whether an unsigned package's warning counts.** Decided: the README names
+every prompt the recommended route shows, and that route is chosen so the
+macOS refusal for an unverified app doesn't appear on it. Warnings on the
+alternative routes are left to their guides.
 
 **Git and curl are prerequisites, not installed by the README.** Decided:
 the start state includes them. On macOS, git arrives with Apple's developer
-tools, a download that can take longer than the whole walk and that no
-README step can shorten. The alternative, starting the clock without them,
-would measure that download. This one is an assumption a person may want to
-overrule: the milestone's wording says only "with Claude Code installed and
-signed in".
+tools, a large download that no README step can shorten. This one is an
+assumption a person may want to overrule: the milestone's wording says only
+"with Claude Code installed and signed in".
 
 **The check withholds starting, not the session list.** Decided: a missing
 sign-in stops new sessions and nothing else. The alternative was to treat
@@ -683,12 +649,6 @@ works.
 it says so and lets the person start. Refusing on "unknown" would lock out a
 person whose Claude Code is signed in by a means the check doesn't
 understand.
-
-**Where the stopwatch starts and stops.** Decided: README opened to task
-listed as running. Starting at the first command would leave out reading
-and choosing, which is where a newcomer loses time today. Stopping at the
-task's first output would add the model's response time, which bunki
-doesn't control.
 
 **What counts as a GitHub sign-in.** Decided: a sign-in stored by the GitHub
 command-line program. The window doesn't pass its own environment to the
