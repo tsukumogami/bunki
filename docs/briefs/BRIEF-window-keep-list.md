@@ -1,6 +1,6 @@
 ---
 schema: brief/v1
-status: Draft
+status: Accepted
 problem: |
   bunki's window does about fifty things for a person following niwa sessions,
   and no one place says what they are. A change can take one of them away, and a
@@ -15,7 +15,7 @@ outcome: |
 
 ## Status
 
-Draft
+Accepted
 
 ## Problem Statement
 
