@@ -538,6 +538,14 @@ a new `POST /api/tasks/{id}/requests/{request}` with `allow` or `deny`.
 The existing refresh meets R25's 5 seconds, and nothing new holds a
 connection open from the page.
 
+**Amended 2026-12-24 by DESIGN-bunki-window-store.** Until that design's steps
+land, the page works as described here. After them: The card now reaches the
+page on the stream that carries every session's changes, in the same change as
+its mark, and the page polls neither document. The stream isn't one for cards
+alone, which is what this decision weighed. Its guard is the one every request
+has, and it ends when the server stops, so the shutdown waits on nothing new.
+How a card is answered doesn't change.
+
 #### Alternatives Considered
 
 - **A push stream (server-sent events or a long poll) for cards.** Rejected:

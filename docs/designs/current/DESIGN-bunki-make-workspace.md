@@ -155,6 +155,14 @@ page leaves the run alone, and reopening simply polls again. A 1-second poll
 keeps each change within 2 seconds of niwa printing it, with a second to
 spare for the request itself.
 
+**Amended 2026-12-24 by DESIGN-bunki-window-store.** Until that design's steps
+land, the page works as described here. After them: The page's 5-second poll is
+gone and session changes reach it on a stream, so the start-and-talk design's
+Decision 7 no longer stands behind this one. The 1-second poll stays as chosen
+here. It runs only while a make or a retry is live, its progress isn't
+something a session says, and outside a run the page reads the state when it
+opens and when the person acts.
+
 #### Alternatives Considered
 
 - **Server-Sent Events for progress.** Rejected: a second transport beside
