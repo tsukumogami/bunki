@@ -1,0 +1,111 @@
+# Sessions bunki runs itself
+
+Read this before changing `core/internal/sessions`, `core/internal/hostlib` or `permreq.Hosted`. `core/internal/child` is in [core-guards.md](core-guards.md).
+
+## The session manager
+
+`core/internal/sessions` is the session manager: it starts, stops, resumes and
+ends sessions whose process bunki holds itself, and reads them back after a
+restart. bunki-core doesn't open it yet, so nothing on the page comes from it.
+It starts no program: niwa's side is `hostlib.Library`
+(`core/internal/hostlib`), an interface with only a fake so far
+(`core/internal/hostlib/hostlibtest`), and a session's process is the
+`Processes` interface in `sessions.go`. A session is named by its session id,
+which bunki picks new for each start, in the manager's methods and its log's
+file name (`SessionID.Valid` first). A start checks the tools and niwa's
+admission, then calls Prepare, logs `prepared`, calls Register and
+ComposeLaunch (`manager.register`, the one place that knows that order), and
+logs `registered`. The `prepared` line holds the folder and the first message:
+it comes before Register so that a crash can't leave a session niwa holds and
+bunki doesn't know, and niwa keeps the first message nowhere. Every start, a
+resume's too, then goes through `manager.run`: log `starting`, start the
+process, log `started` (or `resumed`) with its process id and start time, wait
+for the library's `ConfirmHooks` (up to 30 seconds), and only then send the
+first message between a `sending` and a `sent` line. A failure there ends the
+process and leaves the session stopped and resumable. Until that message has
+gone, any other or an interrupt is refused as `still-starting`, and a stop, a
+quit or the process's exit ends the wait, or the send, at once. The log alone
+says whether the first message went: with neither line a resume sends it,
+whether or not niwa refuses `NotStarted` as `session-started`; with `sent` it
+never goes again; with `sending` alone nobody can tell, so it isn't sent and
+the session says so (`FirstMessageUnsure`) until the person's next message.
+Before Prepare and before ComposeResume the manager refuses, rather than
+strips, an environment that holds a `BUNKI_` variable, which it names, or the
+API's credential, and never prints a value; `hostlib.Hidden` keeps an
+environment and a program's arguments out of anything printed. Stop, resume and
+end take the library's lock on the instance and refuse when it's held, but for
+a stop during a resume's wait or first send, since that resume holds it. The
+manager's records are two, both through `appdata`: `<data dir>/copy-id`, 32 hex
+digits written once and never replaced (`Dir.CopyID`), which niwa's holds name,
+and `<data dir>/sessions/<session id>.jsonl`, one append-only log per session
+(`Dir.AppendLine`), whose lines are those above and `stopped` with a reason,
+`ended`, `acted` with the act's name, `removed`, and `request` for each
+permission request or question that has ended (its id, tool, outcome, reason and time). A log
+holds no later message, environment, argument, error text or anything a request
+asked for. A log has no size limit and is never shortened: an open reads it line
+by line (`Dir.ReadLines`) and keeps the newest 200 `request` lines, so the
+memory it takes doesn't grow with the log, though the file and the time an open
+takes do. A line may be 1 MiB (`maxLine`); a
+longer one isn't written, so a start whose first message needs one is refused
+before niwa registers the session. The requests are held by `permreq.Hosted` (`Config.Requests`), under
+the session's dispatch id: the manager gives each process its `Answerer`, hands
+the `request` lines back with `Restore` at open, and calls `Forget` at a dismiss.
+An interrupt, a stop, an end and a quit call `Refuse` before they touch the
+process, since one that has gone can't be told why; a stop and an end share one
+reason. A quit waits at most 100 milliseconds (`quitRefuses`) for that before it
+ends the process, and for the lines before it returns. `Refuse` waits for the
+lines, which take the session's lock, so it's never called with that lock held.
+At open the manager joins the
+logs with niwa's holds and ends every process an earlier bunki left (both, when
+niwa and the log name different ones), which nothing can talk to any more: a
+session the log has as started or starting reads stopped, `app ended`, unless a
+process of its may be alive that the manager couldn't confirm and so didn't
+end, which is then the reason, since a resume and an end are refused while it
+may live, each trying once more to end it; one with no hold has the process its
+log names ended, then reads removed until it's dismissed, which deletes the log
+(a log that stops at `starting` or can't be read names no process, so one may
+still live), but for one whose log stops at `prepared`, which niwa never held
+and which is dropped; a hold with no log reads stopped, and says bunki has no
+log for it; a log that can't be read, or has a line longer than bunki writes,
+reads stopped and says so, and can't be ended; an ended one reads finished. A library that can't list
+holds refuses `OwnHolds` as `holds-not-listed`: the logs alone then say what
+there is, nothing new is taken for removed, so only a session whose log already
+says `removed` can be dismissed, and the process a log names is ended before a
+resume, which is refused when that can't be confirmed or when the log stops at
+`starting` with no process id. niwa composes a resume while a process lives, so
+this check is all that keeps two off one conversation. Every 4 seconds the
+manager reads the holds again, and a session whose hold is gone has its process
+ended before it reads removed, within ten seconds. Its tests start no process
+(`TestKilledAfterEachStep` ends a manager after each step of a start and opens
+another, with holds listed and not).
+
+## Permission requests and questions
+
+`permreq.Hosted` (`core/internal/permreq/hosted.go`) holds the permission requests
+and the questions of the sessions bunki runs itself, as `permreq.Table` holds the
+permission requests of the sessions niwa runs. Only the session manager uses it,
+so nothing on the page comes from it yet. `Answerer` gives the function a process's
+requests go to. Refused at once, each in words of its own, are a call a card
+couldn't show (no tool name, an input that isn't an object, two keys that differ
+only in case), a question the page couldn't (`readQuestions` in `question.go`) and
+one past 50 held requests. A question is held under the limits below as a
+permission request is, but shows as the conversation document's `question`
+(`Hosted.Question`), never as a `card`. `Hosted.AnswerQuestion` takes the places
+of the options picked, or a typed text, and turns them into the agent's own
+words; a question the person skipped is left out of the answers. A deny through
+`ApplyAnswer` closes a question (`dismissed`), and an allow gives `not_chosen`,
+since it holds no answer. `docs/designs/current/DESIGN-bunki-held-questions.md`
+says why. A
+request whose conversation isn't open has no card, and is refused after 3 seconds
+unless it opens. One that has been open stays answerable for 60 seconds after the
+person leaves the conversation, and for 10 minutes in all. `Viewed` keeps the one
+conversation each workspace has open. The limits go by the time of day, which each
+held request reads again every second, and whatever shows, answers or refuses one
+reads first, so one that passed while the machine slept can't be answered. Whatever ends a request first claims it under the
+holder's lock; its line is written, and the click answered, only once `child`
+says whether the reply was still wanted. `Refuse` refuses every open request and
+returns when each reply is queued and each line written; the caller then ends or
+interrupts the process. A line (`Line`) holds none of the call's text, and no
+answer. Both holders build a card's text with `cardFor`. Only
+`Hosted.ApplyAnswer` and `Hosted.AnswerQuestion` may set `ByPerson` (rule
+`by-person`).
