@@ -13,13 +13,14 @@ const changesSchema = "bunki.changes/v1"
 // Changes is the document GET /api/changes answers: how many times the set
 // of permission requests and questions bunki holds has changed since
 // bunki-core started (permreq.Table.Changes and permreq.Hosted.Changes,
-// added up). A held request marks its task Waiting whatever its status
-// record says, so a change of the count means a mark the page drew may be
-// out of date. The page reads it every second and, when it moved, reads
-// the task list again from the recent read (GET /api/tasks?recent=1), so a
-// session it doesn't have open is marked Waiting about a second after it
-// asks rather than at the next 5-second refresh (bunki#121). Answering
-// reads two counters: no niwa run, no file read.
+// added up). A request permreq.Table holds marks its task Waiting whatever
+// its status record says, so a change of the count means a mark the page
+// drew may be out of date; one permreq.Hosted holds will too, once the
+// marker is set to ask that holder. The page reads the count every second
+// and, when it moved, reads the task list again from the recent read (GET
+// /api/tasks?recent=1), so a session it doesn't have open is marked Waiting
+// about a second after it asks rather than at the next 5-second refresh
+// (bunki#121). Answering reads two counters: no niwa run, no file read.
 type Changes struct {
 	Schema string `json:"schema"`
 	Seq    uint64 `json:"seq"`
