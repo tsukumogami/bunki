@@ -13,6 +13,9 @@ export const NOT_DELIVERED = "Your answer didn't reach the session. Answer it in
 // shown; the request still waits.
 export const NOT_SHOWN = "Nothing was allowed: bunki needs the whole text shown first. Show all, then allow it again.";
 
+// SHOWN_ALL stands where Show all was, once the whole text has been shown.
+export const SHOWN_ALL = "All of the text is shown.";
+
 interface Props {
   taskId: string;
   card: Card;
@@ -83,12 +86,19 @@ export function PermissionCard({ taskId, card, fetchFn, onRefused, onAnswered }:
       <p className="label">Asks to use {card.tool}</p>
       {card.touches_bunki && <p className="warning">This touches bunki's own files.</p>}
       <pre className="text">{text}</pre>
-      {card.shortened && !shownAll && (
+      {/* The line stays once all is shown, unseen but taking the room it
+          took, with SHOWN_ALL over it: without it the buttons would move up
+          to where Show all stood, and a second click there would answer the
+          request. */}
+      {card.shortened && (
         <p className="shortened">
-          (shortened){" "}
-          <button type="button" onClick={() => setShownFor(card.id)}>
-            Show all
-          </button>
+          <span className={shownAll ? "offer spent" : "offer"} aria-hidden={shownAll}>
+            (shortened){" "}
+            <button type="button" disabled={shownAll} onClick={() => setShownFor(card.id)}>
+              Show all
+            </button>
+          </span>
+          {shownAll && <span>{SHOWN_ALL}</span>}
         </p>
       )}
       <div className="actions">

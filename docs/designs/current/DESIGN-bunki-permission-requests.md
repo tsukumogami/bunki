@@ -1073,7 +1073,9 @@ escapes. A command asking to run outside the sandbox says so on its own
 line. An edit or write shows the content as well as the path. A text past
 2,000 characters says "(shortened)" and offers "Show all", and Allow once
 stays disabled until the whole text has been shown, so the person can't
-allow what the page didn't show them.
+allow what the page didn't show them. The line keeps its room once all is shown,
+so Allow once and Deny can't move up to where "Show all" was and take a
+second click meant for it.
 
 **The hand-off notice's command.** The command the notice offers to copy
 is built from the row's `short_id`, or its `session_id` when that is empty, only when it matches
