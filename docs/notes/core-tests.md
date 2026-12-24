@@ -6,8 +6,8 @@ Read this before adding a Go test package or changing the scripted session, the 
 
 `go test ./...` starts no `niwa`, `claude` or `koto` installed on the machine,
 reads nothing in the home folder of whoever runs it except Go's own settings and
-caches, and doesn't start `sudo` unless asked. The one test that uses `sudo` asks
-for itself, as said below; `core/tools/offreal` keeps the rest so. Every test
+caches, and doesn't start `sudo` unless asked. The one test that uses `sudo` checks
+that for itself, as said below; `core/tools/offreal` keeps the rest so. Every test
 package has a `TestMain` that runs its tests through `offreal.Run`, which
 first gives the process:
 
