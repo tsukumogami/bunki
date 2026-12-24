@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -265,6 +266,7 @@ func holdScheduler(t *testing.T, held chan struct{}) func() {
 	}
 	fd, pid, line := w.Fd(), uintptr(sleeper.Process.Pid), []byte("\n")
 	return func() {
+		defer runtime.KeepAlive(w) // Collected, w would close fd and start the sleep early.
 		_, _, _ = syscall.RawSyscall(syscall.SYS_WRITE, fd, uintptr(unsafe.Pointer(&line[0])), 1)
 		_, _, _ = syscall.RawSyscall6(syscall.SYS_WAIT4, pid, 0, 0, 0, 0, 0)
 		close(held)
