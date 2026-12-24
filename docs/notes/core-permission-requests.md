@@ -1,0 +1,150 @@
+# Permission requests from sessions niwa runs
+
+Read this before changing the plugin, `bunki-core hook`, `core/internal/permreq`, the permission card or the change count. Requests from the sessions bunki runs itself are in [core-own-sessions.md](core-own-sessions.md).
+
+A task's permission requests come to the page. At start bunki-core writes,
+through `appdata`, the plugin every task it starts carries
+(`<data dir>/plugin`: `.claude-plugin/plugin.json` and `hooks/hooks.json`, a
+PermissionRequest hook for every tool with a 2,760-second timeout) and
+`hook-path`, the path of the running executable, and listens on the unix
+socket `<data dir>/hook.sock`. The hook's command reads `hook-path`, changes
+to the data directory and runs `bunki-core hook`, always exiting 0.
+`bunki-core hook` (`core/internal/hookclient`) dials `hook.sock`, sends the
+session, tool and input, and prints the harness's allow or deny line once the
+person answers; anything else, SIGTERM included, ends it with no output, so
+the request stands in the task's own terminal. A toolkit question
+(`AskUserQuestion`, `hookclient.QuestionTool`) raises the same hook but is
+never a permission request: the hook exits 0 at once with no output and
+never dials, and `permreq` closes one it's sent unanswered, with no card
+and no line, so the question stands in the session and the page shows
+only the hand-off notice. `core/internal/permreq` holds
+one request per session, matched to a listed task by session id, and shows
+it as the conversation document's `card`. The match (`Server.TaskForSession`
+in `core/internal/api/changes.go`) looks in the last task-list read that gave
+a list while it's at most `RecentList` old, and only when the session isn't
+there, one started since, in one fresh read, so a request is held without
+waiting for a whole niwa listing. The table counts every change to the set
+it holds (`Table.Changes`: a request held, and one ended however it ends,
+answered, declined, replaced, dropped or closed by readings), and `GET
+/api/changes` answers that count as `{"schema":"bunki.changes/v1","seq":N}`,
+0 without a hook socket, reading nothing else. The page reads it every second
+(`CHANGE_CHECK_MS` in `ui/src/App.tsx`, one read at a time, a short read
+rather than one held open, since Chromium's six connections per host are
+shared by every window) and, when it
+moved, reads `GET /api/tasks?recent=1` once, after any refresh in flight:
+that answers from the same recent read as the needs route, running no niwa
+while it's that recent, with every mark read afresh, so a session the window
+doesn't have open is marked Waiting on you about a second after it asks
+rather than at the next 5-second refresh (bunki#121). Without `recent=1` the
+task list always reads niwa, and a count that doesn't move reads no list.
+`ui/test/changes.test.tsx` and `core/internal/api/changes_test.go` cover it.
+
+## The card and its answer
+
+The card's text is a Bash call's
+command, after a "Runs outside the sandbox." line when the call sets
+`dangerouslyDisableSandbox`; a `Write` call's file path, then its content; an
+`Edit` call's file, a line saying so when it replaces every match, then the
+replaced text and the new text (or the deleted text alone), and a
+`NotebookEdit` call's notebook, cell, what happens to the cell and the new
+source, each part under a label of bunki's; and any other call's input as
+indented JSON. Every line of an edit's own text starts with `- ` or `+ `, and a
+path, cell or cell type shows its line breaks as `\n`, so no line of the call's
+starts as a label does; the page wraps a long line, though, and the piece that
+goes on below has no marker (`core/internal/permreq/text.go`).
+`core/internal/shown` owns the escaping and the cut, for the card and for a
+need's question and choices alike: control, bidirectional, zero-width and
+other invisible format characters show as escapes (`\u202e`), newlines and tabs excepted, and so do every
+space separator but U+0020 (the no-break, fixed-width and ideographic
+spaces, which look like a space but aren't one to a shell) and every
+private-use character; a text past 2,000
+characters is cut there, never inside an escape, with `shortened` set and
+the whole escaped text in `full_text`; `touches_bunki` is set when the text
+names the data directory as given, symlinks resolved, or under `~/`,
+`$HOME/` or `${HOME}/`, matched against the text as it is and as a shell or
+JSON reader would read it (JSON escapes decoded, quotes and backslash
+escapes removed, doubled slashes collapsed, `.` and `..` segments
+resolved, and a glob segment counting when it matches the directory's).
+It's a hint: a path relative to a directory under the data directory,
+another variable or a command substitution isn't followed. The page's
+`PermissionCard` renders the text as text, says
+"(shortened)" with "Show all", keeps Allow once off until the whole text
+has been shown (Deny never waits), warns when the request touches bunki's
+own files, and posts to `POST /api/tasks/{id}/requests/{request}`,
+which answers 200 `{"applied":true}` or 409 `{"applied":false,"reason":...}`
+with reason `ended`, `not_delivered` or `not_shown`: `ended` when the request isn't the
+task's current one or a reading has marked it ended in the session,
+`not_delivered` when the write to the hook failed, `not_shown` when an
+allow for a shortened request doesn't carry `shown_sha256`, the SHA-256 in
+lowercase hex of the text the card showed, equal to the whole text's
+(`permreq.ShownDigest` of `full_text`). bunki-core holds that rule, not
+only the page: a refused allow writes nothing to the hook, records no line
+and leaves the request waiting, and the page then says the whole text has
+to be shown first and shortens the card again. A deny needs no digest. The
+digest shows the client held the whole text, which the conversation
+document carries, not that a person read it: it stops a page bug or a
+client that sends the shortened text, not a client written to get past it. The
+`allowed` or `denied` line is recorded only once that write succeeds, so a
+failed one records nothing and leaves the request standing in the session.
+
+## How a request ends
+
+The harness doesn't end a hook whose request was answered in the session,
+so the session's status record ends it: `marks.Marker` hands each reading,
+per session, to `permreq.Table.Observe` through a function (the record's
+own state, before a held request marks the task Waiting, so a held session
+reading `busy` counts as out of `waiting`). Only readings started at
+least a second (`ReadingGap` in `core/internal/permreq`) after `Card`
+first handed the request out, and after the last reading that counted,
+count; one inside that gap changes nothing, but a permission wait still
+starts the count again whenever it comes. One reading out of `waiting`
+marks the request ended in the session, and an answer to it is then
+refused as ended, with nothing written to the hook and no line; two in a row with no permission
+wait, an unreadable reading counting, close the card and the hook's
+connection unanswered. A second connection for a held session is closed
+unanswered unless the held request is marked ended; then it replaces it,
+closing the old connection unanswered. A request that ends leaves one line
+in its task's conversation (item kind `permission`: tool, shortened text,
+`outcome` `allowed`, `denied`, `declined` or `ended_in_session`, and time; four
+more outcomes, `refused` with a `reason`, `withdrawn`, `answered` and
+`dismissed`, are for the sessions bunki runs itself, below), placed
+right after the call it was for, which splits the call's burst in two there
+when more calls follow
+(`placeLines` in `core/internal/api/requests.go`). The harness gives the hook no
+call id, so the call is the one of the request's tool and whole input
+(`transcript.InputDigest`) that was made and had no result yet when the request
+was raised. When none or several fit, when an open call can't be compared (a
+relative `file_path` or `notebook_path`, say), or when two requests fit one
+call, the line goes after the item it follows. A request that isn't the main
+conversation's own, a subagent's, or whose call isn't in the record yet or
+comes before the window, could still be put beside an equal call that is
+running at that moment. The lines are
+kept per task in memory only and go when bunki-core stops. A request bunki holds 45 minutes is dropped
+unanswered with no line, and so is every one when bunki-core stops; one
+whose hook goes away is dropped with its line. In each of those
+cases, and with no bunki-core running or another holding the data
+directory's lock, the hook exits 0 with no output, so the request stands
+in the session and the page shows the hand-off notice. `permreq.Table`
+remembers, in memory only, the sessions whose request it dropped at the
+standing time, until a reading sees the session's record out of `waiting`
+or a new request for it is held; `marks.NoticeFor` asks it through a function,
+so `marks` doesn't import `permreq`, and gives `stood_too_long` for those.
+When `WritePlugin` or `ListenHook` fails, bunki-core says so once and runs
+on, starting tasks without `plugin_dirs`; the task list's
+`requests_in_terminal` is then true and the page says each task's
+permission requests stay in its own terminal. A test build of bunki-core
+(`go test -c`, run with `BUNKI_CORE_AS_CORE=1` or `BUNKI_CORE_AS_WRITER=1`)
+reads `BUNKI_TEST_STANDING_SECONDS` to shorten the standing time;
+`readonlycheck` fails any non-test file of the binary that names a
+`BUNKI_TEST_` variable, so the release binary ignores it.
+`TestEndToEndHandOff` runs that test build through a request standing too
+long, a hook killed mid-hold, a quit mid-hold and no bunki-core running.
+
+## The hook's three times
+
+The hook's three times are ordered: bunki-core
+holds a request 45 minutes (`StandingTime` in `core/internal/permreq`), the
+hook waits 45 minutes 30 seconds (`StandingTime` in
+`core/internal/hookclient`) and the harness gives it 2,760 seconds
+(`HookTimeout` in `core/internal/appdata`, which `core/tools/fixture`
+checks); change them together.

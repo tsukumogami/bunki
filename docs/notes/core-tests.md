@@ -1,0 +1,159 @@
+# The core's end-to-end, sentinel and load tests
+
+Read this before changing the scripted session, the fake niwa and koto, the strace allow-list or a timed test.
+
+The
+sentinel and the end-to-end test run the same scripted session
+(`core/tools/fixture/script.go`): a lineage read, a read of the fixture
+task's workflow step (answered by the fake niwa built as `koto` in a folder
+of its own, which refuses `--steps` so the read runs both koto listing
+shapes), five reads of the task's needs as the fake koto's answer
+changes (the one open need its `needs.stdout.txt` holds, raised by the
+task's own anchor, read as `ok` with that need; the same tree with the need
+answered, `ok` with none; the first answer with no `covered`, `ok` with the
+need and `family_unread`; koto's `store_unreadable` refusal with exit 3,
+`unreadable`; and exit 2, `update_koto`), a start, a message sent now, a held message
+withdrawn before delivery and another delivered once the fixture's turn ends,
+the stopped session's wait, a need's raiser's wait and its mode as the fake
+koto's answers change (`ScriptWaits`: a harness wait set, a need the session
+raised and holds up on, the wait cleared, the reads failing with exit 3 and
+then overrunning the 3-second cut, each `unreadable`, and answering again;
+`TestScriptWaits` runs this part alone against the core in process),
+two Bash permission requests, raised by running the exact command from
+`hooks.json` through `sh -c` from the test process, one denied (after an
+answer under another listed task's id and two the guard refuses apply
+nothing) and one allowed, one answered in the session whose card two
+task-list readings close, a second request refused while one is held and a
+third replacing it after one reading out of `waiting`, one declined by a
+message sent with "Decline and send" (a plain retask, the hook exiting 0 with
+no output) and one allowed while a message held behind its card waits past
+the held loop's 10-second fallback, delivered once the card is answered and
+the turn has ended, each ending in its line in the conversation, then a make that fails one repository (niwa v0.49.0's recorded stream) and a
+retry that clones it. The sentinel then interrupts the core and fails unless it
+exits within `ShutdownLimit`; the end-to-end test also replays the recorded
+make in both orders niwa may report the repositories in.
+The fake niwa logs each run to `calls.log` beside it, and as `koto` to
+`koto-calls.log`, one JSON line per run with its arguments and `at`, the
+time it started; the steps route tests read `at` to check that no two koto
+runs for one folder overlap. A koto run that answers then appends a second
+line, its `pid` and `end`, which `fixture.ReadCalls` folds into the run's
+`End`; a run killed at the 3-second cut logs no end. As `koto`, a run with `--steps` answers from
+the `steps.`-prefixed files beside it (`steps.stdout.txt`, `steps.exit.txt`,
+`steps.stderr.txt`, `steps.sleep.txt`, `steps.ignore-term.txt`) when
+`steps.stdout.txt` is there, and otherwise refuses it as koto 0.51.0 does:
+exit 2, a usage text on stderr and nothing on stdout, at once, after logging
+the call. The fixture writes no `steps.` files, so the end-to-end test and
+the sentinel see every steps read run both shapes, and both they and the
+scripted session require each plain listing to come right after a steps
+listing from the same folder. As `koto`, a `decisions open` run answers
+from the `needs.`-prefixed files only (`needs.stdout.txt`, `needs.exit.txt`,
+`needs.stderr.txt`, `needs.sleep.txt`, `needs.ignore-term.txt`), printing
+nothing when `needs.stdout.txt` is missing, or, when a folder
+`needs-at/<anchor>` is beside it, from the unprefixed files in that folder;
+a `sleep.txt` may hold a fraction of a second. A `wait show` run answers
+the same way from the `wait.`-prefixed files, or from `wait-at/<value>/`,
+`<value>` the value after `--harness-session` for the harness form and the
+koto name itself for the by-name form, `wait show <name> --format v1`, so
+both forms read the same files; `fixture.SetWaitAt` writes a harness
+session's folder, `fixture.SetRaiserWaitAt` a raiser's, `RaiserWaitArgs`
+is the by-name read's arguments, and `NeedsRaisedBy` is an `ok` needs answer
+naming the raisers given. A `session mode get <id>` run
+answers from the `mode.`-prefixed files, or from `mode-at/<id>/`; the
+fixture's `SetModeInteractive`, `SetModeNotInteractive`, `SetModeFailing`
+and `SetModeAt` write them. The scripted session requires
+its five needs reads and its wait, raiser and mode reads, from `/`, and the needs route tests read `at` to check
+that an anchor's requests share one koto run.
+On Linux, CI also sets `BUNKI_E2E_STRACE=1` for the end-to-end test, which then
+runs the binary under `strace` and fails if it starts any program but niwa
+and koto, if its own process makes any connect, or a bind or listen on anything but
+`hook.sock` and its own 127.0.0.1 port (Go's loopback IPv6 probes aside),
+or if it
+runs niwa with a shape other than the nine on its allow-list
+(`sessions --json [target]`, `workspace list --json`, the `dispatch` shape
+and the same without `--interactive`,
+`retask --json [--interrupt] -- <target> <prompt>`,
+`workspace make --json --repo <line> [--repo <line> ...] <name> <folder>`,
+`workspace retry --json <name> <repo>`, `lineage list --json` and
+`cleanup --json -- <session-id>`, whose one value mustn't start with `-`), or koto
+with any shape but the nine, `session list --steps --execution-dir <folder>`,
+`session list --execution-dir <folder>`, `decisions open --person owner
+--at <anchor> --format v1`, whose anchor must be `anchor-` and a session id (`^anchor-[A-Za-z0-9][A-Za-z0-9._-]*$`),
+`wait show --harness-session <id> --format v1` and `session mode get <id>`,
+whose id must pass koto's token rule (`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`),
+`wait show <name> --format v1`, whose name must be in koto's
+session-name form (`^[a-zA-Z][a-zA-Z0-9._~-]{0,255}$`), the lease's
+`session mode lease <session-id> --holder <holder> --for 120` and the same
+with `--release`, whose holder must be `bunki:` and 16 lower-case hex
+digits, and `session mode launch <session-id> --mode auto --by person --at
+<time> --label dispatch`, whose time must be UTC to the millisecond,
+and fails unless the run uses every shape on both lists but the two
+nothing calls yet (`notYetCalled`: the dispatch without `--interactive`
+and the auto launch), which it fails on if the run uses them, the scripted
+session's wait, raiser and mode reads among them (`TestEndToEndWait` and
+`TestEndToEndMode` also run them under the same check);
+`readonlycheck` holds the source to the same words, so a planted
+`workspace destroy`, `lineage show` or `lineage list` without `--json` fails
+it. It holds `cleanup` tighter, as an exact shape: niwarun's `Remove` is the
+one place it's built, as a keyed `args:` literal of exactly those words and
+one `SessionID` parameter's `Arg()`, with `dir:` the `Folder` parameter's
+`Arg()`, the session's workspace root, and a planted `--discard-unpushed`,
+`--force`, `--keep-session`, second value, appended word, unkeyed literal or
+other `dir` fails it. The scripted session removes two sessions, one
+removed and one refused, so the end-to-end run sees `cleanup` under strace
+twice, from the workspace's folder. `TestStraceAllowList`
+is that check's self-test, planting among its cases a connect, a bind and
+a listen the core's own process mustn't make. `TestPromptness` lists 26
+tasks in four workspaces, reads each one's 200-entry lineage every second,
+reads 20 trees' needs two at a time, each tree every 5 seconds (the page's
+shortest cycle, a heavier load than its own 7 seconds for so many trees), through a fake koto that answers each anchor from its own
+`needs-at` folder after half a second, and measures how soon a started
+task, a new conversation item, a mark change, a task turning Waiting, its
+leaving Waiting, a permission request's card, that card's going once its
+request is answered in the session (two readings), a card's going once a
+"Decline and send" on it answers delivered, a held message's delivery, a
+new lineage link, a need koto starts listing and its going once koto stops
+show, against limits of 5, 10, 10, 5, 10, 5, 10, 5, 15, 10, 10 and 10
+seconds, each measured by asking the route every 100 milliseconds until its
+answer changes (a 503 from the needs route counting as not shown). It also
+fails when any task-list or conversation request in the run takes longer
+than 4 seconds, or when `koto-calls.log` shows more than two needs reads
+started within one read's half second. Its last two subtests end one
+session's turn and read its wait as the page does, every 5 seconds: a wait
+koto records, and its going once koto ends it, must each show within 10
+seconds. `TestLoadWaits` is the load run, filtered by its name: 20 trees of
+40 stopped sessions, 10 of them unarmed so their mode is read, and 4 working
+ones, every fake koto read taking half a second, read for at least three
+wait cycles as the page reads them (needs 2 at a time, waits and the raisers
+of shown needs 4 at a time, modes 2 at a time, all every 5 seconds, the shortest needs cycle, and the
+task list and a conversation each cycle). From each read's start and end in
+`koto-calls.log` it fails when wait reads (harness and raiser together) run
+more than 4 at once, mode reads more than 2 or needs reads more than 2, when
+any read runs past 3 seconds or logs no end, when koto reads anything but a
+listed stopped session's wait, a shown need's raiser, an unarmed session's
+mode or a top's needs, or when the need listed in two trees' answers costs
+more than one read of its raiser in a wait cycle. A change to one session's
+wait must show within 10 seconds, and every task-list and conversation
+request must answer within 4 seconds. It takes about 40 seconds.
+
+## The terminal session test
+
+`TestEndToEndTerminalSession` (`core/cmd/bunki-core/terminal_test.go`, run
+by CI's end-to-end step) keeps bunki from splitting sessions into its own and
+the terminal's. With no bunki-core running, it runs `niwa dispatch --detach
+--json` from the workspace folder as a terminal would, without bunki's
+`--environment`. It then stands in for what niwa and the harness leave for
+the session that answer names: a live process in its own session with its
+status record, the instance folder, the conversation record and the listing
+row. Next it starts the built bunki-core with `--exit-with-stdin`. It checks
+that the session is listed at its turn, that its conversation and step are
+served, and that a send answers delivered through `niwa retask` for that
+session, and that bunki-core ran no dispatch. Last, it closes bunki-core's
+standard input. bunki-core must exit 0 within `ShutdownLimit`, the stand-in
+process must still run (bunki-core didn't kill it; a real `niwa retask`
+resumes a session under a new pid), its record, conversation and instance
+must be unchanged, and a `niwa retask` from the terminal must answer. A real dispatch, the
+session's reply and its answer after bunki-core stops need a real harness.
+They're the hand walk in `docs/walks/WALK-terminal-sessions.md`, which also
+writes down the two known limits: the permission card covers only sessions
+bunki started, and a Claude Code session started without niwa isn't listed.
+Add a record there when you run it.
