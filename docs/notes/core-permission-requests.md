@@ -140,8 +140,11 @@ own state, before a held request marks the task Waiting, so a held session
 reading `busy` counts as out of `waiting`). Only readings started at
 least a second (`ReadingGap` in `core/internal/permreq`) after `Card`
 first handed the request out, and after the last reading that counted,
-count; one inside that gap changes nothing, but a permission wait still
-starts the count again whenever it comes. One reading out of `waiting`
+count; one inside that gap changes nothing, but a permission wait there still
+starts the count again. Readings can come out of order, when one read is held
+up while a later one finishes: one that started before the newest taken never
+counts, and a late permission wait starts the count again unless it started
+before the last reading that counted. One reading out of `waiting`
 marks the request ended in the session, and an answer to it is then
 refused as ended, with nothing written to the hook and no line; two in a row with no permission
 wait, an unreadable reading counting, close the card and the hook's
@@ -170,8 +173,8 @@ cases, and with no bunki-core running or another holding the data
 directory's lock, the hook exits 0 with no output, so the request stands
 in the session and the page shows the hand-off notice. `permreq.Table`
 remembers, in memory only, the sessions whose request it dropped at the
-standing time, until a reading sees the session's record out of `waiting`
-or a new request for it is held; `marks.NoticeFor` asks it through a function,
+standing time, until a reading started since then sees the session's record
+out of `waiting` or a new request for it is held; `marks.NoticeFor` asks it through a function,
 so `marks` doesn't import `permreq`, and gives `stood_too_long` for those.
 When `WritePlugin` or `ListenHook` fails, bunki-core says so once and runs
 on, starting tasks without `plugin_dirs`; the task list's
