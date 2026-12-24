@@ -55,7 +55,8 @@ minute to be told what bunki already knew.
 ## Goals
 
 - The person can believe the window at a glance: what it says about a session
-  is one consistent statement, at most seconds old.
+  is one consistent statement, and what it's doing and waits for is at most
+  seconds old.
 - What the person was doing is left alone when a session they aren't looking at
   changes.
 - Trouble with one source shows on what that source feeds, and clears by
@@ -76,12 +77,14 @@ minute to be told what bunki already knew.
 - As someone on a loaded machine, I want a slow session list to say it's out of
   date while my open conversation keeps going, so that I can carry on working.
 - As someone with several windows open, one per workspace, I want each to be
-  told of changes as promptly as a single one, so that I can keep them all open.
+  told of changes as promptly as a single one, so that I can keep them all
+  open.
 - As someone who sends messages to sessions I started in a terminal, I want
   that to keep working as it does, so that using bunki doesn't mean moving my
   sessions into it.
 - As a bunki maintainer, I want to count what each part of the page redraws, so
-  that I can tell whether a change made the window restless again.
+  that I can tell whether a change made the window restless again, and to count
+  what an idle bunki starts, so that I can tell whether it went back to asking.
 
 ## Requirements
 
@@ -92,11 +95,13 @@ minute to be told what bunki already knew.
   permission request, who started it and whether it can be messaged.
 - **Stop**: the moment the harness records that a session stopped working,
   whether its turn ended or it's held on a permission request, a question or a
-  dialog. Times "from the stop" count from that record.
+  dialog. The record is the session's own status record turning idle or
+  waiting, or, when it's written first, the line that ends the turn in its
+  conversation record. Times "from the stop" count from the earlier of the two.
 - **Wait line**: the words under a stopped session's name saying what it waits
   for.
-- **Change**: a difference in session content the window shows. An age
-  counting up is not one.
+- **Change**: a difference in session content the window shows. An age counting
+  up is not one.
 - **Part**: a piece of the page that redraws by itself: one session's row, the
   list "Waiting on you", the open conversation, one of its items, the message
   box, the workflow step line, the home view and the top bar at least.
@@ -115,9 +120,10 @@ minute to be told what bunki already knew.
 - **R4. The two stops that can take longer.** (a) A session interrupted or
   ended in a way that leaves no turn-end record shows its mark and wait line,
   still together, within 5 seconds, since nothing but a settling time tells it
-  from a turn still being written. (b) When koto or niwa takes more than 1.5 seconds
-  to answer what the stop asked, the mark shows by itself within the 2 seconds
-  and the wait line follows, in one further change, when the answer comes.
+  from a turn still being written. (b) When everything the stop asked of koto
+  and niwa takes more than 1.5 seconds in all, the mark shows by itself within
+  the 2 seconds and the wait line follows, in one further change, when the
+  answer comes. When both hold, the mark shows by itself within the 5 seconds.
 - **R5. The need follows once.** A need the stopping session raised joins
   "Waiting on you" as one further change, within 10 seconds of koto listing it.
   It moves no row of the session list and no scroll position.
@@ -125,8 +131,8 @@ minute to be told what bunki already knew.
   session's name, mark, wait line or place, except where the changed fact is
   part of what they say: a wait line that names the changed session, a tree
   that gains or loses it, and the places the list's own order gives a session
-  that stops running or is gone. A session nothing changed about keeps the same
-  mark, word and wait line for as long as nothing changes.
+  whose mark becomes Not running or Session gone. A session nothing changed
+  about keeps the same mark, word and wait line for as long as nothing changes.
 - **R7. What the person was doing survives.** A half-typed message, the reading
   position in the conversation, the scroll position of the session list and the
   selected session are kept while other sessions change, and while the open one
@@ -143,44 +149,57 @@ minute to be told what bunki already knew.
   within 1 second.
 - **R10. A sent message shows at the press.** Within 1 second of the person
   pressing Send, the message is in the conversation, marked as theirs and with
-  a state that says it's on its way, until the send's outcome is known. An
-  accepted message then shows once, never twice, when the session's own record
-  holds it. A message that was refused, or whose outcome bunki can't tell, says
-  so where it stands, and its text can be put back in the message box.
+  a state that says which of these holds: it's on its way; niwa took it and the
+  session's record doesn't hold it yet; it was refused; or bunki can't tell
+  what happened to it. Once the record holds it, it shows once, never twice.
+  The text of a refused message, or of one bunki can't tell about, can be put
+  back in the message box. A message held until the turn ends isn't a sent one:
+  it shows where held messages show today until bunki sends it.
 - **R11. Sending doesn't wait on a listing.** A send to a listed session goes
   to niwa without waiting for niwa to list every session first. A session that
   can't be messaged is still refused as it is today.
 - **R12. A reply shows as it's written.** A new item in the record of an open
   conversation shows within 2 seconds of being written.
 - **R13. Listing trouble marks the list.** When niwa's listing of sessions
-  fails, or is overdue, the session list says it's out of date and keeps what
-  it last showed, marks included where bunki-core still reads them itself. The
-  open conversation goes on updating and messages can still be sent. The
-  words name the list and niwa, not the connection to bunki. When niwa answers,
-  the list is current within 5 seconds of the answer, with no click.
-- **R14. Each source marks its own part.** The same holds for every other
-  origin: a koto or lineage read that fails marks only what that read feeds.
+  fails, or has run 10 seconds with no answer, the session list says within 1
+  second that it's out of date and keeps what it last showed, marks included
+  where bunki-core still reads them itself. The open conversation goes on
+  updating and messages can still be sent. The words name the list and niwa,
+  not the connection to bunki. A listing that failed or was given up is tried
+  again within 10 seconds. When niwa answers, the list is current within 5
+  seconds of the answer, with no click. Before niwa's first answer there's
+  nothing to keep, so the list says it's waiting for niwa.
+- **R14. Each source marks its own part.** A koto or lineage read that fails
+  marks only what that read feeds, and the mark goes when a later read answers.
+  Each keeps what it does today on a failed read: needs stay as last read, with
+  the line that some can't be read; the wait line and the workflow step say
+  they can't be read; and sessions keep the places the last lineage answer gave
+  them.
 - **R15. An unreadable conversation is said once.** Opening a conversation that
   bunki can't find or read says so once, and it isn't asked for again until the
   person opens it again or bunki-core learns that its record changed. A
   selected session that leaves the list keeps the conversation it showed and
   says it's no longer listed.
 - **R16. A lost connection is only that.** "Lost connection to bunki." shows
-  only when the window can't reach bunki-core. The window goes on trying to
-  reach it, and on success shows the current state of everything, with nothing
-  that changed in between missing.
+  only when the window can't reach bunki-core. It shows within 15 seconds of
+  the loss. The window tries again at least every 5 seconds, and on success
+  shows the current state of everything within 2 seconds, with nothing that
+  changed in between missing. A bunki-core that was restarted refuses the
+  window's credential, and the window says what it says today for that.
 - **R17. Quiet when idle.** While no session changes and nobody touches the
   window, bunki starts no niwa or koto process to learn a session's state
   (whether it's working, stopped or waiting, and what for) or to read its
-  turns. It may still ask niwa which sessions exist, at most once a minute when
-  nothing suggests the answer changed, and koto for needs and workflow steps
-  until koto can say that they changed.
+  turns. It may still ask niwa which sessions exist and which session started
+  which, at most once a minute each per workspace when nothing suggests the
+  answer changed, and koto for needs and workflow steps, no more often than
+  today, until koto can say that they changed.
 - **R18. Asked once for all windows.** A question bunki-core has to put to niwa
   or koto is put once, however many windows show the answer.
 - **R19. Several windows.** With six windows open on one bunki-core, each on
   its own workspace, every timing here holds in each of them, and the person's
   own actions (selecting, sending, answering a request) aren't held up by the
-  other windows.
+  other windows. More windows may open, up to the 20 the app allows, and each
+  still shows every change.
 - **R20. Sending needs no import.** Every listed session can be messaged
   whoever started it and wherever it runs. Nothing here makes a message depend
   on bunki running the session or taking it over.
@@ -194,8 +213,9 @@ minute to be told what bunki already knew.
 - **R23. Nothing else changes.** What the window shows and does today stays:
   the order and grouping of the list, the marks and their words, "Waiting on
   you" and its count, notifications and when they fire, the permission request
-  and its answer, the home view, the note that a person is present, and starting,
-  removing and making. Each keeps the promptness its own requirements give it.
+  and its answer, the home view, the note that a person is present, and
+  starting, removing and making. Each keeps the promptness its own requirements
+  give it.
 
 ### Non-functional
 
@@ -211,14 +231,22 @@ minute to be told what bunki already knew.
 - **R27. Room for one workspace.** The record can later be held for a single
   workspace by choosing what is put in it, with no change to what the page
   reads.
-- **R28. Delivered in steps.** The work can land in steps that each leave the
-  window working as before or better.
+- **R28. Delivered in steps.** The work can land in steps, each of which passes
+  every check the repository has at that point, R23's among them.
+- **R29. The earlier choices are amended.** Each bunki design that chose asking
+  on a timer over telling the window says what changed, why its reason no
+  longer holds, and where the new arrangement is written.
 
 ## Acceptance Criteria
 
 Unless a criterion says otherwise, the window is on a workspace of at least
 twenty niwa sessions.
 
+- [ ] Over one minute with nothing changing, an open window that has loaded
+      sends bunki-core no request for session content, one kept-open request
+      aside, and a change made after that minute still shows (R1, R2).
+- [ ] The record names one origin for each fact, and a test fails when a fact
+      has none or two (R1).
 - [ ] One session stops at a question it raised in koto: its mark and wait line
       change in the same redraw, within 2 seconds of the stop, and no other row
       changes or moves (R3, R6).
@@ -226,24 +254,32 @@ twenty niwa sessions.
       at the end of an ordinary turn (R3).
 - [ ] A session interrupted mid-turn shows its mark and wait line together
       within 5 seconds (R4).
-- [ ] With koto made to take 2.5 seconds, the mark shows within 2 seconds of
-      the stop and the wait line in exactly one further change (R4).
+- [ ] With koto, and in a second run niwa, made to take 2.5 seconds, the mark
+      shows within 2 seconds of the stop and the wait line in exactly one
+      further change (R4).
 - [ ] The need from the first criterion joins "Waiting on you" in one further
       change, within 10 seconds of koto listing it, and the list's rows and
       scroll position don't move (R5).
-- [ ] With the redraw count on, a changed mark on one of twenty sessions counts
-      a redraw for that session's row and, when it's open, its conversation,
-      and none for any other row, the message box or the rest of the main area
+- [ ] With the redraw count on and another session open, a changed mark on one
+      of twenty sessions counts a redraw for that session's row, and for
+      "Waiting on you" only when what it lists changed, and none for any other
+      row or anything in the main area. With the changed session open, its
+      conversation's header counts too, and its message box only when what the
+      box offers changed. With the home view showing, the home view counts too
       (R6, R22).
+- [ ] With the count off, as it is by default, the page holds no count; it's
+      switched on in the released build (R22).
+- [ ] A session whose mark becomes Not running moves to its place in the list's
+      order, and only its own row redraws (R6).
 - [ ] A half-typed message, a conversation scrolled part way, a list scrolled
       part way and the selection are unchanged after three other sessions each
-      change (R7).
+      change, and after three items arrive in the open conversation (R7).
 - [ ] Text typed for one session is in its box after selecting two others and
       returning (R8). A handed-back message survives the same, and survives the
       window being closed before it was shown (R8).
 - [ ] A session nobody touches shows the same mark, word and wait line at every
       sample over five minutes while others change (R6).
-- [ ] Clicking between five opened sessions, twice round, never draws an empty
+- [ ] Clicking between ten opened sessions, twice round, never draws an empty
       or loading conversation (R9).
 - [ ] A conversation that grew while another was selected shows its new items
       within 1 second of being selected again (R9).
@@ -251,38 +287,54 @@ twenty niwa sessions.
       of the press, while niwa takes 5 seconds to answer the send, and shows
       once after the session's record holds it (R10).
 - [ ] A refused send shows as refused where the message stands, and its text
-      can be put back in the box (R10).
+      can be put back in the box. So does one whose answer from niwa can't be
+      read, which says bunki can't tell (R10).
 - [ ] With niwa's listing hanging, a send to a listed session reaches niwa's
-      message command within 1 second of the press (R11).
+      message command within 1 second of the press. A session that can't be
+      messaged is still refused, with the words it has today (R11).
 - [ ] An item appended to the open conversation's record shows within 2 seconds
       (R12).
-- [ ] With niwa's listing hanging, the list says it's out of date, an item
-      appended to the open conversation still shows within 2 seconds, and "Lost
-      connection to bunki." never shows. When niwa answers, the list is current
-      within 5 seconds with no click (R13, R16).
-- [ ] The same when the listing hangs from the window's first load, as when the
-      system holds niwa behind a permission prompt for two minutes (R13).
+- [ ] With niwa's listing hanging, the list says it's out of date within 11
+      seconds of the listing's start, an item appended to the open conversation
+      still shows within 2 seconds, and "Lost connection to bunki." never
+      shows. When niwa answers, the list is current within 5 seconds with no
+      click. The same when the listing exits with an error or answers something
+      unreadable (R13, R16).
+- [ ] When the listing hangs from the window's first load for two minutes, as
+      when the system holds niwa behind a permission prompt, the list says
+      within 11 seconds that it's waiting for niwa, "Lost connection to bunki."
+      never shows, and the sessions show within 5 seconds of niwa's answer with
+      no click (R13, R16).
 - [ ] With koto failing, only wait lines, needs and the workflow step say they
-      can't be read (R14).
+      can't be read; with the lineage read failing, sessions keep their places
+      and nothing else changes. Both clear at the next answer (R14).
 - [ ] Opening a conversation whose record is missing says so, and over one
-      minute it's asked for once (R15).
-- [ ] After bunki-core is stopped and started again behind an open window, or
-      the window's connection is cut, the window says the connection is lost,
-      then shows the current state with no click, a change made in between
-      included (R16). When the new bunki-core refuses the window's credential,
-      the window says what it says today for that.
+      minute it's asked for once. When the record then appears, the
+      conversation shows with no click (R15).
+- [ ] A selected session that leaves the list keeps its conversation and says
+      it's no longer listed (R15).
+- [ ] With the window's connection to a running bunki-core cut and restored,
+      the window says the connection is lost within 15 seconds, then shows the
+      current state within 7 seconds of its return with no click, a change made
+      in between included (R16).
+- [ ] After bunki-core is stopped and started again behind an open window, the
+      window says what it says today when its credential is refused (R16).
 - [ ] Over ten minutes with no session changing and nobody touching the window,
       no niwa or koto process runs for a session's state or turns, and niwa
-      lists sessions at most ten times (R17).
+      lists sessions at most ten times and reads lineage at most ten times per
+      workspace (R17).
 - [ ] With three windows on the same workspace, the number of niwa and koto
-      processes over a minute is the same as with one (R18).
+      processes over five minutes is within one per question of the number with
+      one window (R18).
 - [ ] With six windows open on six workspaces, the stop, send and reply
-      criteria hold in each, and a send from one window starts within 1 second
-      while the others are receiving changes (R19).
+      criteria hold in each, and a send, a selection and an answered request in
+      one window each reach bunki-core within 1 second while the others are
+      receiving changes. With 20 open, a change shows in every one (R19).
 - [ ] A session started with niwa in a terminal, with bunki not running at the
       time, can be messaged from the window as before (R20).
-- [ ] A session bunki's own manager holds changes in the window from the
-      manager's report alone, with no harness file of its read for state (R21).
+- [ ] With a stand-in process, a session bunki's own manager holds changes in
+      the window from the manager's report alone, with no harness file of its
+      read for state (R21).
 - [ ] The checks for list order, the band, notifications, the permission
       request, presence, starting, removing and making pass with their expected
       words, order and limits as they are today (R23).
@@ -291,10 +343,13 @@ twenty niwa sessions.
 - [ ] A request for changes without the credential, or from another origin, is
       refused; bunki-core stops within its limit while six windows are being
       told of changes (R25).
-- [ ] The cost of noticing changes is measured on 50 unchanged sessions and is
-      under the limit (R26).
+- [ ] The cost of noticing changes is measured on 50 unchanged sessions over
+      five minutes and is under the limit (R26).
 - [ ] A test builds the record for one of two workspaces and finds nothing of
       the other's in it (R27).
+- [ ] Every job of CI passes at each step's final commit (R28).
+- [ ] Each design under `docs/designs/current/` that rejected a push channel
+      names this feature's design and the reason that no longer holds (R29).
 
 ## Out of Scope
 
@@ -305,7 +360,8 @@ twenty niwa sessions.
   the words R13, R14, R15 and R16 need are in.
 - Changes to niwa or koto. Where one of them can't yet say that something
   changed, bunki-core goes on asking, once for all windows.
-- Settling a need or changing a wait from the window.
+- Settling a need or changing a wait from the window, and catching every change
+  to a wait as it happens (see Known Limitations).
 - Sessions on other machines, and a separate bunki per workspace.
 - Keeping drafts, or the record itself, across a restart of bunki.
 
@@ -345,5 +401,4 @@ twenty niwa sessions.
   address, shared by every window, so six is where a window that kept one to
   itself would leave none for anything else. The timings are held to that
   number because it's where a careless answer breaks. No count of how many
-  windows people open exists. More windows may open, up to the limit the app
-  already has, and still show everything, at most a second later each.
+  windows people open exists.
