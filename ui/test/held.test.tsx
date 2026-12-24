@@ -271,7 +271,9 @@ test("a send that didn't go keeps the Interrupt choice with the text, for a retr
 });
 
 // A choice belongs to the mark it was made under (bunki#44): the same radio
-// means interrupting while Working and declining while Waiting.
+// means interrupting while Working and declining while Waiting. Each case ends
+// on a mark that offers the choice, since only there does a send show that it
+// was put back and not just hidden.
 for (const [from, label, to, back] of [
   ["working", "Interrupt and send", "your_turn", "working"],
   ["working", "Interrupt and send", "waiting", "waiting"],
@@ -299,6 +301,40 @@ for (const [from, label, to, back] of [
     }
     await sendFrom(container, "stop and look at the logs");
     assert.deepEqual(modes, ["hold"]);
+    await act(() => root.unmount());
+  });
+}
+
+// A message already sent keeps the meaning it had at the press, whatever the
+// mark does before the answer; only the choice for the next one is put back.
+for (const [from, label, to, sent] of [
+  ["working", "Interrupt and send", "waiting", "interrupt"],
+  ["waiting", "Decline and send", "working", "decline"],
+] as const) {
+  test(`a message sent with "${label}" goes as that when the mark turns ${to} before the answer, and a retry of it holds`, async () => {
+    const modes: string[] = [];
+    let answer = () => {};
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const fetchFn: Fetch = async (_input, init) => {
+      modes.push((JSON.parse(String(init?.body)) as { mode: string }).mode);
+      await answered;
+      return reply(502, {});
+    };
+    const box = (mark: "working" | "waiting") => <MessageBox taskId="d1" fetchFn={fetchFn} mark={mark} />;
+    const { container, root } = await render(box(from));
+    await pickMode(container, label);
+    await sendFrom(container, "stop and look at the logs");
+    await act(async () => {
+      root.render(box(to));
+    });
+    assert.deepEqual(modes, [sent], "sent once, as picked");
+    await act(async () => answer());
+    await settle();
+    assert.equal(Reflect.get(textarea(container), "value"), "stop and look at the logs");
+    await sendFrom(container, "stop and look at the logs");
+    assert.deepEqual(modes, [sent, "hold"]);
     await act(() => root.unmount());
   });
 }

@@ -46,7 +46,8 @@ export function sendMode(mark: Mark | undefined, choice: "hold" | "interrupt"): 
 // choiceAfterSend is the send choice once a send has answered. Interrupting
 // is the exception, so a message that left the box, delivered or held, puts
 // the choice back on holding; an answer that keeps the text keeps the choice
-// with it, so a retry goes the way the person chose.
+// with it, so a retry goes the way the person chose while the mark stays the
+// same (MessageBox puts it back once the mark changes).
 export function choiceAfterSend(choice: "hold" | "interrupt", r: SendResult): "hold" | "interrupt" {
   return r.result === "delivered" || r.result === "held" ? "hold" : choice;
 }

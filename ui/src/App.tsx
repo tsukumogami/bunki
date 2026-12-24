@@ -757,7 +757,8 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // A session started in another workspace is handed to that workspace's
   // window, which opens, or comes forward, for it and opens the session
   // there with the notice (openStarted, through the subscription below).
-  // This window goes home, so the start shows in one window only.
+  // This window goes home, so the start shows in one window only, unless the
+  // person has moved on.
   //
   // Whatever the person went to while the start waited for its answer stays:
   // the list read shows what was started. A start that named no session has
