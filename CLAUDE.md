@@ -460,8 +460,14 @@ change count don't wait, and a read that timed out sets no wait. `core/internal/
 over the page's requests, and `ui/test/listrest.test.tsx` covers the timer.
 The card's text is a Bash call's
 command, after a "Runs outside the sandbox." line when the call sets
-`dangerouslyDisableSandbox`; an `Edit`, `Write` or `NotebookEdit` call's file
-path, then its new content; and any other call's input as indented JSON.
+`dangerouslyDisableSandbox`; a `Write` call's file path, then its content; an
+`Edit` call's file, a line saying so when it replaces every match, then the
+replaced text and the new text (or the deleted text alone), and a
+`NotebookEdit` call's notebook, cell, what happens to the cell and the new
+source, each part under a label of bunki's; and any other call's input as
+indented JSON. Each of those labels starts with a pilcrow (U+00B6), and one in
+an edit call's own text shows as `\u00b6`, so text from the call can't pass for
+a label, even where the page wraps a long line (`core/internal/permreq/text.go`).
 `core/internal/shown` owns the escaping and the cut, for the card and for a
 need's question and choices alike: control, bidirectional, zero-width and
 other invisible format characters show as escapes (`\u202e`), newlines and tabs excepted, and so do every

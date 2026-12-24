@@ -360,9 +360,10 @@ const (
 
 // Card is a permission request the task's session raised and bunki holds:
 // its id, which an answer carries, the tool it asks to use, the text to show
-// (a command for Bash, the file path and new content for Edit, Write and
-// NotebookEdit, the call's input as indented JSON otherwise, with invisible
-// characters shown as escapes), and when bunki received it. A text past
+// (a command for Bash, the file path and content for Write, the labelled
+// parts of the edit for Edit and NotebookEdit, the call's input as indented
+// JSON otherwise, with invisible characters shown as escapes), and when
+// bunki received it. A text past
 // 2,000 characters is cut there: Shortened is set and FullText holds the
 // whole escaped text. TouchesBunki is set when the text names bunki's own
 // data directory.

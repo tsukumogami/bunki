@@ -57,6 +57,8 @@ func spelled(spellings []string) []string {
 // Edit or NotebookEdit call's parts under bunki's own labels (editText,
 // notebookText); and any other call's input as indented JSON. A call whose
 // input lacks the fields its tool's text needs shows as indented JSON too.
+// Bash and Write calls are read into structs, which take a key in any case;
+// only the edits' parts are read by exact key (fields).
 func cardText(tool string, input json.RawMessage) string {
 	switch tool {
 	case "Bash":
@@ -94,7 +96,7 @@ func cardText(tool string, input json.RawMessage) string {
 	if tool == "Edit" || tool == "NotebookEdit" {
 		// The input has no labels, so nothing in it may show their sign. In
 		// JSON the escape means the sign itself.
-		return strings.ReplaceAll(out.String(), "¶", `\u00b6`)
+		return strings.ReplaceAll(out.String(), sign, signEscape)
 	}
 	return out.String()
 }
@@ -103,11 +105,13 @@ func cardText(tool string, input json.RawMessage) string {
 // text that goes, added for text that comes. They say which text a line
 // belongs to, but don't set bunki's own labels apart alone: the page wraps a
 // long line, so a piece of one can be drawn at the card's edge with no marker
-// before it. Each label therefore starts with a sign, ¶, that text from the
-// call never shows (unsigned).
+// before it. Each label therefore starts with sign, which text from the call
+// never shows: it has signEscape there (unsigned).
 const (
-	removed = "- "
-	added   = "+ "
+	removed    = "- "
+	added      = "+ "
+	sign       = "¶"
+	signEscape = `\u00b6`
 )
 
 // editText is an Edit call's card text: the file, a line saying so when the
@@ -121,17 +125,17 @@ func editText(input json.RawMessage) (text string, ok bool) {
 	if in.bad || path == nil || *path == "" || before == nil || after == nil {
 		return "", false
 	}
-	text = "¶ File: " + oneLine(*path)
+	text = sign + " File: " + oneLine(*path)
 	if every {
-		text += "\n¶ Applies to every match in the file."
+		text += "\n" + sign + " Applies to every match in the file."
 	}
 	switch {
 	case *before == "":
-		return text + "\n¶ Replaces no text." + part("¶ New text:", added, *after), true
+		return text + "\n" + sign + " Replaces no text." + part(sign+" New text:", added, *after), true
 	case *after == "":
-		return text + part("¶ Deleted text:", removed, *before), true
+		return text + part(sign+" Deleted text:", removed, *before), true
 	}
-	return text + part("¶ Replaced text:", removed, *before) + part("¶ New text:", added, *after), true
+	return text + part(sign+" Replaced text:", removed, *before) + part(sign+" New text:", added, *after), true
 }
 
 // notebookText is a NotebookEdit call's card text: the notebook, what
@@ -146,21 +150,21 @@ func notebookText(input json.RawMessage) (text string, ok bool) {
 		return "", false
 	}
 	named := cell != nil && *cell != ""
-	act, unnamed := "¶ Replaces the cell: ", "¶ Replaces a cell the call doesn't name."
+	act, unnamed := sign+" Replaces the cell: ", sign+" Replaces a cell the call doesn't name."
 	deletes := false
 	if mode != nil {
 		switch *mode {
 		case "replace":
 		case "insert":
-			act, unnamed = "¶ Inserts a new cell after the cell: ", "¶ Inserts a new cell at the start of the notebook."
+			act, unnamed = sign+" Inserts a new cell after the cell: ", sign+" Inserts a new cell at the start of the notebook."
 		case "delete":
-			act, unnamed = "¶ Deletes the cell: ", "¶ Deletes a cell the call doesn't name."
+			act, unnamed = sign+" Deletes the cell: ", sign+" Deletes a cell the call doesn't name."
 			deletes = true
 		default:
 			return "", false
 		}
 	}
-	text = "¶ Notebook: " + oneLine(*path) + "\n"
+	text = sign + " Notebook: " + oneLine(*path) + "\n"
 	if named {
 		text += act + oneLine(*cell)
 	} else {
@@ -169,14 +173,14 @@ func notebookText(input json.RawMessage) (text string, ok bool) {
 	if kind != nil && *kind != "" {
 		// A replaced cell can change type too, and a code cell runs where a
 		// markdown one doesn't, so the type is part of what is allowed.
-		text += "\n¶ Cell type: " + oneLine(*kind)
+		text += "\n" + sign + " Cell type: " + oneLine(*kind)
 	}
 	if !deletes {
-		return text + part("¶ New source:", added, *source), true
+		return text + part(sign+" New source:", added, *source), true
 	}
 	if *source != "" {
 		// A deletion has no use for it, but the call holds it.
-		text += part("¶ Source sent with the call:", added, *source)
+		text += part(sign+" Source sent with the call:", added, *source)
 	}
 	return text, true
 }
@@ -192,7 +196,9 @@ func part(label, mark, text string) string {
 }
 
 // oneLine is a value that stands on a label's own line, a path or a cell's
-// id, with its newlines as escapes so that it can't start a line.
+// id, with its newlines as escapes so that it can't start a line. One that
+// holds a backslash and an n reads the same as one with a newline: a card
+// shows a single path, so there are no two to tell apart.
 func oneLine(s string) string {
 	return strings.ReplaceAll(unsigned(s), "\n", `\n`)
 }
@@ -202,10 +208,10 @@ func oneLine(s string) string {
 // before the sign, or before the escape's own letters, are doubled, so no two
 // texts show the same and an edit that swaps one for the other can be seen.
 func unsigned(s string) string {
-	return strings.ReplaceAll(beforeSign.ReplaceAllString(s, "$1$1$2"), "¶", `\u00b6`)
+	return strings.ReplaceAll(beforeSign.ReplaceAllString(s, "$1$1$2"), sign, signEscape)
 }
 
-var beforeSign = regexp.MustCompile(`(\\+)(¶|u00b6)`)
+var beforeSign = regexp.MustCompile(`(\\+)(` + sign + `|` + strings.TrimPrefix(signEscape, `\`) + `)`)
 
 // fields is a call's input, read by exact key: encoding/json fills a struct
 // from a key in any case, which would let `OLD_STRING` stand in for the
