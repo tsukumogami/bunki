@@ -322,7 +322,21 @@ func TestANiwaThatGaveNoAnswerReadsUnreadable(t *testing.T) {
 	st := &starter{}
 	srv := startServer(st, niwarun.VersionUnread)
 	rec := send(t, srv.Handler(), "GET", "/api/workspaces", "", nil)
-	if !strings.Contains(rec.Body.String(), `"state":"unreadable"`) || st.listings != 0 {
-		t.Fatalf("workspaces = %s after %d listings, want unreadable after none", rec.Body.String(), st.listings)
+	if !strings.Contains(rec.Body.String(), `"state":"unreadable"`) || !strings.Contains(rec.Body.String(), NiwaNoAnswer) || st.listings != 0 {
+		t.Fatalf("workspaces = %s after %d listings, want unreadable, saying niwa didn't answer, after none", rec.Body.String(), st.listings)
+	}
+}
+
+// A make and a retry each read the version and then run once, whatever comes
+// of them: neither is asked of niwa again for a new reading's sake.
+func TestAMakeAndARetryRunOnce(t *testing.T) {
+	for _, failure := range []error{nil, errors.New("no record")} {
+		m := &maker{err: failure, retryErr: failure}
+		srv := makeServer(m, niwarun.VersionReady)
+		postMake(t, srv, goodMake(t))
+		send(t, srv.Handler(), "POST", "/api/makes/0123456789abcdef/retry", `{"repo":"r"}`, acting)
+		if len(m.reqs) != 1 || len(m.retries) != 1 {
+			t.Fatalf("with %v: %d makes and %d retries, want one of each", failure, len(m.reqs), len(m.retries))
+		}
 	}
 }

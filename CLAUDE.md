@@ -87,16 +87,21 @@ holds them. At start it runs `niwa sessions --json bunki-version-probe`
 from `/`: a `usage` refusal means niwa is older than v0.49.0, and the page then
 offers no start, as it does when niwa isn't on the search path or gives no
 answer in 10 seconds. `niwarun.Versions` keeps that reading and takes it
-again, with no restart, when the page asks for the workspaces, a start, a make
-or a retry and the reading isn't ready, the niwa found on the search path is
+again, with no restart, when the page asks for the workspaces, the makes, a
+start, a make or a retry and the reading isn't ready, the niwa found on the search path is
 another file (what a link leads to, its size and its time, an older time
-counting too), or a workspace listing couldn't be read or a start was refused
-as `usage` since. While niwa is ready, its file stays and those calls succeed,
+counting too), or the page's workspace listing couldn't be read or a start was
+refused as `usage` since (a make or a retry refused so, or the listing read for
+a make's default folder, doesn't count). While niwa is ready, its file stays and those calls succeed,
 it runs no probe, and none runs on a timer. A niwa gone from the search path
 reads missing at once, with no run. One probe runs at a time, and whoever asks
 meanwhile waits for it; within 2 seconds of its end (`ProbeGap`), or three
 times as long as it took while the file is the same, an ask gets the last
-answer at once. A new reading never repeats a start, a make or a retry. With a niwa that has no session listing, it reads niwa's
+answer at once. A new reading never repeats a start, a make or a retry. The
+page asks when it loads and, while its last answer was `missing`, `too-old`,
+`unreadable` or a failed read, once each time the new-session form is opened
+(`ui/src/NewTask.tsx`, never on a timer), keeping the old answer drawn until a
+good one replaces it; `ui/test/reopen.test.tsx` covers it. With a niwa that has no session listing, it reads niwa's
 session record files under each `--workspace-root` instead; that fallback lives in
 `core/internal/tasks/records` so it can be deleted on its own. The record reader in
 `core/internal/transcript` opens only that one file, and only when it's a regular

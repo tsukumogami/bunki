@@ -14,9 +14,9 @@ import (
 // probeArgs is the version probe's command line.
 var probeArgs = []string{"sessions", "--json", "bunki-version-probe"}
 
-// waitState asks for the workspaces, as a person reopening the new-session
-// box does, until the document's state is want. The time allowed is far more
-// than the change needs, for a loaded machine.
+// waitState asks bunki-core for the workspaces until the document's state is
+// want. The time allowed is far more than the change needs, for a loaded
+// machine.
 func (s started) waitState(t *testing.T, cred, want string) {
 	t.Helper()
 	deadline := time.Now().Add(30 * time.Second)

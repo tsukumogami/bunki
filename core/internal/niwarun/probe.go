@@ -38,8 +38,8 @@ const (
 	VersionUnread  Version = "unread"
 )
 
-// Read returns v: a Version is a reading that never changes, for a server
-// that keeps none (see Versions).
+// Read returns v: a Version is a reading that never changes, which tests give
+// a server in place of the Versions bunki-core keeps.
 func (v Version) Read() Version { return v }
 
 // Doubt does nothing, as there's no reading to take again.
@@ -86,8 +86,10 @@ func readProbe(out []byte) Version {
 const ProbeGap = 2 * time.Second
 
 // probeRest is how many times as long as the last probe took the same niwa
-// is left alone, when that's longer than ProbeGap: one that hangs costs an
-// ask ProbeTimeout once in a while, not each time.
+// is left alone, when that's longer than ProbeGap: with three, asks wait on a
+// niwa that hangs a quarter of the time at most, not each time. The price is
+// that one mended with no change to its file reads unread for up to 30 seconds
+// more; a changed file waits for ProbeGap alone.
 const probeRest = 3
 
 // Versions keeps what the last version probe found, and takes it again when
@@ -136,7 +138,8 @@ func (r Runner) file() (fs.FileInfo, error) {
 // that's VersionMissing, found without running anything. When the reading has
 // to be taken again, Read runs one probe and waits for it, and every other
 // Read meanwhile waits for that same probe, so none waits longer than
-// ProbeTimeout and KillWait. Within ProbeGap of the last probe's end, or its
+// ProbeTimeout and KillWait. A Read that waits so gets that probe's answer even
+// if niwa's file changed or went meanwhile; the next Read sees that. Within ProbeGap of the last probe's end, or its
 // longer rest (probeRest) when niwa's file is the same, Read answers the last
 // reading at once instead.
 func (v *Versions) Read() Version {

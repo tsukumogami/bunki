@@ -26,6 +26,7 @@ const (
 	NiwaTooOldSentence    = "bunki needs niwa v0.49.0 or later."
 	NoWorkspaceSentence   = "niwa has no workspace on this machine yet."
 	WorkspacesUnreadable  = "bunki couldn't read niwa's list of workspaces."
+	NiwaNoAnswer          = "niwa didn't answer in time. Try again in a moment."
 	AlreadyStarting       = "bunki is already starting a session."
 	WorkspaceGoneSentence = "niwa doesn't list this workspace any more."
 	StoppingSentence      = "bunki is stopping."
@@ -144,7 +145,7 @@ func (s *Server) notReady() (string, string) {
 	case niwarun.VersionTooOld:
 		return StateTooOld, NiwaTooOldSentence
 	case niwarun.VersionUnread:
-		return StateUnreadable, WorkspacesUnreadable
+		return StateUnreadable, NiwaNoAnswer
 	}
 	return "", ""
 }
