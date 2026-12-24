@@ -16,7 +16,6 @@ import (
 	"sync"
 	"syscall"
 	"time"
-	"unsafe"
 
 	"github.com/tsukumogami/bunki/core/internal/fsread"
 )
@@ -257,19 +256,21 @@ func failedStream(err error) (<-chan Line, func() StreamResult) {
 // run, so they're named here beside the run they end.
 var EndSignals = []os.Signal{os.Interrupt, syscall.SIGTERM}
 
+// exitCheck is how often a streaming run asks whether niwa has exited.
+const exitCheck = 20 * time.Millisecond
+
 // stream starts niwa as inv says and hands its standard output back line by
 // line. inv.timeout and inv.max aren't used: a streaming run ends with its
 // context, and its output is bounded per line. inv.grace is the time between
 // SIGTERM and SIGKILL; bunki-core passes api.RunGrace.
 //
 // niwa runs in its own process group. Ending ctx sends SIGTERM to the group,
-// then SIGKILL inv.grace later if the run isn't over, so a child left behind
-// (git) ends too; KillWait after that the run stops reading. One goroutine
-// sends both signals and only then reaps niwa (see endGroup), so neither a
-// late timer nor niwa's own exit can skip the SIGKILL. niwa is started
-// from a goroutine that holds its operating-system thread until niwa exits,
-// because a parent-death signal (set where the platform has one, see
-// setParentDeath) fires when the starting thread ends, not the process.
+// then SIGKILL inv.grace later, or once niwa's output ends if that's sooner,
+// so a child left behind (git) ends too; KillWait after that the run stops
+// reading. One goroutine starts niwa, sends both signals and reaps niwa (see
+// endGroup). It holds its operating-system thread until niwa exits, because
+// a parent-death signal (set where the platform has one, see setParentDeath)
+// fires when the starting thread ends, not the process.
 func (r Runner) stream(ctx context.Context, inv invocation) (<-chan Line, func() StreamResult) {
 	path, err := r.find()
 	if err != nil {
@@ -278,20 +279,9 @@ func (r Runner) stream(ctx context.Context, inv invocation) (<-chan Line, func()
 	if err := ctx.Err(); err != nil {
 		return failedStream(err)
 	}
-	// The run owns both pipes, so it sees niwa's output end apart from
-	// niwa's exit, and cmd.Wait does nothing but reap niwa.
-	stdout, stdoutW, err := os.Pipe()
-	if err != nil {
-		return failedStream(err)
-	}
-	stderr, stderrW, err := os.Pipe()
-	if err != nil {
-		_, _ = stdout.Close(), stdoutW.Close()
-		return failedStream(err)
-	}
-	closeOutput := func() { _, _ = stdout.Close(), stderr.Close() }
-	// No context on cmd: exec would kill niwa alone and reap it, on a timer
-	// of its own.
+	// No context on cmd, and no cmd.Wait: exec's Wait reaps niwa as soon as
+	// it exits, whatever a cancel is doing at that moment, and the kill exec
+	// sends by itself reaches niwa alone, not the group.
 	cmd := exec.Command("niwa", inv.args...)
 	cmd.Path = path
 	cmd.Err = nil
@@ -299,23 +289,45 @@ func (r Runner) stream(ctx context.Context, inv invocation) (<-chan Line, func()
 	cmd.Env = Env(syscall.Environ(), r.SearchPath)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	setParentDeath(cmd.SysProcAttr)
-	cmd.Stdout, cmd.Stderr = stdoutW, stderrW
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return failedStream(err)
+	}
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		_ = stdout.Close()
+		return failedStream(err)
+	}
 
+	output := make(chan struct{}) // closed once niwa's output is over
+	ended := make(chan struct{})  // closed once the run is over
 	started := make(chan error, 1)
-	// exited gets awaitExit's answer once niwa has exited, not yet reaped.
-	exited := make(chan error, 1)
+	var status syscall.WaitStatus
+	var waitErr error
 	go func() {
+		defer close(ended)
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
-		err := cmd.Start()
-		_, _ = stdoutW.Close(), stderrW.Close()
-		started <- err
-		if err == nil {
-			exited <- awaitExit(cmd.Process.Pid)
+		if err := cmd.Start(); err != nil { // Start has closed the pipes.
+			started <- err
+			return
 		}
+		started <- nil
+		status, waitErr = endGroup(ctx, cmd.Process.Pid, inv.grace, output)
+		_ = cmd.Process.Release() // It's reaped; this drops what os keeps for it.
+		// A process niwa left behind may still hold the output.
+		limit := KillWait
+		if ctx.Err() == nil {
+			limit += inv.grace
+		}
+		select {
+		case <-output:
+		case <-time.After(limit):
+		}
+		_, _ = stdout.Close(), stderr.Close()
+		<-output
 	}()
 	if err := <-started; err != nil {
-		closeOutput()
 		return failedStream(err)
 	}
 
@@ -329,23 +341,9 @@ func (r Runner) stream(ctx context.Context, inv invocation) (<-chan Line, func()
 		_, _ = io.Copy(io.Discard, stdout)
 	})
 	reads.Go(func() { _, _ = io.Copy(&tailBuffer{max: stderrTail}, stderr) })
-	output := make(chan struct{})
 	go func() {
 		reads.Wait()
 		close(output)
-	}()
-
-	ended := make(chan struct{})
-	var waitErr error
-	go func() {
-		defer close(ended)
-		cause := endGroup(ctx, cmd.Process.Pid, inv.grace, exited, output, closeOutput)
-		waitErr = cmd.Wait()
-		if waitErr == nil {
-			waitErr = cause
-		}
-		closeOutput()
-		<-output
 	}()
 
 	var once sync.Once
@@ -355,9 +353,8 @@ func (r Runner) stream(ctx context.Context, inv invocation) (<-chan Line, func()
 			<-ended
 			res.Cut = cut
 			res.Cancelled = ctx.Err() != nil
-			var exitErr *exec.ExitError
-			if errors.As(waitErr, &exitErr) {
-				res.ExitCode = exitErr.ExitCode()
+			if status != 0 {
+				res.ExitCode = status.ExitStatus()
 			} else {
 				res.Err = waitErr
 			}
@@ -367,95 +364,51 @@ func (r Runner) stream(ctx context.Context, inv invocation) (<-chan Line, func()
 	return lines, wait
 }
 
-// endGroup returns once niwa has exited and its output is over, which exited
-// and output tell it. Until then, ctx ending sends niwa's process group
-// SIGTERM, and SIGKILL grace later. closeOutput ends the reading when a
-// process still holds the output: KillWait after the SIGKILL, or, with no
-// cancel, grace and KillWait after niwa exited. The error is ctx's if it
-// ended before niwa had exited, or awaitExit's if that failed.
+// endGroup waits for niwa to exit and reaps it, or, once ctx ends, ends
+// niwa's whole process group first: SIGTERM, then SIGKILL grace later or once
+// output, niwa's output, is over. The SIGKILL goes out then too, since a
+// child that ignored SIGTERM may not hold the output; a niwa on its way out
+// keeps its exit status. The error is ctx's when it ended the run.
 //
-// pgid is niwa's process id, and niwa leads the group. The caller reaps niwa
-// only after endGroup returns: a process id stays taken until its process is
-// reaped, so no signal sent here can reach a group that took the number
-// over, even when everything in niwa's group has ended.
-func endGroup(ctx context.Context, pgid int, grace time.Duration, exited <-chan error, output <-chan struct{}, closeOutput func()) error {
-	var (
-		cancelled   = ctx.Done()
-		cause       error
-		due         time.Time // when the SIGKILL is due; zero with no cancel
-		kill, limit <-chan time.Time
-	)
-	for exited != nil || output != nil {
+// pid is niwa's process id and its group's. A process id stays taken until
+// its process is reaped, and nothing but this function signals or reaps
+// niwa, one step after another. So no signal can reach a group that took the
+// number over, and no order of events can skip the SIGKILL.
+func endGroup(ctx context.Context, pid int, grace time.Duration, output <-chan struct{}) (syscall.WaitStatus, error) {
+	tick := time.NewTicker(exitCheck)
+	defer tick.Stop()
+	for {
 		select {
-		case <-cancelled:
-			cancelled = nil
-			_ = syscall.Kill(-pgid, syscall.SIGTERM)
-			if exited != nil {
-				cause = ctx.Err()
+		case <-tick.C:
+			if status, reaped, err := reap(pid, syscall.WNOHANG); reaped || err != nil {
+				return status, err
 			}
-			due = time.Now().Add(grace)
-			kill, limit = time.After(grace), nil
-		case <-kill:
-			kill = nil
-			_ = syscall.Kill(-pgid, syscall.SIGKILL)
-			limit = time.After(KillWait)
-		case <-limit:
-			limit = nil
-			closeOutput()
-		case err := <-exited:
-			exited = nil
+		case <-ctx.Done():
+			_ = syscall.Kill(-pid, syscall.SIGTERM)
+			cause := ctx.Err()
+			select {
+			case <-output:
+			case <-time.After(grace):
+			}
+			_ = syscall.Kill(-pid, syscall.SIGKILL)
+			status, _, err := reap(pid, 0)
 			if err != nil {
-				// Nothing will say when niwa exits, so the run can't go on.
-				// ECHILD means niwa isn't there to be reaped, so the number
-				// may be another group's; otherwise it's still niwa's.
-				if !errors.Is(err, syscall.ECHILD) {
-					_ = syscall.Kill(-pgid, syscall.SIGKILL)
-				}
-				return err
+				return status, err
 			}
-			if due.IsZero() {
-				limit = time.After(grace + KillWait)
-			}
-		case <-output:
-			output = nil
+			return status, cause
 		}
 	}
-	// A select with several cases ready picks any of them, so on a busy
-	// machine the loop can end with the grace over and the kill not sent.
-	if kill != nil && !time.Now().Before(due) {
-		_ = syscall.Kill(-pgid, syscall.SIGKILL)
-	}
-	return cause
 }
 
-// awaitExit returns nil once the child process pid has exited, and leaves it
-// for cmd.Wait to reap. Go has no call for that, so this makes the system
-// call itself; Linux and macOS give it the same arguments, and the same
-// first three fields in what it fills in.
-func awaitExit(pid int) error {
-	const (
-		pPID      = 1 // P_PID: wait for the one process
-		cldExited = 1 // CLD_EXITED; 2 is killed
-		cldDumped = 3 // CLD_DUMPED; 4 and up are still there
-	)
-	// siginfo_t: 128 bytes on Linux, 104 on macOS.
-	var info struct {
-		signo, errno, code, _ int32
-		_                     [14]uint64
-	}
+// reap collects the exit status of the child process pid, if it has exited.
+// options is 0 to wait for that, or WNOHANG not to.
+func reap(pid, options int) (status syscall.WaitStatus, reaped bool, err error) {
 	for {
-		_, _, errno := syscall.Syscall6(syscall.SYS_WAITID, pPID, uintptr(pid),
-			uintptr(unsafe.Pointer(&info)), syscall.WEXITED|syscall.WNOWAIT, 0, 0)
-		switch {
-		case errno == syscall.EINTR:
-		case errno != 0:
-			return os.NewSyscallError("waitid", errno)
-		case info.code >= cldExited && info.code <= cldDumped:
-			return nil
-		default:
-			// macOS has answered for a stopped child too (golang/go#19314).
-			time.Sleep(50 * time.Millisecond)
+		got, err := syscall.Wait4(pid, &status, options, nil)
+		if errors.Is(err, syscall.EINTR) {
+			continue
 		}
+		return status, got == pid, os.NewSyscallError("wait4", err)
 	}
 }
 
