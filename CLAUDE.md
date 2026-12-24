@@ -508,7 +508,9 @@ connection unanswered. A second connection for a held session is closed
 unanswered unless the held request is marked ended; then it replaces it,
 closing the old connection unanswered. A request that ends leaves one line
 in its task's conversation (item kind `permission`: tool, shortened text,
-`outcome` `allowed`, `denied`, `declined` or `ended_in_session`, and time), merged
+`outcome` `allowed`, `denied`, `declined` or `ended_in_session`, and time; two
+more outcomes, `refused` with a `reason` and `withdrawn`, are for the sessions
+bunki runs itself, below), merged
 after the item it follows; the lines are kept per task in memory only and
 go when bunki-core stops. A request bunki holds 45 minutes is dropped
 unanswered with no line, and so is every one when bunki-core stops; one
@@ -781,6 +783,25 @@ ended before it reads removed, within ten seconds. Its tests start no process
 (`TestKilledAfterEachStep` ends a manager after each step of a start and opens
 another, with holds listed and not).
 
+`permreq.Hosted` (`core/internal/permreq/hosted.go`) holds the permission requests
+of the sessions bunki runs itself, as `permreq.Table` holds those of the sessions
+niwa runs. Nothing uses it yet. `Answerer` gives the function a process's
+requests go to. A question is refused at once with `child.Deny`'s words, in one
+place; so is a call a card couldn't show (no tool name, an input that isn't an
+object, two keys that differ only in case) and one past 50 open requests. A
+request whose conversation isn't open has no card, and is refused after 3 seconds
+unless it opens. One that has been open stays answerable for 60 seconds after the
+person leaves the conversation, and for 10 minutes in all. `Viewed` keeps the one
+conversation each workspace has open. The limits go by the time of day, which each
+held request and every method reads again, so one that passed while the machine
+slept can't be answered. Whatever ends a request first claims it under the
+holder's lock; its line is written, and the click answered, only once `child`
+says whether the reply was still wanted. `Refuse` refuses every open request and
+returns when each reply is queued and each line written; the caller then ends or
+interrupts the process. A line (`Line`) holds none of the call's text. Both
+holders build a card's text with `cardFor`. Only `Hosted.ApplyAnswer` may set
+`ByPerson` (rule `by-person`).
+
 bunki-core writes files only under its `--data-dir`, with one exception:
 `core/internal/wstrust` appends one `[claude]` block to the
 `.niwa/workspace.toml` of a workspace a make just made, when the make form
@@ -834,7 +855,19 @@ which arguments, is in `core/internal/child/command.go`, whose exact source
 yet confirmed against a real Claude Code. `End` closes the input, waits 2 seconds
 (`Grace`), sends the process group SIGTERM, waits 2 more and sends SIGKILL;
 `EndNow`, and `EndAll` for a quit, start from SIGTERM so they fit
-`ShutdownLimit`, which `core/internal/child/limits_test.go` checks. `EndOrphan`
+`ShutdownLimit`, which `core/internal/child/limits_test.go` checks. The input
+closes behind the replies already queued, and the ladder never waits for them: its
+next step closes it at once. A request still open then is over. An `Answer` allows
+a call only when it says a person gave it (`ByPerson`) and leaves the input as it
+was; any other allow goes out as a deny. Every reply carries a label,
+`user_temporary` for a person's allow, `user_reject` for a person's deny and
+`config` for bunki's own refusal, `child.Deny`'s included, set in `answerLine`
+alone. `Answer.Handed` is called once and says whether the request was still open
+when its reply was queued; the request's context ends with `ErrWithdrawn` or
+`ErrExited` as its cause. A line that can't be read is dropped, but one with
+`control_request` anywhere in it, cut across writes or past the length limit
+included, ends the session, as a request with no id does: nobody could answer it.
+The exit's reason is then `ReasonUnreadable`. `EndOrphan`
 ends a process left by a bunki-core that was killed, and rechecks its user,
 program, session id and start time before each signal; another start time means
 the process is gone, and a missing one leaves it alone, unconfirmed. `Process`
@@ -898,7 +931,9 @@ with the plugin key a validated value's `Arg()` and no writer from `io` or
 `fmt` (rule `trust-write`). It holds child's one command to
 `append([]string{<the shape's words>}, x.Args()...)`, `x` the function's
 unchanged `Args` parameter, and `testProgram`, the option that replaces the
-program, to test files (rule `test-program`). Since it reads syntax only,
+program, to test files (rule `test-program`), and `ByPerson`, which says a person
+gave an answer to a permission request, to permreq's `Hosted.ApplyAnswer`, set by
+name or in a literal without field names (rule `by-person`). Since it reads syntax only,
 `core/tools/readonlycheck/indirect.go` refuses the ways to write those things
 that the rules can't read: in a runner, an exec function kept as a value or in
 parentheses, an `exec.Cmd` made any other way, an `*exec.Cmd` in a result, a

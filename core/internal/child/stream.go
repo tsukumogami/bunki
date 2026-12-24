@@ -8,10 +8,15 @@ import (
 // splitter is a writer that cuts what it's given into lines. It never blocks
 // the process whose output it takes.
 type splitter struct {
-	max  int
-	line func([]byte) // called with each line that isn't empty, or nil for one longer than max
-	buf  []byte
-	over bool // the line being read is already too long
+	max int
+	// line is called with each line that isn't empty, or nil for one longer
+	// than max, and whether mark is anywhere in it, past max included.
+	line   func(b []byte, marked bool)
+	mark   string
+	buf    []byte
+	over   bool   // the line being read is already too long
+	marked bool   // mark was seen in it
+	tail   []byte // its last bytes, one fewer than mark has
 }
 
 func (s *splitter) Write(b []byte) (int, error) {
@@ -29,6 +34,7 @@ func (s *splitter) Write(b []byte) (int, error) {
 }
 
 func (s *splitter) add(b []byte) {
+	s.look(b)
 	if s.over = s.over || len(s.buf)+len(b) > s.max; s.over {
 		s.buf = nil
 		return
@@ -36,16 +42,31 @@ func (s *splitter) add(b []byte) {
 	s.buf = append(s.buf, b...)
 }
 
+// look looks for mark in b and across the write before it.
+func (s *splitter) look(b []byte) {
+	if s.marked || s.mark == "" {
+		return
+	}
+	keep := len(s.mark) - 1
+	seam := append(s.tail, b[:min(len(b), keep)]...)
+	s.marked = bytes.Contains(seam, []byte(s.mark)) || bytes.Contains(b, []byte(s.mark))
+	last := b
+	if len(b) < keep {
+		last = seam
+	}
+	s.tail = append([]byte(nil), last[max(0, len(last)-keep):]...)
+}
+
 // flush ends the line being read.
 func (s *splitter) flush() {
 	line, over := bytes.TrimSpace(s.buf), s.over
 	switch {
 	case over:
-		s.line(nil)
+		s.line(nil, s.marked)
 	case len(line) > 0:
-		s.line(line)
+		s.line(line, s.marked)
 	}
-	s.buf, s.over = s.buf[:0], false
+	s.buf, s.over, s.marked, s.tail = s.buf[:0], false, false, nil
 }
 
 // mailbox passes values on in order and never makes the sender wait.

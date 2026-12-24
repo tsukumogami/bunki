@@ -518,7 +518,7 @@ func TestRequestsDeniedByDefault(t *testing.T) {
 		if req.Tool != want.Tool || req.Question != want.Question || req.ID == "" {
 			t.Errorf("%s asked %+v", message, req)
 		}
-		if text, _ := reply["message"].(string); reply["behavior"] != "deny" || !strings.Contains(text, "niwa can") {
+		if text, _ := reply["message"].(string); reply["behavior"] != "deny" || !strings.Contains(text, "niwa can") || reply["decisionClassification"] != "config" {
 			t.Errorf("%s was answered %v", message, reply)
 		}
 	}
@@ -526,9 +526,160 @@ func TestRequestsDeniedByDefault(t *testing.T) {
 
 func TestRequestAllowed(t *testing.T) {
 	t.Parallel()
-	_, reply := answered(t, "permission", func(_ context.Context, req Request) Answer { return Answer{Allow: true} })
+	_, reply := answered(t, "permission", func(_ context.Context, req Request) Answer { return Answer{Allow: true, ByPerson: true} })
 	if input, _ := reply["updatedInput"].(map[string]any); reply["behavior"] != "allow" || input["command"] != "ls" {
 		t.Errorf("answered %v", reply)
+	}
+}
+
+// The label says who decided, and only a person's allow of the call as it is
+// allows.
+func TestReplies(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		answer          Answer
+		behavior, label string
+	}{
+		"a person's allow":              {Answer{Allow: true, ByPerson: true}, "allow", "user_temporary"},
+		"a person's deny":               {Answer{ByPerson: true, Message: "no"}, "deny", "user_reject"},
+		"bunki's refusal":               {Answer{Message: "no"}, "deny", "config"},
+		"an allow no person gave":       {Answer{Allow: true}, "deny", "config"},
+		"an allow of a changed input":   {Answer{Allow: true, ByPerson: true, Input: json.RawMessage(`{"command":"rm"}`)}, "deny", "config"},
+		"the same, that no person gave": {Answer{Allow: true, Input: json.RawMessage(`{"command":"rm"}`)}, "deny", "config"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			handed := make(chan bool, 2)
+			tc.answer.Handed = func(sent bool) { handed <- sent }
+			_, reply := answered(t, "permission", func(context.Context, Request) Answer { return tc.answer })
+			if reply["behavior"] != tc.behavior || reply["decisionClassification"] != tc.label {
+				t.Errorf("answered %v", reply)
+			}
+			input, _ := reply["updatedInput"].(map[string]any)
+			if text, _ := reply["message"].(string); tc.behavior == "allow" && (len(reply) != 3 || input["command"] != "ls") || tc.behavior == "deny" && (len(reply) != 3 || text == "") {
+				t.Errorf("answered %v", reply)
+			}
+			if !<-handed || len(handed) != 0 {
+				t.Error("Handed wasn't called once, with the reply sent")
+			}
+		})
+	}
+	var a Answer
+	if err := json.Unmarshal([]byte(`{"Allow":true,"ByPerson":true,"byperson":true}`), &a); err != nil || a.ByPerson {
+		t.Errorf("JSON gave %+v, %v", a, err)
+	}
+}
+
+// Why a request needs no answer any more, and that its reply is then dropped.
+func TestRequestEndCauses(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		message string
+		end     bool
+		want    error
+	}{{"take back", false, ErrWithdrawn}, {"permission", true, ErrExited}} {
+		cause, handed := make(chan error, 1), make(chan bool, 1)
+		c := begin(t, testLaunch(t), func(ctx context.Context, _ Request) Answer {
+			<-ctx.Done()
+			cause <- context.Cause(ctx)
+			return Answer{Allow: true, ByPerson: true, Handed: func(sent bool) { handed <- sent }}
+		})
+		send(t, c, tc.message)
+		wait(t, c, Requested)
+		if tc.end {
+			if err := c.EndNow(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := <-cause; !errors.Is(got, tc.want) {
+			t.Errorf("%s ended for %v", tc.message, got)
+		}
+		if <-handed {
+			t.Errorf("%s: the reply to a request that's over was sent", tc.message)
+		}
+	}
+}
+
+// Replies already given are read before the input closes.
+func TestEndSendsWhatIsQueued(t *testing.T) {
+	t.Parallel()
+	log := filepath.Join(t.TempDir(), "log")
+	refuse, handed := make(chan struct{}), make(chan bool, 2)
+	c := begin(t, testLaunch(t, "--fake-log", log), func(context.Context, Request) Answer {
+		<-refuse
+		return Answer{Message: "no", Handed: func(sent bool) { handed <- sent }}
+	})
+	send(t, c, "two")
+	wait(t, c, Requested)
+	wait(t, c, Requested)
+	close(refuse)
+	for range 2 {
+		if !<-handed {
+			t.Fatal("a refusal wasn't queued")
+		}
+	}
+	began := time.Now()
+	if err := c.End(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(began); took > Grace {
+		t.Errorf("took %v", took)
+	}
+	if _, lines := readLog(t, log); len(lines) != 3 || lines[1]["type"] != "control_response" || lines[2]["type"] != "control_response" {
+		t.Errorf("the process read %v", lines)
+	}
+}
+
+// A process that has stopped reading, with a reply half written, is ended as
+// soon as one that ignores its input closing.
+func TestEndWhenNothingIsRead(t *testing.T) {
+	t.Parallel()
+	for _, now := range []bool{false, true} {
+		handed := make(chan bool, 1)
+		c := begin(t, testLaunch(t), func(context.Context, Request) Answer {
+			return Answer{Allow: true, ByPerson: true, Handed: func(sent bool) { handed <- sent }}
+		})
+		send(t, c, "stop reading")
+		if !<-handed {
+			t.Fatal("the reply wasn't queued")
+		}
+		end, most := c.End, 2*Grace
+		if now {
+			end, most = c.EndNow, Grace
+		}
+		began := time.Now()
+		if err := end(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if took := time.Since(began); took > most {
+			t.Errorf("took %v, want at most %v", took, most)
+		}
+		gone(t, c)
+	}
+}
+
+// A request nobody can read would never be answered, so it ends the session.
+func TestUnreadableRequestEndsTheSession(t *testing.T) {
+	t.Parallel()
+	for _, message := range []string{"no id", "stray", "joined", "long request"} {
+		t.Run(message, func(t *testing.T) {
+			t.Parallel()
+			c := begin(t, testLaunch(t), func(context.Context, Request) Answer {
+				t.Error("it was asked about")
+				return Answer{}
+			})
+			send(t, c, message)
+			if ev := wait(t, c, Exited); ev.Reason != ReasonUnreadable || ev.Dropped != 1 {
+				t.Errorf("exited as %+v", ev)
+			}
+			gone(t, c)
+		})
+	}
+	// A line that can be read may say the word.
+	c := begin(t, testLaunch(t), nil)
+	send(t, c, requestMark)
+	if ev := wait(t, c, TurnEnded); ev.Outcome != Finished || ev.Dropped != 0 {
+		t.Errorf("ended as %+v", ev)
 	}
 }
 
@@ -627,7 +778,7 @@ func TestStartRefuses(t *testing.T) {
 func TestSplitter(t *testing.T) {
 	t.Parallel()
 	var got []string
-	s := splitter{max: 5, line: func(b []byte) {
+	s := splitter{max: 5, line: func(b []byte, _ bool) {
 		if b == nil {
 			got = append(got, "too long")
 			return
@@ -642,6 +793,27 @@ func TestSplitter(t *testing.T) {
 	s.flush()
 	if want := []string{"abc", "12345", "too long", "x", "too long", "last"}; !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// The mark is found wherever the line is cut into writes, and past the limit.
+func TestSplitterFindsTheMark(t *testing.T) {
+	t.Parallel()
+	const all = "no\nxxMARKyy\nMAR\nK\nMMARMARK\nMARMAR K\nlongerthantenMARK\nlongerthantenM\nARK\n"
+	want := []bool{false, true, false, false, true, false, true, false, false}
+	for size := 1; size <= len(all); size++ {
+		var got []bool
+		s := splitter{max: 10, mark: "MARK", line: func(_ []byte, marked bool) { got = append(got, marked) }}
+		for rest := []byte(all); len(rest) > 0; {
+			n := min(size, len(rest))
+			if _, err := s.Write(rest[:n]); err != nil {
+				t.Fatal(err)
+			}
+			rest = rest[n:]
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("in writes of %d: %v, want %v", size, got, want)
+		}
 	}
 }
 

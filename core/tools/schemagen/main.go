@@ -109,6 +109,7 @@ var overrides = map[string]map[string]any{
 	"Notice.kind":         {"enum": pagedata.WaitKinds, "type": "string"},
 	"Notice.reason":       {"enum": pagedata.NoticeReasons, "type": "string"},
 	"Item.outcome":        {"enum": pagedata.Outcomes, "type": "string"},
+	"Item.reason":         {"enum": pagedata.RefusalReasons, "type": "string"},
 	"Item.time":           {"format": "date-time", "type": "string"},
 
 	"Lineage.schema":        {"const": pagedata.LineageSchema, "type": "string"},

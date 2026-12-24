@@ -45,6 +45,10 @@
 // record out of waiting or a new request for the session is held. That
 // memory is kept in memory only; nothing about a request is written to the
 // data directory.
+//
+// All of that is Table, for the sessions niwa runs. Hosted (hosted.go) holds
+// the requests of the sessions bunki runs itself, which reach it from
+// core/internal/child instead of a hook.
 package permreq
 
 import (
@@ -240,12 +244,7 @@ func (t *Table) Changes() uint64 {
 // use (its absolute path, the path with symlinks resolved, and so on), so a
 // card whose text names it is flagged. Set it before serving.
 func (t *Table) SetDataDir(spellings ...string) {
-	t.dirs = nil
-	for _, d := range spellings {
-		if d != "" {
-			t.dirs = append(t.dirs, d)
-		}
-	}
+	t.dirs = spelled(spellings)
 }
 
 // Serve accepts hook connections on ln until ctx ends. Then it closes ln and
@@ -367,14 +366,14 @@ func (t *Table) handle(ctx context.Context, conn net.Conn) {
 	if err := conn.SetReadDeadline(time.Time{}); err != nil {
 		return
 	}
-	raw := cardText(in.ToolName, in.ToolInput)
+	text, touches := cardFor(in.ToolName, in.ToolInput, t.dirs)
 	r := &request{
 		id:      id,
 		session: in.SessionID,
 		task:    task,
 		tool:    in.ToolName,
-		shown:   shown.Show(raw),
-		touches: touchesBunki(raw, t.dirs),
+		shown:   text,
+		touches: touches,
 		raised:  time.Now().UTC(),
 		conn:    conn,
 	}
@@ -586,15 +585,7 @@ func (t *Table) Card(taskID string) *pagedata.Card {
 			if r.handed.IsZero() {
 				r.handed = time.Now()
 			}
-			return &pagedata.Card{
-				ID:           r.id,
-				Tool:         r.tool,
-				Text:         r.shown.Text,
-				Shortened:    r.shown.Shortened,
-				FullText:     r.shown.Full,
-				TouchesBunki: r.touches,
-				RaisedAt:     r.raised.Format(time.RFC3339),
-			}
+			return card(r.id, r.tool, r.shown, r.touches, r.raised)
 		}
 	}
 	return nil

@@ -108,15 +108,32 @@ type Request struct {
 // Answer is the reply to a Request.
 type Answer struct {
 	Allow bool
+	// ByPerson says a person gave this answer by clicking. An Allow without it
+	// is sent as a deny. readonlycheck lets only permreq's Hosted.ApplyAnswer
+	// set it, and no JSON can.
+	ByPerson bool `json:"-"`
 	// Message tells the agent why it was denied.
 	Message string
-	// Input replaces the tool's input when it's allowed; nil keeps it. It must
-	// be valid JSON: a reply that can't be written ends the session.
+	// Input is a changed input for the tool; nil keeps the request's own. No
+	// allow may change it yet, so an Allow that sets it is sent as a deny.
 	Input json.RawMessage
+	// Handed is called once, after the reply was queued or dropped, and says
+	// whether the request was still open then. It may be nil.
+	Handed func(sent bool) `json:"-"`
 }
 
+// Why a request's context ended without an answer, as context.Cause gives it.
+var (
+	// ErrWithdrawn: Claude Code took the request back.
+	ErrWithdrawn = errors.New("the request was withdrawn")
+	// ErrExited: the process exited, or its input is closing, so no reply can
+	// reach it.
+	ErrExited = errors.New("the session's process exited")
+)
+
 // Answerer replies to a session's requests. Each call runs on its own; ctx
-// ends when the request no longer needs an answer.
+// ends when the request no longer needs an answer, with ErrWithdrawn or
+// ErrExited as its cause.
 type Answerer func(ctx context.Context, req Request) Answer
 
 // Deny is the Answerer used when Start is given none.
@@ -152,6 +169,10 @@ const (
 	// pollEvery is how often the group is looked at once its leader is gone.
 	pollEvery = 10 * time.Millisecond
 )
+
+// ReasonUnreadable is why a process exited that asked for something bunki
+// couldn't read, and so was ended.
+const ReasonUnreadable = "a request couldn't be read"
 
 // failureLasts is how soon after an error result the process has to exit for
 // the error to be the reason.
@@ -211,19 +232,18 @@ type process struct {
 	lines   *mailbox[any]   // to write to the process
 	events  *mailbox[Event] // to hand to the caller
 	answer  Answerer
-	ctx     context.Context // ends with the process
-	cancel  context.CancelFunc
 
 	asks chan demand   // steps someone wants the ladder to be at
 	done chan struct{} // closed once the process and its group are gone
 	left error         // set before done closes, when some of it isn't
 
 	mu         sync.Mutex
-	ending     bool // no more messages are taken
+	ending     bool // no more messages or answers are taken
 	byUs       bool // End or EndNow was called before it exited
 	open       *turn
 	waiting    []string
-	requests   map[string]context.CancelFunc
+	unreadable bool // it asked for something that couldn't be read
+	requests   map[string]context.CancelCauseFunc
 	interrupts map[string]interrupt
 	failure    string    // the reason of the last result, when that was an error
 	failedAt   time.Time // when it came
@@ -263,18 +283,15 @@ func start(l Launch, id niwarun.SessionID, answer Answerer) (*process, error) {
 		answer:     answer,
 		asks:       make(chan demand),
 		done:       make(chan struct{}),
-		requests:   map[string]context.CancelFunc{},
+		requests:   map[string]context.CancelCauseFunc{},
 		interrupts: map[string]interrupt{},
 	}
-	// Before the start: a request may come as soon as the process runs.
-	p.ctx, p.cancel = context.WithCancel(context.Background())
 	// exec copies the output to a writer itself and wait returns after the
 	// last of it, or DrainWait after the exit.
-	out := &splitter{max: maxLine, line: p.line}
+	out := &splitter{max: maxLine, mark: requestMark, line: p.line}
 	var err error
 	p.command, p.stdin, err = startCommand(l.Program, l.Args, id, place{folder: l.Folder, env: l.Env, out: out, drain: DrainWait})
 	if err != nil {
-		p.cancel()
 		return nil, err
 	}
 	// Before anything waits for the process, so its id can't be another's yet.
@@ -298,10 +315,18 @@ func start(l Launch, id niwarun.SessionID, answer Answerer) (*process, error) {
 	return p, nil
 }
 
+// closeInput, among the lines to write, closes the process's input once every
+// line before it is written.
+type closeInput struct{}
+
 // write writes the lines to the process, one at a time. A process that has
 // stopped reading holds up only this.
 func (p *process) write() {
 	for line := range p.lines.out {
+		if _, ok := line.(closeInput); ok {
+			_ = p.stdin.Close()
+			continue
+		}
 		b, err := json.Marshal(line)
 		if err == nil {
 			_, err = p.stdin.Write(append(b, '\n'))
@@ -442,6 +467,7 @@ func (p *process) supervise(reaped <-chan struct{}) {
 		at = to
 		p.stop()
 		if to >= terminating {
+			_ = p.stdin.Close()
 			p.signal(signals[to])
 		}
 		wait := Grace
@@ -497,12 +523,23 @@ func (p *process) supervise(reaped <-chan struct{}) {
 	p.exited()
 }
 
-// stop takes no more messages and closes the process's input.
+// stop takes no more messages and has the input closed behind what's queued,
+// so the replies already given are read. It doesn't wait for that: a process
+// that has stopped reading would hold it up, and the ladder's next step closes
+// the input at once. A request still open is over, since a reply to it would
+// be queued behind the close.
 func (p *process) stop() {
 	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.ending {
+		return
+	}
 	p.ending = true
-	p.mu.Unlock()
-	_ = p.stdin.Close()
+	for id, end := range p.requests {
+		delete(p.requests, id)
+		end(ErrExited)
+	}
+	p.lines.put(closeInput{})
 }
 
 // signal ignores the error: the group may have just gone, and groupGone is
@@ -534,8 +571,8 @@ func groupLeft(pid int, kill func(int, syscall.Signal) error) bool {
 
 // exited reports the exit and lets everything that waits go.
 func (p *process) exited() {
-	p.cancel()
 	p.stop()
+	_ = p.stdin.Close()
 	p.mu.Lock()
 	ev := Event{
 		Kind:    Exited,
@@ -555,6 +592,9 @@ func (p *process) exited() {
 	if p.failure != "" && !p.byUs && p.command.state().Exited() && p.exitedAt.Sub(p.failedAt) < failureLasts {
 		ev.Reason = p.failure
 	}
+	if p.unreadable {
+		ev.Reason = ReasonUnreadable
+	}
 	p.events.put(ev)
 	p.mu.Unlock()
 	p.events.close()
@@ -563,12 +603,21 @@ func (p *process) exited() {
 }
 
 // line takes one line of the process's output, or nil for one that was too
-// long.
-func (p *process) line(b []byte) {
-	if b == nil || !p.read(b) {
-		p.mu.Lock()
-		p.dropped++
-		p.mu.Unlock()
+// long, and whether it has requestMark in it. One that can't be read is
+// dropped, unless it may hold a request: nobody could answer that, and the
+// process would wait for good, so it ends the session.
+func (p *process) line(b []byte, marked bool) {
+	if b != nil && p.read(b) {
+		return
+	}
+	p.mu.Lock()
+	p.dropped++
+	if marked && !p.ending {
+		p.unreadable = true
+	}
+	p.mu.Unlock()
+	if marked {
+		p.ask(demand{to: closing})
 	}
 }
 
@@ -608,34 +657,46 @@ func (p *process) working() {
 // open when its turn ends: Claude Code takes back one it no longer needs, and
 // work it left running in the background may still wait on this one.
 func (p *process) asked(req Request) {
-	ctx, cancel := context.WithCancel(p.ctx)
 	p.mu.Lock()
-	if _, ok := p.requests[req.ID]; ok {
-		p.mu.Unlock()
-		cancel()
+	defer p.mu.Unlock()
+	if _, ok := p.requests[req.ID]; ok || p.ending {
 		return
 	}
-	p.requests[req.ID] = cancel
+	ctx, end := context.WithCancelCause(context.Background())
+	p.requests[req.ID] = end
 	p.events.put(Event{Kind: Requested, Request: &req, Dropped: p.dropped})
-	p.mu.Unlock()
 	go func() {
 		a := p.answer(ctx, req)
-		if p.takenBack(req.ID) {
-			p.lines.put(answerLine(req, a))
+		sent := p.reply(ctx, req, a)
+		if a.Handed != nil {
+			a.Handed(sent)
 		}
 	}()
 }
 
-// takenBack forgets a request, and reports whether it was still open.
-func (p *process) takenBack(id string) bool {
+// reply queues the answer to a request, and reports whether the request was
+// still open. ctx is the request's: an id can be used again once its request
+// is over, so the id alone doesn't say which request is open.
+func (p *process) reply(ctx context.Context, req Request, a Answer) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	cancel, ok := p.requests[id]
-	if ok {
-		delete(p.requests, id)
-		cancel()
+	if ctx.Err() != nil {
+		return false
 	}
-	return ok
+	p.requests[req.ID](nil)
+	delete(p.requests, req.ID)
+	p.lines.put(answerLine(req, a))
+	return true
+}
+
+// takenBack ends a request that Claude Code no longer needs answered.
+func (p *process) takenBack(id string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if end, ok := p.requests[id]; ok {
+		delete(p.requests, id)
+		end(ErrWithdrawn)
+	}
 }
 
 // interruptAnswered hands Claude Code's answer to the Interrupt that waits.

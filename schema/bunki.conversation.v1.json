@@ -74,7 +74,23 @@
               "allowed",
               "denied",
               "ended_in_session",
-              "declined"
+              "declined",
+              "refused",
+              "withdrawn"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "not_open",
+              "left",
+              "no_answer",
+              "interrupted",
+              "stopped",
+              "bunki_closed",
+              "exited",
+              "cannot_show",
+              "question"
             ],
             "type": "string"
           },
