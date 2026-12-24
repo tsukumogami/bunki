@@ -116,7 +116,8 @@ type Server struct {
 
 	// requestsInTerminal is set when bunki-core couldn't make its plugin or
 	// its hook socket, so the task list says requests stay in each task's
-	// terminal.
+	// terminal. It's about the sessions niwa runs: hosted serves its own
+	// without the socket.
 	requestsInTerminal bool
 
 	// stepsKoto reads a task's workflow steps; without it, every steps read
@@ -704,7 +705,9 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 					lines := linesWithin(h.Lines(id), doc.StartTime, doc.EndTime)
 					if owned {
 						// Hosted doesn't say what its lines' requests
-						// asked, so they go in by time alone.
+						// asked, so they go in by time alone. Its times are
+						// to the millisecond for that: in whole seconds, a
+						// line would come before a call of the same second.
 						doc.Items = mergeLines(doc.Items, lines)
 					} else {
 						doc.Items = placeLines(doc.Items, lines, calls, s.requests.Asked(id))

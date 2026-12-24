@@ -22,8 +22,9 @@ type Holder interface {
 	// permreq.AnswerEnded when the request isn't one of the task's that can
 	// be answered now, permreq.AnswerNotShown when it allows a
 	// shortened request and shown isn't the digest of the whole text
-	// (permreq.ShownDigest), permreq.AnswerNotDelivered when the write to
-	// the hook failed.
+	// (permreq.ShownDigest), permreq.AnswerNotChosen when it allows a
+	// question. Only Requests gives permreq.AnswerNotDelivered, when the
+	// write to the hook failed.
 	ApplyAnswer(taskID, id string, allow bool, shown string) string
 	// Question is the question shown for task taskID, or nil.
 	Question(taskID string) *pagedata.Question
@@ -342,9 +343,10 @@ type AnswerResult struct {
 // bunki-core that answers a request, which readonlycheck holds to. The
 // answer goes to what holds the listed task's requests, and is applied only
 // when the request is one of that task's still waiting; otherwise nothing is
-// applied and the answer is 409, the request having ended. An answer whose write to the
-// hook failed is 409 too, with reason not_delivered: the request stands in
-// the session and the task gets a hand-off notice. An allow for a
+// applied and the answer is 409, the request having ended. For a session niwa
+// runs, an answer whose write to the hook failed is 409 too, with reason
+// not_delivered: the request stands in the session and the task gets a
+// hand-off notice. An allow for a
 // shortened request carries shown_sha256, the digest of the text the page
 // showed when the person clicked; one that isn't the whole text's digest
 // is 409 not_shown and the request keeps waiting. A deny needs none.
