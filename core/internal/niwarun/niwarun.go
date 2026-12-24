@@ -25,10 +25,10 @@ import (
 )
 
 // KillWait is how long a run waits for niwa's process group to end after
-// it's killed, and how long a streaming run waits for niwa, and the pipe its
-// group holds, after the SIGKILL that follows its grace; RunGrace and
-// ShutdownLimit in core/internal/api/runs.go and STOP_TIMEOUT_MS in
-// desktop/src/main/core.ts count on it.
+// it's killed, and how long a streaming run waits for the pipe its group holds
+// once niwa, sent SIGKILL, has been waited for; RunGrace and ShutdownLimit in
+// core/internal/api/runs.go and STOP_TIMEOUT_MS in desktop/src/main/core.ts
+// count on it.
 const KillWait = 500 * time.Millisecond
 
 // Time limits, per command. bunki-core runs the version probe, and the
@@ -94,8 +94,9 @@ type invocation struct {
 	stdin   []byte
 	timeout time.Duration
 	max     int
-	// grace is, for a streaming run, the time between the SIGTERM sent to
-	// niwa's process group when ctx ends and the SIGKILL that follows.
+	// grace is, for a streaming run, the longest time between the SIGTERM
+	// sent to niwa's process group when ctx ends and the SIGKILL that
+	// follows, which goes sooner when niwa's output ends.
 	grace time.Duration
 }
 
