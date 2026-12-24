@@ -34,12 +34,14 @@ Then get the computer ready, in the account the walker will use:
 
 1. Install git and curl. On Ubuntu, run `sudo apt-get update && sudo apt-get install -y git curl`. macOS has curl; for git, run `xcode-select --install` and wait until the window it opens says the software was installed. If it says the tools are already installed, there's nothing to wait for. If it asks for an administrator's name and password, the Mac's owner has to type them.
 2. Install Claude Code, version 2.1.183 or later, from [its setup page](https://docs.anthropic.com/en/docs/claude-code/setup).
-3. Close the terminal and open a new one, then have the walker sign in to Claude Code with `claude auth login`. The walker has to be there for this, and can take a break while you do steps 3 and 4.
+3. Close the terminal and open a new one, then have the walker sign in to Claude Code with `claude auth login`. The walker has to be there for this.
 4. On Ubuntu, make sure the walker knows the computer's administrator password. The install asks for it.
+
+The walker can take a break now, while you check the computer and open the links.
 
 ## 3. Check the computer
 
-Open a terminal in the walker's account (on a Mac, the app called Terminal). Run each command in the table for your system and compare what it prints. To copy the commands, open this page in the browser of the computer you're checking.
+Open a terminal in the walker's account (on a Mac, the app called Terminal). Run each command in the table for your system and compare what it prints. To copy the commands, open this page in a private window of the browser on the computer you're checking, so the browser doesn't suggest it to the walker later.
 
 - **A row that starts with "No bunki", "No tool" or "No plugin" doesn't match:** the computer isn't clean. Don't walk on it. Use another one, or another fresh account or virtual machine. Every account on a Mac sees a bunki in `/Applications` and a tool in `/opt/homebrew/bin` or `/usr/local/bin`, so for those you need another Mac.
 - **"The system" doesn't match:** this computer can't be used for this walk. Use one from the table in step 2.
