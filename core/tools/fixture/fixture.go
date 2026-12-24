@@ -5,7 +5,8 @@
 // workspace with one instance, a directory holding a fake niwa that reports that session and that workspace,
 // answers the version probe as niwa v0.49.0 does, and starts a task, and a
 // directory holding a fake koto that lists one running workflow in the
-// instance.
+// instance. signs.go writes, when a test asks, the files niwa, koto and the
+// harness change as a session moves, and gives either fake trouble.
 //
 // It's test tooling. It writes files and runs the go command, so nothing in
 // bunki-core may import it, which the dependency allowlist checks.
@@ -136,7 +137,8 @@ func NeedsRaisedBy(anchor string, raisers ...string) string {
 
 // LeaseAnswer is the fake koto's answer to `session mode lease <session>
 // --holder <holder> --for 120` and to its --release: an answer object,
-// which bunki-core reads as the lease held, or as released.
+// which bunki-core reads as the lease held, or as released. It isn't koto's
+// v1 answer, so the fake adds no read_at to it; SetKotoMode sets one that is.
 const LeaseAnswer = `{"session":"` + SessionID + `","mode":"interactive"}`
 
 // SetLease makes every `session mode` command the fake koto in dir runs,
@@ -300,7 +302,8 @@ func RaiserWaitArgs(name string) []string {
 // The fake koto's mode read answers: koto 0.56.0's `session mode get` for
 // a session it counts as interactive (here because it holds no mode for
 // it) and for one it doesn't, and the usage refusal of a koto without the
-// command.
+// command. The fake adds read_at as it prints them; SetKotoMode in signs.go
+// gives a mode answer with every field koto writes.
 const (
 	ModeInteractive    = `{"v":1,"session":"anchor-` + SessionID + `","interactive":true,"because":"no-record"}`
 	ModeNotInteractive = `{"v":1,"session":"anchor-` + SessionID + `","interactive":false,"because":"record"}`
@@ -642,9 +645,11 @@ func EndTurn(l Layout) error {
 // Call is one logged run of the fake niwa. Stdin is what it read from its
 // standard input, given `--environment -`; At is when the run started. End
 // is when a fake koto run ended after answering, and zero for a run that
-// was killed first, one still running, and every fake niwa run.
+// was killed first, one still running, and every fake niwa run. Kind is one
+// of the Run constants, or "other".
 type Call struct {
 	Args  []string  `json:"args"`
+	Kind  string    `json:"kind"`
 	Env   []string  `json:"env"`
 	Dir   string    `json:"dir"`
 	Stdin string    `json:"stdin"`
@@ -815,7 +820,11 @@ func (l Layout) processRecordPath(pid int) string {
 
 // processRecordBytes is the record ProcessRecord writes.
 func processRecordBytes(pid int, sessionID, status string, waitingFor any) ([]byte, error) {
-	return json.Marshal(map[string]any{
+	return json.Marshal(processRecord(pid, sessionID, status, waitingFor))
+}
+
+func processRecord(pid int, sessionID, status string, waitingFor any) map[string]any {
+	return map[string]any{
 		"pid":        pid,
 		"sessionId":  sessionID,
 		"status":     status,
@@ -824,7 +833,7 @@ func processRecordBytes(pid int, sessionID, status string, waitingFor any) ([]by
 		"kind":       "interactive",
 		"startedAt":  1_800_000_000_000,
 		"version":    "2.1.0",
-	})
+	}
 }
 
 // Listed is one session a SessionListing reports.

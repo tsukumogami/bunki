@@ -1,0 +1,16 @@
+{
+  "keys": {
+    "koto/anchor-close": {
+      "created_at": "2026-12-24T20:40:15.059Z",
+      "size": 185,
+      "hash": "9c5be6e2f2d7c40e121eafa1a6e59bf9910be7e127d7672b751b394342dc4754",
+      "writer": "koto"
+    },
+    "koto/links/closes/anchor-a1000000-0000-4000-8000-000000000001": {
+      "created_at": "2026-12-24T20:40:15.052Z",
+      "size": 206,
+      "hash": "9a8ca1da44ddb7273b3c0d5d9a765a6389fc430482e96b1092cfe1564f487288",
+      "writer": "koto"
+    }
+  }
+}
