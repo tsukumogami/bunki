@@ -50,8 +50,13 @@ const (
 // advice ends what a session is told of every refusal.
 const advice = " Go on without this, or end the turn and say what you need."
 
+// tooMany is what the session is told of a request past MaxHosted. Its line has
+// the reason RefusedCannotShow, as any request no card was made for.
+const tooMany = "bunki couldn't show this request to a person, since too many of this session's are waiting already." + advice
+
 // refusals is what the session is told, by reason. A question's words are
-// child.Deny's, and a process that has exited is told nothing.
+// child.Deny's, and a process that has exited is told nothing. To the session,
+// bunki closing is a stop like any other; only its line says which it was.
 var refusals = map[Why]string{
 	pagedata.RefusedNotOpen:    "Nobody had this session's conversation open in bunki to answer this." + advice,
 	pagedata.RefusedLeft:       "The person left this session's conversation in bunki before answering this." + advice,
@@ -82,6 +87,11 @@ type Line struct {
 // nobody has open waits NotOpenWait for it to open and is then refused. The
 // limits go by the time of day, and every method checks them first, so one
 // that passed while the machine slept can't be answered afterwards.
+//
+// The session manager will keep the lines in each session's log and the holder
+// in step with its list, which is what three of the methods are for: Restore
+// hands back a log's lines when bunki opens, Forget drops a session the person
+// dismissed, and Owns tells the API whether a session is held here or in Table.
 type Hosted struct {
 	now   func() time.Time
 	check time.Duration // clockCheck; a test with a clock of its own looks more often
@@ -218,8 +228,10 @@ func (h *Hosted) hold(ctx context.Context, taskID string, s *hostedSession, p *h
 		r.claim(child.Deny(ctx, req), pagedata.OutcomeRefused, pagedata.RefusedQuestion)
 	case p.closing != "":
 		r.refuse(p.closing)
-	case !can || full:
+	case !can:
 		r.refuse(pagedata.RefusedCannotShow)
+	case full:
+		r.claim(child.Answer{Message: tooMany}, pagedata.OutcomeRefused, pagedata.RefusedCannotShow)
 	case h.isOpen(taskID):
 		r.seen = true
 		h.changes.Add(1)

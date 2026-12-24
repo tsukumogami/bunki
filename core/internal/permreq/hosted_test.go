@@ -296,7 +296,7 @@ func TestHostedEndings(t *testing.T) {
 				t.Errorf("the click gave %q", got)
 			}
 		}, "allowed", "", "", ""},
-		{"too many open", "permission", false, func(*testing.T, *stage) {}, "refused", "cannot_show", "config", "couldn't show"},
+		{"too many open", "permission", false, func(*testing.T, *stage) {}, "refused", "cannot_show", "config", "too many"},
 		{"two keys that read as one", "two keys", false, func(*testing.T, *stage) {}, "refused", "cannot_show", "config", "couldn't show"},
 		{"a question", "question", false, func(*testing.T, *stage) {}, "refused", "question", "config", "question"},
 	} {
@@ -625,6 +625,19 @@ func TestHostedLimits(t *testing.T) {
 		clock.advance(LeftWait)
 		allAnswerable(t, h, as)
 	})
+	t.Run("left by opening another", func(t *testing.T) {
+		h, clock, as := begin(t)
+		h.Viewed("w", "d2", true)
+		clock.advance(LeftWait)
+		allRefused(t, h, as, pagedata.RefusedLeft)
+	})
+	t.Run("left in one workspace of two", func(t *testing.T) {
+		h, clock, as := begin(t)
+		h.Viewed("other", "d1", true)
+		h.Viewed("w", "d1", false)
+		clock.advance(LeftWait)
+		allAnswerable(t, h, as)
+	})
 	t.Run("back too late", func(t *testing.T) {
 		h, clock, as := begin(t)
 		h.Viewed("w", "d1", false)
@@ -642,6 +655,11 @@ func TestHostedLimits(t *testing.T) {
 		clock.advance(AnswerWait)
 		allRefused(t, h, as, pagedata.RefusedNoAnswer)
 	})
+	// A time with a monotonic part, which prints as "m=", is compared by that
+	// alone, and it stands still while the machine sleeps.
+	if at := NewHosted(nil).time().String(); strings.Contains(at, "m=") {
+		t.Errorf("the holder's time is %s", at)
+	}
 	// Nothing looks at the clock by itself here, as while the machine sleeps,
 	// so the click is what finds the limit has passed.
 	t.Run("asleep past a limit", func(t *testing.T) {
