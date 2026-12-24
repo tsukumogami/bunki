@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Proposed
+status: Accepted
 problem: |
   bunki's window learns everything by asking. The page runs its own timers for the session list, the open conversation, needs, waits, modes, steps and who started whom, each answer arrives apart from the others and redraws the whole page, and every open window asks again. So a session that stops shows its mark in one refresh and what it waits for in a later one, a sent message shows about ten seconds after it's sent, one slow niwa listing reads as a lost connection, and an untouched window keeps starting niwa and koto processes.
 decision: |
@@ -15,7 +15,7 @@ decision_provenance: inline-resolved
 
 ## Status
 
-Proposed
+Accepted
 
 ## Context and Problem Statement
 
