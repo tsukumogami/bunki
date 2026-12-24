@@ -326,9 +326,10 @@ class Page {
     await settle();
   }
 
-  // refresh is the page's 5-second read, which brings what the core has now.
-  async refresh(): Promise<void> {
-    this.now += POLL_MS;
+  // refresh is the page's 5-second read, which brings what the core has now,
+  // later milliseconds after whatever came before it.
+  async refresh(later = POLL_MS): Promise<void> {
+    this.now += later;
     await act(async () => {
       this.t.mock.timers.tick(POLL_MS);
     });
@@ -845,6 +846,24 @@ for (const name of BUTTONS) {
         await page.clickAt(page.middle(page.button(name), ACROSS[name]));
         assert.deepEqual(core.answers, [], "moved by a longer text");
         page.now += 100;
+        await page.clickAt(page.middle(page.button(name), ACROSS[name]));
+        assert.equal(core.answers.length, 1, "750 milliseconds after the move it answers");
+      });
+    });
+
+    test(`a card that moves 100 milliseconds after it opened, while it waits after its fonts, in the ${view}: ${name} takes no click for 700 milliseconds more`, async (t) => {
+      await opened(t, nowhere, async (page, core) => {
+        page.now += AT_ONCE;
+        await page.fontsArrive();
+        core.cards.set("asks", card("r1", 5));
+        const was = page.layout.rect(page.button(name)).top;
+        await page.refresh(100 - AT_ONCE);
+        assert.notEqual(page.layout.rect(page.button(name)).top, was, "the longer text moves the button");
+        // The fonts' own wait is over by then.
+        page.now += 690;
+        await page.clickAt(page.middle(page.button(name), ACROSS[name]));
+        assert.deepEqual(core.answers, [], "690 milliseconds after the move");
+        page.now += 60;
         await page.clickAt(page.middle(page.button(name), ACROSS[name]));
         assert.equal(core.answers.length, 1, "750 milliseconds after the move it answers");
       });
