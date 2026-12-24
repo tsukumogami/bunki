@@ -14,6 +14,8 @@ export const NOT_DELIVERED = "Your answer didn't reach the session. Answer it in
 export const NOT_SHOWN = "Nothing was allowed: bunki needs the whole text shown first. Show all, then allow it again.";
 
 // SHOWN_ALL stands where Show all was, once the whole text has been shown.
+// That line keeps its room, and a bare gap wouldn't say that the press worked
+// when it brought out only a little text.
 export const SHOWN_ALL = "All of the text is shown.";
 
 interface Props {
@@ -89,7 +91,8 @@ export function PermissionCard({ taskId, card, fetchFn, onRefused, onAnswered }:
       {/* The line stays once all is shown, unseen but taking the room it
           took, with SHOWN_ALL over it: without it the buttons would move up
           to where Show all stood, and a second click there would answer the
-          request. */}
+          request. This covers Show all only: a card that arrives or moves
+          under the pointer as a whole can still take a click (bunki#283). */}
       {card.shortened && (
         <p className="shortened">
           <span className={shownAll ? "offer spent" : "offer"} aria-hidden={shownAll}>
