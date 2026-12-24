@@ -269,10 +269,31 @@ const (
 	// "Decline and send" declined: niwa delivered the message, which ends
 	// the session's prompt.
 	OutcomeDeclined = "declined"
+	// OutcomeRefused is a request of a session bunki runs that nobody
+	// answered; its line's Reason says why. OutcomeWithdrawn is one the
+	// session took back.
+	OutcomeRefused   = "refused"
+	OutcomeWithdrawn = "withdrawn"
 )
 
 // Outcomes are the outcomes a permission line may carry.
-var Outcomes = []string{OutcomeAllowed, OutcomeDenied, OutcomeEndedInSession, OutcomeDeclined}
+var Outcomes = []string{OutcomeAllowed, OutcomeDenied, OutcomeEndedInSession, OutcomeDeclined, OutcomeRefused, OutcomeWithdrawn}
+
+// Why a request of a session bunki runs was refused, as its line says.
+const (
+	RefusedNotOpen     = "not_open"     // nobody had the conversation open
+	RefusedLeft        = "left"         // the person left the conversation
+	RefusedNoAnswer    = "no_answer"    // it was open, and nobody answered
+	RefusedInterrupted = "interrupted"  // the session was interrupted
+	RefusedStopped     = "stopped"      // the session was stopped or ended
+	RefusedBunkiClosed = "bunki_closed" // bunki closed
+	RefusedExited      = "exited"       // the session's process exited
+	RefusedCannotShow  = "cannot_show"  // bunki couldn't show it
+	RefusedQuestion    = "question"     // it was a question, not a permission request
+)
+
+// RefusalReasons are the reasons a refused permission line may carry.
+var RefusalReasons = []string{RefusedNotOpen, RefusedLeft, RefusedNoAnswer, RefusedInterrupted, RefusedStopped, RefusedBunkiClosed, RefusedExited, RefusedCannotShow, RefusedQuestion}
 
 // Conversation is the bunki.conversation/v1 document.
 type Conversation struct {
@@ -366,8 +387,9 @@ type ConversationTask struct {
 // Tools, the tool names in order of first use. A closing message and a
 // message carry Time and Text. A no_closing item carries only its id and
 // kind. A permission line carries Time, Tool, Text (the card's text,
-// shortened as it was) and Outcome, one of the Outcome constants. An unknown_command item carries Time
-// and Text, the command, slash included.
+// shortened as it was) and Outcome, one of the Outcome constants, with Reason
+// beside a refused one, one of the Refused constants. An unknown_command item
+// carries Time and Text, the command, slash included.
 type Item struct {
 	ID      string   `json:"id"`
 	Kind    string   `json:"kind"`
@@ -378,6 +400,7 @@ type Item struct {
 	Tools   []string `json:"tools,omitempty"`
 	Tool    string   `json:"tool,omitempty"`
 	Outcome string   `json:"outcome,omitempty"`
+	Reason  string   `json:"reason,omitempty"`
 }
 
 // Steps statuses. None means there's nothing to show: no running workflow,

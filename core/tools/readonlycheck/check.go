@@ -28,6 +28,7 @@ const (
 	hookPkg    = Module + "/core/internal/hookclient"
 	apiPkg     = Module + "/core/internal/api"
 	needsPkg   = Module + "/core/internal/needs"
+	permreqPkg = Module + "/core/internal/permreq"
 	toolsPkg   = Module + "/core/tools"
 )
 
@@ -67,6 +68,7 @@ const (
 	RuleUncheckedStart = "unchecked-start"
 	RuleReflectImport  = "reflect-import"
 	RuleRunnerCmd      = "runner-cmd"
+	RuleByPerson       = "by-person"
 )
 
 // niwaModule is niwa's Go module, the only one outside the standard library
@@ -533,6 +535,7 @@ func checkFile(pkgPath, name string, src []byte, consts map[string]string, valid
 		}
 		ast.Inspect(decl, func(n ast.Node) bool {
 			c.testProgram(n)
+			c.byPerson(n)
 			switch n := n.(type) {
 			case *ast.SelectorExpr:
 				c.selector(n)
@@ -652,6 +655,117 @@ func (c *fileChecker) testProgram(n ast.Node) {
 	if bad {
 		c.add(RuleTestProgram, n.Pos(), "only a test file may replace the program "+childPkg+" starts")
 	}
+}
+
+// The field of child.Answer that says a person gave the answer, and the one
+// method that may set it: permreq's Hosted.ApplyAnswer, which runs on a click.
+const (
+	answerType    = "Answer"
+	byPersonField = "ByPerson"
+	byPersonOwner = "Hosted"
+)
+
+// byPerson refuses anything else that sets that field: by name, or in a literal
+// of the type, or of a list of them, whose fields aren't named. Another name
+// for the type, or a named list or map of it, is refused too, since a literal
+// of it couldn't be told.
+func (c *fileChecker) byPerson(n ast.Node) {
+	if c.pkg == permreqPkg && c.fn == answerMethod && receiver(c.fnDecl) == byPersonOwner {
+		return
+	}
+	isField := func(e ast.Expr) bool {
+		sel, ok := ast.Unparen(e).(*ast.SelectorExpr)
+		return ok && sel.Sel.Name == byPersonField
+	}
+	isAnswer := func(e ast.Node) bool {
+		if id, ok := e.(*ast.Ident); ok {
+			return c.pkg == childPkg && id.Name == answerType
+		}
+		x, ok := e.(ast.Expr)
+		if !ok {
+			return false
+		}
+		p, name, ok := c.qualified(x)
+		return ok && p == childPkg && name == answerType
+	}
+	unnamed := func(lit *ast.CompositeLit) bool {
+		return slices.ContainsFunc(lit.Elts, func(e ast.Expr) bool { _, ok := e.(*ast.KeyValueExpr); return !ok })
+	}
+	bad := false
+	switch n := n.(type) {
+	case *ast.AssignStmt:
+		bad = slices.ContainsFunc(n.Lhs, isField)
+	case *ast.RangeStmt:
+		bad = n.Key != nil && isField(n.Key) || n.Value != nil && isField(n.Value)
+	case *ast.UnaryExpr:
+		bad = n.Op == token.AND && isField(n.X)
+	case *ast.KeyValueExpr:
+		id, ok := n.Key.(*ast.Ident)
+		bad = ok && id.Name == byPersonField
+	case *ast.TypeSpec:
+		bad = isAnswer(element(n.Type))
+	case *ast.CompositeLit:
+		if n.Type == nil {
+			return // read with the list it's in
+		}
+		if isAnswer(n.Type) {
+			bad = unnamed(n)
+			break
+		}
+		holds := false
+		ast.Inspect(n.Type, func(t ast.Node) bool {
+			holds = holds || t != nil && isAnswer(t)
+			return !holds
+		})
+		if !holds {
+			return
+		}
+		ast.Inspect(n, func(in ast.Node) bool {
+			lit, ok := in.(*ast.CompositeLit)
+			// A list's own elements have no names either; what they hold does.
+			if ok && lit.Type == nil && unnamed(lit) && !slices.ContainsFunc(lit.Elts, func(e ast.Expr) bool { _, ok := e.(*ast.CompositeLit); return ok }) {
+				bad = true
+			}
+			return !bad
+		})
+	}
+	if bad {
+		c.add(RuleByPerson, n.Pos(), "only "+byPersonOwner+"."+answerMethod+" in "+permreqPkg+" may say an answer is a person's")
+	}
+}
+
+// element is what a type holds once its lists, maps and pointers are taken off:
+// the type a literal of it may leave out.
+func element(t ast.Expr) ast.Expr {
+	for {
+		switch x := t.(type) {
+		case *ast.ParenExpr:
+			t = x.X
+		case *ast.StarExpr:
+			t = x.X
+		case *ast.ArrayType:
+			t = x.Elt
+		case *ast.MapType:
+			t = x.Value
+		default:
+			return t
+		}
+	}
+}
+
+// receiver is the name of the type a method belongs to, "" for a function.
+func receiver(fd *ast.FuncDecl) string {
+	if fd == nil || fd.Recv == nil || len(fd.Recv.List) != 1 {
+		return ""
+	}
+	t := fd.Recv.List[0].Type
+	if star, ok := t.(*ast.StarExpr); ok {
+		t = star.X
+	}
+	if id, ok := t.(*ast.Ident); ok {
+		return id.Name
+	}
+	return ""
 }
 
 // unkeyedRun refuses, in a runner, an invocation whose fields

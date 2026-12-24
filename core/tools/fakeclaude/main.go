@@ -16,6 +16,14 @@
 //	permission    permission for a Bash call is asked for; the answer is echoed
 //	question      a question is asked; the answer is echoed
 //	take back     permission is asked for and the request taken back
+//	race <time>   the same, <time> later; an answer that came first is taken
+//	two           two permissions are asked for at once; the answers are echoed
+//	two keys      permission is asked for with a command under two spellings
+//	stop reading  one is asked for with 1 MiB of input, and nothing is read after
+//	no id         a request without an id
+//	stray         a request on the line of some other text
+//	joined        a request on the line of another message
+//	long request  a request of 17 MiB
 //	leave         a process that ignores SIGTERM is left in the group
 //	escape        one is left outside the group, holding the output for 3 seconds
 //
@@ -109,8 +117,10 @@ func main() {
 }
 
 type session struct {
-	turn   string // the uuid of the message being answered, or ""
-	asked  string // the request being waited on
+	turn   string   // the uuid of the message being answered, or ""
+	asked  []string // the requests being waited on
+	late   []string // those taken back, whose answers may have crossed that
+	got    []string // the answers so far
 	turns  int
 	refuse bool
 }
@@ -144,17 +154,37 @@ func (s *session) take(l line) {
 			s.end(map[string]any{"subtype": "error_during_execution", "is_error": true, "terminal_reason": "aborted_streaming"})
 		}
 	case "control_response":
-		if l.Response.RequestID != s.asked || l.Response.Subtype != "success" {
+		if slices.Contains(s.late, l.Response.RequestID) {
+			return
+		}
+		i := slices.Index(s.asked, l.Response.RequestID)
+		if i < 0 || l.Response.Subtype != "success" {
 			fail(2, "an answer to nothing that was asked")
 		}
-		s.asked = ""
-		s.reply(string(l.Response.Response))
+		s.asked = slices.Delete(s.asked, i, i+1)
+		s.got = append(s.got, string(l.Response.Response))
+		if len(s.asked) == 0 {
+			s.reply(strings.Join(s.got, " "))
+			s.got = nil
+		}
 	default:
 		fail(2, "an unexpected line")
 	}
 }
 
 func (s *session) answer(msg string) {
+	if d, ok := strings.CutPrefix(msg, "race "); ok {
+		wait, err := time.ParseDuration(d)
+		if err != nil {
+			fail(2, err.Error())
+		}
+		s.ask("Bash", map[string]any{"command": "ls"})
+		time.Sleep(wait)
+		s.late = append(s.late, s.asked...)
+		s.takeBack()
+		s.reply(msg)
+		return
+	}
 	switch msg {
 	case "long":
 	case "fail", "fail and exit":
@@ -180,9 +210,26 @@ func (s *session) answer(msg string) {
 		s.ask("AskUserQuestion", map[string]any{"questions": []string{"Which one?"}})
 	case "take back":
 		s.ask("Bash", map[string]any{"command": "ls"})
-		print(map[string]any{"type": "control_cancel_request", "request_id": s.asked})
-		s.asked = ""
+		s.takeBack()
 		s.reply(msg)
+	case "two":
+		s.ask("Bash", map[string]any{"command": "ls"})
+		s.ask("Bash", map[string]any{"command": "pwd"})
+	case "two keys":
+		s.ask("Bash", map[string]any{"command": "ls", "Command": "rm"})
+	case "stop reading":
+		s.ask("Bash", map[string]any{"command": strings.Repeat("x", 1<<20)})
+		time.Sleep(time.Hour)
+	case "no id":
+		print(request("", "Bash", map[string]any{"command": "ls"}))
+	case "stray":
+		fmt.Print("a word without its newline")
+		s.ask("Bash", map[string]any{"command": "ls"})
+	case "joined":
+		fmt.Print(`{"type":"assistant","message":{"role":"assistant","content":[]}}`)
+		s.ask("Bash", map[string]any{"command": "ls"})
+	case "long request":
+		s.ask("Bash", map[string]any{"command": strings.Repeat("x", 17<<20)})
 	case "leave":
 		leave("1h", nil)
 		s.reply(msg)
@@ -195,9 +242,25 @@ func (s *session) answer(msg string) {
 }
 
 func (s *session) ask(tool string, input any) {
-	s.asked = fmt.Sprintf("request-%d", s.turns)
-	print(map[string]any{"type": "control_request", "request_id": s.asked,
-		"request": map[string]any{"subtype": "can_use_tool", "tool_name": tool, "input": input}})
+	id := fmt.Sprintf("request-%d-%d", s.turns, len(s.asked))
+	s.asked = append(s.asked, id)
+	print(request(id, tool, input))
+}
+
+func request(id, tool string, input any) map[string]any {
+	r := map[string]any{"type": "control_request",
+		"request": map[string]any{"subtype": "can_use_tool", "tool_name": tool, "input": input}}
+	if id != "" {
+		r["request_id"] = id
+	}
+	return r
+}
+
+func (s *session) takeBack() {
+	for _, id := range s.asked {
+		print(map[string]any{"type": "control_cancel_request", "request_id": id})
+	}
+	s.asked = nil
 }
 
 func (s *session) say(text string) {

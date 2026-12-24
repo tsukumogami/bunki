@@ -23,6 +23,9 @@ import (
 //     this package. openingLines is the place to add it.
 //   - flagPromptTool with "stdio", which asks for permission requests on the
 //     stream, and the shape of a "can_use_tool" request and of its reply.
+//   - "decisionClassification" in that reply, and what each label below makes
+//     Claude Code write in the session's record.
+//   - That a request's line spells out requestMark, with no escapes.
 //   - That a question reaches the stream as a "can_use_tool" request for
 //     questionTool.
 //   - "control_cancel_request", which takes a request back.
@@ -60,21 +63,38 @@ func userLine(uuid, text string) any {
 // interruptLine asks for the turn in flight to stop.
 func interruptLine(id string) any {
 	return map[string]any{
-		"type":       "control_request",
+		"type":       requestMark,
 		"request_id": id,
 		"request":    map[string]any{"subtype": "interrupt"},
 	}
 }
 
-// answerLine replies to a permission request or a question.
+// The labels a reply carries: who decided. Only a person's answer has one of
+// the first two.
+const (
+	labelAllowed = "user_temporary" // a person allowed this one call
+	labelDenied  = "user_reject"    // a person denied it
+	labelRefused = "config"         // bunki refused by itself
+)
+
+// notAllowed is what the agent is told of an allow that isn't one: no person
+// gave it, or it changes what the person read.
+const notAllowed = "bunki refused this: it had no person's permission for the call as it is. Go on without this, or end the turn and say what you need."
+
+// answerLine replies to a permission request or a question. The tool runs only
+// when a person allowed the call as it is, and an allow holds nothing but the
+// call's own input: no rule and no mode.
 func answerLine(req Request, a Answer) any {
-	reply := map[string]any{"behavior": "deny", "message": a.Message}
-	if a.Allow {
-		input := a.Input
-		if input == nil {
-			input = req.Input
-		}
-		reply = map[string]any{"behavior": "allow", "updatedInput": input}
+	var reply map[string]any
+	switch {
+	case a.Allow && a.ByPerson && a.Input == nil:
+		reply = map[string]any{"behavior": "allow", "updatedInput": req.Input, "decisionClassification": labelAllowed}
+	case a.Allow:
+		reply = map[string]any{"behavior": "deny", "message": notAllowed, "decisionClassification": labelRefused}
+	case a.ByPerson:
+		reply = map[string]any{"behavior": "deny", "message": a.Message, "decisionClassification": labelDenied}
+	default:
+		reply = map[string]any{"behavior": "deny", "message": a.Message, "decisionClassification": labelRefused}
 	}
 	return map[string]any{
 		"type":     "control_response",
@@ -158,6 +178,11 @@ func shorten(text string) string {
 	return text[:cut]
 }
 
+// requestMark is in every line that asks for something, so a line that has it
+// and can't be read may be a request. It may be anywhere in the line: what's
+// printed without a newline runs into the next line.
+const requestMark = "control_request"
+
 // controlLine is a request Claude Code makes, or takes back.
 type controlLine struct {
 	RequestID string `json:"request_id"`
@@ -195,7 +220,7 @@ func (p *process) read(line []byte) bool {
 			return false
 		}
 		p.turnEnded(r)
-	case "control_request":
+	case requestMark:
 		var c controlLine
 		if json.Unmarshal(line, &c) != nil || c.RequestID == "" {
 			return false

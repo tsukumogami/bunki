@@ -413,6 +413,68 @@ func f(a answerer) { _ = a.ApplyAnswer("t", "r", true) }
 type answerer interface{ ApplyAnswer(task, id string, allow bool) bool }
 func message(a answerer) { _ = a.ApplyAnswer("t", "r", false) }
 `)},
+	{"another method of the holder saying a person answered", RuleByPerson, source(permreqPkg, "byperson.go", `package permreq
+import "github.com/tsukumogami/bunki/core/internal/child"
+type Hosted struct{}
+func (h *Hosted) Refuse() child.Answer { return child.Answer{Allow: true, ByPerson: true} }
+`)},
+	{"another type's ApplyAnswer saying a person answered", RuleByPerson, source(permreqPkg, "byperson.go", `package permreq
+import "github.com/tsukumogami/bunki/core/internal/child"
+type Table struct{}
+func (t *Table) ApplyAnswer() child.Answer { return child.Answer{ByPerson: true} }
+`)},
+	{"a function named ApplyAnswer saying a person answered", RuleByPerson, source(permreqPkg, "byperson.go", `package permreq
+import "github.com/tsukumogami/bunki/core/internal/child"
+func ApplyAnswer() child.Answer { return child.Answer{ByPerson: true} }
+`)},
+	{"another package's Hosted.ApplyAnswer saying a person answered", RuleByPerson, source(apiPkg, "byperson.go", `package api
+import "github.com/tsukumogami/bunki/core/internal/child"
+type Hosted struct{}
+func (h *Hosted) ApplyAnswer() child.Answer { return child.Answer{ByPerson: true} }
+`)},
+	{"a person's answer set by assignment", RuleByPerson, source(permreqPkg, "byperson.go", `package permreq
+import "github.com/tsukumogami/bunki/core/internal/child"
+func f(a *child.Answer) { a.ByPerson = true }
+`)},
+	{"a person's answer set in parentheses", RuleByPerson, source(permreqPkg, "byperson.go", `package permreq
+import "github.com/tsukumogami/bunki/core/internal/child"
+func f(a *child.Answer) { (a.ByPerson) = true }
+`)},
+	{"a person's answer set through a pointer", RuleByPerson, source(permreqPkg, "byperson.go", `package permreq
+import "github.com/tsukumogami/bunki/core/internal/child"
+func f(a *child.Answer) { p := &a.ByPerson; *p = true }
+`)},
+	{"a person's answer set by a range", RuleByPerson, source(permreqPkg, "byperson.go", `package permreq
+import "github.com/tsukumogami/bunki/core/internal/child"
+func f(a *child.Answer, m map[bool]int) { for a.ByPerson = range m { } }
+`)},
+	{"a person's answer without field names", RuleByPerson, source(permreqPkg, "byperson.go", `package permreq
+import "github.com/tsukumogami/bunki/core/internal/child"
+func f() child.Answer { return child.Answer{true, true, "", nil, nil} }
+`)},
+	{"a person's answer in a list, without field names", RuleByPerson, source(permreqPkg, "byperson.go", `package permreq
+import "github.com/tsukumogami/bunki/core/internal/child"
+var as = []child.Answer{{true, true, "", nil, nil}}
+`)},
+	{"a person's answer under another name of its type", RuleByPerson, source(permreqPkg, "byperson.go", `package permreq
+import "github.com/tsukumogami/bunki/core/internal/child"
+type mine = child.Answer
+var a = mine{true, true, "", nil, nil}
+`)},
+	{"a person's answer in a named list type, without field names", RuleByPerson, source(permreqPkg, "byperson.go", `package permreq
+import "github.com/tsukumogami/bunki/core/internal/child"
+type answers []child.Answer
+var as = answers{{true, true, "", nil, nil}}
+`)},
+	{"a person's answer in a named map of lists of pointers", RuleByPerson, source(permreqPkg, "byperson.go", `package permreq
+import "github.com/tsukumogami/bunki/core/internal/child"
+type answers map[string][]*child.Answer
+var as = answers{"a": {{true, true, "", nil, nil}}}
+`)},
+	{"a person's answer in child itself", RuleByPerson, source(childPkg, "byperson.go", `package child
+type Answer struct{ Allow, ByPerson bool }
+func Deny() Answer { return Answer{true, true} }
+`)},
 	{"the dispatch shape without --permission-mode default", RuleRunnerShape, source(niwaPkg, "olddispatch.go", `package niwarun
 type invocation struct{ args []string }
 func f() invocation { return invocation{args: []string{"dispatch", "--detach", "--json", "--interactive", "--keep-alive=false", "--environment", "-", "--", "x"}} }
@@ -1014,6 +1076,19 @@ func f() { _, _ = net.Listen("tcp4", "127.0.0.1:7471") }
 type answerer interface{ ApplyAnswer(task, id string, allow bool) bool }
 type Server struct{ requests answerer }
 func (s *Server) answerRequest() { _ = s.requests.ApplyAnswer("t", "r", true) }
+`)},
+	{"the holder's ApplyAnswer saying a person answered (control)", "", source(permreqPkg, "byperson.go", `package permreq
+import "github.com/tsukumogami/bunki/core/internal/child"
+type Hosted struct{}
+func (h *Hosted) ApplyAnswer(allow bool) child.Answer { return child.Answer{Allow: allow, ByPerson: true} }
+`)},
+	{"answers that don't say a person gave them (control)", "", source(permreqPkg, "byperson.go", `package permreq
+import "github.com/tsukumogami/bunki/core/internal/child"
+var as = []child.Answer{{Message: "no"}, {}}
+type ask func() child.Answer
+type held struct{ answers []child.Answer }
+var h = held{answers: []child.Answer{{Message: "no"}}}
+func f(a child.Answer) (child.Answer, bool) { return child.Answer{Message: "no"}, a.ByPerson }
 `)},
 	{"the runner's dispatch (control)", "", source(niwaPkg, "okdispatch.go", `package niwarun
 type invocation struct{ args []string }
