@@ -881,7 +881,11 @@ and `<data dir>/sessions/<session id>.jsonl`, one append-only log per session
 `ended`, `acted` with the act's name, `removed`, and `request` for each
 permission request or question that has ended (its id, tool, outcome, reason and time). A log
 holds no later message, environment, argument, error text or anything a request
-asked for. The requests are held by `permreq.Hosted` (`Config.Requests`), under
+asked for. A log has no size limit and is never shortened: an open reads it line
+by line (`Dir.ReadLines`) and keeps the newest 200 `request` lines, so the
+memory it takes doesn't grow with the log. A line may be 1 MiB (`maxLine`); a
+longer one isn't written, so a start whose first message needs one is refused
+before niwa registers the session. The requests are held by `permreq.Hosted` (`Config.Requests`), under
 the session's dispatch id: the manager gives each process its `Answerer`, hands
 the `request` lines back with `Restore` at open, and calls `Forget` at a dismiss.
 An interrupt, a stop, an end and a quit call `Refuse` before they touch the
@@ -900,8 +904,8 @@ log names ended, then reads removed until it's dismissed, which deletes the log
 (a log that stops at `starting` or can't be read names no process, so one may
 still live), but for one whose log stops at `prepared`, which niwa never held
 and which is dropped; a hold with no log reads stopped, and says bunki has no
-log for it; a log that can't be read, or is past 8 MiB, reads stopped and says
-so, and can't be ended; an ended one reads finished. A library that can't list
+log for it; a log that can't be read, or has a line longer than bunki writes,
+reads stopped and says so, and can't be ended; an ended one reads finished. A library that can't list
 holds refuses `OwnHolds` as `holds-not-listed`: the logs alone then say what
 there is, nothing new is taken for removed, so only a session whose log already
 says `removed` can be dismissed, and the process a log names is ended before a

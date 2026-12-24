@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/tsukumogami/bunki/core/internal/appdata"
 	"github.com/tsukumogami/bunki/core/internal/hostlib"
 	"github.com/tsukumogami/bunki/core/internal/permreq"
 )
@@ -21,8 +22,14 @@ const (
 	logSuffix = ".jsonl"
 )
 
-// maxLog is the longest log read back, about a hundred thousand acts.
-const maxLog = 8 << 20
+// maxLine is the longest line of a log, newline included. A log has no limit of
+// its own: it's read back line by line. The longest line holds the first
+// message, which bunki-core's API takes up to 64 KiB of.
+const maxLine = 1 << 20
+
+// maxRequests is how many ended requests are read back, the newest. It's as
+// many as permreq.Hosted keeps of a session.
+const maxRequests = 200
 
 // maxWhy is the longest reason logged, in bytes. A process gives its own
 // reason for exiting, so its length isn't bunki's to choose.
@@ -171,25 +178,44 @@ func (h *history) apply(e entry) {
 	h.last = e.Event
 }
 
-// replay reads a log, with the permission requests it says have ended, oldest
-// first. A line that doesn't parse, as one a crash cut short, is passed over.
-func replay(data []byte) (history, []permreq.Line) {
-	var h history
-	var requests []permreq.Line
-	for line := range bytes.Lines(data) {
-		var e entry
-		if json.Unmarshal(line, &e) != nil {
-			continue
-		}
-		// A request can end after its process has, so it says nothing of where
-		// the session stands.
-		if e.Event == eventRequest {
-			requests = append(requests, permreq.Line{ID: e.Request, Tool: e.Tool, Outcome: e.Outcome, Reason: e.Reason, At: e.Time})
-			continue
-		}
-		h.apply(e)
+// replayed is what a log's lines say, taken one at a time.
+type replayed struct {
+	history  history
+	requests []permreq.Line // those that have ended, oldest first
+	// begun is whether the log has a whole line. One without was cut short as
+	// its first was written.
+	begun bool
+}
+
+// add takes the next line. One that doesn't parse, as one a crash cut short, is
+// passed over.
+func (r *replayed) add(line []byte) {
+	r.begun = r.begun || bytes.HasSuffix(line, []byte("\n"))
+	var e entry
+	if json.Unmarshal(line, &e) != nil {
+		return
 	}
-	return h, requests
+	// A request can end after its process has, so it says nothing of where the
+	// session stands.
+	if e.Event != eventRequest {
+		r.history.apply(e)
+		return
+	}
+	if len(r.requests) == 2*maxRequests { // seldom, since it moves them all
+		r.requests = slices.Delete(r.requests, 0, maxRequests)
+	}
+	r.requests = append(r.requests, permreq.Line{ID: e.Request, Tool: e.Tool, Outcome: e.Outcome, Reason: e.Reason, At: e.Time})
+}
+
+// readLog reads a session's log back, in the memory of its longest line and the
+// requests it keeps, however long the log is.
+func readLog(d *appdata.Dir, id hostlib.SessionID) (replayed, error) {
+	var r replayed
+	if err := d.ReadLines(logPath(id), maxLine, r.add); err != nil {
+		return replayed{}, err
+	}
+	r.requests = r.requests[max(0, len(r.requests)-maxRequests):]
+	return r, nil
 }
 
 // clip makes a reason fit a log line. Bytes that aren't UTF-8 become a

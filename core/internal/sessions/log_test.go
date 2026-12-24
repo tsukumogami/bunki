@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -144,4 +145,80 @@ func TestASessionWithALongLogIsEnded(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantState(t, only(t, w.restart()), Finished, "")
+}
+
+// A log with a line longer than bunki writes, or one bunki may not read, can't
+// be read, whatever its other lines say, and the session can't be ended.
+func TestALogThatCantBeRead(t *testing.T) {
+	for name, spoil := range map[string]func(string) error{
+		"damaged": func(path string) error {
+			f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0)
+			if err != nil {
+				return err
+			}
+			_, err = f.Write(append(make([]byte, maxLine), "\n{}\n"...))
+			return errors.Join(err, f.Close())
+		},
+		"no permission": func(path string) error { return os.Chmod(path, 0) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			if name == "no permission" && os.Getuid() == 0 {
+				t.Skip("root reads every file")
+			}
+			w := newWorld(t)
+			w.open()
+			s := w.start()
+			w.kill()
+			if err := spoil(filepath.Join(w.path, logPath(s.ID))); err != nil {
+				t.Fatal(err)
+			}
+			m := w.open()
+			wantState(t, only(t, m), Stopped, WhyUnreadable)
+			wantRefusal(t, m.End(t.Context(), s.ID), ReasonLogUnreadable)
+			if got := w.ended(s); len(got) != 0 {
+				t.Errorf("requests were read back: %q", got)
+			}
+		})
+	}
+}
+
+// A first message whose line couldn't be read back is refused before niwa is
+// asked for the session. One that just fits is read back.
+func TestAFirstMessageTooLongToLog(t *testing.T) {
+	w := newWorld(t)
+	m := w.open()
+	message := strings.Repeat("x", maxLine)
+	if _, err := m.Start(t.Context(), StartRequest{Workspace: "/work", Message: message}); err == nil {
+		t.Fatal("it started")
+	}
+	if names, err := w.dir.List(logDir); err != nil || len(names) != 0 || len(m.List()) != 0 {
+		t.Errorf("left the logs %q, %v, and %d sessions", names, err, len(m.List()))
+	}
+	if slices.Contains(w.lib.Calls(), "Register") {
+		t.Error("niwa was asked to register it")
+	}
+
+	w.procs.startErr = errors.New("no process") // so the message stays to be sent
+	message = message[:maxLine-1<<10]
+	s, err := m.Start(t.Context(), StartRequest{Workspace: "/work", Message: message})
+	if err == nil {
+		t.Fatal("the start didn't fail")
+	}
+	w.procs.startErr = nil
+	m = w.restart()
+	if err := m.Resume(t.Context(), s.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.procs.latest().messages(); !slices.Equal(got, []string{message}) {
+		t.Errorf("the resume sent %d messages, want the first one whole", len(got))
+	}
+}
+
+// replay reads back a log held in memory.
+func replay(data []byte) (history, []permreq.Line) {
+	var r replayed
+	for line := range bytes.Lines(data) {
+		r.add(line)
+	}
+	return r.history, r.requests
 }
