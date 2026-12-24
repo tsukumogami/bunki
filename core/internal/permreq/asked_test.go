@@ -6,11 +6,13 @@ import (
 	"net"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/hookclient"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/transcript"
 )
 
 const twoAsked = `{"questions":[` +
@@ -18,7 +20,7 @@ const twoAsked = `{"questions":[` +
 	`{"question":"Which too?","header":"More","options":[{"label":"C"},{"label":"D"}],"multiSelect":true}],"metadata":{"source":"x"}}`
 
 // askTable raises input as a question of s1, whose conversation a page has open,
-// and waits for it to show.
+// waits for it to show and, for one that's held, reads the line that says so.
 func askTable(t *testing.T, tb *Table, path, input string) (net.Conn, *pagedata.Question) {
 	t.Helper()
 	tb.Viewed("d1", "s1")
@@ -26,6 +28,9 @@ func askTable(t *testing.T, tb *Table, path, input string) (net.Conn, *pagedata.
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		if q := tb.Question("d1"); q != nil {
+			if q.AnswerInSession != pagedata.QuestionForRecord {
+				saidHolding(t, conn)
+			}
 			return conn, q
 		}
 		time.Sleep(5 * time.Millisecond)
@@ -34,7 +39,18 @@ func askTable(t *testing.T, tb *Table, path, input string) (net.Conn, *pagedata.
 	return nil, nil
 }
 
-// unanswered checks the hook got nothing and the question stopped showing.
+// saidHolding reads the first line the hook gets, and nothing after it.
+func saidHolding(t *testing.T, conn net.Conn) {
+	t.Helper()
+	const want = `{"v":1,"decision":"holding"}` + "\n"
+	got := make([]byte, len(want))
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, err := io.ReadFull(conn, got); err != nil || string(got) != want {
+		t.Fatalf("the hook was first sent %q (%v), want %q", got, err, want)
+	}
+}
+
+// unanswered checks the hook got nothing more and the question stopped showing.
 func unanswered(t *testing.T, tb *Table, conn net.Conn) {
 	t.Helper()
 	if line := readAnswer(t, conn); line != "" {
@@ -101,6 +117,11 @@ func TestQuestionAnswered(t *testing.T) {
 	ls := tb.Lines("d1")
 	if len(ls) != 1 || ls[0].Outcome != pagedata.OutcomeAnswered || ls[0].Tool != hookclient.QuestionTool || ls[0].Text != "Which one?\nWhich too?" {
 		t.Fatalf("lines %+v", ls)
+	}
+	// What it asked and when go with its line, which is placed by them.
+	asked := tb.Asked("d1")[ls[0].ID]
+	if asked.Input != transcript.InputDigest(json.RawMessage(twoAsked)) || asked.At.UTC().Format(time.RFC3339) != q.RaisedAt {
+		t.Errorf("the line's request asked %+v, want the question's input, raised at %s", asked, q.RaisedAt)
 	}
 }
 
@@ -290,6 +311,7 @@ func TestQuestionReplaced(t *testing.T) {
 	if ls := outcomes(tb); ls != nil {
 		t.Fatalf("lines %v, though nothing said the older one ended", ls)
 	}
+	saidHolding(t, second)
 	if got := tb.AnswerQuestion("d1", q.ID, pick); got != "" || readAnswer(t, second) == "" {
 		t.Fatalf("an answer to the newer one = %q", got)
 	}
@@ -368,9 +390,20 @@ func TestQuestionAtStop(t *testing.T) {
 	}
 }
 
+// A hook that gave up before bunki-core got to its question, as one raised while
+// bunki-core starts does, leaves nothing on the page.
+func TestQuestionHookGoneFirst(t *testing.T) {
+	tb, path := tableWrapped(t, 0, func(c net.Conn) net.Conn { return noWrite{c} })
+	tb.Viewed("d1", "s1")
+	unanswered(t, tb, raise(t, path, "s1", hookclient.QuestionTool, twoAsked))
+	if ls := outcomes(tb); ls != nil {
+		t.Fatalf("lines %v", ls)
+	}
+}
+
 // An answer whose write fails is told as such and leaves no line.
 func TestQuestionNotDelivered(t *testing.T) {
-	tb, path := tableWrapped(t, 0, func(c net.Conn) net.Conn { return noWrite{c} })
+	tb, path := tableWrapped(t, 0, func(c net.Conn) net.Conn { return &oneWrite{Conn: c} })
 	_, q := askTable(t, tb, path, twoAsked)
 	if got := tb.AnswerQuestion("d1", q.ID, []Pick{{Options: []int{0}}}); got != AnswerNotDelivered {
 		t.Fatalf("= %q, want not_delivered", got)
@@ -383,3 +416,16 @@ func TestQuestionNotDelivered(t *testing.T) {
 type noWrite struct{ net.Conn }
 
 func (noWrite) Write([]byte) (int, error) { return 0, net.ErrClosed }
+
+// oneWrite takes the first line and fails every later write.
+type oneWrite struct {
+	net.Conn
+	wrote atomic.Bool
+}
+
+func (c *oneWrite) Write(b []byte) (int, error) {
+	if c.wrote.Swap(true) {
+		return 0, net.ErrClosed
+	}
+	return c.Conn.Write(b)
+}

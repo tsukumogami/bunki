@@ -14,8 +14,11 @@
 //
 // A toolkit question (QuestionTool) raises the same hook. bunki-core closes the
 // connection at once unless a page that draws questions has the session's
-// conversation open, so the question then stands in the session untouched. The
-// hook waits a shorter time for one, QuestionTime. A person's answer comes back as
+// conversation open, so the question then stands in the session untouched. When it
+// does hold one, it says so first (Holding), and only then does the hook wait for
+// the person, up to QuestionTime. A bunki-core that hangs, or has opened its
+// socket and is still starting, says nothing, and the hook leaves after
+// FirstWordTime. A person's answer comes back as
 // the call's whole input with the answers in it. The hook never denies a
 // question. render is the one place that knows the hook event's name and the
 // shape of its output, which are taken from Claude Code's public hook
@@ -54,9 +57,13 @@ const (
 	// up on its own: 30 seconds past the 45 minutes bunki-core holds a
 	// request, and inside the harness's 46-minute timeout.
 	StandingTime = 45*time.Minute + 30*time.Second
-	// QuestionTime is StandingTime for a question: 30 seconds past the 2
-	// minutes bunki-core holds one, so a bunki-core that takes the question
-	// and never answers can't keep it from the session for longer.
+	// FirstWordTime is how long the hook waits, once connected, for bunki-core
+	// to say it's holding a question. Until it has, no page shows the question,
+	// so the session gets it back.
+	FirstWordTime = 2 * time.Second
+	// QuestionTime is StandingTime for a question bunki-core said it's holding:
+	// 30 seconds past the 2 minutes it holds one, so a bunki-core that hangs
+	// after that can't keep it from the session for longer.
 	QuestionTime = 2*time.Minute + 30*time.Second
 	// parentCheck is how often the hook checks its parent is still there.
 	parentCheck = time.Second
@@ -90,10 +97,12 @@ type Answer struct {
 	UpdatedInput json.RawMessage `json:"updated_input,omitempty"`
 }
 
-// Decisions.
+// Decisions. Holding decides nothing: it's the first word for a question, sent
+// once bunki-core holds it, and a permission request has none.
 const (
-	Allow = "allow"
-	Deny  = "deny"
+	Allow   = "allow"
+	Deny    = "deny"
+	Holding = "holding"
 )
 
 // output is what the hook prints for the harness.
@@ -144,7 +153,7 @@ func decide(stdin io.Reader) ([]byte, bool) {
 	defer conn.Close()
 	limit := StandingTime
 	if req.ToolName == QuestionTool {
-		limit = questionTime
+		limit = FirstWordTime
 	}
 	if err := conn.SetDeadline(time.Now().Add(limit)); err != nil {
 		return nil, false
@@ -208,7 +217,9 @@ func readRequest(stdin io.Reader) (Request, error) {
 	return Request{V: WireVersion, SessionID: in.SessionID, ToolName: in.ToolName, ToolInput: in.ToolInput}, nil
 }
 
-// exchange sends the request line and reads the answer line.
+// exchange sends the request line and reads the answer line. For a question it
+// first reads the line that says bunki-core is holding it, and only then gives the
+// person questionTime to answer.
 func exchange(conn net.Conn, req Request) (Answer, error) {
 	line, err := json.Marshal(req)
 	if err != nil {
@@ -217,7 +228,26 @@ func exchange(conn net.Conn, req Request) (Answer, error) {
 	if _, err := conn.Write(append(line, '\n')); err != nil {
 		return Answer{}, err
 	}
-	r := bufio.NewReader(io.LimitReader(conn, maxAnswer))
+	limited := &io.LimitedReader{R: conn, N: maxAnswer}
+	r := bufio.NewReader(limited)
+	if req.ToolName == QuestionTool {
+		first, err := readAnswer(r)
+		if err != nil {
+			return Answer{}, err
+		}
+		if first.Decision != Holding {
+			return Answer{}, errors.New("an answer to a question bunki-core didn't say it holds")
+		}
+		if err := conn.SetDeadline(time.Now().Add(questionTime)); err != nil {
+			return Answer{}, err
+		}
+		limited.N = maxAnswer
+	}
+	return readAnswer(r)
+}
+
+// readAnswer reads one of bunki-core's lines.
+func readAnswer(r *bufio.Reader) (Answer, error) {
 	got, err := r.ReadBytes('\n')
 	if err != nil {
 		return Answer{}, err

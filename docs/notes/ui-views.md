@@ -1,0 +1,232 @@
+# The page's views
+
+Read this before changing the rail, the band, the home view, the conversation, the new-session form, a start's warnings, the question card, or how a card keeps its place and drops stray clicks. The rest about the card is in [core-permission-requests.md](core-permission-requests.md).
+
+## The rail and the band
+
+The rail's list opens with a band, "Waiting on you" (`ui/src/Band.tsx`), then
+shows every listed session once: grouped by workspace, each under the session
+that dispatched it, or in one flat run (`ui/src/SessionTree.tsx`). `arrange`
+in `ui/src/lineage.ts` works out all of it from the list, the lineage answers
+and the workspace names, which come from the workspaces document the
+new-session form already reads. `needsBand` there is the one rule for what
+waits on the person, so a new way of waiting is added there. It takes the
+arranged rail and each top session's needs, which `useNeeds` in
+`ui/src/needsPoll.ts` reads from `GET /api/tasks/{id}/needs` once the rail
+has settled, with two reads in flight, from one queue in turn: each
+cycle adds every top session not already queued or in flight to
+its end, so one a cycle didn't reach goes first in the next, and it's never
+marked failed for that. A cycle lasts four times as long as its reads took,
+at least 5 seconds (`NEEDS_CYCLE_MS`) and at most 7 (`NEEDS_CYCLE_MAX_MS`),
+since each read runs koto over the whole session store: few trees are read
+every 5 seconds, many less often (bunki#215). A busy answer changes nothing; a failed or
+`update_koto` read keeps the last good answer, marked `held`, and a partial
+one the last whole read's needs, so a read's trouble never moves a row
+(bunki#178). bunki-core answers a needs request from the last task-list
+read that gave a list while it's at most `RecentList` (10 s) old and no list
+read failed and niwa answered no removal since, rather than
+waiting for niwa each time;
+while the connection is lost or a root's lineage hasn't answered, App keeps
+the poller on the last settled rail's top sessions, so a tree keeps its last
+answer. App works out `arrange` (in the rail's order, `railOrder`) and
+`needsBand` once per draw and hands both, as a `Rail`, to the rail and the
+home view; the band's `counted` and `empty` say whether the count shows and
+whether nothing waits. A
+tree is a top session and everything drawn under it. Its items are its
+harness waits (a Waiting session, never one niwa refused a message to),
+then its needs, oldest first; a question wait whose `dialog_needs` names an
+open need its own session raised in the same tree is merged into that need
+and counts once. A koto identity in two trees' answers is drawn once, under
+the tree that holds its listed raiser, else the first newest first. The
+band draws each tree that has an item, and only those: a read that failed or
+left needs unread never draws a tree or takes one out. Each is drawn as a
+heading button (the top session's mark,
+name, workspace and its number of items), then the tree's lines, "This
+session's needs can't be read." (followed by "Update koto to read them."
+for `update_koto`) or "Some of this session's needs can't be read.", and,
+for an answer with `family_unread`, the plain note "Needs raised after this
+session was continued can't be read. Update koto to read them.", then its
+items. That note never draws a tree by itself, ends the count or marks the
+tree failed: a tree with nothing open is left out or under Turn ended as
+any read tree is. A wait item is an entry whose second line, `BandLine` in
+`Band.tsx`, says what it waits on ("Permission prompt", "Question",
+"Dialog"), who started it ("started by you" or "started by" the session
+that dispatched it, left out until the root's lineage has answered) and its
+age. A need is drawn by `NeedItem` (`ui/src/NeedItem.tsx`): its kind (Ask,
+Action, Check or Review), its text as text, cut at 2,000 characters with
+"(shortened)" and a "Show all" outside the choices, its choices as a list
+of label and meaning word (confirms, declines, overturns, marks done), and
+one button naming the raiser, its mark word when it's listed, and its age.
+Selecting a heading selects the top session, a wait its session, and a
+need its listed raiser, or the top session when the raiser isn't listed.
+Under "Turn ended" the band lists the top sessions at their turn whose tree
+isn't drawn, uncounted and with no gold beyond their Your turn mark, each
+with the mark its row has, there and in the home view, so a stop with nothing
+declared reads Unarmed; a
+session at its turn under a listed session is in neither. The count is the
+number of items, with " · some can't be read" after it while any tree
+failed or left needs unread; until every top session's needs have answered
+once the band says "Reading needs..." and shows no count, and with every
+tree read and nothing to count it says "Nothing is waiting on you." and
+shows none. The rail's band reads no conversations: the permission card
+and the hand-off notice show in the home view and the conversation.
+`ui/test/band.test.tsx` covers the drawing. Every tree node with children has
+a toggle that collapses and expands its whole subtree; a collapsed row shows
+"+N" for the sessions hidden below it, a collapsed row that hides the
+selected session is marked (`holds-selected`, a dashed edge, and its count's
+title says so), and the collapsed set is kept while
+the page runs, not stored. Siblings come newest first, the order `arrange`
+takes as its `order` argument (`newestFirst`), so a sort key can replace it
+without touching the tree; the band stays newest first whatever the order. A
+link counts only between two listed sessions of one workspace root, lists
+nest at most 100 deep (`MAX_NESTING`), and deeper rows stay in the hundredth
+list with their true `aria-level`. A generation steps in by the design's two
+lengths, 15px on `.task-children` and 14px on its items, both in
+`ui/css-exceptions.json`; the test fails if another rule adds to them. The
+Tree or Flat choice is kept in the
+window's `localStorage` under `bunki.rail.view` (`ui/src/railView.ts`); only
+the exact value `flat` reads as Flat. `ui/test/rail.test.tsx` covers these.
+
+## The window and the new-session form
+
+The window is a top bar over two regions, the rail and the main area, which
+takes all the width the rail leaves (`ui/src/App.tsx`); the empty third
+column is still in the markup, with `display: none`. The window itself never
+scrolls: each region scrolls on its own and is positioned (`.column` in
+`ui/src/styles.css`), so a box drawn out of the flow in it, such as the
+rail's hidden mark words, stays inside it. A box laid out against the window
+instead makes the window as tall as the region's content, and a scroll that
+reaches the region's end runs on until the window is empty.
+`ui/test/scrollend.test.tsx` checks every region holds what it draws: the
+rail with its band in both views, the home view, and a conversation in both
+orders with its tool calls hidden and shown. The top bar also names
+the window's workspace and, in the app, has "New window", which opens a
+window on the chooser. While the window chooses its workspace the main area
+shows the chooser instead of the home view or a conversation. The main area
+otherwise shows
+one of three views: the home view (`ui/src/Home.tsx`) when no session is
+selected and the new-session form is closed, a session's conversation, or the
+form (`ui/src/NewTask.tsx`), opened by the rail's "New session" button or the
+home view's. A start niwa answers hides the form at once, as it always has,
+and shows the new session (or the home view, when the answer names none)
+with the form's "Started. The session shows in the list in a moment." over
+it (`startedNotice` in `App.tsx`), until a read of that session holds more
+items than the first read after the start, or the person goes elsewhere;
+with no session named it stays until the person moves, and a start in
+another workspace shows in that workspace's window only, with the same notice.
+When the person has left the form for a session or the home view before the
+answer comes (`movedOn` in `App.tsx`), the page keeps that view and the new
+session is only listed; a start that names no session still shows its notice
+there. A start handed over from another window always opens its session.
+
+## Warnings shown over a new session
+
+What niwa warned of on standard error as it started the session shows there
+too, above the conversation, until the person presses Dismiss
+(`StartWarningsView` in `ui/src/NewTask.tsx`). The start's answer carries it as
+`warnings` and `warnings_left_out`, each left out when empty. The filter in
+`core/internal/niwarun/dispatch.go` (`warningLines`) reads every line as it
+comes, so niwa never waits on a full pipe, and keeps the first 20 that start
+with `niwa dispatch: warning:` or `niwa: warning:`, each cut at 1,000 bytes;
+`shown.Show` then escapes them. That's a match on the prefix with two
+exclusions, a line holding `://` and one about an on-reap command, not a list
+of known warnings, so a line shown can carry another program's error text. The
+two exclusions and any other line with `warning:` at its start or after one
+`name: ` are only counted, since an address, that command's output and git's
+messages can hold a credential. So is a warning with a terminal escape, such as
+a colour code, in it, and, once, a shown warning that goes on past its first
+line. The line after a shown warning is taken for the rest of it unless it's
+blank or starts with `niwa`, so an ordinary line there is counted too. What's
+counted is kept nowhere, and the notice says how many were left out. Any other
+line is dropped, a warning niwa words without `warning:` included, and so are
+the warnings of a start that was refused or whose answer can't be read, which
+has no session to show them by.
+The browser keeps the warnings of the last 20 starts under
+`bunki.start.warnings` in `localStorage` (`keepWarnings` in `ui/src/api.ts`),
+by session, so they survive a reload; a start that names no session shows its
+warnings over the home view, in that load only, until the next such start.
+
+## The home view and the conversation
+
+The home view takes its count of working sessions and
+its trees, items, lines and Turn ended from the `Rail` the band draws, so
+it draws exactly what the band does; its counts line reads "N working · M waiting on
+you", with the band's ending while some needs can't be read, and only "N
+working" until the needs have answered. It reads the conversation of each
+waiting session and each Turn ended session on the page's 5-second timer,
+once the band has settled, one read at a time and those with no answer yet
+first, since bunki-core answers 503 to a conversation read past its two
+slots (`useConversations` in `Home.tsx`): a session with a permission request bunki holds
+shows its `PermissionCard` in place under its item, answerable there, any
+other wait shows its hand-off notice, and a session under Turn ended shows
+the last line with words of its last closing
+message (`closingLine` in `Home.tsx`), as plain text: `lastLineText` in
+`ui/src/markdown.tsx` reads the message with the conversation's own Markdown
+reader and takes the text of its last block with words, so no Markdown mark
+shows (a table row's cells are joined with a middle dot, a code block gives
+its last line of code). A conversation opens with its tool
+calls hidden: one control above the items, and Ctrl+O on Linux and macOS
+alike (`TOOLS_SHORTCUT` in `ui/src/Conversation.tsx`), shows and hides the
+lines of tool calls, never the permission card, the question card or the
+hand-off notice, and a conversation opened again starts hidden; `ui/test/tools.test.tsx` covers it.
+A conversation reads newest first, with no setting and no other order: the
+message box, then the permission card, question card or hand-off notice, then
+the tool-call control under the header, with the items latest first below them and
+Earlier messages under the items. The page keeps the reading position itself
+(`useScrollAnchor` in `ui/src/conversationOrder.ts`, with `overflow-anchor:
+none` on the conversation): at the top of the main region new items show
+under the controls and the view stays at the top, and scrolled down into
+older items, the first item reaching below the region's top stays where it
+was as items arrive above it. When a card or a notice arrives, changes or
+leaves while the message box is in view, the box stays where it was instead,
+since only one of the two can; at the very top nothing can make up for the
+line the header gains when a session stops, so the box moves by it. An Earlier messages load
+puts the older window under the items, below that item, so it moves nothing.
+A newly shown view starts from the top, and a move the page didn't make on a
+refresh (the window resized, or the page's own reset to the top) is taken as
+it is, never undone by the next refresh. `ui/test/order.test.tsx`,
+`ui/test/refresh.test.tsx` and the reading-position cases in
+`ui/test/earlier.test.tsx` cover it.
+A permission card or a question never takes a click or a key press meant for
+what was there before (`CardPlace` in `ui/src/cardPlace.tsx`, around a
+permission card in the conversation and the home view alike, and around each
+question card, whose choices, answer field and buttons its `controls` name).
+When the card appears, or a change to the page moves it, so that Allow once or
+Deny, or one of a question's controls, would sit under the resting pointer, it
+leaves room above the card before the page is drawn, which stays, but for a
+question's, which goes once it's answered and gone.
+For 700 milliseconds (`SETTLE_MS`) after that, and after a scroll that isn't
+the wheel's moves the card, it drops every click on the card, one a key makes
+included, judged by the time the press was made. A mouse press or a tap it
+drops doesn't move the focus either, or the next space typed would press the
+button. No scroll changes the room, or the card would stick at the pointer as
+the person scrolls past it. Keys differ from clicks in two ways. An arrow key
+on a choice that comes in that time is dropped whole, so the focus and the
+choice never part. And a scroll that a key press on a settled card made holds up
+no further key, though a click still waits; a card that comes or changes holds
+up both. The conversation then notes its reading position again, so a refresh doesn't undo
+the move or scroll back past text Show all opened. `ui/test/misclick.test.tsx`
+covers it with a small layout of its own, since the tests' DOM has none.
+A refused send says its refusal sentence once, in the message box's notice
+or as the session's blocked reason, never both. The wordmark in the top bar (a
+button named "bunki, home"), Esc pressed outside a field, and a second click
+on the selected session each go home, and leaving a session drops what was
+typed and not sent in its message box. The form stays mounted while another
+view shows, under a `hidden` attribute, so its fields, a make's progress and
+the workspace names the rail reads from it are kept. The wordmark's two
+characters are written once, in `App.tsx`, and are the only characters the
+display face is subset for beyond its Latin; the fonts test sets them aside
+by name. `ui/test/home.test.tsx` covers these.
+
+## The question card
+
+A question of the session that bunki-core holds
+([how](core-permission-requests.md)) shows as `ui/src/QuestionCard.tsx`, in the
+conversation only, below the message box and any permission card, with the
+session's words in one shaded block per question and bunki's outside them. Words
+typed for a question that goes away before they're sent, and the sentence that
+says a reply failed, stay there until the person closes them or leaves the
+conversation. What came of an answer or a Dismiss stays until the next question.
+While a question the page can answer shows, the message box says to answer it in
+the card below, as it does for a permission card, and that "Decline and send"
+turns it down. `ui/test/question.test.tsx` covers the card.

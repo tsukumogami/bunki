@@ -21,17 +21,7 @@ const (
 // it read on got.
 func core(t *testing.T, answer string) chan string {
 	t.Helper()
-	dir, err := os.MkdirTemp("", "hook")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	t.Chdir(dir)
-	ln, err := net.Listen("unix", socketName)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = ln.Close() })
+	ln := listen(t)
 	got := make(chan string, 1)
 	go func() {
 		conn, err := ln.Accept()
@@ -107,12 +97,14 @@ const questionInput = `{"session_id":"s1","hook_event_name":"PermissionRequest",
 func TestQuestion(t *testing.T) {
 	const answered = `{"questions":[{"question":"Which one?"}],"answers":{"Which one?":"B"}}`
 	for _, c := range []struct{ name, answer, want string }{
-		{"answered", `{"v":1,"decision":"allow","updated_input":` + answered + `}`,
+		{"answered", holding + "\n" + `{"v":1,"decision":"allow","updated_input":` + answered + `}`,
 			`{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow","updatedInput":` + answered + `}}}` + "\n"},
-		{"closed unanswered", "", ""},
-		{"an allow with no answer", `{"v":1,"decision":"allow"}`, ""},
-		{"a deny", `{"v":1,"decision":"deny","message":"no"}`, ""},
-		{"a deny with an input", `{"v":1,"decision":"deny","updated_input":` + answered + `}`, ""},
+		{"not held", "", ""},
+		{"held and closed unanswered", holding, ""},
+		{"an answer before the first word", `{"v":1,"decision":"allow","updated_input":` + answered + `}`, ""},
+		{"an allow with no answer", holding + "\n" + `{"v":1,"decision":"allow"}`, ""},
+		{"a deny", holding + "\n" + `{"v":1,"decision":"deny","message":"no"}`, ""},
+		{"a deny with an input", holding + "\n" + `{"v":1,"decision":"deny","updated_input":` + answered + `}`, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			got := core(t, c.answer)
@@ -126,15 +118,78 @@ func TestQuestion(t *testing.T) {
 	}
 }
 
-// A bunki-core that takes a question and never answers keeps it only for the
-// question's own limit. Then the hook prints nothing and lets the connection go.
+// A bunki-core that never says it's holding a question keeps it from the session
+// only for a moment, whether it hangs with the question read or is still starting
+// and has only opened its socket. The hook then prints nothing and lets the
+// connection go. The time is the real one, not a shortened one.
+func TestQuestionNoFirstWord(t *testing.T) {
+	shortQuestionTime(t, 10*time.Second) // what a hook with no such limit waits
+	for name, start := range map[string]func(*testing.T) chan struct{}{
+		"a silent core":   func(t *testing.T) chan struct{} { return slowCore(t, "", 0, "") },
+		"a starting core": func(t *testing.T) chan struct{} { listen(t); return nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			gone := start(t)
+			began := time.Now()
+			out, code := run(questionInput)
+			if took := time.Since(began); took > 4*time.Second {
+				t.Errorf("the hook took %s", took)
+			}
+			if code != 0 || out != "" {
+				t.Fatalf("= %d %q, want 0 and nothing", code, out)
+			}
+			if gone != nil {
+				wentAway(t, gone)
+			}
+		})
+	}
+}
+
+// Once bunki-core says it's holding the question, the hook waits for the person,
+// well past the time it gives the first word.
+func TestQuestionHeldAnsweredLate(t *testing.T) {
+	slowCore(t, holding, 3*time.Second, `{"v":1,"decision":"allow","updated_input":{"answers":{"Which one?":"B"}}}`)
+	const want = `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow","updatedInput":{"answers":{"Which one?":"B"}}}}}` + "\n"
+	if out, code := run(questionInput); code != 0 || out != want {
+		t.Fatalf("= %d %q, want 0 %q", code, out, want)
+	}
+}
+
+// A bunki-core that holds a question and then hangs keeps it only for the
+// question's own limit.
 func TestQuestionSilentCore(t *testing.T) {
-	shortQuestionTime(t)
-	gone := silentCore(t, "")
+	shortQuestionTime(t, 100*time.Millisecond)
+	gone := slowCore(t, holding, 0, "")
 	out, code := run(questionInput)
 	if code != 0 || out != "" {
 		t.Fatalf("= %d %q, want 0 and nothing", code, out)
 	}
+	wentAway(t, gone)
+}
+
+// Neither of a question's limits is a permission request's: one answered after
+// both, with no first word, still gets its answer.
+func TestRequestOutlastsQuestionTime(t *testing.T) {
+	shortQuestionTime(t, 100*time.Millisecond)
+	slowCore(t, "", 3*time.Second, `{"v":1,"decision":"allow"}`)
+	if out, code := run(input); code != 0 || out != allowLine {
+		t.Fatalf("= %d %q, want 0 %q", code, out, allowLine)
+	}
+}
+
+// holding is the line bunki-core sends once it holds a question.
+const holding = `{"v":1,"decision":"holding"}`
+
+// shortQuestionTime makes the hook's limit on a held question d.
+func shortQuestionTime(t *testing.T, d time.Duration) {
+	t.Helper()
+	questionTime = d
+	t.Cleanup(func() { questionTime = QuestionTime })
+}
+
+// wentAway checks the hook closed its connection.
+func wentAway(t *testing.T, gone chan struct{}) {
+	t.Helper()
 	select {
 	case <-gone:
 	case <-time.After(5 * time.Second):
@@ -142,27 +197,9 @@ func TestQuestionSilentCore(t *testing.T) {
 	}
 }
 
-// The question's limit is no permission request's: one answered after it still
-// gets its answer.
-func TestRequestOutlastsQuestionTime(t *testing.T) {
-	shortQuestionTime(t)
-	silentCore(t, `{"v":1,"decision":"allow"}`)
-	if out, code := run(input); code != 0 || out != allowLine {
-		t.Fatalf("= %d %q, want 0 %q", code, out, allowLine)
-	}
-}
-
-// shortQuestionTime makes the hook's limit on a question 100 milliseconds.
-func shortQuestionTime(t *testing.T) {
-	t.Helper()
-	questionTime = 100 * time.Millisecond
-	t.Cleanup(func() { questionTime = QuestionTime })
-}
-
-// silentCore is a core that reads the request and says nothing for four times
-// the shortened limit, then sends late unless it's "". It closes gone once the
-// hook's end of the connection is closed.
-func silentCore(t *testing.T, late string) (gone chan struct{}) {
+// listen opens hook.sock in a fresh working directory. Until something accepts
+// on it, it's a core that is still starting.
+func listen(t *testing.T) net.Listener {
 	t.Helper()
 	dir, err := os.MkdirTemp("", "hook")
 	if err != nil {
@@ -175,6 +212,15 @@ func silentCore(t *testing.T, late string) (gone chan struct{}) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = ln.Close() })
+	return ln
+}
+
+// slowCore is a core that reads the request and sends first at once and late
+// after wait, leaving out either that is "". It closes gone once the hook's end
+// of the connection is closed.
+func slowCore(t *testing.T, first string, wait time.Duration, late string) (gone chan struct{}) {
+	t.Helper()
+	ln := listen(t)
 	gone = make(chan struct{})
 	go func() {
 		conn, err := ln.Accept()
@@ -184,8 +230,11 @@ func silentCore(t *testing.T, late string) (gone chan struct{}) {
 		defer conn.Close()
 		r := bufio.NewReader(conn)
 		_, _ = r.ReadString('\n')
+		if first != "" {
+			_, _ = conn.Write([]byte(first + "\n"))
+		}
 		if late != "" {
-			time.Sleep(4 * questionTime)
+			time.Sleep(wait)
 			_, _ = conn.Write([]byte(late + "\n"))
 		}
 		_, _ = r.ReadString('\n')
