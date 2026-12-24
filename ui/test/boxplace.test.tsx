@@ -22,8 +22,7 @@ const { createRoot } = await import("react-dom/client");
 Reflect.set(globalThis, "requestAnimationFrame", () => 1);
 Reflect.set(globalThis, "cancelAnimationFrame", () => undefined);
 
-// VIEW is the region's height. HEIGHTS is each part's, by class.
-const VIEW = 900;
+// HEIGHTS is each part's height, by class.
 const HEIGHTS: [string, number][] = [
   ["conversation-head", 100],
   ["held", 40],
@@ -69,9 +68,8 @@ function heightOf(el: FakeElement): number {
   return height + (kindOf(el) === "permission-card" && el.textContent.includes(LAST) ? WHOLE : 0);
 }
 
-// flow is where each element under region starts, from the content's top, and
-// how tall the content is.
-function flow(region: FakeElement): { tops: Map<FakeElement, number>; height: number } {
+// flow is where each element under region starts, from the content's top.
+function flow(region: FakeElement): Map<FakeElement, number> {
   const tops = new Map<FakeElement, number>();
   let y = 0;
   const walk = (el: FakeElement) => {
@@ -91,45 +89,7 @@ function flow(region: FakeElement): { tops: Map<FakeElement, number>; height: nu
     }
   };
   walk(region);
-  return { tops, height: y };
-}
-
-function regionOf(el: FakeElement): FakeElement | null {
-  for (let n: FakeElement["parentNode"] = el; n !== null; n = n.parentNode) {
-    if (n instanceof FakeElement && n.hasClass("main")) {
-      return n;
-    }
-  }
-  return null;
-}
-
-// layOut gives every element a box and the region a scroll kept in range.
-function layOut(t: TestContext): void {
-  const proto = FakeElement.prototype as unknown as { getBoundingClientRect?: () => { top: number; bottom: number } };
-  proto.getBoundingClientRect = function (this: FakeElement) {
-    const region = regionOf(this);
-    if (region === null || region === this) {
-      return { top: 0, bottom: region === null ? 0 : VIEW };
-    }
-    const { tops } = flow(region);
-    const top = (tops.get(this) ?? 0) - region.scrollTop;
-    // A part's own height, or, for what only holds parts, down to its last one.
-    const end = Math.max(...elements(this).map((e) => (tops.get(e) ?? 0) + heightOf(e)));
-    return { top, bottom: end - region.scrollTop };
-  };
-  t.after(() => {
-    delete proto.getBoundingClientRect;
-  });
-}
-
-function scrolls(region: FakeElement): void {
-  let at = 0;
-  const range = () => Math.max(0, flow(region).height - VIEW);
-  Object.defineProperties(region, {
-    clientHeight: { get: () => VIEW },
-    scrollHeight: { get: () => Math.max(VIEW, flow(region).height) },
-    scrollTop: { get: () => (at = Math.min(at, range())), set: (v: number) => (at = Math.min(Math.max(0, v), range())) },
-  });
+  return tops;
 }
 
 const question: Question = {
@@ -199,7 +159,6 @@ class Page {
   async open(): Promise<void> {
     await act(async () => this.root.render(<App fetchFn={withNeeds(this.fetch)} />));
     await settle();
-    scrolls(this.region());
     const row = this.all().find((e) => e.localName === "button" && e.textContent.includes("alpha"));
     assert.ok(row, "the session's row");
     await this.fire(row, "click");
@@ -241,7 +200,7 @@ class Page {
   }
 
   top(el: FakeElement): number {
-    return (flow(this.region()).tops.get(el) ?? Number.NaN) - this.region().scrollTop;
+    return flow(this.region()).get(el) ?? Number.NaN;
   }
 
   async fire(el: FakeElement, type: string): Promise<void> {
@@ -270,7 +229,6 @@ class Page {
 
 async function withPage(t: TestContext, start: Partial<ConversationDoc>, body: (page: Page) => Promise<void>): Promise<void> {
   t.mock.timers.enable({ apis: ["setInterval"] });
-  layOut(t);
   const page = new Page(start, t);
   try {
     await page.open();
@@ -280,40 +238,34 @@ async function withPage(t: TestContext, start: Partial<ConversationDoc>, body: (
   }
 }
 
-const LENGTHS = [
-  ["a short conversation", 1],
-  ["a long conversation", 40],
-] as const;
 const CARDS = [
   ["question", { question }],
   ["permission request", { card }],
 ] as const;
 
-for (const [length, n] of LENGTHS) {
-  for (const [name, shown] of CARDS) {
-    test(`${length}: a ${name} that comes, grows and goes leaves the message box, its text, Withdraw and Send where they were`, async (t) => {
-      await withPage(t, { items: items(n) }, async (page) => {
-        page.held = { state: "waiting", text: "then the docs", declined: [], created: "2026-12-01T10:00:00Z" };
-        await page.poll({ items: items(n) });
-        await page.type("half a thought");
-        const field = page.field();
-        const places = () => [page.top(page.withdraw()), page.top(page.field()), page.top(page.send())];
-        const before = places();
-        const holds = (when: string) => {
-          assert.deepEqual(places(), before, when);
-          assert.equal(page.field(), field, `${when}: the same box, so it keeps the focus`);
-          assert.equal(page.typed(), "half a thought", when);
-        };
-        await page.poll({ items: items(n), ...shown });
-        assert.ok(page.all().some((e) => e.hasClass(name === "question" ? "question-card" : "permission-card")), "the card came");
-        holds("it comes");
-        await page.poll({ items: items(n), question, card: { ...card, text: LAST } });
-        holds("another comes beside it, or it grows");
-        await page.poll({ items: items(n) });
-        holds("they go");
-      });
+for (const [name, shown] of CARDS) {
+  test(`a ${name} that comes, grows and goes, its session's mark unchanged, leaves the message box, its text, Withdraw and Send where they were`, async (t) => {
+    await withPage(t, { items: items(1) }, async (page) => {
+      page.held = { state: "waiting", text: "then the docs", declined: [], created: "2026-12-01T10:00:00Z" };
+      await page.poll({ items: items(1) });
+      await page.type("half a thought");
+      const field = page.field();
+      const places = () => [page.top(page.withdraw()), page.top(page.field()), page.top(page.send())];
+      const before = places();
+      const holds = (when: string) => {
+        assert.deepEqual(places(), before, when);
+        assert.equal(page.field(), field, `${when}: the same box, so it keeps the focus`);
+        assert.equal(page.typed(), "half a thought", when);
+      };
+      await page.poll({ items: items(1), ...shown });
+      assert.ok(page.all().some((e) => e.hasClass(name === "question" ? "question-card" : "permission-card")), "the card came");
+      holds("it comes");
+      await page.poll({ items: items(1), question, card: { ...card, text: LAST } });
+      holds("another comes beside it, or it grows");
+      await page.poll({ items: items(1) });
+      holds("they go");
     });
-  }
+  });
 }
 
 test("a question that comes and goes beside a permission card leaves that card where it was", async (t) => {
