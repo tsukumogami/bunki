@@ -37,7 +37,8 @@ const holdsEvery = 4 * time.Second
 // before it ends the process all the same. The replies are queued in far less;
 // the lines, each synced to the disk, may take longer, and bunki-core's whole
 // shutdown has only a few hundred milliseconds beside the process's own time to
-// end.
+// end. A request whose reply is later than that never got it, and its line says
+// the process exited.
 const quitRefuses = 100 * time.Millisecond
 
 // Config is what a manager works with.
@@ -702,6 +703,8 @@ func (m *manager) run(ctx context.Context, s *session, l hostlib.Launch, event s
 	if s.leaving(p) {
 		err = &hostlib.Refusal{Reason: ReasonNotRunning}
 	}
+	// permreq's stop is for any end but a quit: here bunki stops a process
+	// whose start failed, and removed one whose hold is gone.
 	why := reason{m.whyFailed(err), permreq.WhyStopped}
 	if m.ctx.Err() != nil {
 		why.refuse = permreq.WhyBunkiClosed

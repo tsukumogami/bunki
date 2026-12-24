@@ -140,9 +140,13 @@ func TestAnActRefusesOpenRequests(t *testing.T) {
 				t.Error("a refusal moved the person's last act")
 			}
 
-			before := w.requests.Lines(string(s.DispatchID))
+			// Two refusals at once may reach the log in either order.
+			lines := func() []pagedata.Item {
+				return slices.SortedFunc(slices.Values(w.requests.Lines(string(s.DispatchID))), func(a, b pagedata.Item) int { return strings.Compare(a.ID, b.ID) })
+			}
+			before := lines()
 			w.restart()
-			after := w.requests.Lines(string(s.DispatchID))
+			after := lines()
 			if len(after) != 2 {
 				t.Fatalf("a restart left %+v", after)
 			}
@@ -323,6 +327,30 @@ func TestAQuitDoesntWaitForASlowReply(t *testing.T) {
 	w.wantEnded(s, "refused exited")
 	w.restart()
 	w.wantEnded(s, "refused exited")
+}
+
+// A quit that cuts a start off refuses what the session asked meanwhile, for
+// the quit and not for the start that failed.
+func TestAQuitDuringAStart(t *testing.T) {
+	w := newWorld(t)
+	m := w.open()
+	w.lib.HangHooks(true)
+	started := make(chan error, 1)
+	go func() {
+		_, err := m.Start(context.Background(), StartRequest{Workspace: "/work", Message: "hello"})
+		started <- err
+	}()
+	eventually(t, "the process", func() bool { l := m.List(); return len(l) == 1 && l[0].State == Running })
+	s := only(t, m)
+	a, _ := w.request(s, ls)
+	if err := m.Quit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-started; err == nil {
+		t.Error("the start didn't fail")
+	}
+	a.get(t)
+	w.wantEnded(s, "refused bunki_closed")
 }
 
 // An end meant for a process that has gone leaves the next one's requests open.
