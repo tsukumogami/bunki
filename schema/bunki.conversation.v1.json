@@ -76,7 +76,9 @@
               "ended_in_session",
               "declined",
               "refused",
-              "withdrawn"
+              "withdrawn",
+              "answered",
+              "dismissed"
             ],
             "type": "string"
           },
@@ -89,8 +91,7 @@
               "stopped",
               "bunki_closed",
               "exited",
-              "cannot_show",
-              "question"
+              "cannot_show"
             ],
             "type": "string"
           },
@@ -147,6 +148,72 @@
       },
       "required": [
         "kind"
+      ],
+      "type": "object"
+    },
+    "question": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "questions": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "header": {
+                "type": "string"
+              },
+              "multiple": {
+                "type": "boolean"
+              },
+              "options": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "description": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "preview": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "description",
+                    "label"
+                  ],
+                  "type": "object"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "header",
+              "multiple",
+              "options",
+              "text"
+            ],
+            "type": "object"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "raised_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "questions",
+        "raised_at"
       ],
       "type": "object"
     },

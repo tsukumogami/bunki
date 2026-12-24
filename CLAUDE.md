@@ -512,9 +512,9 @@ connection unanswered. A second connection for a held session is closed
 unanswered unless the held request is marked ended; then it replaces it,
 closing the old connection unanswered. A request that ends leaves one line
 in its task's conversation (item kind `permission`: tool, shortened text,
-`outcome` `allowed`, `denied`, `declined` or `ended_in_session`, and time; two
-more outcomes, `refused` with a `reason` and `withdrawn`, are for the sessions
-bunki runs itself, below), merged
+`outcome` `allowed`, `denied`, `declined` or `ended_in_session`, and time; four
+more outcomes, `refused` with a `reason`, `withdrawn`, `answered` and
+`dismissed`, are for the sessions bunki runs itself, below), merged
 after the item it follows; the lines are kept per task in memory only and
 go when bunki-core stops. A request bunki holds 45 minutes is dropped
 unanswered with no line, and so is every one when bunki-core stops; one
@@ -788,7 +788,8 @@ holds those three and the search folders to the app's. The minimums aren't repea
 reads them from the package's `toolkit-minimums`, which `npm run build` writes
 from `toolkit.ts`. The table under "What the script changes" in
 `install-script.md` names every file and folder the tools' installers and
-Claude Code may change, and the CI job `install-route` fails on a changed one it doesn't name.
+Claude Code may change, and the CI jobs `install-route` and `install-route-macos`
+fail on a changed one it doesn't name.
 
 The README is the newcomer's path: the release it describes, what to have
 first, one install command per system, what that changes, and a first task.
@@ -810,6 +811,10 @@ in the page, from the chooser with no workspace to the started session, and
 fails with any acting step left out but the one choosing Plain request, which
 the form starts on. It reads a step as "In **field**, type `text`", "In
 **field**, choose **option**" or "press **button**", so keep to those forms.
+`ui/test/installguides.test.ts` holds the quoted texts and bold buttons in each
+guide's "Open bunki" part, and the question `desktop/test/app-walks.md` expects
+at J1a, to the app's constants; `install-script.md` has no such part, and the
+test says so by name.
 Each fails when it finds nothing to read, so change a heading and its check
 together. The install script is the recommended route; the other guides say
 so, and that their route leaves the tools and the plugin to the reader.
@@ -875,12 +880,20 @@ ended before it reads removed, within ten seconds. Its tests start no process
 another, with holds listed and not).
 
 `permreq.Hosted` (`core/internal/permreq/hosted.go`) holds the permission requests
-of the sessions bunki runs itself, as `permreq.Table` holds those of the sessions
-niwa runs. Nothing uses it yet. `Answerer` gives the function a process's
-requests go to. A question is refused at once with `child.Deny`'s words, in one
-place. Refused at once too, each in words of its own, are a call a card couldn't
-show (no tool name, an input that isn't an object, two keys that differ only in
-case) and one past 50 held requests. A
+and the questions of the sessions bunki runs itself, as `permreq.Table` holds the
+permission requests of the sessions niwa runs. Nothing uses it yet. `Answerer`
+gives the function a process's
+requests go to. Refused at once, each in words of its own, are a call a card
+couldn't show (no tool name, an input that isn't an object, two keys that differ
+only in case), a question the page couldn't (`readQuestions` in `question.go`) and
+one past 50 held requests. A question is held under the limits below as a
+permission request is, but shows as the conversation document's `question`
+(`Hosted.Question`), never as a `card`. `Hosted.AnswerQuestion` takes the places
+of the options picked, or a typed text, and turns them into the agent's own
+words; a question the person skipped is left out of the answers. A deny through
+`ApplyAnswer` closes a question (`dismissed`), and an allow gives `not_chosen`,
+since it holds no answer. `docs/designs/current/DESIGN-bunki-held-questions.md`
+says why. A
 request whose conversation isn't open has no card, and is refused after 3 seconds
 unless it opens. One that has been open stays answerable for 60 seconds after the
 person leaves the conversation, and for 10 minutes in all. `Viewed` keeps the one
@@ -890,9 +903,10 @@ reads first, so one that passed while the machine slept can't be answered. Whate
 holder's lock; its line is written, and the click answered, only once `child`
 says whether the reply was still wanted. `Refuse` refuses every open request and
 returns when each reply is queued and each line written; the caller then ends or
-interrupts the process. A line (`Line`) holds none of the call's text. Both
-holders build a card's text with `cardFor`. Only `Hosted.ApplyAnswer` may set
-`ByPerson` (rule `by-person`).
+interrupts the process. A line (`Line`) holds none of the call's text, and no
+answer. Both holders build a card's text with `cardFor`. Only
+`Hosted.ApplyAnswer` and `Hosted.AnswerQuestion` may set `ByPerson` (rule
+`by-person`).
 
 bunki-core writes files only under its `--data-dir`, with one exception:
 `core/internal/wstrust` appends one `[claude]` block to the
@@ -951,7 +965,10 @@ yet confirmed against a real Claude Code. `End` closes the input, waits 2 second
 closes behind the replies already queued, and the ladder never waits for them: its
 next step closes it at once. A request still open then is over. An `Answer` allows
 a call only when it says a person gave it (`ByPerson`) and leaves the input as it
-was; any other allow goes out as a deny. Every reply carries a label,
+was; any other allow goes out as a deny. A question's allow needs `Answers` too,
+each to a question it asks, which `child` puts in the call's own input in place
+of any `answers`, `annotations` or `response` the agent wrote there; an allow of
+anything else with `Answers` goes out as a deny. Every reply carries a label,
 `user_temporary` for a person's allow, `user_reject` for a person's deny and
 `config` for bunki's own refusal, `child.Deny`'s included, set in `answerLine`
 alone. `Answer.Handed` is called once and says whether the request was still open
@@ -1015,7 +1032,8 @@ included, fails rule `ctor-caller`; the self-test plants calls from
 another package, from `core/internal/api` with the request's name, a
 function value and a call inside kotorun, and a call from the needs parse
 as a control. It also holds the hook to one
-`net.DialTimeout("unix", "hook.sock", ...)`, a unix listen to `appdata`, and `ApplyAnswer`, which answers a permission request,
+`net.DialTimeout("unix", "hook.sock", ...)`, a unix listen to `appdata`, and
+`ApplyAnswer` and `AnswerQuestion`, which answer a permission request or a question,
 to the answer endpoint's handler in `core/internal/api`, and koto's session
 settings to `kotorun`'s one `KOTO_SESSION_BACKEND=local`, and `wstrust`'s
 write to one `WriteString` of its `block` function, which makes no call,
@@ -1024,7 +1042,8 @@ with the plugin key a validated value's `Arg()` and no writer from `io` or
 `append([]string{<the shape's words>}, x.Args()...)`, `x` the function's
 unchanged `Args` parameter, and `testProgram`, the option that replaces the
 program, to test files (rule `test-program`), and `ByPerson`, which says a person
-gave an answer to a permission request, to permreq's `Hosted.ApplyAnswer`, set by
+gave an answer to a permission request or a question, to permreq's
+`Hosted.ApplyAnswer` and `Hosted.AnswerQuestion`, set by
 name or in a literal without field names, and refuses a named list or map of
 answers, whose literals it couldn't tell (rule `by-person`). Since it reads syntax only,
 `core/tools/readonlycheck/indirect.go` refuses the ways to write those things
@@ -1695,9 +1714,9 @@ scripts/check-dmg.sh "release/bunki-$(git rev-parse --short=7 HEAD)-macos-x64.dm
 (cd .. && packaging/homebrew/test-cask-install.sh desktop/release "$(git rev-parse --short=7 HEAD)")
 ```
 
-The `install-route` job builds the deb, or the Apple Silicon zip, with the
-commands above and then runs the whole install route with the tools' real
-installers. Don't run this one on your own machine: the script refuses
+The `install-route` job builds the deb, and `install-route-macos` the Apple
+Silicon zip, with the commands above, and each then runs the whole install route
+with the tools' real installers. Don't run this one on your own machine: the script refuses
 outside GitHub Actions, since it runs whatever the tools' main branches hold.
 
 ```bash
@@ -1827,8 +1846,8 @@ place and the tools' installers' (`<base>/<tool>/main/install.sh`), which
 dpkg-query on Linux unless `BUNKI_TEST_APT=real`, which the `desktop` and
 `install-route` jobs and the release's `linux` job set so the deb is really
 installed and removed on the runner. With `--real-installers`, which runs on
-GitHub Actions only and which the `install-route` job alone passes, it runs
-the route once with the tools' real installers instead. The Homebrew cask
+GitHub Actions only and which only the `install-route` and `install-route-macos`
+jobs pass, it runs the route once with the tools' real installers instead. The Homebrew cask
 `packaging/homebrew/bunki.rb` is a template `update-cask.sh` fills from a
 release's `checksums.txt`. The `homebrew` job fills it from the published
 `checksums.txt` and pushes it to `tsukumogami/homebrew-tap` as
@@ -1895,8 +1914,15 @@ and `security` answering as the runner did, and fails if it runs either.
 
 ## CI
 
-`.github/workflows/ci.yml` runs seven jobs on every pull request and on pushes to
-`main`:
+`.github/workflows/ci.yml` runs the jobs below on pull requests and on pushes to
+`main`. A draft pull request runs the Linux ones only: the three macOS jobs,
+`core-macos`, `desktop-macos` and `install-route-macos`, are skipped until it's
+marked ready, which starts a new run of every job at the same head and cancels
+one still going. Re-running all of a draft's run includes them too; re-running
+only its failed jobs can leave them skipped. A run on `main` is always complete
+and never cancelled. Branch protection requires none of these jobs today, so a
+skipped or unfinished macOS job doesn't stop a merge: before merging, check that
+all three ran and passed at the final head.
 
 - `skeleton` checks that the required files exist and aren't empty, that
   `LICENSE` is the unmodified Apache-2.0 text, that every YAML file parses, and
@@ -1904,8 +1930,11 @@ and `security` answering as the runner did, and fails if it runs either.
   require it by name.
 - `ui` runs the page's commands above and uploads `ui/dist` as the `ui-dist`
   artifact.
-- `core` downloads `ui-dist` and runs the core's commands above, on Linux and
-  macOS. gofmt, golangci-lint, the lint-guard fixture and govulncheck run on Linux
+- `core` downloads `ui-dist` and runs the core's commands above on Linux, and
+  `core-macos` runs the same steps on macOS through a YAML alias, so a step is
+  written once. The two checks are named `core (ubuntu-latest)` and
+  `core (macos-latest)`, the names `prepare-release.yml` lists. gofmt,
+  golangci-lint, the lint-guard fixture and govulncheck run on Linux
   only, since what they check doesn't differ by OS; strace runs on Linux only,
   since macOS runners have no equivalent. On Linux it also checks out shirabe
   at v0.75.0 and checks bunki's list of the kinds that open a pull request
@@ -1931,13 +1960,16 @@ and `security` answering as the runner did, and fails if it runs either.
   checks, and uploads each zip and image as its
   own download kept 14 days, with their SHA-256 in the job summary. A pull
   request from a fork runs the checks but uploads nothing.
-- `install-route` downloads `ui-dist`, builds the deb on `ubuntu-24.04` and the
-  Apple Silicon zip on `macos-latest`, and runs `packaging/test-install.sh`
+- `install-route` and `install-route-macos`, which share their steps the same
+  way and are named `install-route (ubuntu-24.04)` and
+  `install-route (macos-latest)`, download `ui-dist`, build the deb on
+  `ubuntu-24.04` and the Apple Silicon zip on `macos-latest`, and run
+  `packaging/test-install.sh`
   with `--real-installers`: `install.sh` with the real install scripts of
-  niwa, koto and shirabe and a stand-in `claude`, in a fresh home. It fails on
+  niwa, koto and shirabe and a stand-in `claude`, in a fresh home. They fail on
   a changed file the guide or the README doesn't name, on a tool or plugin the app's own
-  check refuses, and on a second run that doesn't skip them all. It has the
-  read-only token and uploads nothing, and no other job runs those
+  check refuses, and on a second run that doesn't skip them all. They have the
+  read-only token and upload nothing, and no other job runs those
   installers. `prepare-release.yml`'s `required-checks` names both runs.
 - `snapshot` runs the release configuration's commands above on Linux, with the
   workflow's read-only token, so a broken `.goreleaser.yaml` fails before a tag

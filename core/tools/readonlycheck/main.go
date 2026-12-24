@@ -56,8 +56,10 @@
 // core/internal/hostlib may import niwa's Go module, and nothing may import
 // another. And child's option that replaces the program it starts may be set
 // only in a test file, which this check doesn't read. An answer to a permission
-// request may say that a person gave it (child.Answer's ByPerson) only in
-// permreq's Hosted.ApplyAnswer, by name or in a literal without field names.
+// request or a question may say that a person gave it (child.Answer's ByPerson)
+// only in permreq's Hosted.ApplyAnswer and Hosted.AnswerQuestion, by name or in a
+// literal without field names, and only the answer endpoint's handler may call
+// either.
 //
 // child is held one way more, since rules on syntax can be got around by code
 // written to: pinned.go holds the SHA-256 of its command.go, which alone may

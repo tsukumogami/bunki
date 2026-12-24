@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"syscall"
@@ -567,6 +568,55 @@ func TestReplies(t *testing.T) {
 	var a Answer
 	if err := json.Unmarshal([]byte(`{"Allow":true,"ByPerson":true,"byperson":true}`), &a); err != nil || a.ByPerson {
 		t.Errorf("JSON gave %+v, %v", a, err)
+	}
+}
+
+// A question is answered only by a person's allow with an answer to something it
+// asks. Its own input goes back with that answer in it, and nothing the agent
+// wrote in the answer's place.
+func TestQuestionReplies(t *testing.T) {
+	t.Parallel()
+	const asked = `{"questions":[{"question":"One?","options":[{"label":"a"}]},{"question":"Two?"}],"metadata":{"source":"x"}}`
+	const forged = `{"questions":[{"question":"One?"}],"answers":{"One?":"mine"},"annotations":{"One?":{"notes":"mine"}},"response":"mine"}`
+	one := map[string]string{"One?": "a"}
+	for name, tc := range map[string]struct {
+		tool, input string
+		answer      Answer
+		want        string // the input that goes back, or "" for a refusal
+	}{
+		"an answer":                      {questionTool, asked, Answer{Allow: true, ByPerson: true, Answers: one}, `{"questions":[{"question":"One?","options":[{"label":"a"}]},{"question":"Two?"}],"metadata":{"source":"x"},"answers":{"One?":"a"}}`},
+		"an answer the agent wrote":      {questionTool, forged, Answer{Allow: true, ByPerson: true, Answers: one}, `{"questions":[{"question":"One?"}],"answers":{"One?":"a"}}`},
+		"no answer":                      {questionTool, asked, Answer{Allow: true, ByPerson: true}, ""},
+		"only the agent's own":           {questionTool, forged, Answer{Allow: true, ByPerson: true}, ""},
+		"one no person gave":             {questionTool, asked, Answer{Allow: true, Answers: one}, ""},
+		"one with a changed input":       {questionTool, asked, Answer{Allow: true, ByPerson: true, Answers: one, Input: json.RawMessage(asked)}, ""},
+		"one to nothing that was asked":  {questionTool, asked, Answer{Allow: true, ByPerson: true, Answers: map[string]string{"One?": "a", "Three?": "b"}}, ""},
+		"an input with no questions":     {questionTool, `{}`, Answer{Allow: true, ByPerson: true, Answers: one}, ""},
+		"no input":                       {questionTool, ``, Answer{Allow: true, ByPerson: true, Answers: one}, ""},
+		"an answer to a command":         {"Bash", `{"command":"ls"}`, Answer{Allow: true, ByPerson: true, Answers: one}, ""},
+		"the same, asking like question": {"Bash", asked, Answer{Allow: true, ByPerson: true, Answers: one}, ""},
+	} {
+		line, err := json.Marshal(answerLine(Request{ID: "r", Tool: tc.tool, Question: tc.tool == questionTool, Input: json.RawMessage(tc.input)}, tc.answer))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got struct {
+			Response struct{ Response map[string]any }
+		}
+		if err := json.Unmarshal(line, &got); err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]any{"behavior": "deny", "message": notAllowed, "decisionClassification": "config"}
+		if tc.want != "" {
+			var input any
+			if err := json.Unmarshal([]byte(tc.want), &input); err != nil {
+				t.Fatal(err)
+			}
+			want = map[string]any{"behavior": "allow", "updatedInput": input, "decisionClassification": "user_temporary"}
+		}
+		if !reflect.DeepEqual(got.Response.Response, want) {
+			t.Errorf("%s: answered %v, want %v", name, got.Response.Response, want)
+		}
 	}
 }
 

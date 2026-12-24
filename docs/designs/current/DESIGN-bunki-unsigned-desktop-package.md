@@ -71,12 +71,13 @@ document.
 
 The requirements set by the PRD, restated in the terms this design answers:
 
-- **Packages per change.** Every pull request and every push to main builds an
-  Apple Silicon disk image, an Intel disk image and an Ubuntu 24.04 amd64 deb
-  package. Each is a separate download named with its system, architecture and
-  short commit hash, kept 14 days, and a failed package build fails the checks.
-  Each holds a bunki-core of its own architecture from the same commit with the
-  page embedded, and the app needs no network to start.
+- **Packages per change.** Every pull request that's ready for review and every
+  push to main builds an Apple Silicon disk image, an Intel disk image and an
+  Ubuntu 24.04 amd64 deb package. Each is a separate download named with its
+  system, architecture and short commit hash, kept 14 days, and a failed package
+  build fails the checks. A draft runs the Linux jobs only (#240). Each package
+  holds a bunki-core of its own architecture from the same commit with the page
+  embedded, and the app needs no network to start.
 - **Install without surprises.** The macOS app is ad-hoc signed so macOS 15 and
   later offer "Open Anyway" in System Settings, with a terminal fallback that
   clears the quarantine flag. The Ubuntu package installs with
@@ -365,9 +366,9 @@ dumps stay local. The next feature gets the same folders from
 
 Resolved inline.
 
-Every pull request and every push to main has to produce three separately
-downloadable packages, each checked before it's offered, and a failed build
-has to fail the checks.
+Every pull request that's ready for review (#240) and every push to main has to
+produce three separately downloadable packages, each checked before it's
+offered, and a failed build has to fail the checks.
 
 Key assumptions:
 
@@ -973,8 +974,9 @@ the install documents.
   or a kill leaves nothing behind.
 - The next feature inherits the file locations, the environment and the port as
   calls it can make, not decisions it has to repeat.
-- Every pull request gives a reviewer four installable files, and every
-  release offers the same four through install.sh, Homebrew, apt and tsuku.
+- Every pull request that's ready for review (#240) gives a reviewer four
+  installable files, and every release offers the same four through install.sh,
+  Homebrew, apt and tsuku.
 
 ### Negative
 
