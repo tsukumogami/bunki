@@ -67,7 +67,7 @@ scripted hook, can't settle them:
 
 - Only a click on that question may return an answer.
 - A question nobody can see in a window waits no longer than it does without
-  bunki.
+  bunki, or a few seconds at most when bunki-core hangs or is starting.
 - Permission requests behave exactly as before.
 - A change of hook event is one small change in one place.
 
@@ -163,7 +163,7 @@ to set aside in the window. The two must not be made to match.
 | It ended in the session | nothing | `ended_in_session` |
 | The session asked a newer one | nothing | none |
 | bunki-core stopped or isn't running | nothing | none |
-| bunki-core hung before it said it holds the question, or is still starting | nothing, after 2 seconds | none |
+| bunki-core hung before it said it holds the question, or is still starting | nothing, within 3 seconds | none |
 | bunki-core said it holds the question and then hung | nothing, after 2 minutes 30 seconds | none while it hangs |
 
 The hook never prints a deny for a question. In every row where it prints
@@ -195,7 +195,9 @@ bunki-core that hangs, or one still starting, which opens its socket before its
 first niwa runs and serves it after them, keeps a question no page can show for 3
 seconds at most. A bunki-core that isn't holding the question closes the
 connection at once. If the hook has already left when bunki-core gets to its
-question, the line can't be sent and the question isn't shown.
+question, the line can't be sent and the question isn't shown. A line sent just as
+the hook gives up can still go through: the question then shows for a moment and
+leaves an `ended_in_session` line, and it stands in the session all the same.
 
 After the line, the hook has its own limit, 2 minutes 30 seconds
 (`hookclient.QuestionTime`), for a bunki-core that hangs while it holds one. It has
@@ -287,3 +289,6 @@ drawn as text.
 - Where niwa's listing takes several seconds, the page's reads can come 15
   seconds or more apart, and a question somebody is reading then goes back to
   the terminal.
+- A bunki-core that works but takes over 2 seconds to say it holds a question
+  loses it to the terminal, and one that hangs or is starting keeps it from the
+  terminal for up to 3 seconds.
