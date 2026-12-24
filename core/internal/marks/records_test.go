@@ -47,7 +47,12 @@ type sameCase struct {
 	ts      []tasks.Task
 	homeErr error
 	held    []string
-	tags    map[string][]string
+	// letGo has what's held end after the last step, and both ways mark
+	// once more.
+	letGo bool
+	tags  map[string][]string
+	// tagErr fails every read of tags: a caller then has none to hand over.
+	tagErr error
 	// steps change the home or the clock; both ways mark before the first
 	// and after each.
 	steps []func(t *testing.T, h *harness)
@@ -226,6 +231,8 @@ func sameCases() []sameCase {
 			ts: []tasks.Task{listed("ta", "a"), listed("tb", "b")}},
 		{name: "TestHeldRequestMarksWaiting/a reading that fails", homeErr: os.ErrPermission, held: []string{"ta"},
 			ts: []tasks.Task{listed("ta", "a"), listed("tb", "b")}},
+		{name: "TestHeldRequestMarksWaiting/the request ends", setup: writes("801.json", `{"sessionId":"busy","status":"busy"}`),
+			held: []string{"t1"}, letGo: true, ts: []tasks.Task{listed("t1", "busy")}},
 		{name: "TestReadings", setup: inOrder(writes(
 			"901.json", `{"sessionId":"idle","status":"idle"}`,
 			"902.json", `{"sessionId":"busy","status":"busy"}`,
@@ -257,6 +264,10 @@ func sameCases() []sameCase {
 			listed("t-held", "held"), listed("t-busy", "busy"), listed("t-idle", "idle"),
 			listed("t-untagged", "untagged"), listed("t-stopped", "stopped"),
 		}},
+		{name: "TestDialogNeedsOnlyForAQuestionWait/a tag read that fails",
+			setup: writes("901.json", `{"sessionId":"question","status":"waiting","waitingFor":"input needed"}`),
+			tags:  map[string][]string{"question": {"x/000000000001"}}, tagErr: os.ErrPermission,
+			ts: []tasks.Task{listed("t-question", "question")}},
 		{name: "TestJobStateShortIDMustBeSafe", setup: inOrder(idleRecord(time.Minute), ended(idleID),
 			job(`{"sessionId":"`+idleID+`","state":"working","tempo":"idle","inFlight":{"tasks":1,"kinds":["local_agent"]}}`)),
 			ts: []tasks.Task{idleTask("../jobs/" + idleShort)}},
@@ -315,7 +326,11 @@ func TestMarkRecordsMarksAsReadDoes(t *testing.T) {
 			}
 			reader, given := h.marker(), New(transcript.Source{})
 			reader.homeErr = c.homeErr
-			reader.dialogTags = func(tk tasks.Task) ([]string, error) { return c.tags[tk.Session.SessionID], nil }
+			reader.dialogTags = func(tk tasks.Task) ([]string, error) { return c.tags[tk.Session.SessionID], c.tagErr }
+			tags := c.tags
+			if c.tagErr != nil {
+				tags = nil
+			}
 			var read, handed []Reading
 			reader.SetObserve(func(rd Reading) { read = append(read, rd) })
 			given.SetObserve(func(rd Reading) { handed = append(handed, rd) })
@@ -326,7 +341,7 @@ func TestMarkRecordsMarksAsReadDoes(t *testing.T) {
 				t.Helper()
 				read, handed = nil, nil
 				want := reader.ReadWithTags(c.ts)
-				recs := h.readAll(t, c.ts, c.tags)
+				recs := h.readAll(t, c.ts, tags)
 				if c.homeErr != nil {
 					recs = Records{At: h.clock.t, Err: c.homeErr}
 				}
@@ -350,6 +365,11 @@ func TestMarkRecordsMarksAsReadDoes(t *testing.T) {
 			for i, step := range c.steps {
 				step(t, h)
 				both("after step " + strconv.Itoa(i+1))
+			}
+			if c.letGo {
+				reader.SetHeld(held())
+				given.SetHeld(held())
+				both("once nothing is held")
 			}
 		})
 	}
