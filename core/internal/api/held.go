@@ -117,11 +117,12 @@ func (s *Server) handBack(t tasks.Task, text string) {
 
 // withdraw removes one of a task's held messages: a waiting one is withdrawn
 // and a returned one taken back, answering its text; a delivered one's notice
-// is cleared. `?message=<id>` names the message, and one that names neither
-// changes nothing. With no query at all it's the one in the field the page
-// reads, the returned one when there is one. Any other query is refused, so
-// a mistyped one never takes out a message its sender didn't name. The task
-// needn't be listed. No niwa command runs.
+// is cleared. `?message=<id>` names the message, as the page does with the
+// one it shows, and one that names neither changes nothing. With no query at
+// all, as a page from before messages had ids asks, it's the returned one
+// when there is one. Any other query is refused, so a mistyped one never
+// takes out a message its sender didn't name. The task needn't be listed. No
+// niwa command runs.
 func (s *Server) withdraw(w http.ResponseWriter, r *http.Request) {
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	named := r.URL.RawQuery != ""

@@ -141,9 +141,11 @@ The page reads one message per session, `held` on its entry or in
 `held_elsewhere`. With two, that's the one handed back, and the other is in
 the list's `held_beside`: every field a session's entry has besides `held` has
 to be one of `store.Session` too (`TestSessionDeclaresItsFields`), and that
-type keeps no held message. `DELETE /api/tasks/{id}/held` takes out the one the
-page shows, and with `?message=<id>` the one named; an id that's neither's is
-404 and changes nothing, and any other query is 400 rather than a guess.
+type keeps no held message. `DELETE /api/tasks/{id}/held?message=<id>` takes
+out the one named, and the page always names the one it shows (`ui-views.md`);
+an id that's neither's is 404 and changes nothing. Without a query, as a page
+from before messages had ids asks, it takes the one handed back, else the held
+one, and any other query is 400 rather than a guess.
 
 A pass of the delivery loop acts on the message it read: `beginAsRead` lets it
 send that one or hand it back only while it still waits and hasn't been tried
