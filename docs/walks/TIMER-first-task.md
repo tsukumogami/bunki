@@ -15,6 +15,8 @@ Read this as a web page, on GitHub, not as a plain text file: some of the comman
 - **A second computer** for you, to read this page, check links and keep notes, and a stopwatch. A phone will do for the stopwatch.
 - **About an hour**, once the walk's computer is set up. The walk is meant to take under fifteen minutes and is stopped at thirty. The checks before it take the rest.
 
+Before you go on, copy the blank [record](#8-fill-in-the-record) into a text file on your own computer. You'll fill it in as you go.
+
 ## 2. Choose the computer
 
 One walk covers one system, Ubuntu 24.04 or macOS 15. The computer has to be clean, which means it has never had bunki or the tools bunki installs (niwa, koto and shirabe) where the walker's account can reach them.
@@ -30,14 +32,14 @@ One walk covers one system, Ubuntu 24.04 or macOS 15. The computer has to be cle
 
 Then get the computer ready, in the account the walker will use:
 
-1. Install git and curl. On Ubuntu, run `sudo apt-get install -y git curl`. macOS has curl; for git, run `xcode-select --install` and wait until the window it opens says the software was installed. If it says the tools are already installed, there's nothing to wait for. If it asks for an administrator's name and password, the Mac's owner has to type them.
+1. Install git and curl. On Ubuntu, run `sudo apt-get update && sudo apt-get install -y git curl`. macOS has curl; for git, run `xcode-select --install` and wait until the window it opens says the software was installed. If it says the tools are already installed, there's nothing to wait for. If it asks for an administrator's name and password, the Mac's owner has to type them.
 2. Install Claude Code, version 2.1.183 or later, from [its setup page](https://docs.anthropic.com/en/docs/claude-code/setup).
-3. Have the walker sign in to it with `claude auth login`.
+3. Close the terminal and open a new one, then have the walker sign in to Claude Code with `claude auth login`. The walker has to be there for this, and can take a break while you do steps 3 and 4.
 4. On Ubuntu, make sure the walker knows the computer's administrator password. The install asks for it.
 
 ## 3. Check the computer
 
-Open a terminal in the walker's account (on a Mac, the app called Terminal). Run each command in the table for your system and compare what it prints.
+Open a terminal in the walker's account (on a Mac, the app called Terminal). Run each command in the table for your system and compare what it prints. To copy the commands, open this page in the browser of the computer you're checking.
 
 - **A row that starts with "No bunki", "No tool" or "No plugin" doesn't match:** the computer isn't clean. Don't walk on it. Use another one, or another fresh account or virtual machine. Every account on a Mac sees a bunki in `/Applications` and a tool in `/opt/homebrew/bin` or `/usr/local/bin`, so for those you need another Mac.
 - **"The system" doesn't match:** this computer can't be used for this walk. Use one from the table in step 2.
@@ -46,7 +48,7 @@ Open a terminal in the walker's account (on a Mac, the app called Terminal). Run
 
 Describe a difference in your own words. Don't paste what a command printed: it can hold the account's name.
 
-Close the terminal before the walker sits down.
+Close the terminal and this page before the walker comes back.
 
 ### On Ubuntu 24.04
 
@@ -85,7 +87,7 @@ Do this on your own computer, so the clean one stays clean.
 1. Open the project's page, `https://github.com/tsukumogami/bunki`. The text under the list of files is the README. Under "Status" it names a release, such as bunki 0.10.0.
 2. Open `https://github.com/tsukumogami/bunki/releases/latest`. It should show the release the README names, or a later one that differs only in the last number. If it doesn't, or it can't be opened, stop here: the walk can't be done yet. Tell the person who gave you this page.
 3. Go back to the README and open every link in it that leads to another page.
-4. Open the address in the README's install command, `https://github.com/tsukumogami/bunki/releases/latest/download/install.sh`. It downloads a file. Don't run it, and delete it afterwards. If nothing downloads, stop here as in step 2.
+4. Open the address in the README's install command, `https://github.com/tsukumogami/bunki/releases/latest/download/install.sh`. It downloads a file. Don't run it, and delete it afterwards. If nothing downloads, stop here too, and tell the person who gave you this page.
 
 Write in the record any link that doesn't open or isn't what the README says.
 
@@ -122,7 +124,7 @@ Have the walker open `https://github.com/tsukumogami/bunki` on the clean compute
 
 The list draws a mark as a small shape with no word beside it. Working is a ring with an arc turning round it; the arc stands still if the computer has animations turned off. The word itself is at the top of the conversation, which opens beside the list.
 
-A short answer can be in before anyone looks. If the first mark you see is Your turn, a filled gold diamond, stop the clock then and write that down. If it's any other mark, write down its word and the time, keep the clock running, and stop it at Working or Your turn; the walker does what they think the page means.
+A short answer can be in before anyone looks. If the first mark you see is Your turn, a plain filled gold diamond, stop the clock then and write that down. A gold diamond with an exclamation mark in it is a different mark. If it's any other mark, write down its word and the time, keep the clock running, and stop it at Working or Your turn; the walker does what they think the page means.
 
 Also write down how long the walker waited on the machine. There are four waits, so note the clock at the start of each one too:
 
@@ -132,6 +134,8 @@ Also write down how long the walker waited on the machine. There are four waits,
 - from **Start** to Running.
 
 The aim is under fifteen minutes in all, and under five of them waiting.
+
+Once you've stopped the clock, the walk is over. Tell the walker; nobody has to wait for Claude Code's answer.
 
 ## 7. When to stop early
 
@@ -146,7 +150,7 @@ A walk stopped early is a result, and as useful as a finished one. Don't fix the
 
 ## 8. Fill in the record
 
-Copy this into a text file or a message and fill it in. Leave a line empty when there's nothing to say. Put each guess and each prompt in the row of the next point the walker reached.
+Copy this into a text file or a message and fill it in. Leave a line empty when there's nothing to say. Put each guess and each prompt in the row of the point the walker was working towards, even if the walk stopped before they reached it.
 
 ```markdown
 - Date:
@@ -182,4 +186,4 @@ Send the filled-in record to the person who gave you this page, and nothing else
 
 It will be published in this project's public repository, so read it through first. It must hold no names, accounts, host names (the computer's own name) or home folder paths (such as `/Users/` or `/home/` followed by a name). Call the two of you "the walker" and "the timer".
 
-Then, if the computer isn't the walker's, have them sign out of Claude Code with `claude auth logout`. You can delete the user account or virtual machine you made for the walk.
+Then, if the computer isn't the walker's, have them sign out of Claude Code with `claude auth logout`, and out of their Claude account in the browser. You can delete the user account or virtual machine you made for the walk.
