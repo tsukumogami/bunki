@@ -46,8 +46,8 @@ session busy from a stale harness record after its turn ends, and a `busy`
 while the mark reads anything else starts that minute again), makes a workspace when the
 person asks, with `niwa workspace make --json --repo <line> [--repo <line> ...]
 <name> <folder>` run from the folder's parent (a repository typed as
-`host/owner/repo` goes to niwa with `https://` ahead of it, unless the parent
-holds something named like the host), and retries a repository a make
+`host/owner/repo`, the host a dotted one, goes to niwa with `https://` ahead of
+it, unless the parent holds something named like the host), and retries a repository a make
 didn't clone with `niwa workspace retry --json <name> <repo>` run from the
 workspace's folder (`core/internal/makes`: one make or retry at a time, niwa's
 progress lines read as they arrive into the state `GET /api/makes` serves, and
@@ -59,7 +59,10 @@ ends because it is quitting, reads as cut off; at most 100 records are read, any
 doesn't parse shown by its file name with dismiss only), and shows a task's conversation from the
 agent's own record: every prompt (a slash command a person ran, a skill start
 among them, as `/<name> <args>` rather than the harness's command tags, and a
-message sent with `niwa retask` without what niwa puts ahead of it), one line
+message sent with `niwa retask` without what niwa puts ahead of it, but for one
+from a niwa older than v0.67.0 with nothing declined and no worktree note, which
+still shows niwa's notice that the session's authority changed (v0.58.0 and
+later) and its authority block (v0.58.3 and later)), one line
 per burst of tool calls, every text
 the agent writes (item kind `message` for text something else in the same turn
 follows, `closing` for the turn's last text), and the harness's "Unknown command: /<command>" line (item kind
