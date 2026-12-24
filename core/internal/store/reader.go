@@ -177,7 +177,8 @@ func (r *Reader) take() (Line, <-chan struct{}) {
 
 // tail is the conversation for a reader last sent it at the commit last, or
 // never when that's 0. A position whose number is no higher was there then and
-// hasn't changed since.
+// hasn't changed since. An item that changed and changed back in between is
+// sent again, since the reader keeps a number and not the items it was sent.
 func (e *entry) tail(talk Talk, last uint64) Tail {
 	keep := 0
 	for keep < len(e.changed) && e.changed[keep] <= last {
@@ -234,8 +235,8 @@ func (s *Store) covered(c coverage, k Key) bool {
 }
 
 // workspaceOf is the workspace of a session the store holds, or empty. No
-// interest covers the empty workspace, so what hangs on a session the store
-// doesn't hold is never sent. The lock is held.
+// interest covers the empty workspace, so the needs and raisers of a tree whose
+// top session the store doesn't hold are never sent. The lock is held.
 func (s *Store) workspaceOf(id string) string {
 	e := s.entries[SessionKey(id)]
 	if e == nil {
