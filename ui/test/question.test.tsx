@@ -337,6 +337,49 @@ test("a question that goes away with nothing typed, or once dismissed, leaves no
   });
 });
 
+test("a reply that failed keeps saying so once the question is gone, until the person closes it", async () => {
+  for (const [reason, words] of [
+    ["ended", OVER],
+    ["not_delivered", NOT_DELIVERED],
+    ["gone", UNLISTED],
+    ["failed", UNSURE],
+  ] as const) {
+    await mounted(question([database]), async (m) => {
+      m.answer = async () => ({ ok: false, reason });
+      await m.tick("SQLite");
+      await m.click("Send answer");
+      await m.render(undefined);
+      assert.ok(m.text().includes(words), `${reason}: ${m.text()}`);
+      const said = m.all().find((e) => e.getAttribute("role") === "status");
+      assert.equal(said?.textContent, words, "still read out");
+      assert.deepEqual(m.controls().map((c) => c.textContent), ["Close"]);
+      await m.click("Close");
+      assert.equal(m.text(), "");
+    });
+  }
+  // The question goes while the reply is still on its way, and text was typed.
+  await mounted(question([database]), async (m) => {
+    let finish: (r: QuestionResult) => void = () => {};
+    m.answer = () => new Promise((resolve) => (finish = resolve));
+    await m.type("MariaDB");
+    await m.click("Send answer");
+    await m.render(undefined);
+    await act(async () => finish({ ok: false, reason: "not_delivered" }));
+    assert.ok(m.text().includes(NOT_DELIVERED) && m.text().includes("What you typed, not sent:") && m.text().includes("MariaDB"), m.text());
+  });
+});
+
+test("a second try that finds the question over doesn't call the first one's text unsent", async () => {
+  await mounted(question([database]), async (m) => {
+    m.answer = async () => ({ ok: false, reason: "failed" });
+    await m.type("MariaDB");
+    await m.click("Send answer");
+    m.answer = async () => ({ ok: false, reason: "ended" });
+    await m.click("Send answer");
+    assert.ok(m.text().includes(OVER) && m.text().includes("What you typed, maybe not sent:"), m.text());
+  });
+});
+
 test("the message box says where to answer an open question, and that Decline and send turns it down", () => {
   const box = (mark: "waiting" | "working" | "your_turn", asking: boolean, blocked: string | null = null) =>
     renderToStaticMarkup(<MessageBox taskId="d1" fetchFn={async () => reply(200, {})} mark={mark} asking={asking} blocked={blocked} />);
@@ -458,6 +501,7 @@ test("dismissing closes the question and carries no answer, whatever was chosen"
     await m.click("Dismiss");
     assert.deepEqual(m.sent, [{ id: "q1", reply: "dismiss" }]);
     assert.ok(m.text().includes(DISMISSED), m.text());
+    assert.ok(DISMISSED.includes("terminal"), "the question still stands there");
     assert.ok(!m.text().includes(SENT));
     assert.deepEqual(m.controls(), []);
   });
@@ -659,6 +703,8 @@ class Page {
   readonly calls: string[] = [];
   readonly container = dom.document.createElement("div");
   private readonly root;
+  // answer is the status and body a reply to a request gets.
+  answer: [number, unknown] = [200, { applied: true }];
 
   constructor(
     public doc: Partial<ConversationDoc>,
@@ -676,7 +722,7 @@ class Page {
       return reply(200, list);
     }
     if (input.startsWith(`/api/tasks/t-a/requests/`)) {
-      return reply(200, { applied: true });
+      return reply(...this.answer);
     }
     if (input.startsWith(PATH)) {
       return reply(200, { schema: "bunki.conversation/v1", task: { id: "t-a", name: "alpha" }, status: "ok", items: [], start: "0", end: "1", ...this.doc });
@@ -774,6 +820,24 @@ test("page: an answer posts once with the question's id, then the conversation i
     assert.deepEqual(posts, ['POST /api/tasks/t-a/requests/q1 {"answer":"choose","picks":[{"question":0,"options":[1],"text":""}]}']);
     assert.equal(page.cards().length, 0, "read again without waiting for the timer");
     assert.ok(page.container.textContent.includes("You answered the question: Which database should this use?"), page.container.textContent);
+  });
+});
+
+test("page: an answer that didn't reach the session says so after the conversation is read again", async (t) => {
+  await withPage(t, { question: question([database]), notice }, async (page) => {
+    await page.select();
+    const label = elements(page.container).find((e) => e.localName === "label" && e.textContent.includes("Postgres"));
+    const radio = elements(label!).find((e) => e.localName === "input");
+    await act(async () => {
+      Reflect.set(radio!, "checked", true);
+      radio!.dispatchEvent(new FakeEvent("click"));
+    });
+    page.answer = [409, { applied: false, reason: "not_delivered" }];
+    page.doc = { notice };
+    const reads = page.calls.filter((c) => c.startsWith(`GET ${PATH}`)).length;
+    await page.press(elements(page.container).find((e) => e.localName === "button" && e.textContent === "Send answer")!);
+    assert.ok(page.calls.filter((c) => c.startsWith(`GET ${PATH}`)).length > reads, "read again");
+    assert.ok(page.container.textContent.includes(NOT_DELIVERED), page.container.textContent);
   });
 });
 

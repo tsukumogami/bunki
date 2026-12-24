@@ -41,7 +41,8 @@ sends and how picks become text. This design uses all three as they are.
 
 [PRD-bunki-permission-requests](../../prds/PRD-bunki-permission-requests.md) left
 answering a question in the page out of scope. This takes it in. The PRD's rule
-that a question gets a hand-off notice and never a permission card still holds.
+that a question never gets a permission card still holds. Its hand-off notice is
+left out while the page can answer the question itself.
 
 Two things are different here. The session has a terminal where the question can
 still be answered, and the answer travels as a hook's output, not as a reply on

@@ -294,9 +294,9 @@ then this one again, so it starts on the latest window.
   The header holds no Oldest first / Newest first control. The line gives
   the order from the top, names the first and last note in the window and
   says whether a card or notice showed. It reads held only when the Message
-  box comes first, or right after the card or notice, the items run newest
-  to oldest downward, Earlier messages is below them and the header has no
-  order control.
+  box comes right after the card or notice, or first when none showed, the
+  items run newest to oldest downward, Earlier messages is below them and the
+  header has no order control.
 
 ### J5b: A conversation opens at the top
 

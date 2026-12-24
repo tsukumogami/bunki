@@ -422,7 +422,8 @@ which the page leaves out while it can answer the question itself, and a newer
 question of the session takes an older one's place. The page draws it as
 `ui/src/QuestionCard.tsx`, in the conversation only, with the session's words
 in one shaded block per question and bunki's outside them; words typed for a
-question that goes away before they're sent stay there until the person closes
+question that goes away before they're sent, and the sentence that says a reply
+failed, stay there until the person closes
 them or leaves the conversation, and while a question the page can answer
 shows, the message box says to answer it in the card and that "Decline and
 send" turns it down. `POST /api/tasks/{id}/requests/{request}` with

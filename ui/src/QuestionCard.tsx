@@ -16,7 +16,7 @@ export const IN_TERMINAL = "This question can't be answered here. Answer it in t
 
 // What came of a reply.
 export const SENT = "Your answer was sent.";
-export const DISMISSED = "Question closed. No answer was sent.";
+export const DISMISSED = "Question closed here with no answer sent. It still waits in the session's terminal.";
 export const NOT_CHOSEN = "Nothing was sent: bunki found no answer in that. The question still waits, so choose again.";
 export const OVER = "Nothing was sent this time: this question is already over.";
 export const NOT_DELIVERED = "Nothing was sent: bunki couldn't reach the session.";
@@ -83,8 +83,8 @@ interface SlotProps {
 }
 
 // QuestionSlot is the one place a conversation shows its questions: the card
-// of the one it has now and, under it, the text the person typed for one that
-// went away before they sent it. Mount it once for each conversation shown.
+// of the one it has now and, under it, for one that went away, a reply that
+// failed and the text the person typed and didn't send. Mount it once for each conversation shown.
 export function QuestionSlot({ question, onAnswer }: SlotProps) {
   // seen is every question shown here and not closed since, newest first. A
   // card keeps its place in it by id, and with it what was typed.
@@ -122,8 +122,8 @@ interface Props {
 // sends the choices by their places and Dismiss closes the question with no
 // answer; once either went, nothing on the card can be used again. A question
 // that's answered in the session's terminal shows the same words with nothing
-// to click, and one that's over shows only what the person typed and didn't
-// send, or nothing.
+// to click, and one that's over shows only a reply that failed and what the
+// person typed and didn't send, or nothing.
 //
 // The session's words go in as text children, which React escapes, and only
 // inside each question's one .question-words block, which is shaded and named
@@ -137,6 +137,10 @@ function QuestionCard({ question, over, onAnswer, onClose }: Props) {
   const [settled, setSettled] = useState(false);
   // unsure says an answer went out and nobody can tell whether it arrived.
   const [unsure, setUnsure] = useState(false);
+  // failed says the last reply didn't go through or nobody can tell. The page
+  // reads the conversation again right after, and that read may have neither
+  // the question nor a line, so the card stays to say it.
+  const [failed, setFailed] = useState(false);
   const [note, setNote] = useState("");
   // sending stops a second click made before the first one is drawn.
   const sending = useRef(false);
@@ -166,10 +170,19 @@ function QuestionCard({ question, over, onAnswer, onClose }: Props) {
     sending.current = true;
     setBusy(true);
     setNote("");
+    setFailed(false);
     const r = await onAnswer(question.id, reply);
     sending.current = false;
     setBusy(false);
-    setUnsure((was) => (r.ok || reply === "dismiss" ? was : r.reason === "failed"));
+    if (!r.ok) {
+      setFailed(r.reason !== "not_chosen" && r.reason !== "credential");
+      if (r.reason === "failed") {
+        setUnsure((was) => was || reply !== "dismiss");
+      } else if (r.reason === "not_chosen" || r.reason === "not_delivered") {
+        // The question was still waiting, so no earlier try had reached it.
+        setUnsure(false);
+      }
+    }
     if (r.ok) {
       setClosed(true);
       setSettled(true);
@@ -211,7 +224,7 @@ function QuestionCard({ question, over, onAnswer, onClose }: Props) {
   // typed is, by place, what the person typed that never went out.
   const typed = parts.map((_, at) => (settled || draftOf(at).text.trim() === "" ? "" : draftOf(at).text));
   // While a reply is on its way, whether the text went isn't known yet.
-  if (over && (busy || typed.every((text) => text === ""))) {
+  if (over && (busy || (!failed && typed.every((text) => text === "")))) {
     return null;
   }
   const frame = {
@@ -226,10 +239,17 @@ function QuestionCard({ question, over, onAnswer, onClose }: Props) {
       focused.current = false;
     },
   };
+  // Its key keeps it one element when the question goes, and with it the focus.
+  const said = (
+    <p key="status" className="question-status" role="status" tabIndex={-1} ref={status}>
+      {note}
+    </p>
+  );
   if (over) {
     return (
       <section {...frame}>
         <p className="question-lead">{NOT_OPEN}</p>
+        {failed && said}
         {typed.map((text, at) => text !== "" && <Typed key={at} name={parts.length === 1 ? undefined : nameOf(at)} text={text} unsure={unsure} />)}
         <div className="question-actions">
           <button type="button" onClick={onClose}>
@@ -277,14 +297,12 @@ function QuestionCard({ question, over, onAnswer, onClose }: Props) {
           >
             Send answer
           </button>
-          <button type="button" disabled={busy} title="Closes the question and sends no answer" onClick={() => void send("dismiss")}>
+          <button type="button" disabled={busy} title="Closes the question here and sends no answer. It still waits in the session's terminal." onClick={() => void send("dismiss")}>
             Dismiss
           </button>
         </div>
       )}
-      <p className="question-status" role="status" tabIndex={-1} ref={status}>
-        {note}
-      </p>
+      {said}
     </section>
   );
 }
