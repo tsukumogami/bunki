@@ -525,7 +525,10 @@ It's a hint: a path relative to a directory under the data directory,
 another variable or a command substitution isn't followed. The page's
 `PermissionCard` renders the text as text, says
 "(shortened)" with how many characters, on how many lines, aren't shown yet
-and "Show all", keeps Allow once off until the whole text has been shown (Deny never waits), warns when the request touches bunki's
+and "Show all", keeps Allow once off until the whole text has been shown (Deny
+never waits), then keeps that line's room, with "All of the text is shown." in
+it, so neither button moves up to where "Show all" was and takes a second click
+meant for it, warns when the request touches bunki's
 own files, and posts to `POST /api/tasks/{id}/requests/{request}`,
 which answers 200 `{"applied":true}` or 409 `{"applied":false,"reason":...}`
 with reason `ended`, `not_delivered` or `not_shown`: `ended` when the request isn't the
@@ -1697,7 +1700,9 @@ naming the tool and command, Allow once and Deny printing the
 allow and deny lines from the hook and leaving `allowed` and `denied`
 lines, Decline and send running a `retask` without `--interrupt`, closing
 the card within 5 seconds and leaving the hook exiting 0 with no output,
-and a hook still held when the window closes ending the same way; and a
+a hook still held when the window closes ending the same way, and a second
+click where a long request's "Show all" was reaching neither button at 1280,
+640 and 480 pixels; and a
 hand-off notice for an `input needed` record, whose Copy puts exactly
 `claude attach <id>` on the clipboard, read back by pasting into the
 message box. Every process check leaves out `bunki-core hook` processes,

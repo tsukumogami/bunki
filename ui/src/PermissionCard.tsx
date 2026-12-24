@@ -13,6 +13,11 @@ export const NOT_DELIVERED = "Your answer didn't reach the session. Answer it in
 // shown; the request still waits.
 export const NOT_SHOWN = "Nothing was allowed: bunki needs the whole text shown first. Show all, then allow it again.";
 
+// SHOWN_ALL stands where Show all was, once the whole text has been shown.
+// That line keeps its room, and a bare gap wouldn't say that the press worked
+// when it brought out only a little text.
+export const SHOWN_ALL = "All of the text is shown.";
+
 interface Props {
   taskId: string;
   card: Card;
@@ -123,12 +128,20 @@ export function PermissionCard({ taskId, card, fetchFn, onRefused, onAnswered }:
           a list React has already drawn takes it time in the square of
           their number, seconds for a file of 45,000 lines. */}
       <CardText key={`${card.id} ${shownAll ? "whole" : "part"}`} text={text} />
-      {card.shortened && !shownAll && (
+      {/* The line stays once all is shown, unseen but taking the room it
+          took, with SHOWN_ALL over it: without it the buttons would move up
+          to where Show all stood. CardPlace (cardPlace.tsx) keeps them clear
+          of the pointer and drops early clicks when they do move; this line
+          keeps Show all from moving them up at all. */}
+      {card.shortened && (
         <p className="shortened">
-          (shortened){card.full_text !== undefined && ` ${unseen(card.text, card.full_text)}`}{" "}
-          <button type="button" onClick={() => setShownFor(card.id)}>
-            Show all
-          </button>
+          <span className={shownAll ? "offer spent" : "offer"} aria-hidden={shownAll}>
+            (shortened){card.full_text !== undefined && ` ${unseen(card.text, card.full_text)}`}{" "}
+            <button type="button" disabled={shownAll} onClick={() => setShownFor(card.id)}>
+              Show all
+            </button>
+          </span>
+          {shownAll && <span>{SHOWN_ALL}</span>}
         </p>
       )}
       <div className="actions">

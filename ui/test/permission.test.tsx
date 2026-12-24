@@ -8,7 +8,7 @@ import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { answerRequest, type Fetch } from "../src/api";
 import { Conversation } from "../src/Conversation";
-import { ENDED, NOT_DELIVERED, NOT_SHOWN, PermissionCard } from "../src/PermissionCard";
+import { ENDED, NOT_DELIVERED, NOT_SHOWN, PermissionCard, SHOWN_ALL } from "../src/PermissionCard";
 import type { Card, Conversation as ConversationDoc, PermissionOutcome } from "../src/types";
 import { elements, FakeEvent, installDom, type FakeElement } from "./dom";
 
@@ -185,8 +185,9 @@ test("a shortened card keeps Allow once off until Show all, and Deny on througho
 
   await clickButton(container, "Show all");
   assert.ok(container.textContent.includes("echo start && echo the rest of it"), container.textContent);
-  assert.ok(!container.textContent.includes("(shortened)"), container.textContent);
-  assert.equal(button(container, "Show all"), undefined);
+  assert.ok(elements(container).some((e) => e.hasClass("spent") && e.textContent.includes("(shortened)")), "the offer is unseen");
+  assert.ok(container.textContent.includes(SHOWN_ALL), container.textContent);
+  assert.equal(button(container, "Show all")?.hasAttribute("disabled"), true);
   assert.equal(button(container, "Allow once")?.hasAttribute("disabled"), false, "Allow once is on once all is shown");
   assert.equal(button(container, "Deny")?.hasAttribute("disabled"), false);
 
@@ -199,12 +200,56 @@ test("a shortened card keeps Allow once off until Show all, and Deny on througho
   await act(() => root.unmount());
 });
 
+test("Show all keeps its line, unseen and with the same words, above both buttons", async () => {
+  // Were the line to go, or to get shorter, Allow once and Deny would move up
+  // to where Show all was, and only CardPlace would stand between them and the
+  // second click of a double click. The page here lays nothing out, so this
+  // holds what keeps the line's height; the installed app's test clicks twice
+  // in narrow windows and measures where the buttons stand.
+  const asked: string[] = [];
+  const fetchFn: Fetch = async (input, init) => {
+    asked.push(`${init?.method} ${input}`);
+    return reply(200, { applied: true });
+  };
+  const c: Card = { ...long, text: "ab", full_text: "abc" };
+  const { container, root } = await render(<PermissionCard taskId="d1" card={c} fetchFn={fetchFn} onAnswered={() => {}} />);
+  const offer = () => elements(container).find((e) => e.hasClass("offer"));
+  const before = offer();
+  const words = before?.textContent;
+  assert.ok(before && words?.includes("1 more character isn't shown yet."), words);
+  await clickButton(container, "Show all");
+  assert.ok(offer() === before, "the line is gone or drawn anew, so Allow once and Deny move up to where Show all was");
+  assert.equal(before.textContent, words, "the line holds other words, which may take fewer rows");
+  assert.ok(before.hasClass("spent"));
+  assert.equal(before.getAttribute("aria-hidden"), "true");
+  assert.ok(elements(before).some((e) => e.localName === "button" && e.hasAttribute("disabled")), "Show all is off");
+  const order = elements(container).filter((e) => e.hasClass("shortened") || /^permission-/.test(e.className));
+  assert.deepEqual(
+    order.map((e) => e.className),
+    ["permission-card", "shortened", "permission-allow", "permission-deny"],
+    "the line stays above both buttons",
+  );
+  // Unseen, not taken out of the layout.
+  const spent = /\.permission-card \.shortened \.spent \{([^}]*)\}/.exec(readFileSync("src/styles.css", "utf8"))?.[1];
+  assert.equal(spent?.trim(), "visibility: hidden;");
+  assert.deepEqual(asked, [], "Show all answers nothing");
+  assert.ok(dom.document.activeElement === dom.document.body, "the focus isn't moved to a button");
+
+  // A new request offers Show all again.
+  await act(async () => {
+    root.render(<PermissionCard taskId="d1" card={{ ...c, id: "r3" }} fetchFn={fetchFn} onAnswered={() => {}} />);
+  });
+  assert.equal(offer()?.hasClass("spent"), false);
+  assert.equal(button(container, "Show all")?.hasAttribute("disabled"), false);
+  await act(() => root.unmount());
+});
+
 // shortenedLine is what a card says under its text when it's shortened.
 function shortenedLine(text: string, full: string | undefined): string {
   const { full_text: _, ...rest } = long;
   const c: Card = full === undefined ? { ...rest, text } : { ...rest, text, full_text: full };
   const html = renderToStaticMarkup(<PermissionCard taskId="d1" card={c} fetchFn={async () => reply(200, {})} onAnswered={() => {}} />);
-  const line = /<p class="shortened">(.*?)<button/.exec(html)?.[1];
+  const line = /<p class="shortened"><span class="offer"[^>]*>(.*?)<button/.exec(html)?.[1];
   assert.ok(line !== undefined, html);
   return line.replaceAll("&#x27;", "'").trim();
 }

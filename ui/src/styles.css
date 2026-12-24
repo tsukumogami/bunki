@@ -726,11 +726,23 @@ time,
   font-weight: 700;
 }
 
+/* The line under a shortened text never gets shorter once all is shown: its
+   offer stays laid out, unseen and out of reach, and the words that replace
+   it share its place. */
 .permission-card .shortened {
+  display: grid;
   margin: 0 0 var(--s-2);
   color: var(--ink-2);
   font-size: var(--t-word);
   line-height: var(--lh-word);
+}
+
+.permission-card .shortened > span {
+  grid-area: 1 / 1;
+}
+
+.permission-card .shortened .spent {
+  visibility: hidden;
 }
 
 .permission-card .actions {
