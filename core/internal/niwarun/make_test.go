@@ -2,6 +2,7 @@ package niwarun
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -98,6 +99,74 @@ func TestMakeRunsFromTheParentWithTheFixedShape(t *testing.T) {
 	}
 	if dir := strings.TrimSpace(readBeside(t, bin, "dir")); !sameDir(t, dir, parent) {
 		t.Fatalf("niwa ran in %s, want %s", dir, parent)
+	}
+}
+
+// TestMakeReadsAHostAsAWebAddress: niwa hands a line to git, which reads
+// host/owner/repo as a local path. A make asks for it over https, unless
+// something in the folder niwa runs from has the host's name.
+func TestMakeReadsAHostAsAWebAddress(t *testing.T) {
+	for _, c := range []struct{ line, want string }{
+		{"github.com/owner/repo.git", "https://github.com/owner/repo.git"},
+		{"github.com/owner/repo", "https://github.com/owner/repo"},
+		{"github.com/owner/.github", "https://github.com/owner/.github"},
+		{"git.example.test/group/sub/repo.git", "https://git.example.test/group/sub/repo.git"},
+		{"url=github.com/owner/repo.git", "url=https://github.com/owner/repo.git"},
+		{"name=api,group=g,url=github.com/owner/repo.git", "name=api,group=g,url=https://github.com/owner/repo.git"},
+		// Forms git reads already, and local paths, are left as they are.
+		{"https://github.com/owner/repo.git", ""},
+		{"http://github.com/owner/repo.git", ""},
+		{"ssh://git@github.com/owner/repo.git", ""},
+		{"file:///srv/github.com/owner/repo.git", ""},
+		{"git@github.com:owner/repo.git", ""},
+		{"github.com:owner/repo.git", ""},
+		{"github.com:8443/owner/repo.git", ""},
+		{"git@github.com/owner/repo.git", ""},
+		{"name=api,url=git@github.com:owner/repo.git", ""},
+		{"/srv/github.com/owner/repo.git", ""},
+		{"./github.com/owner/repo.git", ""},
+		{"../github.com/owner/repo.git", ""},
+		{"~/github.com/owner/repo.git", ""},
+		{"host/owner/repo", ""},
+		{"vendor/github.com/owner/repo.git", ""},
+		{"repo.git", ""},
+		{"github.com/repo.git", ""},
+		{"github.com/../owner/repo.git", ""},
+		{"github.com//repo.git", ""},
+		{".cache/owner/repo.git", ""},
+		{"v1.2/owner/repo.git", ""},
+		// Folders beside the one being made, named like a host.
+		{"local.test/owner/repo.git", ""},
+		{"local.test/owner/missing.git", ""},
+		{"name=api,url=local.test/owner/repo.git", ""},
+		{"linked.test/owner/repo.git", ""},
+	} {
+		t.Run(c.line, func(t *testing.T) {
+			if c.want == "" {
+				c.want = c.line
+			}
+			bin := recordingNiwa(t, "{}\n", 0)
+			parent := t.TempDir()
+			if err := os.MkdirAll(filepath.Join(parent, "local.test", "owner", "repo.git"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink("nowhere", filepath.Join(parent, "linked.test")); err != nil {
+				t.Fatal(err)
+			}
+			name, f, repos := mustMake(t, "acme", filepath.Join(parent, "acme"), c.line)
+			_, res := collect(Runner{SearchPath: []string{"/bin", "/usr/bin", bin}}.Make(context.Background(), testGrace, name, f, repos))
+			if res != (StreamResult{}) {
+				t.Fatalf("result %+v, want a clean exit", res)
+			}
+			args := strings.Split(strings.TrimSuffix(readBeside(t, bin, "args"), "\n"), "\n")
+			if len(args) != 7 || args[4] != c.want {
+				t.Errorf("niwa saw %q, want the repository %q", args, c.want)
+			}
+			// The record a failed make keeps shows what the person typed.
+			if got := repos.Lines(); len(got) != 1 || got[0] != c.line {
+				t.Errorf("Lines = %q, want %q as typed", got, c.line)
+			}
+		})
 	}
 }
 

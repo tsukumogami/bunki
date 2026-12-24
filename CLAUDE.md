@@ -45,7 +45,9 @@ bunki's reason `busy-at-turn-end` and niwa's detail, since niwa can read a
 session busy from a stale harness record after its turn ends, and a `busy`
 while the mark reads anything else starts that minute again), makes a workspace when the
 person asks, with `niwa workspace make --json --repo <line> [--repo <line> ...]
-<name> <folder>` run from the folder's parent, and retries a repository a make
+<name> <folder>` run from the folder's parent (a repository typed as
+`host/owner/repo` goes to niwa with `https://` ahead of it, unless the parent
+holds something named like the host), and retries a repository a make
 didn't clone with `niwa workspace retry --json <name> <repo>` run from the
 workspace's folder (`core/internal/makes`: one make or retry at a time, niwa's
 progress lines read as they arrive into the state `GET /api/makes` serves, and
