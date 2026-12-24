@@ -103,7 +103,8 @@ page asks when it loads, after a setup check, a finished make or a start refused
 over the setup, and, while its last answer was `missing`, `too-old`,
 `unreadable` or a failed read, once each time the new-session form is opened
 (`ui/src/NewTask.tsx`, never on a timer), keeping the old answer drawn until a
-good one replaces it; `ui/test/reopen.test.tsx` covers it. With a niwa that has no session listing, it reads niwa's
+good one replaces it, with "Checking again..." under it while that read runs;
+`ui/test/reopen.test.tsx` covers it. With a niwa that has no session listing, it reads niwa's
 session record files under each `--workspace-root` instead; that fallback lives in
 `core/internal/tasks/records` so it can be deleted on its own. The record reader in
 `core/internal/transcript` opens only that one file, and only when it's a regular

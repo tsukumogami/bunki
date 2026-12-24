@@ -2,14 +2,15 @@
 // answer: the form asks for the workspaces again, once per opening, so a
 // niwa put right while the page was open is seen without a reload. The
 // answer drawn before stays until a new one is there, and what was typed
-// stays throughout. Rendered into the fake DOM (see dom.ts) against a fake
+// stays throughout, and a line under the old answer says bunki is checking
+// for as long as that read runs. Rendered into the fake DOM (see dom.ts) against a fake
 // core that can hold an answer back.
 import { strict as assert } from "node:assert";
 import { test, type TestContext } from "node:test";
 import { act, type ReactElement } from "react";
 import type { Fetch } from "../src/api";
 import { App } from "../src/App";
-import { NewTask, NOT_READ } from "../src/NewTask";
+import { CHECKING_AGAIN, NewTask, NOT_READ } from "../src/NewTask";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 import { withNeeds } from "./needsfake";
 
@@ -158,6 +159,7 @@ test("while the form asks again the old answer stays, opening it twice asks once
     core.workspaces = notReady("missing", MISSING);
     await draw(ui(false, 1));
     assert.ok(root.textContent.includes(MISSING), "niwa went away");
+    assert.equal(root.textContent.includes(CHECKING_AGAIN), false, "nothing is being checked yet");
 
     core.held = true;
     core.workspaces = READY;
@@ -168,9 +170,11 @@ test("while the form asks again the old answer stays, opening it twice asks once
     await draw(ui(false, 1));
     assert.equal(core.reads, reads + 1, "one read for two quick openings");
     assert.ok(root.textContent.includes(MISSING), "the old answer stays while the new one is on its way");
+    assert.equal(root.textContent.split(CHECKING_AGAIN).length - 1, 1, "one line says bunki is checking");
 
     await core.release();
     assert.equal(root.textContent.includes(MISSING), false);
+    assert.equal(root.textContent.includes(CHECKING_AGAIN), false, "the check is over");
     const again = field(root);
     assert.ok(again, "the form is back");
     // React hands a textarea it has just made its text as defaultValue.
@@ -184,7 +188,11 @@ test("a read that fails as the form is opened again leaves the old answer, and t
   const ui = (hidden: boolean): ReactElement => <NewTask fetchFn={core.fetch} hidden={hidden} />;
   await mounted(ui(true), async (root, draw) => {
     core.workspaces = null;
+    core.held = true;
     await draw(ui(false));
+    assert.ok(root.textContent.includes(CHECKING_AGAIN));
+    await core.release();
+    assert.equal(root.textContent.includes(CHECKING_AGAIN), false, "a check that failed is over too");
     assert.equal(core.reads, 2);
     assert.ok(root.textContent.includes(MISSING), "the old answer stays");
     assert.equal(root.textContent.includes(NOT_READ), false);
