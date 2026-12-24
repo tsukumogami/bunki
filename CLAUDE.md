@@ -55,7 +55,10 @@ an owner-only record under `<data dir>/makes/`, read back at start, kept until
 every repository is cloned or the person dismisses it, and removed at once when
 niwa refuses the make; a make is ended after 60 minutes and a retry after 30,
 and reads as unreadable; a record found still running at start, or a run bunki
-ends because it is quitting, reads as cut off; at most 100 records are read, any that
+ends because it is quitting, reads as cut off; either way niwa's process group
+gets SIGTERM, then SIGKILL 2 seconds later or once niwa's output ends, both
+sent before bunki-core reaps niwa, so the group's number can't be another's yet
+(`endGroup` in `core/internal/niwarun/make.go`); at most 100 records are read, any that
 doesn't parse shown by its file name with dismiss only), and shows a task's conversation from the
 agent's own record: every prompt (a slash command a person ran, a skill start
 among them, as `/<name> <args>` rather than the harness's command tags, and a
