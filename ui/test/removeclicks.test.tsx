@@ -10,12 +10,14 @@
 // Cancel goes under Remove session at 480. With a permission request waiting,
 // the send choices then lie under both buttons there.
 import { strict as assert } from "node:assert";
+import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
 import { act } from "react";
 import type { Fetch } from "../src/api";
 import { App } from "../src/App";
 import { REMOVE_CANCEL, REMOVE_SESSION, REMOVE_UNKNOWN } from "../src/Conversation";
 import type { TaskEntry } from "../src/types";
+import { readStylesheet, type CssNode } from "../scripts/css.mjs";
 import { elements, FakeElement, FakeEvent, FakeNode, installDom } from "./dom";
 import { withNeeds } from "./needsfake";
 
@@ -449,6 +451,7 @@ for (const width of WIDTHS) {
       await opened(t, core, width, async (page) => {
         await doubleClick(page, core, REMOVE_SESSION);
         assert.deepEqual(core.writes, ["/api/tasks/fix-report/remove"], "one request");
+        assert.equal(page.refusals, 0, "a refused credential takes the page away only once the cover has gone");
         await page.later(LATER);
         const heading = page.heading();
         assert.equal(heading === "fix-report", answer !== "removed", `no other session was opened, and only a removal goes home: ${heading}`);
@@ -521,3 +524,17 @@ for (const width of WIDTHS) {
     });
   }
 }
+
+// Layout puts the cover on top without reading the stylesheet, so its rule is
+// held here.
+test("the stylesheet fixes the cover to the screen, over the prompt", () => {
+  const rules = readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css").filter((n): n is Extract<CssNode, { type: "rule" }> => n.type === "rule");
+  const declared = (selector: string, property: string) =>
+    rules
+      .filter((r) => r.media === null && r.selectors.includes(selector))
+      .flatMap((r) => r.declarations)
+      .filter((d) => d.property === property)
+      .at(-1)?.value;
+  assert.equal(declared(".remove-cover", "position"), "fixed");
+  assert.ok(Number(declared(".remove-cover", "z-index")) > Number(declared(".remove-confirm", "z-index")));
+});
