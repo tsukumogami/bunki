@@ -1447,7 +1447,9 @@ test("when a change of view takes the focused control with it, focus goes to the
 
 // A window 480 pixels wide leaves an entry of the home view 152 pixels. The
 // name asks for more than that and its line wraps, so it gets a line of its
-// own there rather than what its neighbours leave.
+// own there rather than what its neighbours leave. The grid pattern and the
+// 152 below are what the page has today, not a rule: work on the page's
+// layout is expected to change them here.
 test("in a window 480 pixels wide a session's name keeps a line of its own and is never broken inside a word", async (t) => {
   const WINDOW = 480;
   const REM = 16;

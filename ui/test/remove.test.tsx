@@ -252,15 +252,26 @@ function declared(selector: string, property: string): string | undefined {
     .at(-1)?.value;
 }
 
-test("the prompt's Remove session button reads as the one that removes, by its weight and fill as well as its colour", async () => {
+test("the prompt's Remove session button is filled and Cancel is not, so they differ without the colour", async () => {
   await opened(new Core(task()), async (container) => {
     await click(headerButton(container));
     assert.ok(dialogButton(container, REMOVE_SESSION)?.hasClass("remove-danger"));
     assert.equal(dialogButton(container, REMOVE_CANCEL)?.className, "", "Cancel stays the plain button");
   });
-  assert.equal(declared(".remove-danger", "color"), "var(--danger)");
+  assert.equal(declared(".remove-danger", "color"), "var(--surface)");
   assert.equal(declared(".remove-danger", "border-color"), "var(--danger)");
-  assert.equal(declared(".remove-danger", "background"), "var(--danger-tint)");
+  assert.equal(declared(".remove-danger", "background"), "var(--danger)");
+  assert.equal(declared("button", "background"), "var(--surface)", "the plain button has the surface's own colour");
+  const pairs = JSON.parse(readFileSync("contrast.json", "utf8")).pairs as { fg: string; bg: string; kind: string }[];
+  for (const pair of [
+    { fg: "--danger", bg: "--surface", kind: "mark" },
+    { fg: "--surface", bg: "--danger", kind: "text" },
+  ]) {
+    assert.ok(
+      pairs.some((p) => p.fg === pair.fg && p.bg === pair.bg && p.kind === pair.kind),
+      `the contrast check holds ${pair.fg} on ${pair.bg}`,
+    );
+  }
   assert.equal(declared(".remove-danger", "font-weight"), "700");
   assert.equal(declared("button", "font-weight"), undefined, "the plain button isn't bold");
 });
@@ -279,7 +290,7 @@ test("Cancel shows that it has the focus when the prompt opens: it takes it, and
   assert.equal(declared(".remove-confirm button:focus", "outline-offset"), declared(":focus-visible", "outline-offset"));
 });
 
-test("opening the prompt scrolls only as far as showing Cancel needs, not as far as a browser's focus would", async () => {
+test("opening and cancelling scroll only as far as showing the focused button needs, not as far as a browser's focus would", async () => {
   const own = FakeElement.prototype.focus;
   const calls: unknown[] = [];
   FakeElement.prototype.focus = function (this: FakeElement, ...options: unknown[]) {
@@ -295,6 +306,12 @@ test("opening the prompt scrolls only as far as showing Cancel needs, not as far
       assert.deepEqual(calls, [
         ["focus", REMOVE_CANCEL, { preventScroll: true }],
         ["scrollIntoView", REMOVE_CANCEL, { block: "nearest", inline: "nearest" }],
+      ]);
+      calls.length = 0;
+      await click(dialogButton(container, REMOVE_CANCEL));
+      assert.deepEqual(calls, [
+        ["focus", REMOVE_SESSION, { preventScroll: true }],
+        ["scrollIntoView", REMOVE_SESSION, { block: "nearest", inline: "nearest" }],
       ]);
     });
   } finally {
@@ -341,6 +358,23 @@ test("Tab and Shift+Tab go between the prompt's two buttons, never to what it's 
         }
       }
     });
+  });
+});
+
+test("text typed in the message box is still there after the prompt opens over it and is cancelled", async () => {
+  await opened(new Core(task()), async (container) => {
+    const box = () => elements(container).find((e) => e.localName === "textarea");
+    const before = box();
+    assert.ok(before !== undefined);
+    Reflect.set(before, "value", "half a thought");
+    await dispatch(before, new FakeEvent("input"));
+    await click(headerButton(container));
+    assert.equal(dialog(container)?.getAttribute("aria-modal"), "true", "what's under the prompt is out of reach");
+    assert.equal(Reflect.get(box() ?? {}, "value"), "half a thought", "with the prompt open");
+    await click(dialogButton(container, REMOVE_CANCEL));
+    assert.equal(dialog(container), undefined);
+    assert.ok(box() === before, "the same box");
+    assert.equal(Reflect.get(before, "value"), "half a thought", "once it's cancelled");
   });
 });
 

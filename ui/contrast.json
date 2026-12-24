@@ -26,6 +26,7 @@
     { "fg": "--off", "bg": "--canvas", "kind": "text" },
     { "fg": "--danger", "bg": "--surface", "kind": "text" },
     { "fg": "--danger", "bg": "--danger-tint", "kind": "text" },
+    { "fg": "--surface", "bg": "--danger", "kind": "text" },
     { "fg": "--danger", "bg": "--canvas", "kind": "text" },
     { "fg": "--line-strong", "bg": "--surface", "kind": "mark" },
     { "fg": "--rail-ink", "bg": "--rail", "kind": "text" },

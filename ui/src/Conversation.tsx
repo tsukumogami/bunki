@@ -136,8 +136,9 @@ interface RemoveViewProps {
 // which reads "Removing the session…" once confirmed, or the notice an
 // answer left. Idle shows nothing. The confirmation is drawn over the
 // conversation (remove-place in styles.css), so opening it moves nothing the
-// person is reading, and Tab goes between its two buttons only, since what
-// comes after them may be under it.
+// person is reading, but for a scroll to its buttons when they're out of
+// view. It's modal: Tab goes between its two buttons only, since what comes
+// after them may be under it.
 export function RemoveView({ state, railName, refusal, onConfirm, onCancel, cancelRef }: RemoveViewProps) {
   const confirmRef = useRef<HTMLButtonElement | null>(null);
   const onTab = (event: ReactKeyboardEvent) => {
@@ -151,7 +152,7 @@ export function RemoveView({ state, railName, refusal, onConfirm, onCancel, canc
     case "confirming":
       return (
         <div className="remove-place">
-          <div className="remove-confirm" role="alertdialog" aria-label={REMOVE_SESSION} onKeyDown={onTab}>
+          <div className="remove-confirm" role="alertdialog" aria-modal="true" aria-label={REMOVE_SESSION} onKeyDown={onTab}>
             <p>{removeConfirm(railName)}</p>
             <button type="button" className="remove-danger" ref={confirmRef} onClick={onConfirm}>
               {REMOVE_SESSION}
@@ -188,6 +189,19 @@ export function RemoveView({ state, railName, refusal, onConfirm, onCancel, canc
   }
 }
 
+// focusInView gives button the focus and scrolls the page only as far as
+// showing it needs, not at all when it's in view: a browser's own scroll to
+// a focused control can go further. The tests' DOM has no scrollIntoView.
+function focusInView(button: HTMLButtonElement | null): void {
+  if (button === null) {
+    return;
+  }
+  button.focus({ preventScroll: true });
+  if (typeof button.scrollIntoView === "function") {
+    button.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+}
+
 // useRemoval holds a removal's state and gives the header's button and what
 // shows under the header. One confirm sends one request; the answer is
 // handled with the latest props the conversation had.
@@ -205,7 +219,7 @@ function useRemoval(removal: Removal | undefined): { button: ReactNode; below: R
   // the button that opened it.
   const cancel = () => {
     setState("idle");
-    openerRef.current?.focus();
+    focusInView(openerRef.current);
   };
   const confirming = state === "confirming";
 
@@ -221,18 +235,10 @@ function useRemoval(removal: Removal | undefined): { button: ReactNode; below: R
     };
   }, []);
 
-  // The confirmation takes focus, so Tab and Esc reach it at once. A
-  // browser's own scroll to a focused control can go further than showing it
-  // needs, so the page scrolls only as far as it must, and not at all when
-  // Cancel is in view.
+  // The confirmation takes focus, so Tab and Esc reach it at once.
   useEffect(() => {
-    const button = cancelRef.current;
-    if (!confirming || button === null) {
-      return;
-    }
-    button.focus({ preventScroll: true });
-    if (typeof button.scrollIntoView === "function") {
-      button.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (confirming) {
+      focusInView(cancelRef.current);
     }
   }, [confirming]);
 
