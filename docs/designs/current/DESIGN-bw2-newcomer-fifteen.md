@@ -100,7 +100,8 @@ desktop app's main process, and the result has to reach bunki-core, because
 the requirement is that bunki refuses a start request from the form and from
 its own local start interface, with a message naming what failed. The same
 limit applies to the GitHub check: a session started from the window gets
-only `PATH`, `HOME`, the locale variables, the `XDG_` variables and
+only `PATH`, `HOME`, `USER`, `LOGNAME`, `TMPDIR` (these three since #253),
+the locale variables, the `XDG_` variables and
 `CLAUDE_CONFIG_DIR` (`core/internal/niwarun`), so a token in the window's
 environment never reaches it, and the only sign-in that counts is one `gh`
 has stored. The window must look for that sign-in when the person picks a
@@ -313,7 +314,11 @@ first failing item's sentence, while any item is `failing`. An item that is
 `unknown` is shown and refuses nothing, which is what "couldn't tell" asks
 for (R26). Nothing else in the core consults the state: the task list, a
 session's conversation and sending a message behave as they do today, so a
-missing sign-in hides no session and blocks no message (R24, R25). In the
+missing sign-in hides no session and blocks no message (R24, R25). Since
+#253 the main process sends the sign-in only as `unknown`, whatever the check
+found: a signed-in person was reported as signed out and couldn't start a
+session. A sign-in result therefore refuses no start, which replaces what R21
+and R23 say for that item. In the
 page, the form that makes a workspace is part of the new-session form, so
 it's withheld with it while an item is failing and comes back when the
 check passes. The core still accepts a request to make one.
@@ -361,8 +366,8 @@ Key assumptions:
 A single function in the main process, `checkSetup`, runs the toolkit
 search, the plugin check and, only when Claude Code was found at or above
 its minimum, `claude auth status` with a five-second limit. Exit status 0
-is signed in, 1 is not signed in, and any other status, a signal, a spawn
-error or a timeout is "couldn't tell". Its output is discarded. It runs
+is signed in, 1 is reported as not signed in, and any other status, a signal,
+a spawn error or a timeout is "couldn't tell". Its output is discarded. It runs
 when the app starts, when a new window is opened, and when a page asks.
 
 What the window shows depends on what failed, by today's rule:
@@ -376,12 +381,13 @@ What the window shows depends on what failed, by today's rule:
   the new result has no failing tool, Claude Code or plugin item, the main
   process starts bunki-core, opens its window and closes the first-run
   page; otherwise the page redraws from the new result.
-- Only the sign-in fails or can't be told: bunki-core starts and its page
+- Only the sign-in is reported missing or can't be told: bunki-core starts and its page
   opens as usual, with the session list. A band across the page carries the
   sentence, `claude auth login` as selectable text and a "Check again"
-  button, and the new-task control and form are withheld while the item is
-  `failing`. The bridge the page already has gains `recheck`; after it
-  resolves, the page reads the workspaces document again.
+  button. The new-task control and form stay, since the item is only ever
+  `unknown`. The bridge the page already has gains `recheck`; after it
+  resolves, the page reads the workspaces document again, and the band says
+  when the check was over and whether the answer changed.
 - Something that passed at launch fails on a later check while bunki-core
   is running: the core isn't stopped. The item goes into the setup state as
   `failing`, the band shows it, and starts are refused until a check
@@ -439,7 +445,8 @@ enumerates the installed plugin's skills: `brief`, `coordinate`,
 The check runs in the main process, reached through the bridge as
 `githubSignIn()`. It finds `gh` on the `PATH` bunki built and runs
 `gh auth status --hostname github.com --no-refresh`, with the environment a
-session would get (`PATH`, `HOME`, the locale and `XDG_` variables) and
+session would get (`PATH`, `HOME`, `USER`, `LOGNAME`, `TMPDIR`, the locale
+and `XDG_` variables) and
 nothing else, so a token in the window's environment can't make it pass.
 No `gh` is the first case. Exit status 0 is signed in. Exit status 1 is
 "reports no sign-in", unless the error text says the option is unknown, in
@@ -589,11 +596,12 @@ plugin and, with `claude auth status`, the sign-in. A failing tool, Claude
 Code or plugin leads to the first-run page as today, which now shows a
 copyable fix per item and a "Check again" button that leads into the app
 once the check passes. A missing sign-in doesn't lead there: bunki-core
-starts, the session list shows, a band names the sign-in and gives
-`claude auth login`, and starting is withheld. The main process tells
+starts, the session list shows, and a band says Claude Code may not be
+signed in and gives `claude auth login`. The main process tells
 bunki-core what's failing over the standard-input pipe it already holds,
-and the core refuses `POST /api/tasks` while anything is failing. A
-sign-in it couldn't determine is shown and blocks nothing.
+and the core refuses `POST /api/tasks` while anything is failing. The
+sign-in is never sent as failing: one reported missing, like one the check
+couldn't determine, is shown and blocks nothing.
 
 On the new-task form, picking one of nine listed kinds of task makes the
 page ask the main process whether `gh` has a stored sign-in; the answer
@@ -666,7 +674,8 @@ toolkit (with its environment, which stays in the main process) and a
 optional field, `signIn: "ok" | "missing" | "unknown" | "not-checked"`.
 `checkSignIn(env, claudePath)` runs `claude auth status` with no shell, in
 its own process group, and with the environment a session would get
-(`PATH`, `HOME`, the locale and `XDG_` variables, `CLAUDE_CONFIG_DIR`), so
+(`PATH`, `HOME`, `USER`, `LOGNAME`, `TMPDIR`, the locale and `XDG_`
+variables, `CLAUDE_CONFIG_DIR`), so
 a credential that only the app's environment holds can't make it pass. It
 waits five seconds for an exit status. A command still running then is
 reported as "couldn't tell" and left to finish; the app ends it only if
@@ -729,8 +738,8 @@ The setup line, one per line on bunki-core's standard input:
 
 ```json
 {"schema":"bunki-setup/1","items":[
-  {"id":"claude-sign-in","state":"failing",
-   "sentence":"Claude Code isn't signed in. Run claude auth login in a terminal, then press Check again.",
+  {"id":"claude-sign-in","state":"unknown",
+   "sentence":"Claude Code may not be signed in. Its own check says it isn't, which can be wrong. If a session doesn't start, or says it isn't signed in, run claude auth login in a terminal, then press Check again.",
    "fix":["claude auth login"]}]}
 ```
 
@@ -745,13 +754,12 @@ The workspaces document gains the same list:
 
 ```json
 {"schema":"...","state":"ready","workspaces":[...],
- "setup":[{"id":"claude-sign-in","state":"failing","sentence":"...","fix":["claude auth login"]}]}
+ "setup":[{"id":"claude-sign-in","state":"unknown","sentence":"...","fix":["claude auth login"]}]}
 ```
 
 A refused start carries the first failing item's sentence unchanged:
-`{"result":"refused","reason":"setup-incomplete","sentence":"Claude Code
-isn't signed in. Run claude auth login in a terminal, then press Check
-again."}`. The existing refusal for a missing or old niwa is checked
+`{"result":"refused","reason":"setup-incomplete","sentence":"..."}`. The
+sign-in is never that item. The existing refusal for a missing or old niwa is checked
 first and keeps its own reason.
 
 A run-as option: `{"id":"shirabe:work-on","label":"...",
@@ -829,7 +837,7 @@ the branch, and the record says so.
 Claude Code's sign-in can't be created or copied for it, and the dry run
 never uses the machine's own Claude Code configuration. Every step runs
 with a private Claude Code configuration folder, which also shows the
-window naming the missing sign-in and offering no start. The steps in the
+window naming the missing sign-in (and, before #253, offering no start). The steps in the
 window after that run with a stand-in `claude` that answers only the
 version and the sign-in check, and they stop at the form ready for Start.
 Pressing Start and the first task running are left to the timed walk, and
@@ -1034,8 +1042,8 @@ sign-in survives a status command ended that way takes one check by hand
 with a sign-in. It hasn't been shown: the dry run's record lists it as
 open, for the timed walk or a person to do.
 
-`gh auth status` gets a short, fixed environment (`PATH`, `HOME`, the
-locale and `XDG_` variables), so no token in the app's environment
+`gh auth status` gets a short, fixed environment (`PATH`, `HOME`,
+`USER`, `LOGNAME`, `TMPDIR`, the locale and `XDG_` variables), so no token in the app's environment
 reaches it. It's passed `--no-refresh`, because `gh` warns that stopping
 it during a token refresh can lose the sign-in, and never the option that
 prints a token. A `gh` too old to know `--no-refresh` is run once more

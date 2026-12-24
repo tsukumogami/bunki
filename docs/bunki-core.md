@@ -197,5 +197,6 @@ document per line, what its setup check found failing: niwa, koto, shirabe,
 Claude Code, the shirabe plugin, or Claude Code's sign-in, which it learns from
 the exit status of `claude auth status`. bunki-core shows the items in a band
 over the page, and refuses a session start with the reason `setup-incomplete`
-while one is failing. A sign-in the app couldn't determine is shown and
-refuses nothing. `--setup-on-stdin` without `--exit-with-stdin` is refused.
+while one is failing. The sign-in is never failing: when Claude Code says it
+isn't signed in, or the app couldn't tell, the band says so and refuses
+nothing. `--setup-on-stdin` without `--exit-with-stdin` is refused.

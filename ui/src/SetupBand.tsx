@@ -6,6 +6,17 @@ import type { SetupItem, Workspaces } from "./types";
 // whose sentences name this button by them.
 export const CHECK_AGAIN = "Check again";
 
+// CHECK_UNFINISHED is what the band says after a press that brought no new
+// answer: the check failed, or the page couldn't read its result.
+export const CHECK_UNFINISHED = "bunki couldn't get a new answer. Press Check again to retry.";
+
+// checkedSentence says when a check that Check again asked for was over, and
+// whether it found what the band already said: without it, the same answer
+// looks like a press that did nothing.
+export function checkedSentence(at: string, same: boolean): string {
+  return `Checked at ${at}. ${same ? "The answer is the same as before." : "The answer has changed."}`;
+}
+
 // SETUP_LABEL names the band for assistive technology.
 export const SETUP_LABEL = "Setup";
 
@@ -37,10 +48,15 @@ export function startsWithheld(doc: Workspaces | "failed" | null): boolean {
 // this one has no gold and no danger colour.
 //
 // onCheckAgain asks the desktop app for a new check and settles once the
-// page may read the result. A page without the app has none, and the band
-// then has no button.
-export function SetupBand({ items, onCheckAgain }: { items: SetupItem[]; onCheckAgain?: (() => Promise<void>) | undefined }) {
+// page has read the result, with the items it found, or null when there's no
+// new answer. A page without the app has none, and the band then has no
+// button.
+export function SetupBand({ items, onCheckAgain }: { items: SetupItem[]; onCheckAgain?: (() => Promise<SetupItem[] | null>) | undefined }) {
   const [checking, setChecking] = useState(false);
+  // checked is the sentence the last press ended with, written once: a later
+  // read that changes the items doesn't change what that check found. Null
+  // before one, and while one runs.
+  const [checked, setChecked] = useState<string | null>(null);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -48,6 +64,12 @@ export function SetupBand({ items, onCheckAgain }: { items: SetupItem[]; onCheck
       mounted.current = false;
     };
   }, []);
+  // A band that has gone and comes back says nothing of a check before that.
+  useEffect(() => {
+    if (items.length === 0 && checked !== null) {
+      setChecked(null);
+    }
+  }, [items.length, checked]);
   if (items.length === 0) {
     return null;
   }
@@ -73,9 +95,15 @@ export function SetupBand({ items, onCheckAgain }: { items: SetupItem[]; onCheck
           disabled={checking}
           onClick={() => {
             setChecking(true);
-            void onCheckAgain().finally(() => {
+            setChecked(null);
+            void onCheckAgain().then((found) => {
               if (mounted.current) {
                 setChecking(false);
+                setChecked(
+                  found === null
+                    ? CHECK_UNFINISHED
+                    : checkedSentence(new Date().toLocaleTimeString(), JSON.stringify(found) === JSON.stringify(items)),
+                );
               }
             });
           }}
@@ -83,6 +111,7 @@ export function SetupBand({ items, onCheckAgain }: { items: SetupItem[]; onCheck
           {checking ? "Checking..." : CHECK_AGAIN}
         </button>
       )}
+      {checked !== null && <span className="setup-checked">{checked}</span>}
     </section>
   );
 }

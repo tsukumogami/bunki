@@ -1429,6 +1429,11 @@ time,
   cursor: default;
 }
 
+.setup-checked {
+  margin-left: var(--s-3);
+  color: var(--ink-2);
+}
+
 .topbar-workspace {
   margin: 0;
   overflow: hidden;
