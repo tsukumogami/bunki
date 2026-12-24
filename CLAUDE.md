@@ -55,7 +55,10 @@ an owner-only record under `<data dir>/makes/`, read back at start, kept until
 every repository is cloned or the person dismisses it, and removed at once when
 niwa refuses the make; a make is ended after 60 minutes and a retry after 30,
 and reads as unreadable; a record found still running at start, or a run bunki
-ends because it is quitting, reads as cut off; at most 100 records are read, any that
+ends because it is quitting, reads as cut off; either way niwa's process group
+gets SIGTERM, then SIGKILL 2 seconds later or once niwa's output ends, both
+sent before bunki-core reaps niwa, so the group's number can't be another's yet
+(`endGroup` in `core/internal/niwarun/make.go`); at most 100 records are read, any that
 doesn't parse shown by its file name with dismiss only), and shows a task's conversation from the
 agent's own record: every prompt (a slash command a person ran, a skill start
 among them, as `/<name> <args>` rather than the harness's command tags, and a
@@ -84,9 +87,28 @@ its "Earlier messages" control, at the old end of the items, under them,
 asks `?before=<earliest start>` for the window before; a cursor that isn't a
 window start of the record gets the latest window, which the page takes in
 place of what it holds. Permission lines go into the window whose time range
-holds them. Once at start it runs `niwa sessions --json bunki-version-probe`
+holds them. At start it runs `niwa sessions --json bunki-version-probe`
 from `/`: a `usage` refusal means niwa is older than v0.49.0, and the page then
-offers no start, as it does when niwa isn't on the search path. With a niwa that has no session listing, it reads niwa's
+offers no start, as it does when niwa isn't on the search path or gives no
+answer in 10 seconds. `niwarun.Versions` keeps that reading and takes it
+again, with no restart, when the page asks for the workspaces, the makes, a
+start, a make or a retry and the reading isn't ready, the niwa found on the search path is
+another file (what a link leads to, its size and its time, an older time
+counting too), or the workspace listing the page or a start asks for couldn't be read or a
+start was refused as `usage` since (a make or a retry refused so, or the listing
+read for a make's default folder, doesn't count: the page's next listing or
+start shows the same fault). While niwa is ready, its file stays and those calls succeed,
+it runs no probe, and none runs on a timer. A niwa gone from the search path
+reads missing at once, with no run. One probe runs at a time, and whoever asks
+meanwhile waits for it; within 2 seconds of its end (`ProbeGap`), or three
+times as long as it took while the file is the same, an ask gets the last
+answer at once. A new reading never repeats a start, a make or a retry. The
+page asks when it loads, after a setup check, a finished make or a start refused
+over the setup, and, while its last answer was `missing`, `too-old`,
+`unreadable` or a failed read, once each time the new-session form is opened
+(`ui/src/NewTask.tsx`, never on a timer), keeping the old answer drawn until a
+good one replaces it, with "Checking again..." under it while that read runs;
+`ui/test/reopen.test.tsx` covers it. With a niwa that has no session listing, it reads niwa's
 session record files under each `--workspace-root` instead; that fallback lives in
 `core/internal/tasks/records` so it can be deleted on its own. The record reader in
 `core/internal/transcript` opens only that one file, and only when it's a regular
@@ -213,7 +235,9 @@ session isn't listed. The page asks for it from the conversation header,
 whose "Remove session" button every listed session has, gone ones included,
 and none while the connection is lost (`ui/src/Conversation.tsx`). It opens
 an in-page confirm (a `role="alertdialog"` naming the session as the rail
-does; Cancel and Esc close it and send nothing), and confirming posts `{}`
+does, drawn over the conversation so that opening it moves nothing, but for a
+scroll to its buttons when they're out of view; Cancel and Esc close it, send
+nothing and give the focus back to the button), and confirming posts `{}`
 once through `removeSession` in `ui/src/api.ts`, the dialog reading
 "Removing the session…" and the button disabled until the answer. `removed`
 goes home and reads the list at once; `refused` shows bunki-core's sentence
@@ -1169,8 +1193,8 @@ is an error naming the line), and two checks use it. `npm run lint` also runs
 no spacing or radius length that isn't a token, zero or listed in
 `ui/css-exceptions.json`, the gold tokens only on the Your turn and
 Waiting marks, the band and the permission request, and the danger tokens only on error and
-refusal selectors (the class lists are `GOLD_CLASSES` and `DANGER_CLASSES` in
-`css.mjs`; add a class there when a new selector needs one of those colours).
+refusal selectors and the button that removes a session (the class lists are
+`GOLD_CLASSES` and `DANGER_CLASSES` in `css.mjs`; add a class there when a new selector needs one of those colours).
 `npm run contrast` checks every pair in `ui/contrast.json`
 in both modes (4.5:1 for text, 3:1 for a mark or the focus outline) and fails
 on a colour token that is in no pair and not listed as decorative, so a new

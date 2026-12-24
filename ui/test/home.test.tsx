@@ -1445,6 +1445,51 @@ test("when a change of view takes the focused control with it, focus goes to the
   });
 });
 
+// A window 480 pixels wide leaves an entry of the home view 152 pixels. The
+// name asks for more than that and its line wraps, so it gets a line of its
+// own there rather than what its neighbours leave. The grid pattern and the
+// 152 below are what the page has today, not a rule: work on the page's
+// layout is expected to change them here.
+test("in a window 480 pixels wide a session's name keeps a line of its own and is never broken inside a word", async (t) => {
+  const WINDOW = 480;
+  const REM = 16;
+  const rules = readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css").filter(
+    (n): n is Extract<CssNode, { type: "rule" }> => n.type === "rule" && n.media === null,
+  );
+  const value = (selector: string, property: string) =>
+    rules
+      .filter((r) => r.selectors.includes(selector))
+      .flatMap((r) => r.declarations)
+      .filter((d) => d.property === property)
+      .at(-1)?.value;
+  const rail = /^minmax\(12rem, (\d+)rem\) minmax\(0, 1fr\)$/.exec(value(".layout", "grid-template-columns") ?? "");
+  assert.ok(rail !== null, "the rail's widest is read from the page's grid");
+  // The main area's padding is --s-4 and an entry's --s-1, on both sides.
+  const room = WINDOW - Number(rail[1]) * REM - 2 * 16 - 2 * 4;
+  assert.equal(room, 152);
+  const basis = /^1 1 (\d+)rem$/.exec(value(".home-name", "flex") ?? "");
+  assert.ok(basis !== null, `the name asks for a width: ${value(".home-name", "flex")}`);
+  assert.ok(Number(basis[1]) * REM >= room, "it's at least the room there is, so nothing shares the name's line");
+  for (const line of [".home-entry", ".home-tree-heading"]) {
+    assert.equal(value(line, "flex-wrap"), "wrap", line);
+  }
+  assert.equal(value(".home-name", "overflow-wrap"), undefined, "a name wraps between words only");
+  assert.equal(value(".home-name", "word-break"), undefined);
+  assert.equal(value(".home-name", "overflow"), "hidden");
+  assert.equal(value(".home-name", "text-overflow"), "ellipsis");
+
+  const name = "averylongsessionnamewithnoplacetobreakit";
+  const core = new FakeCore();
+  core.tasks = [task(name, { mark: "your_turn" }), task("asks", { mark: "waiting", wait: { kind: "permission", card: true } })];
+  await withPage(t, core, async (root) => {
+    const names = byClass(home(root), "home-name");
+    assert.ok(names.length >= 3, "an entry's name, a tree heading's and its item's");
+    for (const n of names) {
+      assert.equal(n.getAttribute("title"), n.textContent, "a name that's cut is whole in its title");
+    }
+  });
+});
+
 // What the browser computes is checked in the installed-app test. Here the
 // stylesheet's own rules are read, so a rule that drops the outline, gives
 // the third column its width back or puts gold on the home view fails
