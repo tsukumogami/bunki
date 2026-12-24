@@ -24,7 +24,9 @@ Each session in the list carries a mark:
 
 A session that niwa refused a message to shows the reason in place of its
 mark, such as "Instance gone". A selected session shows its conversation:
-every prompt, one line per burst of tool calls, and every message the agent
+every prompt, one line per burst of tool calls, the answer to each permission
+request beside the call it was for when bunki can tell which that was, and every
+message the agent
 writes, the last one in each turn marked as its closing message. The newest
 comes first. A long conversation opens on its latest few dozen items, read
 from the end of the record, and "Earlier messages" loads the ones before them.
