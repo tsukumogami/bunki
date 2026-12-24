@@ -2,6 +2,7 @@
 // with Allow once and Deny, and the answer it posts.
 import { strict as assert } from "node:assert";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -184,8 +185,9 @@ test("a shortened card keeps Allow once off until Show all, and Deny on througho
 
   await clickButton(container, "Show all");
   assert.ok(container.textContent.includes("echo start && echo the rest of it"), container.textContent);
-  assert.ok(!container.textContent.includes("(shortened)"), container.textContent);
-  assert.equal(button(container, "Show all"), undefined);
+  assert.ok(elements(container).some((e) => e.hasClass("spent") && e.textContent.includes("(shortened)")), "the offer is unseen");
+  assert.ok(container.textContent.includes("All of the text is shown."), container.textContent);
+  assert.equal(button(container, "Show all")?.hasAttribute("disabled"), true);
   assert.equal(button(container, "Allow once")?.hasAttribute("disabled"), false, "Allow once is on once all is shown");
   assert.equal(button(container, "Deny")?.hasAttribute("disabled"), false);
 
@@ -195,6 +197,52 @@ test("a shortened card keeps Allow once off until Show all, and Deny on througho
   });
   assert.equal(button(container, "Allow once")?.hasAttribute("disabled"), true, "a new request resets Show all");
   assert.ok(container.textContent.includes("(shortened)"), container.textContent);
+  await act(() => root.unmount());
+});
+
+test("Show all leaves its line in place at its height, so neither button comes up under the pointer", async () => {
+  // A narrow window with one character left: the line under the text wraps,
+  // and Show all stands on its last row. Were the line to go, or to get
+  // shorter, Allow once and Deny would move up to where Show all was, and only
+  // CardPlace would stand between them and the second click of a double click.
+  // The page here lays nothing out; the installed app's test clicks twice in a
+  // real window and measures where the buttons stand.
+  const asked: string[] = [];
+  const fetchFn: Fetch = async (input, init) => {
+    asked.push(`${init?.method} ${input}`);
+    return reply(200, { applied: true });
+  };
+  const c: Card = { ...long, text: "ab", full_text: "abc" };
+  const { container, root } = await render(<PermissionCard taskId="d1" card={c} fetchFn={fetchFn} onAnswered={() => {}} />);
+  const line = () => elements(container).find((e) => e.hasClass("shortened"));
+  const offer = () => elements(container).find((e) => e.hasClass("offer")) ?? line();
+  const before = offer();
+  const words = before?.textContent;
+  assert.ok(before && words?.includes("(shortened)"), words);
+  await clickButton(container, "Show all");
+  assert.ok(offer() === before, "the line is gone or drawn anew, so Allow once and Deny move up to where Show all was");
+  assert.equal(before.textContent, words, "the line holds other words, which may take fewer rows");
+  assert.ok(before.hasClass("spent"));
+  assert.equal(before.getAttribute("aria-hidden"), "true");
+  assert.ok(elements(before).some((e) => e.localName === "button" && e.hasAttribute("disabled")), "Show all is off");
+  const order = elements(container).filter((e) => e.hasClass("shortened") || /^permission-/.test(e.className));
+  assert.deepEqual(
+    order.map((e) => e.className),
+    ["permission-card", "shortened", "permission-allow", "permission-deny"],
+    "the line stays above both buttons",
+  );
+  // Unseen, not taken out of the layout.
+  const spent = /\.permission-card \.shortened \.spent \{([^}]*)\}/.exec(readFileSync("src/styles.css", "utf8"))?.[1];
+  assert.equal(spent?.trim(), "visibility: hidden;");
+  assert.deepEqual(asked, [], "Show all answers nothing");
+  assert.ok(dom.document.activeElement === dom.document.body, "the focus isn't moved to a button");
+
+  // A new request offers Show all again.
+  await act(async () => {
+    root.render(<PermissionCard taskId="d1" card={{ ...c, id: "r3" }} fetchFn={fetchFn} onAnswered={() => {}} />);
+  });
+  assert.equal(offer()?.hasClass("spent"), false);
+  assert.equal(button(container, "Show all")?.hasAttribute("disabled"), false);
   await act(() => root.unmount());
 });
 
