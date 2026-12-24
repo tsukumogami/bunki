@@ -273,11 +273,11 @@ export const SIGN_IN_FIX = "claude auth login";
  * sentence says it may not be.
  */
 export const SIGN_IN_FAILING_SENTENCE =
-  "Claude Code may not be signed in. Its own check says it isn't, which can be wrong. If a session doesn't start, run claude auth login in a terminal, then press Check again.";
+  "Claude Code may not be signed in. Its own check says it isn't, which can be wrong. If a session doesn't start, or says it isn't signed in, run claude auth login in a terminal, then press Check again.";
 
 /** What they say when the check couldn't tell either way. */
 export const SIGN_IN_UNKNOWN_SENTENCE =
-  "bunki couldn't tell whether Claude Code is signed in. If a session doesn't start, run claude auth login in a terminal, then press Check again.";
+  "bunki couldn't tell whether Claude Code is signed in. If a session doesn't start, or says it isn't signed in, run claude auth login in a terminal, then press Check again.";
 
 /** The id of the setup item for the shirabe plugin. A tool's item has the tool's name. */
 export const PLUGIN_ITEM_ID = "plugin";

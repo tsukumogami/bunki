@@ -46,7 +46,8 @@ export interface SignInOptions {
  * HOME, USER, LOGNAME, TMPDIR, LANG, every LC_ variable, every XDG_ variable
  * and CLAUDE_CONFIG_DIR. Change the two together. USER, LOGNAME and TMPDIR
  * are there because a program can need them to find what it stored for the
- * person, a sign-in in the macOS keychain among it. (bunki-core replaces
+ * person, a sign-in in the macOS keychain among it; which of them claude
+ * needs, if any, hasn't been measured. (bunki-core replaces
  * PATH with its own search path, built from the one the toolkit gives it;
  * here the toolkit's PATH is passed as it is.)
  */

@@ -678,6 +678,74 @@ test("Check again that finds the same answer says so with the time, and a second
   });
 });
 
+test("what Check again found stays as said when a later read changes the band", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date(2026, 10, 30, 10, 0, 0) });
+  const check = async (): Promise<SetupItem[]> => [SIGNED_OUT];
+  const container = dom.document.createElement("div");
+  const root = createRoot(container as unknown as Element);
+  await act(async () => root.render(<SetupBand items={[SIGNED_OUT]} onCheckAgain={check} />));
+  await dispatch(checkButton(container), "click");
+  const same = checkedSentence(new Date().toLocaleTimeString(), true);
+  assert.equal(byClass(container, "setup-checked")[0]?.textContent, same);
+  await act(async () => root.render(<SetupBand items={[NO_NIWA]} onCheckAgain={check} />));
+  assert.equal(byClass(container, "setup-sentence")[0]?.textContent, SENTENCE);
+  assert.equal(byClass(container, "setup-checked")[0]?.textContent, same);
+  await act(async () => root.unmount());
+});
+
+test("a check whose read gets no document says it didn't finish, and the band stays", async (t) => {
+  const core = new FakeCore();
+  core.workspaces = workspaces([SIGNED_OUT]);
+  const { bridge } = appBridge(async () => {
+    core.workspaces = { schema: "not the workspaces document" };
+  });
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  await mounted(<App fetchFn={withNeeds(core.fetch)} bridge={bridge} />, async (root) => {
+    await dispatch(checkButton(root), "click");
+    assert.equal(checkButton(root)?.textContent, CHECK_AGAIN);
+    assert.equal(byClass(root, "setup-checked")[0]?.textContent, CHECK_UNFINISHED);
+    assert.equal(byClass(root, "setup-sentence")[0]?.textContent, SIGNED_OUT_SENTENCE);
+  });
+});
+
+test("a workspaces read that was under way before the check doesn't end it", async (t) => {
+  const core = new FakeCore();
+  core.workspaces = workspaces([SIGNED_OUT]);
+  core.start = { result: "refused", reason: SETUP_INCOMPLETE, sentence: SENTENCE };
+  // Once holding, a workspaces read waits to be let go, and answers what the
+  // core said when it was asked.
+  let holding = false;
+  const held: (() => void)[] = [];
+  const fetchFn: Fetch = async (input, init) => {
+    const answer = await core.fetch(input, init);
+    if (holding && input === "/api/workspaces") {
+      await new Promise<void>((resolve) => held.push(resolve));
+    }
+    return answer;
+  };
+  const { bridge } = appBridge(async () => {
+    core.workspaces = workspaces([CANT_TELL]);
+  });
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  await mounted(<App fetchFn={withNeeds(fetchFn)} bridge={bridge} />, async (root) => {
+    holding = true;
+    // A refused start reads the workspaces again: that read is the early one.
+    await dispatch(byClass(root, "rail-new")[0], "click");
+    await type(byId(root, "new-task-text"), "fix the login redirect");
+    await submitForm(root, byId(root, "new-task-text"));
+    await dispatch(checkButton(root), "click");
+    assert.equal(held.length, 2, "the start's read and the check's");
+    await act(async () => held[0]?.());
+    await settle();
+    assert.equal(checkButton(root)?.textContent, "Checking...");
+    assert.equal(byClass(root, "setup-checked").length, 0);
+    await act(async () => held[1]?.());
+    await settle();
+    assert.equal(byClass(root, "setup-sentence")[0]?.textContent, UNKNOWN_SENTENCE);
+    assert.match(byClass(root, "setup-checked")[0]?.textContent ?? "", /The answer has changed\.$/);
+  });
+});
+
 test("a window opened later asks for one check as it opens and draws what it found", async (t) => {
   const core = new FakeCore();
   core.workspaces = workspaces([]);

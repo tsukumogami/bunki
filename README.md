@@ -150,8 +150,8 @@ Then, on both:
 8. Press **Start**.
 
 If a band across the window says Claude Code may not be signed in, you can
-start a session all the same. Run `claude auth login` in a terminal if it
-doesn't start.
+start a session all the same. If it doesn't start, or says it isn't signed in,
+run `claude auth login` in a terminal.
 
 A window for your workspace opens on the session. The word at the top of its
 conversation is Working until the answer is in, then Your turn, with the

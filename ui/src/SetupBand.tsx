@@ -47,14 +47,15 @@ export function startsWithheld(doc: Workspaces | "failed" | null): boolean {
 // this one has no gold and no danger colour.
 //
 // onCheckAgain asks the desktop app for a new check and settles once the
-// page has read the result, with false when there's none to read. A page
-// without the app has none, and the band then has no button.
-export function SetupBand({ items, onCheckAgain }: { items: SetupItem[]; onCheckAgain?: (() => Promise<boolean>) | undefined }) {
+// page has read the result, with the items it found, or null when there's no
+// new answer. A page without the app has none, and the band then has no
+// button.
+export function SetupBand({ items, onCheckAgain }: { items: SetupItem[]; onCheckAgain?: (() => Promise<SetupItem[] | null>) | undefined }) {
   const [checking, setChecking] = useState(false);
-  // checked is how the last press ended: when, and what the band said before
-  // it, or "unfinished". Null before one, and while one runs.
-  const [checked, setChecked] = useState<{ at: string; before: string } | "unfinished" | null>(null);
-  const said = JSON.stringify(items);
+  // checked is the sentence the last press ended with, written once: a later
+  // read that changes the items doesn't change what that check found. Null
+  // before one, and while one runs.
+  const [checked, setChecked] = useState<string | null>(null);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -94,10 +95,14 @@ export function SetupBand({ items, onCheckAgain }: { items: SetupItem[]; onCheck
           onClick={() => {
             setChecking(true);
             setChecked(null);
-            void onCheckAgain().then((read) => {
+            void onCheckAgain().then((found) => {
               if (mounted.current) {
                 setChecking(false);
-                setChecked(read ? { at: new Date().toLocaleTimeString(), before: said } : "unfinished");
+                setChecked(
+                  found === null
+                    ? CHECK_UNFINISHED
+                    : checkedSentence(new Date().toLocaleTimeString(), JSON.stringify(found) === JSON.stringify(items)),
+                );
               }
             });
           }}
@@ -105,9 +110,7 @@ export function SetupBand({ items, onCheckAgain }: { items: SetupItem[]; onCheck
           {checking ? "Checking..." : CHECK_AGAIN}
         </button>
       )}
-      {checked !== null && (
-        <span className="setup-checked">{checked === "unfinished" ? CHECK_UNFINISHED : checkedSentence(checked.at, checked.before === said)}</span>
-      )}
+      {checked !== null && <span className="setup-checked">{checked}</span>}
     </section>
   );
 }

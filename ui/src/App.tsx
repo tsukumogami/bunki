@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { FETCH_TIMEOUT_MS, getChanges, getConversation, getSteps, getTasks, type Fetch } from "./api";
+import { getChanges, getConversation, getSteps, getTasks, type Fetch } from "./api";
 import { Chooser, listedState } from "./Chooser";
 import { ContextPanel } from "./ContextPanel";
 import { Conversation, type ConversationState, type EarlierState } from "./Conversation";
@@ -16,7 +16,7 @@ import { notifyBatch, sameIds, type Bridge } from "./notify";
 import type { RailViewStore } from "./railView";
 import { lostLine, stepLineState, type StepLineState } from "./StepLine";
 import { goneReason, TaskList } from "./TaskList";
-import type { Conversation as ConversationDoc, Item, TaskList as TaskListDoc, Workspaces } from "./types";
+import type { Conversation as ConversationDoc, Item, SetupItem, TaskList as TaskListDoc, Workspaces } from "./types";
 import { modeIds, sessionWaits, useModes, useWaits, waitTargets, type SessionWaits, type WaitsBySession } from "./waits";
 import type { WindowWorkspace } from "./windowWorkspace";
 
@@ -59,11 +59,6 @@ export const LOST_AFTER_TIMEOUTS = 3;
 // on, so a "today" time and "Recorded Nm" don't go stale while the list and
 // the waits stay the same.
 export const WAIT_CLOCK_MS = 30_000;
-
-// SETUP_READ_WAIT_MS is how long Check again waits for the workspaces
-// document after a check: past the read's own limit, so it gives up only on a
-// read that has failed.
-export const SETUP_READ_WAIT_MS = FETCH_TIMEOUT_MS + 1000;
 
 // The wordmark's text, and the name assistive technology reads for it: the
 // button goes home, which the two characters and the name alone don't say.
@@ -213,13 +208,9 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // doesn't name, the rail shows the last element of the root's path.
   const [names, setNames] = useState<WorkspaceNames>(new Map());
   const [workspaces, setWorkspaces] = useState<Workspaces | null>(null);
-  // setupRead holds the checks waiting for the document that follows them
-  // (checkAgain below).
-  const setupRead = useRef<(() => void)[]>([]);
   const gotWorkspaces = useCallback((doc: Workspaces) => {
     setNames(workspaceNames(doc));
     setWorkspaces(doc);
-    setupRead.current.splice(0).forEach((done) => done());
   }, []);
   // What the desktop app's setup check found failing or couldn't tell about,
   // from the same document: the band under the top bar draws it. While an
@@ -235,10 +226,15 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // checkAgain has the desktop app check the setup again, then the form read
   // the workspaces document again (setupReads), which carries the result. A
   // check the app refuses or fails changes nothing, and the document read
-  // then says what bunki-core was last told. It settles once that document
-  // is in, with whether there's a new answer in it: false when the app
-  // refused or failed the check, or the read gave up without a document.
+  // then says what bunki-core was last told. It settles once that read is
+  // over, with the items it found, or null when there's no new answer: the
+  // app refused or failed the check, or the read got no document. Only that
+  // read settles it (gotSetup), not another one that was under way.
   const [setupReads, setSetupReads] = useState(0);
+  const awaitingSetup = useRef<((items: SetupItem[] | null) => void)[]>([]);
+  const gotSetup = useCallback((doc: Workspaces | null) => {
+    awaitingSetup.current.splice(0).forEach((settle) => settle(doc === null ? null : setupItems(doc)));
+  }, []);
   const checkAgain = useMemo(
     () =>
       bridge === undefined
@@ -248,15 +244,10 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
               () => true,
               () => false,
             );
-            const read = new Promise<boolean>((resolve) => {
-              const timer = setTimeout(() => resolve(false), SETUP_READ_WAIT_MS);
-              setupRead.current.push(() => {
-                clearTimeout(timer);
-                resolve(true);
-              });
-            });
+            const read = new Promise<SetupItem[] | null>((resolve) => awaitingSetup.current.push(resolve));
             setSetupReads((n) => n + 1);
-            return (await read) && finished;
+            const items = await read;
+            return finished ? items : null;
           },
     [bridge],
   );
@@ -1008,6 +999,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
             hidden={!formOpen}
             workspace={root}
             setupReads={setupReads}
+            onSetupRead={gotSetup}
             bridge={bridge}
           />
         </div>

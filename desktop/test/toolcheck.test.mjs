@@ -188,7 +188,7 @@ test("the setup line for a signed-out Claude Code is one unknown claude-sign-in 
       id: "claude-sign-in",
       state: "unknown",
       sentence:
-        "Claude Code may not be signed in. Its own check says it isn't, which can be wrong. If a session doesn't start, run claude auth login in a terminal, then press Check again.",
+        "Claude Code may not be signed in. Its own check says it isn't, which can be wrong. If a session doesn't start, or says it isn't signed in, run claude auth login in a terminal, then press Check again.",
       fix: ["claude auth login"],
     },
   ]);
@@ -201,7 +201,7 @@ test("the setup line for a sign-in bunki couldn't tell is one unknown claude-sig
       id: "claude-sign-in",
       state: "unknown",
       sentence:
-        "bunki couldn't tell whether Claude Code is signed in. If a session doesn't start, run claude auth login in a terminal, then press Check again.",
+        "bunki couldn't tell whether Claude Code is signed in. If a session doesn't start, or says it isn't signed in, run claude auth login in a terminal, then press Check again.",
       fix: ["claude auth login"],
     },
   ]);

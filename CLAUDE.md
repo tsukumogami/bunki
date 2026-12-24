@@ -588,8 +588,9 @@ first before printing its link, carries the items as `setup` on `GET
 /api/workspaces` and refuses `POST /api/tasks` with `setup-incomplete` while
 one is `failing`; the page draws them in a band (`ui/src/SetupBand.tsx`) and
 withholds the new-session control and form while one is failing. The sign-in
-is never sent as failing: status 1 can also come from a sign-in the command
-couldn't read, so a signed-out answer and one that couldn't be told are both
+is never sent as failing: a signed-in person was once reported as signed out,
+the cause hasn't been measured (a sign-in the command couldn't read is the
+likely one), so a signed-out answer and one that couldn't be told are both
 `unknown`, a notice worded as doubt that leaves New session and Make a
 workspace in place and refuses no start. In the app
 the band has a "Check again" button (none in a page without the bridge),
@@ -612,7 +613,8 @@ latest setup check, and once more without `--no-refresh` when gh refuses that
 flag. The answer is one word, by exit status alone: `gh-missing`, `signed-in`
 (0), `not-signed-in` (1) or `unknown` (anything else, or no answer in five
 seconds over both runs, when gh's process group is killed). gh gets PATH,
-HOME, USER, LOGNAME, TMPDIR, LANG and the `LC_` and `XDG_` variables only, so a token in the app's
+HOME, USER, LOGNAME, TMPDIR, LANG and the `LC_` and `XDG_` variables only
+(`sessionEnv`'s names without `CLAUDE_CONFIG_DIR`), so a token in the app's
 environment never makes it pass; its output is discarded, its error text read
 up to 4 KiB for the refused flag and dropped. A `Rechecker` of its own shares
 one run as the setup check's does. The notice (`ui/src/GithubNotice.tsx`)

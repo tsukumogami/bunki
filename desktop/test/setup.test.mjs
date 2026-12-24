@@ -245,9 +245,9 @@ test("auth status gets only PATH, HOME, USER, LOGNAME, TMPDIR, the locale and XD
 
 for (const name of ["USER", "LOGNAME", "TMPDIR"]) {
   test(`a signed-in claude that needs ${name} to find its sign-in sends no setup item`, async (t) => {
-    // The stand-in answers signed out unless it gets the variable. bunki once
-    // passed none of the three and told signed-in people they weren't, so
-    // taking one off sessionEnv's list again fails here.
+    // The stand-in answers signed out unless it gets the variable, so taking
+    // one off sessionEnv's list fails here. It doesn't show that a real
+    // claude needs the variable: that hasn't been measured.
     const { dir, path } = standIn(t, `[ -n "$${name}" ] && exit 0\nexit 1`);
     const given = { USER: "someone", LOGNAME: "someone", TMPDIR: dir };
     const { report } = await checkSetup({}, { findToolkit: async () => toolkit(dir, path, "ok", given) });
