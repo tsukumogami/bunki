@@ -440,11 +440,12 @@ loop and a send work out the mark afresh.
 how soon the line follows the idle record, and on how many turns leave one.
 Neither is established. A comment in today's code says the line follows by
 about two seconds. A timed run on the harness bunki is used with has to settle
-both before the hold is built. The line may come up to about 1.5 seconds after
+both before the 2 seconds are claimed, though not before the hold is built. The
+line may come up to about 1.5 seconds after
 the record and still leave time to notice it and draw. If it comes later, the
 mark and the line still change together, but late: when the turn-end line is
 seen, or at the 3-second rule. The 2 seconds are then missed, and that limit
-goes back to the requirements before the step starts.
+goes back to the requirements.
 
 What the row shows doesn't depend on that run. When the line comes late, past
 the 1.5-second limit, the row reads Working until the look that sees the line.
@@ -561,10 +562,25 @@ seconds, what came in during those is let go the same way.
 requests of a session that came since a given time. The session is told so, and
 can end its turn and say what it needs. A terminal session's question goes back
 to its terminal: its holder isn't told again once the window is silent, so its
-own short while has to run out inside the 30 seconds. A permission request of a
-session niwa runs isn't held by who has the conversation open, and it can be
-answered in its terminal all along. So there's nothing to let go, and its table
-stays as it is.
+own short while has to run out inside the 30 seconds.
+
+This matters most for a session bunki runs itself. A request there is refused
+after 3 seconds if its conversation isn't open, but can wait up to 10 minutes
+while it's believed open, with no terminal to answer it in.
+
+bunki also holds the permission requests of sessions niwa runs, for up to 45
+minutes, and that hold doesn't depend on who has the conversation open. The
+terminal's own prompt stands beside it and the first answer wins. That was seen
+on one version of the harness, as `DESIGN-bunki-permission-requests.md` says,
+and is inferred for the one in use now. So a crashed window changes nothing for
+those requests, and their table stays as it is.
+
+What a crashed window leaves behind elsewhere is the lease that says a person
+is there. bunki-core stops renewing it 30 seconds after the window's last word,
+and koto lets it lapse about two minutes after the last renewal. Until then the
+session goes on counting as interactive, so niwa is expected to leave its own
+prompt to the session alone for that long. That's inferred and hasn't been
+checked. This design leaves the lease and its times as they are.
 
 The page reads it through a shared worker, `ui/src/feed/worker.ts`. The first
 window to connect hands it the credential. It opens the feed for all windows,
@@ -996,7 +1012,11 @@ both can call it.
 
 The readings that close a request answered in its own session count from the
 first look that finds it held, as today's first reading of the marks does,
-whether or not a window shows it. Tying them to a window would leave a request
+whether or not a window shows it. The request table notes that first look as the
+card being handed out, so the note is no proof that a window showed the request,
+and nothing here takes it for one. Where that matters, the signal is the
+interest: a window that still answers has the conversation open. Tying the
+readings to a window would leave a request
 nobody was sent standing after it was answered in the terminal: its session
 would read Waiting, its held messages would wait, and its next request would be
 turned away, for up to 45 minutes. Closing one that way sends the session no
@@ -1190,9 +1210,9 @@ loop here, with their limits kept. This shortens a send for the page as it is.
 ### Phase 3: Stops, waits, modes, needs and steps
 
 The hold in `stops.go`, and `koto.go`, with the shared cases for tops and
-raisers. The timing of the turn-end line has to be settled before the hold is
-built, and the comment in `marks.go` that gives one is put right then. The rest
-of the phase doesn't wait for it. Two tests in
+raisers. None of it waits for the timing of the turn-end line. That has to be
+settled before the 2 seconds are claimed for an ordinary turn's end, and until
+then the comment in `marks.go` that gives one says it isn't. Two tests in
 `core/internal/watch` hold what the row shows whatever that timing is:
 `TestLateTurnEndLineShowsMarkAndWaitTogether` and
 `TestMissingTurnEndLineSettlesAfterThreeSeconds`. koto is asked only
@@ -1217,13 +1237,15 @@ times for a stop, a send and a reply measured on the stream, idle processes
 counted and six readers at once. Its tests cover a conversation that gains an
 item, one whose middle changes, a new `whole` commit, a second window with an
 earlier start, an entry dropped and made again, a start that names another
-record, and a reader that fell behind. The step also adds the method
+record, and a reader that fell behind. The phase also adds the method
 `permreq.Hosted` needs for a crashed window.
 `TestCrashedWindowLetsItsRequestsGo` in `core/internal/watch` has a window stop
 answering and a request come in at second 10, and finds it let go by second 30.
 One that came before keeps its time, and one whose conversation another window
 has open stays. Telling the holder of a terminal session's question waits for
-bunki#255 to merge, and the test covers a question from then on.
+bunki#255 to merge, and the test covers a question from then on. The method and
+its test may come as late as that, since no window takes a conversation from
+the feed before the page moves over, but they come before Phase 9.
 
 ### Phase 6: The page's store and worker
 
@@ -1244,15 +1266,17 @@ stays.
 The page's pollers and the read routes only they used, with the limits on them,
 but for the two conversation reads at a time, which stay for the feed and
 earlier messages. The tests that read those routes, the promptness and load
-runs among them, are moved to the feed with their limits kept. `CLAUDE.md` and
-`docs/bunki-core.md` describe the new arrangement. Each step that changes
+runs among them, are moved to the feed with their limits kept.
+`docs/bunki-core.md` and the notes under `docs/notes/`, once bunki#297 has moved
+them there from `CLAUDE.md`, describe the new arrangement. Each step that changes
 behaviour updates its own part of them.
 
 ### Phase 9: Sessions bunki runs itself
 
 `hosted.go`, once bunki-core opens the session manager, which it doesn't yet,
 and the manager's list gives each session's workspace and name. It needs the
-feed and nothing from the page's steps, so it can land before or after them.
+feed, with the method for a crashed window, and nothing from the page's steps,
+so it can land before or after them.
 
 ## Security Considerations
 
@@ -1311,9 +1335,10 @@ new.
 where it's answered now, with the request's id and, for a shortened text, the
 digest of the whole. A window that shows a card already answered gets the same
 refusal as today. A window that crashed counts as having its conversation open
-for up to 30 seconds, so a request or a question that comes in that time is
-held as if someone could see it. When the time runs out and no window has the
-conversation open, it's let go at once, not kept for the rest of its hold.
+for up to 30 seconds, so a request of a session bunki runs itself, or a
+terminal session's question, that comes in that time is held as if someone
+could see it. When the time runs out and no window has the conversation open,
+it's let go at once, not kept for the rest of its hold.
 
 **Sending.** Taking the session from the record instead of a new listing
 doesn't loosen who can be messaged: niwa checks the target again as it takes

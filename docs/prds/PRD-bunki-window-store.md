@@ -385,8 +385,9 @@ twenty niwa sessions.
   showing the stop on that mark alone would let the mark show ahead of the
   reply. A turn that ends with the record meets the 2 seconds if the record
   follows the idle mark within about 1.5 seconds. That's an assumption: how soon
-  it follows, and how many turns leave none, has to be timed before the hold is
-  built. The rest wait out the settling time and get 5 seconds.
+  it follows, and how many turns leave none, has to be timed before the 2
+  seconds are claimed for an ordinary turn's end. The rest wait out the settling
+  time and get 5 seconds.
 - **The mark goes first only when koto is slow.** Holding the mark until koto
   answers, however long, would keep the row consistent but leave a stopped
   session reading as working for up to koto's 3-second limit. Saying "stopped"
