@@ -218,6 +218,7 @@ func TestALogThatCantBeRead(t *testing.T) {
 			w.open()
 			s := w.start()
 			w.kill()
+			w.grow(s.ID, 0)
 			if err := spoil(filepath.Join(w.path, logPath(s.ID))); err != nil {
 				t.Fatal(err)
 			}

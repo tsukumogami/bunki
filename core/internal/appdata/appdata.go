@@ -196,7 +196,8 @@ func (d *Dir) ReadFile(name string, max int64) ([]byte, error) {
 }
 
 // openRegular opens the regular file name to read. The root follows a symlink
-// inside the data directory and refuses one that leads out of it.
+// inside the data directory, O_NOFOLLOW or not, and refuses one that leads out
+// of it.
 func (d *Dir) openRegular(name string) (*os.File, error) {
 	f, err := d.root.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
 	if err != nil {

@@ -29,7 +29,8 @@ const (
 const maxLine = 1 << 20
 
 // maxRequests is how many ended requests are read back, the newest. It's as
-// many as permreq.Hosted keeps of a session.
+// many as permreq.Hosted keeps of a session, its maxLines: change the two
+// together.
 const maxRequests = 200
 
 // maxWhy is the longest reason logged, in bytes. A process gives its own
