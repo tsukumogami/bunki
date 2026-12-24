@@ -740,9 +740,11 @@ request bunki holds and a hand-off notice for any other wait.
   connection that closes before an answer gives one line, "answered or
   ended in the session": the hook can't tell bunki which it was. It builds the
   card's text: a command's text for `Bash`, with a line saying so when the
-  call asks to run outside the sandbox; the file path for `Edit`, `Write`
-  and `NotebookEdit`, followed by the new content; and the tool's input as
-  indented JSON for anything else. The text is cut at 2,000 characters, and
+  call asks to run outside the sandbox; the file path for `Write`, followed
+  by its content; for `Edit`, the file, the replaced text and the new text,
+  each under its own label; for `NotebookEdit`, the notebook, the cell, what
+  happens to it and the new source; and the tool's input as indented JSON for
+  anything else. The text is cut at 2,000 characters, and
   control, bidirectional and other invisible format characters are shown
   as escapes. A shortened card offers "Show all", and Allow once is enabled
   only once the whole text has been shown. A request whose text names
