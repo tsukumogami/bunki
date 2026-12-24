@@ -538,3 +538,70 @@ what it did meanwhile shows when bunki is opened again.
   bunki-core stops cleanly and the session's reply shows after the restart. Hosted tests can't
   show it: the session they leave running is a stand-in process that answers nothing, and they
   never open bunki again on it.
+
+## Starting work
+
+### start-a-session
+
+Choose a workspace, say what is wanted, optionally give a name, and start a session. It opens
+right away and shows in the list.
+
+- test: `core/cmd/bunki-core/start_test.go` "TestStartTask" 868672b205ea
+- test: `core/cmd/bunki-core/start_test.go` "TestStartTaskShapes" a7dc890e46e7
+- test: `ui/test/home.test.tsx` "starting a session closes the form and shows the new session's conversation with its row selected" 2126efdcc7d7
+- hand: Start a session with niwa, passing what bunki passes. Passes when niwa answers with the
+  session's id and the session starts. niwa is called directly here, so this shows that niwa
+  still accepts what bunki asks of it, not bunki asking. Hosted tests can't show it: their niwa
+  is a stand-in that starts nothing.
+
+### choose-how-it-runs
+
+Start a session as a plain request or, in a workspace set up for shirabe, as one of its skills.
+For a skill that ends in a pull request, learn before starting if GitHub isn't signed in; that
+never stops the start.
+
+- test: `core/internal/api/start_test.go` "TestRunAsSaysWhichKindsOpenAPullRequest" 5eb71f13ef2e
+- test: `ui/test/runas.test.tsx` "Run as offers skills only in a workspace whose sessions load shirabe" e282aa00535d
+- test: `desktop/test/installed.test.mjs` "picking a kind that opens a pull request shows the GitHub notice while gh is signed out, and holds back no start" 407b3be04157
+- hand: Ask bunki-core how a session can run. Passes when it offers a plain request and the
+  skills of the shirabe installed on the machine. Hosted tests can't show it: they write the
+  record of installed plugins that bunki reads, and Claude Code may change it.
+
+### keep-a-draft
+
+Look at another session, or be refused a start, without losing what was typed and chosen for the
+new one. A refusal says why.
+
+- test: `ui/test/home.test.tsx` "what was typed and chosen in the form is still there after going home or selecting a session" 2638d037a6d0
+- test: `ui/test/newtask.test.tsx` "a start clears the request and name; a refusal or unreadable answer keeps them" 489e9c13badf
+- test: `ui/test/newtask.test.tsx` "a refusal shows the sentence with niwa's detail as text" ea8af400fb36
+
+### read-start-warnings
+
+When niwa warns while it starts a session, read the warnings with that session until they're
+dismissed, and how many bunki left out.
+
+- test: `core/cmd/bunki-core/start_test.go` "TestStartTaskWarnings" 38fab01bcc6b
+- test: `ui/test/home.test.tsx` "niwa's warnings about a start show as text over its session, across a reload, until dismissed" 790f1db8fd25
+
+### start-in-another-workspace
+
+Start a session in a workspace other than the window's, and it opens in that workspace's own
+window.
+
+- test: `ui/test/window.test.tsx` "a start into another workspace opens the session in that workspace's window, with the Started notice" f376bcd52cca
+- test: `ui/test/window.test.tsx` "a window that opens for a start in its workspace opens the session, with the Started notice" 70e7e545597e
+
+### make-a-workspace
+
+Make a workspace from a name, a folder and the repositories to clone, and start sessions in it.
+See how far it has got. When a repository doesn't clone, read why, then retry it or dismiss it
+and start without it. A record bunki can't read can be dismissed too.
+
+- test: `core/cmd/bunki-core/make_test.go` "TestMakeWorkspace" 9fb2a821dfe9
+- test: `core/cmd/bunki-core/make_test.go` "TestRetryRepository" 4bdd6ad17722
+- test: `ui/test/readmesteps.test.ts` "the README's steps, followed in order, make the workspace and start the request" 859e13f53b48
+- test: `ui/test/make.test.tsx` "page: opened mid-make, the box follows it every second and comes back with the new workspace chosen" f094f7b93b4b
+- test: `ui/test/retry.test.tsx` "page: Retry posts web once, follows the retry, and on finished returns to the box with the workspace chosen" 2d17f41de13b
+- test: `ui/test/retry.test.tsx` "page: dismiss asks first; cancel sends nothing; confirming sends one DELETE and returns to the box unmarked" 51371906eaa6
+- test: `ui/test/recovered.test.tsx` "page: a record bunki couldn't read opens to a view with dismiss only, and dismissing it removes it from the box" cc213614e5f6
