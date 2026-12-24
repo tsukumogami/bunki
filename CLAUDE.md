@@ -186,7 +186,10 @@ send" (the send mode `decline`), card or notice. "Decline and send" runs
 `niwa retask --json -- <target> <text>` without `--interrupt`, which ends
 the prompt the session is stopped on; so does an `interrupt` send to a task
 bunki-core itself marks Waiting, and only "Interrupt and send" for a
-Working task adds `--interrupt`. When a send answers delivered and bunki
+Working task adds `--interrupt`. A choice not sent goes back to "Send when the
+turn ends" when the task's mark changes, a lost connection's unknown
+included, and the text stays. When a send
+answers delivered and bunki
 held a request for the task as it began, `permreq.Table.Decline` ends that
 request as declined: its hook's connection is closed unanswered (the hook
 exits 0 with no output), the card goes, its line reads `declined` (or, when
@@ -517,7 +520,9 @@ It's a hint: a path relative to a directory under the data directory,
 another variable or a command substitution isn't followed. The page's
 `PermissionCard` renders the text as text, says
 "(shortened)" with "Show all", keeps Allow once off until the whole text
-has been shown (Deny never waits), warns when the request touches bunki's
+has been shown (Deny never waits), then keeps that line's room, with "All of
+the text is shown." in it, so neither button moves up to where "Show all" was
+and takes a second click meant for it, warns when the request touches bunki's
 own files, and posts to `POST /api/tasks/{id}/requests/{request}`,
 which answers 200 `{"applied":true}` or 409 `{"applied":false,"reason":...}`
 with reason `ended`, `not_delivered` or `not_shown`: `ended` when the request isn't the
@@ -676,7 +681,8 @@ a failed read leaves the window on its workspace. A window lists only its
 workspace's sessions, names it in the top bar, and presets the new-session
 form to it; a session started in another workspace opens or brings forward
 that workspace's window, and the start goes with it: the starting window goes
-home and leaves the start under `bunki.started` in `localStorage` (the
+home, unless the person has left the form meanwhile, and leaves the start
+under `bunki.started` in `localStorage` (the
 workspace's root, the session and the time), and the window on that workspace
 takes it when its page loads or on the storage event, removes it, and opens
 the session with the Started notice, as a start from its own form does. A
@@ -1293,7 +1299,9 @@ one button naming the raiser, its mark word when it's listed, and its age.
 Selecting a heading selects the top session, a wait its session, and a
 need its listed raiser, or the top session when the raiser isn't listed.
 Under "Turn ended" the band lists the top sessions at their turn whose tree
-isn't drawn, uncounted and with no gold beyond their Your turn mark; a
+isn't drawn, uncounted and with no gold beyond their Your turn mark, each
+with the mark its row has, there and in the home view, so a stop with nothing
+declared reads Unarmed; a
 session at its turn under a listed session is in neither. The count is the
 number of items, with " · some can't be read" after it while any tree
 failed or left needs unread; until every top session's needs have answered
@@ -1343,6 +1351,10 @@ it (`startedNotice` in `App.tsx`), until a read of that session holds more
 items than the first read after the start, or the person goes elsewhere;
 with no session named it stays until the person moves, and a start in
 another workspace shows in that workspace's window only, with the same notice.
+When the person has left the form for a session or the home view before the
+answer comes (`movedOn` in `App.tsx`), the page keeps that view and the new
+session is only listed; a start that names no session still shows its notice
+there. A start handed over from another window always opens its session.
 What niwa warned of on standard error as it started the session shows there
 too, above the conversation, until the person presses Dismiss
 (`StartWarningsView` in `ui/src/NewTask.tsx`). The start's answer carries it as
@@ -1395,13 +1407,29 @@ Earlier messages under the items. The page keeps the reading position itself
 none` on the conversation): at the top of the main region new items show
 under the controls and the view stays at the top, and scrolled down into
 older items, the first item reaching below the region's top stays where it
-was as items, a card or a notice arrive above it. An Earlier messages load
+was as items arrive above it. When a card or a notice arrives, changes or
+leaves while the message box is in view, the box stays where it was instead,
+since only one of the two can; at the very top nothing can make up for the
+line the header gains when a session stops, so the box moves by it. An Earlier messages load
 puts the older window under the items, below that item, so it moves nothing.
 A newly shown view starts from the top, and a move the page didn't make on a
 refresh (the window resized, or the page's own reset to the top) is taken as
 it is, never undone by the next refresh. `ui/test/order.test.tsx`,
 `ui/test/refresh.test.tsx` and the reading-position cases in
 `ui/test/earlier.test.tsx` cover it.
+A permission card never takes a click or a key press meant for what was there
+before (`CardPlace` in `ui/src/cardPlace.tsx`, around the card in the
+conversation and the home view alike). When the card appears, or a change to
+the page moves it, so that Allow once or Deny would sit under the resting
+pointer, it leaves room above the card before the page is drawn, which stays.
+For 700 milliseconds (`SETTLE_MS`) after that, and after a scroll that isn't
+the wheel's moves the card, it drops every click on the card, one a key makes
+included, judged by the time the press was made. A mouse press or a tap it
+drops doesn't move the focus either, or the next space typed would press the
+button. No scroll changes the room, or the card would stick at the pointer as
+the person scrolls past it. The conversation then notes its reading position again, so a refresh doesn't undo
+the move or scroll back past text Show all opened. `ui/test/misclick.test.tsx`
+covers it with a small layout of its own, since the tests' DOM has none.
 A refused send says its refusal sentence once, in the message box's notice
 or as the session's blocked reason, never both. The wordmark in the top bar (a
 button named "bunki, home"), Esc pressed outside a field, and a second click
@@ -1667,7 +1695,9 @@ naming the tool and command, Allow once and Deny printing the
 allow and deny lines from the hook and leaving `allowed` and `denied`
 lines, Decline and send running a `retask` without `--interrupt`, closing
 the card within 5 seconds and leaving the hook exiting 0 with no output,
-and a hook still held when the window closes ending the same way; and a
+a hook still held when the window closes ending the same way, and a second
+click where a long request's "Show all" was reaching neither button at 1280,
+640 and 480 pixels; and a
 hand-off notice for an `input needed` record, whose Copy puts exactly
 `claude attach <id>` on the clipboard, read back by pasting into the
 message box. Every process check leaves out `bunki-core hook` processes,
