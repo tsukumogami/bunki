@@ -57,7 +57,8 @@ now, in the same change. Tidying a test costs them a moment, not an argument.
 
 A releaser knows before anything is cut whether every promise has been shown to hold
 on current versions of the tools, and when one hasn't, which one and what to do about
-it. The part done by hand is short enough that they do it.
+it. The part no hosted check can do is short, and a session does it from a terminal, so
+nobody has to sit down at a screen before each release.
 
 ## User Journeys
 
@@ -85,8 +86,8 @@ changed, and it's one step. Their pull request moves on.
 
 A releaser starts a release a week after Claude Code's last minor version. They're
 told, before a draft exists, that the hand part was last done on the older version,
-and what to run. They spend about ten minutes on it, the dated result goes in with a
-pull request, and the release goes ahead.
+and what to run. An agent session runs it in about ten minutes, the dated result goes
+in with a pull request, and the release goes ahead.
 
 ### The owner ships with a known failure
 
@@ -102,7 +103,8 @@ one stops again until the failure is fixed or decided on afresh.
 - One list of what a person can see and do in the window on a niwa session, whether
   the session was started from the window or from a terminal.
 - For every entry, the proof that it holds: an existing automated test, or short steps
-  a person follows and can see pass or fail.
+  that pass or fail. An entry that needs a person's eye says so, and doesn't hold up a
+  release.
 - Noticing, on a pull request, that an entry's proof has gone, no longer runs or has
   changed while the entry stayed the same.
 - A dated record of the last time the hand part was done, on which versions, with
@@ -123,4 +125,4 @@ one stops again until the failure is fixed or decided on afresh.
   that still holds. The visual rules have their own checks.
 - Installing and updating bunki, which the install checks cover already.
 - Guarding against someone who means to get around the list. It catches accidents.
-- Trying the hand part automatically against a real Claude Code session.
+- Running the hand part in hosted checks, which have no real Claude Code session.
