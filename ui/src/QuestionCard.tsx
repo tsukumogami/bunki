@@ -291,14 +291,14 @@ function QuestionCard({ question, here, latest, onAnswer, onClose }: Props) {
   if (over && settled) {
     // Nothing is left to press, so the room above the card goes too.
     return (
-      <CardPlace controls={questionControls} className="question-over">
+      <CardPlace arrows controls={questionControls} className="question-over">
         <section {...frame}>{said}</section>
       </CardPlace>
     );
   }
   if (over) {
     return (
-      <CardPlace controls={questionControls}>
+      <CardPlace arrows controls={questionControls}>
         <section {...frame}>
           <p className="question-lead">{NOT_OPEN}</p>
           {failed && said}
@@ -314,7 +314,7 @@ function QuestionCard({ question, here, latest, onAnswer, onClose }: Props) {
   }
 
   return (
-    <CardPlace controls={questionControls}>
+    <CardPlace arrows controls={questionControls}>
       <section {...frame}>
         <p className="question-lead">
           This session asks you something. {SESSION_WORDS}

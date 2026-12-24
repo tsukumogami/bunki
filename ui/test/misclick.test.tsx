@@ -285,8 +285,21 @@ class Page {
     await this.send(this.layout.region, ["scroll"], {});
   }
 
-  // move presses a key that moves the focus from one control to another, and
-  // scrolls by pixels to bring it into view. As in a browser, an arrow key
+  // strike presses key with the focus on el, a button, which a browser turns
+  // into a click on it. held is a key held down since before the focus got there.
+  async strike(key: "Enter" | " ", el: FakeElement, held = false): Promise<void> {
+    await act(async () => {
+      for (const type of ["keydown", "click", "keyup"]) {
+        const event = new FakeEvent(type, { timeStamp: this.now, ...(type === "click" ? {} : { key }) });
+        Reflect.set(event, "repeat", held && type === "keydown");
+        el.dispatchEvent(event);
+      }
+    });
+    await settle();
+  }
+
+  // move presses a key that moves the focus from one control to another, or
+  // leaves it where it is, and scrolls by pixels. As in a browser, an arrow key
   // also clicks the radio it moves to, before the page hears of the scroll. A
   // key press that's cancelled does none of it. It returns what has the focus.
   async move(key: string, from: FakeElement, to: FakeElement, by: number, repeat = false): Promise<FakeElement> {
@@ -302,7 +315,7 @@ class Page {
       return from;
     }
     this.layout.region.scrollTop += by;
-    if (key.startsWith("Arrow")) {
+    if (key.startsWith("Arrow") && to.localName === "input") {
       Reflect.set(to, "checked", true);
       await send(to, new FakeEvent("click", { timeStamp: this.now }));
     }
@@ -1134,6 +1147,7 @@ test("arrow keys that scroll the page keep choosing what they move to, however s
       page.now += 300;
     }
     assert.ok(at === radios[3], "three presses move the focus three times");
+    page.now += LATER;
     assert.deepEqual(await sent(page, core), [3], "what's sent is the choice that has the focus");
   });
 });
@@ -1180,6 +1194,7 @@ for (const [what, happens] of [
       }
       page.now += LATER;
       assert.ok((await page.move("ArrowDown", second, third, 40)) === third, "a later press moves it");
+      page.now += LATER;
       assert.deepEqual(await sent(page, core), [2]);
     });
   });
@@ -1194,6 +1209,7 @@ test("an arrow key held down moves the focus and the choice once, together", asy
       at = await page.move("ArrowDown", at, next, 0, true);
     }
     assert.ok(at === radios[1], "the focus");
+    page.now += LATER;
     assert.deepEqual(await sent(page, core), [1], "the choice");
   });
 });
@@ -1212,51 +1228,97 @@ test("a click after an arrow key's scroll still waits for the question to settle
   });
 });
 
-for (const [from, to] of [
-  ["Allow once", "Deny"],
-  ["Deny", "Allow once"],
-] as const) {
-  test(`a click after Tab from ${from} to ${to} scrolled the page waits, though the wheel turned just before the key`, async (t) => {
+for (const key of ["Enter", " "] as const) {
+  test(`${key === " " ? "Space" : key} on Send answer soon after an arrow key's scroll does nothing, and a later Enter sends`, async (t) => {
+    await asked(t, async (page, core, radios) => {
+      page.now += LATER;
+      await page.move("ArrowDown", radios[0] as FakeElement, radios[1] as FakeElement, 40);
+      page.now += 300;
+      await page.strike(key, page.button("Send answer"));
+      assert.deepEqual(core.answers, [], "300 milliseconds after the scroll");
+      page.now += LATER;
+      assert.deepEqual(await sent(page, core), [1]);
+    });
+  });
+}
+
+test("a click or a key press soon after Tab scrolled a question does nothing, though the wheel turned just before the Tab", async (t) => {
+  for (const press of ["click", "Enter", " "] as const) {
+    await asked(t, async (page, core) => {
+      page.now += LATER;
+      await page.scrollTo(20);
+      page.now += 100;
+      const to = page.button("Dismiss");
+      await page.move("Tab", page.button("Send answer"), to, 40);
+      const answer = () => (press === "click" ? page.clickAt(page.middle(to, ACROSS.Deny)) : page.strike(press, to));
+      page.now += 300;
+      await answer();
+      assert.deepEqual(core.answers, [], `${press}, 300 milliseconds after the scroll`);
+      page.now += LATER;
+      await answer();
+      assert.equal(core.answers.length, 1, `${press}, later`);
+    });
+  }
+});
+
+// A key that scrolls the page makes a permission card settle again, wherever
+// the focus is, so a Space meant to scroll on allows nothing.
+for (const name of BUTTONS) {
+  const other = name === "Deny" ? "Allow once" : "Deny";
+
+  const withSettled = async (t: TestContext, body: (page: Page, core: FakeCore) => Promise<void>) => {
     const core = homeCore();
     core.items.set("asks", messages(40));
     core.cards.set("asks", card("r1", 3));
     await withPage(t, core, async (page) => {
       await page.select("asks");
       page.now += LATER;
-      await page.scrollTo(20);
-      page.now += 100;
-      await page.move("Tab", page.button(from), page.button(to), 40);
-      page.now += 300;
-      const at = page.middle(page.button(to), ACROSS[to]);
-      await page.clickAt(at);
-      assert.deepEqual(core.answers, []);
-      page.now += LATER;
-      await page.clickAt(at);
-      assert.equal(core.answers.length, 1);
+      await body(page, core);
     });
-  });
+  };
 
-  test(`Tab from ${from} to ${to} with a scroll, then Enter soon after, answers; a click then doesn't, nor Enter after a Tab from outside`, async (t) => {
-    for (const by of ["key inside", "click", "key outside", "card changed"]) {
-      const core = homeCore();
-      core.items.set("asks", messages(40));
-      core.cards.set("asks", card("r1", 3));
-      await withPage(t, core, async (page) => {
-        await page.select("asks");
+  for (const key of ["PageDown", "ArrowDown", "Tab"]) {
+    const scrolls = (page: Page) => page.move(key, page.button(key === "Tab" ? other : name), page.button(name), 40);
+
+    test(`${key} scrolls a settled permission card, then Enter and Space on ${name}: the card ${MEANT}, and answers a later one`, async (t) => {
+      await withSettled(t, async (page, core) => {
+        await scrolls(page);
+        for (const press of ["Enter", " "] as const) {
+          page.now += 300;
+          await page.strike(press, page.button(name));
+          assert.deepEqual(core.answers, [], `"${press}" within 700 milliseconds`);
+        }
         page.now += LATER;
-        const box = page.all((e) => e.getAttribute("id") === "message-text", "message text field");
-        await page.move("Tab", by === "key outside" ? box : page.button(from), page.button(to), 40);
-        if (by === "card changed") {
-          core.cards.set("asks", card("r1", 5));
-          await page.refresh(100);
+        await page.strike("Enter", page.button(name));
+        assert.equal(core.answers.length, 1);
+      });
+    });
+
+    test(`${key} scrolls a permission card as another request or a longer text comes, then Enter and Space on ${name}: the card ${MEANT}`, async (t) => {
+      for (const next of [card("r2", 5), card("r1", 5)]) {
+        await withSettled(t, async (page, core) => {
+          await scrolls(page);
+          core.cards.set("asks", next);
+          await page.refresh(500);
+          // The scroll's own wait is over by the first of these.
+          for (const press of ["Enter", " "] as const) {
+            page.now += 300;
+            await page.strike(press, page.button(name));
+            assert.deepEqual(core.answers, [], `"${press}" within 700 milliseconds of ${next.id}`);
+          }
+        });
+      }
+    });
+  }
+
+  test(`Enter or Space held down since before the focus came to ${name} on a permission card answers nothing`, async (t) => {
+    for (const press of ["Enter", " "] as const) {
+      await withSettled(t, async (page, core) => {
+        for (let i = 0; i < 30; i++) {
+          page.now += 40;
+          await page.strike(press, page.button(name), true);
         }
-        page.now += 300;
-        if (by === "click") {
-          await page.clickAt(page.middle(page.button(to), ACROSS[to]));
-        } else {
-          await page.enter(page.button(to));
-        }
-        assert.equal(core.answers.length, by === "key inside" ? 1 : 0, by);
+        assert.deepEqual(core.answers, [], `"${press}"`);
       });
     }
   });

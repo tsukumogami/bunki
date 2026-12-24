@@ -201,11 +201,13 @@ included, judged by the time the press was made. A mouse press or a tap it
 drops doesn't move the focus either, or the next space typed would press the
 button. No scroll changes the room, or the card would stick at the pointer as
 the person scrolls past it. It looks again when fonts finish loading, though the page may have
-been drawn with them by then. Keys differ from clicks in two ways. An arrow key
-on a choice that comes in that time is dropped whole, so the focus and the
-choice never part. And a scroll that a key press on a settled card made holds up
-no further key, though a click still waits; a card that comes or changes holds
-up both. The conversation then notes its reading position again, so a refresh doesn't undo
+been drawn with them by then. A question card sets `CardPlace`'s `arrows`,
+which the permission card leaves off and which changes two things for an arrow
+key on a choice. One that comes in that time is dropped whole, so the focus and
+the choice never part. And a scroll that one made holds up no further arrow key
+on a choice, though a click, Enter and Space still wait; a card that comes or
+changes holds up all of them. Every key that scrolls a permission card makes
+Enter and Space wait, so a Space meant to scroll on doesn't allow. The conversation then notes its reading position again, so a refresh doesn't undo
 the move or scroll back past text Show all opened. `ui/test/misclick.test.tsx`
 covers it with a small layout of its own, since the tests' DOM has none.
 A refused send says its refusal sentence once, in the message box's notice
