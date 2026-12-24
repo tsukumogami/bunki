@@ -106,14 +106,13 @@ func (t *Table) holdQuestion(conn net.Conn, in hookclient.Request) {
 	}
 	a.task = v.task
 	if old := t.asked[a.session]; old != nil {
-		if !old.ended && old.inSession == "" {
-			// The session asks one thing at a time, and nothing says the
-			// held question ended, so it keeps its place.
-			t.mu.Unlock()
-			return
-		}
+		// A session asks one thing at a time, so a new question most likely
+		// means the old one was answered in the session before a reading
+		// said so. Nothing says that it was, so only a reading leaves a line.
 		t.letGo(old)
-		t.endedLine(old)
+		if old.ended {
+			t.endedLine(old)
+		}
 	}
 	a.timer = time.AfterFunc(min(left, t.questionTime), func() { t.recheck(a) })
 	t.asked[a.session] = a
@@ -190,9 +189,10 @@ func (t *Table) endedLine(a *asked) {
 
 // observeQuestion takes one reading of sessionID's status record for the
 // question shown for it. Two readings out of waiting end it, counted as
-// Observe counts them; any other reading starts the count again, since what
-// the record says a question's wait is for isn't documented. Call it with t.mu
-// held.
+// Observe counts them. Any other reading, an unreadable one included, starts the
+// count again: what the record says while a question waits on its hook isn't
+// documented. If it turns out not to say waiting, this closes the question
+// within seconds of its showing. Call it with t.mu held.
 func (t *Table) observeQuestion(sessionID string, at time.Time, out bool) {
 	a := t.asked[sessionID]
 	if a == nil || a.handed.IsZero() || !at.After(a.handed) {

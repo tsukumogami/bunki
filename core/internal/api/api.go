@@ -695,10 +695,10 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 					doc.Items = mergeLines(doc.Items, linesWithin(s.requests.Lines(t.Entry.ID), doc.StartTime, doc.EndTime))
 				}
 			}
-			// A task waiting on something the page can't answer gets a
-			// hand-off notice saying where to answer it.
-			answerable := doc.Card != nil || doc.Question != nil && doc.Question.AnswerInSession == ""
-			if !answerable && s.marker != nil {
+			// A task waiting on something bunki holds no card for gets a
+			// hand-off notice saying where to answer it. A question keeps
+			// it: not every view of the conversation draws the question.
+			if doc.Card == nil && s.marker != nil {
 				if read := s.marker.Read([]tasks.Task{t}); len(read) == 1 {
 					doc.Notice = marks.NoticeFor(t, read[0], s.handOff())
 				}

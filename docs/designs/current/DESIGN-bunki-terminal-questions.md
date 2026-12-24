@@ -39,6 +39,10 @@ in the terminal without asking bunki-core.
 whose process bunki holds itself. It settled what the page gets, what a click
 sends and how picks become text. This design uses all three as they are.
 
+[PRD-bunki-permission-requests](../../prds/PRD-bunki-permission-requests.md) left
+answering a question in the page out of scope. This takes it in. The PRD's rule
+that a question gets a hand-off notice and never a permission card still holds.
+
 Two things are different here. The session has a terminal where the question can
 still be answered, and the answer travels as a hook's output, not as a reply on
 a stream bunki holds.
@@ -149,6 +153,7 @@ to set aside in the window. The two must not be made to match.
 | It is meant for a record; the page shows it, marked `for_record` | nothing, at once | none |
 | bunki can't show it (`readQuestions`) | nothing, at once | none |
 | It ended in the session | nothing | `ended_in_session` |
+| The session asked a newer one | nothing | none |
 | bunki-core stopped or isn't running | nothing | none |
 
 The hook never prints a deny for a question. In every row where it prints
@@ -199,13 +204,22 @@ shared: it adds `answers`, and drops any the agent wrote there itself.
 The harness doesn't end a hook whose question was answered in the terminal. As
 for a permission request, two readings of the session's status record out of
 waiting, at least a second apart and after the page first got the question,
-close it. Any waiting reading keeps it, whatever it says the wait is for.
+close it. Any other reading keeps it: a waiting one whatever it says the wait is
+for, and one that can't be read. If the record turns out not to say waiting while
+a question waits on its hook, bunki takes the question off the page within
+seconds, and the question stands in the terminal.
+
+A session's newer question takes an older one's place, and the older one's hook
+gets nothing. The older one was most likely answered in the terminal before a
+reading said so, and a click must not go to a question that's over.
 
 ### The routes
 
-`GET /api/tasks/{id}/conversation` fills in `question`. A question the window
-can answer replaces the hand-off notice; one with `answer_in_session` keeps it,
-since the notice says where to go.
+`GET /api/tasks/{id}/conversation` fills in `question`, and the hand-off notice
+stays beside it. The home view reads the same document and draws no question, and
+a page without the question's card draws none either, so the notice has to say
+where to answer. A page that draws a question it can answer may leave the notice
+out.
 
 `POST /api/tasks/{id}/requests/{request}` takes one more answer:
 

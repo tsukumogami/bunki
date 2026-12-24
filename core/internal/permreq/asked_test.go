@@ -256,10 +256,6 @@ func TestQuestionBesideRequest(t *testing.T) {
 	_, q := askTable(t, tb, path, twoAsked)
 	perm := raise(t, path, "s1", "Bash", `{"command":"ls"}`)
 	id := waitCard(t, tb, "d1")
-	second := raise(t, path, "s1", hookclient.QuestionTool, twoAsked)
-	if line := readAnswer(t, second); line != "" {
-		t.Fatalf("a second question was sent %q", line)
-	}
 	if got := tb.ApplyAnswer("d1", id, true, ""); got != "" {
 		t.Fatalf("the allow = %q", got)
 	}
@@ -268,6 +264,43 @@ func TestQuestionBesideRequest(t *testing.T) {
 	}
 	if now := tb.Question("d1"); now == nil || now.ID != q.ID {
 		t.Fatalf("shows %+v, want the first question still", now)
+	}
+}
+
+// A session's newer question takes the older one's place, whose hook gets
+// nothing. A click meant for the older one answers neither.
+func TestQuestionReplaced(t *testing.T) {
+	tb, path := table(t)
+	first, old := askTable(t, tb, path, twoAsked)
+	second := raise(t, path, "s1", hookclient.QuestionTool, `{"questions":[{"question":"And now?","options":[{"label":"A"}]}]}`)
+	if line := readAnswer(t, first); line != "" {
+		t.Fatalf("the older question's hook was sent %q", line)
+	}
+	waitChanges(t, tb, 3)
+	q := tb.Question("d1")
+	if q == nil || q.Questions[0].Text != "And now?" {
+		t.Fatalf("shows %+v, want the newer question", q)
+	}
+	pick := []Pick{{Options: []int{0}}}
+	if got := tb.AnswerQuestion("d1", old.ID, pick); got != AnswerEnded {
+		t.Fatalf("an answer to the older one = %q", got)
+	}
+	if ls := outcomes(tb); ls != nil {
+		t.Fatalf("lines %v, though nothing said the older one ended", ls)
+	}
+	if got := tb.AnswerQuestion("d1", q.ID, pick); got != "" || readAnswer(t, second) == "" {
+		t.Fatalf("an answer to the newer one = %q", got)
+	}
+}
+
+// bunki-core stopping sends a held question's hook nothing.
+func TestQuestionAtStop(t *testing.T) {
+	tb, path := table(t)
+	conn, _ := askTable(t, tb, path, twoAsked)
+	tb.closeAll()
+	unanswered(t, tb, conn)
+	if ls := outcomes(tb); ls != nil {
+		t.Fatalf("lines %v", ls)
 	}
 }
 

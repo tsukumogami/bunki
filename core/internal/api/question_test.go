@@ -10,9 +10,8 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/permreq"
 )
 
-// The document carries the question. One the page can answer replaces the
-// hand-off notice; one it can't keeps it. Only a read from a window the page
-// holds says the conversation is open.
+// The document carries the question beside the hand-off notice. Only a read from
+// a window the page holds says the conversation is open.
 func TestConversationQuestion(t *testing.T) {
 	reqs := &requests{}
 	srv := testServer(nil, &source{}, &conversations{}, nil)
@@ -31,7 +30,7 @@ func TestConversationQuestion(t *testing.T) {
 		t.Fatalf("with none: question %+v, notice %+v", doc.Question, doc.Notice)
 	}
 	reqs.question = &pagedata.Question{ID: "q1"}
-	if doc := read(""); doc.Question == nil || doc.Question.ID != "q1" || doc.Notice != nil {
+	if doc := read(""); doc.Question == nil || doc.Question.ID != "q1" || doc.Notice == nil {
 		t.Fatalf("held: question %+v, notice %+v", doc.Question, doc.Notice)
 	}
 	reqs.question = &pagedata.Question{ID: "q1", AnswerInSession: pagedata.QuestionForRecord}

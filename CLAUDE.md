@@ -414,8 +414,9 @@ never a permission request, and never shows as a `card`. `permreq.Table`
 (`core/internal/permreq/asked.go`) holds one per session, only while a page
 has the session's conversation open: a `GET /api/tasks/{id}/conversation`
 with `?from=` in the last 15 seconds (`ViewedFor`; the home view reads
-without it). It shows as the conversation document's `question` and takes its
-place over the hand-off notice. `POST /api/tasks/{id}/requests/{request}` with
+without it). It shows as the conversation document's `question`, beside the
+hand-off notice, and a newer question of the session takes an older one's
+place. `POST /api/tasks/{id}/requests/{request}` with
 `{"answer":"choose","picks":[{"question":0,"options":[1],"text":""}]}` answers it
 (409 `not_chosen` when the picks aren't an answer, 400 for a typed text past
 2,000 characters), and the hook then prints an allow whose `updatedInput` is
@@ -424,8 +425,8 @@ Closing it, leaving the conversation and every other end send the hook
 nothing: it exits 0 with no output, never a deny, and the question stands in
 the session. A question no page has open, or one the page couldn't show, goes
 back at once with no `question`, and the page shows only the hand-off notice.
-Two show with `answer_in_session` set, which the page can't answer, beside the
-notice: `for_record`, one meant for a koto decision record (`forRecord`: a
+Two show with `answer_in_session` set, which the page can't answer:
+`for_record`, one meant for a koto decision record (`forRecord`: a
 `#<hex>` header or a `[need ` tag), whose hook is let go at once, and
 `stood_too_long`, one held 2 minutes (`QuestionTime`, short until it's measured
 that the session shows its own dialog while the hook waits). That Claude Code
