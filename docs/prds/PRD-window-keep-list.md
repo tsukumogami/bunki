@@ -1,6 +1,6 @@
 ---
 schema: prd/v1
-status: Accepted
+status: In Progress
 problem: |
   bunki's window does about fifty things for a person following niwa sessions,
   and no one place says what they are. A pull request can take one away by
@@ -20,7 +20,7 @@ absorbed:
 
 ## Status
 
-Accepted
+In Progress
 
 Absorbed [BRIEF-window-keep-list](docs/briefs/BRIEF-window-keep-list.md); carried in Absorbed Brief.
 
