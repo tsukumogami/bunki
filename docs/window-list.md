@@ -512,6 +512,7 @@ and the session stays.
 - test: `ui/test/remove.test.tsx` "Cancel closes the confirmation and sends nothing" 3936fbbb3d6b
 - test: `ui/test/removeclicks.test.tsx` "${width} px: the second click of a double click on Cancel reaches nothing" 97b28b74c423
 - test: `ui/test/removeclicks.test.tsx` "${width} px: the second click of a double click on Remove session reaches nothing, answer: ${answer}" cfb9cbf74482
+- test: `ui/test/removeclicks.test.tsx` "the stylesheet fixes the cover to the screen, over the prompt" f8d9dafe3dce
 - test: `ui/test/remove.test.tsx` "removed goes home and reads the session list at once" cc97fb0339eb
 - test: `ui/test/remove.test.tsx` "refused shows the sentence and niwa's detail and leaves the session as it was" b8206c547530
 - hand: Stop and clean up the session with niwa. Passes when niwa removes it and bunki's list
