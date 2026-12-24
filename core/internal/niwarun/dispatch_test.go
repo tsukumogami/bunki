@@ -297,7 +297,7 @@ func warningNiwa(t *testing.T, errText, out string, code int) string {
 func TestDispatchKeepsNiwasOwnWarnings(t *testing.T) {
 	const noAuthority = "niwa dispatch: warning: the dispatch holds no authority, and its parent session is recorded as stripped: no caller"
 	// Longer than a pipe holds, so a reader that stopped would stall niwa.
-	noise := strings.Repeat("cloning into a folder\n", 20_000)
+	noise := strings.Repeat("niwa: cloned a folder\n", 20_000)
 	long := "niwa: warning: " + strings.Repeat("é", maxWarningLine)
 	many := strings.Repeat("niwa: warning: again\n", maxWarnings+3)
 	for _, c := range []struct {
@@ -318,6 +318,10 @@ func TestDispatchKeepsNiwasOwnWarnings(t *testing.T) {
 		{"an address in a warning of niwa's own", "niwa: warning: could not refresh https://u:FAKESECRET@git.test/x\n" + noAuthority + "\n", []string{noAuthority}, 1},
 		{"an on-reap command's output", "niwa: warning: on-reap for session s1: exit 1: FAKESECRET\n" +
 			"niwa: warning: the on-reap command didn't succeed for session s1 (FAKESECRET), so it runs again\n", nil, 2},
+		{"a warning that goes on for two more lines", noAuthority + "\nFAKESECRET\n  and more\nniwa: warning: b\n\nniwa: made up\n",
+			[]string{noAuthority, "niwa: warning: b"}, 1},
+		{"a counted warning that goes on", "warning: a\n  and more\n", nil, 1},
+		{"a colour code in a warning", "\x1b[33mniwa: warning: a\x1b[0m\n\x1b[1;33mwarning:\x1b[0m b\nniwa: \x1b[33mwarning:\x1b[0m c\n\x1b[33mniwa: d\x1b[0m\n", nil, 3},
 		{"a line over the cap", long + "\n", []string{"niwa: warning: " + strings.Repeat("é", (maxWarningLine-len("niwa: warning: "))/2) + "…"}, 0},
 		{"more than the cap", many, strings.Split(strings.TrimSpace(strings.Repeat("niwa: warning: again\n", maxWarnings)), "\n"), 3},
 	} {

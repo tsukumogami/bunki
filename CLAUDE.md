@@ -1262,11 +1262,15 @@ too, above the conversation, until the person presses Dismiss
 `core/internal/niwarun/dispatch.go` (`warningLines`) reads every line as it
 comes, so niwa never waits on a full pipe, and keeps the first 20 that start
 with `niwa dispatch: warning:` or `niwa: warning:`, each cut at 1,000 bytes;
-`shown.Show` then escapes them. Any other `warning:` line, a line holding `://`
-and niwa's lines about an on-reap command are counted and kept nowhere, since
-git's messages, an address and that command's output can hold a credential, and
-the notice says how many were left out. Any other line is dropped, a warning
-niwa words without `warning:` included, and so are the warnings of a start that
+`shown.Show` then escapes them. That's a match on the prefix with two
+exclusions, a line holding `://` and one about an on-reap command, not a list
+of known warnings, so a line shown can carry another program's error text. The
+two exclusions and any other `warning:` line are only counted, since an
+address, that command's output and git's messages can hold a credential. So is
+a warning with a colour code in it, and, once, a shown warning that goes on
+past its first line (the next line isn't blank and doesn't start with `niwa`).
+What's counted is kept nowhere, and the notice says how many were left out. Any
+other line is dropped, a warning niwa words without `warning:` included, and so are the warnings of a start that
 was refused or whose answer can't be read, which has no session to show them by.
 The browser keeps the warnings of the last 20 starts under
 `bunki.start.warnings` in `localStorage` (`keepWarnings` in `ui/src/api.ts`),

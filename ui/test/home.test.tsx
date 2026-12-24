@@ -1077,6 +1077,11 @@ test("with no storage, or no session named, a start's warnings still show in thi
     assert.equal(view(root), "home");
     await click(button(one(startWarnings(root), "warnings notice over the home view"), "Dismiss"));
     assert.equal(startWarnings(root).length, 0);
+    await startOne(root);
+    one(startWarnings(root), "warnings notice of a second start");
+    unnamed.startWarned = {};
+    await startOne(root);
+    assert.equal(startWarnings(root).length, 0, "a start with no warnings leaves the last one's notice");
   });
 });
 

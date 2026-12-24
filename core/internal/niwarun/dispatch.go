@@ -174,24 +174,29 @@ const (
 
 // Warnings are the warnings niwa printed on standard error while it started
 // a task. Lines holds niwa's own, each cut at maxWarningLine bytes and then
-// ending in "…". LeftOut counts the warnings that aren't in Lines: the ones
-// past maxWarnings, and the ones that can hold a credential, which are kept
-// nowhere.
+// ending in "…". LeftOut counts what isn't in Lines, which is kept nowhere:
+// the warnings past maxWarnings, the ones that can hold a credential or that
+// hold a colour code, and, once for each warning in Lines, that it goes on
+// past its first line.
 type Warnings struct {
 	Lines   []string
 	LeftOut int
 }
 
-// ownWarningRe matches a warning niwa dispatch words itself, and
+// ownWarningRe matches a line with niwa's own warning prefix, and
 // anyWarningRe any line marked as a warning. niwa passes git's own messages
 // on as warnings, and git prints an address with whatever token its query
-// holds.
+// holds. ownWarningRe matches the prefix alone. It isn't a list of known
+// warnings: a line it matches can carry another program's error text, and
+// only the two exclusions below keep such a line from being shown. colourRe
+// matches a terminal's colour code.
 var (
 	ownWarningRe = regexp.MustCompile(`^niwa(?: dispatch)?: warning: `)
 	anyWarningRe = regexp.MustCompile(`^(?:[^:]+: )?warning:`)
+	colourRe     = regexp.MustCompile(`\x1b\[[0-9;]*m`)
 )
 
-// What marks one of niwa's own warnings that is counted and not kept, since
+// What marks a line with niwa's prefix that is counted and not kept, since
 // it can hold a credential: an address with a scheme, and the lines about a
 // workspace's on-reap command, which carry that command's error output. A
 // dispatch reaps finished sessions first, so it can print those.
@@ -205,8 +210,9 @@ const (
 // line at a time, up to its cap, and always takes everything written, so
 // niwa never blocks on a full pipe.
 type warningLines struct {
-	line []byte // the line being read, at most maxWarningLine+1 bytes
-	kept Warnings
+	line  []byte // the line being read, at most maxWarningLine+1 bytes
+	after bool   // the line before it was kept, so it may be the rest of it
+	kept  Warnings
 }
 
 func (w *warningLines) Write(p []byte) (int, error) {
@@ -226,14 +232,22 @@ func (w *warningLines) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-// end takes the line read so far as a whole one.
+// end takes the line read so far as a whole one. A line right after a kept
+// warning is the rest of that warning, unless it's blank or starts with
+// niwa's name, as the lines niwa words itself do.
 func (w *warningLines) end() {
 	line := string(bytes.TrimRight(w.line, "\r"))
 	w.line = w.line[:0]
-	if !anyWarningRe.MatchString(line) {
+	after := w.after
+	w.after = false
+	plain := colourRe.ReplaceAllString(line, "")
+	if !anyWarningRe.MatchString(plain) {
+		if after && strings.TrimSpace(plain) != "" && !strings.HasPrefix(plain, "niwa") {
+			w.kept.LeftOut++
+		}
 		return
 	}
-	if !ownWarningRe.MatchString(line) || strings.Contains(line, addressMark) ||
+	if plain != line || !ownWarningRe.MatchString(line) || strings.Contains(line, addressMark) ||
 		strings.Contains(line, onReapMark) || len(w.kept.Lines) == maxWarnings {
 		w.kept.LeftOut++
 		return
@@ -242,6 +256,7 @@ func (w *warningLines) end() {
 		line = cut + "…"
 	}
 	w.kept.Lines = append(w.kept.Lines, line)
+	w.after = true
 }
 
 // result is what was kept once niwa has exited, a last line with no newline

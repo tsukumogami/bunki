@@ -737,9 +737,11 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // This window goes home, so the start shows in one window only.
   const startedSession = useCallback(
     (id: string, startedIn: string, warnings?: StartWarnings) => {
-      // Kept before the other window opens, which reads them as it does.
-      if (warnings !== undefined) {
-        setWarnings(id, warnings);
+      // Kept before the other window opens, which reads them as it does. A
+      // start that named no session replaces the notice of the one before it,
+      // with none when it has no warnings.
+      if (warnings !== undefined || id === "") {
+        setWarnings(id, warnings ?? null);
       }
       if (root !== undefined && startedIn !== root) {
         started();
