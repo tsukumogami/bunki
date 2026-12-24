@@ -507,9 +507,9 @@ at risk. The task list and conversation take no new slot.
   guesses what a window shows. Rejected.
 
 **Amended 2026-12-24 by DESIGN-bunki-window-store.** Until that design's steps
-land, the page works as described here. After them: bunki-core now reads waits,
+land, the page works as described here. Once they land, bunki-core reads waits,
 modes and raisers itself and keeps the answers. Each reason against that has
-gone. No sweep is needed, since a wait is read when the session stops or
+then gone. No sweep is needed, since a wait is read when the session stops or
 something its answer depends on moves, and not on a timer. The store of results
 is the one the whole page is drawn from. A kept answer can't stand in for a
 failed read, because the read's outcome is kept with it. And what a window

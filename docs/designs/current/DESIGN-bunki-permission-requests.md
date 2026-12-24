@@ -539,7 +539,7 @@ The existing refresh meets R25's 5 seconds, and nothing new holds a
 connection open from the page.
 
 **Amended 2026-12-24 by DESIGN-bunki-window-store.** Until that design's steps
-land, the page works as described here. After them: The card now reaches the
+land, the page works as described here. Once they land, the card reaches the
 page on the stream that carries every session's changes, in the same change as
 its mark, and the page polls neither document. The stream isn't one for cards
 alone, which is what this decision weighed. Its guard is the one every request

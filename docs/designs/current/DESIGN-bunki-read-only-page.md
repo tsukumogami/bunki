@@ -222,7 +222,7 @@ session supervisor uses. `//go:embed` carries the built interface. Later file
 watching uses `fsnotify`.
 
 **Amended 2026-12-24 by DESIGN-bunki-window-store.** Until that design's steps
-land, the page works as described here. After them: bunki-core holds no module
+land, the page works as described here. Once they land, bunki-core holds no module
 outside the standard library, so it doesn't use `fsnotify`. It notices changes
 with a stat of the files it already reads, four times a second.
 
@@ -499,7 +499,7 @@ closes DNS rebinding, and the Origin check closes cross-site reads, which bindin
 to loopback alone doesn't.
 
 **Amended 2026-12-24 by DESIGN-bunki-window-store.** Until that design's steps
-land, the page works as described here. After them: bunki-core now has the
+land, the page works as described here. Once they land, bunki-core has the
 change source this slice went without: a loop that stats the files session
 state comes from and runs niwa or koto only on a sign. The page is told of each
 change on one streamed answer all windows share, so it no longer polls the two

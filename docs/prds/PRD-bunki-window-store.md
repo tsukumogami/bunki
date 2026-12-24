@@ -189,9 +189,9 @@ minute to be told what bunki already knew.
 - **R17. Quiet when idle.** While no session changes and nobody touches the
   window, bunki starts no niwa or koto process to learn a session's state
   (whether it's working, stopped or waiting, and what for) or to read its
-  turns. It may still ask niwa which sessions exist and which session started
-  which, at most once a minute each per workspace when nothing suggests the
-  answer changed, and koto for needs and workflow steps, no more often than
+  turns. It may still ask niwa which sessions exist, at most once a minute, and
+  which session started which, at most once a minute per workspace, when nothing
+  suggests the answer changed, and koto for needs and workflow steps, no more often than
   today, until koto can say that they changed. A wait or mode read that failed
   may be tried again up to three times, and once more when koto answers again
   after failing; a failed listing is tried again as R13 says.
@@ -259,7 +259,7 @@ twenty niwa sessions.
 - [ ] With koto, and in a second run niwa, made to take 2.5 seconds, the mark
       shows within 2 seconds of the stop and the wait line in exactly one
       further change (R4).
-- [ ] The need from the first criterion joins "Waiting on you" in one further
+- [ ] The need from the koto question above joins "Waiting on you" in one further
       change, within 10 seconds of koto listing it, and the list's rows and
       scroll position don't move (R5).
 - [ ] With the redraw count on and another session open, a changed mark on one

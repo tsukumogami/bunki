@@ -571,7 +571,7 @@ answer synchronously, so the person sees a send's result without waiting for
 a poll. Each bound in the PRD is met with one poll interval of slack.
 
 **Amended 2026-12-24 by DESIGN-bunki-window-store.** Until that design's steps
-land, the page works as described here. After them: The bounds are now 2
+land, the page works as described here. Once they land, the bounds are 2
 seconds for a stop and a reply and 1 second for a sent message, which a
 5-second poll can't meet and a faster one would meet only by starting more niwa
 and koto runs. So bunki-core notices changes itself and tells the page on one
