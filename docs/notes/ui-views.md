@@ -197,8 +197,8 @@ card, it drops every click on the card, one a key makes included, judged by the
 time the press was made. A mouse press or a tap it drops doesn't move the focus
 either, or the next space typed would press the button.
 It looks for a move when the page's elements change, when the window is resized,
-when the card or anything around it changes size (a font that arrives), and as
-each press begins. A press that's under way as the card moves is dropped too: the
+when the card or anything around it changes size (a font that arrives), once all
+the fonts are there, when the page is scrolled, and as each press begins. A press that's under way as the card moves is dropped too: the
 focus it brought to the button goes back to the text field it came from, or to
 nothing when it came from anywhere else. A key's press leaves the focus alone.
 For half a second (`WHEEL_MS`) after a key press anywhere on the page no scroll
@@ -213,8 +213,8 @@ finger's place is kept once it lifts, a mouse's only while it's on the page. The
 home view turns the browser's own scroll anchoring off, as the conversation does,
 since that could bring a button under a still pointer; so there the view moves as
 something arrives above what the person reads.
-The conversation then notes its reading position again, so a refresh doesn't undo
-the move or scroll back past text Show all opened. `ui/test/misclick.test.tsx`
+When the card moves, the conversation notes its reading position again, so a
+refresh doesn't undo the move or scroll back past text Show all opened. `ui/test/misclick.test.tsx`
 covers it with a small layout of its own, since the tests' DOM has none.
 The Remove prompt's cover relies on `CardPlace` dropping presses for the first
 700 milliseconds with no buttons inside, so it must hold no button whose class

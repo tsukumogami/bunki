@@ -115,9 +115,10 @@ const LEAVES: Record<string, number> = { textarea: 60, button: 30, label: 24 };
 // Layout stacks the main area's blocks, one under the other, in a region
 // scrolled as a browser scrolls it: scrollTop stays between 0 and the end of
 // what the region holds, so a page that gets shorter is scrolled back. A
-// card's two buttons sit side by side. below is the room under a card's buttons, and wrapped how many more lines a card's text
-// takes while the page's fonts aren't there yet, or in a narrower window.
-// noticed is how much taller than one line the "Started" notice is.
+// card's two buttons sit side by side. below is the room under a card's buttons,
+// and wrapped how many more lines a card's text takes while the page's fonts
+// aren't there yet, or in a narrower window. noticed is how much taller than
+// one line the "Started" notice is.
 class Layout {
   below = 16;
   wrapped = 0;
@@ -1238,6 +1239,40 @@ for (const name of BUTTONS) {
         assert.deepEqual(core.answers, [], "moved while the key was down");
         assert.ok(dom.document.activeElement === el, "the focus stays");
         await send(["keydown", "keyup", "click"]);
+        assert.equal(core.answers.length, 1, "the next key press answers");
+      });
+    });
+
+    test(`another key let go of in mid-press, before a card moves in the ${view}: ${name} still drops the press`, async (t) => {
+      withFocus(t);
+      await settled(t, 15, async (page, core) => {
+        const field = dom.document.createElement("textarea");
+        const el = page.button(name);
+        const send = async (types: string[], key: string) => {
+          await act(async () => {
+            for (const type of types) {
+              el.dispatchEvent(new FakeEvent(type, { timeStamp: page.now, key }));
+            }
+          });
+          await settle();
+        };
+        dom.document.activeElement = field;
+        await page.down(page.middle(el, ACROSS[name]));
+        assert.ok(dom.document.activeElement === el, "the press brings the focus");
+        await send(["keyup"], "Shift");
+        await page.resize(1);
+        assert.ok(dom.document.activeElement === field, "the focus goes back to the field");
+        await page.up(el);
+        assert.deepEqual(core.answers, [], "a mouse press");
+        page.now += LATER;
+        el.focus();
+        await send(["keydown"], " ");
+        await send(["keyup"], "Shift");
+        await page.resize(2);
+        await send(["keyup", "click"], " ");
+        assert.deepEqual(core.answers, [], "a space");
+        page.now += LATER;
+        await send(["keydown", "keyup", "click"], " ");
         assert.equal(core.answers.length, 1, "the next key press answers");
       });
     });

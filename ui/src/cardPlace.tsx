@@ -22,6 +22,8 @@ const CLEAR = 8;
 // ENDS are the events that end a press, wherever on the page they come.
 const ENDS = ["pointerup", "pointercancel", "keyup"] as const;
 
+const madeWith = (e: Event) => (e.type.startsWith("key") ? (e as KeyboardEvent).key : "pointer");
+
 interface Point {
   x: number;
   y: number;
@@ -147,9 +149,11 @@ export function CardPlace({ className, children }: { className?: string; childre
     // the click that ends it is dropped however long it was held. So is one
     // from a key that repeats: it was held since before focus got here.
     let early = false;
-    // pressing says a press on the card has begun and not ended. from is what
-    // had the focus before a pointer's press, which moves it; a key's doesn't.
-    let pressing = false;
+    // pressing is what a press on the card was made with, a key's name or
+    // "pointer", until that's let go; another key let go of doesn't end it. from
+    // is what had the focus before a pointer's press, which moves it; a key's
+    // doesn't.
+    let pressing: string | null = null;
     let from: HTMLElement | null = null;
     // settle starts the wait again: the card moved. A press that's under way
     // began on what was there before the move, so the click that ends it is
@@ -157,7 +161,7 @@ export function CardPlace({ className, children }: { className?: string; childre
     // was in, or else to nothing, so the next key pressed answers nothing.
     const settle = () => {
       since = performance.now();
-      if (!pressing) {
+      if (pressing === null) {
         return;
       }
       early = true;
@@ -174,7 +178,8 @@ export function CardPlace({ className, children }: { className?: string; childre
     };
 
     // The card, what holds it and what stands beside those can move the buttons
-    // by changing size. Each is watched from when it's first seen.
+    // by changing size. Each is watched from when it's first seen. The tests'
+    // DOM has no ResizeObserver of its own.
     const sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => check());
     const watched = new WeakSet<Element>();
     const around = () => {
@@ -265,11 +270,13 @@ export function CardPlace({ className, children }: { className?: string; childre
     const press = (e: Event) => {
       look();
       early = settling(e) || (e as KeyboardEvent).repeat === true;
-      pressing = true;
+      pressing = madeWith(e);
       from = e.type === "pointerdown" ? (document.activeElement as HTMLElement | null) : null;
     };
-    const ended = () => {
-      pressing = false;
+    const ended = (e: Event) => {
+      if (pressing === madeWith(e)) {
+        pressing = null;
+      }
     };
     // A mouse press moves the focus before its click comes, and a tap does so
     // as it ends. One made too early leaves the focus where it was, or the
