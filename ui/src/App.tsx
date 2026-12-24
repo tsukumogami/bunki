@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { getChanges, getConversation, getSteps, getTasks, keepWarnings, keptWarnings, type Fetch, type KeptWarnings, type StartWarnings } from "./api";
 import { Chooser, listedState } from "./Chooser";
 import { ContextPanel } from "./ContextPanel";
+import { CardPlace, usePointer } from "./cardPlace";
 import { Conversation, type ConversationState, type EarlierState } from "./Conversation";
 import { HandOffNotice } from "./HandOffNotice";
 import { Home, NEW_SESSION } from "./Home";
@@ -150,6 +151,7 @@ function inHidden(element: Element): boolean {
 }
 
 export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence, checkOnOpen = false }: Props) {
+  usePointer();
   const [fullList, setList] = useState<TaskListDoc | null>(null);
   // The window's workspace root; undefined when the page has no window
   // workspace and lists every workspace's sessions.
@@ -975,14 +977,15 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
             presenceFailed={presenceFailed}
             card={
               conversation?.card !== undefined ? (
-                <PermissionCard
-                  key={conversation.card.id}
-                  taskId={selected}
-                  card={conversation.card}
-                  fetchFn={fetchFn}
-                  onRefused={onRefused}
-                  onAnswered={started}
-                />
+                <CardPlace key={conversation.card.id}>
+                  <PermissionCard
+                    taskId={selected}
+                    card={conversation.card}
+                    fetchFn={fetchFn}
+                    onRefused={onRefused}
+                    onAnswered={started}
+                  />
+                </CardPlace>
               ) : (
                 conversation?.notice !== undefined && !lost && <HandOffNotice notice={conversation.notice} />
               )
