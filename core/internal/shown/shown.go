@@ -113,8 +113,9 @@ func escapeRune(r rune) string {
 // thin, ideographic and other spaces, which look like a space but aren't
 // one to a shell), a private-use character (which draws as whatever the
 // font puts there, often nothing or a lookalike), the replacement for bytes
-// that weren't UTF-8, or one of the characters that draw as blank without
-// being spaces.
+// that weren't UTF-8, one Unicode says to draw as nothing even where it has no
+// character yet (the Hangul fillers and U+2065 among them), or one that draws
+// as blank without being a space.
 func invisible(r rune) bool {
 	switch {
 	case unicode.IsControl(r), unicode.Is(unicode.Cf, r), unicode.In(r, unicode.Zl, unicode.Zp):
@@ -127,13 +128,8 @@ func invisible(r rune) bool {
 		return true
 	case unicode.Is(unicode.Variation_Selector, r):
 		return true
-	}
-	switch r {
-	case 0x034f, // combining grapheme joiner
-		0x115f, 0x1160, 0x3164, 0xffa0, // Hangul fillers
-		0x180e, // Mongolian vowel separator
-		0x2800: // braille blank
+	case unicode.Is(unicode.Other_Default_Ignorable_Code_Point, r):
 		return true
 	}
-	return false
+	return r == 0x180e || r == 0x2800 // Mongolian vowel separator, braille blank
 }

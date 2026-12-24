@@ -753,10 +753,11 @@ request bunki holds and a hand-off notice for any other wait.
   happens to it and the new source; and the tool's input as indented JSON for
   anything else. Those four tools' fields are read by their exact names, and a
   call holding one bunki has no label for says so on the first line and shows
-  the field's name and value last. On a card with labels every line of the
-  call's own text starts with a marker, and a command or a file with a line
-  that would read as one of bunki's gets a card with labels, so neither can
-  pass for them. The text is cut at 2,000 characters, and
+  the field's name and value last; so does a `Bash` call whose sandbox,
+  background, timeout or description field holds another type than its own.
+  On a card with labels every line of the call's own text starts with a
+  marker, and a command or a file with a line that would read as one of
+  bunki's gets a card with labels, so neither can pass for them. The text is cut at 2,000 characters, and
   control, bidirectional and other invisible format characters are shown
   as escapes. A shortened card says how much isn't shown yet and offers
   "Show all", and Allow once is enabled only once the whole text has been
@@ -1079,9 +1080,9 @@ steered, so a command could be built to look harmless on the card.
 Its lines can't stand in for bunki's: each starts with a marker wherever it
 could be taken for one. A field whose name differs from a known one only in
 case never takes that one's place, and shows as a field bunki doesn't know.
-Control, bidirectional and other invisible format characters are shown as
-escapes. A command asking to run outside the sandbox says so on its own
-line. An edit or write shows the content as well as the path. A text past
+Control, bidirectional and other invisible characters, those Unicode only
+reserves among them, are shown as escapes. A command asking to run outside
+the sandbox says so on its own line. An edit or write shows the content as well as the path. A text past
 2,000 characters says "(shortened)" and how much isn't shown yet, and offers
 "Show all", and Allow once stays disabled until the whole text has been
 shown, so the person can't allow what the page didn't show them. The line

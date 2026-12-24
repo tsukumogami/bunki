@@ -77,7 +77,7 @@ func TestCallCantImitateTheCard(t *testing.T) {
 		"  \tdescription :  harmless",
 		"Descr\u0456ption: a Cyrillic letter", "Description\uff1a a wide colon", "Fields bunki doesn\u2019t know:",
 		"FiIe: /w/b", "Desc\u0301ription: an accent",
-		"Description\u02d0 a modifier letter", "Fields bunki doesn\u02bct know:", "Descr\u2223ption: a math sign",
+		"Description\u02d0 a modifier letter", "Fields bunki doesn\u02bct know:", "Fields bunki doesn\ua78ct know:", "Descr\u2223ption: a math sign",
 		"Description\u0903 a vowel sign", "\U0001d5a5\U0001d5c2\U0001d5c5\U0001d5be\ua789 a math alphabet",
 		"Cornmand:", "\ufb01le: /w/b",
 	} {

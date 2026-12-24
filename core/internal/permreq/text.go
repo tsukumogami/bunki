@@ -98,20 +98,24 @@ const (
 // command stands under a label, with whether it runs in the background before
 // it, where a long command can't put that past the cut, and its time limit and
 // what the agent says it's for after it, then any field bunki doesn't know
-// (withUnknown). ok is false for an input it can't read in full.
+// (withUnknown). A field but the command holding another type than its own
+// counts as one of those, so that it can't cost the card its first lines. ok is
+// false for an input whose command it can't read.
 func bashText(input json.RawMessage) (text string, ok bool) {
 	in := readFields(input)
-	run, outside := in.text("command"), in.flag("dangerouslyDisableSandbox")
-	background, timeout, about := in.flag("run_in_background"), in.number("timeout"), in.text("description")
+	run := in.text("command")
 	if in.bad || run == nil || *run == "" {
 		return "", false
 	}
+	outside, background := in.flag("dangerouslyDisableSandbox"), in.flag("run_in_background")
+	timeout, about := in.number("timeout"), in.text("description")
+	in.leaveBad()
 	var first, last []string
 	if outside {
 		first = append(first, OutsideSandbox)
 	}
 	labelled := len(in.unknown()) > 0 || imitates(*run)
-	if in.has("run_in_background") {
+	if in.known["run_in_background"] && in.has("run_in_background") {
 		labelled = true
 		said := "no"
 		if background {
@@ -170,8 +174,9 @@ const saysUnknown = "bunki doesn't know"
 
 // imitates reports whether a line of text would read as one of bunki's own, so
 // that the text can't go on a card without its markers. It compares what is
-// left once spaces and what a reader could miss are gone (plain), and a letter
-// outside ASCII stands for any letter, since many are drawn as a Latin one is.
+// left once spaces and what a reader could miss are gone (plain), and a
+// character outside ASCII can stand for one it may be drawn like (standsFor).
+// What draws as nothing needs no care here: shown.Show makes it visible.
 // It can take a line that is only close, an ordinary "timeout: 5" among them:
 // that puts the text behind its markers and does nothing else.
 func imitates(text string) bool {
@@ -206,7 +211,7 @@ func plain(s string) []rune {
 	var out strings.Builder
 	for _, r := range s {
 		switch r = unicode.ToLower(r); {
-		case unicode.IsSpace(r), unicode.Is(unicode.M, r):
+		case unicode.IsSpace(r), unicode.In(r, unicode.Mn, unicode.Me):
 			continue
 		case r == 'i', r == '1', r == '|':
 			r = 'l'
@@ -218,20 +223,33 @@ func plain(s string) []rune {
 	return []rune(drawnAlike.Replace(out.String()))
 }
 
-// startsAs reports whether line starts with own, where a character of line
-// outside ASCII stands for any of its sort: a letter or a number for a letter,
-// any other for a mark.
+// startsAs reports whether line starts with own, or with characters that can
+// stand for it.
 func startsAs(line, own []rune) bool {
 	if len(line) < len(own) {
 		return false
 	}
-	letter := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsNumber(r) }
 	for i, r := range own {
-		if line[i] != r && (line[i] < utf8.RuneSelf || letter(line[i]) != letter(r)) {
+		if line[i] != r && !standsFor(line[i], r) {
 			return false
 		}
 	}
 	return true
+}
+
+// standsFor reports whether r, from outside ASCII, may be drawn like want. Any
+// may for a letter: symbols and numbers have such shapes too. For a colon, a
+// stop or an apostrophe, a letter of another script people write in doesn't
+// count, nor does the long vowel mark of Japanese, or most lines in Russian or
+// Japanese would read as a label. The letters drawn as those marks, such as
+// U+02D0 and U+A78C, are of no such script.
+func standsFor(r, want rune) bool {
+	if r < utf8.RuneSelf {
+		return false
+	}
+	return unicode.IsLetter(want) || r != '\u30fc' && r != '\uff70' && (!unicode.IsLetter(r) ||
+		!unicode.In(r, unicode.Greek, unicode.Cyrillic, unicode.Hebrew, unicode.Arabic,
+			unicode.Devanagari, unicode.Thai, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul))
 }
 
 // editText is an Edit call's card text: the file, a line saying so when the
@@ -327,11 +345,13 @@ func oneLine(s string) string {
 // fields is a call's input, read by exact key: encoding/json fills a struct
 // from a key in any case, which would let `OLD_STRING` stand in for the
 // `old_string` the harness acts on. bad is set once a field that was read
-// held a value of another type. known is the keys text, flag and number were
-// asked for, there or not; the rest are fields bunki has no label for.
+// held a value of another type, and wrong names each such field. known is the
+// keys text, flag and number were asked for, there or not; the rest are fields
+// bunki has no label for.
 type fields struct {
 	values map[string]json.RawMessage
 	known  map[string]bool
+	wrong  []string
 	bad    bool
 }
 
@@ -346,7 +366,8 @@ func (in *fields) text(key string) *string {
 	in.known[key] = true
 	var s *string
 	if v, there := in.values[key]; there && json.Unmarshal(v, &s) != nil {
-		in.bad = true
+		in.bad, in.wrong = true, append(in.wrong, key)
+		return nil
 	}
 	return s
 }
@@ -356,7 +377,7 @@ func (in *fields) flag(key string) bool {
 	in.known[key] = true
 	var b bool
 	if v, there := in.values[key]; there && json.Unmarshal(v, &b) != nil {
-		in.bad = true
+		in.bad, in.wrong = true, append(in.wrong, key)
 	}
 	return b
 }
@@ -377,9 +398,19 @@ func (in *fields) number(key string) string {
 	v := in.values[key]
 	var n json.Number
 	if v[0] == '"' || json.Unmarshal(v, &n) != nil {
-		in.bad = true
+		in.bad, in.wrong = true, append(in.wrong, key)
+		return ""
 	}
 	return n.String()
+}
+
+// leaveBad takes the known fields that hold another type than the one they were
+// read as for fields bunki doesn't know.
+func (in *fields) leaveBad() {
+	for _, key := range in.wrong {
+		delete(in.known, key)
+	}
+	in.wrong, in.bad = nil, false
 }
 
 // unknown is the names of the call's fields that no label was read for, in
