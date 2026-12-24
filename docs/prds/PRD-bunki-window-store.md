@@ -182,7 +182,9 @@ minute to be told what bunki already knew.
   says it's no longer listed.
 - **R16. A lost connection is only that.** "Lost connection to bunki." shows
   only when the window can't reach bunki-core. It shows within 15 seconds of
-  the loss. The window tries again at least every 5 seconds, and on success
+  the loss. While it shows, the rows and the conversation stay, every mark is
+  Unknown, and nothing is started or sent until bunki answers, as today. The
+  window tries again at least every 5 seconds, and on success
   shows the current state of everything within 2 seconds, with nothing that
   changed in between missing. A bunki-core that was restarted refuses the
   window's credential, and the window says what it says today for that.
@@ -259,6 +261,9 @@ twenty niwa sessions.
 - [ ] With koto, and in a second run niwa, made to take 2.5 seconds, the mark
       shows within 2 seconds of the stop and the wait line in exactly one
       further change (R4).
+- [ ] With no turn-end record, and two koto answers the stop needs one after the
+      other taking 2.5 seconds each, the mark shows by itself within 5 seconds of
+      the stop and the wait line in exactly one further change (R4).
 - [ ] The need from the koto question above joins "Waiting on you" in one further
       change, within 10 seconds of koto listing it, and the list's rows and
       scroll position don't move (R5).
@@ -313,10 +318,13 @@ twenty niwa sessions.
 - [ ] Opening a conversation whose record is missing says so, and over one
       minute it's asked for once. When the record then appears, the
       conversation shows with no click (R15).
+- [ ] Opening such a conversation again asks for it once more, also when nothing
+      about its record changed (R15).
 - [ ] A selected session that leaves the list keeps its conversation and says
       it's no longer listed (R15).
 - [ ] With the window's connection to a running bunki-core cut and restored,
-      the window says the connection is lost within 15 seconds, then shows the
+      the window says the connection is lost within 15 seconds, with every mark
+      Unknown and Start and Send off until bunki answers, then shows the
       current state within 7 seconds of its return with no click, a change made
       in between included (R16).
 - [ ] After bunki-core is stopped and started again behind an open window, the

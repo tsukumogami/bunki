@@ -460,8 +460,8 @@ loop and a send work out the mark afresh.
 
 **The turn-end line's timing.** The 2 seconds of an ordinary turn end rest on
 how soon the line follows the idle record, and on how many turns leave one.
-Neither is established. A comment in today's code says the line follows by
-about two seconds. A timed run on the harness bunki is used with has to settle
+Neither is established. A comment in today's code gives a time for it, which
+isn't established either. A timed run on the harness bunki is used with has to settle
 both before the 2 seconds are claimed, though not before the hold is built. The
 line may come up to about 1.5 seconds after
 the record and still leave time to notice it and draw. If it comes later, the
@@ -602,7 +602,12 @@ go the same way.
 requests of a session that came since a given time. The session is told so, and
 can end its turn and say what it needs. A terminal session's question goes back
 to its terminal: its holder isn't told again once the window is silent, so its
-own short while has to run out inside the 30 seconds.
+own short while has to run out inside the 30 seconds. That while is `ViewedFor`
+in `core/internal/permreq`, 15 seconds in bunki#255. A window is found silent up
+to about 10 seconds after its last answer, since the worker asks every 5 and
+names it at the next time it asks, so the question goes back by about 25. The
+30 seconds hold only while `ViewedFor` stays under about 20, and a test compares
+the two, so that raising it is seen to break the limit.
 
 This matters most for a session bunki runs itself. A request there is refused
 after 3 seconds if its conversation isn't open, but can wait up to 10 minutes
@@ -1165,7 +1170,7 @@ there, which tells bunki-core something rather than asking it.
 | A steps read fails | that answer says it can't be read, until the next cycle | today's words for it |
 | A turn's last reply is written after its stop was shown | the closing message by itself, read again when the record moves | the home view's last line put right; the mark and the wait line stay |
 | The conversation can't be read | the `talk` entry's status | said once; looked for again only when its file appears or changes, or the person opens it again |
-| The feed breaks | nothing | after 10 to 15 seconds, the lost-connection line; the page keeps what it shows |
+| The feed breaks | nothing | after 10 to 15 seconds, the lost-connection line; the page keeps its rows and conversation, with every mark Unknown and Start and Send off, as today, until there's a feed again |
 
 A failed listing is tried again after 5 seconds, each time as a new niwa run,
 and an answer is committed as it arrives. The marks of listed sessions go on
@@ -1186,7 +1191,7 @@ scope of one and finds nothing of the other's.
 | What's asked | Met by | Checked by |
 |--------------|--------|------------|
 | A stop's mark and wait line together within 2 seconds, and nothing else moves (R3, R6) | a hold committed at once, a turn's end held (Decision 3), one commit, one entry per session | a stop on each kind of hold and an ordinary turn end, timed end to end; redraw count of the other rows zero |
-| 5 seconds with no turn-end record; the mark alone in time when koto or niwa is slow (R4) | the 3-second rule and the 1.5-second limit | an interrupted turn; koto, then niwa, slowed to 2.5 seconds |
+| 5 seconds with no turn-end record; the mark alone in time when koto or niwa is slow (R4) | the 3-second rule and the 1.5-second limit | an interrupted turn; koto, then niwa, slowed to 2.5 seconds; both at once, with no turn-end line and two slow koto reads |
 | The need follows in one further change (R5) | needs as their own entry, the stop's tree read first | the same run, with scroll position and rows compared |
 | A changed session redraws its row and its open conversation only (R1, R2) | entries, derived values kept when equal, `memo` | the redraw count over twenty rows, the message box and the panes |
 | Drafts, scroll and selection survive; untouched rows keep their words (R6, R7, R8) | state kept outside the parts; ages never stored | three sessions changing under a half-typed message; samples over five minutes |
@@ -1196,10 +1201,10 @@ scope of one and finds nothing of the other's.
 | A reply within 2 seconds of being written (R12) | a stat of the open record each tick | an appended item, timed |
 | An idle window starts no niwa or koto process for state or turns (R17) | signs instead of timers | ten idle minutes with the runs counted by kind |
 | A listing that hangs marks the list and recovers by itself (R13, R14) | the `list` entry, retries after 5 seconds | a hanging, failing and unreadable niwa; one that hangs from the first load; a failing koto and a failing lineage read |
-| A conversation that can't be read is asked for once (R15) | its status in the entry | one minute on a missing record, then the record appears |
-| Lost connection only when bunki-core can't be reached (R16) | beats and the worker's retries | the connection cut and restored |
+| A conversation that can't be read is asked for once (R15) | its status in the entry | one minute on a missing record, then the record appears; opened again with no sign from the record, it's read once more |
+| Lost connection only when bunki-core can't be reached (R16) | beats and the worker's retries | the connection cut and restored, with every mark Unknown and Start and Send off meanwhile |
 | Asked once for all windows; six windows keep the times; twenty show every change (R18, R19) | the store, one feed, the interest | three windows against one, by processes; six and twenty windows; a window killed without a goodbye, whose reads end within 30 seconds |
-| Sessions bunki runs itself (R21) | `watch/hosted.go`, `watch/open.go` | a stand-in process and no harness file read for its state; two windows on one workspace with a request in each one's conversation, where closing one lets only its own run out; a crashed window, where a request that came in since is let go by 30 seconds |
+| Sessions bunki runs itself (R21) | `watch/hosted.go`, `watch/open.go` | a stand-in process and no harness file read for its state; a request and a question in its entry, answered from the page; two windows on one workspace with a request in each one's conversation, where closing one lets only its own run out; a crashed window, where a request that came in since is let go by 30 seconds |
 | Any listed session can be messaged (R20) | the send never asks who runs it | the terminal-session run that exists today |
 | Noticing under 1% of a core (R26) | stats only | the idle benchmark on 50 sessions |
 | Redraws counted, off by default (R22) | `redraws.ts` | on and off, in the packaged app |
@@ -1345,9 +1350,10 @@ behaviour updates its own part of them.
 ### Phase 9: Sessions bunki runs itself
 
 `hosted.go`, once bunki-core opens the session manager, which it doesn't yet,
-and the manager's list gives each session's workspace and name. It needs the
-feed, with the method for a crashed window, and nothing from the page's steps,
-so it can land before or after them.
+and the manager's list gives each session's workspace and name. It also waits
+for bunki#231, which has bunki-core serve these sessions' requests and questions
+and take the answers to them. It needs the feed, with the method for a crashed
+window, and nothing from the page's steps, so it can land before or after them.
 
 ## Security Considerations
 
