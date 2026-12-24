@@ -256,8 +256,9 @@ jobs:
       # One page test draws the task list the end-to-end test above was served,
       # and skips itself without one, as it does in the ui job. It runs here
       # because core needs ui, so ui can't wait for the list. The last line
-      # fails the step if the test was skipped or renamed. Linux only, since
-      # what the page draws doesn't differ by OS.
+      # looks for the test's title as passed, so a skip or a rename fails the
+      # step, and shell: bash keeps tee from hiding a failed npm test. Linux
+      # only, since what the page draws doesn't differ by OS.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: runner.os == 'Linux'
         with:
