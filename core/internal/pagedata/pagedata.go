@@ -274,10 +274,14 @@ const (
 	// session took back.
 	OutcomeRefused   = "refused"
 	OutcomeWithdrawn = "withdrawn"
+	// OutcomeAnswered is a question the person answered, in part or in full,
+	// and OutcomeDismissed one they closed without an answer.
+	OutcomeAnswered  = "answered"
+	OutcomeDismissed = "dismissed"
 )
 
 // Outcomes are the outcomes a permission line may carry.
-var Outcomes = []string{OutcomeAllowed, OutcomeDenied, OutcomeEndedInSession, OutcomeDeclined, OutcomeRefused, OutcomeWithdrawn}
+var Outcomes = []string{OutcomeAllowed, OutcomeDenied, OutcomeEndedInSession, OutcomeDeclined, OutcomeRefused, OutcomeWithdrawn, OutcomeAnswered, OutcomeDismissed}
 
 // Why a request of a session bunki runs was refused, as its line says.
 const (
@@ -289,11 +293,10 @@ const (
 	RefusedBunkiClosed = "bunki_closed" // bunki closed
 	RefusedExited      = "exited"       // the session's process exited
 	RefusedCannotShow  = "cannot_show"  // bunki couldn't show it
-	RefusedQuestion    = "question"     // it was a question, not a permission request
 )
 
 // RefusalReasons are the reasons a refused permission line may carry.
-var RefusalReasons = []string{RefusedNotOpen, RefusedLeft, RefusedNoAnswer, RefusedInterrupted, RefusedStopped, RefusedBunkiClosed, RefusedExited, RefusedCannotShow, RefusedQuestion}
+var RefusalReasons = []string{RefusedNotOpen, RefusedLeft, RefusedNoAnswer, RefusedInterrupted, RefusedStopped, RefusedBunkiClosed, RefusedExited, RefusedCannotShow}
 
 // Conversation is the bunki.conversation/v1 document.
 type Conversation struct {
@@ -324,6 +327,11 @@ type Conversation struct {
 	// Card is the permission request bunki holds for the task, which the
 	// person answers from the page; absent when it holds none.
 	Card *Card `json:"card,omitempty"`
+
+	// Question is the question bunki holds for the task, which the person
+	// answers or closes from the page; absent when it holds none. It may be
+	// there beside a Card: each is answered by its own id.
+	Question *Question `json:"question,omitempty"`
 
 	// Notice is the hand-off notice of a task marked Waiting that has no
 	// card; absent otherwise.
@@ -377,6 +385,35 @@ type Card struct {
 	RaisedAt     string `json:"raised_at"`
 }
 
+// Question is a question the task's session asked the person and bunki holds:
+// its id, which an answer carries, when bunki received it, and what it asks.
+// An answer names a question and its options by their places in these lists,
+// from 0. Every text is the agent's, whole, with invisible characters shown as
+// escapes, so it's drawn as text and never sent back as an answer.
+type Question struct {
+	ID        string         `json:"id"`
+	RaisedAt  string         `json:"raised_at"`
+	Questions []QuestionPart `json:"questions"`
+}
+
+// QuestionPart is one of the questions asked together. Header is a short label
+// for it and may be empty. The person picks one of the options or types a text
+// of their own; when Multiple is set, any number of options and a text.
+type QuestionPart struct {
+	Header   string           `json:"header"`
+	Text     string           `json:"text"`
+	Multiple bool             `json:"multiple"`
+	Options  []QuestionOption `json:"options"`
+}
+
+// QuestionOption is one answer the agent offers. Description says what it
+// means and may be empty. Preview is a longer sample of it, such as code.
+type QuestionOption struct {
+	Label       string `json:"label"`
+	Description string `json:"description"`
+	Preview     string `json:"preview,omitempty"`
+}
+
 // ConversationTask names the task a conversation belongs to.
 type ConversationTask struct {
 	ID   string `json:"id"`
@@ -387,8 +424,8 @@ type ConversationTask struct {
 // Request, which is true for the first prompt only. A burst carries Calls and
 // Tools, the tool names in order of first use. A closing message and a
 // message carry Time and Text. A no_closing item carries only its id and
-// kind. A permission line carries Time, Tool, Text (the card's text,
-// shortened as it was) and Outcome, one of the Outcome constants, with Reason
+// kind. A permission line carries Time, Tool, Text (the card's text, or what
+// a question asked, shortened as a card's is) and Outcome, one of the Outcome constants, with Reason
 // beside a refused one, one of the Refused constants. An unknown_command item
 // carries Time and Text, the command, slash included.
 type Item struct {

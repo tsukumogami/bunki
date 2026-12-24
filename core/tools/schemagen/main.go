@@ -111,6 +111,7 @@ var overrides = map[string]map[string]any{
 	"Item.outcome":        {"enum": pagedata.Outcomes, "type": "string"},
 	"Item.reason":         {"enum": pagedata.RefusalReasons, "type": "string"},
 	"Item.time":           {"format": "date-time", "type": "string"},
+	"Question.raised_at":  {"format": "date-time", "type": "string"},
 
 	"Lineage.schema":        {"const": pagedata.LineageSchema, "type": "string"},
 	"Lineage.status":        {"enum": pagedata.LineageStatuses, "type": "string"},
@@ -150,6 +151,9 @@ var nullable = map[string]bool{
 var extras = map[string]map[string]any{
 	"StepRun.history":  {"maxItems": 1000, "minItems": 1},
 	"Need.age_seconds": {"minimum": 0},
+
+	"Question.questions":   {"minItems": 1},
+	"QuestionPart.options": {"minItems": 1},
 }
 
 // conversationStatuses are the statuses a conversation document may have.
