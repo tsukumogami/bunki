@@ -132,8 +132,10 @@ func run(dir string, refresh bool, out io.Writer) int {
 }
 
 // checkTest looks one named test up. sum is the fingerprint of its source as
-// it is, empty when the test wasn't found; skipped says that it's skipped, or
-// may be; bad is what's wrong with it that a refresh doesn't settle.
+// it is, empty when the test wasn't found; skipped says that nothing shows it
+// runs, because its source is refused (always skipped, or skipped on a
+// condition that can't be read) or because every step that runs it leaves out
+// a variable it needs; bad is what's wrong with it that a refresh doesn't settle.
 func checkTest(root *os.Root, runs ci, p proof, haveCI bool) (sum string, skipped bool, bad []string) {
 	if why := pathRefused(p.file); why != "" {
 		return "", false, []string{why}

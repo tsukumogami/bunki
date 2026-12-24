@@ -483,6 +483,7 @@ func TestStepsThatRunATest(t *testing.T) {
 		{"the step's failure is lost in a pipe", ciFile, "        run: npm test\n", "        run: npm test | tee out.txt\n", `a page test": no step`},
 		{"the step doesn't wait for it", ciFile, "        run: npm test\n", "        run: npm test &\n", `a page test": no step`},
 		{"the step has a condition", ciFile, "        run: npm test\n", "        if: github.actor == 'x'\n        run: npm test\n", `a page test": no step`},
+		{"the step has a condition, and the message says that counts", ciFile, "        run: npm test\n", "        if: github.actor == 'x'\n        run: npm test\n", "nor does a step with continue-on-error, an if: other than"},
 		{"the job has a condition", ciFile, "  ui:\n", "  ui:\n    if: github.actor == 'x'\n", `the job "ui" has if:`},
 		{"the job never runs", ciFile, "  ui:\n", "  ui:\n    if: false\n", `the job "ui" has if: false`},
 		{"the job's failure is dropped", ciFile, "  ui:\n", "  ui:\n    continue-on-error: true\n", `the job "ui" has continue-on-error: true`},

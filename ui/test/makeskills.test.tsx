@@ -128,6 +128,10 @@ async function skillsBoxOffered(options: RunAs[]): Promise<boolean> {
       status: input in answers ? 200 : 404,
       headers: { "Content-Type": "application/json" },
     });
+  // The form asks for the run-as options, the makes and the workspaces as it
+  // opens, and each answer is read as JSON and drawn over a few turns of the
+  // event loop. The 20 turns are more than that takes; the box this looks for
+  // is absent for good in one case, so there's nothing to wait for by name.
   const settle = async (change: () => void) => {
     await act(async () => {
       change();

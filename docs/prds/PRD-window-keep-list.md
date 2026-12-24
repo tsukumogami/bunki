@@ -313,11 +313,11 @@ The rule and the bounds:
 - **An entry can carry both a test and a hand step.** One proof each would be simpler,
   but for about ten entries the test shows bunki's side and only a real session shows the
   rest. Dropping either would hide a gap.
-- **Existing tests are the proof, not new ones.** All but two entries have a test that
-  would fail if a person lost the behaviour. The two are being notified, and opening a
-  session from a notification: tests cover the rule for when, but none shows a
-  notification appearing. They're marked for a person's eye rather than given a new
-  end-to-end test.
+- **Existing tests are the proof, not new ones.** All but three entries have a test that
+  would fail if a person lost the behaviour. Two are being notified, and opening a session
+  from a notification: tests cover the rule for when, but none shows a notification
+  appearing. The third is the Mac's menu bar, which no test opens. They're marked for a
+  person's eye rather than given a new end-to-end test.
 - **The fingerprint covers one test, not its file.** One per file would trip on every edit
   to the few large test files that back many entries.
 - **An agent session runs the hand part.** A walk that needs a person at a screen before

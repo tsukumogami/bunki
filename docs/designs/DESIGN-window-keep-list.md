@@ -289,8 +289,9 @@ then.
 - `- hand:` has what is done, what passes, and what hosted tests can't show. An entry has
   one at most, so its result is keyed by the entry's id.
 - `- eye:` says why no other proof will do, and that it doesn't block a release. It never
-  stands beside `hand:`. `get-notified` and `open-from-notification` carry it, beside the
-  tests that hold the rule for when a notification is raised.
+  stands beside `hand:`. Three entries carry it: `get-notified` and `open-from-notification`,
+  beside the tests that hold the rule for when a notification is raised and which window a
+  click goes to, and `use-the-macos-menu`, which has no test.
 - A line starting `- ` with any other word, or a proof line that doesn't parse, is an error.
 
 The entries are the groups and ids below. **Bold** ones carry a hand step.
@@ -298,15 +299,16 @@ The entries are the groups and ids below. **Bold** ones carry a hand step.
 | Group | Entries |
 |---|---|
 | Opening the app | open-to-sessions, told-what-to-install, told-to-sign-in, told-why-it-stopped, reopen-running-app |
-| Windows and moving around | choose-workspace, several-windows, move-and-size-window, follow-system-dark-mode, get-around-by-keyboard, open-links-in-browser |
+| Windows and moving around | choose-workspace, several-windows, move-and-size-window, follow-system-dark-mode, get-around-by-keyboard, use-the-macos-menu, open-links-in-browser |
 | The session list | **see-workspace-sessions**, see-who-started-whom, switch-to-flat-list, fold-a-branch, **tell-session-state**, see-what-it-waits-for, spot-a-stuck-session, recognise-by-name-and-age, see-home-summary, told-what-cannot-be-read |
 | What waits on the person | see-what-waits-on-me, read-a-need-in-full, see-which-need-blocks, get-notified, open-from-notification, sessions-know-i-am-here |
 | Reading a conversation | **read-a-conversation**, read-back-to-the-start, read-formatted-messages, show-tool-calls, **follow-workflow-steps**, told-why-nothing-shows, stay-up-to-date, told-when-out-of-date |
 | Acting on a session | **send-a-message**, **hold-a-message**, **interrupt-a-session**, told-why-not-sent, **remove-a-session**, **answer-a-permission-request**, read-what-is-asked, answer-only-on-purpose, **decline-with-a-message**, **answer-in-the-terminal**, **keep-sessions-after-quitting** |
-| Starting work | **start-a-session**, **choose-how-it-runs**, keep-a-draft, read-start-warnings, start-in-another-workspace, make-a-workspace |
+| Starting work | **start-a-session**, **choose-how-it-runs**, keep-a-draft, read-start-warnings, start-in-another-workspace, make-a-workspace, settle-an-unfinished-workspace |
 
-Walking the window while writing the list may add, merge or reword entries. An entry is
-left out only when the window doesn't do it.
+That's 54 entries, 14 of them with a hand step. Walking the window while writing the list
+added `use-the-macos-menu` and `settle-an-unfinished-workspace`. An entry is left out only when the
+window doesn't do it.
 
 ### The check: `core/tools/windowlist`
 
@@ -337,8 +339,9 @@ No match, and more than one, are both errors.
   In JavaScript that's a `skip` option of the form `process.env["X"] === undefined`; any
   other `skip` option is refused. In Go it's an `if` in the function's own body, over a
   value read with `os.Getenv`, that calls `Skip`. A skip inside a subtest's function
-  isn't counted, since the test around it still runs. One page test is conditioned on a
-  variable no step sets, so it can't be a proof.
+  isn't counted, since the test around it still runs. One page test needs
+  `BUNKI_TASK_LIST_DOC`, which a step sets, but that step's command is piped, so the test
+  can't be a proof.
 - Run for `ui/test/`: a file directly in the folder, ending `.test.ts` or `.test.tsx`, as
   `ui/scripts/test.mjs` picks them, and `npm test` in `ci.yml`'s `ui` job.
 - Run for `desktop/test/`: a file named in the `test` or `test:installed` script of

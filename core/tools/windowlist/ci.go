@@ -445,8 +445,10 @@ func both(a, b map[string]string) map[string]string {
 }
 
 // notCounted ends each message about a step that wasn't found: the step may
-// be there with a command this passes over (see commands).
-const notCounted = "a command that is piped, sent to the background or followed by || doesn't count"
+// be there and be passed over, for its command (see commands) or its keys
+// (see counts).
+const notCounted = "a command that is piped, sent to the background or followed by || doesn't count, " +
+	"nor does a step with continue-on-error, an if: other than runner.os == 'Linux', or a working-directory other than its folder's"
 
 // check says why no step of ci.yml runs the test, or is empty when one does.
 // skipped says that steps run it and it's skipped in each.
@@ -459,7 +461,7 @@ func (c ci) check(file, name, src string, needs []string) (why string, skipped b
 	switch {
 	case strings.HasPrefix(file, "core/"):
 		j = c.core
-		looked = fmt.Sprintf("a go test in the job %q whose packages hold ./%s, whose -run pattern, if it has one, matches, and whose other flags are among -v, -race, -count, -p and -timeout", j.id, dir)
+		looked = fmt.Sprintf("a go test in the job %q whose packages hold ./%s, whose -run pattern, if it has one, matches, and whose other flags are among -v, -race, -count, -p and -timeout, and a test file built on Linux", j.id, dir)
 		if !strings.HasSuffix(base, "_test.go") {
 			return "no step runs it: go test reads only files ending _test.go", false
 		}
@@ -471,6 +473,9 @@ func (c ci) check(file, name, src string, needs []string) (why string, skipped b
 	case strings.HasPrefix(file, "ui/test/"):
 		j = c.ui
 		looked = fmt.Sprintf("npm test in the job %q, which runs the files of ui/test/ itself ending .test.ts or .test.tsx", j.id)
+		// This mirrors ui/scripts/test.mjs, which picks the files it runs by the
+		// same two endings, from ui/test itself and not its folders. Change both
+		// together.
 		pageTest := strings.HasSuffix(base, ".test.ts") || strings.HasSuffix(base, ".test.tsx")
 		if dir != "ui/test" || !pageTest || !runsFile(c.uiScripts["test"], "scripts/test.mjs") {
 			break
