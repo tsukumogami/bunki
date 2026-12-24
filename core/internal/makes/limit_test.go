@@ -73,7 +73,8 @@ func (h *heldNiwa) Retry(ctx context.Context, grace time.Duration, folder niwaru
 }
 
 // hold returns a context that ends once ctx has ended and the test has
-// called release.
+// called release. It carries no deadline of its own, and its error is always
+// context.Canceled; niwarun looks only at whether the context has ended.
 func (h *heldNiwa) hold(ctx context.Context, grace time.Duration) context.Context {
 	h.called, h.grace = time.Now(), grace
 	h.deadline, h.limited = ctx.Deadline()
@@ -146,6 +147,8 @@ func waitRepos(t *testing.T, m *Manager, want map[string]string) {
 func readPids(t *testing.T, m *Manager, path string) []int {
 	t.Helper()
 	for {
+		// Read before the file, so ids written just before the run ended
+		// are still seen.
 		ended := m.State().Current == nil
 		b, err := os.ReadFile(path)
 		if f := strings.Fields(string(b)); err == nil && len(f) == 2 {
@@ -237,6 +240,9 @@ func TestMakeTimeLimit(t *testing.T) {
 	niwa := holdNiwa(stuck)
 	d, path := openDir(t)
 	m := New(context.Background(), d, niwa, testGrace)
+	if m.makeLimit != MakeLimit {
+		t.Fatalf("a new manager's make limit is %s, want %s", m.makeLimit, MakeLimit)
+	}
 	m.makeLimit = 300 * time.Millisecond
 	t.Cleanup(func() { niwa.release(); m.Wait() })
 	before := time.Now()
@@ -291,6 +297,9 @@ func TestRetryTimeLimit(t *testing.T) {
 	niwa := holdNiwa(stuck)
 	m, _ := loaded(t, path)
 	m.niwa = niwa
+	if m.retryLimit != RetryLimit {
+		t.Fatalf("a new manager's retry limit is %s, want %s", m.retryLimit, RetryLimit)
+	}
 	m.retryLimit = 300 * time.Millisecond
 	t.Cleanup(func() { niwa.release(); m.Wait() })
 	before := time.Now()
