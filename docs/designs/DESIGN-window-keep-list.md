@@ -584,8 +584,10 @@ Last, because it proves the command and names a commit whose code is final.
 **Running text from files.** The list, the record and the version are text a pull request can
 change, read in jobs that hold a token. The Go check opens only paths under three test
 folders, after refusing `..` and absolute paths, and never runs what it reads. The release
-script matches each value against a strict form before comparing it, prints it quoted, and
-passes the version through the environment, never into the script's text.
+script matches each value against a strict form before comparing it and prints it quoted. A
+commit has to be 7 to 40 hexadecimal digits before it reaches `git show`, so it can't be read
+as an option. The workflow passes the version through the environment, never into the
+script's text.
 
 **Tokens.** `window-record` gets `contents: read` and `github.token`, used only to read
 public releases. It never sees `RELEASE_PAT`, which only the `release` job is given. Both
