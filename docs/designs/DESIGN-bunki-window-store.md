@@ -1,16 +1,21 @@
 ---
 schema: design/v1
-status: Draft
+status: Proposed
 problem: |
   bunki's window learns everything by asking. The page runs its own timers for the session list, the open conversation, needs, waits, modes, steps and who started whom, each answer arrives apart from the others and redraws the whole page, and every open window asks again. So a session that stops shows its mark in one refresh and what it waits for in a later one, a sent message shows about ten seconds after it's sent, one slow niwa listing reads as a lost connection, and an untouched window keeps starting niwa and koto processes.
+decision: |
+  bunki-core keeps one record of what its windows show, one entry per session with the mark, the wait answer and the mode answer together. One loop stats the harness's, niwa's and koto's files four times a second and runs niwa or koto only when a file it depends on moved, on a one-minute listing behind that, and on koto's needs and steps cycles. A stopped turn is held for up to a second and a half while koto is asked, then goes in as one commit. Commits reach the page on one streamed answer read with fetch by a shared worker for every window, and each part of the page redraws for its own entry. A sent message shows at the press and is matched to the conversation by its id.
+rationale: |
+  Keeping the mark until its wait answer is in needs a place to hold it, which is why bunki-core keeps a record and decides what to ask. Stats need no module and cost little, where a file-watching module would break the standard-library rule and timers are what keeps an idle bunki busy. A stream read with fetch can carry the credential header, which server-sent events can't, and one shared by all windows stays clear of the six connections a browser allows, where one per window stops the page at six windows. The page keeps its words and its rules for what to draw, so what the window says doesn't change.
 upstream: docs/prds/PRD-bunki-window-store.md
+decision_provenance: inline-resolved
 ---
 
 # DESIGN: bunki window store
 
 ## Status
 
-Draft
+Proposed
 
 ## Context and Problem Statement
 
