@@ -33,17 +33,17 @@ import (
 // today, with no recording to hold them to.
 
 // Signed is a session whose signs a test writes: the fixture's own
-// (Layout.Signed) or another in the same layout.
+// (Layout.Signed) or another, whose Layout is the fixture's with Instance set
+// to that session's own folder.
 type Signed struct {
 	Layout
-	ID       string // the harness's id of the session
-	PID      int    // its live process
-	Instance string // its folder
+	ID  string // the harness's id of the session
+	PID int    // its live process
 }
 
 // Signed is the fixture's own session.
 func (l Layout) Signed() Signed {
-	return Signed{Layout: l, ID: SessionID, PID: FixturePID, Instance: l.Instance}
+	return Signed{Layout: l, ID: SessionID, PID: FixturePID}
 }
 
 // signTime is how koto and the harness write a time.
@@ -127,15 +127,20 @@ func (s Signed) SetJob(j Job) error {
 }
 
 // line adds one line to the session's conversation record, with the fields
-// every line of one carries.
+// every line of one carries. The first line makes the record.
 func (s Signed) line(kind string, fields map[string]any) error {
 	info, err := os.Stat(s.ConversationPath())
+	if errors.Is(err, fs.ErrNotExist) {
+		if err = put(s.ConversationPath(), nil); err == nil {
+			info, err = os.Stat(s.ConversationPath())
+		}
+	}
 	if err != nil {
 		return err
 	}
 	rec := map[string]any{
 		"type": kind,
-		// The record's size makes the id one no other line has.
+		// The record's size makes the id one no other line of it has.
 		"uuid":        fmt.Sprintf("c0000000-0000-4000-8000-%012d", info.Size()),
 		"parentUuid":  nil,
 		"sessionId":   s.ID,
@@ -210,7 +215,8 @@ func stopped(at time.Time) *Stop {
 }
 
 // StopAtTurnEnd ends the session's turn: an answer, an idle status record,
-// and the turn-end line when line says.
+// and the turn-end line when line says. EndTurn writes the line first and the
+// status after it.
 func (s Signed) StopAtTurnEnd(line TurnEndLine) (*Stop, error) {
 	if err := s.Say("That's done."); err != nil {
 		return nil, err
@@ -292,7 +298,8 @@ func (s Signed) stopWaiting(waitingFor string, call map[string]any) (*Stop, erro
 	return stopped(at), nil
 }
 
-// Need is the identity of the need StopAtKotoQuestion raises.
+// Need is the identity of the need StopAtKotoQuestion raises: the one
+// NeedsRaisedBy gives its first need.
 func (s Signed) Need() string { return AnchorName(s.ID, 1) + "/202612140001" }
 
 // StopAtKotoQuestion ends the session's turn with a question of its own open
@@ -724,7 +731,8 @@ func (s Signed) WriteSessionState(mode string, at time.Time) error {
 // The fakes' runs.
 
 // The kinds of run the fakes log, and their trouble is set by. EveryRun sets
-// it for each run whose own kind has none.
+// it for each run whose own kind has none. RunSteps is any session listing,
+// so a steps read that koto refuses --steps to counts as two.
 const (
 	RunListing    = "listing"
 	RunProbe      = "probe"

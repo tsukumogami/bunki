@@ -446,8 +446,8 @@ func taskOf(s Signed) tasks.Task {
 	}}
 }
 
-// startedSession is the fixture's session, in a turn it was working in for a
-// minute.
+// startedSession is the fixture's session, in a turn it has just started, and
+// a read of its mark.
 func startedSession(t *testing.T) (Signed, func() marks.Mark) {
 	t.Helper()
 	l := created(t, t.TempDir())
@@ -484,7 +484,7 @@ func TestStopAtTurnEnd(t *testing.T) {
 	})
 	t.Run("the line late", func(t *testing.T) {
 		s, mark := startedSession(t)
-		const late = 700 * time.Millisecond
+		const late = 2 * time.Second
 		stop, err := s.StopAtTurnEnd(TurnEndLine{After: late})
 		must(t, err)
 		if turnEnded(t, s) {
@@ -533,7 +533,7 @@ func TestStopAtTurnEnd(t *testing.T) {
 // the fake koto gives the need and the wait on it.
 func TestStopAtKotoQuestion(t *testing.T) {
 	s, mark := startedSession(t)
-	stop, err := s.StopAtKotoQuestion(TurnEndLine{After: 700 * time.Millisecond})
+	stop, err := s.StopAtKotoQuestion(TurnEndLine{After: 2 * time.Second})
 	must(t, err)
 	if turnEnded(t, s) {
 		t.Error("the late turn-end line is there at once")
@@ -574,6 +574,43 @@ func TestStopAtKotoQuestion(t *testing.T) {
 	readJSON(t, s.ContextFile(AnchorName(s.ID, 1), PointerKey), &pointer)
 	if again := readLog(t, s.Layout, pointer.Session)[pointer.Seq-1]; again.Seq <= event.Seq || again.Type != "wait_recorded" {
 		t.Errorf("the second wait is event %d, a %s, after event %d", again.Seq, again.Type, event.Seq)
+	}
+}
+
+// Another session's signs carry its own folder, and leave the fixture's own
+// session as it was.
+func TestAnotherSessionsSigns(t *testing.T) {
+	own, ownMark := startedSession(t)
+	other := own
+	other.ID, other.PID = recordedB, FixturePID+1
+	other.Instance = filepath.Join(own.Workspace, "inst-2")
+	must(t, os.Mkdir(other.Instance, 0o700))
+
+	must(t, other.WriteMapping("another"))
+	must(t, other.StartTurn("Check it."))
+	_, err := other.StopAtKotoQuestion(TurnEndLine{})
+	must(t, err)
+	must(t, other.OpenWorkflow(other.ID, recordedWorkflow))
+
+	marker := marks.New(transcript.Source{Home: own.ClaudeHome})
+	if m := marker.Read([]tasks.Task{taskOf(other)})[0]; m.Mark != pagedata.MarkYourTurn {
+		t.Errorf("the other session, stopped, is marked %q", m.Mark)
+	}
+	if m := ownMark(); m.Mark != pagedata.MarkWorking {
+		t.Errorf("the fixture's own session, in its turn, is marked %q", m.Mark)
+	}
+	anchor := AnchorName(other.ID, 1)
+	for _, path := range []string{
+		other.MappingPath(),
+		other.SessionLog(anchor),
+		other.SessionLog(recordedWorkflow),
+		other.ContextFile(recordedWorkflow, "koto/links/held-by/"+anchor),
+	} {
+		data, err := os.ReadFile(path)
+		must(t, err)
+		if !bytes.Contains(data, []byte(`"`+other.Instance+`"`)) || bytes.Contains(data, []byte(own.Instance)) {
+			t.Errorf("%s doesn't say the session's folder is %s:\n%s", path, other.Instance, data)
+		}
 	}
 }
 
@@ -671,7 +708,7 @@ func TestNiwaSigns(t *testing.T) {
 	}
 }
 
-// aRun is one run of a fake, and what it does when nothing troubles it.
+// aRun is one run of a fake, by its kind and its arguments.
 type aRun struct {
 	kind string
 	args []string
@@ -854,10 +891,13 @@ func TestHang(t *testing.T) {
 			must(t, f.trouble(f.runs[0].kind, Trouble{Hang: true}))
 			done = start()
 			stillHangs(done)
-			must(t, os.RemoveAll(root))
+			// The run may log its end while the folder goes, which fails the
+			// removal, so the folder is removed again once the run is over.
+			_ = os.RemoveAll(root)
 			if r := <-done; r.cut {
 				t.Error("a hung run outlived the fixture's folder")
 			}
+			must(t, os.RemoveAll(root))
 		})
 	}
 }

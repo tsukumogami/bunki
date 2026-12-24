@@ -142,7 +142,8 @@ change as a session moves, each by a call of its own, so a test can change one
 and time what follows. `Create` writes none of them but the harness's status
 and conversation records.
 
-`Layout.Signed()` is the fixture's own session; fill in a `Signed` for another.
+`Layout.Signed()` is the fixture's own session. For another, fill in a `Signed`
+with its id, its process and a copy of the layout whose `Instance` is its folder.
 `StopAtTurnEnd`, `StopAtKotoQuestion`, `StopAtQuestion` and `StopAtPermission`
 stop it at an ordinary turn's end, a koto question, a harness question and a
 permission request. The first two take a `TurnEndLine`, which has the harness's
