@@ -41,7 +41,7 @@ for its build and package scripts. For `packaging/`, read `packaging.md`,
 | [packaging.md](docs/notes/packaging.md) | how the deb, the tarball, the zips, the disk images and the icon are built and checked |
 | [install-docs.md](docs/notes/install-docs.md) | the README, `docs/install/`, `docs/release/owner-setup.md`, and what `install.sh` repeats from the app and the guides |
 | [releases.md](docs/notes/releases.md) | cutting a release, the release workflows, how `install.sh` works (what must change with it is in `install-docs.md`), the Homebrew cask, the apt repository, the tsuku recipe |
-| [ci.md](docs/notes/ci.md) | `.github/workflows/ci.yml`; also read it before merging |
+| [ci.md](docs/notes/ci.md) | `.github/workflows/ci.yml` and `published-install.yml`; also read it before merging |
 
 ## Rules for every change
 
@@ -107,7 +107,9 @@ go test -run TestStraceAllowList -v ./core/cmd/bunki-core
 go test -run 'TestStepsFixtures|TestStepsRoute' -v ./core/cmd/bunki-core
 go test -run 'TestNeedsFixtures|TestNeedsRoute' -v ./core/cmd/bunki-core
 CGO_ENABLED=0 go build -tags embedui -o "$RUNNER_TEMP/bunki-core" ./core/cmd/bunki-core
-BUNKI_CORE_BIN="$RUNNER_TEMP/bunki-core" go test -run TestEndToEnd -v ./core/cmd/bunki-core
+BUNKI_E2E_TASK_LIST="$RUNNER_TEMP/task-list.json" BUNKI_CORE_BIN="$RUNNER_TEMP/bunki-core" go test -run TestEndToEnd -v ./core/cmd/bunki-core
+(cd ui && BUNKI_TASK_LIST_DOC="$RUNNER_TEMP/task-list.json" npm test) | tee "$RUNNER_TEMP/page.txt"
+grep -E "^ok [0-9]+ - the rail draws the end-to-end task list's gone session last, as Session gone, and out of the band\$" "$RUNNER_TEMP/page.txt" || { echo "the page test on the served task list didn't run and pass"; exit 1; }
 go run ./core/tools/sentinel -bin "$RUNNER_TEMP/bunki-core"
 go test -c -o "$RUNNER_TEMP/bunki-core-writer" ./core/cmd/bunki-core
 go run ./core/tools/sentinel -bin "$RUNNER_TEMP/bunki-core-writer" -expect-change -env BUNKI_CORE_AS_WRITER=1

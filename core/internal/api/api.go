@@ -684,16 +684,24 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	for _, t := range found {
 		if t.Entry.ID == id {
+			if s.requests != nil && window.Mode == pagedata.WindowFrom && drawsQuestions(r.URL.Query()) {
+				// Only the conversation on screen is read on from a window
+				// the page holds; the home view reads the latest one. A page
+				// that can't draw a question must not have one held for it.
+				s.requests.Viewed(t.Entry.ID, t.Session.SessionID)
+			}
 			doc, calls := s.conversations.ConversationWithCalls(r.Context(), t, window)
 			if s.requests != nil {
 				doc.Card = s.requests.Card(t.Entry.ID)
+				doc.Question = s.requests.Question(t.Entry.ID)
 				if doc.Status == pagedata.StatusOK {
 					lines := linesWithin(s.requests.Lines(t.Entry.ID), doc.StartTime, doc.EndTime)
 					doc.Items = placeLines(doc.Items, lines, calls, s.requests.Asked(t.Entry.ID))
 				}
 			}
 			// A task waiting on something bunki holds no card for gets a
-			// hand-off notice saying where to answer it.
+			// hand-off notice saying where to answer it. A question keeps
+			// it: not every view of the conversation draws the question.
 			if doc.Card == nil && s.marker != nil {
 				if read := s.marker.Read([]tasks.Task{t}); len(read) == 1 {
 					doc.Notice = marks.NoticeFor(t, read[0], s.handOff())
@@ -935,6 +943,13 @@ func conversationWindow(q url.Values) (pagedata.ConversationWindow, bool) {
 		return w, ok
 	}
 	return w, true
+}
+
+// drawsQuestions reports whether a conversation read says, with questions=1,
+// that the page asking draws a held question. Any other value, or none, as
+// pages from before the question's card send, says it doesn't.
+func drawsQuestions(q url.Values) bool {
+	return q.Get("questions") == "1"
 }
 
 // cursor reads one cursor: digits only, with no sign or leading zero, that

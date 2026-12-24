@@ -716,7 +716,9 @@ request bunki holds and a hand-off notice for any other wait.
   JSON request line, reads one JSON answer line, prints the
   `hookSpecificOutput` decision for an answer and nothing otherwise, and
   always returns 0: a deferred `recover` turns a panic into no output. It
-  gives up after 45 minutes 30 seconds, on SIGTERM, and when its parent
+  gives up after 45 minutes 30 seconds (sooner for a question:
+  [DESIGN-bunki-terminal-questions](DESIGN-bunki-terminal-questions.md), "The
+  hold"), on SIGTERM, and when its parent
   process goes away (checked every second), so a hook the harness forgot
   doesn't keep a card open. It imports only standard-library packages on a
   fixed list.
@@ -749,10 +751,13 @@ request bunki holds and a hand-off notice for any other wait.
   by its content; for `Edit`, the file, the replaced text and the new text,
   each under its own label; for `NotebookEdit`, the notebook, the cell, what
   happens to it and the new source; and the tool's input as indented JSON for
-  anything else. The text is cut at 2,000 characters, and
+  anything else. An `Edit` or `NotebookEdit` call holding a field bunki has
+  no label for says so on the first line and shows the field's name and value
+  last. The text is cut at 2,000 characters, and
   control, bidirectional and other invisible format characters are shown
-  as escapes. A shortened card offers "Show all", and Allow once is enabled
-  only once the whole text has been shown. A request whose text names
+  as escapes. A shortened card says how much isn't shown yet and offers
+  "Show all", and Allow once is enabled only once the whole text has been
+  shown. A request whose text names
   bunki's data directory carries a warning that it touches bunki's own
   files, since a write there could change what bunki's hook runs. An answer
   is applied only when the request belongs to the task in the URL.
@@ -1071,11 +1076,11 @@ steered, so a command could be built to look harmless on the card.
 Control, bidirectional and other invisible format characters are shown as
 escapes. A command asking to run outside the sandbox says so on its own
 line. An edit or write shows the content as well as the path. A text past
-2,000 characters says "(shortened)" and offers "Show all", and Allow once
-stays disabled until the whole text has been shown, so the person can't
-allow what the page didn't show them. The line keeps its room once all is shown,
-so Allow once and Deny can't move up to where "Show all" was and take a
-second click meant for it.
+2,000 characters says "(shortened)" and how much isn't shown yet, and offers
+"Show all", and Allow once stays disabled until the whole text has been
+shown, so the person can't allow what the page didn't show them. The line
+keeps its room once all is shown, so Allow once and Deny can't move up to
+where "Show all" was and take a second click meant for it.
 
 **The hand-off notice's command.** The command the notice offers to copy
 is built from the row's `short_id`, or its `session_id` when that is empty, only when it matches

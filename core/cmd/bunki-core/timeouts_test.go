@@ -21,3 +21,13 @@ func TestPermissionTimesOrdered(t *testing.T) {
 		t.Errorf("the hook waits %s, not less than the harness's %s", hookclient.StandingTime, harness)
 	}
 }
+
+// The same holds for a question, whose times are shorter.
+func TestQuestionTimesOrdered(t *testing.T) {
+	if permreq.QuestionTime >= hookclient.QuestionTime {
+		t.Errorf("bunki-core holds a question %s, not less than the hook's %s", permreq.QuestionTime, hookclient.QuestionTime)
+	}
+	if hookclient.QuestionTime >= hookclient.StandingTime {
+		t.Errorf("the hook waits %s for a question, not less than the %s for a request", hookclient.QuestionTime, hookclient.StandingTime)
+	}
+}

@@ -506,7 +506,7 @@ func TestStepsThatRunATest(t *testing.T) {
 			expect(t, dir, false, 1, c.want)
 		})
 	}
-	t.Run("a page test on a variable no step sets", func(t *testing.T) {
+	t.Run("a page test on a variable only a piped run sets", func(t *testing.T) {
 		dir := scratch(t, listOf("a-b", proofLine(rail, "the rail draws the end-to-end task list's gone session last, as Session gone, and out of the band")))
 		write(t, dir, rail, ours(t, rail))
 		expect(t, dir, true, 1, "it needs BUNKI_TASK_LIST_DOC set")

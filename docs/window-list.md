@@ -537,14 +537,17 @@ answer didn't reach the session, the window says so.
 ### read-what-is-asked
 
 Before answering a permission request, read which tool the session wants to use and the whole of
-what it would do, with a warning when that touches bunki's own files. A long request can't be
-allowed until all of it has been shown.
+what it would do, any part of an edit bunki doesn't know included, with a warning when that touches
+bunki's own files. A long request says how much of it isn't shown yet, and can't be allowed until
+all of it has been.
 
 - test: `core/internal/permreq/permreq_test.go` "TestCardText" e233ed2d254f
 - test: `core/internal/permreq/edittext_test.go` "TestEditCardText" 0669c992cd08
+- test: `core/internal/permreq/edittext_test.go` "TestEditCardShowsUnknownFields" c43c546e4f41
+- test: `ui/test/permission.test.tsx` "a shortened card says how much of its text isn't shown yet" 935c15d13715
 - test: `core/internal/api/answer_shown_test.go` "TestAnswerShortenedNeedsWholeText" 76448ed6c6af
 - test: `ui/test/permission.test.tsx` "the conversation shows the card's tool and command, escaped, with Allow once and Deny" 2a5fe4b740aa
-- test: `ui/test/permission.test.tsx` "a shortened card keeps Allow once off until Show all, and Deny on throughout" 89608e56fcf7
+- test: `ui/test/permission.test.tsx` "a shortened card keeps Allow once off until Show all, and Deny on throughout" c5a92bd595d6
 - test: `ui/test/permission.test.tsx` "Allow once on a shortened card sends the digest of the whole text it showed" d4a883076e15
 - test: `ui/test/permission.test.tsx` "the data-directory warning shows only when the text touches bunki's files" 058f16f7a412
 
@@ -558,6 +561,7 @@ moment later.
 - test: `ui/test/misclick.test.tsx` "a key press as a card arrives in the ${view}: ${name} ${MEANT}, and answers a press made later" e36eea20ddb4
 - test: `ui/test/misclick.test.tsx` "a click or a key press 650 milliseconds after a card arrives: ${name} ${MEANT}" fb3121294006
 - test: `ui/test/misclick.test.tsx` "a card that grows by a line with the pointer just under its buttons: ${name} ${MEANT}" 70ce83463a46
+- test: `ui/test/misclick.test.tsx` "a card whose text wraps differently once its font is there, in the ${view}: ${name} ${MEANT}" 9ce0436d7d2d
 - test: `desktop/test/installed.test.mjs` "a second click where Show all was reaches neither Allow once nor Deny, however wide the window" 7c413d5dc70f
 
 ### decline-with-a-message
