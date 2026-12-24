@@ -70,7 +70,8 @@ func (s *Server) handOff() func(sessionID string) string {
 // for, splitting the call's burst there. A line whose call is from before the
 // items, or could be, goes ahead of them all, where none of their calls is
 // beside it. With the window before in view it follows that window's last
-// group, which is usually its call's. The other lines go among items as
+// group, which is usually its call's, but can end with an equal call that
+// finished first. The other lines go among items as
 // mergeLines does. calls are the calls the items' bursts count, in order,
 // after the ones from before the items that may still have waited where they
 // start, and asked what each line's request asked, by the line's id.
@@ -153,8 +154,8 @@ func placeLines(items, lines []pagedata.Item, calls []transcript.Call, asked map
 // request was raised. It gives that call's place in calls, or -1 when none or
 // several fit, or when one that was open then can't be compared: a line after
 // its burst is better than one beside the wrong call. before says that a call
-// from before the window fits, alone or with others, so the line is or could
-// be that call's; the place is then -1. It can't tell a request whose own call
+// from before the window fits or can't be ruled out, alone or with others, so
+// the line is or could be that call's; the place is then -1. It can't tell a request whose own call
 // isn't among calls, a subagent's or one not recorded yet, from an equal call
 // open then.
 func callFor(l pagedata.Item, calls []transcript.Call, asked permreq.Asked) (place int, before bool) {
@@ -171,6 +172,7 @@ func callFor(l pagedata.Item, calls []transcript.Call, asked permreq.Asked) (pla
 		if !c.Unsure && asked.Input != "" && c.Input != asked.Input {
 			continue
 		}
+		// Only a call from before the window is in no burst.
 		if c.Burst == "" {
 			return -1, true
 		}

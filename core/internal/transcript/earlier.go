@@ -11,15 +11,17 @@ import (
 // usually take, and little enough to read when a window opens.
 var earlierCaps = fsread.Caps{MaxBytes: 4 << 20, MaxLine: 4 << 20}
 
-// earlierCalls returns the calls of the open turn made before the text cut
-// at start that may have had no result yet there, in the record's order and
-// with the results that came before start. They have no Burst, being counted
-// in no item of the window.
+// earlierCalls returns the calls made before the text cut at start in the
+// agent message that text is part of, in the record's order. Each one whose
+// result came before start has its Done set; the others may still wait there.
+// They have no Burst, being counted in no item of the window.
 //
 // It reads backward, no further than the start of the agent message the cut
 // is part of, since a call of an older message has its result: the model API
 // takes a message's results all together, right after it, and the harness was
-// seen to record them all before the next message. A turn's opening
+// seen to record them all before the next message. If one could still wait
+// there after all, it's left out with nothing standing for it, and its line
+// could go beside an equal call in the window. A turn's opening
 // line ends the read too. A record whose lines name no message is read back
 // to that opening line. When earlierCaps end the read first, the calls it
 // didn't reach stand as one that could be any: Unsure, with no Tool. It stays

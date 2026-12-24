@@ -117,9 +117,25 @@ call id, so the call is the one of the request's tool and whole input
 (`transcript.InputDigest`) that was made and had no result yet when the request
 was raised. When none or several fit, when an open call can't be compared (a
 relative `file_path` or `notebook_path`, say), or when two requests fit one
-call, the line goes after the item it follows. A request that isn't the main
-conversation's own, a subagent's, or whose call isn't in the record yet or
-comes before the window, could still be put beside an equal call that is
+call, the line goes after the item it follows.
+
+A call from before the window that may still wait counts too. A line that is
+its, or could be, goes ahead of the window's first item, beside none of the
+window's calls. Once the earlier messages are loaded, it follows the last group
+before the window. That's usually its call's, but the group can end with an
+equal call that finished first.
+
+Only a window that starts at a text line, in the middle of a turn, has such
+calls. `earlierCalls` in `core/internal/transcript/earlier.go` reads back from
+there to the start of the agent message that text is part of, at most 4 MB. It
+stops there because the model API takes all of a message's results together,
+right after it, and the harness was seen to record them before the next message.
+When the 4 MB end first, that turn's lines all go ahead of the first item. The
+read back is made when a window opens and once more on its first poll, then not
+again while bunki-core keeps that window's reader.
+
+A request that isn't the main conversation's own, a subagent's, or whose call
+isn't in the record yet, could still be put beside an equal call that is
 running at that moment. The lines are
 kept per task in memory only and go when bunki-core stops. A request bunki holds 45 minutes is dropped
 unanswered with no line, and so is every one when bunki-core stops; one
