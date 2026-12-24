@@ -530,14 +530,16 @@ in its task's conversation (item kind `permission`: tool, shortened text,
 more outcomes, `refused` with a `reason`, `withdrawn`, `answered` and
 `dismissed`, are for the sessions bunki runs itself, below), placed
 right after the call it was for, which splits the call's burst in two there
+when more calls follow
 (`placeLines` in `core/internal/api/requests.go`). The harness gives the hook no
 call id, so the call is the one of the request's tool and whole input
 (`transcript.InputDigest`) that was made and had no result yet when the request
 was raised. When none or several fit, when an open call can't be compared (a
 relative `file_path` or `notebook_path`, say), or when two requests fit one
 call, the line goes after the item it follows. A request that isn't the main
-conversation's own, a subagent's, or whose call isn't in the record yet could
-still be put beside an equal call that is running at that moment. The lines are
+conversation's own, a subagent's, or whose call isn't in the record yet or
+comes before the window, could still be put beside an equal call that is
+running at that moment. The lines are
 kept per task in memory only and go when bunki-core stops. A request bunki holds 45 minutes is dropped
 unanswered with no line, and so is every one when bunki-core stops; one
 whose hook goes away is dropped with its line. In each of those

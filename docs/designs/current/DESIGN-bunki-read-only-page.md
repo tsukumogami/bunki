@@ -763,9 +763,9 @@ end, and with `before` the window that ends at that start. Any other query is
 400. Permission lines merge into the window whose time range holds them: from
 the time of its first line (unbounded at the record's start) to the time of
 the line at its `end` when it ends before the record's end. In that window a
-line whose call can be told stands right after it, and the burst that counts
-the call becomes two bursts there, the second with the id of its own first
-call. Every other
+line whose call can be told stands right after that call, and when more calls
+follow in its burst they become a second burst below the line, with the id of
+their own first call. Every other
 method gets 405. The guard runs before routing: besides the Host and Origin
 checks, it answers 403 to an `/api/` request whose `Sec-Fetch-Site` is
 `cross-site`, since a cross-site request made without CORS carries no Origin.

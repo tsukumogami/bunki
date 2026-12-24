@@ -44,6 +44,7 @@ func TestPlaceLines(t *testing.T) {
 		"two equal calls open":      {[]transcript.Call{call("a", "x", 1, 20), call("b", "x", 1, 20)}, map[string]permreq.Asked{"l": {At: at(5), Input: "x"}}, "a l"},
 		"another input":             {[]transcript.Call{call("a", "y", 1, 20), call("b", "z", 1, 20)}, map[string]permreq.Asked{"l": {At: at(5), Input: "x"}}, "a l"},
 		"another tool":              {[]transcript.Call{other, call("b", "z", 3, 0)}, map[string]permreq.Asked{"l": {At: at(1), Input: "y"}}, "a l"},
+		"done in that millisecond":  {[]transcript.Call{call("a", "x", 1, 0), call("b", "x", 1, 5)}, map[string]permreq.Asked{"l": {At: at(5).Add(100 * time.Microsecond), Input: "x"}}, "a l"},
 		"one that can't be told":    {[]transcript.Call{unsure(call("a", "y", 1, 20)), call("b", "x", 1, 20), call("c", "z", 2, 3)}, map[string]permreq.Asked{"l": {At: at(5), Input: "x"}}, "a l"},
 		"only one that can't":       {[]transcript.Call{unsure(call("a", "x", 1, 20)), call("b", "z", 2, 3)}, map[string]permreq.Asked{"l": {At: at(5), Input: "x"}}, "a l"},
 		"two requests for one call": {[]transcript.Call{call("a", "x", 1, 0), call("b", "y", 1, 0)}, map[string]permreq.Asked{"l": {At: at(5), Input: "x"}, "m": {At: at(6), Input: "x"}}, "a l m"},

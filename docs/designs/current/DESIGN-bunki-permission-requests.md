@@ -562,7 +562,8 @@ bunki-core keeps, per task, the lines for requests it held (tool, the
 shortened text, the outcome and when), each put in the conversation
 document right after the tool call it was for. The harness gives the hook no
 call id, so that's the one call with the request's tool and whole input that
-was waiting when the request was raised. When none or several fit, or two
+was waiting when the request was raised. When none or several fit, when a
+waiting call can't be compared (a relative file path, say), or when two
 requests fit one call, the line goes after the item it follows. Beside each line bunki-core keeps when its
 request was raised and a digest of its input, in memory too. They go when bunki quits. The data
 directory keeps holding only what it holds today plus the plugin

@@ -74,7 +74,8 @@ func (s *Server) handOff() func(sessionID string) string {
 // A burst split in parts keeps its id on the first part, and each later part
 // has the id of its first call, so a part keeps its id as the burst grows.
 func placeLines(items, lines []pagedata.Item, calls []transcript.Call, asked map[string]permreq.Asked) []pagedata.Item {
-	// after holds, by the call's place in calls, the line to go after it.
+	// after holds, by the call's place in calls, the lines that claim it.
+	// A call claimed twice is dropped below, so in the end each has one.
 	after := map[int][]pagedata.Item{}
 	for _, l := range lines {
 		if i, ok := callFor(l, calls, asked[l.ID]); ok {
@@ -139,7 +140,8 @@ func placeLines(items, lines []pagedata.Item, calls []transcript.Call, asked map
 // request was raised. It finds none when several calls fit, or when one that
 // was open then can't be compared: a line after its burst is better than one
 // beside the wrong call. It can't tell a request whose own call isn't among
-// calls, a subagent's or one not recorded yet, from an equal call open then.
+// calls, a subagent's, one not recorded yet or one before the window, from an
+// equal call open then.
 func callFor(l pagedata.Item, calls []transcript.Call, asked permreq.Asked) (int, bool) {
 	if asked.Input == "" {
 		return 0, false
