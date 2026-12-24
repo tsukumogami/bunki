@@ -119,7 +119,7 @@ removal is refused, the window says why and the session stays.
 When a session bunki started asks to use a tool, allow it once or deny it from the window, and
 the session goes on accordingly.
 
-- test: `desktop/test/installed.test.mjs` "a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook" a744e54334f2
+- test: `desktop/test/installed.test.mjs` "a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook" b62c5c93ed52
 - test: `core/internal/permreq/permreq_test.go` "TestDenyAndAllow" 3293a8cdef41
 - test: `ui/test/permission.test.tsx` "Allow once posts allow and reads the conversation again" 08631bc05c8e
 - test: `ui/test/permission.test.tsx` "Deny on a shortened card posts deny without Show all" 8cdf8121f221
@@ -137,7 +137,7 @@ what it would do. A long request can't be allowed until all of it has been shown
 - test: `core/internal/permreq/edittext_test.go` "TestEditCardText" 0669c992cd08
 - test: `core/internal/api/answer_shown_test.go` "TestAnswerShortenedNeedsWholeText" 76448ed6c6af
 - test: `ui/test/permission.test.tsx` "the conversation shows the card's tool and command, escaped, with Allow once and Deny" 2a5fe4b740aa
-- test: `ui/test/permission.test.tsx` "a shortened card keeps Allow once off until Show all, and Deny on throughout" 8e902e2f35d5
+- test: `ui/test/permission.test.tsx` "a shortened card keeps Allow once off until Show all, and Deny on throughout" 89608e56fcf7
 - test: `ui/test/permission.test.tsx` "Allow once on a shortened card sends the digest of the whole text it showed" d4a883076e15
 
 ### decline-with-a-message
@@ -145,7 +145,7 @@ what it would do. A long request can't be allowed until all of it has been shown
 When a session waits on a permission request or a question, turn it down by sending a message that
 says what to do instead.
 
-- test: `desktop/test/installed.test.mjs` "a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook" a744e54334f2
+- test: `desktop/test/installed.test.mjs` "a permission request shows as a card in the window and Allow once, Deny and Decline and send reach its hook" b62c5c93ed52
 - test: `core/internal/api/requests_test.go` "TestSendWhileWaiting" 635daeedd1bd
 - test: `ui/test/waiting.test.tsx` "for a Waiting task the box warns that sending now declines the wait, holding by default" c819738aac5f
 - test: `ui/test/held.test.tsx` "Decline and send on a Waiting task sends without interrupting and says the request was declined" 349ea3f1b62f
