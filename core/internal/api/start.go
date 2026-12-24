@@ -26,6 +26,7 @@ const (
 	NiwaTooOldSentence    = "bunki needs niwa v0.49.0 or later."
 	NoWorkspaceSentence   = "niwa has no workspace on this machine yet."
 	WorkspacesUnreadable  = "bunki couldn't read niwa's list of workspaces."
+	NiwaNoAnswer          = "niwa didn't answer in time. Try again in a moment."
 	AlreadyStarting       = "bunki is already starting a session."
 	WorkspaceGoneSentence = "niwa doesn't list this workspace any more."
 	StoppingSentence      = "bunki is stopping."
@@ -61,13 +62,21 @@ type Starter interface {
 	Dispatch(ctx context.Context, dir string, req niwarun.DispatchRequest) niwarun.StartAnswer
 }
 
-// Starting is what the server needs to start tasks: niwa, what the version
-// probe found when bunki-core started, the harness home whose
+// VersionReader says whether niwa is there and new enough. Read returns the
+// reading that holds now, which may take a version probe first, and Doubt has
+// the next Read take it again. niwarun.Versions is the real one.
+type VersionReader interface {
+	Read() niwarun.Version
+	Doubt()
+}
+
+// Starting is what the server needs to start tasks: niwa, its version, read
+// again when it may have changed, the harness home whose
 // installed-plugins record lists the skills a task can run as, and the
 // person's home directory.
 type Starting struct {
 	Niwa        Starter
-	Version     niwarun.Version
+	Version     VersionReader
 	HarnessHome string
 	// Home is the person's home directory, the default parent of a new
 	// workspace's folder when niwa lists no workspace to take one from.
@@ -124,15 +133,35 @@ type RunAsList struct {
 }
 
 // notReady returns the state and sentence that keep the page from offering
-// to start a task because of niwa itself, or "" when niwa is ready.
+// to start a task because of niwa itself, or "" when niwa is ready. It may
+// wait for a version probe, as long as niwarun.Versions.Read says at most.
 func (s *Server) notReady() (string, string) {
-	switch {
-	case s.starting.Niwa == nil || s.starting.Version == niwarun.VersionMissing:
+	if s.starting.Niwa == nil {
 		return StateMissing, NiwaMissingSentence
-	case s.starting.Version == niwarun.VersionTooOld:
+	}
+	switch s.starting.Version.Read() {
+	case niwarun.VersionMissing:
+		return StateMissing, NiwaMissingSentence
+	case niwarun.VersionTooOld:
 		return StateTooOld, NiwaTooOldSentence
+	case niwarun.VersionUnread:
+		return StateUnreadable, NiwaNoAnswer
 	}
 	return "", ""
+}
+
+// listWorkspaces asks niwa for its workspaces. An answer bunki can't read may
+// come from another version than the one read last, so it puts that reading in
+// doubt. A niwa that's gone is seen without that, and a listing cut short
+// because the page went away says nothing of niwa. defaultParent, in makes.go,
+// asks niwa without this on purpose: it falls back to the home directory, and
+// the page's own listing meets the same fault.
+func (s *Server) listWorkspaces(ctx context.Context) ([]niwarun.Workspace, error) {
+	found, err := s.starting.Niwa.Workspaces(ctx)
+	if err != nil && !errors.Is(err, niwarun.ErrNotFound) && ctx.Err() == nil {
+		s.starting.Version.Doubt()
+	}
+	return found, err
 }
 
 func (s *Server) workspaces(w http.ResponseWriter, r *http.Request) {
@@ -149,7 +178,7 @@ func (s *Server) workspaces(w http.ResponseWriter, r *http.Request) {
 		answer()
 		return
 	}
-	found, err := s.starting.Niwa.Workspaces(r.Context())
+	found, err := s.listWorkspaces(r.Context())
 	switch {
 	case errors.Is(err, niwarun.ErrNotFound):
 		doc.State, doc.Sentence = StateMissing, NiwaMissingSentence
@@ -294,7 +323,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 	}
 	req.Prompt = prompt
 
-	found, err := s.starting.Niwa.Workspaces(r.Context())
+	found, err := s.listWorkspaces(r.Context())
 	switch {
 	case errors.Is(err, niwarun.ErrNotFound):
 		writeJSON(w, refused(StateMissing, NiwaMissingSentence))
@@ -343,6 +372,11 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 			WarningsLeftOut: answer.Warnings.LeftOut,
 		})
 		return
+	}
+	// A niwa that doesn't take the command line may be another version than
+	// the one read last. The start isn't tried again: the person decides.
+	if answer.Outcome == niwarun.Refused && answer.Reason == niwarun.ReasonUsage {
+		s.starting.Version.Doubt()
 	}
 	writeJSON(w, StartResult{ActResult: actResult(answer.Answer)})
 }

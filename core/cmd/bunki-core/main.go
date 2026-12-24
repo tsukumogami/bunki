@@ -222,10 +222,18 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 			hookLn.Close()
 		}
 	}()
-	// Whether niwa is there and new enough is checked once, before the
-	// page is offered. A missing or old niwa doesn't stop bunki-core; the
-	// page says what's wrong and doesn't offer to start a task.
-	version := niwa.Probe(ctx)
+	// Whether niwa is there and new enough is read before the page is
+	// offered, and again when the page asks and niwa may have changed
+	// (niwarun.Versions). A missing or old niwa doesn't stop bunki-core; the
+	// page says what's wrong and doesn't offer to start a task. A probe in
+	// flight when bunki-core stops is killed with ctx, and waited for here,
+	// so its niwa doesn't outlive bunki-core.
+	versions := niwarun.NewVersions(ctx, niwa)
+	defer func() {
+		cancelRun()
+		versions.Wait()
+	}()
+	versions.Read()
 
 	// Held messages are read before the page is offered: a file left in
 	// sending by a crash is handed back, and one bunki can't read is left
@@ -249,7 +257,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		fmt.Fprintf(stderr, "bunki-core: can't make the start code: %v\n", err)
 		return 1
 	}
-	server, deliverer, marker := newServer(g, roots, niwa, version, store)
+	server, deliverer, marker := newServer(g, roots, niwa, versions, store)
 	if requestsInTerminal {
 		server.SetRequestsInTerminal()
 	}
@@ -259,11 +267,11 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		setup.attach(server.SetSetup)
 	}
 	// A make runs under ctx, so bunki ending ends niwa's make, which gets
-	// SIGTERM and then SIGKILL api.RunGrace later; Wait lets the run write
-	// its record, as cut off, before the data directory is closed. The wait
-	// ends ctx first, so a return on a server failure doesn't wait out a
-	// make. Ending niwa takes at most api.RunGrace and niwarun.KillWait,
-	// inside api.ShutdownLimit.
+	// SIGTERM and then SIGKILL at most api.RunGrace later, sooner once its
+	// output ends; Wait lets the run write its record, as cut off, before
+	// the data directory is closed. The wait ends ctx first, so a return on
+	// a server failure doesn't wait out a make. Ending niwa takes at most
+	// api.RunGrace and niwarun.KillWait, inside api.ShutdownLimit.
 	maker := makes.New(ctx, data, niwa, api.RunGrace)
 	defer func() {
 		cancelRun()
@@ -450,7 +458,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 // the loop that delivers held messages and the Marker; the task list and
 // the loop share that one Marker, so a mark is worked out the same way for
 // both.
-func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, version niwarun.Version, store *held.Store) (*api.Server, *held.Deliverer, *marks.Marker) {
+func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, versions api.VersionReader, store *held.Store) (*api.Server, *held.Deliverer, *marks.Marker) {
 	src := listing.Source{Run: niwa.Sessions, Fallback: records.Source{}}
 	conv := transcript.NewSource()
 	marker := marks.New(conv)
@@ -466,7 +474,7 @@ func newServer(g *guard.Guard, roots []string, niwa niwarun.Runner, version niwa
 	// Without a home directory, the page leaves a new workspace's folder
 	// for the person to fill.
 	home, _ := os.UserHomeDir()
-	srv.SetStarting(api.Starting{Niwa: niwa, Version: version, HarnessHome: conv.Home, Home: home})
+	srv.SetStarting(api.Starting{Niwa: niwa, Version: versions, HarnessHome: conv.Home, Home: home})
 	d := &held.Deliverer{
 		Store: store,
 		Niwa:  niwa,
