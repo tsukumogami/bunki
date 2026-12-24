@@ -283,6 +283,32 @@ class Page {
     await this.send(this.layout.region, ["scroll"], {});
   }
 
+  // move presses a key that moves the focus from one control to another, and
+  // scrolls by pixels to bring it into view. As in a browser, an arrow key
+  // also clicks the radio it moves to, before the page hears of the scroll. A
+  // key press that's cancelled does none of it. It returns what has the focus.
+  async move(key: string, from: FakeElement, to: FakeElement, by: number, repeat = false): Promise<FakeElement> {
+    const send = async (target: FakeElement, event: FakeEvent) => {
+      await act(async () => {
+        target.dispatchEvent(event);
+      });
+      return !event.defaultPrevented;
+    };
+    const down = new FakeEvent("keydown", { timeStamp: this.now, key });
+    Reflect.set(down, "repeat", repeat);
+    if (!(await send(from, down))) {
+      return from;
+    }
+    this.layout.region.scrollTop += by;
+    if (key.startsWith("Arrow")) {
+      Reflect.set(to, "checked", true);
+      await send(to, new FakeEvent("click", { timeStamp: this.now }));
+    }
+    await settle();
+    await this.send(this.layout.region, ["scroll"], {});
+    return to;
+  }
+
   // pressThenType presses el and then types " on" in whatever has the focus, as
   // a browser does both: the mousedown moves the focus to what it lands on,
   // unless it's cancelled, and a space presses a focused button. It returns
@@ -319,9 +345,10 @@ class Page {
     return focused;
   }
 
-  // refresh is the page's 5-second read, which brings what the core has now.
-  async refresh(): Promise<void> {
-    this.now += POLL_MS;
+  // refresh is the page's 5-second read, which brings what the core has now,
+  // later milliseconds after whatever came before it.
+  async refresh(later = POLL_MS): Promise<void> {
+    this.now += later;
     await act(async () => {
       this.t.mock.timers.tick(POLL_MS);
     });
@@ -942,6 +969,149 @@ test("typing in a question's own answer goes on as a permission card arrives abo
     assert.equal(Reflect.get(now, "value"), "carry on");
   });
 });
+
+// asked opens a conversation with a question of four choices, long enough to
+// scroll, and gives its radios.
+async function asked(t: TestContext, body: (page: Page, core: FakeCore, radios: FakeElement[]) => Promise<void>): Promise<void> {
+  const core = homeCore();
+  core.items.set("other", messages(40));
+  await withPage(t, core, async (page) => {
+    await page.select("other");
+    core.questions.set("other", question(4));
+    await page.refresh();
+    const radios = elements(page.all((e) => e.hasClass("question-card"), "question"))
+      .filter((e) => e.localName === "input")
+      // The last one is the own answer.
+      .slice(0, 4);
+    assert.equal(radios.length, 4);
+    await body(page, core, radios);
+  });
+}
+
+// sent presses Enter on Send answer and gives the choices that were sent.
+async function sent(page: Page, core: FakeCore): Promise<number[]> {
+  await page.enter(page.button("Send answer"));
+  const answer = core.answers.find((a) => a.startsWith("q1 "));
+  assert.ok(answer !== undefined, "the answer is sent");
+  return (JSON.parse(answer.slice(3)) as { picks: { options: number[] }[] }).picks[0]?.options ?? [];
+}
+
+test("arrow keys that scroll the page keep choosing what they move to, however soon the next one comes", async (t) => {
+  await asked(t, async (page, core, radios) => {
+    page.now += LATER;
+    let at = radios[0] as FakeElement;
+    for (const next of radios.slice(1)) {
+      at = await page.move("ArrowDown", at, next, 40);
+      page.now += 300;
+    }
+    assert.ok(at === radios[3], "three presses move the focus three times");
+    assert.deepEqual(await sent(page, core), [3], "what's sent is the choice that has the focus");
+  });
+});
+
+for (const [what, happens] of [
+  ["the question has just come", async () => {}],
+  [
+    "a card above has just moved the question",
+    async (page: Page, core: FakeCore) => {
+      core.tasks = [task("asks", 9, PERMISSION), task("other", 1, PERMISSION)];
+      core.cards.set("other", card("r1", 3));
+      await page.refresh();
+    },
+  ],
+  ["a scroll that no key in the question made has just moved it", (page: Page) => page.shifted(40)],
+  [
+    "a card above has just moved the question, while the last arrow key's scroll was still fresh",
+    async (page: Page, core: FakeCore, radios: FakeElement[]) => {
+      await page.move("ArrowDown", radios[0] as FakeElement, radios[1] as FakeElement, 40);
+      core.tasks = [task("asks", 9, PERMISSION), task("other", 1, PERMISSION)];
+      core.cards.set("other", card("r1", 3));
+      await page.refresh(100);
+    },
+  ],
+] as [string, (page: Page, core: FakeCore, radios: FakeElement[]) => Promise<void>][]) {
+  test(`an arrow key pressed as ${what} moves neither the focus nor the choice`, async (t) => {
+    await asked(t, async (page, core, radios) => {
+      const [, second, third] = radios as [FakeElement, FakeElement, FakeElement, FakeElement];
+      const arrives = what === "the question has just come";
+      if (!arrives) {
+        page.now += LATER;
+        await page.move("ArrowDown", radios[0] as FakeElement, second, 0);
+        page.now += LATER;
+      }
+      await happens(page, core, radios);
+      for (const later of [AT_ONCE, 600]) {
+        page.now += later;
+        assert.ok((await page.move("ArrowDown", second, third, 40)) === second, `the focus stays, ${later} milliseconds on`);
+      }
+      if (!arrives) {
+        page.now += LATER;
+        assert.deepEqual(await sent(page, core), [1], "the choice stays");
+        return;
+      }
+      page.now += LATER;
+      assert.ok((await page.move("ArrowDown", second, third, 40)) === third, "a later press moves it");
+      assert.deepEqual(await sent(page, core), [2]);
+    });
+  });
+}
+
+test("an arrow key held down moves the focus and the choice once, together", async (t) => {
+  await asked(t, async (page, core, radios) => {
+    page.now += LATER;
+    let at = await page.move("ArrowDown", radios[0] as FakeElement, radios[1] as FakeElement, 0);
+    for (const next of radios.slice(2)) {
+      page.now += 40;
+      at = await page.move("ArrowDown", at, next, 0, true);
+    }
+    assert.ok(at === radios[1], "the focus");
+    assert.deepEqual(await sent(page, core), [1], "the choice");
+  });
+});
+
+test("a click after an arrow key's scroll still waits for the question to settle", async (t) => {
+  await asked(t, async (page, core, radios) => {
+    page.now += LATER;
+    await page.move("ArrowDown", radios[0] as FakeElement, radios[1] as FakeElement, 40);
+    page.now += 300;
+    const at = page.middle(page.button("Dismiss"), ACROSS.Deny);
+    await page.clickAt(at);
+    assert.deepEqual(core.answers, [], "300 milliseconds after the scroll");
+    page.now += LATER;
+    await page.clickAt(at);
+    assert.equal(core.answers.length, 1);
+  });
+});
+
+for (const [from, to] of [
+  ["Allow once", "Deny"],
+  ["Deny", "Allow once"],
+] as const) {
+  test(`Tab from ${from} to ${to} with a scroll, then Enter soon after, answers; a click then doesn't, nor Enter after a Tab from outside`, async (t) => {
+    for (const by of ["key inside", "click", "key outside", "card changed"]) {
+      const core = homeCore();
+      core.items.set("asks", messages(40));
+      core.cards.set("asks", card("r1", 3));
+      await withPage(t, core, async (page) => {
+        await page.select("asks");
+        page.now += LATER;
+        const box = page.all((e) => e.getAttribute("id") === "message-text", "message text field");
+        await page.move("Tab", by === "key outside" ? box : page.button(from), page.button(to), 40);
+        if (by === "card changed") {
+          core.cards.set("asks", card("r1", 5));
+          await page.refresh(100);
+        }
+        page.now += 300;
+        if (by === "click") {
+          await page.clickAt(page.middle(page.button(to), ACROSS[to]));
+        } else {
+          await page.enter(page.button(to));
+        }
+        assert.equal(core.answers.length, by === "key inside" ? 1 : 0, by);
+      });
+    }
+  });
+}
 
 test("the room left above a question goes once it's answered and gone", async (t) => {
   const core = homeCore();

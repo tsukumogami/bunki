@@ -11,7 +11,8 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, type Rea
 // was drawn at most 17 ms after the change that brought it, tall or short.
 export const SETTLE_MS = 700;
 
-// WHEEL_MS is how long after a turn of the wheel a scroll is still its doing.
+// WHEEL_MS is how long after a turn of the wheel, or a key press, a scroll is
+// still its doing.
 const WHEEL_MS = 500;
 
 // CLEAR is the room kept between a resting pointer and the buttons, in
@@ -108,7 +109,10 @@ function moved(a: readonly Spot[], b: readonly Spot[]): boolean {
 // the card also takes no press: one already on its
 // way, a pointer still moving, or a key that reached a button through Tab. A
 // press is judged by when it was made, by the event's own time, so one that
-// waited for a slow draw counts as made before it.
+// waited for a slow draw counts as made before it. A scroll that a key on the
+// settled card made, to bring what it moved the focus to into view, holds up
+// clicks but no further key. An arrow key on a choice that comes too early is
+// dropped whole, so the choice with the focus stays the one that's chosen.
 //
 // Moves are found by watching the page for changes. The watcher runs after
 // the change and the conversation's own scroll that goes with it, and before
@@ -129,19 +133,28 @@ export function CardPlace({ className, controls = permissionButtons, children }:
       return;
     }
     let last: Spot[] = [];
+    // since is when the card last moved, and keysSince the same for keys,
+    // which don't count a scroll that a key on the settled card made: a key
+    // acts on what has the focus, and the person moved that themselves. That
+    // scroll can still have put a button under the resting pointer.
     let since = performance.now();
+    let keysSince = since;
     let room = 0;
     // early says the last press on the card began before it had settled, so
     // the click that ends it is dropped however long it was held. So is one
     // from a key that repeats: it was held since before focus got here.
     let early = false;
+    // byKey says that press was a key, and keyed when the last one came that
+    // wasn't early.
+    let byKey = false;
+    let keyed = -Infinity;
 
     const check = () => {
       const now = spots(find.current(place));
       if (!moved(now, last)) {
         return;
       }
-      since = performance.now();
+      since = keysSince = performance.now();
       const on = under(now, CLEAR);
       if (on !== -1 && on !== under(last, 0)) {
         const p = pointer;
@@ -169,14 +182,30 @@ export function CardPlace({ className, controls = permissionButtons, children }:
       wheeled = e.timeStamp;
     };
     const scroll = () => {
-      if (performance.now() - wheeled >= WHEEL_MS && moved(spots(find.current(place)), last)) {
-        since = performance.now();
+      const now = performance.now();
+      if (now - wheeled >= WHEEL_MS && moved(spots(find.current(place)), last)) {
+        since = now;
+        if (now - keyed >= WHEEL_MS) {
+          keysSince = now;
+        }
       }
       note();
     };
-    const settling = (e: Event) => e.timeStamp < since + SETTLE_MS;
+    const settling = (e: Event) => e.timeStamp < (byKey ? keysSince : since) + SETTLE_MS;
     const press = (e: Event) => {
+      byKey = e.type === "keydown";
       early = settling(e) || (e as KeyboardEvent).repeat === true;
+      if (!byKey) {
+        return;
+      }
+      if (!early) {
+        keyed = e.timeStamp;
+      } else if ((e as KeyboardEvent).key.startsWith("Arrow") && (e.target as HTMLInputElement).type === "radio") {
+        // An arrow key moves the focus to the next choice and then clicks it.
+        // With the click alone dropped, the focus would be on one choice and
+        // another one chosen.
+        e.preventDefault();
+      }
     };
     // A mouse press moves the focus before its click comes, and a tap does so
     // as it ends. One made too early leaves the focus where it was, or the
@@ -190,8 +219,13 @@ export function CardPlace({ className, controls = permissionButtons, children }:
       if (early || settling(e)) {
         e.preventDefault();
         e.stopPropagation();
+      } else if (byKey) {
+        // The page hears of a scroll later than of the click, and a change the
+        // click makes would be taken for what moved the card.
+        scroll();
       }
       early = false;
+      byKey = false;
     };
 
     const watcher = new MutationObserver(check);
