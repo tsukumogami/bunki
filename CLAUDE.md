@@ -466,8 +466,9 @@ replaced text and the new text (or the deleted text alone), and a
 `NotebookEdit` call's notebook, cell, what happens to the cell and the new
 source, each part under a label of bunki's; and any other call's input as
 indented JSON. Every line of an edit's own text starts with `- ` or `+ `, and a
-path, cell or cell type shows its line breaks as `\n`, so no line from the call
-stands where a label does (`core/internal/permreq/text.go`).
+path, cell or cell type shows its line breaks as `\n`, so no line of the call's
+starts as a label does; the page wraps a long line, though, and the piece that
+goes on below has no marker (`core/internal/permreq/text.go`).
 `core/internal/shown` owns the escaping and the cut, for the card and for a
 need's question and choices alike: control, bidirectional, zero-width and
 other invisible format characters show as escapes (`\u202e`), newlines and tabs excepted, and so do every

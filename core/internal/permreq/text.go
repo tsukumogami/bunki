@@ -98,7 +98,8 @@ func cardText(tool string, input json.RawMessage) string {
 // The markers a line of an edit's text starts with on its card: removed for
 // text that goes, added for text that comes. Every line of the call's text
 // has one, and a value on a label's own line keeps to that line (oneLine), so
-// no line from the call stands where one of bunki's labels does.
+// no line of the call's starts as one of bunki's labels does. The page wraps a
+// long line, though, and the piece that goes on below has no marker.
 const (
 	removed = "- "
 	added   = "+ "

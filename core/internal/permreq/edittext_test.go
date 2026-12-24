@@ -106,8 +106,8 @@ func TestUnreadableEditShowsItsInput(t *testing.T) {
 	}
 }
 
-// Every line of an edit's text starts with its marker, so none stands where
-// one of bunki's labels does, whatever the text holds.
+// Every line of an edit's text starts with its marker, so none starts as one
+// of bunki's labels does, whatever the text holds.
 func TestEditCardMarksEveryLine(t *testing.T) {
 	const text = "a\n\nNew text:\n+ b\r\nFile: /w/other\u2028Deleted text:\x0b¶\n"
 	for _, c := range []struct {
