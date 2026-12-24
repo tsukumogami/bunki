@@ -148,13 +148,30 @@ Homebrew routes show.
 ## Open bunki
 
 On Ubuntu, open bunki from the app grid (Show Apps, then search for
-`bunki`). A bunki window opens showing your session list.
+`bunki`).
 
 On macOS, open Finder, choose Go > Home, open Applications and double-click
 bunki. Launchpad and Spotlight don't list an app tsuku links into
 `~/Applications` yet: they will once
 [tsukumogami/tsuku#2737](https://github.com/tsukumogami/tsuku/issues/2737),
 which is still open, ships and tsuku puts a real copy of the app there.
+
+A bunki window opens and asks "Which workspace should this window show?".
+
+- If niwa already has workspaces, each one is a button. Press the one you want.
+- On a computer where niwa has none yet, the window says
+  "niwa lists no workspaces yet." The install worked; there's just nothing to
+  list. Press **Make a workspace**. The README's
+  [Start your first task](../../README.md#start-your-first-task) goes through
+  the form that opens.
+
+If the window says "Claude Code isn't signed in.", it has no
+**Make a workspace** button yet. Run `claude auth login` in a terminal, then
+press **Check again**.
+
+Once you've chosen a workspace, the window shows its session list. Starting the
+first session in a workspace you've just made opens a window on that workspace,
+with the session listed.
 
 ## The sandbox exception on Ubuntu
 
