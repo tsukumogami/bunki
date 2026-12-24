@@ -641,7 +641,8 @@ a failed read leaves the window on its workspace. A window lists only its
 workspace's sessions, names it in the top bar, and presets the new-session
 form to it; a session started in another workspace opens or brings forward
 that workspace's window, and the start goes with it: the starting window goes
-home and leaves the start under `bunki.started` in `localStorage` (the
+home, unless the person has left the form meanwhile, and leaves the start
+under `bunki.started` in `localStorage` (the
 workspace's root, the session and the time), and the window on that workspace
 takes it when its page loads or on the storage event, removes it, and opens
 the session with the Started notice, as a start from its own form does. A
@@ -1308,6 +1309,10 @@ it (`startedNotice` in `App.tsx`), until a read of that session holds more
 items than the first read after the start, or the person goes elsewhere;
 with no session named it stays until the person moves, and a start in
 another workspace shows in that workspace's window only, with the same notice.
+When the person has left the form for a session or the home view before the
+answer comes (`movedOn` in `App.tsx`), the page keeps that view and the new
+session is only listed; a start that names no session still shows its notice
+there. A start handed over from another window always opens its session.
 What niwa warned of on standard error as it started the session shows there
 too, above the conversation, until the person presses Dismiss
 (`StartWarningsView` in `ui/src/NewTask.tsx`). The start's answer carries it as

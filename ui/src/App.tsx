@@ -677,8 +677,15 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
     setSteps({ status: "none" });
   }, [forget]);
 
+  // movedOn says the person has left the form for another view since it was
+  // last opened, so a start answered after that leaves the view alone. A
+  // form a failing setup item closes isn't the person's move. It's a ref
+  // because a start's answer calls the handler of the draw it was asked in.
+  const movedOn = useRef(false);
+
   // goHome shows the home view: no session selected and the form closed.
   const goHome = useCallback(() => {
+    movedOn.current = true;
     leave();
     setStartedNotice(null);
     setFormOpen(false);
@@ -687,6 +694,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // openForm shows the new-session form in the main area. The conversation
   // and the form never show together, so the selected session is left.
   const openForm = useCallback(() => {
+    movedOn.current = false;
     leave();
     setStartedNotice(null);
     setFormOpen(true);
@@ -697,6 +705,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // show selects a session and closes the form.
   const show = useCallback(
     (id: string) => {
+      movedOn.current = true;
       setFormOpen(false);
       setStartedNotice(null);
       if (id === selection.current.id) {
@@ -748,6 +757,10 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // window, which opens, or comes forward, for it and opens the session
   // there with the notice (openStarted, through the subscription below).
   // This window goes home, so the start shows in one window only.
+  //
+  // Whatever the person went to while the start waited for its answer stays:
+  // the list read shows what was started. A start that named no session has
+  // only its notice to show for it, so that still shows, over their view.
   const startedSession = useCallback(
     (id: string, startedIn: string, warnings?: StartWarnings) => {
       // Kept before the other window opens, which reads them as it does. A
@@ -756,10 +769,20 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
       if (warnings !== undefined || id === "") {
         setWarnings(id, warnings ?? null);
       }
+      const stay = movedOn.current;
       if (root !== undefined && startedIn !== root) {
         started();
-        goHome();
+        if (!stay) {
+          goHome();
+        }
         workspace?.open(startedIn, id);
+        return;
+      }
+      if (stay) {
+        started();
+        if (id === "") {
+          setStartedNotice({ id, seen: null });
+        }
         return;
       }
       openStarted(id);
@@ -768,7 +791,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   );
 
   // A start another window handed to this window's workspace opens here,
-  // as a start from this window's own form does.
+  // whatever this window showed: it was opened, or brought forward, for it.
   useEffect(() => {
     if (typeof root !== "string" || workspace?.started === undefined) {
       return;
