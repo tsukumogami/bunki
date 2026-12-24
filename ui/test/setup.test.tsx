@@ -758,3 +758,144 @@ test("a window opened later asks for one check as it opens and draws what it fou
     assert.equal(byClass(root, "setup-sentence")[0]?.textContent, SENTENCE);
   });
 });
+
+// heldStart is core's fetch with a start's answer kept back until answer is
+// called.
+function heldStart(core: FakeCore): { fetch: Fetch; answer: () => Promise<void> } {
+  let release = () => {};
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const fetch: Fetch = async (input, init) => {
+    const response = await core.fetch(input, init);
+    if (init?.method === "POST" && input === "/api/tasks") {
+      await released;
+    }
+    return response;
+  };
+  const answer = async () => {
+    release();
+    await settle();
+  };
+  return { fetch, answer };
+}
+
+// picked is the ids of the rows the list draws as the open session.
+function picked(root: FakeElement): string[] {
+  return rows(root)
+    .filter((row) => row.getAttribute("aria-current") === "true")
+    .map((row) => /started-1|t-a/.exec(row.textContent)?.[0] ?? row.textContent);
+}
+
+test("a start answered after a failing item closed the form still opens its session, since nothing else was picked", async (t) => {
+  const core = new FakeCore();
+  core.workspaces = workspaces([CANT_TELL]);
+  const { fetch, answer } = heldStart(core);
+  const { bridge } = appBridge(async () => {
+    core.workspaces = workspaces([NO_NIWA]);
+  });
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  await mounted(<App fetchFn={withNeeds(fetch)} bridge={bridge} />, async (root) => {
+    await dispatch(byClass(root, "rail-new")[0], "click");
+    await type(byId(root, "new-task-text"), "fix the login redirect");
+    await submitForm(root, byId(root, "new-task-text"));
+    await dispatch(checkButton(root), "click");
+    assert.equal(forms(root).length, 0, "the failing item closed the form");
+
+    core.tasks = [task("started-1"), ...core.tasks];
+    await answer();
+    assert.deepEqual(picked(root), ["started-1"], "the new session is open");
+  });
+});
+
+// Every way the person leaves the form counts as a pick (bunki#112), these two
+// included.
+test("Esc pressed while a start waits for its answer goes home, and the answer leaves the home view there", async (t) => {
+  const core = new FakeCore();
+  const { fetch, answer } = heldStart(core);
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  await mounted(<App fetchFn={withNeeds(fetch)} />, async (root) => {
+    await dispatch(byClass(root, "rail-new")[0], "click");
+    await type(byId(root, "new-task-text"), "fix the login redirect");
+    await submitForm(root, byId(root, "new-task-text"));
+    await act(async () => {
+      byClass(root, "main")[0]?.dispatchEvent(new FakeEvent("keydown", { key: "Escape" }));
+    });
+    await settle();
+
+    core.tasks = [task("started-1"), ...core.tasks];
+    await answer();
+    assert.equal(byClass(root, "home").length, 1, "the home view is still there");
+    assert.deepEqual(picked(root), []);
+    assert.equal(rows(root).length, 2, "the new session is listed");
+  });
+});
+
+test("a session opened from a notification while a start waits for its answer stays open", async (t) => {
+  const core = new FakeCore();
+  const { fetch, answer } = heldStart(core);
+  let notificationClick: ((id: string) => void) | undefined;
+  const bridge: Bridge = {
+    ...appBridge(async () => {}).bridge,
+    onSelect: (select) => {
+      notificationClick = select;
+      return () => {};
+    },
+  };
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  await mounted(<App fetchFn={withNeeds(fetch)} bridge={bridge} />, async (root) => {
+    await dispatch(byClass(root, "rail-new")[0], "click");
+    await type(byId(root, "new-task-text"), "fix the login redirect");
+    await submitForm(root, byId(root, "new-task-text"));
+    await act(async () => notificationClick?.("t-a"));
+    await settle();
+    assert.deepEqual(picked(root), ["t-a"]);
+
+    core.tasks = [task("started-1"), ...core.tasks];
+    await answer();
+    assert.deepEqual(picked(root), ["t-a"]);
+    assert.equal(rows(root).length, 2, "the new session is listed");
+  });
+});
+
+test("the Started notice of a start that names no session leaves the item being read where it was", async (t) => {
+  const core = new FakeCore();
+  core.start = { result: "started" };
+  const items = Array.from({ length: 10 }, (_, i) => ({ kind: "message", id: `m${i}`, time: "2026-11-30T10:00:00Z", text: `Item ${i}` }));
+  const held = heldStart(core);
+  const fetch: Fetch = async (input, init) =>
+    /^\/api\/tasks\/t-a\/conversation/.test(input)
+      ? reply(200, { schema: "bunki.conversation/v1", task: { id: "t-a", name: "t-a" }, status: "ok", items })
+      : held.fetch(input, init);
+  // Items are 100 pixels tall from 200 into the region, and a notice over the
+  // conversation pushes them all down by 60, as a browser's layout would.
+  const proto = FakeElement.prototype as unknown as { getBoundingClientRect?: () => { top: number; bottom: number } };
+  t.after(() => {
+    delete proto.getBoundingClientRect;
+  });
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  await mounted(<App fetchFn={withNeeds(fetch)} />, async (root) => {
+    const main = byClass(root, "main")[0];
+    assert.ok(main);
+    const notices = () => main.childNodes.filter((n) => n instanceof FakeElement && n.hasClass("notice")).length;
+    proto.getBoundingClientRect = function (this: FakeElement) {
+      if (this === main) {
+        return { top: 0, bottom: 900 };
+      }
+      const index = (this.parentNode?.childNodes ?? []).filter((n) => n instanceof FakeElement).indexOf(this);
+      const top = 200 + 60 * notices() + 100 * index - main.scrollTop;
+      return { top, bottom: top + 100 };
+    };
+    await dispatch(byClass(root, "rail-new")[0], "click");
+    await type(byId(root, "new-task-text"), "fix the login redirect");
+    await submitForm(root, byId(root, "new-task-text"));
+    await dispatch(rows(root)[0], "click");
+    main.scrollTop = 500;
+    await dispatch(main, "scroll");
+    assert.equal(notices(), 0);
+
+    await held.answer();
+    assert.equal(notices(), 1, "the notice shows over the conversation");
+    assert.equal(main.scrollTop, 560, "scrolled by the notice's height, so the item stays put");
+  });
+});
