@@ -249,10 +249,17 @@ interface Props {
   bridge?: Pick<Bridge, "githubSignIn"> | undefined;
 }
 
+// niwaNotReady says the last workspaces read failed or found no niwa that
+// could answer. A niwa that lists no workspaces is ready; one still being
+// read for the first time (null) isn't known to be anything yet.
+function niwaNotReady(workspaces: Workspaces | "failed" | null): boolean {
+  return workspaces === "failed" || (workspaces !== null && workspaces.state !== "ready" && workspaces.state !== "none");
+}
+
 // NewTask is the new-session form, which the page shows in its main area and
 // keeps mounted while hidden: it reads the run-as choices once and the
-// workspaces once and again after each setup check, then starts a task with
-// one niwa dispatch.
+// workspaces once, again after each setup check and again when it's opened
+// while niwa wasn't ready, then starts a task with one niwa dispatch.
 export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspaces, hidden = false, workspace, setupReads = 0, onSetupRead, bridge }: Props) {
   const [workspaces, setWorkspaces] = useState<Workspaces | "failed" | null>(null);
   useEffect(() => {
@@ -478,6 +485,26 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       current = false;
     };
   }, [setupReads, fetchFn, showWorkspaces, onSetupRead]);
+
+  // Opening the form after an answer that wasn't niwa ready reads the
+  // workspaces again, once, so a niwa put right since is seen. The last
+  // answer stays drawn until a good read replaces it.
+  const wasHidden = useRef(hidden);
+  const reopening = useRef(false);
+  useEffect(() => {
+    const opened = wasHidden.current && !hidden;
+    wasHidden.current = hidden;
+    if (!opened || reopening.current || !niwaNotReady(workspaces)) {
+      return;
+    }
+    reopening.current = true;
+    void getWorkspaces(fetchFn).then((r) => {
+      reopening.current = false;
+      if (live.current) {
+        showWorkspaces(r);
+      }
+    });
+  }, [hidden, workspaces, fetchFn, showWorkspaces]);
 
   // While a make runs, the box reads it every second until it ends.
   useEffect(() => {
