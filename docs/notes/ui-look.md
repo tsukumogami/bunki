@@ -1,0 +1,61 @@
+# How the page looks
+
+Read this before changing the page's styles, colours, fonts, Markdown reader or marks.
+
+## Tokens, colours and fonts
+
+The page's colours, typefaces, spacing and radii are the tokens in
+`ui/src/tokens.css`, light in `:root` and dark under
+`prefers-color-scheme: dark`; a page test holds them to the token blocks of
+`docs/wireframes/visual-design/index.html`. `ui/scripts/css.mjs` reads the
+stylesheets with a strict reader of its own (a construct outside its subset
+is an error naming the line), and two checks use it. `npm run lint` also runs
+`scripts/lint-css.mjs` over `styles.css` and `fonts.css`: no colour value and
+no spacing or radius length that isn't a token, zero or listed in
+`ui/css-exceptions.json`, the gold tokens only on the Your turn and
+Waiting marks, the band and the permission request, and the danger tokens only on error and
+refusal selectors and the button that removes a session (the class lists are
+`GOLD_CLASSES` and `DANGER_CLASSES` in `css.mjs`; add a class there when a new selector needs one of those colours).
+`npm run contrast` checks every pair in `ui/contrast.json`
+in both modes (4.5:1 for text, 3:1 for a mark or the focus outline) and fails
+on a colour token that is in no pair and not listed as decorative, so a new
+colour token needs a pair, and the design page has to hold it too. The band's
+items, its wait entries and need items (not its tree headings or Turn
+ended), take the design's gold left edge over `--rail-waiting-tint` (the
+design's 8% gold over the rail, as a hex per mode), its count the design's
+gold pill, and the permission card the design's surface, border, buttons and
+gold top edge, the card's only gold; `ui/test/cardband.test.ts` compares
+those rules with the design's. The seven `.woff2` files under `ui/src/fonts/` are
+committed subsets; `ui/src/fonts/README.md` records each one's source,
+command, SHA-256 and characters, and a page test fails when the page's words
+or bunki-core's sentences use a character a file lacks, so rebuild the
+subsets as the README says when that happens. The build copies them to
+`dist/assets` under hashed names and fetches nothing. Zen Kaku Gothic New
+draws the backtick, U+00A8, U+00B4 and U+00B8 as marks with no width, so
+`ui/src/fonts.css` gives the family a second face per weight, limited by
+`unicode-range` to those four characters and loaded from an M PLUS 1 Code
+file. The agent's text in the conversation goes through `AgentText` in
+`ui/src/markdown.tsx`, a hand-written reader of the Markdown agents write
+that builds React elements only: a tag in the text stays text, a link is
+an anchor (opening a new window, which the app hands to the browser) only
+for an http: or https: address, and a person's prompt stays plain.
+
+## Session marks
+
+A session's state is drawn by `ui/src/Mark.tsx`, on the rail and in the
+conversation's header alike: a 14 pixel inline SVG, hidden from assistive
+technology, then the state's word. One table there maps each mark value to
+its shape, word and class, so a new mark value is one row and one colour rule
+in the mark block at the end of `styles.css`; a session that can't take
+messages is drawn as refused whatever its mark, but for a `gone` one, which
+reads Session gone whatever niwa refused it with. Gold is on the Your turn
+diamond and the Waiting one (`mark-your-turn` and `mark-asks`, the classes
+`ui/scripts/css.mjs` lets take a gold token beside the band's and the
+permission card's); Waiting's knocked-out parts (`mark-knock`) take the
+surface the mark sits on. On a rail row and a band entry the mark is
+`compact`: the shape alone is seen and its word is kept only for screen
+readers, so the row reads shape, name, workspace and age on one line, and a
+band entry, whose second line says the state, draws it `wordless`.
+`ui/test/mark.test.tsx` fails when two of the seven drawings (the six marks and refused) are equal
+once class and colour are taken away, but for gone and refused, which both
+draw the design's `m-gone`, or differ from the design page's symbols.

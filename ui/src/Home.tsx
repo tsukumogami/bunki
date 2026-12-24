@@ -3,9 +3,10 @@ import { getConversation, type Fetch } from "./api";
 import { BAND_EMPTY, BAND_HEADING, BAND_READING, itemKey, SOME_UNREADABLE, treeLines, TURN_ENDED, waitWord } from "./Band";
 import { HandOffNotice } from "./HandOffNotice";
 import { age, itemTarget, type NeedsBand, type Placed, type Rail } from "./lineage";
-import { Mark } from "./Mark";
+import { Mark, type WaitMarkValue } from "./Mark";
 import { lastLineText } from "./markdown";
 import { NeedItem } from "./NeedItem";
+import { CardPlace } from "./cardPlace";
 import { PermissionCard } from "./PermissionCard";
 import type { Conversation as ConversationDoc, TaskList as TaskListDoc } from "./types";
 
@@ -193,7 +194,8 @@ interface Props {
 // its permission card in place, answerable here, or else its hand-off
 // notice; a need shows as a NeedItem with its stop mark, with the hand-off
 // notice of the question it was merged with. Turn ended follows, the top
-// sessions needsBand lists there, each with its closing message's last line.
+// sessions needsBand lists there, each with its closing message's last line
+// and, as in the session list, the mark its wait draws.
 //
 // Its trees and both counts come from the one Rail App works out for the
 // rail's band too, so the two can't disagree about what waits on the
@@ -201,7 +203,7 @@ interface Props {
 // card's edge.
 export function Home({ list, rail, lost = false, onSelect, onNew, now, fetchFn, tick = 0, onRefused, onAnswered }: Props) {
   const at = now ?? Date.now();
-  const { arranged, band } = rail;
+  const { arranged, band, waits } = rail;
   const settled = band.state !== "reading";
   const unreadable = band.state === "some_unreadable";
   const listed = list !== null && list.tasks.length > 0;
@@ -220,9 +222,8 @@ export function Home({ list, rail, lost = false, onSelect, onNew, now, fetchFn, 
     const card = conversation.card;
     if (card !== undefined && fetchFn !== undefined) {
       return (
-        <div className="home-card">
+        <CardPlace key={card.id} className="home-card">
           <PermissionCard
-            key={card.id}
             taskId={wait.task.id}
             card={card}
             fetchFn={fetchFn}
@@ -232,7 +233,7 @@ export function Home({ list, rail, lost = false, onSelect, onNew, now, fetchFn, 
               onAnswered?.();
             }}
           />
-        </div>
+        </CardPlace>
       );
     }
     return conversation.notice === undefined ? null : (
@@ -244,11 +245,12 @@ export function Home({ list, rail, lost = false, onSelect, onNew, now, fetchFn, 
 
   // entry draws a session as a button: its mark, name, workspace and age,
   // then what follows them (the wait's word, or a closing message's line).
-  const entry = ({ task, workspace }: Placed, after: string, afterClass: string) => {
+  // wait is the mark its wait draws in place of its harness mark.
+  const entry = ({ task, workspace }: Placed, after: string, afterClass: string, wait?: WaitMarkValue) => {
     const ago = age(task.created, at);
     return (
       <button type="button" className="home-entry" onClick={() => onSelect(task.id)}>
-        <Mark task={task} />{" "}
+        <Mark task={task} wait={wait} />{" "}
         <span className="home-name" title={task.name}>
           {task.name}
         </span>{" "}
@@ -287,7 +289,7 @@ export function Home({ list, rail, lost = false, onSelect, onNew, now, fetchFn, 
               {band.trees.map((tree) => (
                 <li key={tree.top.task.id} className="home-tree">
                   <button type="button" className="home-tree-heading" onClick={() => onSelect(tree.top.task.id)}>
-                    <Mark task={tree.top.task} />{" "}
+                    <Mark task={tree.top.task} wait={waits?.get(tree.top.task.id)?.mark} />{" "}
                     <span className="home-name" title={tree.top.task.name}>
                       {tree.top.task.name}
                     </span>{" "}
@@ -335,7 +337,7 @@ export function Home({ list, rail, lost = false, onSelect, onNew, now, fetchFn, 
               <h3 className="home-turn-heading">{TURN_ENDED}</h3>
               <ul className="home-turn-entries">
                 {band.turnEnded.map((placed) => (
-                  <li key={placed.task.id}>{entry(placed, closingLine(conversations.get(placed.task.id)), "home-line")}</li>
+                  <li key={placed.task.id}>{entry(placed, closingLine(conversations.get(placed.task.id)), "home-line", waits?.get(placed.task.id)?.mark)}</li>
                 ))}
               </ul>
             </>

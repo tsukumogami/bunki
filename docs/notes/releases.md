@@ -1,0 +1,160 @@
+# Releases
+
+Read this before cutting a release, or changing a release workflow, `install.sh`, the Homebrew cask, the apt repository or the tsuku recipe. The package commands are in [CLAUDE.md](../../CLAUDE.md#build-and-test), and what `install.sh` must keep the same as the app and the guides is in [install-docs.md](install-docs.md).
+
+## Cutting a release
+
+A release is cut with `/shirabe:release`, never by pushing a tag by hand. The
+skill reads `.claude/shirabe-extensions/release.md` (its release check,
+`scripts/release-preflight.sh`, and the tsuku update and checks it runs on
+the releaser's machine afterwards), creates a draft release with the notes,
+and dispatches `.github/workflows/prepare-release.yml`. That calls shirabe's
+reusable release workflow, which refuses unless every job of `ci.yml` is
+green on the release commit (the `required-checks` list), then tags the
+commit `v<version>` with the notes as the tag's message and pushes the tag
+with the secret `RELEASE_PAT` (a tag pushed with github.token starts no
+workflow). bunki has no `.release/set-version.sh`: the version lives only in
+the tag, so the push carries no commit, which main's branch protection would
+refuse. Before that call, the job `readme-version` runs
+`scripts/check-readme-version.sh` on the commit being released with a
+read-only token, and the `release` job needs it, so a README that
+doesn't cover the version pushes no tag. A minor or major release and a
+prerelease need the link under the README's Status heading to name exactly
+that version, and the pull request that brings a minor or major release's
+feature changes it. A patch release (patch above 0, no suffix) also passes
+when the README names the same major and minor version with a lower patch
+number and no suffix, so it needs no README change; a README naming a newer
+version never passes. `release-required-checks.yml` runs
+`scripts/check-release-required-checks.sh` on any pull request that changes
+a workflow, `scripts/`, the README or the release extension, so a renamed
+`ci.yml` job can't silently refuse every release, and tests it, the preflight
+and the README's version check. The dispatch takes `dry-run: true` to check everything, the README's
+version included, and tag nothing.
+
+## The release workflow
+
+Pushing a version tag (`v<major>.<minor>.<patch>`, optionally `-suffix`) runs
+`.github/workflows/release.yml`; a prerelease tag, which the skill doesn't
+cut, is still pushed by hand, and needs the README to name that prerelease.
+Its `version` job, which every build job waits on, checks the tag's form and
+runs `scripts/check-readme-version.sh` on the tagged commit, so a README
+that doesn't cover the version builds nothing. Its `linux` and `macos` jobs build, check and
+install-test the deb, the Linux tarball and the two macOS zips, and build
+and check the two macOS disk images, from the tagged commit, as above, with
+a read-only token. So does the `core` job,
+where goreleaser builds bunki-core with `.goreleaser.yaml` (Linux and macOS,
+amd64 and arm64, always with `-tags embedui`) without publishing, skipping
+its own page build (`--skip=publish,before`) so the archives embed the same
+`ui-dist` as the packages. The read-only `assets` job puts those four
+archives, the packages and `install.sh` in one folder and writes one
+`checksums.txt` over them with `packaging/checksums.sh`. Only the `release`
+job can write, and it checks out and builds nothing: it checks the assets
+against `checksums.txt`, attests every file's build provenance, puts the
+files on the tag's draft (the skill's, or one it creates from the tag's
+message when there is none, failing on two drafts or leftover files), and
+publishes it. Nothing is code-signed beyond the macOS
+apps' ad-hoc signature.
+
+## The install routes a release feeds
+
+The release feeds six install routes, one procedure each under
+`docs/install/`: the .deb and the .dmg, downloaded from the release and
+opened by hand; `install.sh`; the Homebrew cask; the apt repository; and
+tsuku's recipe. `install.sh`, fetched from
+`releases/latest/download/install.sh`, installs the release's .deb with
+`sudo apt-get install` on Ubuntu x86-64 (the one `_amd64.deb` line in
+`checksums.txt`, downloaded into an owner-only `mktemp -d` folder), saying
+first that it's about to ask for an administrator password; sudo runs only
+`apt-get install` and `apt-get remove`, after a `sudo -v` check. Once the deb
+is in, it removes the per-user copy earlier versions of the script unpacked
+under `${XDG_DATA_HOME:-~/.local/share}` (version folders, `current` link,
+launcher entry, icon), printing each path. On macOS 15 or later it stays per
+user without sudo: `~/Applications/bunki.app` (copied with `ditto`,
+signature kept). Another architecture, Linux without `apt-get`, a failing
+sudo and macOS before 15 are refused before anything is downloaded. It
+checks the download against `checksums.txt` and fails when neither
+`sha256sum` nor `shasum` is there. Once the app is in, and on Ubuntu after
+`sudo -k`, it brings niwa, koto and shirabe: `find_tool` looks for each where
+the app does (the login shell's PATH and the folders `toolkit.ts` searches)
+and compares its version with the package's `toolkit-minimums`; one the app
+would accept is left alone, and for any other `ensure_tool` downloads that
+tool's own `install.sh` from its main branch, whole, over HTTPS, and runs it
+from stdin with no options, `sh` for niwa and `bash` for the others. Those
+scripts aren't pinned or checked against a checksum, and they add a line to
+the shell startup files. `ensure_plugin` then adds the shirabe plugin with the
+`claude` the same search finds, unless the installed-plugins record lists it.
+No `BUNKI_` variable reaches an installer or `claude` (`plain_environment`).
+What a second search or the record says decides each result, a failed item
+never stops the next, and the closing lines give the app, niwa, koto, shirabe
+and the plugin in that order as `installed`, `updated`, `skipped` or `failed`,
+a failed one with the command to run; the exit status is 1 when any failed.
+`--app-only` leaves the tools and the plugin out, and then no startup file
+changes. `--uninstall` removes bunki alone (on Ubuntu with `sudo apt-get
+remove -y bunki`) and `--purge` the app's data too; `BUNKI_VERSION`,
+`BUNKI_DOWNLOAD_BASE` and `BUNKI_TOOL_INSTALLER_BASE` (the last two `https://`
+or `file://`, printed when set) override the version, the package's download
+place and the tools' installers' (`<base>/<tool>/main/install.sh`), which
+`packaging/test-install.sh` uses. That test's tool installers, `claude` and
+`gh` are stand-ins that record what they receive, and so are sudo, apt-get and
+dpkg-query on Linux unless `BUNKI_TEST_APT=real`, which the `desktop` and
+`install-route` jobs and the release's `linux` job set so the deb is really
+installed and removed on the runner. With `--real-installers`, which runs on
+GitHub Actions only and which only the `install-route` and `install-route-macos`
+jobs pass, it runs the route once with the tools' real installers instead. The Homebrew cask
+`packaging/homebrew/bunki.rb` is a template `update-cask.sh` fills from a
+release's `checksums.txt`. The `homebrew` job fills it from the published
+`checksums.txt` and pushes it to `tsukumogami/homebrew-tap` as
+`Casks/bunki.rb` with `packaging/homebrew/publish-cask.sh`, whose tap
+address is a constant and whose token (`HOMEBREW_TAP_TOKEN`) reaches git
+only as a `-c http.extraheader`; it stays off until the owner sets
+`HOMEBREW_PUBLISH` to `true`, skips prerelease tags, and warns and does
+nothing when the token is missing. The cask keeps quarantine. The `apt` job builds an apt
+repository new from the release's deb, checked against the published
+`checksums.txt`, signs it with `packaging/apt/build-repo.sh` and uploads it
+to an S3-compatible bucket, never reading the bucket back; it stays off until the owner sets it up as
+`packaging/apt/README.md` says. `packaging/apt/test-repo.sh` serves a
+repository it builds over HTTP on 127.0.0.1, fetches the keyring from there
+and reads it with apt through the README's source line; with
+`BUNKI_TEST_APT=real`, which the `desktop` job sets, it also installs and
+upgrades bunki through the system's apt, checks another key is refused, and
+removes bunki, the source and the keyring on exit.
+
+## The tsuku recipe
+
+The tsuku recipe, `.tsuku-recipes/bunki.toml`, is read from main by
+`tsuku install tsukumogami/bunki` (tsuku v0.16.0 or later), which takes the
+version and the files from the latest release, so it works only once a
+release exists. On Linux it installs the tarball under `~/.tsuku/tools/`
+with a launcher entry running `bunki-launcher`, and prints a notice that
+bunki runs without Chromium's sandbox on Ubuntu 24.04 and later; on macOS it
+installs the zip for the Mac's architecture under `~/.tsuku/apps/`, linked into
+`~/Applications`, and prints nothing. Both check the download against the
+release's `checksums.txt`; the recipe pins no checksum. The notice's lines
+are the ones `docs/install/tsuku.md` shows, its first a whole line under
+that doc's heading "The sandbox exception on Ubuntu";
+`packaging/tsuku/check-recipe.sh` checks that, that every address in the
+recipe is under the release's download folder or the docs, that the recipe
+never turns the sandbox off, and that its one app_bundle step, filled in as
+tsuku fills it, names `bunki-<version>-macos-arm64.zip` on arm64 and
+`bunki-<version>-macos-x64.zip` on amd64 under the release's download folder,
+with `checksums.txt` and `bunki.app`, with a planted-violation `--self-test`.
+That last check is static because tsuku v0.16.0 can't show the address
+without a download: `tsuku eval --os darwin` fetches `checksums.txt` while it
+builds the plan. `packaging/tsuku/test-recipe.sh` uses tsuku v0.16.0, built
+from the commit that tag names (the commit is a constant in the script). On
+Linux it installs the recipe against a package built on the machine. tsuku
+can't be pointed at local files, so the test runs `core/tools/fakegithub`, an
+HTTPS proxy with a certificate authority made for the run, which answers for
+github.com, api.github.com and raw.githubusercontent.com with the recipe and
+a release `v<version>` holding the package, and refuses every other host;
+tsuku trusts it through `SSL_CERT_FILE` and runs under strace, and the test
+fails on any write outside its scratch folder or any sudo. On macOS it
+installs nothing: Go there trusts only the system's trust settings, and a
+hosted runner refuses to let a job change them (`security authorizationdb
+write` answers `NO (-60005)`), so the install from a real release is checked
+by hand on a Mac. It runs `tsuku validate --json` on the recipe with both
+proxies at a closed port, unpacks the zip with `ditto` to `bunki.app` alone
+and runs `codesign --verify --deep --strict` on it, needing neither root nor
+the network. `packaging/tsuku/macos-path_test.sh` runs that path on any
+system with stand-ins for `uname`, tsuku, `ditto`, `codesign`, and `sudo`
+and `security` answering as the runner did, and fails if it runs either.

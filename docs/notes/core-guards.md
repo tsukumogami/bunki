@@ -1,0 +1,184 @@
+# What bunki-core may write, dial and run
+
+Read this before adding a file write, a connection, a program start, an import or an API route to bunki-core, or changing `core/internal/child`, `core/internal/wstrust`, `.golangci.yml` or `core/tools/readonlycheck`.
+
+bunki-core writes files only under its `--data-dir`, with one exception:
+`core/internal/wstrust` appends one `[claude]` block to the
+`.niwa/workspace.toml` of a workspace a make just made, when the make form
+asked for it and the file has no claude setting yet, through an `os.Root` at
+that folder; it refuses a symlinked or missing config and never creates one.
+The block holds `trust_instances = true` when the trust box (ticked by
+default, `trust` in `POST /api/makes`) asked, and `plugins = ["<key>"]` when
+the skills box (ticked by default and shown only while shirabe is installed,
+`skills` in the request) asked, `<key>` being the record key of the shirabe
+install the Run as list reads (`skills.Key`, normally `shirabe@shirabe`),
+held by `wstrust.NewPlugin` to `shirabe@` and a marketplace name of letters,
+digits, `.`, `_` and `-`. No `marketplaces` line is written, so niwa
+installs the plugin from the marketplace Claude Code already has, at the
+version registered there. A make's `last` then carries `trust` and `plugin`
+(`added`, `present` or `failed`, each only when asked; `plugin` is `failed`
+too when no shirabe is installed) and their sentences, which the page shows
+and a kept record keeps across retries. Without `trust_instances` niwa's
+dispatch is refused by Claude Code with "Workspace not trusted"; niwa
+removes the instance it made, and bunki answers only once niwa has exited.
+Without the plugin a session started as a skill there records only
+"Unknown command". bunki-core opens no outbound
+connection but the hook's dial of `hook.sock`, and runs no program but niwa
+and koto, both found on the absolute entries of its PATH that exist as
+directories (niwa refuses a search path holding any other). koto runs in nine
+shapes only, `koto session list --steps --execution-dir <folder>` and `koto
+session list --execution-dir <folder>`, each run from that folder, and `koto
+decisions open --person owner --at <anchor> --format v1`, `koto wait show
+--harness-session <id> --format v1`, `koto wait show <name> --format v1`,
+`koto session mode get <id>`, the presence lease's take and release, `koto
+session mode lease <session-id> --holder <holder> --for 120` and the same
+with `--release` in place of `--for 120`, and the auto launch, `koto session
+mode launch <session-id> --mode auto --by person --at <time> --label
+dispatch`, which nothing calls yet, each run from `/`, with
+niwa's environment plus `KOTO_SESSION_BACKEND=local` and no other
+`KOTO_SESSION_` variable. One more package may start a program:
+`core/internal/child`, which starts, feeds, interrupts and ends one Claude
+Code process for a session. Nothing calls it yet, so bunki-core runs no
+claude. It runs the `claude` its launch names (`child.Program`), never one
+from bunki-core's own PATH, in one shape, `claude -p --input-format
+stream-json --output-format stream-json --verbose --permission-prompt-tool
+stdio` and then the launch's own arguments (`child.Args`), which must name the
+session id once and carry no flag the package sets itself. `Start` refuses a
+launch holding this start's API credential or naming a plugin folder that is,
+or is inside, bunki's own, and it sends no message: the caller checks the
+session and then calls `Send`. An exit's reason is a failed turn's error only
+when the process exits by itself within 2 seconds of it (`failureLasts`) with
+nothing said in between. Everything that decides which program runs, and with
+which arguments, is in `core/internal/child/command.go`, whose exact source
+`readonlycheck` holds. Every message of the stream protocol is in
+`core/internal/child/protocol.go`, whose header lists the flags and messages not
+yet confirmed against a real Claude Code. `End` closes the input, waits 2 seconds
+(`Grace`), sends the process group SIGTERM, waits 2 more and sends SIGKILL;
+`EndNow`, and `EndAll` for a quit, start from SIGTERM so they fit
+`ShutdownLimit`, which `core/internal/child/limits_test.go` checks. The input
+closes behind the replies already queued, and the ladder never waits for them: its
+next step closes it at once. A request still open then is over. An `Answer` allows
+a call only when it says a person gave it (`ByPerson`) and leaves the input as it
+was; any other allow goes out as a deny. A question's allow needs `Answers` too,
+each to a question it asks, which `child` puts in the call's own input in place
+of any `answers`, `annotations` or `response` the agent wrote there; an allow of
+anything else with `Answers` goes out as a deny. Every reply carries a label,
+`user_temporary` for a person's allow, `user_reject` for a person's deny and
+`config` for bunki's own refusal, `child.Deny`'s included, set in `answerLine`
+alone. `Answer.Handed` is called once and says whether the request was still open
+when its reply was queued; the request's context ends with `ErrWithdrawn` or
+`ErrExited` as its cause. A line that can't be read is dropped, but one with
+`control_request` anywhere in it, cut across writes or past the length limit
+included, ends the session, as a request with no id does: nobody could answer it.
+The exit's reason is then `ReasonUnreadable`. `EndOrphan`
+ends a process left by a bunki-core that was killed, and rechecks its user,
+program, session id and start time before each signal; another start time means
+the process is gone, and a missing one leaves it alone, unconfirmed. `Process`
+gives the id and start time to keep for it. Its tests run
+`core/tools/fakeclaude`, never a real Claude Code; only a test file may
+replace the program. That's enforced, not just stated.
+`.golangci.yml` bans write calls, network clients and process starts (only
+`core/internal/fsread` may open files to read, only `core/internal/appdata` may
+write, and only under the data directory, `core/internal/wstrust` aside, only `core/internal/hookclient` may
+dial, only `core/internal/niwarun` may
+run niwa, only `core/internal/kotorun` may run koto and only
+`core/internal/child` may run claude), `core/tools/readonlycheck` checks the whole dependency graph of the
+binary the same way and holds niwa's arguments to constants and validated
+values and koto's to nine exact shapes, the lease's take and release and
+the auto launch among them, each built from a `niwarun.SessionID` and a
+`kotorun.Holder` or `kotorun.LaunchTime` with `dir:` `RootDir`: the two listings, each ending in
+one unchanged `Dir` parameter's `Arg()` with `dir:` that same parameter's
+`Arg()` (a planted `--steps` after the folder, `--steps=` value, added flag,
+`Anchor`'s `Arg()` as the folder or other run folder fails it), and the
+needs read, `decisions open --person owner --at`, one unchanged `Anchor`
+parameter's `Arg()` and `--format v1`, with `dir:` the constant `RootDir`,
+`/` (a planted added flag, changed word, unvalidated `--at` value, other run
+folder or added `KOTO_SESSION_` variable fails it), and the wait read,
+`wait show --harness-session`, one unchanged `HarnessID` parameter's `Arg()`
+and `--format v1`, with `dir:` `RootDir` (a planted `--dialog-text`, changed
+word, plain string, `Dir` or `Anchor` value, other run folder or added
+`KOTO_SESSION_` variable fails it), the by-name wait read, `wait show`, one
+unchanged `SessionName` parameter's `Arg()` and `--format v1`, with `dir:`
+`RootDir` (a planted `--dialog-text` after the name or before `--format`,
+changed word, plain string, `Anchor`, `HarnessID` or `Dir` value, a
+`SessionName` given to the harness form, other run folder or added
+`KOTO_SESSION_` variable fails it), and the mode read, `session mode get`
+and one unchanged `HarnessID` parameter's `Arg()`, with `dir:` `RootDir` (a
+planted `--caller-mode` or `--window` after the id, `session mode set`,
+plain string, `Dir` or `Anchor` value, other run folder or added
+`KOTO_SESSION_` variable fails it). A call matches the longest shape that
+leads it, so the by-name `wait show` shape, a prefix of the harness form's
+words, can't capture a harness call; the self-test reverses kotorun's
+shapes, so the by-name one is listed first, and checks a harness call with
+an added flag still fails and the real reads still pass. A literal of a
+runner's validated type holding a value, `kotorun.Anchor`, `kotorun.Dir`,
+`kotorun.HarnessID`, `kotorun.SessionName`, `kotorun.Holder` and
+`kotorun.LaunchTime`, `niwarun.SessionID` and `niwarun.Folder`,
+`child.Args` and `child.Program`, may appear
+only in that type's constructor, `AnchorFor`, `NewDir`, `HarnessIDFor`,
+`NewSessionName`, `HolderFor`, `LaunchTimeOf`, `NewSessionID`, `NewFolder`,
+`NewArgs` or `NewProgram`
+(rule `validated-literal`; the empty literal, the zero value, is allowed),
+so no value reaches a shape unchecked. `NewSessionName` checks a name's
+form, not whose it is, so any reference to it, a call or a function value,
+outside `core/internal/needs`, kotorun's own besides its declaration
+included, fails rule `ctor-caller`; the self-test plants calls from
+another package, from `core/internal/api` with the request's name, a
+function value and a call inside kotorun, and a call from the needs parse
+as a control. It also holds the hook to one
+`net.DialTimeout("unix", "hook.sock", ...)`, a unix listen to `appdata`, and
+`ApplyAnswer` and `AnswerQuestion`, which answer a permission request or a question,
+to the answer endpoint's handler in `core/internal/api`, and koto's session
+settings to `kotorun`'s one `KOTO_SESSION_BACKEND=local`, and `wstrust`'s
+write to one `WriteString` of its `block` function, which makes no call,
+with the plugin key a validated value's `Arg()` and no writer from `io` or
+`fmt` (rule `trust-write`). It holds child's one command to
+`append([]string{<the shape's words>}, x.Args()...)`, `x` the function's
+unchanged `Args` parameter, and `testProgram`, the option that replaces the
+program, to test files (rule `test-program`), and `ByPerson`, which says a person
+gave an answer to a permission request or a question, to permreq's
+`Hosted.ApplyAnswer` and `Hosted.AnswerQuestion`, set by
+name or in a literal without field names, and refuses a named list or map of
+answers, whose literals it couldn't tell (rule `by-person`). Since it reads syntax only,
+`core/tools/readonlycheck/indirect.go` refuses the ways to write those things
+that the rules can't read: in a runner, an exec function kept as a value or in
+parentheses, an `exec.Cmd` made any other way, an `*exec.Cmd` in a result, a
+field, a parameter or a package variable, where another package could change it
+(rule `runner-cmd`), a pointer to `Path` or a folder, an args list read outside the exec call or held by a type that isn't
+`invocation`, a type made from `invocation` or a validated type, a validated
+type's field set outside its constructor's literal, and a name that hides a
+shape's constant, `append` or `find`; and in any package a dot import (rule
+`dot-import`) or `reflect` (rule `reflect-import`). child is held one way more
+(`core/tools/readonlycheck/pinned.go`): `command.go` alone may import `os/exec`
+there or name `runCommand`, which doesn't check its arguments (rules
+`exec-import` and `unchecked-start`), it hands the rest of the package
+functions and never the `exec.Cmd`, no file of the package may give a
+predeclared name a meaning of its own, and `command.go` and `proc_darwin.go`
+must match the SHA-256 kept in `pinned.go` (rule `pinned-file`). Review with
+care what a change to either file can start, then set the digest the violation
+prints; macOS alone checks `proc_darwin.go`'s. The guard's job ends there: it
+stops a change that starts a program in any ordinary way, and in the indirect
+ways listed here. It can't stop code written to hide what it does; code review
+covers that. A new way past it that ordinary code could plausibly contain is a
+fault in the guard, and gets a rule and a plant. It reads only the files built
+for the system it runs on, so none built for Linux arm64 or macOS amd64 alone.
+The binary may hold no standard package but
+`os/exec` that imports `os/exec`, as `net/http/cgi` and `go/build` do.
+`unsafe` has one exception,
+`core/internal/child/proc_darwin.go`, for one `syscall.Syscall6` of
+`SYS___SYSCTL` that sets nothing: macOS gives a process's arguments no other
+way, and a second call, another call or `unsafe` outside that call's arguments
+fails. Only `core/internal/hostlib`, which doesn't exist yet, may import
+niwa's Go module, and no package may import another (rule `module-import`);
+the modules the binary may hold are listed in
+`core/tools/readonlycheck/modules.txt`, so an import that brings more modules
+adds them there. Every package under `core/internal` is checked, whether or
+not the binary holds it yet, but `core/internal/lintfixture`. The sentinel runs the built binary and fails if any file under its
+home, harness home or workspace changes. Each guard has a self-test with planted
+violations, so a guard that stops catching things fails CI too.
+
+## API requests
+
+Every `/api/` request but the start-code exchange needs the per-start credential
+in `X-Bunki-Credential`, and requests that change something need the page's
+exact Origin; `core/internal/guard` holds those rules.
