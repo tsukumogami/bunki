@@ -192,7 +192,8 @@ minute to be told what bunki already knew.
   turns. It may still ask niwa which sessions exist and which session started
   which, at most once a minute each per workspace when nothing suggests the
   answer changed, and koto for needs and workflow steps, no more often than
-  today, until koto can say that they changed.
+  today, until koto can say that they changed. A read that failed may be tried
+  again up to three times.
 - **R18. Asked once for all windows.** A question bunki-core has to put to niwa
   or koto is put once, however many windows show the answer.
 - **R19. Several windows.** With six windows open on one bunki-core, each on
@@ -381,8 +382,10 @@ twenty niwa sessions.
 - **A fixed settling time stays for stops with no turn-end record.** The
   harness marks a session idle a moment before it finishes writing the turn, so
   showing the stop on that mark alone would let the mark show ahead of the
-  reply. Nearly every turn ends with the record, and those meet the 2 seconds.
-  The rest wait out the settling time and get 5 seconds.
+  reply. A turn that ends with the record meets the 2 seconds if the record
+  follows the idle mark within about 1.5 seconds. That's an assumption: how soon
+  it follows, and how many turns leave none, has to be timed before the hold is
+  built. The rest wait out the settling time and get 5 seconds.
 - **The mark goes first only when koto is slow.** Holding the mark until koto
   answers, however long, would keep the row consistent but leave a stopped
   session reading as working for up to koto's 3-second limit. Saying "stopped"
