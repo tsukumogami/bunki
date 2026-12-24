@@ -90,14 +90,15 @@ function moved(a: readonly Spot[], b: readonly Spot[]): boolean {
 
 // CardPlace holds one permission card; give it the request's id as its key.
 //
-// When the card appears, or anything but the person's wheel or a resize moves it,
+// When the card appears, or a change to the page moves it,
 // and a button would then sit under the resting pointer, it leaves room above
 // the card so the buttons start below the pointer, before the page is drawn.
 // So a click made without moving the pointer, however late, lands on no
 // button. The room stays once the pointer has gone, since closing it would
 // move the buttons again.
 //
-// For SETTLE_MS after that the card also takes no press: one already on its
+// For SETTLE_MS after that, or after a scroll that isn't the wheel's moves it,
+// the card also takes no press: one already on its
 // way, a pointer still moving, or a key that reached a button through Tab. A
 // press is judged by when it was made, by the event's own time, so one that
 // waited for a slow draw counts as made before it.
@@ -147,8 +148,10 @@ export function CardPlace({ className, children }: { className?: string; childre
       told.current();
     };
     // The person sees the card move as they turn the wheel or resize the
-    // window. Any other scroll may be the page's or the browser's, making up
-    // for something that came or went above.
+    // window. Any other scroll may be theirs too, by the keyboard, or the
+    // browser's, making up for something that came or went above: the card
+    // then settles again. No scroll changes the room, which would hold the
+    // card at the pointer while the person scrolls past it.
     const note = () => {
       last = spots(place);
     };
@@ -157,11 +160,10 @@ export function CardPlace({ className, children }: { className?: string; childre
       wheeled = e.timeStamp;
     };
     const scroll = () => {
-      if (performance.now() - wheeled < WHEEL_MS) {
-        note();
-      } else {
-        check();
+      if (performance.now() - wheeled >= WHEEL_MS && moved(spots(place), last)) {
+        since = performance.now();
       }
+      note();
     };
     const settling = (e: Event) => e.timeStamp < since + SETTLE_MS;
     const press = (e: Event) => {

@@ -271,8 +271,8 @@ class Page {
     await this.send(this.layout.region, ["wheel", "scroll"], {});
   }
 
-  // shifted is a scroll the browser makes by itself, to make up for something
-  // that changed above.
+  // shifted is a scroll with no wheel: by the keyboard or the scrollbar, or the
+  // browser's own, to make up for something that changed above.
   async shifted(by: number): Promise<void> {
     this.layout.region.scrollTop += by;
     await this.send(this.layout.region, ["scroll"], {});
@@ -586,25 +586,46 @@ for (const name of BUTTONS) {
     }
   });
 
-  test(`a scroll the browser makes by itself: ${name} ${MEANT}`, async (t) => {
+  test(`a scroll without the wheel: ${name} ${MEANT}, and the card scrolls on past the pointer`, async (t) => {
     const core = new FakeCore();
     core.tasks = [task("alpha", 0, PERMISSION)];
     core.items.set("alpha", messages(40));
     core.cards.set("alpha", card("r1", 3));
     await withPage(t, core, async (page) => {
       await page.select("alpha");
-      await page.scrollTo(100);
-      // Just beside the button, then under it.
-      for (const beside of [5, 40]) {
-        page.now += LATER;
-        const r = page.layout.rect(page.button(name));
-        const at = { x: ACROSS[name], y: r.top - beside };
-        await page.point(at);
-        await page.shifted(beside + 10);
-        page.now += LATER;
+      await page.scrollTo(60);
+      page.now += LATER;
+      const top = () => page.layout.rect(page.button(name)).top;
+      const from = top();
+      const at = { x: ACROSS[name], y: from - 30 };
+      await page.point(at);
+      for (let by = 10; by <= 100; by += 10) {
+        await page.shifted(10);
+        assert.equal(top(), from - by, `the button after scrolling ${by} pixels`);
+        page.now += AT_ONCE;
         await page.clickAt(at);
-        assert.deepEqual(core.answers, [], `moved ${beside + 10} pixels, the card ${MEANT}`);
+        assert.deepEqual(core.answers, [], `scrolled ${by} pixels, the card ${MEANT}`);
       }
+    });
+  });
+
+  test(`a card that grows by a line with the pointer just under its buttons: ${name} ${MEANT}`, async (t) => {
+    const core = new FakeCore();
+    core.tasks = [task("alpha", 0, PERMISSION)];
+    core.items.set("alpha", messages(12));
+    core.cards.set("alpha", card("r1", 3));
+    await withPage(t, core, async (page) => {
+      await page.select("alpha");
+      page.now += LATER;
+      const r = page.layout.rect(page.button(name));
+      const at = { x: ACROSS[name], y: r.bottom + 5 };
+      await page.point(at);
+      core.cards.set("alpha", card("r1", 4));
+      await page.refresh();
+      assert.notEqual(page.layout.rect(page.button(name)).top, r.top, "the button moved");
+      page.now += LATER;
+      await page.clickAt(at);
+      assert.deepEqual(core.answers, [], `the card ${MEANT}`);
     });
   });
 }
