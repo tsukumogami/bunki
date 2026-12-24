@@ -118,11 +118,13 @@ const LEAVES: Record<string, number> = { textarea: 60, button: 30, label: 24 };
 // card's two buttons sit side by side. below is the room under a card's buttons,
 // and wrapped how many more lines a card's text takes while the page's fonts
 // aren't there yet, or in a narrower window. noticed is how much taller than
-// one line the "Started" notice is.
+// one line the "Started" notice is, and aside how far to the right of their
+// places a card's buttons are.
 class Layout {
   below = 16;
   wrapped = 0;
   noticed = 0;
+  aside = 0;
   private at = 0;
 
   constructor(readonly region: FakeElement) {
@@ -198,7 +200,7 @@ class Layout {
     }
     const siblings = this.blocks(parent);
     if (parent.hasClass("actions")) {
-      const left = 108 * siblings.indexOf(el);
+      const left = 108 * siblings.indexOf(el) + this.aside;
       return { top: outer.top, bottom: outer.top + 30, left, right: left + 100 };
     }
     let top = outer.top - (parent === this.region ? this.region.scrollTop : 0);
@@ -1094,6 +1096,47 @@ function withFocus(t: TestContext): void {
 }
 
 const STILL = "under a still pointer, takes nothing";
+
+for (const view of ["conversation", "home view"]) {
+  // resting shows a settled card and leaves a finger at x, by pixels under the
+  // top of its buttons.
+  const resting = async (t: TestContext, x: number, by: number, body: (page: Page, core: FakeCore, at: Point) => Promise<void>) => {
+    const core = homeCore();
+    core.items.set("asks", messages(12));
+    core.cards.set("asks", card("r1", 3));
+    await withPage(t, core, async (page) => {
+      if (view === "conversation") {
+        await page.select("asks");
+      }
+      await page.frame();
+      page.now += LATER;
+      const at = { x, y: page.layout.rect(page.button("Deny")).top + by };
+      const event = new FakeEvent("pointermove", { timeStamp: page.now, clientX: at.x, clientY: at.y });
+      Reflect.set(event, "pointerType", "touch");
+      await act(async () => {
+        page.layout.hit(at.x, at.y).dispatchEvent(event);
+      });
+      await body(page, core, at);
+    });
+  };
+
+  test(`a card that moves sideways in the ${view}: Deny, brought to where a finger was on Allow once, takes nothing`, async (t) => {
+    await resting(t, 50, 15, async (page, core, at) => {
+      page.layout.aside = -60;
+      await page.resize(0);
+      page.now += LATER;
+      await page.tap(at);
+      assert.deepEqual(core.answers, []);
+    });
+  });
+
+  test(`a card that moves a little under a finger on Deny in the ${view} gets no room, though Allow once is near`, async (t) => {
+    await resting(t, 115, 25, async (page) => {
+      await page.resize(1);
+      assert.equal(page.room(), 0);
+    });
+  });
+}
 
 for (const name of BUTTONS) {
   for (const view of ["conversation", "home view"]) {

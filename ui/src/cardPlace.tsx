@@ -89,15 +89,18 @@ function spots(place: HTMLElement): Spot[] {
     });
 }
 
-// under is which of the buttons the pointer is within near pixels of, the room
-// they keep from it unless given, up being how far above their places they're
-// looked for; -1 for none.
+// under is which of the buttons the pointer is on or nearest to, within near
+// pixels, the room they keep from it unless given; -1 for none. up is how far
+// above their places they're looked for. The buttons stand closer together than
+// a finger's room, so more than one can be near.
 function under(at: readonly Spot[], up = 0, near = pointer?.clear ?? 0): number {
   const p = pointer;
   if (p === null) {
     return -1;
   }
-  return at.findIndex((s) => p.x >= s.left - near && p.x <= s.right + near && p.y >= s.top - up - near && p.y <= s.bottom - up + near);
+  const away = at.map((s) => Math.max(s.left - p.x, p.x - s.right, s.top - up - p.y, p.y - s.bottom + up, 0));
+  const least = Math.min(...away);
+  return least <= near ? away.indexOf(least) : -1;
 }
 
 function moved(a: readonly Spot[], b: readonly Spot[]): boolean {
