@@ -22,8 +22,8 @@ Draft
 People follow their niwa sessions in bunki's window: they see which session is
 working and which waits on them, read a conversation, send a message or leave one
 to go when the turn ends, answer a permission request, remove a finished session.
-Many of those sessions were started from a terminal, not from the window. All of it
-works today, and people have come to count on it.
+Many of those sessions were started from a terminal, not from the window. People
+have come to count on all of it.
 
 Nothing written down says so. What the window does is spread over the page's code,
 hundreds of tests named for the detail each one checks, and a few hand walks written
@@ -38,18 +38,20 @@ tried by hand on whatever day somebody thought to. bunki also stands on niwa, ko
 shirabe and Claude Code, which each release on their own schedule, so something that
 worked then may not work now with bunki itself unchanged.
 
-The releaser sees none of this. The checks a release waits on say the tests pass.
+The releaser can't see those gaps. The checks a release waits on say the tests pass.
 They don't say which of the things people rely on those tests cover, which nobody has
 tried since the tools under bunki moved, or which are known to be broken.
 
 ## User Outcome
 
 Someone who follows sessions in the window can update bunki without wondering what
-they'll lose. What worked before the update works after it. Where something is done
+they'll lose. What worked before the update works after it, unless the owner decided, on
+record, to ship that release with something known to be broken. Where something is done
 differently, that was a decision, and they can read what to do now instead.
 
-A contributor can read, in a person's terms, what the window has to keep doing, and
-learns from their own pull request, not from a complaint after a release, that a
+A contributor can read, in a person's terms, what the window has to keep doing: a list
+of entries, each a promise about something a person can do. They
+learn from their own pull request, not from a complaint after a release, that a
 change touches one of those things. Changing it stays easy: say what a person does
 now, in the same change. Tidying a test costs them a moment, not an argument.
 
