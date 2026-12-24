@@ -226,13 +226,16 @@ func plain(s string) []rune {
 // startsAs reports whether line starts with own, or with characters that can
 // stand for it.
 func startsAs(line, own []rune) bool {
-	if len(line) < len(own) {
-		return false
-	}
-	for i, r := range own {
-		if line[i] != r && !standsFor(line[i], r) {
+	for _, r := range own {
+		// A mark that takes room of its own, as U+0903, may be drawn as a colon
+		// but stands for no letter, so one among letters is passed over.
+		for unicode.IsLetter(r) && len(line) > 0 && unicode.Is(unicode.Mc, line[0]) {
+			line = line[1:]
+		}
+		if len(line) == 0 || line[0] != r && !standsFor(line[0], r) {
 			return false
 		}
+		line = line[1:]
 	}
 	return true
 }
