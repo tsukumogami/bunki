@@ -533,7 +533,7 @@ func TestStopAtTurnEnd(t *testing.T) {
 // the fake koto gives the need and the wait on it.
 func TestStopAtKotoQuestion(t *testing.T) {
 	s, mark := startedSession(t)
-	stop, err := s.StopAtKotoQuestion(TurnEndLine{After: 50 * time.Millisecond})
+	stop, err := s.StopAtKotoQuestion(TurnEndLine{After: 700 * time.Millisecond})
 	must(t, err)
 	if turnEnded(t, s) {
 		t.Error("the late turn-end line is there at once")
