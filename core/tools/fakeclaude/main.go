@@ -14,7 +14,9 @@
 //	die           the process is killed in mid-turn
 //	garbage       a line that isn't JSON and one of 17 MiB come first
 //	permission    permission for a Bash call is asked for; the answer is echoed
-//	question      a question is asked; the answer is echoed
+//	question      a question is asked; what was chosen is logged, the answer echoed
+//	questions     the same with two at once, the second taking several options
+//	bad question  the same with an input that isn't in the documented shape
 //	take back     permission is asked for and the request taken back
 //	race <time>   the same, <time> later; an answer that came first is taken
 //	two           two permissions are asked for at once; the answers are echoed
@@ -38,6 +40,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"reflect"
 	"slices"
 	"strings"
 	"syscall"
@@ -100,7 +103,7 @@ func main() {
 	dir, _ := os.Getwd()
 	log(Start{Args: args, Env: os.Environ(), Dir: dir})
 
-	s := &session{refuse: has("--fake-refuse-interrupt")}
+	s := &session{log: log, refuse: has("--fake-refuse-interrupt")}
 	in := bufio.NewScanner(os.Stdin)
 	in.Buffer(nil, 1<<20)
 	for in.Scan() {
@@ -116,7 +119,15 @@ func main() {
 	}
 }
 
+// Chosen is the log's line for an answered question: what the person chose, by
+// the question's text, as an agent would read it.
+type Chosen struct {
+	Chosen map[string]string
+}
+
 type session struct {
+	log    func(any)
+	input  any      // what the question being waited on asks, or nil
 	turn   string   // the uuid of the message being answered, or ""
 	asked  []string // the requests being waited on
 	late   []string // those taken back, whose answers may have crossed that
@@ -162,6 +173,10 @@ func (s *session) take(l line) {
 			fail(2, "an answer to nothing that was asked")
 		}
 		s.asked = slices.Delete(s.asked, i, i+1)
+		if s.input != nil {
+			s.chosen(l.Response.Response)
+			s.input = nil
+		}
 		s.got = append(s.got, string(l.Response.Response))
 		if len(s.asked) == 0 {
 			s.reply(strings.Join(s.got, " "))
@@ -207,7 +222,11 @@ func (s *session) answer(msg string) {
 	case "permission":
 		s.ask("Bash", map[string]any{"command": "ls"})
 	case "question":
-		s.ask("AskUserQuestion", map[string]any{"questions": []string{"Which one?"}})
+		s.question(database)
+	case "questions":
+		s.question(database, checks)
+	case "bad question":
+		s.question("Which one?")
 	case "take back":
 		s.ask("Bash", map[string]any{"command": "ls"})
 		s.takeBack()
@@ -239,6 +258,50 @@ func (s *session) answer(msg string) {
 	default:
 		s.reply(msg)
 	}
+}
+
+// The questions asked, in the shape Claude Code documents.
+var (
+	database = map[string]any{"question": "Which database should this use?", "header": "Database", "multiSelect": false, "options": []any{
+		map[string]any{"label": "SQLite", "description": "One file, no server"},
+		map[string]any{"label": "Postgres", "description": "A server", "preview": "docker run postgres"},
+	}}
+	checks = map[string]any{"question": "Which checks should run?", "header": "Checks", "multiSelect": true, "options": []any{
+		map[string]any{"label": "Lint", "description": "The linter"},
+		map[string]any{"label": "Unit", "description": "The unit tests"},
+		map[string]any{"label": "Race", "description": "The race detector"},
+	}}
+)
+
+func (s *session) question(questions ...any) {
+	s.input = questions
+	s.ask("AskUserQuestion", map[string]any{"questions": questions})
+}
+
+// chosen logs what an allow of the question answers. The questions have to come
+// back as they were asked, since the reply's input replaces the whole of it.
+func (s *session) chosen(reply json.RawMessage) {
+	var r struct {
+		Behavior string `json:"behavior"`
+		Input    struct {
+			Questions json.RawMessage   `json:"questions"`
+			Answers   map[string]string `json:"answers"`
+		} `json:"updatedInput"`
+	}
+	if err := json.Unmarshal(reply, &r); err != nil {
+		fail(2, err.Error())
+	}
+	if r.Behavior != "allow" {
+		return
+	}
+	var asked, back any
+	b, _ := json.Marshal(s.input)
+	_ = json.Unmarshal(b, &asked)
+	_ = json.Unmarshal(r.Input.Questions, &back)
+	if !reflect.DeepEqual(asked, back) {
+		fail(2, "the questions didn't come back as they were asked")
+	}
+	s.log(Chosen{r.Input.Answers})
 }
 
 func (s *session) ask(tool string, input any) {

@@ -139,13 +139,12 @@ const (
 	hookSocketName  = "hook.sock"
 )
 
-// answerMethod is the method that answers a permission request, and
-// answerHandler the one function that may refer to it: the answer
+// answerMethods are the methods that answer a permission request or a question,
+// and answerHandler the one function that may refer to them: the answer
 // endpoint's handler in core/internal/api, which runs on a person's click.
-const (
-	answerMethod  = "ApplyAnswer"
-	answerHandler = "answerRequest"
-)
+var answerMethods = []string{"ApplyAnswer", "AnswerQuestion"}
+
+const answerHandler = "answerRequest"
 
 // tcpNetworks are the networks a listen outside the data-directory package
 // may name: bunki-core's loopback page server.
@@ -657,8 +656,8 @@ func (c *fileChecker) testProgram(n ast.Node) {
 	}
 }
 
-// The field of child.Answer that says a person gave the answer, and the one
-// method that may set it: permreq's Hosted.ApplyAnswer, which runs on a click.
+// The field of child.Answer that says a person gave the answer, and the type in
+// permreq whose answerMethods alone may set it, since they run on a click.
 const (
 	answerType    = "Answer"
 	byPersonField = "ByPerson"
@@ -670,7 +669,7 @@ const (
 // for the type, or a named list or map of it, is refused too, since a literal
 // of it couldn't be told.
 func (c *fileChecker) byPerson(n ast.Node) {
-	if c.pkg == permreqPkg && c.fn == answerMethod && receiver(c.fnDecl) == byPersonOwner {
+	if c.pkg == permreqPkg && slices.Contains(answerMethods, c.fn) && receiver(c.fnDecl) == byPersonOwner {
 		return
 	}
 	isField := func(e ast.Expr) bool {
@@ -730,7 +729,7 @@ func (c *fileChecker) byPerson(n ast.Node) {
 		})
 	}
 	if bad {
-		c.add(RuleByPerson, n.Pos(), "only "+byPersonOwner+"."+answerMethod+" in "+permreqPkg+" may say an answer is a person's")
+		c.add(RuleByPerson, n.Pos(), "only "+byPersonOwner+"'s "+strings.Join(answerMethods, " and ")+" in "+permreqPkg+" may say an answer is a person's")
 	}
 }
 
@@ -1049,16 +1048,16 @@ func (c *fileChecker) listen(call *ast.CallExpr) {
 	}
 }
 
-// answer reports a reference to the method that answers a permission
-// request anywhere but the answer endpoint's handler.
+// answer reports a reference to a method that answers a permission request or
+// a question anywhere but the answer endpoint's handler.
 func (c *fileChecker) answer(sel *ast.SelectorExpr) {
-	if sel.Sel.Name != answerMethod {
+	if !slices.Contains(answerMethods, sel.Sel.Name) {
 		return
 	}
 	if c.pkg == apiPkg && c.fn == answerHandler {
 		return
 	}
-	c.add(RulePermAnswer, sel.Pos(), answerMethod+" answers a permission request; only "+apiPkg+"'s "+answerHandler+" may call it")
+	c.add(RulePermAnswer, sel.Pos(), sel.Sel.Name+" answers a session's request; only "+apiPkg+"'s "+answerHandler+" may call it")
 }
 
 // programArgs checks the arguments an exec call passes its program, from
