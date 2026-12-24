@@ -500,7 +500,7 @@ func (c ci) check(file, name, src string, needs []string) (why string, skipped b
 			return "", false
 		}
 	}
-	return fmt.Sprintf("the test is skipped in every step that runs it: it needs %s set, on the step's run: line or in its env:, and %s", strings.Join(needs, " and "), notCounted), true
+	return fmt.Sprintf("the test is skipped in every step that runs it: it needs %s set, on the step's run: line or in its env:; looked for %s; %s", strings.Join(needs, " and "), looked, notCounted), true
 }
 
 // runsFile reports whether a package.json script has a command, one whose

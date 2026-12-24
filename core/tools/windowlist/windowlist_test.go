@@ -477,6 +477,7 @@ func TestStepsThatRunATest(t *testing.T) {
 		{"the variable is gone", ciFile, endToEnd, `go test -run TestEndToEnd -v`, "it needs BUNKI_CORE_BIN set"},
 		{"the variable moved to env", ciFile, "          BUNKI_E2E_STRACE: ${{", "          BUNKI_CORE_BIN: x\n          BUNKI_E2E_STRACE: ${{", ""},
 		{"the pattern matches another", ciFile, endToEnd, `BUNKI_CORE_BIN=x go test -run TestEndToEndTerminalSession -v`, "it needs BUNKI_CORE_BIN set"},
+		{"the pattern matches another, and the message says a pattern has to match", ciFile, endToEnd, `BUNKI_CORE_BIN=x go test -run TestEndToEndTerminalSession -v`, "looked for a go test in the job \"core\" whose packages hold ./core/cmd/bunki-core, whose -run pattern, if it has one, matches"},
 		{"the step is commented out", ciFile, "        run: npm test\n", "        run: |\n          # npm test\n          true\n", `a page test": no step`},
 		{"the step's failure is dropped", ciFile, "        run: npm test\n", "        run: npm test || true\n", `a page test": no step`},
 		{"the step's failure is lost in a pipe", ciFile, "        run: npm test\n", "        run: npm test | tee out.txt\n", `a page test": no step`},

@@ -56,13 +56,15 @@ sessions its workspace already has. With none, it says so.
 
 ### told-what-to-install
 
-When a tool bunki needs, or the shirabe plugin, is missing or too old, read which one it is, what
-was found and the command that puts it right. Fix it, check again, and bunki opens without being
-started anew.
+When a tool bunki needs, or the shirabe plugin, is missing or too old, read which one it is and the
+command, or the page, that puts it right, as bunki starts or later in an open window. As bunki
+starts it also says what it found, and once that's fixed, checking again opens bunki without
+starting it anew.
 
 - test: `desktop/test/installed.test.mjs` "with niwa missing and koto too old, the installed app shows the tool check and starts nothing" 6577f941ce4f
 - test: `desktop/test/installed.test.mjs` "with every tool fine but no shirabe plugin, the installed app names the plugin and starts nothing" 7b77a22b135e
 - test: `desktop/test/installed.test.mjs` "Check again on the tool-check page finds niwa put in ~/.niwa/bin and opens the session list with one bunki-core" e6529b17fc78
+- test: `ui/test/setup.test.tsx` "with a failing item, the setup band shows its sentence and its fix as selectable text, under the top bar" 8f1df57fd47e
 
 ### told-to-sign-in
 
@@ -154,8 +156,8 @@ terminal.
 - test: `ui/test/rail.test.tsx` "every listed session has exactly one row, whatever the links say" 8856a7c2fe36
 - test: `ui/test/window.test.tsx` "a window lists only its own workspace's sessions and names the workspace" ddd833d85eeb
 - hand: Start a session with niwa, giving it a name. Passes when bunki lists it under its id and
-  that name. Hosted tests can't show it: their niwa is a stand-in, so they can't notice a real
-  one listing its sessions in a new way.
+  the name niwa made from that one. Hosted tests can't show it: their niwa is a stand-in, so they
+  can't notice a real one listing its sessions in a new way.
 
 ### see-who-started-whom
 
@@ -316,11 +318,12 @@ couldn't tell the workflow.
 ### read-a-conversation
 
 Open a session and read what it was asked and what it wrote back, with the time of each, latest
-first.
+first. A permission request that ended since bunki was started says there how it ended.
 
 - test: `core/cmd/bunki-core/conversation_test.go` "TestConversationFixtures" f3994e423505
 - test: `ui/test/page.test.tsx` "a conversation shows prompts, bursts, messages, closings and missing closings, newest first" b96e576c1a5f
 - test: `ui/test/page.test.tsx` "the conversation names the task and shows its request as text" f8294fe077e8
+- test: `ui/test/permission.test.tsx` "an ended permission request is one line saying how it ended" 8215d26bb724
 - hand: Give the session a prompt and let it reply, then open its conversation. Passes when the
   prompt and the reply are both there, in order. Hosted tests can't show it: they write the
   record a conversation is read from, and Claude Code may change it.
@@ -392,10 +395,12 @@ without moving what's being read. Refresh reads them at once.
 
 ### told-when-out-of-date
 
-When the window can't get fresh answers, read that it can't. What it last showed stays, no
-session is shown in a state bunki can't vouch for, and nothing can be sent until it answers again.
+When the window can't get fresh answers, read that it can't, while what it last showed stays. When
+it's the list of sessions it can't get, no session is shown in a state bunki can't vouch for, and
+no message or new session goes out until the list is back.
 
 - test: `ui/test/lost.test.tsx` "a failed poll says the connection is lost once, marks every task Unknown and stops sends until a poll answers" 934d0cfaa91a
+- test: `ui/test/lost.test.tsx` "while the connection is lost Start is disabled and a start is refused before it's asked for" 745b05ef68e1
 - test: `ui/test/refresh.test.tsx` "a failed refresh keeps what the page shows and says bunki isn't responding once, until both answer" 5aed9dd9cfea
 
 ## Acting on a session
@@ -423,6 +428,7 @@ or take it back before then.
 - test: `ui/test/held.test.tsx` "while the task works the box offers holding, the default, and interrupting" 05a532ad9269
 - test: `ui/test/held.test.tsx` "the held strip shows a waiting message with a withdraw control, and a sending one without" 9d42ccfec04b
 - test: `ui/test/held.test.tsx` "withdrawing puts the held text back in the box" bda3b954e8f1
+- test: `ui/test/waiting.test.tsx` "for a Waiting task the box warns that sending now declines the wait, holding by default" c819738aac5f
 - hand: Hold a message while the session works, restart bunki-core, let the turn end. Passes
   when the message is still held after the restart and the session then answers it. Hosted
   tests can't show it: their niwa is a stand-in that decides itself when a session is busy.
@@ -486,7 +492,8 @@ the session goes on accordingly.
 ### read-what-is-asked
 
 Before answering a permission request, read which tool the session wants to use and the whole of
-what it would do. A long request can't be allowed until all of it has been shown.
+what it would do, with a warning when that touches bunki's own files. A long request can't be
+allowed until all of it has been shown.
 
 - test: `core/internal/permreq/permreq_test.go` "TestCardText" e233ed2d254f
 - test: `core/internal/permreq/edittext_test.go` "TestEditCardText" 0669c992cd08
@@ -494,6 +501,7 @@ what it would do. A long request can't be allowed until all of it has been shown
 - test: `ui/test/permission.test.tsx` "the conversation shows the card's tool and command, escaped, with Allow once and Deny" 2a5fe4b740aa
 - test: `ui/test/permission.test.tsx` "a shortened card keeps Allow once off until Show all, and Deny on throughout" 89608e56fcf7
 - test: `ui/test/permission.test.tsx` "Allow once on a shortened card sends the digest of the whole text it showed" d4a883076e15
+- test: `ui/test/permission.test.tsx` "the data-directory warning shows only when the text touches bunki's files" 058f16f7a412
 
 ### answer-only-on-purpose
 
@@ -504,6 +512,7 @@ moment later.
 - test: `ui/test/misclick.test.tsx` "a card arriving with the pointer on ${place.name}: ${name} ${MEANT}" 3e7f3fb073e0
 - test: `ui/test/misclick.test.tsx` "a key press as a card arrives in the ${view}: ${name} ${MEANT}, and answers a press made later" e36eea20ddb4
 - test: `ui/test/misclick.test.tsx` "a click or a key press 650 milliseconds after a card arrives: ${name} ${MEANT}" fb3121294006
+- test: `ui/test/misclick.test.tsx` "a card that grows by a line with the pointer just under its buttons: ${name} ${MEANT}" 70ce83463a46
 - test: `desktop/test/installed.test.mjs` "a second click where Show all was reaches neither Allow once nor Deny, however wide the window" 7c413d5dc70f
 
 ### decline-with-a-message
@@ -516,7 +525,7 @@ says what to do instead.
 - test: `ui/test/waiting.test.tsx` "for a Waiting task the box warns that sending now declines the wait, holding by default" c819738aac5f
 - test: `ui/test/held.test.tsx` "Decline and send on a Waiting task sends without interrupting and says the request was declined" 349ea3f1b62f
 - hand: Ask the session for a command that needs permission, then decline it with a message.
-  Passes when the request goes from the window, the command never runs, and the session replies
+  Passes when bunki no longer shows the request, the command never runs, and the session replies
   to the message. Hosted tests can't show it: only a real niwa and Claude Code end the prompt
   the session is stopped on.
 
@@ -529,6 +538,7 @@ command that opens the session in a terminal.
 - test: `core/cmd/bunki-core/handoff_test.go` "TestEndToEndHandOff" c98cfa45e076
 - test: `ui/test/waiting.test.tsx` "a hand-off notice names the wait, says the page can't answer it and shows the command" a6633d3bc8df
 - test: `ui/test/waiting.test.tsx` "Copy puts exactly the command on the clipboard and says so" ec268d779f93
+- test: `ui/test/page.test.tsx` "a core that can't receive permission requests says they stay in each terminal" 705655903ba8
 - hand: Have the session put one question to the person. Passes when bunki shows it waiting on
   a question, with the notice and the command that attaches to it. Hosted tests can't show it:
   they write the record that says a session waits on a question, and Claude Code may change it.
@@ -554,10 +564,10 @@ right away and shows in the list.
 - test: `core/cmd/bunki-core/start_test.go` "TestStartTask" 868672b205ea
 - test: `core/cmd/bunki-core/start_test.go` "TestStartTaskShapes" a7dc890e46e7
 - test: `ui/test/home.test.tsx` "starting a session closes the form and shows the new session's conversation with its row selected" 2126efdcc7d7
-- hand: Start a session with niwa, passing what bunki passes. Passes when niwa answers with the
-  session's id and the session starts. niwa is called directly here, so this shows that niwa
-  still accepts what bunki asks of it, not bunki asking. Hosted tests can't show it: their niwa
-  is a stand-in that starts nothing.
+- hand: Start a session with niwa, passing what bunki passes and a model as well. Passes when niwa
+  answers with the session's id and bunki lists that session. niwa is called directly here, so
+  this shows that niwa still accepts what bunki asks of it, not bunki asking. Hosted tests can't
+  show it: their niwa is a stand-in that starts nothing.
 
 ### choose-how-it-runs
 
