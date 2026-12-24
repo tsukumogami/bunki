@@ -2,6 +2,7 @@ package api
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -134,7 +135,7 @@ func TestPlaceLinesWithNoItems(t *testing.T) {
 
 // A call from before the window fits a request like any other, and a line
 // that is its, or could be, stands ahead of the window's items, beside no call
-// of theirs.
+// of theirs, and says that its call wasn't identified. No other line does.
 func TestPlaceLinesWithCallsBeforeTheWindow(t *testing.T) {
 	at := func(s int) time.Time { return time.Date(2026, 11, 30, 10, 0, s, 0, time.UTC) }
 	call := func(burst, id, tool, input string, made, done int) transcript.Call {
@@ -175,7 +176,11 @@ func TestPlaceLinesWithCallsBeforeTheWindow(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			calls := []transcript.Call{c.earlier, call("a", "a", "Bash", "x", 2, 0), call("a", "b", "Bash", "y", 2, 0)}
 			items := []pagedata.Item{{ID: "t", Kind: pagedata.KindMessage, Time: at(2).Format(time.RFC3339Nano)}, {ID: "a", Kind: pagedata.KindBurst, Calls: 2, Tools: []string{"Bash"}}}
-			lines := []pagedata.Item{{ID: "l", Kind: pagedata.KindPermission, Tool: "Bash", Time: at(50).Format(time.RFC3339Nano)}}
+			lines := []pagedata.Item{{ID: "l", Kind: pagedata.KindPermission, Tool: "Bash", Text: "make", Time: at(50).Format(time.RFC3339Nano)}}
+			text := "make"
+			if strings.HasPrefix(c.want, "l") {
+				text = "(call not identified) make"
+			}
 			got, n := "", 0
 			for _, it := range placeLines(items, lines, calls, map[string]permreq.Asked{"l": {At: at(5), Input: c.input}}) {
 				if got != "" {
@@ -183,6 +188,9 @@ func TestPlaceLinesWithCallsBeforeTheWindow(t *testing.T) {
 				}
 				got += it.ID
 				n += it.Calls
+				if it.ID == "l" && it.Text != text {
+					t.Errorf("the line reads %q, want %q", it.Text, text)
+				}
 			}
 			if got != c.want || n != 2 {
 				t.Fatalf("got %q counting %d calls, want %q counting 2", got, n, c.want)

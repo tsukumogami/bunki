@@ -155,7 +155,9 @@ item: a request answered in the session leaves its line only when bunki notices,
 which can be after its call's result and the agent's next message. Once the
 earlier messages are loaded, a line ahead of the window follows the last item
 before it. That's usually its call's group, but the group can end with an equal
-call that isn't its own.
+call that isn't its own. So the text of every line ahead of a window starts with
+"(call not identified)", as in "Denied Bash: (call not identified) make". The
+words come first because the page cuts a long line at its end.
 
 Only a window that starts at a text line, in the middle of a turn, has such
 calls. `earlierCalls` in `core/internal/transcript/earlier.go` reads back from

@@ -78,12 +78,18 @@ func (s *Server) handOff() func(sessionID string) string {
 	return s.requests.HandOff
 }
 
+// notIdentified starts the text of a line placeLines puts ahead of the items.
+// It comes first because the page cuts a long line at its end, and it's in
+// brackets so it doesn't read as part of the command after it.
+const notIdentified = "(call not identified) "
+
 // placeLines puts each permission line right after the call its request was
 // for, splitting the call's burst there. A line whose call is from before the
 // items, or could be, goes ahead of them all, where none of their calls is
 // beside it. With the window before in view it follows that window's last
 // item. That's usually its call's group, but the group can end with an equal
-// call that isn't its own. The other lines go among items as mergeLines does.
+// call that isn't its own, so the line's text says that its call wasn't
+// identified. The other lines go among items as mergeLines does.
 // calls are the calls the items' bursts count, in order, after the ones from
 // before the items that may still have waited where they start, and asked what
 // each line's request asked, by the line's id.
@@ -100,8 +106,9 @@ func placeLines(items, lines []pagedata.Item, calls []transcript.Call, asked map
 		i, before := callFor(l, calls, asked[l.ID])
 		switch {
 		case before || raisedBefore(items, asked[l.ID]):
-			ahead = append(ahead, l)
 			placed[l.ID] = true
+			l.Text = notIdentified + l.Text
+			ahead = append(ahead, l)
 		case i >= 0:
 			after[i] = append(after[i], l)
 		}
