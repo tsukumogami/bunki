@@ -131,7 +131,9 @@ it when either limit goes up.
 
 The page reads one message per session, `held` on its entry or in
 `held_elsewhere`. With two, that's the one handed back, and the other is in
-the list's `held_beside`. `DELETE /api/tasks/{id}/held` takes out the one the
+the list's `held_beside`: every field a session's entry has besides `held` has
+to be one of `store.Session` too (`TestSessionDeclaresItsFields`), and that
+type keeps no held message. `DELETE /api/tasks/{id}/held` takes out the one the
 page shows, and with `?message=<id>` the one named; an id that's neither's is
 404 and changes nothing, and any other query is 400 rather than a guess.
 

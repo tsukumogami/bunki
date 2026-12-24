@@ -56,8 +56,8 @@ func (s *Server) Tasks(ctx context.Context) ([]tasks.Task, bool) {
 
 // hold holds text for t. busy is niwa's answer when a send met a busy task:
 // if the message can't be held, that answer goes back as it is. Once
-// bunki-core is stopping, a returned message isn't replaced but joined, since
-// it may be a send just cut short that no page has shown.
+// bunki-core is stopping, text that would wait beside a returned message joins
+// it instead, since that one may be a send just cut short.
 func (s *Server) hold(w http.ResponseWriter, t tasks.Task, text string, busy *niwarun.Answer) {
 	keep := s.held.Hold
 	if s.runs.isStopping() {
