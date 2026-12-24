@@ -183,7 +183,10 @@ the same text twice, since answers are keyed by that text, or offers the same
 label twice for one question, since the agent couldn't tell which was picked.
 
 The field is documented and generated into the schema here. Filling it in is
-the API's part, and drawing it is the page's.
+the API's part, and drawing it is the page's. The page draws it in one
+self-contained component file with one mount point, given the document's
+`question` and one callback for the answer. The component fetches nothing
+itself, so it doesn't depend on how the page gets its data.
 
 ### What a click gives back
 
