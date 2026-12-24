@@ -705,9 +705,9 @@ func lineID(l line, at int64) string {
 	return "line@" + strconv.FormatInt(at, 10)
 }
 
-// tool adds the call block c makes to the open burst, opening one if needed. Text said
-// before it was said mid-turn, so it shows as a message, not as the turn's
-// closing message.
+// tool adds the call block c makes to the open burst, opening one if needed.
+// Text said before it was said mid-turn, so it shows as a message, not as the
+// turn's closing message.
 func (r *reader) tool(id, at string, c block) {
 	r.turn.events = true
 	r.flushPending()
