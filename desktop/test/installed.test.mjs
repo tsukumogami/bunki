@@ -1865,6 +1865,9 @@ async function showAllTwice(win, card, width) {
   await cdp.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
   const showAll = card.getByRole("button", { name: "Show all" });
   await showAll.scrollIntoViewIfNeeded();
+  // A card may take no click for the first moment after it appears or is
+  // scrolled (700 ms, bunki#283), and a person doesn't click that fast either.
+  await sleep(1_000);
   const at = await showAll.boundingBox();
   assert.equal(await win.evaluate(() => window.innerWidth), width, "the window didn't take the width");
   const x = at.x + at.width / 2;
