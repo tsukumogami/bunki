@@ -1798,6 +1798,13 @@ time,
   background: var(--surface);
 }
 
+/* Where the prompt stood, for a moment after a press on one of its buttons:
+ * nothing to see, and it takes a double click's second click. */
+.remove-cover {
+  position: fixed;
+  z-index: 2;
+}
+
 .remove-confirm p,
 .remove-notice p {
   margin: 0 0 var(--s-2);
