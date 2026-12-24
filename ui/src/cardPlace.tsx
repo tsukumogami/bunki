@@ -169,6 +169,14 @@ export function CardPlace({ className, children }: { className?: string; childre
     const press = (e: Event) => {
       early = settling(e) || (e as KeyboardEvent).repeat === true;
     };
+    // A mouse press moves the focus before its click comes, and a tap does so
+    // as it ends. One made too early leaves the focus where it was, or the
+    // next space the person types would press the button.
+    const hold = (e: Event) => {
+      if (early || settling(e)) {
+        e.preventDefault();
+      }
+    };
     const click = (e: Event) => {
       if (early || settling(e)) {
         e.preventDefault();
@@ -192,6 +200,7 @@ export function CardPlace({ className, children }: { className?: string; childre
     window.addEventListener("resize", note);
     place.addEventListener("pointerdown", press, true);
     place.addEventListener("keydown", press, true);
+    place.addEventListener("mousedown", hold, true);
     place.addEventListener("click", click, true);
     return () => {
       gone = true;
@@ -201,6 +210,7 @@ export function CardPlace({ className, children }: { className?: string; childre
       window.removeEventListener("resize", note);
       place.removeEventListener("pointerdown", press, true);
       place.removeEventListener("keydown", press, true);
+      place.removeEventListener("mousedown", hold, true);
       place.removeEventListener("click", click, true);
     };
   }, []);

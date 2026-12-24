@@ -278,6 +278,42 @@ class Page {
     await this.send(this.layout.region, ["scroll"], {});
   }
 
+  // pressThenType presses el and then types " on" in whatever has the focus, as
+  // a browser does both: the mousedown moves the focus to what it lands on,
+  // unless it's cancelled, and a space presses a focused button. It returns
+  // what had the focus. With touch the mousedown comes as the tap ends, held
+  // ms later.
+  async pressThenType(el: FakeElement, focused: FakeElement, held: number, later: number): Promise<FakeElement> {
+    const send = async (target: FakeElement, type: string, key?: string): Promise<boolean> => {
+      const event = new FakeEvent(type, { timeStamp: this.now, ...(key === undefined ? {} : { key }) });
+      await act(async () => {
+        target.dispatchEvent(event);
+      });
+      return !event.defaultPrevented;
+    };
+    await send(el, "pointerdown");
+    this.now += held;
+    if (await send(el, "mousedown")) {
+      focused = el;
+    }
+    await send(el, "click");
+    await settle();
+    this.now += later;
+    for (const key of [" ", "o", "n"]) {
+      if (!(await send(focused, "keydown", key))) {
+        continue;
+      }
+      if (focused.localName === "textarea") {
+        Reflect.set(focused, "value", `${Reflect.get(focused, "value")}${key}`);
+        await send(focused, "input");
+      } else if (key === " ") {
+        await send(focused, "click");
+      }
+    }
+    await settle();
+    return focused;
+  }
+
   // refresh is the page's 5-second read, which brings what the core has now.
   async refresh(): Promise<void> {
     this.now += POLL_MS;
@@ -520,6 +556,30 @@ for (const name of BUTTONS) {
       assert.deepEqual(core.answers, [], `the card ${MEANT}`);
     });
   });
+
+  for (const [how, held] of [
+    ["a dropped mouse press", 0],
+    ["a dropped tap that ends once the card has settled", LATER],
+  ] as const) {
+    test(`${how} leaves the focus in the message box, so typing on answers nothing: ${name}`, async (t) => {
+      const core = homeCore();
+      await withPage(t, core, async (page) => {
+        await page.select("asks");
+        const box = page.all((e) => e.localName === "textarea", "message box");
+        Reflect.set(box, "value", "carry");
+        await act(async () => {
+          box.dispatchEvent(new FakeEvent("input"));
+        });
+        core.cards.set("asks", card("r1", 3));
+        await page.refresh();
+        page.now += AT_ONCE;
+        const focused = await page.pressThenType(page.button(name), box, held, LATER);
+        assert.deepEqual(core.answers, [], `the card ${MEANT}`);
+        assert.equal(focused.localName, "textarea", "the press moved the focus");
+        assert.equal(Reflect.get(page.all((e) => e.localName === "textarea", "message box"), "value"), "carry on", "a letter was lost");
+      });
+    });
+  }
 
   test(`the person can still answer ${name} with the pointer, in the conversation and in the home view`, async (t) => {
     for (const view of ["conversation", "home view"]) {

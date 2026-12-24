@@ -1412,9 +1412,10 @@ the page moves it, so that Allow once or Deny would sit under the resting
 pointer, it leaves room above the card before the page is drawn, which stays.
 For 700 milliseconds (`SETTLE_MS`) after that, and after a scroll that isn't
 the wheel's moves the card, it drops every click on the card, one a key makes
-included, judged by the time the press was made. No scroll changes the room,
-or the card would stick at the pointer as the person scrolls past it. The
-conversation then notes its reading position again, so a refresh doesn't undo
+included, judged by the time the press was made. A mouse press or a tap it
+drops doesn't move the focus either, or the next space typed would press the
+button. No scroll changes the room, or the card would stick at the pointer as
+the person scrolls past it. The conversation then notes its reading position again, so a refresh doesn't undo
 the move or scroll back past text Show all opened. `ui/test/misclick.test.tsx`
 covers it with a small layout of its own, since the tests' DOM has none.
 A refused send says its refusal sentence once, in the message box's notice

@@ -1686,6 +1686,35 @@ function raiseRequest(t, dataDir, dir, session, command) {
   return { done, output: () => out };
 }
 
+// CARD_STILL_MS is how long a permission card has to have stayed in place
+// before it's clicked: SETTLE_MS in ui/src/cardPlace.tsx, for which the card
+// drops clicks after it appears or moves, and a margin. Raise it with that.
+const CARD_STILL_MS = 700 + 200;
+
+/**
+ * Presses a button on a permission card as a person would, once the card has
+ * been in place long enough to take a click. Fails if it keeps moving for 10
+ * seconds.
+ */
+async function pressOnCard(card, name) {
+  const button = card.getByRole("button", { name });
+  // Here rather than at the click, since a scroll starts the card's wait again.
+  await button.scrollIntoViewIfNeeded({ timeout: 10_000 });
+  const end = Date.now() + 10_000;
+  let at = "";
+  let since = Date.now();
+  while (Date.now() - since < CARD_STILL_MS) {
+    assert.ok(Date.now() < end, `the card didn't stay in place for ${CARD_STILL_MS} ms, so ${name} wasn't pressed`);
+    const now = JSON.stringify(await button.boundingBox());
+    if (now !== at) {
+      at = now;
+      since = Date.now();
+    }
+    await sleep(50);
+  }
+  await button.click();
+}
+
 /** Waits up to ms for a raised request's hook to end; fails if it doesn't. */
 async function hookEnded(hook, ms) {
   const how = await Promise.race([hook.done, sleep(ms).then(() => "timeout")]);
@@ -1784,7 +1813,7 @@ test("a permission request shows as a card in the window and Allow once, Deny an
   assert.equal(counted.headings, 0, "a heading outside the band still counts what waits");
   assert.equal((await card.locator(".label").textContent()).trim(), "Asks to use Bash");
   assert.equal((await card.locator("pre.text").innerText()).trim(), "make lint");
-  await card.getByRole("button", { name: "Allow once" }).click();
+  await pressOnCard(card, "Allow once");
   let how = await hookEnded(hook, 5_000);
   assert.deepEqual(how, { code: 0, signal: null, out: `${layout.AllowLine}\n` }, "Allow once didn't reach the hook");
   await card.waitFor({ state: "detached", timeout: 10_000 });
@@ -1796,7 +1825,7 @@ test("a permission request shows as a card in the window and Allow once, Deny an
   hook = raiseRequest(t, dataDir, work, layout.SessionID, "make deploy");
   await card.waitFor({ state: "visible", timeout: 10_000 });
   assert.equal((await card.locator("pre.text").innerText()).trim(), "make deploy");
-  await card.getByRole("button", { name: "Deny" }).click();
+  await pressOnCard(card, "Deny");
   how = await hookEnded(hook, 5_000);
   assert.deepEqual(how, { code: 0, signal: null, out: `${layout.DenyLine}\n` }, "Deny didn't reach the hook");
   await card.waitFor({ state: "detached", timeout: 10_000 });
@@ -2458,7 +2487,7 @@ test("gold is drawn only on Your turn and Waiting marks, a populated band's head
 
   // The request is answered from its card, so nothing of it stands.
   await win.locator(".home .home-entry").first().click();
-  await card.getByRole("button", { name: "Allow once" }).click();
+  await pressOnCard(card, "Allow once");
   await card.waitFor({ state: "detached", timeout: 10_000 });
   await hookEnded(hook, 5_000);
 
