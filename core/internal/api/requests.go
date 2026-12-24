@@ -68,12 +68,12 @@ func (s *Server) handOff() func(sessionID string) string {
 
 // placeLines puts each permission line right after the call its request was
 // for, splitting the call's burst there. A line whose call is from before the
-// items, or could be, goes ahead of them all: there no call of theirs is
-// beside it, and with the window before in view it follows the group its call
-// is in. The other lines go among items as mergeLines does. calls are the calls the items' bursts
-// count, in order, after the ones from before the items that may still have
-// waited where they start, and asked what each line's request asked, by the
-// line's id.
+// items, or could be, goes ahead of them all, where none of their calls is
+// beside it. With the window before in view it follows that window's last
+// group, which is usually its call's. The other lines go among items as
+// mergeLines does. calls are the calls the items' bursts count, in order,
+// after the ones from before the items that may still have waited where they
+// start, and asked what each line's request asked, by the line's id.
 //
 // A burst split in parts keeps its id on the first part, and each later part
 // has the id of its first call, so a part keeps its id as the burst grows.
@@ -108,7 +108,10 @@ func placeLines(items, lines []pagedata.Item, calls []transcript.Call, asked map
 			rest = append(rest, l)
 		}
 	}
-	merged := append(ahead, mergeLines(items, rest)...)
+	merged := mergeLines(items, rest)
+	if len(ahead) > 0 {
+		merged = append(ahead, merged...)
+	}
 	if len(after) == 0 {
 		return merged
 	}

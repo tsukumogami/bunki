@@ -124,6 +124,14 @@ func TestPlaceLinesWithNone(t *testing.T) {
 	}
 }
 
+// A conversation with no items yet stays an empty list, which the page reads,
+// and not a null one.
+func TestPlaceLinesWithNoItems(t *testing.T) {
+	if got := placeLines([]pagedata.Item{}, nil, nil, nil); got == nil || len(got) != 0 {
+		t.Fatalf("got %#v, want an empty list that isn't nil", got)
+	}
+}
+
 // A call from before the window fits a request like any other, and a line
 // that is its, or could be, stands ahead of the window's items, beside no call
 // of theirs.
