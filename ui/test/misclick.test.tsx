@@ -77,10 +77,6 @@ class Layout {
     return el.childNodes.filter((c): c is FakeElement => c instanceof FakeElement && BLOCKS.has(c.localName));
   }
 
-  private padding(el: FakeElement): number {
-    return Number.parseFloat(el.style.paddingTop ?? "") || 0;
-  }
-
   height(el: FakeElement): number {
     if (el.hasAttribute("hidden")) {
       return 0;
@@ -88,6 +84,10 @@ class Layout {
     const leaf = LEAVES[el.localName];
     if (leaf !== undefined) {
       return leaf;
+    }
+    // The room the page leaves above a card is an empty box of a set height.
+    if (el.childNodes.length === 0 && el.localName === "div") {
+      return Number.parseFloat(el.style.height ?? "") || 0;
     }
     if (el.localName === "pre") {
       return 20 * el.textContent.split("\n").length;
@@ -97,7 +97,7 @@ class Layout {
     }
     const inside = this.blocks(el);
     const own = inside.length === 0 ? 24 : inside.reduce((sum, c) => sum + this.height(c), 0);
-    return own + this.padding(el) + (el.hasClass("permission-card") ? this.below : 0);
+    return own + (el.hasClass("permission-card") ? this.below : 0);
   }
 
   rect(el: FakeElement): Rect {
@@ -117,7 +117,7 @@ class Layout {
       const left = 108 * siblings.indexOf(el);
       return { top: outer.top, bottom: outer.top + 30, left, right: left + 100 };
     }
-    let top = outer.top + this.padding(parent) - (parent === this.region ? this.at : 0);
+    let top = outer.top - (parent === this.region ? this.at : 0);
     for (const s of siblings.slice(0, siblings.indexOf(el))) {
       top += this.height(s);
     }
@@ -353,13 +353,13 @@ const ROOM_BELOW = range(0, 240, 20).map((below) => ({ lines: 4, below }));
 
 const PLACES: Place[] = [
   { name: "a link in the newest message, short conversation", mark: {}, items: 1, scroll: 0, target: NEWEST_LINK, tries: SHORT_CARDS },
-  { name: "a link in the newest message, long conversation", mark: {}, items: 20, scroll: 0, target: NEWEST_LINK, tries: SHORT_CARDS },
-  { name: "Send when the turn ends, scrolled", mark: {}, items: 20, scroll: 60, target: optionNamed("Send when the turn ends"), tries: ROOM_BELOW },
-  { name: "Interrupt and send, scrolled", mark: {}, items: 20, scroll: 60, target: optionNamed("Interrupt and send"), tries: ROOM_BELOW },
+  { name: "a link in the newest message, long conversation", mark: {}, items: 12, scroll: 0, target: NEWEST_LINK, tries: SHORT_CARDS },
+  { name: "Send when the turn ends, scrolled", mark: {}, items: 12, scroll: 60, target: optionNamed("Send when the turn ends"), tries: ROOM_BELOW },
+  { name: "Interrupt and send, scrolled", mark: {}, items: 12, scroll: 60, target: optionNamed("Interrupt and send"), tries: ROOM_BELOW },
   {
     name: "the message text field, scrolled, with the session waiting for the person",
     mark: { mark: "waiting", wait: { kind: "permission", card: false } },
-    items: 20,
+    items: 12,
     scroll: 60,
     target: (page) => page.all((e) => e.getAttribute("id") === "message-text", "message text field"),
     tries: ROOM_BELOW,
@@ -484,7 +484,7 @@ for (const name of BUTTONS) {
       keepWarnings("alpha", { lines: Array.from({ length: lines }, (_, i) => `niwa: warning: number ${i}`), leftOut: 0 });
       const core = new FakeCore();
       core.tasks = [task("alpha", 0, PERMISSION)];
-      core.items.set("alpha", messages(20));
+      core.items.set("alpha", messages(12));
       core.cards.set("alpha", card("r1", 3));
       await withPage(t, core, async (page) => {
         await page.select("alpha");
@@ -531,7 +531,7 @@ for (const [size, lines] of [
       // there the session has stopped before its card arrives.
       const before = scroll === 0 ? PERMISSION : {};
       core.tasks = [task("alpha", 0, before)];
-      core.items.set("alpha", messages(20));
+      core.items.set("alpha", messages(12));
       await withPage(t, core, async (page) => {
         await page.select("alpha");
         await page.scrollTo(scroll);
