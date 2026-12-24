@@ -61,7 +61,9 @@ naming the tool and command, Allow once and Deny printing the
 allow and deny lines from the hook and leaving `allowed` and `denied`
 lines, Decline and send running a `retask` without `--interrupt`, closing
 the card within 5 seconds and leaving the hook exiting 0 with no output,
-and a hook still held when the window closes ending the same way; and a
+a hook still held when the window closes ending the same way, and a second
+click where a long request's "Show all" was reaching neither button at 1280,
+640 and 480 pixels; and a
 hand-off notice for an `input needed` record, whose Copy puts exactly
 `claude attach <id>` on the clipboard, read back by pasting into the
 message box. Every process check leaves out `bunki-core hook` processes,

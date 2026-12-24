@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import { removeSession, type Fetch } from "./api";
 import { AgentText } from "./markdown";
+import { CardMoved } from "./cardPlace";
 import { useScrollAnchor } from "./conversationOrder";
 import { Mark } from "./Mark";
 import { PRESENCE_FAILED } from "./presence";
@@ -369,7 +370,7 @@ export function Conversation({
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, []);
-  useScrollAnchor(scroller);
+  const noteAnchor = useScrollAnchor(scroller, card !== undefined && card !== null && card !== false);
   const id = useId();
   const named = [`${id}title`, mark !== undefined ? `${id}mark` : "", wait?.line !== undefined ? `${id}line` : ""].filter((n) => n !== "").join(" ");
   const body = conversation !== null && (
@@ -414,7 +415,7 @@ export function Conversation({
       {state === "gone" && <p className="notice">This session is no longer listed.</p>}
       {conversation === null && state === "loading" && <p className="notice">Loading...</p>}
       {footer}
-      {card}
+      <CardMoved value={noteAnchor}>{card}</CardMoved>
       {body}
     </section>
   );

@@ -69,7 +69,9 @@ It's a hint: a path relative to a directory under the data directory,
 another variable or a command substitution isn't followed. The page's
 `PermissionCard` renders the text as text, says
 "(shortened)" with "Show all", keeps Allow once off until the whole text
-has been shown (Deny never waits), warns when the request touches bunki's
+has been shown (Deny never waits), then keeps that line's room, with "All of
+the text is shown." in it, so neither button moves up to where "Show all" was
+and takes a second click meant for it, warns when the request touches bunki's
 own files, and posts to `POST /api/tasks/{id}/requests/{request}`,
 which answers 200 `{"applied":true}` or 409 `{"applied":false,"reason":...}`
 with reason `ended`, `not_delivered` or `not_shown`: `ended` when the request isn't the

@@ -60,7 +60,9 @@ one button naming the raiser, its mark word when it's listed, and its age.
 Selecting a heading selects the top session, a wait its session, and a
 need its listed raiser, or the top session when the raiser isn't listed.
 Under "Turn ended" the band lists the top sessions at their turn whose tree
-isn't drawn, uncounted and with no gold beyond their Your turn mark; a
+isn't drawn, uncounted and with no gold beyond their Your turn mark, each
+with the mark its row has, there and in the home view, so a stop with nothing
+declared reads Unarmed; a
 session at its turn under a listed session is in neither. The count is the
 number of items, with " · some can't be read" after it while any tree
 failed or left needs unread; until every top session's needs have answered
@@ -112,6 +114,10 @@ it (`startedNotice` in `App.tsx`), until a read of that session holds more
 items than the first read after the start, or the person goes elsewhere;
 with no session named it stays until the person moves, and a start in
 another workspace shows in that workspace's window only, with the same notice.
+When the person has left the form for a session or the home view before the
+answer comes (`movedOn` in `App.tsx`), the page keeps that view and the new
+session is only listed; a start that names no session still shows its notice
+there. A start handed over from another window always opens its session.
 
 ## Warnings from a start
 
@@ -171,13 +177,29 @@ Earlier messages under the items. The page keeps the reading position itself
 none` on the conversation): at the top of the main region new items show
 under the controls and the view stays at the top, and scrolled down into
 older items, the first item reaching below the region's top stays where it
-was as items, a card or a notice arrive above it. An Earlier messages load
+was as items arrive above it. When a card or a notice arrives, changes or
+leaves while the message box is in view, the box stays where it was instead,
+since only one of the two can; at the very top nothing can make up for the
+line the header gains when a session stops, so the box moves by it. An Earlier messages load
 puts the older window under the items, below that item, so it moves nothing.
 A newly shown view starts from the top, and a move the page didn't make on a
 refresh (the window resized, or the page's own reset to the top) is taken as
 it is, never undone by the next refresh. `ui/test/order.test.tsx`,
 `ui/test/refresh.test.tsx` and the reading-position cases in
 `ui/test/earlier.test.tsx` cover it.
+A permission card never takes a click or a key press meant for what was there
+before (`CardPlace` in `ui/src/cardPlace.tsx`, around the card in the
+conversation and the home view alike). When the card appears, or a change to
+the page moves it, so that Allow once or Deny would sit under the resting
+pointer, it leaves room above the card before the page is drawn, which stays.
+For 700 milliseconds (`SETTLE_MS`) after that, and after a scroll that isn't
+the wheel's moves the card, it drops every click on the card, one a key makes
+included, judged by the time the press was made. A mouse press or a tap it
+drops doesn't move the focus either, or the next space typed would press the
+button. No scroll changes the room, or the card would stick at the pointer as
+the person scrolls past it. The conversation then notes its reading position again, so a refresh doesn't undo
+the move or scroll back past text Show all opened. `ui/test/misclick.test.tsx`
+covers it with a small layout of its own, since the tests' DOM has none.
 A refused send says its refusal sentence once, in the message box's notice
 or as the session's blocked reason, never both. The wordmark in the top bar (a
 button named "bunki, home"), Esc pressed outside a field, and a second click
