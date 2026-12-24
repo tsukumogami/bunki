@@ -21,7 +21,8 @@ type Call struct {
 	// Input is the call's InputDigest.
 	Input string
 	// At is when the call was made, and Done when its result came or the
-	// next prompt ended its turn; Done is zero while neither has.
+	// next prompt or unknown command ended its turn; Done is zero while
+	// neither has.
 	At, Done time.Time
 	// Unsure is set when the record doesn't say enough to tell the call
 	// from another of its tool.
