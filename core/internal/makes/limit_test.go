@@ -35,7 +35,7 @@ func stuckNiwa(t *testing.T, lines ...string) (niwarun.Runner, string) {
 	if err := os.WriteFile(filepath.Join(dir, "niwa"), []byte(script.String()), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	return niwarun.Runner{SearchPath: []string{"/bin", "/usr/bin", dir}}, pids
+	return niwarun.Runner{SearchPath: []string{dir, "/bin", "/usr/bin"}}, pids
 }
 
 // heldNiwa runs the stuck niwa, but passes the end of the run's context on

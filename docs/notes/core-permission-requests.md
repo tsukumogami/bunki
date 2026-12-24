@@ -71,10 +71,15 @@ command, after a "Runs outside the sandbox." line when the call sets
 replaced text and the new text (or the deleted text alone), and a
 `NotebookEdit` call's notebook, cell, what happens to the cell and the new
 source, each part under a label of bunki's; and any other call's input as
-indented JSON. Every line of an edit's own text starts with `- ` or `+ `, and a
-path, cell or cell type shows its line breaks as `\n`, so no line of the call's
-starts as a label does; the page wraps a long line, though, and the piece that
-goes on below has no marker (`core/internal/permreq/text.go`).
+indented JSON. An `Edit` or `NotebookEdit` call with a field bunki has no label
+for says so on the card's first line, before anything a cut could hide it
+behind, and shows each such field last, one per line, its name and value as
+JSON. Every line of an edit's own text starts with `- ` or `+ `, an unknown
+field's with `* `, and a path, cell or cell type shows its line breaks as `\n`,
+so no line of the call's starts as a label does
+(`core/internal/permreq/text.go`). The piece of a long line that wraps has no
+marker, so the page draws each line as a block of its own and sets that piece
+in from the edge the labels stand at (`.text-line` in `ui/src/styles.css`).
 `core/internal/shown` owns the escaping and the cut, for the card and for a
 need's question and choices alike: control, bidirectional, zero-width and
 other invisible format characters show as escapes (`\u202e`), newlines and tabs excepted, and so do every
@@ -91,10 +96,11 @@ resolved, and a glob segment counting when it matches the directory's).
 It's a hint: a path relative to a directory under the data directory,
 another variable or a command substitution isn't followed. The page's
 `PermissionCard` renders the text as text, says
-"(shortened)" with "Show all", keeps Allow once off until the whole text
-has been shown (Deny never waits), then keeps that line's room, with "All of
-the text is shown." in it, so neither button moves up to where "Show all" was
-and takes a second click meant for it, warns when the request touches bunki's
+"(shortened)" with how many characters, on how many lines, aren't shown yet
+and "Show all", keeps Allow once off until the whole text has been shown (Deny
+never waits), then keeps that line's room, with "All of the text is shown." in
+it, so neither button moves up to where "Show all" was and takes a second click
+meant for it, warns when the request touches bunki's
 own files, and posts to `POST /api/tasks/{id}/requests/{request}`,
 which answers 200 `{"applied":true}` or 409 `{"applied":false,"reason":...}`
 with reason `ended`, `not_delivered` or `not_shown`: `ended` when the request isn't the
