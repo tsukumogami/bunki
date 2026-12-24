@@ -1376,13 +1376,25 @@ Earlier messages under the items. The page keeps the reading position itself
 none` on the conversation): at the top of the main region new items show
 under the controls and the view stays at the top, and scrolled down into
 older items, the first item reaching below the region's top stays where it
-was as items, a card or a notice arrive above it. An Earlier messages load
+was as items arrive above it. When a card or a notice arrives, changes or
+leaves while the message box is in view, the box stays where it was instead,
+since only one of the two can. An Earlier messages load
 puts the older window under the items, below that item, so it moves nothing.
 A newly shown view starts from the top, and a move the page didn't make on a
 refresh (the window resized, or the page's own reset to the top) is taken as
 it is, never undone by the next refresh. `ui/test/order.test.tsx`,
 `ui/test/refresh.test.tsx` and the reading-position cases in
 `ui/test/earlier.test.tsx` cover it.
+A permission card never takes a click or a key press meant for what was there
+before (`CardPlace` in `ui/src/cardPlace.tsx`, around the card in the
+conversation and the home view alike). When the card appears, or anything but
+the person's own scroll or a resize moves it, so that Allow once or Deny
+would sit under the resting pointer, it leaves room above the card before the
+page is drawn, and for 700 milliseconds (`SETTLE_MS`) it drops every click
+and key press on the card, judged by the time the press was made. The
+conversation then notes its reading position again, so a refresh doesn't undo
+the move or scroll back past text Show all opened. `ui/test/misclick.test.tsx`
+covers it with a small layout of its own, since the tests' DOM has none.
 A refused send says its refusal sentence once, in the message box's notice
 or as the session's blocked reason, never both. The wordmark in the top bar (a
 button named "bunki, home"), Esc pressed outside a field, and a second click
