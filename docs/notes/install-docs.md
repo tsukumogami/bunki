@@ -36,7 +36,7 @@ fail on a changed one it doesn't name.
 The README is the newcomer's path: the release it describes, what to have
 first, one install command per system, what that changes, and a first task.
 `docs/bunki-core.md` holds the longer account of bunki-core and the run from
-a clone. Four checks read the README. `scripts/check-readme-version.sh
+a clone. Five checks read the README. `scripts/check-readme-version.sh
 <version>` holds the version against the first link ending
 `/releases/tag/v<version>` under its "Status" heading (the rule is under
 Releases).
@@ -45,7 +45,10 @@ under "### Ubuntu" and "### macOS", which must be the command the cases stand
 for, and the table under "### What the install changes", which must hold the
 paths of `install-script.md`'s table plus `/opt/bunki` and
 `~/Applications/bunki.app`; with `--real-installers` a changed file must be in
-both tables. `ui/test/readme.test.ts` hands the workspace name and repository
+both tables. `packaging/test-published-install.sh` runs the same block of the
+README at the latest published release's tag ([CI](ci.md)); both take it through
+`packaging/readme-command.sh`, which fails on a README without one.
+`ui/test/readme.test.ts` hands the workspace name and repository
 address printed under "Start your first task" to the make form's
 `checkFields`, and holds the controls named there to the page's own words.
 `ui/test/readmesteps.test.ts` follows the numbered steps after "Then, on both:"
