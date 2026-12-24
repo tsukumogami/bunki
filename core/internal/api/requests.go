@@ -3,10 +3,12 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/permreq"
+	"github.com/tsukumogami/bunki/core/internal/transcript"
 )
 
 // Requests holds the permission requests the tasks' hooks handed to
@@ -28,6 +30,9 @@ type Requests interface {
 	// Lines are the lines of task taskID's ended requests, oldest first,
 	// as conversation items of kind permission.
 	Lines(taskID string) []pagedata.Item
+	// Asked says of each of those lines, by its id, what its request asked
+	// and when.
+	Asked(taskID string) map[string]permreq.Asked
 	// Pending is the id of the request held for task taskID, or "".
 	Pending(taskID string) string
 	// Decline ends request id of task taskID as declined by a message
@@ -59,6 +64,101 @@ func (s *Server) handOff() func(sessionID string) string {
 		return nil
 	}
 	return s.requests.HandOff
+}
+
+// placeLines puts each permission line right after the call its request was
+// for, splitting the call's burst there, and the lines whose call can't be
+// told among items as mergeLines does. calls are the calls the items' bursts
+// count, in order, and asked what each line's request asked, by the line's id.
+//
+// A burst split in parts keeps its id on the first part, and each later part
+// has the id of its first call, so a part keeps its id as the burst grows.
+func placeLines(items, lines []pagedata.Item, calls []transcript.Call, asked map[string]permreq.Asked) []pagedata.Item {
+	// after holds, by the call's place in calls, the line to go after it.
+	after := map[int][]pagedata.Item{}
+	for _, l := range lines {
+		if i, ok := callFor(l, calls, asked[l.ID]); ok {
+			after[i] = append(after[i], l)
+		}
+	}
+	placed := map[string]bool{}
+	for i, ls := range after {
+		// A call asks once, so with two lines at least one is another
+		// call's, a subagent's perhaps, and nothing says which.
+		if len(ls) > 1 {
+			delete(after, i)
+			continue
+		}
+		placed[ls[0].ID] = true
+	}
+	var rest []pagedata.Item
+	for _, l := range lines {
+		if !placed[l.ID] {
+			rest = append(rest, l)
+		}
+	}
+	merged := mergeLines(items, rest)
+	if len(after) == 0 {
+		return merged
+	}
+
+	byBurst := map[string][]int{}
+	for i, c := range calls {
+		byBurst[c.Burst] = append(byBurst[c.Burst], i)
+	}
+	out := make([]pagedata.Item, 0, len(merged)+2*len(after))
+	for _, it := range merged {
+		counted := byBurst[it.ID]
+		if it.Kind != pagedata.KindBurst || len(counted) == 0 {
+			out = append(out, it)
+			continue
+		}
+		part := pagedata.Item{ID: it.ID, Kind: it.Kind}
+		for _, i := range counted {
+			if part.ID == "" {
+				part.ID = calls[i].ID
+			}
+			part.Calls++
+			if !slices.Contains(part.Tools, calls[i].Tool) {
+				part.Tools = append(part.Tools, calls[i].Tool)
+			}
+			if ls := after[i]; len(ls) > 0 {
+				out = append(append(out, part), ls...)
+				part = pagedata.Item{Kind: it.Kind}
+			}
+		}
+		if part.Calls > 0 {
+			out = append(out, part)
+		}
+	}
+	return out
+}
+
+// callFor finds the call line l's request was for: the one call of its tool,
+// with the same input, that had been made and had no result yet when the
+// request was raised. It finds none when several calls fit, or when one that
+// was open then can't be compared: a line after its burst is better than one
+// beside the wrong call.
+func callFor(l pagedata.Item, calls []transcript.Call, asked permreq.Asked) (int, bool) {
+	if asked.Input == "" {
+		return 0, false
+	}
+	// The record's times are cut to milliseconds, so this one is too.
+	at := asked.At.Truncate(time.Millisecond)
+	found := -1
+	for i, c := range calls {
+		if c.Tool != l.Tool || c.At.After(at) || (!c.Done.IsZero() && c.Done.Before(at)) {
+			continue
+		}
+		if !c.Unsure && c.Input != asked.Input {
+			continue
+		}
+		if c.Unsure || found >= 0 {
+			return 0, false
+		}
+		found = i
+	}
+	return found, found >= 0
 }
 
 // mergeLines puts each permission line among items after the item it

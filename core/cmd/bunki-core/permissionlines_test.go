@@ -258,3 +258,148 @@ func TestPermissionLineInTheSecondOfAMessage(t *testing.T) {
 	s.want("the line landed above the message it followed", s.read("").Items,
 		"Tidy up.", "1: Read", "Now the build.", "allowed make")
 }
+
+// Groups that text separates each keep their own lines.
+func TestPermissionLinesInTwoGroups(t *testing.T) {
+	s := newLineSession(t, buildFake(t))
+	s.prompt("p1", "Tidy up.")
+	s.ask("c1", "Bash", bash("make one"))
+	s.ask("c2", "Bash", bash("make two"))
+	s.text("m1", "Now the last one.")
+	s.ask("c3", "Bash", bash("make three"))
+	s.text("m2", "All tidy.")
+
+	s.want("the groups' lines", s.read("").Items,
+		"Tidy up.",
+		"1: Bash", "allowed make one",
+		"1: Bash", "allowed make two",
+		"Now the last one.",
+		"1: Bash", "allowed make three",
+		"All tidy.",
+	)
+}
+
+// Two equal calls that wait together can't be told apart, so their request's
+// line stays after the group; once one has its result, the other can.
+func TestPermissionLineOfEqualCalls(t *testing.T) {
+	s := newLineSession(t, buildFake(t))
+	s.prompt("p1", "Tidy up.")
+	s.call("c1", "Bash", bash("make"))
+	s.call("c2", "Bash", bash("make"))
+	s.raise("Bash", bash("make"))
+	s.allow()
+	s.result("c1")
+	s.call("c3", "Read", map[string]any{"file_path": "/ws/a.go"})
+	s.result("c3")
+	s.want("equal calls waiting together", s.read("").Items,
+		"Tidy up.", "3: Bash, Read", "allowed make", "no closing")
+
+	s.raise("Bash", bash("make"))
+	s.allow()
+	s.result("c2")
+	s.want("the second, alone now", s.read("").Items,
+		"Tidy up.", "2: Bash", "allowed make", "1: Read", "allowed make", "no closing")
+}
+
+// Two calls whose long inputs start alike are told apart by the whole input,
+// not by the text the line shows.
+func TestPermissionLineOfLongInputs(t *testing.T) {
+	s := newLineSession(t, buildFake(t))
+	long := "echo " + strings.Repeat("a", 5000)
+	s.prompt("p1", "Tidy up.")
+	s.call("c1", "Bash", bash(long+" one"))
+	s.call("c2", "Bash", bash(long+" two"))
+	s.raise("Bash", bash(long+" one"))
+	card := s.table.Card(convTaskID)
+	if !card.Shortened {
+		t.Fatal("the request isn't shortened, so this shows nothing")
+	}
+	if reason := s.table.ApplyAnswer(convTaskID, card.ID, false, ""); reason != "" {
+		t.Fatal(reason)
+	}
+	s.result("c1")
+	s.result("c2")
+	s.want("calls that start alike", s.read("").Items,
+		"Tidy up.", "1: Bash", "denied "+card.Text, "1: Bash", "no closing")
+}
+
+// A group the page has drawn as one, read again from the same start as it
+// grows and its lines come: every item the page held stays under its id and
+// in its order, no call is counted twice or lost, and only the group's
+// count changes.
+func TestPermissionLineSplitsAGrowingGroup(t *testing.T) {
+	s := newLineSession(t, buildFake(t))
+	s.prompt("p1", "Tidy up.")
+	s.call("c1", "Read", map[string]any{"file_path": "/ws/a.go"})
+	s.result("c1")
+	s.call("c2", "Bash", bash("make two"))
+	s.call("c3", "Bash", bash("make three"))
+	first := s.read("")
+	from := "?from=" + first.Start
+
+	ids := func(items []pagedata.Item) []string {
+		var out []string
+		for _, it := range items {
+			if it.Kind != pagedata.KindNoClosing {
+				out = append(out, it.ID)
+			}
+		}
+		return out
+	}
+	held := ids(first.Items)
+	poll := func(what string, want ...string) {
+		t.Helper()
+		doc := s.read(from)
+		s.want(what, doc.Items, want...)
+		now := ids(doc.Items)
+		at := 0
+		for _, id := range held {
+			i := at
+			for i < len(now) && now[i] != id {
+				i++
+			}
+			if i == len(now) {
+				t.Fatalf("%s: the item %s went, or moved: %v, then %v", what, id, held, now)
+			}
+			at = i + 1
+		}
+		held = now
+	}
+
+	poll("drawn as one", "Tidy up.", "3: Read, Bash", "no closing")
+	s.raise("Bash", bash("make two"))
+	poll("while the request waits", "Tidy up.", "3: Read, Bash", "no closing")
+	s.allow()
+	poll("split", "Tidy up.", "2: Read, Bash", "allowed make two", "1: Bash", "no closing")
+	s.result("c2")
+	s.raise("Bash", bash("make three"))
+	s.allow()
+	s.result("c3")
+	poll("a second line", "Tidy up.", "2: Read, Bash", "allowed make two", "1: Bash", "allowed make three", "no closing")
+	s.call("c4", "Read", map[string]any{"file_path": "/ws/b.go"})
+	s.result("c4")
+	poll("growing after it", "Tidy up.", "2: Read, Bash", "allowed make two", "1: Bash", "allowed make three", "1: Read", "no closing")
+	s.text("m1", "All tidy.")
+	poll("ended", "Tidy up.", "2: Read, Bash", "allowed make two", "1: Bash", "allowed make three", "1: Read", "All tidy.")
+}
+
+// A request can end before its call is in the record. Its line then stands
+// after the group, where it still stands once the call is there.
+func TestPermissionLineBeforeItsCallIsRecorded(t *testing.T) {
+	s := newLineSession(t, buildFake(t))
+	s.prompt("p1", "Tidy up.")
+	s.call("c1", "Read", map[string]any{"file_path": "/ws/a.go"})
+	s.result("c1")
+	made := stamp()
+	s.raise("Bash", bash("make"))
+	s.allow()
+	s.want("before the call is recorded", s.read("").Items,
+		"Tidy up.", "1: Read", "allowed make", "no closing")
+	s.write(toolLine("c2", made, "Bash", bash("make")))
+	s.want("once it is", s.read("").Items,
+		"Tidy up.", "2: Read, Bash", "allowed make", "no closing")
+	s.result("c2")
+	s.call("c3", "Read", map[string]any{"file_path": "/ws/b.go"})
+	s.want("and the calls go on", s.read("").Items,
+		"Tidy up.", "2: Read, Bash", "allowed make", "1: Read", "no closing")
+}

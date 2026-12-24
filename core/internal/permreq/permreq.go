@@ -68,6 +68,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/hookclient"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/shown"
+	"github.com/tsukumogami/bunki/core/internal/transcript"
 )
 
 // Limits.
@@ -158,6 +159,7 @@ type request struct {
 	shown   shown.Text
 	touches bool
 	raised  time.Time
+	input   string // transcript.InputDigest of the call's input
 	conn    net.Conn
 	timer   *time.Timer
 
@@ -187,6 +189,14 @@ type line struct {
 	text    string
 	outcome string
 	at      time.Time
+	asked   Asked
+}
+
+// Asked is what ties a request to the call it was for: when it reached
+// bunki, and the transcript.InputDigest of its whole input.
+type Asked struct {
+	At    time.Time
+	Input string
 }
 
 // Table is the set of held requests.
@@ -356,6 +366,9 @@ func (t *Table) handle(ctx context.Context, conn net.Conn) {
 		// doesn't rest on every hook build filtering questions first.
 		return
 	}
+	// Taken before the lookup, which can take a while: the call was still
+	// waiting then.
+	raised := time.Now().UTC()
 	lookupCtx, cancel := context.WithTimeout(ctx, lookupLimit)
 	task, ok := t.lookup(lookupCtx, in.SessionID)
 	cancel()
@@ -377,7 +390,8 @@ func (t *Table) handle(ctx context.Context, conn net.Conn) {
 		tool:    in.ToolName,
 		shown:   text,
 		touches: touches,
-		raised:  time.Now().UTC(),
+		raised:  raised,
+		input:   transcript.InputDigest(in.ToolInput),
 		conn:    conn,
 	}
 	t.mu.Lock()
@@ -441,7 +455,7 @@ func (t *Table) addLine(r *request, outcome string) {
 		}
 		delete(t.lines, oldest)
 	}
-	ls := append(t.lines[r.task], line{id: r.id, tool: r.tool, text: r.shown.Text, outcome: outcome, at: time.Now().UTC()})
+	ls := append(t.lines[r.task], line{id: r.id, tool: r.tool, text: r.shown.Text, outcome: outcome, at: time.Now().UTC(), asked: Asked{At: r.raised, Input: r.input}})
 	if len(ls) > maxLines {
 		ls = ls[len(ls)-maxLines:]
 	}
@@ -457,9 +471,9 @@ func (t *Table) Lines(taskID string) []pagedata.Item {
 	out := make([]pagedata.Item, 0, len(ls))
 	for _, l := range ls {
 		out = append(out, pagedata.Item{
-			ID:      "request-" + l.id,
+			ID:      lineID(l),
 			Kind:    pagedata.KindPermission,
-			Time:    l.at.Format(time.RFC3339),
+			Time:    l.at.Format(time.RFC3339Nano),
 			Tool:    l.tool,
 			Text:    l.text,
 			Outcome: l.outcome,
@@ -467,6 +481,21 @@ func (t *Table) Lines(taskID string) []pagedata.Item {
 	}
 	return out
 }
+
+// Asked says of each of task taskID's lines, by its item's id, what its
+// request asked and when.
+func (t *Table) Asked(taskID string) map[string]Asked {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	out := map[string]Asked{}
+	for _, l := range t.lines[taskID] {
+		out[lineID(l)] = l.asked
+	}
+	return out
+}
+
+// lineID is the id of l's conversation item.
+func lineID(l line) string { return "request-" + l.id }
 
 // Observe takes one reading of sessionID's status record, started at at:
 // whether it showed a permission wait, and whether it showed the session

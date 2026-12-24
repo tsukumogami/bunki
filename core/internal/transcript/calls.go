@@ -1,0 +1,130 @@
+package transcript
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"path"
+	"time"
+)
+
+// Call is one tool call of a conversation's window, with what tells which
+// permission request was for it: the harness gives the request's hook the
+// call's tool and input, but not its id.
+type Call struct {
+	// Burst is the id of the burst item the call is counted in, and ID the
+	// id a burst starting at this call has.
+	Burst, ID string
+	// Tool is the call's tool, as the burst names it.
+	Tool string
+	// Input is the call's InputDigest.
+	Input string
+	// At is when the call was made, and Done when its result came or the
+	// next prompt ended its turn; Done is zero while neither has.
+	At, Done time.Time
+	// Unsure is set when the record doesn't say enough to tell the call
+	// from another of its tool.
+	Unsure bool
+
+	// use is the call's own id, which its result names.
+	use string
+}
+
+// InputDigest is the SHA-256, in hex, of a tool call's whole input, equal for
+// two inputs that differ only in their keys' order and spacing. It's "" for
+// an input that isn't a JSON object.
+func InputDigest(input json.RawMessage) string {
+	digest, _ := digestInput(input)
+	return digest
+}
+
+// digestInput is InputDigest, and the input's fields.
+func digestInput(input json.RawMessage) (string, map[string]any) {
+	if firstByte(input) != '{' {
+		return "", nil
+	}
+	var fields map[string]any
+	d := json.NewDecoder(bytes.NewReader(input))
+	// A number stays as written, so two long ones never round to one.
+	d.UseNumber()
+	if err := d.Decode(&fields); err != nil {
+		return "", nil
+	}
+	// Marshal writes a map's keys in order.
+	same, err := json.Marshal(fields)
+	if err != nil {
+		return "", nil
+	}
+	sum := sha256.Sum256(same)
+	return hex.EncodeToString(sum[:]), fields
+}
+
+// newCall is the call block b makes, counted in burst and made at at.
+func newCall(burst, id string, b block, at string) Call {
+	digest, fields := digestInput(b.Input)
+	c := Call{Burst: burst, ID: id, Tool: b.Name, Input: digest, use: b.ID}
+	made, err := time.Parse(time.RFC3339Nano, at)
+	c.At = made
+	// A hook is given a file's absolute path and the record keeps the path
+	// as the agent wrote it, so a relative one can't be compared.
+	file, isFile := fields["file_path"].(string)
+	c.Unsure = err != nil || digest == "" || b.ID == "" || (isFile && !path.IsAbs(file))
+	return c
+}
+
+// results ends the open turn's calls whose results user line l holds, and
+// reports whether it holds any: such a line is never a prompt, so its
+// content, most of a record's bytes, is decoded only here.
+func (r *reader) results(l line) bool {
+	if firstByte(l.Message.Content) != '[' {
+		return false
+	}
+	var blocks []struct {
+		Type string `json:"type"`
+		Use  string `json:"tool_use_id"`
+	}
+	if err := json.Unmarshal(l.Message.Content, &blocks); err != nil {
+		return false
+	}
+	found := false
+	for _, b := range blocks {
+		if b.Type != "tool_result" {
+			continue
+		}
+		found = true
+		if b.Use == "" {
+			continue
+		}
+		// From the end: a result is nearly always a recent call's.
+		for i := len(r.calls) - 1; i >= r.turnCalls; i-- {
+			if r.calls[i].use == b.Use {
+				r.calls[i].end(l.Timestamp)
+				break
+			}
+		}
+	}
+	return found
+}
+
+// endCalls ends every call of the open turn that has no result, at the time
+// of the line that starts the next turn.
+func (r *reader) endCalls(at string) {
+	for i := r.turnCalls; i < len(r.calls); i++ {
+		r.calls[i].end(at)
+	}
+	r.turnCalls = len(r.calls)
+}
+
+// end records that the call was over at at, unless it was before.
+func (c *Call) end(at string) {
+	if !c.Done.IsZero() {
+		return
+	}
+	done, err := time.Parse(time.RFC3339Nano, at)
+	if err != nil {
+		c.Unsure = true
+		return
+	}
+	c.Done = done
+}
