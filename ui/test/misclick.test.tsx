@@ -269,6 +269,21 @@ class Page {
     await this.send(el, ["keydown", "click", "keyup"], { key: "Enter" });
   }
 
+  // coast is a wheel event a trackpad sends once the fingers are off it.
+  async coast(): Promise<void> {
+    await this.send(this.layout.region, ["wheel"], {});
+  }
+
+  async keydown(el: FakeElement, key: string): Promise<void> {
+    await this.send(el, ["keydown"], { key });
+  }
+
+  // type presses a key with focus on a button: Enter clicks as it goes down,
+  // Space as it's let go.
+  async type(el: FakeElement, key: string): Promise<void> {
+    await this.send(el, key === " " ? ["keydown", "keyup", "click"] : ["keydown", "click", "keyup"], { key });
+  }
+
   async press(el: FakeElement): Promise<void> {
     await this.send(el, ["click"], {});
   }
@@ -1359,3 +1374,129 @@ test("a conversation keeps the item being read, not the message box, until a que
     assert.equal(read(), before);
   });
 });
+
+// The keys that scroll the page, each with how far: Tab by bringing the next
+// button into view, the others by themselves.
+const SCROLLING_KEYS = [
+  ["Tab", 120],
+  ["PageDown", 60],
+  ["ArrowDown", 40],
+  ["ArrowUp", -40],
+  ["End", 120],
+] as const;
+
+for (const name of BUTTONS) {
+  // scrolled shows a settled card in a long conversation, part of the way down.
+  const scrolled = async (t: TestContext, body: (page: Page, core: FakeCore) => Promise<void>) => {
+    const core = new FakeCore();
+    core.tasks = [task("alpha", 0, PERMISSION)];
+    core.items.set("alpha", messages(40));
+    core.cards.set("alpha", card("r1", 30));
+    await withPage(t, core, async (page) => {
+      await page.select("alpha");
+      await page.scrollTo(200);
+      page.now += LATER;
+      await body(page, core);
+    });
+  };
+
+  test(`the wheel, then a key that scrolls, on the card or not, with the wheel coasting on or not: ${name} takes no click, Enter or Space for 700 ms, and then does`, async (t) => {
+    for (const [key, by] of SCROLLING_KEYS) {
+      for (const [where, coasting] of [
+        ["the card", false],
+        ["the card", true],
+        ["elsewhere", false],
+        ["elsewhere", true],
+      ] as const) {
+        for (const how of ["click", "Enter", " "]) {
+          await scrolled(t, async (page, core) => {
+            const answer = async () => {
+              const el = page.button(name);
+              if (how === "click") {
+                await page.clickAt(page.middle(el, ACROSS[name]));
+              } else {
+                await page.type(el, how);
+              }
+            };
+            const what = `${key} pressed on ${where}${coasting ? " as the wheel coasts on" : ""}, then ${how === " " ? "Space" : how}`;
+            await page.scrollTo(210);
+            page.now += 150;
+            await page.keydown(where === "the card" ? page.button(name) : dom.document.body, key);
+            page.now += 8;
+            if (coasting) {
+              await page.coast();
+            }
+            page.now += 8;
+            await page.shifted(by);
+            for (const wait of [300, 399]) {
+              page.now += wait;
+              await answer();
+              assert.deepEqual(core.answers, [], what);
+            }
+            page.now += 1;
+            await answer();
+            assert.equal(core.answers.length, 1, `${what}, 700 ms on`);
+          });
+        }
+      }
+    }
+  });
+
+  test(`the wheel alone: ${name} takes a click right after it`, async (t) => {
+    await scrolled(t, async (page, core) => {
+      // A key pressed before the wheel turned has no part in its scroll.
+      await page.keydown(dom.document.body, "PageDown");
+      page.now += LATER;
+      await page.scrollTo(260);
+      page.now += AT_ONCE;
+      await page.clickAt(page.middle(page.button(name), ACROSS[name]));
+      assert.equal(core.answers.length, 1);
+    });
+  });
+}
+
+for (const name of ["Send answer", "Dismiss"] as const) {
+  test(`the wheel, then a key that scrolls, on a question or not, with the wheel coasting on or not: ${name} takes no click, Enter or Space for 700 ms, and then does`, async (t) => {
+    // The first two, since the permission card tries them all on the same guard.
+    for (const [key, by] of SCROLLING_KEYS.slice(0, 2)) {
+      for (const onCard of [true, false]) {
+        for (const coasting of [true, false]) {
+          for (const how of ["click", "Enter", " "]) {
+            await asked(t, async (page, core, radios) => {
+              page.now += LATER;
+              await page.scrollTo(200);
+              page.now += LATER;
+              await pickAt(page, page.middle(radios[1]?.parentNode as FakeElement, 50));
+              const answer = async () => {
+                const el = page.button(name);
+                if (how === "click") {
+                  await page.clickAt(page.middle(el, name === "Dismiss" ? ACROSS.Deny : ACROSS["Allow once"]));
+                } else {
+                  await page.type(el, how);
+                }
+              };
+              const what = `${key} pressed on ${onCard ? "the question" : "the page"}${coasting ? " as the wheel coasts on" : ""}, then ${how === " " ? "Space" : how}`;
+              await page.scrollTo(210);
+              page.now += 150;
+              await page.keydown(onCard ? page.button(name) : dom.document.body, key);
+              page.now += 8;
+              if (coasting) {
+                await page.coast();
+              }
+              page.now += 8;
+              await page.shifted(by);
+              for (const wait of [300, 399]) {
+                page.now += wait;
+                await answer();
+                assert.deepEqual(core.answers, [], what);
+              }
+              page.now += 1;
+              await answer();
+              assert.equal(core.answers.length, 1, `${what}, 700 ms on`);
+            });
+          }
+        }
+      }
+    }
+  });
+}

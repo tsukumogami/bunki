@@ -17,13 +17,14 @@ import (
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
+	"github.com/tsukumogami/bunki/core/tools/offreal"
 )
 
 // scripted is the stand-in for claude, built once for every test.
 var scripted Program
 
 func TestMain(m *testing.M) {
-	os.Exit(func() int {
+	os.Exit(offreal.Run(func() int {
 		dir, err := os.MkdirTemp("", "child")
 		if err != nil {
 			panic(err)
@@ -37,7 +38,7 @@ func TestMain(m *testing.M) {
 			panic(err)
 		}
 		return m.Run()
-	}())
+	}))
 }
 
 // withProgram is the one way to replace the program Start runs.

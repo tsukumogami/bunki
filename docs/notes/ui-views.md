@@ -199,17 +199,17 @@ For 700 milliseconds (`SETTLE_MS`) after that, and after a scroll that isn't
 the wheel's moves the card, it drops every click on the card, one a key makes
 included, judged by the time the press was made. A mouse press or a tap it
 drops doesn't move the focus either, or the next space typed would press the
-button. No scroll changes the room, or the card would stick at the pointer as
+button. For half a second (`WHEEL_MS`) after a key press anywhere on the page
+no scroll counts as the wheel's, so one that Tab or PageDown makes right after a
+turn of the wheel starts the 700 milliseconds again, even while a trackpad still
+sends wheel events. No scroll changes the room, or the card would stick at the pointer as
 the person scrolls past it. It looks again when fonts finish loading, though the page may have
 been drawn with them by then. A question card sets `CardPlace`'s `arrows`,
 which the permission card leaves off and which changes two things for an arrow
 key on a choice. One that comes in that time is dropped whole, so the focus and
 the choice never part. And a scroll that one made holds up no further arrow key
 on a choice, though a click, Enter and Space still wait; a card that comes or
-changes holds up all of them. A key that scrolls a permission card makes Enter
-and Space wait, so a Space meant to scroll on doesn't allow, unless the wheel
-turned less than half a second before that key (#313). With `arrows` set, that
-makes no difference. The conversation then notes its reading position again, so a refresh doesn't undo
+changes holds up all of them. The conversation then notes its reading position again, so a refresh doesn't undo
 the move or scroll back past text Show all opened. `ui/test/misclick.test.tsx`
 covers it with a small layout of its own, since the tests' DOM has none.
 A refused send says its refusal sentence once, in the message box's notice

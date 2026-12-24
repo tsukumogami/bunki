@@ -32,7 +32,7 @@ for its build and package scripts. For `packaging/`, read `packaging.md`,
 | [core-permission-requests.md](docs/notes/core-permission-requests.md) | the plugin, `bunki-core hook`, the permission card, the change count; `core/internal/permreq`, `hookclient`, `shown` |
 | [core-own-sessions.md](docs/notes/core-own-sessions.md) | `core/internal/sessions`, `core/internal/hostlib`, `permreq.Hosted` |
 | [core-guards.md](docs/notes/core-guards.md) | anything bunki-core writes, dials, imports or runs, an API route, `core/internal/api`, `guard`, `appdata`, `appenv`, `fsread`, `child`, `wstrust`, `presence`, `readonlycheck`, `.golangci.yml` |
-| [core-tests.md](docs/notes/core-tests.md) | the scripted session, the fake niwa and koto, the sentinel, the strace allow-list, the timed tests |
+| [core-tests.md](docs/notes/core-tests.md) | a new Go test package, a test that needs a `HOME` or `PATH`, the scripted session, the fake niwa and koto, the sentinel, the strace allow-list, the timed tests |
 | [ui-look.md](docs/notes/ui-look.md) | the page's styles, tokens, contrast, fonts, Markdown reader and mark drawings |
 | [ui-views.md](docs/notes/ui-views.md) | the rail, the band, the home view, the conversation, the new-session form, which of niwa's start warnings show, the question card, how a card keeps its place and drops stray clicks |
 | [desktop-start.md](docs/notes/desktop-start.md) | the toolkit, setup and GitHub checks, how the app starts bunki-core, the tool-check and core-stopped pages |

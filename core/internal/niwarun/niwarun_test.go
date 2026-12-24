@@ -57,7 +57,7 @@ func fakeNiwa(t *testing.T, script string) string {
 }
 
 func TestSessionsReturnsOutputAndExitCode(t *testing.T) {
-	r := Runner{SearchPath: []string{"/bin", fakeNiwa(t, "printf '%s\\n' \"$*\"\nexit 3\n")}}
+	r := Runner{SearchPath: []string{fakeNiwa(t, "printf '%s\\n' \"$*\"\nexit 3\n"), "/bin"}}
 	res, err := r.Sessions(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -198,7 +198,7 @@ wait
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	answered := make(chan Answer, 1)
-	go func() { answered <- Runner{SearchPath: []string{"/bin", dir}}.Retask(ctx, ws, target, prompt) }()
+	go func() { answered <- Runner{SearchPath: []string{dir, "/bin"}}.Retask(ctx, ws, target, prompt) }()
 
 	pid := func(name string) int {
 		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
@@ -383,7 +383,7 @@ func TestRemoveWithNoNiwaIsUnreadable(t *testing.T) {
 func TestRemoveCutShortIsUnreadable(t *testing.T) {
 	dir := fakeNiwa(t, "sleep 60\n")
 	root, sid := mustRemoveArgs(t, t.TempDir(), "s1")
-	r := Runner{SearchPath: []string{"/bin", dir}}
+	r := Runner{SearchPath: []string{dir, "/bin"}}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()

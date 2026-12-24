@@ -12,7 +12,8 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, type Rea
 export const SETTLE_MS = 700;
 
 // WHEEL_MS is how long after a turn of the wheel, or an arrow key on a choice,
-// a scroll is still its doing.
+// a scroll is still its doing, and how long after a key press a scroll may be
+// the key's instead of the wheel's.
 const WHEEL_MS = 500;
 
 // CLEAR is the room kept between a resting pointer and the buttons, in
@@ -185,9 +186,18 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
     const wheel = (e: Event) => {
       wheeled = e.timeStamp;
     };
+    // Tab scrolls the next button into view and PageDown scrolls by a page,
+    // wherever the focus is. A trackpad goes on sending wheel events once the
+    // fingers are off it, so one that comes after the key doesn't make the
+    // scroll the wheel's.
+    let keyed = -Infinity;
+    const key = (e: Event) => {
+      keyed = e.timeStamp;
+    };
     const scroll = () => {
       const now = performance.now();
-      if (now - wheeled >= WHEEL_MS && moved(spots(find.current(place)), last)) {
+      const byWheel = now - wheeled < WHEEL_MS && now - keyed >= WHEEL_MS;
+      if (!byWheel && moved(spots(find.current(place)), last)) {
         since = now;
         if (now - arrowed >= WHEEL_MS) {
           arrowsSince = now;
@@ -197,13 +207,8 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
     };
     const settling = (e: Event) => e.timeStamp < (byArrow ? arrowsSince : since) + SETTLE_MS;
     const press = (e: Event) => {
-      const key = e.type === "keydown";
-      byArrow = arrows && key && (e as KeyboardEvent).key.startsWith("Arrow") && (e.target as HTMLInputElement).type === "radio";
+      byArrow = arrows && e.type === "keydown" && (e as KeyboardEvent).key.startsWith("Arrow") && (e.target as HTMLInputElement).type === "radio";
       early = settling(e) || (e as KeyboardEvent).repeat === true;
-      if (arrows && key) {
-        // A scroll from here on is the key's, not that of a wheel turned before.
-        wheeled = -Infinity;
-      }
       if (byArrow && !early) {
         arrowed = e.timeStamp;
       } else if (byArrow) {
@@ -248,6 +253,7 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
     const fonts = document.fonts as FontFaceSet | undefined;
     fonts?.addEventListener("loadingdone", check);
     document.addEventListener("wheel", wheel, { capture: true, passive: true });
+    document.addEventListener("keydown", key, true);
     document.addEventListener("scroll", scroll, true);
     window.addEventListener("resize", note);
     place.addEventListener("pointerdown", press, true);
@@ -259,6 +265,7 @@ export function CardPlace({ className, controls = permissionButtons, arrows = fa
       watcher.disconnect();
       fonts?.removeEventListener("loadingdone", check);
       document.removeEventListener("wheel", wheel, true);
+      document.removeEventListener("keydown", key, true);
       document.removeEventListener("scroll", scroll, true);
       window.removeEventListener("resize", note);
       place.removeEventListener("pointerdown", press, true);
