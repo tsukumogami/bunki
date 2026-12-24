@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { getChanges, getConversation, getSteps, getTasks, type Fetch } from "./api";
+import { answerQuestion, getChanges, getConversation, getSteps, getTasks, type Fetch, type QuestionReply } from "./api";
 import { Chooser, listedState } from "./Chooser";
 import { ContextPanel } from "./ContextPanel";
 import { Conversation, type ConversationState, type EarlierState } from "./Conversation";
@@ -8,6 +8,7 @@ import { Home, NEW_SESSION } from "./Home";
 import { arrange, lineageRoots, needsBand, needsTops, placementOf, railOrder, useLineage, workspaceNames, type NeedsBand, type Placement, type Rail, type WorkspaceNames } from "./lineage";
 import { useNeeds } from "./needsPoll";
 import { PermissionCard } from "./PermissionCard";
+import { answerable, QuestionCard } from "./QuestionCard";
 import { SetupBand, setupItems, startsWithheld } from "./SetupBand";
 import { usePresence, type PresenceHost } from "./presence";
 import { MessageBox } from "./MessageBox";
@@ -556,6 +557,21 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
     void running.then(() => refresh());
   }, [refresh]);
 
+  // replyTo posts the person's reply to a session's question, and reads the
+  // conversation again when the question is over, so its card goes.
+  const replyTo = useCallback(
+    async (id: string, questionId: string, reply: QuestionReply) => {
+      const r = await answerQuestion(fetchFn, id, questionId, reply);
+      if (r.ok || r.reason === "ended" || r.reason === "not_delivered") {
+        started();
+      } else if (r.reason === "credential") {
+        onRefused?.();
+      }
+      return r;
+    },
+    [fetchFn, onRefused, started],
+  );
+
   useEffect(() => {
     void refresh();
     const poll = () => {
@@ -825,6 +841,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   const choosing = root === null || gone;
 
   const shownConversation = useMemo(() => joined(conversation, older), [conversation, older]);
+  const question = conversation?.question;
   const selectedTask = list?.tasks.find((t) => t.id === selected);
   const lost = listFailed;
   const selectedMark = lost ? "unknown" : selectedTask?.mark;
@@ -937,18 +954,25 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
             removal={removal}
             presenceFailed={presenceFailed}
             card={
-              conversation?.card !== undefined ? (
-                <PermissionCard
-                  key={conversation.card.id}
-                  taskId={selected}
-                  card={conversation.card}
-                  fetchFn={fetchFn}
-                  onRefused={onRefused}
-                  onAnswered={started}
-                />
-              ) : (
-                conversation?.notice !== undefined && !lost && <HandOffNotice notice={conversation.notice} />
-              )
+              <>
+                {conversation?.card !== undefined && (
+                  <PermissionCard
+                    key={conversation.card.id}
+                    taskId={selected}
+                    card={conversation.card}
+                    fetchFn={fetchFn}
+                    onRefused={onRefused}
+                    onAnswered={started}
+                  />
+                )}
+                {question !== undefined && (
+                  <QuestionCard key={question.id} question={question} onAnswer={(id, reply) => replyTo(selected, id, reply)} />
+                )}
+                {conversation?.notice !== undefined &&
+                  conversation.card === undefined &&
+                  !(question !== undefined && answerable(question)) &&
+                  !lost && <HandOffNotice notice={conversation.notice} />}
+              </>
             }
             footer={
               selectedMark === "gone" ? (

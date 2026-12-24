@@ -232,7 +232,7 @@ test("a poll reads from the latest window's start and adds new items, keeping th
     const before = core.calls.length;
     await page.tick(POLL_MS);
     const polls = core.calls.slice(before).filter((c) => c.startsWith(PATH));
-    assert.deepEqual(polls, [`${PATH}?from=55`], "the poll reads from the window's start");
+    assert.deepEqual(polls, [`${PATH}?from=55&questions=1`], "the poll reads from the window's start");
     assert.deepEqual(page.texts(), range(15, 98), "the new items show at the top, the earlier ones stay");
   });
 });

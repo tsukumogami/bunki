@@ -415,10 +415,13 @@ never a permission request, and never shows as a `card`. `permreq.Table`
 that draws questions has the session's conversation open: a `GET
 /api/tasks/{id}/conversation` with `?from=` and `questions=1`
 (`drawsQuestions` in `core/internal/api/api.go`) in the last 15 seconds
-(`ViewedFor`; the home view reads without `from`, and a page with no
-question card leaves `questions=1` out, so neither holds one). It shows as the conversation document's `question`, beside the
-hand-off notice, and a newer question of the session takes an older one's
-place. `POST /api/tasks/{id}/requests/{request}` with
+(`ViewedFor`; the page adds `questions=1` to every read with `from`, and the
+home view reads without `from` and draws no question, so it holds none). It
+shows as the conversation document's `question`, beside the hand-off notice,
+which the page leaves out while it can answer the question itself, and a newer
+question of the session takes an older one's place. The page draws it as
+`ui/src/QuestionCard.tsx`, in the conversation only, with the session's words
+in shaded blocks and bunki's outside them. `POST /api/tasks/{id}/requests/{request}` with
 `{"answer":"choose","picks":[{"question":0,"options":[1],"text":""}]}` answers it
 (409 `not_chosen` when the picks aren't an answer, 400 for a typed text past
 2,000 characters or a pick that names no `question`), and the hook then prints an allow whose `updatedInput` is
@@ -1312,10 +1315,11 @@ shows (a table row's cells are joined with a middle dot, a code block gives
 its last line of code). A conversation opens with its tool
 calls hidden: one control above the items, and Ctrl+O on Linux and macOS
 alike (`TOOLS_SHORTCUT` in `ui/src/Conversation.tsx`), shows and hides the
-lines of tool calls, never the permission card or the hand-off notice, and a
+lines of tool calls, never the permission card, the question card or the
+hand-off notice, and a
 conversation opened again starts hidden; `ui/test/tools.test.tsx` covers it.
 A conversation reads newest first, with no setting and no other order: the
-message box, then the permission card or hand-off notice, then the tool-call
+message box, then the permission card, question card or hand-off notice, then the tool-call
 control under the header, with the items latest first below them and
 Earlier messages under the items. The page keeps the reading position itself
 (`useScrollAnchor` in `ui/src/conversationOrder.ts`, with `overflow-anchor:

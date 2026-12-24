@@ -488,11 +488,12 @@ export function unknownCommandLine(item: Item): string {
   return `This session didn't run ${item.text ?? ""}: its workspace doesn't have that command, so nothing ran. Start the request again as a plain request, or in a workspace that enables the skill.`;
 }
 
-// permissionLine says how a permission request bunki held ended, with its
-// tool and the card's text.
+// permissionLine says how a permission request or a question bunki held
+// ended, with its tool and the shortened text.
 export function permissionLine(item: Item): string {
   const tool = item.tool ?? "";
   const text = item.text ?? "";
+  const asked = tool === "AskUserQuestion";
   switch (item.outcome) {
     case "allowed":
       return `Allowed ${tool}: ${text}`;
@@ -500,8 +501,29 @@ export function permissionLine(item: Item): string {
       return `Denied ${tool}: ${text}`;
     case "declined":
       return `${tool} request declined by your message: ${text}`;
+    case "answered":
+      return `You answered the question: ${text}`;
+    case "dismissed":
+      return `You closed the question without an answer: ${text}`;
+    case "withdrawn":
+      return `The session took back its ${asked ? "question" : `${tool} request`}: ${text}`;
+    case "refused": {
+      const why = new Map([
+        ["not_open", "nobody had this conversation open"],
+        ["left", "you left this conversation"],
+        ["no_answer", "nobody answered in time"],
+        ["interrupted", "the session was interrupted"],
+        ["stopped", "the session was stopped or ended"],
+        ["bunki_closed", "bunki closed"],
+        ["exited", "the session's process exited"],
+        ["cannot_show", "bunki couldn't show it"],
+      ]).get(item.reason ?? "");
+      return `bunki refused the ${asked ? "question" : `${tool} request`}${why === undefined ? "" : ` because ${why}`}: ${text}`;
+    }
+    case "ended_in_session":
+      return `${asked ? "Question" : `${tool} request`} answered or ended in the session: ${text}`;
     default:
-      return `${tool} request answered or ended in the session: ${text}`;
+      return `${asked ? "Question" : `${tool} request`} ended: ${text}`;
   }
 }
 
