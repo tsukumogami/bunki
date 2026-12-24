@@ -413,6 +413,19 @@ func f(a answerer) { _ = a.ApplyAnswer("t", "r", true) }
 type answerer interface{ ApplyAnswer(task, id string, allow bool) bool }
 func message(a answerer) { _ = a.ApplyAnswer("t", "r", false) }
 `)},
+	{"an answer to a question from the held loop", RulePermAnswer, source(Module+"/core/internal/held", "answer.go", `package held
+type answerer interface{ AnswerQuestion(task, id string, picks []int) string }
+func f(a answerer) { _ = a.AnswerQuestion("t", "r", nil) }
+`)},
+	{"an answer to a question from another api handler", RulePermAnswer, source(apiPkg, "answer.go", `package api
+type answerer interface{ AnswerQuestion(task, id string, picks []int) string }
+func message(a answerer) { _ = a.AnswerQuestion("t", "r", nil) }
+`)},
+	{"another type's AnswerQuestion saying a person answered", RuleByPerson, source(permreqPkg, "byperson.go", `package permreq
+import "github.com/tsukumogami/bunki/core/internal/child"
+type Table struct{}
+func (t *Table) AnswerQuestion() child.Answer { return child.Answer{ByPerson: true} }
+`)},
 	{"another method of the holder saying a person answered", RuleByPerson, source(permreqPkg, "byperson.go", `package permreq
 import "github.com/tsukumogami/bunki/core/internal/child"
 type Hosted struct{}
@@ -450,26 +463,26 @@ func f(a *child.Answer, m map[bool]int) { for a.ByPerson = range m { } }
 `)},
 	{"a person's answer without field names", RuleByPerson, source(permreqPkg, "byperson.go", `package permreq
 import "github.com/tsukumogami/bunki/core/internal/child"
-func f() child.Answer { return child.Answer{true, true, "", nil, nil} }
+func f() child.Answer { return child.Answer{true, true, "", nil, nil, nil} }
 `)},
 	{"a person's answer in a list, without field names", RuleByPerson, source(permreqPkg, "byperson.go", `package permreq
 import "github.com/tsukumogami/bunki/core/internal/child"
-var as = []child.Answer{{true, true, "", nil, nil}}
+var as = []child.Answer{{true, true, "", nil, nil, nil}}
 `)},
 	{"a person's answer under another name of its type", RuleByPerson, source(permreqPkg, "byperson.go", `package permreq
 import "github.com/tsukumogami/bunki/core/internal/child"
 type mine = child.Answer
-var a = mine{true, true, "", nil, nil}
+var a = mine{true, true, "", nil, nil, nil}
 `)},
 	{"a person's answer in a named list type, without field names", RuleByPerson, source(permreqPkg, "byperson.go", `package permreq
 import "github.com/tsukumogami/bunki/core/internal/child"
 type answers []child.Answer
-var as = answers{{true, true, "", nil, nil}}
+var as = answers{{true, true, "", nil, nil, nil}}
 `)},
 	{"a person's answer in a named map of lists of pointers", RuleByPerson, source(permreqPkg, "byperson.go", `package permreq
 import "github.com/tsukumogami/bunki/core/internal/child"
 type answers map[string][]*child.Answer
-var as = answers{"a": {{true, true, "", nil, nil}}}
+var as = answers{"a": {{true, true, "", nil, nil, nil}}}
 `)},
 	{"a person's answer in child itself", RuleByPerson, source(childPkg, "byperson.go", `package child
 type Answer struct{ Allow, ByPerson bool }
@@ -1081,6 +1094,16 @@ func (s *Server) answerRequest() { _ = s.requests.ApplyAnswer("t", "r", true) }
 import "github.com/tsukumogami/bunki/core/internal/child"
 type Hosted struct{}
 func (h *Hosted) ApplyAnswer(allow bool) child.Answer { return child.Answer{Allow: allow, ByPerson: true} }
+`)},
+	{"the holder's AnswerQuestion saying a person answered (control)", "", source(permreqPkg, "byperson.go", `package permreq
+import "github.com/tsukumogami/bunki/core/internal/child"
+type Hosted struct{}
+func (h *Hosted) AnswerQuestion() child.Answer { return child.Answer{Allow: true, ByPerson: true} }
+`)},
+	{"the answer endpoint's handler answering a question (control)", "", source(apiPkg, "okanswer.go", `package api
+type answerer interface{ AnswerQuestion(task, id string, picks []int) string }
+type Server struct{ requests answerer }
+func (s *Server) answerRequest() { _ = s.requests.AnswerQuestion("t", "r", nil) }
 `)},
 	{"answers that don't say a person gave them (control)", "", source(permreqPkg, "byperson.go", `package permreq
 import "github.com/tsukumogami/bunki/core/internal/child"
