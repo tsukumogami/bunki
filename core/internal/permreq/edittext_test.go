@@ -154,6 +154,39 @@ func TestEditCardLabelsCantBeForged(t *testing.T) {
 	}
 }
 
+// The labels' sign shows as an escape in text from the call, and no two texts
+// read the same for it, so an edit that swaps the sign for that escape shows
+// a change.
+func TestEditCardKeepsSignsApart(t *testing.T) {
+	seen := map[string]string{}
+	for text, want := range map[string]string{
+		"¶":           `\u00b6`,
+		`\u00b6`:      `\\u00b6`,
+		`\¶`:          `\\\u00b6`,
+		`\\u00b6`:     `\\\\u00b6`,
+		`a\n u00b6 \`: `a\n u00b6 \`,
+	} {
+		got := unsigned(text)
+		if got != want {
+			t.Errorf("%q shows as %q, want %q", text, got, want)
+		}
+		if other, there := seen[got]; there {
+			t.Errorf("%q and %q both show as %q", text, other, got)
+		}
+		seen[got] = text
+	}
+	got := cardText("Edit", json.RawMessage(`{"file_path":"/w/a","old_string":"¶","new_string":"\\u00b6"}`))
+	if want := "¶ File: /w/a\n\n¶ Replaced text:\n- " + `\u00b6` + "\n\n¶ New text:\n+ " + `\\u00b6`; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	// In an input shown as JSON the escape is JSON's own, and an escape the
+	// input held already stays as it was.
+	got = cardText("Edit", json.RawMessage(`{"new_string":"¶ \u00b6 \\u00b6"}`))
+	if want := "{\n  \"new_string\": \"" + `\u00b6 \u00b6 \\u00b6` + "\"\n}"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
 // A long edit is shortened as any text is: it can't be allowed on the
 // shortened text's digest, only on the whole text's, which holds the new
 // text the shortened one cut off.

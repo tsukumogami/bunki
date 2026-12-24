@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"path"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -91,8 +92,9 @@ func cardText(tool string, input json.RawMessage) string {
 		return string(input)
 	}
 	if tool == "Edit" || tool == "NotebookEdit" {
-		// The input has no labels, so nothing in it may show their sign.
-		return unsigned(out.String())
+		// The input has no labels, so nothing in it may show their sign. In
+		// JSON the escape means the sign itself.
+		return strings.ReplaceAll(out.String(), "¶", `\u00b6`)
 	}
 	return out.String()
 }
@@ -196,10 +198,14 @@ func oneLine(s string) string {
 }
 
 // unsigned is text from the call with the sign of bunki's labels as an
-// escape, as shown.Show writes the characters it escapes.
+// escape, as shown.Show writes the characters it escapes. Backslashes right
+// before the sign, or before the escape's own letters, are doubled, so no two
+// texts show the same and an edit that swaps one for the other can be seen.
 func unsigned(s string) string {
-	return strings.ReplaceAll(s, "¶", `\u00b6`)
+	return strings.ReplaceAll(beforeSign.ReplaceAllString(s, "$1$1$2"), "¶", `\u00b6`)
 }
+
+var beforeSign = regexp.MustCompile(`(\\+)(¶|u00b6)`)
 
 // fields is a call's input, read by exact key: encoding/json fills a struct
 // from a key in any case, which would let `OLD_STRING` stand in for the
