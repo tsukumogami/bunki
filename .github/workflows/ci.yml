@@ -64,6 +64,21 @@ jobs:
           done
           exit "$status"
 
+      # Every session working in the repository loads the whole of CLAUDE.md,
+      # so notes about one part of bunki live in docs/notes. The limit leaves
+      # room for a new command or index line, not for a component's notes.
+      - name: CLAUDE.md is within its size limit
+        env:
+          CLAUDE_MD_LIMIT: "16000"
+        run: |
+          size=$(wc -c < CLAUDE.md)
+          size=$((size))
+          if [ "$size" -gt "$CLAUDE_MD_LIMIT" ]; then
+            echo "::error file=CLAUDE.md::CLAUDE.md is $size bytes, over its limit of $CLAUDE_MD_LIMIT. Put a new note in the page under docs/notes its subject belongs to (the table under \"Where the notes are\" in CLAUDE.md says which), or in a new page there with a line in that table. CLAUDE.md keeps only the commands, the rules for every change and that table."
+            exit 1
+          fi
+          echo "CLAUDE.md is $size bytes of at most $CLAUDE_MD_LIMIT"
+
       - name: LICENSE is the unmodified Apache-2.0 text
         run: |
           echo "$LICENSE_SHA256  LICENSE" | sha256sum --check --strict

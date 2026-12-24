@@ -1,0 +1,81 @@
+# The installed-app test
+
+Read this before changing `npm run test:installed` or something it checks. It follows the package commands in [CLAUDE.md](../../CLAUDE.md#build-and-test).
+
+The installed-app test then runs `/opt/bunki/bunki` (or the app
+`BUNKI_APP` names) as a launcher would, with `PATH=/usr/bin:/bin` and the
+tools in `~/.tsuku/tools/current` (a stand-in koto answering the needs read
+with nothing open) and the fixture's installed-plugins record
+in `~/.claude`: with a fake niwa, where the window shows
+the task list; with niwa missing and koto too old, where it shows the
+tool-check page and no bunki-core runs; with that record removed, where the
+tool-check page names the shirabe plugin and its commands and no bunki-core
+runs; with niwa missing until it's put in `~/.niwa/bin`, where "Check again"
+opens the session list with one bunki-core; with Claude Code signed out, where
+the band shows and a start still goes through, until "Check again" on the band
+clears it; with a stand-in `gh` first on the launch
+PATH that exits 1, where picking a kind that opens a pull request shows the
+GitHub notice and Start still starts it, and then exits 0, where the next
+start shows none; and through the failure cases (the
+main process killed, SIGTERM while a send's niwa hangs, which must quit as a
+window close does, giving niwa bunki-core's grace and ending it, a
+bunki-core that ignores the stop, killed with its hanging niwa's process
+group, a second launch, port 7471 taken, bunki-core exiting,
+silent or killed, and an empty task list), then the window itself (the exact
+link bunki-core prints, its start code and an added query included; outside links reaching a
+stand-in `xdg-open`, which must see the launcher's XDG data and cache
+folders, not bunki's, while refused navigations leave the window put; every
+permission denied but the clipboard write; `ELECTRON_RUN_AS_NODE=1` not
+running Node; a 500-item conversation, from `go run ./core/tools/fixturedir
+-items 500`, scrolled item by item to its last; the Working mark, whose arc
+turns and, under reduced motion, stops but stays drawn; the rail opening as a
+tree, keeping Flat across a reload and reading any other stored value as Tree;
+gold drawn only on Your turn marks, the permission request's Waiting mark, a
+populated band's heading, count and entries and the permission card's edge, checked
+with a session at its turn (under Turn ended, uncounted, the band saying
+nothing waits) and again with a permission request open, on the
+home view, where the card shows in place, and in the conversation; rail
+rows drawn mark first with their first line one line tall at 1440 pixels,
+light and dark, a stopped session's wait line wholly under it; the home
+view on opening, with the main
+area's right edge at the window's, Tab reaching the wordmark, the rail's
+controls and rows and the home view's with a 2 pixel outline of `--rail-ink`
+on the rail and `--accent` in the main area, the wordmark, Esc and a second
+click going home, and the form in the main area; the type scale's sizes and
+the wordmark drawn in Shippori Mincho B1 alone), then the windows (the
+first start on the chooser and the next on the picked workspace, two windows
+on two workspaces each listing their own sessions and both reopened after a
+quit, a second window opened only for bunki-core's exact origin and with the
+same locks while every other `window.open` opens nothing, a workspace niwa no
+longer lists opening on the chooser with its sentence and the record kept
+until a pick, and, driven through the X server, no decorations and no frame,
+a top-bar control taking its click without moving the window, a drag moving
+it, a double-click maximizing and restoring it, the window controls
+maximizing, restoring, minimizing and closing it, with GTK's button layout
+pinned to minimize, maximize and close, and every edge and a corner resizing
+it, under openbox, so CI can't see the GNOME on X11 left-edge gap), then a task's permission
+requests, raised by running the exact command from the data folder's
+`plugin/hooks/hooks.json` through `sh -c`: the task marked Waiting on you
+in its row and in the band (the band's count being the only count), its card
+naming the tool and command, Allow once and Deny printing the
+allow and deny lines from the hook and leaving `allowed` and `denied`
+lines, Decline and send running a `retask` without `--interrupt`, closing
+the card within 5 seconds and leaving the hook exiting 0 with no output,
+a hook still held when the window closes ending the same way, and a second
+click where a long request's "Show all" was reaching neither button at 1280,
+640 and 480 pixels; and a
+hand-off notice for an `input needed` record, whose Copy puts exactly
+`claude attach <id>` on the clipboard, read back by pasting into the
+message box. Every process check leaves out `bunki-core hook` processes,
+which belong to a task's session, and a case of its own checks that a
+leftover `bunki-core` is still caught. The fuses turn off Node's inspector, so the test starts the
+app with `--remote-debugging-port=0` and drives the window over the DevTools
+protocol; it can't reach the main process. The cases that need a failing or
+altered bunki-core swap a stand-in into the app's resources and put the real
+one back, using `sudo -n` when the file isn't writable, as under `/opt/bunki`.
+It needs a display with a window manager (`xvfb-run` with openbox in CI),
+`xdotool`, `xwininfo` and `xprop`, through which the second-launch case
+minimizes the window and reads it back and the title-bar case drives the
+window as a mouse would, and port 7471 free. Without a display,
+`BUNKI_APP_ARGS="--ozone-platform=headless --ozone-override-screen-size=1600,1000"`
+runs every case but those two, with the windows at their real size.
