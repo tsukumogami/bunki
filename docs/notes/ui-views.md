@@ -1,6 +1,6 @@
 # The page's views
 
-Read this before changing the rail, the band, the home view, the conversation or the new-session form.
+Read this before changing the rail, the band, the home view, the conversation, the new-session form, a start's warnings, or how a permission card keeps its place and drops stray clicks. The rest about the card is in [core-permission-requests.md](core-permission-requests.md).
 
 ## The rail and the band
 
@@ -119,7 +119,7 @@ answer comes (`movedOn` in `App.tsx`), the page keeps that view and the new
 session is only listed; a start that names no session still shows its notice
 there. A start handed over from another window always opens its session.
 
-## Warnings from a start
+## Warnings shown over a new session
 
 What niwa warned of on standard error as it started the session shows there
 too, above the conversation, until the person presses Dismiss

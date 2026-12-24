@@ -1,6 +1,6 @@
 # Permission requests from sessions niwa runs
 
-Read this before changing the plugin, `bunki-core hook`, `core/internal/permreq`, the permission card or the change count. Requests from the sessions bunki runs itself are in [core-own-sessions.md](core-own-sessions.md).
+Read this before changing the plugin, `bunki-core hook`, `core/internal/permreq`, the permission card or the change count. Requests from the sessions bunki runs itself are in [core-own-sessions.md](core-own-sessions.md), and how the card keeps its place and drops stray clicks is in [ui-views.md](ui-views.md#the-home-view-and-the-conversation).
 
 A task's permission requests come to the page. At start bunki-core writes,
 through `appdata`, the plugin every task it starts carries
@@ -109,7 +109,7 @@ closing the old connection unanswered. A request that ends leaves one line
 in its task's conversation (item kind `permission`: tool, shortened text,
 `outcome` `allowed`, `denied`, `declined` or `ended_in_session`, and time; four
 more outcomes, `refused` with a `reason`, `withdrawn`, `answered` and
-`dismissed`, are for the sessions bunki runs itself, below), placed
+`dismissed`, are for the sessions bunki runs itself, [below](core-own-sessions.md#permission-requests-and-questions)), placed
 right after the call it was for, which splits the call's burst in two there
 when more calls follow
 (`placeLines` in `core/internal/api/requests.go`). The harness gives the hook no

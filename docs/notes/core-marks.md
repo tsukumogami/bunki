@@ -94,7 +94,7 @@ and the mark leaves Waiting, then goes under the usual rules.
 
 Exactly one
 signal leaves the window: the desktop app's notification that a need became
-stopped-on, raised by the main process (see the desktop paragraph below).
+stopped-on, raised by the main process (see the desktop paragraph [below](desktop-windows.md#the-bridge-and-notifications)).
 The page never shows one: `ui/scripts/lint.mjs` fails on a desktop
 notification, a sound or a badge in `ui/src` (`Notification`, `new Audio`,
 `setBadgeCount`, `setAppBadge`, `dock.setBadge`, `dock.bounce`,
@@ -113,7 +113,7 @@ delivery) is listed with `can_message: false` and the reason's sentence; that
 is kept in memory only, so the data directory still holds just `lock`,
 `held/`, `makes/`, `plugin/` and `hook-path`, and `hook.sock` while
 bunki-core runs (and `copy-id` and `sessions/` once bunki-core opens the
-session manager, below). The page then shows that reason in place of the task's
+session manager, [below](core-own-sessions.md#the-session-manager)). The page then shows that reason in place of the task's
 mark (Instance gone, say), in the list and the conversation header, since
 the harness process may still read idle and the mark alone would say Your
 turn.
