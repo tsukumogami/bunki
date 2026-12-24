@@ -163,7 +163,8 @@ to set aside in the window. The two must not be made to match.
 | It ended in the session | nothing | `ended_in_session` |
 | The session asked a newer one | nothing | none |
 | bunki-core stopped or isn't running | nothing | none |
-| bunki-core took the question and hung | nothing, after 2 minutes 30 seconds | none while it hangs |
+| bunki-core hung before it said it holds the question, or is still starting | nothing, after 2 seconds | none |
+| bunki-core said it holds the question and then hung | nothing, after 2 minutes 30 seconds | none while it hangs |
 
 The hook never prints a deny for a question. In every row where it prints
 nothing, the question stands in the session.
@@ -186,11 +187,21 @@ that has stalled. How long that can last:
   measured. Once it is, this limit can be `StandingTime`, the 45 minutes a
   permission request has.
 
-The hook has its own limit on a question, 2 minutes 30 seconds
-(`hookclient.QuestionTime`), for a bunki-core that takes one and then hangs. It has
+The hook waits that long only for a question bunki-core said it's holding. When
+`Table` holds one, it first sends the hook a line whose `decision` is `holding`.
+Until that line comes the hook waits 2 seconds after connecting
+(`hookclient.FirstWordTime`), and the connect itself has a limit of 1 second. So a
+bunki-core that hangs, or one still starting, which opens its socket before its
+first niwa runs and serves it after them, keeps a question no page can show for 3
+seconds at most. A bunki-core that isn't holding the question closes the
+connection at once. If the hook has already left when bunki-core gets to its
+question, the line can't be sent and the question isn't shown.
+
+After the line, the hook has its own limit, 2 minutes 30 seconds
+(`hookclient.QuestionTime`), for a bunki-core that hangs while it holds one. It has
 to stay longer than `permreq.QuestionTime`, so change the two together. For a
-permission request the hook still waits 45 minutes 30 seconds, and the time the
-plugin gives the hook is the same for both.
+permission request there is no first line, the hook still waits 45 minutes 30
+seconds, and the time the plugin gives the hook is the same for both.
 
 After the two minutes the page still shows the question, with
 `answer_in_session` set to `stood_too_long`, so the card can say to answer in the
@@ -202,7 +213,7 @@ once. The hold doesn't depend on the window being visible or in use.
 ### The hook
 
 `core/internal/hookclient` forwards a question as it does any other call, and
-waits less long for its answer.
+waits less long for its answer (see "The hold").
 bunki-core's answer line gets one more field, `updated_input`. For a question,
 the hook prints an allow only when that field is there, and prints nothing for a
 deny; for any other tool, it prints nothing when the field is there. `render` is

@@ -76,7 +76,8 @@ func (t *Table) Viewed(taskID, sessionID string) {
 // holdQuestion holds the question in brought on conn until it's answered,
 // closed, ended in the session or left by the page. It returns at once for one
 // no page has open or could show, and for one meant for a record, which the
-// page still shows. The caller closes conn when it returns.
+// page still shows. A question it holds has its hook told so first, and one whose
+// hook has gone by then is dropped. The caller closes conn when it returns.
 func (t *Table) holdQuestion(conn net.Conn, in hookclient.Request) {
 	qs, ok := readQuestions(in.ToolInput)
 	if !ok {
@@ -106,6 +107,12 @@ func (t *Table) holdQuestion(conn net.Conn, in hookclient.Request) {
 	v, open := t.views[a.session]
 	left := t.viewedFor - time.Since(v.at)
 	if t.closed || !open || left <= 0 {
+		t.mu.Unlock()
+		return
+	}
+	// Said under the lock, so it goes ahead of any answer. The line is short
+	// and the first on its connection, so writing it doesn't wait.
+	if !recorded && !write(conn, hookclient.Answer{V: hookclient.WireVersion, Decision: hookclient.Holding}) {
 		t.mu.Unlock()
 		return
 	}

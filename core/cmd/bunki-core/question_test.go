@@ -18,6 +18,8 @@ import (
 // call's input with the answer in it. No real Claude Code runs, so that it
 // takes that output isn't shown here.
 func TestEndToEndQuestion(t *testing.T) {
+	// The race detector otherwise keeps each hook a second at its exit.
+	t.Setenv("GORACE", "atexit_sleep_ms=0")
 	l, err := fixture.Create(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -56,12 +58,26 @@ func TestEndToEndQuestion(t *testing.T) {
 		return nil
 	}
 
+	// atOnce checks the question is let go with no wait a person would notice: a
+	// hook that waits out its first-word limit takes 2 seconds. A busy machine can
+	// slow one run, so the fastest of three counts.
+	atOnce := func(what string) {
+		t.Helper()
+		fastest := time.Hour
+		for range 3 {
+			fastest = min(fastest, waitHook(t, hook(), 5*time.Second, what))
+		}
+		if fastest >= 900*time.Millisecond {
+			t.Fatalf("%s: the hook took %s at its fastest, want it to end at once", what, fastest)
+		}
+	}
+
 	doc := read("")
-	waitHook(t, hook(), 5*time.Second, "with no conversation open")
+	atOnce("with no conversation open")
 
 	from := "?from=" + doc.Start
 	read(from)
-	waitHook(t, hook(), 5*time.Second, "read by a page that draws no questions")
+	atOnce("read by a page that draws no questions")
 	if q := read(from).Question; q != nil {
 		t.Fatalf("shows %+v to a page that draws no questions", q)
 	}

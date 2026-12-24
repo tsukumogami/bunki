@@ -566,7 +566,10 @@ hook waits 45 minutes 30 seconds (`StandingTime` in
 (`HookTimeout` in `core/internal/appdata`, which `core/tools/fixture`
 checks); change them together. A question's are shorter: bunki-core holds it 2
 minutes and the hook waits 2 minutes 30 seconds (`QuestionTime` in the same two
-packages); `core/cmd/bunki-core/timeouts_test.go` checks both orders. `ui/` is that page, written in TypeScript and React and
+packages), but only once bunki-core has sent the line that says it's holding the
+question (`hookclient.Holding`), for which the hook waits 2 seconds
+(`FirstWordTime`), so a bunki-core that hangs or is still starting gives a question
+back within seconds; `core/cmd/bunki-core/timeouts_test.go` checks both orders. `ui/` is that page, written in TypeScript and React and
 bundled with esbuild; bunki-core embeds the built page when built with the
 `embedui` tag. `desktop/` is the Electron app that packages both. Before anything else, its
 main process finds the toolkit (niwa, koto, shirabe and Claude Code) with
