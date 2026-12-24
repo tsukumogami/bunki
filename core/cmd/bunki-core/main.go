@@ -259,11 +259,11 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		setup.attach(server.SetSetup)
 	}
 	// A make runs under ctx, so bunki ending ends niwa's make, which gets
-	// SIGTERM and then SIGKILL api.RunGrace later; Wait lets the run write
-	// its record, as cut off, before the data directory is closed. The wait
-	// ends ctx first, so a return on a server failure doesn't wait out a
-	// make. Ending niwa takes at most api.RunGrace and niwarun.KillWait,
-	// inside api.ShutdownLimit.
+	// SIGTERM and then SIGKILL at most api.RunGrace later, sooner once its
+	// output ends; Wait lets the run write its record, as cut off, before
+	// the data directory is closed. The wait ends ctx first, so a return on
+	// a server failure doesn't wait out a make. Ending niwa takes at most
+	// api.RunGrace and niwarun.KillWait, inside api.ShutdownLimit.
 	maker := makes.New(ctx, data, niwa, api.RunGrace)
 	defer func() {
 		cancelRun()

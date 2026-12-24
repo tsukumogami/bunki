@@ -55,7 +55,10 @@ an owner-only record under `<data dir>/makes/`, read back at start, kept until
 every repository is cloned or the person dismisses it, and removed at once when
 niwa refuses the make; a make is ended after 60 minutes and a retry after 30,
 and reads as unreadable; a record found still running at start, or a run bunki
-ends because it is quitting, reads as cut off; at most 100 records are read, any that
+ends because it is quitting, reads as cut off; either way niwa's process group
+gets SIGTERM, then SIGKILL 2 seconds later or once niwa's output ends, both
+sent before bunki-core reaps niwa, so the group's number can't be another's yet
+(`endGroup` in `core/internal/niwarun/make.go`); at most 100 records are read, any that
 doesn't parse shown by its file name with dismiss only), and shows a task's conversation from the
 agent's own record: every prompt (a slash command a person ran, a skill start
 among them, as `/<name> <args>` rather than the harness's command tags, and a
@@ -213,7 +216,9 @@ session isn't listed. The page asks for it from the conversation header,
 whose "Remove session" button every listed session has, gone ones included,
 and none while the connection is lost (`ui/src/Conversation.tsx`). It opens
 an in-page confirm (a `role="alertdialog"` naming the session as the rail
-does; Cancel and Esc close it and send nothing), and confirming posts `{}`
+does, drawn over the conversation so that opening it moves nothing, but for a
+scroll to its buttons when they're out of view; Cancel and Esc close it, send
+nothing and give the focus back to the button), and confirming posts `{}`
 once through `removeSession` in `ui/src/api.ts`, the dialog reading
 "Removing the session…" and the button disabled until the answer. `removed`
 goes home and reads the list at once; `refused` shows bunki-core's sentence
@@ -1169,8 +1174,8 @@ is an error naming the line), and two checks use it. `npm run lint` also runs
 no spacing or radius length that isn't a token, zero or listed in
 `ui/css-exceptions.json`, the gold tokens only on the Your turn and
 Waiting marks, the band and the permission request, and the danger tokens only on error and
-refusal selectors (the class lists are `GOLD_CLASSES` and `DANGER_CLASSES` in
-`css.mjs`; add a class there when a new selector needs one of those colours).
+refusal selectors and the button that removes a session (the class lists are
+`GOLD_CLASSES` and `DANGER_CLASSES` in `css.mjs`; add a class there when a new selector needs one of those colours).
 `npm run contrast` checks every pair in `ui/contrast.json`
 in both modes (4.5:1 for text, 3:1 for a mark or the focus outline) and fails
 on a colour token that is in no pair and not listed as decorative, so a new
