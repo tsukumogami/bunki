@@ -149,6 +149,8 @@ export function QuestionSlot({ question, onAnswer }: SlotProps) {
 // resting pointer, and a click then was meant for what was there before. The
 // place is read on every frame, since much that moves a card, a scroll or a
 // line in the message box, doesn't draw the card again.
+// Each move starts the time again. A question's words don't change once it's
+// asked and a pick changes no size, so that can't go on by itself.
 function useStill(element: RefObject<HTMLElement | null>): () => boolean {
   const place = useRef({ at: "", since: 0 });
   const look = useCallback(() => {
