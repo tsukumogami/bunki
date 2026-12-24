@@ -268,7 +268,7 @@ test("the prompt's Remove session button reads as the one that removes, by its w
 // A browser draws :focus-visible's ring on focus a script moved only when the
 // keyboard was used last, so the prompt's rule is on :focus, which holds
 // however the prompt was opened.
-test("Cancel shows that it has the focus when the prompt opens, by pointer or by keyboard", async () => {
+test("Cancel shows that it has the focus when the prompt opens: it takes it, and its ring is on any focus", async () => {
   await recordFocus(async (focused) => {
     await opened(new Core(task()), async (container) => {
       await click(headerButton(container));
@@ -277,6 +277,30 @@ test("Cancel shows that it has the focus when the prompt opens, by pointer or by
   });
   assert.equal(declared(".remove-confirm button:focus", "outline"), declared(":focus-visible", "outline"));
   assert.equal(declared(".remove-confirm button:focus", "outline-offset"), declared(":focus-visible", "outline-offset"));
+});
+
+test("opening the prompt scrolls only as far as showing Cancel needs, not as far as a browser's focus would", async () => {
+  const own = FakeElement.prototype.focus;
+  const calls: unknown[] = [];
+  FakeElement.prototype.focus = function (this: FakeElement, ...options: unknown[]) {
+    calls.push(["focus", this.textContent, ...options]);
+  };
+  Reflect.set(FakeElement.prototype, "scrollIntoView", function (this: FakeElement, options: unknown) {
+    calls.push(["scrollIntoView", this.textContent, options]);
+  });
+  try {
+    await opened(new Core(task()), async (container) => {
+      calls.length = 0;
+      await click(headerButton(container));
+      assert.deepEqual(calls, [
+        ["focus", REMOVE_CANCEL, { preventScroll: true }],
+        ["scrollIntoView", REMOVE_CANCEL, { block: "nearest", inline: "nearest" }],
+      ]);
+    });
+  } finally {
+    FakeElement.prototype.focus = own;
+    Reflect.deleteProperty(FakeElement.prototype, "scrollIntoView");
+  }
 });
 
 test("Enter and Escape on the opened prompt both cancel, and give the focus back to the header's button", async () => {

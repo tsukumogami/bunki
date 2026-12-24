@@ -221,10 +221,18 @@ function useRemoval(removal: Removal | undefined): { button: ReactNode; below: R
     };
   }, []);
 
-  // The confirmation takes focus, so Tab and Esc reach it at once.
+  // The confirmation takes focus, so Tab and Esc reach it at once. A
+  // browser's own scroll to a focused control can go further than showing it
+  // needs, so the page scrolls only as far as it must, and not at all when
+  // Cancel is in view.
   useEffect(() => {
-    if (confirming) {
-      cancelRef.current?.focus();
+    const button = cancelRef.current;
+    if (!confirming || button === null) {
+      return;
+    }
+    button.focus({ preventScroll: true });
+    if (typeof button.scrollIntoView === "function") {
+      button.scrollIntoView({ block: "nearest", inline: "nearest" });
     }
   }, [confirming]);
 

@@ -11,8 +11,9 @@
 //     mark (mark-asks), the band or the permission card, whose edge may
 //     take one; a danger token only under an error, a refusal, the
 //     button that removes a session (remove-danger) or the Unarmed fault
-//     mark (mark-unarmed). A selector naming a mark must name an allowed one: the band's class doesn't let gold onto another mark
-//     drawn inside it, and an error's class doesn't let danger onto one.
+//     mark (mark-unarmed). A selector naming a mark must name an allowed
+//     one: the band's class doesn't let gold onto another mark drawn inside
+//     it, and an error's class doesn't let danger onto one.
 //   - anything outside the reader's subset of CSS is an error naming the line.
 //
 //   node scripts/lint-css.mjs              lint the committed stylesheets

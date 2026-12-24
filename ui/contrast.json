@@ -73,5 +73,5 @@
     { "fg": "--idle", "bg": "--idle-tint", "kind": "text" },
     { "fg": "--off", "bg": "--off-tint", "kind": "text" }
   ],
-  "decorative": ["--line", "--rail-line", "--knock"]
+  "decorative": ["--line", "--knock"]
 }

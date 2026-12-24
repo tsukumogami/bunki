@@ -1557,8 +1557,9 @@ time,
   text-align: left;
 }
 
-/* The name asks for 10rem, and its line wraps, so in a narrow window it gets
- * a line of its own rather than what its neighbours leave. It wraps between
+/* The name asks for 10rem, at least the width an entry has in a window 480
+ * pixels wide, and its line wraps, so there it gets a line of its own rather
+ * than what its neighbours leave. It wraps between
  * words, and a longer word ends in an ellipsis; its title has all of it. */
 .home-name {
   flex: 1 1 10rem;
@@ -1735,7 +1736,7 @@ time,
  * notice an answer leaves (Conversation.tsx). A refusal takes its danger
  * colour from .refused and .unreadable. The confirmation is drawn over what
  * follows the header, from a place with no height, so opening it moves
- * nothing.
+ * nothing, but for a scroll to its buttons when they're out of view.
  */
 .remove-session {
   margin: var(--s-2) 0 var(--s-3) var(--s-2);
@@ -1774,6 +1775,7 @@ time,
 }
 
 .remove-confirm button {
+  scroll-margin: var(--s-3);
   margin: 0 var(--s-2) var(--s-1) 0;
 }
 
