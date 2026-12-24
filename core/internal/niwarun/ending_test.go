@@ -3,13 +3,17 @@ package niwarun
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 )
 
 // pidsOf waits for a fake niwa to write its own and its child's process ids
@@ -134,5 +138,135 @@ func TestEndingNiwaThatEndedOnItsOwn(t *testing.T) {
 	}
 	if len(got) != 1 || res.Cancelled || res.Err != nil || res.ExitCode != 0 {
 		t.Fatalf("lines %q, result %+v; want one line and exit 0", got, res)
+	}
+}
+
+// lateEnv names, for the test binary TestEndingNiwaLate runs again, the
+// folder of its fake niwa. holdEnv is set when that run holds the scheduler.
+const (
+	lateEnv = "BUNKI_LATE_KILL_NIWA"
+	holdEnv = "BUNKI_LATE_KILL_HOLD"
+)
+
+// lateHold is how long a held run stops the scheduler: longer than
+// testGrace and KillWait together, so a wait bounded by both is over the
+// moment it's let go, while a grace that starts only then still has all of
+// testGrace to run.
+const lateHold = 3 * time.Second
+
+// lateContext runs hold once, in a goroutine of its own, the first time Err
+// is asked for after the context ended. A run asks right after it sends
+// SIGTERM, on the goroutine that sent it. With one scheduler thread the
+// newest goroutine runs next, so hold runs ahead of any goroutine the cancel
+// started before that. The race detector's build makes that a coin toss for
+// each new goroutine, so Err starts 64 of them, and the first to run holds.
+type lateContext struct {
+	context.Context
+	asked, held sync.Once
+	hold        func()
+}
+
+func (c *lateContext) Err() error {
+	err := c.Context.Err()
+	if err != nil {
+		c.asked.Do(func() {
+			for range 64 {
+				go c.held.Do(c.hold)
+			}
+		})
+	}
+	return err
+}
+
+// TestEndingNiwaLate: a child of niwa that ignores SIGTERM ends with the
+// run, even when whatever the cancel started is served later than the grace
+// and KillWait together. The held case forces that order: the test runs its
+// own binary again with one scheduler thread and no preemption, and
+// lateContext holds that thread in a system call, which costs no processor
+// time. The other case is the same run with nothing held.
+func TestEndingNiwaLate(t *testing.T) {
+	if dir := os.Getenv(lateEnv); dir != "" {
+		lateRun(t, dir, os.Getenv(holdEnv) != "")
+		return
+	}
+	for _, c := range []struct{ what, hold string }{{"served at once", ""}, {"held", "1"}} {
+		t.Run(c.what, func(t *testing.T) {
+			t.Parallel()
+			pids := filepath.Join(t.TempDir(), "pids")
+			dir := fakeNiwa(t, "trap '' TERM\n/bin/sleep 60 &\necho \"$$ $!\" > '"+pids+"'\necho '{}'\nwait\n")
+			again := exec.Command(os.Args[0], "-test.run=^TestEndingNiwaLate$", "-test.v=false")
+			again.Env = append(os.Environ(), lateEnv+"="+dir, holdEnv+"="+c.hold, "GOMAXPROCS=1", "GODEBUG=asyncpreemptoff=1")
+			out, err := again.CombinedOutput()
+			ids := pidsOf(t, pids)
+			t.Cleanup(func() {
+				for _, pid := range ids {
+					if !ended(pid) {
+						_ = syscall.Kill(pid, syscall.SIGKILL)
+					}
+				}
+			})
+			if err != nil || !strings.Contains(string(out), "cancelled: true") {
+				t.Fatalf("the run in its own process: %v\n%s", err, out)
+			}
+			for deadline := time.Now().Add(5 * time.Second); !ended(ids[1]); time.Sleep(20 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatalf("niwa's child, process %d, keeps running after the run ended", ids[1])
+				}
+			}
+			waitEnded(t, ids[:1], time.Second)
+		})
+	}
+}
+
+// lateRun cancels a make on the fake niwa in dir, with the scheduler held
+// from the cancel on if hold is set, and prints how the run ended.
+func lateRun(t *testing.T, dir string, hold bool) {
+	name, f, repos := mustMake(t, "acme", filepath.Join(t.TempDir(), "acme"), "r")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	held := make(chan struct{})
+	if hold {
+		ctx = &lateContext{Context: ctx, hold: holdScheduler(t, held)}
+	} else {
+		close(held)
+	}
+	lines, wait := Runner{SearchPath: []string{"/bin", "/usr/bin", dir}}.Make(ctx, testGrace, name, f, repos)
+	if l := <-lines; string(l) != "{}" {
+		t.Fatalf("first line %q", l)
+	}
+	cancel()
+	for l := range lines {
+		t.Fatalf("niwa printed %q after the cancel", l)
+	}
+	// The run's output is over and wait hasn't asked the context yet, so
+	// only the cancel can have started the hold.
+	select {
+	case <-held:
+	default:
+		t.Fatal("nothing was held: the run no longer asks its context for the error right after it sends SIGTERM, so this test doesn't force the order it's for")
+	}
+	fmt.Printf("cancelled: %v\n", wait().Cancelled)
+}
+
+// holdScheduler returns a function that blocks for lateHold and then closes
+// held. It waits in raw system calls, which don't tell the scheduler that
+// they block, for a process that sleeps, so the scheduler thread it runs on
+// serves nothing else.
+func holdScheduler(t *testing.T, held chan struct{}) func() {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sleeper := exec.Command("/bin/sh", "-c", "read x; exec /bin/sleep "+strconv.Itoa(int(lateHold/time.Second)))
+	sleeper.Stdin = r
+	if err := sleeper.Start(); err != nil {
+		t.Fatal(err)
+	}
+	fd, pid, line := w.Fd(), uintptr(sleeper.Process.Pid), []byte("\n")
+	return func() {
+		_, _, _ = syscall.RawSyscall(syscall.SYS_WRITE, fd, uintptr(unsafe.Pointer(&line[0])), 1)
+		_, _, _ = syscall.RawSyscall6(syscall.SYS_WAIT4, pid, 0, 0, 0, 0, 0)
+		close(held)
 	}
 }
