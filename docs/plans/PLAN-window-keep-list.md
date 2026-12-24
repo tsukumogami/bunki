@@ -297,14 +297,16 @@ real run is step 5's.
       `go run ./core/tools/windowlist -refresh` is run, and the summary says what each still holds
       and whether an entry's words changed. Any other listed test main changed is read the same
       way. The line numbers below are those before that merge.
-- [ ] `scripts/hand-run.sh <version>` builds `core/tools/handrun` into a new private folder
+- [ ] `scripts/hand-run.sh <version> [--instance <folder>]` builds `core/tools/handrun` into a new private folder
       and replaces itself with it, so signals and the exit status reach the caller. Exit 0 is
       every step passed, 1 a step failed, 2 it couldn't run or couldn't clean up.
       `scripts/hand-run_test.sh` holds those statuses and the signals with a stand-in command.
 - [ ] It exits 2 with nothing started when the checkout has an uncommitted change outside
       `docs/`, when niwa, koto or git isn't on the search path, when `NIWA_CALLER_KEY` isn't
-      set, or when `niwa authority check --json` doesn't answer `"state": "bound"`. Each has
-      a test, and each message says what to put right.
+      set, or when `niwa authority check --json --session <id> -C <folder>` doesn't answer
+      `"state": "bound"`. The id is `CLAUDE_CODE_SESSION_ID`. The folder has to be in the
+      session's own instance: it's the checkout unless `--instance <folder>` names another.
+      Each has a test, and each message says what to put right.
 - [ ] It starts its own bunki-core on a free port, with a new data folder of mode 0700 and
       `--exit-with-stdin`. It never calls `/api/presence` and never connects to port 7471.
 - [ ] It starts one session, named `hand-run-` and eight random hexadecimal digits. A test
