@@ -26,8 +26,12 @@ all three ran and passed at the final head.
   only, since what they check doesn't differ by OS; strace runs on Linux only,
   since macOS runners have no equivalent. On Linux it also checks out shirabe
   at v0.75.0 and checks bunki's list of the kinds that open a pull request
-  against it, failing if that test was skipped. The workflow says why at each
-  step.
+  against it, failing if that test was skipped. Also on Linux only, it
+  runs the page's tests on the task list the end-to-end test was served
+  (`BUNKI_E2E_TASK_LIST` keeps it, `BUNKI_TASK_LIST_DOC` hands it on), and fails
+  if the list is missing or empty or the one test that draws it was skipped. In
+  the `ui` job and in a local `npm test` there's no list, so that test skips.
+  The workflow says why at each step.
 - `desktop` downloads `ui-dist` and runs the desktop app's commands above on
   `ubuntu-24.04` (adding `bunki-launcher` to the tarball, running
   `check-launcher.sh` and checking the deb holds no `bunki-launcher`),
