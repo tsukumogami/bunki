@@ -46,6 +46,10 @@
 // memory is kept in memory only; nothing about a request is written to the
 // data directory.
 //
+// A session's question (hookclient.QuestionTool) reaches the table the same way
+// but is held apart, in asked.go, and only while a page that draws questions has
+// the session's conversation open.
+//
 // All of that is Table, for the sessions niwa runs. Hosted (hosted.go) holds
 // the requests of the sessions bunki runs itself, which reach it from
 // core/internal/child instead of a hook.
@@ -122,7 +126,7 @@ const (
 	HandOffNotDelivered = pagedata.NoticeNotDelivered
 )
 
-// The outcomes ApplyAnswer and Hosted.AnswerQuestion give besides applied.
+// The outcomes ApplyAnswer and AnswerQuestion give besides applied.
 const (
 	// AnswerEnded: the request isn't the task's current one any more, or
 	// a reading has marked it ended in the session.
@@ -135,7 +139,7 @@ const (
 	// the request keeps waiting.
 	AnswerNotShown = "not_shown"
 	// AnswerNotChosen: what was sent for a question isn't an answer to it; the
-	// question keeps waiting. Only Hosted gives it.
+	// question keeps waiting.
 	AnswerNotChosen = "not_chosen"
 )
 
@@ -203,12 +207,19 @@ type Asked struct {
 type Table struct {
 	lookup   Lookup
 	standing time.Duration
-	slots    chan struct{}
+	// viewedFor and questionTime are ViewedFor and QuestionTime, which tests
+	// shorten.
+	viewedFor, questionTime time.Duration
+	slots                   chan struct{}
 
 	mu        sync.Mutex
 	bySession map[string]*request
-	conns     map[net.Conn]struct{}
-	closed    bool
+	// asked holds the question shown for each session, and views the
+	// sessions whose conversation a page has open (asked.go).
+	asked  map[string]*asked
+	views  map[string]view
+	conns  map[net.Conn]struct{}
+	closed bool
 	// handedOff holds the sessions whose request bunki stopped holding
 	// without an answer reaching the session, each with why and when,
 	// until they're forgotten.
@@ -232,23 +243,28 @@ func New(lookup Lookup, standing time.Duration) *Table {
 		standing = StandingTime
 	}
 	return &Table{
-		lookup:    lookup,
-		standing:  standing,
-		slots:     make(chan struct{}, MaxOpen),
-		bySession: map[string]*request{},
-		conns:     map[net.Conn]struct{}{},
-		handedOff: map[string]handOff{},
-		lines:     map[string][]line{},
+		lookup:       lookup,
+		standing:     standing,
+		viewedFor:    ViewedFor,
+		questionTime: QuestionTime,
+		slots:        make(chan struct{}, MaxOpen),
+		bySession:    map[string]*request{},
+		asked:        map[string]*asked{},
+		views:        map[string]view{},
+		conns:        map[net.Conn]struct{}{},
+		handedOff:    map[string]handOff{},
+		lines:        map[string][]line{},
 	}
 }
 
-// Changes counts every change to the set of held requests: a request held,
-// and one that stops being held, however it ends (answered, declined,
+// Changes counts every change to the set of held requests and questions: one
+// held, and one that stops being held, however it ends (answered, declined,
 // replaced, expired, its hook gone, or closed by readings of the session's
-// record). Each such change marks its task Waiting or stops doing so, so the
+// record). A request's change marks its task Waiting or stops doing so, so the
 // page reads the count to know when to read the marks again without waiting
-// for its next list refresh. The count only grows while bunki-core runs and
-// starts again from zero when it starts.
+// for its next list refresh. A question's doesn't move the mark, which the
+// session's record alone decides. The count only grows while bunki-core runs
+// and starts again from zero when it starts.
 func (t *Table) Changes() uint64 {
 	return t.changes.Load()
 }
@@ -339,6 +355,11 @@ func (t *Table) closeAll() {
 		r.timer.Stop()
 		delete(t.bySession, s)
 	}
+	for s, a := range t.asked {
+		a.timer.Stop()
+		delete(t.asked, s)
+	}
+	clear(t.views)
 	clear(t.handedOff)
 	clear(t.lines)
 }
@@ -359,11 +380,9 @@ func (t *Table) handle(ctx context.Context, conn net.Conn) {
 		return
 	}
 	if in.ToolName == hookclient.QuestionTool {
-		// A toolkit question is the person's to answer in the session, never
-		// a request bunki holds: no card and no line, the connection closed
-		// unanswered. The hook already exits at once for one without
-		// dialing; this check is kept as well so what bunki-core holds
-		// doesn't rest on every hook build filtering questions first.
+		// Never a permission request: no card. It's held apart, and before
+		// the lookup, so one no page has open goes back at once.
+		t.holdQuestion(conn, in)
 		return
 	}
 	// Taken before the lookup, which can take a while: the call was still
@@ -516,6 +535,7 @@ func (t *Table) Observe(sessionID string, at time.Time, permission, out bool) {
 	if out {
 		delete(t.handedOff, sessionID)
 	}
+	t.observeQuestion(sessionID, at, out)
 	r := t.bySession[sessionID]
 	if r == nil || r.handed.IsZero() || !at.After(r.handed) {
 		t.mu.Unlock()
@@ -685,9 +705,14 @@ func (t *Table) Decline(taskID, id string) bool {
 // line, leaves the request standing in the session and remembers that the
 // answer didn't reach it. readonlycheck lets only the answer endpoint's
 // handler in core/internal/api call it, so no request is answered without
-// a person's click.
+// a person's click. For a question, a deny closes it, which leaves it in the
+// session with nothing sent, and an allow gives AnswerNotChosen.
 func (t *Table) ApplyAnswer(taskID, id string, allow bool, shown string) string {
 	t.mu.Lock()
+	if a := t.askedAs(taskID, id); a != nil {
+		defer t.mu.Unlock()
+		return t.answerPlainly(a, allow)
+	}
 	var r *request
 	for _, held := range t.bySession {
 		if held.id == id && held.task == taskID {

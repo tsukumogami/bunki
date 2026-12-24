@@ -1,0 +1,75 @@
+name: Published install
+
+# Runs the install command the README prints, as printed, against the latest
+# published release, on a clean Ubuntu and a clean macOS runner.
+# packaging/test-published-install.sh is the check and says what passes.
+# ci.yml's install-route jobs test the commit's own package; this tests what a
+# person gets, which can break with no commit here: a tool's installer
+# changes, or a download moves.
+#
+# Each job's summary says how long the command took. That's a figure to
+# watch: the command never fails for being slow, so no job sets a time limit of
+# its own.
+on:
+  # After a release. release.yml publishes with its own GITHUB_TOKEN, and an
+  # event made with that token starts no workflow, so the check follows the
+  # Release workflow rather than its release. It runs however Release ended:
+  # a job after the publishing one can fail with the release already out, and
+  # when nothing was published this checks the release before it again.
+  # This trigger and the schedule always run main's copy.
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  # A release a person publishes by hand.
+  release:
+    types: [published]
+  schedule:
+    - cron: "23 6 * * *"
+  workflow_dispatch:
+  # A change to the check itself.
+  pull_request:
+    paths:
+      - .github/workflows/published-install.yml
+      - packaging/ask-installed-app.mjs
+      - packaging/readme-command.sh
+      - packaging/test-published-install.sh
+      - packaging/test-readme-command.sh
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# The jobs run the tools' installers from their main branches, unpinned, so
+# they get the read-only token, no secret, and upload nothing.
+permissions:
+  contents: read
+
+jobs:
+  published-install:
+    name: published-install (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22.20.0"
+
+      - name: A README with no install command is refused
+        run: packaging/test-readme-command.sh
+
+      # The image's package lists can name versions the mirrors have dropped.
+      - name: Refresh apt's package lists
+        if: runner.os == 'Linux'
+        run: sudo apt-get update
+
+      - name: The README's command installs the published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: packaging/test-published-install.sh

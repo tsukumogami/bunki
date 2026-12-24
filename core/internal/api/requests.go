@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"slices"
 	"time"
+	"unicode/utf8"
 
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
 	"github.com/tsukumogami/bunki/core/internal/permreq"
@@ -24,6 +25,17 @@ type Requests interface {
 	// (permreq.ShownDigest), permreq.AnswerNotDelivered when the write to
 	// the hook failed.
 	ApplyAnswer(taskID, id string, allow bool, shown string) string
+	// Viewed notes that a page that draws questions read the open
+	// conversation of task taskID, whose session is sessionID. A question is
+	// held only while one does.
+	Viewed(taskID, sessionID string)
+	// Question is the question shown for task taskID, or nil.
+	Question(taskID string) *pagedata.Question
+	// AnswerQuestion answers question id of task taskID with the person's
+	// picks, and gives what ApplyAnswer does, or permreq.AnswerNotChosen
+	// when the picks aren't an answer to it. ApplyAnswer's deny closes a
+	// question.
+	AnswerQuestion(taskID, id string, picks []permreq.Pick) string
 	// HandOff is why the session's last request was left to the session,
 	// "stood_too_long" or "not_delivered", or "".
 	HandOff(sessionID string) string
@@ -254,10 +266,54 @@ func itemTime(it pagedata.Item) (time.Time, bool) {
 const (
 	answerAllow = "allow"
 	answerDeny  = "deny"
+	// answerChoose answers a question with picks.
+	answerChoose = "choose"
 )
 
-// maxAnswerBody bounds an answer's body.
-const maxAnswerBody = 1 << 10
+// Limits on an answer's body.
+const (
+	// maxAnswerBody bounds an allow or a deny, and maxChooseBody an answer
+	// to a question.
+	maxAnswerBody = 1 << 10
+	maxChooseBody = 64 << 10
+	// maxTyped is how many characters a typed text may have.
+	maxTyped = 2000
+)
+
+// posted is an answer as the page posts it. A pick names a question and its
+// options by their places in the document's question, from 0. The places are
+// pointers so that a missing or null one is refused, not read as the first.
+type posted struct {
+	Answer string `json:"answer"`
+	Shown  string `json:"shown_sha256"`
+	Picks  []struct {
+		Question *int   `json:"question"`
+		Options  []*int `json:"options"`
+		Text     string `json:"text"`
+	} `json:"picks"`
+}
+
+// readAnswer reads a posted answer, and reports false for one that isn't in
+// shape or passes a limit.
+func readAnswer(w http.ResponseWriter, r *http.Request) (posted, bool) {
+	var body posted
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxChooseBody))
+	if dec.Decode(&body) != nil {
+		return posted{}, false
+	}
+	switch body.Answer {
+	case answerAllow, answerDeny:
+		return body, dec.InputOffset() <= maxAnswerBody && body.Picks == nil
+	case answerChoose:
+		for _, p := range body.Picks {
+			if p.Question == nil || slices.Contains(p.Options, nil) || utf8.RuneCountInString(p.Text) > maxTyped {
+				return posted{}, false
+			}
+		}
+		return body, true
+	}
+	return posted{}, false
+}
 
 // AnswerResult is the answer to a posted answer.
 type AnswerResult struct {
@@ -276,13 +332,13 @@ type AnswerResult struct {
 // shortened request carries shown_sha256, the digest of the text the page
 // showed when the person clicked; one that isn't the whole text's digest
 // is 409 not_shown and the request keeps waiting. A deny needs none.
+//
+// A question is answered with choose and the person's picks, and closed with a
+// deny. Picks that aren't an answer to it, and an allow, are 409 not_chosen and
+// the question keeps waiting.
 func (s *Server) answerRequest(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Answer string `json:"answer"`
-		Shown  string `json:"shown_sha256"`
-	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxAnswerBody)).Decode(&body); err != nil ||
-		(body.Answer != answerAllow && body.Answer != answerDeny) {
+	body, ok := readAnswer(w, r)
+	if !ok {
 		writeStatus(w, http.StatusBadRequest, map[string]string{"reason": "bad-request"})
 		return
 	}
@@ -294,9 +350,23 @@ func (s *Server) answerRequest(w http.ResponseWriter, r *http.Request) {
 		writeStatus(w, http.StatusConflict, AnswerResult{Applied: false, Reason: permreq.AnswerEnded})
 		return
 	}
-	switch why := s.requests.ApplyAnswer(task.Entry.ID, r.PathValue("request"), body.Answer == answerAllow, body.Shown); why {
+	var why string
+	if id := r.PathValue("request"); body.Answer == answerChoose {
+		var picks []permreq.Pick
+		for _, p := range body.Picks {
+			pick := permreq.Pick{Question: *p.Question, Text: p.Text}
+			for _, o := range p.Options {
+				pick.Options = append(pick.Options, *o)
+			}
+			picks = append(picks, pick)
+		}
+		why = s.requests.AnswerQuestion(task.Entry.ID, id, picks)
+	} else {
+		why = s.requests.ApplyAnswer(task.Entry.ID, id, body.Answer == answerAllow, body.Shown)
+	}
+	switch why {
 	case "":
-	case permreq.AnswerEnded, permreq.AnswerNotDelivered, permreq.AnswerNotShown:
+	case permreq.AnswerEnded, permreq.AnswerNotDelivered, permreq.AnswerNotShown, permreq.AnswerNotChosen:
 		writeStatus(w, http.StatusConflict, AnswerResult{Applied: false, Reason: why})
 		return
 	default:

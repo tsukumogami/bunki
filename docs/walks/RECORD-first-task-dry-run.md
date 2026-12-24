@@ -2,7 +2,7 @@
 
 On 2026-12-23 the README's recommended path was followed on macOS, from "Before you install" to the form ready for **Start**. Start wasn't pressed. This page says what each step did, how long it took, what the system asked, and where a reader would have had to guess.
 
-It isn't the timed walk. Nobody read and typed at a newcomer's pace, and whoever followed the steps knew the app already, so a newcomer may meet guesses this page doesn't list. [The walk script](WALK-first-task.md) is for that.
+Whoever followed the steps knew the app already, so a newcomer may meet guesses this page doesn't list. [The walk](WALK-first-task.md) says what is left to a person.
 
 ## Where it ran
 
@@ -108,7 +108,7 @@ No Claude Code session is known to have started, on evidence with two limits. Th
 - **Waiting on the machine:** about 22 seconds or a little more: 17 for the install, about 3 or more for the first window and 2 for the workspace. The restart's 1 second isn't counted.
 - **How the windows were timed:** from each start to the app's version and sign-in checks of `claude`, in whole seconds. The window itself wasn't timed, and it opens after those checks.
 
-Both leave out the time from pressing Start to the session showing as running, and the app's own download. They come from one run, on one system, on a fast machine. So this run **doesn't show** that the requirements' limits are met, fifteen minutes in all and five of them waiting on the machine. A person's timed walk is still owed.
+Both leave out the time from pressing Start to the session showing as running, and the app's own download. They come from one run, on one system, on a fast machine.
 
 ## Guesses
 
@@ -119,12 +119,12 @@ No guess is left open.
 
 ## Not shown
 
-- **Pressing Start, and the session showing as running.** Both need a Claude Code sign-in, and the run used no one's. They're left to the timed walk.
+- **Pressing Start, and the session showing as running.** Both need a Claude Code sign-in, and the run used no one's. They're left to [a person](WALK-first-task.md).
 - **That a sign-in survives a status check that's cut short.** The design asks for this check by hand, and it needs a sign-in too.
-- **macOS's answer to the README's `open` command.** The app was started without it, so whether macOS holds back an unverified app wasn't seen. The walk script has a line for it.
+- **macOS's answer to the README's `open` command.** The app was started without it, so whether macOS holds back an unverified app wasn't seen. The walk asks a person to note it.
 - **Installing the prerequisites**, Apple's window for `xcode-select --install` among them.
 - **Ubuntu**, all of it.
-- **The web links** in the README and the guides. None was opened. The walk script has the timer open the README's.
+- **The web links** in the README and the guides. None was opened.
 
 ## Findings
 
@@ -154,7 +154,7 @@ The run itself found two more:
 
 - **Claude Code** looks at SSH before HTTPS when it adds the plugin's marketplace. In the first try it said it was cloning over SSH. In the run on this page, where the SSH files couldn't be read, it said SSH wasn't configured, cloned over HTTPS and finished, with no prompt and no stall: the whole plugin step took about 5 seconds.
   - **Someone with no SSH key at all:** not tested. The fenced run is the nearest thing to it, but there the files were unreadable, not missing. It suggests they'd get HTTPS and see nothing unusual.
-  - **Someone whose key has a passphrase, or whose key GitHub doesn't know:** not tested. The first might see a prompt, against the README's "no prompt". The walk script has the timer look for a key first.
+  - **Someone whose key has a passphrase, or whose key GitHub doesn't know:** not tested. The first might see a prompt, against the README's "no prompt".
 - **niwa** writes `~/.config/niwa` and more of `~/.niwa` when it makes a workspace, and adds a `niwa` folder to Claude Code's plugin marketplaces. The README's table covers the install command only, and doesn't claim otherwise.
 
 ## What changed outside the private home

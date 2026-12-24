@@ -27,7 +27,7 @@ func TestEndingNiwaBeforeItsChild(t *testing.T) {
 	name, f, repos := mustMake(t, "acme", filepath.Join(t.TempDir(), "acme"), "r")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	lines, wait := Runner{SearchPath: []string{"/bin", "/usr/bin", dir}}.Make(ctx, testGrace, name, f, repos)
+	lines, wait := Runner{SearchPath: []string{dir, "/bin", "/usr/bin"}}.Make(ctx, testGrace, name, f, repos)
 	if l := <-lines; string(l) != "{}" {
 		t.Fatalf("first line %q", l)
 	}
@@ -63,7 +63,7 @@ func TestEndingNiwaBeforeAQuietChild(t *testing.T) {
 		name, f, repos := mustMake(t, "acme", filepath.Join(t.TempDir(), "acme"), "r")
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
-		lines, wait := Runner{SearchPath: []string{"/bin", "/usr/bin", dir}}.Make(ctx, testGrace, name, f, repos)
+		lines, wait := Runner{SearchPath: []string{dir, "/bin", "/usr/bin"}}.Make(ctx, testGrace, name, f, repos)
 		if l := <-lines; string(l) != "{}" {
 			t.Fatalf("first line %q", l)
 		}
@@ -95,7 +95,7 @@ func TestNoSignalAfterNiwaEnded(t *testing.T) {
 	name, f, repos := mustMake(t, "acme", filepath.Join(t.TempDir(), "acme"), "r")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	lines, wait := Runner{SearchPath: []string{"/bin", "/usr/bin", dir}}.Make(ctx, testGrace, name, f, repos)
+	lines, wait := Runner{SearchPath: []string{dir, "/bin", "/usr/bin"}}.Make(ctx, testGrace, name, f, repos)
 	if l := <-lines; string(l) != "{}" {
 		t.Fatalf("first line %q", l)
 	}

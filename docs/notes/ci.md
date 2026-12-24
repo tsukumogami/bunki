@@ -26,8 +26,12 @@ all three ran and passed at the final head.
   only, since what they check doesn't differ by OS; strace runs on Linux only,
   since macOS runners have no equivalent. On Linux it also checks out shirabe
   at v0.75.0 and checks bunki's list of the kinds that open a pull request
-  against it, failing if that test was skipped. The workflow says why at each
-  step.
+  against it, failing if that test was skipped. Also on Linux only, it
+  runs the page's tests on the task list the end-to-end test was served
+  (`BUNKI_E2E_TASK_LIST` keeps it, `BUNKI_TASK_LIST_DOC` hands it on), and fails
+  if the list is missing or empty or the one test that draws it was skipped. In
+  the `ui` job and in a local `npm test` there's no list, so that test skips.
+  The workflow says why at each step.
 - `desktop` downloads `ui-dist` and runs the desktop app's commands above on
   `ubuntu-24.04` (adding `bunki-launcher` to the tarball, running
   `check-launcher.sh` and checking the deb holds no `bunki-launcher`),
@@ -57,11 +61,28 @@ all three ran and passed at the final head.
   niwa, koto and shirabe and a stand-in `claude`, in a fresh home. They fail on
   a changed file the guide or the README doesn't name, on a tool or plugin the app's own
   check refuses, and on a second run that doesn't skip them all. They have the
-  read-only token and upload nothing, and no other job runs those
-  installers. `prepare-release.yml`'s `required-checks` names both runs.
+  read-only token and upload nothing. Only they and `published-install.yml`
+  run those installers. `prepare-release.yml`'s `required-checks` names both runs.
 - `snapshot` runs the release configuration's commands above on Linux, with the
   workflow's read-only token, so a broken `.goreleaser.yaml` fails before a tag
   is pushed.
+
+`.github/workflows/published-install.yml` checks what a person gets today. On a
+clean `ubuntu-24.04` and a clean `macos-latest` runner it runs the README's
+install command, as printed at the latest published release's tag, against that
+release, in a fresh home with no override. `packaging/test-published-install.sh`
+passes when the command reports the app at that version and niwa, koto, shirabe
+and the plugin as `installed`, and the installed app, started by
+`packaging/ask-installed-app.mjs`, opens bunki-core's page and not its
+tool-check page. Claude Code is a stand-in. The job summary says how long the
+command took; however long that is, it fails nothing, so the jobs set no time
+limit (the installed app does have a minute to open its page). It
+runs after each run of the Release workflow (which publishes with
+`github.token`, so its release starts no workflow by itself), on a release
+published by hand, every day, by hand, and on a pull request that changes the
+check. It installs software, so the script refuses outside GitHub Actions. The
+workflow runs `packaging/test-readme-command.sh` before it, which tests the
+README reader and runs anywhere.
 
 `skeleton` also fails when `CLAUDE.md` is over the limit its step sets
 (`CLAUDE_MD_LIMIT`, in bytes, counted with `wc -c`). Every session loads that file whole, so a note about one part of bunki
