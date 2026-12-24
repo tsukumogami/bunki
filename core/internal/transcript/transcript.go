@@ -41,6 +41,9 @@ const startTurn = "start"
 // started as a skill whose plugin the workspace doesn't enable is.
 const unknownCommandPrefix = "Unknown command: "
 
+// unknownTool names a tool call that has no name.
+const unknownTool = "unknown"
+
 // maxCommand bounds the command an unknown_command item names.
 const maxCommand = 200
 
@@ -103,7 +106,9 @@ func (s Source) Conversation(ctx context.Context, t tasks.Task, w pagedata.Conve
 }
 
 // ConversationWithCalls is Conversation, and the calls its bursts count, in
-// the record's order, from the same read.
+// the record's order, from the same read. Ahead of them come the calls made
+// before the window that may have had no result yet where it starts, with no
+// Burst (earlierCalls).
 func (s Source) ConversationWithCalls(_ context.Context, t tasks.Task, w pagedata.ConversationWindow) (pagedata.Conversation, []Call) {
 	doc := pagedata.Conversation{
 		Schema: pagedata.ConversationSchema,
@@ -384,6 +389,9 @@ func openReader(path, sessionID string, start, before int64) (reader, bool, erro
 		if prompted {
 			r.prompts = 1
 		}
+		if r.calls, err = earlierCalls(path, start); err != nil {
+			return r, false, err
+		}
 	}
 	return r, false, nil
 }
@@ -509,6 +517,9 @@ type line struct {
 	IsCompactSummary bool    `json:"isCompactSummary"`
 	Origin           *origin `json:"origin"`
 	Message          struct {
+		// ID is the agent message an assistant line holds a block of; the
+		// harness writes one line per block.
+		ID      string          `json:"id"`
 		Content json.RawMessage `json:"content"`
 	} `json:"message"`
 	// Content is a system line's text; user and assistant lines keep
@@ -545,7 +556,8 @@ type reader struct {
 	turn         turn
 	items        []pagedata.Item
 	// calls are the calls of the items' bursts and the open one, the open
-	// turn's from turnCalls on.
+	// turn's from turnCalls on. A window that opens in the middle of a turn
+	// starts with that turn's earlierCalls.
 	calls     []Call
 	turnCalls int
 
@@ -715,7 +727,7 @@ func (r *reader) tool(id, at string, c block) {
 		r.turn.burst = &burst{id: id}
 	}
 	if c.Name == "" {
-		c.Name = "unknown"
+		c.Name = unknownTool
 	}
 	b := r.turn.burst
 	b.calls++

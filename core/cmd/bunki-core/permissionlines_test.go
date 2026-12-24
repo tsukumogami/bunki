@@ -487,3 +487,112 @@ func TestPermissionLineOfACallBeforeTheWindow(t *testing.T) {
 	s.want("the window after the first call", doc.Items,
 		"And again.", "2: Bash, Read", "allowed make", "no closing")
 }
+
+// Two equal calls, text between them, answered in either order or one while
+// the other isn't made yet: the first is allowed and the second denied. In the
+// whole record and in the window that starts after the first call, a line
+// stands beside its own call or beside none.
+func TestPermissionLinesOfEqualCallsAcrossTheWindowsStart(t *testing.T) {
+	first := func(s *lineSession) {
+		s.prompt("p1", "Tidy up.")
+		s.call("c1", "Bash", bash("make"))
+	}
+	second := func(s *lineSession) {
+		s.text("m1", "And again.")
+		s.call("c2", "Bash", bash("make"))
+		s.call("c3", "Read", map[string]any{"file_path": "/ws/a.go"})
+	}
+	for name, c := range map[string]struct {
+		run           func(s *lineSession)
+		whole, window []string
+	}{
+		// The first request could be either's; at the second only c2 waits.
+		"the first call done first": {
+			func(s *lineSession) {
+				first(s)
+				second(s)
+				s.raise("Bash", bash("make"))
+				s.allow()
+				s.result("c1")
+				s.raise("Bash", bash("make"))
+				s.deny()
+				s.result("c2")
+			},
+			[]string{"Tidy up.", "1: Bash", "And again.", "1: Bash", "denied make", "1: Read", "allowed make", "no closing"},
+			[]string{"And again.", "1: Bash", "denied make", "1: Read", "allowed make", "no closing"},
+		},
+		// At the second only c1 waits, which the window doesn't show.
+		"the second call done first": {
+			func(s *lineSession) {
+				first(s)
+				second(s)
+				s.raise("Bash", bash("make"))
+				s.allow()
+				s.result("c2")
+				s.raise("Bash", bash("make"))
+				s.deny()
+				s.result("c1")
+			},
+			[]string{"Tidy up.", "1: Bash", "denied make", "And again.", "2: Bash, Read", "allowed make", "no closing"},
+			[]string{"And again.", "2: Bash, Read", "allowed make", "denied make", "no closing"},
+		},
+		// The first is answered before the second is made, and runs on.
+		"the first call answered and still running": {
+			func(s *lineSession) {
+				first(s)
+				s.raise("Bash", bash("make"))
+				s.allow()
+				second(s)
+				s.raise("Bash", bash("make"))
+				s.deny()
+			},
+			[]string{"Tidy up.", "1: Bash", "allowed make", "And again.", "2: Bash, Read", "denied make", "no closing"},
+			[]string{"And again.", "2: Bash, Read", "denied make", "no closing"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newLineSession(t, buildFake(t))
+			c.run(s)
+			s.want("the whole record", s.read("").Items, c.whole...)
+			doc := s.read("?limit=2")
+			s.want("the window after the first call", doc.Items, c.window...)
+			s.want("a poll of that window", s.read("?from="+doc.Start).Items, c.window...)
+		})
+	}
+}
+
+// In a window that starts in the middle of a turn, a request whose own call is
+// there and the only one that fits has its line beside it, while another call
+// from before the window still waits. When too much is recorded between the
+// two for bunki to read back, it can't know that no equal call waits, and the
+// line stays after the group until the next prompt.
+func TestPermissionLineInAWindowThatStartsMidTurn(t *testing.T) {
+	for name, c := range map[string]struct {
+		output int
+		want   []string
+	}{
+		"little output before it":  {10, []string{"And again.", "1: Bash", "allowed make test", "1: Read", "no closing"}},
+		"5 MB of output before it": {5 << 20, []string{"And again.", "2: Bash, Read", "allowed make test", "no closing"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newLineSession(t, buildFake(t))
+			s.prompt("p1", "Tidy up.")
+			s.call("c1", "Bash", bash("make"))
+			s.call("c0", "Read", map[string]any{"file_path": "/ws/big"})
+			s.write(resultLine("c0", stamp(), strings.Repeat("r", c.output)))
+			s.text("m1", "And again.")
+			s.call("c2", "Bash", bash("make test"))
+			s.call("c3", "Read", map[string]any{"file_path": "/ws/a.go"})
+			s.raise("Bash", bash("make test"))
+			s.allow()
+			doc := s.read("?limit=2")
+			s.want("the window after the first call", doc.Items, c.want...)
+
+			s.prompt("p2", "Go on.")
+			s.ask("c4", "Bash", bash("make"))
+			s.call("c5", "Read", map[string]any{"file_path": "/ws/a.go"})
+			s.want("after the next prompt", s.read("?from="+doc.Start).Items,
+				append(c.want, "Go on.", "1: Bash", "allowed make", "1: Read", "no closing")...)
+		})
+	}
+}

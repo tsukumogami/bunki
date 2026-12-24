@@ -69,7 +69,9 @@ func (s *Server) handOff() func(sessionID string) string {
 // placeLines puts each permission line right after the call its request was
 // for, splitting the call's burst there, and the lines whose call can't be
 // told among items as mergeLines does. calls are the calls the items' bursts
-// count, in order, and asked what each line's request asked, by the line's id.
+// count, in order, after the ones from before the items that may still have
+// waited where they start, and asked what each line's request asked, by the
+// line's id.
 //
 // A burst split in parts keeps its id on the first part, and each later part
 // has the id of its first call, so a part keeps its id as the burst grows.
@@ -139,9 +141,10 @@ func placeLines(items, lines []pagedata.Item, calls []transcript.Call, asked map
 // with the same input, that had been made and had no result yet when the
 // request was raised. It finds none when several calls fit, or when one that
 // was open then can't be compared: a line after its burst is better than one
-// beside the wrong call. It can't tell a request whose own call isn't among
-// calls, a subagent's, one not recorded yet or one before the window, from an
-// equal call open then.
+// beside the wrong call. A call from before the window fits like any other,
+// and a line that's its alone, or that could be its, gets no place in the
+// window. It can't tell a request whose own call isn't among calls, a
+// subagent's or one not recorded yet, from an equal call open then.
 func callFor(l pagedata.Item, calls []transcript.Call, asked permreq.Asked) (int, bool) {
 	if asked.Input == "" {
 		return 0, false
@@ -150,7 +153,8 @@ func callFor(l pagedata.Item, calls []transcript.Call, asked permreq.Asked) (int
 	at := asked.At.Truncate(time.Millisecond)
 	found := -1
 	for i, c := range calls {
-		if c.Tool != l.Tool || c.At.After(at) || (!c.Done.IsZero() && c.Done.Before(at)) {
+		// A call with no tool stands for ones that weren't read.
+		if (c.Tool != "" && c.Tool != l.Tool) || c.At.After(at) || (!c.Done.IsZero() && c.Done.Before(at)) {
 			continue
 		}
 		if !c.Unsure && c.Input != asked.Input {
@@ -161,7 +165,10 @@ func callFor(l pagedata.Item, calls []transcript.Call, asked permreq.Asked) (int
 		}
 		found = i
 	}
-	return found, found >= 0
+	if found < 0 || calls[found].Burst == "" {
+		return 0, false
+	}
+	return found, true
 }
 
 // mergeLines puts each permission line among items after the item it
