@@ -85,12 +85,15 @@ summary() {
     echo "| | |"
     echo "|---|---|"
     echo "| Release | $release |"
-    echo "| Command, from the README at that tag | \`${command//|/\\|}\` |"
     echo "| Time the command took (to watch, not a limit) | $took |"
     echo "| The installed app's own check | $verdict |"
     echo
+    echo "The command, from the README at that tag:"
+    echo
+    awk '{ print "    " $0 }' <<< "$command"
+    echo
     [ -z "$failed" ] || printf 'What failed:\n\n%s\n' "$failed"
-    echo "Claude Code was a stand-in that answers its version and its sign-in check and records the plugin. The tools' installers were the real ones, and had the workflow's token for their release lookups, which a person's run doesn't."
+    [ "$took" = "not run" ] || echo "Claude Code was a stand-in that answers its version and its sign-in check and records the plugin. The tools' installers were the real ones, and had the workflow's token for their release lookups, which a person's run doesn't."
   } >> "$GITHUB_STEP_SUMMARY"
 }
 trap summary EXIT

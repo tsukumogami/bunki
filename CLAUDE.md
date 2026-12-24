@@ -2080,7 +2080,8 @@ passes when the command reports the app at that version and niwa, koto, shirabe
 and the plugin as `installed`, and the installed app, started by
 `packaging/ask-installed-app.mjs`, opens bunki-core's page and not its
 tool-check page. Claude Code is a stand-in. The job summary says how long the
-command took; no duration fails the check, so its jobs set no time limit. It
+command took; however long that is, it fails nothing, so the jobs set no time
+limit (the installed app does have a minute to open its page). It
 runs after each run of the Release workflow (which publishes with
 `github.token`, so its release starts no workflow by itself), on a release
 published by hand, every day, by hand, and on a pull request that changes the

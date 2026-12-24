@@ -20,6 +20,8 @@ const CORE_ORIGIN = "http://127.0.0.1:7471";
 // The app gives bunki-core 25 seconds to start, and its own checks a few more.
 const OPEN_LIMIT_MS = 60_000;
 const QUIT_LIMIT_MS = 10_000;
+// All bunki-core's page says until bunki-core answers it (ui/src/Start.tsx).
+const NOT_YET = "Starting...";
 
 const program = process.argv[2];
 if (program === undefined) {
@@ -44,7 +46,8 @@ app.once("exit", (code, signal) => {
 /** Runs read until it gives a value, the app ends or the time is up. */
 async function until(what, deadline, read) {
   for (;;) {
-    const value = await read();
+    // A read that never answers ends with the time too.
+    const value = await Promise.race([read(), sleep(Math.max(0, deadline - Date.now()))]);
     if (value !== undefined) {
       return value;
     }
@@ -58,21 +61,27 @@ async function until(what, deadline, read) {
   }
 }
 
-/** The text a page shows, read once it has some. */
+/** The text a page shows, read once it has more than its first word. */
 async function textOf(target, deadline) {
   const socket = new WebSocket(target.webSocketDebuggerUrl);
   try {
-    await new Promise((resolve, reject) => {
-      socket.addEventListener("open", resolve, { once: true });
-      socket.addEventListener("error", () => reject(new Error("the window's DevTools connection failed")), { once: true });
+    let failed = false;
+    socket.addEventListener("error", () => {
+      failed = true;
+    });
+    await until("DevTools connection to the window", deadline, () => {
+      if (failed) {
+        throw new Error("the window's DevTools connection failed");
+      }
+      return socket.readyState === WebSocket.OPEN ? true : undefined;
     });
     let last;
     socket.addEventListener("message", (event) => {
       last = JSON.parse(event.data).result?.result?.value;
     });
     let id = 0;
-    return await until("text in the window", deadline, () => {
-      if (typeof last === "string" && last.trim() !== "") {
+    return await until(`text in the window but "${NOT_YET}"`, deadline, () => {
+      if (typeof last === "string" && !["", NOT_YET].includes(last.trim())) {
         return last;
       }
       id += 1;

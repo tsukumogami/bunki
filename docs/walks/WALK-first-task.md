@@ -14,7 +14,7 @@ Claude Code is a stand-in there, so it doesn't show a real sign-in, the plugin's
 
 Do this on a clean Ubuntu 24.04 or macOS 15 machine: a clean install, a new virtual machine or, on a Mac, a fresh user account with every other account logged out. It has git, curl and a Claude Code that's installed and signed in, and it has never had bunki, niwa, koto, shirabe or the plugin.
 
-1. Open the [README](../../README.md) and do what it says, up to and including "Start your first task". Use no other page.
+1. Open the [README](../../README.md) and do what it says, up to and including "Start your first task". Use no other page. The command installs the [latest release](https://github.com/tsukumogami/bunki/releases/latest), so if the README's "Status" names a newer version, read the README at the latest release's tag instead.
 2. Write down each **guess**: a step where you chose between two readings, or did something the page doesn't say.
 3. Write down each **prompt the system shows**. On Ubuntu the README names the administrator password. On macOS it names none, so note whether macOS refused to open the app as unverified, and its exact words.
 4. Press **Start**. The walk is done when the window lists the new session as Working, or as Your turn if the answer came first.

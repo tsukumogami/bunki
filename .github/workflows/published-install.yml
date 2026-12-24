@@ -8,8 +8,8 @@ name: Published install
 # changes, or a download moves.
 #
 # Each job's summary says how long the command took. That's a figure to
-# watch: nothing here fails for being slow, so no job sets a time limit of its
-# own.
+# watch: the command never fails for being slow, so no job sets a time limit of
+# its own.
 on:
   # After a release. release.yml publishes with its own GITHUB_TOKEN, and an
   # event made with that token starts no workflow, so the check follows the
