@@ -18,7 +18,7 @@ var (
 	envSkip = regexp.MustCompile(`^process\.env(?:\["(\w+)"\]|\.(\w+)) === undefined$`)
 	// optionKey finds a skip or todo key, or a spread that could hold one.
 	optionKey = regexp.MustCompile(`(?:^|[{,\s"'])(skip|todo)\b["']?\s*(:?)|\.\.\.`)
-	callback  = regexp.MustCompile(`^(?:async\b\s*)?(?:function\b\s*\w*\s*)?(?:\(\s*)?(\w*)`)
+	callback  = regexp.MustCompile(`^(?:async\b\s*)?(?:function\b\s*\w*\s*)?(?:\(\s*)?(\{|\w*)`)
 	loopLine  = regexp.MustCompile(`^for (await )?\(`)
 )
 
@@ -79,26 +79,48 @@ func indentOf(line string) int { return len(line) - len(strings.TrimLeft(line, "
 
 // endOfTest is the line a test ends on. A line at the test's indentation or
 // less that isn't its end means the end was missed. A template string that
-// starts a line and runs over several, a script a test writes, is stepped
-// over: its lines have an indentation of their own.
+// runs over several lines, a script a test writes, is stepped over: its lines
+// have an indentation of their own.
 func endOfTest(lines []string, d decl) (int, bool) {
 	if call := "(" + d.rest; strings.TrimSpace(call[matching(call, 0)+1:]) == ";" {
 		return d.line, true
 	}
-	template := false
+	template := inTemplate(d.rest, false)
 	for i := d.line + 1; i < len(lines); i++ {
 		line := strings.TrimRight(lines[i], " \t\r")
-		quotes := strings.Count(line, "`") - strings.Count(line, "\\`")
-		if quotes%2 == 1 && (template || strings.HasPrefix(strings.TrimSpace(line), "`")) {
-			template = !template
-			continue
-		}
-		if template || line == "" || indentOf(line) > d.indent {
+		within := template || strings.HasPrefix(strings.TrimSpace(line), "`")
+		template = inTemplate(line, template)
+		if within || line == "" || indentOf(line) > d.indent {
 			continue
 		}
 		return i, indentOf(line) == d.indent && line[d.indent] == '}' && strings.HasSuffix(line, ");")
 	}
 	return 0, false
+}
+
+// inTemplate reports whether a template string is open at the line's end,
+// given whether one was at its start. A backtick in a quoted string or after
+// // opens none.
+func inTemplate(line string, open bool) bool {
+	quote := byte(0)
+	if open {
+		quote = '`'
+	}
+	for i := 0; i < len(line); i++ {
+		switch c := line[i]; {
+		case c == '\\':
+			i++
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '\'' || c == '`':
+			quote = c
+		case strings.HasPrefix(line[i:], "//"):
+			return false
+		}
+	}
+	return quote == '`'
 }
 
 // matching is the index of the bracket that closes the one at s[open], with
@@ -220,8 +242,11 @@ func declSkips(lines []string, d decl, end int) (refused string, needs []string,
 // indentation always applies; any other is refused too, a subtest's of the
 // same name included, since the reader can't tell when it applies.
 func bodySkips(lines []string, d decl, end int, ctx string) string {
-	if ctx == "" {
+	switch ctx {
+	case "":
 		return ""
+	case "{":
+		return "the test takes its context apart, so a skip in it can't be seen: give the context a name"
 	}
 	skip := regexp.MustCompile(`\b` + ctx + `\.(skip|todo)\(`)
 	if d.line == end {

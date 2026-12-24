@@ -9,8 +9,9 @@
 // nothing, and a change in a helper it calls isn't noticed.
 //
 // With -refresh it writes the digits anew, prints each entry it touched and
-// changes no other byte. It opens only files under core/, ui/test/ and
-// desktop/test/, ci.yml and two package.json files, and runs nothing.
+// changes no other byte. Beside the list it opens only files under core/,
+// ui/test/ and desktop/test/, ci.yml and two package.json files, and it runs
+// nothing.
 //
 // Usage: go run ./core/tools/windowlist [-refresh] (from the repository root)
 // Exit: 0 the list holds; 1 it doesn't, with every fault printed; 2 usage,

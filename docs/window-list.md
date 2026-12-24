@@ -39,7 +39,8 @@ Whoever writes or reviews a change has to watch for these:
 
 - A behaviour that changed while its test still passes.
 - A new thing the window offers that nobody listed.
-- A change in a helper that a listed test calls. The digits cover the test's own lines alone.
+- A change in a helper that a listed test calls, or a skip made there. The digits cover the
+  test's own lines alone.
 - Digits refreshed without rewording an entry that needed it.
 - An entry deleted together with its test.
 

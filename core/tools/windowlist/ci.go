@@ -157,10 +157,11 @@ func scalar(v string) string {
 
 // off says why a failure in a job wouldn't stop a pull request, or is empty.
 func (j job) off() string {
-	for _, k := range []string{"if", "continue-on-error"} {
-		if v, ok := j.keys[k]; ok && v != "false" {
-			return fmt.Sprintf("the job %q has %s: %s", j.id, k, v)
-		}
+	if v, ok := j.keys["if"]; ok {
+		return fmt.Sprintf("the job %q has if: %s", j.id, v)
+	}
+	if v, ok := j.keys["continue-on-error"]; ok && v != "false" {
+		return fmt.Sprintf("the job %q has continue-on-error: %s", j.id, v)
 	}
 	return ""
 }
@@ -191,8 +192,9 @@ type command struct {
 // commands takes a script apart as far as finding a plain command needs:
 // words, quotes, comments and what stands between commands. A command
 // followed by ||, | or & is left out, since its failure doesn't count. A
-// script handed to sh -c or bash -c is read too. An if or an exit isn't
-// followed, so a command they keep from running still reads as run.
+// script handed to sh -c or bash -c is read too. An if, an exit or an &&
+// isn't followed: a command they keep from running still reads as run, and so
+// does one before an && whose failure the shell passes over.
 func commands(script string) []command {
 	var out []command
 	var words []string
@@ -296,7 +298,7 @@ func readGoTest(c command) (goTest, bool) {
 		case "race":
 			g.tags = append(g.tags, "race")
 			continue
-		case "run", "count", "p", "timeout", "parallel", "tags":
+		case "run", "count", "p", "timeout":
 		default:
 			return goTest{}, false
 		}
@@ -311,8 +313,6 @@ func readGoTest(c command) (goTest, bool) {
 			if value == "0" {
 				return goTest{}, false
 			}
-		case "tags":
-			g.tags = append(g.tags, strings.Split(value, ",")...)
 		case "run":
 			// Past a slash the pattern picks subtests, so a test it matches
 			// may run in part only.
@@ -454,7 +454,7 @@ func (c ci) check(file, name, src string, needs []string) string {
 	switch {
 	case strings.HasPrefix(file, "core/"):
 		j = c.core
-		looked = fmt.Sprintf("a go test in the job %q whose packages hold ./%s and whose -run pattern, if it has one, matches", j.id, dir)
+		looked = fmt.Sprintf("a go test in the job %q whose packages hold ./%s, whose -run pattern, if it has one, matches, and whose other flags are among -v, -race, -count, -p and -timeout", j.id, dir)
 		if !strings.HasSuffix(base, "_test.go") {
 			return "no step runs it: go test reads only files ending _test.go"
 		}
@@ -467,7 +467,7 @@ func (c ci) check(file, name, src string, needs []string) string {
 		j = c.ui
 		looked = fmt.Sprintf("npm test in the job %q, which runs the files of ui/test/ itself ending .test.ts or .test.tsx", j.id)
 		pageTest := strings.HasSuffix(base, ".test.ts") || strings.HasSuffix(base, ".test.tsx")
-		if dir != "ui/test" || !pageTest || !hasWord(c.uiScripts["test"], "scripts/test.mjs") {
+		if dir != "ui/test" || !pageTest || !runsFile(c.uiScripts["test"], "scripts/test.mjs") {
 			break
 		}
 		for _, r := range c.uiRuns {
@@ -479,7 +479,7 @@ func (c ci) check(file, name, src string, needs []string) string {
 		j = c.desktop
 		looked = fmt.Sprintf("its file in the \"test\" or \"test:installed\" script of desktop/package.json, and that script run in the job %q", j.id)
 		for _, r := range c.desktopRuns {
-			if (r.script == "test" || r.script == "test:installed") && hasWord(c.desktopScripts[r.script], strings.TrimPrefix(file, "desktop/")) {
+			if (r.script == "test" || r.script == "test:installed") && runsFile(c.desktopScripts[r.script], strings.TrimPrefix(file, "desktop/")) {
 				envs = append(envs, r.env)
 			}
 		}
@@ -498,6 +498,12 @@ func (c ci) check(file, name, src string, needs []string) string {
 	return fmt.Sprintf("the test is skipped in every step that runs it: it needs %s set, on the step's run: line or in its env:", strings.Join(needs, " and "))
 }
 
-func hasWord(script, word string) bool {
-	return slices.Contains(strings.Fields(script), word)
+// runsFile reports whether a package.json script has a command, one whose
+// failure counts, that names the file and picks no tests by name.
+func runsFile(script, file string) bool {
+	return slices.ContainsFunc(commands(script), func(c command) bool {
+		return slices.Contains(c.words, file) && !slices.ContainsFunc(c.words, func(w string) bool {
+			return strings.HasPrefix(w, "--test-name-pattern") || strings.HasPrefix(w, "--test-skip-pattern") || w == "--test-only"
+		})
+	})
 }

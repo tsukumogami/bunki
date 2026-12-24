@@ -222,7 +222,8 @@ among() {
 }
 
 # The record's keys and their values, side by side; an empty value is one
-# that's missing or already refused.
+# that's missing or already refused. The date stays first: its age is read
+# from there.
 keys=("date" "bunki commit" "${tools[@]}")
 values=()
 seen=()

@@ -47,6 +47,15 @@ func TestBackwards(t *testing.T) {
 	}
 }
 
+func TestUnset(t *testing.T) {
+	if os.Getenv("FIRST") == "" {
+		t.Skip("no first")
+	}
+	if second := os.Getenv("SECOND"); second == "" {
+		t.Skip("no second")
+	}
+}
+
 func Testlower(t *testing.T) {}
 
 func helper(t *testing.T) {}
@@ -84,6 +93,12 @@ test("left out in body", (t) => {
 
 test("left out sometimes", (t) => {
   if (root()) t.skip("root");
+});
+
+test("left out on one line", (t) => t.skip());
+
+test("takes its context apart", async ({ skip }) => {
+  skip("never");
 });
 
 test("on a condition", { skip: process.platform === "win32" }, () => {
@@ -288,6 +303,9 @@ func TestTestFaults(t *testing.T) {
 		{"test.skip", pageFile, "left out", "always skipped"},
 		{"skip: true", pageFile, "left out by option", "always skipped"},
 		{"t.skip", pageFile, "left out in body", "always skipped"},
+		{"t.skip on the test's one line", pageFile, "left out on one line", "always skipped"},
+		{"a context taken apart", pageFile, "takes its context apart", "give the context a name"},
+		{"Go, variables no step sets", goFile, "TestUnset", "it needs FIRST and SECOND set"},
 		{"t.skip in an if", pageFile, "left out sometimes", "may be skipped"},
 		{"another condition", pageFile, "on a condition", "may be skipped"},
 		{"a variable no step sets", pageFile, "on a variable", "it needs SOME_VARIABLE set"},
@@ -394,6 +412,11 @@ func TestStepsThatRunATest(t *testing.T) {
 		{"the step doesn't wait for it", ciFile, "        run: npm test\n", "        run: npm test &\n", `a page test": no step`},
 		{"the step has a condition", ciFile, "        run: npm test\n", "        if: github.actor == 'x'\n        run: npm test\n", `a page test": no step`},
 		{"the job has a condition", ciFile, "  ui:\n", "  ui:\n    if: github.actor == 'x'\n", `the job "ui" has if:`},
+		{"the job never runs", ciFile, "  ui:\n", "  ui:\n    if: false\n", `the job "ui" has if: false`},
+		{"the job's failure is dropped", ciFile, "  ui:\n", "  ui:\n    continue-on-error: true\n", `the job "ui" has continue-on-error: true`},
+		{"the job's failure counts", ciFile, "  ui:\n", "  ui:\n    continue-on-error: false\n", ""},
+		{"the app's tests are picked by name", "desktop/package.json", "--test test/icon.test.mjs", "--test --test-name-pattern=icon test/icon.test.mjs", `an app test": no step`},
+		{"the page's script drops the failure", "ui/package.json", "node scripts/test.mjs", "node scripts/test.mjs || true", `a page test": no step`},
 		{"the page's script runs something else", "ui/package.json", "node scripts/test.mjs", "true", `a page test": no step`},
 		{"the app's file is dropped", "desktop/package.json", " test/notify.test.mjs", "", `an app test": no step`},
 		{"no such job", ciFile, "  desktop:\n", "  app:\n", `looked for a job "desktop"`},
@@ -449,6 +472,55 @@ func TestEveryPageAndAppTestHasAnEnd(t *testing.T) {
 	}
 	if tests < 500 {
 		t.Errorf("found only %d tests under ui/test and desktop/test", tests)
+	}
+}
+
+func TestEndOfTest(t *testing.T) {
+	for _, c := range []struct {
+		name, src string
+		end       int // 0-based, or -1 for none
+	}{
+		{"a template opened at a line's end", "test(\"x\", () => {\n  const s = `\nif true; then\n}\n`;\n  ok(s);\n});\n", 6},
+		{"one opened at a line's start", "test(\"x\", () => {\n  write(\n`one\n});\ntwo`);\n});\n", 5},
+		{"one opened on the test's own line", "test(\"x\", () => { const s = `\n});\n`;\n});\n", 3},
+		{"one closed and another opened on a line", "test(\"x\", () => {\n  const s = [`\na`, `\n});\n`];\n});\n", 5},
+		{"one with an escaped backtick", "test(\"x\", () => {\n  const s = `\n\\`\n});\n`;\n});\n", 5},
+		{"a backtick in a string and a comment", "test(\"x\", () => {\n  ok(\"`\"); // a ` here\n});\ntest(\"y\", () => {\n});\n", 2},
+		{"a template never closed", "test(\"x\", () => {\n  const s = `\n});\n", -1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			lines := strings.Split(c.src, "\n")
+			d, ok := parseDecl(lines, 0)
+			if !ok {
+				t.Fatal("the test's line wasn't read")
+			}
+			end, ok := endOfTest(lines, d)
+			if ok != (c.end >= 0) || ok && end != c.end {
+				t.Fatalf("the end reads as line %d, %v; want %d", end, ok, c.end)
+			}
+		})
+	}
+}
+
+// A go test counts for ./core/x only when it surely runs all of TestHeld.
+func TestReadGoTest(t *testing.T) {
+	for line, want := range map[string]bool{
+		"go test ./core/x": true,
+		"go test -v -race -count=1 -p 2 -timeout 5m ./...": true,
+		"go test -run 'TestHeld|TestOther' ./core/x":       true,
+		"go test -run TestOther ./core/x":                  false,
+		"go test -run TestHeld/part ./core/x":              false,
+		"go test -run 'Test(' ./core/x":                    false,
+		"go test -count=0 ./core/x":                        false,
+		"go test -short ./core/x":                          false,
+		"go test ./core/x -run":                            false,
+		"go test ./core/y":                                 false,
+		"go vet ./core/x":                                  false,
+	} {
+		g, ok := readGoTest(commands(line)[0])
+		if got := ok && g.covers("core/x") && (g.run == nil || g.run.MatchString("TestHeld")); got != want {
+			t.Errorf("%s: read as running TestHeld: %v, want %v", line, got, want)
+		}
 	}
 }
 
