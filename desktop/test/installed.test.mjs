@@ -1892,16 +1892,19 @@ const CARD_SHOWS = 2_000;
 async function showAllTwice(win, card, width) {
   const cdp = await win.context().newCDPSession(win);
   await cdp.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
-  const showAll = card.getByRole("button", { name: "Show all" });
-  await showAll.scrollIntoViewIfNeeded();
-  // A card may take no click for the first moment after it appears or is
-  // scrolled (700 ms, bunki#283), and a person doesn't click that fast either.
-  await sleep(1_000);
-  const at = await showAll.boundingBox();
   assert.equal(await win.evaluate(() => window.innerWidth), width, "the window didn't take the width");
+  // Where the button stood is read as it's pressed, since pressOnCard scrolls.
+  await card.getByRole("button", { name: "Show all" }).evaluate((button) => {
+    const pressed = () => {
+      const { x, y, width, height } = button.getBoundingClientRect();
+      window.showAllAt = { x, y, width, height };
+    };
+    button.addEventListener("pointerdown", pressed, { once: true });
+  });
+  await pressOnCard(card, "Show all");
+  const at = await win.evaluate(() => window.showAllAt);
   const x = at.x + at.width / 2;
   const y = at.y + at.height / 2;
-  await win.mouse.click(x, y);
   await win.locator(".permission-allow:not([disabled])").waitFor({ state: "visible", timeout: 5_000 });
   const under = await win.evaluate((box) => {
     const found = new Set();
@@ -1945,7 +1948,7 @@ test("a second click where Show all was reaches neither Allow once nor Deny, how
     await sleep(500);
     assert.equal(hook.output(), "", `the second click answered the request at ${width} pixels`);
     // The request still stands, and Deny itself still answers it.
-    await card.getByRole("button", { name: "Deny" }).click();
+    await pressOnCard(card, "Deny");
     const how = await hookEnded(hook, 5_000);
     assert.deepEqual(how, { code: 0, signal: null, out: `${layout.DenyLine}\n` }, `Deny didn't reach the hook at ${width} pixels`);
     await card.waitFor({ state: "detached", timeout: 10_000 });
