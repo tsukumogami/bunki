@@ -1,6 +1,6 @@
 ---
 schema: design/v1
-status: Draft
+status: Proposed
 problem: |
   What a person can do in bunki's window is spread over page code, bunki-core
   and some 780 page and app tests, and nothing ties a test to what a person
@@ -8,14 +8,31 @@ problem: |
   together, and a release waits only on jobs that say the tests pass. What
   needs a real Claude Code session is tried by hand, on no schedule, and
   nothing in the release path reads whether it was.
+decision: |
+  One Markdown list, docs/window-list.md, names the proof of each thing a
+  person can do. A Go command in the core job checks that every named test
+  exists, runs and still matches a fingerprint of its own source. Another Go
+  command, started by an agent session, runs the hand steps against one real
+  session and writes a dated record. A bash script refuses a release, in the
+  preflight and in a job the release waits on, when the record is behind the
+  newest minor version of niwa, koto, shirabe, Claude Code or bunki, or when
+  a hand step has no passing or waived result.
+rationale: |
+  Each part runs where its needs are met: finding a test's extent takes a
+  parser, so the list check is Go, while the release check needs only gh and
+  git, so it's bash. Fingerprints cover one test because shared test files
+  back many entries. The hand run starts its session with niwa directly,
+  since bunki-core doesn't pass on what niwa needs to let an agent remove it,
+  and changing that would change what ships.
 upstream: docs/prds/PRD-window-keep-list.md
+decision_provenance: inline-resolved
 ---
 
 # DESIGN: window keep list
 
 ## Status
 
-Draft
+Proposed
 
 ## Context and Problem Statement
 
