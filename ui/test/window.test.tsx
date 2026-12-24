@@ -495,6 +495,37 @@ test("a start into another workspace opens the session in that workspace's windo
   });
 });
 
+// What the person picked in the starting window after Start stays there too
+// (bunki#112); the start still goes to its own workspace's window.
+test("a start into another workspace leaves the session picked in the starting window open", async (t) => {
+  const core = new StartingCore();
+  core.tasks = [...core.tasks, { ...task("reading", OTHER), name: "reading" }];
+  const browser = new FakeBrowser();
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const held: Fetch = async (input, init) => {
+    const r = await core.fetch(input, init);
+    if (init?.method === "POST" && input === "/api/tasks") {
+      await answered;
+    }
+    return r;
+  };
+  await mountedMany(t, async (mount) => {
+    const there = await mount(<App fetchFn={withNeeds(core.fetch)} workspace={addressWorkspace(browser.window(WS))} />);
+    const here = await mount(<App fetchFn={withNeeds(held)} workspace={addressWorkspace(browser.window(OTHER))} />);
+    await startIn(here, WS);
+    await click(byClass(here, "task").find((e) => e.textContent.includes("reading")));
+    assert.ok(openedSession(here), "the person opened a session of this window");
+    answer();
+    await settle();
+    assert.ok(openedSession(here), "it stays open once the start is answered");
+    assert.ok(openedSession(there), "the other window opens the new session");
+    assert.ok(shownStarted(there), there.textContent);
+  });
+});
+
 test("a window that opens for a start in its workspace opens the session, with the Started notice", async (t) => {
   const core = new StartingCore();
   const browser = new FakeBrowser();

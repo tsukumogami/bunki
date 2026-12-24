@@ -224,7 +224,8 @@ interface Props {
   fetchFn: Fetch;
   onRefused?: (() => void) | undefined;
   // onStarted is called with the new session's id once niwa has started it,
-  // so the list can be read again at once and the session shown.
+  // so the list can be read again at once. App decides whether to show the
+  // session: not over a view the person has gone to since.
   // The root it was started in comes with it, since it may not be the
   // window's workspace.
   onStarted?: ((id: string, root: string, warnings?: StartWarnings) => void) | undefined;

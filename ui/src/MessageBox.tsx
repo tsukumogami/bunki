@@ -46,7 +46,8 @@ export function sendMode(mark: Mark | undefined, choice: "hold" | "interrupt"): 
 // choiceAfterSend is the send choice once a send has answered. Interrupting
 // is the exception, so a message that left the box, delivered or held, puts
 // the choice back on holding; an answer that keeps the text keeps the choice
-// with it, so a retry goes the way the person chose.
+// with it, so a retry goes the way the person chose while the mark stays the
+// same (MessageBox puts it back once the mark changes).
 export function choiceAfterSend(choice: "hold" | "interrupt", r: SendResult): "hold" | "interrupt" {
   return r.result === "delivered" || r.result === "held" ? "hold" : choice;
 }
@@ -121,6 +122,16 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
   const [withdrawing, setWithdrawing] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [choice, setChoice] = useState<"hold" | "interrupt">("hold");
+  // A choice is made under one mark: the same radio interrupts a Working
+  // task and declines what a Waiting one waits on. Once the mark changes, an
+  // unsent choice goes back to holding, in the same draw, so no send can go
+  // the other way in between. A lost connection reads as unknown, so it puts
+  // the choice back too.
+  const [choiceMark, setChoiceMark] = useState(mark);
+  if (choiceMark !== mark) {
+    setChoiceMark(mark);
+    setChoice("hold");
+  }
   const handled = useRef(new Set<string>());
 
   // A delivered message is shown once and its notice cleared; a returned
