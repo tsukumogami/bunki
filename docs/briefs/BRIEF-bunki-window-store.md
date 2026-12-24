@@ -3,14 +3,14 @@ schema: brief/v1
 status: Draft
 problem: |
   A person following many sessions in bunki sees each change late and in
-  pieces, loses their place when something unrelated moves, and is told the
-  whole window is lost when one read is slow. An idle window also keeps the
-  machine busy asking the same questions over and over.
+  pieces, waits seconds to see a message they just sent, and is told the whole
+  window is lost when one read is slow. An idle window also keeps the machine
+  busy asking what bunki already knows.
 outcome: |
   When a session changes, the person sees that one change soon after it
   happened and nothing else on the screen moves. Conversations they have opened
-  are there at once, a sent message shows as they send it, and a window with
-  nothing happening in it asks nothing.
+  are there at once, a sent message shows as they send it, and while no session
+  changes bunki starts nothing to learn a session's state or read its turns.
 ---
 
 # BRIEF: bunki window store
@@ -58,8 +58,8 @@ A session nobody touched reads the same five minutes later. A conversation
 they've already opened is there the instant they come back to it.
 
 When something can't be read, only the part that depends on it says so, and it
-recovers without a click. And when nothing is happening, nothing runs to find
-that out.
+recovers without a click. And while no session changes, bunki starts nothing to
+learn a session's state or read its turns.
 
 ## User Journeys
 
@@ -67,9 +67,9 @@ that out.
 
 A developer has twenty sessions running in one workspace and is reading one of
 them when another stops to ask a question. That session's row changes once: it
-now says the session is stopped and what for. A few seconds later the question
-itself joins the list of things waiting on them. Nothing they were reading
-moved.
+now says the session is stopped and what for. The question
+itself joins the list of things waiting on them as one further change, once koto
+has it to give. Nothing they were reading moved.
 
 ### Holding a conversation
 
