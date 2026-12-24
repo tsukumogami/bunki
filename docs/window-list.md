@@ -111,8 +111,8 @@ open, all of them come back at the next start.
 
 ### move-and-size-window
 
-Move the window by dragging its top, resize it from its edges, and minimize, maximize, restore or
-close it, as with any other window.
+Move the window by dragging its top, resize it by dragging its right or bottom edge, and
+minimize, maximize, restore or close it.
 
 - test: `desktop/test/installed.test.mjs` "the window has no system title bar: the top bar drags and maximizes it, its controls and the window controls work, and every edge resizes it" 8de0c39fca4b
 
@@ -138,6 +138,106 @@ where it was.
 
 - test: `desktop/test/installed.test.mjs` "outside links open in the default browser and the window stays on bunki-core" 1305bcb71672
 - test: `ui/test/markdown.test.tsx` "a web link opens in a new window, which the app hands to the browser" b2a1a22e4f80
+
+## The session list
+
+### see-workspace-sessions
+
+See every niwa session of the workspace, once each, whether it was started from bunki or from a
+terminal.
+
+- test: `core/cmd/bunki-core/tasklist_test.go` "TestTaskListFixtures" caa588b5a710
+- test: `core/cmd/bunki-core/terminal_test.go` "TestEndToEndTerminalSession" 83d053d26ded
+- test: `ui/test/rail.test.tsx` "every listed session has exactly one row, whatever the links say" 8856a7c2fe36
+- test: `ui/test/window.test.tsx` "a window lists only its own workspace's sessions and names the workspace" ddd833d85eeb
+- hand: Start a session with niwa, giving it a name. Passes when bunki lists it under its id and
+  that name. Hosted tests can't show it: their niwa is a stand-in, so they can't notice a real
+  one listing its sessions in a new way.
+
+### see-who-started-whom
+
+See which session started which, to any depth, with the sessions that direct others ahead of the
+ones that only work.
+
+- test: `core/cmd/bunki-core/lineage_test.go` "TestLineageEndToEnd" 4c993442021e
+- test: `ui/test/rail.test.tsx` "the tree groups sessions by workspace and nests each under the session that dispatched it" 40851fdc9616
+- test: `ui/test/rail.test.tsx` "the tree's top level is directors, managers with no director, workers, then every Not running session in the same order" 8a04df93dfa2
+
+### switch-to-flat-list
+
+Show the sessions as one list, newest first, in place of the tree, and go back. The choice is
+kept the next time the window opens.
+
+- test: `ui/test/rail.test.tsx` "the control switches between the tree and one flat run, and says which is chosen" 4a0e8d2e1c14
+- test: `desktop/test/installed.test.mjs` "the rail opens as a tree, keeps Flat across a reload, and reads any other stored value as Tree" 7347137a2260
+
+### fold-a-branch
+
+Hide everything under a session and bring it back. While it's hidden, the session says how many
+are below it, how many of those are stuck, and whether the one being read is among them.
+
+- test: `ui/test/rail.test.tsx` "every tree node with children collapses and expands, and its whole subtree hides and comes back" 6e8e2b97046f
+- test: `ui/test/rail.test.tsx` "a collapsed node that holds the selected session says so, and one that doesn't says nothing" 15478d70d944
+- test: `ui/test/unarmed.test.tsx` "a collapsed node shows a small Unarmed mark and the number of Unarmed sessions it hides; one hiding none shows nothing" cd36c2315727
+
+### tell-session-state
+
+Tell, for each session, whether it's working, waiting on a person, done with its turn, not running
+or gone, and whether bunki can't tell.
+
+- test: `core/cmd/bunki-core/marks_test.go` "TestMarks" f6f48fafe584
+- test: `core/cmd/bunki-core/tasklist_test.go` "TestTaskListFixtures" caa588b5a710
+- test: `ui/test/mark.test.tsx` "each state shows its shape followed by its word, in the rail's rows and in the conversation's header" cf2d24047ec1
+- hand: Ask the session for a command that needs permission, then allow it. Passes when bunki
+  shows the session waiting, with the request, before the answer, and working after it. Hosted
+  tests can't show it: they write the record a session's state is read from, and Claude Code may
+  change it.
+
+### see-what-it-waits-for
+
+When a stopped session waits for something, such as checks, another session or a time, read what
+that is, in short in the list and in full on opening it.
+
+- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEndWait" e2ee16ed95eb
+- test: `ui/test/waitlines.test.tsx` "a rail row draws its wait line inside the button, with the wait's mark" ed4bcb15bc70
+- test: `ui/test/waitlines.test.tsx` "the header is named by the session's name, its mark word and its line, and lists the whole wait" e6056f605071
+- test: `ui/test/sessionwait.test.ts` "each lead kind has its words" 27c4b652e01a
+
+### spot-a-stuck-session
+
+Tell a session that stopped with nothing set to wake it from one that finished its turn, and read
+why it's stuck.
+
+- test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEndMode" 6b9e3ff0ffae
+- test: `ui/test/modewait.test.ts` "a stop that isn't interactive is Unarmed, with its reason's line" 29e1bd61e367
+- test: `ui/test/band.test.tsx` "under Turn ended an unarmed stop reads Unarmed and a finished session Your turn, as in the session list" 7f683b200a7f
+
+### recognise-by-name-and-age
+
+Know a session by its name, the new one if it was renamed, and by how long ago it was started.
+
+- test: `core/internal/tasks/tasks_test.go` "TestShapeNamesARenamedSessionByItsCurrentName" 637e60e75c91
+- test: `ui/test/home.test.tsx` "a session renamed after dispatch shows its current name in the tree row, band entry, home entry and conversation header" 5f4838039971
+- test: `ui/test/rail.test.tsx` "ages read now, minutes, hours and days, in band entries and rows alike" 45e6bb6fcae7
+
+### see-home-summary
+
+With no session open, see how many are working and how many things wait on a person, what those
+are, and the last line each session that finished its turn wrote.
+
+- test: `ui/test/home.test.tsx` "on opening, the main area shows the home view: the counts, who waits, and the way to start a session" cb03781289da
+- test: `ui/test/home.test.tsx` "the home view shows each session at its turn with its closing message's last line, read again on each tick" b5a7e907e70c
+- test: `desktop/test/installed.test.mjs` "the window opens on the home view, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" a12678a103c9
+
+### told-what-cannot-be-read
+
+When bunki can't read a workspace, a session or who started whom, read what it couldn't, while
+everything it could read stays listed.
+
+- test: `core/cmd/bunki-core/tasklist_test.go` "TestTaskListRejectsInvalidSessions" 1b7936b14524
+- test: `ui/test/page.test.tsx` "the task list shows problems and a failed refresh" a65996b77f4b
+- test: `ui/test/page.test.tsx` "a list with only problems names them and doesn't say there are no tasks" 2ed002180d4b
+- test: `ui/test/rail.test.tsx` "a workspace whose tree can't be read shows its sessions at the top level with a line saying so" 0a488394da8e
 
 ## Acting on a session
 
