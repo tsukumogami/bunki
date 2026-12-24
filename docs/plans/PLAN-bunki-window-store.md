@@ -89,6 +89,7 @@ Each step is one pull request and one group. A step that changes behaviour updat
 - [ ] An idle session with a turn-end line, one without, and one idle with background work still running are three different answers.
 - [ ] A test with a folder that fails every read shows the new way in opens nothing itself.
 - [ ] The list route's marks and their timing are unchanged.
+- [ ] Overlapping reads are no worse than before this step: an older reading of a session is held up, its record changes, a newer one finishes, and the older one finishes after it. No permission card closes early and no hand-off reason is forgotten, in each place the older reading can be held up, its transcript read included. What a session's mark says after such an overlap is as right as it was before this step. The cases step 12 mends (bunki#329) may still be wrong, and none is wrong that was right.
 
 **Dependencies**: None
 
@@ -531,6 +532,7 @@ This one is about a claim, and holds from the start:
 - [ ] With the conversation scrolled, the message box keeps its place, its text and the focus when a commit brings, changes or takes away a card or a notice, also when only that part of the conversation redraws.
 - [ ] A terminal session's question is still held for a window that has its conversation open, now by the feed's signal alone.
 - [ ] Earlier messages still load, and the place in the conversation is kept when they do.
+- [ ] After earlier messages are joined, a permission line whose call is now on the page sits beside that call, once, without "(call not identified)" (bunki#336). A line that still can't be tied to one call keeps the mark. Both are tested through the join the page does, not only through the code that places lines, and one test has a line that ended after the earlier part did. bunki-core says which call a line belongs to, and the page doesn't work it out. What bunki-core has to add for that is agreed with the window's cards and requests work before step 9 starts, since step 9 moves the code that places lines.
 
 **Dependencies**: Blocked by <<ISSUE:13>>, <<ISSUE:16>>
 
