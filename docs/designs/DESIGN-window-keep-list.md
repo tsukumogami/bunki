@@ -302,7 +302,7 @@ The entries are the groups and ids below. **Bold** ones carry a hand step.
 | The session list | **see-workspace-sessions**, see-who-started-whom, switch-to-flat-list, fold-a-branch, **tell-session-state**, see-what-it-waits-for, spot-a-stuck-session, recognise-by-name-and-age, see-home-summary, told-what-cannot-be-read |
 | What waits on the person | see-what-waits-on-me, read-a-need-in-full, see-which-need-blocks, get-notified, open-from-notification, sessions-know-i-am-here |
 | Reading a conversation | **read-a-conversation**, read-back-to-the-start, read-formatted-messages, show-tool-calls, **follow-workflow-steps**, told-why-nothing-shows, stay-up-to-date, told-when-out-of-date |
-| Acting on a session | **send-a-message**, **hold-a-message**, **interrupt-a-session**, told-why-not-sent, **remove-a-session**, **answer-a-permission-request**, read-what-is-asked, **decline-with-a-message**, **answer-in-the-terminal**, **keep-sessions-after-quitting** |
+| Acting on a session | **send-a-message**, **hold-a-message**, **interrupt-a-session**, told-why-not-sent, **remove-a-session**, **answer-a-permission-request**, read-what-is-asked, answer-only-on-purpose, **decline-with-a-message**, **answer-in-the-terminal**, **keep-sessions-after-quitting** |
 | Starting work | **start-a-session**, **choose-how-it-runs**, keep-a-draft, read-start-warnings, start-in-another-workspace, make-a-workspace |
 
 Walking the window while writing the list may add, merge or reword entries. An entry is
@@ -396,8 +396,11 @@ eight random hexadecimal digits, with bunki's own argument list and an environme
 naming that data folder's plugin, so permission requests reach this bunki-core and no other.
 niwa's own environment is the list `niwarun.Env` keeps, plus `NIWA_CALLER_KEY`. The name is
 printed before the dispatch, and the id with the command that removes it as soon as niwa
-gives it. A test runs bunki's start and the tool's against the stand-in niwa and compares
-arguments and environment, so they can't drift apart.
+gives it. The environment document's path list names no folder twice, since niwa refuses one
+that does. The tool passes `--model opus`, the one argument bunki's own start doesn't have.
+A test runs bunki's start and the tool's against the stand-in niwa, compares arguments and
+environment and allows that one difference by name, so they can't drift apart. What niwa
+writes on standard error can carry identifiers, so the tool never prints or records it whole.
 
 It never calls `/api/presence`, whose lease would carry the installed app's label, and never
 connects to port 7471. Its bunki-core lists the workspace's other sessions too, so one value
@@ -440,18 +443,32 @@ within a step's limit is a failure, not a skip.
 **Time.** The dispatch and the steps stop at seven minutes, whatever is running, and three are
 kept for removal. A removal still going at ten is reported like one niwa refused, saying it
 was cut short. bunki itself allows a removal five minutes and a dispatch ten, and source
-readings put a whole run at four to six, so the first thing built is a timed dispatch and
-removal in a real workspace; if they don't fit, the split between the two changes here
-first. The page tells the agent to run the command in the background, since a tool's own
+readings put a whole run at four to six. One real dispatch and removal, timed before the
+tool was built, took 58 and 18 seconds, so the split stands. The page tells the agent to run the command in the background, since a tool's own
 time limit would kill it before it cleans up.
 
-**Removal.** The session's id is kept from the moment niwa prints it. If the dispatch is cut
-short, the session is looked up by its exact name. On every way out, `SIGINT`, `SIGTERM` and
-`SIGHUP` included, the tool releases every `hold.sh`, runs `niwa stop` and `niwa cleanup` on
-that one id, closes bunki-core's input and removes its folder. Before either verb it reads
-the session back from niwa and goes on only when the id and the name both match. If niwa
-refuses, it prints the id, the reason in its own words and the plain `niwa cleanup -- <id>`,
-never niwa's option that discards unpushed work, and exits 2.
+**Removal.** The session's id is kept from the moment niwa prints it. niwa makes a slug of
+the name it's given, so `hand-run-5b35fb10` is listed as `hand_run_5b35fb10-` and the
+instance's own suffix. If the dispatch is cut short, the session is looked up by that form,
+the whole slug and one suffix, and only a single match is taken. On every way out, `SIGINT`,
+`SIGTERM` and `SIGHUP` included, the tool releases every `hold.sh`, runs `niwa stop` and
+`niwa cleanup` on that one id, closes bunki-core's input and removes its folder. Before
+either verb it reads the session back from niwa and goes on only when the id and the name
+both match.
+
+A program that starts with every session, such as one that archives it, can still be using
+the instance when the cleanup runs, and niwa then refuses. The tool waits for that one
+refusal and no other: `niwa stop` succeeded, the only reason niwa gives is
+`instance-in-use`, and the id and name have matched again. It then runs the same plain
+`niwa cleanup` about every ten seconds, for at most two minutes, inside the three kept for
+removal. It ends no process and adds no option. The record says when it had to wait. Any
+other reason, one beside it, or an answer the tool doesn't recognise stops it at once.
+
+When niwa refuses for good, or the two minutes run out, the tool prints the id, what niwa
+says is in the way and the plain `niwa cleanup -- <id>`, and exits 2. It never prints
+niwa's option that discards unpushed work, and it leaves out niwa's advice to end a process
+by hand. Tests against the stand-in niwa cover a refusal that clears, one that doesn't, a
+different refusal, and niwa's own form of the name.
 
 **Versions.** niwa's and koto's come from their `version` commands, shirabe's from the
 installed-plugins record bunki itself reads, which the tool opens at `skills.RecordPath` and
@@ -607,8 +624,7 @@ and refresh. Defects found are reported, not fixed.
 
 ### Phase 3: the hand run
 
-Time a real dispatch and removal first, then `core/tools/handrun` and `scripts/hand-run.sh`,
-tested against the stand-in niwa.
+`core/tools/handrun` and `scripts/hand-run.sh`, tested against the stand-in niwa.
 
 ### Phase 4: the rule
 
@@ -643,7 +659,7 @@ prompt is fixed text. The credential for its bunki-core stays in memory, the dat
 readable only by its user, and the port is on 127.0.0.1.
 
 **Removing sessions.** Removing the wrong one would destroy someone's work. The tool acts on
-one id, taken from its own dispatch or from an exact match on a name with random digits.
+one id, taken from its own dispatch or from the single match on a name with random digits.
 It reads the session back and checks both before acting. niwa's own rule is a second
 guard: an agent caller can't stop or remove a session outside those it dispatched, which is
 why only an agent session may run this. The one-id rule covers messages, interrupts and
