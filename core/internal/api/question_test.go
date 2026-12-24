@@ -56,9 +56,12 @@ func TestAnswerQuestionRoute(t *testing.T) {
 		picks               []permreq.Pick
 	}{
 		{"picks", `{"answer":"choose","picks":[{"question":0,"options":[1]},{"question":1,"options":[],"text":"mine"}]}`, "", 200, `{"applied":true}`,
-			[]permreq.Pick{{Question: 0, Options: []int{1}}, {Question: 1, Options: []int{}, Text: "mine"}}},
+			[]permreq.Pick{{Question: 0, Options: []int{1}}, {Question: 1, Text: "mine"}}},
 		{"the longest text", `{"answer":"choose","picks":[{"question":0,"text":"` + long + `"}]}`, "", 200, `{"applied":true}`, []permreq.Pick{{Text: long}}},
 		{"a longer text", `{"answer":"choose","picks":[{"question":0,"text":"` + long + `x"}]}`, "", 400, "", nil},
+		{"a pick naming no question", `{"answer":"choose","picks":[{"options":[1]}]}`, "", 400, "", nil},
+		{"a pick with a null question", `{"answer":"choose","picks":[{"question":null,"options":[1]}]}`, "", 400, "", nil},
+		{"a pick with a null option", `{"answer":"choose","picks":[{"question":0,"options":[null]}]}`, "", 400, "", nil},
 		{"a body past the limit", `{"answer":"choose","picks":[],"x":"` + strings.Repeat("x", maxChooseBody) + `"}`, "", 400, "", nil},
 		{"picks that aren't an answer", `{"answer":"choose"}`, permreq.AnswerNotChosen, 409, `{"applied":false,"reason":"not_chosen"}`, nil},
 		{"one that ended", `{"answer":"choose","picks":[{"question":0,"options":[0]}]}`, permreq.AnswerEnded, 409, `{"applied":false,"reason":"ended"}`,

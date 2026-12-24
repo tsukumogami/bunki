@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"time"
 	"unicode/utf8"
 
@@ -155,13 +156,14 @@ const (
 )
 
 // posted is an answer as the page posts it. A pick names a question and its
-// options by their places in the document's question, from 0.
+// options by their places in the document's question, from 0. The places are
+// pointers so that a missing or null one is refused, not read as the first.
 type posted struct {
 	Answer string `json:"answer"`
 	Shown  string `json:"shown_sha256"`
 	Picks  []struct {
-		Question int    `json:"question"`
-		Options  []int  `json:"options"`
+		Question *int   `json:"question"`
+		Options  []*int `json:"options"`
 		Text     string `json:"text"`
 	} `json:"picks"`
 }
@@ -179,7 +181,7 @@ func readAnswer(w http.ResponseWriter, r *http.Request) (posted, bool) {
 		return body, dec.InputOffset() <= maxAnswerBody && body.Picks == nil
 	case answerChoose:
 		for _, p := range body.Picks {
-			if utf8.RuneCountInString(p.Text) > maxTyped {
+			if p.Question == nil || slices.Contains(p.Options, nil) || utf8.RuneCountInString(p.Text) > maxTyped {
 				return posted{}, false
 			}
 		}
@@ -227,7 +229,11 @@ func (s *Server) answerRequest(w http.ResponseWriter, r *http.Request) {
 	if id := r.PathValue("request"); body.Answer == answerChoose {
 		var picks []permreq.Pick
 		for _, p := range body.Picks {
-			picks = append(picks, permreq.Pick(p))
+			pick := permreq.Pick{Question: *p.Question, Text: p.Text}
+			for _, o := range p.Options {
+				pick.Options = append(pick.Options, *o)
+			}
+			picks = append(picks, pick)
 		}
 		why = s.requests.AnswerQuestion(task.Entry.ID, id, picks)
 	} else {

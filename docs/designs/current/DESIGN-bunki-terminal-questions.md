@@ -228,7 +228,8 @@ out.
 ```
 
 A typed text may have 2,000 characters; a longer one is refused as a bad
-request. `{"answer": "deny"}` closes a question, and `{"answer": "allow"}` is
+request. So is a pick with no `question`, or a null place, which would otherwise
+read as the first. `{"answer": "deny"}` closes a question, and `{"answer": "allow"}` is
 refused with `not_chosen`, as are picks that aren't an answer. The question then
 stays open. `ended` and `not_delivered` mean what they do for a permission
 request.

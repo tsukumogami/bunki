@@ -419,7 +419,7 @@ hand-off notice, and a newer question of the session takes an older one's
 place. `POST /api/tasks/{id}/requests/{request}` with
 `{"answer":"choose","picks":[{"question":0,"options":[1],"text":""}]}` answers it
 (409 `not_chosen` when the picks aren't an answer, 400 for a typed text past
-2,000 characters), and the hook then prints an allow whose `updatedInput` is
+2,000 characters or a pick that names no `question`), and the hook then prints an allow whose `updatedInput` is
 the question's own input with `answers` added. `{"answer":"deny"}` closes it.
 Closing it, leaving the conversation and every other end send the hook
 nothing: it exits 0 with no output, never a deny, and the question stands in
