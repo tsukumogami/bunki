@@ -13,12 +13,12 @@ import (
 // counts its runs, and whose clock moves only when the test moves it.
 type versionsTest struct {
 	*Versions
-	mu      sync.Mutex
-	runs    int
-	answer  Version
-	clock   time.Time
-	running int
-	most    int
+	testMu   sync.Mutex
+	runs     int
+	answer   Version
+	clock    time.Time
+	inFlight int
+	most     int
 	// during, when set, runs inside each probe.
 	during func()
 }
@@ -29,31 +29,31 @@ func newVersionsTest(t *testing.T, answer Version, dirs ...string) *versionsTest
 	t.Cleanup(cancel)
 	v := &versionsTest{Versions: NewVersions(ctx, Runner{SearchPath: dirs}), answer: answer, clock: time.Unix(1_800_000_000, 0)}
 	v.now = func() time.Time {
-		v.mu.Lock()
-		defer v.mu.Unlock()
+		v.testMu.Lock()
+		defer v.testMu.Unlock()
 		return v.clock
 	}
 	v.probe = func(context.Context) Version {
-		v.mu.Lock()
+		v.testMu.Lock()
 		v.runs++
-		v.running++
-		v.most = max(v.most, v.running)
+		v.inFlight++
+		v.most = max(v.most, v.inFlight)
 		answer, during := v.answer, v.during
-		v.mu.Unlock()
+		v.testMu.Unlock()
 		if during != nil {
 			during()
 		}
-		v.mu.Lock()
-		v.running--
-		v.mu.Unlock()
+		v.testMu.Lock()
+		v.inFlight--
+		v.testMu.Unlock()
 		return answer
 	}
 	return v
 }
 
 func (v *versionsTest) pass(d time.Duration) {
-	v.mu.Lock()
-	defer v.mu.Unlock()
+	v.testMu.Lock()
+	defer v.testMu.Unlock()
 	v.clock = v.clock.Add(d)
 }
 
@@ -61,8 +61,8 @@ func (v *versionsTest) pass(d time.Duration) {
 func (v *versionsTest) want(t *testing.T, what string, version Version, runs int) {
 	t.Helper()
 	got := v.Read()
-	v.mu.Lock()
-	defer v.mu.Unlock()
+	v.testMu.Lock()
+	defer v.testMu.Unlock()
 	if got != version || v.runs != runs {
 		t.Fatalf("%s: read %s after %d probes, want %s after %d", what, got, v.runs, version, runs)
 	}

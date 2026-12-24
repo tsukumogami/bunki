@@ -134,7 +134,7 @@ type RunAsList struct {
 
 // notReady returns the state and sentence that keep the page from offering
 // to start a task because of niwa itself, or "" when niwa is ready. It may
-// wait for a version probe, for that probe's time limit at most.
+// wait for a version probe, as long as niwarun.Versions.Read says at most.
 func (s *Server) notReady() (string, string) {
 	if s.starting.Niwa == nil {
 		return StateMissing, NiwaMissingSentence
@@ -153,7 +153,9 @@ func (s *Server) notReady() (string, string) {
 // listWorkspaces asks niwa for its workspaces. An answer bunki can't read may
 // come from another version than the one read last, so it puts that reading in
 // doubt. A niwa that's gone is seen without that, and a listing cut short
-// because the page went away says nothing of niwa.
+// because the page went away says nothing of niwa. defaultParent, in makes.go,
+// asks niwa without this on purpose: it falls back to the home directory, and
+// the page's own listing meets the same fault.
 func (s *Server) listWorkspaces(ctx context.Context) ([]niwarun.Workspace, error) {
 	found, err := s.starting.Niwa.Workspaces(ctx)
 	if err != nil && !errors.Is(err, niwarun.ErrNotFound) && ctx.Err() == nil {

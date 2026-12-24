@@ -39,7 +39,8 @@ const (
 )
 
 // Read returns v: a Version is a reading that never changes, which tests give
-// a server in place of the Versions bunki-core keeps.
+// a server in place of the Versions bunki-core keeps. bunki-core itself must
+// pass a *Versions, or it would keep its first reading until it restarts.
 func (v Version) Read() Version { return v }
 
 // Doubt does nothing, as there's no reading to take again.
@@ -47,7 +48,8 @@ func (v Version) Doubt() {}
 
 // Probe runs `niwa sessions --json bunki-version-probe` from the filesystem
 // root and says whether niwa is missing, older than v0.49.0, ready, or gave
-// no answer in time.
+// no answer in time. Its own deadline isn't a second copy of run's timeout:
+// run's error doesn't say that time ran out, and ctx.Err() does.
 func (r Runner) Probe(ctx context.Context) Version {
 	ctx, cancel := context.WithTimeout(ctx, ProbeTimeout)
 	defer cancel()
@@ -138,10 +140,10 @@ func (r Runner) file() (fs.FileInfo, error) {
 // that's VersionMissing, found without running anything. When the reading has
 // to be taken again, Read runs one probe and waits for it, and every other
 // Read meanwhile waits for that same probe, so none waits longer than
-// ProbeTimeout and KillWait. A Read that waits so gets that probe's answer even
-// if niwa's file changed or went meanwhile; the next Read sees that. Within ProbeGap of the last probe's end, or its
-// longer rest (probeRest) when niwa's file is the same, Read answers the last
-// reading at once instead.
+// ProbeTimeout and KillWait. A Read that waits so gets that probe's answer
+// even if niwa's file changed or went meanwhile; the next Read sees that.
+// Within ProbeGap of the last probe's end, or its longer rest (probeRest) when
+// niwa's file is the same, Read answers the last reading at once instead.
 func (v *Versions) Read() Version {
 	v.mu.Lock()
 	if v.running == nil {

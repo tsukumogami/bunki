@@ -488,7 +488,9 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
 
   // Opening the form after an answer that wasn't niwa ready reads the
   // workspaces again, once, so a niwa put right since is seen. The last
-  // answer stays drawn until a good read replaces it.
+  // answer stays drawn until a good read replaces it. A version probe slower
+  // than this read's time limit goes on without it, and the next opening gets
+  // what it found.
   const wasHidden = useRef(hidden);
   const reopening = useRef(false);
   useEffect(() => {
