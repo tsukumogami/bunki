@@ -128,14 +128,18 @@ Switch the system between light and dark, and bunki follows, with nothing to set
 ### get-around-by-keyboard
 
 Reach every control with Tab, always seeing which one has the focus, and use it with Enter or
-Space. Escape goes back to the summary of every session, except from inside a field. While bunki
-asks whether to remove a session, Escape only cancels that. On macOS the menu bar and its usual
-shortcuts copy, paste, quit and minimize a window.
+Space. Outside a field, Escape goes back to the summary of every session or, while bunki asks
+whether to remove a session, cancels that.
 
 - test: `desktop/test/installed.test.mjs` "the window opens on the home view, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" a12678a103c9
 - test: `ui/test/home.test.tsx` "Tab goes from the wordmark through the rail's button, the control, the band and the rows, then into the main area" f5dd756e2d83
 - test: `ui/test/home.test.tsx` "Esc outside a field goes home and clears the selected look; Esc in the message box stays" db4c35f9dca7
 - test: `ui/test/remove.test.tsx` "Esc closes the confirmation, sends nothing and stays on the session" 32e4879d1d46
+
+### use-the-macos-menu
+
+On macOS, copy, paste, minimize a window or quit from the menu bar, or with the usual shortcuts.
+
 - eye: Only a person on a Mac can try its menu bar. The whole-app tests run on Linux, where bunki
   has no menu, and the hand run opens no window. This never holds up a release.
 
@@ -286,9 +290,9 @@ that hold it up first. When bunki can't tell which it is, it says so.
 ### get-notified
 
 While another app has the focus, get a desktop notification when a session raises a question
-through its workflow and stops on it. A session already listed when bunki started gets none for the
-first question bunki sees from it. When the system refuses notifications, the window says they're
-off.
+through its workflow and stops on it, unless it's the first question bunki sees from a session that
+was already listed when bunki started. When the system refuses notifications, the window says
+they're off.
 
 - test: `ui/test/notifybatch.test.ts` "notifyBatch gives the contract's batches, which the desktop app's rule takes" 918e028a0662
 - test: `desktop/test/notify.test.mjs` "the contract's batches, taken in order, show the one notification it names" 53e32e5d8c2a
@@ -312,7 +316,7 @@ Click a notification, and the window it came from comes forward with the session
 ### sessions-know-i-am-here
 
 While a person has a session open in the focused window and is at the keyboard, its workflow
-knows it can wait for them. It stops counting on them once they leave. The window says so when it
+knows it can wait for them, and stops counting on them once they leave. The window says so when it
 couldn't tell the workflow.
 
 - test: `core/cmd/bunki-core/e2e_test.go` "TestEndToEndPresenceLease" 5d8a6e3b2bd8
@@ -406,8 +410,7 @@ without moving what's being read. Refresh reads them at once.
 
 When the window can't get fresh answers, read that it can't, while the sessions and the conversation
 it last showed stay. Once it says the list of sessions is lost, no session is shown in a state bunki
-can't vouch for, and the window sends no message and starts no session until the list is back. That
-holds back neither a message already held nor an answer to a permission request.
+can't vouch for, and the window sends no message and starts no session until the list is back.
 
 - test: `ui/test/lost.test.tsx` "a failed poll says the connection is lost once, marks every task Unknown and stops sends until a poll answers" 934d0cfaa91a
 - test: `ui/test/lost.test.tsx` "while the connection is lost Start is disabled and a start is refused before it's asked for" 745b05ef68e1
@@ -585,8 +588,8 @@ niwa has started it, unless the person has moved to another view by then, and sh
 ### choose-how-it-runs
 
 Start a session as a plain request or, in a workspace set up for shirabe, as one of its skills.
-For a skill that ends in a pull request, learn before starting if GitHub isn't signed in. The notice
-doesn't stop the start: once it shows, pressing Start starts the session.
+For a skill that ends in a pull request, learn before starting if GitHub isn't signed in, and start
+it anyway if wanted.
 
 - test: `core/internal/api/start_test.go` "TestRunAsSaysWhichKindsOpenAPullRequest" 5eb71f13ef2e
 - test: `ui/test/runas.test.tsx` "Run as offers skills only in a workspace whose sessions load shirabe" e282aa00535d
@@ -623,14 +626,19 @@ window.
 
 ### make-a-workspace
 
-Make a workspace from a name, a folder and the repositories to clone, and start sessions in it.
-See how far it has got. When a repository doesn't clone, read why, then retry it or dismiss it
-and start without it. A record bunki can't read can be dismissed too.
+Make a workspace from a name, a folder and the repositories to clone, seeing how far it has got,
+and start sessions in it.
 
 - test: `core/cmd/bunki-core/make_test.go` "TestMakeWorkspace" 9fb2a821dfe9
-- test: `core/cmd/bunki-core/make_test.go` "TestRetryRepository" 4bdd6ad17722
 - test: `ui/test/readmesteps.test.ts` "the README's steps, followed in order, make the workspace and start the request" 859e13f53b48
 - test: `ui/test/make.test.tsx` "page: opened mid-make, the box follows it every second and comes back with the new workspace chosen" f094f7b93b4b
+
+### settle-an-unfinished-workspace
+
+When a repository doesn't clone into a new workspace, read why, then retry it, or dismiss what's
+left to do and start sessions without it. A workspace record bunki can't read can be dismissed too.
+
+- test: `core/cmd/bunki-core/make_test.go` "TestRetryRepository" 4bdd6ad17722
 - test: `ui/test/retry.test.tsx` "page: Retry posts web once, follows the retry, and on finished returns to the box with the workspace chosen" 2d17f41de13b
 - test: `ui/test/retry.test.tsx` "page: dismiss asks first; cancel sends nothing; confirming sends one DELETE and returns to the box unmarked" 51371906eaa6
 - test: `ui/test/recovered.test.tsx` "page: a record bunki couldn't read opens to a view with dismiss only, and dismissing it removes it from the box" cc213614e5f6
