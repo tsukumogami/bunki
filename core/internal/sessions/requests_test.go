@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -457,5 +458,22 @@ func TestTheHolderFollowsTheList(t *testing.T) {
 func TestOpenNeedsAHolder(t *testing.T) {
 	if _, err := Open(t.Context(), Config{Credential: credential}); err == nil {
 		t.Error("it opened with nothing to hold requests")
+	}
+}
+
+// Reading a log back never holds more than twice the ended requests it keeps,
+// however many there are, and always holds the newest.
+func TestReplayedRequestsAreBounded(t *testing.T) {
+	var r replayed
+	for i := range 5*maxRequests + 1 {
+		id := fmt.Sprintf("r%d", i)
+		line, err := json.Marshal(entry{Event: eventRequest, Request: id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.add(append(line, '\n'))
+		if n := len(r.requests); n > 2*maxRequests || n < min(i+1, maxRequests) || r.requests[n-1].ID != id {
+			t.Fatalf("after %s, %d requests are held, the last %s", id, n, r.requests[n-1].ID)
+		}
 	}
 }

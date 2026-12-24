@@ -24,7 +24,8 @@ const (
 
 // maxLine is the longest line of a log, newline included. A log has no limit of
 // its own: it's read back line by line. The longest line holds the first
-// message, which bunki-core's API takes up to 64 KiB of.
+// message, which bunki-core's API takes up to 64 KiB of. JSON can write a byte
+// as six, so that's up to 384 KiB of the line.
 const maxLine = 1 << 20
 
 // maxRequests is how many ended requests are read back, the newest. It's as

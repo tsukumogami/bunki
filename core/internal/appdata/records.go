@@ -72,7 +72,7 @@ func (d *Dir) AppendLine(name string, line []byte) error {
 }
 
 // ReadLines gives each the lines of the regular file name in order, never
-// following a symlink. A line comes with its newline, so one without is the
+// following a symlink out of the data directory. A line comes with its newline, so one without is the
 // last, cut short by a crash or a full disk. It's each's only until each
 // returns: a file of any length takes the memory of its longest line. A line
 // longer than max bytes, newline included, ends the reading with ErrTooLarge,
