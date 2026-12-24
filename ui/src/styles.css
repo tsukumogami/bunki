@@ -531,6 +531,10 @@ time,
   margin-top: var(--s-5);
 }
 
+.message-box .answer-above {
+  margin: 0;
+}
+
 .message-box .detail {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -747,8 +751,9 @@ time,
 
 /*
  * A session's question (QuestionCard.tsx). Every word of the session's sits
- * in a shaded .question-words block in the machine face, and bunki's own
- * words never do. Gold is kept for the permission card and the marks.
+ * in its question's one shaded .question-words block, in the machine face,
+ * and bunki's own words never do. Gold is kept for the permission card and
+ * the marks.
  */
 .question-card {
   max-width: 600px;
@@ -790,9 +795,10 @@ time,
   gap: var(--s-1);
 }
 
-.question-card .question-words {
-  margin: 0;
-  padding: var(--s-1) var(--s-2);
+.question-words {
+  display: grid;
+  gap: var(--s-3);
+  padding: var(--s-3);
   border-radius: var(--r-1);
   background: var(--sunken);
   font-family: var(--f-mono);
@@ -802,8 +808,7 @@ time,
   overflow-wrap: anywhere;
 }
 
-.question-card .question-header {
-  justify-self: start;
+.question-header {
   color: var(--ink-2);
 }
 
@@ -832,6 +837,22 @@ time,
   margin-left: var(--s-5);
 }
 
+/* A long preview scrolls in its own box, so nothing is hidden or cut. */
+.question-preview {
+  position: relative;
+  max-height: 12rem;
+  overflow: auto;
+  padding: var(--s-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-1);
+}
+
+.question-preview pre {
+  margin: 0;
+  font: inherit;
+  white-space: pre-wrap;
+}
+
 .question-card .question-about {
   margin-left: var(--s-5);
   color: var(--ink-2);
@@ -847,6 +868,15 @@ time,
 .question-card .question-count,
 .question-card .question-status {
   margin-top: var(--s-3);
+}
+
+.question-unsent {
+  display: grid;
+  gap: var(--s-1);
+}
+
+.question-card > .question-unsent {
+  margin-top: var(--s-4);
 }
 
 .question-typed {
@@ -879,6 +909,12 @@ time,
   border-color: var(--line-strong);
   background: var(--surface);
   color: var(--ink-3);
+}
+
+/* First under the conversation's header; the home view spaces them itself. */
+.conversation > .permission-card,
+.conversation > .hand-off {
+  margin-top: var(--s-4);
 }
 
 .hand-off {

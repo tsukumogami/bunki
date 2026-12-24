@@ -26,11 +26,11 @@ interface Props {
   wait?: SessionWait | undefined;
   conversation: ConversationDoc | null;
   state: ConversationState;
-  // card is the permission request the task waits on, or the hand-off
-  // notice of a wait the page can't answer, shown between the conversation
-  // and the controls.
+  // card is what the task waits on: its permission request, its question, or
+  // the hand-off notice of a wait the page can't answer. It shows first,
+  // above the footer.
   card?: ReactNode;
-  // footer holds the controls under the conversation.
+  // footer holds the message box, shown between the card and the items.
   footer?: ReactNode;
   // steps is the task's workflow step, shown under the header; none shows
   // nothing.
@@ -343,7 +343,7 @@ export function Conversation({
       earlier={earlier}
     />
   );
-  // The conversation reads newest first: the message box, then the card,
+  // The conversation reads newest first: the card, then the message box,
   // then the tool-call control and the items, latest first.
   return (
     <section className="conversation" aria-label="Conversation">
@@ -376,8 +376,8 @@ export function Conversation({
       )}
       {state === "gone" && <p className="notice">This session is no longer listed.</p>}
       {conversation === null && state === "loading" && <p className="notice">Loading...</p>}
-      {footer}
       {card}
+      {footer}
       {body}
     </section>
   );
@@ -521,7 +521,7 @@ export function permissionLine(item: Item): string {
       return `bunki refused the ${asked ? "question" : `${tool} request`}${why === undefined ? "" : ` because ${why}`}: ${text}`;
     }
     case "ended_in_session":
-      return `${asked ? "Question" : `${tool} request`} answered or ended in the session: ${text}`;
+      return `${asked ? "Question ended" : `${tool} request answered or ended`} in the session: ${text}`;
     default:
       return `${asked ? "Question" : `${tool} request`} ended: ${text}`;
   }

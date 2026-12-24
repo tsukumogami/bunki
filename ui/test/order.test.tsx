@@ -1,5 +1,5 @@
-// The conversation's order: newest first, with the message box and the other
-// controls at the top and the latest item under them, and no choice of
+// The conversation's order: newest first, with the card, the message box and
+// the other controls at the top and the latest item under them, and no choice of
 // another. refresh.test.tsx covers the page keeping the reading position.
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
@@ -80,10 +80,10 @@ function render(): string {
   );
 }
 
-test("a conversation puts the message box, the card and the tool-call control at the top, then the latest item and older ones", () => {
+test("a conversation puts the card, the message box and the tool-call control at the top, then the latest item and older ones", () => {
   const html = render();
   const m = MARKERS;
-  assert.ok(ascending(at(html, [m.header, m.box, m.card, m.tools, m.none, m.second, m.closing, m.first])), html);
+  assert.ok(ascending(at(html, [m.header, m.card, m.box, m.tools, m.none, m.second, m.closing, m.first])), html);
   assert.ok(html.includes('class="conversation"'), html);
   // Each item carries its id, which the scroll anchor finds it by.
   for (const id of ["p1", "b1", "c1", "p2", "p2:no-closing"]) {

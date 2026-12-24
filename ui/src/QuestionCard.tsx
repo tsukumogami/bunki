@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { QuestionPick, QuestionReply, QuestionResult } from "./api";
 import type { Question, QuestionPart } from "./types";
 
@@ -22,6 +22,17 @@ export const OVER = "Nothing was sent this time: this question is already over."
 export const NOT_DELIVERED = "Nothing was sent: bunki couldn't reach the session.";
 export const UNLISTED = "Nothing was sent: this session is no longer listed.";
 export const UNSURE = "bunki isn't responding, so this page can't tell whether that was sent. Try again if the question still shows.";
+
+// NOT_OPEN is for a question that went away while the person was typing. The
+// page isn't told why: it may have ended in the session, or been left to it.
+export const NOT_OPEN = "The question is no longer open here.";
+
+// HELD_BRIEFLY says the card won't wait for long. The core sets how long.
+export const HELD_BRIEFLY = "If it isn't answered here soon, the question goes back to the session's terminal.";
+
+// SESSION_REGION names a shaded block to a screen reader, which can't tell
+// that it's shaded.
+export const SESSION_REGION = "The session's own words";
 
 // SESSION_WORDS says which words on the card aren't bunki's.
 export const SESSION_WORDS = "The shaded words are the session's own.";
@@ -66,11 +77,44 @@ function pickOf(draft: Draft, question: number): QuestionPick | null {
   return draft.options.length === 0 && text === "" ? null : { question, options: draft.options, text };
 }
 
+interface SlotProps {
+  question: Question | undefined;
+  onAnswer: (id: string, reply: QuestionReply) => Promise<QuestionResult>;
+}
+
+// QuestionSlot is the one place a conversation shows its questions: the card
+// of the one it has now and, under it, the text the person typed for one that
+// went away before they sent it. Mount it once for each conversation shown.
+export function QuestionSlot({ question, onAnswer }: SlotProps) {
+  // seen is every question shown here and not closed since, newest first. A
+  // card keeps its place in it by id, and with it what was typed.
+  const [seen, setSeen] = useState<Question[]>([]);
+  if (question !== undefined && !seen.some((q) => q.id === question.id)) {
+    setSeen([question, ...seen]);
+  }
+  return seen.map((q) => {
+    const now = q.id === question?.id;
+    return (
+      <QuestionCard
+        key={q.id}
+        question={now ? question : q}
+        over={!now}
+        onAnswer={onAnswer}
+        onClose={() => setSeen((all) => all.filter((other) => other.id !== q.id))}
+      />
+    );
+  });
+}
+
 interface Props {
   question: Question;
+  // over says the session's conversation doesn't hold the question any more.
+  over: boolean;
   // onAnswer sends the reply for the question id, the one this card shows,
   // so a click can't answer a newer question.
   onAnswer: (id: string, reply: QuestionReply) => Promise<QuestionResult>;
+  // onClose drops what the card keeps of a question that's over.
+  onClose: () => void;
 }
 
 // QuestionCard shows what a session asked the person: each question with its
@@ -78,28 +122,42 @@ interface Props {
 // sends the choices by their places and Dismiss closes the question with no
 // answer; once either went, nothing on the card can be used again. A question
 // that's answered in the session's terminal shows the same words with nothing
-// to click. Mount it with the question's id as its key.
+// to click, and one that's over shows only what the person typed and didn't
+// send, or nothing.
 //
 // The session's words go in as text children, which React escapes, and only
-// inside .question-words blocks, which are shaded, so a person can tell them
-// from bunki's.
-export function QuestionCard({ question, onAnswer }: Props) {
+// inside each question's one .question-words block, which is shaded and named
+// for a screen reader, so a person can tell them from bunki's.
+function QuestionCard({ question, over, onAnswer, onClose }: Props) {
   const id = useId();
   const [drafts, setDrafts] = useState<Record<number, Draft>>({});
   const [busy, setBusy] = useState(false);
   const [closed, setClosed] = useState(false);
+  // settled says the person's reply went through, so nothing typed is unsent.
+  const [settled, setSettled] = useState(false);
+  // unsure says an answer went out and nobody can tell whether it arrived.
+  const [unsure, setUnsure] = useState(false);
   const [note, setNote] = useState("");
   // sending stops a second click made before the first one is drawn.
   const sending = useRef(false);
   const card = useRef<HTMLElement>(null);
   const status = useRef<HTMLParagraphElement>(null);
+  const focused = useRef(false);
 
   const parts = question.questions;
-  const open = answerable(question) && !closed;
+  const open = answerable(question) && !closed && !over;
   const draftOf = (at: number) => drafts[at] ?? NOTHING;
   const change = (at: number, next: Partial<Draft>) => setDrafts((d) => ({ ...d, [at]: { ...(d[at] ?? NOTHING), ...next } }));
   const picks = parts.map((_, at) => pickOf(draftOf(at), at)).filter((p) => p !== null);
   const tooLong = picks.some((p) => characters(p.text) > TEXT_LIMIT);
+
+  // A question that closes by itself takes the text box the person was typing
+  // in with it, so the focus goes to the card rather than to nothing.
+  useEffect(() => {
+    if (!open && focused.current && document.activeElement === document.body) {
+      card.current?.focus({ preventScroll: true });
+    }
+  }, [open]);
 
   const send = async (reply: QuestionReply) => {
     if (sending.current) {
@@ -111,8 +169,10 @@ export function QuestionCard({ question, onAnswer }: Props) {
     const r = await onAnswer(question.id, reply);
     sending.current = false;
     setBusy(false);
+    setUnsure((was) => (r.ok || reply === "dismiss" ? was : r.reason === "failed"));
     if (r.ok) {
       setClosed(true);
+      setSettled(true);
       setNote(reply === "dismiss" ? DISMISSED : SENT);
     } else {
       switch (r.reason) {
@@ -147,18 +207,56 @@ export function QuestionCard({ question, onAnswer }: Props) {
     }
   };
 
+  const nameOf = (at: number) => (parts.length === 1 ? "Question" : `Question ${at + 1} of ${parts.length}`);
+  // typed is, by place, what the person typed that never went out.
+  const typed = parts.map((_, at) => (settled || draftOf(at).text.trim() === "" ? "" : draftOf(at).text));
+  // While a reply is on its way, whether the text went isn't known yet.
+  if (over && (busy || typed.every((text) => text === ""))) {
+    return null;
+  }
+  const frame = {
+    className: "question-card",
+    "aria-label": "Question from the session",
+    tabIndex: -1,
+    ref: card,
+    onFocus: () => {
+      focused.current = true;
+    },
+    onBlur: () => {
+      focused.current = false;
+    },
+  };
+  if (over) {
+    return (
+      <section {...frame}>
+        <p className="question-lead">{NOT_OPEN}</p>
+        {typed.map((text, at) => text !== "" && <Typed key={at} name={parts.length === 1 ? undefined : nameOf(at)} text={text} unsure={unsure} />)}
+        <div className="question-actions">
+          <button type="button" onClick={onClose}>
+            Close
+          </button>
+        </div>
+      </section>
+    );
+  }
+
   return (
-    <section className="question-card" aria-label="Question from the session" ref={card}>
-      <p className="question-lead">This session asks you something. {SESSION_WORDS}</p>
+    <section {...frame}>
+      <p className="question-lead">
+        This session asks you something. {SESSION_WORDS}
+        {open && ` ${HELD_BRIEFLY}`}
+      </p>
       {parts.map((part, at) => (
         <Part
           key={at}
           id={`${id}-${at}`}
-          name={parts.length === 1 ? "Question" : `Question ${at + 1} of ${parts.length}`}
+          name={nameOf(at)}
           part={part}
           draft={draftOf(at)}
           open={open}
           busy={busy}
+          typed={open ? "" : (typed[at] ?? "")}
+          unsure={unsure}
           onChange={(next) => change(at, next)}
         />
       ))}
@@ -199,6 +297,17 @@ function answeredLine(answered: number, all: number): string {
   return `${line} ${all - answered === 1 ? "The other one goes" : "The others go"} out without an answer.`;
 }
 
+// Typed is a text of the person's that never went out, or that may not have.
+function Typed({ name, text, unsure }: { name?: string | undefined; text: string; unsure: boolean }) {
+  return (
+    <div className="question-unsent">
+      {name !== undefined && <p className="question-name">{name}</p>}
+      <p className="question-name">What you typed, {unsure ? "maybe not sent" : "not sent"}:</p>
+      <p className="question-typed">{text}</p>
+    </div>
+  );
+}
+
 interface PartProps {
   id: string;
   name: string;
@@ -206,13 +315,17 @@ interface PartProps {
   draft: Draft;
   open: boolean;
   busy: boolean;
+  // typed is what to keep on show of the person's text once the question
+  // can't be answered here, or "".
+  typed: string;
+  unsure: boolean;
   onChange: (next: Partial<Draft>) => void;
 }
 
 // Part is one question. Its choices are one group, named by the question, so
 // a screen reader says what is being chosen, and the radios of a question that
 // takes one answer share a name, so the arrow keys move between them.
-function Part({ id, name, part, draft, open, busy, onChange }: PartProps) {
+function Part({ id, name, part, draft, open, busy, typed, unsure, onChange }: PartProps) {
   const type = part.multiple ? "checkbox" : "radio";
   const length = characters(draft.text);
   const over = draft.own && length > TEXT_LIMIT;
@@ -230,45 +343,48 @@ function Part({ id, name, part, draft, open, busy, onChange }: PartProps) {
         {name}
         {open && (part.multiple ? ": choose any number" : ": choose one")}
       </p>
-      <div className="question-asked" id={`${id}-text`}>
-        {part.header !== "" && part.header !== undefined && <p className="question-words question-header">{part.header}</p>}
-        <p className="question-words">{part.text}</p>
+      <div className="question-words" role="group" aria-label={SESSION_REGION}>
+        <div className="question-asked" id={`${id}-text`}>
+          {part.header !== "" && part.header !== undefined && <p className="question-header">{part.header}</p>}
+          <p>{part.text}</p>
+        </div>
+        {part.options.map((option, at) => {
+          const described = option.description !== "" && option.description !== undefined;
+          const sampled = option.preview !== undefined && option.preview !== "";
+          const about = [described ? `${id}-${at}-about` : "", sampled ? `${id}-${at}-sample` : ""].filter((s) => s !== "").join(" ");
+          const words = <span className="question-label">{option.label}</span>;
+          return (
+            <div className="question-option" key={at}>
+              {open ? (
+                <label>
+                  <input
+                    type={type}
+                    name={id}
+                    checked={draft.options.includes(at)}
+                    disabled={busy}
+                    aria-describedby={about === "" ? undefined : about}
+                    onChange={(e) => pick(at, e.target.checked)}
+                  />
+                  {words}
+                </label>
+              ) : (
+                words
+              )}
+              {described && (
+                <p className="question-about" id={`${id}-${at}-about`}>
+                  {option.description}
+                </p>
+              )}
+              {/* A long preview scrolls in its box, which Tab reaches. */}
+              {sampled && (
+                <div className="question-about question-preview" role="group" aria-label={`Preview of choice ${at + 1}`} tabIndex={0}>
+                  <pre id={`${id}-${at}-sample`}>{option.preview}</pre>
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
-      {part.options.map((option, at) => {
-        const described = option.description !== "" && option.description !== undefined;
-        const sampled = option.preview !== undefined && option.preview !== "";
-        const about = [described ? `${id}-${at}-about` : "", sampled ? `${id}-${at}-sample` : ""].filter((s) => s !== "").join(" ");
-        const words = <span className="question-words question-label">{option.label}</span>;
-        return (
-          <div className="question-option" key={at}>
-            {open ? (
-              <label>
-                <input
-                  type={type}
-                  name={id}
-                  checked={draft.options.includes(at)}
-                  disabled={busy}
-                  aria-describedby={about === "" ? undefined : about}
-                  onChange={(e) => pick(at, e.target.checked)}
-                />
-                {words}
-              </label>
-            ) : (
-              words
-            )}
-            {described && (
-              <p className="question-words question-about" id={`${id}-${at}-about`}>
-                {option.description}
-              </p>
-            )}
-            {sampled && (
-              <pre className="question-words question-about" id={`${id}-${at}-sample`}>
-                {option.preview}
-              </pre>
-            )}
-          </div>
-        );
-      })}
       {open && (
         <div className="question-option">
           <label id={`${id}-own`}>
@@ -298,12 +414,7 @@ function Part({ id, name, part, draft, open, busy, onChange }: PartProps) {
         </div>
       )}
       {/* The question can go to the terminal while the person types. */}
-      {!open && draft.text.trim() !== "" && (
-        <>
-          <p className="question-name">What you typed, not sent:</p>
-          <p className="question-typed">{draft.text}</p>
-        </>
-      )}
+      {typed !== "" && <Typed text={typed} unsure={unsure} />}
     </div>
   );
 }

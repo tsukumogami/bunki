@@ -8,17 +8,21 @@ import { answerQuestion, conversationPath, type Fetch, type QuestionReply, type 
 import { App, POLL_MS } from "../src/App";
 import { permissionLine } from "../src/Conversation";
 import { CANT_ANSWER } from "../src/HandOffNotice";
+import { ANSWER_ABOVE, DECLINE_TURNS_DOWN, MessageBox } from "../src/MessageBox";
 import {
   answerable,
   DISMISSED,
   FOR_RECORD,
+  HELD_BRIEFLY,
   IN_TERMINAL,
   NOT_CHOSEN,
   NOT_DELIVERED,
+  NOT_OPEN,
   OVER,
   OWN_ANSWER,
-  QuestionCard,
+  QuestionSlot,
   SENT,
+  SESSION_REGION,
   SESSION_WORDS,
   STOOD_TOO_LONG,
   TEXT_LIMIT,
@@ -94,11 +98,10 @@ class Mounted {
     this.root = createRoot(this.container as unknown as Element);
   }
 
-  async render(q: Question): Promise<void> {
+  async render(q: Question | undefined): Promise<void> {
     await act(async () => {
       this.root.render(
-        <QuestionCard
-          key={q.id}
+        <QuestionSlot
           question={q}
           onAnswer={(id, r) => {
             this.sent.push({ id, reply: r });
@@ -192,20 +195,160 @@ test("a question shows its header, text and every option with its description an
 test("the session's words are text, never markup, and stand apart from bunki's", async () => {
   const nasty = `<img src=x onerror="alert(1)"> **bold** Send answer`;
   const part: QuestionPart = { header: nasty, text: nasty, multiple: false, options: [{ label: nasty, description: nasty, preview: nasty }] };
-  const html = renderToStaticMarkup(<QuestionCard question={question([part])} onAnswer={async () => ({ ok: true })} />);
+  const html = renderToStaticMarkup(<QuestionSlot question={question([part])} onAnswer={async () => ({ ok: true })} />);
   assert.ok(!html.includes("<img"), html);
   assert.ok(!html.includes("<strong>"), html);
   assert.equal(html.split("&lt;img").length - 1, 5, "each of the five texts is escaped");
   await mounted(question([part]), async (m) => {
     const holders = m.all().filter((e) => e.childNodes.some((n) => !(n instanceof FakeElement) && n.textContent.includes("<img")));
     assert.equal(holders.length, 5);
+    const region = regions(m)[0]!;
     for (const h of holders) {
-      assert.ok(h.hasClass("question-words"), `${h.localName}.${h.className} holds the session's words`);
-    }
-    for (const e of m.all().filter((x) => x.hasClass("question-words"))) {
-      assert.ok(!e.textContent.includes(OWN_ANSWER) && !e.textContent.includes(SESSION_WORDS), "bunki's words aren't drawn as the session's");
+      assert.ok(elements(region).includes(h), `${h.localName}.${h.className} is in the shaded region`);
     }
   });
+});
+
+// regions are the shaded blocks that hold the session's words.
+function regions(m: Mounted): FakeElement[] {
+  return m.all().filter((e) => e.hasClass("question-words"));
+}
+
+test("each question has one shaded region, labelled for a screen reader, with every word of the session's and none of bunki's", async () => {
+  for (const why of [undefined, "for_record"]) {
+    await mounted(question([database, targets], why === undefined ? {} : { answer_in_session: why }), async (m) => {
+      const found = regions(m);
+      assert.deepEqual(
+        found.map((r) => r.textContent),
+        [
+          "DatabaseWhich database should this use?SQLiteOne file, no serverPostgresA serverdocker run postgres",
+          "Which systems should it build for?LinuxmacOSWindows",
+        ],
+      );
+      for (const r of found) {
+        assert.equal(r.getAttribute("role"), "group");
+        assert.equal(r.getAttribute("aria-label"), SESSION_REGION);
+      }
+      assert.ok(/session's own words/.test(SESSION_REGION), SESSION_REGION);
+    });
+  }
+});
+
+test("a preview scrolls in a box of its own that the keyboard reaches, and stays whole", async () => {
+  const long = Array.from({ length: 200 }, (_, i) => `line ${i}`).join("\n");
+  const part: QuestionPart = {
+    header: "",
+    text: "Which?",
+    multiple: false,
+    options: [
+      { label: "A", description: "", preview: long },
+      { label: "B", description: "" },
+    ],
+  };
+  await mounted(question([part]), async (m) => {
+    const boxes = m.all().filter((e) => e.hasClass("question-preview"));
+    assert.equal(boxes.length, 1, "none for an option without a preview");
+    assert.equal(boxes[0]?.textContent, long);
+    assert.equal(String(prop(boxes[0]!, "tabindex")), "0");
+    assert.equal(boxes[0]?.getAttribute("aria-label"), "Preview of choice 1");
+  });
+});
+
+test("an open question says it's held only briefly, and one the page can't answer doesn't", async () => {
+  assert.ok(/soon/.test(HELD_BRIEFLY) && /back to the session/.test(HELD_BRIEFLY), HELD_BRIEFLY);
+  await mounted(question([database]), async (m) => {
+    assert.ok(m.text().includes(HELD_BRIEFLY), m.text());
+    await m.tick("SQLite");
+    await m.click("Send answer");
+    assert.ok(!m.text().includes(HELD_BRIEFLY), "not once it was sent");
+  });
+  await mounted(question([database], { answer_in_session: "stood_too_long" }), async (m) => {
+    assert.ok(!m.text().includes(HELD_BRIEFLY), m.text());
+  });
+});
+
+test("a typed text that was sent isn't shown as not sent", async () => {
+  await mounted(question([database]), async (m) => {
+    await m.type("MariaDB");
+    await m.click("Send answer");
+    assert.ok(m.text().includes(SENT), m.text());
+    assert.ok(!m.text().includes("not sent"), m.text());
+    await m.render(undefined);
+    assert.equal(m.text(), "", "and nothing of it stays once the question is gone");
+  });
+});
+
+test("a question that goes away while the person types leaves their words, until they close them", async () => {
+  await mounted(question([database, targets]), async (m) => {
+    await m.tick("SQLite");
+    await m.type("BSD, please", 1);
+    await m.render(undefined);
+    assert.ok(m.text().includes(NOT_OPEN), m.text());
+    assert.ok(m.text().includes("Question 2 of 2") && m.text().includes("What you typed, not sent:") && m.text().includes("BSD, please"), m.text());
+    assert.ok(!m.text().includes("Which database"), "only the person's words are kept");
+    assert.deepEqual(
+      m.controls().map((c) => c.textContent),
+      ["Close"],
+    );
+    // The next question gets its own card, first, beside the words kept.
+    await m.render(question([database], { id: "q2" }));
+    assert.ok(m.text().indexOf("Which database") < m.text().indexOf("BSD, please"), m.text());
+    await m.tick("Postgres");
+    await m.click("Send answer");
+    assert.deepEqual(m.sent, [{ id: "q2", reply: { picks: [{ question: 0, options: [1], text: "" }] } }]);
+    await m.click("Close");
+    assert.ok(!m.text().includes("BSD, please"), m.text());
+    await m.render(undefined);
+    assert.equal(m.text(), "");
+  });
+});
+
+test("a question that goes away while its answer is on the way isn't called unsent, and one nobody answered for says so", async () => {
+  await mounted(question([database]), async (m) => {
+    let finish: (r: QuestionResult) => void = () => {};
+    m.answer = () => new Promise((resolve) => (finish = resolve));
+    await m.type("MariaDB");
+    await m.click("Send answer");
+    await m.render(undefined);
+    assert.equal(m.text(), "", "nothing to say before the answer is in");
+    await act(async () => finish({ ok: true }));
+    assert.equal(m.text(), "");
+  });
+  await mounted(question([database]), async (m) => {
+    m.answer = async () => ({ ok: false, reason: "failed" });
+    await m.type("MariaDB");
+    await m.click("Send answer");
+    await m.render(undefined);
+    assert.ok(m.text().includes("What you typed, maybe not sent:") && m.text().includes("MariaDB"), m.text());
+  });
+});
+
+test("a question that goes away with nothing typed, or once dismissed, leaves nothing", async () => {
+  await mounted(question([database]), async (m) => {
+    await m.tick("SQLite");
+    await m.render(undefined);
+    assert.equal(m.text(), "");
+  });
+  await mounted(question([database]), async (m) => {
+    await m.type("MariaDB");
+    await m.click("Dismiss");
+    await m.render(undefined);
+    assert.equal(m.text(), "");
+  });
+});
+
+test("the message box says where to answer an open question, and that Decline and send turns it down", () => {
+  const box = (mark: "waiting" | "working" | "your_turn", asking: boolean, blocked: string | null = null) =>
+    renderToStaticMarkup(<MessageBox taskId="d1" fetchFn={async () => reply(200, {})} mark={mark} asking={asking} blocked={blocked} />);
+  assert.ok(ANSWER_ABOVE.includes("card above"), ANSWER_ABOVE);
+  assert.ok(DECLINE_TURNS_DOWN.startsWith("Decline and send "), DECLINE_TURNS_DOWN);
+  assert.ok(box("waiting", true).includes(`${ANSWER_ABOVE} ${DECLINE_TURNS_DOWN}`), box("waiting", true));
+  // Without the Decline and send choice there's nothing to say about it.
+  for (const mark of ["working", "your_turn"] as const) {
+    assert.ok(box(mark, true).includes(ANSWER_ABOVE) && !box(mark, true).includes(DECLINE_TURNS_DOWN), mark);
+  }
+  assert.ok(!box("waiting", false).includes(ANSWER_ABOVE));
+  assert.ok(!box("waiting", true, "It can't take messages.").includes(ANSWER_ABOVE));
 });
 
 test("an option goes out by its place, with the id the card showed", async () => {
@@ -410,7 +553,7 @@ test("every control has a name a screen reader can say, and each question's choi
         .split(" ")
         .map((id) => byId(id)?.textContent ?? "")
         .join(" ");
-    const groups = m.all().filter((e) => e.getAttribute("role") === "radiogroup" || e.getAttribute("role") === "group");
+    const groups = m.all().filter((e) => e.hasClass("question-part"));
     assert.deepEqual(groups.map((g) => g.getAttribute("role")), ["radiogroup", "group"]);
     assert.ok(named(groups[0]!).includes("Question 1 of 2") && named(groups[0]!).includes("Which database"), named(groups[0]!));
     assert.ok(named(groups[1]!).includes("Question 2 of 2") && named(groups[1]!).includes("Which systems"), named(groups[1]!));
@@ -492,7 +635,7 @@ test("a line says how a request or a question ended, from the person's side", ()
   assert.equal(line({ ...asked, outcome: "refused", reason: "not_open" }), "bunki refused the question because nobody had this conversation open: Which one?");
   assert.equal(line({ outcome: "refused", reason: "constructor" }), "bunki refused the Bash request: make");
   assert.equal(line({ outcome: "refused" }), "bunki refused the Bash request: make");
-  assert.equal(line({ ...asked, outcome: "ended_in_session" }), "Question answered or ended in the session: Which one?");
+  assert.equal(line({ ...asked, outcome: "ended_in_session" }), "Question ended in the session: Which one?");
   assert.equal(line({ outcome: "ended_in_session" }), "Bash request answered or ended in the session: make");
   assert.equal(line({ outcome: "later_word" as "refused" }), "Bash request ended: make");
 });
@@ -631,5 +774,36 @@ test("page: an answer posts once with the question's id, then the conversation i
     assert.deepEqual(posts, ['POST /api/tasks/t-a/requests/q1 {"answer":"choose","picks":[{"question":0,"options":[1],"text":""}]}']);
     assert.equal(page.cards().length, 0, "read again without waiting for the timer");
     assert.ok(page.container.textContent.includes("You answered the question: Which database should this use?"), page.container.textContent);
+  });
+});
+
+test("page: the card and the notice stand above the message box, which says how to answer only while the page can", async (t) => {
+  await withPage(t, { question: question([database]), notice }, async (page) => {
+    await page.select();
+    const at = (name: string) => elements(page.container).findIndex((e) => e.hasClass(name));
+    assert.ok(at("question-card") >= 0 && at("question-card") < at("message-box"));
+    assert.ok(page.container.textContent.includes(`${ANSWER_ABOVE} ${DECLINE_TURNS_DOWN}`), page.container.textContent);
+    page.doc = { question: question([database], { answer_in_session: "stood_too_long" }), notice };
+    await page.poll();
+    assert.ok(at("hand-off") >= 0 && at("hand-off") < at("message-box"));
+    assert.ok(!page.container.textContent.includes(ANSWER_ABOVE), page.container.textContent);
+  });
+});
+
+test("page: words typed for a question that ended elsewhere stay until the person leaves the conversation", async (t) => {
+  await withPage(t, { question: question([database]) }, async (page) => {
+    await page.select();
+    const area = elements(page.container).find((e) => e.localName === "textarea" && prop(e, "id") !== "message-text");
+    await act(async () => {
+      Reflect.set(area!, "value", "MariaDB, please");
+      area!.dispatchEvent(new FakeEvent("input"));
+    });
+    page.doc = {};
+    await page.poll();
+    assert.ok(page.container.textContent.includes("MariaDB, please"), page.container.textContent);
+    assert.ok(!page.container.textContent.includes(ANSWER_ABOVE), "nothing is left to answer");
+    await page.select();
+    await page.select();
+    assert.ok(!page.container.textContent.includes("MariaDB, please"), "gone after leaving and coming back");
   });
 });

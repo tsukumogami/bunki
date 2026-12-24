@@ -32,6 +32,11 @@ export function canSend(text: string, sending: boolean, lost = false, blocked = 
 // the session is stopped on.
 export const WAITING_WARNING = "The session is waiting on you. Sending now would decline what it's waiting on.";
 
+// What the box says while a question the page can answer is open: where the
+// answer goes, and, where that choice shows, what Decline and send does to it.
+export const ANSWER_ABOVE = "To answer the question, use the card above.";
+export const DECLINE_TURNS_DOWN = "Decline and send turns the question down.";
+
 // sendMode is how the box sends: while the task is marked Working or
 // Waiting the person chooses between holding the message for the turn's end
 // and sending it at once, which interrupts a Working task and declines what
@@ -111,11 +116,13 @@ interface Props {
   // or null when it can. The box stays, read-only, with the sentence in
   // place of Send; the held strip's Withdraw still works.
   blocked?: string | null | undefined;
+  // asking says a card above the box shows a question the page can answer.
+  asking?: boolean | undefined;
 }
 
 // MessageBox sends a message to the selected task, or holds it for the
 // turn's end, and shows the task's held message above the box.
-export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, lost = false, blocked = null }: Props) {
+export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, lost = false, blocked = null, asking = false }: Props) {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
@@ -207,6 +214,7 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
           onChange={(e) => setText(e.target.value)}
           rows={3}
         />
+        {asking && !isBlocked && <p className="answer-above">{mark === "waiting" ? `${ANSWER_ABOVE} ${DECLINE_TURNS_DOWN}` : ANSWER_ABOVE}</p>}
         {mark === "waiting" && !isBlocked && (
           <fieldset className="send-mode waiting" disabled={lost}>
             <legend>{WAITING_WARNING}</legend>

@@ -421,7 +421,11 @@ shows as the conversation document's `question`, beside the hand-off notice,
 which the page leaves out while it can answer the question itself, and a newer
 question of the session takes an older one's place. The page draws it as
 `ui/src/QuestionCard.tsx`, in the conversation only, with the session's words
-in shaded blocks and bunki's outside them. `POST /api/tasks/{id}/requests/{request}` with
+in one shaded block per question and bunki's outside them; words typed for a
+question that goes away before they're sent stay there until the person closes
+them or leaves the conversation, and while a question the page can answer
+shows, the message box says to answer it in the card and that "Decline and
+send" turns it down. `POST /api/tasks/{id}/requests/{request}` with
 `{"answer":"choose","picks":[{"question":0,"options":[1],"text":""}]}` answers it
 (409 `not_chosen` when the picks aren't an answer, 400 for a typed text past
 2,000 characters or a pick that names no `question`), and the hook then prints an allow whose `updatedInput` is
@@ -1319,7 +1323,7 @@ lines of tool calls, never the permission card, the question card or the
 hand-off notice, and a
 conversation opened again starts hidden; `ui/test/tools.test.tsx` covers it.
 A conversation reads newest first, with no setting and no other order: the
-message box, then the permission card, question card or hand-off notice, then the tool-call
+permission card, question card or hand-off notice, then the message box, then the tool-call
 control under the header, with the items latest first below them and
 Earlier messages under the items. The page keeps the reading position itself
 (`useScrollAnchor` in `ui/src/conversationOrder.ts`, with `overflow-anchor:

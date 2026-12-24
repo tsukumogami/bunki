@@ -8,7 +8,7 @@ import { Home, NEW_SESSION } from "./Home";
 import { arrange, lineageRoots, needsBand, needsTops, placementOf, railOrder, useLineage, workspaceNames, type NeedsBand, type Placement, type Rail, type WorkspaceNames } from "./lineage";
 import { useNeeds } from "./needsPoll";
 import { PermissionCard } from "./PermissionCard";
-import { answerable, QuestionCard } from "./QuestionCard";
+import { answerable, QuestionSlot } from "./QuestionCard";
 import { SetupBand, setupItems, startsWithheld } from "./SetupBand";
 import { usePresence, type PresenceHost } from "./presence";
 import { MessageBox } from "./MessageBox";
@@ -842,6 +842,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
 
   const shownConversation = useMemo(() => joined(conversation, older), [conversation, older]);
   const question = conversation?.question;
+  const asking = question !== undefined && answerable(question);
   const selectedTask = list?.tasks.find((t) => t.id === selected);
   const lost = listFailed;
   const selectedMark = lost ? "unknown" : selectedTask?.mark;
@@ -965,12 +966,10 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
                     onAnswered={started}
                   />
                 )}
-                {question !== undefined && (
-                  <QuestionCard key={question.id} question={question} onAnswer={(id, reply) => replyTo(selected, id, reply)} />
-                )}
+                <QuestionSlot question={question} onAnswer={(id, reply) => replyTo(selected, id, reply)} />
                 {conversation?.notice !== undefined &&
                   conversation.card === undefined &&
-                  !(question !== undefined && answerable(question)) &&
+                  !asking &&
                   !lost && <HandOffNotice notice={conversation.notice} />}
               </>
             }
@@ -988,6 +987,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
                   lost={lost}
                   blocked={selectedTask?.can_message === false ? (selectedTask.message_sentence ?? "") : null}
                   onChanged={started}
+                  asking={asking}
                 />
               )
             }
