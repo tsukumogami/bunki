@@ -199,8 +199,9 @@ The listing also runs right after bunki starts, removes or makes something,
 right after a message reaches niwa, and when a send, a held message or a
 permission request names a session the record doesn't hold. With no sign it
 runs once a minute, and so does each workspace's lineage read. Those two are
-the only niwa runs of an idle bunki. The stat of a folder is taken before the
-run it would set off, so a change made while niwa lists sets off another.
+the only niwa runs of an idle bunki. Listings set off by a folder run one at a
+time, 2 seconds apart at least. The stat of a folder is taken before the run it
+would set off, so a change made while niwa lists sets off another.
 
 The signs for a stopped session's wait are named in full, since no timer reads
 it: the stop itself; a change to its status record or job state; a change in
@@ -382,7 +383,8 @@ The page reads it through a shared worker, `ui/src/feed/worker.ts`. The first
 window to connect hands it the credential. It opens the feed for all windows,
 keeps the latest value of each entry, and passes each commit on to the windows
 that asked for one of its keys. A window that opens later gets its first commit
-from the worker. The worker keeps nothing outside memory.
+from the worker. The worker keeps nothing outside memory. When a restarted
+bunki-core refuses its credential, it takes the one the next window hands it.
 
 **Why a streamed `fetch`.** It sends the credential in the same header as every
 other request, so the guard has one rule. It needs only `net/http`: write a
@@ -890,7 +892,74 @@ that changes behaviour updates its own part of them.
 
 ## Security Considerations
 
-Not written yet: a later /design phase replaces this line.
+bunki-core listens on 127.0.0.1 and the page is the only client it's meant for.
+This design adds one long-lived answer, a worker that holds the credential,
+more session content kept in memory, and more paths looked at. It adds no
+program, no outbound connection and no dependency.
+
+**Who can read the feed.** It carries what every session says, so it's guarded
+as the routes it replaces are, and more strictly than a read: the credential,
+the page's exact origin and the host check. The credential stays in a header
+and never in an address. A web page in another browser tab can't read the feed,
+since its origin is refused before anything is written, and another program on
+the machine needs the credential.
+
+**The worker holds the credential.** A shared worker can be reached only by
+pages of its own origin, which are bunki's own windows, and those already share
+the credential through `localStorage`. The worker keeps it in memory, sends it
+only to bunki-core, and never passes it to a window. When bunki-core restarts
+with a new credential the worker's is refused. It then takes the one the next
+window hands it, and it never tries a refused one again. The content policy
+isn't widened: `default-src 'self'` already lets the page start a worker from
+its own origin and nothing else.
+
+**What a client can make bunki-core do.** An interest starts koto processes, so
+it's bounded: at most 32 feeds, 20 workspaces and 20 conversations each, 64
+KiB, and only workspaces and sessions niwa lists. The slots on koto reads hold
+whatever the interest asks for. A reader that stops reading costs a set of keys
+and is cut off after 5 seconds.
+
+**What a stop does.** Every feed and every process the loop started end with
+the server's context, inside today's shutdown limit, so no niwa or koto run is
+left behind.
+
+**Paths.** The loop looks only through `fsread`, which opens regular files and
+follows no link to a conversation record. Paths are built from the workspace
+folders niwa lists, the session ids already checked against bunki's rule and
+koto's own folder. A koto session's name taken from a wait answer is held to
+koto's name form, which has no separator, before it's part of a path. One that
+isn't in that form gives no sign and no look. What's under koto's folder is
+stat'ed and never read.
+
+**A session can write its own signs.** A session runs as the same user, so it
+can touch the files bunki watches. That can make bunki-core ask niwa or koto
+more often, up to the same limits: one listing at a time, at least 2 seconds
+from the end of one to the start of the next one a folder's change sets off,
+and the koto slots. It can't make bunki-core run anything else or read anything
+new.
+
+**Permission requests.** The card reaches the page by the feed and is answered
+where it's answered now, with the request's id and, for a shortened text, the
+digest of the whole. A window that shows a card already answered gets the same
+refusal as today. A request is counted as shown only when it's written to a
+window, so a request nobody was sent can't be closed as answered elsewhere.
+
+**Sending.** Taking the session from the record instead of a new listing
+doesn't loosen who can be messaged: niwa checks the target again as it takes
+the message. The message goes to the session's id, never its name.
+
+**Content kept.** Open conversations and sent messages stay in bunki-core's
+memory while a window shows them, sent messages for at most an hour, and
+nothing new goes to disk. The worker's copy and the page's drafts are in memory
+and end with the app. The redraw count holds part names, session ids and
+numbers.
+
+**Text from sessions** is escaped, cut and drawn as text by the code that does
+it now.
+
+What's left is what's true today: another program running as the same user can
+read the harness's files and the page's stored credential directly, and nothing
+here changes that.
 
 ## Consequences
 
