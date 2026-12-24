@@ -317,7 +317,7 @@ func (r Runner) stream(ctx context.Context, inv invocation) (<-chan Line, func()
 		_ = cmd.Process.Release() // It's reaped; this drops what os keeps for it.
 		// A process niwa left behind may still hold the output.
 		limit := KillWait
-		if ctx.Err() == nil {
+		if waitErr == nil { // No cancel, so the grace hasn't been given yet.
 			limit += inv.grace
 		}
 		select {
@@ -366,38 +366,53 @@ func (r Runner) stream(ctx context.Context, inv invocation) (<-chan Line, func()
 
 // endGroup waits for niwa to exit and reaps it, or, once ctx ends, ends
 // niwa's whole process group first: SIGTERM, then SIGKILL grace later or once
-// output, niwa's output, is over. The SIGKILL goes out then too, since a
-// child that ignored SIGTERM may not hold the output; a niwa on its way out
-// keeps its exit status. The error is ctx's when it ended the run.
+// output, niwa's output, is over. The error is ctx's when it ended the run.
+//
+// The end of the output cuts the grace short because a niwa that has gone
+// may leave a child that ignored SIGTERM and holds no output, which nothing
+// would end later. The cost: such a child that was still cleaning up loses
+// the rest of its grace. niwa's own exit status is set before its output
+// ends, so the SIGKILL doesn't change it.
 //
 // pid is niwa's process id and its group's. A process id stays taken until
 // its process is reaped, and nothing but this function signals or reaps
 // niwa, one step after another. So no signal can reach a group that took the
-// number over, and no order of events can skip the SIGKILL.
+// number over, and no delay can skip the SIGKILL once ctx has ended. A ctx
+// that ends as niwa is being reaped, or later, ends nothing: that niwa ended
+// by itself.
 func endGroup(ctx context.Context, pid int, grace time.Duration, output <-chan struct{}) (syscall.WaitStatus, error) {
 	tick := time.NewTicker(exitCheck)
 	defer tick.Stop()
-	for {
+	for running := true; running; {
 		select {
+		case <-ctx.Done():
+			running = false
 		case <-tick.C:
+			// Both may be ready when this goroutine is served late, and a
+			// reaped niwa's group can't be signalled any more: ctx goes first.
+			select {
+			case <-ctx.Done():
+				running = false
+				continue
+			default:
+			}
 			if status, reaped, err := reap(pid, syscall.WNOHANG); reaped || err != nil {
 				return status, err
 			}
-		case <-ctx.Done():
-			_ = syscall.Kill(-pid, syscall.SIGTERM)
-			cause := ctx.Err()
-			select {
-			case <-output:
-			case <-time.After(grace):
-			}
-			_ = syscall.Kill(-pid, syscall.SIGKILL)
-			status, _, err := reap(pid, 0)
-			if err != nil {
-				return status, err
-			}
-			return status, cause
 		}
 	}
+	_ = syscall.Kill(-pid, syscall.SIGTERM)
+	cause := ctx.Err()
+	select {
+	case <-output:
+	case <-time.After(grace):
+	}
+	_ = syscall.Kill(-pid, syscall.SIGKILL)
+	status, _, err := reap(pid, 0)
+	if err != nil {
+		return status, err
+	}
+	return status, cause
 }
 
 // reap collects the exit status of the child process pid, if it has exited.

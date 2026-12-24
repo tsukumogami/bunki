@@ -3,11 +3,19 @@ package niwarun
 import (
 	"context"
 	"errors"
+	"io"
+	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
 )
+
+// The scripts here loop over short sleeps rather than wait for their child: a
+// shell may leave a signal that lands just before its wait untaken until the
+// child ends.
 
 // TestEndingNiwaBeforeItsChild: a niwa that ends on SIGTERM and leaves a
 // child that ignores it, holding the output, isn't the end of the run: the
@@ -15,7 +23,7 @@ import (
 func TestEndingNiwaBeforeItsChild(t *testing.T) {
 	pids := filepath.Join(t.TempDir(), "pids")
 	// The child is started with SIGTERM ignored, niwa then stops ignoring it.
-	dir := fakeNiwa(t, "trap '' TERM\n/bin/sleep 60 &\ntrap 'echo term; exit 0' TERM\necho \"$$ $!\" > '"+pids+"'\necho '{}'\nwait\n")
+	dir := fakeNiwa(t, "trap '' TERM\n/bin/sleep 60 &\ntrap 'echo term; exit 0' TERM\necho \"$$ $!\" > '"+pids+"'\necho '{}'\nwhile :; do /bin/sleep 0.05; done\n")
 	name, f, repos := mustMake(t, "acme", filepath.Join(t.TempDir(), "acme"), "r")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -51,7 +59,7 @@ func TestEndingNiwaBeforeItsChild(t *testing.T) {
 func TestEndingNiwaBeforeAQuietChild(t *testing.T) {
 	for range 20 {
 		pids := filepath.Join(t.TempDir(), "pids")
-		dir := fakeNiwa(t, "trap '' TERM\n/bin/sleep 60 >/dev/null 2>&1 &\ntrap 'exit 7' TERM\necho \"$$ $!\" > '"+pids+"'\necho '{}'\nwait\n")
+		dir := fakeNiwa(t, "trap '' TERM\n/bin/sleep 60 >/dev/null 2>&1 &\ntrap 'exit 7' TERM\necho \"$$ $!\" > '"+pids+"'\necho '{}'\nwhile :; do /bin/sleep 0.05; done\n")
 		name, f, repos := mustMake(t, "acme", filepath.Join(t.TempDir(), "acme"), "r")
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
@@ -107,5 +115,55 @@ func TestNoSignalAfterNiwaEnded(t *testing.T) {
 	}
 	if ended(ids[1]) {
 		t.Error("the group was signalled after niwa had been reaped")
+	}
+}
+
+// lateDone is a context that has ended, and whose Done takes long enough to
+// answer for endGroup's next check on niwa to come due too: what a goroutine
+// served late finds.
+type lateDone struct{ context.Context }
+
+func (c lateDone) Done() <-chan struct{} {
+	time.Sleep(2 * exitCheck)
+	return c.Context.Done()
+}
+
+// TestEndGroupCancelBeforeItsCheck: a niwa that ended by itself after the
+// cancel, before the run looked at either, isn't taken for a run that ended
+// by itself: the child it left still gets the signals. The run would
+// otherwise pick one at random, so it's tried 20 times.
+func TestEndGroupCancelBeforeItsCheck(t *testing.T) {
+	for range 20 {
+		cmd := exec.Command("/bin/sh", "-c", "/bin/sleep 60 >/dev/null 2>&1 &\necho $!")
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		out, err := cmd.StdoutPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		line, err := io.ReadAll(out) // It ends as the shell exits.
+		if err != nil {
+			t.Fatal(err)
+		}
+		child, err := strconv.Atoi(strings.TrimSpace(string(line)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if !ended(child) {
+				_ = syscall.Kill(child, syscall.SIGKILL)
+			}
+		})
+		output := make(chan struct{})
+		close(output)
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		status, err := endGroup(lateDone{ctx}, cmd.Process.Pid, testGrace, output)
+		if !errors.Is(err, context.Canceled) || !status.Exited() || status.ExitStatus() != 0 {
+			t.Fatalf("status %v, error %v; want exit 0 and the context's error", status, err)
+		}
+		waitEnded(t, []int{child}, 5*time.Second)
 	}
 }
