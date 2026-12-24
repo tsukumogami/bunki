@@ -176,8 +176,8 @@ const (
 // a task. Lines holds niwa's own, each cut at maxWarningLine bytes and then
 // ending in "…". LeftOut counts what isn't in Lines, which is kept nowhere:
 // the warnings past maxWarnings, the ones that can hold a credential or that
-// hold a colour code, and, once for each warning in Lines, that it goes on
-// past its first line.
+// hold a terminal escape, and, once for each warning in Lines, that it goes
+// on past its first line.
 type Warnings struct {
 	Lines   []string
 	LeftOut int
@@ -188,12 +188,12 @@ type Warnings struct {
 // on as warnings, and git prints an address with whatever token its query
 // holds. ownWarningRe matches the prefix alone. It isn't a list of known
 // warnings: a line it matches can carry another program's error text, and
-// only the two exclusions below keep such a line from being shown. colourRe
-// matches a terminal's colour code.
+// only the two exclusions below look for a credential in it. escapeRe matches
+// a terminal's escape sequence, such as a colour code.
 var (
 	ownWarningRe = regexp.MustCompile(`^niwa(?: dispatch)?: warning: `)
 	anyWarningRe = regexp.MustCompile(`^(?:[^:]+: )?warning:`)
-	colourRe     = regexp.MustCompile(`\x1b\[[0-9;]*m`)
+	escapeRe     = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]`)
 )
 
 // What marks a line with niwa's prefix that is counted and not kept, since
@@ -233,21 +233,23 @@ func (w *warningLines) Write(p []byte) (int, error) {
 }
 
 // end takes the line read so far as a whole one. A line right after a kept
-// warning is the rest of that warning, unless it's blank or starts with
-// niwa's name, as the lines niwa words itself do.
+// warning is taken for the rest of it, unless it's blank or starts with
+// niwa's name. That's a guess: niwa and the programs it runs also print
+// ordinary lines without the name, and one there is counted too. A warning
+// with an escape in it is only counted, since the escape can hide a mark.
 func (w *warningLines) end() {
 	line := string(bytes.TrimRight(w.line, "\r"))
 	w.line = w.line[:0]
 	after := w.after
 	w.after = false
-	plain := colourRe.ReplaceAllString(line, "")
+	plain := escapeRe.ReplaceAllString(line, "")
 	if !anyWarningRe.MatchString(plain) {
 		if after && strings.TrimSpace(plain) != "" && !strings.HasPrefix(plain, "niwa") {
 			w.kept.LeftOut++
 		}
 		return
 	}
-	if plain != line || !ownWarningRe.MatchString(line) || strings.Contains(line, addressMark) ||
+	if strings.Contains(line, "\x1b") || !ownWarningRe.MatchString(line) || strings.Contains(line, addressMark) ||
 		strings.Contains(line, onReapMark) || len(w.kept.Lines) == maxWarnings {
 		w.kept.LeftOut++
 		return

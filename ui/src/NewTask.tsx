@@ -937,7 +937,7 @@ export function NewTaskView({
 
 // leftOutSentence says how many of niwa's warnings aren't shown, and why.
 function leftOutSentence(n: number): string {
-  const [what, them] = n === 1 ? ["1 other warning", "it"] : [`${n} other warnings`, "them"];
+  const [what, them] = n === 1 ? ["1 more warning, or part of one", "it"] : [`${n} more warnings, or parts of them`, "them"];
   return `niwa printed ${what}. bunki doesn't show ${them}, because a warning may hold an address or a credential, or there were too many; niwa prints its warnings in full when it runs in a terminal.`;
 }
 

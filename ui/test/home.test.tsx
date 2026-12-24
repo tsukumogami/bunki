@@ -1022,7 +1022,7 @@ test("niwa's warnings about a start show as text over its session, across a relo
       [line, "niwa: warning: a second one"],
     );
     assert.deepEqual([...new Set(elements(notice).map((e) => e.localName))].sort(), ["button", "p", "section"], "nothing in a line is markup");
-    assert.match(notice.textContent, /niwa printed 2 other warnings\. bunki doesn't show them, because/);
+    assert.match(notice.textContent, /niwa printed 2 more warnings, or parts of them\. bunki doesn't show them, because/);
     // Another session doesn't show them.
     await click(row(root, "busy"));
     assert.equal(title(root), "busy");
@@ -1057,7 +1057,7 @@ test("a start with no warnings shows and keeps nothing, and one with only a coun
   core.startWarned = { warnings_left_out: 1 };
   await withPage(t, core, async (root) => {
     await startOne(root);
-    assert.match(one(startWarnings(root), "warnings notice").textContent, /niwa printed 1 other warning\. bunki doesn't show it, because/);
+    assert.match(one(startWarnings(root), "warnings notice").textContent, /niwa printed 1 more warning, or part of one\. bunki doesn't show it, because/);
   });
 });
 
@@ -1077,11 +1077,19 @@ test("with no storage, or no session named, a start's warnings still show in thi
     assert.equal(view(root), "home");
     await click(button(one(startWarnings(root), "warnings notice over the home view"), "Dismiss"));
     assert.equal(startWarnings(root).length, 0);
+  });
+});
+
+test("a start that names no session clears the notice of the one before it, though it has no warnings", async (t) => {
+  const core = new FakeCore();
+  core.startId = undefined;
+  core.startWarned = { warnings: ["niwa: warning: x"] };
+  await withPage(t, core, async (root) => {
     await startOne(root);
-    one(startWarnings(root), "warnings notice of a second start");
-    unnamed.startWarned = {};
+    one(startWarnings(root), "warnings notice over the home view");
+    core.startWarned = {};
     await startOne(root);
-    assert.equal(startWarnings(root).length, 0, "a start with no warnings leaves the last one's notice");
+    assert.equal(startWarnings(root).length, 0);
   });
 });
 

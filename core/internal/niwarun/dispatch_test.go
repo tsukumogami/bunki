@@ -322,6 +322,8 @@ func TestDispatchKeepsNiwasOwnWarnings(t *testing.T) {
 			[]string{noAuthority, "niwa: warning: b"}, 1},
 		{"a counted warning that goes on", "warning: a\n  and more\n", nil, 1},
 		{"a colour code in a warning", "\x1b[33mniwa: warning: a\x1b[0m\n\x1b[1;33mwarning:\x1b[0m b\nniwa: \x1b[33mwarning:\x1b[0m c\n\x1b[33mniwa: d\x1b[0m\n", nil, 3},
+		{"another escape in a warning", "\x1b[38:5:1mniwa: warning: a\nniwa: warning: https:\x1b[K//u:FAKESECRET@h\nniwa: warning: on-\x1b[Kreap FAKESECRET\n", nil, 3},
+		{"an ordinary line right after a warning", noAuthority + "\ncreated a folder\ncreated another\n", []string{noAuthority}, 1},
 		{"a line over the cap", long + "\n", []string{"niwa: warning: " + strings.Repeat("é", (maxWarningLine-len("niwa: warning: "))/2) + "…"}, 0},
 		{"more than the cap", many, strings.Split(strings.TrimSpace(strings.Repeat("niwa: warning: again\n", maxWarnings)), "\n"), 3},
 	} {

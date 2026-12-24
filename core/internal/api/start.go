@@ -222,7 +222,8 @@ func (s *Server) runAsOptions() []RunAs {
 
 // StartResult is the answer to a start request. Warnings are niwa's own
 // warnings about a task it started, escaped to be shown as plain text, and
-// WarningsLeftOut is how many more it printed that aren't among them.
+// WarningsLeftOut is how many more it printed, or parts of them, that aren't
+// among them.
 type StartResult struct {
 	ActResult
 	ID              string   `json:"id,omitempty"`

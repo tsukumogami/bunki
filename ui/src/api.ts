@@ -545,8 +545,8 @@ export interface StartRequest {
 }
 
 // StartWarnings is what niwa warned of as it started a session: its own
-// lines, already escaped by the core, and how many more it printed that the
-// core only counted.
+// lines, already escaped by the core, and how many more it printed, or parts
+// of them, that the core only counted.
 export interface StartWarnings {
   lines: string[];
   leftOut: number;
