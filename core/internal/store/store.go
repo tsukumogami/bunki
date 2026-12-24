@@ -62,7 +62,8 @@ func (k Key) split() (kind, rest string) {
 }
 
 // kindOf is the kind of key a value goes under, or empty for a nil value or a
-// pointer to one, which no key takes.
+// pointer to one, which no key takes. A new kind also needs its keys in
+// covered, or no reader is ever sent one.
 func kindOf(v Value) string {
 	switch v.(type) {
 	case List:
@@ -182,7 +183,7 @@ func (s *Store) wake() {
 // no lock held, since a value may hold something with an encoding of its own.
 func encode(k Key, v Value) *entry {
 	kind, _ := k.split()
-	if kindOf(v) != kind {
+	if kind == "" || kindOf(v) != kind {
 		panic(fmt.Sprintf("store: %q can't hold a %T", k, v))
 	}
 	e := &entry{value: v}

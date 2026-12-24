@@ -413,6 +413,30 @@ func TestCoverage(t *testing.T) {
 			t.Errorf("%s: sent %q, want %q", c.name, got, c.want)
 		}
 	}
+
+	line := next(t, filled(t).Reader(showing("/w", "a")))
+	sent := map[string]bool{}
+	for _, k := range append(puts(line), talks(line)...) {
+		kind, _ := k.split()
+		sent[kind] = true
+	}
+	for _, v := range entryTypes {
+		if !sent[kindOf(v)] {
+			t.Errorf("a %T is never sent", v)
+		}
+	}
+}
+
+// Needs and raisers of a tree whose top session the store doesn't hold go to
+// no window, one that shows no workspace included.
+func TestNeedsWithoutTheirSession(t *testing.T) {
+	s := New()
+	commit(t, s, map[Key]Value{NeedsKey("a"): Needs{}, RaiserKey("a", "raiser"): Raiser{}})
+	for _, workspace := range []string{"", "/w"} {
+		if line := next(t, s.Reader(showing(workspace, ""))); len(line.Put) != 0 {
+			t.Errorf("a window on workspace %q was sent %q", workspace, puts(line))
+		}
+	}
 }
 
 // An interest that covers more brings a whole line with the entries it newly

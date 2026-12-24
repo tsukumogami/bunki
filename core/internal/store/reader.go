@@ -9,7 +9,10 @@ import (
 // Interest is what a reader's windows show.
 type Interest struct{ Windows []Window }
 
-// Window is what one window shows.
+// Window is what one window shows. The store covers entries by Workspace and
+// Open alone. Start, Record and Silent are for whoever reads the harness's
+// files and commits what's found: how much of a conversation to read, and
+// whether a window still answers.
 type Window struct {
 	// Workspace is the root of the workspace it shows.
 	Workspace string
@@ -43,7 +46,8 @@ type Line struct {
 	// Feed is the feed's id, on a hello.
 	Feed string `json:"feed,omitempty"`
 
-	// Seq is the number of the last commit the line takes in.
+	// Seq is the number of the last commit the line takes in. A commit line
+	// without one is from a store that has had none.
 	Seq uint64 `json:"seq,omitempty"`
 
 	// Whole is set when the line carries everything the reader's interest
@@ -229,8 +233,9 @@ func (s *Store) covered(c coverage, k Key) bool {
 	return false
 }
 
-// workspaceOf is the workspace of a session the store holds, or empty. The
-// lock is held.
+// workspaceOf is the workspace of a session the store holds, or empty. No
+// interest covers the empty workspace, so what hangs on a session the store
+// doesn't hold is never sent. The lock is held.
 func (s *Store) workspaceOf(id string) string {
 	e := s.entries[SessionKey(id)]
 	if e == nil {

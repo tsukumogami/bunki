@@ -129,6 +129,7 @@ func TestCommitRefusesFaults(t *testing.T) {
 		"an unknown kind":    {"other/a": List{}},
 		"a pointer":          {SessionKey("a"): &Session{}},
 		"nothing":            {SessionKey("a"): nil},
+		"nothing, no kind":   {"": nil},
 		"can't be encoded":   {RaiserKey("a", "n"): Raiser{Wait: waitMet(func() {})}},
 	} {
 		t.Run(name, func(t *testing.T) {

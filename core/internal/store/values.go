@@ -36,10 +36,10 @@ type List struct {
 	Waiting bool `json:"waiting"`
 
 	// OutOfDate is set while the listing as a whole can't be relied on.
-	// Workspaces are the ones that alone can't be: niwa couldn't read them,
-	// or their folder doesn't answer.
-	OutOfDate  *OutOfDate       `json:"out_of_date,omitempty"`
-	Workspaces []StaleWorkspace `json:"stale_workspaces"`
+	// StaleWorkspaces are the workspaces that alone can't be: niwa couldn't
+	// read them, or their folder doesn't answer.
+	OutOfDate       *OutOfDate       `json:"out_of_date,omitempty"`
+	StaleWorkspaces []StaleWorkspace `json:"stale_workspaces"`
 }
 
 // OutOfDate says since when something is out of date, and why.
