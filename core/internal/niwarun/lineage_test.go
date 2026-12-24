@@ -15,7 +15,7 @@ echo listed
 exit 1
 `)
 	ws := t.TempDir()
-	res, err := Runner{SearchPath: []string{"/bin", dir}}.Lineage(context.Background(), ws)
+	res, err := Runner{SearchPath: []string{dir, "/bin"}}.Lineage(context.Background(), ws)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ exit 1
 
 func TestLineageRefusesARelativeFolder(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "ran")
-	r := Runner{SearchPath: []string{"/bin", fakeNiwa(t, "touch "+marker+"\n")}}
+	r := Runner{SearchPath: []string{fakeNiwa(t, "touch "+marker+"\n"), "/bin"}}
 	for _, dir := range []string{"", ".", "ws", "../ws"} {
 		if _, err := r.Lineage(context.Background(), dir); err != ErrRelativeDir {
 			t.Fatalf("Lineage(%q) err = %v, want ErrRelativeDir", dir, err)

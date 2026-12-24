@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/api"
+	"github.com/tsukumogami/bunki/core/tools/offreal"
 )
 
 // writerEnv turns a test build of this package into a deliberately writing
@@ -49,7 +50,7 @@ func TestMain(m *testing.M) {
 	if os.Getenv(coreEnv) == "1" {
 		os.Exit(serve(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 	}
-	os.Exit(m.Run())
+	os.Exit(offreal.Run(m.Run))
 }
 
 // coreEnv turns a test build of this package into bunki-core as main runs
@@ -109,7 +110,26 @@ func (b *syncBuffer) waitLines(t *testing.T, n int) []string {
 	return nil
 }
 
+// ownMachine gives the test a home folder, a Claude folder and a PATH of its
+// own, the PATH holding only a fake niwa that lists no sessions.
+func ownMachine(t *testing.T) {
+	t.Helper()
+	niwa := niwaDir(t, buildFake(t), listingFor(t, nil), nil, 0)
+	ownHome(t, t.TempDir())
+	t.Setenv("PATH", niwa)
+}
+
+// ownHome gives the test an empty home folder of its own and claudeHome as its
+// Claude folder. Build a fake before calling it: on macOS the go command's
+// telemetry setting is in the home folder that this replaces.
+func ownHome(t *testing.T, claudeHome string) {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CLAUDE_CONFIG_DIR", claudeHome)
+}
+
 func TestTakenPortExitsNamingThePort(t *testing.T) {
+	ownMachine(t)
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -174,6 +194,7 @@ func TestRefusesAnUnsafeDataDir(t *testing.T) {
 }
 
 func TestPrintsTheLinkOnlyThenStops(t *testing.T) {
+	ownMachine(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	var stdout, stderr syncBuffer
 	data := filepath.Join(t.TempDir(), "data")
@@ -216,6 +237,7 @@ func startWithPipe(t *testing.T, ctx context.Context, args ...string) (*io.PipeW
 }
 
 func TestExitWithStdinStopsWhenStdinCloses(t *testing.T) {
+	ownMachine(t)
 	w, _, done := startWithPipe(t, context.Background(), "--exit-with-stdin")
 	if _, err := w.Write([]byte("anything written is ignored\n")); err != nil {
 		t.Fatal(err)
@@ -237,6 +259,7 @@ func TestExitWithStdinStopsWhenStdinCloses(t *testing.T) {
 }
 
 func TestWithoutExitWithStdinClosedStdinChangesNothing(t *testing.T) {
+	ownMachine(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	w, link, done := startWithPipe(t, ctx)
