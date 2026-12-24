@@ -1,6 +1,6 @@
 # Packages
 
-Read this before changing how the deb, the tarball, the zips, the disk images or the icon are built or checked. The commands these notes describe are in [CLAUDE.md](../../CLAUDE.md#build-and-test).
+Read this before changing how the deb, the tarball, the zips, the disk images or the icon are built or checked. The commands these notes describe, the macOS ones that check an installed app's signature included, are in [CLAUDE.md](../../CLAUDE.md#build-and-test). The cask test's four files are the two macOS zips and the two disk images.
 
 ## Names, icons and the Linux packages
 

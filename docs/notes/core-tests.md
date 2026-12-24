@@ -1,6 +1,6 @@
 # The core's end-to-end, sentinel and load tests
 
-Read this before changing the scripted session, the fake niwa and koto, the strace allow-list or a timed test.
+Read this before changing the scripted session, the fake niwa and koto, the strace allow-list or a timed test. What the sentinel guards is in [core-guards.md](core-guards.md).
 
 The
 sentinel and the end-to-end test run the same scripted session

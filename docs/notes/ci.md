@@ -63,7 +63,7 @@ all three ran and passed at the final head.
   workflow's read-only token, so a broken `.goreleaser.yaml` fails before a tag
   is pushed.
 
-`skeleton` also fails when `CLAUDE.md` is over 16,000 bytes, counted with
-`wc -c`. Every session loads that file whole, so a note about one part of bunki
+`skeleton` also fails when `CLAUDE.md` is over the limit its step sets
+(`CLAUDE_MD_LIMIT`, in bytes, counted with `wc -c`). Every session loads that file whole, so a note about one part of bunki
 goes to the page under `docs/notes/` its subject belongs to. The limit leaves
 room for a new command or a new line in the index, not for a component's notes.

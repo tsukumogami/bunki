@@ -1,6 +1,6 @@
 # The installed-app test
 
-Read this before changing `npm run test:installed` or something it checks.
+Read this before changing `npm run test:installed` or something it checks. It follows the package commands in [CLAUDE.md](../../CLAUDE.md#build-and-test).
 
 The installed-app test then runs `/opt/bunki/bunki` (or the app
 `BUNKI_APP` names) as a launcher would, with `PATH=/usr/bin:/bin` and the

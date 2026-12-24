@@ -1,6 +1,6 @@
 # The desktop app's checks and start
 
-Read this before changing the toolkit, setup or GitHub checks, how the app starts bunki-core, or the tool-check and core-stopped pages.
+Read this before changing the toolkit, setup or GitHub checks, how the app starts bunki-core, or the tool-check and core-stopped pages. The page these notes start from is the one bunki-core serves, described in [core-sessions.md](core-sessions.md).
 
 `ui/` is that page, written in TypeScript and React and
 bundled with esbuild; bunki-core embeds the built page when built with the
@@ -87,7 +87,7 @@ already showing, Start posts; a case that wasn't showing shows first, and the
 next press starts. An unlisted kind, or a page without the bridge, asks
 nothing. `ui/test/github.test.tsx` covers the form.
 
-## When a tool or the plugin is missing, and when bunki-core stops
+## The tool-check page, when a tool or the plugin is missing, and when bunki-core stops
 
 Otherwise it shows its bundled tool-check page,
 `desktop/src/pages/tool-check`, naming the failing tools, and starts nothing;

@@ -1,6 +1,6 @@
 # Releases
 
-Read this before cutting a release, or changing a release workflow, `install.sh`, the Homebrew cask, the apt repository or the tsuku recipe.
+Read this before cutting a release, or changing a release workflow, `install.sh`, the Homebrew cask, the apt repository or the tsuku recipe. The package commands are in [CLAUDE.md](../../CLAUDE.md#build-and-test).
 
 ## Cutting a release
 

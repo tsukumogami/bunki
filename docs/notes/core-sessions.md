@@ -1,6 +1,6 @@
 # Listing, starting, reading and removing sessions
 
-Read this before changing how bunki-core runs niwa: the task list, starts, sends, held messages, makes, the conversation reader, removal or lineage. How bunki-core finishes its work when it stops is under [Quitting](desktop-windows.md#quitting), and which of niwa's start warnings the page shows is in [ui-views.md](ui-views.md#the-window-the-home-view-and-the-conversation).
+Read this before changing how bunki-core runs niwa: the task list, starts, sends, held messages, makes, the conversation reader, removal or lineage. How bunki-core finishes its work when it stops is under [Quitting](desktop-windows.md#quitting), and which of niwa's start warnings the page shows is in [ui-views.md](ui-views.md#warnings-from-a-start).
 
 bunki has two parts. `core/` is bunki-core, a Go program (standard library only,
 module at the repository root) that serves a page on 127.0.0.1: it lists
