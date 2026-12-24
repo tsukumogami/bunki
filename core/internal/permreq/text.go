@@ -90,12 +90,19 @@ func cardText(tool string, input json.RawMessage) string {
 	if err := json.Indent(&out, input, "", "  "); err != nil {
 		return string(input)
 	}
+	if tool == "Edit" || tool == "NotebookEdit" {
+		// The input has no labels, so nothing in it may show their sign.
+		return unsigned(out.String())
+	}
 	return out.String()
 }
 
 // The markers a line of an edit's text starts with on its card: removed for
-// text that goes, added for text that comes. bunki's own labels start with
-// neither, so no line the call wrote can pass for one.
+// text that goes, added for text that comes. They say which text a line
+// belongs to, but don't set bunki's own labels apart alone: the page wraps a
+// long line, so a piece of one can be drawn at the card's edge with no marker
+// before it. Each label therefore starts with a sign, ¶, that text from the
+// call never shows (unsigned).
 const (
 	removed = "- "
 	added   = "+ "
@@ -112,17 +119,17 @@ func editText(input json.RawMessage) (text string, ok bool) {
 	if in.bad || path == nil || *path == "" || before == nil || after == nil {
 		return "", false
 	}
-	text = "File: " + oneLine(*path)
+	text = "¶ File: " + oneLine(*path)
 	if every {
-		text += "\nApplies to every match in the file."
+		text += "\n¶ Applies to every match in the file."
 	}
 	switch {
 	case *before == "":
-		return text + "\nReplaces no text." + part("New text:", added, *after), true
+		return text + "\n¶ Replaces no text." + part("¶ New text:", added, *after), true
 	case *after == "":
-		return text + part("Deleted text:", removed, *before), true
+		return text + part("¶ Deleted text:", removed, *before), true
 	}
-	return text + part("Replaced text:", removed, *before) + part("New text:", added, *after), true
+	return text + part("¶ Replaced text:", removed, *before) + part("¶ New text:", added, *after), true
 }
 
 // notebookText is a NotebookEdit call's card text: the notebook, what
@@ -137,35 +144,37 @@ func notebookText(input json.RawMessage) (text string, ok bool) {
 		return "", false
 	}
 	named := cell != nil && *cell != ""
-	act, unnamed := "Replaces the cell: ", "Replaces a cell the call doesn't name."
+	act, unnamed := "¶ Replaces the cell: ", "¶ Replaces a cell the call doesn't name."
 	deletes := false
 	if mode != nil {
 		switch *mode {
 		case "replace":
 		case "insert":
-			act, unnamed = "Inserts a new cell after the cell: ", "Inserts a new cell at the start of the notebook."
+			act, unnamed = "¶ Inserts a new cell after the cell: ", "¶ Inserts a new cell at the start of the notebook."
 		case "delete":
-			act, unnamed = "Deletes the cell: ", "Deletes a cell the call doesn't name."
+			act, unnamed = "¶ Deletes the cell: ", "¶ Deletes a cell the call doesn't name."
 			deletes = true
 		default:
 			return "", false
 		}
 	}
-	text = "Notebook: " + oneLine(*path) + "\n"
+	text = "¶ Notebook: " + oneLine(*path) + "\n"
 	if named {
 		text += act + oneLine(*cell)
 	} else {
 		text += unnamed
 	}
 	if kind != nil && *kind != "" {
-		text += "\nCell type: " + oneLine(*kind)
+		// A replaced cell can change type too, and a code cell runs where a
+		// markdown one doesn't, so the type is part of what is allowed.
+		text += "\n¶ Cell type: " + oneLine(*kind)
 	}
 	if !deletes {
-		return text + part("New source:", added, *source), true
+		return text + part("¶ New source:", added, *source), true
 	}
 	if *source != "" {
 		// A deletion has no use for it, but the call holds it.
-		text += part("Source sent with the call:", added, *source)
+		text += part("¶ Source sent with the call:", added, *source)
 	}
 	return text, true
 }
@@ -177,13 +186,19 @@ func part(label, mark, text string) string {
 	if text == "" {
 		return "\n\n" + label + " none"
 	}
-	return "\n\n" + label + "\n" + mark + strings.ReplaceAll(text, "\n", "\n"+mark)
+	return "\n\n" + label + "\n" + mark + strings.ReplaceAll(unsigned(text), "\n", "\n"+mark)
 }
 
 // oneLine is a value that stands on a label's own line, a path or a cell's
 // id, with its newlines as escapes so that it can't start a line.
 func oneLine(s string) string {
-	return strings.ReplaceAll(s, "\n", `\n`)
+	return strings.ReplaceAll(unsigned(s), "\n", `\n`)
+}
+
+// unsigned is text from the call with the sign of bunki's labels as an
+// escape, as shown.Show writes the characters it escapes.
+func unsigned(s string) string {
+	return strings.ReplaceAll(s, "¶", `\u00b6`)
 }
 
 // fields is a call's input, read by exact key: encoding/json fills a struct

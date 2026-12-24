@@ -416,9 +416,9 @@ func TestCardText(t *testing.T) {
 		{"Bash", "Bash", `{"command":"make","description":"build"}`, "make"},
 		{"Bash outside the sandbox", "Bash", `{"command":"make","dangerouslyDisableSandbox":true}`, OutsideSandbox + "\nmake"},
 		{"Bash in the sandbox", "Bash", `{"command":"make","dangerouslyDisableSandbox":false}`, "make"},
-		{"Edit", "Edit", `{"file_path":"/w/a.go","old_string":"x","new_string":"y := 1"}`, "File: /w/a.go\n\nReplaced text:\n- x\n\nNew text:\n+ y := 1"},
+		{"Edit", "Edit", `{"file_path":"/w/a.go","old_string":"x","new_string":"y := 1"}`, "¶ File: /w/a.go\n\n¶ Replaced text:\n- x\n\n¶ New text:\n+ y := 1"},
 		{"Write", "Write", `{"file_path":"/w/b.txt","content":"hello"}`, "/w/b.txt\n\nhello"},
-		{"NotebookEdit", "NotebookEdit", `{"notebook_path":"/w/n.ipynb","new_source":"print(1)"}`, "Notebook: /w/n.ipynb\nReplaces a cell the call doesn't name.\n\nNew source:\n+ print(1)"},
+		{"NotebookEdit", "NotebookEdit", `{"notebook_path":"/w/n.ipynb","new_source":"print(1)"}`, "¶ Notebook: /w/n.ipynb\n¶ Replaces a cell the call doesn't name.\n\n¶ New source:\n+ print(1)"},
 		{"another tool", "WebFetch", `{"url":"https://example.com","prompt":"read"}`, "{\n  \"url\": \"https://example.com\",\n  \"prompt\": \"read\"\n}"},
 		{"Write missing its content", "Write", `{"file_path":"/w/b.txt"}`, "{\n  \"file_path\": \"/w/b.txt\"\n}"},
 	}

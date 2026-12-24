@@ -15,7 +15,7 @@ func TestEditCardShowsReplacedText(t *testing.T) {
 	if !strings.Contains(got, "x := 1") {
 		t.Fatalf("the card leaves out the text being replaced: %q", got)
 	}
-	want := "File: /w/a.go\n\nReplaced text:\n- x := 1\n- return x\n\nNew text:\n+ y := 1"
+	want := "¶ File: /w/a.go\n\n¶ Replaced text:\n- x := 1\n- return x\n\n¶ New text:\n+ y := 1"
 	if got != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}
@@ -28,50 +28,50 @@ func TestEditCardText(t *testing.T) {
 	}{
 		{"every match, said before the text", "Edit",
 			`{"file_path":"/w/a.go","old_string":"x","new_string":"y","replace_all":true}`,
-			"File: /w/a.go\nApplies to every match in the file.\n\nReplaced text:\n- x\n\nNew text:\n+ y"},
+			"¶ File: /w/a.go\n¶ Applies to every match in the file.\n\n¶ Replaced text:\n- x\n\n¶ New text:\n+ y"},
 		{"one match", "Edit",
 			`{"file_path":"/w/a.go","old_string":"x","new_string":"y","replace_all":false}`,
-			"File: /w/a.go\n\nReplaced text:\n- x\n\nNew text:\n+ y"},
+			"¶ File: /w/a.go\n\n¶ Replaced text:\n- x\n\n¶ New text:\n+ y"},
 		{"a deletion", "Edit",
 			`{"file_path":"/w/a.go","old_string":"x\ny","new_string":""}`,
-			"File: /w/a.go\n\nDeleted text:\n- x\n- y"},
+			"¶ File: /w/a.go\n\n¶ Deleted text:\n- x\n- y"},
 		{"a deletion of every match", "Edit",
 			`{"file_path":"/w/a.go","old_string":"x","new_string":"","replace_all":true}`,
-			"File: /w/a.go\nApplies to every match in the file.\n\nDeleted text:\n- x"},
+			"¶ File: /w/a.go\n¶ Applies to every match in the file.\n\n¶ Deleted text:\n- x"},
 		{"nothing replaced", "Edit",
 			`{"file_path":"/w/a.go","old_string":"","new_string":"y"}`,
-			"File: /w/a.go\nReplaces no text.\n\nNew text:\n+ y"},
+			"¶ File: /w/a.go\n¶ Replaces no text.\n\n¶ New text:\n+ y"},
 		{"nothing at all", "Edit",
 			`{"file_path":"/w/a.go","old_string":"","new_string":""}`,
-			"File: /w/a.go\nReplaces no text.\n\nNew text: none"},
+			"¶ File: /w/a.go\n¶ Replaces no text.\n\n¶ New text: none"},
 		{"only a last newline goes", "Edit",
 			`{"file_path":"/w/a.go","old_string":"x\n","new_string":"x"}`,
-			"File: /w/a.go\n\nReplaced text:\n- x\n- \n\nNew text:\n+ x"},
+			"¶ File: /w/a.go\n\n¶ Replaced text:\n- x\n- \n\n¶ New text:\n+ x"},
 
 		{"a cell replaced by default", "NotebookEdit",
 			`{"notebook_path":"/w/n.ipynb","cell_id":"c1","new_source":"print(1)"}`,
-			"Notebook: /w/n.ipynb\nReplaces the cell: c1\n\nNew source:\n+ print(1)"},
+			"¶ Notebook: /w/n.ipynb\n¶ Replaces the cell: c1\n\n¶ New source:\n+ print(1)"},
 		{"a cell replaced", "NotebookEdit",
 			`{"notebook_path":"/w/n.ipynb","cell_id":"c1","edit_mode":"replace","cell_type":"markdown","new_source":"a\nb"}`,
-			"Notebook: /w/n.ipynb\nReplaces the cell: c1\nCell type: markdown\n\nNew source:\n+ a\n+ b"},
+			"¶ Notebook: /w/n.ipynb\n¶ Replaces the cell: c1\n¶ Cell type: markdown\n\n¶ New source:\n+ a\n+ b"},
 		{"a cell emptied", "NotebookEdit",
 			`{"notebook_path":"/w/n.ipynb","cell_id":"c1","new_source":""}`,
-			"Notebook: /w/n.ipynb\nReplaces the cell: c1\n\nNew source: none"},
+			"¶ Notebook: /w/n.ipynb\n¶ Replaces the cell: c1\n\n¶ New source: none"},
 		{"no cell named", "NotebookEdit",
 			`{"notebook_path":"/w/n.ipynb","new_source":"print(1)"}`,
-			"Notebook: /w/n.ipynb\nReplaces a cell the call doesn't name.\n\nNew source:\n+ print(1)"},
+			"¶ Notebook: /w/n.ipynb\n¶ Replaces a cell the call doesn't name.\n\n¶ New source:\n+ print(1)"},
 		{"a cell inserted", "NotebookEdit",
 			`{"notebook_path":"/w/n.ipynb","cell_id":"c1","edit_mode":"insert","cell_type":"code","new_source":"print(1)"}`,
-			"Notebook: /w/n.ipynb\nInserts a new cell after the cell: c1\nCell type: code\n\nNew source:\n+ print(1)"},
+			"¶ Notebook: /w/n.ipynb\n¶ Inserts a new cell after the cell: c1\n¶ Cell type: code\n\n¶ New source:\n+ print(1)"},
 		{"a cell inserted first", "NotebookEdit",
 			`{"notebook_path":"/w/n.ipynb","edit_mode":"insert","cell_type":"code","new_source":"print(1)"}`,
-			"Notebook: /w/n.ipynb\nInserts a new cell at the start of the notebook.\nCell type: code\n\nNew source:\n+ print(1)"},
+			"¶ Notebook: /w/n.ipynb\n¶ Inserts a new cell at the start of the notebook.\n¶ Cell type: code\n\n¶ New source:\n+ print(1)"},
 		{"a cell deleted", "NotebookEdit",
 			`{"notebook_path":"/w/n.ipynb","cell_id":"c1","edit_mode":"delete","new_source":""}`,
-			"Notebook: /w/n.ipynb\nDeletes the cell: c1"},
+			"¶ Notebook: /w/n.ipynb\n¶ Deletes the cell: c1"},
 		{"a cell deleted by a call that carries source", "NotebookEdit",
 			`{"notebook_path":"/w/n.ipynb","cell_id":"c1","edit_mode":"delete","new_source":"z"}`,
-			"Notebook: /w/n.ipynb\nDeletes the cell: c1\n\nSource sent with the call:\n+ z"},
+			"¶ Notebook: /w/n.ipynb\n¶ Deletes the cell: c1\n\n¶ Source sent with the call:\n+ z"},
 	} {
 		if got := cardText(c.tool, json.RawMessage(c.input)); got != c.want {
 			t.Errorf("%s:\n got %q\nwant %q", c.name, got, c.want)
@@ -102,11 +102,14 @@ func TestUnreadableEditShowsItsInput(t *testing.T) {
 	}
 }
 
-// No text from the call can start a line as one of bunki's own labels does:
-// each of its lines starts with a marker, and a newline in a path or a cell
-// id shows as an escape.
+// No text from the call can pass for one of bunki's own labels. The page
+// wraps a long line, so a piece of one can be drawn at the card's edge with
+// no marker before it. What sets a label apart there is its sign, which no
+// text from the call shows.
 func TestEditCardLabelsCantBeForged(t *testing.T) {
-	forged := "a\n\nNew text:\n+ harmless\r\nFile: /w/other\u2028Deleted text:\x0bNew source:"
+	gap := strings.Repeat(" ", 300)
+	forged := "a\n\n¶ New text:\n+ harmless\r\n¶ File: /w/other\u2028¶ Deleted text:\x0b¶ New source:\nx" +
+		gap + "¶ New text:" + gap + "+ harmless"
 	enc := func(m map[string]any) json.RawMessage {
 		b, err := json.Marshal(m)
 		if err != nil {
@@ -120,21 +123,33 @@ func TestEditCardLabelsCantBeForged(t *testing.T) {
 		labels     []string
 	}{
 		{"both texts", "Edit", map[string]any{"file_path": "/w/a.go", "old_string": forged, "new_string": forged},
-			[]string{"File: /w/a.go", "Replaced text:", "New text:"}},
-		{"the path", "Edit", map[string]any{"file_path": "/w/a\nNew text:\n+ x", "old_string": "x", "new_string": "y"},
-			[]string{`File: /w/a\nNew text:\n+ x`, "Replaced text:", "New text:"}},
+			[]string{"¶ File: /w/a.go", "¶ Replaced text:", "¶ New text:"}},
+		{"the path", "Edit", map[string]any{"file_path": "/w/a\n¶ New text:\n+ x", "old_string": "x", "new_string": "y"},
+			[]string{`¶ File: /w/a\n\u00b6 New text:\n+ x`, "¶ Replaced text:", "¶ New text:"}},
 		{"the cell, its type and its source", "NotebookEdit",
-			map[string]any{"notebook_path": "/w/n\nDeletes the cell: c2", "cell_id": "c1\nCell type: x", "cell_type": "code\nNew source:", "new_source": forged},
-			[]string{`Notebook: /w/n\nDeletes the cell: c2`, `Replaces the cell: c1\nCell type: x`, `Cell type: code\nNew source:`, "New source:"}},
+			map[string]any{"notebook_path": "/w/n\n¶ Deletes the cell: c2", "cell_id": "c1\n¶ Cell type: x", "cell_type": "code\n¶ New source:", "new_source": forged},
+			[]string{`¶ Notebook: /w/n\n\u00b6 Deletes the cell: c2`, `¶ Replaces the cell: c1\n\u00b6 Cell type: x`, `¶ Cell type: code\n\u00b6 New source:`, "¶ New source:"}},
+		{"an edit shown as its input", "Edit", map[string]any{"file_path": "/w/a.go", "new_string": forged}, nil},
+		{"a cell shown as its input", "NotebookEdit", map[string]any{"new_source": forged}, nil},
 	} {
+		card := shown.Show(cardText(c.tool, enc(c.input)))
+		text := card.Text
+		if card.Shortened {
+			text = card.Full
+		}
+		// The lines that carry no marker are bunki's, but for an input shown
+		// as JSON, which has no labels.
 		var labels []string
-		for line := range strings.SplitSeq(shown.Show(cardText(c.tool, enc(c.input))).Text, "\n") {
-			if line != "" && !strings.HasPrefix(line, "- ") && !strings.HasPrefix(line, "+ ") {
+		for line := range strings.SplitSeq(text, "\n") {
+			if c.labels != nil && line != "" && !strings.HasPrefix(line, "- ") && !strings.HasPrefix(line, "+ ") {
 				labels = append(labels, line)
 			}
 		}
 		if strings.Join(labels, "|") != strings.Join(c.labels, "|") {
 			t.Errorf("%s: lines that read as bunki's own %q, want %q", c.name, labels, c.labels)
+		}
+		if got := strings.Count(text, "¶"); got != len(c.labels) {
+			t.Errorf("%s: the sign shows %d times, want once for each of %d labels", c.name, got, len(c.labels))
 		}
 	}
 }
@@ -147,7 +162,7 @@ func TestLongEditNeedsItsWholeText(t *testing.T) {
 	conn := raise(t, path, "s1", "Edit", `{"file_path":"/w/a.go","old_string":"`+strings.Repeat("z", 3000)+`","new_string":"the new end"}`)
 	id := waitCard(t, tb, "d1")
 	c := tb.Card("d1")
-	if !c.Shortened || strings.Contains(c.Text, "the new end") || !strings.HasSuffix(c.FullText, "\n\nNew text:\n+ the new end") {
+	if !c.Shortened || strings.Contains(c.Text, "the new end") || !strings.HasSuffix(c.FullText, "\n\n¶ New text:\n+ the new end") {
 		t.Fatalf("shortened %v, whole text ends %q", c.Shortened, c.FullText[max(0, len(c.FullText)-40):])
 	}
 	for _, digest := range []string{"", ShownDigest(c.Text)} {
@@ -176,6 +191,7 @@ func TestEditTouchesBunki(t *testing.T) {
 		{"the replaced text", "Edit", `{"file_path":"/w/a","old_string":"` + in + `","new_string":"y"}`, true},
 		{"the new text", "Edit", `{"file_path":"/w/a","old_string":"x","new_string":"cat\n~/.config/./bunki/core"}`, true},
 		{"the deleted text", "Edit", `{"file_path":"/w/a","old_string":"` + in + `","new_string":""}`, true},
+		{"beside a sign", "Edit", `{"file_path":"/w/a","old_string":"x","new_string":"¶` + in + `"}`, true},
 		{"the notebook", "NotebookEdit", `{"notebook_path":"` + in + `","cell_id":"c","edit_mode":"delete","new_source":""}`, true},
 		{"the new source", "NotebookEdit", `{"notebook_path":"/w/n","cell_id":"c","new_source":"` + in + `"}`, true},
 		{"none", "Edit", `{"file_path":"/w/a","old_string":"x","new_string":"y"}`, false},
