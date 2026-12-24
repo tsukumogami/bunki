@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 
 // A conversation reads newest first: the message box and the other controls
 // at the top, the latest item under them, and Earlier messages under the
@@ -67,6 +67,22 @@ export function itemBoxes(scroller: Element): ItemBox[] {
   return boxes;
 }
 
+// boxTop is where the message box sits, from the scroller's top edge, while
+// any of it reaches below that edge; null when it's out of view, isn't there
+// or can't be measured.
+function boxTop(scroller: Element): number | null {
+  if (typeof scroller.getBoundingClientRect !== "function") {
+    return null;
+  }
+  const form = Array.from(scroller.querySelectorAll("form")).find((f) => f.className === "message-box");
+  if (form === undefined) {
+    return null;
+  }
+  const edge = scroller.getBoundingClientRect().top;
+  const r = form.getBoundingClientRect();
+  return r.bottom > edge ? r.top - edge : null;
+}
+
 // useScrollAnchor keeps the reading position put while the person reads
 // older items: whatever arrives or grows above them (new items, a card, the
 // message box's notice) moves the scroller by the same distance. It notes the
@@ -81,18 +97,28 @@ export function itemBoxes(scroller: Element): ItemBox[] {
 // browser picks its anchor by layout rules the tests can't run without a
 // layout engine, and would move the view a second time after this does.
 //
+// carded says a permission card or a hand-off notice shows. It sits between
+// the message box and the items, so as one arrives, changes or leaves only
+// one of the two can stay put. That's the message box while it's in view:
+// the person may be typing there, or about to press something in it, and a
+// box that jumps leaves the card's buttons where it was.
+//
 // A change no commit makes, such as the window resized, is taken as it is:
 // the anchor is noted again then too, so the next refresh doesn't move the
-// view back to where it was before.
-export function useScrollAnchor(scroller: RefObject<HTMLElement | null> | undefined): void {
+// view back to where it was before. The function it gives notes it again for
+// a change the page makes outside a commit (cardPlace.tsx).
+export function useScrollAnchor(scroller: RefObject<HTMLElement | null> | undefined, carded = false): () => void {
   const anchor = useRef<Anchor | null>(null);
+  const box = useRef<number | null>(null);
+  const wasCarded = useRef(carded);
   // notedAt is the scroller's offset when the anchor was noted.
   const notedAt = useRef(0);
-  const note = () => {
+  const note = useCallback(() => {
     const el = scroller?.current ?? null;
     anchor.current = el !== null ? chooseAnchor(el.scrollTop, itemBoxes(el)) : null;
+    box.current = el !== null ? boxTop(el) : null;
     notedAt.current = el?.scrollTop ?? 0;
-  };
+  }, [scroller]);
   // Runs after every commit: no dependency list. A scroller moved since the
   // anchor was noted, before that scroll's event came (a scrollIntoView, or
   // the page starting a view from the top), keeps that move: the anchor is
@@ -101,11 +127,14 @@ export function useScrollAnchor(scroller: RefObject<HTMLElement | null> | undefi
   useLayoutEffect(() => {
     const el = scroller?.current ?? null;
     if (el !== null && el.scrollTop > 0) {
-      const shift = anchorShift(anchor.current, itemBoxes(el), el.scrollTop - notedAt.current);
+      const scrolled = el.scrollTop - notedAt.current;
+      const now = (carded || wasCarded.current) && box.current !== null ? boxTop(el) : null;
+      const shift = now !== null && box.current !== null ? now - (box.current - scrolled) : anchorShift(anchor.current, itemBoxes(el), scrolled);
       if (shift !== 0) {
         el.scrollTop += shift;
       }
     }
+    wasCarded.current = carded;
     note();
   });
   useEffect(() => {
@@ -120,6 +149,6 @@ export function useScrollAnchor(scroller: RefObject<HTMLElement | null> | undefi
       el.removeEventListener("scroll", note);
       view?.removeEventListener("resize", note);
     };
-    // note reads only refs and scroller, which this effect depends on.
-  }, [scroller]);
+  }, [scroller, note]);
+  return note;
 }
