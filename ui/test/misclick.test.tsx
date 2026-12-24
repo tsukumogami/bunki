@@ -317,9 +317,10 @@ class Page {
   }
 
   // fontsArrive is the page's fonts finishing loading, which lays a card's text
-  // out again with no change to the page's elements.
-  async fontsArrive(): Promise<void> {
-    this.layout.wrapped = 0;
+  // out again, wrapped lines longer than with all of them, with no change to the
+  // page's elements.
+  async fontsArrive(wrapped = 0): Promise<void> {
+    this.layout.wrapped = wrapped;
     await act(async () => {
       fonts.dispatchEvent(new Event("loadingdone"));
     });
@@ -804,6 +805,9 @@ for (const name of BUTTONS) {
           async (page, core, at) => {
             assert.ok(at !== null);
             page.now += LATER;
+            // The first fonts to load change nothing here, the next ones do.
+            await page.fontsArrive(1);
+            page.now += LATER;
             const text = page.all((e) => e.localName === "pre", "text of the card");
             const before = page.layout.height(text);
             await page.fontsArrive();
@@ -833,7 +837,7 @@ for (const name of BUTTONS) {
       });
     });
 
-    test(`a card that moves just after its fonts came, in the ${view}: ${name} takes no click for 700 milliseconds`, async (t) => {
+    test(`a card its fonts moved, and that moves again later, in the ${view}: ${name} takes no click for 700 milliseconds`, async (t) => {
       await opened(t, nowhere, async (page, core) => {
         page.now += LATER;
         await page.fontsArrive();
