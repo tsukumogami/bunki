@@ -560,7 +560,9 @@ The body of the request says what the windows show: for each window its
 workspace, the conversation it has open and the start of the part it holds.
 `PUT /api/feed/{feed}/interest` replaces that when a window selects something,
 one request at a time with the latest state, and what it newly asks for comes
-as the next commit. Of several that wait on one feed, only the latest counts. A
+as the next commit. Of several that wait on one feed, only the latest counts. So
+a conversation left and selected again before bunki-core hears of it was open all
+along, and isn't read again for that. A
 feed that has ended answers 404, and the worker opens another. What windows
 show is also what bunki-core asks koto about.
 
@@ -1191,7 +1193,7 @@ scope of one and finds nothing of the other's.
 | What's asked | Met by | Checked by |
 |--------------|--------|------------|
 | A stop's mark and wait line together within 2 seconds, and nothing else moves (R3, R6) | a hold committed at once, a turn's end held (Decision 3), one commit, one entry per session | a stop on each kind of hold and an ordinary turn end, timed end to end; redraw count of the other rows zero |
-| 5 seconds with no turn-end record; the mark alone in time when koto or niwa is slow (R4) | the 3-second rule and the 1.5-second limit | an interrupted turn; koto, then niwa, slowed to 2.5 seconds; both at once, with no turn-end line and two slow koto reads |
+| 5 seconds with no turn-end record; the mark alone in time when koto or niwa is slow (R4) | the 3-second rule and the 1.5-second limit | an interrupted turn; koto, then niwa, slowed to 2.5 seconds; and no turn-end line together with two slow koto reads |
 | The need follows in one further change (R5) | needs as their own entry, the stop's tree read first | the same run, with scroll position and rows compared |
 | A changed session redraws its row and its open conversation only (R1, R2) | entries, derived values kept when equal, `memo` | the redraw count over twenty rows, the message box and the panes |
 | Drafts, scroll and selection survive; untouched rows keep their words (R6, R7, R8) | state kept outside the parts; ages never stored | three sessions changing under a half-typed message; samples over five minutes |
@@ -1204,7 +1206,7 @@ scope of one and finds nothing of the other's.
 | A conversation that can't be read is asked for once (R15) | its status in the entry | one minute on a missing record, then the record appears; opened again with no sign from the record, it's read once more |
 | Lost connection only when bunki-core can't be reached (R16) | beats and the worker's retries | the connection cut and restored, with every mark Unknown and Start and Send off meanwhile |
 | Asked once for all windows; six windows keep the times; twenty show every change (R18, R19) | the store, one feed, the interest | three windows against one, by processes; six and twenty windows; a window killed without a goodbye, whose reads end within 30 seconds |
-| Sessions bunki runs itself (R21) | `watch/hosted.go`, `watch/open.go` | a stand-in process and no harness file read for its state; a request and a question in its entry, answered from the page; two windows on one workspace with a request in each one's conversation, where closing one lets only its own run out; a crashed window, where a request that came in since is let go by 30 seconds |
+| Sessions bunki runs itself (R21) | `watch/hosted.go`, `watch/open.go` | a stand-in process and no harness file read for its state; a request and a question in its entry, answered from the page; two windows on one workspace with a request in each one's conversation, where closing one lets only its own run out; a crashed window, where a request or a question that came in since is let go by 30 seconds |
 | Any listed session can be messaged (R20) | the send never asks who runs it | the terminal-session run that exists today |
 | Noticing under 1% of a core (R26) | stats only | the idle benchmark on 50 sessions |
 | Redraws counted, off by default (R22) | `redraws.ts` | on and off, in the packaged app |
@@ -1343,9 +1345,8 @@ limits all go
 but for the two conversation reads at a time, which stay for the feed and
 earlier messages. The tests that read those routes, the promptness and load
 runs among them, are moved to the feed with their limits kept.
-`docs/bunki-core.md` and the notes under `docs/notes/`, once bunki#297 has moved
-them there from `CLAUDE.md`, describe the new arrangement. Each step that changes
-behaviour updates its own part of them.
+`docs/bunki-core.md` and the notes under `docs/notes/` describe the new
+arrangement. Each step that changes behaviour updates its own part of them.
 
 ### Phase 9: Sessions bunki runs itself
 

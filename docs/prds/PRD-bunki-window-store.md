@@ -263,7 +263,8 @@ twenty niwa sessions.
       further change (R4).
 - [ ] With no turn-end record, and two koto answers the stop needs one after the
       other taking 2.5 seconds each, the mark shows by itself within 5 seconds of
-      the stop and the wait line in exactly one further change (R4).
+      the stop, not while the settling time is still running, and the wait line
+      in exactly one further change (R4).
 - [ ] The need from the koto question above joins "Waiting on you" in one further
       change, within 10 seconds of koto listing it, and the list's rows and
       scroll position don't move (R5).
