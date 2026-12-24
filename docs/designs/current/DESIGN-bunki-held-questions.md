@@ -50,7 +50,8 @@ Today a reply never changes a call's input. `child` sends an allow that sets
 the changed one. A question needs a way through that leaves this rule whole.
 
 This design covers the sessions whose process bunki holds. For the sessions
-niwa runs, a question stays in the session's own terminal, as before.
+niwa runs, see
+[DESIGN-bunki-terminal-questions](DESIGN-bunki-terminal-questions.md).
 
 ## Decision Drivers
 
