@@ -265,13 +265,15 @@ var EndSignals = []os.Signal{os.Interrupt, syscall.SIGTERM}
 const exitCheck = 20 * time.Millisecond
 
 // stream starts niwa as inv says and hands its standard output back line by
-// line. inv.timeout and inv.max aren't used: a streaming run ends with its
-// context, and its output is bounded per line. inv.grace is the longest
+// line. inv.timeout, inv.max and inv.warnings aren't used: a streaming run
+// ends with its context, its output is bounded per line, and what niwa prints
+// on standard error is drained and shown nowhere. inv.grace is the longest
 // time between SIGTERM and SIGKILL; bunki-core passes api.RunGrace.
 //
 // niwa runs in its own process group. Ending ctx sends SIGTERM to the group,
 // then SIGKILL inv.grace later, or once niwa's output ends if that's sooner,
-// so a child left behind (git) ends too; KillWait after that the run stops
+// so a child left behind in the group ends too. One that niwa started in a
+// session of its own isn't reached. KillWait after that the run stops
 // reading. One goroutine starts niwa, sends both signals and reaps niwa (see
 // endGroup). It holds its operating-system thread until niwa exits, because
 // a parent-death signal (set where the platform has one, see setParentDeath)
