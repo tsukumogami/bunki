@@ -338,6 +338,67 @@ func TestSendModes(t *testing.T) {
 	}
 }
 
+// A message handed back, here in a file from before messages had ids, stays
+// beside one held after it: the list has both, each with its id, in the shape
+// its schema gives, across a restart, and either can be taken out by id.
+func TestHeldBesideReturned(t *testing.T) {
+	l, err := fixture.Create(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The session works throughout, and niwa refuses what the loop retries.
+	if err := fixture.ProcessRecord(l.ClaudeHome, fixture.FixturePID, fixture.SessionID, "busy", nil); err != nil {
+		t.Fatal(err)
+	}
+	answerRetask(t, l, fixture.RetaskBusy, 1)
+	data := filepath.Join(t.TempDir(), "data")
+	s, stop := startIn(t, l, l.NiwaDir, data)
+	id := s.taskID(t, s.exchange(t))
+	stop()
+	writeHeld(t, l, data, id, pagedata.HeldReturned)
+
+	s, stop = startIn(t, l, l.NiwaDir, data)
+	cred := s.exchange(t)
+	old := s.held(t, cred)
+	if old == nil || old.Text != "planted" || old.State != pagedata.HeldReturned || len(old.ID) != 32 {
+		t.Fatalf("the earlier file reads %+v, want its message returned, with an id", old)
+	}
+	if got := s.message(t, cred, id, "heron", "hold"); got["result"] != "held" {
+		t.Fatalf("hold answered %v", got)
+	}
+	check := func(when string) string {
+		t.Helper()
+		status, body := do(t, "GET", s.base+"api/tasks", "", map[string]string{guard.CredentialHeader: cred})
+		if status != 200 {
+			t.Fatalf("%s: task list = %d %s", when, status, body)
+		}
+		checkSchema(t, body)
+		list := s.list(t, cred)
+		if h := list.Tasks[0].Held; h == nil || h.ID != old.ID || h.Text != "planted" {
+			t.Fatalf("%s: the returned message is %+v, want %+v", when, h, old)
+		}
+		if len(list.HeldBeside) != 1 || list.HeldBeside[0].ID != id || list.HeldBeside[0].Held.Text != "heron" || list.HeldBeside[0].Held.ID == old.ID {
+			t.Fatalf("%s: beside it is %+v, want heron", when, list.HeldBeside)
+		}
+		return list.HeldBeside[0].Held.ID
+	}
+	heron := check("once held")
+	stop()
+	s, _ = startIn(t, l, l.NiwaDir, data)
+	cred = s.exchange(t)
+	if again := check("after a restart"); again != heron {
+		t.Fatalf("the held message's id is %q after a restart, want %q", again, heron)
+	}
+
+	auth := map[string]string{"Origin": s.origin, guard.CredentialHeader: cred}
+	if status, body := do(t, "DELETE", s.base+"api/tasks/"+id+"/held?message="+old.ID, "", auth); status != 200 || string(body) != `{"text":"planted"}`+"\n" {
+		t.Fatalf("taking out the returned one = %d %s", status, body)
+	}
+	if list := s.list(t, cred); list.Tasks[0].Held == nil || list.Tasks[0].Held.ID != heron || len(list.HeldBeside) != 0 {
+		t.Fatalf("left %+v beside %+v, want heron alone", list.Tasks[0].Held, list.HeldBeside)
+	}
+}
+
 // A held message the loop sends and niwa refuses comes back returned with
 // the refusal; taking it back answers the text.
 func TestHeldMessageReturned(t *testing.T) {

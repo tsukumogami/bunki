@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"sync"
@@ -60,6 +61,394 @@ func newStore(t *testing.T, d *appdata.Dir, c *clock) *Store {
 		t.Fatal(err)
 	}
 	return s
+}
+
+// begin starts an attempt on what task id holds now, as a pass that overlaps
+// nothing does.
+func (s *Store) begin(id string) (Message, bool, error) {
+	return s.beginAsRead(id, s.All()[id])
+}
+
+// both hands "returned" back and then holds "held" for task1.
+func both(t *testing.T, s *Store) Kept {
+	t.Helper()
+	if _, err := s.HandBack(task1, "returned"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Hold(task1, "held"); err != nil {
+		t.Fatal(err)
+	}
+	k := s.Both()["d1"]
+	if k.Returned.Text != "returned" || k.Returned.State != pagedata.HeldReturned || k.Held.Text != "held" || k.Held.State != pagedata.HeldWaiting {
+		t.Fatalf("kept %+v, want one returned and one waiting", k)
+	}
+	return k
+}
+
+// A message held after another was handed back stays beside it: both keep
+// their text and an id of their own, now and after a restart.
+func TestHoldKeepsTheReturnedMessage(t *testing.T) {
+	d, _ := openDir(t)
+	s := newStore(t, d, &clock{})
+	k := both(t, s)
+	if !messageID.MatchString(k.Held.ID) || !messageID.MatchString(k.Returned.ID) || k.Held.ID == k.Returned.ID {
+		t.Fatalf("ids %q and %q, want two of bunki's own", k.Held.ID, k.Returned.ID)
+	}
+	again := newStore(t, d, &clock{})
+	if got := again.Both(); !reflect.DeepEqual(got, map[string]Kept{"d1": k}) || again.Unreadable() {
+		t.Fatalf("after a restart %+v, want %+v", got, k)
+	}
+	// Text held again joins the waiting one, under the id it has.
+	if _, err := s.Hold(task1, "more"); err != nil {
+		t.Fatal(err)
+	}
+	got := s.Both()["d1"]
+	if got.Held.ID != k.Held.ID || got.Held.Text != "held\n\nmore" || !reflect.DeepEqual(got.Returned, k.Returned) {
+		t.Fatalf("after holding more: %+v", got)
+	}
+}
+
+// A second message handed back joins the first under a new id, and the first
+// id then takes nothing out.
+func TestReturnedMessagesJoinUnderANewID(t *testing.T) {
+	refused := niwarun.Answer{Outcome: niwarun.Refused, Reason: "unknown-target", Detail: "gone"}
+	attempt := func(s *Store, a niwarun.Answer) error {
+		if _, err := s.Hold(task1, "two"); err != nil {
+			return err
+		}
+		if _, ok, err := s.begin("d1"); err != nil || !ok {
+			return errors.Join(err, errors.New("no attempt began"))
+		}
+		return s.finish("d1", a)
+	}
+	for _, c := range []struct {
+		name   string
+		second func(*Store) error
+		text   string
+	}{
+		{"a send cut short", func(s *Store) error { _, err := s.HandBack(task1, "two"); return err }, "one\n\ntwo"},
+		{"a refused delivery", func(s *Store) error { return attempt(s, refused) }, "one\n\ntwo"},
+		{"a send while stopping", func(s *Store) error { _, err := s.HoldStopping(task1, "two"); return err }, "one\n\ntwo"},
+		{"a send cut short with one waiting", func(s *Store) error {
+			if _, err := s.Hold(task1, "two"); err != nil {
+				return err
+			}
+			_, err := s.HandBack(task1, "three")
+			return err
+		}, "one\n\ntwo\n\nthree"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d, _ := openDir(t)
+			s := newStore(t, d, &clock{})
+			first, err := s.HandBack(task1, "one")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := c.second(s); err != nil {
+				t.Fatal(err)
+			}
+			k := s.Both()["d1"]
+			if k.Held.There() || k.Returned.Text != c.text || k.Returned.Reason != ReasonUnreadable || k.Returned.Detail != "" {
+				t.Fatalf("kept %+v, want %q alone, returned as unreadable", k, c.text)
+			}
+			if k.Returned.ID == first.ID {
+				t.Fatal("the joined message has the first one's id")
+			}
+			if text, err := s.WithdrawMessage("d1", first.ID); !errors.Is(err, ErrNoSuch) {
+				t.Fatalf("taking out the first id = %q %v, want ErrNoSuch", text, err)
+			}
+			if got := newStore(t, d, &clock{}).Both()["d1"]; !reflect.DeepEqual(got, k) {
+				t.Fatalf("after a restart %+v, want %+v", got, k)
+			}
+		})
+	}
+}
+
+// A new message too long to join what's handed back is refused as one that's
+// too long is, and so is any while what's handed back is over the limit.
+// Nothing kept changes.
+func TestNewTextIsRefusedOnceTheReturnedIsTooLong(t *testing.T) {
+	d, _ := openDir(t)
+	s := newStore(t, d, &clock{})
+	if _, err := s.HandBack(task1, strings.Repeat("a", maxReturned-10)); err != nil {
+		t.Fatal(err)
+	}
+	before := s.Both()
+	if _, err := s.HoldStopping(task1, strings.Repeat("b", 9)); !errors.Is(err, ErrTooLong) {
+		t.Fatalf("joining past the limit = %v, want ErrTooLong", err)
+	}
+	if !reflect.DeepEqual(s.Both(), before) || !reflect.DeepEqual(newStore(t, d, &clock{}).Both(), before) {
+		t.Fatal("a refused message changed what's kept")
+	}
+	if _, err := s.HoldStopping(task1, strings.Repeat("b", 8)); err != nil {
+		t.Fatalf("joining up to the limit = %v", err)
+	}
+	if release, err := s.Reserve("d1", 1); err != nil {
+		t.Fatalf("a send with the returned text at the limit = %v", err)
+	} else {
+		release()
+	}
+
+	if _, err := s.HandBack(task1, "c"); err != nil {
+		t.Fatalf("handing back past the limit = %v", err)
+	}
+	before = s.Both()
+	for name, hold := range map[string]func(Task, string) (Message, error){"Hold": s.Hold, "HoldStopping": s.HoldStopping} {
+		if _, err := hold(task1, "x"); !errors.Is(err, ErrTooLong) {
+			t.Errorf("%s with the returned text over the limit = %v, want ErrTooLong", name, err)
+		}
+	}
+	if _, err := s.Reserve("d1", 1); !errors.Is(err, ErrTooLong) {
+		t.Errorf("a send with the returned text over the limit = %v, want ErrTooLong", err)
+	}
+	if _, err := s.Reserve("d2", 1); err != nil {
+		t.Errorf("another task's send = %v", err)
+	}
+	if !reflect.DeepEqual(s.Both(), before) {
+		t.Fatal("a refused message changed what's kept")
+	}
+}
+
+// Whatever is on its way when bunki-core stops is kept and read back, the
+// longest there can be, of characters the file writes six bytes for.
+func TestTheLongestFileReadsBack(t *testing.T) {
+	for _, char := range []string{"<", ">", "&", "\x01"} {
+		d, path := openDir(t)
+		s := newStore(t, d, &clock{})
+		full := strings.Repeat(char, niwarun.MaxPrompt)
+		for _, step := range []func() error{
+			func() error { _, err := s.HandBack(task1, strings.Repeat(char, maxReturned)); return err },
+			func() error { _, err := s.Hold(task1, full); return err },
+			func() error { _, _, err := s.begin("d1"); return err },
+		} {
+			if err := step(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for range MaxOnTheWay / niwarun.MaxPrompt {
+			if _, err := s.Reserve("d1", len(full)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for range MaxOnTheWay / niwarun.MaxPrompt {
+			if _, err := s.HandBack(task1, full); err != nil {
+				t.Fatal(err)
+			}
+		}
+		info, err := os.Stat(filepath.Join(path, Dir, "d1.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Size() > maxFile*3/4 {
+			t.Errorf("a file of %q is %d bytes, too near the %d bunki reads", char, info.Size(), maxFile)
+		}
+		again := newStore(t, d, &clock{})
+		k := again.Both()["d1"]
+		if want := maxReturned + MaxOnTheWay + niwarun.MaxPrompt; again.Unreadable() || strings.Count(k.Returned.Text, char) != want {
+			t.Errorf("after a restart %d of %q, want %d", strings.Count(k.Returned.Text, char), char, want)
+		}
+	}
+}
+
+// One task's direct sends hold at most MaxOnTheWay between them, and each one
+// that ends makes room again.
+func TestReserve(t *testing.T) {
+	d, _ := openDir(t)
+	s := newStore(t, d, &clock{})
+	first, err := s.Reserve("d1", MaxOnTheWay-10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Reserve("d1", 11); !errors.Is(err, ErrOnTheWay) {
+		t.Fatalf("one byte past the limit = %v, want ErrOnTheWay", err)
+	}
+	second, err := s.Reserve("d1", 10)
+	if err != nil {
+		t.Fatalf("up to the limit = %v", err)
+	}
+	if _, err := s.Reserve("d2", MaxOnTheWay); err != nil {
+		t.Fatalf("another task's send = %v", err)
+	}
+	first()
+	if _, err := s.Reserve("d1", MaxOnTheWay-10); err != nil {
+		t.Fatalf("after one ended = %v", err)
+	}
+	second()
+}
+
+// Taking out a message by its id leaves the other, and an id that's neither's
+// changes nothing.
+func TestWithdrawMessage(t *testing.T) {
+	for _, first := range []string{"returned", "held"} {
+		t.Run(first, func(t *testing.T) {
+			d, path := openDir(t)
+			s := newStore(t, d, &clock{})
+			k := both(t, s)
+			for _, id := range []string{"", "x", strings.Repeat("0", 32)} {
+				if text, err := s.WithdrawMessage("d1", id); !errors.Is(err, ErrNoSuch) {
+					t.Fatalf("taking out %q = %q %v, want ErrNoSuch", id, text, err)
+				}
+			}
+			if !reflect.DeepEqual(s.Both()["d1"], k) || !reflect.DeepEqual(newStore(t, d, &clock{}).Both()["d1"], k) {
+				t.Fatal("an id that's neither's changed what's kept")
+			}
+			one, other, left := k.Returned, k.Held, Kept{Held: k.Held}
+			if first == "held" {
+				one, other, left = k.Held, k.Returned, Kept{Returned: k.Returned}
+			}
+			if text, err := s.WithdrawMessage("d1", one.ID); err != nil || text != first {
+				t.Fatalf("taking out the %s one = %q %v", first, text, err)
+			}
+			if got := newStore(t, d, &clock{}).Both()["d1"]; !reflect.DeepEqual(s.Both()["d1"], left) || !reflect.DeepEqual(got, left) {
+				t.Fatalf("left %+v, and after a restart %+v; want %+v", s.Both()["d1"], got, left)
+			}
+			if text, err := s.WithdrawMessage("d1", other.ID); err != nil || text != other.Text {
+				t.Fatalf("taking out the other = %q %v", text, err)
+			}
+			if _, err := os.Stat(filepath.Join(path, Dir, "d1.json")); !os.IsNotExist(err) {
+				t.Fatalf("the file is still there: %v", err)
+			}
+		})
+	}
+}
+
+// Without an id the returned message is taken out first, also while the held
+// one is being sent, which its own id can't take.
+func TestWithdrawTakesTheReturnedOneFirst(t *testing.T) {
+	d, _ := openDir(t)
+	s := newStore(t, d, &clock{})
+	k := both(t, s)
+	if _, ok, err := s.begin("d1"); err != nil || !ok {
+		t.Fatalf("begin = %v %v", ok, err)
+	}
+	if _, err := s.WithdrawMessage("d1", k.Held.ID); !errors.Is(err, ErrSending) {
+		t.Fatalf("taking out the one being sent = %v, want ErrSending", err)
+	}
+	if text, err := s.Withdraw("d1"); err != nil || text != "returned" {
+		t.Fatalf("taking out with no id = %q %v", text, err)
+	}
+	if _, err := s.Withdraw("d1"); !errors.Is(err, ErrSending) {
+		t.Fatalf("then = %v, want ErrSending", err)
+	}
+}
+
+// A file from before messages had ids is read, its message kept under an id
+// that stays the same from then on; a file with one message still says it's
+// the version an earlier bunki reads, and one with two doesn't.
+func TestFilesFromBeforeIDs(t *testing.T) {
+	const old = `{"v":1,"session_id":"s1","target":"s1","workspace":"/ws","name":"n","text":"heron","pending":"","state":"STATE","reason":"","detail":"","declined":[],"created":"2026-12-01T10:00:00Z","last_attempt":""}`
+	for _, state := range pagedata.HeldStates {
+		d, path := openDir(t)
+		if err := d.MakeDir(Dir); err != nil {
+			t.Fatal(err)
+		}
+		if err := d.WriteFile(filepath.Join(Dir, "d1.json"), []byte(strings.Replace(old, "STATE", state, 1))); err != nil {
+			t.Fatal(err)
+		}
+		m := newStore(t, d, &clock{}).All()["d1"]
+		if m.Text != "heron" || !messageID.MatchString(m.ID) {
+			t.Errorf("%s: read as %+v, want its text and an id", state, m)
+		}
+		if again := newStore(t, d, &clock{}).All()["d1"]; again.ID != m.ID {
+			t.Errorf("%s: id %q after a restart, want %q", state, again.ID, m.ID)
+		}
+		if v := fileOf(t, path, "d1").V; v != version {
+			t.Errorf("%s: the file says v %d", state, v)
+		}
+	}
+	d, path := openDir(t)
+	both(t, newStore(t, d, &clock{}))
+	if v := fileOf(t, path, "d1").V; v != versionBoth {
+		t.Errorf("a file with two messages says v %d", v)
+	}
+}
+
+// A file whose second message isn't one bunki wrote is left as it is.
+func TestLoadRefusesABadSecondMessage(t *testing.T) {
+	msg := func(state, target string) string {
+		return `"session_id":"s1","target":"` + target + `","workspace":"/ws","text":"heron","state":"` + state + `"`
+	}
+	for name, body := range map[string]string{
+		"two returned":        `{"v":2,` + msg("returned", "s1") + `,"returned":{` + msg("returned", "s1") + `}}`,
+		"the second waiting":  `{"v":2,` + msg("waiting", "s1") + `,"returned":{` + msg("waiting", "s1") + `}}`,
+		"the second's target": `{"v":2,` + msg("waiting", "s1") + `,"returned":{` + msg("returned", "-- x") + `}}`,
+		"two in version 1":    `{"v":1,` + msg("waiting", "s1") + `,"returned":{` + msg("returned", "s1") + `}}`,
+		"one in version 2":    `{"v":2,` + msg("waiting", "s1") + `}`,
+	} {
+		d, path := openDir(t)
+		if err := d.MakeDir(Dir); err != nil {
+			t.Fatal(err)
+		}
+		if err := d.WriteFile(filepath.Join(Dir, "d1.json"), []byte(body)); err != nil {
+			t.Fatal(err)
+		}
+		s := newStore(t, d, &clock{})
+		got, err := os.ReadFile(filepath.Join(path, Dir, "d1.json"))
+		if err != nil || string(got) != body || len(s.All()) != 0 || !s.Unreadable() {
+			t.Errorf("%s: read as %+v, the file %q %v", name, s.All(), got, err)
+		}
+	}
+}
+
+// Text added to a delivery in flight goes with a send cut short, so it's never
+// sent after it; the delivery itself goes on.
+func TestHandBackDuringAnAttempt(t *testing.T) {
+	d, _ := openDir(t)
+	s := newStore(t, d, &clock{})
+	for _, step := range []func() error{
+		func() error { _, err := s.Hold(task1, "one"); return err },
+		func() error { _, _, err := s.begin("d1"); return err },
+		func() error { _, err := s.Hold(task1, "two"); return err },
+		func() error { _, err := s.HandBack(task1, "three"); return err },
+	} {
+		if err := step(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	k := s.Both()["d1"]
+	if k.Held.State != pagedata.HeldSending || k.Held.Text != "one" || k.Held.Pending != "" || k.Returned.Text != "two\n\nthree" {
+		t.Fatalf("during the attempt %+v", k)
+	}
+	// A crash here returns the one in flight with the rest.
+	if got := newStore(t, d, &clock{}).Both()["d1"]; got.Held.There() || got.Returned.Text != "two\n\nthree\n\none" {
+		t.Fatalf("after a crash %+v", got)
+	}
+}
+
+// The held message is sent as always beside a returned one, which is never
+// sent by itself.
+func TestDelivererNeverSendsAReturnedMessage(t *testing.T) {
+	d, _ := openDir(t)
+	c := &clock{t: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)}
+	s := newStore(t, d, c)
+	k := both(t, s)
+	r := &retasker{answer: niwarun.Answer{Outcome: niwarun.Delivered}}
+	dl := &Deliverer{
+		Store: s, Niwa: r, now: c.now,
+		Tasks: func(context.Context) ([]tasks.Task, bool) { return nil, true },
+		Mark:  func(tasks.Task) string { return pagedata.MarkYourTurn },
+	}
+	run := func() {
+		for range 60 {
+			dl.tick(context.Background())
+			dl.wg.Wait()
+			c.add(time.Minute)
+		}
+	}
+	run()
+	if len(r.prompts) != 1 || r.prompts[0] != "/ws s1 held" {
+		t.Fatalf("niwa was asked to send %q, want the held one once", r.prompts)
+	}
+	if got := s.Both()["d1"]; got.Held.State != pagedata.HeldDelivered || !reflect.DeepEqual(got.Returned, k.Returned) {
+		t.Fatalf("after an hour %+v", got)
+	}
+	if _, err := s.WithdrawMessage("d1", k.Held.ID); err != nil {
+		t.Fatal(err)
+	}
+	run()
+	if len(r.prompts) != 1 {
+		t.Fatalf("a returned message alone was sent: %q", r.prompts)
+	}
 }
 
 func fileOf(t *testing.T, path, id string) Message {
