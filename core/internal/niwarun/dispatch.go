@@ -157,6 +157,8 @@ func (r Runner) dispatch(ctx context.Context, inv invocation) StartAnswer {
 		return StartAnswer{Answer: Answer{Outcome: Unreadable}}
 	}
 	a := StartAnswer{Answer: readDispatch(res)}
+	// The page shows warnings beside the session they came with. A refusal
+	// has its own reason, and an answer bunki can't read names no session.
 	if a.Outcome == Started {
 		a.Warnings = warned.result()
 	}

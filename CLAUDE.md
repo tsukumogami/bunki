@@ -1265,7 +1265,9 @@ with `niwa dispatch: warning:` or `niwa: warning:`, each cut at 1,000 bytes;
 `shown.Show` then escapes them. Any other `warning:` line, a line holding `://`
 and niwa's lines about an on-reap command are counted and kept nowhere, since
 git's messages, an address and that command's output can hold a credential, and
-the notice says how many were left out. A line that's no warning is dropped.
+the notice says how many were left out. Any other line is dropped, a warning
+niwa words without `warning:` included, and so are the warnings of a start that
+was refused or whose answer can't be read, which has no session to show them by.
 The browser keeps the warnings of the last 20 starts under
 `bunki.start.warnings` in `localStorage` (`keepWarnings` in `ui/src/api.ts`),
 by session, so they survive a reload; a start that names no session shows its
