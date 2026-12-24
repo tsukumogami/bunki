@@ -89,7 +89,7 @@ type Line struct {
 // same limits, and a question has a Question where a permission request has a
 // Card.
 //
-// A request has a card only while a person may see it: one whose conversation
+// A request is shown only while a person may see it: one whose conversation
 // nobody has open waits NotOpenWait for it to open and is then refused. The
 // limits go by the time of day, and whatever shows, answers or refuses a request
 // checks them first, so one that passed while the machine slept can't be
@@ -132,7 +132,7 @@ type hostedRequest struct {
 	touches bool
 	asks    []question // what a question asks; nil for a permission request
 	raised  time.Time
-	seen    bool // its conversation has been open since it came, so it has a card
+	seen    bool // its conversation has been open since it came, so it is shown
 
 	// claimed is closed by whichever end comes first, which sets the three
 	// fields under it; nothing changes them after.
@@ -174,8 +174,8 @@ func NewHosted(now func() time.Time) *Hosted {
 // session starts.
 func (h *Hosted) SetDataDir(spellings ...string) { h.dirs = spelled(spellings) }
 
-// Changes counts every change to what the holder shows: a request that gets a
-// card and one that ends.
+// Changes counts every change to what the holder shows: a request that is
+// shown and one that ends.
 func (h *Hosted) Changes() uint64 { return h.changes.Load() }
 
 // time is the time of day. Without its monotonic part, which stands still
@@ -202,8 +202,8 @@ func (h *Hosted) Owns(taskID string) bool {
 
 // Answerer readies the holder for a new process of the session and returns
 // what answers its requests. ended is called with each request's line, never
-// with the holder's lock held; it may be nil. ApplyAnswer, Refuse and Forget
-// wait for it, so call none of them holding a lock that ended takes.
+// with the holder's lock held; it may be nil. ApplyAnswer, AnswerQuestion, Refuse
+// and Forget wait for it, so call none of them holding a lock that ended takes.
 func (h *Hosted) Answerer(taskID string, ended func(Line)) child.Answerer {
 	p := &hostedProcess{ended: ended}
 	h.mu.Lock()
@@ -488,7 +488,7 @@ func (h *Hosted) Lines(taskID string) []pagedata.Item {
 
 // ApplyAnswer answers request id of the session with the person's click, and
 // gives "" when the reply is on its way to the session, AnswerEnded when the
-// request isn't open with a card, or ended before the reply could go, and
+// request isn't open and shown, or ended before the reply could go, and
 // AnswerNotShown as Table's does. For a question, a deny closes it, and an allow,
 // which holds no answer, gives AnswerNotChosen. Only this and AnswerQuestion say
 // an answer is a person's, which readonlycheck holds to.

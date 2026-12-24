@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
@@ -35,8 +36,8 @@ type option struct{ label, description, preview string }
 // readQuestions reads what a question's input asks. It reports false for one
 // whose answer the agent might read as another than the person gave: one that
 // isn't in the documented shape, is too large, has two keys that differ only in
-// case, or has two questions, or two options of one, with the same text. Labels
-// that hold ", " are taken, though several of them joined can read as another
+// case, or has two questions, or two options of one, that look the same on the
+// page. Labels that hold ", " are taken, though several of them joined can read as another
 // choice: the agent wrote them, and the joined string is all the protocol has.
 func readQuestions(input json.RawMessage) ([]question, bool) {
 	if len(input) > maxQuestionInput || !keysDiffer(json.NewDecoder(bytes.NewReader(input))) {
@@ -53,20 +54,20 @@ func readQuestions(input json.RawMessage) ([]question, bool) {
 	for _, f := range list {
 		var q question
 		var options []map[string]json.RawMessage
-		if !readName(f, "question", &q.text) || texts[q.text] ||
+		if !readName(f, "question", &q.text) || texts[look(q.text)] ||
 			!readField(f, "header", &q.header) || !readField(f, "multiSelect", &q.multiple) ||
 			!readField(f, "options", &options) || len(options) == 0 {
 			return nil, false
 		}
-		texts[q.text] = true
+		texts[look(q.text)] = true
 		labels := map[string]bool{}
 		for _, f := range options {
 			var o option
-			if !readName(f, "label", &o.label) || labels[o.label] ||
+			if !readName(f, "label", &o.label) || labels[look(o.label)] ||
 				!readField(f, "description", &o.description) || !readField(f, "preview", &o.preview) {
 				return nil, false
 			}
-			labels[o.label] = true
+			labels[look(o.label)] = true
 			q.options = append(q.options, o)
 		}
 		qs = append(qs, q)
@@ -142,7 +143,7 @@ func chosen(qs []question, picks []Pick) map[string]string {
 		if len(words) != len(p.Options) {
 			return nil // one named twice, or one that isn't there
 		}
-		if strings.TrimSpace(p.Text) != "" {
+		if !blank(p.Text) {
 			words = append(words, p.Text)
 		}
 		if len(words) == 0 || len(words) > 1 && !q.multiple {
@@ -154,6 +155,12 @@ func chosen(qs []question, picks []Pick) map[string]string {
 		return nil
 	}
 	return answers
+}
+
+// blank reports whether a typed text has nothing a person could see in it, so
+// it can't be an answer they meant to give.
+func blank(s string) bool {
+	return !strings.ContainsFunc(s, func(r rune) bool { return !unicode.IsSpace(r) && shown.Plain(string(r)) })
 }
 
 // questionsText is what a question's line shows: what was asked, and never what
@@ -178,6 +185,9 @@ func shownQuestion(id string, qs []question, raised time.Time) *pagedata.Questio
 	}
 	return out
 }
+
+// look is what a person can tell s from another text by.
+func look(s string) string { return strings.TrimSpace(whole(s)) }
 
 // whole is s escaped as a card's text is, and never cut.
 func whole(s string) string {

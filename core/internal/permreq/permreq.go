@@ -121,7 +121,7 @@ const (
 	HandOffNotDelivered = pagedata.NoticeNotDelivered
 )
 
-// The outcomes ApplyAnswer gives besides applied.
+// The outcomes ApplyAnswer and Hosted.AnswerQuestion give besides applied.
 const (
 	// AnswerEnded: the request isn't the task's current one any more, or
 	// a reading has marked it ended in the session.

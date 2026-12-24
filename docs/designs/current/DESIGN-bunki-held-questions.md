@@ -181,10 +181,11 @@ whose input is larger than 64 KiB is refused as one bunki can't show. So is one
 that isn't in the documented shape, has two keys that differ only in case, asks
 the same text twice, since answers are keyed by that text, or offers the same
 label twice for one question, since the agent couldn't tell which was picked.
+Two texts count as the same when they look the same on the page.
 A field outside the documented shape is ignored: it isn't shown, and it goes
-back in the input as it came.
+back in the input as it came, but for the three `child` drops.
 
-The field is documented and generated into the schema here. Filling it in is
+The `question` field is documented and generated into the schema here. Filling it in is
 the API's part, and drawing it is the page's. The page draws it in one
 self-contained component file with one mount point, given the document's
 `question` and one callback for the answer. The component fetches nothing
@@ -210,8 +211,10 @@ which has one string per question. A question the person skipped has no `Pick`.
 
 The result is `""` once the reply is on its way, `ended` when the question is
 no longer open, and `not_chosen` when the picks aren't an answer: none at all,
-a position that doesn't exist, two options for a single choice, or only blank
-text. After `not_chosen` the question stays open.
+a position that doesn't exist, two options for a single choice, or a
+text with nothing in it a person could see. After `not_chosen` the question
+stays open. `AnswerQuestion` doesn't limit how long a text is; the API route
+that takes one has to.
 
 `ApplyAnswer` keeps its signature. For a question, its deny closes the question
 and its allow gives `not_chosen`.
