@@ -164,7 +164,8 @@ send" (the send mode `decline`), card or notice. "Decline and send" runs
 the prompt the session is stopped on; so does an `interrupt` send to a task
 bunki-core itself marks Waiting, and only "Interrupt and send" for a
 Working task adds `--interrupt`. A choice not sent goes back to "Send when the
-turn ends" when the task's mark changes, and the text stays. When a send
+turn ends" when the task's mark changes, a lost connection's unknown
+included, and the text stays. When a send
 answers delivered and bunki
 held a request for the task as it began, `permreq.Table.Decline` ends that
 request as declined: its hook's connection is closed unanswered (the hook

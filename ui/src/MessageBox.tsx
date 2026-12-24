@@ -124,7 +124,8 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
   // A choice is made under one mark: the same radio interrupts a Working
   // task and declines what a Waiting one waits on. Once the mark changes, an
   // unsent choice goes back to holding, in the same draw, so no send can go
-  // the other way in between.
+  // the other way in between. A lost connection reads as unknown, so it puts
+  // the choice back too.
   const [choiceMark, setChoiceMark] = useState(mark);
   if (choiceMark !== mark) {
     setChoiceMark(mark);
