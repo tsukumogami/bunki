@@ -66,23 +66,34 @@ task list always reads niwa, and a count that doesn't move reads no list.
 
 The card's text is a Bash call's
 command, after a "Runs outside the sandbox." line when the call sets
-`dangerouslyDisableSandbox`; a `Write` call's file path, then its content; an
+`dangerouslyDisableSandbox`, with labelled lines for whether it runs in the
+background (before the command, where a long one can't put it past the cut),
+its timeout and its description when the call has them; a `Write` call's file
+path, then its content; an
 `Edit` call's file, a line saying so when it replaces every match, then the
 replaced text and the new text (or the deleted text alone), and a
 `NotebookEdit` call's notebook, cell, what happens to the cell and the new
 source, each part under a label of bunki's; and any other call's input as
-indented JSON. An `Edit` or `NotebookEdit` call with a field bunki has no label
-for says so on the card's first line, before anything a cut could hide it
+indented JSON. Those four tools' fields are read by their exact names, since a
+key that differs only in case isn't the harness's. A call of theirs with a field
+bunki has no label for says so on the card's first line, before anything a cut could hide it
 behind, and shows each such field last, one per line, its name and value as
-JSON. Every line of an edit's own text starts with `- ` or `+ `, an unknown
-field's with `* `, and a path, cell or cell type shows its line breaks as `\n`,
-so no line of the call's starts as a label does
+JSON; a `Bash` call's sandbox, background, timeout or description field that
+holds another type than its own counts as one. On a card with labels every line
+of a command starts with `$ `, of text that goes with `- `, of text that comes
+with `+ ` and of an unknown field with `* `, and a path, description, cell or
+cell type shows its line breaks as `\n`, so no line of the call's starts as a
+label does. A `Bash` or `Write` card with nothing to label shows the call's
+lines as they are, unless one of them reads as a line of bunki's (`imitates`),
+lookalike letters included: then it gets the labels and markers too. A new line
+of bunki's on those cards goes in `ownLines`, or a command could imitate it
 (`core/internal/permreq/text.go`). The piece of a long line that wraps has no
 marker, so the page draws each line as a block of its own and sets that piece
 in from the edge the labels stand at (`.text-line` in `ui/src/styles.css`).
 `core/internal/shown` owns the escaping and the cut, for the card and for a
 need's question and choices alike: control, bidirectional, zero-width and
-other invisible format characters show as escapes (`\u202e`), newlines and tabs excepted, and so do every
+other invisible characters, those Unicode only reserves among them, show as
+escapes (`\u202e`), newlines and tabs excepted, and so do every
 space separator but U+0020 (the no-break, fixed-width and ideographic
 spaces, which look like a space but aren't one to a shell) and every
 private-use character; a text past 2,000
