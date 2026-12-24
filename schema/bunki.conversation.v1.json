@@ -154,6 +154,13 @@
     "question": {
       "additionalProperties": false,
       "properties": {
+        "answer_in_session": {
+          "enum": [
+            "for_record",
+            "stood_too_long"
+          ],
+          "type": "string"
+        },
         "id": {
           "type": "string"
         },

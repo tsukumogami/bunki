@@ -1,0 +1,182 @@
+# What bunki-core reads from koto
+
+Read this before changing the steps, needs, wait, raiser or mode routes, `core/internal/kotorun`, or a document's schema.
+
+## Workflow steps
+
+`GET /api/tasks/{id}/steps` answers the
+`bunki.steps/v1` document of a listed task: the running root workflows koto
+lists for its instance folder, each with its id, state and last activity,
+latest first (`core/internal/steps`), `none` when there's nothing to show and
+`unreadable` when the read fails, which the page's step line
+(`ui/src/StepLine.tsx`, under the conversation header) shows as "The workflow
+step can't be read." Each run may also carry `history`, every state koto
+recorded it entering with koto's `entered_at`, oldest first and repeats
+kept, as koto's `steps.entries` give them; it's written only when the row's
+`steps` has `complete: true` and 1 to 1,000 entries, each state passing the
+name check ids and states pass, each `entered_at` at most 40 bytes and an
+RFC 3339 time, and the last entry's state the row's state. Otherwise it's
+left out, which means the run's history can't be read; that costs only that
+run's history, never the read. Under each run's line the step line shows an
+open "Step history" fold listing every entry oldest first as "<state> entered
+<time>", in a scrolling list of capped height, or, when the run has no
+`history`, "The step history can't be read." and no list; a failed read, a
+switch and a lost connection leave no list, and `ui/test/steps.test.tsx`
+covers each. bunki-core reads it by running `koto session
+list --steps --execution-dir <folder>` from that folder, through
+`core/internal/kotorun`, and, only when that run exits 2 (koto 0.51.0 and
+older refuse `--steps` so) or prints more than 1 MiB
+(`kotorun.ErrAnswerTooLarge`), `koto session list --execution-dir <folder>`
+under the same deadline and slot, whose runs then carry no history; any
+other failure of either run is `unreadable`, koto's stderr is never read,
+and nothing is remembered between reads. `kotorun` bounds each run by
+`kotorun.Timeout` (3 seconds), within the one 3-second deadline of the
+read, and kills koto's process group when it's cut short. koto runs on its local session backend
+(`KOTO_SESSION_BACKEND=local`, and no other `KOTO_SESSION_` variable reaches it):
+under `--execution-dir` koto leaves out every row only the cloud bucket holds,
+so a folder's rows come from this host's session store whichever backend the
+person uses, and the cloud backend's listing of the whole bucket, which koto
+0.51.0 makes before a listing it hasn't made lately, takes far longer than
+3 seconds. koto 0.51.0's answer also carries `excluded_remote_only`, which
+the read ignores. A folder has at most one koto read at a
+time: a request made while one runs waits for its answer. At most two reads
+start koto at once (`StepSlots` in `core/internal/api/steps.go`); a read that
+finds both taken answers 503 at once, while one that runs no koto (no folder,
+or one that's missing) takes no slot.
+
+## Needs
+
+`GET /api/tasks/{id}/needs` answers the
+`bunki.needs/v1` document of a listed task: the open needs waiting on the
+person in the session tree under the task's koto anchor, `anchor-<harness
+session id>`, built from the listed task's own session id, never from the
+request (`core/internal/needs`). bunki-core reads it by running `koto
+decisions open --person owner --at <anchor> --format v1` from `/`
+(`kotorun.RootDir`), through `kotorun`'s `Needs`, under the same environment
+rule, 3-second `Timeout` and process-group kill as the listings, with an
+answer cap of 4 MiB (`kotorun.NeedsMaxAnswer`). An answer in shape is
+`ok`, with the items whose `waiting_on` is `person:owner` and whose kind is
+`open` or `carried`, in koto's order; `unread` is true when koto's unread
+list isn't empty. One in shape with no `covered`, or a null one, comes from
+a koto released before it read an anchor's whole family: it answers for the
+anchor's own tree but leaves out the needs raised under the family's later
+anchors (`anchor-<id>-s2` and on), so it's `ok` with its items checked as
+any answer's are and `family_unread: true` (left out when false). A
+`covered` that's there must be a list of strings. Exit 2 is `update_koto`:
+the koto there refuses the read's flags and can't read the tree at all. Exit 1 refusing with `unknown_session` or `no_anchor` is `ok` with no
+needs, as is a task with no harness session id, which runs no koto; a
+listed task whose session id fails niwarun's check (`NewSessionID`) answers
+`unreadable` without running koto. Exit 3, any other exit or refusal, the 3-second cut, an answer past the cap and an
+answer out of shape are `unreadable`. Each need carries its identity, its
+`need_kind` (a missing or unknown one reads `ask`), the question and each
+choice's label and meaning passed through `shown.Show` as a permission
+request's text is, its age in seconds, and `raised_by`: koto's name for the
+raiser and, read back by `kotorun.AnchorSessions` beside `AnchorFor`, when that name is `anchor-<id>` or a later anchor of the same
+family, `anchor-<id>-s<n>` with n of 2 or more and no leading zero, and just
+one listed task has harness session id `<id>`, that task's id. A raiser is
+never matched by a display name. An identity off koto's identity grammar
+(`pagedata.NeedIdentityPattern`, which the schema's `identity` carries as
+its pattern), or a raiser name holding any character `shown.Show` would
+escape, or a newline or tab (`shown.Plain`, the same check the steps read
+holds ids and states to), makes the answer `unreadable`. An anchor has at most one koto read at a
+time, shared by every request made while it runs, and nothing is kept once
+it's answered. At most two needs reads start koto at once (`NeedsSlots` in
+`core/internal/api/needs.go`), counted apart from `StepSlots`, the two
+routes each one `sharedReads` (`core/internal/api/shared.go`); a read that
+finds both taken answers 503 at once.
+
+## A stopped session's wait
+
+`GET /api/tasks/{id}/wait` answers
+the `bunki.wait/v1` document of a listed task, what koto says a stopped
+session waits for (`core/internal/waits`). Only a session bunki-core marks
+Your turn or Waiting is read; any other answers `{"status":"not_stopped"}`
+without koto. bunki-core runs `koto wait show --harness-session <id>
+--format v1` from `/`, through `kotorun`'s `WaitByHarness`, with the
+listing's environment rule, 3-second `Timeout`, kill and 1 MiB cap
+(`kotorun.MaxAnswer`). `<id>` is a `kotorun.HarnessID`, made only by
+`HarnessIDFor`, which keeps a session id only when it also passes koto's
+token rule and starts with a letter or digit, so a niwa id holding a '.'
+answers `unreadable` without koto. Exit 2 is `update_koto`; any other
+non-zero exit, a run error and an answer out of shape (not an object, an
+`error` member, `v` not 1, a reason koto doesn't write, `armed` not a
+boolean, a wait or need out of shape) are `unreadable`; a wait in effect
+whose `activity_hook` is `unseen` is `unconfirmed` (`seen` and `host`, which
+koto v0.56.1 writes for a wait the host ends, are trusted alike); anything
+else is `ok`,
+with `armed`, `reason`, the wait (its `recorded_at`, `activity_hook`, items
+and `ended_at`), the needs and koto's session name. Only `ok` carries more
+than `status`. Every string from koto passes through `shown.Show`, and a
+`session` item's names are matched to listed tasks as a need's raiser is.
+A harness session has at most one koto read at a time, shared as the needs
+route's are, and at most four wait reads start koto at once (`WaitSlots` in
+`core/internal/api/waits.go`), counted apart from the steps and needs
+slots.
+
+## A need's raiser's wait
+
+`GET /api/tasks/{top}/raisers/{name}/wait` (the pattern's variable is
+still `{id}`, so an unlisted top is 404 as on every task route) answers the
+same `bunki.wait/v1` document for a need's raiser, which may be a session no
+task lists, read by its koto name: `koto wait show <name> --format v1` from
+`/`, through `kotorun`'s `WaitByName`, with the same environment rule,
+timeout, kill and cap, mapped by the same rules (`waits.RunByName` and
+`waits.Run` share one mapping). `<name>` is a `kotorun.SessionName`, made
+only by `NewSessionName`, which takes koto's session-name form
+`^[a-zA-Z][a-zA-Z0-9._~-]*$` up to 256 bytes (`MaxSessionName`), so it
+starts with a letter and can't read as a flag, and which only the needs
+parse calls, on the `raised_by` koto wrote for a need it keeps; a raiser
+off that form gets no name, so its needs get no stop mark rather than a
+wrong one. The needs answer carries them as `needs.Answer.Raisers`, each
+once in koto's order, never in the document. The raiser-name map
+(`core/internal/api/raisers.go`) records, under the top's task id, each
+raiser name an `ok` needs read of that top returned, with the time, before
+the document is written; a needs read that isn't `ok` records nothing and
+renews nothing. The route looks `{name}` up by equality under that top and
+hands koto the stored `SessionName`, never the request's string; a name
+not recorded for that top, named under another top only, or last named 20
+seconds ago or more (`RaiserTTL`, over twice the page's longest needs cycle)
+is 404 without koto, and the map drops
+expired names on each record. There's no stopped check: a Working raiser
+is read too. The read shares `waitReads`, its four slots and the 503 at
+once, with the harness reads, single-flight keyed by top and name
+(`raiserKey`, which can't collide with a harness id), so two tops' reads of
+one name are two reads. `TestRaiser...` in `core/cmd/bunki-core` checks the
+route against the fake koto, and `core/internal/api/raisers_test.go` the
+map's expiry on an injected clock.
+
+## Whether a session is interactive
+
+`GET /api/tasks/{id}/mode` answers the `bunki.mode/v1` document,
+whether koto counts a stopped session as interactive, which decides a stop
+with nothing armed. Only a session bunki-core marks Your turn (stopped, no
+harness hold) is read; any other answers `{"status":"not_asked"}` without
+koto. bunki-core runs `koto session mode get <id>` from `/`, through
+`kotorun`'s `Mode`, with the same `HarnessID`, environment rule, timeout,
+kill and cap. `core/internal/waits.ReadMode` maps exit 0 with `v` 1 and
+`interactive` true to `interactive` and with `interactive` false to
+`not_interactive`; anything else, exit 2 from a koto without the command
+included, is `unreadable`. One answer follows niwa instead: when `because`
+is `no-record`, a session whose row in niwa's listing has the mode `auto`
+reads `not_interactive` when niwa can tell that no person was active in it
+in the last 900 seconds (`waits.PersonWindow`, koto's default window): its
+activity is `none`, `beyond-read`, or a time outside the window (up to 60
+seconds ahead is inside it). Any other activity, or none given, leaves it
+`interactive`. A harness session has
+at most one mode read at a time, shared the same way, and at most two start
+koto at once (`ModeSlots` in `core/internal/api/mode.go`), counted apart
+from every other route's slots. The page asks for it only for a session
+whose wait answer is `ok` with nothing armed (`armed` false, or a wait
+that's null or ended): interactive reads Your turn, "Turn ended"; not
+interactive is the Unarmed fault, the danger triangle, with its reason's
+line; unreadable or a failed read is can't tell.
+
+## The documents' schemas
+
+The task list,
+conversation, lineage, steps, needs, wait and mode documents' schemas, `schema/bunki.task-list.v1.json`,
+`schema/bunki.conversation.v1.json`, `schema/bunki.lineage.v1.json`,
+`schema/bunki.steps.v1.json`, `schema/bunki.needs.v1.json`,
+`schema/bunki.wait.v1.json` and `schema/bunki.mode.v1.json`, are
+generated from the Go types by
+`core/tools/schemagen`; rerun it after changing them.
