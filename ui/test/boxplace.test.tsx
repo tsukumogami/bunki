@@ -1,16 +1,16 @@
-// The message box's place and text while cards come and go above it, over a
-// fake layout (Pane) that stacks the conversation's parts and keeps the
-// region's scroll in range as a browser does. order.test.tsx covers the
-// order, refresh.test.tsx the reading position in older items.
+// The message box's place and text while cards come and go under it, at the
+// top of the region, over a fake layout (flow) that stacks the conversation's
+// parts. order.test.tsx covers the order, refresh.test.tsx the reading
+// position in older items.
 import { strict as assert } from "node:assert";
 import { test, type TestContext } from "node:test";
 import { act } from "react";
 import type { Fetch } from "../src/api";
-import { App, POLL_MS } from "../src/App";
+import { App, POLL_MS, SESSION_GONE } from "../src/App";
 import { CANT_ANSWER } from "../src/HandOffNotice";
-import { ANSWER_ABOVE } from "../src/MessageBox";
+import { ANSWER_BELOW } from "../src/MessageBox";
 import { NOT_OPEN, STOOD_TOO_LONG } from "../src/QuestionCard";
-import type { Conversation as ConversationDoc, Item, Mark, Question, TaskEntry, TaskList } from "../src/types";
+import type { Conversation as ConversationDoc, Held, Item, Mark, Question, TaskEntry, TaskList } from "../src/types";
 import { elements, FakeElement, FakeEvent, installDom } from "./dom";
 import { withNeeds } from "./needsfake";
 
@@ -19,18 +19,21 @@ const dom = installDom();
 // React handles typing through input events only when the document has oninput.
 Reflect.set(dom.document, "oninput", null);
 const { createRoot } = await import("react-dom/client");
+Reflect.set(globalThis, "requestAnimationFrame", () => 1);
+Reflect.set(globalThis, "cancelAnimationFrame", () => undefined);
 
 // VIEW is the region's height. HEIGHTS is each part's, by class.
 const VIEW = 900;
 const HEIGHTS: [string, number][] = [
   ["conversation-head", 100],
+  ["held", 40],
   ["question-done", 50],
   ["question-card", 500],
   ["permission-card", 300],
   ["hand-off", 80],
   ["message-text", 60],
   ["message-send", 30],
-  ["answer-above", 20],
+  ["answer-below", 20],
   ["send-mode", 70],
   ["item", 100],
 ];
@@ -66,10 +69,6 @@ function heightOf(el: FakeElement): number {
   return height + (kindOf(el) === "permission-card" && el.textContent.includes(LAST) ? WHOLE : 0);
 }
 
-function padding(el: FakeElement, side: "paddingTop" | "paddingBottom"): number {
-  return Number.parseFloat(el.style[side] ?? "") || 0;
-}
-
 // flow is where each element under region starts, from the content's top, and
 // how tall the content is.
 function flow(region: FakeElement): { tops: Map<FakeElement, number>; height: number } {
@@ -77,7 +76,6 @@ function flow(region: FakeElement): { tops: Map<FakeElement, number>; height: nu
   let y = 0;
   const walk = (el: FakeElement) => {
     tops.set(el, y);
-    y += padding(el, "paddingTop");
     const height = heightOf(el);
     if (height > 0) {
       // What a part holds sits inside it, each control 10 pixels under the
@@ -91,7 +89,6 @@ function flow(region: FakeElement): { tops: Map<FakeElement, number>; height: nu
         }
       }
     }
-    y += padding(el, "paddingBottom");
   };
   walk(region);
   return { tops, height: y };
@@ -120,20 +117,8 @@ function layOut(t: TestContext): void {
     const end = Math.max(...elements(this).map((e) => (tops.get(e) ?? 0) + heightOf(e)));
     return { top, bottom: end - region.scrollTop };
   };
-  // A browser fires focusout as the element with the focus is taken out.
-  const nodes = FakeElement.prototype;
-  const remove = nodes.removeChild;
-  nodes.removeChild = function (this: FakeElement, child) {
-    const active = dom.document.activeElement;
-    if (child instanceof FakeElement && child.contains(active)) {
-      dom.document.activeElement = dom.document.body;
-      active.dispatchEvent(new FakeEvent("focusout"));
-    }
-    return remove.call(this, child) as typeof child;
-  };
   t.after(() => {
     delete proto.getBoundingClientRect;
-    Reflect.deleteProperty(nodes, "removeChild");
   });
 }
 
@@ -180,6 +165,9 @@ class Page {
   readonly container = dom.document.createElement("div");
   private readonly root;
   mark: Mark = "waiting";
+  held: Held | undefined;
+  // listed says the session is still in the list.
+  listed = true;
 
   constructor(
     public doc: Partial<ConversationDoc>,
@@ -196,10 +184,13 @@ class Page {
       if (this.mark === "waiting") {
         entry.wait = { kind: "question", card: false };
       }
-      const list: TaskList = { schema: "bunki.task-list/v1", mode: "listing", problems: [], tasks: [entry] };
+      if (this.held !== undefined) {
+        entry.held = this.held;
+      }
+      const list: TaskList = { schema: "bunki.task-list/v1", mode: "listing", problems: [], tasks: this.listed ? [entry] : [] };
       return json(list);
     }
-    if (input.startsWith("/api/tasks/t-a/conversation")) {
+    if (this.listed && input.startsWith("/api/tasks/t-a/conversation")) {
       return json({ schema: "bunki.conversation/v1", task: { id: "t-a", name: "alpha" }, status: "ok", items: [], start: "0", end: "1", ...this.doc });
     }
     return new Response("not found", { status: 404 });
@@ -241,19 +232,16 @@ class Page {
     return this.all().find((e) => kindOf(e) === "message-send")!;
   }
 
+  line(): string | undefined {
+    return elements(this.region()).find((e) => e.hasClass("answer-below"))?.textContent;
+  }
+
+  withdraw(): FakeElement {
+    return elements(this.region()).find((e) => e.localName === "button" && e.textContent === "Withdraw")!;
+  }
+
   top(el: FakeElement): number {
     return (flow(this.region()).tops.get(el) ?? Number.NaN) - this.region().scrollTop;
-  }
-
-  // under is the part shown at a height in the region.
-  under(y: number): string {
-    const hit = this.all().find((e) => kindOf(e) !== "" && regionOf(e) !== null && this.top(e) <= y && y < this.top(e) + heightOf(e));
-    return hit === undefined ? "" : kindOf(hit);
-  }
-
-  // kept is the empty room the page holds above and below.
-  kept(): number {
-    return this.all().reduce((sum, e) => sum + padding(e, "paddingTop") + padding(e, "paddingBottom"), 0);
   }
 
   async fire(el: FakeElement, type: string): Promise<void> {
@@ -262,25 +250,9 @@ class Page {
     });
   }
 
-  async focus(el: FakeElement): Promise<void> {
-    dom.document.activeElement = el;
-    await this.fire(el, "focusin");
-  }
-
-  async blur(): Promise<void> {
-    const el = dom.document.activeElement;
-    dom.document.activeElement = dom.document.body;
-    await this.fire(el, "focusout");
-  }
-
   async type(text: string): Promise<void> {
     Reflect.set(this.field(), "value", text);
     await this.fire(this.field(), "input");
-  }
-
-  async scroll(top: number): Promise<void> {
-    this.region().scrollTop = top;
-    await this.fire(this.region(), "scroll");
   }
 
   async poll(doc: Partial<ConversationDoc>): Promise<void> {
@@ -319,203 +291,41 @@ const CARDS = [
 
 for (const [length, n] of LENGTHS) {
   for (const [name, shown] of CARDS) {
-    test(`${length}: a ${name} that comes and goes leaves the message box, its text and Send where they were`, async (t) => {
-      const ways = { focus: "with the focus in the box", text: "with text in the box and the focus elsewhere", pointer: "with only the pointer on the box" };
-      for (const [using, way] of Object.entries(ways)) {
-        await t.test(way, async (st) => {
-          await withPage(st, { items: items(n) }, async (page) => {
-            if (using === "pointer") {
-              const form = page.field().parentNode as FakeElement;
-              Reflect.set(form, "matches", (selector: string) => selector === ":hover");
-            } else {
-              await page.focus(page.field());
-            }
-            if (using === "text") {
-              await page.type("half a thought");
-              await page.blur();
-            }
-            const [box, send] = [page.top(page.field()), page.top(page.send())];
-            const field = page.field();
-            assert.equal(page.under(send + 15), "message-send");
-
-            await page.poll({ items: items(n), ...shown });
-            assert.ok(page.all().some((e) => e.hasClass(name === "question" ? "question-card" : "permission-card")), "the card came");
-            assert.equal(page.top(page.field()), box, "the box stays as the card comes");
-            assert.equal(page.top(page.send()), send, "so does Send");
-            assert.equal(page.under(send + 15), "message-send", "a click aimed at Send still lands on it");
-
-            await page.poll({ items: items(n) });
-            assert.equal(page.top(page.field()), box, "the box stays as the card goes");
-            assert.equal(page.under(send + 15), "message-send");
-            assert.equal(page.field(), field, "the same box, so it keeps the focus and what was typed");
-            assert.equal(page.typed(), using === "text" ? "half a thought" : "");
-            assert.equal(page.kept(), 0, "no room is left over once the scroll is enough");
-          });
-        });
-      }
+    test(`${length}: a ${name} that comes, grows and goes leaves the message box, its text, Withdraw and Send where they were`, async (t) => {
+      await withPage(t, { items: items(n) }, async (page) => {
+        page.held = { state: "waiting", text: "then the docs", declined: [], created: "2026-12-01T10:00:00Z" };
+        await page.poll({ items: items(n) });
+        await page.type("half a thought");
+        const field = page.field();
+        const places = () => [page.top(page.withdraw()), page.top(page.field()), page.top(page.send())];
+        const before = places();
+        const holds = (when: string) => {
+          assert.deepEqual(places(), before, when);
+          assert.equal(page.field(), field, `${when}: the same box, so it keeps the focus`);
+          assert.equal(page.typed(), "half a thought", when);
+        };
+        await page.poll({ items: items(n), ...shown });
+        assert.ok(page.all().some((e) => e.hasClass(name === "question" ? "question-card" : "permission-card")), "the card came");
+        holds("it comes");
+        await page.poll({ items: items(n), question, card: { ...card, text: LAST } });
+        holds("another comes beside it, or it grows");
+        await page.poll({ items: items(n) });
+        holds("they go");
+      });
     });
   }
-
-  test(`${length}: opened with a card, the box stays as the card goes, and the room above it goes once the box is left empty`, async (t) => {
-    await withPage(t, { items: items(n), question }, async (page) => {
-      const box = page.top(page.field());
-      await page.focus(page.field());
-      await page.type("half a thought");
-      await page.poll({ items: items(n) });
-      assert.equal(page.top(page.field()), box);
-      assert.equal(page.kept(), 500, "the card's room is kept, since there's nothing to scroll");
-
-      await page.blur();
-      assert.equal(page.top(page.field()), box, "the box still holds text");
-      await page.focus(page.field());
-      await page.type("");
-      assert.equal(page.top(page.field()), box, "the box still has the focus");
-      await page.blur();
-      assert.equal(page.kept(), 0, "gone at once");
-      assert.equal(page.top(page.field()), box - 500);
-    });
-  });
 }
 
-test("the room goes only after a press that leaves the box has landed, so the press hits what it was aimed at", async (t) => {
-  await withPage(t, { items: items(1), question }, async (page) => {
-    await page.focus(page.field());
-    await page.poll({ items: items(1) });
-    const item = page.all().find((e) => kindOf(e) === "item")!;
-    const at = page.top(item);
-    await page.fire(item, "pointerdown");
-    await page.blur();
-    assert.equal(page.top(item), at, "still there while the button is down");
-    await page.fire(item, "pointerup");
-    assert.equal(page.top(item), at, "and until the click");
-    await page.fire(item, "click");
-    assert.equal(page.kept(), 0);
-  });
-});
-
-test("Tab from the box to Send, still in the box, keeps the room", async (t) => {
-  await withPage(t, { items: items(1), question }, async (page) => {
-    await page.focus(page.field());
-    await page.poll({ items: items(1) });
-    const from = page.field();
-    dom.document.activeElement = dom.document.body;
-    const leaving = new FakeEvent("focusout");
-    Reflect.set(leaving, "relatedTarget", page.send());
-    await act(async () => {
-      from.dispatchEvent(leaving);
-    });
-    assert.equal(page.kept(), 500);
-    await page.focus(page.send());
-    await page.poll({ items: items(1) });
-    assert.equal(page.kept(), 500);
-  });
-});
-
-test("with the pointer on Send, a question that brings the send choices above Send leaves Send under it", async (t) => {
-  await withPage(t, { items: items(1) }, async (page) => {
-    page.mark = "your_turn";
-    await page.poll({ items: items(1) });
-    await page.focus(page.field());
-    await page.type("half a thought");
-    for (const el of [page.send(), page.send().parentNode as FakeElement]) {
-      Reflect.set(el, "matches", (selector: string) => selector === ":hover");
-    }
-    const send = page.top(page.send());
-    page.mark = "waiting";
-    await page.poll({ items: items(1), question });
-    assert.ok(page.all().some((e) => e.hasClass("send-mode")), "the choices came");
-    assert.equal(page.top(page.send()), send);
-    assert.equal(page.under(send + 15), "message-send");
-    page.mark = "your_turn";
-    await page.poll({ items: items(1) });
-    assert.equal(page.top(page.send()), send);
-    assert.equal(page.typed(), "half a thought");
-  });
-});
-
-test("two cards one after the other, and one leaving as another arrives, leave the box where it was", async (t) => {
-  await withPage(t, { items: items(1) }, async (page) => {
-    await page.focus(page.field());
-    await page.type("half a thought");
-    const [box, send] = [page.top(page.field()), page.top(page.send())];
-    const steps: [string, Partial<ConversationDoc>][] = [
-      ["a permission request", { card }],
-      ["a question beside it", { card, question }],
-      ["the permission request gone", { question }],
-      ["the question gone as a permission request comes", { card: { ...card, id: "r2" } }],
-      ["a question as that one goes", { question: { ...question, id: "q2" } }],
-      ["nothing left", {}],
-    ];
-    for (const [step, doc] of steps) {
-      await page.poll({ items: items(1), ...doc });
-      assert.equal(page.top(page.field()), box, step);
-      assert.equal(page.top(page.send()), send, step);
-      assert.equal(page.typed(), "half a thought", step);
-    }
-    assert.equal(page.kept(), 0);
-  });
-});
-
-for (const [name, shown] of CARDS) {
-  test(`scrolled so the box is partly out of sight, a ${name} that comes and goes leaves it and its text there`, async (t) => {
-    await withPage(t, { items: items(40) }, async (page) => {
-      await page.focus(page.field());
-      await page.type("half a thought");
-      await page.blur();
-      // 40 of the field's 60 pixels are above the region's top.
-      await page.scroll(140);
-      const send = page.top(page.send());
-      assert.equal(page.top(page.field()), -40);
-      for (const doc of [shown, {}]) {
-        await page.poll({ items: items(40), ...doc });
-        assert.equal(page.top(page.field()), -40);
-        assert.equal(page.top(page.send()), send);
-        assert.equal(page.typed(), "half a thought");
-      }
-    });
-  });
-}
-
-test("scrolled up to the card, the room follows the scroll and nothing moves on the next refresh", async (t) => {
-  await withPage(t, { items: items(1) }, async (page) => {
-    await page.focus(page.field());
-    await page.type("half a thought");
-    await page.poll({ items: items(1), question });
-    await page.scroll(0);
-    const box = page.top(page.field());
-    assert.equal(box, 600, "the card is in sight, the box under it");
-    await page.poll({ items: items(1), question });
-    assert.equal(page.top(page.field()), box);
-    assert.equal(page.kept(), 0);
-  });
-});
-
-test("a card that grows as the person asks for its whole text stays where they're reading, and moves the box down", async (t) => {
-  const long = { ...card, shortened: true, text: "make", full_text: `make\n${LAST}` };
-  await withPage(t, { items: items(40), card: long }, async (page) => {
-    await page.focus(page.field());
-    await page.type("half a thought");
-    await page.blur();
-    const shown = page.all().find((e) => e.hasClass("permission-card"))!;
-    const all = page.all().find((e) => e.localName === "button" && e.textContent.trim() === "Show all")!;
-    const [at, box] = [page.top(shown), page.top(page.field())];
-    await page.focus(all);
-    await page.fire(all, "click");
-    assert.ok(shown.textContent.includes(LAST), shown.textContent);
-    assert.equal(page.top(shown), at);
-    assert.equal(page.top(page.field()), box + WHOLE);
-
-    await page.poll({ items: items(40), card: long, question });
-    assert.equal(page.top(page.field()), box + WHOLE, "a question that comes then leaves the box there");
-  });
-});
-
-test("with the box empty and the focus elsewhere, a card opens in sight at the top", async (t) => {
-  await withPage(t, { items: items(40) }, async (page) => {
-    await page.poll({ items: items(40), question });
-    assert.equal(page.region().scrollTop, 0);
-    assert.equal(page.kept(), 0);
-    assert.equal(page.top(page.all().find((e) => e.hasClass("question-card"))!), 100, "right under the header");
+test("a question that comes and goes beside a permission card leaves that card where it was", async (t) => {
+  await withPage(t, { card }, async (page) => {
+    const at = () => page.top(page.all().find((e) => e.hasClass("permission-card"))!);
+    const [before, line] = [at(), page.line()];
+    await page.poll({ question, card });
+    assert.ok(page.all().some((e) => e.hasClass("question-card")));
+    assert.equal(at(), before);
+    assert.equal(page.line(), line, "the line above it stays as long as it was");
+    await page.poll({ card });
+    assert.equal(at(), before);
   });
 });
 
@@ -548,9 +358,16 @@ const ENDS: { way: string; doc: Partial<ConversationDoc>; mark: Mark; says: stri
   },
   {
     way: "ended with its session",
-    doc: { items: [ended("refused", "exited")] },
+    doc: { items: [ended("ended_in_session")] },
     mark: "not_running",
-    says: [NOT_OPEN, "bunki refused the question because the session's process exited: Which database should this use?"],
+    says: [NOT_OPEN, "Question ended in the session: Which database should this use?"],
+    stillAsked: false,
+  },
+  {
+    way: "ended as its session was removed",
+    doc: { items: [ended("ended_in_session")] },
+    mark: "gone",
+    says: [NOT_OPEN, SESSION_GONE, "Question ended in the session: Which database should this use?"],
     stillAsked: false,
   },
 ];
@@ -572,10 +389,27 @@ for (const { way, doc, mark, says, stillAsked } of ENDS) {
       }
       assert.equal(page.text().includes("SQLite"), stillAsked, "the question's choices show only while it's still asked");
       assert.ok(!page.all().some((e) => e.textContent === "Send answer"), "no way to answer it here");
-      assert.ok(!page.text().includes(ANSWER_ABOVE), page.text());
+      assert.ok(!page.text().includes(ANSWER_BELOW), page.text());
       assert.ok(page.text().includes("MariaDB, please"), "the words typed in the card");
       assert.equal(page.typed(), "half a thought", "the words typed in the message box");
       assert.equal(page.top(page.field()), box, "the message box hasn't moved");
+    });
+  });
+}
+
+for (const [name, shown] of [...CARDS, ["hand-off notice", { notice }]] as const) {
+  test(`a session that leaves the list takes its ${name} with it, and leaves what was typed`, async (t) => {
+    await withPage(t, { items: items(1), ...shown }, async (page) => {
+      const cards = () => page.all().filter((e) => ["question-card", "permission-card", "hand-off"].some((c) => e.hasClass(c)));
+      assert.equal(cards().length, 1);
+      await page.type("half a thought");
+      page.listed = false;
+      await page.poll({});
+      assert.ok(page.text().includes("This session is no longer listed."), page.text());
+      assert.ok(page.text().includes("Note 0."), "the conversation stays");
+      assert.equal(cards().length, 0, page.text());
+      assert.ok(!page.text().includes(ANSWER_BELOW), page.text());
+      assert.equal(page.typed(), "half a thought");
     });
   });
 }

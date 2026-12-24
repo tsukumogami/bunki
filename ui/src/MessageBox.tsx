@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { sendMessage, withdrawHeld, type Declined, type Fetch, type SendMode, type SendResult } from "./api";
-import { MESSAGE_FIELD } from "./conversationOrder";
 import type { Held, Mark } from "./types";
 
 // Notice is what the box shows about the last send.
@@ -33,9 +32,10 @@ export function canSend(text: string, sending: boolean, lost = false, blocked = 
 // the session is stopped on.
 export const WAITING_WARNING = "The session is waiting on you. Sending now would decline what it's waiting on.";
 
-// What the box says while a question the page can answer is open: where the
-// answer goes, and, where that choice shows, what Decline and send does to it.
-export const ANSWER_ABOVE = "To answer the question, use the card above.";
+// What the box says while a card under it waits for an answer: where the
+// answer goes, and, for a question and where that choice shows, what Decline
+// and send does to it.
+export const ANSWER_BELOW = "To answer, use the card below.";
 export const DECLINE_TURNS_DOWN = "Decline and send turns the question down.";
 
 // sendMode is how the box sends: while the task is marked Working or
@@ -117,13 +117,16 @@ interface Props {
   // or null when it can. The box stays, read-only, with the sentence in
   // place of Send; the held strip's Withdraw still works.
   blocked?: string | null | undefined;
-  // asking says a card above the box shows a question the page can answer.
-  asking?: boolean | undefined;
+  // gone says the session was removed; blocked is then its sentence, which
+  // stands alone unless the box holds a text, which stays to be copied.
+  gone?: boolean | undefined;
+  // waits is what a card under the box waits for the person to answer.
+  waits?: "question" | "permission" | undefined;
 }
 
 // MessageBox sends a message to the selected task, or holds it for the
 // turn's end, and shows the task's held message above the box.
-export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, lost = false, blocked = null, asking = false }: Props) {
+export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, lost = false, blocked = null, gone = false, waits }: Props) {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
@@ -200,15 +203,19 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     }
   };
 
+  if (gone && text === "") {
+    // A standing state, not news, so no role="alert".
+    return <p className="cannot-message">{blocked}</p>;
+  }
   return (
     <>
       {held !== undefined && <HeldView held={held} withdrawing={withdrawing} onWithdraw={() => void withdraw()} />}
       <form className="message-box" onSubmit={(e) => void send(e)}>
-        <label className="label" htmlFor={MESSAGE_FIELD}>
+        <label className="label" htmlFor="message-text">
           Message
         </label>
         <textarea
-          id={MESSAGE_FIELD}
+          id="message-text"
           value={text}
           readOnly={isBlocked}
           aria-disabled={isBlocked ? "true" : undefined}
@@ -274,8 +281,10 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
             {sending ? "Sending..." : "Send"}
           </button>
         )}
-        {/* Under Send, so a question that comes can't push Send from under the pointer. */}
-        {asking && !isBlocked && <p className="answer-above">{mark === "waiting" ? `${ANSWER_ABOVE} ${DECLINE_TURNS_DOWN}` : ANSWER_ABOVE}</p>}
+        {/* Under Send, so it can't push Send from under the pointer. */}
+        {waits !== undefined && !isBlocked && (
+          <p className="answer-below">{waits === "question" && mark === "waiting" ? `${ANSWER_BELOW} ${DECLINE_TURNS_DOWN}` : ANSWER_BELOW}</p>
+        )}
         {notice !== null && <NoticeView notice={notice} shown={isBlocked ? blocked : null} />}
       </form>
     </>

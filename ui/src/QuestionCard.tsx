@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type MouseEvent, type RefObject } from "react";
 import type { QuestionPick, QuestionReply, QuestionResult } from "./api";
 import type { Question, QuestionPart } from "./types";
 
@@ -29,6 +29,10 @@ export const NOT_OPEN = "The question is no longer open here.";
 
 // HELD_BRIEFLY says the card won't wait for long. The core sets how long.
 export const HELD_BRIEFLY = "If it isn't answered here soon, the question goes back to the session's terminal.";
+
+// STILL_FOR_MS is how long the card has to have been in its place, at its
+// size, before a mouse click on it counts.
+export const STILL_FOR_MS = 500;
 
 // SESSION_REGION names a shaded block to a screen reader, which can't tell
 // that it's shaded.
@@ -140,6 +144,32 @@ export function QuestionSlot({ question, onAnswer }: SlotProps) {
   );
 }
 
+// useStill gives a function that says whether an element has kept its place in
+// the window for STILL_FOR_MS. A card can come, move or change size under a
+// resting pointer, and a click then was meant for what was there before. The
+// place is read on every frame, since much that moves a card, a scroll or a
+// line in the message box, doesn't draw the card again.
+function useStill(element: RefObject<HTMLElement | null>): () => boolean {
+  const place = useRef({ at: "", since: 0 });
+  const look = useCallback(() => {
+    const box = element.current?.getBoundingClientRect();
+    const at = `${box?.top} ${box?.bottom}`;
+    const now = performance.now();
+    if (at !== place.current.at) {
+      place.current = { at, since: now };
+    }
+    return now - place.current.since >= STILL_FOR_MS;
+  }, [element]);
+  useEffect(() => {
+    let frame = requestAnimationFrame(function next() {
+      look();
+      frame = requestAnimationFrame(next);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [look]);
+  return look;
+}
+
 interface Props {
   question: Question;
   // here says the session's conversation still holds the question.
@@ -184,6 +214,7 @@ function QuestionCard({ question, here, latest, onAnswer, onClose }: Props) {
   const card = useRef<HTMLElement>(null);
   const status = useRef<HTMLParagraphElement>(null);
   const focused = useRef(false);
+  const still = useStill(card);
 
   const parts = question.questions;
   // While a reply is on its way nobody knows yet whether it went, so the card
@@ -268,6 +299,14 @@ function QuestionCard({ question, here, latest, onAnswer, onClose }: Props) {
     "aria-label": "Question from the session",
     tabIndex: -1,
     ref: card,
+    // detail counts a mouse's clicks and is 0 for one the keyboard made, which
+    // needs the focus on the card and so can't be meant for anything else.
+    onClickCapture: (event: MouseEvent) => {
+      if (event.detail > 0 && !still()) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    },
     onFocus: () => {
       focused.current = true;
     },

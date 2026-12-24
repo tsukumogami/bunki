@@ -72,8 +72,7 @@ changing any code. Three things are hard:
 - **Reading order and placement exactly.** The newest-first layout puts,
   from the top, the header, the message box, then any permission card or
   hand-off notice, then the tool-call control, then the items newest
-  first, with Earlier messages below them. (Since bunki#234 the card or
-  notice stands above the message box.) Oldest first puts the header,
+  first, with Earlier messages below them. Oldest first puts the header,
   the tool-call control, Earlier messages, the items oldest first, any card
   or notice, and the message box at the foot. The
   PRD's J5b check also needs the conversation's scroll position, read

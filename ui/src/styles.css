@@ -531,7 +531,7 @@ time,
   margin-top: var(--s-5);
 }
 
-.message-box .answer-above {
+.message-box .answer-below {
   margin: 0;
 }
 
@@ -920,12 +920,6 @@ time,
   border-color: var(--line-strong);
   background: var(--surface);
   color: var(--ink-3);
-}
-
-/* First under the conversation's header; the home view spaces them itself. */
-.conversation > .permission-card,
-.conversation > .hand-off {
-  margin-top: var(--s-4);
 }
 
 .hand-off {

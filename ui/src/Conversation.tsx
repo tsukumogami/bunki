@@ -27,10 +27,10 @@ interface Props {
   conversation: ConversationDoc | null;
   state: ConversationState;
   // card is what the task waits on: its permission request, its question, or
-  // the hand-off notice of a wait the page can't answer. It shows first,
-  // above the footer.
+  // the hand-off notice of a wait the page can't answer. It shows under the
+  // footer, so it can't push the message box as it comes and goes.
   card?: ReactNode;
-  // footer holds the message box, shown between the card and the items.
+  // footer holds the message box, shown above the card and the items.
   footer?: ReactNode;
   // steps is the task's workflow step, shown under the header; none shows
   // nothing.
@@ -343,7 +343,7 @@ export function Conversation({
       earlier={earlier}
     />
   );
-  // The conversation reads newest first: the card, then the message box,
+  // The conversation reads newest first: the message box, then the card,
   // then the tool-call control and the items, latest first.
   return (
     <section className="conversation" aria-label="Conversation">
@@ -376,8 +376,8 @@ export function Conversation({
       )}
       {state === "gone" && <p className="notice">This session is no longer listed.</p>}
       {conversation === null && state === "loading" && <p className="notice">Loading...</p>}
-      {card}
       {footer}
+      {card}
       {body}
     </section>
   );

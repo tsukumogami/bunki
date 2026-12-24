@@ -149,6 +149,12 @@ function joined(conversation: ConversationDoc | null, older: Older | null): Conv
   return { ...conversation, items: [...older.items, ...conversation.items], earlier: older.earlier };
 }
 
+// unasked is a conversation without what its session waited on.
+function unasked(conversation: ConversationDoc): ConversationDoc {
+  const { card: _card, question: _question, notice: _notice, ...rest } = conversation;
+  return rest;
+}
+
 // inHidden says whether an element is inside a subtree the hidden attribute
 // takes off the page, as the new-session form is while it's closed. A
 // browser keeps such an element as the focused one until it next draws, and
@@ -460,7 +466,9 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
       } else if (r.reason === "refused") {
         onRefused?.();
       } else if (r.reason === "gone") {
-        // The core answered: the task left the list. What's shown stays.
+        // The core answered: the task left the list. What's shown stays, but
+        // for what it waited on, which nothing here can answer any more.
+        setConversation((was) => (was === null ? null : unasked(was)));
         setConversationState("gone");
         setConversationFailed(false);
       } else {
@@ -1005,6 +1013,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
             presenceFailed={presenceFailed}
             card={
               <>
+                {/* First, so a question that comes or goes can't put Allow once under the pointer. */}
                 {conversation?.card !== undefined && (
                   <PermissionCard
                     key={conversation.card.id}
@@ -1023,22 +1032,18 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
               </>
             }
             footer={
-              selectedMark === "gone" ? (
-                // A standing state, not news, so no role="alert".
-                <p className="cannot-message">{SESSION_GONE}</p>
-              ) : (
-                <MessageBox
-                  taskId={selected}
-                  fetchFn={fetchFn}
-                  onRefused={onRefused}
-                  mark={selectedMark}
-                  held={selectedTask?.held}
-                  lost={lost}
-                  blocked={selectedTask?.can_message === false ? (selectedTask.message_sentence ?? "") : null}
-                  onChanged={started}
-                  asking={asking}
-                />
-              )
+              <MessageBox
+                taskId={selected}
+                fetchFn={fetchFn}
+                onRefused={onRefused}
+                mark={selectedMark}
+                held={selectedMark === "gone" ? undefined : selectedTask?.held}
+                lost={lost}
+                blocked={selectedMark === "gone" ? SESSION_GONE : selectedTask?.can_message === false ? (selectedTask.message_sentence ?? "") : null}
+                gone={selectedMark === "gone"}
+                onChanged={started}
+                waits={conversation?.card !== undefined ? "permission" : asking ? "question" : undefined}
+              />
             }
           />
         )}

@@ -8,7 +8,7 @@ import { answerQuestion, conversationPath, type Fetch, type QuestionReply, type 
 import { App, POLL_MS } from "../src/App";
 import { permissionLine } from "../src/Conversation";
 import { CANT_ANSWER } from "../src/HandOffNotice";
-import { ANSWER_ABOVE, DECLINE_TURNS_DOWN, MessageBox } from "../src/MessageBox";
+import { ANSWER_BELOW, DECLINE_TURNS_DOWN, MessageBox } from "../src/MessageBox";
 import {
   answerable,
   DISMISSED,
@@ -23,6 +23,7 @@ import {
   QuestionSlot,
   SENT,
   SESSION_REGION,
+  STILL_FOR_MS,
   SESSION_WORDS,
   STOOD_TOO_LONG,
   TEXT_LIMIT,
@@ -38,6 +39,18 @@ const dom = installDom();
 // React handles typing through input events only when the document has oninput.
 Reflect.set(dom.document, "oninput", null);
 const { createRoot } = await import("react-dom/client");
+// The question card reads its place on every frame; a frame here is a call to
+// frame(), and no element has a place unless a test gives it one.
+let next: (() => void) | undefined;
+Reflect.set(globalThis, "requestAnimationFrame", (run: () => void) => {
+  next = run;
+  return 1;
+});
+Reflect.set(globalThis, "cancelAnimationFrame", () => {
+  next = undefined;
+});
+Reflect.set(FakeElement.prototype, "getBoundingClientRect", () => ({ top: place, bottom: place + 100 }));
+let place = 0;
 
 function reply(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -432,18 +445,52 @@ test("closing a card the focus is on sends the focus to the main area, not to th
   });
 });
 
-test("the message box says where to answer an open question, and that Decline and send turns it down", () => {
-  const box = (mark: "waiting" | "working" | "your_turn", asking: boolean, blocked: string | null = null) =>
-    renderToStaticMarkup(<MessageBox taskId="d1" fetchFn={async () => reply(200, {})} mark={mark} asking={asking} blocked={blocked} />);
-  assert.ok(ANSWER_ABOVE.includes("card above"), ANSWER_ABOVE);
+test("the message box says where to answer what a card under it waits for, and that Decline and send turns it down", () => {
+  const box = (mark: "waiting" | "working" | "your_turn", waits: "question" | "permission" | undefined, blocked: string | null = null) =>
+    renderToStaticMarkup(<MessageBox taskId="d1" fetchFn={async () => reply(200, {})} mark={mark} waits={waits} blocked={blocked} />);
+  assert.ok(ANSWER_BELOW.includes("card below"), ANSWER_BELOW);
   assert.ok(DECLINE_TURNS_DOWN.startsWith("Decline and send "), DECLINE_TURNS_DOWN);
-  assert.ok(box("waiting", true).includes(`${ANSWER_ABOVE} ${DECLINE_TURNS_DOWN}`), box("waiting", true));
+  assert.ok(box("waiting", "question").includes(`${ANSWER_BELOW} ${DECLINE_TURNS_DOWN}`), box("waiting", "question"));
+  assert.ok(box("waiting", "permission").includes(ANSWER_BELOW) && !box("waiting", "permission").includes(DECLINE_TURNS_DOWN));
   // Without the Decline and send choice there's nothing to say about it.
   for (const mark of ["working", "your_turn"] as const) {
-    assert.ok(box(mark, true).includes(ANSWER_ABOVE) && !box(mark, true).includes(DECLINE_TURNS_DOWN), mark);
+    assert.ok(box(mark, "question").includes(ANSWER_BELOW) && !box(mark, "question").includes(DECLINE_TURNS_DOWN), mark);
   }
-  assert.ok(!box("waiting", false).includes(ANSWER_ABOVE));
-  assert.ok(!box("waiting", true, "It can't take messages.").includes(ANSWER_ABOVE));
+  assert.ok(!box("waiting", undefined).includes(ANSWER_BELOW));
+  assert.ok(!box("waiting", "question", "It can't take messages.").includes(ANSWER_BELOW));
+});
+
+test("a mouse click meant for what was there before a card came, moved or changed does nothing, and a later one counts", async (t) => {
+  let now = 10_000;
+  t.mock.method(performance, "now", () => now);
+  const wait = (ms: number) => {
+    next?.();
+    now += ms;
+  };
+  const mouse = (el: FakeElement) =>
+    act(async () => {
+      el.dispatchEvent(Object.assign(new FakeEvent("click"), { detail: 1 }));
+    });
+  await mounted(question([database]), async (m) => {
+    m.answer = async () => ({ ok: false, reason: "failed" });
+    wait(STILL_FOR_MS - 1);
+    await mouse(m.button("Dismiss"));
+    assert.equal(m.sent.length, 0, "the card has only just come");
+    place += 40;
+    wait(1);
+    await mouse(m.button("Dismiss"));
+    assert.equal(m.sent.length, 0, "the card has just moved");
+    wait(STILL_FOR_MS);
+    place += 40;
+    await mouse(m.button("Dismiss"));
+    assert.equal(m.sent.length, 0, "the card moved since the last frame");
+    wait(STILL_FOR_MS);
+    await mouse(m.button("Dismiss"));
+    assert.equal(m.sent.length, 1, "the card has been still long enough");
+    place += 40;
+    await m.click("Dismiss");
+    assert.equal(m.sent.length, 2, "the keyboard's click needs the focus on the button, so it always counts");
+  });
 });
 
 test("an option goes out by its place, with the id the card showed", async () => {
@@ -893,16 +940,16 @@ test("page: an answer that didn't reach the session says so after the conversati
   });
 });
 
-test("page: the card and the notice stand above the message box, which says how to answer only while the page can", async (t) => {
+test("page: the card and the notice stand under the message box, which says how to answer only while the page can", async (t) => {
   await withPage(t, { question: question([database]), notice }, async (page) => {
     await page.select();
     const at = (name: string) => elements(page.container).findIndex((e) => e.hasClass(name));
-    assert.ok(at("question-card") >= 0 && at("question-card") < at("message-box"));
-    assert.ok(page.container.textContent.includes(`${ANSWER_ABOVE} ${DECLINE_TURNS_DOWN}`), page.container.textContent);
+    assert.ok(at("message-box") >= 0 && at("message-box") < at("question-card"));
+    assert.ok(page.container.textContent.includes(`${ANSWER_BELOW} ${DECLINE_TURNS_DOWN}`), page.container.textContent);
     page.doc = { question: question([database], { answer_in_session: "stood_too_long" }), notice };
     await page.poll();
-    assert.ok(at("hand-off") >= 0 && at("hand-off") < at("message-box"));
-    assert.ok(!page.container.textContent.includes(ANSWER_ABOVE), page.container.textContent);
+    assert.ok(at("message-box") >= 0 && at("message-box") < at("hand-off"));
+    assert.ok(!page.container.textContent.includes(ANSWER_BELOW), page.container.textContent);
   });
 });
 
@@ -917,7 +964,7 @@ test("page: words typed for a question that ended elsewhere stay until the perso
     page.doc = {};
     await page.poll();
     assert.ok(page.container.textContent.includes("MariaDB, please"), page.container.textContent);
-    assert.ok(!page.container.textContent.includes(ANSWER_ABOVE), "nothing is left to answer");
+    assert.ok(!page.container.textContent.includes(ANSWER_BELOW), "nothing is left to answer");
     await page.select();
     await page.select();
     assert.ok(!page.container.textContent.includes("MariaDB, please"), "gone after leaving and coming back");

@@ -287,16 +287,14 @@ then this one again, so it starts on the latest window.
 ### J5a: Newest first, with no order control
 
 - **Setup:** the long conversation, opened afresh.
-- **Expect:** from the top under the header, any permission card,
-  question card or hand-off notice, then the Message box and Send, then
-  Show tool calls, then the items with the newest at the top, and Earlier
-  messages below them.
+- **Expect:** from the top under the header, the Message box and Send,
+  then any permission card or hand-off notice, then Show tool calls, then
+  the items with the newest at the top, and Earlier messages below them.
   The header holds no Oldest first / Newest first control. The line gives
   the order from the top, names the first and last note in the window and
   says whether a card or notice showed. It reads held only when the Message
-  box comes right after the card or notice, or first when none showed, the
-  items run newest to oldest downward, Earlier messages is below them and the
-  header has no order control.
+  box comes first, the items run newest to oldest downward, Earlier
+  messages is below them and the header has no order control.
 
 ### J5b: A conversation opens at the top
 

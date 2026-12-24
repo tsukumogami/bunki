@@ -130,7 +130,8 @@ reason `session-gone` in every mode, hold included, without running niwa;
 the held loop hands a waiting message for it back as `returned` with that
 reason, also without niwa; its held message is listed under
 `held_elsewhere`, not on its entry; and its conversation shows the
-`cannot-message` paragraph where the message box would be. A record whose `status` is `waiting`
+`cannot-message` paragraph where the message box would be, or, when the box
+holds typed words, that sentence with the words still there to copy. A record whose `status` is `waiting`
 gives `waiting`, and the entry's `wait` names its kind from `waitingFor`:
 `permission prompt` is `permission`, `input needed` is `question`, and any
 other string, an object or none is `dialog` (a number or a list is
@@ -432,8 +433,11 @@ question that goes away before they're sent, and the sentence that says a reply
 failed, stay there until the person closes
 them or leaves the conversation, what came of an answer or a Dismiss stays
 until the next question, and while a question the page can answer
-shows, the message box says to answer it in the card and that "Decline and
-send" turns it down. `POST /api/tasks/{id}/requests/{request}` with
+shows, the message box says to answer it in the card below, as it does for a
+permission card, and that "Decline and send" turns it down. A mouse click on the
+question card counts only once the card has kept its place and size for half a
+second (`STILL_FOR_MS`), so a card that comes or moves under the pointer doesn't
+take a click meant for what was there. `POST /api/tasks/{id}/requests/{request}` with
 `{"answer":"choose","picks":[{"question":0,"options":[1],"text":""}]}` answers it
 (409 `not_chosen` when the picks aren't an answer, 400 for a typed text past
 2,000 characters or a pick that names no `question`), and the hook then prints an allow whose `updatedInput` is
@@ -1388,22 +1392,15 @@ lines of tool calls, never the permission card, the question card or the
 hand-off notice, and a
 conversation opened again starts hidden; `ui/test/tools.test.tsx` covers it.
 A conversation reads newest first, with no setting and no other order: the
-permission card, question card or hand-off notice, then the message box, then the tool-call
+message box, then the permission card, question card or hand-off notice, then the tool-call
 control under the header, with the items latest first below them and
 Earlier messages under the items. The page keeps the reading position itself
 (`useScrollAnchor` in `ui/src/conversationOrder.ts`, with `overflow-anchor:
 none` on the conversation): at the top of the main region new items show
 under the controls and the view stays at the top, and scrolled down into
 older items, the first item reaching below the region's top stays where it
-was as items, a card or a notice arrive above it. While the message box is in
-sight and in use (it holds text, or the focus or the pointer is on it), the box
-is what stays where it was instead, at the top too, as a card above it comes,
-goes or is replaced; with the pointer on Send, Send is. A card that grows while
-the focus is in it stays put and moves the box down. Where scrolling can't hold
-the box, the hook keeps empty room above it or under the conversation, and lets
-it go once the box is empty and left. `ui/test/boxplace.test.tsx` covers this.
-An Earlier messages load puts the older window under the items, below that
-item, so it moves nothing.
+was as items, a card or a notice arrive above it. An Earlier messages load
+puts the older window under the items, below that item, so it moves nothing.
 A newly shown view starts from the top, and a move the page didn't make on a
 refresh (the window resized, or the page's own reset to the top) is taken as
 it is, never undone by the next refresh. `ui/test/order.test.tsx`,
