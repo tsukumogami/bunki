@@ -101,7 +101,7 @@ func TestEndingNiwa(t *testing.T) {
 			name, f, repos := mustMake(t, "acme", filepath.Join(t.TempDir(), "acme"), "r")
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			lines, wait := Runner{SearchPath: []string{"/bin", "/usr/bin", dir}}.Make(ctx, testGrace, name, f, repos)
+			lines, wait := Runner{SearchPath: []string{dir, "/bin", "/usr/bin"}}.Make(ctx, testGrace, name, f, repos)
 			if l := <-lines; string(l) != "{}" {
 				t.Fatalf("first line %q", l)
 			}
@@ -132,7 +132,7 @@ func TestEndingNiwaThatEndedOnItsOwn(t *testing.T) {
 	dir := fakeNiwa(t, "echo '{}'\nsleep 60 &\necho \"$$ $!\" > '"+pids+"'\nexit 0\n")
 	name, f, repos := mustMake(t, "acme", filepath.Join(t.TempDir(), "acme"), "r")
 	began := time.Now()
-	got, res := collect(Runner{SearchPath: []string{"/bin", "/usr/bin", dir}}.Make(context.Background(), testGrace, name, f, repos))
+	got, res := collect(Runner{SearchPath: []string{dir, "/bin", "/usr/bin"}}.Make(context.Background(), testGrace, name, f, repos))
 	t.Cleanup(func() { _ = syscall.Kill(pidsOf(t, pids)[1], syscall.SIGKILL) })
 	if took := time.Since(began); took > testGrace+KillWait+time.Second {
 		t.Fatalf("the run took %s with a child holding the output", took)
@@ -231,7 +231,7 @@ func lateRun(t *testing.T, dir string, hold bool) {
 	} else {
 		close(held)
 	}
-	lines, wait := Runner{SearchPath: []string{"/bin", "/usr/bin", dir}}.Make(ctx, testGrace, name, f, repos)
+	lines, wait := Runner{SearchPath: []string{dir, "/bin", "/usr/bin"}}.Make(ctx, testGrace, name, f, repos)
 	if l := <-lines; string(l) != "{}" {
 		t.Fatalf("first line %q", l)
 	}
