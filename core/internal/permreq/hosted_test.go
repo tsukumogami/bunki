@@ -723,6 +723,8 @@ func TestHostedCardMatchesTable(t *testing.T) {
 		"a command":                     {"Bash", ls},
 		"a long command":                {"Bash", `{"command":"` + strings.Repeat("z", 3000) + `"}`},
 		"a command outside the sandbox": {"Bash", `{"command":"make","dangerouslyDisableSandbox":true}`},
+		"a command with more to it":     {"Bash", `{"command":"make","description":"build","timeout":5,"run_in_background":true,"x":1}`},
+		"a write with more to it":       {"Write", `{"file_path":"/w/b","content":"hello","mode":"0777"}`},
 		"an edit":                       {"Edit", `{"file_path":"/w/a.go","old_string":"x","new_string":"y"}`},
 		"a write":                       {"Write", `{"file_path":"/w/b","content":"\u202ehello"}`},
 		"another tool":                  {"WebFetch", `{"url":"https://example.com"}`},
