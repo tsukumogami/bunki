@@ -12,7 +12,8 @@ goals: |
   next. Something goes away only when a contributor replaces it on purpose and
   says so in the same change, and a release that would lose something by
   accident, or that nobody has tried on current tools, stops before it is cut.
-upstream: docs/briefs/BRIEF-window-keep-list.md
+absorbed:
+  - docs/briefs/BRIEF-window-keep-list.md
 ---
 
 # PRD: window keep list
@@ -20,6 +21,24 @@ upstream: docs/briefs/BRIEF-window-keep-list.md
 ## Status
 
 Accepted
+
+Absorbed [BRIEF-window-keep-list](docs/briefs/BRIEF-window-keep-list.md); carried in Absorbed Brief.
+
+## Absorbed Brief
+
+The feature exists for the person who relies on the window. They should be able to update
+bunki without wondering what they'll lose: what worked before the update works after it,
+unless the owner decided, on record, to ship with something known to be broken.
+
+It meets people at five moments. A contributor breaks something without meaning to and
+learns it from their own pull request. A contributor replaces something on purpose and
+passes by saying what a person does now. A contributor only tidies a test, and one step
+moves them on. A releaser finds out, before a draft exists, that the hand part was done on
+an older tool. The owner lets one release out with a known failure, and the next one stops
+again.
+
+The list holds what works today, in terms of what a person can do. It catches accidents,
+not someone who means to get around it, and it changes nothing about the window.
 
 ## Problem Statement
 
