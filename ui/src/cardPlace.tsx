@@ -116,7 +116,9 @@ function moved(a: readonly Spot[], b: readonly Spot[]): boolean {
 //
 // Moves are found by watching the page for changes. The watcher runs after
 // the change and the conversation's own scroll that goes with it, and before
-// they're drawn.
+// they're drawn. Fonts that finish loading can move the card with no such
+// change, a long text that wraps differently for one, so it looks then too,
+// though the page may have been drawn with them by then.
 export function CardPlace({ className, controls = permissionButtons, children }: { className?: string; controls?: (place: HTMLElement) => HTMLElement[]; children: ReactNode }) {
   const ref = useRef<HTMLDivElement | null>(null);
   const roomRef = useRef<HTMLDivElement | null>(null);
@@ -240,6 +242,9 @@ export function CardPlace({ className, controls = permissionButtons, children }:
         check();
       }
     });
+    // A document may have no document.fonts, as in most of the page's tests.
+    const fonts = document.fonts as FontFaceSet | undefined;
+    fonts?.addEventListener("loadingdone", check);
     document.addEventListener("wheel", wheel, { capture: true, passive: true });
     document.addEventListener("scroll", scroll, true);
     window.addEventListener("resize", note);
@@ -250,6 +255,7 @@ export function CardPlace({ className, controls = permissionButtons, children }:
     return () => {
       gone = true;
       watcher.disconnect();
+      fonts?.removeEventListener("loadingdone", check);
       document.removeEventListener("wheel", wheel, true);
       document.removeEventListener("scroll", scroll, true);
       window.removeEventListener("resize", note);

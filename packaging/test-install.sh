@@ -495,16 +495,6 @@ old_copy() {
 
 base="file://$serve"
 
-# readme_command <heading>: the lines of the first bash block under that
-# heading of the README, before the next heading of any level.
-readme_command() {
-  awk -v heading="$1" '
-    !block && /^#+ / { on = ($0 == heading); next }
-    on && !done && $0 == "```bash" { block = 1; next }
-    block && $0 == "```" { block = 0; done = 1; next }
-    block { print }' "$repo/README.md"
-}
-
 # table_paths <file> <heading>: the path in the first column of each row of
 # the table under that heading, sorted.
 table_paths() {
@@ -516,7 +506,7 @@ echo "== the README's command and list of changed files"
 # it, so the cases below say nothing about any other command.
 route_command='curl -fsSL https://github.com/tsukumogami/bunki/releases/latest/download/install.sh | bash'
 for heading in "### Ubuntu" "### macOS"; do
-  command=$(readme_command "$heading")
+  command=$("$repo/packaging/readme-command.sh" "$repo/README.md" "$heading") || command=
   if [ -z "$command" ]; then
     fail "the README has no command under \"$heading\""
   elif [ "$command" = "$route_command" ]; then

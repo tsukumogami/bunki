@@ -200,7 +200,8 @@ the wheel's moves the card, it drops every click on the card, one a key makes
 included, judged by the time the press was made. A mouse press or a tap it
 drops doesn't move the focus either, or the next space typed would press the
 button. No scroll changes the room, or the card would stick at the pointer as
-the person scrolls past it. Keys differ from clicks in two ways. An arrow key
+the person scrolls past it. It looks again when fonts finish loading, though the page may have
+been drawn with them by then. Keys differ from clicks in two ways. An arrow key
 on a choice that comes in that time is dropped whole, so the focus and the
 choice never part. And a scroll that a key press on a settled card made holds up
 no further key, though a click still waits; a card that comes or changes holds
