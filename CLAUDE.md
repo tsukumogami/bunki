@@ -811,6 +811,10 @@ in the page, from the chooser with no workspace to the started session, and
 fails with any acting step left out but the one choosing Plain request, which
 the form starts on. It reads a step as "In **field**, type `text`", "In
 **field**, choose **option**" or "press **button**", so keep to those forms.
+`ui/test/installguides.test.ts` holds the quoted texts and bold buttons in each
+guide's "Open bunki" part, and the question `desktop/test/app-walks.md` expects
+at J1a, to the app's constants; `install-script.md` has no such part, and the
+test says so by name.
 Each fails when it finds nothing to read, so change a heading and its check
 together. The install script is the recommended route; the other guides say
 so, and that their route leaves the tools and the plugin to the reader.
