@@ -318,10 +318,16 @@ func TestTaskListRejectsInvalidSessions(t *testing.T) {
 	}
 }
 
-// TestTaskListSpeed times 100 sessions through each source and prints the
-// median of five runs.
+// TestTaskListSpeed times 100 sessions through each source, 50 of them with a
+// session file of about 4 KB in the Claude folder as on a busy machine, and
+// prints the median of five runs. A session with a file reads as working, so
+// the marks say how many files were read.
 func TestTaskListSpeed(t *testing.T) {
-	const sessions = 100
+	const sessions, live, fileSize = 100, 50, 4 << 10
+	claudeHome := t.TempDir()
+	if err := os.Mkdir(filepath.Join(claudeHome, "sessions"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	root := filepath.Join(t.TempDir(), "busy")
 	dir := filepath.Join(root, ".niwa", "sessions")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -341,6 +347,19 @@ func TestTaskListSpeed(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, id+".json"), mustJSON(t, rec), 0o600); err != nil {
 			t.Fatal(err)
 		}
+		if i >= live {
+			continue
+		}
+		file := map[string]any{
+			"pid":             10000 + i,
+			"sessionId":       id,
+			"status":          "busy",
+			"statusUpdatedAt": start.UnixMilli(),
+		}
+		file["padding"] = strings.Repeat("x", fileSize-len(mustJSON(t, file)))
+		if err := os.WriteFile(filepath.Join(claudeHome, "sessions", fmt.Sprintf("%d.json", 10000+i)), mustJSON(t, file), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	fake := buildFake(t)
 	sources := map[string]string{
@@ -350,17 +369,27 @@ func TestTaskListSpeed(t *testing.T) {
 	for _, mode := range []string{"listing", "records"} {
 		t.Run(mode, func(t *testing.T) {
 			var runs []time.Duration
+			read := 0
 			for range 5 {
 				began := time.Now()
-				list := taskList(t, sources[mode], []string{root})
+				list := taskListAt(t, claudeHome, sources[mode], []string{root})
 				runs = append(runs, time.Since(began))
 				if len(list.Tasks) != sessions || len(list.Problems) != 0 {
 					t.Fatalf("got %d tasks and %d problems, want %d and none", len(list.Tasks), len(list.Problems), sessions)
 				}
+				read = 0
+				for _, e := range list.Tasks {
+					if e.Mark == pagedata.MarkWorking {
+						read++
+					}
+				}
+				if read != live {
+					t.Fatalf("%d session files were read, want %d", read, live)
+				}
 			}
 			sort.Slice(runs, func(i, j int) bool { return runs[i] < runs[j] })
 			median := runs[len(runs)/2]
-			t.Logf("%s: %d sessions, median of 5 runs %s (runs %v)", mode, sessions, median, runs)
+			t.Logf("%s: %d sessions, %d session files of about %d bytes read, median of 5 runs %s (runs %v)", mode, sessions, read, fileSize, median, runs)
 			if median >= time.Second {
 				t.Fatalf("median %s, want under 1s", median)
 			}
@@ -609,11 +638,19 @@ func listingFor(t *testing.T, workspaces []niwaWorkspace) []byte {
 	return append(mustJSON(t, doc), '\n')
 }
 
-// taskList serves GET /api/tasks with the real sources, niwa found in
-// niwaPath and roots named, checks the response against the committed schema,
-// logs it, and returns it.
+// taskList is taskListAt with an empty Claude folder, so no session has a
+// status record.
 func taskList(t *testing.T, niwaPath string, roots []string) pagedata.TaskList {
 	t.Helper()
+	return taskListAt(t, t.TempDir(), niwaPath, roots)
+}
+
+// taskListAt serves GET /api/tasks with the real sources, niwa found in
+// niwaPath, the session files in claudeHome and roots named, checks the
+// response against the committed schema, logs it, and returns it.
+func taskListAt(t *testing.T, claudeHome, niwaPath string, roots []string) pagedata.TaskList {
+	t.Helper()
+	ownHome(t, claudeHome)
 	h, cred := testHandler(t, niwaPath, roots)
 	req := httptest.NewRequest("GET", "http://"+fixtureAddr+"/api/tasks", nil)
 	req.Header.Set(guard.CredentialHeader, cred)

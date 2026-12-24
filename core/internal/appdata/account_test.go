@@ -12,12 +12,18 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/tsukumogami/bunki/core/tools/offreal"
 )
 
 // dialArg runs the test binary as a dialer instead of the tests: given
 // `appdata-dial <path>`, it dials the unix socket at path and prints "connected",
 // "denied" for a permission error, or "failed: <error>".
 const dialArg = "appdata-dial"
+
+// sudoEnv, set to 1, asks for the part of TestListenHookRefusesAnotherAccount
+// that runs a program as another account through sudo.
+const sudoEnv = "BUNKI_TEST_SUDO"
 
 func TestMain(m *testing.M) {
 	if len(os.Args) == 3 && os.Args[1] == dialArg {
@@ -33,14 +39,16 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(0)
 	}
-	os.Exit(m.Run())
+	os.Exit(offreal.Run(m.Run))
 }
 
 // A connection to the hook socket from another user account is refused at
 // the socket: the data directory is owner-only, so another account can't
-// reach the name. The test runs a copy of itself as nobody through sudo; it
-// skips with a reason when sudo can't run without a password here, and fails
-// instead under GitHub Actions, whose runners can, so CI can't skip it.
+// reach the name. The test runs a copy of itself as nobody through sudo, but
+// starts sudo only under GitHub Actions or when BUNKI_TEST_SUDO=1 asks for it.
+// Asked for, it skips with a reason when sudo can't run without a password
+// here; under GitHub Actions, whose runners can, it fails instead, so CI can't
+// skip it.
 func TestListenHookRefusesAnotherAccount(t *testing.T) {
 	// /tmp, resolved (on macOS it's a link to /private/tmp), is open to
 	// every account, so only the data directory can refuse the other one.
@@ -91,8 +99,12 @@ func TestListenHookRefusesAnotherAccount(t *testing.T) {
 		t.Fatalf("the socket %s isn't in the data directory", sock)
 	}
 
+	inCI := os.Getenv("GITHUB_ACTIONS") == "true"
+	if !inCI && os.Getenv(sudoEnv) != "1" {
+		t.Skipf("sudo isn't started unless asked for, so another account isn't tried; set %s=1 to try it, as CI does without it", sudoEnv)
+	}
 	if err := exec.Command("sudo", "-n", "true").Run(); err != nil {
-		if os.Getenv("GITHUB_ACTIONS") == "true" {
+		if inCI {
 			t.Fatalf("sudo can't run without a password, so another account can't be tried: %v", err)
 		}
 		t.Skipf("sudo can't run without a password here (%v), so another account can't be tried; CI runs it", err)

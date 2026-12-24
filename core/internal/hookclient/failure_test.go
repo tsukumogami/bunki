@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/appdata"
+	"github.com/tsukumogami/bunki/core/tools/offreal"
 )
 
 // pidFileEnv names a file the test binary, run as `hook`, writes its
@@ -30,7 +31,7 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(Run(os.Stdin, os.Stdout))
 	}
-	os.Exit(m.Run())
+	os.Exit(offreal.Run(m.Run))
 }
 
 // dataDir opens a data directory under a short temporary folder, so its

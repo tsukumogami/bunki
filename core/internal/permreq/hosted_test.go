@@ -20,6 +20,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/child"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/tools/offreal"
 )
 
 // scripted builds the stand-in for Claude Code once, under the name a launch
@@ -38,7 +39,7 @@ var scripted = sync.OnceValues(func() (string, error) {
 })
 
 func TestMain(m *testing.M) {
-	code := m.Run()
+	code := offreal.Run(m.Run)
 	if path, err := scripted(); err == nil {
 		_ = os.RemoveAll(filepath.Dir(path))
 	}

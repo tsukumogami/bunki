@@ -1,6 +1,57 @@
 # The core's end-to-end, sentinel and load tests
 
-Read this before changing the scripted session, the fake niwa and koto, the strace allow-list or a timed test. What the sentinel guards is in [core-guards.md](core-guards.md).
+Read this before adding a Go test package or changing the scripted session, the fake niwa and koto, the strace allow-list or a timed test. What the sentinel guards is in [core-guards.md](core-guards.md).
+
+## What `go test ./...` keeps away from
+
+`go test ./...` starts no `niwa`, `claude` or `koto` installed on the machine,
+reads nothing in the home folder of whoever runs it except Go's own settings and
+caches, and doesn't start `sudo` unless asked. `core/tools/offreal` keeps it so. Every
+test package has a `TestMain` that runs its tests through `offreal.Run`, which
+first gives the process:
+
+- a decoy `HOME`, `CLAUDE_CONFIG_DIR` and XDG folders, all temporary;
+- a `PATH` that starts with decoy `niwa`, `claude` and `koto`, and in which a
+  folder holding a real one is replaced by links to everything else in it.
+
+A test that forgets to bring its own gets a decoy, never the real thing. When
+the tests are done, `offreal.Run` fails the package if a decoy was started or
+looked in, and names it: `started niwa sessions --json`, or `looked in the home
+folder: ~/.claude/sessions`. It sees a look at the home folder by the access
+time of the decoy's folders and links, so it refuses to run any test where the
+temporary folder keeps no access times; `TMPDIR` can name one that does.
+
+So a test sets `PATH`, `HOME` and `CLAUDE_CONFIG_DIR` itself with `t.Setenv`
+when what it runs reads them; in `core/cmd/bunki-core`, `ownMachine` and
+`ownHome` do that. A search path a test passes directly has the folder of its
+fake first, before `/bin` and `/usr/bin`. A new test package needs this file,
+and `TestEveryTestPackageUsesRun` fails without it:
+
+```go
+func TestMain(m *testing.M) { os.Exit(offreal.Run(m.Run)) }
+```
+
+Only `_test.go` files may import the helper; `TestOnlyTestsImportThis` holds that.
+
+What the check can't see:
+
+- a program started by its full path, or found through a search path the test
+  passes directly rather than through `PATH`;
+- a home folder reached by a written-out path or from the account database
+  rather than `HOME`;
+- any other program or folder of the machine's;
+- which test it was: run them one at a time with `-run`;
+- on macOS, a lookup in the home folder that finds nothing. Listing a folder is
+  what the check relies on there.
+
+`TestListenHookRefusesAnotherAccount` runs a program as another account through
+`sudo`. It does so in CI, and elsewhere only with `BUNKI_TEST_SUDO=1`; without
+it the test skips and names the variable.
+
+`TestTaskListSpeed` lists 100 sessions, 50 of them with a made-up session file
+of about 4 KB, and says how many of those files it read.
+
+## The scripted session
 
 The
 sentinel and the end-to-end test run the same scripted session
