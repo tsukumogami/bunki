@@ -12,9 +12,14 @@
 // returns anything but 0: the harness reads exit status 2 from a hook as a
 // deny.
 //
-// A toolkit question (QuestionTool) raises the same hook but isn't a
-// permission request: the hook prints nothing and returns 0 at once, without
-// dialing bunki-core, so the question stands in the session untouched.
+// A toolkit question (QuestionTool) raises the same hook. bunki-core closes the
+// connection at once unless a page has the session's conversation open, so the
+// question then stands in the session untouched. A person's answer comes back as
+// the call's whole input with the answers in it. The hook never denies a
+// question. render is the one place that knows the hook event's name and the
+// shape of its output, which are taken from Claude Code's public hook
+// documentation; that a question takes an answer this way is unconfirmed against
+// the real program.
 //
 // It makes the one outbound connection in bunki-core's binary, to that one
 // socket name; readonlycheck holds it to that.
@@ -39,8 +44,9 @@ const socketName = "hook.sock"
 const (
 	// MaxInput is how much of the harness's request the hook reads.
 	MaxInput = 1 << 20
-	// maxAnswer is the longest answer line the hook reads back.
-	maxAnswer = 4 << 10
+	// maxAnswer is the longest answer line the hook reads back. An answered
+	// question's holds the call's whole input.
+	maxAnswer = MaxInput
 	// dialTimeout bounds the connect.
 	dialTimeout = time.Second
 	// StandingTime is how long the hook waits for an answer before it gives
@@ -55,8 +61,8 @@ const (
 const WireVersion = 1
 
 // QuestionTool is the harness's toolkit question tool. The harness raises
-// the PermissionRequest hook for it, but it's a question for the person in
-// the session, never a permission request bunki holds.
+// the PermissionRequest hook for it, but it's a question for the person, never
+// a permission request.
 const QuestionTool = "AskUserQuestion"
 
 // Request is the line the hook sends bunki-core.
@@ -67,11 +73,13 @@ type Request struct {
 	ToolInput json.RawMessage `json:"tool_input,omitempty"`
 }
 
-// Answer is the line bunki-core sends back.
+// Answer is the line bunki-core sends back. UpdatedInput is set only for an
+// answered question: the call's own input with the person's answers in it.
 type Answer struct {
-	V        int    `json:"v"`
-	Decision string `json:"decision"`
-	Message  string `json:"message,omitempty"`
+	V            int             `json:"v"`
+	Decision     string          `json:"decision"`
+	Message      string          `json:"message,omitempty"`
+	UpdatedInput json.RawMessage `json:"updated_input,omitempty"`
 }
 
 // Decisions.
@@ -85,8 +93,9 @@ type output struct {
 	HookSpecificOutput struct {
 		HookEventName string `json:"hookEventName"`
 		Decision      struct {
-			Behavior string `json:"behavior"`
-			Message  string `json:"message,omitempty"`
+			Behavior     string          `json:"behavior"`
+			Message      string          `json:"message,omitempty"`
+			UpdatedInput json.RawMessage `json:"updatedInput,omitempty"`
 		} `json:"decision"`
 	} `json:"hookSpecificOutput"`
 }
@@ -117,7 +126,7 @@ func Run(stdin io.Reader, stdout io.Writer) (code int) {
 // nothing is printed.
 func decide(stdin io.Reader) ([]byte, bool) {
 	req, err := readRequest(stdin)
-	if err != nil || req.ToolName == QuestionTool {
+	if err != nil {
 		return nil, false
 	}
 	conn, err := net.DialTimeout("unix", socketName, dialTimeout)
@@ -150,7 +159,7 @@ func decide(stdin io.Reader) ([]byte, bool) {
 			if !ok {
 				return nil, false
 			}
-			return render(a)
+			return render(req.ToolName, a)
 		case s := <-signals:
 			if endSignals[s.String()] {
 				return nil, false
@@ -196,7 +205,7 @@ func exchange(conn net.Conn, req Request) (Answer, error) {
 	if _, err := conn.Write(append(line, '\n')); err != nil {
 		return Answer{}, err
 	}
-	r := bufio.NewReaderSize(io.LimitReader(conn, maxAnswer), maxAnswer)
+	r := bufio.NewReader(io.LimitReader(conn, maxAnswer))
 	got, err := r.ReadBytes('\n')
 	if err != nil {
 		return Answer{}, err
@@ -211,14 +220,21 @@ func exchange(conn net.Conn, req Request) (Answer, error) {
 	return a, nil
 }
 
-// render is the line printed for an answer: an allow, which adds no rule,
-// or a deny with its message.
-func render(a Answer) ([]byte, bool) {
+// render is the line printed for an answer to a call of tool: an allow, which
+// adds no rule, or a deny with its message. A question is only ever allowed with
+// its answers, and no other call is allowed with a changed input; anything else
+// prints nothing.
+func render(tool string, a Answer) ([]byte, bool) {
+	answered := a.Decision == Allow && len(a.UpdatedInput) > 0
+	if answered != (tool == QuestionTool) || !answered && len(a.UpdatedInput) > 0 {
+		return nil, false
+	}
 	var out output
 	out.HookSpecificOutput.HookEventName = "PermissionRequest"
 	switch a.Decision {
 	case Allow:
 		out.HookSpecificOutput.Decision.Behavior = Allow
+		out.HookSpecificOutput.Decision.UpdatedInput = a.UpdatedInput
 	case Deny:
 		out.HookSpecificOutput.Decision.Behavior = Deny
 		out.HookSpecificOutput.Decision.Message = a.Message

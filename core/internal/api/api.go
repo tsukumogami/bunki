@@ -682,16 +682,23 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	for _, t := range found {
 		if t.Entry.ID == id {
+			if s.requests != nil && window.Mode == pagedata.WindowFrom {
+				// Only the conversation on screen is read on from a window
+				// the page holds; the home view reads the latest one.
+				s.requests.Viewed(t.Entry.ID, t.Session.SessionID)
+			}
 			doc := s.conversations.Conversation(r.Context(), t, window)
 			if s.requests != nil {
 				doc.Card = s.requests.Card(t.Entry.ID)
+				doc.Question = s.requests.Question(t.Entry.ID)
 				if doc.Status == pagedata.StatusOK {
 					doc.Items = mergeLines(doc.Items, linesWithin(s.requests.Lines(t.Entry.ID), doc.StartTime, doc.EndTime))
 				}
 			}
-			// A task waiting on something bunki holds no card for gets a
+			// A task waiting on something the page can't answer gets a
 			// hand-off notice saying where to answer it.
-			if doc.Card == nil && s.marker != nil {
+			answerable := doc.Card != nil || doc.Question != nil && doc.Question.AnswerInSession == ""
+			if !answerable && s.marker != nil {
 				if read := s.marker.Read([]tasks.Task{t}); len(read) == 1 {
 					doc.Notice = marks.NoticeFor(t, read[0], s.handOff())
 				}

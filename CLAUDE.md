@@ -410,10 +410,29 @@ session, tool and input, and prints the harness's allow or deny line once the
 person answers; anything else, SIGTERM included, ends it with no output, so
 the request stands in the task's own terminal. A toolkit question
 (`AskUserQuestion`, `hookclient.QuestionTool`) raises the same hook but is
-never a permission request: the hook exits 0 at once with no output and
-never dials, and `permreq` closes one it's sent unanswered, with no card
-and no line, so the question stands in the session and the page shows
-only the hand-off notice. `core/internal/permreq` holds
+never a permission request, and never shows as a `card`. `permreq.Table`
+(`core/internal/permreq/asked.go`) holds one per session, only while a page
+has the session's conversation open: a `GET /api/tasks/{id}/conversation`
+with `?from=` in the last 15 seconds (`ViewedFor`; the home view reads
+without it). It shows as the conversation document's `question` and takes its
+place over the hand-off notice. `POST /api/tasks/{id}/requests/{request}` with
+`{"answer":"choose","picks":[{"question":0,"options":[1],"text":""}]}` answers it
+(409 `not_chosen` when the picks aren't an answer, 400 for a typed text past
+2,000 characters), and the hook then prints an allow whose `updatedInput` is
+the question's own input with `answers` added. `{"answer":"deny"}` closes it.
+Closing it, leaving the conversation and every other end send the hook
+nothing: it exits 0 with no output, never a deny, and the question stands in
+the session. A question no page has open, or one the page couldn't show, goes
+back at once with no `question`, and the page shows only the hand-off notice.
+Two show with `answer_in_session` set, which the page can't answer, beside the
+notice: `for_record`, one meant for a koto decision record (`forRecord`: a
+`#<hex>` header or a `[need ` tag), whose hook is let go at once, and
+`stood_too_long`, one held 2 minutes (`QuestionTime`, short until it's measured
+that the session shows its own dialog while the hook waits). That Claude Code
+takes the hook's answer, and runs the hook when permission prompts are
+skipped, comes from its documentation and isn't measured;
+`docs/designs/current/DESIGN-bunki-terminal-questions.md` says why each of
+these is so. `core/internal/permreq` holds
 one request per session, matched to a listed task by session id, and shows
 it as the conversation document's `card`. The match (`Server.TaskForSession`
 in `core/internal/api/changes.go`) looks in the last task-list read that gave

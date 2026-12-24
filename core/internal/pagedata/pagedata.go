@@ -389,11 +389,25 @@ type Card struct {
 // An answer names a question and its options by their places in these lists,
 // from 0. Every text is the agent's, whole, with invisible characters shown as
 // escapes, so it's drawn as text and never sent back as an answer.
+// AnswerInSession is set for a question the page shows but can't answer, and
+// says why it's left to the session's terminal: one of QuestionReasons.
 type Question struct {
-	ID        string         `json:"id"`
-	RaisedAt  string         `json:"raised_at"`
-	Questions []QuestionPart `json:"questions"`
+	ID              string         `json:"id"`
+	RaisedAt        string         `json:"raised_at"`
+	Questions       []QuestionPart `json:"questions"`
+	AnswerInSession string         `json:"answer_in_session,omitempty"`
 }
+
+// Why a question the page shows is answered in the session's terminal: it's
+// meant for a record that takes only the person's own answer, or bunki held it
+// as long as it holds one and left it to the session.
+const (
+	QuestionForRecord    = "for_record"
+	QuestionStoodTooLong = "stood_too_long"
+)
+
+// QuestionReasons are the values AnswerInSession may take.
+var QuestionReasons = []string{QuestionForRecord, QuestionStoodTooLong}
 
 // QuestionPart is one of the questions asked together. Header is a short label
 // for it and may be empty. The person picks one of the options or types a text

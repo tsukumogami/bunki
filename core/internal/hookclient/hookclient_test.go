@@ -7,7 +7,6 @@ import (
 	"os"
 	"strings"
 	"testing"
-	"time"
 )
 
 const (
@@ -99,19 +98,37 @@ func TestNothingToAsk(t *testing.T) {
 	}
 }
 
-// A toolkit question is never a permission request bunki holds: the hook
-// prints nothing, exits 0 and never dials bunki-core, so the question stands
-// in the session for the person to answer there.
-func TestQuestionNotForwarded(t *testing.T) {
-	got := core(t, `{"v":1,"decision":"allow"}`)
-	question := `{"session_id":"s1","hook_event_name":"PermissionRequest","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Which one?","header":"Pick","options":[{"label":"A","description":"a"},{"label":"B","description":"b"}],"multiSelect":false}]}}`
-	out, code := run(question)
-	if code != 0 || out != "" {
-		t.Errorf("bunki-core holds it as a permission request: = %d %q, want 0 and nothing", code, out)
+const questionInput = `{"session_id":"s1","hook_event_name":"PermissionRequest","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Which one?","header":"Pick","options":[{"label":"A","description":"a"},{"label":"B","description":"b"}],"multiSelect":false}]}}`
+
+// A question goes to bunki-core whole, and the hook prints an allow only with
+// the changed input that holds the answer. Any other reply, a deny included,
+// prints nothing, so the question stands in the session.
+func TestQuestion(t *testing.T) {
+	const answered = `{"questions":[{"question":"Which one?"}],"answers":{"Which one?":"B"}}`
+	for _, c := range []struct{ name, answer, want string }{
+		{"answered", `{"v":1,"decision":"allow","updated_input":` + answered + `}`,
+			`{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow","updatedInput":` + answered + `}}}` + "\n"},
+		{"closed unanswered", "", ""},
+		{"an allow with no answer", `{"v":1,"decision":"allow"}`, ""},
+		{"a deny", `{"v":1,"decision":"deny","message":"no"}`, ""},
+		{"a deny with an input", `{"v":1,"decision":"deny","updated_input":` + answered + `}`, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := core(t, c.answer)
+			if out, code := run(questionInput); code != 0 || out != c.want {
+				t.Errorf("= %d %q, want 0 %q", code, out, c.want)
+			}
+			if line := <-got; !strings.Contains(line, `"tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Which one?","header":"Pick"`) {
+				t.Errorf("bunki-core was sent %q", line)
+			}
+		})
 	}
-	select {
-	case line := <-got:
-		t.Fatalf("bunki-core holds it as a permission request: the hook sent %q", line)
-	case <-time.After(200 * time.Millisecond):
+}
+
+// No call but a question is allowed with a changed input.
+func TestChangedInputOnlyForAQuestion(t *testing.T) {
+	core(t, `{"v":1,"decision":"allow","updated_input":{"command":"rm"}}`)
+	if out, code := run(input); code != 0 || out != "" {
+		t.Errorf("= %d %q, want 0 and nothing", code, out)
 	}
 }

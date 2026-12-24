@@ -79,7 +79,7 @@ in tsukumogami/shirabe#3190, wouldn't take it.
 
 #### Chosen: show a question meant for a record, and leave its answer to the terminal
 
-It is served with `answer_in_session: true`, so the page can show what was asked
+It is served with `answer_in_session` set to `for_record`, so the page can show what was asked
 and say to answer in the session's terminal. bunki-core refuses an answer to it.
 The hook lets go at once, so the terminal has it with no wait. This holds
 whichever label the real program turns out to write.
@@ -145,8 +145,8 @@ to set aside in the window. The two must not be made to match.
 | The person picked options or typed a text | allow, with the answers | `answered` |
 | The person closed the question | nothing | none |
 | No window has the conversation open, or it stopped being open | nothing | none |
-| 45 minutes passed | nothing | none, and the notice says it stood too long |
-| It is meant for a record | nothing, at once | none |
+| Two minutes passed; the page still shows it, marked `stood_too_long` | nothing | none |
+| It is meant for a record; the page shows it, marked `for_record` | nothing, at once | none |
 | bunki can't show it (`readQuestions`) | nothing, at once | none |
 | It ended in the session | nothing | `ended_in_session` |
 | bunki-core stopped or isn't running | nothing | none |
@@ -163,12 +163,20 @@ that has stalled. How long that can last:
 - after the window leaves the conversation or closes, 15 seconds. The page reads
   every 5 seconds, and may rest a little longer after a slow list, so a shorter
   limit would drop a question somebody is reading;
-- with the conversation left open, 45 minutes. That's `StandingTime`, the limit
-  a permission request has. The hook's own limit and the time the plugin gives
-  the hook are set just past it, so a longer one would need all three changed,
-  and a shorter one would take a question away from someone thinking about it.
+- with the conversation left open, 2 minutes (`QuestionTime`). A window can be
+  left open at home while the person answers from a phone, and a question that
+  showed nowhere else would be kept from them. For a permission request the
+  terminal's own dialog was measured to stand during the hold
+  ([DESIGN-bunki-permission-requests](DESIGN-bunki-permission-requests.md), "First
+  answer wins"). For a question, on the same event, that's likely and not
+  measured. Once it is, this limit can be `StandingTime`, the 45 minutes a
+  permission request has. The hook's own limit and the time the plugin gives it
+  stay as they are.
 
-Closing the question in the window hands it to the terminal at once.
+After the two minutes the page still shows the question, with
+`answer_in_session` set to `stood_too_long`, so the card can say to answer in the
+session and why. Closing the question in the window hands it to the terminal at
+once. The hold doesn't depend on the window being visible or in use.
 
 ## Solution Architecture
 
@@ -229,4 +237,5 @@ drawn as text.
 
 - The points under "What the documentation says, and what isn't known" need a
   check against the real program.
-- A window left open on a conversation holds its question for up to 45 minutes.
+- A window left open on a conversation holds its question for up to 2 minutes,
+  and a person who takes longer to answer has to go to the terminal.
