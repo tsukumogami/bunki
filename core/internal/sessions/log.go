@@ -1,0 +1,190 @@
+package sessions
+
+import (
+	"bytes"
+	"cmp"
+	"encoding/json"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/tsukumogami/bunki/core/internal/hostlib"
+)
+
+// logDir is the data directory's folder of logs, one per session, each named
+// by its session id, which is known before niwa registers the session.
+const (
+	logDir    = "sessions"
+	logSuffix = ".jsonl"
+)
+
+// maxLog is the longest log read back, about a hundred thousand acts.
+const maxLog = 8 << 20
+
+// maxWhy is the longest reason logged, in bytes. A process gives its own
+// reason for exiting, so its length isn't bunki's to choose.
+const maxWhy = 500
+
+// The events a log line can hold.
+const (
+	eventPrepared   = "prepared"
+	eventRegistered = "registered"
+	eventStarting   = "starting" // a process is about to start
+	eventStarted    = "started"
+	eventStopped    = "stopped"
+	eventResumed    = "resumed"
+	eventSending    = "sending" // the first message is about to go
+	eventSent       = "sent"    // and went
+	eventEnded      = "ended"
+	eventRemoved    = "removed"
+	eventActed      = "acted"
+)
+
+// actMessage is the act of sending a message.
+const actMessage = "message"
+
+// entry is one line of a log. It has no field for an environment, an argument
+// or an error's text, so none of those can reach the file.
+type entry struct {
+	Time  time.Time `json:"time"`
+	Event string    `json:"event"`
+	// SessionID, Instance and Message are on the prepared line, written
+	// before niwa registers the session so that a crash loses neither. niwa
+	// doesn't keep the first message, and a start that failed before sending
+	// it needs it again.
+	SessionID hostlib.SessionID `json:"session_id,omitempty"`
+	Instance  string            `json:"instance,omitempty"`
+	Message   string            `json:"message,omitempty"`
+	// DispatchID is on the registered line.
+	DispatchID hostlib.DispatchID `json:"dispatch_id,omitempty"`
+	// PID and Began, the process's id and when it started, are on a started
+	// and a resumed line.
+	PID   int   `json:"pid,omitempty"`
+	Began int64 `json:"began,omitempty"`
+	// Why is on a stopped line, and Unended with it when the process may
+	// still be alive.
+	Why     string `json:"why,omitempty"`
+	Unended bool   `json:"unended,omitempty"`
+	// Act is on an acted line.
+	Act string `json:"act,omitempty"`
+}
+
+// logPath is a session's log, relative to the data directory. The caller has
+// checked id with Valid.
+func logPath(id hostlib.SessionID) string {
+	return filepath.Join(logDir, string(id)+logSuffix)
+}
+
+// history is what a log says of its session.
+type history struct {
+	dispatchID hostlib.DispatchID
+	instance   string
+	registered time.Time
+	lastAct    time.Time
+	// last is the last event that moved the session: not an act, the first
+	// message, or its removal, which niwa's holds say better.
+	last string
+	why  string
+	// message is the first message until it has been sent, and empty from then
+	// on, or when the log is lost. unsure is whether it was about to be sent
+	// when bunki or the send failed, so nobody can tell whether it arrived.
+	message  string
+	unsure   bool
+	finished bool
+	removed  bool
+	// left is the process the log has as running, along with one niwa named at
+	// open when they couldn't all be ended. unknown is whether one may be
+	// running that the log can't name.
+	left    []hostlib.LiveProcess
+	unknown bool
+}
+
+// withLive is left with the process niwa names, if any, added. One with the
+// same id is the same process when either start time is unknown, and then the
+// known time is kept, since a process can't be confirmed without it.
+func withLive(left []hostlib.LiveProcess, live *hostlib.LiveProcess) []hostlib.LiveProcess {
+	if live == nil {
+		return left
+	}
+	all := slices.Clone(left)
+	for i, p := range all {
+		if p.PID == live.PID && (p.Started == live.Started || p.Started == 0 || live.Started == 0) {
+			all[i].Started = cmp.Or(p.Started, live.Started)
+			return all
+		}
+	}
+	return append(all, *live)
+}
+
+// apply adds one line to what's known.
+func (h *history) apply(e entry) {
+	switch e.Event {
+	case eventActed:
+		h.lastAct = e.Time
+		if e.Act == actMessage {
+			h.message, h.unsure = "", false // the person has moved on
+		}
+		return
+	case eventSending:
+		h.unsure = true
+		return
+	case eventSent:
+		h.message, h.unsure = "", false
+		return
+	case eventPrepared:
+		h.instance, h.message = e.Instance, e.Message
+		h.registered, h.lastAct = e.Time, e.Time
+	case eventRegistered:
+		h.dispatchID = e.DispatchID
+	case eventRemoved:
+		h.removed = true
+		h.left, h.unknown = nil, false // no more is known of a process by now
+		return
+	case eventStarting:
+		h.why, h.left, h.unknown = "", nil, true
+	case eventStarted, eventResumed:
+		h.why, h.unknown = "", false
+		h.left = []hostlib.LiveProcess{{PID: e.PID, Started: e.Began}}
+	case eventStopped:
+		h.why = e.Why
+		if !e.Unended {
+			h.left, h.unknown = nil, false
+		}
+	case eventEnded:
+		h.finished = true
+		h.why = ""
+		h.left, h.unknown = nil, false // it's logged only once no process is left
+	default:
+		return
+	}
+	h.last = e.Event
+}
+
+// replay reads a log. A line that doesn't parse, as one a crash cut short, is
+// passed over.
+func replay(data []byte) history {
+	var h history
+	for line := range bytes.Lines(data) {
+		var e entry
+		if json.Unmarshal(line, &e) == nil {
+			h.apply(e)
+		}
+	}
+	return h
+}
+
+// clip makes a reason fit a log line. Bytes that aren't UTF-8 become a
+// question mark, since the page's fonts don't draw U+FFFD.
+func clip(why string) string {
+	why = strings.ToValidUTF8(why, "?")
+	if len(why) <= maxWhy {
+		return why
+	}
+	cut := maxWhy
+	for !utf8.RuneStart(why[cut]) {
+		cut--
+	}
+	return why[:cut]
+}

@@ -79,13 +79,18 @@ afterwards when the make didn't finish, until a retry clones every repository
 or you dismiss it. A make or retry bunki ended before niwa answered shows as
 not finished the next time bunki starts. It also holds `plugin/`, the
 permission hook every task bunki starts carries, `hook-path`, the program
-that hook runs, and, while bunki-core runs, the socket `hook.sock`. A task
-still running after you remove bunki asks for permission in its own
-terminal again, since the hook finds nothing to run. bunki-core prints one line, the address to open, on
-127.0.0.1 (port 7471 unless you pass `--port`), ending in a one-time start code
-after `#`. Opening it lets that browser use the page; the page keeps the
-credential it gets for that start, so a reload or a second tab keeps working.
-Restarting bunki-core prints a new link.
+that hook runs, and, while bunki-core runs, the socket `hook.sock`. Once bunki
+runs sessions itself, which it doesn't yet, it also holds `copy-id`, a random id
+for this directory, and `sessions/`, one log per session of when it started,
+stopped, resumed and ended and why, and when you sent it a message or
+interrupted it, with its folder and its first message but no later message and
+no setting in it, kept until the session has been removed and you dismiss it. A
+task still running after you remove bunki asks for permission in its own
+terminal again, since the hook finds nothing to run. bunki-core prints one
+line, the address to open, on 127.0.0.1 (port 7471 unless you pass `--port`),
+ending in a one-time start code after `#`. Opening it lets that browser use the
+page; the page keeps the credential it gets for that start, so a reload or a
+second tab keeps working. Restarting bunki-core prints a new link.
 
 By default the page lists the sessions of every workspace niwa knows about. Pass
 `--workspace-root <dir>` (repeat it for more than one) to show only those
