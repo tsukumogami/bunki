@@ -870,6 +870,17 @@ time,
   margin-top: var(--s-3);
 }
 
+/* What came of a reply, once its question is gone: the sentence alone. */
+.question-card.question-done {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.question-done .question-status {
+  margin-top: 0;
+}
+
 .question-unsent {
   display: grid;
   gap: var(--s-1);

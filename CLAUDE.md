@@ -424,7 +424,8 @@ question of the session takes an older one's place. The page draws it as
 in one shaded block per question and bunki's outside them; words typed for a
 question that goes away before they're sent, and the sentence that says a reply
 failed, stay there until the person closes
-them or leaves the conversation, and while a question the page can answer
+them or leaves the conversation, what came of an answer or a Dismiss stays
+until the next question, and while a question the page can answer
 shows, the message box says to answer it in the card and that "Decline and
 send" turns it down. `POST /api/tasks/{id}/requests/{request}` with
 `{"answer":"choose","picks":[{"question":0,"options":[1],"text":""}]}` answers it

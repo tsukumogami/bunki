@@ -274,7 +274,7 @@ test("a typed text that was sent isn't shown as not sent", async () => {
     assert.ok(m.text().includes(SENT), m.text());
     assert.ok(!m.text().includes("not sent"), m.text());
     await m.render(undefined);
-    assert.equal(m.text(), "", "and nothing of it stays once the question is gone");
+    assert.equal(m.text(), SENT, "only what came of it stays once the question is gone");
   });
 });
 
@@ -299,7 +299,7 @@ test("a question that goes away while the person types leaves their words, until
     await m.click("Close");
     assert.ok(!m.text().includes("BSD, please"), m.text());
     await m.render(undefined);
-    assert.equal(m.text(), "");
+    assert.equal(m.text(), SENT);
   });
 });
 
@@ -310,9 +310,10 @@ test("a question that goes away while its answer is on the way isn't called unse
     await m.type("MariaDB");
     await m.click("Send answer");
     await m.render(undefined);
-    assert.equal(m.text(), "", "nothing to say before the answer is in");
+    assert.ok(m.text().includes("Which database") && !m.text().includes(NOT_OPEN), "nothing changes before the answer is in");
+    assert.equal(m.button("Send answer").hasAttribute("disabled"), true);
     await act(async () => finish({ ok: true }));
-    assert.equal(m.text(), "");
+    assert.equal(m.text(), SENT);
   });
   await mounted(question([database]), async (m) => {
     m.answer = async () => ({ ok: false, reason: "failed" });
@@ -323,18 +324,33 @@ test("a question that goes away while its answer is on the way isn't called unse
   });
 });
 
-test("a question that goes away with nothing typed, or once dismissed, leaves nothing", async () => {
+test("a question that goes away with nothing typed leaves nothing", async () => {
   await mounted(question([database]), async (m) => {
     await m.tick("SQLite");
     await m.render(undefined);
     assert.equal(m.text(), "");
   });
-  await mounted(question([database]), async (m) => {
-    await m.type("MariaDB");
-    await m.click("Dismiss");
-    await m.render(undefined);
-    assert.equal(m.text(), "");
-  });
+});
+
+test("what came of a reply stays once the question is gone, with the focus on it, until the next question", async () => {
+  for (const [control, words] of [
+    ["Send answer", SENT],
+    ["Dismiss", DISMISSED],
+  ] as const) {
+    await mounted(question([database]), async (m) => {
+      await m.type("MariaDB");
+      await m.click(control);
+      const said = m.all().find((e) => e.getAttribute("role") === "status");
+      await m.render(undefined);
+      assert.equal(m.text(), words);
+      assert.equal(m.all().find((e) => e.getAttribute("role") === "status"), said, "the same element, so the focus stays on it");
+      assert.deepEqual(m.controls(), []);
+      await m.render(question([database], { id: "q2" }));
+      assert.ok(m.text().includes("Which database") && !m.text().includes(words), m.text());
+      await m.render(undefined);
+      assert.equal(m.text(), "", "and it doesn't come back");
+    });
+  }
 });
 
 test("a reply that failed keeps saying so once the question is gone, until the person closes it", async () => {
@@ -377,6 +393,26 @@ test("a second try that finds the question over doesn't call the first one's tex
     m.answer = async () => ({ ok: false, reason: "ended" });
     await m.click("Send answer");
     assert.ok(m.text().includes(OVER) && m.text().includes("What you typed, maybe not sent:"), m.text());
+  });
+});
+
+test("closing a card the focus is on sends the focus to the main area, not to the page", async () => {
+  await mounted(question([database]), async (m) => {
+    m.answer = async () => ({ ok: false, reason: "not_delivered" });
+    await m.tick("SQLite");
+    await m.click("Send answer");
+    await m.render(undefined);
+    const slot = m.all().find((e) => e.hasClass("question-card"))?.parentNode;
+    assert.ok(slot, "the element the cards stand in");
+    let focused = 0;
+    Reflect.set(slot, "closest", (selector: string) => (selector === ".main" ? { focus: () => focused++ } : null));
+    const close = m.button("Close");
+    await act(async () => {
+      close.dispatchEvent(new FakeEvent("focusin"));
+    });
+    await m.click("Close");
+    assert.equal(m.text(), "");
+    assert.equal(focused, 1);
   });
 });
 
@@ -818,7 +854,7 @@ test("page: an answer posts once with the question's id, then the conversation i
     await page.press(send!);
     const posts = page.calls.filter((c) => c.startsWith("POST /api/tasks/"));
     assert.deepEqual(posts, ['POST /api/tasks/t-a/requests/q1 {"answer":"choose","picks":[{"question":0,"options":[1],"text":""}]}']);
-    assert.equal(page.cards().length, 0, "read again without waiting for the timer");
+    assert.deepEqual(page.cards().map((c) => c.textContent), [SENT], "read again without waiting for the timer, and still said");
     assert.ok(page.container.textContent.includes("You answered the question: Which database should this use?"), page.container.textContent);
   });
 });

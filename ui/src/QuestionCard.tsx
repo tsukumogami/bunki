@@ -16,7 +16,7 @@ export const IN_TERMINAL = "This question can't be answered here. Answer it in t
 
 // What came of a reply.
 export const SENT = "Your answer was sent.";
-export const DISMISSED = "Question closed here with no answer sent. It still waits in the session's terminal.";
+export const DISMISSED = "Question closed here with no answer sent. It was left to the session's terminal.";
 export const NOT_CHOSEN = "Nothing was sent: bunki found no answer in that. The question still waits, so choose again.";
 export const OVER = "Nothing was sent this time: this question is already over.";
 export const NOT_DELIVERED = "Nothing was sent: bunki couldn't reach the session.";
@@ -84,32 +84,65 @@ interface SlotProps {
 
 // QuestionSlot is the one place a conversation shows its questions: the card
 // of the one it has now and, under it, for one that went away, a reply that
-// failed and the text the person typed and didn't send. Mount it once for each conversation shown.
+// failed and the text the person typed and didn't send. Mount it anew for each
+// conversation shown: what it keeps, and where onAnswer sends, belong to one
+// session.
 export function QuestionSlot({ question, onAnswer }: SlotProps) {
   // seen is every question shown here and not closed since, newest first. A
-  // card keeps its place in it by id, and with it what was typed.
-  const [seen, setSeen] = useState<Question[]>([]);
-  if (question !== undefined && !seen.some((q) => q.id === question.id)) {
-    setSeen([question, ...seen]);
+  // card keeps its place in it by id, and with it what was typed. It's null
+  // until the first question, and the slot draws nothing until then.
+  const [seen, setSeen] = useState<Question[] | null>(null);
+  if (question !== undefined && !seen?.some((q) => q.id === question.id)) {
+    setSeen([question, ...(seen ?? [])]);
   }
-  return seen.map((q) => {
-    const now = q.id === question?.id;
-    return (
-      <QuestionCard
-        key={q.id}
-        question={now ? question : q}
-        over={!now}
-        onAnswer={onAnswer}
-        onClose={() => setSeen((all) => all.filter((other) => other.id !== q.id))}
-      />
-    );
+  // A card that goes while the focus is in it would leave the focus nowhere.
+  // It then goes to the main area, as on a change of view (App.tsx), so the
+  // next Tab stays in the conversation. A card can go on any draw, so this
+  // looks after each one.
+  const slot = useRef<HTMLDivElement>(null);
+  const focused = useRef(false);
+  useEffect(() => {
+    if (focused.current && document.activeElement === document.body) {
+      focused.current = false;
+      slot.current?.closest<HTMLElement>(".main")?.focus({ preventScroll: true });
+    }
   });
+  if (seen === null) {
+    return null;
+  }
+  return (
+    <div
+      ref={slot}
+      onFocus={() => {
+        focused.current = true;
+      }}
+      onBlur={() => {
+        focused.current = false;
+      }}
+    >
+      {seen.map((q, at) => {
+        const now = q.id === question?.id;
+        return (
+          <QuestionCard
+            key={q.id}
+            question={now ? question : q}
+            here={now}
+            latest={at === 0}
+            onAnswer={onAnswer}
+            onClose={() => setSeen((all) => (all ?? []).filter((other) => other.id !== q.id))}
+          />
+        );
+      })}
+    </div>
+  );
 }
 
 interface Props {
   question: Question;
-  // over says the session's conversation doesn't hold the question any more.
-  over: boolean;
+  // here says the session's conversation still holds the question.
+  here: boolean;
+  // latest says no newer question has come since.
+  latest: boolean;
   // onAnswer sends the reply for the question id, the one this card shows,
   // so a click can't answer a newer question.
   onAnswer: (id: string, reply: QuestionReply) => Promise<QuestionResult>;
@@ -122,13 +155,14 @@ interface Props {
 // sends the choices by their places and Dismiss closes the question with no
 // answer; once either went, nothing on the card can be used again. A question
 // that's answered in the session's terminal shows the same words with nothing
-// to click, and one that's over shows only a reply that failed and what the
-// person typed and didn't send, or nothing.
+// to click. One that's over shows only what came of the reply, until the next
+// question, or, until the person closes it, that the reply failed and what they
+// typed and didn't send.
 //
 // The session's words go in as text children, which React escapes, and only
 // inside each question's one .question-words block, which is shaded and named
 // for a screen reader, so a person can tell them from bunki's.
-function QuestionCard({ question, over, onAnswer, onClose }: Props) {
+function QuestionCard({ question, here, latest, onAnswer, onClose }: Props) {
   const id = useId();
   const [drafts, setDrafts] = useState<Record<number, Draft>>({});
   const [busy, setBusy] = useState(false);
@@ -149,6 +183,9 @@ function QuestionCard({ question, over, onAnswer, onClose }: Props) {
   const focused = useRef(false);
 
   const parts = question.questions;
+  // While a reply is on its way nobody knows yet whether it went, so the card
+  // stays as it is until then.
+  const over = !here && !busy;
   const open = answerable(question) && !closed && !over;
   const draftOf = (at: number) => drafts[at] ?? NOTHING;
   const change = (at: number, next: Partial<Draft>) => setDrafts((d) => ({ ...d, [at]: { ...(d[at] ?? NOTHING), ...next } }));
@@ -174,27 +211,22 @@ function QuestionCard({ question, over, onAnswer, onClose }: Props) {
     const r = await onAnswer(question.id, reply);
     sending.current = false;
     setBusy(false);
-    if (!r.ok) {
-      setFailed(r.reason !== "not_chosen" && r.reason !== "credential");
-      if (r.reason === "failed") {
-        setUnsure((was) => was || reply !== "dismiss");
-      } else if (r.reason === "not_chosen" || r.reason === "not_delivered") {
-        // The question was still waiting, so no earlier try had reached it.
-        setUnsure(false);
-      }
-    }
     if (r.ok) {
       setClosed(true);
       setSettled(true);
       setNote(reply === "dismiss" ? DISMISSED : SENT);
     } else {
+      setFailed(r.reason !== "not_chosen" && r.reason !== "credential");
       switch (r.reason) {
         case "credential":
           return;
         case "not_chosen":
+          // The question still waits, so no earlier try had reached it.
+          setUnsure(false);
           setNote(NOT_CHOSEN);
           break;
         case "failed":
+          setUnsure((was) => was || reply !== "dismiss");
           setNote(UNSURE);
           break;
         case "ended":
@@ -203,6 +235,8 @@ function QuestionCard({ question, over, onAnswer, onClose }: Props) {
           break;
         case "not_delivered":
           setClosed(true);
+          // It still waited until now, so no earlier try had reached it.
+          setUnsure(false);
           setNote(NOT_DELIVERED);
           break;
         case "gone":
@@ -223,12 +257,11 @@ function QuestionCard({ question, over, onAnswer, onClose }: Props) {
   const nameOf = (at: number) => (parts.length === 1 ? "Question" : `Question ${at + 1} of ${parts.length}`);
   // typed is, by place, what the person typed that never went out.
   const typed = parts.map((_, at) => (settled || draftOf(at).text.trim() === "" ? "" : draftOf(at).text));
-  // While a reply is on its way, whether the text went isn't known yet.
-  if (over && (busy || (!failed && typed.every((text) => text === "")))) {
+  if (over && (settled ? !latest : !failed && typed.every((text) => text === ""))) {
     return null;
   }
   const frame = {
-    className: "question-card",
+    className: over && settled ? "question-card question-done" : "question-card",
     "aria-label": "Question from the session",
     tabIndex: -1,
     ref: card,
@@ -245,6 +278,9 @@ function QuestionCard({ question, over, onAnswer, onClose }: Props) {
       {note}
     </p>
   );
+  if (over && settled) {
+    return <section {...frame}>{said}</section>;
+  }
   if (over) {
     return (
       <section {...frame}>
@@ -297,7 +333,7 @@ function QuestionCard({ question, over, onAnswer, onClose }: Props) {
           >
             Send answer
           </button>
-          <button type="button" disabled={busy} title="Closes the question here and sends no answer. It still waits in the session's terminal." onClick={() => void send("dismiss")}>
+          <button type="button" disabled={busy} title="Closes the question here with no answer and leaves it to the session's terminal" onClick={() => void send("dismiss")}>
             Dismiss
           </button>
         </div>
@@ -346,7 +382,7 @@ interface PartProps {
 function Part({ id, name, part, draft, open, busy, typed, unsure, onChange }: PartProps) {
   const type = part.multiple ? "checkbox" : "radio";
   const length = characters(draft.text);
-  const over = draft.own && length > TEXT_LIMIT;
+  const tooLong = draft.own && length > TEXT_LIMIT;
   const pick = (at: number, on: boolean) => {
     if (!part.multiple) {
       onChange({ options: [at], own: false });
@@ -420,11 +456,11 @@ function Part({ id, name, part, draft, open, busy, typed, unsure, onChange }: Pa
             value={draft.text}
             disabled={busy}
             aria-labelledby={`${id}-own ${id}-name ${id}-text`}
-            aria-invalid={over ? "true" : undefined}
-            aria-describedby={over ? `${id}-long` : undefined}
+            aria-invalid={tooLong ? "true" : undefined}
+            aria-describedby={tooLong ? `${id}-long` : undefined}
             onChange={(e) => onChange(part.multiple ? { text: e.target.value, own: true } : { text: e.target.value, own: true, options: [] })}
           />
-          {over && (
+          {tooLong && (
             <p className="question-long" id={`${id}-long`}>
               {length.toLocaleString("en-US")} of {TEXT_LIMIT.toLocaleString("en-US")} characters: shorten it to send it.
             </p>
