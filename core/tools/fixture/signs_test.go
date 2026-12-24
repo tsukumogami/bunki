@@ -58,6 +58,19 @@ func must(t *testing.T, err error) {
 	}
 }
 
+// created is a fixture made under root, with the test's home folder and PATH
+// its own from then on, so nothing the test runs finds the real ones. Making
+// it builds the fakes, which needs the go command, so they're set after.
+func created(t *testing.T, root string) Layout {
+	t.Helper()
+	l, err := Create(root)
+	must(t, err)
+	t.Setenv("HOME", l.Home)
+	t.Setenv("CLAUDE_CONFIG_DIR", l.ClaudeHome)
+	t.Setenv("PATH", l.Path())
+	return l
+}
+
 // tellRecordedStory has the fixture write into l what the recorded koto run
 // did: two sessions start, the first opens a workflow and waits on a need of
 // it, was launched in auto mode, ends, starts again and is set interactive.
@@ -437,8 +450,7 @@ func taskOf(s Signed) tasks.Task {
 // minute.
 func startedSession(t *testing.T) (Signed, func() marks.Mark) {
 	t.Helper()
-	l, err := Create(t.TempDir())
-	must(t, err)
+	l := created(t, t.TempDir())
 	s := l.Signed()
 	must(t, s.StartTurn("Ship it when it's ready."))
 	marker := marks.New(transcript.Source{Home: l.ClaudeHome})
@@ -612,8 +624,7 @@ func TestSetJob(t *testing.T) {
 // niwa's files are written where niwa keeps them, and none before a test
 // asks.
 func TestNiwaSigns(t *testing.T) {
-	l, err := Create(t.TempDir())
-	must(t, err)
+	l := created(t, t.TempDir())
 	s := l.Signed()
 	entry := LineageEntry{Session: s.ID, Parent: LineageGoneParent}
 	for _, c := range []struct {
@@ -727,11 +738,10 @@ const answerLimit = 20 * time.Second
 // Each trouble, set for one kind of run of one fake, is met by that run and
 // by no other of either fake, and is gone once it's taken away.
 func TestTrouble(t *testing.T) {
-	l, err := Create(t.TempDir())
-	must(t, err)
+	l := created(t, t.TempDir())
 	must(t, SetWait(l.KotoDir, NeedsReply{Stdout: WaitChecks}))
 	must(t, SetModeInteractive(l.KotoDir))
-	const late = 600 * time.Millisecond
+	const late = 200 * time.Millisecond
 	troubles := map[string]struct {
 		set Trouble
 		met func(calm, now ran) bool
@@ -801,8 +811,7 @@ func TestHang(t *testing.T) {
 	for _, name := range []string{"niwa", "koto"} {
 		t.Run(name, func(t *testing.T) {
 			root := filepath.Join(t.TempDir(), "fixture")
-			l, err := Create(root)
-			must(t, err)
+			l := created(t, root)
 			all := fakes(l)
 			f, other := all[name], all[map[string]string{"niwa": "koto", "koto": "niwa"}[name]]
 			calm := run(l, f.path, f.runs[0].args, answerLimit)
@@ -854,8 +863,7 @@ func TestHang(t *testing.T) {
 }
 
 func TestRunsByKind(t *testing.T) {
-	l, err := Create(t.TempDir())
-	must(t, err)
+	l := created(t, t.TempDir())
 	for name, f := range fakes(l) {
 		counts := map[string]func() (map[string]int, error){"niwa": l.NiwaRuns, "koto": l.KotoRuns}[name]
 		if none, err := counts(); err != nil || len(none) != 0 {
@@ -886,8 +894,7 @@ func TestRunsByKind(t *testing.T) {
 // as long as it was made to wait, and later in each renewal than in the one
 // before.
 func TestModeAnswersSayWhenTheyWereRead(t *testing.T) {
-	l, err := Create(t.TempDir())
-	must(t, err)
+	l := created(t, t.TempDir())
 	must(t, l.OpenAnchor(SessionID, 1))
 	koto := filepath.Join(l.KotoDir, "koto")
 	launched := KotoMode{Record: LaunchedAuto(time.Now())}
