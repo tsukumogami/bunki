@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { sendMessage, withdrawHeld, type Declined, type Fetch, type SendMode, type SendResult } from "./api";
+import { MESSAGE_FIELD } from "./conversationOrder";
 import type { Held, Mark } from "./types";
 
 // Notice is what the box shows about the last send.
@@ -203,18 +204,17 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
     <>
       {held !== undefined && <HeldView held={held} withdrawing={withdrawing} onWithdraw={() => void withdraw()} />}
       <form className="message-box" onSubmit={(e) => void send(e)}>
-        <label className="label" htmlFor="message-text">
+        <label className="label" htmlFor={MESSAGE_FIELD}>
           Message
         </label>
         <textarea
-          id="message-text"
+          id={MESSAGE_FIELD}
           value={text}
           readOnly={isBlocked}
           aria-disabled={isBlocked ? "true" : undefined}
           onChange={(e) => setText(e.target.value)}
           rows={3}
         />
-        {asking && !isBlocked && <p className="answer-above">{mark === "waiting" ? `${ANSWER_ABOVE} ${DECLINE_TURNS_DOWN}` : ANSWER_ABOVE}</p>}
         {mark === "waiting" && !isBlocked && (
           <fieldset className="send-mode waiting" disabled={lost}>
             <legend>{WAITING_WARNING}</legend>
@@ -274,6 +274,8 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
             {sending ? "Sending..." : "Send"}
           </button>
         )}
+        {/* Under Send, so a question that comes can't push Send from under the pointer. */}
+        {asking && !isBlocked && <p className="answer-above">{mark === "waiting" ? `${ANSWER_ABOVE} ${DECLINE_TURNS_DOWN}` : ANSWER_ABOVE}</p>}
         {notice !== null && <NoticeView notice={notice} shown={isBlocked ? blocked : null} />}
       </form>
     </>

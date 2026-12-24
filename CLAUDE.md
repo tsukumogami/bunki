@@ -1395,8 +1395,15 @@ Earlier messages under the items. The page keeps the reading position itself
 none` on the conversation): at the top of the main region new items show
 under the controls and the view stays at the top, and scrolled down into
 older items, the first item reaching below the region's top stays where it
-was as items, a card or a notice arrive above it. An Earlier messages load
-puts the older window under the items, below that item, so it moves nothing.
+was as items, a card or a notice arrive above it. While the message box is in
+sight and in use (it holds text, or the focus or the pointer is on it), the box
+is what stays where it was instead, at the top too, as a card above it comes,
+goes or is replaced; with the pointer on Send, Send is. A card that grows while
+the focus is in it stays put and moves the box down. Where scrolling can't hold
+the box, the hook keeps empty room above it or under the conversation, and lets
+it go once the box is empty and left. `ui/test/boxplace.test.tsx` covers this.
+An Earlier messages load puts the older window under the items, below that
+item, so it moves nothing.
 A newly shown view starts from the top, and a move the page didn't make on a
 refresh (the window resized, or the page's own reset to the top) is taken as
 it is, never undone by the next refresh. `ui/test/order.test.tsx`,
