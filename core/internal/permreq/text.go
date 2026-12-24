@@ -208,10 +208,8 @@ func imitates(text string) bool {
 	return false
 }
 
-// drawnAlike is letters that read as one, and a single character drawn as two.
-// It works on what plain has folded, so an i is an l here: the first of the two
-// ligatures is fi.
-var drawnAlike = strings.NewReplacer("rn", "m", "vv", "w", "\ufb01", "fl", "\ufb02", "fl")
+// drawnAlike is letters that read as one.
+var drawnAlike = strings.NewReplacer("rn", "m", "vv", "w")
 
 // plain is s without spaces, combining marks and capitals, and without the
 // differences a reader could miss: between i, l, 1 and |, between o and 0, and
@@ -226,6 +224,11 @@ func plain(s string) []rune {
 			r = 'l'
 		case r == '0':
 			r = 'o'
+		case r == '\ufb01', r == '\ufb02':
+			// The ligatures of fi and fl, one character drawn as two. An i
+			// reads as an l here.
+			out.WriteRune('f')
+			r = 'l'
 		}
 		out.WriteRune(r)
 	}
