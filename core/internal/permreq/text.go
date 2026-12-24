@@ -17,8 +17,8 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/shown"
 )
 
-// OutsideSandbox is the line a Bash card's text starts with when the call
-// asks to run outside the sandbox.
+// OutsideSandbox is the line before a Bash card's command when the call asks
+// to run outside the sandbox.
 const OutsideSandbox = "Runs outside the sandbox."
 
 // cardFor is the text a card shows for a call of tool with input, and whether
@@ -115,17 +115,18 @@ func bashText(input json.RawMessage) (text string, ok bool) {
 		first = append(first, OutsideSandbox)
 	}
 	labelled := len(in.unknown()) > 0 || imitates(*run)
+	// One of another type isn't known any more (leaveBad): it shows below.
 	if in.known["run_in_background"] && in.has("run_in_background") {
 		labelled = true
 		said := "no"
 		if background {
 			said = "yes"
 		}
-		first = append(first, "Runs in the background: "+said)
+		first = append(first, backgroundLabel+" "+said)
 	}
 	if timeout != "" {
 		labelled = true
-		last = append(last, "Timeout: "+timeout+" ms")
+		last = append(last, timeoutLabel+" "+timeout+" ms")
 	}
 	if about != nil {
 		labelled = true
@@ -133,12 +134,12 @@ func bashText(input json.RawMessage) (text string, ok bool) {
 		if *about != "" {
 			said = oneLine(*about)
 		}
-		last = append(last, "Description: "+said)
+		last = append(last, aboutLabel+" "+said)
 	}
 	if !labelled {
 		return strings.Join(append(first, *run), "\n"), true
 	}
-	text = strings.TrimPrefix(strings.Join(first, "\n")+part("Command:", command, *run), "\n\n")
+	text = strings.TrimPrefix(strings.Join(first, "\n")+part(commandLabel, command, *run), "\n\n")
 	if len(last) > 0 {
 		text += "\n\n" + strings.Join(last, "\n")
 	}
@@ -159,18 +160,26 @@ func writeText(input json.RawMessage) (text string, ok bool) {
 	if len(in.unknown()) == 0 && !imitates(file) && !imitates(*content) {
 		return file + "\n\n" + *content, true
 	}
-	return in.withUnknown("File: " + file + part("Content:", added, *content)), true
+	return in.withUnknown(fileLabel + " " + file + part(contentLabel, added, *content)), true
 }
 
-// ownLines is how bunki's lines on a Bash or Write card start, and saysUnknown
-// what each of withUnknown's own lines says somewhere. A new line of bunki's
-// goes here too.
+// The labels of a Bash or Write card, and saysUnknown, what each of
+// withUnknown's own lines says somewhere.
+const (
+	backgroundLabel = "Runs in the background:"
+	commandLabel    = "Command:"
+	timeoutLabel    = "Timeout:"
+	aboutLabel      = "Description:"
+	fileLabel       = "File:"
+	contentLabel    = "Content:"
+	saysUnknown     = "bunki doesn't know"
+)
+
+// ownLines is how bunki's lines on a Bash or Write card start. A new one goes
+// here too, or a command could imitate it.
 var ownLines = []string{
-	OutsideSandbox, "Runs in the background:", "Command:", "Timeout:", "Description:",
-	"File:", "Content:",
+	OutsideSandbox, backgroundLabel, commandLabel, timeoutLabel, aboutLabel, fileLabel, contentLabel,
 }
-
-const saysUnknown = "bunki doesn't know"
 
 // imitates reports whether a line of text would read as one of bunki's own, so
 // that the text can't go on a card without its markers. It compares what is
@@ -202,6 +211,8 @@ func imitates(text string) bool {
 }
 
 // drawnAlike is letters that read as one, and a single character drawn as two.
+// It works on what plain has folded, so an i is an l here: the first of the two
+// ligatures is fi.
 var drawnAlike = strings.NewReplacer("rn", "m", "vv", "w", "\ufb01", "fl", "\ufb02", "fl")
 
 // plain is s without spaces, combining marks and capitals, and without the
@@ -413,7 +424,6 @@ func (in *fields) leaveBad() {
 	for _, key := range in.wrong {
 		delete(in.known, key)
 	}
-	in.wrong, in.bad = nil, false
 }
 
 // unknown is the names of the call's fields that no label was read for, in
@@ -441,11 +451,11 @@ func (in *fields) withUnknown(text string) string {
 	if len(lines) == 0 {
 		return text
 	}
-	said := "The call has a field bunki doesn't know. It's shown last."
+	said := "The call has a field " + saysUnknown + ". It's shown last."
 	if len(lines) > 1 {
-		said = fmt.Sprintf("The call has %d fields bunki doesn't know. They're shown last.", len(lines))
+		said = fmt.Sprintf("The call has %d fields %s. They're shown last.", len(lines), saysUnknown)
 	}
-	return said + "\n" + text + "\n\nFields bunki doesn't know:\n" + strings.Join(lines, "\n")
+	return said + "\n" + text + "\n\nFields " + saysUnknown + ":\n" + strings.Join(lines, "\n")
 }
 
 // oneLineJSON is v, a string or a field's raw value, as JSON on one line: a

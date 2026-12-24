@@ -79,7 +79,7 @@ func TestCallCantImitateTheCard(t *testing.T) {
 		"FiIe: /w/b", "Desc\u0301ription: an accent",
 		"Description\u02d0 a modifier letter", "Fields bunki doesn\u02bct know:", "Fields bunki doesn\ua78ct know:", "Descr\u2223ption: a math sign",
 		"Description\u0903 a vowel sign", "Desc\u0903ription: one inside a word", "Desc\u302eription\u0903 both", "\U0001d5a5\U0001d5c2\U0001d5c5\U0001d5be\ua789 a math alphabet",
-		"Cornmand:", "\ufb01le: /w/b",
+		"Cornmand:", "\ufb01le: /w/b", "Fields bunki doesn't knovv:",
 	} {
 		for _, s := range []string{line, "ls\n\n" + line, line + "\nls"} {
 			if got, want := bash(s); got != want {
@@ -119,6 +119,32 @@ func TestCallCantImitateTheCard(t *testing.T) {
 		if got, _ := bash(s); s != "" && got != s {
 			t.Errorf("the command %q reads\n%s", s, got)
 		}
+	}
+}
+
+// Every line bunki writes on these cards is one a call can't imitate, so a new
+// or reworded label can't be left out of that check.
+func TestOwnLinesAreAllGuarded(t *testing.T) {
+	seen := 0
+	for _, c := range []struct{ tool, input string }{
+		{"Bash", `{"command":"zz","run_in_background":true,"timeout":5,"description":"d","dangerouslyDisableSandbox":true,"x":1}`},
+		{"Bash", `{"command":"zz","x":1,"y":2}`},
+		{"Write", `{"file_path":"/w/a","content":"zz","x":1}`},
+		{"Write", `{"file_path":"/w/a","content":"","x":1}`},
+	} {
+		for line := range strings.Lines(cardText(c.tool, json.RawMessage(c.input))) {
+			line = strings.TrimSuffix(line, "\n")
+			if line == "" || strings.HasPrefix(line, command) || strings.HasPrefix(line, added) || strings.HasPrefix(line, unknown) {
+				continue
+			}
+			seen++
+			if !imitates(line) {
+				t.Errorf("a %s call could show the line %q as its own", c.tool, line)
+			}
+		}
+	}
+	if seen < 15 {
+		t.Errorf("only %d lines of bunki's on the cards", seen)
 	}
 }
 
