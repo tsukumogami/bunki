@@ -32,11 +32,10 @@ Object.defineProperty(FakeElement.prototype, "parentElement", {
     return this.parentNode instanceof FakeElement ? this.parentNode : null;
   },
 });
-Object.defineProperty(FakeElement.prototype, "previousElementSibling", {
+Object.defineProperty(FakeElement.prototype, "children", {
   configurable: true,
   get(this: FakeElement) {
-    const all = (this.parentNode?.childNodes ?? []).filter((c) => c instanceof FakeElement);
-    return all[all.indexOf(this) - 1] ?? null;
+    return this.childNodes.filter((c) => c instanceof FakeElement);
   },
 });
 
@@ -115,8 +114,8 @@ const LEAVES: Record<string, number> = { textarea: 60, button: 30, label: 24 };
 
 // Layout stacks the main area's blocks, one under the other, in a region
 // scrolled as a browser scrolls it: scrollTop stays between 0 and the end of
-// what the region holds, so a page that gets shorter is scrolled back. A card's two buttons sit side by side. below is the
-// room under a card's buttons, and wrapped how many more lines a card's text
+// what the region holds, so a page that gets shorter is scrolled back. A
+// card's two buttons sit side by side. below is the room under a card's buttons, and wrapped how many more lines a card's text
 // takes while the page's fonts aren't there yet, or in a narrower window.
 // noticed is how much taller than one line the "Started" notice is.
 class Layout {
@@ -332,7 +331,7 @@ class Page {
     return { x, y };
   }
 
-  private async send(target: FakeNode, types: string[], init: ConstructorParameters<typeof FakeEvent>[1]): Promise<void> {
+  async send(target: FakeNode, types: string[], init: ConstructorParameters<typeof FakeEvent>[1]): Promise<void> {
     await act(async () => {
       for (const type of types) {
         target.dispatchEvent(new FakeEvent(type, { timeStamp: this.now, ...init }));
@@ -354,6 +353,21 @@ class Page {
   // click on it.
   async enter(el: FakeElement): Promise<void> {
     await this.send(el, ["keydown", "click", "keyup"], { key: "Enter" });
+  }
+
+  // coast is a wheel event a trackpad sends once the fingers are off it.
+  async coast(): Promise<void> {
+    await this.send(this.layout.region, ["wheel"], {});
+  }
+
+  async keydown(el: FakeElement, key: string): Promise<void> {
+    await this.send(el, ["keydown"], { key });
+  }
+
+  // type presses a key with focus on a button: Enter clicks as it goes down,
+  // Space as it's let go.
+  async type(el: FakeElement, key: string): Promise<void> {
+    await this.send(el, key === " " ? ["keydown", "keyup", "click"] : ["keydown", "click", "keyup"], { key });
   }
 
   async press(el: FakeElement): Promise<void> {
@@ -1265,47 +1279,37 @@ for (const name of BUTTONS) {
     });
   }
 
-  test(`${name} takes a click right after the person turns the wheel`, async (t) => {
-    const core = homeCore();
-    core.items.set("asks", messages(40));
-    core.cards.set("asks", card("r1", 3));
-    await withPage(t, core, async (page) => {
-      await page.select("asks");
-      await page.scrollTo(60);
-      page.now += AT_ONCE;
-      await page.clickAt(page.middle(page.button(name), ACROSS[name]));
-      assert.equal(core.answers.length, 1);
-    });
-  });
-
-  test(`a page scrolled to its end that gets shorter: ${name} ${STILL}`, async (t) => {
-    for (const items of range(6, 14, 2)) {
-      for (const lines of [2, 3, 5, 6]) {
-        for (const up of [10, 30, 50, 70]) {
+  test(`a page that gets shorter near its end, with room above the card: ${name} ${STILL}`, async (t) => {
+    // short is how far the page is from its end. The shorter page moves the
+    // buttons up by that much and no more, since it's scrolled back, and then
+    // taking the room away can't move them any further.
+    for (const view of ["conversation", "home view"]) {
+      for (const short of [15, 20, 30, 38]) {
+        for (const into of [2, 10, 20]) {
           const core = homeCore();
-          core.items.set("asks", messages(items));
-          core.cards.set("asks", card("r1", 4));
+          core.items.set("asks", messages(40));
+          core.cards.set("asks", card("r1", 40));
           await withPage(t, core, async (page) => {
-            await page.select("asks");
-            await page.scrollTo(9999);
-            const top = page.layout.rect(page.button(name)).top;
-            if (top < 100) {
-              return;
+            if (view === "conversation") {
+              await page.select("asks");
             }
+            await page.scrollTo(9999);
             // The next card takes the place of the first, with room above it
             // so its buttons are clear of the pointer.
-            await page.point({ x: ACROSS[name], y: top + 15 });
-            core.cards.set("asks", card("r2", 4));
+            await page.point({ x: ACROSS[name], y: page.layout.rect(page.button(name)).top + 29 });
+            core.cards.set("asks", card("r2", 40));
             await page.refresh();
+            assert.ok(page.room() > 30, `room above the card, ${page.room()}`);
             await page.scrollTo(9999);
+            await page.scrollTo(page.layout.region.scrollTop - short);
             page.now += LATER;
-            const at = { x: ACROSS[name], y: page.layout.rect(page.button(name)).top - up };
+            const at = { x: ACROSS[name], y: page.layout.rect(page.button(name)).top - short + into };
             await page.point(at);
-            core.cards.set("asks", card("r2", lines));
+            core.cards.set("asks", card("r2", 36));
             await page.refresh();
             page.now += LATER;
             await page.clickAt(at);
-            assert.deepEqual(core.answers, [], `${items} items, 4 lines then ${lines}, ${up} pixels: ${STILL}`);
+            assert.deepEqual(core.answers, [], `${view}, ${short} pixels from the end, ${into} into the button: ${STILL}`);
           });
         }
       }
@@ -1428,3 +1432,138 @@ test("the browser's own scroll anchoring, which could bring a button under a sti
     assert.equal(set.at(-1)?.value, "none", view);
   }
 });
+
+// The keys that scroll the page, each with how far: Tab by bringing the next
+// button into view, the others by themselves.
+const SCROLLING_KEYS = [
+  ["Tab", 120],
+  ["PageDown", 60],
+  ["ArrowDown", 40],
+  ["ArrowUp", -40],
+  ["End", 120],
+] as const;
+
+for (const name of BUTTONS) {
+  // scrolled shows a settled card in a long conversation, part of the way down.
+  const scrolled = async (t: TestContext, body: (page: Page, core: FakeCore) => Promise<void>) => {
+    const core = new FakeCore();
+    core.tasks = [task("alpha", 0, PERMISSION)];
+    core.items.set("alpha", messages(40));
+    core.cards.set("alpha", card("r1", 30));
+    await withPage(t, core, async (page) => {
+      await page.select("alpha");
+      await page.scrollTo(200);
+      page.now += LATER;
+      await body(page, core);
+    });
+  };
+
+  test(`the wheel, then a key that scrolls, on the card or not, with the wheel coasting on or not: ${name} takes no click, Enter or Space for 700 ms, and then does`, async (t) => {
+    for (const [key, by] of SCROLLING_KEYS) {
+      for (const [where, coasting] of [
+        ["the card", false],
+        ["the card", true],
+        ["elsewhere", false],
+        ["elsewhere", true],
+      ] as const) {
+        for (const how of ["click", "Enter", " "]) {
+          await scrolled(t, async (page, core) => {
+            const answer = async () => {
+              const el = page.button(name);
+              if (how === "click") {
+                await page.clickAt(page.middle(el, ACROSS[name]));
+              } else {
+                await page.type(el, how);
+              }
+            };
+            const what = `${key} pressed on ${where}${coasting ? " as the wheel coasts on" : ""}, then ${how === " " ? "Space" : how}`;
+            await page.scrollTo(210);
+            page.now += 150;
+            await page.keydown(where === "the card" ? page.button(name) : dom.document.body, key);
+            page.now += 8;
+            if (coasting) {
+              await page.coast();
+            }
+            page.now += 8;
+            await page.shifted(by);
+            for (const wait of [300, 399]) {
+              page.now += wait;
+              await answer();
+              assert.deepEqual(core.answers, [], what);
+            }
+            page.now += 1;
+            await answer();
+            assert.equal(core.answers.length, 1, `${what}, 700 ms on`);
+          });
+        }
+      }
+    }
+  });
+
+  // Each turns the wheel and presses a key, in some order, and the page then
+  // scrolls.
+  const ORDERS: Record<string, (page: Page) => Promise<void>> = {
+    "a key's scroll that comes 450 ms after it": async (page) => {
+      await page.scrollTo(210);
+      page.now += 20;
+      await page.keydown(dom.document.body, "PageDown");
+      page.now += 430;
+      await page.coast();
+      page.now += 20;
+    },
+    "a key just before the wheel turns": async (page) => {
+      await page.keydown(dom.document.body, "PageDown");
+      page.now += 50;
+      await page.coast();
+      page.now += 16;
+    },
+    "a key held down so that it repeats": async (page) => {
+      await page.scrollTo(210);
+      for (let i = 0; i < 25; i++) {
+        await page.send(dom.document.body, ["keydown"], { key: "ArrowDown", repeat: i > 0 });
+        page.now += 33;
+      }
+      await page.coast();
+      page.now += 16;
+    },
+    "a key the page was too busy to hear of for 600 ms": async (page) => {
+      const pressed = page.now;
+      page.now += 600;
+      await page.send(dom.document.body, ["keydown"], { key: "End", timeStamp: pressed });
+      await page.coast();
+      page.now += 16;
+    },
+  };
+  for (const [what, before] of Object.entries(ORDERS)) {
+    test(`${what}, with the wheel turned too: ${name} takes nothing for 700 ms, and then does`, async (t) => {
+      for (const how of ["click", "Enter", " "]) {
+        await scrolled(t, async (page, core) => {
+          const answer = () => {
+            const el = page.button(name);
+            return how === "click" ? page.clickAt(page.middle(el, ACROSS[name])) : page.type(el, how);
+          };
+          await before(page);
+          await page.shifted(60);
+          page.now += SETTLED - 1;
+          await answer();
+          assert.deepEqual(core.answers, [], `${how} at 699 ms`);
+          page.now += 1;
+          await answer();
+          assert.equal(core.answers.length, 1, `${how} at 700 ms`);
+        });
+      }
+    });
+  }
+
+  test(`the wheel alone: ${name} takes a click right after it`, async (t) => {
+    await scrolled(t, async (page, core) => {
+      // A key pressed before the wheel turned has no part in its scroll.
+      await page.keydown(dom.document.body, "PageDown");
+      page.now += LATER;
+      await page.scrollTo(260);
+      page.now += AT_ONCE;
+      await page.clickAt(page.middle(page.button(name), ACROSS[name]));
+      assert.equal(core.answers.length, 1);
+    });
+  });
+}

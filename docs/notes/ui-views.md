@@ -196,7 +196,10 @@ For 700 milliseconds (`SETTLE_MS`) after that, and after a scroll that isn't
 the wheel's moves the card, it drops every click on the card, one a key makes
 included, judged by the time the press was made. A mouse press or a tap it
 drops doesn't move the focus either, or the next space typed would press the
-button. No scroll changes the room, or the card would stick at the pointer as
+button. For half a second (`WHEEL_MS`) after a key press anywhere on the page
+no scroll counts as the wheel's, so one that Tab or PageDown makes right after a
+turn of the wheel starts the 700 milliseconds again, even while a trackpad still
+sends wheel events. No scroll changes the room, or the card would stick at the pointer as
 the person scrolls past it. The conversation then notes its reading position again, so a refresh doesn't undo
 the move or scroll back past text Show all opened. `ui/test/misclick.test.tsx`
 covers it with a small layout of its own, since the tests' DOM has none.
