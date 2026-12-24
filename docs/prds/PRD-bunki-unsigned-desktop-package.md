@@ -118,14 +118,14 @@ either of them.
 ### Functional
 
 **R1. Packages per change.** The project's automated build produces, for every
-pull request and every push to the main branch, three installable files: a macOS
-disk image for Apple Silicon, a macOS disk image for Intel, and an Ubuntu 24.04
-deb package for amd64. Each is downloadable on its own from that build's page,
-not wrapped in a further archive. Its file name names its system, its
-architecture and the short commit hash it was built from. Each is kept for 14
-days, which the build page shows as its expiry. A build that fails to produce any
-of the three fails the pull request's checks. No versioned release is cut by this
-feature.
+pull request that's ready for review and every push to the main branch, three
+installable files: a macOS disk image for Apple Silicon, a macOS disk image for
+Intel, and an Ubuntu 24.04 deb package for amd64. Each is downloadable on its
+own from that build's page, not wrapped in a further archive. Its file name
+names its system, its architecture and the short commit hash it was built from.
+Each is kept for 14 days, which the build page shows as its expiry. A build that fails to produce any
+of the three fails the pull request's checks. A draft pull request runs the Linux
+jobs only (#240). No versioned release is cut by this feature.
 
 **R2. What a package holds.** Each package holds the desktop app and a bunki-core
 built from the same commit for the same system and architecture, with the page
@@ -284,11 +284,11 @@ none.
 
 Packages and builds:
 
-- [ ] A pull request's build page offers three separately downloadable files, an
-      Apple Silicon macOS disk image, an Intel macOS disk image and an Ubuntu
-      amd64 deb package, each named with its system, architecture and short
-      commit hash and each showing a 14-day expiry; a push to the main branch
-      produces the same three. (R1)
+- [ ] For every pull request that's ready for review (#240), the build page
+      offers three separately downloadable files, an Apple Silicon macOS disk
+      image, an Intel macOS disk image and an Ubuntu amd64 deb package, each
+      named with its system, architecture and short commit hash and each showing a
+      14-day expiry; a push to the main branch produces the same three. (R1)
 - [ ] When one of the three package builds fails, the pull request's checks fail.
       (R1)
 - [ ] The build fails when the macOS bundle's ad-hoc signature doesn't verify,
