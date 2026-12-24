@@ -6,6 +6,7 @@ import { age, itemTarget, type NeedsBand, type Placed, type Rail } from "./linea
 import { Mark, type WaitMarkValue } from "./Mark";
 import { lastLineText } from "./markdown";
 import { NeedItem } from "./NeedItem";
+import { CardPlace } from "./cardPlace";
 import { PermissionCard } from "./PermissionCard";
 import type { Conversation as ConversationDoc, TaskList as TaskListDoc } from "./types";
 
@@ -221,9 +222,8 @@ export function Home({ list, rail, lost = false, onSelect, onNew, now, fetchFn, 
     const card = conversation.card;
     if (card !== undefined && fetchFn !== undefined) {
       return (
-        <div className="home-card">
+        <CardPlace key={card.id} className="home-card">
           <PermissionCard
-            key={card.id}
             taskId={wait.task.id}
             card={card}
             fetchFn={fetchFn}
@@ -233,7 +233,7 @@ export function Home({ list, rail, lost = false, onSelect, onNew, now, fetchFn, 
               onAnswered?.();
             }}
           />
-        </div>
+        </CardPlace>
       );
     }
     return conversation.notice === undefined ? null : (

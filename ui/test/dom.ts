@@ -33,7 +33,13 @@ export class FakeEvent {
   readonly bubbles = true;
   readonly cancelable = true;
   readonly button = 0;
-  readonly timeStamp = 1;
+  // timeStamp is when the input happened, on performance.now()'s clock. An
+  // event that isn't given one comes long after the page settled, as a
+  // person's does.
+  readonly timeStamp: number;
+  // Where the pointer was, from the window's top left corner.
+  readonly clientX: number;
+  readonly clientY: number;
   defaultPrevented = false;
   stopped = false;
   // key is the key of a keyboard event, as KeyboardEvent.key names it.
@@ -47,8 +53,21 @@ export class FakeEvent {
 
   constructor(
     readonly type: string,
-    init: { key?: string; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean; shiftKey?: boolean; repeat?: boolean } = {},
+    init: {
+      key?: string;
+      ctrlKey?: boolean;
+      metaKey?: boolean;
+      altKey?: boolean;
+      shiftKey?: boolean;
+      repeat?: boolean;
+      timeStamp?: number;
+      clientX?: number;
+      clientY?: number;
+    } = {},
   ) {
+    this.timeStamp = init.timeStamp ?? Number.MAX_SAFE_INTEGER;
+    this.clientX = init.clientX ?? 0;
+    this.clientY = init.clientY ?? 0;
     this.key = init.key;
     this.ctrlKey = init.ctrlKey ?? false;
     this.metaKey = init.metaKey ?? false;
@@ -63,6 +82,44 @@ export class FakeEvent {
 
   stopPropagation(): void {
     this.stopped = true;
+  }
+}
+
+// FakeMutationObserver calls back once in a microtask after the tree changed,
+// as a browser does once the script that changed it has run. It watches every
+// node whatever it's asked to observe, and gives no records.
+class FakeMutationObserver {
+  static readonly watching = new Set<FakeMutationObserver>();
+  private queued = false;
+
+  constructor(private readonly callback: () => void) {}
+
+  observe(): void {
+    FakeMutationObserver.watching.add(this);
+  }
+
+  disconnect(): void {
+    FakeMutationObserver.watching.delete(this);
+  }
+
+  changed(): void {
+    if (this.queued) {
+      return;
+    }
+    this.queued = true;
+    queueMicrotask(() => {
+      this.queued = false;
+      if (FakeMutationObserver.watching.has(this)) {
+        this.callback();
+      }
+    });
+  }
+}
+
+// changed tells every observer the tree changed.
+function changed(): void {
+  for (const o of FakeMutationObserver.watching) {
+    o.changed();
   }
 }
 
@@ -118,6 +175,7 @@ export class FakeNode {
       c.parentNode = null;
     }
     this.childNodes = [];
+    changed();
     const value = String(text);
     if (value !== "") {
       this.appendChild(new FakeText(value, this.ownerDocument));
@@ -140,6 +198,7 @@ export class FakeNode {
       this.childNodes.splice(at, 0, child);
     }
     child.parentNode = this;
+    changed();
     return child;
   }
 
@@ -150,6 +209,7 @@ export class FakeNode {
     }
     this.childNodes.splice(at, 1);
     child.parentNode = null;
+    changed();
     return child;
   }
 
@@ -209,11 +269,20 @@ export class FakeNode {
 }
 
 export class FakeText extends FakeNode {
-  constructor(
-    public nodeValue: string,
-    ownerDocument: FakeDocument | null,
-  ) {
+  private value: string;
+
+  constructor(text: string, ownerDocument: FakeDocument | null) {
     super(TEXT_NODE, "#text", ownerDocument);
+    this.value = text;
+  }
+
+  get nodeValue(): string {
+    return this.value;
+  }
+
+  set nodeValue(text: string) {
+    this.value = text;
+    changed();
   }
 
   override get textContent(): string {
@@ -246,6 +315,7 @@ export class FakeElement extends FakeNode {
 
   setAttribute(name: string, value: string): void {
     this.attributes.set(name.toLowerCase(), String(value));
+    changed();
   }
 
   getAttribute(name: string): string | null {
@@ -258,6 +328,7 @@ export class FakeElement extends FakeNode {
 
   removeAttribute(name: string): void {
     this.attributes.delete(name.toLowerCase());
+    changed();
   }
 
   get className(): string {
@@ -382,7 +453,7 @@ export function installDom(): { document: FakeDocument; window: FakeWindow } {
   const document = new FakeDocument();
   const window = new FakeWindow(document);
   document.defaultView = window;
-  Object.assign(globalThis, { window, document, HTMLIFrameElement: FakeIFrame });
+  Object.assign(globalThis, { window, document, HTMLIFrameElement: FakeIFrame, MutationObserver: FakeMutationObserver });
   return { document, window };
 }
 
