@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 
-// A conversation reads newest first: the card, the message box and the other controls
+// A conversation reads newest first: the message box and the other controls
 // at the top, the latest item under them, and Earlier messages under the
 // items at their old end. This file keeps the reading position as things
 // arrive above the item the person reads.

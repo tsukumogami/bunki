@@ -1,5 +1,5 @@
-// The conversation's order: newest first, with the message box, the card and
-// the other controls at the top and the latest item under them, and no choice of
+// The conversation's order: newest first, with the message box and the other
+// controls at the top and the latest item under them, and no choice of
 // another. refresh.test.tsx covers the page keeping the reading position.
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
