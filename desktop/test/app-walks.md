@@ -100,7 +100,8 @@ first-open prompts are recorded in the section's setup notes.
   session), type `bunki`, check the bunki entry with its icon is the one
   picked, and press Enter. On macOS, open bunki from Launchpad or from
   Applications in Finder.
-- **Expect:** a bunki window showing the session list. On Ubuntu the line
+- **Expect:** a bunki window asking "Which workspace should this window
+  show?", since no workspace has been picked yet. On Ubuntu the line
   names the launcher window and the entry picked in it; starting rofi's
   window is the only shell action, and the line says so. Running the binary
   or the entry from a shell (`/opt/bunki/bunki`, `gtk-launch`, `gio launch`)
