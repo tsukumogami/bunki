@@ -56,9 +56,9 @@ broken.
 
 ## User Stories
 
-- As a contributor reworking how messages are sent, I want the pull request to fail and
-  name what a person can no longer do when I break a held message's survival of a
-  restart, so that I fix it before anybody using the window sees the loss.
+- As a contributor reworking how messages are sent, I want the pull request to fail when
+  I break a held message's survival of a restart, on a test the list ties to what a
+  person can do, so that I fix it before anybody using the window sees the loss.
 - As a contributor giving the window a new way to do something, I want to reword that
   entry in the same pull request and have it pass, so that the reviewer reads the old and
   new wording side by side and judges the trade.
@@ -88,14 +88,16 @@ started the session.
 - **R3.** Each entry names at least one proof, and may name more than one kind:
   - one or more automated tests, each by file and name;
   - a hand step, which says what is done with the real tools and what counts as a pass;
-  - a mark that it needs a person's eye.
+  - a mark that it needs a person's eye, which stands alone or beside tests, never beside
+    a hand step.
 - **R4.** Entries that need a person's eye are visibly marked in the list, say why no
   other proof will do, and never block a release.
 - **R5.** The list says, in its own text, what the check in R6 to R10 can't notice:
   - a behaviour that changed while its test still passes;
   - a new thing the window offers that nobody listed;
   - a change in a helper that a listed test calls;
-  - an author who refreshes a fingerprint without rewording an entry that needed it.
+  - an author who refreshes a fingerprint without rewording an entry that needed it;
+  - an entry deleted together with its test. The reviewer of the pull request sees both go.
 
 ### The check on every pull request
 
@@ -117,7 +119,7 @@ started the session.
 ### The hand part and its record
 
 - **R12.** One command runs every hand step against real niwa, koto and Claude Code,
-  from a terminal with no screen, started by an agent session that niwa dispatched.
+  from a terminal with no screen, with shirabe installed as a person has it, started by an agent session that niwa dispatched.
 - **R13.** The command ends by itself. Its exit status tells three outcomes apart:
   every hand step passed; at least one failed; it couldn't run, or couldn't clean up.
 - **R14.** The command removes every session it started, on failure and interruption
@@ -127,7 +129,8 @@ started the session.
   or sends anything to a session it didn't start.
 - **R16.** The command writes the record's content itself: the date, the versions of
   niwa, koto, shirabe, Claude Code and bunki, the bunki commit, and a result for each hand
-  step.
+  step. bunki's version exists only in the release's tag, so whoever runs the command gives
+  it the version being prepared, and the record says the hand part was done for that one.
 - **R17.** The repository holds that dated record. Git history keeps the earlier ones.
 - **R18.** The hand part has only steps that hosted tests can't stand in for, and its
   steps between them use niwa, koto, shirabe and Claude Code for real.
@@ -136,8 +139,8 @@ started the session.
 
 - **R19.** A release is refused when the record is behind the newest minor version of
   niwa, koto, shirabe, Claude Code or bunki. For the first four, newest means the latest
-  published release, not what is installed. For bunki it means the version being
-  released.
+  published release that isn't a draft or a prerelease, not what is installed. For bunki it
+  means the version being released, compared with the one the record was made for.
 - **R20.** A release is refused when the newest version of any of those can't be read,
   or when the record is missing or can't be read.
 - **R21.** Which tools stop a release and which would only warn, and a limit on the
@@ -149,22 +152,24 @@ started the session.
   waiver says what fails, what that means for a person using the window, who waived it,
   when, and the one bunki version it's for. It has no effect on any other version. A
   waiver missing any of these is refused.
-- **R24.** The refusal happens before any tag, draft release or build exists, in the
-  release workflow and on dry runs too. The releaser's preflight script reports the same
-  refusal earlier, on the commit being released.
+- **R24.** The release workflow refuses before any tag or build exists, on dry runs too. The
+  releaser's preflight script reports the same refusal earlier, on the commit being
+  released, before a draft release exists.
 - **R25.** Every refusal names the entry or the tool, the version recorded and the
   version needed, and what to run or edit.
 
 ### The rule
 
 - **R26.** The contributor guide says that a change to a listed behaviour edits its entry
-  in the same pull request, and that a new thing the window offers gets an entry. The
+  in the same pull request, that a new thing the window offers gets an entry, and that an
+  entry is retired by deleting it in the pull request that takes the behaviour away, whose
+  description says why. The
   releaser's page says how to run the hand part, and that a failed step blocks a release
   unless the owner waives it.
 
 ### Non-functional
 
-- **R27.** The hand part takes about ten minutes at most, and enforces a limit on itself.
+- **R27.** The hand part takes ten minutes at most, and stops itself at that limit.
 - **R28.** The scripts and tools use only bash or Go's standard library, as the
   repository's others do, and each has a test that runs in continuous integration.
 - **R29.** The feature changes nothing about what the window does or how it looks.
@@ -173,10 +178,13 @@ started the session.
 
 The list:
 
-- [ ] Someone who opens the window and tries each thing it offers finds an entry for it.
+- [ ] Walking each of R1's seven areas in the window (every control, menu, shortcut and
+      notification), each thing found matches an entry's id or a line of Out of Scope.
 - [ ] Every entry names an automated test, a hand step or the person's-eye mark, and
       every person's-eye entry says why.
-- [ ] The list's text states the four things in R5.
+- [ ] The list's text says the check can't notice a behaviour that changed while its test
+      passes, a new thing nobody listed, a change in a helper a test calls, a fingerprint
+      refreshed without rewording, or an entry deleted with its test.
 - [ ] No entry describes something the window doesn't do today.
 
 The check:
@@ -187,7 +195,9 @@ The check:
 - [ ] Removing an entry's only proof fails the check and names the entry.
 - [ ] Two entries with the same id fail it.
 - [ ] Renaming, deleting or unconditionally skipping a listed test fails it, and so does
-      moving it to a file no continuous-integration step runs.
+      moving it to a file no continuous-integration step runs, or giving a second test in
+      its file the same name.
+- [ ] A listed test that skips only outside continuous integration passes it.
 - [ ] Changing one line inside a listed test without editing the list fails it. The output
       holds the entry's wording, the exact refresh command, and what to do if behaviour
       changed.
@@ -199,13 +209,22 @@ The check:
 
 The hand part:
 
-- [ ] Run by a dispatched agent session with no screen, the command ends within ten
-      minutes with one of the three outcomes.
-- [ ] Afterwards, `niwa sessions` lists the same sessions as before it ran.
-- [ ] Interrupted partway, it still removes what it started.
-- [ ] With the installed bunki running, its page still answers afterwards, and its data
-      folder holds nothing from the run.
-- [ ] Its output goes into the record without retyping a version or a result.
+- [ ] Run by a dispatched agent session with no screen, it ends within ten minutes.
+- [ ] A run where every step passes, one where a step fails, and one with a tool missing
+      end with three different exit statuses.
+- [ ] A step that never finishes is stopped at the limit, its session is removed, and the
+      run isn't a pass.
+- [ ] Afterwards none of the sessions the command started is listed, and it asked niwa to
+      message, stop or remove no other session.
+- [ ] Interrupted with Ctrl-C or a terminate signal while its session is running a step, it
+      still removes that session.
+- [ ] When its session can't be removed, it prints the session's id and the command that
+      removes it, and the exit status isn't the passing one.
+- [ ] With the installed bunki running, the command uses another port, the installed page
+      still answers afterwards, and the installed data folder holds nothing from the run.
+- [ ] Its output holds the date, the five versions, the bunki commit and one result for
+      each hand step, and goes into the record without retyping any of them.
+- [ ] Each hand step in the list says what hosted tests can't show about it.
 - [ ] The delivered record comes from a real run on the then-newest versions.
 
 Stopping a release:
@@ -213,23 +232,30 @@ Stopping a release:
 - [ ] For each of the five, a record one minor version behind makes the check fail, and
       its message names the tool and both versions. A record behind by a patch only
       passes.
+- [ ] A record made for 0.12.0 lets 0.12.0 and 0.12.1 through, and not 0.13.0.
 - [ ] For each of niwa, koto, shirabe and Claude Code, an unreadable newest version makes
-      it fail and says which couldn't be read.
+      it fail and says which couldn't be read. So does a bunki version that isn't one.
 - [ ] A draft or prerelease version isn't taken as the newest.
-- [ ] A missing record, a hand step with no result, and a failed step with no waiver each
-      make it fail and name what's wrong.
-- [ ] A complete waiver lets its own version through and no other. One missing a field
-      is refused.
-- [ ] A failed or missing person's-eye result doesn't make it fail.
+- [ ] A missing record, one that can't be parsed, a hand step with no result, and a failed
+      step with no waiver each make it fail and name what's wrong.
+- [ ] A complete waiver lets its own version through and no other. One without what fails,
+      what it means for a person, who waived it, when, or the bunki version is refused.
+- [ ] An entry marked for a person's eye doesn't make it fail.
+- [ ] Every refusal says what to run or edit.
 - [ ] Making one tool warn instead of stop, or turning on an age limit, is an edit to one
       place in one file.
-- [ ] In the release workflow, the job that creates the draft waits on this check, and a
-      dry run runs it.
-- [ ] The preflight script, given a release commit, reads the record at that commit.
+- [ ] In the release workflow, the job that creates the tag waits on this check, a dry run
+      runs it, and after a refusal there's no tag and no build.
+- [ ] The preflight script, given a release commit, reads the record at that commit and
+      fails with the same message.
 
 The rule and the bounds:
 
-- [ ] The contributor guide and the releaser's page carry the rule in R26.
+- [ ] The contributor guide says to edit, add or retire the entry in the pull request that
+      changes the behaviour. The releaser's page gives the hand part's command and says a
+      failed step blocks a release unless the owner waives it.
+- [ ] Each new script or tool uses only bash or Go's standard library, and a
+      continuous-integration job runs its test.
 - [ ] No file of the page, the desktop app or bunki-core that ships is changed.
 
 ## Out of Scope
@@ -258,6 +284,8 @@ The rule and the bounds:
   cover bunki's own start and removal.
 - While it runs, its session shows in the installed bunki's list, since both read niwa's.
 - The whole-app tests run on Linux only.
+- A prerelease tag is pushed by hand, past the release workflow, so nothing checks the
+  record for it.
 - Nothing here checks who wrote a waiver. Review of the pull request does.
 - A hand step reworded after the record was made keeps its old result until the next run.
 
