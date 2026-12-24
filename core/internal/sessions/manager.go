@@ -703,8 +703,8 @@ func (m *manager) run(ctx context.Context, s *session, l hostlib.Launch, event s
 	if s.leaving(p) {
 		err = &hostlib.Refusal{Reason: ReasonNotRunning}
 	}
-	// permreq's stop is for any end but a quit: here bunki stops a process
-	// whose start failed, and removed one whose hold is gone.
+	// bunki is stopping a process whose start failed. permreq has no closer
+	// reason, and the stopped line says which failure it was.
 	why := reason{m.whyFailed(err), permreq.WhyStopped}
 	if m.ctx.Err() != nil {
 		why.refuse = permreq.WhyBunkiClosed
@@ -875,7 +875,7 @@ func (m *manager) end(ctx context.Context, s *session, p Process, why reason, ho
 		defer close(refused)
 		m.refuse(s, p, standing.refuse, true)
 	}()
-	var late <-chan time.Time
+	var late <-chan time.Time // why, not standing: a quit has little time even behind a stop
 	if why.refuse == permreq.WhyBunkiClosed {
 		late = time.After(quitRefuses)
 	}
@@ -1209,6 +1209,7 @@ func (m *manager) removed(s *session) {
 	switch {
 	case p != nil:
 		// A resume sending the first message wouldn't notice it was abandoned.
+		// To the session's requests, a hold that's gone is a stop.
 		ended = m.end(m.ctx, s, p, reason{WhyRemoved, permreq.WhyStopped}, p.EndNow) == nil
 	case !resuming:
 		ended = m.endOrphans(m.ctx, s.id, left)

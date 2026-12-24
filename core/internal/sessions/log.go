@@ -181,6 +181,8 @@ func replay(data []byte) (history, []permreq.Line) {
 		if json.Unmarshal(line, &e) != nil {
 			continue
 		}
+		// A request can end after its process has, so it says nothing of where
+		// the session stands.
 		if e.Event == eventRequest {
 			requests = append(requests, permreq.Line{ID: e.Request, Tool: e.Tool, Outcome: e.Outcome, Reason: e.Reason, At: e.Time})
 			continue
