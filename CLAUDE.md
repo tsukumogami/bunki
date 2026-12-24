@@ -63,7 +63,8 @@ message sent with `niwa retask` without what niwa puts ahead of it, but for one
 from a niwa older than v0.67.0 with nothing declined and no worktree note, which
 still shows niwa's notice that the session's authority changed (v0.58.0 and
 later) and its authority block (v0.58.3 and later)), one line
-per burst of tool calls, every text
+per burst of tool calls (two or more where a permission request's line
+stands beside its call), every text
 the agent writes (item kind `message` for text something else in the same turn
 follows, `closing` for the turn's last text), and the harness's "Unknown command: /<command>" line (item kind
 `unknown_command`, which the page shows as a notice that nothing ran: a session
@@ -215,7 +216,9 @@ session isn't listed. The page asks for it from the conversation header,
 whose "Remove session" button every listed session has, gone ones included,
 and none while the connection is lost (`ui/src/Conversation.tsx`). It opens
 an in-page confirm (a `role="alertdialog"` naming the session as the rail
-does; Cancel and Esc close it and send nothing), and confirming posts `{}`
+does, drawn over the conversation so that opening it moves nothing, but for a
+scroll to its buttons when they're out of view; Cancel and Esc close it, send
+nothing and give the focus back to the button), and confirming posts `{}`
 once through `removeSession` in `ui/src/api.ts`, the dialog reading
 "Removing the session…" and the button disabled until the answer. `removed`
 goes home and reads the list at once; `refused` shows bunki-core's sentence
@@ -530,9 +533,19 @@ closing the old connection unanswered. A request that ends leaves one line
 in its task's conversation (item kind `permission`: tool, shortened text,
 `outcome` `allowed`, `denied`, `declined` or `ended_in_session`, and time; four
 more outcomes, `refused` with a `reason`, `withdrawn`, `answered` and
-`dismissed`, are for the sessions bunki runs itself, below), merged
-after the item it follows; the lines are kept per task in memory only and
-go when bunki-core stops. A request bunki holds 45 minutes is dropped
+`dismissed`, are for the sessions bunki runs itself, below), placed
+right after the call it was for, which splits the call's burst in two there
+when more calls follow
+(`placeLines` in `core/internal/api/requests.go`). The harness gives the hook no
+call id, so the call is the one of the request's tool and whole input
+(`transcript.InputDigest`) that was made and had no result yet when the request
+was raised. When none or several fit, when an open call can't be compared (a
+relative `file_path` or `notebook_path`, say), or when two requests fit one
+call, the line goes after the item it follows. A request that isn't the main
+conversation's own, a subagent's, or whose call isn't in the record yet or
+comes before the window, could still be put beside an equal call that is
+running at that moment. The lines are
+kept per task in memory only and go when bunki-core stops. A request bunki holds 45 minutes is dropped
 unanswered with no line, and so is every one when bunki-core stops; one
 whose hook goes away is dropped with its line. In each of those
 cases, and with no bunki-core running or another holding the data
@@ -1162,8 +1175,8 @@ is an error naming the line), and two checks use it. `npm run lint` also runs
 no spacing or radius length that isn't a token, zero or listed in
 `ui/css-exceptions.json`, the gold tokens only on the Your turn and
 Waiting marks, the band and the permission request, and the danger tokens only on error and
-refusal selectors (the class lists are `GOLD_CLASSES` and `DANGER_CLASSES` in
-`css.mjs`; add a class there when a new selector needs one of those colours).
+refusal selectors and the button that removes a session (the class lists are
+`GOLD_CLASSES` and `DANGER_CLASSES` in `css.mjs`; add a class there when a new selector needs one of those colours).
 `npm run contrast` checks every pair in `ui/contrast.json`
 in both modes (4.5:1 for text, 3:1 for a mark or the focus outline) and fails
 on a colour token that is in no pair and not listed as decorative, so a new

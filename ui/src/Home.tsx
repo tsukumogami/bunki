@@ -250,7 +250,10 @@ export function Home({ list, rail, lost = false, onSelect, onNew, now, fetchFn, 
     const ago = age(task.created, at);
     return (
       <button type="button" className="home-entry" onClick={() => onSelect(task.id)}>
-        <Mark task={task} wait={wait} /> <span className="home-name">{task.name}</span>{" "}
+        <Mark task={task} wait={wait} />{" "}
+        <span className="home-name" title={task.name}>
+          {task.name}
+        </span>{" "}
         <span className="home-workspace">{workspace}</span>
         {ago !== "" && (
           <>
@@ -286,7 +289,10 @@ export function Home({ list, rail, lost = false, onSelect, onNew, now, fetchFn, 
               {band.trees.map((tree) => (
                 <li key={tree.top.task.id} className="home-tree">
                   <button type="button" className="home-tree-heading" onClick={() => onSelect(tree.top.task.id)}>
-                    <Mark task={tree.top.task} wait={waits?.get(tree.top.task.id)?.mark} /> <span className="home-name">{tree.top.task.name}</span>{" "}
+                    <Mark task={tree.top.task} wait={waits?.get(tree.top.task.id)?.mark} />{" "}
+                    <span className="home-name" title={tree.top.task.name}>
+                      {tree.top.task.name}
+                    </span>{" "}
                     <span className="home-workspace">{tree.top.workspace}</span> <span className="home-figure">{tree.items.length}</span>
                   </button>
                   {treeLines(tree).map((line) => (
