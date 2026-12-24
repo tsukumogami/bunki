@@ -757,6 +757,8 @@ request bunki holds and a hand-off notice for any other wait.
   call holding one bunki has no label for says so on the first line and shows
   the field's name and value last; so does a `Bash` call whose sandbox,
   background, timeout or description field holds another type than its own.
+  A call of theirs without a field its card is built from, or with one in
+  another type, shows as JSON too, every field in it.
   On a card with labels every line of the call's own text starts with a
   marker, and a command or a file with a line that would read as one of
   bunki's gets a card with labels, so neither can pass for them. The text is cut at 2,000 characters, and

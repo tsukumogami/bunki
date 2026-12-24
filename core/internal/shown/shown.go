@@ -131,5 +131,5 @@ func invisible(r rune) bool {
 	case unicode.Is(unicode.Other_Default_Ignorable_Code_Point, r):
 		return true
 	}
-	return r == 0x2800 // braille blank
+	return r == 0x2800 || r == 0x1d159 // the braille blank and the musical null notehead
 }

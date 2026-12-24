@@ -86,6 +86,7 @@ func TestPlain(t *testing.T) {
 		{"the combining grapheme joiner", "a\u034fb"},
 		{"the Mongolian vowel separator", "a\u180eb"},
 		{"the braille blank", "a\u2800b"},
+		{"the null notehead", "a\U0001d159b"},
 	}
 	for _, p := range plants {
 		if Plain(p.s) {

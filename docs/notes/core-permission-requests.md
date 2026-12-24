@@ -79,7 +79,9 @@ key that differs only in case isn't the harness's. A call of theirs with a field
 bunki has no label for says so on the card's first line, before anything a cut could hide it
 behind, and shows each such field last, one per line, its name and value as
 JSON; a `Bash` call's sandbox, background, timeout or description field that
-holds another type than its own counts as one. On a card with labels every line
+holds another type than its own counts as one. A call of theirs without a field
+its card is built from (the command, the file, the texts), or with one in
+another type, shows as indented JSON too, with no such line. On a card with labels every line
 of a command starts with `$ `, of text that goes with `- `, of text that comes
 with `+ ` and of an unknown field with `* `, and a path, description, cell or
 cell type shows its line breaks as `\n`, so no line of the call's starts as a
