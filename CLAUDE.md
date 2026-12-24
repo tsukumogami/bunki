@@ -1259,7 +1259,9 @@ one button naming the raiser, its mark word when it's listed, and its age.
 Selecting a heading selects the top session, a wait its session, and a
 need its listed raiser, or the top session when the raiser isn't listed.
 Under "Turn ended" the band lists the top sessions at their turn whose tree
-isn't drawn, uncounted and with no gold beyond their Your turn mark; a
+isn't drawn, uncounted and with no gold beyond their Your turn mark, each
+with the mark its row has, there and in the home view, so a stop with nothing
+declared reads Unarmed; a
 session at its turn under a listed session is in neither. The count is the
 number of items, with " · some can't be read" after it while any tree
 failed or left needs unread; until every top session's needs have answered
