@@ -52,8 +52,8 @@ type TaskList struct {
 	Problems []Problem   `json:"problems"`
 	Tasks    []TaskEntry `json:"tasks"`
 
-	// HeldElsewhere are the held messages of tasks the list no longer
-	// shows, each under the task's last known name.
+	// HeldElsewhere has one held message of each task that has any and
+	// isn't listed or is listed as gone, under the task's last known name.
 	HeldElsewhere []HeldTask `json:"held_elsewhere"`
 
 	// HeldBeside are the messages held for the turn's end of tasks, listed
@@ -72,8 +72,8 @@ type TaskList struct {
 	RequestsInTerminal bool `json:"requests_in_terminal"`
 }
 
-// HeldTask is a held message with the task it's for: its id, and its name or
-// the last one bunki knew.
+// HeldTask is a held message with the task it's for: its id, and the name
+// bunki last kept with the message, or the id when it kept none.
 type HeldTask struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`

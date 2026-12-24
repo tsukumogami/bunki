@@ -31,8 +31,8 @@ const (
 	atMark    heldUpAt = "mark"
 )
 
-// textsOnDisk names which of words task1's file holds, in the order the file
-// has them, and is empty when there's no file.
+// textsOnDisk names which of words task1's file holds, in the order words has
+// them, and is empty when there's no file.
 func textsOnDisk(t *testing.T, path string, words ...string) []string {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join(path, Dir, "d1.json"))
@@ -170,7 +170,8 @@ func TestOverlappingPassesLeaveHeldMessagesRight(t *testing.T) {
 						t.Errorf("the held message is %+v, want it %s", got, c.state)
 					}
 				}
-				// What bunki-core reads back after a restart is the same.
+				// The message All gives is the same after a restart; the
+				// file above has the other's text when there are two.
 				before := s.All()
 				again := newStore(t, d, ck)
 				if after := again.All(); len(after) != len(before) || after["d1"].Text != before["d1"].Text || after["d1"].State != before["d1"].State {

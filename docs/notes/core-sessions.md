@@ -119,13 +119,21 @@ or one with two messages alone, saying it can't read it. A message without an
 id gets one when bunki-core starts.
 
 Text held while a message waits is appended to it under the id it has. Text
-handed back while an earlier one is still there joins it under a new id, so
-taking the first out by its id finds nothing instead of taking text its reader
-never saw. A send cut off as bunki-core stops is handed back whatever its
-length, with a waiting message ahead of it. What bounds the file is
-`held.Reserve`, which counts a direct send in before niwa is asked: at most 1
-MiB (`MaxOnTheWay`) per session, and none while more than 128 KiB
-(`maxReturned`) is handed back, when nothing more is held either.
+held while one is being sent goes in its `pending`, and is a message with a new
+id once that one is delivered. Text handed back while an earlier one is still
+there joins it under a new id, so taking the first out by its id finds nothing
+instead of taking text its reader never saw. A send cut off as bunki-core stops
+is handed back whatever its length, after what's handed back already and after
+a waiting message or text added to a delivery in flight, which it takes with
+it. That delivery's own text comes after both if it's returned as well: kept
+with the delivery, the send's text would go out a second time once the delivery
+succeeded. A message held as bunki-core stops joins the one handed back too,
+unless one is waiting or being sent, which it then joins, or the two would pass
+128 KiB, when it's refused.
+
+What bounds the file is `held.Reserve`, which counts a direct send in before
+niwa is asked: at most 1 MiB (`MaxOnTheWay`) per session, and none while more
+than 128 KiB (`maxReturned`) is handed back, when nothing more is held either.
 `maxFile` allows for all of it at the six bytes JSON takes for a `<`; raise
 it when either limit goes up.
 
@@ -137,11 +145,11 @@ type keeps no held message. `DELETE /api/tasks/{id}/held` takes out the one the
 page shows, and with `?message=<id>` the one named; an id that's neither's is
 404 and changes nothing, and any other query is 400 rather than a guess.
 
-A pass of the delivery loop acts on the message it read: `beginAsRead` sends
-or hands back nothing when another is held by then, or that one has been tried
-since. Text added to it meanwhile goes along. `core/internal/held/overlap_test.go` and
-`core/internal/api/heldoverlap_test.go` hold an older pass or request up while
-messages change under it.
+A pass of the delivery loop acts on the message it read: `beginAsRead` lets it
+send that one or hand it back only while it still waits and hasn't been tried
+since. Text added to it meanwhile goes along.
+`core/internal/held/overlap_test.go` and `core/internal/api/heldoverlap_test.go`
+hold an older pass or request up while messages change under it.
 
 ## Session names
 
@@ -169,7 +177,7 @@ bunki's own `removal-running`. When niwa answers, the task-list read in
 flight is detached so the next list request reads niwa afresh, and on
 `removed` the in-memory `can_message: false` entry for the task is dropped; a
 held message for it is left alone and shows under `held_elsewhere` once the
-session isn't listed. The page asks for it from the conversation header,
+session isn't listed (with two, one is under `held_beside`). The page asks for it from the conversation header,
 whose "Remove session" button every listed session has, gone ones included,
 and none while the connection is lost (`ui/src/Conversation.tsx`). It opens
 an in-page confirm (a `role="alertdialog"` naming the session as the rail

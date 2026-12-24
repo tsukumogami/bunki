@@ -185,8 +185,8 @@ func (c crowd) RetaskInterrupt(ctx context.Context, dir string, target niwarun.T
 	return c.Retask(ctx, dir, target, prompt)
 }
 
-// post is a message to the session with text, as the page sends it, with id
-// when that isn't empty.
+// post is a message to the session with text, as the page sends it. An id
+// that isn't empty goes in the body too, where the route ignores it today.
 func post(t *testing.T, srv *Server, id, text, mode string) *httptest.ResponseRecorder {
 	t.Helper()
 	text = strings.ReplaceAll(text, "\n", `\n`)

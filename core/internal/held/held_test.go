@@ -164,8 +164,9 @@ func TestReturnedMessagesJoinUnderANewID(t *testing.T) {
 	}
 }
 
-// A new message too long to join what's handed back is refused as one that's
-// too long is, and so is any while what's handed back is over the limit.
+// As bunki-core stops, a new message too long to join what's handed back is
+// refused as one that's too long is, and so is any, at any time, while what's
+// handed back is over the limit.
 // Nothing kept changes.
 func TestNewTextIsRefusedOnceTheReturnedIsTooLong(t *testing.T) {
 	d, _ := openDir(t)
@@ -621,7 +622,7 @@ func TestHandBack(t *testing.T) {
 }
 
 // While bunki-core stops, holding text joins a returned message instead of
-// replacing it, and otherwise holds as Hold does.
+// waiting beside it, and otherwise holds as Hold does.
 func TestHoldStopping(t *testing.T) {
 	d, path := openDir(t)
 	s := newStore(t, d, &clock{})
@@ -641,6 +642,96 @@ func TestHoldStopping(t *testing.T) {
 	}
 	if got := fileOf(t, path, "d2"); got.State != pagedata.HeldWaiting || got.Text != "three" {
 		t.Fatalf("held with nothing before: %+v", got)
+	}
+}
+
+// While bunki-core stops, text joins a message that waits or is being sent
+// rather than the returned one, whose id and text stay.
+func TestHoldStoppingWithBoth(t *testing.T) {
+	d, _ := openDir(t)
+	s := newStore(t, d, &clock{})
+	returned, err := s.HandBack(task1, "heron")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waiting, err := s.Hold(task1, "egret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m, err := s.HoldStopping(task1, "plover"); err != nil || m.ID != waiting.ID || m.Text != "egret\n\nplover" {
+		t.Fatalf("onto the one waiting: %+v %v", m, err)
+	}
+	if _, _, err := s.begin("d1"); err != nil {
+		t.Fatal(err)
+	}
+	if m, err := s.HoldStopping(task1, "osprey"); err != nil || m.ID != waiting.ID || m.Pending != "osprey" {
+		t.Fatalf("onto the one being sent: %+v %v", m, err)
+	}
+	if got := s.Both()["d1"].Returned; got.ID != returned.ID || got.Text != "heron" {
+		t.Fatalf("the returned one is %+v, want it as it was", got)
+	}
+}
+
+// Text added during an attempt is a message with an id of its own once the
+// attempt delivers, and part of the same one when niwa answers busy.
+func TestPendingTextGetsItsOwnIDOnceDelivered(t *testing.T) {
+	for outcome, answer := range map[string]niwarun.Answer{
+		"delivered": {Outcome: niwarun.Delivered},
+		"busy":      {Outcome: niwarun.Refused, Reason: "busy"},
+	} {
+		d, _ := openDir(t)
+		s := newStore(t, d, &clock{})
+		m, err := s.Hold(task1, "heron")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := s.begin("d1"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Hold(task1, "egret"); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.finish("d1", answer); err != nil {
+			t.Fatal(err)
+		}
+		got := s.Both()["d1"].Held
+		if got.State != pagedata.HeldWaiting || !messageID.MatchString(got.ID) || (got.ID == m.ID) != (outcome == "busy") {
+			t.Errorf("%s: %+v, from the one with id %s", outcome, got, m.ID)
+		}
+	}
+}
+
+// A refused delivery that joins a returned message keeps the later reason,
+// unless bunki couldn't tell what niwa got of the earlier one.
+func TestARefusalJoinsTheReturnedMessage(t *testing.T) {
+	refused := niwarun.Answer{Outcome: niwarun.Refused, Reason: "launch-config", Detail: "why"}
+	for name, c := range map[string]struct {
+		first          niwarun.Answer
+		reason, detail string
+	}{
+		"after another refusal":   {niwarun.Answer{Outcome: niwarun.Refused, Reason: "unknown-target", Detail: "gone"}, "launch-config", "why"},
+		"after an unreadable one": {niwarun.Answer{Outcome: niwarun.Unreadable}, ReasonUnreadable, ""},
+	} {
+		d, _ := openDir(t)
+		s := newStore(t, d, &clock{})
+		for _, step := range []struct {
+			text   string
+			answer niwarun.Answer
+		}{{"heron", c.first}, {"egret", refused}} {
+			if _, err := s.Hold(task1, step.text); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := s.begin("d1"); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.finish("d1", step.answer); err != nil {
+				t.Fatal(err)
+			}
+		}
+		k := s.Both()["d1"]
+		if got := k.Returned; k.Held.There() || got.Text != "heron\n\negret" || got.Reason != c.reason || got.Detail != c.detail {
+			t.Errorf("%s: %+v, want both texts for %s", name, k, c.reason)
+		}
 	}
 }
 

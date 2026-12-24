@@ -165,29 +165,28 @@ func (s *Server) addHeld(list *pagedata.TaskList) {
 	if s.held == nil {
 		return
 	}
-	all := map[string]held.Message{}
+	shown := map[string]held.Message{}
 	for id, k := range s.held.Both() {
-		switch {
-		case !k.Returned.There():
-			all[id] = k.Held
-		case k.Held.There():
+		if !k.Returned.There() {
+			shown[id] = k.Held
+			continue
+		}
+		shown[id] = k.Returned
+		if k.Held.There() {
 			list.HeldBeside = append(list.HeldBeside, heldTaskEntry(id, k.Held))
-			fallthrough
-		default:
-			all[id] = k.Returned
 		}
 	}
 	for i := range list.Tasks {
 		if list.Tasks[i].Mark == pagedata.MarkGone {
 			continue
 		}
-		if m, ok := all[list.Tasks[i].ID]; ok {
+		if m, ok := shown[list.Tasks[i].ID]; ok {
 			h := heldEntry(m)
 			list.Tasks[i].Held = &h
-			delete(all, list.Tasks[i].ID)
+			delete(shown, list.Tasks[i].ID)
 		}
 	}
-	for id, m := range all {
+	for id, m := range shown {
 		list.HeldElsewhere = append(list.HeldElsewhere, heldTaskEntry(id, m))
 	}
 	for _, hs := range [][]pagedata.HeldTask{list.HeldElsewhere, list.HeldBeside} {
@@ -205,7 +204,7 @@ func heldTaskEntry(id string, m held.Message) pagedata.HeldTask {
 	return pagedata.HeldTask{ID: id, Name: name, Held: heldEntry(m)}
 }
 
-// heldEntry is a held file as the page shows it.
+// heldEntry is one held message as the page shows it.
 func heldEntry(m held.Message) pagedata.Held {
 	h := pagedata.Held{
 		ID:          m.ID,

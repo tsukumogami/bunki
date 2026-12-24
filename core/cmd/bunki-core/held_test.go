@@ -340,7 +340,7 @@ func TestSendModes(t *testing.T) {
 
 // A message handed back, here in a file from before messages had ids, stays
 // beside one held after it: the list has both, each with its id, in the shape
-// its schema gives, across a restart, and either can be taken out by id.
+// its schema gives, across a restart, and each can be taken out by its id.
 func TestHeldBesideReturned(t *testing.T) {
 	l, err := fixture.Create(t.TempDir())
 	if err != nil {
@@ -396,6 +396,9 @@ func TestHeldBesideReturned(t *testing.T) {
 	}
 	if list := s.list(t, cred); list.Tasks[0].Held == nil || list.Tasks[0].Held.ID != heron || len(list.HeldBeside) != 0 {
 		t.Fatalf("left %+v beside %+v, want heron alone", list.Tasks[0].Held, list.HeldBeside)
+	}
+	if status, body := do(t, "DELETE", s.base+"api/tasks/"+id+"/held?message="+heron, "", auth); status != 200 || string(body) != `{"text":"heron"}`+"\n" {
+		t.Fatalf("taking out the held one = %d %s", status, body)
 	}
 }
 

@@ -50,9 +50,10 @@ const (
 	versionBoth = 2
 )
 
-// maxReturned is the text a returned message may hold for more to be held or
-// sent. What bunki hands back can pass it, since nobody is left to refuse
-// that text to.
+// maxReturned is the longest a returned message's text may be for bunki to
+// take new text for its task, held or sent straight. One already held is
+// still delivered. What's handed back can pass it: a send cut short has
+// nobody left to refuse it to, and a refused delivery was taken before.
 const maxReturned = 2 * niwarun.MaxPrompt
 
 // MaxOnTheWay is the most text one task's direct sends hold between them
@@ -60,10 +61,10 @@ const maxReturned = 2 * niwarun.MaxPrompt
 const MaxOnTheWay = 1 << 20
 
 // maxFile is the largest held file read. At its longest a file has a returned
-// message of maxReturned that a held one and every send on its way joined, and
-// another held one beside it: under 1.5 MiB of text. JSON writes a character
-// of markup or a control character in six bytes, which makes 9 MiB, and the
-// rest is room for niwa's detail and declined calls.
+// message of maxReturned, one held message that joined it or is beside it, and
+// every send on its way: under 1.25 MiB of text. JSON writes a byte of text in
+// at most six, which makes 7.5 MiB, and the rest is room for separators,
+// niwa's detail and declined calls.
 const maxFile = 16 << 20
 
 // separator joins appended text.
@@ -79,10 +80,12 @@ var (
 	// ErrUnreadable is returned for a task whose held file bunki couldn't
 	// read; the file is left as it is, so nothing replaces it.
 	ErrUnreadable = errors.New("bunki couldn't read this session's held message")
-	// ErrSending is returned when a withdraw meets a delivery in flight.
+	// ErrSending is returned when the message to take out is being sent.
 	ErrSending = errors.New("the held message is being sent")
-	// ErrTooLong is returned when appending would make the held text longer
-	// than niwa takes, and while the returned text is too long for more.
+	// ErrTooLong is returned when the held text would be longer than niwa
+	// takes, when text would make the returned one longer than maxReturned,
+	// and for any new text while the returned one is longer than that. The
+	// words are the first case's in each.
 	ErrTooLong = errors.New("the held text would be longer than 64 KiB")
 	// ErrOnTheWay is returned by Reserve when the task's direct sends would
 	// hold more than MaxOnTheWay.
@@ -139,8 +142,8 @@ type Message struct {
 func (m Message) There() bool { return m.State != "" }
 
 // Kept is what a task's file holds: the message held for its turn's end and
-// the one bunki handed back. Either may be the zero Message, for none, and
-// one is always there.
+// the one bunki handed back. Either may be the zero Message, for none. A file
+// always has one, so put removes the file of a Kept with neither.
 type Kept struct {
 	Held     Message
 	Returned Message
@@ -251,7 +254,8 @@ func load(dir *appdata.Dir, roots Roots, now func() time.Time) (*Store, error) {
 			}
 		} else if named {
 			// A write that fails here loses nothing: the file is as it was,
-			// and the next start gives the message another id.
+			// and unless a later write keeps this id, the next start gives
+			// the message another.
 			_ = s.write(id, k)
 		}
 		s.msgs[id] = k
@@ -259,8 +263,8 @@ func load(dir *appdata.Dir, roots Roots, now func() time.Time) (*Store, error) {
 	return s, nil
 }
 
-// identify gives m an id when it's a message without one, as in a file from
-// before messages had them, and reports whether it did.
+// identify gives m an id when it's a message without a well-formed one, as in
+// a file from before messages had them, and reports whether it did.
 func identify(m *Message) bool {
 	if !m.There() || messageID.MatchString(m.ID) {
 		return false
@@ -344,16 +348,13 @@ func path(id string) string {
 
 // write replaces task id's file with k. The caller holds the task's mutex.
 func (s *Store) write(id string, k Kept) error {
+	k.Held.V, k.Returned.V = version, version
 	f := file{Message: k.Held}
-	f.V = version
 	switch {
 	case !k.Held.There():
 		f.Message = k.Returned
-		f.V = version
 	case k.Returned.There():
-		returned := k.Returned
-		returned.V = version
-		f.V, f.Returned = versionBoth, &returned
+		f.V, f.Returned = versionBoth, &k.Returned
 	}
 	data, err := json.Marshal(f)
 	if err != nil {
@@ -423,16 +424,17 @@ func (s *Store) newMessage(t Task, text, state string) Message {
 // Hold holds text for t. A message already waiting gets text appended after
 // a blank line; while an attempt is in flight text goes into pending; a
 // delivered message is replaced, since the page has already shown it. A
-// returned message stays as it is beside the held one, and while its text is
-// longer than maxReturned nothing more is held.
+// returned message keeps its text and id beside the held one, and while its
+// text is longer than maxReturned nothing more is held.
 func (s *Store) Hold(t Task, text string) (Message, error) {
 	return s.hold(t, text, false)
 }
 
 // HoldStopping holds text for t as Hold does while bunki-core is stopping,
 // except that with a returned message there and none waiting or being sent,
-// text joins the returned one, after a blank line: that one may be a send cut
-// short moments ago, which text would otherwise be sent without.
+// text joins the returned one after a blank line, under a new id, or is
+// refused when the two would be longer than maxReturned: that one may be a
+// send cut short moments ago, which text would otherwise be sent without.
 func (s *Store) HoldStopping(t Task, text string) (Message, error) {
 	return s.hold(t, text, true)
 }
@@ -492,10 +494,11 @@ func (s *Store) hold(t Task, text string, stopping bool) (Message, error) {
 // bunki-core cut the retask short as it stopped. The page shows it after the
 // next start, and bunki never sends it again on its own. It joins a message
 // returned before, and takes with it, ahead of it, text still waiting for t,
-// since sending that text later could put it after this one; so it does the
-// text added to a delivery in flight. A delivered notice is replaced. Text is
-// kept whatever its length: its sender is gone, so there's nobody to refuse
-// it to.
+// since sending that text later could put it after this one. It takes text
+// added to a delivery in flight the same way, so that isn't sent if the
+// delivery succeeds; if the delivery is returned instead, its own text comes
+// after both. A delivered notice is dropped. Text is kept whatever its length:
+// its sender is gone, so there's nobody to refuse it to.
 func (s *Store) HandBack(t Task, text string) (Message, error) {
 	if !t.valid() {
 		return Message{}, errBadTask
@@ -531,7 +534,8 @@ func (s *Store) HandBack(t Task, text string) (Message, error) {
 // joinReturned is the returned message m makes, joined to returned when
 // there's one: both texts, after a blank line, under a new id, so taking
 // returned out by its own id finds nothing and can't take m's text with it.
-// It says bunki can't tell what niwa got when it can't for either of them.
+// The reason and detail are m's, unless returned's reason was unreadable: then
+// the whole is unreadable.
 func joinReturned(returned, m Message) Message {
 	m = settle(m)
 	m.State, m.BusySince = pagedata.HeldReturned, ""
@@ -563,7 +567,7 @@ func join(a, b string) string {
 
 // Reserve counts in text of n bytes about to be sent straight to task id, and
 // returns the function that counts it out once niwa has answered and what
-// came of it is kept. Were bunki-core to stop meanwhile, every such text would
+// came of it is kept. Were bunki-core to stop meanwhile, every such text could
 // be handed back, so one that would take the task's past MaxOnTheWay is
 // refused, and so is any while the returned text is longer than maxReturned.
 func (s *Store) Reserve(id string, n int) (func(), error) {
@@ -586,7 +590,7 @@ func (s *Store) Reserve(id string, n int) (func(), error) {
 }
 
 // Withdraw removes one of task id's messages and answers its text: the
-// returned one when there is one, which is the one today's page shows, and
+// returned one when there is one, as in the field the page reads, and
 // otherwise the held one. A waiting message is withdrawn, a returned one
 // taken back, and a delivered one's notice cleared, answering no text. A
 // message being sent can't be withdrawn.
@@ -683,11 +687,12 @@ func (s *Store) beginAsRead(id string, read Message) (Message, bool, error) {
 }
 
 // finish records what came of an attempt on task id. A delivery sets
-// delivered with niwa's declined calls, a busy refusal sets waiting again,
-// any other refusal returns the message with its reason, and anything else
-// returns it as unreadable, joining one returned before. Pending text becomes
-// the held text, a message of its own, after a delivery and is appended after
-// any other answer.
+// delivered with niwa's declined calls or, with pending text, leaves that text
+// waiting under a new id. A busy refusal sets waiting again. Any other refusal
+// returns the message with its reason, and anything else returns it as
+// unreadable; either way it joins one returned before, and joinReturned says
+// whose reason is kept. Pending text is appended after any answer but a
+// delivery.
 func (s *Store) finish(id string, a niwarun.Answer) error {
 	return s.finishAt(id, a, false)
 }
@@ -696,8 +701,9 @@ func (s *Store) finish(id string, a niwarun.Answer) error {
 // turn as ended, when turnEnded is set. A busy refusal then contradicts
 // bunki's reading: the first one starts BusySince, and one BusyTurnEnded or
 // more after it returns the message with reason refusal.BusyAtTurnEnd and
-// niwa's detail, so the message isn't held without end. A busy refusal
-// while the turn reads as running, and any other answer, clear BusySince.
+// niwa's detail, or joins one returned before as finish says, so the message
+// isn't held without end. A busy refusal while the turn reads as running, and
+// any other answer, clear BusySince.
 func (s *Store) finishAt(id string, a niwarun.Answer, turnEnded bool) error {
 	unlock := s.lock(id)
 	defer unlock()
