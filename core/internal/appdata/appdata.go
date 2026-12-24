@@ -120,8 +120,9 @@ func (d *Dir) Close() error {
 	return errors.Join(d.lock.Close(), d.root.Close())
 }
 
-// ErrTooLarge is returned by ReadFile for a file longer than its limit.
-var ErrTooLarge = errors.New("the file is larger than bunki reads")
+// ErrTooLarge is returned by ReadFile for a file longer than its limit, and by
+// ReadLines for a line longer than its.
+var ErrTooLarge = errors.New("the file, or a line of it, is larger than bunki reads")
 
 // TmpSuffix is what WriteFile adds to a name for the temporary file it
 // writes before renaming it into place, so a reader of the directory can tell
@@ -176,21 +177,14 @@ func (d *Dir) List(dir string) ([]string, error) {
 	return names, nil
 }
 
-// ReadFile reads the regular file name, never following a symlink, and
-// refuses one longer than max bytes.
+// ReadFile reads the regular file name, never following a symlink out of the
+// data directory, and refuses one longer than max bytes.
 func (d *Dir) ReadFile(name string, max int64) ([]byte, error) {
-	f, err := d.root.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+	f, err := d.openRegular(name)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s isn't a regular file", name)
-	}
 	data, err := io.ReadAll(io.LimitReader(f, max+1))
 	if err != nil {
 		return nil, err
@@ -199,6 +193,25 @@ func (d *Dir) ReadFile(name string, max int64) ([]byte, error) {
 		return nil, ErrTooLarge
 	}
 	return data, nil
+}
+
+// openRegular opens the regular file name to read. The root follows a symlink
+// inside the data directory, O_NOFOLLOW or not, and refuses one that leads out
+// of it.
+func (d *Dir) openRegular(name string) (*os.File, error) {
+	f, err := d.root.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	info, err := f.Stat()
+	if err == nil && !info.Mode().IsRegular() {
+		err = fmt.Errorf("%s isn't a regular file", name)
+	}
+	if err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	return f, nil
 }
 
 // WriteFile replaces the file name with data atomically: it writes a

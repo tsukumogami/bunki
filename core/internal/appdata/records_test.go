@@ -1,10 +1,15 @@
 package appdata
 
 import (
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 )
 
 func openNew(t *testing.T) (*Dir, string) {
@@ -109,5 +114,77 @@ func TestAppendLineStaysInTheDirectory(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(outside); string(got) != "kept" {
 		t.Errorf("the file outside holds %q", got)
+	}
+}
+
+func TestReadLines(t *testing.T) {
+	d, path := openNew(t)
+	file := filepath.Join(path, "log")
+	for _, c := range []struct {
+		name, content string
+		want          []string
+		err           error
+	}{
+		{"empty", "", nil, nil},
+		{"whole lines", "one\n\ntwo\n", []string{"one\n", "\n", "two\n"}, nil},
+		{"the last cut short", "one\ntw", []string{"one\n", "tw"}, nil},
+		{"the longest line there may be", "1234567\none\n", []string{"1234567\n", "one\n"}, nil},
+		{"the longest line cut short", "one\n1234567", []string{"one\n", "1234567"}, nil},
+		{"a longer line cut short", "one\n12345678", []string{"one\n"}, ErrTooLarge},
+		{"a longer line", "one\n12345678\ntwo\n", []string{"one\n"}, ErrTooLarge},
+		{"no line at all", strings.Repeat("\x00", 100), nil, ErrTooLarge},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if err := os.WriteFile(file, []byte(c.content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			err := d.ReadLines("log", 8, func(line []byte) { got = append(got, string(line)) })
+			if !errors.Is(err, c.err) || !slices.Equal(got, c.want) {
+				t.Errorf("read %q, %v, want %q, %v", got, err, c.want, c.err)
+			}
+		})
+	}
+
+	outside := filepath.Join(filepath.Dir(path), "outside")
+	if err := errors.Join(os.WriteFile(outside, []byte("x\n"), 0o600), os.Symlink(outside, filepath.Join(path, "link")), d.MakeDir("folder")); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"link", "../outside", "folder", "missing"} {
+		if err := d.ReadLines(name, 8, func([]byte) { t.Errorf("%s gave a line", name) }); err == nil {
+			t.Errorf("%s was read", name)
+		}
+	}
+}
+
+// A read that fails partway says so, so the lines it gave aren't taken for the
+// whole file.
+func TestReadLinesFailingPartway(t *testing.T) {
+	broken := errors.New("broken disk")
+	var got []string
+	err := readLines(io.MultiReader(strings.NewReader("one\ntw"), iotest.ErrReader(broken)), 8, func(line []byte) { got = append(got, string(line)) })
+	if want := []string{"one\n", "tw"}; !errors.Is(err, broken) || !slices.Equal(got, want) {
+		t.Errorf("read %q, %v, want %q, %v", got, err, want, broken)
+	}
+}
+
+// A file takes the memory of its longest line, not of all of them.
+func TestReadLinesOfALongFile(t *testing.T) {
+	d, path := openNew(t)
+	const size = 32 << 20
+	line := strings.Repeat("x", 1023) + "\n"
+	if err := os.WriteFile(filepath.Join(path, "log"), []byte(strings.Repeat(line, size/len(line))), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	n := 0
+	err := d.ReadLines("log", 1<<20, func(line []byte) { n += len(line) })
+	runtime.ReadMemStats(&after)
+	if err != nil || n != size {
+		t.Fatalf("read %d bytes, %v", n, err)
+	}
+	if took := after.TotalAlloc - before.TotalAlloc; took > 1<<20 {
+		t.Errorf("reading %d bytes took %d of memory", size, took)
 	}
 }
