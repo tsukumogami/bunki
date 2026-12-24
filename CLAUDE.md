@@ -56,7 +56,8 @@ and reads as unreadable; a record found still running at start, or a run bunki
 ends because it is quitting, reads as cut off; at most 100 records are read, any that
 doesn't parse shown by its file name with dismiss only), and shows a task's conversation from the
 agent's own record: every prompt (a slash command a person ran, a skill start
-among them, as `/<name> <args>` rather than the harness's command tags), one line
+among them, as `/<name> <args>` rather than the harness's command tags, and a
+message sent with `niwa retask` without what niwa puts ahead of it), one line
 per burst of tool calls, every text
 the agent writes (item kind `message` for text something else in the same turn
 follows, `closing` for the turn's last text), and the harness's "Unknown command: /<command>" line (item kind
