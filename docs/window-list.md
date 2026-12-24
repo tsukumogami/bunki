@@ -125,11 +125,14 @@ Switch the system between light and dark, and bunki follows, with nothing to set
 ### get-around-by-keyboard
 
 Reach every control with Tab, always seeing which one has the focus, and use it with Enter or
-Space. Escape goes back to the summary of every session, except while typing in a field.
+Space; Escape goes back to the summary of every session, except while typing in a field. On
+macOS the menu bar and its usual shortcuts copy, paste, quit, and close or minimize a window.
 
 - test: `desktop/test/installed.test.mjs` "the window opens on the home view, the keyboard reaches every control with its outline, and the wordmark, Esc and a second click go home" a12678a103c9
 - test: `ui/test/home.test.tsx` "Tab goes from the wordmark through the rail's button, the control, the band and the rows, then into the main area" f5dd756e2d83
 - test: `ui/test/home.test.tsx` "Esc outside a field goes home and clears the selected look; Esc in the message box stays" db4c35f9dca7
+- eye: Only a person on a Mac can try its menu bar. The whole-app tests run on Linux, where bunki
+  has no menu, and the hand run opens no window. This never holds up a release.
 
 ### open-links-in-browser
 
@@ -222,8 +225,9 @@ Know a session by its name, the new one if it was renamed, and by how long ago i
 
 ### see-home-summary
 
-With no session open, see how many are working and how many things wait on a person, what those
-are, and the last line each session that finished its turn wrote.
+Open a window on a summary of its sessions, and go back to it from any of them: how many are
+working, how many things wait on a person, what those are, and the last line each session that
+finished its turn wrote.
 
 - test: `ui/test/home.test.tsx` "on opening, the main area shows the home view: the counts, who waits, and the way to start a session" cb03781289da
 - test: `ui/test/home.test.tsx` "the home view shows each session at its turn with its closing message's last line, read again on each tick" b5a7e907e70c
@@ -411,7 +415,8 @@ that text, and the window says it was sent.
 
 ### hold-a-message
 
-Leave a message for a working session to get when its turn ends, or take it back before then.
+Leave a message for a session that's working, or waiting on a person, to get when its turn ends,
+or take it back before then.
 
 - test: `core/cmd/bunki-core/held_test.go` "TestHeldMessages" b94d7570a2c3
 - test: `core/cmd/bunki-core/held_test.go` "TestSendModes" fd66931dea37
