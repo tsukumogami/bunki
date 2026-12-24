@@ -14,6 +14,7 @@ import {
 } from "./api";
 import { Chooser, listedState } from "./Chooser";
 import { ContextPanel } from "./ContextPanel";
+import { CardPlace, usePointer } from "./cardPlace";
 import { Conversation, type ConversationState, type EarlierState } from "./Conversation";
 import { HandOffNotice } from "./HandOffNotice";
 import { Home, NEW_SESSION } from "./Home";
@@ -169,6 +170,7 @@ function inHidden(element: Element): boolean {
 }
 
 export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence, checkOnOpen = false }: Props) {
+  usePointer();
   const [fullList, setList] = useState<TaskListDoc | null>(null);
   // The window's workspace root; undefined when the page has no window
   // workspace and lists every workspace's sessions.
@@ -713,8 +715,16 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
     setSteps({ status: "none" });
   }, [forget]);
 
+  // movedOn says another view was picked since the form was last opened, by
+  // the person or by a start another window handed over, so a start answered
+  // after that leaves the view alone. A form a failing setup item closes
+  // isn't a pick, so the start's session still opens. It's a ref
+  // because a start's answer calls the handler of the draw it was asked in.
+  const movedOn = useRef(false);
+
   // goHome shows the home view: no session selected and the form closed.
   const goHome = useCallback(() => {
+    movedOn.current = true;
     leave();
     setStartedNotice(null);
     setFormOpen(false);
@@ -723,6 +733,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // openForm shows the new-session form in the main area. The conversation
   // and the form never show together, so the selected session is left.
   const openForm = useCallback(() => {
+    movedOn.current = false;
     leave();
     setStartedNotice(null);
     setFormOpen(true);
@@ -733,6 +744,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // show selects a session and closes the form.
   const show = useCallback(
     (id: string) => {
+      movedOn.current = true;
       setFormOpen(false);
       setStartedNotice(null);
       if (id === selection.current.id) {
@@ -783,7 +795,12 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   // A session started in another workspace is handed to that workspace's
   // window, which opens, or comes forward, for it and opens the session
   // there with the notice (openStarted, through the subscription below).
-  // This window goes home, so the start shows in one window only.
+  // Unless the person has moved on, this window goes home, so the start shows
+  // in one window only.
+  //
+  // Whatever the person went to while the start waited for its answer stays:
+  // the list read shows what was started. A start that named no session has
+  // only its notice to show for it, so that still shows, over their view.
   const startedSession = useCallback(
     (id: string, startedIn: string, warnings?: StartWarnings) => {
       // Kept before the other window opens, which reads them as it does. A
@@ -792,10 +809,20 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
       if (warnings !== undefined || id === "") {
         setWarnings(id, warnings ?? null);
       }
+      const stay = movedOn.current;
       if (root !== undefined && startedIn !== root) {
         started();
-        goHome();
+        if (!stay) {
+          goHome();
+        }
         workspace?.open(startedIn, id);
+        return;
+      }
+      if (stay) {
+        started();
+        if (id === "") {
+          setStartedNotice({ id, seen: null });
+        }
         return;
       }
       openStarted(id);
@@ -804,7 +831,7 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   );
 
   // A start another window handed to this window's workspace opens here,
-  // as a start from this window's own form does.
+  // whatever this window showed: it was opened, or brought forward, for it.
   useEffect(() => {
     if (typeof root !== "string" || workspace?.started === undefined) {
       return;
@@ -896,8 +923,19 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
   const shownConversation = useMemo(() => joined(conversation, older), [conversation, older]);
   const question = conversation?.question;
   const asking = question !== undefined && answerable(question);
+  // askedIn is the open session once it has asked a question here. The slot
+  // then stays, since it may hold what the person typed after the question went.
+  const [askedIn, setAskedIn] = useState<string | null>(null);
+  const asked = question !== undefined || askedIn === selected ? selected : null;
+  if (asked !== askedIn) {
+    setAskedIn(asked);
+  }
   const selectedTask = list?.tasks.find((t) => t.id === selected);
   const lost = listFailed;
+  const noticed = conversation?.card === undefined && !asking && !lost ? conversation?.notice : undefined;
+  // With nothing to show, the conversation gets no card at all rather than an
+  // empty one: it keeps the reading position by whether there is one.
+  const carded = conversation?.card !== undefined || asked !== null || noticed !== undefined;
   const shownWarnings = warned.find((w) => w.id === (selected ?? ""));
   const selectedMark = lost ? "unknown" : selectedTask?.mark;
   const selectedGone = lost ? undefined : goneReason(selectedTask);
@@ -1012,24 +1050,24 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
             removal={removal}
             presenceFailed={presenceFailed}
             card={
-              <>
-                {/* First, so a question that comes or goes can't put Allow once under the pointer. */}
-                {conversation?.card !== undefined && (
-                  <PermissionCard
-                    key={conversation.card.id}
-                    taskId={selected}
-                    card={conversation.card}
-                    fetchFn={fetchFn}
-                    onRefused={onRefused}
-                    onAnswered={started}
-                  />
-                )}
-                <QuestionSlot question={question} onAnswer={(id, reply) => replyTo(selected, id, reply)} />
-                {conversation?.notice !== undefined &&
-                  conversation.card === undefined &&
-                  !asking &&
-                  !lost && <HandOffNotice notice={conversation.notice} />}
-              </>
+                carded ? (
+                  <>
+                    {/* First, so a question that comes or goes can't put Allow once under the pointer. */}
+                    {conversation?.card !== undefined && (
+                      <CardPlace key={conversation.card.id}>
+                        <PermissionCard
+                          taskId={selected}
+                          card={conversation.card}
+                          fetchFn={fetchFn}
+                          onRefused={onRefused}
+                          onAnswered={started}
+                        />
+                      </CardPlace>
+                    )}
+                    <QuestionSlot question={question} onAnswer={(id, reply) => replyTo(selected, id, reply)} />
+                    {noticed !== undefined && <HandOffNotice notice={noticed} />}
+                  </>
+                ) : undefined
             }
             footer={
               <MessageBox

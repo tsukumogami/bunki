@@ -1,5 +1,5 @@
 import { age, itemTarget, type BandItem, type BandTree, type NeedsBand, type Placed } from "./lineage";
-import { Mark, markWord } from "./Mark";
+import { Mark, markWord, type WaitMarkValue } from "./Mark";
 import { NeedItem } from "./NeedItem";
 import { NOTIFICATIONS_OFF } from "./notify";
 import type { TaskEntry } from "./types";
@@ -64,7 +64,7 @@ export function itemKey(item: BandItem): string {
 // for a harness wait what it's stopped on, and who started it, for example
 // "Your turn · started by you" or "Question · started by manager". Who
 // started it is left out while its workspace's lineage can't say.
-function bandLead({ task, starter }: Placed, word: string = markWord(task)): string {
+function bandLead({ starter }: Placed, word: string): string {
   if (starter === undefined) {
     return word;
   }
@@ -93,6 +93,9 @@ interface EntryProps {
   entry: Placed;
   className: string;
   lead: string;
+  // wait is the mark the session's wait draws in place of its harness mark,
+  // as its row in the list has it.
+  wait?: WaitMarkValue | undefined;
   selected: string | null;
   onSelect: (id: string) => void;
   now: number;
@@ -100,7 +103,7 @@ interface EntryProps {
 
 // Entry is a session drawn in the band as a button: its mark's shape, name
 // and workspace on the first line, and lead and age on the second.
-function Entry({ entry, className, lead, selected, onSelect, now }: EntryProps) {
+function Entry({ entry, className, lead, wait, selected, onSelect, now }: EntryProps) {
   const current = entry.task.id === selected;
   return (
     <button
@@ -110,7 +113,7 @@ function Entry({ entry, className, lead, selected, onSelect, now }: EntryProps) 
       onClick={() => onSelect(entry.task.id)}
     >
       <span className="band-title">
-        <Mark task={entry.task} compact wordless />
+        <Mark task={entry.task} compact wordless wait={wait} />
         <span className="band-name">{entry.task.name}</span>{" "}
         <span className="band-workspace">{entry.workspace}</span>
       </span>{" "}
@@ -136,7 +139,8 @@ interface Props {
   // band is what waits on the person, from needsBand.
   band: NeedsBand;
   // waits holds what each stopped session's wait says, by session id; a
-  // tree's heading carries its top session's line and wait mark.
+  // tree's heading carries its top session's line and wait mark, and a Turn
+  // ended entry its session's wait mark.
   waits?: SessionWaits | undefined;
   selected: string | null;
   // onSelect is called on every click, the selected session's included.
@@ -241,11 +245,14 @@ export function Band({ band, waits, selected, onSelect, now, notificationsOff }:
         <>
           <h3 className="turn-heading">{TURN_ENDED}</h3>
           <ul className="turn-entries">
-            {band.turnEnded.map((entry) => (
-              <li key={entry.task.id}>
-                <Entry entry={entry} className="turn-entry" lead={bandLead(entry)} selected={selected} onSelect={onSelect} now={now} />
-              </li>
-            ))}
+            {band.turnEnded.map((entry) => {
+              const wait = waits?.get(entry.task.id)?.mark;
+              return (
+                <li key={entry.task.id}>
+                  <Entry entry={entry} className="turn-entry" lead={bandLead(entry, markWord(entry.task, false, wait))} wait={wait} selected={selected} onSelect={onSelect} now={now} />
+                </li>
+              );
+            })}
           </ul>
         </>
       )}

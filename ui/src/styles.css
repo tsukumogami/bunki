@@ -495,7 +495,8 @@ time,
   color: var(--rail-ink-2);
 }
 
-/* Danger is for errors, refusals and the Unarmed fault, never another mark. */
+/* Danger is for errors, refusals, the Unarmed fault and the button that
+ * removes a session (.remove-danger), never another mark. */
 .problem,
 .refused,
 .unreadable,
@@ -881,6 +882,10 @@ time,
   margin-top: 0;
 }
 
+.question-over .card-room {
+  display: none;
+}
+
 .question-unsent {
   display: grid;
   gap: var(--s-1);
@@ -1140,6 +1145,26 @@ time,
   background: var(--rail-selected);
   color: var(--rail-ink);
   font-weight: 700;
+}
+
+/* The ring is drawn inside the button: the frame around Tree and Flat hides
+ * what's outside them. */
+.rail-view-part:focus-visible {
+  outline-offset: -2px;
+}
+
+/* Refresh, Tree and Flat answer the pointer: a lighter fill under it, and
+ * the chosen part's fill while pressed. */
+.refresh:hover,
+.rail-view-part:hover {
+  background: var(--rail-line);
+  color: var(--rail-ink);
+}
+
+.refresh:active,
+.rail-view-part:active {
+  background: var(--rail-selected);
+  color: var(--rail-ink);
 }
 
 /*
@@ -1713,11 +1738,16 @@ time,
   text-align: left;
 }
 
+/* The name asks for 10rem, at least the width an entry has in a window 480
+ * pixels wide, and its line wraps, so there it gets a line of its own rather
+ * than what its neighbours leave. It wraps between
+ * words, and a longer word ends in an ellipsis; its title has all of it. */
 .home-name {
-  flex: 1;
+  flex: 1 1 10rem;
   min-width: 0;
+  overflow: hidden;
   font-weight: 700;
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
 }
 
 .home-workspace {
@@ -1767,6 +1797,7 @@ time,
 
 .home-tree-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: var(--s-3);
   width: 100%;
@@ -1884,7 +1915,9 @@ time,
 /*
  * The conversation header's Remove session button, its confirmation and the
  * notice an answer leaves (Conversation.tsx). A refusal takes its danger
- * colour from .refused and .unreadable.
+ * colour from .refused and .unreadable. The confirmation is drawn over what
+ * follows the header, from a place with no height, so opening it moves
+ * nothing, but for a scroll to its buttons when they're out of view.
  */
 .remove-session {
   margin: var(--s-2) 0 var(--s-3) var(--s-2);
@@ -1898,13 +1931,50 @@ time,
   border-radius: var(--r-2);
 }
 
+.remove-place {
+  position: relative;
+}
+
+.remove-confirm {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  right: 0;
+  left: 0;
+  border-color: var(--line-strong);
+  background: var(--surface);
+}
+
 .remove-confirm p,
 .remove-notice p {
   margin: 0 0 var(--s-2);
 }
 
+/* The sentence names the session, which may be one long word. */
+.remove-confirm p {
+  overflow-wrap: anywhere;
+}
+
 .remove-confirm button {
-  margin-right: var(--s-2);
+  scroll-margin: var(--s-3);
+  margin: 0 var(--s-2) var(--s-1) 0;
+}
+
+/* The ring shows on any focus here, not only :focus-visible's: the page moves
+ * the focus to Cancel, and Enter presses it, after a click as after a key. */
+.remove-confirm button:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* The button that removes is filled and Cancel is an outline, so the two
+ * differ at a glance and without the colour: the fill holds 3:1 against the
+ * surface in both appearances (contrast.json). */
+.remove-danger {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: var(--surface);
+  font-weight: 700;
 }
 
 .remove-notice .detail {

@@ -55,7 +55,10 @@ an owner-only record under `<data dir>/makes/`, read back at start, kept until
 every repository is cloned or the person dismisses it, and removed at once when
 niwa refuses the make; a make is ended after 60 minutes and a retry after 30,
 and reads as unreadable; a record found still running at start, or a run bunki
-ends because it is quitting, reads as cut off; at most 100 records are read, any that
+ends because it is quitting, reads as cut off; either way niwa's process group
+gets SIGTERM, then SIGKILL 2 seconds later or once niwa's output ends, both
+sent before bunki-core reaps niwa, so the group's number can't be another's yet
+(`endGroup` in `core/internal/niwarun/make.go`); at most 100 records are read, any that
 doesn't parse shown by its file name with dismiss only), and shows a task's conversation from the
 agent's own record: every prompt (a slash command a person ran, a skill start
 among them, as `/<name> <args>` rather than the harness's command tags, and a
@@ -84,9 +87,28 @@ its "Earlier messages" control, at the old end of the items, under them,
 asks `?before=<earliest start>` for the window before; a cursor that isn't a
 window start of the record gets the latest window, which the page takes in
 place of what it holds. Permission lines go into the window whose time range
-holds them. Once at start it runs `niwa sessions --json bunki-version-probe`
+holds them. At start it runs `niwa sessions --json bunki-version-probe`
 from `/`: a `usage` refusal means niwa is older than v0.49.0, and the page then
-offers no start, as it does when niwa isn't on the search path. With a niwa that has no session listing, it reads niwa's
+offers no start, as it does when niwa isn't on the search path or gives no
+answer in 10 seconds. `niwarun.Versions` keeps that reading and takes it
+again, with no restart, when the page asks for the workspaces, the makes, a
+start, a make or a retry and the reading isn't ready, the niwa found on the search path is
+another file (what a link leads to, its size and its time, an older time
+counting too), or the workspace listing the page or a start asks for couldn't be read or a
+start was refused as `usage` since (a make or a retry refused so, or the listing
+read for a make's default folder, doesn't count: the page's next listing or
+start shows the same fault). While niwa is ready, its file stays and those calls succeed,
+it runs no probe, and none runs on a timer. A niwa gone from the search path
+reads missing at once, with no run. One probe runs at a time, and whoever asks
+meanwhile waits for it; within 2 seconds of its end (`ProbeGap`), or three
+times as long as it took while the file is the same, an ask gets the last
+answer at once. A new reading never repeats a start, a make or a retry. The
+page asks when it loads, after a setup check, a finished make or a start refused
+over the setup, and, while its last answer was `missing`, `too-old`,
+`unreadable` or a failed read, once each time the new-session form is opened
+(`ui/src/NewTask.tsx`, never on a timer), keeping the old answer drawn until a
+good one replaces it, with "Checking again..." under it while that read runs;
+`ui/test/reopen.test.tsx` covers it. With a niwa that has no session listing, it reads niwa's
 session record files under each `--workspace-root` instead; that fallback lives in
 `core/internal/tasks/records` so it can be deleted on its own. The record reader in
 `core/internal/transcript` opens only that one file, and only when it's a regular
@@ -165,7 +187,10 @@ send" (the send mode `decline`), card or notice. "Decline and send" runs
 `niwa retask --json -- <target> <text>` without `--interrupt`, which ends
 the prompt the session is stopped on; so does an `interrupt` send to a task
 bunki-core itself marks Waiting, and only "Interrupt and send" for a
-Working task adds `--interrupt`. When a send answers delivered and bunki
+Working task adds `--interrupt`. A choice not sent goes back to "Send when the
+turn ends" when the task's mark changes, a lost connection's unknown
+included, and the text stays. When a send
+answers delivered and bunki
 held a request for the task as it began, `permreq.Table.Decline` ends that
 request as declined: its hook's connection is closed unanswered (the hook
 exits 0 with no output), the card goes, its line reads `declined` (or, when
@@ -214,7 +239,9 @@ session isn't listed. The page asks for it from the conversation header,
 whose "Remove session" button every listed session has, gone ones included,
 and none while the connection is lost (`ui/src/Conversation.tsx`). It opens
 an in-page confirm (a `role="alertdialog"` naming the session as the rail
-does; Cancel and Esc close it and send nothing), and confirming posts `{}`
+does, drawn over the conversation so that opening it moves nothing, but for a
+scroll to its buttons when they're out of view; Cancel and Esc close it, send
+nothing and give the focus back to the button), and confirming posts `{}`
 once through `removeSession` in `ui/src/api.ts`, the dialog reading
 "Removing the session…" and the button disabled until the answer. `removed`
 goes home and reads the list at once; `refused` shows bunki-core's sentence
@@ -435,10 +462,10 @@ failed, stay there until the person closes
 them or leaves the conversation, what came of an answer or a Dismiss stays
 until the next question, and while a question the page can answer
 shows, the message box says to answer it in the card below, as it does for a
-permission card, and that "Decline and send" turns it down. A mouse click on the
-question card counts only once the card has kept its place and size for half a
-second (`STILL_FOR_MS`), so a card that comes or moves under the pointer doesn't
-take a click meant for what was there. `POST /api/tasks/{id}/requests/{request}` with
+permission card, and that "Decline and send" turns it down. The question card
+stands in the same guard as a permission card (`CardPlace`, below), so one that
+comes or moves under the pointer doesn't take a click meant for what was there.
+`POST /api/tasks/{id}/requests/{request}` with
 `{"answer":"choose","picks":[{"question":0,"options":[1],"text":""}]}` answers it
 (409 `not_chosen` when the picks aren't an answer, 400 for a typed text past
 2,000 characters or a pick that names no `question`), and the hook then prints an allow whose `updatedInput` is
@@ -690,7 +717,8 @@ a failed read leaves the window on its workspace. A window lists only its
 workspace's sessions, names it in the top bar, and presets the new-session
 form to it; a session started in another workspace opens or brings forward
 that workspace's window, and the start goes with it: the starting window goes
-home and leaves the start under `bunki.started` in `localStorage` (the
+home, unless the person has left the form meanwhile, and leaves the start
+under `bunki.started` in `localStorage` (the
 workspace's root, the session and the time), and the window on that workspace
 takes it when its page loads or on the storage event, removes it, and opens
 the session with the Started notice, as a start from its own form does. A
@@ -1207,8 +1235,8 @@ is an error naming the line), and two checks use it. `npm run lint` also runs
 no spacing or radius length that isn't a token, zero or listed in
 `ui/css-exceptions.json`, the gold tokens only on the Your turn and
 Waiting marks, the band and the permission request, and the danger tokens only on error and
-refusal selectors (the class lists are `GOLD_CLASSES` and `DANGER_CLASSES` in
-`css.mjs`; add a class there when a new selector needs one of those colours).
+refusal selectors and the button that removes a session (the class lists are
+`GOLD_CLASSES` and `DANGER_CLASSES` in `css.mjs`; add a class there when a new selector needs one of those colours).
 `npm run contrast` checks every pair in `ui/contrast.json`
 in both modes (4.5:1 for text, 3:1 for a mark or the focus outline) and fails
 on a colour token that is in no pair and not listed as decorative, so a new
@@ -1307,7 +1335,9 @@ one button naming the raiser, its mark word when it's listed, and its age.
 Selecting a heading selects the top session, a wait its session, and a
 need its listed raiser, or the top session when the raiser isn't listed.
 Under "Turn ended" the band lists the top sessions at their turn whose tree
-isn't drawn, uncounted and with no gold beyond their Your turn mark; a
+isn't drawn, uncounted and with no gold beyond their Your turn mark, each
+with the mark its row has, there and in the home view, so a stop with nothing
+declared reads Unarmed; a
 session at its turn under a listed session is in neither. The count is the
 number of items, with " · some can't be read" after it while any tree
 failed or left needs unread; until every top session's needs have answered
@@ -1357,6 +1387,10 @@ it (`startedNotice` in `App.tsx`), until a read of that session holds more
 items than the first read after the start, or the person goes elsewhere;
 with no session named it stays until the person moves, and a start in
 another workspace shows in that workspace's window only, with the same notice.
+When the person has left the form for a session or the home view before the
+answer comes (`movedOn` in `App.tsx`), the page keeps that view and the new
+session is only listed; a start that names no session still shows its notice
+there. A start handed over from another window always opens its session.
 What niwa warned of on standard error as it started the session shows there
 too, above the conversation, until the person presses Dismiss
 (`StartWarningsView` in `ui/src/NewTask.tsx`). The start's answer carries it as
@@ -1410,13 +1444,33 @@ Earlier messages under the items. The page keeps the reading position itself
 none` on the conversation): at the top of the main region new items show
 under the controls and the view stays at the top, and scrolled down into
 older items, the first item reaching below the region's top stays where it
-was as items, a card or a notice arrive above it. An Earlier messages load
+was as items arrive above it. When a card or a notice arrives, changes or
+leaves while the message box is in view, the box stays where it was instead,
+since only one of the two can; at the very top nothing can make up for the
+line the header gains when a session stops, so the box moves by it. An Earlier messages load
 puts the older window under the items, below that item, so it moves nothing.
 A newly shown view starts from the top, and a move the page didn't make on a
 refresh (the window resized, or the page's own reset to the top) is taken as
 it is, never undone by the next refresh. `ui/test/order.test.tsx`,
 `ui/test/refresh.test.tsx` and the reading-position cases in
 `ui/test/earlier.test.tsx` cover it.
+A permission card or a question never takes a click or a key press meant for
+what was there before (`CardPlace` in `ui/src/cardPlace.tsx`, around a
+permission card in the conversation and the home view alike, and around each
+question card, whose choices, answer field and buttons it's told to protect).
+When the card appears, or a change to
+the page moves it, so that Allow once or Deny, or one of a question's controls,
+would sit under the resting
+pointer, it leaves room above the card before the page is drawn, which stays,
+but for a question's, which goes once it's answered and gone.
+For 700 milliseconds (`SETTLE_MS`) after that, and after a scroll that isn't
+the wheel's moves the card, it drops every click on the card, one a key makes
+included, judged by the time the press was made. A mouse press or a tap it
+drops doesn't move the focus either, or the next space typed would press the
+button. No scroll changes the room, or the card would stick at the pointer as
+the person scrolls past it. The conversation then notes its reading position again, so a refresh doesn't undo
+the move or scroll back past text Show all opened. `ui/test/misclick.test.tsx`
+covers it with a small layout of its own, since the tests' DOM has none.
 A refused send says its refusal sentence once, in the message box's notice
 or as the session's blocked reason, never both. The wordmark in the top bar (a
 button named "bunki, home"), Esc pressed outside a field, and a second click

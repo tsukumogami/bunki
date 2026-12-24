@@ -23,7 +23,6 @@ import {
   QuestionSlot,
   SENT,
   SESSION_REGION,
-  STILL_FOR_MS,
   SESSION_WORDS,
   STOOD_TOO_LONG,
   TEXT_LIMIT,
@@ -39,19 +38,6 @@ const dom = installDom();
 // React handles typing through input events only when the document has oninput.
 Reflect.set(dom.document, "oninput", null);
 const { createRoot } = await import("react-dom/client");
-// The question card reads its place on every frame; a frame here is a call to
-// frame(), and no element has a place unless a test gives it one.
-let next: (() => void) | undefined;
-Reflect.set(globalThis, "requestAnimationFrame", (run: () => void) => {
-  next = run;
-  return 1;
-});
-Reflect.set(globalThis, "cancelAnimationFrame", () => {
-  next = undefined;
-});
-Reflect.set(FakeElement.prototype, "getBoundingClientRect", () => ({ top: place, bottom: place + 100 }));
-let place = 0;
-
 function reply(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
@@ -431,7 +417,7 @@ test("closing a card the focus is on sends the focus to the main area, not to th
     await m.tick("SQLite");
     await m.click("Send answer");
     await m.render(undefined);
-    const slot = m.all().find((e) => e.hasClass("question-card"))?.parentNode;
+    const slot = m.all().find((e) => e.hasClass("question-card"))?.parentNode?.parentNode;
     assert.ok(slot, "the element the cards stand in");
     let focused = 0;
     Reflect.set(slot, "closest", (selector: string) => (selector === ".main" ? { focus: () => focused++ } : null));
@@ -458,39 +444,6 @@ test("the message box says where to answer what a card under it waits for, and t
   }
   assert.ok(!box("waiting", undefined).includes(ANSWER_BELOW));
   assert.ok(!box("waiting", "question", "It can't take messages.").includes(ANSWER_BELOW));
-});
-
-test("a mouse click meant for what was there before a card came, moved or changed does nothing, and a later one counts", async (t) => {
-  let now = 10_000;
-  t.mock.method(performance, "now", () => now);
-  const wait = (ms: number) => {
-    next?.();
-    now += ms;
-  };
-  const mouse = (el: FakeElement) =>
-    act(async () => {
-      el.dispatchEvent(Object.assign(new FakeEvent("click"), { detail: 1 }));
-    });
-  await mounted(question([database]), async (m) => {
-    m.answer = async () => ({ ok: false, reason: "failed" });
-    wait(STILL_FOR_MS - 1);
-    await mouse(m.button("Dismiss"));
-    assert.equal(m.sent.length, 0, "the card has only just come");
-    place += 40;
-    wait(1);
-    await mouse(m.button("Dismiss"));
-    assert.equal(m.sent.length, 0, "the card has just moved");
-    wait(STILL_FOR_MS);
-    place += 40;
-    await mouse(m.button("Dismiss"));
-    assert.equal(m.sent.length, 0, "the card moved since the last frame");
-    wait(STILL_FOR_MS);
-    await mouse(m.button("Dismiss"));
-    assert.equal(m.sent.length, 1, "the card has been still long enough");
-    place += 40;
-    await m.click("Dismiss");
-    assert.equal(m.sent.length, 2, "the keyboard's click needs the focus on the button, so it always counts");
-  });
 });
 
 test("an option goes out by its place, with the id the card showed", async () => {

@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useId, useRef, useState, type MouseEvent, type RefObject } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { QuestionPick, QuestionReply, QuestionResult } from "./api";
+import { CardPlace } from "./cardPlace";
 import type { Question, QuestionPart } from "./types";
 
 // TEXT_LIMIT is how many characters a typed answer may have. The core refuses
@@ -29,10 +30,6 @@ export const NOT_OPEN = "The question is no longer open here.";
 
 // HELD_BRIEFLY says the card won't wait for long. The core sets how long.
 export const HELD_BRIEFLY = "If it isn't answered here soon, the question goes back to the session's terminal.";
-
-// STILL_FOR_MS is how long the card has to have been in its place, at its
-// size, before a mouse click on it counts.
-export const STILL_FOR_MS = 500;
 
 // SESSION_REGION names a shaded block to a screen reader, which can't tell
 // that it's shaded.
@@ -144,32 +141,10 @@ export function QuestionSlot({ question, onAnswer }: SlotProps) {
   );
 }
 
-// useStill gives a function that says whether an element has kept its place in
-// the window for STILL_FOR_MS. A card can come, move or change size under a
-// resting pointer, and a click then was meant for what was there before. The
-// place is read on every frame, since much that moves a card, a scroll or a
-// line in the message box, doesn't draw the card again.
-// Each move starts the time again. A question's words don't change once it's
-// asked and a pick changes no size, so that can't go on by itself.
-function useStill(element: RefObject<HTMLElement | null>): () => boolean {
-  const place = useRef({ at: "", since: 0 });
-  const look = useCallback(() => {
-    const box = element.current?.getBoundingClientRect();
-    const at = `${box?.top} ${box?.bottom}`;
-    const now = performance.now();
-    if (at !== place.current.at) {
-      place.current = { at, since: now };
-    }
-    return now - place.current.since >= STILL_FOR_MS;
-  }, [element]);
-  useEffect(() => {
-    let frame = requestAnimationFrame(function next() {
-      look();
-      frame = requestAnimationFrame(next);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [look]);
-  return look;
+// questionControls are what a click on the card can press, the topmost first.
+// A choice's label stands for the radio or checkbox in it.
+function questionControls(place: HTMLElement): HTMLElement[] {
+  return (["label", "textarea", "button"] as const).flatMap((tag) => Array.from<HTMLElement>(place.querySelectorAll(tag)));
 }
 
 interface Props {
@@ -216,7 +191,6 @@ function QuestionCard({ question, here, latest, onAnswer, onClose }: Props) {
   const card = useRef<HTMLElement>(null);
   const status = useRef<HTMLParagraphElement>(null);
   const focused = useRef(false);
-  const still = useStill(card);
 
   const parts = question.questions;
   // While a reply is on its way nobody knows yet whether it went, so the card
@@ -301,14 +275,6 @@ function QuestionCard({ question, here, latest, onAnswer, onClose }: Props) {
     "aria-label": "Question from the session",
     tabIndex: -1,
     ref: card,
-    // detail counts a mouse's clicks and is 0 for one the keyboard made, which
-    // needs the focus on the card and so can't be meant for anything else.
-    onClickCapture: (event: MouseEvent) => {
-      if (event.detail > 0 && !still()) {
-        event.preventDefault();
-        event.stopPropagation();
-      }
-    },
     onFocus: () => {
       focused.current = true;
     },
@@ -323,67 +289,76 @@ function QuestionCard({ question, here, latest, onAnswer, onClose }: Props) {
     </p>
   );
   if (over && settled) {
-    return <section {...frame}>{said}</section>;
+    // Nothing is left to press, so the room above the card goes too.
+    return (
+      <CardPlace controls={questionControls} className="question-over">
+        <section {...frame}>{said}</section>
+      </CardPlace>
+    );
   }
   if (over) {
     return (
-      <section {...frame}>
-        <p className="question-lead">{NOT_OPEN}</p>
-        {failed && said}
-        {typed.map((text, at) => text !== "" && <Typed key={at} name={parts.length === 1 ? undefined : nameOf(at)} text={text} unsure={unsure} />)}
-        <div className="question-actions">
-          <button type="button" onClick={onClose}>
-            Close
-          </button>
-        </div>
-      </section>
+      <CardPlace controls={questionControls}>
+        <section {...frame}>
+          <p className="question-lead">{NOT_OPEN}</p>
+          {failed && said}
+          {typed.map((text, at) => text !== "" && <Typed key={at} name={parts.length === 1 ? undefined : nameOf(at)} text={text} unsure={unsure} />)}
+          <div className="question-actions">
+            <button type="button" onClick={onClose}>
+              Close
+            </button>
+          </div>
+        </section>
+      </CardPlace>
     );
   }
 
   return (
-    <section {...frame}>
-      <p className="question-lead">
-        This session asks you something. {SESSION_WORDS}
-        {open && ` ${HELD_BRIEFLY}`}
-      </p>
-      {parts.map((part, at) => (
-        <Part
-          key={at}
-          id={`${id}-${at}`}
-          name={nameOf(at)}
-          part={part}
-          draft={draftOf(at)}
-          open={open}
-          busy={busy}
-          typed={open ? "" : (typed[at] ?? "")}
-          unsure={unsure}
-          onChange={(next) => change(at, next)}
-        />
-      ))}
-      {!answerable(question) && <p className="question-elsewhere">{terminalSentence(question.answer_in_session)}</p>}
-      {open && parts.length > 1 && (
-        <p className="question-count" id={`${id}-count`}>
-          {answeredLine(picks.length, parts.length)}
+    <CardPlace controls={questionControls}>
+      <section {...frame}>
+        <p className="question-lead">
+          This session asks you something. {SESSION_WORDS}
+          {open && ` ${HELD_BRIEFLY}`}
         </p>
-      )}
-      {open && (
-        <div className="question-actions">
-          <button
-            type="button"
-            className="question-send"
-            disabled={busy || tooLong || picks.length === 0}
-            aria-describedby={parts.length > 1 ? `${id}-count` : undefined}
-            onClick={() => void send({ picks })}
-          >
-            Send answer
-          </button>
-          <button type="button" disabled={busy} title="Closes the question here with no answer and leaves it to the session's terminal" onClick={() => void send("dismiss")}>
-            Dismiss
-          </button>
-        </div>
-      )}
-      {said}
-    </section>
+        {parts.map((part, at) => (
+          <Part
+            key={at}
+            id={`${id}-${at}`}
+            name={nameOf(at)}
+            part={part}
+            draft={draftOf(at)}
+            open={open}
+            busy={busy}
+            typed={open ? "" : (typed[at] ?? "")}
+            unsure={unsure}
+            onChange={(next) => change(at, next)}
+          />
+        ))}
+        {!answerable(question) && <p className="question-elsewhere">{terminalSentence(question.answer_in_session)}</p>}
+        {open && parts.length > 1 && (
+          <p className="question-count" id={`${id}-count`}>
+            {answeredLine(picks.length, parts.length)}
+          </p>
+        )}
+        {open && (
+          <div className="question-actions">
+            <button
+              type="button"
+              className="question-send"
+              disabled={busy || tooLong || picks.length === 0}
+              aria-describedby={parts.length > 1 ? `${id}-count` : undefined}
+              onClick={() => void send({ picks })}
+            >
+              Send answer
+            </button>
+            <button type="button" disabled={busy} title="Closes the question here with no answer and leaves it to the session's terminal" onClick={() => void send("dismiss")}>
+              Dismiss
+            </button>
+          </div>
+        )}
+        {said}
+      </section>
+    </CardPlace>
   );
 }
 

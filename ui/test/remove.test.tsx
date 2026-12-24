@@ -8,8 +8,10 @@
 // isn't there while the connection is lost. The page is rendered into the
 // fake DOM (see dom.ts) against a fake core.
 import { strict as assert } from "node:assert";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { act } from "react";
+import { readStylesheet, type CssNode } from "../scripts/css.mjs";
 import { removeSession, type Fetch } from "../src/api";
 import { App } from "../src/App";
 import { withNeeds } from "./needsfake";
@@ -221,6 +223,176 @@ test("Esc closes the confirmation, sends nothing and stays on the session", asyn
     assert.equal(core.removals.length, 0);
     assert.ok(conversationShown(container), "Esc closed the dialog, not the session");
   });
+});
+
+// recordFocus runs run with every focus() the page asks for noted, and gives
+// run a way to read the last one. The fake DOM's own focus does nothing.
+async function recordFocus(run: (focused: () => FakeElement | undefined) => Promise<void>): Promise<void> {
+  const own = FakeElement.prototype.focus;
+  let last: FakeElement | undefined;
+  FakeElement.prototype.focus = function (this: FakeElement) {
+    last = this;
+  };
+  try {
+    await run(() => last);
+  } finally {
+    FakeElement.prototype.focus = own;
+  }
+}
+
+type StyleRule = Extract<CssNode, { type: "rule" }>;
+const RULES = readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css").filter((n): n is StyleRule => n.type === "rule");
+
+// declared is what the stylesheet's last rule with exactly this selector,
+// outside any media condition, gives property.
+function declared(selector: string, property: string): string | undefined {
+  return RULES.filter((r) => r.media === null && r.selectors.includes(selector))
+    .flatMap((r) => r.declarations)
+    .filter((d) => d.property === property)
+    .at(-1)?.value;
+}
+
+test("the prompt's Remove session button is filled and Cancel is not, so they differ without the colour", async () => {
+  await opened(new Core(task()), async (container) => {
+    await click(headerButton(container));
+    assert.ok(dialogButton(container, REMOVE_SESSION)?.hasClass("remove-danger"));
+    assert.equal(dialogButton(container, REMOVE_CANCEL)?.className, "", "Cancel stays the plain button");
+  });
+  assert.equal(declared(".remove-danger", "color"), "var(--surface)");
+  assert.equal(declared(".remove-danger", "border-color"), "var(--danger)");
+  assert.equal(declared(".remove-danger", "background"), "var(--danger)");
+  assert.equal(declared("button", "background"), "var(--surface)", "the plain button has the surface's own colour");
+  const pairs = JSON.parse(readFileSync("contrast.json", "utf8")).pairs as { fg: string; bg: string; kind: string }[];
+  for (const pair of [
+    { fg: "--danger", bg: "--surface", kind: "mark" },
+    { fg: "--surface", bg: "--danger", kind: "text" },
+  ]) {
+    assert.ok(
+      pairs.some((p) => p.fg === pair.fg && p.bg === pair.bg && p.kind === pair.kind),
+      `the contrast check holds ${pair.fg} on ${pair.bg}`,
+    );
+  }
+  assert.equal(declared(".remove-danger", "font-weight"), "700");
+  assert.equal(declared("button", "font-weight"), undefined, "the plain button isn't bold");
+});
+
+// A browser draws :focus-visible's ring on focus a script moved only when the
+// keyboard was used last, so the prompt's rule is on :focus, which holds
+// however the prompt was opened.
+test("Cancel shows that it has the focus when the prompt opens: it takes it, and its ring is on any focus", async () => {
+  await recordFocus(async (focused) => {
+    await opened(new Core(task()), async (container) => {
+      await click(headerButton(container));
+      assert.ok(focused() !== undefined && focused() === dialogButton(container, REMOVE_CANCEL), "Cancel takes the focus");
+    });
+  });
+  assert.equal(declared(".remove-confirm button:focus", "outline"), declared(":focus-visible", "outline"));
+  assert.equal(declared(".remove-confirm button:focus", "outline-offset"), declared(":focus-visible", "outline-offset"));
+});
+
+test("opening and cancelling scroll only as far as showing the focused button needs, not as far as a browser's focus would", async () => {
+  const own = FakeElement.prototype.focus;
+  const calls: unknown[] = [];
+  FakeElement.prototype.focus = function (this: FakeElement, ...options: unknown[]) {
+    calls.push(["focus", this.textContent, ...options]);
+  };
+  Reflect.set(FakeElement.prototype, "scrollIntoView", function (this: FakeElement, options: unknown) {
+    calls.push(["scrollIntoView", this.textContent, options]);
+  });
+  try {
+    await opened(new Core(task()), async (container) => {
+      calls.length = 0;
+      await click(headerButton(container));
+      assert.deepEqual(calls, [
+        ["focus", REMOVE_CANCEL, { preventScroll: true }],
+        ["scrollIntoView", REMOVE_CANCEL, { block: "nearest", inline: "nearest" }],
+      ]);
+      calls.length = 0;
+      await click(dialogButton(container, REMOVE_CANCEL));
+      assert.deepEqual(calls, [
+        ["focus", REMOVE_SESSION, { preventScroll: true }],
+        ["scrollIntoView", REMOVE_SESSION, { block: "nearest", inline: "nearest" }],
+      ]);
+    });
+  } finally {
+    FakeElement.prototype.focus = own;
+    Reflect.deleteProperty(FakeElement.prototype, "scrollIntoView");
+  }
+});
+
+test("Enter and Escape on the opened prompt both cancel, and give the focus back to the header's button", async () => {
+  for (const key of ["Enter", "Escape"]) {
+    const core = new Core(task());
+    await recordFocus(async (focused) => {
+      await opened(core, async (container) => {
+        await click(headerButton(container));
+        const at = focused();
+        assert.ok(at, key);
+        const event = new FakeEvent("keydown", { key });
+        await dispatch(at, event);
+        if (key === "Enter") {
+          // A browser clicks the focused button on Enter unless the page took the key.
+          assert.equal(event.defaultPrevented, false, "the page leaves Enter to the focused button");
+          await click(at);
+        }
+        assert.equal(dialog(container), undefined, `${key} closes the prompt`);
+        assert.equal(core.removals.length, 0, `${key} removes nothing`);
+        assert.ok(focused() === headerButton(container), `${key} gives the focus back`);
+      });
+    });
+  }
+});
+
+test("Tab and Shift+Tab go between the prompt's two buttons, never to what it's drawn over", async () => {
+  await recordFocus(async (focused) => {
+    await opened(new Core(task()), async (container) => {
+      await click(headerButton(container));
+      for (const shiftKey of [false, true]) {
+        for (const label of [REMOVE_SESSION, REMOVE_CANCEL]) {
+          const at = focused();
+          assert.ok(at);
+          const event = new FakeEvent("keydown", { key: "Tab", shiftKey });
+          await dispatch(at, event);
+          assert.equal(event.defaultPrevented, true);
+          assert.ok(focused() === dialogButton(container, label), `${label} is next`);
+        }
+      }
+    });
+  });
+});
+
+test("text typed in the message box is still there after the prompt opens over it and is cancelled", async () => {
+  await opened(new Core(task()), async (container) => {
+    const box = () => elements(container).find((e) => e.localName === "textarea");
+    const before = box();
+    assert.ok(before !== undefined);
+    Reflect.set(before, "value", "half a thought");
+    await dispatch(before, new FakeEvent("input"));
+    await click(headerButton(container));
+    assert.equal(dialog(container)?.getAttribute("aria-modal"), "true", "what's under the prompt is out of reach");
+    assert.equal(Reflect.get(box() ?? {}, "value"), "half a thought", "with the prompt open");
+    await click(dialogButton(container, REMOVE_CANCEL));
+    assert.equal(dialog(container), undefined);
+    assert.ok(box() === before, "the same box");
+    assert.equal(Reflect.get(before, "value"), "half a thought", "once it's cancelled");
+  });
+});
+
+test("opening the prompt moves nothing under it: it's drawn over the conversation from a place with no height", async () => {
+  await opened(new Core(task()), async (container) => {
+    await click(headerButton(container));
+    const place = dialog(container)?.parentNode;
+    assert.ok(place instanceof FakeElement && place.hasClass("remove-place"));
+    assert.equal(elements(place).filter((e) => e.parentNode === place).length, 1, "the place holds the prompt alone");
+  });
+  assert.equal(declared(".remove-confirm", "position"), "absolute");
+  assert.equal(declared(".remove-confirm p", "overflow-wrap"), "anywhere", "a long name stays inside the prompt");
+  assert.equal(declared(".remove-confirm", "background"), "var(--surface)", "nothing under it shows through");
+  const place = RULES.filter((r) => r.selectors.includes(".remove-place")).flatMap((r) => r.declarations);
+  assert.deepEqual(
+    place.map((d) => `${d.property}: ${d.value}`),
+    ["position: relative"],
+  );
 });
 
 test("while removing the dialog says so, the button is disabled and one confirm sends one request", async () => {
