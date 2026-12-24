@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -27,7 +28,11 @@ import (
 //     Claude Code write in the session's record.
 //   - That a request's line spells out requestMark, with no escapes.
 //   - That a question reaches the stream as a "can_use_tool" request for
-//     questionTool.
+//     questionTool, and the shape of its input.
+//   - That a question is answered by an allow whose "updatedInput" is its own
+//     input with "answers" added, from each question's text to its answer; that
+//     a question may be left out of them; and that "answers", "annotations" and
+//     "response" are the only fields that hold what a person said.
 //   - "control_cancel_request", which takes a request back.
 //   - The "interrupt" control request, its "control_response", and that the
 //     process lives on and takes the next message.
@@ -78,17 +83,22 @@ const (
 )
 
 // notAllowed is what the agent is told of an allow that isn't one: no person
-// gave it, or it changes what the person read.
+// gave it, it changes what the person read, or its answers don't fit.
 const notAllowed = "bunki refused this: it had no person's permission for the call as it is. Go on without this, or end the turn and say what you need."
 
 // answerLine replies to a permission request or a question. The tool runs only
 // when a person allowed the call as it is, and an allow holds nothing but the
-// call's own input: no rule and no mode.
+// call's own input, with the person's answers added to a question's: no rule and
+// no mode.
 func answerLine(req Request, a Answer) any {
+	input, ok := req.Input, len(a.Answers) == 0
+	if req.Question {
+		input, ok = answeredInput(req.Input, a.Answers)
+	}
 	var reply map[string]any
 	switch {
-	case a.Allow && a.ByPerson && a.Input == nil:
-		reply = map[string]any{"behavior": "allow", "updatedInput": req.Input, "decisionClassification": labelAllowed}
+	case a.Allow && a.ByPerson && a.Input == nil && ok:
+		reply = map[string]any{"behavior": "allow", "updatedInput": input, "decisionClassification": labelAllowed}
 	case a.Allow:
 		reply = map[string]any{"behavior": "deny", "message": notAllowed, "decisionClassification": labelRefused}
 	case a.ByPerson:
@@ -100,6 +110,38 @@ func answerLine(req Request, a Answer) any {
 		"type":     "control_response",
 		"response": map[string]any{"subtype": "success", "request_id": req.ID, "response": reply},
 	}
+}
+
+// answeredInput is a question's own input with the person's answers in it. It
+// reports false when there are none, or one is to a question the input doesn't
+// ask. What the agent put in the fields the answering side fills in is dropped,
+// so it can't pass for the person's words.
+func answeredInput(input json.RawMessage, answers map[string]string) (json.RawMessage, bool) {
+	// Maps, since a struct's fields would also take keys in another case.
+	var fields map[string]json.RawMessage
+	var questions []map[string]json.RawMessage
+	if len(answers) == 0 || json.Unmarshal(input, &fields) != nil || json.Unmarshal(fields["questions"], &questions) != nil {
+		return nil, false
+	}
+	unasked := maps.Clone(answers)
+	for _, q := range questions {
+		var text string
+		if json.Unmarshal(q["question"], &text) == nil {
+			delete(unasked, text)
+		}
+	}
+	if len(unasked) > 0 {
+		return nil, false
+	}
+	delete(fields, "annotations")
+	delete(fields, "response")
+	given, err := json.Marshal(answers)
+	if err != nil {
+		return nil, false
+	}
+	fields["answers"] = given
+	out, err := json.Marshal(fields)
+	return out, err == nil
 }
 
 // refusalLine answers a control request this package doesn't take.

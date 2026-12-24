@@ -54,9 +54,12 @@ const advice = " Go on without this, or end the turn and say what you need."
 // the reason RefusedCannotShow, as any request no card was made for.
 const tooMany = "bunki couldn't show this request to a person, since too many of this session's are waiting already." + advice
 
-// refusals is what the session is told, by reason. A question's words are
-// child.Deny's, and a process that has exited is told nothing. To the session,
-// bunki closing is a stop like any other; only its line says which it was.
+// DismissMessage is what the session is told of a question the person closed.
+const DismissMessage = "The person closed this question in bunki without answering it."
+
+// refusals is what the session is told, by reason. A process that has exited is
+// told nothing. To the session, bunki closing is a stop like any other; only
+// its line says which it was.
 var refusals = map[Why]string{
 	pagedata.RefusedNotOpen:    "Nobody had this session's conversation open in bunki to answer this." + advice,
 	pagedata.RefusedLeft:       "The person left this session's conversation in bunki before answering this." + advice,
@@ -77,11 +80,14 @@ type Line struct {
 	At      time.Time
 }
 
-// Hosted holds the permission requests of the sessions whose process bunki
-// runs itself, where Table holds those of the sessions niwa runs. child asks
-// it through the Answerer of each process, and each request ends once: by a
-// person's click (ApplyAnswer), by a refusal of bunki's own, or because the
-// session no longer needs an answer. Only the click can allow a call.
+// Hosted holds the permission requests and the questions of the sessions whose
+// process bunki runs itself, where Table holds the permission requests of those
+// niwa runs. child asks it through the Answerer of each process, and each
+// request ends once: by a person's click (ApplyAnswer or AnswerQuestion), by a
+// refusal of bunki's own, or because the session no longer needs an answer. Only
+// a click can allow a call or answer a question. Both kinds are held under the
+// same limits, and a question has a Question where a permission request has a
+// Card.
 //
 // A request has a card only while a person may see it: one whose conversation
 // nobody has open waits NotOpenWait for it to open and is then refused. The
@@ -124,6 +130,7 @@ type hostedRequest struct {
 	tool    string
 	text    shown.Text
 	touches bool
+	asks    []question // what a question asks; nil for a permission request
 	raised  time.Time
 	seen    bool // its conversation has been open since it came, so it has a card
 
@@ -215,7 +222,13 @@ func (h *Hosted) hold(ctx context.Context, taskID string, s *hostedSession, p *h
 	id, err := newID()
 	r.id = id
 	can := err == nil && canShow(req)
-	if can {
+	switch {
+	case !can:
+	case req.Question:
+		if r.asks, can = readQuestions(req.Input); can {
+			r.text = questionsText(r.asks)
+		}
+	default:
 		r.text, r.touches = cardFor(req.Tool, req.Input, h.dirs)
 	}
 
@@ -225,9 +238,6 @@ func (h *Hosted) hold(ctx context.Context, taskID string, s *hostedSession, p *h
 	full := len(s.requests) >= MaxHosted
 	s.requests = append(s.requests, r)
 	switch {
-	case req.Question:
-		// The one place a question is refused.
-		r.claim(child.Deny(ctx, req), pagedata.OutcomeRefused, pagedata.RefusedQuestion)
 	case p.closing != "":
 		r.refuse(p.closing)
 	case !can:
@@ -414,19 +424,41 @@ func (h *Hosted) Forget(taskID string) {
 	delete(h.sessions, taskID)
 }
 
-// Card is the session's oldest open request, as the page shows it, or nil when
-// there's none.
+// Card is the session's oldest open permission request, as the page shows it,
+// or nil when there's none.
 func (h *Hosted) Card(taskID string) *pagedata.Card {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	r := h.pending(taskID, func(r *hostedRequest) bool { return r.asks == nil })
+	if r == nil {
+		return nil
+	}
+	return card(r.id, r.tool, r.text, r.touches, r.raised)
+}
+
+// Question is the session's oldest open question, as the page shows it, or nil
+// when there's none.
+func (h *Hosted) Question(taskID string) *pagedata.Question {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	r := h.pending(taskID, func(r *hostedRequest) bool { return r.asks != nil })
+	if r == nil {
+		return nil
+	}
+	return shownQuestion(r.id, r.asks, r.raised)
+}
+
+// pending is the session's oldest request that fits and that a person can
+// answer now, or nil. Call it with h.mu held.
+func (h *Hosted) pending(taskID string, fits func(*hostedRequest) bool) *hostedRequest {
 	s := h.sessions[taskID]
 	if s == nil {
 		return nil
 	}
 	h.expire(taskID, s)
 	for _, r := range s.requests {
-		if r.isOpen() && r.seen {
-			return card(r.id, r.tool, r.text, r.touches, r.raised)
+		if r.isOpen() && r.seen && fits(r) {
+			return r
 		}
 	}
 	return nil
@@ -457,31 +489,57 @@ func (h *Hosted) Lines(taskID string) []pagedata.Item {
 // ApplyAnswer answers request id of the session with the person's click, and
 // gives "" when the reply is on its way to the session, AnswerEnded when the
 // request isn't open with a card, or ended before the reply could go, and
-// AnswerNotShown as Table's does. It's the only place that says an answer is a
-// person's, which readonlycheck holds to.
+// AnswerNotShown as Table's does. For a question, a deny closes it, and an allow,
+// which holds no answer, gives AnswerNotChosen. Only this and AnswerQuestion say
+// an answer is a person's, which readonlycheck holds to.
 func (h *Hosted) ApplyAnswer(taskID, id string, allow bool, shown string) string {
 	h.mu.Lock()
-	var r *hostedRequest
-	if s := h.sessions[taskID]; s != nil {
-		h.expire(taskID, s)
-		if i := slices.IndexFunc(s.requests, func(r *hostedRequest) bool { return r.id == id && r.seen && r.isOpen() }); i >= 0 {
-			r = s.requests[i]
-		}
+	r := h.pending(taskID, func(r *hostedRequest) bool { return r.id == id })
+	switch {
+	case r == nil:
+		h.mu.Unlock()
+		return AnswerEnded
+	case allow && r.asks != nil:
+		h.mu.Unlock()
+		return AnswerNotChosen
+	case allow && r.text.Shortened && shown != ShownDigest(r.text.Full):
+		h.mu.Unlock()
+		return AnswerNotShown
+	case allow:
+		r.claim(child.Answer{Allow: true, ByPerson: true}, pagedata.OutcomeAllowed, "")
+	case r.asks != nil:
+		r.claim(child.Answer{ByPerson: true, Message: DismissMessage}, pagedata.OutcomeDismissed, "")
+	default:
+		r.claim(child.Answer{ByPerson: true, Message: DenyMessage}, pagedata.OutcomeDenied, "")
 	}
+	h.mu.Unlock()
+	return r.handed()
+}
+
+// AnswerQuestion answers question id of the session with what the person
+// picked, and gives "" and AnswerEnded as ApplyAnswer does. It gives
+// AnswerNotChosen, and the question stays open, when the picks aren't an answer
+// to it. A permission request takes no picks, so it gives that too.
+func (h *Hosted) AnswerQuestion(taskID, id string, picks []Pick) string {
+	h.mu.Lock()
+	r := h.pending(taskID, func(r *hostedRequest) bool { return r.id == id })
 	if r == nil {
 		h.mu.Unlock()
 		return AnswerEnded
 	}
-	if allow && r.text.Shortened && shown != ShownDigest(r.text.Full) {
+	answers := chosen(r.asks, picks)
+	if answers == nil {
 		h.mu.Unlock()
-		return AnswerNotShown
+		return AnswerNotChosen
 	}
-	if allow {
-		r.claim(child.Answer{Allow: true, ByPerson: true}, pagedata.OutcomeAllowed, "")
-	} else {
-		r.claim(child.Answer{ByPerson: true, Message: DenyMessage}, pagedata.OutcomeDenied, "")
-	}
+	r.claim(child.Answer{Allow: true, ByPerson: true, Answers: answers}, pagedata.OutcomeAnswered, "")
 	h.mu.Unlock()
+	return r.handed()
+}
+
+// handed waits for the end of a request a click claimed: "" when the reply went,
+// or AnswerEnded.
+func (r *hostedRequest) handed() string {
 	<-r.finished
 	if !r.sent {
 		return AnswerEnded

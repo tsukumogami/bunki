@@ -178,8 +178,9 @@ a permission request; each is answered by its own id.
 Every text has its invisible characters shown as escapes, as a card's has.
 None is cut, so there is no `shortened` and no digest to send back. A question
 whose input is larger than 64 KiB is refused as one bunki can't show. So is one
-that isn't in the documented shape, has two keys that differ only in case, or
-asks the same text twice, since answers are keyed by that text.
+that isn't in the documented shape, has two keys that differ only in case, asks
+the same text twice, since answers are keyed by that text, or offers the same
+label twice for one question, since the agent couldn't tell which was picked.
 
 The field is documented and generated into the schema here. Filling it in is
 the API's part, and drawing it is the page's.

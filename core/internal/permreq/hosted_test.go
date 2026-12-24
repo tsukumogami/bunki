@@ -299,7 +299,6 @@ func TestHostedEndings(t *testing.T) {
 		}, "allowed", "", "", ""},
 		{tooManyOpen, "permission", false, func(*testing.T, *stage) {}, "refused", "cannot_show", "config", "too many"},
 		{"two keys that read as one", "two keys", false, func(*testing.T, *stage) {}, "refused", "cannot_show", "config", "couldn't show"},
-		{"a question", "question", false, func(*testing.T, *stage) {}, "refused", "question", "config", "question"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -838,12 +837,12 @@ func TestCanShow(t *testing.T) {
 	}
 }
 
-// Every reason a line may give has its words, but for a question, whose words
-// are child.Deny's, and a process that isn't there to read any.
+// Every reason a line may give has its words, but for a process that isn't there
+// to read any.
 func TestRefusalWords(t *testing.T) {
 	t.Parallel()
 	for _, why := range pagedata.RefusalReasons {
-		spoken := why != pagedata.RefusedQuestion && why != pagedata.RefusedExited
+		spoken := why != pagedata.RefusedExited
 		if got := refusals[Why(why)]; spoken != strings.HasSuffix(got, advice) {
 			t.Errorf("%s says %q", why, got)
 		}
