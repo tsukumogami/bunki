@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/tsukumogami/bunki/core/internal/hostlib"
+	"github.com/tsukumogami/bunki/core/internal/permreq"
 )
 
 // logDir is the data directory's folder of logs, one per session, each named
@@ -40,13 +41,15 @@ const (
 	eventEnded      = "ended"
 	eventRemoved    = "removed"
 	eventActed      = "acted"
+	eventRequest    = "request" // a permission request has ended
 )
 
 // actMessage is the act of sending a message.
 const actMessage = "message"
 
-// entry is one line of a log. It has no field for an environment, an argument
-// or an error's text, so none of those can reach the file.
+// entry is one line of a log. It has no field for an environment, an argument,
+// an error's text or what a permission request asked for, so none of those can
+// reach the file.
 type entry struct {
 	Time  time.Time `json:"time"`
 	Event string    `json:"event"`
@@ -69,6 +72,12 @@ type entry struct {
 	Unended bool   `json:"unended,omitempty"`
 	// Act is on an acted line.
 	Act string `json:"act,omitempty"`
+	// Request, Tool, Outcome and Reason are on a request line, whose time is
+	// when the request ended.
+	Request string      `json:"request,omitempty"`
+	Tool    string      `json:"tool,omitempty"`
+	Outcome string      `json:"outcome,omitempty"`
+	Reason  permreq.Why `json:"reason,omitempty"`
 }
 
 // logPath is a session's log, relative to the data directory. The caller has
@@ -162,17 +171,23 @@ func (h *history) apply(e entry) {
 	h.last = e.Event
 }
 
-// replay reads a log. A line that doesn't parse, as one a crash cut short, is
-// passed over.
-func replay(data []byte) history {
+// replay reads a log, with the permission requests it says have ended, oldest
+// first. A line that doesn't parse, as one a crash cut short, is passed over.
+func replay(data []byte) (history, []permreq.Line) {
 	var h history
+	var requests []permreq.Line
 	for line := range bytes.Lines(data) {
 		var e entry
-		if json.Unmarshal(line, &e) == nil {
-			h.apply(e)
+		if json.Unmarshal(line, &e) != nil {
+			continue
 		}
+		if e.Event == eventRequest {
+			requests = append(requests, permreq.Line{ID: e.Request, Tool: e.Tool, Outcome: e.Outcome, Reason: e.Reason, At: e.Time})
+			continue
+		}
+		h.apply(e)
 	}
-	return h
+	return h, requests
 }
 
 // clip makes a reason fit a log line. Bytes that aren't UTF-8 become a

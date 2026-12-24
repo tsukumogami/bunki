@@ -849,8 +849,18 @@ manager's records are two, both through `appdata`: `<data dir>/copy-id`, 32 hex
 digits written once and never replaced (`Dir.CopyID`), which niwa's holds name,
 and `<data dir>/sessions/<session id>.jsonl`, one append-only log per session
 (`Dir.AppendLine`), whose lines are those above and `stopped` with a reason,
-`ended`, `acted` with the act's name, and `removed`. A log holds no later
-message, environment, argument or error text. At open the manager joins the
+`ended`, `acted` with the act's name, `removed`, and `request` for each
+permission request that has ended (its id, tool, outcome, reason and time). A log
+holds no later message, environment, argument, error text or anything a request
+asked for. The requests are held by `permreq.Hosted` (`Config.Requests`), under
+the session's dispatch id: the manager gives each process its `Answerer`, hands
+the `request` lines back with `Restore` at open, and calls `Forget` at a dismiss.
+An interrupt, a stop, an end and a quit call `Refuse` before they touch the
+process, since one that has gone can't be told why; a stop and an end share one
+reason. A quit waits at most 100 milliseconds (`quitRefuses`) for that before it
+ends the process, and for the lines before it returns. `Refuse` waits for the
+lines, which take the session's lock, so it's never called with that lock held.
+At open the manager joins the
 logs with niwa's holds and ends every process an earlier bunki left (both, when
 niwa and the log name different ones), which nothing can talk to any more: a
 session the log has as started or starting reads stopped, `app ended`, unless a
@@ -876,7 +886,8 @@ another, with holds listed and not).
 
 `permreq.Hosted` (`core/internal/permreq/hosted.go`) holds the permission requests
 of the sessions bunki runs itself, as `permreq.Table` holds those of the sessions
-niwa runs. Nothing uses it yet. `Answerer` gives the function a process's
+niwa runs. Only the session manager uses it, so nothing on the page comes from
+it yet. `Answerer` gives the function a process's
 requests go to. A question is refused at once with `child.Deny`'s words, in one
 place. Refused at once too, each in words of its own, are a call a card couldn't
 show (no tool name, an input that isn't an object, two keys that differ only in

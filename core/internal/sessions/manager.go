@@ -18,6 +18,7 @@ import (
 
 	"github.com/tsukumogami/bunki/core/internal/appdata"
 	"github.com/tsukumogami/bunki/core/internal/hostlib"
+	"github.com/tsukumogami/bunki/core/internal/permreq"
 )
 
 // program is the name niwa records for whoever holds these sessions and their
@@ -32,11 +33,21 @@ const privatePrefix = "BUNKI_"
 // session whose hold is gone has ten to read removed.
 const holdsEvery = 4 * time.Second
 
+// quitRefuses is how long a quit waits for a session's requests to be refused
+// before it ends the process all the same. The replies are queued in far less;
+// the lines, each synced to the disk, may take longer, and bunki-core's whole
+// shutdown has only a few hundred milliseconds beside the process's own time to
+// end.
+const quitRefuses = 100 * time.Millisecond
+
 // Config is what a manager works with.
 type Config struct {
 	Dir       *appdata.Dir
 	Library   hostlib.Library
 	Processes Processes
+	// Requests holds the sessions' permission requests, each session's under
+	// the id niwa dispatched it with, which is its id in the task list too.
+	Requests *permreq.Hosted
 
 	// CheckTools returns an error when an installed tool is missing or too
 	// old to run a session. It's called before every start and resume.
@@ -105,13 +116,25 @@ type session struct {
 	working bool
 	// ending is why proc is being ended, when bunki is ending it. The first
 	// reason stands.
-	ending string
+	ending reason
 	// abandon is set while a resume is under way. It stops the resume, which
 	// then marks the session removed itself: marked any earlier, it could be
 	// dismissed with a process about to start. It's called with mu held.
 	abandon func()
 	// removing is whether removed is at work on it.
 	removing bool
+
+	// answering is held while the requests of proc are refused and while the
+	// holder is readied for another process, so a refusal meant for one process
+	// can't reach the next one's requests. It's taken before mu, and never by
+	// what the holder calls.
+	answering sync.Mutex
+}
+
+// reason is why bunki ends a process, or is zero when it doesn't.
+type reason struct {
+	log    string      // what the stopped line says
+	refuse permreq.Why // what its open requests are refused for
 }
 
 // Open reads the sessions of this data directory back and returns the manager.
@@ -130,6 +153,9 @@ func Open(ctx context.Context, c Config) (Manager, error) {
 func open(ctx context.Context, c Config, every time.Duration, after func(string)) (*manager, error) {
 	if c.Credential == "" {
 		return nil, errors.New("the session manager needs the API's credential, to keep it out of sessions")
+	}
+	if c.Requests == nil {
+		return nil, errors.New("the session manager needs a holder for its sessions' permission requests")
 	}
 	copyID, err := c.Dir.CopyID()
 	if err != nil {
@@ -160,6 +186,7 @@ func (m *manager) load(ctx context.Context) error {
 	}
 
 	var wg sync.WaitGroup
+	requests := map[hostlib.SessionID][]permreq.Line{}
 	for _, name := range names {
 		base, ok := strings.CutSuffix(name, logSuffix)
 		id := hostlib.SessionID(base)
@@ -174,7 +201,7 @@ func (m *manager) load(ctx context.Context) error {
 				_ = m.Dir.Remove(logPath(id))
 				continue
 			}
-			s.history = replay(data)
+			s.history, requests[id] = replay(data)
 		} else {
 			s.unreadable = true
 			s.history.unknown = true
@@ -234,9 +261,20 @@ func (m *manager) load(ctx context.Context) error {
 		if listed && s.removed && s.history.last == eventPrepared {
 			_ = m.Dir.Remove(logPath(id))
 			delete(m.sessions, id)
+			continue
 		}
+		m.own(s, requests[id])
 	}
 	return nil
+}
+
+// own tells the holder of requests that the session is one of the manager's,
+// with the lines its log holds. One whose dispatch id nobody knows yet has had
+// no process, so no request either, and waits for the resume that learns it.
+func (m *manager) own(s *session, lines []permreq.Line) {
+	if s.history.dispatchID != "" {
+		m.Requests.Restore(string(s.history.dispatchID), lines)
+	}
 }
 
 // unlisted reports whether err is a library's answer that it can't list holds.
@@ -321,7 +359,9 @@ func (m *manager) recordLocked(s *session, e entry) error {
 	if s.removed {
 		return nil
 	}
-	e.Time = time.Now().UTC()
+	if e.Time.IsZero() {
+		e.Time = time.Now().UTC()
+	}
 	e.Why = clip(e.Why)
 	line, err := json.Marshal(e)
 	if err == nil {
@@ -568,6 +608,7 @@ func (m *manager) Start(ctx context.Context, r StartRequest) (Session, error) {
 	if !held {
 		return Session{}, composeErr
 	}
+	m.own(s, nil)
 	err = m.record(s, entry{Event: eventRegistered, DispatchID: s.history.dispatchID})
 	if err == nil {
 		m.after(stepLogged)
@@ -597,6 +638,27 @@ func (m *manager) add(s *session) {
 // failed logs a start that got no process.
 func (m *manager) failed(s *session, err error) {
 	_ = m.record(s, entry{Event: eventStopped, Why: m.whyFailed(err)})
+}
+
+// ended logs how one of the session's permission requests ended. The holder
+// calls it.
+func (m *manager) ended(s *session, l permreq.Line) {
+	_ = m.record(s, entry{Time: l.At, Event: eventRequest, Request: l.ID, Tool: l.Tool, Outcome: l.Outcome, Reason: l.Reason})
+}
+
+// refuse refuses the requests p has open, and with closing every later one too.
+// It returns once the replies are on their way and the lines written; one the
+// person has just answered keeps that answer. The caller holds no lock, and
+// ends or interrupts p only afterwards, or the requests would be found gone.
+func (m *manager) refuse(s *session, p Process, why permreq.Why, closing bool) {
+	s.answering.Lock()
+	defer s.answering.Unlock()
+	s.mu.Lock()
+	current := s.proc == p
+	s.mu.Unlock()
+	if current {
+		m.Requests.Refuse(string(s.history.dispatchID), why, closing)
+	}
 }
 
 // whyFailed says why a start failed. It gives a refusal's one word and no
@@ -640,7 +702,11 @@ func (m *manager) run(ctx context.Context, s *session, l hostlib.Launch, event s
 	if s.leaving(p) {
 		err = &hostlib.Refusal{Reason: ReasonNotRunning}
 	}
-	return errors.Join(err, m.end(ctx, s, p, m.whyFailed(err), p.EndNow))
+	why := reason{m.whyFailed(err), permreq.WhyStopped}
+	if m.ctx.Err() != nil {
+		why.refuse = permreq.WhyBunkiClosed
+	}
+	return errors.Join(err, m.end(ctx, s, p, why, p.EndNow))
 }
 
 // startProcess starts a session's process, logs event and lists the session.
@@ -657,7 +723,10 @@ func (m *manager) startProcess(ctx context.Context, s *session, l hostlib.Launch
 		return nil, err
 	}
 	m.after(stepStarting)
-	p, err := m.Processes.Start(ctx, l, s.id)
+	s.answering.Lock()
+	answer := m.Requests.Answerer(string(s.history.dispatchID), func(l permreq.Line) { m.ended(s, l) })
+	s.answering.Unlock()
+	p, err := m.Processes.Start(ctx, l, s.id, answer)
 	if err != nil {
 		return nil, err
 	}
@@ -665,7 +734,7 @@ func (m *manager) startProcess(ctx context.Context, s *session, l hostlib.Launch
 
 	live := p.Live()
 	s.mu.Lock()
-	s.proc, s.confirm, s.ending, s.working = p, cancel, "", true
+	s.proc, s.confirm, s.ending, s.working = p, cancel, reason{}, true
 	s.warnings = append(s.warnings, l.Warnings...)
 	err = m.recordLocked(s, entry{Event: event, PID: live.PID, Began: live.Started})
 	s.mu.Unlock()
@@ -687,7 +756,7 @@ func (m *manager) startProcess(ctx context.Context, s *session, l hostlib.Launch
 // to end before this one was there, and then waits for this start.
 func (m *manager) sendFirst(ctx context.Context, s *session, p Process, composed string) error {
 	s.mu.Lock()
-	if s.proc != p || s.ending != "" {
+	if s.proc != p || s.ending != (reason{}) {
 		s.mu.Unlock()
 		return &hostlib.Refusal{Reason: ReasonNotRunning}
 	}
@@ -730,7 +799,7 @@ func (m *manager) sendFirst(ctx context.Context, s *session, p Process, composed
 func (s *session) leaving(p Process) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.proc != p || s.ending != ""
+	return s.proc != p || s.ending != (reason{})
 }
 
 // checkLaunch refuses a launch that isn't this session's or that would
@@ -778,46 +847,66 @@ func (m *manager) gone(s *session, p Process, why string) {
 	if s.proc != p {
 		return
 	}
-	why = cmp.Or(s.ending, why)
+	why = cmp.Or(s.ending.log, why)
 	s.halt()
-	s.proc, s.confirm, s.ending, s.working = nil, nil, "", false
+	s.proc, s.confirm, s.ending, s.working = nil, nil, reason{}, false
 	_ = m.recordLocked(s, entry{Event: eventStopped, Why: why})
 }
 
-// end ends p with one of its own two ways to end, and logs why. It goes on
-// when ctx is cancelled, so a page that closes doesn't leave a process half
-// ended. When it fails, the process may be alive, and the session still reads
-// running.
-func (m *manager) end(ctx context.Context, s *session, p Process, why string, how func(context.Context) error) error {
+// end refuses the requests p has open, ends it with one of its own two ways to
+// end, and logs why. It goes on when ctx is cancelled, so a page that closes
+// doesn't leave a process half ended. When it fails, the process may be alive,
+// and the session still reads running, with every later request refused.
+func (m *manager) end(ctx context.Context, s *session, p Process, why reason, how func(context.Context) error) error {
 	s.mu.Lock()
-	first := s.proc == p && s.ending == ""
+	first := s.proc == p && s.ending == (reason{})
 	if first {
 		s.ending = why
 		s.halt()
 	}
+	standing := cmp.Or(s.ending, why)
 	s.mu.Unlock()
+
+	refused := make(chan struct{})
+	go func() {
+		defer close(refused)
+		m.refuse(s, p, standing.refuse, true)
+	}()
+	var late <-chan time.Time
+	if why.refuse == permreq.WhyBunkiClosed {
+		late = time.After(quitRefuses)
+	}
+	select {
+	case <-refused:
+	case <-late:
+	}
+	defer func() { <-refused }()
+
 	if err := how(context.WithoutCancel(ctx)); err != nil {
 		s.mu.Lock()
 		if first && s.proc == p {
-			s.ending = ""
+			s.ending = reason{}
 		}
 		s.mu.Unlock()
 		return fmt.Errorf("the session's process couldn't be ended: %w", err)
 	}
-	m.gone(s, p, why)
+	m.gone(s, p, why.log)
 	return nil
 }
 
 func (m *manager) Message(_ context.Context, id hostlib.SessionID, text string) error {
-	return m.tell(id, actMessage, func(p Process) error { return p.Send(text) })
+	return m.tell(id, actMessage, func(_ *session, p Process) error { return p.Send(text) })
 }
 
 func (m *manager) Interrupt(_ context.Context, id hostlib.SessionID) error {
-	return m.tell(id, "interrupt", Process.Interrupt)
+	return m.tell(id, "interrupt", func(s *session, p Process) error {
+		m.refuse(s, p, permreq.WhyInterrupted, false)
+		return p.Interrupt()
+	})
 }
 
 // tell passes one act on to a running session's process.
-func (m *manager) tell(id hostlib.SessionID, act string, do func(Process) error) error {
+func (m *manager) tell(id hostlib.SessionID, act string, do func(*session, Process) error) error {
 	done, err := m.begin()
 	if err != nil {
 		return err
@@ -837,7 +926,7 @@ func (m *manager) tell(id hostlib.SessionID, act string, do func(Process) error)
 	if starting {
 		return &hostlib.Refusal{Reason: ReasonStarting}
 	}
-	if err := do(p); err != nil {
+	if err := do(s, p); err != nil {
 		return err
 	}
 	m.acted(s, act)
@@ -883,7 +972,7 @@ func (m *manager) Stop(ctx context.Context, id hostlib.SessionID) error {
 			return err
 		}
 		m.acted(s, "stop")
-		return m.end(ctx, s, p, WhyStopped, p.End)
+		return m.end(ctx, s, p, reason{WhyStopped, permreq.WhyStopped}, p.End)
 	}
 	done, err := m.begin()
 	if err != nil {
@@ -920,7 +1009,8 @@ func (m *manager) End(ctx context.Context, id hostlib.SessionID) error {
 		}
 		m.acted(s, "end")
 		if p != nil {
-			if err := m.end(ctx, s, p, WhyStopped, p.End); err != nil {
+			// An end shares the stop's reason: the session's state tells them apart.
+			if err := m.end(ctx, s, p, reason{WhyStopped, permreq.WhyStopped}, p.End); err != nil {
 				return err
 			}
 		}
@@ -1008,6 +1098,7 @@ func (m *manager) resume(ctx context.Context, s *session) error {
 		if err := m.record(s, entry{Event: eventRegistered, DispatchID: l.DispatchID}); err != nil {
 			return err
 		}
+		m.own(s, nil)
 	}
 	s.mu.Lock()
 	s.warnings = nil
@@ -1044,6 +1135,7 @@ func (m *manager) Dismiss(_ context.Context, id hostlib.SessionID) error {
 	if err := m.Dir.Remove(logPath(id)); err != nil {
 		return fmt.Errorf("can't delete the session's log: %w", err)
 	}
+	m.Requests.Forget(string(s.history.dispatchID))
 	m.mu.Lock()
 	delete(m.sessions, id)
 	m.mu.Unlock()
@@ -1114,7 +1206,7 @@ func (m *manager) removed(s *session) {
 	switch {
 	case p != nil:
 		// A resume sending the first message wouldn't notice it was abandoned.
-		ended = m.end(m.ctx, s, p, WhyRemoved, p.EndNow) == nil
+		ended = m.end(m.ctx, s, p, reason{WhyRemoved, permreq.WhyStopped}, p.EndNow) == nil
 	case !resuming:
 		ended = m.endOrphans(m.ctx, s.id, left)
 	}
@@ -1164,7 +1256,7 @@ func (m *manager) endAll() error {
 	var wg sync.WaitGroup
 	for i, s := range all {
 		if p, err := s.running(); err == nil {
-			wg.Go(func() { errs[i] = m.end(m.ctx, s, p, WhyAppQuit, p.EndNow) })
+			wg.Go(func() { errs[i] = m.end(m.ctx, s, p, reason{WhyAppQuit, permreq.WhyBunkiClosed}, p.EndNow) })
 		}
 	}
 	wg.Wait()
