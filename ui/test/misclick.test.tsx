@@ -1087,6 +1087,26 @@ for (const [from, to] of [
   ["Allow once", "Deny"],
   ["Deny", "Allow once"],
 ] as const) {
+  test(`a click after Tab from ${from} to ${to} scrolled the page waits, though the wheel turned just before the key`, async (t) => {
+    const core = homeCore();
+    core.items.set("asks", messages(40));
+    core.cards.set("asks", card("r1", 3));
+    await withPage(t, core, async (page) => {
+      await page.select("asks");
+      page.now += LATER;
+      await page.scrollTo(20);
+      page.now += 100;
+      await page.move("Tab", page.button(from), page.button(to), 40);
+      page.now += 300;
+      const at = page.middle(page.button(to), ACROSS[to]);
+      await page.clickAt(at);
+      assert.deepEqual(core.answers, []);
+      page.now += LATER;
+      await page.clickAt(at);
+      assert.equal(core.answers.length, 1);
+    });
+  });
+
   test(`Tab from ${from} to ${to} with a scroll, then Enter soon after, answers; a click then doesn't, nor Enter after a Tab from outside`, async (t) => {
     for (const by of ["key inside", "click", "key outside", "card changed"]) {
       const core = homeCore();

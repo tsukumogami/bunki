@@ -200,6 +200,8 @@ export function CardPlace({ className, controls = permissionButtons, children }:
       }
       if (!early) {
         keyed = e.timeStamp;
+        // A scroll from here on is the key's, not that of a wheel turned before.
+        wheeled = -Infinity;
       } else if ((e as KeyboardEvent).key.startsWith("Arrow") && (e.target as HTMLInputElement).type === "radio") {
         // An arrow key moves the focus to the next choice and then clicks it.
         // With the click alone dropped, the focus would be on one choice and
