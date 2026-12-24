@@ -197,14 +197,12 @@ func imitates(text string) bool {
 	for line := range strings.Lines(text) {
 		start := plain(line)
 		for _, own := range owns {
-			if startsAs(start, own) {
+			if reads(start, own, false) {
 				return true
 			}
 		}
-		for i := range start {
-			if startsAs(start[i:], says) {
-				return true
-			}
+		if reads(start, says, true) {
+			return true
 		}
 	}
 	return false
@@ -234,21 +232,32 @@ func plain(s string) []rune {
 	return []rune(drawnAlike.Replace(out.String()))
 }
 
-// startsAs reports whether line starts with own, or with characters that can
-// stand for it.
-func startsAs(line, own []rune) bool {
-	for _, r := range own {
-		// A mark that takes room of its own, as U+0903, may be drawn as a colon
-		// but stands for no letter, so one among letters is passed over.
-		for unicode.IsLetter(r) && len(line) > 0 && unicode.Is(unicode.Mc, line[0]) {
-			line = line[1:]
+// reads reports whether line starts with own, or holds it anywhere, in
+// characters that are own's or can stand for them. A mark that takes room of
+// its own may be drawn as one of own's characters, as U+0903 is as a colon, or
+// be an extra mark beside one, so both are tried. at[i] says that own's first i
+// characters have been read: one pass over the line, however many such marks
+// it holds.
+func reads(line, own []rune, anywhere bool) bool {
+	at := make([]bool, len(own)+1)
+	at[0] = true
+	for _, r := range line {
+		extra := unicode.Is(unicode.Mc, r)
+		some := false
+		// From the end, so that at[i-1] still says what was read before r.
+		for i := len(own); i > 0; i-- {
+			at[i] = at[i] && extra || at[i-1] && (r == own[i-1] || standsFor(r, own[i-1]))
+			some = some || at[i]
 		}
-		if len(line) == 0 || line[0] != r && !standsFor(line[0], r) {
+		if at[len(own)] {
+			return true
+		}
+		at[0] = anywhere || at[0] && extra
+		if !some && !at[0] {
 			return false
 		}
-		line = line[1:]
 	}
-	return true
+	return false
 }
 
 // standsFor reports whether r, from outside ASCII, may be drawn like want. Any

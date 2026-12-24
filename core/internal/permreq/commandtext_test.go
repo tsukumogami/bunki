@@ -78,7 +78,9 @@ func TestCallCantImitateTheCard(t *testing.T) {
 		"Descr\u0456ption: a Cyrillic letter", "Description\uff1a a wide colon", "Fields bunki doesn\u2019t know:",
 		"FiIe: /w/b", "Desc\u0301ription: an accent",
 		"Description\u02d0 a modifier letter", "Fields bunki doesn\u02bct know:", "Fields bunki doesn\ua78ct know:", "Descr\u2223ption: a math sign",
-		"Description\u0903 a vowel sign", "Desc\u0903ription: one inside a word", "Desc\u302eription\u0903 both", "\U0001d5a5\U0001d5c2\U0001d5c5\U0001d5be\ua789 a math alphabet",
+		"Description\u0903 a vowel sign", "Desc\u0903ription: one inside a word", "Desc\u302eription\u0903 both",
+		"Fi\u093ee: a mark drawn as a letter", "F\u093ele: another", "Descr\u093ept\u0903ion: one of each",
+		"Fields bunki doesn\u0903't know:", "Fields bunki doesn\u0903t know:", "\u0903Timeout: 5", "\U0001d5a5\U0001d5c2\U0001d5c5\U0001d5be\ua789 a math alphabet",
 		"Cornmand:", "\ufb01le: /w/b", "Fields bunki doesn't knovv:",
 	} {
 		for _, s := range []string{line, "ls\n\n" + line, line + "\nls"} {
@@ -122,8 +124,8 @@ func TestCallCantImitateTheCard(t *testing.T) {
 	}
 }
 
-// Every line bunki writes on these cards is one a call can't imitate, so a new
-// or reworded label can't be left out of that check.
+// Every line bunki writes on these cards is one a call can't imitate. A label
+// for a new field needs a call here that shows it.
 func TestOwnLinesAreAllGuarded(t *testing.T) {
 	seen := 0
 	for _, c := range []struct{ tool, input string }{
