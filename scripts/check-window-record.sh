@@ -1,0 +1,439 @@
+#!/usr/bin/env bash
+# check-window-record.sh - refuse a release whose hand part is missing or old
+#
+# Some of what docs/window-list.md promises can't be shown by a hosted test:
+# those entries have a "hand:" line, and scripts/hand-run.sh tries them against
+# the real tools and writes what came of it to docs/window-hand-run.md. This
+# holds that record to the release being cut. prepare-release.yml runs it on
+# the commit being released before it pushes a tag.
+#
+# A record is behind when its major and minor version, compared as numbers,
+# are lower than the ones needed: this release's for bunki, the newest plain
+# release's for each tool. A lower patch passes, and so does a newer version.
+# Every hand step needs a result, and a failed one needs the owner's waiver
+# for exactly this version.
+#
+# Nothing in the record is run or used as a pattern: each value has to match a
+# strict form, and one that doesn't is printed with %q.
+#
+# Usage: scripts/check-window-record.sh <version> [<commit>]
+#   (from the repository root)
+#   <version> has no leading v: 0.12.0, or 0.12.0-rc.1
+#   <commit>  read the list and the record at that commit, not in the work tree
+# Needs: gh, signed in; git with a commit.
+# Exit: 0 the release may go on; 1 it's refused, with every reason printed; 2
+# usage, or a missing program.
+set -euo pipefail
+export LC_ALL=C
+
+# What stops a release, in one place. Each line: the tool as the record names
+# it | where its releases are | stop or warn when the record is behind.
+policy='
+niwa|tsukumogami/niwa|stop
+koto|tsukumogami/koto|stop
+shirabe|tsukumogami/shirabe|stop
+claude code|anthropics/claude-code|stop
+bunki||stop
+'
+# Days after which a record is too old. 0 turns the limit off.
+max_age_days=0
+
+list=docs/window-list.md
+record=docs/window-hand-run.md
+
+version_form='^([0-9]+)\.([0-9]+)\.([0-9]+)(-[0-9A-Za-z.]+)?$'
+plain_form='^([0-9]+)\.([0-9]+)\.([0-9]+)$'
+date_form='^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'
+id_form='^[a-z0-9]+(-[a-z0-9]+)*$'
+
+usage() {
+  printf 'check-window-record: %s\n' "$1" >&2
+  echo "usage: check-window-record.sh <version> [<commit>]" >&2
+  exit 2
+}
+
+refused=0
+# refuse <format> [args...]: print one reason; the release is refused at the end.
+refuse() {
+  local format=$1
+  shift
+  # shellcheck disable=SC2059 # every format is a constant of this script
+  printf "check-window-record: $format\n" "$@" >&2
+  refused=1
+}
+
+if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
+  usage "give the version being released, and a commit if it isn't the work tree"
+fi
+version=$1
+commit=${2-}
+if ! [[ "$version" =~ $version_form ]]; then
+  usage "$(printf "%q isn't <major>.<minor>.<patch>, with an optional -suffix" "$version")"
+fi
+if [ "$#" -eq 2 ] && ! [[ "$commit" =~ ^[0-9a-f]{7,40}$ ]]; then
+  usage "$(printf "%q isn't a commit: 7 to 40 lower-case hexadecimal digits" "$commit")"
+fi
+programs="awk date gh"
+if [ -n "$commit" ]; then
+  programs="$programs git"
+fi
+for program in $programs; do
+  if ! command -v "$program" >/dev/null 2>&1; then
+    echo "check-window-record: $program isn't on the search path" >&2
+    exit 2
+  fi
+done
+
+# The table is edited by hand, so a slip in it stops here rather than letting
+# a release through.
+tools=()
+repos=()
+rules=()
+while IFS='|' read -r tool repo rule rest; do
+  if [ -z "$tool" ]; then
+    continue
+  fi
+  if { [ "$rule" != stop ] && [ "$rule" != warn ]; } || [ -n "$rest" ]; then
+    echo "check-window-record: the policy line for $tool has to end |stop or |warn" >&2
+    exit 2
+  fi
+  if [ -z "$repo" ] && [ "$tool" != bunki ]; then
+    echo "check-window-record: the policy line for $tool names no repository" >&2
+    exit 2
+  fi
+  tools+=("$tool")
+  repos+=("$repo")
+  rules+=("$rule")
+done <<<"$policy"
+if ! [[ "$max_age_days" =~ ^(0|[1-9][0-9]{0,5})$ ]]; then
+  echo "check-window-record: max_age_days has to be a whole number of days" >&2
+  exit 2
+fi
+
+# number <digits>: the same number without leading zeros. Versions are compared
+# as digits, never with shell arithmetic, which would read 010 as octal and
+# overflow on a long one.
+number() {
+  local digits=${1#"${1%%[!0]*}"}
+  printf '%s\n' "${digits:-0}"
+}
+
+# lower <a> <b>: a is the lower of two numbers with no leading zeros.
+lower() {
+  if [ "${#1}" -ne "${#2}" ]; then
+    [ "${#1}" -lt "${#2}" ]
+  else
+    [[ "$1" < "$2" ]]
+  fi
+}
+
+# behind <a> <b> [patch]: version a's major and minor are lower than b's; with
+# "patch", its patch counts too.
+behind() {
+  local a b i
+  [[ "$1" =~ $version_form ]] || return 1
+  a=("$(number "${BASH_REMATCH[1]}")" "$(number "${BASH_REMATCH[2]}")" "$(number "${BASH_REMATCH[3]}")")
+  [[ "$2" =~ $version_form ]] || return 1
+  b=("$(number "${BASH_REMATCH[1]}")" "$(number "${BASH_REMATCH[2]}")" "$(number "${BASH_REMATCH[3]}")")
+  for i in 0 1 ${3:+2}; do
+    if [ "${a[$i]}" != "${b[$i]}" ]; then
+      lower "${a[$i]}" "${b[$i]}"
+      return
+    fi
+  done
+  return 1
+}
+
+# days <yyyy-mm-dd>: days since a fixed day, for the age limit. date's own
+# parsing differs between Linux and macOS.
+days() {
+  awk -v d="$1" 'BEGIN {
+    split(d, p, "-"); y = p[1] + 0; m = p[2] + 0
+    if (m <= 2) { y--; m += 12 }
+    print 365 * y + int(y / 4) - int(y / 100) + int(y / 400) + int((153 * (m - 3) + 2) / 5) + p[3]
+  }'
+}
+
+# newest <owner/repo>: the highest plain version among its releases, drafts
+# and prereleases passed over; fails when there's none or gh does.
+newest() {
+  local tags tag best=""
+  tags=$(gh api "repos/$1/releases?per_page=100" \
+    --jq '.[] | select((.draft or .prerelease) | not) | .tag_name') || return 1
+  while IFS= read -r tag; do
+    tag=${tag#v}
+    if [[ "$tag" =~ $plain_form ]] && { [ -z "$best" ] || behind "$best" "$tag" patch; }; then
+      best=$tag
+    fi
+  done <<<"$tags"
+  [ -n "$best" ] && printf '%s\n' "$best"
+}
+
+if [ -n "$commit" ] && ! git cat-file -e "$commit^{commit}" 2>/dev/null; then
+  echo "check-window-record: this clone doesn't have the commit $commit: run git fetch, then try again" >&2
+  exit 1
+fi
+where=${commit:+" at $commit"}
+# has <file>, show <file>: in the work tree, or at the commit when one's given.
+has() {
+  if [ -n "$commit" ]; then
+    git cat-file -e "$commit:$1" 2>/dev/null
+  else
+    [ -f "$1" ]
+  fi
+}
+show() {
+  if [ -n "$commit" ]; then
+    git show "$commit:$1"
+  else
+    cat "$1"
+  fi
+}
+
+run="scripts/hand-run.sh $version"
+if ! has "$list"; then
+  refuse "there's no %s%s, so nothing says which steps are done by hand" "$list" "$where"
+  exit 1
+fi
+if ! has "$record"; then
+  refuse "there's no %s%s: the hand part hasn't been done. Have an agent session run %s, and merge the record." "$record" "$where" "$run"
+  exit 1
+fi
+
+# The ids of the entries with a hand step, one per line.
+hands=$(show "$list" | awk '
+  /^#/ { id = ($0 ~ /^### /) ? substr($0, 5) : "" }
+  /^- hand:/ && id != "" { print id }')
+if [ -z "$hands" ]; then
+  refuse "%s gives no entry a \"hand:\" line, so the record can't be held to it" "$list"
+fi
+
+# among <word> <list>: word is one of the list's lines.
+among() {
+  local line
+  while IFS= read -r line; do
+    if [ "$line" = "$1" ]; then
+      return 0
+    fi
+  done <<<"$2"
+  return 1
+}
+
+# The record's keys and their values, side by side; an empty value is one
+# that's missing or already refused.
+keys=("date" "bunki commit" "${tools[@]}")
+values=()
+seen=()
+for _ in "${keys[@]}"; do
+  values+=("")
+  seen+=("")
+done
+
+# set_key <line number> <key> <value>
+set_key() {
+  local i form
+  for i in "${!keys[@]}"; do
+    if [ "${keys[$i]}" != "$2" ]; then
+      continue
+    fi
+    if [ -n "${seen[$i]}" ]; then
+      refuse "%s:%s: \"%s\" is there twice. Run %s again, or keep the line it wrote." "$record" "$1" "$2" "$run"
+      return
+    fi
+    seen[i]=1
+    case $2 in
+      date) form=$date_form ;;
+      "bunki commit") form='^[0-9a-f]{40}$' ;;
+      bunki) form=$version_form ;;
+      *) form=$plain_form ;;
+    esac
+    if [[ "$3" =~ $form ]]; then
+      values[i]=$3
+    else
+      refuse "%s:%s: \"%s\" isn't in its form: %q. Run %s again rather than writing it by hand." "$record" "$1" "$2" "$3" "$run"
+    fi
+    return
+  done
+  refuse "%s:%s: %q is no key of the record" "$record" "$1" "$2"
+}
+
+waiver_lines="waived for bunki
+fails
+means
+waived by
+waived on"
+result=""       # the id whose result is being read
+result_line=0
+failed=0        # it failed
+waived=""       # the waiver lines it has had
+results=""      # every id with a result
+
+# end_result: the result being read is over; a failed one needs its waiver.
+end_result() {
+  local line lacks=""
+  if [ -z "$result" ] || [ "$failed" -eq 0 ]; then
+    return 0
+  fi
+  while IFS= read -r line; do
+    if ! among "$line" "$waived"; then
+      lacks="$lacks${lacks:+, }$line"
+    fi
+  done <<<"$waiver_lines"
+  if [ -z "$waived" ]; then
+    refuse "%s:%s: %s failed and isn't waived. Fix what it found and run %s again, or have the owner waive it under its line." "$record" "$result_line" "$result" "$run"
+  elif [ -n "$lacks" ]; then
+    refuse "%s:%s: %s failed and its waiver isn't whole: it lacks %s" "$record" "$result_line" "$result" "$lacks"
+  fi
+}
+
+# waiver <line number> <text>
+waiver() {
+  local name value
+  name=${2%%:*}
+  value=${2#*: }
+  if [ "$name" = "$2" ] || [ "$value" = "$2" ] || ! among "$name" "$waiver_lines"; then
+    refuse "%s:%s: this isn't a line of a waiver: %q" "$record" "$1" "$2"
+    return
+  fi
+  if [ -z "$result" ] || [ "$failed" -eq 0 ]; then
+    refuse "%s:%s: a waiver stands under a failed result, and this one doesn't" "$record" "$1"
+    return
+  fi
+  if among "$name" "$waived"; then
+    refuse "%s:%s: \"%s\" is there twice under %s" "$record" "$1" "$name" "$result"
+    return
+  fi
+  waived="$waived$name
+"
+  case $name in
+    "waived for bunki")
+      if ! [[ "$value" =~ $version_form ]]; then
+        refuse "%s:%s: \"%s\" isn't a version: %q" "$record" "$1" "$name" "$value"
+      elif [ "$value" != "$version" ]; then
+        refuse "%s:%s: the waiver of %s is for bunki %s, not %s. The owner waives a failed step for one version at a time." "$record" "$1" "$result" "$value" "$version"
+      fi
+      ;;
+    "waived on")
+      if ! [[ "$value" =~ $date_form ]]; then
+        refuse "%s:%s: \"%s\" isn't a date, <year>-<month>-<day>: %q" "$record" "$1" "$name" "$value"
+      fi
+      ;;
+    *)
+      if ! [[ "$value" =~ [^[:space:]] ]]; then
+        refuse "%s:%s: \"%s\" says nothing" "$record" "$1" "$name"
+      fi
+      ;;
+  esac
+}
+
+# read_result <line number> <text>
+read_result() {
+  local id outcome
+  end_result
+  result=""
+  failed=0
+  waived=""
+  id=${2%%:*}
+  outcome=${2#*: }
+  if [ "$id" = "$2" ] || ! [[ "$id" =~ $id_form ]] ||
+    ! { [ "$outcome" = pass ] || [[ "$outcome" =~ ^fail\ \(.+\)$ ]]; }; then
+    refuse "%s:%s: this isn't a result, <id>: pass or <id>: fail (<what was missing>): %q" "$record" "$1" "$2"
+    return
+  fi
+  result=$id
+  result_line=$1
+  if [ "$outcome" != pass ]; then
+    failed=1
+  fi
+  if among "$id" "$results"; then
+    refuse "%s:%s: %s has two results. Run %s again." "$record" "$1" "$id" "$run"
+  fi
+  results="$results$id
+"
+  if ! among "$id" "$hands"; then
+    refuse "%s:%s: %s has a result, and %s gives it no hand step. Run %s again." "$record" "$1" "$id" "$list" "$run"
+  fi
+}
+
+in_results=0
+n=0
+text=$(show "$record")
+while IFS= read -r line; do
+  n=$((n + 1))
+  case $line in
+    "## Results")
+      if [ "$in_results" -eq 1 ]; then
+        refuse "%s:%s: a second \"## Results\"" "$record" "$n"
+      fi
+      in_results=1
+      ;;
+    "- "*)
+      line=${line#- }
+      if [ "$in_results" -eq 1 ]; then
+        read_result "$n" "$line"
+      elif [ "${line#*: }" = "$line" ]; then
+        refuse "%s:%s: this isn't a key and its value: %q" "$record" "$n" "$line"
+      else
+        set_key "$n" "${line%%: *}" "${line#*: }"
+      fi
+      ;;
+    "  - "*) waiver "$n" "${line#  - }" ;;
+    *[![:space:]]*)
+      # The title and the sentence under it stand ahead of the results.
+      if [ "$in_results" -eq 1 ]; then
+        refuse "%s:%s: only results and waivers stand under \"## Results\": %q" "$record" "$n" "$line"
+      fi
+      ;;
+  esac
+done <<<"$text"
+end_result
+
+for i in "${!keys[@]}"; do
+  if [ -z "${seen[$i]}" ]; then
+    refuse "%s has no \"%s\" line. Run %s again." "$record" "${keys[$i]}" "$run"
+  fi
+done
+while IFS= read -r id; do
+  if [ -n "$id" ] && ! among "$id" "$results"; then
+    refuse "%s has a hand step in %s and no result in %s. Have an agent session run %s, and merge the record." "$id" "$list" "$record" "$run"
+  fi
+done <<<"$hands"
+
+# say <rule> <format> [args...]: a refusal, or a warning where the row says so.
+say() {
+  local rule=$1 format=$2
+  shift 2
+  if [ "$rule" = stop ]; then
+    refuse "$format" "$@"
+  else
+    # shellcheck disable=SC2059 # every format is a constant of this script
+    printf "check-window-record: warning: $format\n" "$@" >&2
+  fi
+}
+
+offset=$((${#keys[@]} - ${#tools[@]}))
+for i in "${!tools[@]}"; do
+  tool=${tools[$i]}
+  had=${values[$((i + offset))]}
+  if [ "$tool" = bunki ]; then
+    if [ -n "$had" ] && behind "$had" "$version"; then
+      say "${rules[$i]}" "bunki: the hand part was done on %s and this release is %s. Have an agent session run %s, and merge the record." "$had" "$version" "$run"
+    fi
+  elif ! needed=$(newest "${repos[$i]}"); then
+    say "${rules[$i]}" "%s: its newest version can't be read from %s's releases. Try again once gh can list them." "$tool" "${repos[$i]}"
+  elif [ -n "$had" ] && behind "$had" "$needed"; then
+    say "${rules[$i]}" "%s: the hand part was done on %s and %s is out. Have an agent session run %s with %s %s installed, and merge the record." "$tool" "$had" "$needed" "$run" "$tool" "$needed"
+  fi
+done
+
+if [ "$max_age_days" -gt 0 ] && [ -n "${values[0]}" ]; then
+  age=$(($(days "$(date -u +%Y-%m-%d)") - $(days "${values[0]}")))
+  if [ "$age" -gt "$max_age_days" ]; then
+    refuse "the hand part was done on %s, %s days ago, and the limit is %s. Have an agent session run %s, and merge the record." "${values[0]}" "$age" "$max_age_days" "$run"
+  fi
+fi
+
+if [ "$refused" -ne 0 ]; then
+  exit 1
+fi
+echo "check-window-record: the hand part covers $version"

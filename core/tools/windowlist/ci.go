@@ -1,0 +1,491 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+const ciFile = ".github/workflows/ci.yml"
+
+// step is one step of a job, as text.
+type step struct {
+	keys map[string]string // if, working-directory, continue-on-error, ...
+	env  map[string]string
+	run  string
+}
+
+// job is one job of ci.yml, as text.
+type job struct {
+	id      string
+	keys    map[string]string
+	workdir string // defaults.run.working-directory
+	steps   []step
+}
+
+var (
+	jobKey  = regexp.MustCompile(`^  ([A-Za-z0-9_-]+):\s*(#.*)?$`)
+	yamlKey = regexp.MustCompile(`^([A-Za-z0-9_-]+):(?:\s+(.*))?$`)
+	assign  = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*)=(.*)$`)
+)
+
+// readJob reads one job of ci.yml by its indentation: the file is this
+// repository's own, and a shape this doesn't expect is an error.
+func readJob(ci, id string) (job, error) {
+	j := job{id: id, keys: map[string]string{}}
+	lost := func(what string) (job, error) {
+		return job{}, fmt.Errorf("it doesn't have the shape expected: looked for %s", what)
+	}
+	_, jobs, ok := strings.Cut("\n"+ci, "\njobs:\n")
+	if !ok {
+		return lost(`a line "jobs:"`)
+	}
+	var block []string
+	in := false
+	for _, line := range strings.Split(jobs, "\n") {
+		if m := jobKey.FindStringSubmatch(line); m != nil {
+			if in {
+				break
+			}
+			in = m[1] == id
+			continue
+		}
+		if in {
+			block = append(block, line)
+		}
+	}
+	if !in && len(block) == 0 {
+		return lost(fmt.Sprintf("a job %q, a key indented by two spaces under \"jobs:\"", id))
+	}
+
+	// section is the job's key the lines belong to, key the step's.
+	section, key := "", ""
+	for i := 0; i < len(block); i++ {
+		line := block[i]
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || trimmed[0] == '#' {
+			continue
+		}
+		indent := indentOf(line)
+		if indent <= 4 {
+			m := yamlKey.FindStringSubmatch(trimmed)
+			if indent != 4 || m == nil {
+				return lost(fmt.Sprintf("the keys of the job %q indented by four spaces, and met %q", id, trimmed))
+			}
+			section = m[1]
+			j.keys[section] = scalar(m[2])
+			continue
+		}
+		if section == "defaults" {
+			if v, ok := strings.CutPrefix(trimmed, "working-directory:"); ok {
+				j.workdir = scalar(v)
+			}
+			continue
+		}
+		if section != "steps" {
+			continue
+		}
+		if indent == 6 && strings.HasPrefix(trimmed, "- ") {
+			j.steps = append(j.steps, step{keys: map[string]string{}, env: map[string]string{}})
+			trimmed, indent, key = trimmed[2:], 8, ""
+		}
+		if len(j.steps) == 0 || indent < 8 {
+			return lost(fmt.Sprintf("the steps of the job %q as a list indented by six spaces, and met %q", id, trimmed))
+		}
+		s := &j.steps[len(j.steps)-1]
+		if indent > 8 {
+			if key == "env" {
+				if m := yamlKey.FindStringSubmatch(trimmed); m != nil {
+					s.env[m[1]] = scalar(m[2])
+				}
+			} else if key == "run" {
+				// A plain value that goes on on the next line.
+				s.run += " " + trimmed
+			}
+			continue
+		}
+		m := yamlKey.FindStringSubmatch(trimmed)
+		if m == nil {
+			return lost(fmt.Sprintf("a key of a step in the job %q, and met %q", id, trimmed))
+		}
+		key = m[1]
+		if key != "run" {
+			s.keys[key] = scalar(m[2])
+			continue
+		}
+		switch value := strings.TrimSpace(m[2]); value {
+		case "|", "|-":
+			// The script is every deeper line, comments and blank ones too.
+			for i+1 < len(block) && (strings.TrimSpace(block[i+1]) == "" || indentOf(block[i+1]) > 8) {
+				i++
+				s.run += strings.TrimSpace(block[i]) + "\n"
+			}
+			key = ""
+		default:
+			if value == "" || strings.ContainsAny(value[:1], `>|"'`) {
+				return lost(fmt.Sprintf("a run: of the job %q that is plain text or a | block, and met %q", id, value))
+			}
+			s.run = value
+		}
+	}
+	if len(j.steps) == 0 {
+		return lost(fmt.Sprintf("the steps of the job %q as a list under \"steps:\"", id))
+	}
+	return j, nil
+}
+
+// scalar is a one-line YAML value without its quotes or a comment after it.
+func scalar(v string) string {
+	v = strings.TrimSpace(v)
+	if len(v) > 1 && (v[0] == '"' || v[0] == '\'') {
+		if end := strings.IndexByte(v[1:], v[0]); end >= 0 {
+			return v[1 : end+1]
+		}
+	}
+	if strings.HasPrefix(v, "#") {
+		return ""
+	}
+	if at := strings.Index(v, " #"); at >= 0 {
+		v = strings.TrimSpace(v[:at])
+	}
+	return v
+}
+
+// off says why a failure in a job wouldn't stop a pull request, or is empty.
+func (j job) off() string {
+	for _, k := range []string{"if", "continue-on-error"} {
+		if v, ok := j.keys[k]; ok && v != "false" {
+			return fmt.Sprintf("the job %q has %s: %s", j.id, k, v)
+		}
+	}
+	return ""
+}
+
+// counts reports whether a step always runs on Linux, in dir, and fails its
+// job when it fails.
+func (j job) counts(s step, dir string) bool {
+	if v, ok := s.keys["if"]; ok && v != "runner.os == 'Linux'" {
+		return false
+	}
+	if v, ok := s.keys["continue-on-error"]; ok && v != "false" {
+		return false
+	}
+	wd, ok := s.keys["working-directory"]
+	if !ok {
+		wd = j.workdir
+	}
+	return path.Clean("./"+wd) == dir
+}
+
+// command is one simple command of a script: its words, without the
+// variables it's given, and those.
+type command struct {
+	env   map[string]string
+	words []string
+}
+
+// commands takes a script apart as far as finding a plain command needs:
+// words, quotes, comments and what stands between commands. A command
+// followed by || is left out, since its failure doesn't count. A script
+// handed to sh -c or bash -c is read too.
+func commands(script string) []command {
+	var out []command
+	var words []string
+	var word strings.Builder
+	inWord := false
+	endWord := func() {
+		if inWord {
+			words = append(words, word.String())
+		}
+		word.Reset()
+		inWord = false
+	}
+	endCommand := func(keep bool) {
+		endWord()
+		c := command{env: map[string]string{}}
+		for len(words) > 0 {
+			m := assign.FindStringSubmatch(words[0])
+			if m == nil {
+				break
+			}
+			c.env[m[1]] = m[2]
+			words = words[1:]
+		}
+		c.words = words
+		words = nil
+		if !keep || len(c.words) == 0 {
+			return
+		}
+		out = append(out, c)
+		for i := 0; i+2 < len(c.words); i++ {
+			if (c.words[i] == "sh" || c.words[i] == "bash") && c.words[i+1] == "-c" {
+				out = append(out, commands(c.words[i+2])...)
+			}
+		}
+	}
+	script = strings.ReplaceAll(script, "\\\n", " ")
+	for i := 0; i < len(script); i++ {
+		switch c := script[i]; {
+		case c == '\'' || c == '"':
+			inWord = true
+			for i++; i < len(script) && script[i] != c; i++ {
+				if c == '"' && script[i] == '\\' && i+1 < len(script) {
+					i++
+				}
+				word.WriteByte(script[i])
+			}
+		case c == ' ' || c == '\t':
+			endWord()
+		case c == '#' && !inWord:
+			for i+1 < len(script) && script[i+1] != '\n' {
+				i++
+			}
+		case c == '|' && i+1 < len(script) && script[i+1] == '|':
+			endCommand(false)
+			i++
+		case strings.IndexByte("\n;&|", c) >= 0:
+			endCommand(true)
+		default:
+			inWord = true
+			word.WriteByte(c)
+		}
+	}
+	endCommand(true)
+	return out
+}
+
+// goTest is one go test command of the core job, with what its step sets.
+type goTest struct {
+	env      map[string]string
+	packages []string
+	run      *regexp.Regexp // nil runs every test
+	tags     []string
+}
+
+// readGoTest reads a go test command. ok is false for any other command, and
+// for a go test with a flag not known here, which might not run the tests.
+func readGoTest(c command) (goTest, bool) {
+	if len(c.words) < 2 || c.words[0] != "go" || c.words[1] != "test" {
+		return goTest{}, false
+	}
+	g := goTest{env: c.env}
+	for i := 2; i < len(c.words); i++ {
+		w := c.words[i]
+		if !strings.HasPrefix(w, "-") {
+			g.packages = append(g.packages, w)
+			continue
+		}
+		name, value, has := strings.Cut(strings.TrimLeft(w, "-"), "=")
+		switch name {
+		case "v":
+			continue
+		case "race":
+			g.tags = append(g.tags, "race")
+			continue
+		case "run", "count", "p", "timeout", "parallel", "tags":
+		default:
+			return goTest{}, false
+		}
+		if !has {
+			if i++; i == len(c.words) {
+				return goTest{}, false
+			}
+			value = c.words[i]
+		}
+		switch name {
+		case "count":
+			if value == "0" {
+				return goTest{}, false
+			}
+		case "tags":
+			g.tags = append(g.tags, strings.Split(value, ",")...)
+		case "run":
+			// Past a slash the pattern picks subtests, so a test it matches
+			// may run in part only.
+			re, err := regexp.Compile(value)
+			if err != nil || strings.Contains(value, "/") {
+				return goTest{}, false
+			}
+			g.run = re
+		}
+	}
+	return g, true
+}
+
+// covers reports whether the command's packages include the folder dir.
+func (g goTest) covers(dir string) bool {
+	for _, p := range g.packages {
+		base, all := strings.CutSuffix(path.Clean(p), "...")
+		base = strings.TrimSuffix(base, "/")
+		if all && base == "" {
+			base = "."
+		}
+		if base == dir {
+			return true
+		}
+		if !all || (base != "." && !strings.HasPrefix(dir, base+"/")) {
+			continue
+		}
+		// ./... walks into none of these.
+		if !slices.ContainsFunc(strings.Split(dir, "/"), func(s string) bool {
+			return s == "testdata" || s == "vendor" || s[0] == '_' || s[0] == '.'
+		}) {
+			return true
+		}
+	}
+	return false
+}
+
+// npmRun is one step that runs an npm script, by the variables it's given.
+type npmRun struct {
+	script string
+	env    map[string]string
+}
+
+// ci is what ci.yml and the two package.json files say runs.
+type ci struct {
+	core, ui, desktop job
+	goTests           []goTest
+	uiRuns            []npmRun
+	desktopRuns       []npmRun
+	uiScripts         map[string]string
+	desktopScripts    map[string]string
+}
+
+func readCI(read func(string) (string, error)) (ci, []fault) {
+	var c ci
+	var faults []fault
+	text, err := read(ciFile)
+	if err != nil {
+		return c, []fault{{0, err.Error()}}
+	}
+	for _, want := range []struct {
+		id string
+		to *job
+	}{{"core", &c.core}, {"ui", &c.ui}, {"desktop", &c.desktop}} {
+		if *want.to, err = readJob(text, want.id); err != nil {
+			faults = append(faults, fault{0, ciFile + ": " + err.Error()})
+		}
+	}
+	for _, want := range []struct {
+		file string
+		to   *map[string]string
+	}{{"ui/package.json", &c.uiScripts}, {"desktop/package.json", &c.desktopScripts}} {
+		text, err := read(want.file)
+		if err != nil {
+			faults = append(faults, fault{0, err.Error()})
+			continue
+		}
+		var doc struct {
+			Scripts map[string]string `json:"scripts"`
+		}
+		if err := json.Unmarshal([]byte(text), &doc); err != nil || len(doc.Scripts) == 0 {
+			faults = append(faults, fault{0, want.file + `: it doesn't have the shape expected: looked for an object "scripts" of strings`})
+			continue
+		}
+		*want.to = doc.Scripts
+	}
+	for _, s := range c.core.steps {
+		if !c.core.counts(s, ".") {
+			continue
+		}
+		for _, cmd := range commands(s.run) {
+			if g, ok := readGoTest(cmd); ok {
+				g.env = both(s.env, cmd.env)
+				c.goTests = append(c.goTests, g)
+			}
+		}
+	}
+	c.uiRuns = npmRuns(c.ui, "ui")
+	c.desktopRuns = npmRuns(c.desktop, "desktop")
+	return c, faults
+}
+
+func npmRuns(j job, dir string) []npmRun {
+	var out []npmRun
+	for _, s := range j.steps {
+		if !j.counts(s, dir) {
+			continue
+		}
+		for _, cmd := range commands(s.run) {
+			w := cmd.words
+			switch {
+			case len(w) == 2 && w[0] == "npm" && w[1] == "test":
+				out = append(out, npmRun{"test", both(s.env, cmd.env)})
+			case len(w) == 3 && w[0] == "npm" && w[1] == "run":
+				out = append(out, npmRun{w[2], both(s.env, cmd.env)})
+			}
+		}
+	}
+	return out
+}
+
+func both(a, b map[string]string) map[string]string {
+	out := map[string]string{}
+	for _, m := range []map[string]string{a, b} {
+		for k, v := range m {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// check says why no step of ci.yml runs the test, or is empty when one does.
+func (c ci) check(file, name, src string, needs []string) string {
+	var j job
+	var envs []map[string]string
+	looked := ""
+	dir, base := path.Split(file)
+	dir = strings.TrimSuffix(dir, "/")
+	switch {
+	case strings.HasPrefix(file, "core/"):
+		j = c.core
+		looked = fmt.Sprintf("a go test in the job %q whose packages hold ./%s and whose -run pattern, if it has one, matches", j.id, dir)
+		if !strings.HasSuffix(base, "_test.go") {
+			return "no step runs it: go test reads only files ending _test.go"
+		}
+		for _, g := range c.goTests {
+			if g.covers(dir) && (g.run == nil || g.run.MatchString(name)) && builtOnLinux(dir, base, src, g.tags) {
+				envs = append(envs, g.env)
+			}
+		}
+	case strings.HasPrefix(file, "ui/test/"):
+		j = c.ui
+		looked = fmt.Sprintf("npm test in the job %q, which runs the files of ui/test/ itself ending .test.ts or .test.tsx", j.id)
+		if dir != "ui/test" || !(strings.HasSuffix(base, ".test.ts") || strings.HasSuffix(base, ".test.tsx")) || !hasWord(c.uiScripts["test"], "scripts/test.mjs") {
+			break
+		}
+		for _, r := range c.uiRuns {
+			if r.script == "test" {
+				envs = append(envs, r.env)
+			}
+		}
+	default:
+		j = c.desktop
+		looked = fmt.Sprintf("its file in the \"test\" or \"test:installed\" script of desktop/package.json, and that script run in the job %q", j.id)
+		for _, r := range c.desktopRuns {
+			if (r.script == "test" || r.script == "test:installed") && hasWord(c.desktopScripts[r.script], strings.TrimPrefix(file, "desktop/")) {
+				envs = append(envs, r.env)
+			}
+		}
+	}
+	if why := j.off(); why != "" {
+		return "no step surely runs it: " + why
+	}
+	if len(envs) == 0 {
+		return "no step of " + ciFile + " runs it: looked for " + looked
+	}
+	for _, env := range envs {
+		if !slices.ContainsFunc(needs, func(n string) bool { return env[n] == "" }) {
+			return ""
+		}
+	}
+	return fmt.Sprintf("the test is skipped in every step that runs it: it needs %s set, on the step's run: line or in its env:", strings.Join(needs, " and "))
+}
+
+func hasWord(script, word string) bool {
+	return slices.Contains(strings.Fields(script), word)
+}
