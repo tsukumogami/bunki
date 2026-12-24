@@ -182,7 +182,7 @@ elif env -i HOME="$h" USER="$(id -un)" PATH=/usr/bin:/bin ${display[@]+"${displa
   verdict="accepted niwa, koto, shirabe and the plugin"
   pass "the installed app accepts every tool and the plugin"
 else
-  verdict="refused, or gave no answer: see the job's log"
+  verdict="bunki-core's page didn't open: see the job's log"
   fail "the installed app didn't open bunki-core's page, which it does only when it accepts every tool and the plugin"
 fi
 
