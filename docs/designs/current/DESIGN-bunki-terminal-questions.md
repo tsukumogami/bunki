@@ -166,8 +166,8 @@ hook is still waiting. If it doesn't, a person at the terminal sees a session
 that has stalled. How long that can last:
 
 - after the window leaves the conversation or closes, 15 seconds. The page reads
-  every 5 seconds, and may rest a little longer after a slow list, so a shorter
-  limit would drop a question somebody is reading;
+  every 5 seconds, and rests longer after a slow list, so a shorter limit would
+  drop a question somebody is reading;
 - with the conversation left open, 2 minutes (`QuestionTime`). A window can be
   left open at home while the person answers from a phone, and a question that
   showed nowhere else would be kept from them. For a permission request the
@@ -254,3 +254,10 @@ drawn as text.
   check against the real program.
 - A window left open on a conversation holds its question for up to 2 minutes,
   and a person who takes longer to answer has to go to the terminal.
+- Until the page draws the question (#234), an open conversation holds one the
+  same way with nothing in the window to click.
+- The first read after a conversation is opened has no `from`, so a question
+  raised before the next, normally 5 seconds later, stays in the terminal.
+- Where niwa's listing takes several seconds, the page's reads can come 15
+  seconds or more apart, and a question somebody is reading then goes back to
+  the terminal.
