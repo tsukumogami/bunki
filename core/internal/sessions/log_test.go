@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tsukumogami/bunki/core/internal/appdata"
 	"github.com/tsukumogami/bunki/core/internal/hostlib"
 	"github.com/tsukumogami/bunki/core/internal/permreq"
 )
@@ -53,6 +54,21 @@ func (w *world) grow(id hostlib.SessionID, size int) ([]permreq.Line, time.Time)
 		w.t.Fatal(err)
 	}
 	return lines, at
+}
+
+// readLog reads a session's log back while no manager is open.
+func (w *world) readLog(id hostlib.SessionID) replayed {
+	w.t.Helper()
+	d, err := appdata.Open(w.path)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	defer d.Close()
+	r, err := readLog(d, id)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return r
 }
 
 // long starts a session, lets its log grow past what an earlier bunki read
@@ -96,6 +112,9 @@ func TestALongLogReadsBack(t *testing.T) {
 			w.lib.Fail("ConfirmHooks", nil)
 			w.kill()
 			lines, acted := w.grow(s.ID, oldLimit)
+			if kept := len(w.readLog(s.ID).requests); kept != maxRequests {
+				t.Errorf("%d requests kept, want %d", kept, maxRequests)
+			}
 
 			m = w.open()
 			got := only(t, m)
@@ -211,6 +230,35 @@ func TestAFirstMessageTooLongToLog(t *testing.T) {
 	}
 	if got := w.procs.latest().messages(); !slices.Equal(got, []string{message}) {
 		t.Errorf("the resume sent %d messages, want the first one whole", len(got))
+	}
+}
+
+// The longest line that is written is read back, and one a byte longer isn't
+// written.
+func TestTheLongestLine(t *testing.T) {
+	w := newWorld(t)
+	m := w.open()
+	s, err := m.find(w.start().ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().UTC().Truncate(time.Second)
+	short, err := json.Marshal(entry{Time: at, Event: eventActed, Act: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	longest := entry{Time: at, Event: eventActed, Act: strings.Repeat("x", maxLine-len(short))}
+	longer := longest
+	longer.Act += "x"
+	if err := m.record(s, longer); err == nil {
+		t.Error("a line longer than bunki reads back was written")
+	}
+	if err := m.record(s, longest); err != nil {
+		t.Fatal(err)
+	}
+	got := only(t, w.restart())
+	if got.Why == WhyUnreadable || !got.LastAct.Equal(at) {
+		t.Errorf("read back %+v, want it last acted on at %s", got, at)
 	}
 }
 

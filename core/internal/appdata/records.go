@@ -76,7 +76,8 @@ func (d *Dir) AppendLine(name string, line []byte) error {
 // last, cut short by a crash or a full disk. It's each's only until each
 // returns: a file of any length takes the memory of its longest line. A line
 // longer than max bytes, newline included, ends the reading with ErrTooLarge,
-// once each has had the lines before it.
+// once each has had the lines before it. So does a last line of max bytes with
+// no newline: it would be longer with one.
 func (d *Dir) ReadLines(name string, max int, each func(line []byte)) error {
 	f, err := d.openRegular(name)
 	if err != nil {

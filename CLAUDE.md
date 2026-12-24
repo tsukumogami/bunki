@@ -883,7 +883,8 @@ permission request or question that has ended (its id, tool, outcome, reason and
 holds no later message, environment, argument, error text or anything a request
 asked for. A log has no size limit and is never shortened: an open reads it line
 by line (`Dir.ReadLines`) and keeps the newest 200 `request` lines, so the
-memory it takes doesn't grow with the log. A line may be 1 MiB (`maxLine`); a
+memory it takes doesn't grow with the log, though the file and the time an open
+takes do. A line may be 1 MiB (`maxLine`); a
 longer one isn't written, so a start whose first message needs one is refused
 before niwa registers the session. The requests are held by `permreq.Hosted` (`Config.Requests`), under
 the session's dispatch id: the manager gives each process its `Answerer`, hands

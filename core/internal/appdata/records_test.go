@@ -127,6 +127,8 @@ func TestReadLines(t *testing.T) {
 		{"whole lines", "one\n\ntwo\n", []string{"one\n", "\n", "two\n"}, nil},
 		{"the last cut short", "one\ntw", []string{"one\n", "tw"}, nil},
 		{"the longest line there may be", "1234567\none\n", []string{"1234567\n", "one\n"}, nil},
+		{"the longest line cut short", "one\n1234567", []string{"one\n", "1234567"}, nil},
+		{"a longer line cut short", "one\n12345678", []string{"one\n"}, ErrTooLarge},
 		{"a longer line", "one\n12345678\ntwo\n", []string{"one\n"}, ErrTooLarge},
 		{"no line at all", strings.Repeat("\x00", 100), nil, ErrTooLarge},
 	} {
