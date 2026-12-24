@@ -96,7 +96,7 @@ jobs:
 
   # The page: type check, lint (with the lint's own planted-violation
   # self-test), unit tests and the production build. The build is handed to
-  # the core job, which embeds it.
+  # the jobs that embed it, core and core-macos among them.
   ui:
     runs-on: ubuntu-latest
     defaults:
@@ -267,8 +267,9 @@ jobs:
           grep -q -e '^--- PASS: TestPullRequestKindsAreSkills' "$RUNNER_TEMP/kinds.txt" || { echo "the list wasn't checked against shirabe"; exit 1; }
 
   # core's steps on macOS. It's a job of its own because a job's if: can't read
-  # its matrix, and the check prepare-release.yml's list goes through can't
-  # read a matrix built from an expression. Keep the name: that list holds it.
+  # its matrix, and scripts/check-release-required-checks.sh can't read a matrix
+  # built from an expression. Keep the name: prepare-release.yml's
+  # required-checks holds it.
   #
   # A re-run keeps the event it was started by, so re-running all of a draft's
   # run after the pull request is marked ready would skip this job again at
@@ -875,12 +876,12 @@ jobs:
   # the files docs/install/install-script.md lists changed, that the app's own
   # check accepts what was installed, and that a second run skips it all.
   #
-  # It's a job of its own because it runs other repositories' main branches:
-  # it has the workflow's read-only token, uploads nothing, and no release
-  # asset is built from its machine. Every other job that runs
+  # This job and install-route-macos, which runs the same steps on macOS, are
+  # jobs of their own because they run other repositories' main branches: each
+  # has the workflow's read-only token, uploads nothing, and no release asset
+  # is built from its machine. Every other job that runs
   # packaging/test-install.sh, release.yml's included, uses stand-ins only.
-  # prepare-release.yml's required-checks names both of its runs, this one and
-  # install-route-macos, by the names below.
+  # prepare-release.yml's required-checks holds both names; keep them.
   install-route:
     name: install-route (ubuntu-24.04)
     needs: ui
