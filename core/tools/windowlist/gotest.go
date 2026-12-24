@@ -42,7 +42,7 @@ func findGoTest(src, name string) (test, error) {
 		fn = f
 	}
 	if fn == nil || fn.Body == nil {
-		return test{}, fmt.Errorf("the test can't be found: its file has no top-level function of that name")
+		return test{}, fmt.Errorf("the test can't be found: its file has no top-level function of that name%s", ifRenamed("name"))
 	}
 	found := test{source: src[fset.Position(fn.Pos()).Offset:fset.Position(fn.End()).Offset]}
 	t, ok := testParam(fn)

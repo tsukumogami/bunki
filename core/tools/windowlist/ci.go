@@ -444,8 +444,13 @@ func both(a, b map[string]string) map[string]string {
 	return out
 }
 
+// notCounted ends each message about a step that wasn't found: the step may
+// be there with a command this passes over (see commands).
+const notCounted = "a command that is piped, sent to the background or followed by || doesn't count"
+
 // check says why no step of ci.yml runs the test, or is empty when one does.
-func (c ci) check(file, name, src string, needs []string) string {
+// skipped says that steps run it and it's skipped in each.
+func (c ci) check(file, name, src string, needs []string) (why string, skipped bool) {
 	var j job
 	var envs []map[string]string
 	looked := ""
@@ -456,7 +461,7 @@ func (c ci) check(file, name, src string, needs []string) string {
 		j = c.core
 		looked = fmt.Sprintf("a go test in the job %q whose packages hold ./%s, whose -run pattern, if it has one, matches, and whose other flags are among -v, -race, -count, -p and -timeout", j.id, dir)
 		if !strings.HasSuffix(base, "_test.go") {
-			return "no step runs it: go test reads only files ending _test.go"
+			return "no step runs it: go test reads only files ending _test.go", false
 		}
 		for _, g := range c.goTests {
 			if g.covers(dir) && (g.run == nil || g.run.MatchString(name)) && builtOnLinux(dir, base, src, g.tags) {
@@ -485,17 +490,17 @@ func (c ci) check(file, name, src string, needs []string) string {
 		}
 	}
 	if why := j.off(); why != "" {
-		return "no step surely runs it: " + why
+		return "no step surely runs it: " + why, false
 	}
 	if len(envs) == 0 {
-		return "no step of " + ciFile + " runs it: looked for " + looked
+		return "no step of " + ciFile + " runs it: looked for " + looked + "; " + notCounted, false
 	}
 	for _, env := range envs {
 		if !slices.ContainsFunc(needs, func(n string) bool { return env[n] == "" }) {
-			return ""
+			return "", false
 		}
 	}
-	return fmt.Sprintf("the test is skipped in every step that runs it: it needs %s set, on the step's run: line or in its env:", strings.Join(needs, " and "))
+	return fmt.Sprintf("the test is skipped in every step that runs it: it needs %s set, on the step's run: line or in its env:, and %s", strings.Join(needs, " and "), notCounted), true
 }
 
 // runsFile reports whether a package.json script has a command, one whose

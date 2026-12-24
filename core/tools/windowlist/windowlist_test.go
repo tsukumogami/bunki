@@ -390,6 +390,77 @@ func TestRefreshLeavesOtherFaults(t *testing.T) {
 	}
 }
 
+// A renamed test's message says what to do about a rename, since a refresh
+// alone doesn't find the test again.
+func TestARenamedTest(t *testing.T) {
+	for _, c := range []struct{ name, file, test, old, with string }{
+		{"Go", goFile, "TestHeld", "func TestHeld(", "func TestHeldNow("},
+		{"page", pageFile, "a page test", `test("a page test"`, `test("a page test now"`},
+		{"app", appFile, "an app test", `test("an app test"`, `test("an app test now"`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := settled(t, proofLine(c.file, c.test))
+			change(t, dir, c.file, c.old, c.with)
+			for _, refresh := range []bool{false, true} {
+				expect(t, dir, refresh, 1,
+					`hold-a-message: `+c.file+` "`+c.test+`": the test can't be found`,
+					`If it was renamed, change the name on the entry's "test:" line in docs/window-list.md, then run: go run ./core/tools/windowlist -refresh`,
+				)
+			}
+		})
+	}
+	t.Run("the file", func(t *testing.T) {
+		dir := scratch(t, listOf("a-b", proofLine("ui/test/gone.test.tsx", "a page test")))
+		expect(t, dir, false, 1, `there's no such file. If it was renamed, change the path on the entry's "test:" line`)
+	})
+}
+
+// A refresh doesn't settle a skip, so a newly skipped test's message doesn't
+// advise one. Once the skip is gone, a test that changed gets the advice.
+func TestANewlySkippedTest(t *testing.T) {
+	for _, c := range []struct{ name, file, test, old, with, want string }{
+		{"Go", goFile, "TestHeld", `t.Log("please continue")`, `t.Skip("please continue")`, "the test is always skipped"},
+		{"Go, on a variable", goFile, "TestHeld", `t.Log("please continue")`, `if os.Getenv("X") == "" {
+		t.Skip("no x")
+	}`, "it needs X set"},
+		{"page", pageFile, "a page test", `test("a page test"`, `test.skip("a page test"`, "the test is always skipped"},
+		{"app", appFile, "an app test", `test("an app test", async () => {`, `test("an app test", { skip: true }, async () => {`, "the test is always skipped"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := settled(t, proofLine(c.file, c.test))
+			change(t, dir, c.file, c.old, c.with)
+			out := expect(t, dir, false, 1, `hold-a-message: `+c.file+` "`+c.test+`": `, c.want)
+			if strings.Contains(out, "has changed") || strings.Contains(out, "-refresh") {
+				t.Fatalf("the message advises a refresh:\n%s", out)
+			}
+			expect(t, dir, true, 1, c.want)
+			change(t, dir, c.file, c.with, c.old)
+			expect(t, dir, false, 1, "the test it rests on has changed", refreshCommand)
+		})
+	}
+}
+
+// A command whose failure is lost doesn't count, and the message says so: on
+// its own, and when the one other step that runs the test leaves out a
+// variable the test needs.
+func TestACommandThatDoesntCount(t *testing.T) {
+	const e2e = "core/cmd/bunki-core/e2e_test.go"
+	const says = "a command that is piped, sent to the background or followed by || doesn't count"
+	for _, after := range []string{" | tee log", " &", " || true"} {
+		t.Run(after, func(t *testing.T) {
+			dir := settled(t, proofLine(pageFile, "a page test"))
+			change(t, dir, ciFile, "        run: npm test\n", "        run: npm test"+after+"\n")
+			expect(t, dir, false, 1, "no step of .github/workflows/ci.yml runs it: looked for npm test", says)
+
+			dir = scratch(t, listOf("a-b", proofLine(e2e, "TestEndToEnd")))
+			write(t, dir, e2e, ours(t, e2e))
+			expect(t, dir, true, 0)
+			change(t, dir, ciFile, "go test -run TestEndToEnd -v ./core/cmd/bunki-core", "go test -run TestEndToEnd -v ./core/cmd/bunki-core"+after)
+			expect(t, dir, false, 1, "it needs BUNKI_CORE_BIN set", says)
+		})
+	}
+}
+
 // The repository's own end-to-end tests skip unless BUNKI_CORE_BIN is set,
 // which the step running them does.
 func TestStepsThatRunATest(t *testing.T) {
@@ -510,6 +581,7 @@ func TestReadGoTest(t *testing.T) {
 		"go test -run 'TestHeld|TestOther' ./core/x":       true,
 		"go test -run TestOther ./core/x":                  false,
 		"go test -run TestHeld/part ./core/x":              false,
+		"go test -run 'TestHeld|TestX/a' ./core/x":         false,
 		"go test -run 'Test(' ./core/x":                    false,
 		"go test -count=0 ./core/x":                        false,
 		"go test -short ./core/x":                          false,

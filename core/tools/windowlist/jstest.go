@@ -60,7 +60,7 @@ func findJSTest(src, name string) (test, error) {
 	}
 	switch len(found) {
 	case 0:
-		return test{}, errors.New("the test can't be found: its file has no test( line with that name")
+		return test{}, errors.New("the test can't be found: its file has no test( line with that name" + ifRenamed("name"))
 	case 1:
 	default:
 		return test{}, errors.New("the name matches more than one test in its file")

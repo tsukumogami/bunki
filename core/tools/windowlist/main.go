@@ -87,7 +87,7 @@ func run(dir string, refresh bool, out io.Writer) int {
 				continue
 			}
 			tests++
-			sum, bad := checkTest(root, runs, p, len(ciFaults) == 0)
+			sum, skipped, bad := checkTest(root, runs, p, len(ciFaults) == 0)
 			for _, b := range bad {
 				faults = append(faults, fault{p.line, fmt.Sprintf("%s: %s \"%s\": %s", e.id, p.file, p.name, b)})
 			}
@@ -96,7 +96,10 @@ func run(dir string, refresh bool, out io.Writer) int {
 			}
 			sums[p.line] = sum
 			changed = true
-			if !refresh {
+			// A refresh doesn't settle a skip, so a skipped test's message
+			// doesn't advise one. Once the skip is gone, a test that still
+			// differs gets the advice.
+			if !refresh && !skipped {
 				faults = append(faults, fault{p.line, staleText(e, p)})
 			}
 		}
@@ -129,18 +132,18 @@ func run(dir string, refresh bool, out io.Writer) int {
 }
 
 // checkTest looks one named test up. sum is the fingerprint of its source as
-// it is, empty when the test wasn't found; bad is what's wrong with it that a
-// refresh doesn't settle.
-func checkTest(root *os.Root, runs ci, p proof, haveCI bool) (sum string, bad []string) {
+// it is, empty when the test wasn't found; skipped says that it's skipped, or
+// may be; bad is what's wrong with it that a refresh doesn't settle.
+func checkTest(root *os.Root, runs ci, p proof, haveCI bool) (sum string, skipped bool, bad []string) {
 	if why := pathRefused(p.file); why != "" {
-		return "", []string{why}
+		return "", false, []string{why}
 	}
 	b, err := root.ReadFile(p.file)
 	if errors.Is(err, fs.ErrNotExist) {
-		return "", []string{"the test can't be found: there's no such file"}
+		return "", false, []string{"the test can't be found: there's no such file" + ifRenamed("path")}
 	}
 	if err != nil {
-		return "", []string{fmt.Sprintf("the test can't be found: its file can't be read: %v", err)}
+		return "", false, []string{fmt.Sprintf("the test can't be found: its file can't be read: %v", err)}
 	}
 	src := string(b)
 	find := findJSTest
@@ -149,16 +152,23 @@ func checkTest(root *os.Root, runs ci, p proof, haveCI bool) (sum string, bad []
 	}
 	t, err := find(src, p.name)
 	if err != nil {
-		return "", []string{err.Error()}
+		return "", false, []string{err.Error()}
 	}
-	if t.refused != "" {
-		bad = append(bad, t.refused)
-	} else if haveCI {
-		if why := runs.check(p.file, p.name, src, t.needs); why != "" {
-			bad = append(bad, why)
-		}
+	why := t.refused
+	skipped = why != ""
+	if !skipped && haveCI {
+		why, skipped = runs.check(p.file, p.name, src, t.needs)
 	}
-	return fingerprint(t.source), bad
+	if why != "" {
+		bad = append(bad, why)
+	}
+	return fingerprint(t.source), skipped, bad
+}
+
+// ifRenamed is what to do about a test that can't be found because its name,
+// or its file's path, changed.
+func ifRenamed(what string) string {
+	return fmt.Sprintf(". If it was renamed, change the %s on the entry's \"test:\" line in %s, then run: %s", what, listFile, refreshCommand)
 }
 
 // pathRefused says why a path isn't opened, or is empty.
