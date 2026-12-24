@@ -758,3 +758,37 @@ test("a window opened later asks for one check as it opens and draws what it fou
     assert.equal(byClass(root, "setup-sentence")[0]?.textContent, SENTENCE);
   });
 });
+
+test("a start answered after a failing item closed the form still opens its session, since nothing else was picked", async (t) => {
+  const core = new FakeCore();
+  core.workspaces = workspaces([CANT_TELL]);
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const fetch: Fetch = async (input, init) => {
+    const response = await core.fetch(input, init);
+    if (init?.method === "POST" && input === "/api/tasks") {
+      await answered;
+    }
+    return response;
+  };
+  const { bridge } = appBridge(async () => {
+    core.workspaces = workspaces([NO_NIWA]);
+  });
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  await mounted(<App fetchFn={withNeeds(fetch)} bridge={bridge} />, async (root) => {
+    await dispatch(byClass(root, "rail-new")[0], "click");
+    await type(byId(root, "new-task-text"), "fix the login redirect");
+    await submitForm(root, byId(root, "new-task-text"));
+    await dispatch(checkButton(root), "click");
+    assert.equal(forms(root).length, 0, "the failing item closed the form");
+
+    core.tasks = [task("started-1"), ...core.tasks];
+    answer();
+    await settle();
+    const picked = rows(root).filter((row) => row.getAttribute("aria-current") === "true");
+    assert.equal(picked.length, 1, "the new session is open");
+    assert.ok(picked[0]?.textContent.includes("started-1"), picked[0]?.textContent);
+  });
+});

@@ -677,9 +677,10 @@ export function App({ fetchFn, onRefused, viewStore, workspace, bridge, presence
     setSteps({ status: "none" });
   }, [forget]);
 
-  // movedOn says the person has left the form for another view since it was
-  // last opened, so a start answered after that leaves the view alone. A
-  // form a failing setup item closes isn't the person's move. It's a ref
+  // movedOn says another view was picked since the form was last opened, by
+  // the person or by a start another window handed over, so a start answered
+  // after that leaves the view alone. A form a failing setup item closes
+  // isn't a pick, so the start's session still opens. It's a ref
   // because a start's answer calls the handler of the draw it was asked in.
   const movedOn = useRef(false);
 
