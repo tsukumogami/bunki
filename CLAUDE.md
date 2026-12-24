@@ -1425,6 +1425,7 @@ go run ./core/tools/lintfixture golangci-lint
 go run ./core/tools/readonlycheck
 go run ./core/tools/readonlycheck -self-test
 go run ./core/tools/readonlycheck -self-test-deps
+go run ./core/tools/windowlist
 go run "golang.org/x/vuln/cmd/govulncheck@v1.1.4" ./...
 go test -race ./...
 go run ./core/tools/schemagen -check
@@ -1869,12 +1870,19 @@ that version, and the pull request that brings a minor or major release's
 feature changes it. A patch release (patch above 0, no suffix) also passes
 when the README names the same major and minor version with a lower patch
 number and no suffix, so it needs no README change; a README naming a newer
-version never passes. `release-required-checks.yml` runs
+version never passes. The `release` job also needs `window-record`, which runs
+`scripts/check-window-record.sh` on the same commit with a read-only token: a
+release is refused unless `docs/window-hand-run.md` has a result for every
+`hand:` line of `docs/window-list.md`, from a run on this version of bunki and
+on the newest minor versions of niwa, koto, shirabe and Claude Code. The table
+at the top of that script holds what each version lag does.
+`release-required-checks.yml` runs
 `scripts/check-release-required-checks.sh` on any pull request that changes
-a workflow, `scripts/`, the README or the release extension, so a renamed
-`ci.yml` job can't silently refuse every release, and tests it, the preflight
-and the README's version check. The dispatch takes `dry-run: true` to check everything, the README's
-version included, and tag nothing.
+a workflow, `scripts/`, the README, the release extension, the window's list
+or its hand-run record, so a renamed `ci.yml` job can't silently refuse every
+release, and tests it, the preflight, the README's version check and the
+record's. The dispatch takes `dry-run: true` to check everything, the README's
+version and the hand-run record included, and tag nothing.
 
 Pushing a version tag (`v<major>.<minor>.<patch>`, optionally `-suffix`) runs
 `.github/workflows/release.yml`; a prerelease tag, which the skill doesn't

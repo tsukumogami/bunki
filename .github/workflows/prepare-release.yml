@@ -23,9 +23,13 @@ name: Prepare Release
 # need the README to name exactly that version. A patch release also passes on
 # an earlier release of the same minor version with no suffix.
 #
-# dry-run: true checks everything, the README's version and the required
-# checks included, and prints what the release would tag and push, without
-# tagging or pushing anything.
+# The release job waits on window-record too: what docs/window-list.md asks to
+# be tried by hand has a result in docs/window-hand-run.md, on the commit being
+# released, for this version of bunki and current versions of its tools.
+#
+# dry-run: true checks everything, the README's version, the hand-run record
+# and the required checks included, and prints what the release would tag and
+# push, without tagging or pushing anything.
 
 on:
   workflow_dispatch:
@@ -76,8 +80,28 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: bash scripts/check-readme-version.sh "$VERSION"
 
+  # What hosted tests can't show was tried by hand on current versions: the
+  # record in docs/window-hand-run.md covers this version of bunki and the
+  # newest minor versions of the tools it stands on.
+  window-record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.commit || inputs.ref }}
+          persist-credentials: false
+
+      - name: The window's hand part is current
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/check-window-record.sh "$VERSION"
+
   release:
-    needs: readme-version
+    needs: [readme-version, window-record]
     # github.token is used only by the release's required-checks step: it
     # reads the release commit's check runs and statuses, and re-runs a
     # required check that failed there (actions: write). The tag and the push

@@ -97,11 +97,12 @@ func readJob(ci, id string) (job, error) {
 		}
 		s := &j.steps[len(j.steps)-1]
 		if indent > 8 {
-			if key == "env" {
+			switch key {
+			case "env":
 				if m := yamlKey.FindStringSubmatch(trimmed); m != nil {
 					s.env[m[1]] = scalar(m[2])
 				}
-			} else if key == "run" {
+			case "run":
 				// A plain value that goes on on the next line.
 				s.run += " " + trimmed
 			}
@@ -455,7 +456,8 @@ func (c ci) check(file, name, src string, needs []string) string {
 	case strings.HasPrefix(file, "ui/test/"):
 		j = c.ui
 		looked = fmt.Sprintf("npm test in the job %q, which runs the files of ui/test/ itself ending .test.ts or .test.tsx", j.id)
-		if dir != "ui/test" || !(strings.HasSuffix(base, ".test.ts") || strings.HasSuffix(base, ".test.tsx")) || !hasWord(c.uiScripts["test"], "scripts/test.mjs") {
+		pageTest := strings.HasSuffix(base, ".test.ts") || strings.HasSuffix(base, ".test.tsx")
+		if dir != "ui/test" || !pageTest || !hasWord(c.uiScripts["test"], "scripts/test.mjs") {
 			break
 		}
 		for _, r := range c.uiRuns {

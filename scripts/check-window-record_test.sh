@@ -1,0 +1,485 @@
+#!/usr/bin/env bash
+# check-window-record_test.sh - tests for check-window-record.sh
+# Runs the check in scratch folders, each with a list and a record of its own,
+# with a stand-in gh that reads releases from files. Nothing here reaches the
+# network or starts a session.
+#
+# Usage: bash scripts/check-window-record_test.sh (from anywhere)
+# Needs: jq, which the stand-in gh runs the check's own filter with; git.
+set -u
+
+here=$(cd "$(dirname "$0")" && pwd)
+script="$here/check-window-record.sh"
+check=$script
+bash=$(command -v bash)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+failures=0
+pass() { echo "PASS: $1"; }
+fail() { echo "FAIL: $1"; failures=$((failures + 1)); }
+
+for program in jq git; do
+  if ! command -v "$program" >/dev/null; then
+    echo "check-window-record_test: $program is required" >&2
+    exit 2
+  fi
+done
+
+# The stand-in gh answers one read, a repository's releases, from
+# <data>/<owner>_<name>.json, through the filter the check passes. With no such
+# file it fails as gh does.
+mkdir "$work/bin" "$work/data"
+cat >"$work/bin/gh" <<'EOF'
+#!/usr/bin/env bash
+if [ "$#" -ne 4 ] || [ "$1" != api ] || [ "$3" != --jq ]; then
+  echo "the stand-in gh was run another way: $*" >&2
+  exit 64
+fi
+repo=${2#repos/}
+repo=${repo%"/releases?per_page=100"}
+file=$GH_DATA/${repo/\//_}.json
+if [ ! -f "$file" ]; then
+  echo "gh: Not Found (HTTP 404)" >&2
+  exit 1
+fi
+exec jq -r "$4" "$file"
+EOF
+chmod +x "$work/bin/gh"
+path="$work/bin:$PATH"
+
+# releases <owner/repo> <tag>[=draft|=prerelease]...: what gh lists for it, in
+# the order given.
+releases() {
+  local file="$work/data/${1/\//_}.json" entry
+  shift
+  for entry in "$@"; do
+    jq -n --arg tag "${entry%%=*}" --arg kind "${entry#*=}" \
+      '{tag_name: $tag, draft: ($kind == "draft"), prerelease: ($kind == "prerelease")}'
+  done | jq -s . >"$file"
+}
+# current: every tool's newest release is the one the good record names.
+current() {
+  releases tsukumogami/niwa v0.72.3 v0.72.2
+  releases tsukumogami/koto v0.57.0
+  releases tsukumogami/shirabe v0.78.0
+  releases anthropics/claude-code v2.1.300
+}
+current
+
+# fresh: a new folder with a list of four entries, two of them with a hand
+# step, and a record that covers it; prints the folder.
+fresh() {
+  local d
+  d=$(mktemp -d "$work/case.XXXXXX")
+  mkdir "$d/docs"
+  cat >"$d/docs/window-list.md" <<'EOF'
+# The list
+
+## Acting on a session
+
+### send-a-message
+
+Send it.
+
+- test: `a_test.go` "TestSend" 0123456789ab
+- hand: Send one. Passes when it's answered.
+
+### read-a-reason
+
+Read it.
+
+- test: `a_test.go` "TestReason" 0123456789ab
+
+### remove-a-session
+
+Remove it.
+
+- hand: Remove one. Passes when it's gone,
+  and stays gone.
+
+### looks-right
+
+It looks right.
+
+- eye: Only a person can tell.
+EOF
+  cat >"$d/docs/window-hand-run.md" <<'EOF'
+# The window's hand run
+
+Written by scripts/hand-run.sh.
+
+- date: 2026-12-20
+- bunki commit: 0123456789abcdef0123456789abcdef01234567
+- niwa: 0.72.3
+- koto: 0.57.0
+- shirabe: 0.78.0
+- claude code: 2.1.300
+- bunki: 0.12.0
+
+## Results
+
+- send-a-message: pass
+- remove-a-session: pass
+EOF
+  echo "$d"
+}
+
+# edit <dir> <sed expression>: change the record.
+edit() {
+  sed "$2" "$1/docs/window-hand-run.md" >"$1/edited" &&
+    mv "$1/edited" "$1/docs/window-hand-run.md"
+}
+# add <dir> <line>...: put lines at the end of the record.
+add() {
+  local d=$1
+  shift
+  printf '%s\n' "$@" >>"$d/docs/window-hand-run.md"
+}
+
+# expect <label> <want exit> <want output pattern> <dir> [args...]: the output
+# is left in $out.
+out=""
+expect() {
+  local label=$1 want=$2 pattern=$3 d=$4 got
+  shift 4
+  out=$(cd "$d" && PATH="$path" GH_DATA="$work/data" "$bash" "$check" "$@" 2>&1)
+  got=$?
+  if [ "$got" -ne "$want" ]; then
+    fail "$label: exit $got, want $want; output: $out"
+  elif ! PATH="$PATH" grep -qE -- "$pattern" <<<"$out"; then
+    fail "$label: output does not match /$pattern/: $out"
+  else
+    pass "$label"
+  fi
+}
+# lacks <label> <pattern>: the last output has no such line.
+lacks() {
+  if grep -qE -- "$2" <<<"$out"; then
+    fail "$1: output matches /$2/: $out"
+  else
+    pass "$1"
+  fi
+}
+
+covers='^check-window-record: the hand part covers '
+
+# What stops a release today. A change to the table is a change of rule, and
+# this makes it one on purpose.
+rows=$(sed -n "/^policy='/,/^'/p" "$script" | grep '|')
+if [ "$(grep -c '|stop$' <<<"$rows")" -eq 5 ] && [ "$(wc -l <<<"$rows")" -eq 5 ]; then
+  pass "all five rows of the table stop a release"
+else
+  fail "the table's rows aren't five that stop: $rows"
+fi
+if grep -qx 'max_age_days=0' "$script"; then
+  pass "the age limit is off"
+else
+  fail "the age limit isn't 0"
+fi
+
+# The version of bunki.
+d=$(fresh)
+expect "a whole record of this version" 0 "${covers}0\.12\.0$" "$d" 0.12.0
+lacks "an entry with only an eye line or a test is asked for nothing" 'looks-right|read-a-reason'
+expect "a patch release" 0 "${covers}0\.12\.1$" "$d" 0.12.1
+expect "the next minor release" 1 "bunki: the hand part was done on 0\.12\.0 and this release is 0\.13\.0\. .*scripts/hand-run\.sh 0\.13\.0" "$d" 0.13.0
+expect "a prerelease of the next minor" 1 "bunki: .* 0\.12\.0 and this release is 0\.13\.0-rc\.1\." "$d" 0.13.0-rc.1
+expect "the next major release" 1 "bunki: .* this release is 1\.0\.0\." "$d" 1.0.0
+expect "a release older than the record" 0 "$covers" "$d" 0.11.4
+edit "$d" 's/^- bunki: .*/- bunki: 0.13.0-rc.1/'
+expect "a prerelease's record covers its release" 0 "$covers" "$d" 0.13.0
+
+# The record and the list.
+d=$(fresh)
+rm "$d/docs/window-hand-run.md"
+expect "no record" 1 "no docs/window-hand-run\.md: .*scripts/hand-run\.sh 0\.12\.0" "$d" 0.12.0
+d=$(fresh)
+rm "$d/docs/window-list.md"
+expect "no list" 1 "no docs/window-list\.md" "$d" 0.12.0
+d=$(fresh)
+grep -v '^- hand:' "$d/docs/window-list.md" >"$d/edited"
+mv "$d/edited" "$d/docs/window-list.md"
+expect "a list with no hand step" 1 'gives no entry a "hand:" line' "$d" 0.12.0
+
+# The keys.
+for key in "date" "bunki commit" niwa koto shirabe "claude code" bunki; do
+  d=$(fresh)
+  edit "$d" "/^- $key: /d"
+  expect "no \"$key\" line" 1 "has no \"$key\" line\. Run scripts/hand-run\.sh" "$d" 0.12.0
+  d=$(fresh)
+  edit "$d" "s/^- $key: .*/&%&/"
+  tr '%' '\n' <"$d/docs/window-hand-run.md" >"$d/edited"
+  mv "$d/edited" "$d/docs/window-hand-run.md"
+  expect "\"$key\" twice" 1 ":[0-9]+: \"$key\" is there twice" "$d" 0.12.0
+  d=$(fresh)
+  edit "$d" "s/^- $key: .*/- $key: soon/"
+  expect "\"$key\" in another form" 1 ":[0-9]+: \"$key\" isn't in its form: soon\." "$d" 0.12.0
+done
+d=$(fresh)
+edit "$d" 's/^- niwa: .*/- niwa: 0.72.3-rc.1/'
+expect "a tool's prerelease" 1 "\"niwa\" isn't in its form" "$d" 0.12.0
+d=$(fresh)
+edit "$d" 's/^- date: .*/- date: 2026-13-01/'
+expect "a month that isn't one" 1 "\"date\" isn't in its form" "$d" 0.12.0
+d=$(fresh)
+edit "$d" 's/^- koto: .*/&%- niwo: 1.2.3/'
+tr '%' '\n' <"$d/docs/window-hand-run.md" >"$d/edited"
+mv "$d/edited" "$d/docs/window-hand-run.md"
+expect "a key the record doesn't have" 1 "niwo is no key of the record" "$d" 0.12.0
+
+# Text a shell would run is refused, printed quoted, and never run: each of
+# these would leave a file named ran.
+# shellcheck disable=SC2016 # nothing here may expand, now or in the check
+for bad in '$(touch ran)' '`touch ran`' '0.72.3; touch ran' 'a[$(touch ran)]' '%s%n' $'0.72.3\033[2K'; do
+  for key in "date" "bunki commit" niwa bunki; do
+    d=$(fresh)
+    edit "$d" "/^- $key: /d"
+    { printf -- '- %s: %s\n' "$key" "$bad"; cat "$d/docs/window-hand-run.md"; } >"$d/edited"
+    mv "$d/edited" "$d/docs/window-hand-run.md"
+    expect "\"$key\" holding $(printf %q "$bad")" 1 "\"$key\" isn't in its form: " "$d" 0.12.0
+    [[ "$out" == *"isn't in its form: $(printf %q "$bad"). Run"* ]] || fail "\"$key\" holding $(printf %q "$bad") isn't printed quoted: $out"
+    [ ! -e "$d/ran" ] || fail "\"$key\" holding $(printf %q "$bad") was run"
+  done
+  d=$(fresh)
+  add "$d" "- $bad: pass"
+  expect "a result named $(printf %q "$bad")" 1 "this isn't a result, " "$d" 0.12.0
+  [ ! -e "$d/ran" ] || fail "a result named $(printf %q "$bad") was run"
+done
+
+# Each tool a minor version behind is refused by itself, and the reason names
+# it, both versions and the command to run.
+behind() {
+  local tool=$1 repo=$2 had=$3 newer=$4
+  current
+  releases "$repo" "v$newer"
+  d=$(fresh)
+  expect "$tool a minor version behind" 1 "$tool: the hand part was done on ${had//./\\.} and ${newer//./\\.} is out\. .*scripts/hand-run\.sh 0\.12\.0 with $tool ${newer//./\\.} installed" "$d" 0.12.0
+  if [ "$(wc -l <<<"$out")" -eq 1 ]; then
+    pass "$tool is the one reason given"
+  else
+    fail "$tool behind gives other reasons too: $out"
+  fi
+  current
+}
+behind niwa tsukumogami/niwa 0.72.3 0.73.0
+behind koto tsukumogami/koto 0.57.0 0.58.1
+behind shirabe tsukumogami/shirabe 0.78.0 1.0.0
+behind "claude code" anthropics/claude-code 2.1.300 2.2.0
+
+d=$(fresh)
+releases tsukumogami/niwa v0.72.9
+expect "a tool a patch behind" 0 "$covers" "$d" 0.12.0
+releases tsukumogami/niwa v0.71.0
+expect "a tool newer than its newest release" 0 "$covers" "$d" 0.12.0
+releases tsukumogami/niwa v0.10.0
+edit "$d" 's/^- niwa: .*/- niwa: 0.9.0/'
+expect "0.9 is behind 0.10" 1 "niwa: the hand part was done on 0\.9\.0 and 0\.10\.0 is out" "$d" 0.12.0
+releases tsukumogami/niwa v0.9.0
+edit "$d" 's/^- niwa: .*/- niwa: 0.10.0/'
+expect "0.10 isn't behind 0.9" 0 "$covers" "$d" 0.12.0
+releases tsukumogami/niwa v0.18446744073709551617.0
+edit "$d" 's/^- niwa: .*/- niwa: 0.18446744073709551616.0/'
+expect "numbers past 64 bits" 1 "niwa: the hand part was done on" "$d" 0.12.0
+current
+
+# Which release is the newest.
+d=$(fresh)
+releases tsukumogami/koto v0.59.0=draft v0.58.0=prerelease v0.58.0-rc.1 nightly v0.57.0
+expect "drafts, prereleases and other tags are passed over" 0 "$covers" "$d" 0.12.0
+releases tsukumogami/koto v0.57.4 v0.58.0 v0.56.9
+expect "the highest version counts, not the latest published" 1 "koto: .* and 0\.58\.0 is out" "$d" 0.12.0
+releases tsukumogami/koto v0.59.0=draft nightly
+expect "no plain release" 1 "koto: its newest version can't be read from tsukumogami/koto's releases" "$d" 0.12.0
+rm "$work/data/tsukumogami_koto.json"
+expect "gh fails" 1 "koto: its newest version can't be read from tsukumogami/koto's releases" "$d" 0.12.0
+current
+
+# Every reason is printed, not only the first.
+d=$(fresh)
+releases tsukumogami/niwa v0.73.0
+edit "$d" '/^- remove-a-session: /d'
+expect "several reasons: the tool" 1 "niwa: .* 0\.73\.0 is out" "$d" 0.13.0
+if [[ "$out" == *"bunki: the hand part"* && "$out" == *"remove-a-session has a hand step"* ]]; then
+  pass "several reasons: the version and the missing result"
+else
+  fail "several reasons: one is missing: $out"
+fi
+current
+
+# The results.
+d=$(fresh)
+edit "$d" '/^- remove-a-session: /d'
+expect "a hand step with no result" 1 "remove-a-session has a hand step in docs/window-list\.md and no result .*scripts/hand-run\.sh 0\.12\.0" "$d" 0.12.0
+d=$(fresh)
+add "$d" "- read-a-reason: pass"
+expect "a result for an entry with no hand step" 1 "read-a-reason has a result, and docs/window-list\.md gives it no hand step" "$d" 0.12.0
+d=$(fresh)
+add "$d" "- send-a-message: pass"
+expect "two results for one entry" 1 "send-a-message has two results" "$d" 0.12.0
+d=$(fresh)
+edit "$d" 's/^- remove-a-session: pass/- remove-a-session: skipped/'
+expect "an outcome that's neither" 1 "this isn't a result, " "$d" 0.12.0
+d=$(fresh)
+edit "$d" 's/^- remove-a-session: pass/- remove-a-session: fail/'
+expect "a failure that doesn't say what was missing" 1 "this isn't a result, " "$d" 0.12.0
+d=$(fresh)
+add "$d" "All of it went well."
+expect "other text among the results" 1 "only results and waivers stand under" "$d" 0.12.0
+
+# failing: a fresh folder whose second result failed; prints the folder.
+failing() {
+  local d
+  d=$(fresh)
+  edit "$d" 's/^- remove-a-session: pass/- remove-a-session: fail (it was still listed)/'
+  echo "$d"
+}
+waiver=(
+  "  - waived for bunki: 0.12.0"
+  "  - fails: the session is still listed after it's removed"
+  "  - means: a person sees a session that's gone until the next read"
+  "  - waived by: the owner"
+  "  - waived on: 2026-12-21"
+)
+d=$(failing)
+expect "a failed step" 1 "remove-a-session failed and isn't waived" "$d" 0.12.0
+add "$d" "${waiver[@]}"
+expect "a failed step with a whole waiver" 0 "${covers}0\.12\.0$" "$d" 0.12.0
+expect "a waiver for another version" 1 "the waiver of remove-a-session is for bunki 0\.12\.0, not 0\.12\.1" "$d" 0.12.1
+for i in "${!waiver[@]}"; do
+  name=${waiver[$i]#  - }
+  name=${name%%:*}
+  d=$(failing)
+  for j in "${!waiver[@]}"; do
+    [ "$i" -eq "$j" ] || add "$d" "${waiver[$j]}"
+  done
+  expect "a waiver with no \"$name\" line" 1 "remove-a-session failed and its waiver isn't whole: it lacks $name$" "$d" 0.12.0
+  d=$(failing)
+  add "$d" "${waiver[@]}" "${waiver[$i]}"
+  expect "a waiver with \"$name\" twice" 1 "\"$name\" is there twice under remove-a-session" "$d" 0.12.0
+  d=$(failing)
+  for j in "${!waiver[@]}"; do
+    if [ "$i" -eq "$j" ]; then add "$d" "  - $name:  "; else add "$d" "${waiver[$j]}"; fi
+  done
+  expect "a waiver whose \"$name\" says nothing" 1 "\"$name\" (says nothing|isn't a )" "$d" 0.12.0
+done
+d=$(fresh)
+add "$d" "${waiver[@]}"
+expect "a waiver under a step that passed" 1 "a waiver stands under a failed result" "$d" 0.12.0
+d=$(failing)
+add "$d" "${waiver[@]}" "  - because: it's small"
+expect "a line that's no part of a waiver" 1 "this isn't a line of a waiver" "$d" 0.12.0
+
+# Copies of the script with the table changed as somebody would change it.
+# copy <name> <sed expression>: the changed copy is the one checked from here.
+copy() {
+  check="$work/$1.sh"
+  sed "$2" "$script" >"$check"
+  if cmp -s "$script" "$check"; then
+    fail "the copy $1 is the same as the script"
+  fi
+}
+releases tsukumogami/niwa v0.73.0
+releases tsukumogami/koto v0.58.0
+copy warn 's/^\(niwa|.*|\)stop$/\1warn/'
+d=$(fresh)
+expect "a row that warns, beside one that stops" 1 "warning: niwa: .* 0\.73\.0 is out" "$d" 0.12.0
+lacks "the row that stops isn't a warning" "warning: koto"
+releases tsukumogami/koto v0.57.0
+expect "a row that warns, alone" 0 "warning: niwa: the hand part was done on 0\.72\.3 and 0\.73\.0 is out" "$d" 0.12.0
+rm "$work/data/tsukumogami_niwa.json"
+expect "a row that warns, its releases unread" 0 "warning: niwa: its newest version can't be read" "$d" 0.12.0
+current
+
+copy slip 's/^\(niwa|.*|\)stop$/\1halt/'
+expect "a row with another rule" 2 "the policy line for niwa has to end" "$d" 0.12.0
+copy norepo 's/^koto|[^|]*|/koto||/'
+expect "a row with no repository" 2 "the policy line for koto names no repository" "$d" 0.12.0
+copy badage 's/^max_age_days=0$/max_age_days=month/'
+expect "an age limit that isn't a number" 2 "max_age_days has to be a whole number" "$d" 0.12.0
+
+copy age 's/^max_age_days=0$/max_age_days=30/'
+# ago <days>: that day, as GNU date or macOS's gives it.
+ago() {
+  date -u -d "$1 days ago" +%Y-%m-%d 2>/dev/null || date -u -v "-$1d" +%Y-%m-%d
+}
+d=$(fresh)
+edit "$d" "s/^- date: .*/- date: $(ago 30)/"
+expect "a record as old as the limit" 0 "$covers" "$d" 0.12.0
+edit "$d" "s/^- date: .*/- date: $(ago 32)/"
+expect "a record older than the limit" 1 "was done on $(ago 32), 32 days ago, and the limit is 30\. .*scripts/hand-run\.sh" "$d" 0.12.0
+check=$script
+expect "the same record with the limit off" 0 "$covers" "$d" 0.12.0
+
+# At a commit, the list and the record are read there, whatever the work tree
+# holds.
+d=$(fresh)
+commit() {
+  git -C "$d" add -A docs
+  git -C "$d" -c user.name=test -c user.email=test@example.com \
+    -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q -m "$1"
+  git -C "$d" rev-parse HEAD
+}
+git init -q "$d"
+good=$(commit good)
+rm "$d/docs/window-hand-run.md"
+none=$(commit none)
+expect "a commit with a record the work tree lacks" 0 "$covers" "$d" 0.12.0 "$good"
+expect "the same, by a short name" 0 "$covers" "$d" 0.12.0 "${good:0:10}"
+expect "the work tree without it" 1 "no docs/window-hand-run\.md: " "$d" 0.12.0
+git -C "$d" checkout -q "$good" -- docs
+expect "a commit without the record the work tree has" 1 "no docs/window-hand-run\.md at $none: " "$d" 0.12.0 "$none"
+printf '\n### new-entry\n\nNew.\n\n- hand: Try it.\n' >>"$d/docs/window-list.md"
+expect "a list changed only in the work tree" 0 "$covers" "$d" 0.12.0 "$good"
+expect "the same list in the work tree" 1 "new-entry has a hand step" "$d" 0.12.0
+expect "a commit this clone doesn't have" 1 "doesn't have the commit 0123456789abcdef0123456789abcdef01234567: run git fetch" "$d" 0.12.0 0123456789abcdef0123456789abcdef01234567
+
+# Usage and missing programs.
+d=$(fresh)
+expect "no version" 2 "^usage:" "$d"
+expect "too many arguments" 2 "^usage:" "$d" 0.12.0 "$good" more
+# shellcheck disable=SC2016 # nothing here may expand, now or in the check
+for bad in v0.12.0 0.12 0.12.0- '' '0.12.0; touch ran' '$(touch ran)' $'0.12.0\n0.12.0'; do
+  expect "the version $(printf %q "$bad")" 2 "isn't <major>" "$d" "$bad"
+done
+# shellcheck disable=SC2016 # nothing here may expand, now or in the check
+for bad in '' main HEAD 012345 --help '$(touch ran)' 0123456789ABCDEF0123456789ABCDEF01234567; do
+  expect "the commit $(printf %q "$bad")" 2 "isn't a commit" "$d" 0.12.0 "$bad"
+done
+[ ! -e "$d/ran" ] || fail "an argument was run"
+
+# only <program>...: a search path holding these and nothing else.
+only() {
+  local dir program
+  dir=$(mktemp -d "$work/path.XXXXXX")
+  for program in "$@"; do
+    ln -s "$(PATH="$work/bin:$PATH" command -v "$program")" "$dir/$program"
+  done
+  echo "$dir"
+}
+path=$(only awk date git)
+expect "no gh" 2 "gh isn't on the search path" "$d" 0.12.0
+path=$(only date gh git)
+expect "no awk" 2 "awk isn't on the search path" "$d" 0.12.0
+path=$(only awk date gh)
+expect "no git, with a commit" 2 "git isn't on the search path" "$d" 0.12.0 "$good"
+path="$work/bin:$PATH"
+
+# This repository's own list: with a record that has no results, every hand
+# line it holds is asked for, and nothing else.
+d=$(fresh)
+cp "$here/../docs/window-list.md" "$d/docs/window-list.md"
+edit "$d" '/: pass$/d'
+expect "this repository's list" 1 "send-a-message has a hand step" "$d" 0.12.0
+asked=$(grep -c 'has a hand step' <<<"$out")
+if [ "$asked" -eq "$(grep -c '^- hand:' "$d/docs/window-list.md")" ] && [ "$asked" -eq "$(wc -l <<<"$out")" ]; then
+  pass "this repository's list: every hand line is asked for"
+else
+  fail "this repository's list: $asked hand steps asked for: $out"
+fi
+
+if [ "$failures" -eq 0 ]; then
+  echo "check-window-record_test: all cases passed"
+else
+  echo "check-window-record_test: $failures case(s) failed"
+  exit 1
+fi

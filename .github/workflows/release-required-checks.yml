@@ -8,7 +8,9 @@ name: Release required checks
 # patch release passes on an earlier release of its minor version with no
 # suffix, any other needs its exact version. A README change runs it too, so
 # one that names no release fails its own pull request rather than the next
-# release.
+# release. The last test is check-window-record.sh's, which refuses a release
+# whose hand-run record is missing or out of date; a change to the window's
+# list or to that record runs this too.
 
 on:
   pull_request:
@@ -18,6 +20,8 @@ on:
       - 'scripts/**'
       - 'README.md'
       - '.claude/shirabe-extensions/release.md'
+      - 'docs/window-list.md'
+      - 'docs/window-hand-run.md'
 
 permissions:
   contents: read
@@ -57,3 +61,6 @@ jobs:
 
       - name: Test the README's version check
         run: bash scripts/check-readme-version_test.sh
+
+      - name: Test the hand-run record's check
+        run: bash scripts/check-window-record_test.sh

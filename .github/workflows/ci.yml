@@ -51,6 +51,8 @@ jobs:
             packaging/apt/build-repo.sh packaging/apt/test-repo.sh packaging/apt/README.md \
             .tsuku-recipes/bunki.toml packaging/tsuku/check-recipe.sh packaging/tsuku/test-recipe.sh packaging/tsuku/macos-path_test.sh core/tools/fakegithub/main.go \
             core/tools/wordcheck/check.go core/tools/wordcheck/check_test.go ui/test/words.test.tsx \
+            docs/window-list.md core/tools/windowlist/main.go core/tools/windowlist/windowlist_test.go \
+            scripts/check-window-record.sh scripts/check-window-record_test.sh \
             schema/bunki.lineage.v1.json schema/bunki.steps.v1.json \
             ui/src/tokens.css ui/src/fonts.css ui/src/fonts/README.md ui/contrast.json ui/css-exceptions.json \
             ui/scripts/css.mjs ui/scripts/contrast.mjs ui/scripts/lint-css.mjs \
@@ -191,6 +193,12 @@ jobs:
 
       - name: Module allowlist self-test
         run: go run ./core/tools/readonlycheck -self-test-deps
+
+      # Every entry of docs/window-list.md names a check that exists, runs here
+      # and hasn't changed since the entry was last read against it.
+      - name: Window list
+        if: runner.os == 'Linux'
+        run: go run ./core/tools/windowlist
 
       # The advisories are checked against the module graph, which is the
       # same on both OSes; one run is enough.
