@@ -209,7 +209,9 @@ as the person scrolls past it, but a scroll accounts only for as far as it went,
 so a font that moves the card in the same moment still counts.
 Near the end of a page, less room above the card can make the page too short to
 stay where it was, so the buttons are measured again after the room changes. A
-finger's place is kept once it lifts, a mouse's only while it's on the page. The
+finger's place is kept once it lifts, a mouse's only while it's on the page, and
+the buttons keep further from it (`TOUCH_CLEAR`), since Chrome gives a tap to a
+button less than 16 pixels away; the tests' tap does the same. The
 home view turns the browser's own scroll anchoring off, as the conversation does,
 since that could bring a button under a still pointer; so there the view moves as
 something arrives above what the person reads.

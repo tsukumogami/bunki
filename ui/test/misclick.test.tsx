@@ -483,16 +483,23 @@ class Page {
   }
 
   // tap is a finger down and up at once. The browser says the pointer has
-  // left the page as the finger does, and only then sends the click.
+  // left the page as the finger does, and only then sends the click. Chrome
+  // gives all of it to a button less than 16 pixels from the finger when
+  // there's none under it.
   async tap(p: Point): Promise<void> {
     const el = this.layout.hit(p.x, p.y);
+    const by = this.find((e) => e.localName === "button").find((e) => {
+      const at = this.layout.rect(e);
+      return p.x > at.left - 16 && p.x < at.right + 16 && p.y > at.top - 16 && p.y < at.bottom + 16;
+    });
+    const on = el.localName === "button" ? el : (by ?? el);
     await act(async () => {
       for (const [target, type] of [
-        [el, "pointerdown"],
-        [el, "pointerup"],
+        [on, "pointerdown"],
+        [on, "pointerup"],
         [dom.document.documentElement, "pointerleave"],
-        [el, "mousedown"],
-        [el, "click"],
+        [on, "mousedown"],
+        [on, "click"],
       ] as const) {
         const event = new FakeEvent(type, { timeStamp: this.now, clientX: p.x, clientY: p.y });
         Reflect.set(event, "pointerType", "touch");

@@ -19,6 +19,10 @@ const WHEEL_MS = 500;
 // pixels.
 const CLEAR = 8;
 
+// TOUCH_CLEAR is the room kept from where a finger was. Chrome gives a tap that
+// lands on no button to one less than 16 pixels away.
+const TOUCH_CLEAR = 24;
+
 // ENDS are the events that end a press, wherever on the page they come.
 const ENDS = ["pointerup", "pointercancel", "keyup"] as const;
 
@@ -30,15 +34,16 @@ interface Point {
 }
 
 // pointer is where the person's pointer was last seen; null before the first
-// move and once it leaves the page. A finger's is kept.
-let pointer: Point | null = null;
+// move and once it leaves the page. A finger's is kept. clear is the room the
+// buttons keep from it.
+let pointer: (Point & { clear: number }) | null = null;
 
 // usePointer follows the pointer, so a card that has just arrived knows where
 // it rests. App calls it, since a card's own listeners would start too late.
 export function usePointer(): void {
   useEffect(() => {
     const seen = (e: PointerEvent) => {
-      pointer = { x: e.clientX, y: e.clientY };
+      pointer = { x: e.clientX, y: e.clientY, clear: e.pointerType === "touch" ? TOUCH_CLEAR : CLEAR };
     };
     // A finger leaves the page as it lifts, though its tap may be about to be
     // followed by another in the same place.
@@ -84,9 +89,10 @@ function spots(place: HTMLElement): Spot[] {
     });
 }
 
-// under is which of the buttons the pointer is within near pixels of, up being
-// how far above their places they're looked for; -1 for none.
-function under(at: readonly Spot[], near: number, up = 0): number {
+// under is which of the buttons the pointer is within near pixels of, the room
+// they keep from it unless given, up being how far above their places they're
+// looked for; -1 for none.
+function under(at: readonly Spot[], up = 0, near = pointer?.clear ?? 0): number {
   const p = pointer;
   if (p === null) {
     return -1;
@@ -208,12 +214,12 @@ export function CardPlace({ className, children }: { className?: string; childre
         return;
       }
       settle();
-      const on = under(now, CLEAR);
-      if (on !== -1 && on !== under(last, 0)) {
+      const on = under(now);
+      if (on !== -1 && on !== under(last, 0, 0)) {
         const p = pointer;
         const top = (now[0]?.top ?? 0) - room;
         // Without any room the buttons may be clear of it.
-        const next = p === null || under(now, CLEAR, room) === -1 ? 0 : p.y + CLEAR + 1 - top;
+        const next = p === null || under(now, room) === -1 ? 0 : p.y + p.clear + 1 - top;
         if (next !== room) {
           room = next;
           above.style.height = `${room}px`;
@@ -221,8 +227,8 @@ export function CardPlace({ className, children }: { className?: string; childre
           // back, which can leave the buttons where they were. The room to add
           // then moves them by as much, since the page is no longer too short.
           const after = spots(place);
-          if (p !== null && under(after, CLEAR) !== -1) {
-            room += p.y + CLEAR + 1 - (after[0]?.top ?? 0);
+          if (p !== null && under(after) !== -1) {
+            room += p.y + p.clear + 1 - (after[0]?.top ?? 0);
             above.style.height = `${room}px`;
           }
         }
