@@ -165,8 +165,9 @@ A bunki window opens and asks "Which workspace should this window show?".
   [Start your first task](../../README.md#start-your-first-task) goes through
   the form that opens.
 
-If the window says "Claude Code isn't signed in.", it has no
-**Make a workspace** button yet. Run `claude auth login` in a terminal, then
+If the window says "Claude Code may not be signed in.", you can carry on: the
+check behind it can be wrong, and it takes nothing away. If a session doesn't
+start, or says it isn't signed in, run `claude auth login` in a terminal, then
 press **Check again**.
 
 Once you've chosen a workspace, the window shows its session list. Starting the
