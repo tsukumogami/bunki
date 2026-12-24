@@ -2,8 +2,10 @@ package permreq
 
 import (
 	"encoding/json"
+	"io"
 	"net"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -302,6 +304,57 @@ func TestQuestionReplacedByOneNotShown(t *testing.T) {
 		t.Fatalf("the newer question's hook was sent %q", line)
 	}
 	unanswered(t, tb, first)
+}
+
+// An answer racing the end of the question's time has one winner: either the hook
+// gets that one answer and the question is gone, or it gets nothing and the
+// question shows as left to the session.
+func TestQuestionAnswerRacesExpiry(t *testing.T) {
+	tb, path := table(t)
+	for i := range 200 {
+		conn, q := askTable(t, tb, path, twoAsked)
+		tb.mu.Lock()
+		a := tb.asked["s1"]
+		a.raised = a.raised.Add(-QuestionTime)
+		tb.mu.Unlock()
+
+		lines := len(tb.Lines("d1"))
+		start := make(chan struct{})
+		got := make(chan string, 1)
+		expired := make(chan struct{})
+		go func() {
+			<-start
+			got <- tb.AnswerQuestion("d1", q.ID, []Pick{{Options: []int{0}}})
+		}()
+		go func() {
+			<-start
+			tb.recheck(a)
+			close(expired)
+		}()
+		close(start)
+		outcome := <-got
+		<-expired
+
+		_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+		sent, err := io.ReadAll(conn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		left, added := tb.Question("d1"), len(tb.Lines("d1"))-lines
+		switch outcome {
+		case "":
+			if strings.Count(string(sent), "\n") != 1 || left != nil || added != 1 {
+				t.Fatalf("round %d, answered: the hook was sent %q, shows %+v, %d lines", i, sent, left, added)
+			}
+		case AnswerEnded:
+			if len(sent) != 0 || left == nil || left.AnswerInSession != pagedata.QuestionStoodTooLong || added != 0 {
+				t.Fatalf("round %d, too late: the hook was sent %q, shows %+v, %d lines", i, sent, left, added)
+			}
+			tb.ApplyAnswer("d1", q.ID, false, "") // so the next round shows its own
+		default:
+			t.Fatalf("round %d: the answer = %q", i, outcome)
+		}
+	}
 }
 
 // bunki-core stopping sends a held question's hook nothing.

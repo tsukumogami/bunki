@@ -412,9 +412,11 @@ the request stands in the task's own terminal. A toolkit question
 (`AskUserQuestion`, `hookclient.QuestionTool`) raises the same hook but is
 never a permission request, and never shows as a `card`. `permreq.Table`
 (`core/internal/permreq/asked.go`) holds one per session, only while a page
-has the session's conversation open: a `GET /api/tasks/{id}/conversation`
-with `?from=` in the last 15 seconds (`ViewedFor`; the home view reads
-without it). It shows as the conversation document's `question`, beside the
+that draws questions has the session's conversation open: a `GET
+/api/tasks/{id}/conversation` with `?from=` and `questions=1`
+(`drawsQuestions` in `core/internal/api/api.go`) in the last 15 seconds
+(`ViewedFor`; the home view reads without `from`, and a page with no
+question card leaves `questions=1` out, so neither holds one). It shows as the conversation document's `question`, beside the
 hand-off notice, and a newer question of the session takes an older one's
 place. `POST /api/tasks/{id}/requests/{request}` with
 `{"answer":"choose","picks":[{"question":0,"options":[1],"text":""}]}` answers it
@@ -562,7 +564,9 @@ holds a request 45 minutes (`StandingTime` in `core/internal/permreq`), the
 hook waits 45 minutes 30 seconds (`StandingTime` in
 `core/internal/hookclient`) and the harness gives it 2,760 seconds
 (`HookTimeout` in `core/internal/appdata`, which `core/tools/fixture`
-checks); change them together. `ui/` is that page, written in TypeScript and React and
+checks); change them together. A question's are shorter: bunki-core holds it 2
+minutes and the hook waits 2 minutes 30 seconds (`QuestionTime` in the same two
+packages); `core/cmd/bunki-core/timeouts_test.go` checks both orders. `ui/` is that page, written in TypeScript and React and
 bundled with esbuild; bunki-core embeds the built page when built with the
 `embedui` tag. `desktop/` is the Electron app that packages both. Before anything else, its
 main process finds the toolkit (niwa, koto, shirabe and Claude Code) with

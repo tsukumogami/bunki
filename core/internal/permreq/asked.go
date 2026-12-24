@@ -14,8 +14,8 @@ import (
 )
 
 // The questions of the sessions niwa runs. Table holds one per session, apart
-// from its permission requests, and only while a page has the session's
-// conversation open. In every case but a click that answers it, the hook's
+// from its permission requests, and only while a page that draws questions has
+// the session's conversation open. In every case but a click that answers it, the hook's
 // connection is closed unanswered and the question stands in the session's
 // terminal: bunki never denies one.
 // docs/designs/current/DESIGN-bunki-terminal-questions.md says why.
@@ -29,6 +29,7 @@ const ViewedFor = 15 * time.Second
 // a person may be answering from elsewhere, and it isn't measured whether the
 // session shows its own dialog for a question while the hook waits, as it does
 // for a permission request. Once that's measured, this can be StandingTime.
+// hookclient.QuestionTime, the hook's own limit, is longer: change them together.
 const QuestionTime = 2 * time.Minute
 
 // view is the last time a page read a session's open conversation.
@@ -55,8 +56,8 @@ type asked struct {
 	ended           bool
 }
 
-// Viewed notes that a page read the open conversation of task taskID, whose
-// session is sessionID.
+// Viewed notes that a page that draws questions read the open conversation of
+// task taskID, whose session is sessionID.
 func (t *Table) Viewed(taskID, sessionID string) {
 	if sessionID == "" {
 		return

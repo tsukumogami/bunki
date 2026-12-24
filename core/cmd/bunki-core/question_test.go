@@ -12,7 +12,8 @@ import (
 
 // TestEndToEndQuestion runs the plugin's own hook command for a question, as
 // the harness would, against the test-built bunki-core: with no conversation
-// open the hook ends at once with no output; with one open the question shows,
+// open, or one read by a page that doesn't say it draws questions, the hook ends
+// at once with no output; with one open that does, the question shows,
 // closing it ends the hook with no output, and picking an option prints the
 // call's input with the answer in it. No real Claude Code runs, so that it
 // takes that output isn't shown here.
@@ -59,6 +60,13 @@ func TestEndToEndQuestion(t *testing.T) {
 	waitHook(t, hook(), 5*time.Second, "with no conversation open")
 
 	from := "?from=" + doc.Start
+	read(from)
+	waitHook(t, hook(), 5*time.Second, "read by a page that draws no questions")
+	if q := read(from).Question; q != nil {
+		t.Fatalf("shows %+v to a page that draws no questions", q)
+	}
+
+	from += "&questions=1"
 	read(from)
 	h := hook()
 	q := shows(from)

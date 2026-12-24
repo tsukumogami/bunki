@@ -682,9 +682,10 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	for _, t := range found {
 		if t.Entry.ID == id {
-			if s.requests != nil && window.Mode == pagedata.WindowFrom {
+			if s.requests != nil && window.Mode == pagedata.WindowFrom && drawsQuestions(r.URL.Query()) {
 				// Only the conversation on screen is read on from a window
-				// the page holds; the home view reads the latest one.
+				// the page holds; the home view reads the latest one. A page
+				// that can't draw a question must not have one held for it.
 				s.requests.Viewed(t.Entry.ID, t.Session.SessionID)
 			}
 			doc := s.conversations.Conversation(r.Context(), t, window)
@@ -939,6 +940,13 @@ func conversationWindow(q url.Values) (pagedata.ConversationWindow, bool) {
 		return w, ok
 	}
 	return w, true
+}
+
+// drawsQuestions reports whether a conversation read says, with questions=1,
+// that the page asking draws a held question. Any other value, or none, as
+// pages from before the question's card send, says it doesn't.
+func drawsQuestions(q url.Values) bool {
+	return q.Get("questions") == "1"
 }
 
 // cursor reads one cursor: digits only, with no sign or leading zero, that

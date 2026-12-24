@@ -13,8 +13,9 @@
 // deny.
 //
 // A toolkit question (QuestionTool) raises the same hook. bunki-core closes the
-// connection at once unless a page has the session's conversation open, so the
-// question then stands in the session untouched. A person's answer comes back as
+// connection at once unless a page that draws questions has the session's
+// conversation open, so the question then stands in the session untouched. The
+// hook waits a shorter time for one, QuestionTime. A person's answer comes back as
 // the call's whole input with the answers in it. The hook never denies a
 // question. render is the one place that knows the hook event's name and the
 // shape of its output, which are taken from Claude Code's public hook
@@ -53,9 +54,16 @@ const (
 	// up on its own: 30 seconds past the 45 minutes bunki-core holds a
 	// request, and inside the harness's 46-minute timeout.
 	StandingTime = 45*time.Minute + 30*time.Second
+	// QuestionTime is StandingTime for a question: 30 seconds past the 2
+	// minutes bunki-core holds one, so a bunki-core that takes the question
+	// and never answers can't keep it from the session for longer.
+	QuestionTime = 2*time.Minute + 30*time.Second
 	// parentCheck is how often the hook checks its parent is still there.
 	parentCheck = time.Second
 )
+
+// questionTime is QuestionTime, which tests shorten.
+var questionTime = QuestionTime
 
 // WireVersion is the version of the one-line messages on the socket.
 const WireVersion = 1
@@ -134,7 +142,11 @@ func decide(stdin io.Reader) ([]byte, bool) {
 		return nil, false
 	}
 	defer conn.Close()
-	if err := conn.SetDeadline(time.Now().Add(StandingTime)); err != nil {
+	limit := StandingTime
+	if req.ToolName == QuestionTool {
+		limit = questionTime
+	}
+	if err := conn.SetDeadline(time.Now().Add(limit)); err != nil {
 		return nil, false
 	}
 

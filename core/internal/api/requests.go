@@ -24,8 +24,9 @@ type Requests interface {
 	// (permreq.ShownDigest), permreq.AnswerNotDelivered when the write to
 	// the hook failed.
 	ApplyAnswer(taskID, id string, allow bool, shown string) string
-	// Viewed notes that a page read the open conversation of task taskID,
-	// whose session is sessionID. A question is held only while one does.
+	// Viewed notes that a page that draws questions read the open
+	// conversation of task taskID, whose session is sessionID. A question is
+	// held only while one does.
 	Viewed(taskID, sessionID string)
 	// Question is the question shown for task taskID, or nil.
 	Question(taskID string) *pagedata.Question

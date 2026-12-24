@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 const (
@@ -123,6 +124,74 @@ func TestQuestion(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A bunki-core that takes a question and never answers keeps it only for the
+// question's own limit. Then the hook prints nothing and lets the connection go.
+func TestQuestionSilentCore(t *testing.T) {
+	shortQuestionTime(t)
+	gone := silentCore(t, "")
+	out, code := run(questionInput)
+	if code != 0 || out != "" {
+		t.Fatalf("= %d %q, want 0 and nothing", code, out)
+	}
+	select {
+	case <-gone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the hook ended and kept its connection")
+	}
+}
+
+// The question's limit is no permission request's: one answered after it still
+// gets its answer.
+func TestRequestOutlastsQuestionTime(t *testing.T) {
+	shortQuestionTime(t)
+	silentCore(t, `{"v":1,"decision":"allow"}`)
+	if out, code := run(input); code != 0 || out != allowLine {
+		t.Fatalf("= %d %q, want 0 %q", code, out, allowLine)
+	}
+}
+
+// shortQuestionTime makes the hook's limit on a question 100 milliseconds.
+func shortQuestionTime(t *testing.T) {
+	t.Helper()
+	questionTime = 100 * time.Millisecond
+	t.Cleanup(func() { questionTime = QuestionTime })
+}
+
+// silentCore is a core that reads the request and says nothing for four times
+// the shortened limit, then sends late unless it's "". It closes gone once the
+// hook's end of the connection is closed.
+func silentCore(t *testing.T, late string) (gone chan struct{}) {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "hook")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	t.Chdir(dir)
+	ln, err := net.Listen("unix", socketName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	gone = make(chan struct{})
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		r := bufio.NewReader(conn)
+		_, _ = r.ReadString('\n')
+		if late != "" {
+			time.Sleep(4 * questionTime)
+			_, _ = conn.Write([]byte(late + "\n"))
+		}
+		_, _ = r.ReadString('\n')
+		close(gone)
+	}()
+	return gone
 }
 
 // No call but a question is allowed with a changed input.

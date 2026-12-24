@@ -7,8 +7,8 @@ problem: |
   terminal, so a person reading that session in the window has to go there to
   answer.
 decision: |
-  While a window has the session's conversation open, `permreq.Table` holds the
-  question the hook brings, the conversation document carries it as `question`,
+  While a window that says it draws questions has the session's conversation
+  open, `permreq.Table` holds the question the hook brings, the conversation document carries it as `question`,
   and a click's answer goes back through the hook as the call's own input with
   `answers` added. In every other case the hook prints nothing and the question
   stays in the terminal. A question meant for a decision record is shown but not
@@ -109,13 +109,19 @@ card, and the record then has no answer it can take.
 
 ### Decision 2: When a question is held
 
-#### Chosen: only while a window has the conversation open
+#### Chosen: only while a window that draws questions has the conversation open
 
 The page asks for its open conversation again every few seconds, from the window
-it holds (`?from=`). `Table.Viewed` notes each of those reads, and a conversation
-counts as open for 15 seconds after the last (`ViewedFor`). The home view reads
-conversations too, without `from`, and doesn't draw a question, so its reads
-don't count. The page's polling doesn't change.
+it holds (`?from=`). A page that draws a question's card adds `questions=1` to
+that read. `Table.Viewed` notes each read with both, and a conversation counts as
+open for 15 seconds after the last (`ViewedFor`). `drawsQuestions` in
+`core/internal/api/api.go` is the one place that reads the word, and any value but
+`1` counts as none. The home view reads conversations too, without `from`, and
+doesn't draw a question, so its reads don't count. When and how often the page
+reads doesn't change.
+
+So a page without the card, as bunki's was when this was written, holds nothing:
+its questions go straight to the terminal, as without bunki.
 
 A question that arrives with no open conversation goes back at once, before
 bunki-core looks the session up, so it waits on nothing but one local
@@ -125,6 +131,8 @@ connection. A held one goes back when the reads stop.
 
 - **Hold every question, as permission requests are.** Someone working in the
   terminal would wait on a card nobody is looking at.
+- **Any read of the open conversation.** A page that can't draw the question
+  would keep it from the terminal for two minutes with nothing to click.
 - **The page's presence word.** It says a person is at a window, not that the
   window shows this conversation.
 
@@ -148,13 +156,14 @@ to set aside in the window. The two must not be made to match.
 |---|---|---|
 | The person picked options or typed a text | allow, with the answers | `answered` |
 | The person closed the question | nothing | none |
-| No window has the conversation open, or it stopped being open | nothing | none |
+| No window that draws questions has the conversation open, or it stopped being open | nothing | none |
 | Two minutes passed; the page still shows it, marked `stood_too_long` | nothing | none |
 | It is meant for a record; the page shows it, marked `for_record` | nothing, at once | none |
 | bunki can't show it (`readQuestions`) | nothing, at once | none |
 | It ended in the session | nothing | `ended_in_session` |
 | The session asked a newer one | nothing | none |
 | bunki-core stopped or isn't running | nothing | none |
+| bunki-core took the question and hung | nothing, after 2 minutes 30 seconds | none while it hangs |
 
 The hook never prints a deny for a question. In every row where it prints
 nothing, the question stands in the session.
@@ -175,8 +184,13 @@ that has stalled. How long that can last:
   ([DESIGN-bunki-permission-requests](DESIGN-bunki-permission-requests.md), "First
   answer wins"). For a question, on the same event, that's likely and not
   measured. Once it is, this limit can be `StandingTime`, the 45 minutes a
-  permission request has. The hook's own limit and the time the plugin gives it
-  stay as they are.
+  permission request has.
+
+The hook has its own limit on a question, 2 minutes 30 seconds
+(`hookclient.QuestionTime`), for a bunki-core that takes one and then hangs. It has
+to stay longer than `permreq.QuestionTime`, so change the two together. For a
+permission request the hook still waits 45 minutes 30 seconds, and the time the
+plugin gives the hook is the same for both.
 
 After the two minutes the page still shows the question, with
 `answer_in_session` set to `stood_too_long`, so the card can say to answer in the
@@ -187,7 +201,8 @@ once. The hold doesn't depend on the window being visible or in use.
 
 ### The hook
 
-`core/internal/hookclient` forwards a question as it does any other call.
+`core/internal/hookclient` forwards a question as it does any other call, and
+waits less long for its answer.
 bunki-core's answer line gets one more field, `updated_input`. For a question,
 the hook prints an allow only when that field is there, and prints nothing for a
 deny; for any other tool, it prints nothing when the field is there. `render` is
@@ -254,8 +269,8 @@ drawn as text.
   check against the real program.
 - A window left open on a conversation holds its question for up to 2 minutes,
   and a person who takes longer to answer has to go to the terminal.
-- Until the page draws the question (#234), an open conversation holds one the
-  same way with nothing in the window to click.
+- Until the page draws the question and says so (#234), no question is held, and
+  none can be answered in the window.
 - The first read after a conversation is opened has no `from`, so a question
   raised before the next, normally 5 seconds later, stays in the terminal.
 - Where niwa's listing takes several seconds, the page's reads can come 15
