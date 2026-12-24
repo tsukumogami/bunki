@@ -464,3 +464,26 @@ func TestPermissionLinesInEarlierWindows(t *testing.T) {
 		query = "?limit=3&before=" + doc.Start
 	}
 }
+
+// Two equal calls wait at once and the window starts after the first. The
+// request could be either's, so its line stays after the group.
+func TestPermissionLineOfACallBeforeTheWindow(t *testing.T) {
+	s := newLineSession(t, buildFake(t))
+	s.prompt("p1", "Tidy up.")
+	s.call("c1", "Bash", bash("make"))
+	s.text("m1", "And again.")
+	s.call("c2", "Bash", bash("make"))
+	s.call("c3", "Read", map[string]any{"file_path": "/ws/a.go"})
+	s.raise("Bash", bash("make"))
+	s.allow()
+	s.want("the whole record", s.read("").Items,
+		"Tidy up.", "1: Bash", "And again.", "2: Bash, Read", "allowed make", "no closing")
+
+	doc := s.read("?limit=2")
+	got := drawn(doc.Items)
+	if len(got) > 2 && got[1] == "1: Bash" && got[2] == "allowed make" {
+		t.Fatalf("the line for the first is placed beside the second:\n  %s", strings.Join(got, "\n  "))
+	}
+	s.want("the window after the first call", doc.Items,
+		"And again.", "2: Bash, Read", "allowed make", "no closing")
+}
