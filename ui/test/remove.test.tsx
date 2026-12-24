@@ -328,6 +328,7 @@ test("opening the prompt moves nothing under it: it's drawn over the conversatio
     assert.equal(elements(place).filter((e) => e.parentNode === place).length, 1, "the place holds the prompt alone");
   });
   assert.equal(declared(".remove-confirm", "position"), "absolute");
+  assert.equal(declared(".remove-confirm p", "overflow-wrap"), "anywhere", "a long name stays inside the prompt");
   assert.equal(declared(".remove-confirm", "background"), "var(--surface)", "nothing under it shows through");
   const place = RULES.filter((r) => r.selectors.includes(".remove-place")).flatMap((r) => r.declarations);
   assert.deepEqual(

@@ -1768,6 +1768,11 @@ time,
   margin: 0 0 var(--s-2);
 }
 
+/* The sentence names the session, which may be one long word. */
+.remove-confirm p {
+  overflow-wrap: anywhere;
+}
+
 .remove-confirm button {
   margin: 0 var(--s-2) var(--s-1) 0;
 }
