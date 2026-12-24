@@ -35,7 +35,9 @@ type option struct{ label, description, preview string }
 // readQuestions reads what a question's input asks. It reports false for one
 // whose answer the agent might read as another than the person gave: one that
 // isn't in the documented shape, is too large, has two keys that differ only in
-// case, or has two questions, or two options of one, with the same text.
+// case, or has two questions, or two options of one, with the same text. Labels
+// that hold ", " are taken, though several of them joined can read as another
+// choice: the agent wrote them, and the joined string is all the protocol has.
 func readQuestions(input json.RawMessage) ([]question, bool) {
 	if len(input) > maxQuestionInput || !keysDiffer(json.NewDecoder(bytes.NewReader(input))) {
 		return nil, false

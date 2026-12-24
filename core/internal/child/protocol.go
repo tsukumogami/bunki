@@ -31,8 +31,10 @@ import (
 //     questionTool, and the shape of its input.
 //   - That a question is answered by an allow whose "updatedInput" is its own
 //     input with "answers" added, from each question's text to its answer; that
-//     a question may be left out of them; and that "answers", "annotations" and
-//     "response" are the only fields that hold what a person said.
+//     a question may be left out of them; that several choices are one string,
+//     joined with ", "; that a typed text may stand where a label would; and that
+//     "answers", "annotations" and "response" are the only fields that hold what
+//     a person said.
 //   - "control_cancel_request", which takes a request back.
 //   - The "interrupt" control request, its "control_response", and that the
 //     process lives on and takes the next message.

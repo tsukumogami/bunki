@@ -181,6 +181,8 @@ whose input is larger than 64 KiB is refused as one bunki can't show. So is one
 that isn't in the documented shape, has two keys that differ only in case, asks
 the same text twice, since answers are keyed by that text, or offers the same
 label twice for one question, since the agent couldn't tell which was picked.
+A field outside the documented shape is ignored: it isn't shown, and it goes
+back in the input as it came.
 
 The field is documented and generated into the schema here. Filling it in is
 the API's part, and drawing it is the page's. The page draws it in one
@@ -202,8 +204,9 @@ func (h *Hosted) AnswerQuestion(taskID, id string, picks []Pick) string
 
 A question that takes one answer needs one option or a text. One with
 `multiple` takes any number of options and a text as well, joined with `", "`
-in the order the agent offered them, the text last. A question the person
-skipped has no `Pick`.
+in the order the agent offered them, the text last. Labels that hold `", "`
+themselves can then read as another choice. That's a limit of the protocol,
+which has one string per question. A question the person skipped has no `Pick`.
 
 The result is `""` once the reply is on its way, `ended` when the question is
 no longer open, and `not_chosen` when the picks aren't an answer: none at all,
