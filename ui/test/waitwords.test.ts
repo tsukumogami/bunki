@@ -29,6 +29,10 @@ test("the permission and hand-off sentences name a session", () => {
 test("the Waiting mark, the card, its line and the hand-off notice space on tokens", () => {
   const css = src("styles.css");
   const owned = /^\.(mark-asks|mark-knock|permission-line|permission-card|hand-off)\b/;
+  // The lengths lint-css.mjs lets by for a reason of their own, matched whole.
+  const listed = JSON.parse(readFileSync(new URL("../css-exceptions.json", import.meta.url), "utf8")) as {
+    exceptions: { selector: string; property: string; value: string }[];
+  };
   const lengths = /^\s*(margin(-\w+)?|padding(-\w+)?|gap|border-radius)\s*:\s*([^;]+);/;
   const raw: string[] = [];
   let selector = "";
@@ -45,7 +49,8 @@ test("the Waiting mark, the card, its line and the hand-off notice space on toke
       .trim()
       .split(/\s+/)
       .filter((v) => v !== "0" && !/^var\(--(s|r)-\d\)$/.test(v));
-    if (bad.length > 0) {
+    const allowed = listed.exceptions.some((e) => e.selector === selector && e.property === m[1] && e.value === m[4].trim());
+    if (bad.length > 0 && !allowed) {
       raw.push(`${selector} ${m[1]}: ${m[4].trim()}`);
     }
   }

@@ -3,7 +3,10 @@ package permreq
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"maps"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -96,19 +99,21 @@ func cardText(tool string, input json.RawMessage) string {
 }
 
 // The markers a line of an edit's text starts with on its card: removed for
-// text that goes, added for text that comes. Every line of the call's text
-// has one, and a value on a label's own line keeps to that line (oneLine), so
-// no line of the call's starts as one of bunki's labels does. The page wraps a
-// long line, though, and the piece that goes on below has no marker.
+// text that goes, added for text that comes, and unknown for a field bunki
+// has no label for. Every line of the call's text has one, and a value on a
+// label's own line keeps to that line (oneLine), so no line of the call's
+// starts as one of bunki's labels does. The piece of a long line that wraps
+// has no marker; the page sets it in from where the labels stand.
 const (
 	removed = "- "
 	added   = "+ "
+	unknown = "* "
 )
 
 // editText is an Edit call's card text: the file, a line saying so when the
 // edit replaces every match, then the replaced text and the new text, or the
-// deleted text alone when nothing takes its place. ok is false for an input
-// it can't read in full.
+// deleted text alone when nothing takes its place, and any field bunki
+// doesn't know (withUnknown). ok is false for an input it can't read in full.
 func editText(input json.RawMessage) (text string, ok bool) {
 	in := readFields(input)
 	path, before, after := in.text("file_path"), in.text("old_string"), in.text("new_string")
@@ -122,17 +127,20 @@ func editText(input json.RawMessage) (text string, ok bool) {
 	}
 	switch {
 	case *before == "":
-		return text + "\nReplaces no text." + part("New text:", added, *after), true
+		text += "\nReplaces no text." + part("New text:", added, *after)
 	case *after == "":
-		return text + part("Deleted text:", removed, *before), true
+		text += part("Deleted text:", removed, *before)
+	default:
+		text += part("Replaced text:", removed, *before) + part("New text:", added, *after)
 	}
-	return text + part("Replaced text:", removed, *before) + part("New text:", added, *after), true
+	return in.withUnknown(text), true
 }
 
 // notebookText is a NotebookEdit call's card text: the notebook, what
-// happens to which cell, then the new source. The call doesn't carry the
-// source a cell holds now, so the card can't show it. ok is false for an
-// input it can't read in full, an edit_mode it doesn't know included.
+// happens to which cell, then the new source, and any field bunki doesn't
+// know (withUnknown). The call doesn't carry the source a cell holds now, so
+// the card can't show it. ok is false for an input it can't read in full, an
+// edit_mode it doesn't know included.
 func notebookText(input json.RawMessage) (text string, ok bool) {
 	in := readFields(input)
 	path, source := in.text("notebook_path"), in.text("new_source")
@@ -167,13 +175,12 @@ func notebookText(input json.RawMessage) (text string, ok bool) {
 		text += "\nCell type: " + oneLine(*kind)
 	}
 	if !deletes {
-		return text + part("New source:", added, *source), true
-	}
-	if *source != "" {
+		text += part("New source:", added, *source)
+	} else if *source != "" {
 		// A deletion has no use for it, but the call holds it.
 		text += part("Source sent with the call:", added, *source)
 	}
-	return text, true
+	return in.withUnknown(text), true
 }
 
 // part is one labelled text of an edit, each of its lines after mark. A last
@@ -196,20 +203,23 @@ func oneLine(s string) string {
 // fields is a call's input, read by exact key: encoding/json fills a struct
 // from a key in any case, which would let `OLD_STRING` stand in for the
 // `old_string` the harness acts on. bad is set once a field that was read
-// held a value of another type.
+// held a value of another type. known is the keys text and flag were asked
+// for, there or not; the rest are fields bunki has no label for.
 type fields struct {
 	values map[string]json.RawMessage
+	known  map[string]bool
 	bad    bool
 }
 
 func readFields(input json.RawMessage) *fields {
-	in := &fields{}
+	in := &fields{known: map[string]bool{}}
 	in.bad = json.Unmarshal(input, &in.values) != nil
 	return in
 }
 
 // text is the string key holds, nil when it's missing or null.
 func (in *fields) text(key string) *string {
+	in.known[key] = true
 	var s *string
 	if v, there := in.values[key]; there && json.Unmarshal(v, &s) != nil {
 		in.bad = true
@@ -219,11 +229,57 @@ func (in *fields) text(key string) *string {
 
 // flag is the boolean key holds, false when it's missing or null.
 func (in *fields) flag(key string) bool {
+	in.known[key] = true
 	var b bool
 	if v, there := in.values[key]; there && json.Unmarshal(v, &b) != nil {
 		in.bad = true
 	}
 	return b
+}
+
+// withUnknown is text, an edit's card text, with the call's fields that no
+// label was read for: a last part holding each one's name and value on a line
+// of its own, by name, and a first line saying they're there. That line comes
+// before anything of the call's, so a card cut short still says so, however
+// long the path or the texts are. Call it once every known field was read.
+func (in *fields) withUnknown(text string) string {
+	var lines []string
+	for _, name := range slices.Sorted(maps.Keys(in.values)) {
+		if !in.known[name] {
+			lines = append(lines, unknown+oneLineJSON(name)+": "+oneLineJSON(in.values[name]))
+		}
+	}
+	if len(lines) == 0 {
+		return text
+	}
+	said := "The call has a field bunki doesn't know. It's shown last."
+	if len(lines) > 1 {
+		said = fmt.Sprintf("The call has %d fields bunki doesn't know. They're shown last.", len(lines))
+	}
+	return said + "\n" + text + "\n\nFields bunki doesn't know:\n" + strings.Join(lines, "\n")
+}
+
+// oneLineJSON is v, a string or a field's raw value, as JSON on one line: a
+// line break in a string is `\n`, and a string reads apart from a number, a
+// boolean or null. A raw value is decoded first, so that a path spelled with
+// escapes it doesn't need (`\u002f`) shows as the path, with its numbers kept
+// digit for digit. The call's own JSON has been read by then, so neither
+// fallback is expected to run; both still show the value.
+func oneLineJSON(v any) string {
+	if raw, ok := v.(json.RawMessage); ok {
+		in := json.NewDecoder(bytes.NewReader(raw))
+		in.UseNumber()
+		if in.Decode(&v) != nil {
+			return oneLine(string(raw))
+		}
+	}
+	var out bytes.Buffer
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return oneLine(fmt.Sprint(v))
+	}
+	return strings.TrimSuffix(out.String(), "\n")
 }
 
 // touchesBunki reports whether s names one of dirs, bunki's data directory
@@ -338,8 +394,11 @@ func wordEnd(r rune) bool {
 	return unicode.IsSpace(r) || strings.ContainsRune(";|&<>()=,:'\"`{}", r)
 }
 
-// jsonUnescape decodes the JSON escapes in s that can spell a path: `\/`,
-// `\\`, `\"` and `\uXXXX`. Any other backslash is kept as it is.
+// jsonUnescape decodes the JSON escapes in s that can spell a path, `\/`,
+// `\\`, `\"` and `\uXXXX`, or end one, `\n`, `\r` and `\t`: an unknown
+// field's value is shown as JSON, so a glob before a line break is followed by
+// those two characters, which would otherwise read as part of its name. Any
+// other backslash is kept as it is.
 func jsonUnescape(s string) string {
 	if !strings.Contains(s, `\`) {
 		return s
@@ -353,6 +412,9 @@ func jsonUnescape(s string) string {
 		switch c := s[i+1]; c {
 		case '/', '\\', '"':
 			out.WriteByte(c)
+			i++
+		case 'n', 'r', 't':
+			out.WriteByte(map[byte]byte{'n': '\n', 'r': '\r', 't': '\t'}[c])
 			i++
 		case 'u':
 			if i+6 <= len(s) {
