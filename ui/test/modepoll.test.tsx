@@ -274,6 +274,16 @@ test("the page asks for the mode of an unarmed stop only, and draws its answer",
     assert.ok(elements(unarmed).some((e) => e.hasClass("mark-unarmed")), "the unarmed stop draws the Unarmed mark");
     assert.ok(unarmed.textContent.includes("Stopped with nothing declared"), unarmed.textContent);
     assert.ok(!elements(row("armed")).some((e) => e.hasClass("mark-unarmed")), "an armed stop doesn't");
+    // The rail's band and the home view are given each session's wait: a stop
+    // that waits on something else isn't one that waits on the person, and one
+    // with nothing to wake it says so there too.
+    for (const list of ["turn-entries", "home-turn-entries"]) {
+      const entries = elements(container)
+        .filter((e) => e.hasClass(list))
+        .flatMap((l) => l.childNodes.map((c) => c.textContent));
+      assert.ok(entries.some((e) => e.includes("unarmed") && e.includes("Unarmed")), `${list}: ${entries.join(" | ")}`);
+      assert.ok(!entries.some((e) => e.startsWith("armed")), `${list} leaves out the armed stop: ${entries.join(" | ")}`);
+    }
   } finally {
     await act(async () => {
       root.unmount();

@@ -385,6 +385,18 @@ func TestWaitRouteOK(t *testing.T) {
 				t.Fatalf("items = %v, want the webhook item kept", items)
 			}
 		}},
+		{"a wait for a time carries that time", strings.Replace(fixture.WaitChecks, `{"kind":"checks","checks":["build","lint"],"met":"unknown"}`,
+			`{"kind":"time","at":"2026-12-18T09:30:00Z","met":false}`, 1), func(t *testing.T, doc map[string]any) {
+			items := doc["wait"].(map[string]any)["items"].([]any)
+			if len(items) != 1 || items[0].(map[string]any)["kind"] != "time" || items[0].(map[string]any)["at"] != "2026-12-18T09:30:00Z" {
+				t.Fatalf("items = %v, want the time item with its time", items)
+			}
+		}},
+		{"a stop with nothing to wake it says so and why", fixture.NoWait("anchor-" + fixture.SessionID), func(t *testing.T, doc map[string]any) {
+			if doc["armed"] != false || doc["reason"] != "none-declared" || doc["wait"] != nil {
+				t.Fatalf("wait = %v, want nothing armed, for the reason koto gave", doc)
+			}
+		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			e.koto(t, c.stdout+"\n", 0, 0)

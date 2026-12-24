@@ -118,7 +118,8 @@ func TestRaiserRoute(t *testing.T) {
 	t.Run("a listed raiser is answered from its own wait-at folder", func(t *testing.T) {
 		listed := "anchor-" + e.sid[waitStopped[1]]
 		own := strings.Replace(fixture.WaitChecks, `"session":"anchor-`+fixture.SessionID+`"`, `"session":"`+listed+`"`, 1)
-		own = strings.Replace(own, `"needs":[]`, `"needs":[{"identity":"`+"anchor-"+e.sid[top]+`/202612140002","need_kind":"ask","blocking":true}]`, 1)
+		own = strings.Replace(own, `"needs":[]`, `"needs":[{"identity":"`+"anchor-"+e.sid[top]+`/202612140002","need_kind":"ask","blocking":true},`+
+			`{"identity":"`+"anchor-"+e.sid[top]+`/202612140003","need_kind":"ask","blocking":false}]`, 1)
 		if err := fixture.SetRaiserWaitAt(e.l.KotoDir, listed, fixture.NeedsReply{Stdout: own}); err != nil {
 			t.Fatal(err)
 		}
@@ -126,8 +127,8 @@ func TestRaiserRoute(t *testing.T) {
 		status, body, calls := e.raiser(t, e.ids[top], listed, authed)
 		var doc pagedata.WaitDoc
 		if err := json.Unmarshal([]byte(body), &doc); status != 200 || err != nil || doc.Session == nil || *doc.Session != listed ||
-			len(doc.Needs) != 1 || !doc.Needs[0].Blocking {
-			t.Fatalf("raiser = %d %s, want its own answer, blocking on the need", status, body)
+			len(doc.Needs) != 2 || !doc.Needs[0].Blocking || doc.Needs[1].Blocking {
+			t.Fatalf("raiser = %d %s, want its own answer, blocking on the first need and not on the second", status, body)
 		}
 		checkWaitSchema(t, []byte(body))
 		if len(calls) != 1 || !slices.Equal(calls[0].Args, fixture.RaiserWaitArgs(listed)) {
