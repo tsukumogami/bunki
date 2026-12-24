@@ -212,7 +212,8 @@ session isn't listed. The page asks for it from the conversation header,
 whose "Remove session" button every listed session has, gone ones included,
 and none while the connection is lost (`ui/src/Conversation.tsx`). It opens
 an in-page confirm (a `role="alertdialog"` naming the session as the rail
-does; Cancel and Esc close it and send nothing), and confirming posts `{}`
+does, drawn over the conversation so that opening it moves nothing; Cancel and
+Esc close it, send nothing and give the focus back to the button), and confirming posts `{}`
 once through `removeSession` in `ui/src/api.ts`, the dialog reading
 "Removing the session…" and the button disabled until the answer. `removed`
 goes home and reads the list at once; `refused` shows bunki-core's sentence
@@ -1158,7 +1159,7 @@ is an error naming the line), and two checks use it. `npm run lint` also runs
 no spacing or radius length that isn't a token, zero or listed in
 `ui/css-exceptions.json`, the gold tokens only on the Your turn and
 Waiting marks, the band and the permission request, and the danger tokens only on error and
-refusal selectors (the class lists are `GOLD_CLASSES` and `DANGER_CLASSES` in
+refusal selectors and the button that removes a session (the class lists are `GOLD_CLASSES` and `DANGER_CLASSES` in
 `css.mjs`; add a class there when a new selector needs one of those colours).
 `npm run contrast` checks every pair in `ui/contrast.json`
 in both modes (4.5:1 for text, 3:1 for a mark or the focus outline) and fails

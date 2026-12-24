@@ -30,6 +30,7 @@
     { "fg": "--line-strong", "bg": "--surface", "kind": "mark" },
     { "fg": "--rail-ink", "bg": "--rail", "kind": "text" },
     { "fg": "--rail-ink", "bg": "--rail-selected", "kind": "text" },
+    { "fg": "--rail-ink", "bg": "--rail-line", "kind": "text" },
     { "fg": "--rail-ink-2", "bg": "--rail", "kind": "text" },
     { "fg": "--rail-ink-2", "bg": "--rail-selected", "kind": "text" },
     { "fg": "--rail-working", "bg": "--rail", "kind": "mark" },

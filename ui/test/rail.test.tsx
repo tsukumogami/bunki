@@ -1583,6 +1583,8 @@ test("Refresh, Tree and Flat show the pointer over them and a press, in both app
     assert.equal(declared(`${control}:hover`, "outline"), undefined, "the focus ring stays");
     assert.equal(declared(`${control}:active`, "outline"), undefined, "the focus ring stays");
   }
+  assert.equal(declared(".rail-view", "overflow"), "hidden");
+  assert.equal(declared(".rail-view-part:focus-visible", "outline-offset"), "-2px", "the frame would hide a ring outside the button");
   // Later rules win at equal weight: the chosen part answers too, and a press
   // wins over the pointer being there.
   const place = (selector: string) => RAIL_RULES.findIndex((r) => r.selectors.includes(selector));

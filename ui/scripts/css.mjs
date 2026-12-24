@@ -610,10 +610,11 @@ const GOLD_CLASSES = [
   /^\.band(-[a-z0-9-]+)?$/,
   /^\.permission(-[a-z0-9-]+)?$/,
 ];
-// Danger is for errors and refusals, and among the marks only for the
-// Unarmed fault.
+// Danger is for errors and refusals, for the button that removes a session,
+// and among the marks only for the Unarmed fault.
 const DANGER_CLASSES = [
   /^\.mark-unarmed$/,
+  /^\.remove-danger$/,
   /^\.problem$/,
   /^\.refused$/,
   /^\.unreadable$/,
@@ -718,7 +719,7 @@ export function lintCss(file, source, options) {
         }
         for (const [re, classes, what, where] of [
           [GOLD, GOLD_CLASSES, "gold", "the Your turn mark, the permission request's mark, a need's stop mark, the band or the permission card's edge"],
-          [DANGER, DANGER_CLASSES, "danger", "an error or a refusal"],
+          [DANGER, DANGER_CLASSES, "danger", "an error, a refusal or the button that removes a session"],
         ]) {
           if (!re.test(name)) {
             continue;
