@@ -1574,3 +1574,35 @@ test("with lineage unreadable every session is at the top level, still grouped b
     ]);
   });
 });
+
+test("Refresh, Tree and Flat show the pointer over them and a press, in both appearances, and no other rule of the page's gives those", () => {
+  for (const control of [".refresh", ".rail-view-part"]) {
+    const at = (state: string) => ["background", "color"].map((p) => declared(`${control}${state}`, p));
+    assert.deepEqual(at(":hover"), ["var(--rail-line)", "var(--rail-ink)"], control);
+    assert.deepEqual(at(":active"), ["var(--rail-selected)", "var(--rail-ink)"], control);
+    assert.equal(declared(`${control}:hover`, "outline"), undefined, "the focus ring stays");
+    assert.equal(declared(`${control}:active`, "outline"), undefined, "the focus ring stays");
+  }
+  // Later rules win at equal weight: the chosen part answers too, and a press
+  // wins over the pointer being there.
+  const place = (selector: string) => RAIL_RULES.findIndex((r) => r.selectors.includes(selector));
+  assert.ok(place(".rail-view-part.chosen") < place(".rail-view-part:hover"));
+  for (const control of [".refresh", ".rail-view-part"]) {
+    assert.ok(place(control) < place(`${control}:hover`), control);
+    assert.ok(place(`${control}:hover`) < place(`${control}:active`), control);
+  }
+  // The colours are tokens, which each appearance gives its own value, so no
+  // rule for one appearance alone may set them again.
+  const answering = readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css")
+    .filter((n): n is StyleRule => n.type === "rule")
+    .flatMap((r) => r.selectors.map((s) => (r.media === null ? s : `${r.media} ${s}`)))
+    .filter((s) => /:(hover|active)/.test(s));
+  assert.deepEqual(answering.sort(), [
+    ".rail-view-part:active",
+    ".rail-view-part:hover",
+    ".refresh:active",
+    ".refresh:hover",
+    ".task:hover",
+    ".tree-toggle:hover",
+  ]);
+});
