@@ -59,7 +59,8 @@ sessions its workspace already has. With none, it says so.
 When a tool bunki needs, or the shirabe plugin, is missing or too old, read which one it is and the
 command, or the page, that puts it right, as bunki starts, or in an open window once a later check
 finds it, where no session can be started until then. As bunki starts it also says what it found,
-and once that's fixed, checking again, in either place, goes on without starting bunki anew.
+and once that's fixed, checking again, in either place, goes on without starting bunki anew, except
+in an open window when the tool is now in a folder made since bunki started.
 
 - test: `ui/test/setup.test.tsx` "with a failing item, the new-task control and the new-task form aren't in the document, in the rail, the home view or the chooser" fa9b6dd6d511
 - test: `ui/test/setup.test.tsx` "Check again on the band reads the workspaces again: the band goes, and the form comes back with what was typed" 196b06886c01
@@ -347,7 +348,7 @@ couldn't tell the workflow.
 
 Open a session and read what it was asked and what it wrote back, with the time of each, latest
 first. When a permission request the window shows is allowed, denied, declined, or ended in the
-session, a line there says which, until bunki is quit.
+session, a line there says which, until bunki is quit, for the newest 200 of that session.
 
 - test: `core/cmd/bunki-core/conversation_test.go` "TestConversationFixtures" f3994e423505
 - test: `ui/test/page.test.tsx` "a conversation shows prompts, bursts, messages, closings and missing closings, newest first" b96e576c1a5f
@@ -667,6 +668,7 @@ start, and, with shirabe installed, whether it turns on shirabe's skills there.
 - test: `core/internal/api/makes_test.go` "TestStartMake" 269d4209279f
 - test: `core/internal/makes/trust_test.go` "TestTrustIsAddedOnlyWhenAskedAndTheMakeAnswered" bb50fc8064d0
 - test: `ui/test/makeskills.test.tsx` "the skills box shows only with shirabe installed, ticked by default, saying what it does" 92c670f1da96
+- test: `ui/test/makeskills.test.tsx` "Make asks for skills while the box is ticked, and for none once it's unticked" e1bfa079cf06
 - test: `ui/test/makeskills.test.tsx` "startMake sends skills only when asked" be93c94f681e
 - test: `core/internal/api/runas_test.go` "TestAMakeAsksForTheInstalledPlugin" 920032e2a63d
 - test: `core/internal/makes/plugin_test.go` "TestThePluginIsAddedWhenAskedBesideTrust" 8f5bccba3807
