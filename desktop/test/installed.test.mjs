@@ -79,7 +79,8 @@
 // --interrupt, closes the card within 5 seconds, says the request was
 // declined and leaves its hook exiting 0 with no output; and a request still
 // held when the window closes ends its hook the same way within the quit
-// limit. A task waiting on a question shows the hand-off notice, whose Copy
+// limit. A second click where a long request's Show all was reaches neither
+// button, at three window widths. A task waiting on a question shows the hand-off notice, whose Copy
 // puts exactly `claude attach <id>` on the clipboard, read back by pasting it
 // into the message box. Every check for bunki-core leaves out `bunki-core
 // hook` processes, which belong to a task's session (isHook), and a case of
@@ -1849,6 +1850,76 @@ test("a permission request shows as a card in the window and Allow once, Deny an
   t.diagnostic(`the held request's hook ended ${Date.now() - closedAt} ms after the window closed`);
   assert.deepEqual(how, { code: 0, signal: null, out: "" }, "the held request's hook didn't exit 0 with no output on quit");
   assert.ok(!existsSync(join(dataDir, "hook.sock")), "hook.sock outlived bunki-core");
+});
+
+/** The characters a card shows of a request's text before Show all. */
+const CARD_SHOWS = 2_000;
+
+/**
+ * Presses the pointer twice on the card's Show all, without moving it, in a
+ * window width pixels wide, and says what the second press could reach: the
+ * card's buttons under any point of Show all's old place.
+ */
+async function showAllTwice(win, card, width) {
+  const cdp = await win.context().newCDPSession(win);
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
+  const showAll = card.getByRole("button", { name: "Show all" });
+  await showAll.scrollIntoViewIfNeeded();
+  const at = await showAll.boundingBox();
+  assert.equal(await win.evaluate(() => window.innerWidth), width, "the window didn't take the width");
+  const x = at.x + at.width / 2;
+  const y = at.y + at.height / 2;
+  await win.mouse.click(x, y);
+  await win.locator(".permission-allow:not([disabled])").waitFor({ state: "visible", timeout: 5_000 });
+  const under = await win.evaluate((box) => {
+    const found = new Set();
+    for (let px = box.x + 1; px < box.x + box.width; px += 2) {
+      for (let py = box.y + 1; py < box.y + box.height; py += 2) {
+        const hit = document.elementFromPoint(px, py)?.closest("button:not([disabled])");
+        if (hit !== null && hit !== undefined) {
+          found.add(hit.textContent);
+        }
+      }
+    }
+    return [...found].sort();
+  }, at);
+  await win.mouse.click(x, y);
+  await cdp.detach();
+  return under;
+}
+
+test("a second click where Show all was reaches neither Allow once nor Deny, however wide the window", async (t) => {
+  const { work, home, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
+  const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
+  const win = await app.firstWindow();
+  const task = win.locator(".task-list li button.task").first();
+  await task.waitFor({ state: "visible", timeout: 10_000 });
+  await task.click();
+  const dataDir = coreDataDir(home);
+  assert.ok(await waitFor(() => existsSync(join(dataDir, "hook.sock")), 10_000), "bunki-core made no hook.sock");
+
+  // One character past what the card shows, on a line short enough that it
+  // adds no row: the buttons then have only the "(shortened)" line's room to
+  // move up into. Without that room kept, Deny comes up under the pointer at
+  // the wider sizes and Allow once at 480.
+  const command = `${"echo line\n".repeat(199)}echo ok\npwd`;
+  assert.equal(command.length, CARD_SHOWS + 1);
+  const card = win.locator(".permission-card");
+  for (const width of [1280, 640, 480]) {
+    processRecord(layout, "waiting", "permission prompt");
+    const hook = raiseRequest(t, dataDir, work, layout.SessionID, command);
+    await card.waitFor({ state: "visible", timeout: 10_000 });
+    assert.deepEqual(await showAllTwice(win, card, width), [], `buttons where Show all was, at ${width} pixels`);
+    await sleep(500);
+    assert.equal(hook.output(), "", `the second click answered the request at ${width} pixels`);
+    // The request still stands, and Deny itself still answers it.
+    await card.getByRole("button", { name: "Deny" }).click();
+    const how = await hookEnded(hook, 5_000);
+    assert.deepEqual(how, { code: 0, signal: null, out: `${layout.DenyLine}\n` }, `Deny didn't reach the hook at ${width} pixels`);
+    await card.waitFor({ state: "detached", timeout: 10_000 });
+    processRecord(layout, "idle", null);
+  }
+  await closeAndCheckGone(t, app, exited);
 });
 
 test("a task waiting on a question shows the hand-off notice, and Copy puts exactly its attach command on the clipboard", async (t) => {
