@@ -592,7 +592,10 @@ On that same pipe the app writes the setup lines: one JSON document per line
 saying what the app's setup check (`desktop/src/main/setup.ts`) found failing.
 That check is the toolkit check and, when Claude Code passed, `claude auth
 status` run with a session's environment and read by its exit status alone (0
-signed in, 1 not, anything else or no answer in five seconds unknown). A line
+signed in, 1 not, anything else or no answer in five seconds unknown). That
+environment is `sessionEnv` in `setup.ts`, the names `niwarun.Env` keeps for
+every niwa run (`PATH`, `HOME`, `USER`, `LOGNAME`, `TMPDIR`, `LANG`, the `LC_`
+and `XDG_` variables, `CLAUDE_CONFIG_DIR`): change the two together. A line
 names each failing item by one of six ids, `niwa`, `koto`, `shirabe`, `claude`,
 `plugin` and `claude-sign-in`, in constant words only. bunki-core starts only
 once the tools and the plugin pass, so the first line can hold only the
@@ -602,8 +605,15 @@ the limits in `core/internal/api/setup.go`, waits up to five seconds for the
 first before printing its link, carries the items as `setup` on `GET
 /api/workspaces` and refuses `POST /api/tasks` with `setup-incomplete` while
 one is `failing`; the page draws them in a band (`ui/src/SetupBand.tsx`) and
-withholds the new-session control and form while one is failing. In the app
-the band has a "Check again" button (none in a page without the bridge):
+withholds the new-session control and form while one is failing. The sign-in
+is never sent as failing: a signed-in person was once reported as signed out,
+the cause hasn't been measured (a sign-in the command couldn't read is the
+likely one), so a signed-out answer and one that couldn't be told are both
+`unknown`, a notice worded as doubt that leaves New session and Make a
+workspace in place and refuses no start. In the app
+the band has a "Check again" button (none in a page without the bridge),
+which reads "Checking..." until the page has the new answer and then says
+beside it when the check was over and whether the answer is the same:
 `recheck` has main run the check and write the new line, and the page then
 reads `GET /api/workspaces` again, whose `setup` bunki-core reads last, after
 niwa answers. The form stays mounted, so what was typed is there when the
@@ -621,7 +631,8 @@ latest setup check, and once more without `--no-refresh` when gh refuses that
 flag. The answer is one word, by exit status alone: `gh-missing`, `signed-in`
 (0), `not-signed-in` (1) or `unknown` (anything else, or no answer in five
 seconds over both runs, when gh's process group is killed). gh gets PATH,
-HOME, LANG and the `LC_` and `XDG_` variables only, so a token in the app's
+HOME, USER, LOGNAME, TMPDIR, LANG and the `LC_` and `XDG_` variables only
+(`sessionEnv`'s names without `CLAUDE_CONFIG_DIR`), so a token in the app's
 environment never makes it pass; its output is discarded, its error text read
 up to 4 KiB for the refused flag and dropped. A `Rechecker` of its own shares
 one run as the setup check's does. The notice (`ui/src/GithubNotice.tsx`)
@@ -1575,8 +1586,9 @@ the task list; with niwa missing and koto too old, where it shows the
 tool-check page and no bunki-core runs; with that record removed, where the
 tool-check page names the shirabe plugin and its commands and no bunki-core
 runs; with niwa missing until it's put in `~/.niwa/bin`, where "Check again"
-opens the session list with one bunki-core; with Claude Code signed out until
-"Check again" on the band clears it; with a stand-in `gh` first on the launch
+opens the session list with one bunki-core; with Claude Code signed out, where
+the band shows and a start still goes through, until "Check again" on the band
+clears it; with a stand-in `gh` first on the launch
 PATH that exits 1, where picking a kind that opens a pull request shows the
 GitHub notice and Start still starts it, and then exits 0, where the next
 start shows none; and through the failure cases (the

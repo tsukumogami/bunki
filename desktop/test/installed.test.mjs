@@ -22,17 +22,16 @@
 // both its streams. Exiting 1, a signed-out Claude Code: the window is still
 // bunki-core's page with its task list and a conversation that opens, a band
 // across it carries the sign-in sentence and `claude auth login` as text
-// that can be selected, no control offers a new session, bunki-core's
-// workspaces answer holds the failing item, a start is refused as
-// setup-incomplete without niwa being run, and the marker is nowhere on the
-// page, in those answers or in the app's error output. Exiting 2, a sign-in
+// that can be selected, New session stays, bunki-core's workspaces answer
+// holds the item as unknown, a start goes through, and the marker is nowhere
+// on the page, in those answers or in the app's error output. Exiting 2, a sign-in
 // the app couldn't determine: the band says so and New session stays.
 //
 // Two press "Check again". On the tool-check page with niwa missing it
 // redraws the page and starts nothing; once niwa is in ~/.niwa/bin it opens
 // the session list in the page's place with one bunki-core. On the band,
-// once Claude Code is signed in, it takes the band away and brings New
-// session back with the same bunki-core.
+// it says when the answer is the same, and once Claude Code is signed in it
+// takes the band away, with the same bunki-core.
 //
 // One picks a kind of session that opens a pull request, with a stand-in gh
 // that exits 1: the form shows the GitHub notice and Start still starts it.
@@ -725,7 +724,7 @@ function askCore(win, method, path, body) {
   );
 }
 
-test("with Claude Code signed out, the window keeps the task list, shows the sign-in band and offers no new session", async (t) => {
+test("with Claude Code signed out, the window keeps the task list, shows the sign-in band and still starts a session", async (t) => {
   const { tools, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
   setSignIn(tools, 1);
   const { app, exited, stderrTail } = await launch(t, env);
@@ -747,21 +746,18 @@ test("with Claude Code signed out, the window keeps the task list, shows the sig
     "text",
     "the fix line can't be selected",
   );
-  assert.equal(await win.locator(".main .home button.primary", { hasText: "New session" }).count(), 0, "the home view offers a new session");
-  assert.equal(await win.locator(".tasks button.rail-new").count(), 0, "the rail offers a new session");
+  await win.locator(".main .home button.primary", { hasText: "New session" }).waitFor({ state: "visible", timeout: 5_000 });
+  assert.equal(await win.locator(".tasks button.rail-new").count(), 1, "the rail offers no new session");
 
   const workspaces = await askCore(win, "GET", "/api/workspaces");
   assert.deepEqual(JSON.parse(workspaces).setup, [
-    { id: "claude-sign-in", state: "failing", sentence: SIGN_IN_FAILING_SENTENCE, fix: [SIGN_IN_FIX] },
+    { id: "claude-sign-in", state: "unknown", sentence: SIGN_IN_FAILING_SENTENCE, fix: [SIGN_IN_FIX] },
   ]);
   const dispatches = () => niwaCalls(layout).filter((c) => JSON.stringify(c).includes("dispatch")).length;
   const before = dispatches();
-  const refusal = await askCore(win, "POST", "/api/tasks", { workspace: layout.Workspace, run_as: "plain", text: "hello" });
-  const answer = JSON.parse(refusal);
-  assert.equal(answer.result, "refused");
-  assert.equal(answer.reason, "setup-incomplete");
-  assert.equal(answer.sentence, SIGN_IN_FAILING_SENTENCE);
-  assert.equal(dispatches(), before, "niwa was run for a start refused as setup-incomplete");
+  const start = await askCore(win, "POST", "/api/tasks", { workspace: layout.Workspace, run_as: "plain", text: "hello" });
+  assert.equal(JSON.parse(start).result, "started", start);
+  assert.equal(dispatches(), before + 1, "niwa wasn't run once for the start");
 
   // A session that's already there still opens.
   await firstTask.click();
@@ -772,7 +768,7 @@ test("with Claude Code signed out, the window keeps the task list, shows the sig
   for (const [where, text] of [
     ["the page", page],
     ["the workspaces answer", workspaces],
-    ["the refusal", refusal],
+    ["the start's answer", start],
     ["the app's error output", stderrTail()],
   ]) {
     assert.ok(!text.includes("MARKER"), `claude auth status output reached ${where}`);
@@ -830,7 +826,7 @@ test("Check again on the tool-check page finds niwa put in ~/.niwa/bin and opens
   await closeAndCheckGone(t, app, exited);
 });
 
-test("Check again on the band clears it once Claude Code is signed in, and New session comes back with no restart", async (t) => {
+test("Check again on the band says when it found the same answer, and clears the band once Claude Code is signed in, with no restart", async (t) => {
   const { tools, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
   setSignIn(tools, 1);
   const { app, exited } = await launch(t, env);
@@ -838,6 +834,8 @@ test("Check again on the band clears it once Claude Code is signed in, and New s
   const band = win.locator(".setup-band");
   await band.waitFor({ state: "visible", timeout: 10_000 });
   const cores = pgrep("bunki-core");
+  await band.locator("button.setup-check").click();
+  await band.locator(".setup-checked", { hasText: "The answer is the same as before." }).waitFor({ state: "visible", timeout: 15_000 });
   setSignIn(tools, 0);
   await sleep(2_500);
   await band.locator("button.setup-check").click();

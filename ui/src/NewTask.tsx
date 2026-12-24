@@ -240,6 +240,9 @@ interface Props {
   // again: the form then reads the workspaces document again, keeping what
   // was typed.
   setupReads?: number | undefined;
+  // onSetupRead is called when the read setupReads asked for is over, with
+  // its document, or null when it got none.
+  onSetupRead?: ((doc: Workspaces | null) => void) | undefined;
   // bridge is the desktop app's, which the form asks whether gh is signed in
   // when the kind of session opens a pull request. A page outside the app has
   // none, and asks nothing.
@@ -250,7 +253,7 @@ interface Props {
 // keeps mounted while hidden: it reads the run-as choices once and the
 // workspaces once and again after each setup check, then starts a task with
 // one niwa dispatch.
-export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspaces, hidden = false, workspace, setupReads = 0, bridge }: Props) {
+export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspaces, hidden = false, workspace, setupReads = 0, onSetupRead, bridge }: Props) {
   const [workspaces, setWorkspaces] = useState<Workspaces | "failed" | null>(null);
   useEffect(() => {
     if (workspaces !== null && workspaces !== "failed") {
@@ -468,12 +471,13 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
     void getWorkspaces(fetchFn).then((r) => {
       if (current) {
         showWorkspaces(r);
+        onSetupRead?.(r.ok ? r.value : null);
       }
     });
     return () => {
       current = false;
     };
-  }, [setupReads, fetchFn, showWorkspaces]);
+  }, [setupReads, fetchFn, showWorkspaces, onSetupRead]);
 
   // While a make runs, the box reads it every second until it ends.
   useEffect(() => {
