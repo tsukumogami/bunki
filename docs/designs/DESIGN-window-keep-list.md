@@ -596,9 +596,12 @@ a refusal that says to fetch.
 
 ### The rule and the pages
 
-`CLAUDE.md` gains a short section: a change to what a person can do in the window edits its
-entry in the same pull request, a new thing gets an entry, and an entry is retired by
-deleting it in the pull request that takes the behaviour away, whose description says why.
+`CLAUDE.md` gains a short paragraph under "Rules for every change": a change to what a
+person can do in the window edits its entry in the same pull request, a new thing gets an
+entry, and an entry is retired by deleting it in the pull request that takes the behaviour
+away, whose description says why. CI limits that file's size, so what the release does with
+the record is told in `docs/notes/releases.md`, and nothing longer than the rule and the
+check's command goes in `CLAUDE.md`.
 `.claude/shirabe-extensions/release.md` gains the hand part under "Before a release": the
 command, who runs it (an agent session, not the owner), the waiver's form, and that a failed
 step blocks a release unless the owner waives it. `docs/walks/WALK-terminal-sessions.md`
@@ -613,8 +616,8 @@ The order puts the workflow lines early, so they can be read before the rest is 
 
 `core/tools/windowlist` with its tests, a first `docs/window-list.md` holding its opening
 text and one group, the `ci.yml` step, `scripts/check-window-record.sh` with its test, the
-`window-record` job, `CLAUDE.md`'s command line, and the changes to
-`release-required-checks.yml`. A release started from this branch would be refused, since
+`window-record` job, `CLAUDE.md`'s command line, the job's note in
+`docs/notes/releases.md`, and the changes to `release-required-checks.yml`. A release started from this branch would be refused, since
 there's no record yet, and nothing releases from a branch.
 
 ### Phase 2: the whole list
@@ -628,7 +631,8 @@ and refresh. Defects found are reported, not fixed.
 
 ### Phase 4: the rule
 
-`CLAUDE.md`, the release page, the walk page, and the preflight's call.
+`CLAUDE.md`'s rule, `docs/notes/releases.md`, the release page, the walk page, and the
+preflight's call.
 
 ### Phase 5: the first record
 

@@ -156,7 +156,7 @@ on a session", and the tests that already cover it.
 **Files**: `docs/window-list.md`, `core/tools/windowlist/`,
 `scripts/check-window-record.sh`, `scripts/check-window-record_test.sh`,
 `.github/workflows/ci.yml`, `.github/workflows/prepare-release.yml`,
-`.github/workflows/release-required-checks.yml`, `CLAUDE.md`
+`.github/workflows/release-required-checks.yml`, `CLAUDE.md`, `docs/notes/releases.md`
 
 ### Step 2: the list names everything a person can do in the window
 
@@ -283,7 +283,7 @@ where Step 1's don't.
 
 ### Step 4: a releaser and a contributor are told the rule where they already look
 
-`scripts/release-preflight.sh` refuses at the released commit before a draft exists when the record is missing or behind, and `CLAUDE.md`, the release page and the walk page say how an item is changed, who runs the hand part and how the owner waives a failed step.
+`scripts/release-preflight.sh` refuses at the released commit before a draft exists when the record is missing or behind, and `CLAUDE.md`'s rules, `docs/notes/releases.md`, the release page and the walk page say how an item is changed, who runs the hand part and how the owner waives a failed step.
 
 ### Step 5: the first real hand run lets a release through
 
