@@ -269,3 +269,99 @@ func TestStartCarriesNiwasWarnings(t *testing.T) {
 		t.Fatalf("a long escaped warning came back as %d characters ending %q", len([]rune(long)), long[len(long)-8:])
 	}
 }
+
+// versionReader is a version reading that counts how often it was doubted.
+type versionReader struct {
+	niwarun.Version
+	doubts int
+}
+
+func (v *versionReader) Doubt() { v.doubts++ }
+
+// A niwa call that fails as another version's would puts the version reading
+// in doubt, and nothing is run a second time because of it.
+func TestAFailedNiwaCallPutsTheVersionInDoubt(t *testing.T) {
+	ok := []niwarun.Workspace{{Name: "w", Root: "/w"}}
+	const body = `{"workspace":"/w","run_as":"plain","text":"x"}`
+	get := func(t *testing.T, srv *Server) {
+		if rec := send(t, srv.Handler(), "GET", "/api/workspaces", "", nil); rec.Code != 200 {
+			t.Fatalf("workspaces = %d %s", rec.Code, rec.Body.String())
+		}
+	}
+	start := func(t *testing.T, srv *Server) { decodeStart(t, postStart(t, srv, body)) }
+	for _, c := range []struct {
+		what                         string
+		st                           *starter
+		ask                          func(*testing.T, *Server)
+		doubts, listings, dispatches int
+	}{
+		{"a listing", &starter{workspaces: ok}, get, 0, 1, 0},
+		{"a listing that can't be read", &starter{wsErr: niwarun.ErrUnreadable}, get, 1, 1, 0},
+		{"a niwa that's gone", &starter{wsErr: niwarun.ErrNotFound}, get, 0, 1, 0},
+		{"a start", &starter{workspaces: ok, answer: niwarun.Answer{Outcome: niwarun.Started}}, start, 0, 1, 1},
+		{"a start whose listing can't be read", &starter{wsErr: niwarun.ErrUnreadable}, start, 1, 1, 0},
+		{"a start niwa doesn't take the words of", &starter{workspaces: ok, answer: niwarun.Answer{Outcome: niwarun.Refused, Reason: niwarun.ReasonUsage}}, start, 1, 1, 1},
+		{"a start refused for the disk", &starter{workspaces: ok, answer: niwarun.Answer{Outcome: niwarun.Refused, Reason: "disk-floor"}}, start, 0, 1, 1},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			v := &versionReader{Version: niwarun.VersionReady}
+			srv := testServer(nil, &source{}, &conversations{}, nil)
+			srv.SetStarting(Starting{Niwa: c.st, Version: v})
+			c.ask(t, srv)
+			if v.doubts != c.doubts || c.st.listings != c.listings || len(c.st.dispatches) != c.dispatches {
+				t.Fatalf("%d doubts, %d listings, %d dispatches, want %d, %d, %d",
+					v.doubts, c.st.listings, len(c.st.dispatches), c.doubts, c.listings, c.dispatches)
+			}
+		})
+	}
+}
+
+// A niwa that gave the version probe no answer in time isn't asked for the
+// workspaces too, which would hold the page as long again.
+func TestANiwaThatGaveNoAnswerReadsUnreadable(t *testing.T) {
+	st := &starter{}
+	srv := startServer(st, niwarun.VersionUnread)
+	rec := send(t, srv.Handler(), "GET", "/api/workspaces", "", nil)
+	if !strings.Contains(rec.Body.String(), `"state":"unreadable"`) || !strings.Contains(rec.Body.String(), NiwaNoAnswer) || st.listings != 0 {
+		t.Fatalf("workspaces = %s after %d listings, want unreadable, saying niwa didn't answer, after none", rec.Body.String(), st.listings)
+	}
+}
+
+// changingVersion gives its readings in turn, the last one again and again.
+type changingVersion struct{ readings []niwarun.Version }
+
+func (v *changingVersion) Read() niwarun.Version {
+	r := v.readings[0]
+	if len(v.readings) > 1 {
+		v.readings = v.readings[1:]
+	}
+	return r
+}
+
+func (*changingVersion) Doubt() {}
+
+// A make or a retry refused for the version isn't run by itself once a new
+// reading says niwa is ready, and one asked for then runs once, whatever
+// comes of it.
+func TestAMakeAndARetryRunOnce(t *testing.T) {
+	for _, failure := range []error{nil, errors.New("no record")} {
+		m := &maker{err: failure, retryErr: failure}
+		srv := makeServer(m, niwarun.VersionReady)
+		srv.starting.Version = &changingVersion{readings: []niwarun.Version{niwarun.VersionTooOld, niwarun.VersionTooOld, niwarun.VersionReady}}
+		body := goodMake(t)
+		makeOne := func() { postMake(t, srv, body) }
+		retryOne := func() {
+			send(t, srv.Handler(), "POST", "/api/makes/0123456789abcdef/retry", `{"repo":"r"}`, acting)
+		}
+		makeOne()
+		retryOne()
+		if len(m.reqs) != 0 || len(m.retries) != 0 {
+			t.Fatalf("with %v: %d makes and %d retries while niwa is too old, want none", failure, len(m.reqs), len(m.retries))
+		}
+		makeOne()
+		retryOne()
+		if len(m.reqs) != 1 || len(m.retries) != 1 {
+			t.Fatalf("with %v: %d makes and %d retries, want one of each", failure, len(m.reqs), len(m.retries))
+		}
+	}
+}

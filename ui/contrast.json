@@ -26,10 +26,12 @@
     { "fg": "--off", "bg": "--canvas", "kind": "text" },
     { "fg": "--danger", "bg": "--surface", "kind": "text" },
     { "fg": "--danger", "bg": "--danger-tint", "kind": "text" },
+    { "fg": "--surface", "bg": "--danger", "kind": "text" },
     { "fg": "--danger", "bg": "--canvas", "kind": "text" },
     { "fg": "--line-strong", "bg": "--surface", "kind": "mark" },
     { "fg": "--rail-ink", "bg": "--rail", "kind": "text" },
     { "fg": "--rail-ink", "bg": "--rail-selected", "kind": "text" },
+    { "fg": "--rail-ink", "bg": "--rail-line", "kind": "text" },
     { "fg": "--rail-ink-2", "bg": "--rail", "kind": "text" },
     { "fg": "--rail-ink-2", "bg": "--rail-selected", "kind": "text" },
     { "fg": "--rail-working", "bg": "--rail", "kind": "mark" },
@@ -72,5 +74,5 @@
     { "fg": "--idle", "bg": "--idle-tint", "kind": "text" },
     { "fg": "--off", "bg": "--off-tint", "kind": "text" }
   ],
-  "decorative": ["--line", "--rail-line", "--knock"]
+  "decorative": ["--line", "--knock"]
 }

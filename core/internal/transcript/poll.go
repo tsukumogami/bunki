@@ -93,6 +93,7 @@ func (c *pollCache) window(path, sessionID string, start int64) (window, bool, e
 	c.put(key, info, r.clone(), end)
 	r.closeTurn()
 	win.items = r.items
+	win.calls = r.calls
 	win.end = end
 	win.startTime = r.startTime
 	win.endTime = r.stopTime
@@ -148,6 +149,7 @@ func (c *pollCache) drop(key pollKey) {
 func (r reader) clone() reader {
 	out := r
 	out.items = slices.Clone(r.items)
+	out.calls = slices.Clone(r.calls)
 	if b := r.turn.burst; b != nil {
 		cb := *b
 		cb.tools = slices.Clone(b.tools)

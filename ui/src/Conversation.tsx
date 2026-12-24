@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import { removeSession, type Fetch } from "./api";
 import { AgentText } from "./markdown";
 import { useScrollAnchor } from "./conversationOrder";
@@ -134,25 +134,41 @@ interface RemoveViewProps {
 
 // RemoveView is what shows under the header for a removal: the confirmation,
 // which reads "Removing the session…" once confirmed, or the notice an
-// answer left. Idle shows nothing.
+// answer left. Idle shows nothing. The confirmation is drawn over the
+// conversation (remove-place in styles.css), so opening it moves nothing the
+// person is reading, but for a scroll to its buttons when they're out of
+// view. It's modal: Tab goes between its two buttons only, since what comes
+// after them may be under it.
 export function RemoveView({ state, railName, refusal, onConfirm, onCancel, cancelRef }: RemoveViewProps) {
+  const confirmRef = useRef<HTMLButtonElement | null>(null);
+  const onTab = (event: ReactKeyboardEvent) => {
+    if (event.key !== "Tab" || event.ctrlKey || event.altKey || event.metaKey) {
+      return;
+    }
+    event.preventDefault();
+    (event.target === confirmRef.current ? cancelRef : confirmRef)?.current?.focus();
+  };
   switch (state) {
     case "confirming":
       return (
-        <div className="remove-confirm" role="alertdialog" aria-label={REMOVE_SESSION}>
-          <p>{removeConfirm(railName)}</p>
-          <button type="button" onClick={onConfirm}>
-            {REMOVE_SESSION}
-          </button>
-          <button type="button" ref={cancelRef} onClick={onCancel}>
-            {REMOVE_CANCEL}
-          </button>
+        <div className="remove-place">
+          <div className="remove-confirm" role="alertdialog" aria-modal="true" aria-label={REMOVE_SESSION} onKeyDown={onTab}>
+            <p>{removeConfirm(railName)}</p>
+            <button type="button" className="remove-danger" ref={confirmRef} onClick={onConfirm}>
+              {REMOVE_SESSION}
+            </button>
+            <button type="button" ref={cancelRef} onClick={onCancel}>
+              {REMOVE_CANCEL}
+            </button>
+          </div>
         </div>
       );
     case "removing":
       return (
-        <div className="remove-confirm" role="alertdialog" aria-label={REMOVE_SESSION} aria-busy="true">
-          <p>{REMOVING}</p>
+        <div className="remove-place">
+          <div className="remove-confirm" role="alertdialog" aria-label={REMOVE_SESSION} aria-busy="true">
+            <p>{REMOVING}</p>
+          </div>
         </div>
       );
     case "refused":
@@ -173,6 +189,19 @@ export function RemoveView({ state, railName, refusal, onConfirm, onCancel, canc
   }
 }
 
+// focusInView gives button the focus and scrolls the page only as far as
+// showing it needs, not at all when it's in view: a browser's own scroll to
+// a focused control can go further. The tests' DOM has no scrollIntoView.
+function focusInView(button: HTMLButtonElement | null): void {
+  if (button === null) {
+    return;
+  }
+  button.focus({ preventScroll: true });
+  if (typeof button.scrollIntoView === "function") {
+    button.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+}
+
 // useRemoval holds a removal's state and gives the header's button and what
 // shows under the header. One confirm sends one request; the answer is
 // handled with the latest props the conversation had.
@@ -185,6 +214,13 @@ function useRemoval(removal: Removal | undefined): { button: ReactNode; below: R
   }
   const sending = useRef(false);
   const cancelRef = useRef<HTMLButtonElement | null>(null);
+  const openerRef = useRef<HTMLButtonElement | null>(null);
+  // cancel closes the confirmation, sends nothing and gives the focus back to
+  // the button that opened it.
+  const cancel = () => {
+    setState("idle");
+    focusInView(openerRef.current);
+  };
   const confirming = state === "confirming";
 
   // shown says this conversation is still the one on screen. App keys the
@@ -202,7 +238,7 @@ function useRemoval(removal: Removal | undefined): { button: ReactNode; below: R
   // The confirmation takes focus, so Tab and Esc reach it at once.
   useEffect(() => {
     if (confirming) {
-      cancelRef.current?.focus();
+      focusInView(cancelRef.current);
     }
   }, [confirming]);
 
@@ -217,7 +253,7 @@ function useRemoval(removal: Removal | undefined): { button: ReactNode; below: R
         return;
       }
       event.preventDefault();
-      setState("idle");
+      cancel();
     };
     document.addEventListener("keydown", onKey, true);
     return () => document.removeEventListener("keydown", onKey, true);
@@ -263,6 +299,7 @@ function useRemoval(removal: Removal | undefined): { button: ReactNode; below: R
       <button
         type="button"
         className="remove-session"
+        ref={openerRef}
         disabled={state === "removing"}
         aria-expanded={confirming}
         onClick={() => setState(confirming ? "idle" : "confirming")}
@@ -277,7 +314,7 @@ function useRemoval(removal: Removal | undefined): { button: ReactNode; below: R
         railName={removal?.railName ?? latest.current?.railName ?? ""}
         refusal={refusal}
         onConfirm={confirm}
-        onCancel={() => setState("idle")}
+        onCancel={cancel}
         cancelRef={cancelRef}
       />
     );
