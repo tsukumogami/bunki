@@ -154,13 +154,15 @@ days() {
   }'
 }
 
-# newest <owner/repo>: the highest plain version among its releases, drafts
-# and prereleases passed over; fails when there's none or gh does.
+# newest <owner/repo>: the highest plain v<major>.<minor>.<patch> among its
+# releases, drafts, prereleases and other tags passed over; fails when there's
+# none or gh does.
 newest() {
   local tags tag best=""
   tags=$(gh api "repos/$1/releases?per_page=100" \
     --jq '.[] | select((.draft or .prerelease) | not) | .tag_name') || return 1
   while IFS= read -r tag; do
+    [[ "$tag" == v* ]] || continue
     tag=${tag#v}
     if [[ "$tag" =~ $plain_form ]] && { [ -z "$best" ] || behind "$best" "$tag" patch; }; then
       best=$tag

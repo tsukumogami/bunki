@@ -13,7 +13,8 @@
 // desktop/test/, ci.yml and two package.json files, and runs nothing.
 //
 // Usage: go run ./core/tools/windowlist [-refresh] (from the repository root)
-// Exit: 0 the list holds; 1 it doesn't, with every fault printed; 2 usage.
+// Exit: 0 the list holds; 1 it doesn't, with every fault printed; 2 usage,
+// which go run reports as 1 too.
 package main
 
 import (

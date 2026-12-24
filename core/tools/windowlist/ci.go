@@ -190,8 +190,9 @@ type command struct {
 
 // commands takes a script apart as far as finding a plain command needs:
 // words, quotes, comments and what stands between commands. A command
-// followed by || is left out, since its failure doesn't count. A script
-// handed to sh -c or bash -c is read too.
+// followed by ||, | or & is left out, since its failure doesn't count. A
+// script handed to sh -c or bash -c is read too. An if or an exit isn't
+// followed, so a command they keep from running still reads as run.
 func commands(script string) []command {
 	var out []command
 	var words []string
@@ -244,10 +245,19 @@ func commands(script string) []command {
 			for i+1 < len(script) && script[i+1] != '\n' {
 				i++
 			}
-		case c == '|' && i+1 < len(script) && script[i+1] == '|':
-			endCommand(false)
+		case c == '&' && (i > 0 && script[i-1] == '>' || i+1 < len(script) && script[i+1] == '>'):
+			// A redirect, as in 2>&1.
+			inWord = true
+			word.WriteByte(c)
+		case c == '&' && i+1 < len(script) && script[i+1] == '&':
+			endCommand(true)
 			i++
-		case strings.IndexByte("\n;&|", c) >= 0:
+		case c == '&' || c == '|':
+			endCommand(false)
+			if i+1 < len(script) && script[i+1] == '|' {
+				i++
+			}
+		case c == '\n' || c == ';':
 			endCommand(true)
 		default:
 			inWord = true

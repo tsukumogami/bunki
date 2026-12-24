@@ -390,6 +390,8 @@ func TestStepsThatRunATest(t *testing.T) {
 		{"the pattern matches another", ciFile, endToEnd, `BUNKI_CORE_BIN=x go test -run TestEndToEndTerminalSession -v`, "it needs BUNKI_CORE_BIN set"},
 		{"the step is commented out", ciFile, "        run: npm test\n", "        run: |\n          # npm test\n          true\n", `a page test": no step`},
 		{"the step's failure is dropped", ciFile, "        run: npm test\n", "        run: npm test || true\n", `a page test": no step`},
+		{"the step's failure is lost in a pipe", ciFile, "        run: npm test\n", "        run: npm test | tee out.txt\n", `a page test": no step`},
+		{"the step doesn't wait for it", ciFile, "        run: npm test\n", "        run: npm test &\n", `a page test": no step`},
 		{"the step has a condition", ciFile, "        run: npm test\n", "        if: github.actor == 'x'\n        run: npm test\n", `a page test": no step`},
 		{"the job has a condition", ciFile, "  ui:\n", "  ui:\n    if: github.actor == 'x'\n", `the job "ui" has if:`},
 		{"the page's script runs something else", "ui/package.json", "node scripts/test.mjs", "true", `a page test": no step`},
@@ -452,13 +454,13 @@ func TestEveryPageAndAppTestHasAnEnd(t *testing.T) {
 
 func TestCommands(t *testing.T) {
 	var got []string
-	for _, c := range commands("A=1 B=\"x y\" go test -run 'a|b' ./x # npm test\nxvfb-run -s \"-screen 0\" sh -c 'openbox & npm run test:installed'\nfoo | tee x\nnpm test || true\n") {
+	for _, c := range commands("A=1 B=\"x y\" go test -run 'a|b' ./x # npm test\nxvfb-run -s \"-screen 0\" sh -c 'openbox & npm run test:installed'\nfoo | tee x\nnpm test || true\nbar 2>&1 && baz\n") {
 		got = append(got, strings.Join(c.words, " "))
 		if c.words[0] == "go" && (c.env["A"] != "1" || c.env["B"] != "x y") {
 			t.Errorf("the variables read as %v", c.env)
 		}
 	}
-	want := []string{"go test -run a|b ./x", "xvfb-run -s -screen 0 sh -c openbox & npm run test:installed", "openbox", "npm run test:installed", "foo", "tee x", "true"}
+	want := []string{"go test -run a|b ./x", "xvfb-run -s -screen 0 sh -c openbox & npm run test:installed", "npm run test:installed", "tee x", "true", "bar 2>&1", "baz"}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("read %q, want %q", got, want)
 	}

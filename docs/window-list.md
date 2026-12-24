@@ -18,8 +18,9 @@ do, not how it looks. A proof is one of three:
 - A `test:` line names an automated test by its file and its name as written there. The 12
   digits at the end stand for that one test's source.
 - A `hand:` line says what is done with the real tools, what counts as a pass, and what hosted
-  tests can't show. An entry has one at most. A release is refused until each has a result in
-  `docs/window-hand-run.md`, which an agent session writes by running `scripts/hand-run.sh`.
+  tests can't show. An entry has one at most. A release is refused until each has passed, or
+  its failure is waived, in `docs/window-hand-run.md`, which an agent session writes by running
+  `scripts/hand-run.sh`.
 - An `eye:` line says why only a person looking can tell. It never holds up a release, and
   never stands beside a `hand:` line.
 
@@ -52,6 +53,7 @@ that text, and the window says it was sent.
 - test: `core/cmd/bunki-core/send_test.go` "TestSendMessage" 5fe13c88cfde
 - test: `ui/test/session.test.tsx` "sendMessage posts the text now to the task's own path" 19ee0200515e
 - test: `ui/test/session.test.tsx` "a delivery clears the box and shows the text as sent; other answers keep it" b224467b367c
+- test: `ui/test/session.test.tsx` "notices show the sentence and niwa's detail as text" 394e4665f010
 - hand: Send a message once the session's turn has ended. Passes when the send answers
   delivered and the session replies to that text. Hosted tests can't show it: their niwa is a
   stand-in, and no session answers.
@@ -93,6 +95,7 @@ gone says so where the message would be written.
 - test: `ui/test/session.test.tsx` "notices show the sentence and niwa's detail as text" 394e4665f010
 - test: `ui/test/refusal.test.tsx` "after a refused send, the refusal sentence shows once, with niwa's detail, when the list then marks the session gone" 6606564ebbea
 - test: `ui/test/held.test.tsx` "a returned message comes back to the box with its sentence, and is taken back" a7eeb0b62880
+- test: `ui/test/held.test.tsx` "an unlisted task's returned message shows its sentence and text, and is cleared" 3e668f12ac92
 - test: `ui/test/cannotmessage.test.tsx` "a gone session shows the cannot-message paragraph and no message box" 012434806dfe
 
 ### remove-a-session
@@ -134,6 +137,7 @@ what it would do. A long request can't be allowed until all of it has been shown
 - test: `core/internal/api/answer_shown_test.go` "TestAnswerShortenedNeedsWholeText" 76448ed6c6af
 - test: `ui/test/permission.test.tsx` "the conversation shows the card's tool and command, escaped, with Allow once and Deny" 2a5fe4b740aa
 - test: `ui/test/permission.test.tsx` "a shortened card keeps Allow once off until Show all, and Deny on throughout" 8e902e2f35d5
+- test: `ui/test/permission.test.tsx` "Allow once on a shortened card sends the digest of the whole text it showed" d4a883076e15
 
 ### decline-with-a-message
 
@@ -170,4 +174,5 @@ what it did meanwhile shows when bunki is opened again.
 - test: `core/cmd/bunki-core/terminal_test.go` "TestEndToEndTerminalSession" 83d053d26ded
 - hand: Stop bunki-core, message the session with niwa, start bunki-core again. Passes when
   bunki-core stops cleanly and the session's reply shows after the restart. Hosted tests can't
-  show it: the session they leave running is a stand-in process that answers nothing.
+  show it: the session they leave running is a stand-in process that answers nothing, and they
+  never open bunki again on it.

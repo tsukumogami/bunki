@@ -284,7 +284,7 @@ current
 
 # Which release is the newest.
 d=$(fresh)
-releases tsukumogami/koto v0.59.0=draft v0.58.0=prerelease v0.58.0-rc.1 nightly v0.57.0
+releases tsukumogami/koto v0.59.0=draft v0.58.0=prerelease v0.58.0-rc.1 0.58.0 nightly v0.57.0
 expect "drafts, prereleases and other tags are passed over" 0 "$covers" "$d" 0.12.0
 releases tsukumogami/koto v0.57.4 v0.58.0 v0.56.9
 expect "the highest version counts, not the latest published" 1 "koto: .* and 0\.58\.0 is out" "$d" 0.12.0
@@ -475,6 +475,15 @@ if [ "$asked" -eq "$(grep -c '^- hand:' "$d/docs/window-list.md")" ] && [ "$aske
   pass "this repository's list: every hand line is asked for"
 else
   fail "this repository's list: $asked hand steps asked for: $out"
+fi
+
+# The check refuses a release only while the job that makes one waits for it.
+prepare="$here/../.github/workflows/prepare-release.yml"
+needs=$(awk '/^  [^ #]/ { job = $1 } job == "release:" && /^    needs:/' "$prepare")
+if [[ "$needs" =~ [\ \[]window-record[],] ]]; then
+  pass "prepare-release.yml: the release waits for window-record"
+else
+  fail "prepare-release.yml: the release job doesn't need window-record: $needs"
 fi
 
 if [ "$failures" -eq 0 ]; then
