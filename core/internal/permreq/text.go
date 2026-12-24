@@ -186,8 +186,9 @@ var ownLines = []string{
 // left once spaces and what a reader could miss are gone (plain), and a
 // character outside ASCII can stand for one it may be drawn like (standsFor).
 // What draws as nothing needs no care here: shown.Show makes it visible.
-// It can take a line that is only close, an ordinary "timeout: 5" among them:
-// that puts the text behind its markers and does nothing else.
+// It takes many lines that are only close: an ordinary "timeout: 5", a row of
+// symbols, or a short word in another script before a colon. That puts the text
+// behind its markers and does nothing else.
 func imitates(text string) bool {
 	says := plain(saysUnknown)
 	var owns [][]rune
@@ -372,8 +373,9 @@ func oneLine(s string) string {
 // from a key in any case, which would let `OLD_STRING` stand in for the
 // `old_string` the harness acts on. bad is set once a field that was read
 // held a value of another type, and wrong names each such field. known is the
-// keys text, flag and number were asked for, there or not; the rest are fields
-// bunki has no label for.
+// keys text, flag and number were asked for, there or not, less those leaveBad
+// takes out for holding another type; the rest are fields bunki has no label
+// for.
 type fields struct {
 	values map[string]json.RawMessage
 	known  map[string]bool

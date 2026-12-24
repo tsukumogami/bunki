@@ -762,7 +762,7 @@ request bunki holds and a hand-off notice for any other wait.
   On a card with labels every line of the call's own text starts with a
   marker, and a command or a file with a line that would read as one of
   bunki's gets a card with labels, so neither can pass for them. The text is cut at 2,000 characters, and
-  control, bidirectional and other invisible format characters are shown
+  control, bidirectional and other invisible characters are shown
   as escapes. A shortened card says how much isn't shown yet and offers
   "Show all", and Allow once is enabled only once the whole text has been
   shown. A request whose text names
