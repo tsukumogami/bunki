@@ -28,7 +28,7 @@ interface Point {
 }
 
 // pointer is where the person's pointer was last seen; null before the first
-// move and once it leaves the page.
+// move and once it leaves the page. A finger's is kept.
 let pointer: Point | null = null;
 
 // usePointer follows the pointer, so a card that has just arrived knows where
@@ -38,8 +38,12 @@ export function usePointer(): void {
     const seen = (e: PointerEvent) => {
       pointer = { x: e.clientX, y: e.clientY };
     };
-    const left = () => {
-      pointer = null;
+    // A finger leaves the page as it lifts, though its tap may be about to be
+    // followed by another in the same place.
+    const left = (e: PointerEvent) => {
+      if (e.pointerType !== "touch") {
+        pointer = null;
+      }
     };
     document.addEventListener("pointermove", seen, true);
     document.addEventListener("pointerdown", seen, true);
@@ -48,7 +52,7 @@ export function usePointer(): void {
       document.removeEventListener("pointermove", seen, true);
       document.removeEventListener("pointerdown", seen, true);
       document.documentElement.removeEventListener("pointerleave", left);
-      left();
+      pointer = null;
     };
   }, []);
 }
