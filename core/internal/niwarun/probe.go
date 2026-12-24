@@ -103,7 +103,7 @@ type Versions struct {
 	// ctx is bunki-core's own: a probe runs under it, apart from the request
 	// that asked, and none starts once it has ended.
 	ctx   context.Context
-	find  func() (fs.FileInfo, error)
+	stat  func() (fs.FileInfo, error)
 	probe func(context.Context) Version
 	now   func() time.Time
 
@@ -123,7 +123,7 @@ type Versions struct {
 // NewVersions returns niwa's version readings, with none taken yet. Probes
 // run under ctx.
 func NewVersions(ctx context.Context, niwa Runner) *Versions {
-	return &Versions{ctx: ctx, find: niwa.file, probe: niwa.Probe, now: time.Now, kept: VersionUnread}
+	return &Versions{ctx: ctx, stat: niwa.file, probe: niwa.Probe, now: time.Now, kept: VersionUnread}
 }
 
 // file describes the niwa a run would start, following symlinks: what a link
@@ -147,7 +147,7 @@ func (r Runner) file() (fs.FileInfo, error) {
 func (v *Versions) Read() Version {
 	v.mu.Lock()
 	if v.running == nil {
-		file, err := v.find()
+		file, err := v.stat()
 		if err != nil {
 			v.kept, v.file, v.doubt = VersionMissing, nil, false
 		} else if v.due(file) {
