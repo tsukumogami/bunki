@@ -213,6 +213,9 @@ finger's place is kept once it lifts, a mouse's only while it's on the page. The
 home view turns the browser's own scroll anchoring off, as the conversation does,
 since that could bring a button under a still pointer; so there the view moves as
 something arrives above what the person reads.
+The Remove prompt's cover relies on `CardPlace` dropping presses for the first
+700 milliseconds with no buttons inside, so it must hold no button whose class
+starts with `permission-`, which would be measured as a card's.
 The conversation then notes its reading position again, so a refresh doesn't undo
 the move or scroll back past text Show all opened. `ui/test/misclick.test.tsx`
 covers it with a small layout of its own, since the tests' DOM has none.

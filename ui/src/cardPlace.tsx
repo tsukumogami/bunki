@@ -119,6 +119,11 @@ function moved(a: readonly Spot[], b: readonly Spot[]): boolean {
 // they're drawn. It looks again once all the fonts are there, for sizes that
 // changed and made up for each other, and as each press on the card begins,
 // for a move the page hasn't drawn yet.
+//
+// The Remove prompt's cover relies on this too, with no buttons inside: all it
+// gets is that presses are dropped for SETTLE_MS after it appears. It must hold
+// no button whose class starts with "permission-", or that button would be
+// measured and given room like a card's.
 export function CardPlace({ className, children }: { className?: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement | null>(null);
   const roomRef = useRef<HTMLDivElement | null>(null);

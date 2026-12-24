@@ -1314,6 +1314,29 @@ for (const name of BUTTONS) {
     });
   }
 
+  test(`a refresh of a scrolled conversation after a font left room above the card: ${name} ${STILL}`, async (t) => {
+    const core = homeCore();
+    core.items.set("asks", messages(40));
+    core.cards.set("asks", card("r1", 40));
+    await withPage(t, core, async (page) => {
+      await page.select("asks");
+      await page.scrollTo(300);
+      await page.frame();
+      page.now += LATER;
+      const at = { x: ACROSS[name], y: page.layout.rect(page.button(name)).top + 35 };
+      await page.point(at);
+      page.layout.wrapped = 1;
+      await page.frame();
+      assert.ok(page.room() > 0, "the font leaves room above the card");
+      const top = page.layout.rect(page.button(name)).top;
+      await page.refresh();
+      assert.equal(page.layout.rect(page.button(name)).top, top, "the refresh doesn't move the button");
+      page.now += LATER;
+      await page.clickAt(at);
+      assert.deepEqual(core.answers, []);
+    });
+  });
+
   test(`a page that gets shorter near its end, with room above the card: ${name} ${STILL}`, async (t) => {
     // short is how far the page is from its end. The shorter page moves the
     // buttons up by that much and no more, since it's scrolled back, and then
@@ -1458,6 +1481,43 @@ for (const name of BUTTONS) {
     }
   });
 }
+
+test("a card that goes takes every listener it added with it", async (t) => {
+  // on counts the listeners there are, by the kind of event.
+  const on = new Map<string, number>();
+  for (const [where, target] of Object.entries({ document: dom.document, fonts, window: resizes })) {
+    for (const [how, by] of [
+      ["addEventListener", 1],
+      ["removeEventListener", -1],
+    ] as const) {
+      const real = (target as unknown as EventTarget)[how];
+      t.mock.method(target as unknown as EventTarget, how, function (this: EventTarget, ...args: Parameters<EventTarget["addEventListener"]>) {
+        const kind = `${where} ${args[0]}`;
+        on.set(kind, (on.get(kind) ?? 0) + by);
+        real.apply(this, args);
+      });
+    }
+  }
+  const core = homeCore();
+  await withPage(t, core, async (page) => {
+    await page.select("asks");
+    const before = new Map(on);
+    const observers = FakeResizeObserver.all.size;
+    core.cards.set("asks", card("r1", 3));
+    await page.refresh();
+    for (const kind of ["document wheel", "document keydown", "document scroll", "document pointerup", "fonts loadingdone", "window resize"]) {
+      assert.equal(on.get(kind), (before.get(kind) ?? 0) + 1, `the card listens for ${kind}`);
+    }
+    assert.equal(FakeResizeObserver.all.size, observers + 1);
+    core.cards.delete("asks");
+    await page.refresh();
+    assert.equal(page.find((e) => e.hasClass("permission-card")).length, 0, "the card is gone");
+    for (const [kind, n] of on) {
+      assert.equal(n, before.get(kind) ?? 0, `listeners left for ${kind}`);
+    }
+    assert.equal(FakeResizeObserver.all.size, observers);
+  });
+});
 
 test("the browser's own scroll anchoring, which could bring a button under a still pointer, is off wherever a card shows", () => {
   const rules = readStylesheet(readFileSync("src/styles.css", "utf8"), "src/styles.css").filter(
