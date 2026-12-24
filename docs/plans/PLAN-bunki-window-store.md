@@ -134,7 +134,7 @@ Each step is one pull request and one group. A step that changes behaviour updat
 
 **Type**: code
 
-**Files**: `core/internal/held/held.go` (changed), `core/internal/held/deliver.go` (changed), `core/internal/held/held_test.go` (changed), `core/internal/api/held.go` (changed), `core/internal/api/held_test.go` (changed), `core/internal/pagedata/pagedata.go` (changed), `schema/bunki.task-list.v1.json` (changed), `core/cmd/bunki-core/held_test.go` (changed)
+**Files**: `core/internal/held/held.go` (changed), `core/internal/held/deliver.go` (changed), `core/internal/held/held_test.go` (changed), `core/internal/api/api.go` (changed), `core/internal/api/held.go` (changed), `core/internal/api/held_test.go` (changed), `core/internal/pagedata/pagedata.go` (changed), `schema/bunki.task-list.v1.json` (changed), `core/cmd/bunki-core/held_test.go` (changed)
 
 **Needs review from**: the window's cards and requests work, for `core/internal/pagedata/pagedata.go`.
 
