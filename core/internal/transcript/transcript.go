@@ -97,7 +97,14 @@ func RecordPath(home, instancePath, sessionID string) string {
 // Conversation reads window w of the record of the session t points at. It
 // never fails: whatever went wrong is in the returned document's status. The
 // record is found and checked by locate, then read as readWindow says.
-func (s Source) Conversation(_ context.Context, t tasks.Task, w pagedata.ConversationWindow) pagedata.Conversation {
+func (s Source) Conversation(ctx context.Context, t tasks.Task, w pagedata.ConversationWindow) pagedata.Conversation {
+	doc, _ := s.ConversationWithCalls(ctx, t, w)
+	return doc
+}
+
+// ConversationWithCalls is Conversation, and the calls its bursts count, in
+// the record's order, from the same read.
+func (s Source) ConversationWithCalls(_ context.Context, t tasks.Task, w pagedata.ConversationWindow) (pagedata.Conversation, []Call) {
 	doc := pagedata.Conversation{
 		Schema: pagedata.ConversationSchema,
 		Task:   pagedata.ConversationTask{ID: t.Entry.ID, Name: t.Entry.Name},
@@ -106,19 +113,19 @@ func (s Source) Conversation(_ context.Context, t tasks.Task, w pagedata.Convers
 	}
 	if t.Session.Agent != "" && t.Session.Agent != claudeAgent {
 		doc.Status = pagedata.StatusOtherAgent
-		return doc
+		return doc, nil
 	}
 	if s.HomeErr != nil {
-		return unreadable(doc, "couldn't find the harness home: "+s.HomeErr.Error())
+		return unreadable(doc, "couldn't find the harness home: "+s.HomeErr.Error()), nil
 	}
 
 	real, status, problem := s.locate(t)
 	switch status {
 	case pagedata.StatusNothingRecorded:
 		doc.Status = status
-		return doc
+		return doc, nil
 	case pagedata.StatusUnreadable:
-		return unreadable(doc, problem)
+		return unreadable(doc, problem), nil
 	}
 	path := RecordPath(s.Home, t.Session.InstancePath, t.Session.SessionID)
 
@@ -126,12 +133,12 @@ func (s Source) Conversation(_ context.Context, t tasks.Task, w pagedata.Convers
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		doc.Status = pagedata.StatusNothingRecorded
-		return doc
+		return doc, nil
 	case err != nil:
-		return unreadable(doc, path+": "+err.Error())
+		return unreadable(doc, path+": "+err.Error()), nil
 	case win.otherSession:
 		doc.Status = pagedata.StatusNothingRecorded
-		return doc
+		return doc, nil
 	}
 	doc.Items = append(doc.Items, win.items...)
 	doc.Start = strconv.FormatInt(win.start, 10)
@@ -141,12 +148,13 @@ func (s Source) Conversation(_ context.Context, t tasks.Task, w pagedata.Convers
 		doc.StartTime = win.startTime
 	}
 	doc.EndTime = win.endTime
-	return doc
+	return doc, win.calls
 }
 
 // window is the part of a record one read assembled.
 type window struct {
 	items              []pagedata.Item
+	calls              []Call
 	start, end         int64
 	startTime, endTime string
 	otherSession       bool
@@ -354,6 +362,7 @@ func assemble(path, sessionID string, start, before int64) (window, bool, error)
 		r.closeTurn()
 	}
 	win.items = r.items
+	win.calls = r.calls
 	win.end = end
 	win.startTime = r.startTime
 	win.endTime = r.stopTime
@@ -511,11 +520,13 @@ type origin struct {
 	Kind string `json:"kind"`
 }
 
-// block is one content block. Name is set on tool_use blocks.
+// block is one content block. ID, Name and Input are set on tool_use blocks.
 type block struct {
-	Type string `json:"type"`
-	Text string `json:"text"`
-	Name string `json:"name"`
+	Type  string          `json:"type"`
+	Text  string          `json:"text"`
+	ID    string          `json:"id"`
+	Name  string          `json:"name"`
+	Input json.RawMessage `json:"input"`
 }
 
 // reader turns record lines into items. It holds the turn being read until a
@@ -533,6 +544,10 @@ type reader struct {
 	prompts      int
 	turn         turn
 	items        []pagedata.Item
+	// calls are the calls of the items' bursts and the open one, the open
+	// turn's from turnCalls on.
+	calls     []Call
+	turnCalls int
 
 	startAt, stopAt     int64
 	startSeen, stale    bool
@@ -599,6 +614,7 @@ func (r *reader) line(raw []byte, at int64) bool {
 
 	if l.Type == "system" {
 		if command, ok := unknownCommand(l); ok {
+			r.endCalls(l.Timestamp)
 			r.closeTurn()
 			r.items = append(r.items, pagedata.Item{ID: id, Kind: pagedata.KindUnknownCommand, Time: timestamp(l.Timestamp), Text: command})
 		}
@@ -607,11 +623,16 @@ func (r *reader) line(raw []byte, at int64) bool {
 
 	if l.Type == "user" {
 		// Tool results, reminders, notifications and every other user line
-		// the harness writes produce nothing and leave the turn open.
+		// the harness writes produce nothing and leave the turn open. A
+		// result ends its call.
+		if r.results(l) {
+			return true
+		}
 		text, ok := promptText(l)
 		if !ok {
 			return true
 		}
+		r.endCalls(l.Timestamp)
 		r.closeTurn()
 		first := r.prompts == 0
 		r.prompts++
@@ -641,7 +662,7 @@ func (r *reader) line(raw []byte, at int64) bool {
 				r.text(bid, timestamp(l.Timestamp), b.Text)
 			}
 		case "tool_use":
-			r.tool(bid, b.Name)
+			r.tool(bid, l.Timestamp, b)
 		}
 		// thinking blocks and kinds this reader doesn't know produce nothing.
 	}
@@ -662,6 +683,7 @@ func (r *reader) stop(raw []byte, at int64) bool {
 	}
 	switch c {
 	case promptCut, commandCut:
+		r.endCalls(l.Timestamp)
 		r.closeTurn()
 	case textCut:
 		r.flushBurst()
@@ -683,23 +705,24 @@ func lineID(l line, at int64) string {
 	return "line@" + strconv.FormatInt(at, 10)
 }
 
-// tool adds one call to the open burst, opening one if needed. Text said
-// before it was said mid-turn, so it shows as a message, not as the turn's
-// closing message.
-func (r *reader) tool(id, name string) {
+// tool adds the call block c makes to the open burst, opening one if needed.
+// Text said before it was said mid-turn, so it shows as a message, not as the
+// turn's closing message.
+func (r *reader) tool(id, at string, c block) {
 	r.turn.events = true
 	r.flushPending()
 	if r.turn.burst == nil {
 		r.turn.burst = &burst{id: id}
 	}
-	if name == "" {
-		name = "unknown"
+	if c.Name == "" {
+		c.Name = "unknown"
 	}
 	b := r.turn.burst
 	b.calls++
-	if !slices.Contains(b.tools, name) {
-		b.tools = append(b.tools, name)
+	if !slices.Contains(b.tools, c.Name) {
+		b.tools = append(b.tools, c.Name)
 	}
+	r.calls = append(r.calls, newCall(b.id, id, c, at))
 }
 
 // text closes the open burst and holds the text as the turn's closing
@@ -807,8 +830,8 @@ func unknownCommand(l line) (string, bool) {
 	return command, true
 }
 
-// promptText returns the text of a user line a person typed or queued, and
-// false for every other user line.
+// promptText returns the text of a user line a person typed or queued, without
+// what niwa's retask puts ahead of it, and false for every other user line.
 func promptText(l line) (string, bool) {
 	if l.Origin != nil && l.Origin.Kind != "human" {
 		return "", false
@@ -851,7 +874,7 @@ func promptText(l line) (string, bool) {
 	if command, ok := commandInvocation(text); ok {
 		return command, true
 	}
-	return text, true
+	return withoutRetask(text), true
 }
 
 // commandInvocation reads the line the harness writes for a slash command a

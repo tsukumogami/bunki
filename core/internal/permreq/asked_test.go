@@ -12,6 +12,7 @@ import (
 
 	"github.com/tsukumogami/bunki/core/internal/hookclient"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/transcript"
 )
 
 const twoAsked = `{"questions":[` +
@@ -116,6 +117,11 @@ func TestQuestionAnswered(t *testing.T) {
 	ls := tb.Lines("d1")
 	if len(ls) != 1 || ls[0].Outcome != pagedata.OutcomeAnswered || ls[0].Tool != hookclient.QuestionTool || ls[0].Text != "Which one?\nWhich too?" {
 		t.Fatalf("lines %+v", ls)
+	}
+	// What it asked and when go with its line, which is placed by them.
+	asked := tb.Asked("d1")[ls[0].ID]
+	if asked.Input != transcript.InputDigest(json.RawMessage(twoAsked)) || asked.At.UTC().Format(time.RFC3339) != q.RaisedAt {
+		t.Errorf("the line's request asked %+v, want the question's input, raised at %s", asked, q.RaisedAt)
 	}
 }
 

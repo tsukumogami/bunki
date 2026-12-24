@@ -16,8 +16,10 @@ import (
 	"time"
 
 	"github.com/tsukumogami/bunki/core/internal/appdata"
+	"github.com/tsukumogami/bunki/core/internal/child"
 	"github.com/tsukumogami/bunki/core/internal/hostlib"
 	"github.com/tsukumogami/bunki/core/internal/hostlib/hostlibtest"
+	"github.com/tsukumogami/bunki/core/internal/permreq"
 )
 
 const credential = "the-api-credential"
@@ -46,6 +48,7 @@ type fakeProcess struct {
 	f      *fakeProcesses
 	pid    int
 	id     hostlib.SessionID
+	answer child.Answerer
 	events chan Event
 	quit   chan struct{} // closed once it has exited
 
@@ -55,9 +58,10 @@ type fakeProcess struct {
 	hold   chan struct{}
 	sent   []string
 	ended  []string // End or EndNow, call by call
+	did    []string // the interrupts, the endings and the replies, in order
 }
 
-func (f *fakeProcesses) Start(_ context.Context, l hostlib.Launch, id hostlib.SessionID) (Process, error) {
+func (f *fakeProcesses) Start(_ context.Context, l hostlib.Launch, id hostlib.SessionID, answer child.Answerer) (Process, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.startErr != nil {
@@ -65,7 +69,7 @@ func (f *fakeProcesses) Start(_ context.Context, l hostlib.Launch, id hostlib.Se
 	}
 	f.pid++
 	f.launches = append(f.launches, l)
-	f.last = &fakeProcess{f: f, pid: f.pid, id: id, events: make(chan Event, 16), quit: make(chan struct{})}
+	f.last = &fakeProcess{f: f, pid: f.pid, id: id, answer: answer, events: make(chan Event, 16), quit: make(chan struct{})}
 	f.lib.SetLive(id, &hostlib.LiveProcess{PID: f.pid, Started: began})
 	return f.last, nil
 }
@@ -113,6 +117,7 @@ func (p *fakeProcess) exit(why string) {
 func (p *fakeProcess) end(how string) error {
 	p.mu.Lock()
 	p.ended = append(p.ended, how)
+	p.did = append(p.did, how)
 	stuck, hold := p.stuck, p.hold
 	p.mu.Unlock()
 	if hold != nil {
@@ -141,7 +146,12 @@ func (p *fakeProcess) EndNow(ctx context.Context) error {
 }
 
 func (p *fakeProcess) Events() <-chan Event { return p.events }
-func (p *fakeProcess) Interrupt() error     { return nil }
+func (p *fakeProcess) Interrupt() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.did = append(p.did, "Interrupt")
+	return nil
+}
 func (p *fakeProcess) Live() hostlib.LiveProcess {
 	return hostlib.LiveProcess{PID: p.pid, Started: began}
 }
@@ -185,9 +195,11 @@ type world struct {
 	tools error
 	every time.Duration
 	after func(string)
+	late  func() <-chan time.Time
 
-	dir *appdata.Dir
-	m   *manager
+	dir      *appdata.Dir
+	requests *permreq.Hosted
+	m        *manager
 }
 
 func newWorld(t *testing.T) *world {
@@ -198,6 +210,8 @@ func newWorld(t *testing.T) *world {
 		env:   []string{"PATH=/usr/bin", "SECRET=hunter2"},
 		every: time.Hour,
 		after: func(string) {},
+		// A quit waits for its refusals however slow the machine is.
+		late: func() <-chan time.Time { return nil },
 	}
 }
 
@@ -208,8 +222,9 @@ func (w *world) open() *manager {
 	if err != nil {
 		w.t.Fatal(err)
 	}
+	w.requests = permreq.NewHosted(nil)
 	m, err := open(w.t.Context(), Config{
-		Dir: dir, Library: w.lib, Processes: w.procs,
+		Dir: dir, Library: w.lib, Processes: w.procs, Requests: w.requests,
 		CheckTools: func(context.Context) error { return w.tools },
 		Env:        w.env, Credential: credential,
 		NiwaPath: "/usr/bin/niwa", Shell: "/bin/zsh",
@@ -217,6 +232,7 @@ func (w *world) open() *manager {
 	if err != nil {
 		w.t.Fatal(err)
 	}
+	m.late = w.late
 	w.dir, w.m = dir, m
 	w.t.Cleanup(func() { m.cancel(); dir.Close() })
 	return m
@@ -1783,7 +1799,7 @@ func TestTheDataDirectoryHoldsNoSecrets(t *testing.T) {
 }
 
 func TestReplayPassesOverALineCutShort(t *testing.T) {
-	h := replay([]byte(`{"event":"registered","dispatch_id":"d"}` + "\n" + `{"event":"sta` + "\n" + `{"event":"stopped","why":"x"}` + "\n" + `{"event":"acted","act":"message"}` + "\n" + `{"event":"later"}`))
+	h, _ := replay([]byte(`{"event":"registered","dispatch_id":"d"}` + "\n" + `{"event":"sta` + "\n" + `{"event":"stopped","why":"x"}` + "\n" + `{"event":"acted","act":"message"}` + "\n" + `{"event":"later"}`))
 	if h.last != eventStopped || h.why != "x" || h.dispatchID != "d" || h.left != nil {
 		t.Errorf("history = %+v", h)
 	}

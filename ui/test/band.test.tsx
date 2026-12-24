@@ -640,6 +640,39 @@ test("placement is sticky: the same answers draw the same band, and a raiser rea
   }
 });
 
+// Turn ended draws each session's mark as its row does (bunki#213), so a stop
+// with nothing declared doesn't read as a finished turn.
+test("under Turn ended an unarmed stop reads Unarmed and a finished session Your turn, as in the session list", async () => {
+  const tasks = [task("finished", { mark: "your_turn", created: ago(1) }), task("silent", { mark: "your_turn", created: ago(2) }), task("unread", { mark: "your_turn", created: ago(3) })];
+  const list = doc(tasks);
+  const waits = new Map<string, SessionWait>([
+    ["finished", { kind: "next", mark: "your_turn" }],
+    ["silent", { kind: "unarmed", mark: "unarmed" }],
+  ]);
+  const rail = railFor(list, { lineage: answered([WS]), waits });
+  await mounted(railView(list, rail), async (root) => {
+    const words = (where: FakeElement[]) => where.map((e) => part(e, "mark-word"));
+    const want = ["Your turn", "Unarmed", "Your turn"];
+    assert.deepEqual(words(byClass(root, "task")), want, "the session list");
+    const entries = byClass(band(root), "turn-entry");
+    assert.deepEqual(entries.map((e) => part(e, "band-name")), ["finished", "silent", "unread"], "the entries and their order");
+    assert.deepEqual(entries.map((e) => part(e, "band-lead")?.split(" · ")[0]), want, "the band's second lines");
+    assert.deepEqual(entries.map((e) => byClass(e, "mark-unarmed").length), [0, 1, 0], "the band's shapes");
+    assert.deepEqual(words(byClass(home(root), "home-turn-entries").flatMap((ul) => byClass(ul, "home-entry"))), want, "the home view");
+  });
+});
+
+test("a tree's heading on the home view carries its top session's wait mark, as the band's does", async () => {
+  const list = doc([task("silent", { mark: "your_turn" })]);
+  const waits = new Map<string, SessionWait>([["silent", { kind: "unarmed", mark: "unarmed" }]]);
+  const needs: NeedsByTop = new Map([["silent", okRead(need("n1", { raised_by: raisedBy("silent") }))]]);
+  const rail = railFor(list, { lineage: answered([WS]), needs, waits });
+  await mounted(railView(list, rail), async (root) => {
+    const heading = byClass(home(root), "home-tree-heading");
+    assert.deepEqual(heading.map((e) => part(e, "mark-word")), ["Unarmed"]);
+  });
+});
+
 test("Turn ended lists a top with no item only when its wait is the person's turn or can't be told yet; other and need show in the rail only", async () => {
   const kinds: SessionWait["kind"][] = ["next", "owner_turn", "unarmed", "cant_tell", "pending", "other", "need"];
   const tasks = kinds.map((k, i) => task(`top-${k}`, { mark: "your_turn", created: ago(i + 1) }));

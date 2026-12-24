@@ -22,17 +22,16 @@
 // both its streams. Exiting 1, a signed-out Claude Code: the window is still
 // bunki-core's page with its task list and a conversation that opens, a band
 // across it carries the sign-in sentence and `claude auth login` as text
-// that can be selected, no control offers a new session, bunki-core's
-// workspaces answer holds the failing item, a start is refused as
-// setup-incomplete without niwa being run, and the marker is nowhere on the
-// page, in those answers or in the app's error output. Exiting 2, a sign-in
+// that can be selected, New session stays, bunki-core's workspaces answer
+// holds the item as unknown, a start goes through, and the marker is nowhere
+// on the page, in those answers or in the app's error output. Exiting 2, a sign-in
 // the app couldn't determine: the band says so and New session stays.
 //
 // Two press "Check again". On the tool-check page with niwa missing it
 // redraws the page and starts nothing; once niwa is in ~/.niwa/bin it opens
 // the session list in the page's place with one bunki-core. On the band,
-// once Claude Code is signed in, it takes the band away and brings New
-// session back with the same bunki-core.
+// it says when the answer is the same, and once Claude Code is signed in it
+// takes the band away, with the same bunki-core.
 //
 // One picks a kind of session that opens a pull request, with a stand-in gh
 // that exits 1: the form shows the GitHub notice and Start still starts it.
@@ -80,7 +79,8 @@
 // --interrupt, closes the card within 5 seconds, says the request was
 // declined and leaves its hook exiting 0 with no output; and a request still
 // held when the window closes ends its hook the same way within the quit
-// limit. A task waiting on a question shows the hand-off notice, whose Copy
+// limit. A second click where a long request's Show all was reaches neither
+// button, at three window widths. A task waiting on a question shows the hand-off notice, whose Copy
 // puts exactly `claude attach <id>` on the clipboard, read back by pasting it
 // into the message box. Every check for bunki-core leaves out `bunki-core
 // hook` processes, which belong to a task's session (isHook), and a case of
@@ -725,7 +725,7 @@ function askCore(win, method, path, body) {
   );
 }
 
-test("with Claude Code signed out, the window keeps the task list, shows the sign-in band and offers no new session", async (t) => {
+test("with Claude Code signed out, the window keeps the task list, shows the sign-in band and still starts a session", async (t) => {
   const { tools, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
   setSignIn(tools, 1);
   const { app, exited, stderrTail } = await launch(t, env);
@@ -747,21 +747,18 @@ test("with Claude Code signed out, the window keeps the task list, shows the sig
     "text",
     "the fix line can't be selected",
   );
-  assert.equal(await win.locator(".main .home button.primary", { hasText: "New session" }).count(), 0, "the home view offers a new session");
-  assert.equal(await win.locator(".tasks button.rail-new").count(), 0, "the rail offers a new session");
+  await win.locator(".main .home button.primary", { hasText: "New session" }).waitFor({ state: "visible", timeout: 5_000 });
+  assert.equal(await win.locator(".tasks button.rail-new").count(), 1, "the rail offers no new session");
 
   const workspaces = await askCore(win, "GET", "/api/workspaces");
   assert.deepEqual(JSON.parse(workspaces).setup, [
-    { id: "claude-sign-in", state: "failing", sentence: SIGN_IN_FAILING_SENTENCE, fix: [SIGN_IN_FIX] },
+    { id: "claude-sign-in", state: "unknown", sentence: SIGN_IN_FAILING_SENTENCE, fix: [SIGN_IN_FIX] },
   ]);
   const dispatches = () => niwaCalls(layout).filter((c) => JSON.stringify(c).includes("dispatch")).length;
   const before = dispatches();
-  const refusal = await askCore(win, "POST", "/api/tasks", { workspace: layout.Workspace, run_as: "plain", text: "hello" });
-  const answer = JSON.parse(refusal);
-  assert.equal(answer.result, "refused");
-  assert.equal(answer.reason, "setup-incomplete");
-  assert.equal(answer.sentence, SIGN_IN_FAILING_SENTENCE);
-  assert.equal(dispatches(), before, "niwa was run for a start refused as setup-incomplete");
+  const start = await askCore(win, "POST", "/api/tasks", { workspace: layout.Workspace, run_as: "plain", text: "hello" });
+  assert.equal(JSON.parse(start).result, "started", start);
+  assert.equal(dispatches(), before + 1, "niwa wasn't run once for the start");
 
   // A session that's already there still opens.
   await firstTask.click();
@@ -772,7 +769,7 @@ test("with Claude Code signed out, the window keeps the task list, shows the sig
   for (const [where, text] of [
     ["the page", page],
     ["the workspaces answer", workspaces],
-    ["the refusal", refusal],
+    ["the start's answer", start],
     ["the app's error output", stderrTail()],
   ]) {
     assert.ok(!text.includes("MARKER"), `claude auth status output reached ${where}`);
@@ -830,7 +827,7 @@ test("Check again on the tool-check page finds niwa put in ~/.niwa/bin and opens
   await closeAndCheckGone(t, app, exited);
 });
 
-test("Check again on the band clears it once Claude Code is signed in, and New session comes back with no restart", async (t) => {
+test("Check again on the band says when it found the same answer, and clears the band once Claude Code is signed in, with no restart", async (t) => {
   const { tools, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
   setSignIn(tools, 1);
   const { app, exited } = await launch(t, env);
@@ -838,6 +835,8 @@ test("Check again on the band clears it once Claude Code is signed in, and New s
   const band = win.locator(".setup-band");
   await band.waitFor({ state: "visible", timeout: 10_000 });
   const cores = pgrep("bunki-core");
+  await band.locator("button.setup-check").click();
+  await band.locator(".setup-checked", { hasText: "The answer is the same as before." }).waitFor({ state: "visible", timeout: 15_000 });
   setSignIn(tools, 0);
   await sleep(2_500);
   await band.locator("button.setup-check").click();
@@ -1688,6 +1687,35 @@ function raiseRequest(t, dataDir, dir, session, command) {
   return { done, output: () => out };
 }
 
+// CARD_STILL_MS is how long a permission card has to have stayed in place
+// before it's clicked: SETTLE_MS in ui/src/cardPlace.tsx, for which the card
+// drops clicks after it appears or moves, and a margin. Raise it with that.
+const CARD_STILL_MS = 700 + 200;
+
+/**
+ * Presses a button on a permission card as a person would, once the card has
+ * been in place long enough to take a click. Fails if it keeps moving for 10
+ * seconds.
+ */
+async function pressOnCard(card, name) {
+  const button = card.getByRole("button", { name });
+  // Here rather than at the click, since a scroll starts the card's wait again.
+  await button.scrollIntoViewIfNeeded({ timeout: 10_000 });
+  const end = Date.now() + 10_000;
+  let at = "";
+  let since = Date.now();
+  while (Date.now() - since < CARD_STILL_MS) {
+    assert.ok(Date.now() < end, `the card didn't stay in place for ${CARD_STILL_MS} ms, so ${name} wasn't pressed`);
+    const now = JSON.stringify(await button.boundingBox());
+    if (now !== at) {
+      at = now;
+      since = Date.now();
+    }
+    await sleep(50);
+  }
+  await button.click();
+}
+
 /** Waits up to ms for a raised request's hook to end; fails if it doesn't. */
 async function hookEnded(hook, ms) {
   const how = await Promise.race([hook.done, sleep(ms).then(() => "timeout")]);
@@ -1786,7 +1814,7 @@ test("a permission request shows as a card in the window and Allow once, Deny an
   assert.equal(counted.headings, 0, "a heading outside the band still counts what waits");
   assert.equal((await card.locator(".label").textContent()).trim(), "Asks to use Bash");
   assert.equal((await card.locator("pre.text").innerText()).trim(), "make lint");
-  await card.getByRole("button", { name: "Allow once" }).click();
+  await pressOnCard(card, "Allow once");
   let how = await hookEnded(hook, 5_000);
   assert.deepEqual(how, { code: 0, signal: null, out: `${layout.AllowLine}\n` }, "Allow once didn't reach the hook");
   await card.waitFor({ state: "detached", timeout: 10_000 });
@@ -1798,7 +1826,7 @@ test("a permission request shows as a card in the window and Allow once, Deny an
   hook = raiseRequest(t, dataDir, work, layout.SessionID, "make deploy");
   await card.waitFor({ state: "visible", timeout: 10_000 });
   assert.equal((await card.locator("pre.text").innerText()).trim(), "make deploy");
-  await card.getByRole("button", { name: "Deny" }).click();
+  await pressOnCard(card, "Deny");
   how = await hookEnded(hook, 5_000);
   assert.deepEqual(how, { code: 0, signal: null, out: `${layout.DenyLine}\n` }, "Deny didn't reach the hook");
   await card.waitFor({ state: "detached", timeout: 10_000 });
@@ -1851,6 +1879,95 @@ test("a permission request shows as a card in the window and Allow once, Deny an
   t.diagnostic(`the held request's hook ended ${Date.now() - closedAt} ms after the window closed`);
   assert.deepEqual(how, { code: 0, signal: null, out: "" }, "the held request's hook didn't exit 0 with no output on quit");
   assert.ok(!existsSync(join(dataDir, "hook.sock")), "hook.sock outlived bunki-core");
+});
+
+/** The characters a card shows of a request's text before Show all. */
+const CARD_SHOWS = 2_000;
+
+/**
+ * Presses the pointer twice on the card's Show all, without moving it, in a
+ * window width pixels wide. Says which of the card's buttons stand under any
+ * point of Show all's old place, which moved up from where they stood, and how
+ * many presses the page got.
+ */
+async function showAllTwice(win, card, width) {
+  const cdp = await win.context().newCDPSession(win);
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
+  assert.equal(await win.evaluate(() => window.innerWidth), width, "the window didn't take the width");
+  // Where the buttons stood is read at the first press, since pressOnCard scrolls.
+  await card.getByRole("button", { name: "Show all" }).evaluate((button) => {
+    const seen = { presses: 0 };
+    window.showAllSeen = seen;
+    window.addEventListener("pointerdown", () => {
+      seen.presses += 1;
+      if (seen.presses === 1) {
+        const { x, y, width, height } = button.getBoundingClientRect();
+        seen.at = { x, y, width, height };
+        seen.tops = [...document.querySelectorAll(".permission-card .actions button")].map((b) => b.getBoundingClientRect().top);
+      }
+    }, true);
+  });
+  await pressOnCard(card, "Show all");
+  const at = await win.evaluate(() => window.showAllSeen.at);
+  const x = at.x + at.width / 2;
+  const y = at.y + at.height / 2;
+  await win.locator(".permission-allow:not([disabled])").waitFor({ state: "visible", timeout: 5_000 });
+  const under = await win.evaluate((box) => {
+    const found = new Set();
+    for (let px = box.x + 1; px < box.x + box.width; px += 2) {
+      for (let py = box.y + 1; py < box.y + box.height; py += 2) {
+        const hit = document.elementFromPoint(px, py)?.closest("button:not([disabled])");
+        if (hit !== null && hit !== undefined) {
+          found.add(hit.textContent);
+        }
+      }
+    }
+    return [...found].sort();
+  }, at);
+  const rose = await win.evaluate(() => {
+    const buttons = [...document.querySelectorAll(".permission-card .actions button")];
+    return buttons.filter((b, i) => b.getBoundingClientRect().top < window.showAllSeen.tops[i] - 1).map((b) => b.textContent);
+  });
+  await win.mouse.click(x, y);
+  const presses = await win.evaluate(() => window.showAllSeen.presses);
+  await cdp.detach();
+  return { under, rose, presses };
+}
+
+test("a second click where Show all was reaches neither Allow once nor Deny, however wide the window", async (t) => {
+  const { work, home, layout, env } = setUp(t, { withNiwa: true, kotoVersion: "0.56.0" });
+  const { app, exited } = await launch(t, { ...env, CLAUDE_CONFIG_DIR: layout.ClaudeHome });
+  const win = await app.firstWindow();
+  const task = win.locator(".task-list li button.task").first();
+  await task.waitFor({ state: "visible", timeout: 10_000 });
+  await task.click();
+  const dataDir = coreDataDir(home);
+  assert.ok(await waitFor(() => existsSync(join(dataDir, "hook.sock")), 10_000), "bunki-core made no hook.sock");
+
+  // One character past what the card shows, on a line short enough that it
+  // adds no row: the buttons then have only the "(shortened)" line's room to
+  // move up into. Without that room kept, both would move up to where Show all
+  // was. The card's own guard then only pushes them just clear of the pointer,
+  // so the second click alone wouldn't show it: where they stand does.
+  const command = `${"echo line\n".repeat(199)}echo ok\npwd`;
+  assert.equal(command.length, CARD_SHOWS + 1);
+  const card = win.locator(".permission-card");
+  for (const width of [1280, 640, 480]) {
+    processRecord(layout, "waiting", "permission prompt");
+    const hook = raiseRequest(t, dataDir, work, layout.SessionID, command);
+    await card.waitFor({ state: "visible", timeout: 10_000 });
+    const nothingMoved = { under: [], rose: [], presses: 2 };
+    assert.deepEqual(await showAllTwice(win, card, width), nothingMoved, `the card after two presses, at ${width} pixels`);
+    await sleep(500);
+    assert.equal(hook.output(), "", `the second click answered the request at ${width} pixels`);
+    // The request still stands, and Deny itself still answers it.
+    await pressOnCard(card, "Deny");
+    const how = await hookEnded(hook, 5_000);
+    assert.deepEqual(how, { code: 0, signal: null, out: `${layout.DenyLine}\n` }, `Deny didn't reach the hook at ${width} pixels`);
+    await card.waitFor({ state: "detached", timeout: 10_000 });
+    processRecord(layout, "idle", null);
+  }
+  await closeAndCheckGone(t, app, exited);
 });
 
 test("a task waiting on a question shows the hand-off notice, and Copy puts exactly its attach command on the clipboard", async (t) => {
@@ -2460,7 +2577,7 @@ test("gold is drawn only on Your turn and Waiting marks, a populated band's head
 
   // The request is answered from its card, so nothing of it stands.
   await win.locator(".home .home-entry").first().click();
-  await card.getByRole("button", { name: "Allow once" }).click();
+  await pressOnCard(card, "Allow once");
   await card.waitFor({ state: "detached", timeout: 10_000 });
   await hookEnded(hook, 5_000);
 

@@ -9,6 +9,7 @@ import {
   startTask,
   type Fetch,
   type StartTaskResult,
+  type StartWarnings,
 } from "./api";
 import { askGithub, GithubNotice, type GithubProblem } from "./GithubNotice";
 import { EMPTY_FIELDS, MakeForm, MakeNoticeView, withParent, type MakeFields, type MakeNotice } from "./MakeForm";
@@ -29,6 +30,10 @@ export const STARTING = "Starting…";
 
 // The box's own sentences.
 export const NOT_READ = "bunki couldn't read niwa's list of workspaces.";
+
+// CHECKING_AGAIN stands under the last answer while the form, opened again,
+// asks whether niwa is ready now.
+export const CHECKING_AGAIN = "Checking again...";
 export const NOT_FINISHED_MARK = "Not finished";
 export const CANT_START = "A session can't start here until these clone.";
 export const RETRY_NOT_SENT = "bunki didn't start this retry.";
@@ -219,10 +224,11 @@ interface Props {
   fetchFn: Fetch;
   onRefused?: (() => void) | undefined;
   // onStarted is called with the new session's id once niwa has started it,
-  // so the list can be read again at once and the session shown.
+  // so the list can be read again at once. App decides whether to show the
+  // session: not over a view the person has gone to since.
   // The root it was started in comes with it, since it may not be the
   // window's workspace.
-  onStarted?: ((id: string, root: string) => void) | undefined;
+  onStarted?: ((id: string, root: string, warnings?: StartWarnings) => void) | undefined;
   // workspace is the root the window shows, if any: the form chooses it
   // once the workspaces document lists it, and again when it changes.
   workspace?: string | null | undefined;
@@ -239,17 +245,27 @@ interface Props {
   // again: the form then reads the workspaces document again, keeping what
   // was typed.
   setupReads?: number | undefined;
+  // onSetupRead is called when the read setupReads asked for is over, with
+  // its document, or null when it got none.
+  onSetupRead?: ((doc: Workspaces | null) => void) | undefined;
   // bridge is the desktop app's, which the form asks whether gh is signed in
   // when the kind of session opens a pull request. A page outside the app has
   // none, and asks nothing.
   bridge?: Pick<Bridge, "githubSignIn"> | undefined;
 }
 
+// niwaNotReady says the last workspaces read failed or found no niwa that
+// could answer. A niwa that lists no workspaces is ready; one still being
+// read for the first time (null) isn't known to be anything yet.
+function niwaNotReady(workspaces: Workspaces | "failed" | null): boolean {
+  return workspaces === "failed" || (workspaces !== null && workspaces.state !== "ready" && workspaces.state !== "none");
+}
+
 // NewTask is the new-session form, which the page shows in its main area and
 // keeps mounted while hidden: it reads the run-as choices once and the
-// workspaces once and again after each setup check, then starts a task with
-// one niwa dispatch.
-export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspaces, hidden = false, workspace, setupReads = 0, bridge }: Props) {
+// workspaces once, again after each setup check and again when it's opened
+// while niwa wasn't ready, then starts a task with one niwa dispatch.
+export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspaces, hidden = false, workspace, setupReads = 0, onSetupRead, bridge }: Props) {
   const [workspaces, setWorkspaces] = useState<Workspaces | "failed" | null>(null);
   useEffect(() => {
     if (workspaces !== null && workspaces !== "failed") {
@@ -467,12 +483,36 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
     void getWorkspaces(fetchFn).then((r) => {
       if (current) {
         showWorkspaces(r);
+        onSetupRead?.(r.ok ? r.value : null);
       }
     });
     return () => {
       current = false;
     };
-  }, [setupReads, fetchFn, showWorkspaces]);
+  }, [setupReads, fetchFn, showWorkspaces, onSetupRead]);
+
+  // Opening the form after an answer that wasn't niwa ready reads the
+  // workspaces again, once, so a niwa put right since is seen. The last
+  // answer stays drawn until a good read replaces it, with CHECKING_AGAIN
+  // under it while the read runs. A version probe slower
+  // than this read's time limit goes on without it, and the next opening gets
+  // what it found.
+  const wasHidden = useRef(hidden);
+  const [checking, setChecking] = useState(false);
+  useEffect(() => {
+    const opened = wasHidden.current && !hidden;
+    wasHidden.current = hidden;
+    if (!opened || checking || !niwaNotReady(workspaces)) {
+      return;
+    }
+    setChecking(true);
+    void getWorkspaces(fetchFn).then((r) => {
+      if (live.current) {
+        setChecking(false);
+        showWorkspaces(r);
+      }
+    });
+  }, [hidden, checking, workspaces, fetchFn, showWorkspaces]);
 
   // While a make runs, the box reads it every second until it ends.
   useEffect(() => {
@@ -685,7 +725,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       setForm(next.form);
       setNotice(next.notice);
       if (r.result === "started") {
-        onStarted?.(r.id, sent.workspace);
+        onStarted?.(r.id, sent.workspace, r.warnings);
       }
       // The core refuses a start while a setup item is failing. The page
       // offers no start then, so this refusal means the setup changed after
@@ -765,6 +805,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
   return (
     <NewTaskView
       workspaces={workspaces}
+      checking={checking}
       unreadable={unread}
       onRetryRecord={(id) => void openRecord(id)}
       makeNotice={makeNotice}
@@ -783,6 +824,9 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
 
 interface ViewProps {
   workspaces: Workspaces | "failed" | null;
+  // checking says the workspaces are being read again after an answer that
+  // wasn't niwa ready.
+  checking?: boolean | undefined;
   runAs: RunAs[];
   form: Form;
   starting: boolean;
@@ -806,6 +850,7 @@ interface ViewProps {
 // lists a workspace; otherwise the box says why not.
 export function NewTaskView({
   workspaces,
+  checking = false,
   runAs,
   form,
   starting,
@@ -822,10 +867,17 @@ export function NewTaskView({
   let body;
   if (workspaces === null) {
     body = null;
-  } else if (workspaces === "failed") {
-    body = <p className="notice">{NOT_READ}</p>;
-  } else if (workspaces.state !== "ready" || workspaces.workspaces.length === 0) {
-    body = <p className="notice">{workspaces.sentence ?? NOT_READ}</p>;
+  } else if (workspaces === "failed" || workspaces.state !== "ready" || workspaces.workspaces.length === 0) {
+    body = (
+      <>
+        <p className="notice">{workspaces === "failed" ? NOT_READ : (workspaces.sentence ?? NOT_READ)}</p>
+        {checking && (
+          <p className="notice" role="status">
+            {CHECKING_AGAIN}
+          </p>
+        )}
+      </>
+    );
   } else {
     const chosen = workspaces.workspaces.find((w) => w.root === form.workspace);
     const unfinished = chosen?.not_finished === true;
@@ -930,6 +982,32 @@ export function NewTaskView({
           Make a workspace
         </button>
       )}
+    </section>
+  );
+}
+
+// leftOutSentence says how many of niwa's warnings aren't shown, and why.
+function leftOutSentence(n: number): string {
+  const [what, them] = n === 1 ? ["1 more warning, or part of one", "it"] : [`${n} more warnings, or parts of them`, "them"];
+  return `niwa printed ${what}. bunki doesn't show ${them}, because a warning may hold an address or a credential, or there were too many; niwa prints its warnings in full when it runs in a terminal.`;
+}
+
+// StartWarningsView shows what niwa warned of as it started a session, until
+// the person dismisses it. Each line is a text child, so nothing in it is
+// markup or a link. It takes the look of the notice a removal leaves.
+export function StartWarningsView({ warnings, onDismiss }: { warnings: StartWarnings; onDismiss: () => void }) {
+  return (
+    <section className="remove-notice" aria-label="Warnings from the start">
+      <p>niwa printed warnings as it started this session.</p>
+      {warnings.lines.map((line, i) => (
+        <p key={i} className="detail">
+          {line}
+        </p>
+      ))}
+      {warnings.leftOut > 0 && <p>{leftOutSentence(warnings.leftOut)}</p>}
+      <button type="button" onClick={onDismiss}>
+        Dismiss
+      </button>
     </section>
   );
 }

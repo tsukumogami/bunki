@@ -16,6 +16,9 @@ func TestEnvKeepsOnlyAllowedVariablesAndUsesTheSearchPath(t *testing.T) {
 	in := []string{
 		"PATH=/bin:relative",
 		"HOME=/home/dev",
+		"USER=dev",
+		"LOGNAME=dev",
+		"TMPDIR=/t",
 		"LANG=C.UTF-8",
 		"LC_ALL=C",
 		"XDG_CONFIG_HOME=/c",
@@ -29,6 +32,9 @@ func TestEnvKeepsOnlyAllowedVariablesAndUsesTheSearchPath(t *testing.T) {
 	want := []string{
 		"PATH=/opt/niwa/bin:/usr/bin",
 		"HOME=/home/dev",
+		"USER=dev",
+		"LOGNAME=dev",
+		"TMPDIR=/t",
 		"LANG=C.UTF-8",
 		"LC_ALL=C",
 		"XDG_CONFIG_HOME=/c",

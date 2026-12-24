@@ -495,6 +495,37 @@ test("a start into another workspace opens the session in that workspace's windo
   });
 });
 
+// What the person picked in the starting window after Start stays there too
+// (bunki#112); the start still goes to its own workspace's window.
+test("a start into another workspace leaves the session picked in the starting window open", async (t) => {
+  const core = new StartingCore();
+  core.tasks = [...core.tasks, { ...task("reading", OTHER), name: "reading" }];
+  const browser = new FakeBrowser();
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const held: Fetch = async (input, init) => {
+    const r = await core.fetch(input, init);
+    if (init?.method === "POST" && input === "/api/tasks") {
+      await answered;
+    }
+    return r;
+  };
+  await mountedMany(t, async (mount) => {
+    const there = await mount(<App fetchFn={withNeeds(core.fetch)} workspace={addressWorkspace(browser.window(WS))} />);
+    const here = await mount(<App fetchFn={withNeeds(held)} workspace={addressWorkspace(browser.window(OTHER))} />);
+    await startIn(here, WS);
+    await click(byClass(here, "task").find((e) => e.textContent.includes("reading")));
+    assert.ok(openedSession(here), "the person opened a session of this window");
+    answer();
+    await settle();
+    assert.ok(openedSession(here), "it stays open once the start is answered");
+    assert.ok(openedSession(there), "the other window opens the new session");
+    assert.ok(shownStarted(there), there.textContent);
+  });
+});
+
 test("a window that opens for a start in its workspace opens the session, with the Started notice", async (t) => {
   const core = new StartingCore();
   const browser = new FakeBrowser();
@@ -507,6 +538,26 @@ test("a window that opens for a start in its workspace opens the session, with t
     assert.ok(shownStarted(there), `expected "${STARTED_NOTICE}" in the window that opened; saw: ${there.textContent}`);
     assert.ok(openedSession(there), "that window opens the session");
     assert.ok(!shownStarted(here), "the starting window doesn't say it as well");
+  });
+});
+
+// niwa's warnings go with the start, through the storage both windows share.
+test("a start into another workspace shows niwa's warnings in that workspace's window", async (t) => {
+  const core = new StartingCore();
+  const browser = new FakeBrowser();
+  Reflect.set(globalThis.window, "localStorage", browser.window(null).localStorage);
+  t.after(() => Reflect.deleteProperty(globalThis.window, "localStorage"));
+  const warned: Fetch = async (input, init) =>
+    init?.method === "POST" && input === "/api/tasks"
+      ? (await core.fetch(input, init), reply(200, { result: "started", id: "started-1", warnings: ["niwa: warning: made up"] }))
+      : core.fetch(input, init);
+  await mountedMany(t, async (mount) => {
+    const there = await mount(<App fetchFn={withNeeds(warned)} workspace={addressWorkspace(browser.window(WS))} />);
+    const here = await mount(<App fetchFn={withNeeds(warned)} workspace={addressWorkspace(browser.window(OTHER))} />);
+    await startIn(here, WS);
+    assert.ok(openedSession(there), "that window opens the session");
+    assert.match(there.textContent, /niwa: warning: made up/);
+    assert.doesNotMatch(here.textContent, /niwa: warning: made up/);
   });
 });
 

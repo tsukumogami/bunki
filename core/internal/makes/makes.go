@@ -301,8 +301,9 @@ type Manager struct {
 	dir  *appdata.Dir
 	niwa Niwa
 	now  func() time.Time
-	// grace is how long niwa gets between SIGTERM and SIGKILL when a run
-	// is ended.
+	// grace is the longest niwa's process group gets between SIGTERM and
+	// SIGKILL when a run is ended; SIGKILL goes sooner once niwa's output
+	// ends.
 	grace time.Duration
 
 	// mu guards run, records, last and every write of a record, so two
@@ -356,8 +357,8 @@ type run struct {
 // New returns a manager whose runs write their records in dir and run niwa
 // under ctx: ending ctx ends a make in progress, and the run reads as cut
 // off. A make also ends after MakeLimit and a retry after RetryLimit. An
-// ended run's niwa gets SIGTERM, then SIGKILL grace later; bunki-core passes
-// api.RunGrace.
+// ended run's niwa gets SIGTERM, then SIGKILL at most grace later, sooner
+// once its output ends; bunki-core passes api.RunGrace.
 func New(ctx context.Context, dir *appdata.Dir, niwa Niwa, grace time.Duration) *Manager {
 	return &Manager{
 		ctx: ctx, dir: dir, niwa: niwa, now: time.Now, grace: grace, records: map[string]*run{}, unread: map[string]string{},

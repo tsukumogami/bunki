@@ -51,7 +51,6 @@ func TestEnabledReadsTheConfigsPlugins(t *testing.T) {
 		{"an array of tables named claude", "[[claude]]\nplugins = [\"shirabe@shirabe\"]\n", false},
 		{"a plugin with no marketplace", "[claude]\nplugins = [\"shirabe@\", \"shirabe\"]\n", false},
 		{"a name that only starts with shirabe", "[claude]\nplugins = [\"shirabe-x@m\"]\n", false},
-		{"an array over several lines isn't read", "[claude]\nplugins = [\n  \"shirabe@shirabe\",\n]\n", false},
 		{"an entry it can't read leaves the line unread", "[claude]\nplugins = [\"a\\\"b@c\", \"shirabe@shirabe\"]\n", false},
 		{"a commented-out line", "[claude]\n# plugins = [\"shirabe@shirabe\"]\n", false},
 		{"windows line ends", "[claude]\r\nplugins = [\"shirabe@shirabe\"]\r\n", true},
@@ -60,6 +59,50 @@ func TestEnabledReadsTheConfigsPlugins(t *testing.T) {
 			home, root := config(t, c.text)
 			if got := Enabled(home, root); got != c.want {
 				t.Fatalf("Enabled = %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+// TestEnabledReadsAnArrayOverSeveralLines: TOML allows line ends, comments
+// and one trailing comma inside an array. An array the reader can't follow to
+// its end names nothing, whatever it read on the way.
+func TestEnabledReadsAnArrayOverSeveralLines(t *testing.T) {
+	const reads = "[claude]\nplugins = "
+	for _, c := range []struct {
+		what, text string
+		want       bool
+	}{
+		{"one entry a line, with a trailing comma", reads + "[\n  \"koto-skills@koto\",\n  \"shirabe@shirabe\",\n]\n", true},
+		{"no trailing comma", reads + "[\n  \"koto-skills@koto\",\n  'shirabe@shirabe'\n]\n", true},
+		{"comments between the entries", reads + "[ # the plugins\n  # workflows\n  \"shirabe@shirabe\", # it's this one, [sic]\n\n  # \"other@m\",\n  \"koto-skills@koto\"\n  # end\n] # done\ntrust_instances = true\n", true},
+		{"a comma on a line of its own", reads + "[\"koto-skills@koto\"\n  ,\n  \"shirabe@shirabe\"]", true},
+		{"windows line ends", "[claude]\r\nplugins = [\r\n  \"shirabe@shirabe\", # one\r\n]\r\n", true},
+		{"after other keys, indented", "[workspace]\nname = \"w\"\n\n[claude]\ntrust_instances = true\n  plugins = [\n\t\"shirabe@shirabe\",\n  ]\n", true},
+		{"a string holding a comma, a bracket and a hash", reads + "[\n  \"a,]#b@m\",\n  \"shirabe@shirabe\",\n]\n", true},
+		{"no shirabe", reads + "[\n  \"koto-skills@koto\",\n]\n", false},
+		{"an empty array", reads + "[\n]\n", false},
+		{"shirabe only in a comment", reads + "[\n  # \"shirabe@shirabe\",\n  \"koto-skills@koto\", # 'shirabe@shirabe'\n]\n", false},
+		{"shirabe only inside another string", reads + "[\n  \"x, 'shirabe@shirabe'\",\n]\n", false},
+		{"another table's array", "[workspace]\nplugins = [\n  \"shirabe@shirabe\",\n]\n[claude]\n", false},
+		{"no closing bracket", reads + "[\n  \"shirabe@shirabe\",\n", false},
+		{"a table where the closing bracket should be", reads + "[\n  \"shirabe@shirabe\",\n[workspace]\nx = []\n", false},
+		{"no comma between two entries", reads + "[\n  \"shirabe@shirabe\"\n  \"koto-skills@koto\"\n]\n", false},
+		{"two commas", reads + "[\"shirabe@shirabe\",,]\n", false},
+		{"a leading comma", reads + "[, \"shirabe@shirabe\"]\n", false},
+		{"a value that isn't a string", reads + "[\n  \"shirabe@shirabe\",\n  5,\n]\n", false},
+		{"an escape after shirabe", reads + "[\n  \"shirabe@shirabe\",\n  \"a\\\"b@c\",\n]\n", false},
+		{"a string that never closes", reads + "[\n  \"shirabe@shirabe\",\n  \"koto-skills@koto,\n]\n", false},
+		{"a string across lines", reads + "[\"\"\"\nshirabe@shirabe\"\"\"]\n", false},
+		{"something after the closing bracket", reads + "[\n  \"shirabe@shirabe\",\n] x\n", false},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			home, root := config(t, c.text)
+			switch got := Enabled(home, root); {
+			case c.want && !got:
+				t.Error("an array written over several lines reads as no skills")
+			case !c.want && got:
+				t.Error("a config that names no skills, or can't be parsed, reads as some")
 			}
 		})
 	}

@@ -11,6 +11,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/child"
 	"github.com/tsukumogami/bunki/core/internal/hookclient"
 	"github.com/tsukumogami/bunki/core/internal/pagedata"
+	"github.com/tsukumogami/bunki/core/internal/transcript"
 )
 
 // The questions of the sessions niwa runs. Table holds one per session, apart
@@ -192,7 +193,14 @@ func (t *Table) take(a *asked) {
 // askedLine adds a's line to its task's lines: what was asked, never what was
 // answered. Call it with t.mu held.
 func (t *Table) askedLine(a *asked, outcome string) {
-	t.addLine(&request{id: a.id, task: a.task, tool: hookclient.QuestionTool, shown: questionsText(a.questions)}, outcome)
+	t.addLine(&request{
+		id:     a.id,
+		task:   a.task,
+		tool:   hookclient.QuestionTool,
+		shown:  questionsText(a.questions),
+		raised: a.raised,
+		input:  transcript.InputDigest(a.input),
+	}, outcome)
 }
 
 // endedLine leaves the line of a question that ended in its session while bunki

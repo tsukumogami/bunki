@@ -1,0 +1,79 @@
+# Packages
+
+Read this before changing how the deb, the tarball, the zips, the disk images or the icon are built or checked. The commands these notes describe, the macOS ones that check an installed app's signature included, are in [CLAUDE.md](../../CLAUDE.md#build-and-test). The cask test's four files are the two macOS zips and the two disk images.
+
+## Names, icons and the Linux packages
+
+Every package but the deb is named by `BUNKI_VERSION`: the short commit on a
+pull request or a push to `main`, the tag without its `v` in a release (which
+also passes `-c.extraMetadata.version="$BUNKI_VERSION"` so the app carries it;
+elsewhere it says 0.0.0). The deb is named by `DEB_VERSION`, which is also its
+control `Version`: `packaging/deb-version.sh` replaces the first `-` with `~`,
+so dpkg sorts `0.1.0~rc.1` below `0.1.0`. A release maps the tag's version, CI
+maps `0.0.0-ci.<commit>`, and `check-deb.sh` reads `DEB_VERSION` from the
+environment. `npm run build` writes the icons and `toolkit-minimums`, the
+`toolkit.ts` minimums one tool per line, which every package carries in its
+resources for `install.sh`. The icon is two committed drawings,
+`icon/bunki.svg` (a dispatch tree on the indigo tile) for 64 pixels and up
+and `icon/bunki-small.svg` (the tree cut to one generation) below that.
+`scripts/make-icon.mjs` draws them with a reader of its own, which refuses
+any element, attribute, colour form or path command outside the small subset
+the drawings use, so it fetches and installs nothing and writes the same
+bytes every run: `dist/icons/<n>x<n>.png` at 16, 24, 32, 48, 64, 128, 256 and
+512 pixels (linux.icon in `electron-builder.yml`; the deb installs each under
+`/usr/share/icons/hicolor`, the tarball carries the 512-pixel one as
+`bunki.png`), and `dist/bunki.icns` (mac.icon), whose images keep Apple's
+margin of 100 pixels in 1024. `test/icon.test.mjs` covers the reader, the
+sizes and the .icns; `check-deb.sh`, `check-tar.sh` and `check-zip.sh`
+compare the packages' icons with the files the build drew. To change the
+icon, edit the drawings. `package:linux` makes both the deb and
+`bunki-<version>-linux-x64.tar.gz`, the app folder with `bunki.png` and the
+launcher entry template `bunki.desktop.in` (from `linux/`) at its top.
+`scripts/add-launcher.sh` then repacks the tarball, owned by root, with
+`bunki-launcher` (from `linux/`) beside `bunki`: a `sh` script that starts
+`bunki` with `--no-sandbox` only while
+`/proc/sys/kernel/apparmor_restrict_unprivileged_userns` reads `1`, as on
+Ubuntu 24.04, where a per-user copy has no AppArmor profile. It's added after
+the build so the deb, made from the same app folder, never holds it.
+`scripts/check-launcher.sh` runs it against a stub `bunki` and a stand-in
+sysctl file. `scripts/check-tar.sh` checks the tarball as `check-deb.sh`
+checks the deb, fuses included, and also `bunki-launcher`, root ownership and
+every entry's mode and symlink target; CI checks that both fail a package
+whose bunki can run as Node, and that `check-tar.sh` fails a tarball without
+`bunki-launcher` or with it not executable.
+
+## The macOS packages
+
+The electron
+package's script fetches only one architecture into
+`node_modules/electron/dist`, so it runs once per architecture and each
+runtime moves to `build/electron/darwin-<arch>`, which the `package:mac:*`
+scripts name. The apps are ad-hoc signed; electron-builder skips signing on a
+pull request unless `CSC_FOR_PULL_REQUEST` is `true`, which CI sets.
+`scripts/check-zip.sh` unpacks a zip with `ditto` and checks the signature,
+each binary's architecture, bunki-core's build settings and commit, the
+minimum macOS version, the bundled pages, `toolkit-minimums`, the fuses and
+that no file but a Mach-O binary holds `no-sandbox` or
+`ELECTRON_DISABLE_SANDBOX`; with `--app <bunki.app>` it checks an app folder
+in place. `scripts/check-dmg.sh` attaches an image read-only at a private
+mount point, checks for `bunki.app` and the `Applications` link, runs
+`check-zip.sh --app` on the mounted app and detaches the image however it
+ends. Its attach and detach, and every hdiutil call in CI's image self-test,
+go through `scripts/hdiutil-retry.sh`, which tries a busy image (exit 16)
+again up to five times three seconds apart and names any hdiutil command
+that fails for good with its exit code; `scripts/check-dmg_test.sh` checks
+both against a stand-in hdiutil in the Linux job. CI also checks that `check-zip.sh` fails an Apple Silicon zip holding
+the Intel bunki-core, a bunki that can run as Node and a script setting
+`ELECTRON_DISABLE_SANDBOX`, and that
+`check-dmg.sh` fails an Apple Silicon image with no `Applications` link, the
+Intel bunki-core and a script passing `--no-sandbox`, then installs the
+runner's zip with `install.sh` as on Linux, checking the installed app's
+signature:
+
+## The Homebrew cask's install test
+
+`test-cask-install.sh` needs Homebrew: it fills the cask from a
+`checksums.txt` over those four files, runs `brew style` and `brew audit
+--cask` on it in a local tap, installs it from the local zips into a
+scratch Applications folder, uninstalls it, and checks a wrong SHA-256
+fails the install.

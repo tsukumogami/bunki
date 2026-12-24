@@ -73,6 +73,11 @@ var WireNames = []WireName{
 	// koto's wait read: the reason a session waiting on a harness task is
 	// armed, and the kind of an item that waits on one.
 	{"task", Value},
+	// The fixed words of the notices niwa puts ahead of a message it
+	// delivers, which the transcript reader matches so as not to show them.
+	{"This session was stopped and woken with a new task", Anywhere},
+	{"The task follows", Anywhere},
+	{"This is a notice from niwa, not a new task", Anywhere},
 }
 
 // Check parses each source and returns one line per string literal that

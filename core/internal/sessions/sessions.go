@@ -4,13 +4,15 @@
 // niwa's hold says a session exists, the log says how it got where it is, and
 // a restart joins the two (Open). The manager starts no program: it hands a
 // launch to Processes, and asks niwa for everything else through
-// hostlib.Library. Nothing uses it yet.
+// hostlib.Library. The permission requests of its sessions are held by
+// permreq.Hosted, which it keeps in step with its list. Nothing uses it yet.
 package sessions
 
 import (
 	"context"
 	"time"
 
+	"github.com/tsukumogami/bunki/core/internal/child"
 	"github.com/tsukumogami/bunki/core/internal/hostlib"
 )
 
@@ -48,17 +50,19 @@ type Manager interface {
 	// process couldn't be ended: only a stop or an end is left.
 	Message(ctx context.Context, id hostlib.SessionID, text string) error
 
-	// Interrupt stops the turn in flight. The session keeps running.
+	// Interrupt stops the turn in flight, once the permission requests the
+	// session has open are refused. The session keeps running.
 	Interrupt(ctx context.Context, id hostlib.SessionID) error
 
-	// Stop ends a running session's process, one still starting included. The
-	// session can be resumed.
+	// Stop ends a running session's process, one still starting included, once
+	// its open permission requests are refused. The session can be resumed.
 	Stop(ctx context.Context, id hostlib.SessionID) error
 
 	// Resume starts a stopped session's process again.
 	Resume(ctx context.Context, id hostlib.SessionID) error
 
-	// End finishes a session for good, ending its process if it has one.
+	// End finishes a session for good, ending its process as Stop does if it
+	// has one.
 	End(ctx context.Context, id hostlib.SessionID) error
 
 	// Dismiss forgets a removed session and deletes its log.
@@ -67,8 +71,8 @@ type Manager interface {
 	// List returns every session, oldest first.
 	List() []Session
 
-	// Quit ends every process at once and refuses every later act. It
-	// returns when they're gone or ctx ends.
+	// Quit refuses every open permission request, ends every process at once
+	// and refuses every later act. It returns when they're gone or ctx ends.
 	Quit(ctx context.Context) error
 }
 
@@ -152,8 +156,9 @@ const (
 type Processes interface {
 	// Start starts a session's process from launch, unchanged, and sends it
 	// nothing: every message, the first one included, is the manager's to
-	// send. ctx bounds the start only. An error means no process is left.
-	Start(ctx context.Context, launch hostlib.Launch, id hostlib.SessionID) (Process, error)
+	// send. answer replies to its permission requests, as child.Start says. ctx
+	// bounds the start only. An error means no process is left.
+	Start(ctx context.Context, launch hostlib.Launch, id hostlib.SessionID, answer child.Answerer) (Process, error)
 
 	// EndOrphan ends a process an earlier bunki left behind, and returns nil
 	// once it's gone. It may have been gone already: no process has its id, or

@@ -24,7 +24,9 @@ Each session in the list carries a mark:
 
 A session that niwa refused a message to shows the reason in place of its
 mark, such as "Instance gone". A selected session shows its conversation:
-every prompt, one line per burst of tool calls, and every message the agent
+every prompt, one line per burst of tool calls, the answer to each permission
+request beside the call it was for when bunki can tell which that was, and every
+message the agent
 writes, the last one in each turn marked as its closing message. The newest
 comes first. A long conversation opens on its latest few dozen items, read
 from the end of the record, and "Earlier messages" loads the ones before them.
@@ -195,5 +197,6 @@ document per line, what its setup check found failing: niwa, koto, shirabe,
 Claude Code, the shirabe plugin, or Claude Code's sign-in, which it learns from
 the exit status of `claude auth status`. bunki-core shows the items in a band
 over the page, and refuses a session start with the reason `setup-incomplete`
-while one is failing. A sign-in the app couldn't determine is shown and
-refuses nothing. `--setup-on-stdin` without `--exit-with-stdin` is refused.
+while one is failing. The sign-in is never failing: when Claude Code says it
+isn't signed in, or the app couldn't tell, the band says so and refuses
+nothing. `--setup-on-stdin` without `--exit-with-stdin` is refused.

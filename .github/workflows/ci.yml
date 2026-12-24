@@ -1,10 +1,23 @@
 name: CI
 
+# A draft pull request runs the Linux jobs only. The macOS jobs (core-macos,
+# desktop-macos and install-route-macos) run on a ready one and on main.
+# ready_for_review starts a run when a draft is marked ready, at the same head
+# and with no new commit. Naming types replaces the default list, so opened,
+# synchronize and reopened are named too.
+#
+# GitHub doesn't require any job of this workflow, so a skipped macOS job
+# doesn't stop a merge: whoever merges checks that all three ran and passed at
+# the final head.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
 
+# A newer run of the same pull request, from a push or from marking it ready,
+# cancels the one before it. A push to main is a group of its own, so its run
+# is never cancelled.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -51,6 +64,21 @@ jobs:
           done
           exit "$status"
 
+      # Every session working in the repository loads the whole of CLAUDE.md,
+      # so notes about one part of bunki live in docs/notes. The limit leaves
+      # room for a new command or index line, not for a component's notes.
+      - name: CLAUDE.md is within its size limit
+        env:
+          CLAUDE_MD_LIMIT: "16000"
+        run: |
+          size=$(wc -c < CLAUDE.md)
+          size=$((size))
+          if [ "$size" -gt "$CLAUDE_MD_LIMIT" ]; then
+            echo "::error file=CLAUDE.md::CLAUDE.md is $size bytes, over its limit of $CLAUDE_MD_LIMIT. Put a new note in the page under docs/notes its subject belongs to (the table under \"Where the notes are\" in CLAUDE.md says which), or in a new page there with a line in that table. CLAUDE.md keeps only the commands, the rules for every change and that table."
+            exit 1
+          fi
+          echo "CLAUDE.md is $size bytes of at most $CLAUDE_MD_LIMIT"
+
       - name: LICENSE is the unmodified Apache-2.0 text
         run: |
           echo "$LICENSE_SHA256  LICENSE" | sha256sum --check --strict
@@ -83,7 +111,7 @@ jobs:
 
   # The page: type check, lint (with the lint's own planted-violation
   # self-test), unit tests and the production build. The build is handed to
-  # the core job, which embeds it.
+  # the jobs that embed it, core and core-macos among them.
   ui:
     runs-on: ubuntu-latest
     defaults:
@@ -129,17 +157,14 @@ jobs:
   # bunki-core: static checks, the read-only guards with their self-tests,
   # unit tests, the promptness test, then the built binary run end to end
   # against a fake niwa and under the sentinel, which also has to catch a
-  # build that writes. Everything runs on Linux and macOS except the steps
+  # build that writes. core-macos runs the same steps on macOS, except the ones
   # marked Linux-only, each of which says why.
   core:
+    name: core (ubuntu-latest)
     needs: ui
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     # The commands below are the ones CLAUDE.md lists; change both together.
-    steps:
+    steps: &core-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -255,6 +280,21 @@ jobs:
         run: |
           BUNKI_TEST_SHIRABE="$GITHUB_WORKSPACE/_shirabe" go test -count=1 -run '^TestPullRequestKindsAreSkills$' -v ./core/internal/skills | tee "$RUNNER_TEMP/kinds.txt"
           grep -q -e '^--- PASS: TestPullRequestKindsAreSkills' "$RUNNER_TEMP/kinds.txt" || { echo "the list wasn't checked against shirabe"; exit 1; }
+
+  # core's steps on macOS. It's a job of its own because a job's if: can't read
+  # its matrix, and scripts/check-release-required-checks.sh can't read a matrix
+  # built from an expression. Keep the name: prepare-release.yml's
+  # required-checks holds it.
+  #
+  # A re-run keeps the event it was started by, so re-running all of a draft's
+  # run after the pull request is marked ready would skip this job again at
+  # the ready head. That's why any attempt after the first runs it.
+  core-macos:
+    name: core (macos-latest)
+    needs: ui
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft || github.run_attempt > 1
+    runs-on: macos-latest
+    steps: *core-steps
 
   # The desktop app on Ubuntu 24.04: run the toolkit finder's unit tests,
   # build bunki-core with the page embedded, package the app as a deb and a
@@ -589,9 +629,10 @@ jobs:
   # the other architecture's. Each zip and image is offered as its own
   # download for 14 days on pushes to main and pull requests from branches
   # in this repository; a pull request from a fork runs the same checks but
-  # uploads nothing.
+  # uploads nothing. A draft skips it, as core-macos says.
   desktop-macos:
     needs: ui
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft || github.run_attempt > 1
     runs-on: macos-latest
     defaults:
       run:
@@ -850,24 +891,22 @@ jobs:
   # the files docs/install/install-script.md lists changed, that the app's own
   # check accepts what was installed, and that a second run skips it all.
   #
-  # It's a job of its own because it runs other repositories' main branches:
-  # it has the workflow's read-only token, uploads nothing, and no release
-  # asset is built from its machine. Every other job that runs
+  # This job and install-route-macos, which runs the same steps on macOS, are
+  # jobs of their own because they run other repositories' main branches: each
+  # has the workflow's read-only token, uploads nothing, and no release asset
+  # is built from its machine. Every other job that runs
   # packaging/test-install.sh, release.yml's included, uses stand-ins only.
-  # prepare-release.yml's required-checks names both of its runs.
+  # prepare-release.yml's required-checks holds both names; keep them.
   install-route:
+    name: install-route (ubuntu-24.04)
     needs: ui
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, macos-latest]
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     defaults:
       run:
         working-directory: desktop
-    steps:
+    steps: &install-route-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -940,6 +979,19 @@ jobs:
           BUNKI_TEST_APT: real
           GITHUB_TOKEN: ${{ github.token }}
         run: packaging/test-install.sh desktop/release "${{ steps.build.outputs.version }}" --real-installers
+
+  # install-route's steps on macOS. A draft skips it, as core-macos says.
+  install-route-macos:
+    name: install-route (macos-latest)
+    needs: ui
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft || github.run_attempt > 1
+    runs-on: macos-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: desktop
+    steps: *install-route-steps
 
   # The release configuration, checked and built as a snapshot so a broken
   # .goreleaser.yaml fails here rather than on a version tag. It publishes

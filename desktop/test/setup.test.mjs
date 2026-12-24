@@ -195,7 +195,7 @@ test("an auth status still running after the kill limit is ended with its whole 
   assert.ok(await waitFor(() => !alive(pid) && !alive(kid), 4000), "the process group outlived the kill limit");
 });
 
-test("auth status gets only PATH, HOME, the locale and XDG_ variables and CLAUDE_CONFIG_DIR", async (t) => {
+test("auth status gets only PATH, HOME, USER, LOGNAME, TMPDIR, the locale and XDG_ variables and CLAUDE_CONFIG_DIR", async (t) => {
   const dir = newDir(t);
   const envFile = join(dir, "env");
   // A /bin/sh stand-in printing its environment with /usr/bin/env. The
@@ -205,6 +205,9 @@ test("auth status gets only PATH, HOME, the locale and XDG_ variables and CLAUDE
   const given = {
     PATH: "/usr/bin:/bin",
     HOME: dir,
+    USER: "someone",
+    LOGNAME: "someone-else",
+    TMPDIR: dir,
     LANG: "C.UTF-8",
     LC_ALL: "C",
     LC_MESSAGES: "C",
@@ -230,7 +233,7 @@ test("auth status gets only PATH, HOME, the locale and XDG_ variables and CLAUDE
   );
   const shellAdded = new Set(["PWD", "SHLVL", "_"]);
   const passed = Object.keys(got).filter((name) => !shellAdded.has(name)).sort();
-  assert.deepEqual(passed, ["CLAUDE_CONFIG_DIR", "HOME", "LANG", "LC_ALL", "LC_MESSAGES", "PATH", "XDG_CONFIG_HOME", "XDG_DATA_HOME"]);
+  assert.deepEqual(passed, ["CLAUDE_CONFIG_DIR", "HOME", "LANG", "LC_ALL", "LC_MESSAGES", "LOGNAME", "PATH", "TMPDIR", "USER", "XDG_CONFIG_HOME", "XDG_DATA_HOME"]);
   for (const name of passed) {
     assert.equal(got[name], given[name], `${name} wasn't passed as given`);
   }
@@ -239,6 +242,18 @@ test("auth status gets only PATH, HOME, the locale and XDG_ variables and CLAUDE
   }
   assert.doesNotMatch(dump, /leak-/);
 });
+
+for (const name of ["USER", "LOGNAME", "TMPDIR"]) {
+  test(`a signed-in claude that needs ${name} to find its sign-in sends no setup item`, async (t) => {
+    // The stand-in answers signed out unless it gets the variable, so taking
+    // one off sessionEnv's list fails here. It doesn't show that a real
+    // claude needs the variable: that hasn't been measured.
+    const { dir, path } = standIn(t, `[ -n "$${name}" ] && exit 0\nexit 1`);
+    const given = { USER: "someone", LOGNAME: "someone", TMPDIR: dir };
+    const { report } = await checkSetup({}, { findToolkit: async () => toolkit(dir, path, "ok", given) });
+    assert.deepEqual(JSON.parse(toSetupLine(report)).items.map((i) => i.sentence), []);
+  });
+}
 
 test("a claude that is signed in only through a variable of the app's own environment is reported as not signed in (missing)", async (t) => {
   // The stand-in exits 0 only when it can see the token. The token is in
@@ -570,7 +585,7 @@ test("a gh that refuses --no-refresh is asked once more without it", async (t) =
   assert.ok(Date.now() - started < 3000);
 });
 
-test("gh gets only PATH, HOME, the locale and XDG_ variables, so a token only in the app's environment doesn't count", async (t) => {
+test("gh gets only PATH, HOME, USER, LOGNAME, TMPDIR, the locale and XDG_ variables, so a token only in the app's environment doesn't count", async (t) => {
   const dump = join(newDir(t), "env");
   const gh = standInGh(t, `/usr/bin/env > '${dump}'\n[ -n "$GH_TOKEN$GITHUB_TOKEN$GH_CONFIG_DIR$BUNKI_TEST_GH" ] && exit 0\nexit 1`);
   process.env.BUNKI_TEST_GH = "made-up-0";
@@ -579,6 +594,9 @@ test("gh gets only PATH, HOME, the locale and XDG_ variables, so a token only in
   });
   const given = {
     ...gh.env,
+    USER: "someone",
+    LOGNAME: "someone",
+    TMPDIR: gh.home,
     LANG: "C.UTF-8",
     LC_ALL: "C",
     XDG_CONFIG_HOME: join(gh.home, "config"),
@@ -593,7 +611,7 @@ test("gh gets only PATH, HOME, the locale and XDG_ variables, so a token only in
   const names = text.trim().split("\n").map((line) => line.slice(0, line.indexOf("=")));
   // The stand-in's shell adds these three of its own.
   const passed = names.filter((n) => !["PWD", "SHLVL", "_"].includes(n)).sort();
-  assert.deepEqual(passed, ["HOME", "LANG", "LC_ALL", "PATH", "XDG_CONFIG_HOME"]);
+  assert.deepEqual(passed, ["HOME", "LANG", "LC_ALL", "LOGNAME", "PATH", "TMPDIR", "USER", "XDG_CONFIG_HOME"]);
   assert.doesNotMatch(text, /made-up/);
 });
 

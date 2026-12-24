@@ -95,7 +95,7 @@ type Line struct {
 // checks them first, so one that passed while the machine slept can't be
 // answered afterwards.
 //
-// The session manager will keep the lines in each session's log and the holder
+// The session manager keeps the lines in each session's log and the holder
 // in step with its list, which is what three of the methods are for: Restore
 // hands back a log's lines when bunki opens, Forget drops a session the person
 // dismissed, and Owns tells the API whether a session is held here or in Table.

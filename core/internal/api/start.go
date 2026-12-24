@@ -10,6 +10,7 @@ import (
 
 	"github.com/tsukumogami/bunki/core/internal/makes"
 	"github.com/tsukumogami/bunki/core/internal/niwarun"
+	"github.com/tsukumogami/bunki/core/internal/shown"
 	"github.com/tsukumogami/bunki/core/internal/skills"
 )
 
@@ -25,6 +26,7 @@ const (
 	NiwaTooOldSentence    = "bunki needs niwa v0.49.0 or later."
 	NoWorkspaceSentence   = "niwa has no workspace on this machine yet."
 	WorkspacesUnreadable  = "bunki couldn't read niwa's list of workspaces."
+	NiwaNoAnswer          = "niwa didn't answer in time. Try again in a moment."
 	AlreadyStarting       = "bunki is already starting a session."
 	WorkspaceGoneSentence = "niwa doesn't list this workspace any more."
 	StoppingSentence      = "bunki is stopping."
@@ -57,16 +59,24 @@ const maxStartBody = niwarun.MaxPrompt + 4<<10
 // Starter starts tasks through niwa. niwarun.Runner is the real one.
 type Starter interface {
 	Workspaces(ctx context.Context) ([]niwarun.Workspace, error)
-	Dispatch(ctx context.Context, dir string, req niwarun.DispatchRequest) niwarun.Answer
+	Dispatch(ctx context.Context, dir string, req niwarun.DispatchRequest) niwarun.StartAnswer
 }
 
-// Starting is what the server needs to start tasks: niwa, what the version
-// probe found when bunki-core started, the harness home whose
+// VersionReader says whether niwa is there and new enough. Read returns the
+// reading that holds now, which may take a version probe first, and Doubt has
+// the next Read take it again. niwarun.Versions is the real one.
+type VersionReader interface {
+	Read() niwarun.Version
+	Doubt()
+}
+
+// Starting is what the server needs to start tasks: niwa, its version, read
+// again when it may have changed, the harness home whose
 // installed-plugins record lists the skills a task can run as, and the
 // person's home directory.
 type Starting struct {
 	Niwa        Starter
-	Version     niwarun.Version
+	Version     VersionReader
 	HarnessHome string
 	// Home is the person's home directory, the default parent of a new
 	// workspace's folder when niwa lists no workspace to take one from.
@@ -123,15 +133,35 @@ type RunAsList struct {
 }
 
 // notReady returns the state and sentence that keep the page from offering
-// to start a task because of niwa itself, or "" when niwa is ready.
+// to start a task because of niwa itself, or "" when niwa is ready. It may
+// wait for a version probe, as long as niwarun.Versions.Read says at most.
 func (s *Server) notReady() (string, string) {
-	switch {
-	case s.starting.Niwa == nil || s.starting.Version == niwarun.VersionMissing:
+	if s.starting.Niwa == nil {
 		return StateMissing, NiwaMissingSentence
-	case s.starting.Version == niwarun.VersionTooOld:
+	}
+	switch s.starting.Version.Read() {
+	case niwarun.VersionMissing:
+		return StateMissing, NiwaMissingSentence
+	case niwarun.VersionTooOld:
 		return StateTooOld, NiwaTooOldSentence
+	case niwarun.VersionUnread:
+		return StateUnreadable, NiwaNoAnswer
 	}
 	return "", ""
+}
+
+// listWorkspaces asks niwa for its workspaces. An answer bunki can't read may
+// come from another version than the one read last, so it puts that reading in
+// doubt. A niwa that's gone is seen without that, and a listing cut short
+// because the page went away says nothing of niwa. defaultParent, in makes.go,
+// asks niwa without this on purpose: it falls back to the home directory, and
+// the page's own listing meets the same fault.
+func (s *Server) listWorkspaces(ctx context.Context) ([]niwarun.Workspace, error) {
+	found, err := s.starting.Niwa.Workspaces(ctx)
+	if err != nil && !errors.Is(err, niwarun.ErrNotFound) && ctx.Err() == nil {
+		s.starting.Version.Doubt()
+	}
+	return found, err
 }
 
 func (s *Server) workspaces(w http.ResponseWriter, r *http.Request) {
@@ -148,7 +178,7 @@ func (s *Server) workspaces(w http.ResponseWriter, r *http.Request) {
 		answer()
 		return
 	}
-	found, err := s.starting.Niwa.Workspaces(r.Context())
+	found, err := s.listWorkspaces(r.Context())
 	switch {
 	case errors.Is(err, niwarun.ErrNotFound):
 		doc.State, doc.Sentence = StateMissing, NiwaMissingSentence
@@ -219,10 +249,15 @@ func (s *Server) runAsOptions() []RunAs {
 	return opts
 }
 
-// StartResult is the answer to a start request.
+// StartResult is the answer to a start request. Warnings are niwa's own
+// warnings about a task it started, escaped to be shown as plain text, and
+// WarningsLeftOut is how many more it printed, or parts of them, that aren't
+// among them.
 type StartResult struct {
 	ActResult
-	ID string `json:"id,omitempty"`
+	ID              string   `json:"id,omitempty"`
+	Warnings        []string `json:"warnings,omitempty"`
+	WarningsLeftOut int      `json:"warnings_left_out,omitempty"`
 }
 
 // start starts one task: it checks the request, checks the workspace against
@@ -288,7 +323,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 	}
 	req.Prompt = prompt
 
-	found, err := s.starting.Niwa.Workspaces(r.Context())
+	found, err := s.listWorkspaces(r.Context())
 	switch {
 	case errors.Is(err, niwarun.ErrNotFound):
 		writeJSON(w, refused(StateMissing, NiwaMissingSentence))
@@ -330,10 +365,35 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 	// permission request from a session it holds.
 	s.markStale()
 	if answer.Outcome == niwarun.Started {
-		writeJSON(w, StartResult{ActResult: ActResult{Result: resultStarted, Declined: []niwarun.Declined{}}, ID: answer.ID})
+		writeJSON(w, StartResult{
+			ActResult:       ActResult{Result: resultStarted, Declined: []niwarun.Declined{}},
+			ID:              answer.ID,
+			Warnings:        shownWarnings(answer.Warnings.Lines),
+			WarningsLeftOut: answer.Warnings.LeftOut,
+		})
 		return
 	}
-	writeJSON(w, StartResult{ActResult: actResult(answer)})
+	// A niwa that doesn't take the command line may be another version than
+	// the one read last. The start isn't tried again: the person decides.
+	if answer.Outcome == niwarun.Refused && answer.Reason == niwarun.ReasonUsage {
+		s.starting.Version.Doubt()
+	}
+	writeJSON(w, StartResult{ActResult: actResult(answer.Answer)})
+}
+
+// shownWarnings are niwa's warning lines as the page shows them: a character
+// that would hide or reorder text becomes a visible escape, and a line the
+// escapes made too long is cut, ending in "…".
+func shownWarnings(lines []string) []string {
+	var out []string
+	for _, line := range lines {
+		s := shown.Show(line)
+		if s.Shortened {
+			s.Text += "…"
+		}
+		out = append(out, s.Text)
+	}
+	return out
 }
 
 // offeredSkill returns the skill runAs names when the run-as list offers it
