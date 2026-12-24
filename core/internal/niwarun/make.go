@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +16,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/tsukumogami/bunki/core/internal/fsread"
 )
 
 // The argument words of niwa workspace make and niwa workspace retry,
@@ -99,7 +102,8 @@ func (f Folder) Parent() string { return filepath.Dir(f.s) }
 // niwa's name=<n>,group=<g>,url=<url> form. It's non-empty, at most 2048
 // bytes, doesn't start with '-' and holds no control character or
 // surrounding space, so niwa can't read it as a flag. NewRepoLine is the only
-// way to make one that isn't empty.
+// way to make one that isn't empty, but for from, which adds https:// to a
+// valid one: that keeps every rule but the length, which it can pass by 8.
 type RepoLine struct{ s string }
 
 // NewRepoLine validates s as a repository line.
@@ -112,6 +116,39 @@ func NewRepoLine(s string) (RepoLine, error) {
 
 // Arg is the line as niwa's argument.
 func (l RepoLine) Arg() string { return l.s }
+
+// hostPathRe matches a repository line whose address is host/owner/repo with
+// no scheme: a host name with a dot in it, then at least two path segments.
+// The groups are what comes before the address (nothing, or niwa's keys up to
+// url=), the address, and its host. An address with a colon or an '@' ahead of
+// the path, or one that starts with '.', '/' or '~', doesn't match: git reads
+// those already.
+var hostPathRe = regexp.MustCompile(`^((?:(?:name|group)=[^,]*,)*url=)?` +
+	`(((?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z](?:[A-Za-z0-9-]*[A-Za-z0-9])?)` +
+	`(?:/[A-Za-z0-9._~-]+){2,}/?)$`)
+
+// from is the line as a make run from dir hands it to niwa. git reads
+// host/owner/repo as a local path, so such an address gets https:// ahead of
+// it. It's left alone when dir holds anything named like the host, or that
+// can't be told: the line may then mean a local folder. Only that first name
+// is looked at, so a local path under it stays local even when the rest is
+// mistyped, while one whose first name isn't there reads as a web address.
+func (l RepoLine) from(dir string) RepoLine {
+	m := hostPathRe.FindStringSubmatch(l.s)
+	if m == nil {
+		return l
+	}
+	before, address, host := m[1], m[2], m[3]
+	for _, segment := range strings.Split(address, "/") {
+		if segment == "." || segment == ".." {
+			return l
+		}
+	}
+	if _, err := fsread.Lstat(filepath.Join(dir, host)); !errors.Is(err, fs.ErrNotExist) {
+		return l
+	}
+	return RepoLine{before + "https://" + address}
+}
 
 // RepoLines is the list of repositories one make clones: one to
 // MaxRepoLines lines. NewRepoLines is the only way to make one that isn't
@@ -145,6 +182,15 @@ func (r RepoLines) Args() []string {
 	return args
 }
 
+// from is the lines as a make run from dir hands them to niwa.
+func (r RepoLines) from(dir string) RepoLines {
+	out := make([]RepoLine, 0, len(r.lines))
+	for _, l := range r.lines {
+		out = append(out, l.from(dir))
+	}
+	return RepoLines{out}
+}
+
 // Lines is the lines as the person typed them.
 func (r RepoLines) Lines() []string {
 	out := make([]string, 0, len(r.lines))
@@ -168,7 +214,8 @@ type StreamResult struct {
 }
 
 // Make runs `niwa workspace make --json --repo <r1> [--repo <r2> ...] <name>
-// <folder>` from the folder's parent. It returns niwa's lines as they're
+// <folder>` from the folder's parent, a host/owner/repo line with https://
+// ahead of it (see RepoLine.from). It returns niwa's lines as they're
 // printed, and a wait function to call once the channel is closed. Ending ctx
 // ends niwa's whole process group: SIGTERM, then SIGKILL grace later. No
 // validated value starts with '-', so no "--" is needed before the operands.
@@ -178,7 +225,7 @@ func (r Runner) Make(ctx context.Context, grace time.Duration, name WorkspaceNam
 	}
 	return r.stream(ctx, invocation{
 		dir:   folder.Parent(),
-		args:  append(append([]string{subWorkspace, subMake, flagJSON}, repos.Args()...), name.Arg(), folder.Arg()),
+		args:  append(append([]string{subWorkspace, subMake, flagJSON}, repos.from(folder.Parent()).Args()...), name.Arg(), folder.Arg()),
 		grace: grace,
 	})
 }
