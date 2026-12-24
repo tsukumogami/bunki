@@ -4,6 +4,8 @@ bunki is a desktop app for starting tasks with Claude Code, an AI coding tool, a
 
 You're the **timer**. The other person is the **walker**. Follow this page from top to bottom. When you're done you send back one thing: the [record](#8-fill-in-the-record) at the end, filled in. Don't show the walker this page.
 
+Read this as a web page, on GitHub, not as a plain text file: some of the commands are only right when copied from the web page.
+
 ## 1. What you need
 
 - **A walker** who has never installed or used bunki and didn't write its README. After one walk they've installed bunki, so they can't do another: a walk on Ubuntu and a walk on macOS take two walkers.
@@ -28,17 +30,19 @@ One walk covers one system, Ubuntu 24.04 or macOS 15. The computer has to be cle
 
 Then get the computer ready, in the account the walker will use:
 
-1. Install Claude Code, version 2.1.183 or later, from [its setup page](https://docs.anthropic.com/en/docs/claude-code/setup).
-2. Have the walker sign in to it with `claude auth login`.
-3. Install git and curl. On Ubuntu, run `sudo apt-get install -y git curl`. macOS has curl; for git, run `xcode-select --install` and wait until the window it opens says the software was installed.
+1. Install git and curl. On Ubuntu, run `sudo apt-get install -y git curl`. macOS has curl; for git, run `xcode-select --install` and wait until the window it opens says the software was installed. If it says the tools are already installed, there's nothing to wait for. If it asks for an administrator's name and password, the Mac's owner has to type them.
+2. Install Claude Code, version 2.1.183 or later, from [its setup page](https://docs.anthropic.com/en/docs/claude-code/setup).
+3. Have the walker sign in to it with `claude auth login`.
 4. On Ubuntu, make sure the walker knows the computer's administrator password. The install asks for it.
 
 ## 3. Check the computer
 
 Open a terminal in the walker's account (on a Mac, the app called Terminal). Run each command in the table for your system and compare what it prints.
 
-- **A row that starts with "No bunki", "No tool" or "No plugin" doesn't match:** the computer isn't clean. Don't walk on it. Use another one, or another fresh account or virtual machine. A bunki in a Mac's `/Applications` is seen by every account, so a new account doesn't help there.
-- **Any other row doesn't match:** put it right if step 2 says how. Otherwise write it in the record and go on.
+- **A row that starts with "No bunki", "No tool" or "No plugin" doesn't match:** the computer isn't clean. Don't walk on it. Use another one, or another fresh account or virtual machine. Every account on a Mac sees a bunki in `/Applications` and a tool in `/opt/homebrew/bin` or `/usr/local/bin`, so for those you need another Mac.
+- **"The system" doesn't match:** this computer can't be used for this walk. Use one from the table in step 2.
+- **"bunki's port is free" doesn't match:** a bunki is still open in some account, and the walker's won't start. Log out every other account, restart the Mac and check again. If it still doesn't match, use another Mac.
+- **Any other row doesn't match** (Claude Code, the sign-in, git and curl, an SSH key): put it right if step 2 says how. Otherwise write it in the record and go on.
 
 Describe a difference in your own words. Don't paste what a command printed: it can hold the account's name.
 
@@ -53,10 +57,10 @@ Close the terminal before the walker sits down.
 | Signed in | `claude auth status >/dev/null 2>&1; echo $?` | `0` |
 | git and curl | `git --version; curl --version \| head -1` | a version for each |
 | No bunki package | `dpkg -s bunki` | that it isn't installed |
-| No tools on the path | `bash -lic 'command -v bunki niwa koto shirabe'; echo $?` | nothing, then a number other than `0` |
+| No tools on the path | `bash -lic 'command -v bunki niwa koto shirabe'; echo $?` | nothing, then a number other than `0`; a line with a folder path means a tool is there |
 | No tool folders | `ls -d ~/.niwa ~/.koto ~/.shirabe` | "No such file or directory" three times |
 | No plugin | `grep -c shirabe ~/.claude/plugins/installed_plugins.json` | `0`, or that the file doesn't exist |
-| No SSH key | `ls ~/.ssh` | no key file; if there is one, write that down |
+| No SSH key | `ls ~/.ssh` | no key file: nothing, or that the folder doesn't exist. A name starting `id_` is a key; if there is one, write that down |
 
 ### On macOS 15
 
@@ -68,11 +72,11 @@ Close the terminal before the walker sits down.
 | git and curl | `xcode-select -p; git --version; curl --version \| head -1` | a folder, then a version for each |
 | No bunki app | `ls -d ~/Applications/bunki.app /Applications/bunki.app` | "No such file or directory" twice |
 | bunki's port is free | `nc -z 127.0.0.1 7471; echo $?` | a number other than `0` |
-| No tools on the path | `zsh -lic 'command -v bunki niwa koto shirabe'; echo $?` | nothing, then a number other than `0` |
+| No tools on the path | `SHELL_SESSIONS_DISABLE=1 zsh -lic 'command -v bunki niwa koto shirabe'; echo $?` | nothing, then a number other than `0`; a line with a folder path means a tool is there |
 | No tools in shared folders | `ls /opt/homebrew/bin /usr/local/bin \| grep -E '^(bunki\|niwa\|koto\|shirabe)$'` | none of the four names; a message that a folder doesn't exist is fine |
 | No tool folders | `ls -d ~/.niwa ~/.koto ~/.shirabe` | "No such file or directory" three times |
 | No plugin | `grep -c shirabe ~/.claude/plugins/installed_plugins.json` | `0`, or that the file doesn't exist |
-| No SSH key | `ls ~/.ssh` | no key file; if there is one, write that down |
+| No SSH key | `ls ~/.ssh` | no key file: nothing, or that the folder doesn't exist. A name starting `id_` is a key; if there is one, write that down |
 
 ## 4. Open the links
 
@@ -97,10 +101,11 @@ Read these to the walker before the clock starts:
 Your own rules:
 
 - Don't help, don't point at the screen and don't answer questions about bunki. When the walker asks something, say "do what you think the page means" and write the question down.
+- Read step 6 through before the clock starts, so you know what to watch for.
 - Each time the walker chooses between two readings of the page, or does something it doesn't say, that's a **guess**. Write down the step and what they did.
-- Write down each **prompt the system shows**: a password request, or a question from the system in a window. On Ubuntu the README names one, the administrator password. On macOS it names none, so any prompt there matters.
+- Write down each **prompt the system shows**: a password request, or a question from the system in a window. On Ubuntu the README names one, the administrator password, which may be asked for more than once. On macOS it names none, so any prompt there matters.
 
-The task is the one the README gives. It needs no GitHub account and no GitHub sign-in.
+**The task** is the README's own: the plain request under "Start your first task", in a workspace made from `https://github.com/tsukumogami/bunki`. The repository is public, so it needs no GitHub account and no GitHub sign-in.
 
 ## 6. Run the clock
 
@@ -115,11 +120,11 @@ Have the walker open `https://github.com/tsukumogami/bunki` on the clean compute
 | Start pressed | the walker presses **Start** |
 | **Running** (stop) | a second window opens for the workspace, its list on the left shows the new session, and the session's mark is Working |
 
-The list draws a mark as a small shape with no word beside it. Working is a ring with an arc turning round it. The word itself is at the top of the conversation, which opens beside the list.
+The list draws a mark as a small shape with no word beside it. Working is a ring with an arc turning round it; the arc stands still if the computer has animations turned off. The word itself is at the top of the conversation, which opens beside the list.
 
 A short answer can be in before anyone looks. If the first mark you see is Your turn, a filled gold diamond, stop the clock then and write that down. If it's any other mark, write down its word and the time, keep the clock running, and stop it at Working or Your turn; the walker does what they think the page means.
 
-Also write down how long the walker waited on the machine, four times:
+Also write down how long the walker waited on the machine. There are four waits, so note the clock at the start of each one too:
 
 - from pressing Enter on the install command to the install's end;
 - from opening bunki to its window;
@@ -141,7 +146,7 @@ A walk stopped early is a result, and as useful as a finished one. Don't fix the
 
 ## 8. Fill in the record
 
-Copy this into a text file or a message and fill it in. Leave a line empty when there's nothing to say.
+Copy this into a text file or a message and fill it in. Leave a line empty when there's nothing to say. Put each guess and each prompt in the row of the next point the walker reached.
 
 ```markdown
 - Date:
@@ -149,7 +154,7 @@ Copy this into a text file or a message and fill it in. Leave a line empty when 
 - Kind of machine (clean install, fresh user account, or virtual machine):
 - Processor (x86-64, Apple silicon or Intel Mac) and type of computer:
 - Network (Wi-Fi or cable, and its speed if you know it):
-- bunki release:
+- bunki release (the one the latest release page showed in step 4):
 - Claude Code version:
 - Checks in step 3 that differed:
 - README links that didn't open or weren't what the README says:
@@ -166,6 +171,7 @@ Copy this into a text file or a message and fill it in. Leave a line empty when 
 - First mark seen, if it wasn't Working:
 - Waiting on the machine: install, window, workspace, Start to Running, and in all:
 - Questions the walker asked:
+- Anything else odd:
 - macOS only: did macOS refuse to open the app as unverified, or ask to confirm it? (yes or no, and its exact words):
 - Stopped early, at which step and why:
 ```
@@ -176,4 +182,4 @@ Send the filled-in record to the person who gave you this page, and nothing else
 
 It will be published in this project's public repository, so read it through first. It must hold no names, accounts, host names (the computer's own name) or home folder paths (such as `/Users/` or `/home/` followed by a name). Call the two of you "the walker" and "the timer".
 
-Then have the walker sign out of Claude Code if the computer isn't theirs. You can delete the user account or virtual machine you made for the walk.
+Then, if the computer isn't the walker's, have them sign out of Claude Code with `claude auth logout`. You can delete the user account or virtual machine you made for the walk.
