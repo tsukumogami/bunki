@@ -92,8 +92,11 @@ export function QuestionSlot({ question, onAnswer }: SlotProps) {
   // card keeps its place in it by id, and with it what was typed. It's null
   // until the first question, and the slot draws nothing until then.
   const [seen, setSeen] = useState<Question[] | null>(null);
+  // newest is the id of the last question to come, closed since or not.
+  const [newest, setNewest] = useState("");
   if (question !== undefined && !seen?.some((q) => q.id === question.id)) {
     setSeen([question, ...(seen ?? [])]);
+    setNewest(question.id);
   }
   // A card that goes while the focus is in it would leave the focus nowhere.
   // It then goes to the main area, as on a change of view (App.tsx), so the
@@ -120,14 +123,14 @@ export function QuestionSlot({ question, onAnswer }: SlotProps) {
         focused.current = false;
       }}
     >
-      {seen.map((q, at) => {
+      {seen.map((q) => {
         const now = q.id === question?.id;
         return (
           <QuestionCard
             key={q.id}
             question={now ? question : q}
             here={now}
-            latest={at === 0}
+            latest={q.id === newest}
             onAnswer={onAnswer}
             onClose={() => setSeen((all) => (all ?? []).filter((other) => other.id !== q.id))}
           />

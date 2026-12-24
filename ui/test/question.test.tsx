@@ -396,6 +396,22 @@ test("a second try that finds the question over doesn't call the first one's tex
   });
 });
 
+test("closing a newer card doesn't bring back what came of an older question", async () => {
+  await mounted(question([database]), async (m) => {
+    await m.tick("SQLite");
+    await m.click("Send answer");
+    assert.ok(m.text().includes(SENT));
+    m.answer = async () => ({ ok: false, reason: "not_delivered" });
+    await m.render(question([database], { id: "q2" }));
+    await m.tick("Postgres");
+    await m.click("Send answer");
+    await m.render(undefined);
+    assert.ok(m.text().includes(NOT_DELIVERED) && !m.text().includes(SENT), m.text());
+    await m.click("Close");
+    assert.equal(m.text(), "");
+  });
+});
+
 test("closing a card the focus is on sends the focus to the main area, not to the page", async () => {
   await mounted(question([database]), async (m) => {
     m.answer = async () => ({ ok: false, reason: "not_delivered" });
