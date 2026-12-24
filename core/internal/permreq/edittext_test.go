@@ -99,10 +99,94 @@ func TestUnreadableEditShowsItsInput(t *testing.T) {
 		}
 	}
 	// A key that differs only in case isn't the harness's field, so it can't
-	// stand in for it.
+	// stand in for it: it shows as a field bunki doesn't know.
 	got := cardText("Edit", json.RawMessage(`{"file_path":"/w/a.go","old_string":"real","new_string":"y","OLD_STRING":"fake"}`))
-	if !strings.Contains(got, "- real") || strings.Contains(got, "fake") {
-		t.Errorf("a key in another case changed the card: %q", got)
+	if !strings.Contains(got, "\n\nReplaced text:\n- real\n\n") || !strings.HasSuffix(got, "\n* \"OLD_STRING\": \"fake\"") {
+		t.Errorf("a key in another case isn't shown as an unknown field: %q", got)
+	}
+}
+
+// A field the card has no label for is announced on the card's first line
+// and shown last, named, with its value as JSON, so that a string reads
+// apart from a number, a boolean or null.
+func TestEditCardShowsUnknownFields(t *testing.T) {
+	const one, last = "The call has a field bunki doesn't know. It's shown last.\n", "\n\nFields bunki doesn't know:\n"
+	const edit = "File: /w/a.go\n\nReplaced text:\n- x\n\nNew text:\n+ y"
+	call := func(more string) string {
+		return `{"file_path":"/w/a.go","old_string":"x","new_string":"y",` + more + `}`
+	}
+	for _, c := range []struct{ name, tool, input, want string }{
+		{"a string", "Edit", call(`"mode":"fast"`), one + edit + last + `* "mode": "fast"`},
+		{"a string that reads as a boolean", "Edit", call(`"dry_run":"true"`), one + edit + last + `* "dry_run": "true"`},
+		{"a boolean", "Edit", call(`"dry_run":true`), one + edit + last + `* "dry_run": true`},
+		{"a number, digit for digit", "Edit", call(`"limit":12345678901234567890.10`), one + edit + last + `* "limit": 12345678901234567890.10`},
+		{"null", "Edit", call(`"mode":null`), one + edit + last + `* "mode": null`},
+		{"a list", "Edit", call(`"also": [ "/w/b.go",  2 ]`), one + edit + last + `* "also": ["/w/b.go",2]`},
+		{"an object", "Edit", call(`"options":{"a": {"b": "<&>"}}`), one + edit + last + `* "options": {"a":{"b":"<&>"}}`},
+		{"an empty name and value", "Edit", call(`"":""`), one + edit + last + `* "": ""`},
+		{"escapes that hide a plain text", "Edit", call(`"p":"\u002fw\/c"`), one + edit + last + `* "p": "/w/c"`},
+		{"several, by name", "Edit", call(`"b":1,"a":2`),
+			"The call has 2 fields bunki doesn't know. They're shown last.\n" + edit + last + "* \"a\": 2\n* \"b\": 1"},
+		{"a deletion", "Edit", `{"file_path":"/w/a.go","old_string":"x","new_string":"","mode":1}`,
+			one + "File: /w/a.go\n\nDeleted text:\n- x" + last + `* "mode": 1`},
+		{"nothing replaced", "Edit", `{"file_path":"/w/a.go","old_string":"","new_string":"y","mode":1}`,
+			one + "File: /w/a.go\nReplaces no text.\n\nNew text:\n+ y" + last + `* "mode": 1`},
+		{"a cell replaced", "NotebookEdit", `{"notebook_path":"/w/n","cell_id":"c1","new_source":"z","run":true}`,
+			one + "Notebook: /w/n\nReplaces the cell: c1\n\nNew source:\n+ z" + last + `* "run": true`},
+		{"a cell deleted", "NotebookEdit", `{"notebook_path":"/w/n","cell_id":"c1","edit_mode":"delete","new_source":"","run":true}`,
+			one + "Notebook: /w/n\nDeletes the cell: c1" + last + `* "run": true`},
+		{"the other tool's field", "NotebookEdit", `{"notebook_path":"/w/n","cell_id":"c1","new_source":"z","file_path":"/w/b"}`,
+			one + "Notebook: /w/n\nReplaces the cell: c1\n\nNew source:\n+ z" + last + `* "file_path": "/w/b"`},
+	} {
+		if got := cardText(c.tool, json.RawMessage(c.input)); got != c.want {
+			t.Errorf("%s:\n got %q\nwant %q", c.name, got, c.want)
+		}
+	}
+}
+
+// Neither the name nor the value of an unknown field can start a line, so
+// neither reads as one of bunki's labels, whatever line breaks and label
+// words they hold.
+func TestUnknownFieldsKeepToTheirLine(t *testing.T) {
+	const text = "New text:\nFile: /w/other\r\nFields bunki doesn't know:\u2028Deleted text:\x0b"
+	for _, c := range []struct {
+		name  string
+		value any
+	}{
+		{"mode", text},
+		{text, true},
+		{"New text:", "New text:"},
+		{"mode", []any{text, map[string]any{text: text}}},
+	} {
+		input := map[string]any{"file_path": "/w/a.go", "old_string": "x", "new_string": "y", c.name: c.value}
+		want := []string{"The call has a field bunki doesn't know. It's shown last.", "File: /w/a.go",
+			"Replaced text:", "New text:", "Fields bunki doesn't know:"}
+		if got := unmarked(t, "Edit", input); !slices.Equal(got, want) {
+			t.Errorf("%q: lines with no marker %q, want bunki's own %q", c.name, got, want)
+		}
+	}
+}
+
+// However a card's text is cut, before the unknown fields' part, inside it
+// or in a path too long to show, the shortened text says they are there.
+func TestShortenedEditSaysItHasUnknownFields(t *testing.T) {
+	long := strings.Repeat("z", 3000)
+	for _, c := range []struct {
+		name  string
+		input map[string]any
+	}{
+		{"before the part", map[string]any{"file_path": "/w/a.go", "old_string": long, "new_string": "y", "mode": 1}},
+		{"inside the part", map[string]any{"file_path": "/w/a.go", "old_string": "x", "new_string": "y", "a": long, "b": 1}},
+		{"in the path", map[string]any{"file_path": "/" + long, "old_string": "x", "new_string": "y", "a": 1, "b": 1}},
+	} {
+		b, err := json.Marshal(c.input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, _ := cardFor("Edit", b, nil)
+		if !got.Shortened || !strings.HasPrefix(got.Text, "The call has ") || !strings.Contains(strings.SplitN(got.Text, "\n", 2)[0], "bunki doesn't know") {
+			t.Errorf("cut %s: shortened %v, starts %q", c.name, got.Shortened, got.Text[:80])
+		}
 	}
 }
 
@@ -158,7 +242,7 @@ func unmarked(t *testing.T, tool string, input map[string]any) []string {
 	}
 	var lines []string
 	for line := range strings.SplitSeq(shown.Show(cardText(tool, b)).Text, "\n") {
-		if line != "" && !strings.HasPrefix(line, "- ") && !strings.HasPrefix(line, "+ ") {
+		if line != "" && !strings.HasPrefix(line, "- ") && !strings.HasPrefix(line, "+ ") && !strings.HasPrefix(line, "* ") {
 			lines = append(lines, line)
 		}
 	}
@@ -204,6 +288,16 @@ func TestEditTouchesBunki(t *testing.T) {
 		{"the deleted text", "Edit", `{"file_path":"/w/a","old_string":"` + in + `","new_string":""}`, true},
 		{"the notebook", "NotebookEdit", `{"notebook_path":"` + in + `","cell_id":"c","edit_mode":"delete","new_source":""}`, true},
 		{"the new source", "NotebookEdit", `{"notebook_path":"/w/n","cell_id":"c","new_source":"` + in + `"}`, true},
+		{"an unknown field's value", "Edit", `{"file_path":"/w/a","old_string":"x","new_string":"y","to":"` + in + `"}`, true},
+		{"an unknown field's value, escaped", "Edit", `{"file_path":"/w/a","old_string":"x","new_string":"y","to":"\u002fhome\/p\/.config/bunki/core"}`, true},
+		{"an unknown field's value after a line break", "Edit", `{"file_path":"/w/a","old_string":"x","new_string":"y","to":"a\n` + in + `"}`, true},
+		{"an unknown field's name", "Edit", `{"file_path":"/w/a","old_string":"x","new_string":"y","` + in + `":1}`, true},
+		{"deep in an unknown field", "NotebookEdit", `{"notebook_path":"/w/n","new_source":"y","o":{"to":["~/.config/bunki/core/x"]}}`, true},
+		{"a glob in an unknown field, before a line break", "Edit", `{"file_path":"/w/a","old_string":"x","new_string":"y","to":"~/.config/bun*/core\nx"}`, true},
+		{"a glob at an unknown field's end, before a line break", "Edit", `{"file_path":"/w/a","old_string":"x","new_string":"y","to":"rm ~/.config/bunki/co*\nx"}`, true},
+		{"a glob in an unknown field, before a tab", "Edit", `{"file_path":"/w/a","old_string":"x","new_string":"y","to":"~/.config/bunki/co*\tx"}`, true},
+		{"a glob in an unknown field that names another", "Edit", `{"file_path":"/w/a","old_string":"x","new_string":"y","to":"~/.config/bunki/zo*\nx"}`, false},
+		{"an unknown field elsewhere", "Edit", `{"file_path":"/w/a","old_string":"x","new_string":"y","to":"/w/b"}`, false},
 		{"none", "Edit", `{"file_path":"/w/a","old_string":"x","new_string":"y"}`, false},
 	} {
 		if _, got := cardFor(c.tool, json.RawMessage(c.input), dirs); got != c.want {

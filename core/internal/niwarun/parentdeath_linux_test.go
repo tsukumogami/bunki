@@ -24,7 +24,7 @@ const parentEnv = "BUNKI_PARENT_DEATH_NIWA"
 func TestParentDeath(t *testing.T) {
 	if dir := os.Getenv(parentEnv); dir != "" {
 		name, f, repos := mustMake(t, "acme", filepath.Join(t.TempDir(), "acme"), "r")
-		lines, _ := Runner{SearchPath: []string{"/bin", "/usr/bin", dir}}.Make(context.Background(), testGrace, name, f, repos)
+		lines, _ := Runner{SearchPath: []string{dir, "/bin", "/usr/bin"}}.Make(context.Background(), testGrace, name, f, repos)
 		l := <-lines
 		os.Stdout.Write(append(l, '\n'))
 		time.Sleep(time.Minute)

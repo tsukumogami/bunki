@@ -252,7 +252,33 @@ jobs:
       - name: End to end
         env:
           BUNKI_E2E_STRACE: ${{ runner.os == 'Linux' && '1' || '' }}
+          BUNKI_E2E_TASK_LIST: ${{ runner.temp }}/task-list.json
         run: BUNKI_CORE_BIN="$RUNNER_TEMP/bunki-core" go test -run TestEndToEnd -v ./core/cmd/bunki-core
+
+      # One page test draws the task list the end-to-end test above was served,
+      # and skips itself without one, as it does in the ui job. It runs here
+      # because core needs ui, so ui can't wait for the list. The last line
+      # looks for the test's title as passed, so a skip or a rename fails the
+      # step, and shell: bash keeps tee from hiding a failed npm test. Linux
+      # only, since what the page draws doesn't differ by OS.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: runner.os == 'Linux'
+        with:
+          node-version: "22.20.0"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: The page draws the served task list
+        if: runner.os == 'Linux'
+        shell: bash
+        working-directory: ui
+        env:
+          BUNKI_TASK_LIST_DOC: ${{ runner.temp }}/task-list.json
+        run: |
+          test -s "$BUNKI_TASK_LIST_DOC" || { echo "the end-to-end test left no task list at $BUNKI_TASK_LIST_DOC"; exit 1; }
+          npm ci --ignore-scripts
+          npm test | tee "$RUNNER_TEMP/page.txt"
+          grep -E "^ok [0-9]+ - the rail draws the end-to-end task list's gone session last, as Session gone, and out of the band\$" "$RUNNER_TEMP/page.txt" || { echo "the page test on the served task list didn't run and pass"; exit 1; }
 
       - name: Sentinel
         run: go run ./core/tools/sentinel -bin "$RUNNER_TEMP/bunki-core"
