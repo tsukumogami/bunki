@@ -1668,7 +1668,7 @@ function raiseRequest(t, dataDir, dir, session, command) {
     cwd: "/somewhere",
     hook_event_name: "PermissionRequest",
     tool_name: "Bash",
-    tool_input: { command, description: "Run it" },
+    tool_input: { command },
   });
   const child = spawn("sh", ["-c", hookCommand(dataDir)], { cwd: dir, stdio: ["pipe", "pipe", "ignore"] });
   let out = "";
