@@ -121,6 +121,15 @@ export function MessageBox({ taskId, fetchFn, onRefused, mark, held, onChanged, 
   const [withdrawing, setWithdrawing] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [choice, setChoice] = useState<"hold" | "interrupt">("hold");
+  // A choice is made under one mark: the same radio interrupts a Working
+  // task and declines what a Waiting one waits on. Once the mark changes, an
+  // unsent choice goes back to holding, in the same draw, so no send can go
+  // the other way in between.
+  const [choiceMark, setChoiceMark] = useState(mark);
+  if (choiceMark !== mark) {
+    setChoiceMark(mark);
+    setChoice("hold");
+  }
   const handled = useRef(new Set<string>());
 
   // A delivered message is shown once and its notice cleared; a returned

@@ -270,6 +270,39 @@ test("a send that didn't go keeps the Interrupt choice with the text, for a retr
   await act(() => root.unmount());
 });
 
+// A choice belongs to the mark it was made under (bunki#44): the same radio
+// means interrupting while Working and declining while Waiting.
+for (const [from, label, to, back] of [
+  ["working", "Interrupt and send", "your_turn", "working"],
+  ["working", "Interrupt and send", "waiting", "waiting"],
+  ["waiting", "Decline and send", "working", "working"],
+] as const) {
+  test(`"${label}" picked and not sent goes back to holding once the mark goes from ${from} to ${to}, and the text stays`, async () => {
+    const modes: string[] = [];
+    const fetchFn: Fetch = async (_input, init) => {
+      modes.push((JSON.parse(String(init?.body)) as { mode: string }).mode);
+      return reply(200, { result: "held", declined: [] });
+    };
+    const box = (mark: "working" | "waiting" | "your_turn") => <MessageBox taskId="d1" fetchFn={fetchFn} mark={mark} />;
+    const { container, root } = await render(box(from));
+    await pickMode(container, label);
+    const typed = textarea(container);
+    Reflect.set(typed, "value", "stop and look at the logs");
+    await act(async () => {
+      typed.dispatchEvent(new FakeEvent("input"));
+    });
+    for (const mark of [to, back]) {
+      await act(async () => {
+        root.render(box(mark));
+      });
+      assert.equal(Reflect.get(textarea(container), "value"), "stop and look at the logs", `the text at ${mark}`);
+    }
+    await sendFrom(container, "stop and look at the logs");
+    assert.deepEqual(modes, ["hold"]);
+    await act(() => root.unmount());
+  });
+}
+
 // clickButton clicks the button in container whose text is label.
 async function clickButton(container: FakeElement, label: string) {
   const button = elements(container).find((e) => e.tagName.toLowerCase() === "button" && e.textContent === label);
