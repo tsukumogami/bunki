@@ -66,7 +66,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.commit || inputs.ref }}
           persist-credentials: false
@@ -87,7 +87,7 @@ jobs:
       checks: read
       contents: read
       statuses: read
-    uses: tsukumogami/shirabe/.github/workflows/release.yml@32fdec30e9ffadbf33ccdfd36455da90a3b8be69 # v0.67.0
+    uses: tsukumogami/shirabe/.github/workflows/release.yml@60839fa91f4c162ffa4a5e0807bf767744a47f37 # v0.75.0
     with:
       version: ${{ inputs.version }}
       tag: ${{ inputs.tag }}
