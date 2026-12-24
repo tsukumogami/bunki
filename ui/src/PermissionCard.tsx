@@ -34,7 +34,7 @@ const CardText = memo(function CardText({ text }: { text: string }) {
   return (
     <pre className="text">
       {lines.map((line, i) => (
-        <span key={i} className="text-line">
+        <span key={i} className={line.includes("\t") ? "text-line tabbed" : "text-line"}>
           {i < lines.length - 1 ? line + "\n" : line}
         </span>
       ))}

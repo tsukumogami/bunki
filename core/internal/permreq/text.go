@@ -263,7 +263,8 @@ func (in *fields) withUnknown(text string) string {
 // line break in a string is `\n`, and a string reads apart from a number, a
 // boolean or null. A raw value is decoded first, so that a path spelled with
 // escapes it doesn't need (`\u002f`) shows as the path, with its numbers kept
-// digit for digit.
+// digit for digit. The call's own JSON has been read by then, so neither
+// fallback is expected to run; both still show the value.
 func oneLineJSON(v any) string {
 	if raw, ok := v.(json.RawMessage); ok {
 		in := json.NewDecoder(bytes.NewReader(raw))
@@ -394,8 +395,10 @@ func wordEnd(r rune) bool {
 }
 
 // jsonUnescape decodes the JSON escapes in s that can spell a path, `\/`,
-// `\\`, `\"` and `\uXXXX`, or end one, `\n`, `\r` and `\t`. Any other
-// backslash is kept as it is.
+// `\\`, `\"` and `\uXXXX`, or end one, `\n`, `\r` and `\t`: an unknown
+// field's value is shown as JSON, so a glob before a line break is followed by
+// those two characters, which would otherwise read as part of its name. Any
+// other backslash is kept as it is.
 func jsonUnescape(s string) string {
 	if !strings.Contains(s, `\`) {
 		return s

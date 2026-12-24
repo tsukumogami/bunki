@@ -236,21 +236,28 @@ test("each line of the card's text is a block of its own, with every character k
   const { container, root } = await render(
     <PermissionCard taskId="d1" card={{ ...card, text }} fetchFn={async () => reply(200, {})} onAnswered={() => {}} />,
   );
-  const lines = elements(container).filter((e) => e.getAttribute("class") === "text-line");
+  const lines = elements(container).filter((e) => /^text-line\b/.test(e.getAttribute("class") ?? ""));
   assert.deepEqual(lines.map((l) => l.textContent), ["File: /w/a.go\n", "\n", "New text:\n", "+ \ta  b\n", "+ "]);
+  // Only a line that holds a tab takes the set-in that keeps its tab stops.
+  assert.deepEqual(lines.map((l) => l.getAttribute("class")), ["text-line", "text-line", "text-line", "text-line tabbed", "text-line"]);
   assert.equal(elements(container).find((e) => e.tagName.toLowerCase() === "pre")?.textContent, text);
   await act(() => root.unmount());
 });
 
 test("a wrapped piece of a line is set in from where lines start", () => {
   const css = readFileSync("src/styles.css", "utf8");
-  const rule = /\n\.permission-card \.text-line \{([^}]*)\}/.exec(css)?.[1] ?? "";
-  assert.match(rule, /display: block;/);
-  assert.match(rule, /padding-left: var\(--s-5\);/);
-  assert.match(rule, /text-indent: calc\(-1 \* var\(--s-5\)\);/);
-  // A tab stop is counted from the padded edge, so a tab is as wide as the
-  // indent, or the stops wouldn't fall where the line starts.
-  assert.match(rule, /tab-size: var\(--s-5\);/);
+  const rule = (selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
+  const line = rule(".permission-card .text-line");
+  assert.match(line, /display: block;/);
+  assert.match(line, /padding-left: var\(--s-5\);/);
+  assert.match(line, /text-indent: calc\(-1 \* var\(--s-5\)\);/);
+  // A tab stop is counted from the padded edge, every 8 characters. In a line
+  // with a tab, a set-in of any other width moves the stops, and columns lined
+  // up with tabs drift.
+  const tabbed = rule(".permission-card .text-line.tabbed");
+  assert.match(tabbed, /padding-left: 8ch;/);
+  assert.match(tabbed, /text-indent: -8ch;/);
+  assert.doesNotMatch(css, /tab-size/);
 });
 
 test("Deny on a shortened card posts deny without Show all", async () => {
