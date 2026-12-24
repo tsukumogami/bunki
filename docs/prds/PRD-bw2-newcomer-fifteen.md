@@ -1,6 +1,6 @@
 ---
 schema: prd/v1
-status: In Progress
+status: Done
 problem: |
   A newcomer with Claude Code installed and signed in can't get from bunki's
   README to a task running in the window without guessing. The README says
@@ -22,7 +22,7 @@ absorbed:
 
 ## Status
 
-In Progress
+Done
 
 Absorbed [BRIEF-bw2-newcomer-fifteen](docs/briefs/BRIEF-bw2-newcomer-fifteen.md); carried in Absorbed Brief.
 
