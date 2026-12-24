@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import { removeSession, type Fetch } from "./api";
 import { AgentText } from "./markdown";
-import { CardMoved } from "./cardPlace";
+import { CardMoved, CardPlace, SETTLE_MS } from "./cardPlace";
 import { useScrollAnchor } from "./conversationOrder";
 import { Mark } from "./Mark";
 import { PRESENCE_FAILED } from "./presence";
@@ -131,6 +131,7 @@ interface RemoveViewProps {
   onConfirm: () => void;
   onCancel: () => void;
   cancelRef?: RefObject<HTMLButtonElement | null> | undefined;
+  promptRef?: RefObject<HTMLDivElement | null> | undefined;
 }
 
 // RemoveView is what shows under the header for a removal: the confirmation,
@@ -140,7 +141,7 @@ interface RemoveViewProps {
 // person is reading, but for a scroll to its buttons when they're out of
 // view. It's modal: Tab goes between its two buttons only, since what comes
 // after them may be under it.
-export function RemoveView({ state, railName, refusal, onConfirm, onCancel, cancelRef }: RemoveViewProps) {
+export function RemoveView({ state, railName, refusal, onConfirm, onCancel, cancelRef, promptRef }: RemoveViewProps) {
   const confirmRef = useRef<HTMLButtonElement | null>(null);
   const onTab = (event: ReactKeyboardEvent) => {
     if (event.key !== "Tab" || event.ctrlKey || event.altKey || event.metaKey) {
@@ -153,7 +154,7 @@ export function RemoveView({ state, railName, refusal, onConfirm, onCancel, canc
     case "confirming":
       return (
         <div className="remove-place">
-          <div className="remove-confirm" role="alertdialog" aria-modal="true" aria-label={REMOVE_SESSION} onKeyDown={onTab}>
+          <div className="remove-confirm" ref={promptRef} role="alertdialog" aria-modal="true" aria-label={REMOVE_SESSION} onKeyDown={onTab}>
             <p>{removeConfirm(railName)}</p>
             <button type="button" className="remove-danger" ref={confirmRef} onClick={onConfirm}>
               {REMOVE_SESSION}
@@ -203,6 +204,62 @@ function focusInView(button: HTMLButtonElement | null): void {
   }
 }
 
+// Cover is where the prompt stood on the screen when one of its buttons was
+// pressed. id tells one press from the next: the prompt can be opened again by
+// key and closed while a cover stands, and the first one's end mustn't end the
+// second.
+interface Cover {
+  id: number;
+  top: number;
+  left: number;
+  width: number;
+  height: number;
+}
+
+// useCover keeps the prompt's place from handing a click to what lies under it
+// once the prompt has gone or shrunk: a double click's second click was meant
+// for the button. For SETTLE_MS after cover is called, an empty CardPlace, the
+// guard a permission card has, stands there and takes no press, so the focus
+// doesn't move either. Its place is on the screen, not in the page, since
+// giving the focus back may scroll what's under the pointer. ended resolves
+// once it's gone, at once when there's none.
+function useCover(promptRef: RefObject<HTMLDivElement | null>): { shown: ReactNode; cover: () => void; ended: () => Promise<void> } {
+  const [place, setPlace] = useState<Cover | null>(null);
+  const last = useRef(0);
+  const ending = useRef<Promise<void>>(Promise.resolve());
+  const cover = () => {
+    const prompt = promptRef.current;
+    // Most of the tests' pages lay nothing out.
+    if (prompt === null || typeof prompt.getBoundingClientRect !== "function") {
+      return;
+    }
+    const { top, left, width, height } = prompt.getBoundingClientRect();
+    const id = ++last.current;
+    setPlace({ id, top, left, width, height });
+    ending.current = new Promise((resolve) => {
+      setTimeout(() => {
+        setPlace((now) => (now?.id === id ? null : now));
+        resolve();
+      }, SETTLE_MS);
+    });
+  };
+  // The page's policy blocks style attributes, not a script's own changes.
+  const placed = (el: HTMLDivElement | null) => {
+    if (el !== null && place !== null) {
+      el.style.top = `${place.top}px`;
+      el.style.left = `${place.left}px`;
+      el.style.width = `${place.width}px`;
+      el.style.height = `${place.height}px`;
+    }
+  };
+  const shown = place !== null && (
+    <CardPlace key={place.id}>
+      <div className="remove-cover" ref={placed} />
+    </CardPlace>
+  );
+  return { shown, cover, ended: () => ending.current };
+}
+
 // useRemoval holds a removal's state and gives the header's button and what
 // shows under the header. One confirm sends one request; the answer is
 // handled with the latest props the conversation had.
@@ -216,6 +273,8 @@ function useRemoval(removal: Removal | undefined): { button: ReactNode; below: R
   const sending = useRef(false);
   const cancelRef = useRef<HTMLButtonElement | null>(null);
   const openerRef = useRef<HTMLButtonElement | null>(null);
+  const promptRef = useRef<HTMLDivElement | null>(null);
+  const { shown: covered, cover, ended } = useCover(promptRef);
   // cancel closes the confirmation, sends nothing and gives the focus back to
   // the button that opened it.
   const cancel = () => {
@@ -266,8 +325,14 @@ function useRemoval(removal: Removal | undefined): { button: ReactNode; below: R
       return;
     }
     sending.current = true;
+    cover();
     setState("removing");
-    void removeSession(r.fetchFn, r.taskId).then((answer) => {
+    void removeSession(r.fetchFn, r.taskId).then(async (answer) => {
+      // These two take the whole conversation off the page, and the cover with
+      // it, so they wait for the cover to end.
+      if (answer.result === "removed" || answer.result === "credential") {
+        await ended();
+      }
       sending.current = false;
       const now = latest.current ?? r;
       switch (answer.result) {
@@ -315,11 +380,23 @@ function useRemoval(removal: Removal | undefined): { button: ReactNode; below: R
         railName={removal?.railName ?? latest.current?.railName ?? ""}
         refusal={refusal}
         onConfirm={confirm}
-        onCancel={cancel}
+        onCancel={() => {
+          cover();
+          cancel();
+        }}
         cancelRef={cancelRef}
+        promptRef={promptRef}
       />
     );
-  return { button, below };
+  return {
+    button,
+    below: (
+      <>
+        {below}
+        {covered}
+      </>
+    ),
+  };
 }
 
 // TOOLS_SHORTCUT is the one key that shows and hides tool calls, the same on
