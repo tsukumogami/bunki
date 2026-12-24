@@ -144,10 +144,13 @@ func (s *lineSession) raise(tool string, input map[string]any) {
 	}
 }
 
-// allow answers the held request, which leaves its line.
-func (s *lineSession) allow() {
+// allow and deny answer the held request, which leaves its line.
+func (s *lineSession) allow() { s.t.Helper(); s.answer(true) }
+func (s *lineSession) deny()  { s.t.Helper(); s.answer(false) }
+
+func (s *lineSession) answer(allow bool) {
 	s.t.Helper()
-	if reason := s.table.ApplyAnswer(convTaskID, s.table.Card(convTaskID).ID, true, ""); reason != "" {
+	if reason := s.table.ApplyAnswer(convTaskID, s.table.Card(convTaskID).ID, allow, ""); reason != "" {
 		s.t.Fatalf("the answer wasn't applied: %s", reason)
 	}
 }
@@ -402,4 +405,62 @@ func TestPermissionLineBeforeItsCallIsRecorded(t *testing.T) {
 	s.call("c3", "Read", map[string]any{"file_path": "/ws/b.go"})
 	s.want("and the calls go on", s.read("").Items,
 		"Tidy up.", "2: Read, Bash", "allowed make", "1: Read", "no closing")
+}
+
+// A denied request's line sits beside its call as an allowed one's does.
+func TestPermissionLinesDenied(t *testing.T) {
+	s := newLineSession(t, buildFake(t))
+	s.prompt("p1", "Tidy up.")
+	s.call("c1", "Bash", bash("make one"))
+	s.raise("Bash", bash("make one"))
+	s.deny()
+	s.result("c1")
+	s.ask("c2", "Bash", bash("make two"))
+	s.call("c3", "Read", map[string]any{"file_path": "/ws/a.go"})
+	s.result("c3")
+	s.want("a denied line", s.read("").Items,
+		"Tidy up.", "1: Bash", "denied make one", "1: Bash", "allowed make two", "1: Read", "no closing")
+}
+
+// Calls made together whose requests come in another order each get their own
+// line, so the lines stand in the calls' order, not the answers'.
+func TestPermissionLinesOfParallelCalls(t *testing.T) {
+	s := newLineSession(t, buildFake(t))
+	s.prompt("p1", "Tidy up.")
+	s.call("c1", "Bash", bash("make one"))
+	s.call("c2", "Bash", bash("make two"))
+	s.call("c3", "Bash", bash("make three"))
+	for _, n := range []struct{ id, command string }{{"c3", "make three"}, {"c1", "make one"}, {"c2", "make two"}} {
+		s.raise("Bash", bash(n.command))
+		s.allow()
+		s.result(n.id)
+	}
+	s.want("calls answered out of order", s.read("").Items,
+		"Tidy up.",
+		"1: Bash", "allowed make one",
+		"1: Bash", "allowed make two",
+		"1: Bash", "allowed make three",
+		"no closing")
+}
+
+// Paging back, each line shows once, in its call's window and beside it.
+func TestPermissionLinesInEarlierWindows(t *testing.T) {
+	s := newLineSession(t, buildFake(t))
+	for _, n := range []string{"one", "two", "three"} {
+		s.prompt("p-"+n, "Do "+n+".")
+		s.ask("c-"+n, "Bash", bash("make "+n))
+		s.call("r-"+n, "Read", map[string]any{"file_path": "/ws/a.go"})
+		s.result("r-" + n)
+		s.text("m-"+n, "Did "+n+".")
+	}
+	query := "?limit=3"
+	for _, n := range []string{"three", "two", "one"} {
+		doc := s.read(query)
+		s.want("the window of "+n, doc.Items,
+			"Do "+n+".", "1: Bash", "allowed make "+n, "1: Read", "Did "+n+".")
+		if doc.Earlier != (n != "one") {
+			t.Fatalf("the window of %s says earlier is %v", n, doc.Earlier)
+		}
+		query = "?limit=3&before=" + doc.Start
+	}
 }

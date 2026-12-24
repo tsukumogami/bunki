@@ -463,7 +463,9 @@ func (t *Table) addLine(r *request, outcome string) {
 }
 
 // Lines are the lines of task taskID's ended requests, oldest first, as
-// conversation items of kind permission.
+// conversation items of kind permission. Their times are cut to the
+// millisecond, as the session's record writes its own, since the page shows
+// them as they are.
 func (t *Table) Lines(taskID string) []pagedata.Item {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -473,7 +475,7 @@ func (t *Table) Lines(taskID string) []pagedata.Item {
 		out = append(out, pagedata.Item{
 			ID:      lineID(l),
 			Kind:    pagedata.KindPermission,
-			Time:    l.at.Format(time.RFC3339Nano),
+			Time:    l.at.Truncate(time.Millisecond).Format(time.RFC3339Nano),
 			Tool:    l.tool,
 			Text:    l.text,
 			Outcome: l.outcome,

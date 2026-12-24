@@ -1,6 +1,7 @@
 package api
 
 import (
+	"reflect"
 	"testing"
 	"time"
 
@@ -66,5 +67,58 @@ func TestPlaceLines(t *testing.T) {
 				t.Fatalf("got %q counting %d calls, want %q counting %d", got, n, c.want, len(c.calls))
 			}
 		})
+	}
+}
+
+// Lines of one millisecond keep their order and go after an item of that
+// same millisecond, whether or not a call is found for them.
+func TestPlaceLinesOfOneMillisecond(t *testing.T) {
+	at := time.Date(2026, 11, 30, 10, 0, 5, int(123*time.Millisecond), time.UTC)
+	stamp := func(t time.Time) string { return t.Format(time.RFC3339Nano) }
+	items := []pagedata.Item{
+		{ID: "a", Kind: pagedata.KindBurst, Calls: 2, Tools: []string{"Bash"}},
+		{ID: "message", Kind: pagedata.KindMessage, Time: stamp(at)},
+		{ID: "later", Kind: pagedata.KindMessage, Time: stamp(at.Add(time.Millisecond))},
+	}
+	lines := []pagedata.Item{
+		{ID: "z", Kind: pagedata.KindPermission, Tool: "Bash", Time: stamp(at)},
+		{ID: "l", Kind: pagedata.KindPermission, Tool: "Bash", Time: stamp(at)},
+		{ID: "b", Kind: pagedata.KindPermission, Tool: "Bash", Time: stamp(at)},
+	}
+	ids := func(items []pagedata.Item) []string {
+		var out []string
+		for _, it := range items {
+			out = append(out, it.ID)
+		}
+		return out
+	}
+	if got, want := ids(placeLines(items, lines, nil, nil)), []string{"a", "message", "z", "l", "b", "later"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("with no call found: %v, want %v", got, want)
+	}
+
+	// The requests of both calls were raised in the call's own millisecond.
+	calls := []transcript.Call{
+		{Burst: "a", ID: "a", Tool: "Bash", Input: "x", At: at},
+		{Burst: "a", ID: "a2", Tool: "Bash", Input: "y", At: at},
+	}
+	asked := map[string]permreq.Asked{
+		"z": {At: at.Add(100 * time.Microsecond), Input: "x"},
+		"l": {At: at.Add(200 * time.Microsecond), Input: "y"},
+	}
+	if got, want := ids(placeLines(items, lines, calls, asked)), []string{"a", "z", "a2", "l", "message", "b", "later"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("with their calls found: %v, want %v", got, want)
+	}
+}
+
+// A session with no permission lines has its items as they were.
+func TestPlaceLinesWithNone(t *testing.T) {
+	items := []pagedata.Item{
+		{ID: "p", Kind: pagedata.KindPrompt, Text: "Tidy up."},
+		{ID: "a", Kind: pagedata.KindBurst, Calls: 2, Tools: []string{"Bash", "Read"}},
+		{ID: "n", Kind: pagedata.KindNoClosing},
+	}
+	calls := []transcript.Call{{Burst: "a", ID: "a", Tool: "Bash", Input: "x"}, {Burst: "a", ID: "b", Tool: "Read", Input: "y"}}
+	if got := placeLines(items, nil, calls, nil); !reflect.DeepEqual(got, items) {
+		t.Fatalf("got %+v, want %+v", got, items)
 	}
 }
