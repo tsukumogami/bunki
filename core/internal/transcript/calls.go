@@ -68,8 +68,12 @@ func newCall(burst, id string, b block, at string) Call {
 	c.At = made
 	// A hook is given a file's absolute path and the record keeps the path
 	// as the agent wrote it, so a relative one can't be compared.
-	file, isFile := fields["file_path"].(string)
-	c.Unsure = err != nil || digest == "" || b.ID == "" || (isFile && !path.IsAbs(file))
+	c.Unsure = err != nil || digest == "" || b.ID == ""
+	for _, name := range []string{"file_path", "notebook_path"} {
+		if file, ok := fields[name].(string); ok && !path.IsAbs(file) {
+			c.Unsure = true
+		}
+	}
 	return c
 }
 

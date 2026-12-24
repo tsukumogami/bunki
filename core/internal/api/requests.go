@@ -138,7 +138,8 @@ func placeLines(items, lines []pagedata.Item, calls []transcript.Call, asked map
 // with the same input, that had been made and had no result yet when the
 // request was raised. It finds none when several calls fit, or when one that
 // was open then can't be compared: a line after its burst is better than one
-// beside the wrong call.
+// beside the wrong call. It can't tell a request whose own call isn't among
+// calls, a subagent's or one not recorded yet, from an equal call open then.
 func callFor(l pagedata.Item, calls []transcript.Call, asked permreq.Asked) (int, bool) {
 	if asked.Input == "" {
 		return 0, false

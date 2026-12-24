@@ -71,7 +71,7 @@ func TestCalls(t *testing.T) {
 		recordOf("assistant", "l1", "1", `[`+use("a", `{"x":1}`)+`,`+use("b", `{"x":2}`)+`]`),
 		recordOf("user", "r1", "2", `[`+result("b")+`]`),
 		recordOf("assistant", "l2", "3", `[{"type":"text","text":"More."}]`),
-		recordOf("assistant", "l3", "4", `[`+use("c", `{"file_path":"a.go"}`)+`,`+use("d", `{"file_path":"/ws/a.go"}`)+`,`+use("", `{"x":1}`)+`,`+use("e", `7`)+`]`),
+		recordOf("assistant", "l3", "4", `[`+use("c", `{"file_path":"a.go"}`)+`,`+use("n", `{"notebook_path":"a.ipynb"}`)+`,`+use("d", `{"file_path":"/ws/a.go"}`)+`,`+use("", `{"x":1}`)+`,`+use("e", `7`)+`]`),
 		recordOf("user", "r2", "5", `[`+result("d")+`,`+result("nobody's")+`]`),
 		// The next prompt ends what had no result, and its turn's result
 		// can't end an earlier turn's call.
@@ -81,7 +81,7 @@ func TestCalls(t *testing.T) {
 	)
 	want := []string{
 		"l1 l1 1-6", "l1 l1#1 1-2",
-		"l3 l3 4-6?", "l3 l3#1 4-5", "l3 l3#2 4-6?", "l3 l3#3 4-6?",
+		"l3 l3 4-6?", "l3 l3#1 4-6?", "l3 l3#2 4-5", "l3 l3#3 4-6?", "l3 l3#4 4-6?",
 		"l4 l4 7-",
 	}
 	if !reflect.DeepEqual(got, want) {

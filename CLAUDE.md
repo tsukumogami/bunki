@@ -533,10 +533,12 @@ right after the call it was for, which splits the call's burst in two there
 (`placeLines` in `core/internal/api/requests.go`). The harness gives the hook no
 call id, so the call is the one of the request's tool and whole input
 (`transcript.InputDigest`) that was made and had no result yet when the request
-was raised; when none or several fit, or an open call can't be compared (a
-relative `file_path`, say), the line goes after the item it follows, never
-beside a guess. The lines are kept per task in memory only and
-go when bunki-core stops. A request bunki holds 45 minutes is dropped
+was raised. When none or several fit, when an open call can't be compared (a
+relative `file_path` or `notebook_path`, say), or when two requests fit one
+call, the line goes after the item it follows. A request that isn't the main
+conversation's own, a subagent's, or whose call isn't in the record yet could
+still be put beside an equal call that is running at that moment. The lines are
+kept per task in memory only and go when bunki-core stops. A request bunki holds 45 minutes is dropped
 unanswered with no line, and so is every one when bunki-core stops; one
 whose hook goes away is dropped with its line. In each of those
 cases, and with no bunki-core running or another holding the data
