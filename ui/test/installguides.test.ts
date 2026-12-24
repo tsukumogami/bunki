@@ -10,8 +10,8 @@ import { CHOOSE_HEADING, MAKE_WORKSPACE, NO_WORKSPACES } from "../src/Chooser";
 import { CHECK_AGAIN } from "../src/SetupBand";
 
 const GUIDES = "../docs/install";
-// install-script.md ends by sending the reader to the README's first task, so
-// it has no part on the first window.
+// install-script.md doesn't describe the first window: the script's last line
+// sends the reader to the README's "Start your first task" instead.
 const WITHOUT_FIRST_WINDOW = ["install-script.md"];
 
 // The guides quote the sign-in sentence up to its first full stop, then give
@@ -19,6 +19,9 @@ const WITHOUT_FIRST_WINDOW = ["install-script.md"];
 const SIGNED_OUT = SIGN_IN_FAILING_SENTENCE.replace(/\. .*$/, ".");
 const QUOTED = [CHOOSE_HEADING, NO_WORKSPACES, SIGNED_OUT];
 const BUTTONS = [MAKE_WORKSPACE, CHECK_AGAIN];
+
+// WHERE ends each failure, to say which side to change.
+const WHERE = `in the "Open bunki" part aren't the app's: reword the guide, or add a new quote to this test's lists`;
 
 const guides = readdirSync(GUIDES)
   .filter((f) => f.endsWith(".md"))
@@ -53,9 +56,9 @@ const quoted = (text: string): string[] => marked(text, /"([^"]*)"/g);
 // out of date, missing or not known here all fail.
 function holdGuide(guide: string): void {
   const text = firstWindow(guide);
-  assert.deepEqual(quoted(text), [...QUOTED].sort(), "the quoted texts aren't the app's");
-  assert.deepEqual(marked(text, /\*\*([^*]+)\*\*/g), [...BUTTONS].sort(), "the buttons in bold aren't the app's");
-  assert.ok(marked(text, /`([^`]*)`/g).includes(SIGN_IN_FIX), "the sign-in command isn't the app's");
+  assert.deepEqual(quoted(text), [...QUOTED].sort(), `the texts in quotes ${WHERE}`);
+  assert.deepEqual(marked(text, /\*\*([^*]+)\*\*/g), [...BUTTONS].sort(), `the buttons in bold ${WHERE}`);
+  assert.ok(marked(text, /`([^`]*)`/g).includes(SIGN_IN_FIX), `the guide's "Open bunki" part doesn't give ${SIGN_IN_FIX}`);
 }
 
 // holdWalk does the same for the first launch the app walks expect, J1a's.
@@ -86,6 +89,7 @@ for (const { name, text } of quoting) {
   test(`${name} quotes the first window's own words`, () => holdGuide(text));
 
   test(`${name} fails with any of those words left out`, () => {
+    holdGuide(text);
     for (const words of [...QUOTED, ...BUTTONS, SIGN_IN_FIX]) {
       const cut = without(text, words);
       assert.throws(() => holdGuide(cut), assert.AssertionError, `"${words}" can go unnoticed`);
