@@ -519,6 +519,26 @@ for (const name of BUTTONS) {
   });
 }
 
+for (const past of ["the message box in view", "the message box scrolled past"]) {
+  test(`a refresh after Show all leaves the card's buttons where they are, with ${past}`, async (t) => {
+    const core = new FakeCore();
+    core.tasks = [task("alpha", 0, PERMISSION)];
+    core.items.set("alpha", messages(40));
+    core.cards.set("alpha", { ...card("r1", 3), shortened: true, full_text: card("r1", 18).text });
+    await withPage(t, core, async (page) => {
+      await page.select("alpha");
+      const top = page.layout.rect(page.all((e) => e.hasClass("permission-card"), "card")).top;
+      await page.scrollTo(past === "the message box in view" ? 40 : top + 10);
+      await page.clickAt(page.middle(page.button("Show all"), ACROSS.Deny));
+      const opened = page.layout.rect(page.button("Deny")).top;
+      for (let i = 0; i < 2; i++) {
+        await page.refresh();
+        assert.equal(page.layout.rect(page.button("Deny")).top, opened, "Deny stays where Show all left it");
+      }
+    });
+  });
+}
+
 for (const [size, lines] of [
   ["short", 2],
   ["tall", 60],

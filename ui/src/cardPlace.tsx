@@ -43,8 +43,10 @@ export function usePointer(): void {
   }, []);
 }
 
-// CardMoved is told when a card made room for the pointer, which moves what's
-// under it. The conversation notes its reading position again then.
+// CardMoved is told when the card moved or its text opened, some of which
+// happens outside the conversation's own commits. The conversation notes its
+// reading position again then, or its next refresh would undo the move and
+// bring the buttons back under the pointer.
 export const CardMoved = createContext<() => void>(() => {});
 
 // Spot is where one of the card's buttons is.
@@ -131,10 +133,10 @@ export function CardPlace({ className, children }: { className?: string; childre
         if (next !== room) {
           room = next;
           above.style.height = `${room}px`;
-          told.current();
         }
       }
       last = spots(place);
+      told.current();
     };
     // A scroll or a resize is the person's own: they see the card move.
     const note = () => {
