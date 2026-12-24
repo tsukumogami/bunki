@@ -622,3 +622,52 @@ func TestPermissionLineInAWindowThatStartsMidTurn(t *testing.T) {
 		})
 	}
 }
+
+// A request answered in the session leaves its line only when bunki notices,
+// by when its call can have its result and the agent have gone on, or the
+// person have written again. The line's time is then in a window that starts
+// after its call, which no longer waits where that window starts. The line
+// stands ahead of it, not after the equal call made since.
+func TestPermissionLineThatEndedAfterTheWindowsStart(t *testing.T) {
+	of := func(message string, line map[string]any) map[string]any {
+		line["message"].(map[string]any)["id"] = message
+		return line
+	}
+	line := "ended_in_session make"
+	for name, c := range map[string]struct {
+		next                  func(s *lineSession)
+		whole, window, before []string
+	}{
+		"the agent's next message": {
+			func(s *lineSession) { s.write(of("msg_2", textLine("m2", stamp(), "And again."))) },
+			[]string{"Tidy up.", "1: Bash", line, "And again.", "1: Bash", "no closing"},
+			[]string{line, "And again.", "1: Bash", "no closing"},
+			[]string{"Tidy up.", "1: Bash"},
+		},
+		"the next prompt": {
+			func(s *lineSession) { s.prompt("p2", "Once more.") },
+			[]string{"Tidy up.", "1: Bash", line, "no closing", "Once more.", "1: Bash", "no closing"},
+			[]string{line, "Once more.", "1: Bash", "no closing"},
+			[]string{"Tidy up.", "1: Bash", "no closing"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newLineSession(t, buildFake(t))
+			s.prompt("p1", "Tidy up.")
+			s.write(of("msg_1", toolLine("c1", stamp(), "Bash", bash("make"))))
+			s.raise("Bash", bash("make"))
+			s.result("c1")
+			c.next(s)
+			s.write(of("msg_2", toolLine("c2", stamp(), "Bash", bash("make"))))
+			now := time.Now()
+			s.table.Observe(fixture.SessionID, now.Add(2*permreq.ReadingGap), false, true)
+			s.table.Observe(fixture.SessionID, now.Add(4*permreq.ReadingGap), false, true)
+
+			s.want("the whole record", s.read("").Items, c.whole...)
+			doc := s.read("?limit=2")
+			s.want("the window after its call", doc.Items, c.window...)
+			s.want("a poll of that window", s.read("?from="+doc.Start).Items, c.window...)
+			s.want("the window before", s.read("?before="+doc.Start).Items, c.before...)
+		})
+	}
+}

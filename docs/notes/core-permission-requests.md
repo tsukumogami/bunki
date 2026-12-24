@@ -150,15 +150,20 @@ call, the line goes after the item it follows.
 
 A call from before the window that may still wait counts too. A line that is
 its, or could be, goes ahead of the window's first item, beside none of the
-window's calls. Once the earlier messages are loaded, it follows the last group
-before the window. That's usually its call's, but the group can end with an
-equal call that finished first.
+window's calls. So does the line of a request raised before the window's first
+item: a request answered in the session leaves its line only when bunki notices,
+which can be after its call's result and the agent's next message. Once the
+earlier messages are loaded, a line ahead of the window follows the last item
+before it. That's usually its call's group, but the group can end with an equal
+call that isn't its own.
 
 Only a window that starts at a text line, in the middle of a turn, has such
 calls. `earlierCalls` in `core/internal/transcript/earlier.go` reads back from
 there to the start of the agent message that text is part of, at most 4 MB. It
 stops there because the model API takes all of a message's results together,
-right after it, and the harness was seen to record them before the next message.
+right after it, and the harness was seen, in one session's record, to write them
+before the next message. If that's ever false, the older call is left out and its
+line can go beside an equal call in the window.
 When the 4 MB end first, that turn's lines all go ahead of the first item. The
 read back is made when a window opens and once more on its first poll, then not
 again while bunki-core keeps that window's reader.

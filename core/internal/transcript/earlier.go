@@ -25,8 +25,10 @@ var earlierCaps = fsread.Caps{MaxBytes: 4 << 20, MaxLine: 4 << 20}
 // line ends the read too. A record whose lines name no message is read back
 // to that opening line. When earlierCaps end the read first, the calls it
 // didn't reach stand as one that could be any: Unsure, with no Tool. It stays
-// so until the turn ends, though a later message would end it too: the lines
-// it holds back are only placed less closely, never wrongly.
+// so until the turn ends, though a later message would end it too: in the
+// window, the lines it holds back are only placed less closely, never wrongly.
+// With the window before in view, such a line follows that window's last item,
+// which can be an equal call's group.
 func earlierCalls(path string, start int64) ([]Call, error) {
 	message := ""
 	textual := false
@@ -78,7 +80,7 @@ func earlierCalls(path string, start int64) ([]Call, error) {
 					b.Name = unknownTool
 				}
 				call := newCall("", "", b, l.Timestamp)
-				if done, ok := results[b.ID]; ok && b.ID != "" {
+				if done, ok := results[b.ID]; ok {
 					call.end(done)
 				}
 				calls = append(calls, call)

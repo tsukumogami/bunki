@@ -82,11 +82,11 @@ func (s *Server) handOff() func(sessionID string) string {
 // for, splitting the call's burst there. A line whose call is from before the
 // items, or could be, goes ahead of them all, where none of their calls is
 // beside it. With the window before in view it follows that window's last
-// group, which is usually its call's, but can end with an equal call that
-// finished first. The other lines go among items as
-// mergeLines does. calls are the calls the items' bursts count, in order,
-// after the ones from before the items that may still have waited where they
-// start, and asked what each line's request asked, by the line's id.
+// item. That's usually its call's group, but the group can end with an equal
+// call that isn't its own. The other lines go among items as mergeLines does.
+// calls are the calls the items' bursts count, in order, after the ones from
+// before the items that may still have waited where they start, and asked what
+// each line's request asked, by the line's id.
 //
 // A burst split in parts keeps its id on the first part, and each later part
 // has the id of its first call, so a part keeps its id as the burst grows.
@@ -99,7 +99,7 @@ func placeLines(items, lines []pagedata.Item, calls []transcript.Call, asked map
 	for _, l := range lines {
 		i, before := callFor(l, calls, asked[l.ID])
 		switch {
-		case before:
+		case before || raisedBefore(items, asked[l.ID]):
 			ahead = append(ahead, l)
 			placed[l.ID] = true
 		case i >= 0:
@@ -161,15 +161,30 @@ func placeLines(items, lines []pagedata.Item, calls []transcript.Call, asked map
 	return out
 }
 
+// raisedBefore reports whether a request was raised before the first of items,
+// so its call was made before them too. Its line can still be among theirs: a
+// line has the time its request ended, and bunki notices one answered in the
+// session only a while after, when the call can have its result and no longer
+// be among the calls that waited where the items start. A window that starts
+// past the record's start starts at an item with a time.
+func raisedBefore(items []pagedata.Item, asked permreq.Asked) bool {
+	if len(items) == 0 || asked.At.IsZero() {
+		return false
+	}
+	start, ok := itemTime(items[0])
+	return ok && asked.At.Truncate(time.Millisecond).Before(start)
+}
+
 // callFor finds the call line l's request was for: the one call of its tool,
 // with the same input, that had been made and had no result yet when the
 // request was raised. It gives that call's place in calls, or -1 when none or
 // several fit, or when one that was open then can't be compared: a line after
-// its burst is better than one beside the wrong call. before says that a call
-// from before the window fits or can't be ruled out, alone or with others, so
-// the line is or could be that call's; the place is then -1. It can't tell a request whose own call
-// isn't among calls, a subagent's or one not recorded yet, from an equal call
-// open then.
+// its burst is better than one beside the wrong call. An asked with no Input
+// can't be compared either, so every open call of the tool fits it. before says
+// that a call from before the window fits or can't be ruled out, alone or with
+// others, so the line is or could be that call's; the place is then -1. It
+// can't tell a request whose own call isn't among calls, a subagent's or one
+// not recorded yet, from an equal call open then.
 func callFor(l pagedata.Item, calls []transcript.Call, asked permreq.Asked) (place int, before bool) {
 	// The record's times are cut to milliseconds, so this one is too.
 	at := asked.At.Truncate(time.Millisecond)

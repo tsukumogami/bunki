@@ -184,8 +184,9 @@ type window struct {
 // reader that poll left (pollCache). A window that starts
 // past 0 also reads forward from 0 up to the first prompt or the window,
 // whichever comes first, to check the record is the session's and whether
-// the window's first prompt is the request. A cursor that isn't a cut of
-// the record gives the latest window.
+// the window's first prompt is the request. One that starts at a text line
+// reads back too, for the calls that may still wait there (earlierCalls). A
+// cursor that isn't a cut of the record gives the latest window.
 func (c *pollCache) readWindow(path, sessionID string, w pagedata.ConversationWindow) (window, error) {
 	limit := w.Limit
 	if limit <= 0 {
