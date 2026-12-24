@@ -14,18 +14,41 @@ session, tool and input, and prints the harness's allow or deny line once the
 person answers; anything else, SIGTERM included, ends it with no output, so
 the request stands in the task's own terminal. A toolkit question
 (`AskUserQuestion`, `hookclient.QuestionTool`) raises the same hook but is
-never a permission request: the hook exits 0 at once with no output and
-never dials, and `permreq` closes one it's sent unanswered, with no card
-and no line, so the question stands in the session and the page shows
-only the hand-off notice. `core/internal/permreq` holds
+never a permission request, and never shows as a `card`. `permreq.Table`
+(`core/internal/permreq/asked.go`) holds one per session, only while a page
+that draws questions has the session's conversation open: a `GET
+/api/tasks/{id}/conversation` with `?from=` and `questions=1`
+(`drawsQuestions` in `core/internal/api/api.go`) in the last 15 seconds
+(`ViewedFor`; the home view reads without `from`, and a page with no
+question card leaves `questions=1` out, so neither holds one). It shows as the conversation document's `question`, beside the
+hand-off notice, and a newer question of the session takes an older one's
+place. `POST /api/tasks/{id}/requests/{request}` with
+`{"answer":"choose","picks":[{"question":0,"options":[1],"text":""}]}` answers it
+(409 `not_chosen` when the picks aren't an answer, 400 for a typed text past
+2,000 characters or a pick that names no `question`), and the hook then prints an allow whose `updatedInput` is
+the question's own input with `answers` added. `{"answer":"deny"}` closes it.
+Closing it, leaving the conversation and every other end send the hook
+nothing: it exits 0 with no output, never a deny, and the question stands in
+the session. A question no page has open, or one the page couldn't show, goes
+back at once with no `question`, and the page shows only the hand-off notice.
+Two show with `answer_in_session` set, which the page can't answer:
+`for_record`, one meant for a koto decision record (`forRecord`: a
+header of `#` and eleven hex digits or a `[need ` tag), whose hook is let go
+at once, and `stood_too_long`, one held 2 minutes (`QuestionTime`, short until
+it's measured that the session shows its own dialog while the hook waits). That
+Claude Code takes the hook's answer comes from its documentation and isn't
+measured, and whether it runs the hook when permission prompts are skipped is
+neither documented nor measured;
+`docs/designs/current/DESIGN-bunki-terminal-questions.md` says why each of
+these is so. `core/internal/permreq` holds
 one request per session, matched to a listed task by session id, and shows
 it as the conversation document's `card`. The match (`Server.TaskForSession`
 in `core/internal/api/changes.go`) looks in the last task-list read that gave
 a list while it's at most `RecentList` old, and only when the session isn't
 there, one started since, in one fresh read, so a request is held without
 waiting for a whole niwa listing. The table counts every change to the set
-it holds (`Table.Changes`: a request held, and one ended however it ends,
-answered, declined, replaced, dropped or closed by readings), and `GET
+it holds (`Table.Changes`: a request or a question held, and one ended however
+it ends, answered, declined, replaced, dropped or closed by readings), and `GET
 /api/changes` answers that count as `{"schema":"bunki.changes/v1","seq":N}`,
 0 without a hook socket, reading nothing else. The page reads it every second
 (`CHANGE_CHECK_MS` in `ui/src/App.tsx`, one read at a time, a short read
@@ -107,9 +130,9 @@ connection unanswered. A second connection for a held session is closed
 unanswered unless the held request is marked ended; then it replaces it,
 closing the old connection unanswered. A request that ends leaves one line
 in its task's conversation (item kind `permission`: tool, shortened text,
-`outcome` `allowed`, `denied`, `declined` or `ended_in_session`, and time; four
-more outcomes, `refused` with a `reason`, `withdrawn`, `answered` and
-`dismissed`, are for the sessions bunki runs itself, [below](core-own-sessions.md#permission-requests-and-questions)), placed
+`outcome` `allowed`, `denied`, `declined`, `ended_in_session` or, for a question,
+`answered`, and time; three more outcomes, `refused` with a `reason`,
+`withdrawn` and `dismissed`, are for the sessions bunki runs itself, [below](core-own-sessions.md#permission-requests-and-questions)), placed
 right after the call it was for, which splits the call's burst in two there
 when more calls follow
 (`placeLines` in `core/internal/api/requests.go`). The harness gives the hook no
@@ -149,4 +172,9 @@ holds a request 45 minutes (`StandingTime` in `core/internal/permreq`), the
 hook waits 45 minutes 30 seconds (`StandingTime` in
 `core/internal/hookclient`) and the harness gives it 2,760 seconds
 (`HookTimeout` in `core/internal/appdata`, which `core/tools/fixture`
-checks); change them together.
+checks); change them together. A question's are shorter: bunki-core holds it 2
+minutes and the hook waits 2 minutes 30 seconds (`QuestionTime` in the same two
+packages), but only once bunki-core has sent the line that says it's holding the
+question (`hookclient.Holding`), for which the hook waits 2 seconds
+(`FirstWordTime`), so a bunki-core that hangs or is still starting gives a question
+back within seconds; `core/cmd/bunki-core/timeouts_test.go` checks both orders.

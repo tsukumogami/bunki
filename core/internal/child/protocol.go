@@ -95,7 +95,7 @@ const notAllowed = "bunki refused this: it had no person's permission for the ca
 func answerLine(req Request, a Answer) any {
 	input, ok := req.Input, len(a.Answers) == 0
 	if req.Question {
-		input, ok = answeredInput(req.Input, a.Answers)
+		input, ok = AnsweredInput(req.Input, a.Answers)
 	}
 	var reply map[string]any
 	switch {
@@ -114,11 +114,11 @@ func answerLine(req Request, a Answer) any {
 	}
 }
 
-// answeredInput is a question's own input with the person's answers in it. It
+// AnsweredInput is a question's own input with the person's answers in it. It
 // reports false when there are none, or one is to a question the input doesn't
 // ask. What the agent put in the fields the answering side fills in is dropped,
 // so it can't pass for the person's words.
-func answeredInput(input json.RawMessage, answers map[string]string) (json.RawMessage, bool) {
+func AnsweredInput(input json.RawMessage, answers map[string]string) (json.RawMessage, bool) {
 	// Maps, since a struct's fields would also take keys in another case.
 	var fields map[string]json.RawMessage
 	var questions []map[string]json.RawMessage

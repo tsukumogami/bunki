@@ -41,7 +41,7 @@ for its build and package scripts. For `packaging/`, read `packaging.md`,
 | [packaging.md](docs/notes/packaging.md) | how the deb, the tarball, the zips, the disk images and the icon are built and checked |
 | [install-docs.md](docs/notes/install-docs.md) | the README, `docs/install/`, `docs/release/owner-setup.md`, and what `install.sh` repeats from the app and the guides |
 | [releases.md](docs/notes/releases.md) | cutting a release, the release workflows, how `install.sh` works (what must change with it is in `install-docs.md`), the Homebrew cask, the apt repository, the tsuku recipe |
-| [ci.md](docs/notes/ci.md) | `.github/workflows/ci.yml`; also read it before merging |
+| [ci.md](docs/notes/ci.md) | `.github/workflows/ci.yml` and `published-install.yml`; also read it before merging |
 
 ## Rules for every change
 
