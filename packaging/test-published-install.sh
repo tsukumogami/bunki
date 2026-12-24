@@ -1,0 +1,175 @@
+#!/usr/bin/env bash
+# Checks what a person gets today: runs the README's install command, as
+# printed, against the latest published release, in a fresh home, and asks the
+# installed app whether it accepts the result.
+#
+# The command comes from the README at that release's tag, not from this
+# checkout: main's README names the next release from its version bump until
+# that release is out. It runs in an empty environment, so none of
+# install.sh's BUNKI_ overrides can be set. The tools come through their own
+# real installers.
+#
+# It passes when the command exits 0, reports the app at that release and
+# niwa, koto, shirabe and the plugin as installed, and the installed app opens
+# its page rather than its tool-check page (ask-installed-app.mjs).
+#
+# Claude Code is a stand-in: it answers the version and the sign-in check, and
+# writes the plugin's record as `claude plugin install` would. So this shows
+# nothing about a real Claude Code.
+#
+# How long the command took goes to the job summary. It's there to watch, and
+# no duration fails the check.
+#
+# It installs bunki on the machine, so it runs on GitHub Actions only. It
+# needs gh, node 22 or later, and GH_TOKEN, a token that can read the
+# repository. The command gets that token as GITHUB_TOKEN: a runner's shared
+# address runs into GitHub's limit for release lookups made without one.
+#
+# Usage: test-published-install.sh
+set -euo pipefail
+
+if [ "${GITHUB_ACTIONS:-}" != true ]; then
+  echo "test-published-install: this runs on GitHub Actions only" >&2
+  exit 2
+fi
+: "${GH_TOKEN:?}" "${GITHUB_REPOSITORY:?}" "${GITHUB_STEP_SUMMARY:?}" "${RUNNER_TEMP:?}"
+
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d "$RUNNER_TEMP/published.XXXXXX")
+system_path=/usr/bin:/bin:/usr/sbin:/sbin
+
+case "$(uname -s)" in
+  Linux)
+    system="Ubuntu $(awk -F'"' '$1 == "VERSION_ID=" { print $2 }' /etc/os-release)"
+    heading="### Ubuntu"
+    shell=/bin/bash
+    ;;
+  Darwin)
+    system="macOS $(sw_vers -productVersion)"
+    heading="### macOS"
+    shell=/bin/zsh
+    ;;
+  *)
+    echo "test-published-install: no install command for $(uname -s)" >&2
+    exit 2
+    ;;
+esac
+
+release="not found"
+command="not read"
+took="not run"
+verdict="not asked"
+failures=0
+
+pass() { echo "ok: $*"; }
+fail() {
+  echo "::error::$system: $*"
+  failures=$((failures + 1))
+}
+
+# Written however the script ends, so a failed run says how far it got.
+summary() {
+  local code=$? result=passed
+  [ "$code" -eq 0 ] || result=failed
+  {
+    echo "### The README's install command on $system: $result"
+    echo
+    echo "| | |"
+    echo "|---|---|"
+    echo "| Release | $release |"
+    echo "| Command, from the README at that tag | \`${command//|/\\|}\` |"
+    echo "| Time the command took (to watch, not a limit) | $took |"
+    echo "| The installed app's own check | $verdict |"
+    echo
+    echo "Claude Code was a stand-in that answers its version and its sign-in check and records the plugin. The tools' installers were the real ones."
+  } >> "$GITHUB_STEP_SUMMARY"
+}
+trap summary EXIT
+
+release=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+echo "The latest published release is $release"
+gh api -H "Accept: application/vnd.github.raw+json" "repos/$GITHUB_REPOSITORY/contents/README.md?ref=refs/tags/$release" > "$work/README.md"
+if ! command=$("$here/readme-command.sh" "$work/README.md" "$heading"); then
+  command=none
+  fail "the README at $release has no install command under \"$heading\""
+  exit 1
+fi
+echo "Its README's command under \"$heading\" is: $command"
+
+# A copy that's already there would be found first, and the check would then
+# say nothing about the command.
+for name in bunki niwa koto shirabe claude; do
+  for dir in /usr/bin /bin /usr/sbin /sbin /usr/local/bin /opt/homebrew/bin /home/linuxbrew/.linuxbrew/bin; do
+    [ ! -e "$dir/$name" ] || fail "this machine isn't clean: $dir/$name is there already"
+  done
+done
+[ "$failures" -eq 0 ] || exit 1
+
+h="$work/home"
+mkdir -p "$h/.local/bin"
+cat > "$h/.local/bin/claude" << 'EOF'
+#!/bin/sh
+case "$*" in
+  --version) echo "99.0.0 (Claude Code)" ;;
+  "auth status" | "plugin marketplace add "*) ;;
+  "plugin install "*)
+    dir="$HOME/.claude/plugins"
+    mkdir -p "$dir"
+    printf '{"version":2,"plugins":{"%s":[{"scope":"user","installPath":"%s/cache/shirabe"}]}}\n' "$3" "$dir" > "$dir/installed_plugins.json"
+    ;;
+  *)
+    echo "the stand-in claude doesn't answer: $*" >&2
+    exit 64
+    ;;
+esac
+EOF
+chmod +x "$h/.local/bin/claude"
+
+echo "::group::The command's output"
+code=0
+start=$(date +%s)
+(cd "$h" && env -i HOME="$h" USER="$(id -un)" SHELL="$shell" PATH="$system_path" GITHUB_TOKEN="$GH_TOKEN" "$shell" -c "$command" < /dev/null 2>&1) | tee "$work/output" || code=$?
+seconds=$(($(date +%s) - start))
+echo "::endgroup::"
+took="$((seconds / 60)) min $((seconds % 60)) s"
+echo "The command took $took"
+
+if [ "$code" -eq 0 ]; then pass "the command exits 0"; else fail "the command exited $code"; fi
+# Looked for whatever the exit status: when curl fails, the bash after it
+# reads nothing and exits 0.
+if grep -Fxq "bunki: app       installed  ${release#v}" "$work/output"; then
+  pass "the app is reported installed at ${release#v}"
+else
+  fail "the app isn't reported installed at ${release#v}"
+fi
+for name in niwa koto shirabe plugin; do
+  if grep -Eq "^bunki: $name +installed( |\$)" "$work/output"; then
+    pass "$name is reported installed"
+  else
+    fail "$name isn't reported installed"
+  fi
+done
+
+# Ubuntu's runner has no display, so the app draws to none there.
+if [ "$(uname -s)" = Darwin ]; then
+  app=("$h/Applications/bunki.app/Contents/MacOS/bunki")
+else
+  app=(/opt/bunki/bunki --ozone-platform=headless)
+fi
+if [ ! -x "${app[0]}" ]; then
+  verdict="not asked: the app isn't there"
+  fail "${app[0]} isn't there"
+# The environment a launcher gives: the system's folders alone on the PATH.
+elif env -i HOME="$h" USER="$(id -un)" PATH=/usr/bin:/bin "$(command -v node)" "$here/ask-installed-app.mjs" "${app[@]}"; then
+  verdict="accepted niwa, koto, shirabe and the plugin"
+  pass "the installed app accepts every tool and the plugin"
+else
+  verdict="refused, or gave no answer: see the job's log"
+  fail "the installed app doesn't accept what the command installed"
+fi
+
+if [ "$failures" -ne 0 ]; then
+  echo "test-published-install: $failures check(s) failed for $release" >&2
+  exit 1
+fi
+echo "test-published-install: the README's command installs $release on $system"

@@ -46,6 +46,8 @@ jobs:
             .github/workflows/prepare-release.yml .claude/shirabe-extensions/release.md scripts/release-preflight.sh \
             scripts/check-readme-version.sh scripts/check-readme-version_test.sh docs/bunki-core.md ui/test/readme.test.ts ui/test/readmesteps.test.ts \
             install.sh packaging/checksums.sh packaging/test-install.sh \
+            .github/workflows/published-install.yml packaging/test-published-install.sh packaging/ask-installed-app.mjs \
+            packaging/readme-command.sh packaging/test-readme-command.sh \
             packaging/homebrew/bunki.rb packaging/homebrew/update-cask.sh packaging/homebrew/test-update-cask.sh \
             packaging/homebrew/publish-cask.sh packaging/homebrew/test-publish-cask.sh packaging/homebrew/test-cask-install.sh \
             packaging/apt/build-repo.sh packaging/apt/test-repo.sh packaging/apt/README.md \
