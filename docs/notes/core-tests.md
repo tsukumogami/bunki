@@ -158,8 +158,8 @@ fixture's store and that one differ in a path or a file's shape; its README
 says how it was recorded. When koto changes its store, record again and make
 the fixture follow. The fixture leaves out what nothing in bunki watches, a
 closed anchor and a need's own decision files among them; the test's
-`unwritten` list names every path left out, and a change to one of those goes
-unseen. `WriteMapping`, `WriteLaunch`, `WriteSessionState` and
+`unwritten` list names every path left out, and what changes inside one of
+those goes unseen. `WriteMapping`, `WriteLaunch`, `WriteSessionState` and
 `WriteLineage` write niwa's files, and `SetJob` the harness's job state. No
 recording holds those.
 
