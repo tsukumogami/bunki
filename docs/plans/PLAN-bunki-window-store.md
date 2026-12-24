@@ -44,7 +44,7 @@ Each step is one pull request and one group. A step that changes behaviour updat
 
 **Where notes go.** A step's notes go on the page under `docs/notes/` its subject belongs to and not in `CLAUDE.md`. The file lists name the page. `CLAUDE.md` is listed only in steps 5 and 21, for the lines of its index that say which page to read, since those steps add and remove what it names.
 
-**What can start now.** Steps 1, 2, 3 and 4 wait for nothing, share no file but perhaps `docs/window-list.md`, use none of each other's types, and can be worked on at the same time. Step 1 leaves held messages out of the store's values for that reason, and step 6 adds them. Step 5 follows once steps 1, 3 and 4 are merged. Step 2 was merged as bunki#320 and is being taken out again by bunki#328, because it let an older reading reach the request table after a newer one, which can close a permission card too early (bunki#330). It comes back as a new pull request, with a test for overlapping reads, once bunki#330 is fixed in `main`. Step 6 is the first to use what it adds, so step 6 and the steps after it that build on it wait for that. Steps 5 to 12 wait for no gate. Step 13 is the first that waits for one. No core step waits for the page's gate.
+**What can start now.** Steps 1, 2, 3 and 4 wait for nothing, share no file but perhaps `docs/window-list.md`, use none of each other's types, and can be worked on at the same time. Step 1 leaves held messages out of the store's values for that reason, and step 6 adds them. Step 5 follows once steps 1, 3 and 4 are merged. Step 2 was merged as bunki#320 and taken out again by bunki#328, because it let an older reading reach the request table after a newer one, which can close a permission card too early (bunki#330). It comes back as a new pull request, with a test for overlapping reads, once bunki#330 is fixed in `main`. Step 6 is the first to use what it adds, so step 6 and the steps after it that build on it wait for that. Steps 5 to 12 wait for no gate. Step 13 is the first that waits for one. No core step waits for the page's gate.
 
 **The turn-end timing.** How soon the harness writes the turn-end line after the status record turns idle, and how many turns leave none, isn't established. No step waits for it. Until a timed run on real sessions settles it, the 2-second limit for an ordinary turn's end is neither set nor claimed for real sessions. If the run shows the limit can't be met, it goes back to the requirements.
 
@@ -134,6 +134,7 @@ Each step is one pull request and one group. A step that changes behaviour updat
 - [ ] The same route without an id takes out the message today's page shows, so the page in use keeps working.
 - [ ] A held file written before this step is read, its message kept and given an id.
 - [ ] The message is sent once: the existing deliverer tests pass, and a handed-back message is never sent by itself.
+- [ ] Overlapping reads leave held messages right: an older read of the held file or of the session is held up, a message is handed back or taken out, a newer read finishes, and the older one finishes after it. No message comes back, disappears or is sent twice, on disk or in what the routes answer afterwards.
 
 **Dependencies**: None
 
