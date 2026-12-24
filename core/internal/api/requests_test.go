@@ -69,6 +69,8 @@ func (r *requests) Decline(taskID, id string) bool {
 
 func (r *requests) HandOff(sessionID string) string { return r.handOff[sessionID] }
 
+func (r *requests) Asked(string) map[string]permreq.Asked { return nil }
+
 func (r *requests) Lines(taskID string) []pagedata.Item {
 	if taskID != "d1" {
 		return nil

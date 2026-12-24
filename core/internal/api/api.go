@@ -33,6 +33,7 @@ import (
 	"github.com/tsukumogami/bunki/core/internal/refusal"
 	"github.com/tsukumogami/bunki/core/internal/steps"
 	"github.com/tsukumogami/bunki/core/internal/tasks"
+	"github.com/tsukumogami/bunki/core/internal/transcript"
 	"github.com/tsukumogami/bunki/core/internal/waits"
 )
 
@@ -53,9 +54,10 @@ const (
 // couldn't be read, so bunki can't tell whether niwa acted.
 const UnreadableSentence = "bunki couldn't read niwa's answer. Check the session list before trying again."
 
-// ConversationSource reads a window of one task's conversation.
+// ConversationSource reads a window of one task's conversation, and the
+// calls its bursts count.
 type ConversationSource interface {
-	Conversation(ctx context.Context, t tasks.Task, w pagedata.ConversationWindow) pagedata.Conversation
+	ConversationWithCalls(ctx context.Context, t tasks.Task, w pagedata.ConversationWindow) (pagedata.Conversation, []transcript.Call)
 }
 
 // Messenger sends a message to a task through niwa, as it is or after
@@ -688,12 +690,13 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 				// that can't draw a question must not have one held for it.
 				s.requests.Viewed(t.Entry.ID, t.Session.SessionID)
 			}
-			doc := s.conversations.Conversation(r.Context(), t, window)
+			doc, calls := s.conversations.ConversationWithCalls(r.Context(), t, window)
 			if s.requests != nil {
 				doc.Card = s.requests.Card(t.Entry.ID)
 				doc.Question = s.requests.Question(t.Entry.ID)
 				if doc.Status == pagedata.StatusOK {
-					doc.Items = mergeLines(doc.Items, linesWithin(s.requests.Lines(t.Entry.ID), doc.StartTime, doc.EndTime))
+					lines := linesWithin(s.requests.Lines(t.Entry.ID), doc.StartTime, doc.EndTime)
+					doc.Items = placeLines(doc.Items, lines, calls, s.requests.Asked(t.Entry.ID))
 				}
 			}
 			// A task waiting on something bunki holds no card for gets a
