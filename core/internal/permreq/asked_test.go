@@ -118,10 +118,10 @@ func TestQuestionLeftToTheTerminal(t *testing.T) {
 	})
 	t.Run("no longer open", func(t *testing.T) {
 		tb, path := table(t)
-		tb.viewedFor = 300 * time.Millisecond
+		tb.viewedFor = time.Second
 		conn, _ := askTable(t, tb, path, twoAsked)
 		began := time.Now()
-		for time.Since(began) < 600*time.Millisecond {
+		for time.Since(began) < 1500*time.Millisecond {
 			time.Sleep(50 * time.Millisecond)
 			tb.Viewed("d1", "s1")
 			if tb.Question("d1") == nil {

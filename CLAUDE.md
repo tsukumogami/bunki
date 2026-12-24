@@ -440,8 +440,8 @@ in `core/internal/api/changes.go`) looks in the last task-list read that gave
 a list while it's at most `RecentList` old, and only when the session isn't
 there, one started since, in one fresh read, so a request is held without
 waiting for a whole niwa listing. The table counts every change to the set
-it holds (`Table.Changes`: a request held, and one ended however it ends,
-answered, declined, replaced, dropped or closed by readings), and `GET
+it holds (`Table.Changes`: a request or a question held, and one ended however
+it ends, answered, declined, replaced, dropped or closed by readings), and `GET
 /api/changes` answers that count as `{"schema":"bunki.changes/v1","seq":N}`,
 0 without a hook socket, reading nothing else. The page reads it every second
 (`CHANGE_CHECK_MS` in `ui/src/App.tsx`, one read at a time, a short read
@@ -532,9 +532,9 @@ connection unanswered. A second connection for a held session is closed
 unanswered unless the held request is marked ended; then it replaces it,
 closing the old connection unanswered. A request that ends leaves one line
 in its task's conversation (item kind `permission`: tool, shortened text,
-`outcome` `allowed`, `denied`, `declined` or `ended_in_session`, and time; four
-more outcomes, `refused` with a `reason`, `withdrawn`, `answered` and
-`dismissed`, are for the sessions bunki runs itself, below), merged
+`outcome` `allowed`, `denied`, `declined`, `ended_in_session` or, for a question,
+`answered`, and time; three more outcomes, `refused` with a `reason`,
+`withdrawn` and `dismissed`, are for the sessions bunki runs itself, below), merged
 after the item it follows; the lines are kept per task in memory only and
 go when bunki-core stops. A request bunki holds 45 minutes is dropped
 unanswered with no line, and so is every one when bunki-core stops; one

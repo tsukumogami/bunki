@@ -296,7 +296,9 @@ func (t *Table) AnswerQuestion(taskID, id string, picks []Pick) string {
 }
 
 // recordHeader is the header koto gives a decision question to be asked with
-// (prompt_header): # and the start of the question's digest.
+// (prompt_header): # and the start of the question's digest. How many digits
+// isn't documented, so an ordinary header such as #236 matches too, and that
+// question is answered in the session.
 var recordHeader = regexp.MustCompile(`^#[0-9a-f]+$`)
 
 // recordTag starts the tag that names the koto need a question is asked for,

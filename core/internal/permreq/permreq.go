@@ -247,13 +247,14 @@ func New(lookup Lookup, standing time.Duration) *Table {
 	}
 }
 
-// Changes counts every change to the set of held requests: a request held,
-// and one that stops being held, however it ends (answered, declined,
+// Changes counts every change to the set of held requests and questions: one
+// held, and one that stops being held, however it ends (answered, declined,
 // replaced, expired, its hook gone, or closed by readings of the session's
-// record). Each such change marks its task Waiting or stops doing so, so the
+// record). A request's change marks its task Waiting or stops doing so, so the
 // page reads the count to know when to read the marks again without waiting
-// for its next list refresh. The count only grows while bunki-core runs and
-// starts again from zero when it starts.
+// for its next list refresh. A question's doesn't move the mark, which the
+// session's record alone decides. The count only grows while bunki-core runs
+// and starts again from zero when it starts.
 func (t *Table) Changes() uint64 {
 	return t.changes.Load()
 }
