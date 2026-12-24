@@ -238,7 +238,7 @@ func fileShape(data []byte) string {
 // and the words that say what kind of thing a value is.
 var saidAsIs = []string{
 	"v", "schema_version", "format_version", "type", "kind", "opened", "source", "via",
-	"writer", "reason", "origin", "mode", "set_by", "because",
+	"writer", "reason", "origin", "mode", "set_by", "because", "condition_type",
 }
 
 var stringShapes = []struct {
