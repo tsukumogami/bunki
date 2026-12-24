@@ -205,7 +205,9 @@ type Line []byte
 
 // StreamResult is how a streaming run ended: niwa's exit code, whether its
 // output was cut (a line over MaxLine, or a last line with no newline),
-// whether its context ended it, and the error from starting niwa, if any.
+// whether its context had ended by the time the run was over, and the error
+// that kept niwa from starting or being waited for, or the context's when it
+// ended a niwa that exited 0. A niwa that fails has an exit code and no error.
 type StreamResult struct {
 	ExitCode  int
 	Cut       bool
@@ -217,8 +219,9 @@ type StreamResult struct {
 // <folder>` from the folder's parent, a host/owner/repo line with https://
 // ahead of it (see RepoLine.from). It returns niwa's lines as they're
 // printed, and a wait function to call once the channel is closed. Ending ctx
-// ends niwa's whole process group: SIGTERM, then SIGKILL grace later. No
-// validated value starts with '-', so no "--" is needed before the operands.
+// ends niwa's whole process group: SIGTERM, then SIGKILL grace later, or once
+// niwa's output ends if that's sooner. No validated value starts with '-', so
+// no "--" is needed before the operands.
 func (r Runner) Make(ctx context.Context, grace time.Duration, name WorkspaceName, folder Folder, repos RepoLines) (<-chan Line, func() StreamResult) {
 	if name.s == "" || folder.s == "" || len(repos.lines) == 0 {
 		return failedStream(errors.New("a make needs a name, a folder and at least one repository"))
@@ -256,13 +259,15 @@ func failedStream(err error) (<-chan Line, func() StreamResult) {
 // run, so they're named here beside the run they end.
 var EndSignals = []os.Signal{os.Interrupt, syscall.SIGTERM}
 
-// exitCheck is how often a streaming run asks whether niwa has exited.
+// exitCheck is how often a streaming run asks whether niwa has exited. It
+// asks rather than waits: a wait would reap niwa, and free its process id,
+// while a cancel is about to signal that id's group.
 const exitCheck = 20 * time.Millisecond
 
 // stream starts niwa as inv says and hands its standard output back line by
 // line. inv.timeout and inv.max aren't used: a streaming run ends with its
-// context, and its output is bounded per line. inv.grace is the time between
-// SIGTERM and SIGKILL; bunki-core passes api.RunGrace.
+// context, and its output is bounded per line. inv.grace is the longest
+// time between SIGTERM and SIGKILL; bunki-core passes api.RunGrace.
 //
 // niwa runs in its own process group. Ending ctx sends SIGTERM to the group,
 // then SIGKILL inv.grace later, or once niwa's output ends if that's sooner,
