@@ -88,6 +88,8 @@ class FakeCore {
   bodies: string[] = [];
   // onStart runs when a start is asked for, before it's answered.
   onStart: (() => void) | null = null;
+  // startAnswer, when set, holds a start's answer until it resolves.
+  startAnswer: Promise<void> | null = null;
   // startId is the id a start's answer names; undefined leaves it out.
   startId: string | undefined = "started-1";
   // startWarned is what a start's answer carries of niwa's warnings.
@@ -105,6 +107,7 @@ class FakeCore {
     if (method === "POST" && input === "/api/tasks") {
       this.bodies.push(String(init?.body));
       this.onStart?.();
+      await this.startAnswer;
       return reply(200, { result: "started", id: this.startId, ...this.startWarned });
     }
     if (method === "POST" && input === "/api/makes") {
@@ -1058,6 +1061,88 @@ test("a start with no warnings shows and keeps nothing, and one with only a coun
   await withPage(t, core, async (root) => {
     await startOne(root);
     assert.match(one(startWarnings(root), "warnings notice").textContent, /niwa printed 1 more warning, or part of one\. bunki doesn't show it, because/);
+  });
+});
+
+// holdStart keeps core's next start waiting for its answer until the
+// function it returns is called.
+function holdStart(core: FakeCore): () => Promise<void> {
+  let answer = () => {};
+  core.startAnswer = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  return async () => {
+    answer();
+    await settle();
+  };
+}
+
+// What the person picks after Start stays (bunki#112): a session, or the home
+// view, isn't taken away when the start is answered.
+test("a session picked while a start waits for its answer stays open, and the start's warnings show once the new session is opened", async (t) => {
+  const core = warnedCore();
+  core.startWarned = { warnings: ["niwa: warning: x"] };
+  const answer = holdStart(core);
+  await withPage(t, core, async (root) => {
+    await startOne(root);
+    assert.equal(view(root), "form", "the start isn't answered yet");
+    await click(row(root, "busy"));
+    await answer();
+
+    assert.equal(view(root), "conversation");
+    assert.equal(title(root), "busy", "the page keeps that choice");
+    assert.deepEqual(current(root).filter((c) => c.startsWith("row:")), ["row:busy"]);
+    assert.ok(!shownStarted(root), "nothing about the start over the picked session");
+    assert.equal(startWarnings(root).length, 0, "nor its warnings");
+
+    await click(row(root, "fresh"));
+    assert.equal(title(root), "fresh");
+    assert.match(one(startWarnings(root), "the start's warnings").textContent, /niwa: warning: x/);
+  });
+});
+
+test("the home view, gone to while a start waits for its answer, stays", async (t) => {
+  const core = warnedCore();
+  const answer = holdStart(core);
+  await withPage(t, core, async (root) => {
+    await startOne(root);
+    await click(wordmark(root));
+    await answer();
+    assert.equal(view(root), "home");
+    assert.ok(row(root, "fresh"), "the new session is listed");
+  });
+});
+
+test("a person on the form when a start is answered goes to the new session, having left and come back too", async (t) => {
+  for (const wander of [false, true]) {
+    const core = warnedCore();
+    const answer = holdStart(core);
+    await withPage(t, core, async (root) => {
+      await startOne(root);
+      if (wander) {
+        await click(row(root, "busy"));
+        await click(button(rail(root), NEW_SESSION));
+      }
+      assert.equal(view(root), "form");
+      await answer();
+      assert.equal(view(root), "conversation");
+      assert.equal(title(root), "fresh");
+      assert.ok(shownStarted(root), main(root).textContent);
+    });
+  }
+});
+
+test("a start that names no session leaves a picked session open, with the Started notice", async (t) => {
+  const core = warnedCore();
+  core.startId = undefined;
+  const answer = holdStart(core);
+  await withPage(t, core, async (root) => {
+    await startOne(root);
+    await click(row(root, "busy"));
+    await answer();
+    assert.equal(view(root), "conversation");
+    assert.equal(title(root), "busy");
+    assert.ok(shownStarted(root), main(root).textContent);
   });
 });
 
