@@ -74,8 +74,8 @@ on a session", and the tests that already cover it.
       skips only when an environment variable is unset passes if the `ci.yml` step that runs
       it sets that variable: `TestEndToEnd` passes as `ci.yml` stands, and fails once
       `BUNKI_CORE_BIN` is taken off its step. The page test conditioned on
-      `BUNKI_TASK_LIST_DOC`, which no step sets, is refused. A skip inside a Go subtest
-      doesn't count against the test around it.
+      `BUNKI_TASK_LIST_DOC`, which only a step that pipes its test run sets, is refused. A skip
+      inside a Go subtest doesn't count against the test around it.
 - [ ] A listed test no step runs fails the command: an app test whose file is dropped from
       the scripts in `desktop/package.json`, a page test in a subfolder of `ui/test/`, or any
       page test once `npm test` is gone from the `ui` job. When `ci.yml` doesn't have the
@@ -279,7 +279,279 @@ where Step 1's don't.
 
 ### Step 3: one command takes a real session through every hand step, removes it and writes the record
 
-`scripts/hand-run.sh <version>`, run by an agent session, starts one real session, tries every hand step on it within ten minutes, removes only that session and writes the dated record, after a timed start and removal has shown the ten minutes hold.
+**Goal**: An agent session preparing a release runs `scripts/hand-run.sh <version>` and, within
+ten minutes and with no screen, has bunki-core tried against real niwa, koto and Claude Code
+and `docs/window-hand-run.md` written. The list's fourteen hand entries each get a result, and
+the one session the command started is gone. One real dispatch and removal, timed before this
+step, fits the design's split of seven minutes for the steps and three for removal, so the
+split stands. This step builds the command and proves it against the stand-in niwa; the first
+real run is step 5's.
+
+**Acceptance Criteria**:
+
+- [ ] Before anything else, main is merged as it stands. It holds #327 (e08531e1), which shows
+      every field of a Bash or Write call on its request. That changes three tests the list
+      names: `TestDenyAndAllow` in
+      `answer-a-permission-request`, `TestCardText` in `read-what-is-asked` and `TestPromptness` in
+      `stay-up-to-date`. Each entry that names one is read beside the changed test before
+      `go run ./core/tools/windowlist -refresh` is run, and the summary says what each still holds
+      and whether an entry's words changed. Any other listed test main changed is read the same
+      way. The line numbers below are those before that merge.
+- [ ] `scripts/hand-run.sh <version>` builds `core/tools/handrun` into a new private folder
+      and replaces itself with it, so signals and the exit status reach the caller. Exit 0 is
+      every step passed, 1 a step failed, 2 it couldn't run or couldn't clean up.
+      `scripts/hand-run_test.sh` holds those statuses and the signals with a stand-in command.
+- [ ] It exits 2 with nothing started when the checkout has an uncommitted change outside
+      `docs/`, when niwa, koto or git isn't on the search path, when `NIWA_CALLER_KEY` isn't
+      set, or when `niwa authority check --json` doesn't answer `"state": "bound"`. Each has
+      a test, and each message says what to put right.
+- [ ] It starts its own bunki-core on a free port, with a new data folder of mode 0700 and
+      `--exit-with-stdin`. It never calls `/api/presence` and never connects to port 7471.
+- [ ] It starts one session, named `hand-run-` and eight random hexadecimal digits. A test
+      runs bunki's own start and the command's against the stand-in niwa, compares the
+      arguments, the environment and the environment document, and allows one difference by
+      name in the arguments, `--model opus`, and one in niwa's environment, `NIWA_CALLER_KEY`.
+- [ ] The steps are the twelve of the design's table, and between them they give a result to
+      every entry of `docs/window-list.md` with a `hand:` line. A test reads the list and
+      fails when an entry with a hand step has no result, or a result names an entry without
+      one. An entry two steps cover passes only when both do.
+- [ ] Each step does and passes on what its entry's `hand:` line says. Where the design's
+      table and the line differ, the line is corrected here or the summary says why not.
+- [ ] niwa lists a session under a slug of the name it's given, `hand_run_<digits>-` and a
+      suffix of its own. The first step compares that form, not the name as typed.
+- [ ] `follow-workflow-steps` needs koto to know the session, which its start hook sees to.
+      Without that, koto's answers read as unreadable, and the step fails and says koto
+      doesn't know the session, so it isn't taken for a change in koto's answers.
+- [ ] A permission request is allowed only when it's this session's, for the shell tool,
+      unshortened, and its whole text is the `hold.sh` command asked for. Any other is denied
+      and recorded as a failure. A command that runs with no request ends the steps.
+- [ ] The dispatch and the steps stop at seven minutes whatever is running, and removal ends
+      by ten. A step that never finishes is recorded as failed and the session is removed. A
+      test holds both with a clock it controls.
+- [ ] On every way out, `SIGINT`, `SIGTERM` and `SIGHUP` included, it releases every
+      `hold.sh`, stops and cleans up that one session, closes bunki-core's input and removes
+      its folder. Before either niwa verb it reads the session back and goes on only when the
+      id and the name both match. With a second session listed by the stand-in niwa, a test
+      finds no message, stop or cleanup for it.
+- [ ] A cleanup refused for `instance-in-use` alone is tried again about every ten seconds for
+      at most two minutes. Any other reason stops it at once. Then it prints the id, what niwa
+      says is in the way and the plain `niwa cleanup -- <id>`, writes the record with
+      `remove-a-session` failed, and exits 2. It never prints niwa's option that discards
+      unpushed work. Tests cover a refusal that clears, one that doesn't and a different one.
+- [ ] The record is in the form `scripts/check-window-record.sh` accepts: a test writes one
+      with every step passing and the check takes it, with the newest versions supplied to
+      it. A run that couldn't try the steps writes nothing. A failure's text comes from fixed
+      sentences, and holds no path, workspace, session name or line of the conversation.
+- [ ] A version that can't be read, or isn't in a strict form, is exit 2. Claude Code's comes
+      from the session's own conversation record.
+- [ ] `core/tools/handrun` has the `TestMain` that runs its tests through `core/tools/offreal`,
+      as every Go test package must, and `core/tools/windowlist` shows its form. Its tests put
+      the stand-in niwa on `PATH`, with stand-ins for koto and Claude Code where they're
+      started, and set `HOME` and `CLAUDE_CONFIG_DIR` themselves, so none reaches a decoy.
+- [ ] Each gap below, the only ones step 2's search left, is settled as "What each gap gets", after
+      the Check, proposes: a new test or a new row in the test named here, which its entry then
+      names, or a change to the entry's words. The search read every entry and asked which named test
+      fails if the core stops setting a value the page draws, or the page stops handing it on. It
+      was done by reading; no break was run. So for each new test, the line is broken once, the
+      test is seen to fail, and the line is put back.
+      - `see-what-waits-on-me` and `see-home-summary`: the page handing each session's wait to the
+        rule for what's listed (`ui/src/App.tsx` 343, 344). One assertion in "the page asks for
+        the mode of an unarmed stop only, and draws its answer" (`ui/test/modepoll.test.tsx`)
+        holds both: the session waiting on something else isn't under Turn ended.
+      - `see-which-need-blocks`: the core saying a question doesn't hold its session up
+        (`core/internal/waits/waits.go` 373). No Go test has one; a second need in
+        `TestRaiserRoute`.
+      - `see-what-it-waits-for`: a wait for a time, with that time (`waits.go` 348, 349), and
+        `spot-a-stuck-session`: the reason of a stop with nothing to wake it (`waits.go` 228 to
+        268). A row each in `TestWaitRouteOK`.
+      - `get-notified` and `open-from-notification`: the app receiving what waits, showing the
+        notification and acting on the click (`desktop/src/main/main.ts` 430 to 499,
+        `notifier.ts` 23 to 39). No test runs these lines: `desktop/test/notifications.test.mjs`
+        181 only reads `notifier.ts` as text, and `main.ts` exports nothing a test can import. Their
+        eye lines are reworded to say what a person has to look for.
+      - `sessions-know-i-am-here`: the page being given the browser to watch
+        (`ui/src/main.tsx` 33, `Start.tsx` 103). Every presence test passes a stand-in.
+      - `read-a-conversation`: the 200-line limit (`core/internal/permreq/permreq.go` 478 to 480).
+      - `show-tool-calls`: the next conversation opening with them hidden after they were shown
+        in this one (`App.tsx` 991).
+      - `told-when-out-of-date`: Start going off once the list is lost (`App.tsx` 1049,
+        `NewTask.tsx` 691, 816).
+      - `hold-a-message` and `told-why-not-sent`: clearing or taking back the message of a session
+        no longer listed (`App.tsx` 950, 952). One test through the page holds both.
+      - `read-what-is-asked`: a started core being told its own data folder
+        (`core/cmd/bunki-core/main.go` 299), without which no request gets the warning.
+      - `told-what-to-install`: a page opened with no code asking for the check as it opens
+        (`Start.tsx`, `checkOnOpen`).
+      `use-the-macos-menu` has no test either; its eye line says why, and that stands.
+- [ ] The words of these entries are settled in the list, or the summary says why not. All were
+      found by reading.
+      - `read-a-conversation` says that lines are also dropped once more than 256 sessions have
+        some, or drops the number 200, or a test holds both limits
+        (`core/internal/permreq/permreq.go` 98 to 101 and 461 to 482). It also says, or leaves
+        out for a reason, that a request nobody answers for 45 minutes gets no line.
+      - `settle-an-unfinished-workspace` says a repository can be retried where bunki still can,
+        since some records offer no Retry and say so.
+      - `open-from-notification`'s eye line says the tests start from the click. They don't: what
+        the app does with the click runs in no test.
+      - `get-notified` leaves out one more case: a first question raised before bunki started, by a
+        session bunki doesn't list.
+      - `told-what-to-install`: "too old" is told of the tools, not of the plugin, and a tool bunki
+        couldn't check is reported too.
+      - `see-who-started-whom`: the order follows the role niwa reports, so a session that started
+        others and has no role sits with the workers, and a session not running goes after the
+        running ones only when some session has a role.
+      - `answer-a-permission-request`: the line saying a request has ended lasts only until the
+        conversation is next read.
+- [ ] The rest of step 2's last review is settled, or the summary says why not.
+      - The test `read-start-warnings` names is changed to compare with 20. Today it compares with
+        the constant itself, `MAX_KEPT_STARTS` (`ui/test/home.test.tsx` 1181 to 1189).
+      - `follow-system-dark-mode` has a test, or the summary says so, that the window's own controls
+        change colour when the system does (`desktop/src/main/window.ts` 133 to 141).
+        `desktop/test/windows.test.mjs` 144 holds both sets of colours, and the entry can name it,
+        but it never runs the change.
+      - The list's words on what the check can't notice include a test that never really runs
+        because a condition or a list outside its own lines ends it early. Its words on naming a
+        test say that a part of the page tested alone doesn't show the page hands it what it needs.
+      - The PRD and the design say three entries rest on a person's eye, `use-the-macos-menu`
+        the third, and the design no longer says that no step sets `BUNKI_TASK_LIST_DOC`. The
+        design's table of entries, or a line under it, gives the list's 54 rather than 52: it
+        lacks `use-the-macos-menu` and `settle-an-unfinished-workspace`.
+      - The list check's "no step runs it" message also says what makes it pass over a step that is
+        there (an `if:`, `continue-on-error`, a `working-directory`) and over a Go file that isn't
+        built on Linux, and a comment says its pattern for page test files mirrors
+        `ui/scripts/test.mjs` (`core/tools/windowlist/ci.go` 459 to 497).
+      - Two comments are put right: what `skipped` means in `core/tools/windowlist/main.go` 134 to
+        158, which is set for every refused test, and what the 20 rounds wait for in
+        `ui/test/makeskills.test.tsx` 134.
+- [ ] What bunki does isn't changed: `git diff --stat` over `ui/src`, `desktop/src` and
+      `core/internal` shows only what the comparison test needs exported, if anything, and the
+      summary names it.
+
+**Check**: from the repository root, with the work committed and no real session started:
+
+1. Run `scripts/hand-run_test.sh` and see it pass. Run `go test ./core/tools/handrun` and see
+   it pass. Both use the stand-in niwa or a stand-in command. Run
+   `go test -run '^TestEveryTestPackageUsesRun$' ./core/tools/offreal` and see it pass.
+2. Run `env -u NIWA_CALLER_KEY scripts/hand-run.sh 0.0.0; echo $?`. See `2`, a message naming
+   the missing key, no session started and no `docs/window-hand-run.md`.
+3. Add a throwaway entry with a `hand:` line to `docs/window-list.md` and run the tests of
+   `core/tools/handrun`. See one fail and name the entry. Undo it.
+4. In the command, leave out the wait for a refused cleanup, then the comparison of the name
+   before removal, one at a time. See a test fail for each, and undo each.
+5. Run `go run ./core/tools/windowlist` and see it exit 0. Run `shellcheck scripts/*.sh` and
+   the lint, read-only and guard checks `CLAUDE.md` lists, and see them pass: the command is a
+   new place in the repository that starts niwa.
+
+**What each gap gets**, as step 2 proposes it. None goes to the hand run: it opens no window, and a
+hosted test can hold every one of these that isn't about the desktop itself.
+
+- `see-what-waits-on-me`: a test is written. One assertion in a page test that already draws the list
+  holds it.
+- `see-home-summary`: a test is written. The same assertion holds it, since both take the wait from
+  the same two lines.
+- `see-which-need-blocks`: a test is written. The core alone decides this, and one more need in
+  `TestRaiserRoute` shows it.
+- `see-what-it-waits-for`: a test is written. A row in `TestWaitRouteOK` gives a wait for a time.
+- `spot-a-stuck-session`: a test is written. A row in the same test gives a stop with nothing to wake
+  it.
+- `get-notified`: reworded. The eye line should say that no test runs the app's part, from what the
+  page sends to the notification, because a person has to see it on a real desktop anyway.
+- `open-from-notification`: reworded. The eye line says the tests start from the click, which isn't
+  so; the person's look has to cover the click, the window coming forward and the session opening.
+- `sessions-know-i-am-here`: a test is written. A page started the way the window starts it, with the
+  test's own browser, shows that it's watched; no stand-in can.
+- `read-a-conversation`: a test is written, for the 200 lines, since a core test can add 201. The 256
+  sessions go into the words, or the number leaves them, as the next criterion says.
+- `show-tool-calls`: a test is written. A page test can show the calls in one conversation, open
+  another and look.
+- `told-when-out-of-date`: a test is written. A page test can fail the list with the form open and
+  see Start go off.
+- `hold-a-message`: a test is written. Pressing Withdraw and Clear on messages of a session no longer
+  listed is a page test.
+- `told-why-not-sent`: a test is written, the same one, with a message handed back.
+- `read-what-is-asked`: a test is written. A started core given a request that names its data folder
+  shows the warning, and losing it would matter most of all these.
+- `told-what-to-install`, only possibly a gap: a test is written. Opening the page with no code and
+  seeing it ask for the check is a small page test, and settles the doubt.
+
+**What step 2's search found**, for every entry of the list. The search is done and isn't repeated;
+the full titles are in the list. "Named" is a test step 2 added to the entry because of it.
+
+Already held by the tests they name, nothing missing:
+
+- `open-to-sessions`, `told-to-sign-in`, `reopen-running-app`, `choose-workspace`,
+  `several-windows`, `move-and-size-window`, `follow-system-dark-mode` (but for the window's own
+  controls, above), `get-around-by-keyboard`, `see-workspace-sessions`, `switch-to-flat-list`,
+  `read-back-to-the-start`, `read-formatted-messages`, `follow-workflow-steps`,
+  `stay-up-to-date`, `remove-a-session`, `answer-only-on-purpose`, `decline-with-a-message`,
+  `start-a-session`, `read-start-warnings`.
+- `keep-sessions-after-quitting`: its test and its hand step.
+
+Named, nothing missing:
+
+- `told-why-it-stopped`: `TestExchange`.
+- `open-links-in-browser`: the misclick test of a card arriving under the pointer.
+- `see-who-started-whom`: "a dispatched task is drawn inside the item of the task that dispatched
+  it", `TestTaskListFixtures`.
+- `fold-a-branch`: "Esc outside a field goes home ...", the `modepoll` test, `TestEndToEndMode`.
+- `tell-session-state`: `TestEndToEnd` and two of `lost.test.tsx`, a failed poll and a task whose
+  instance is gone.
+- `recognise-by-name-and-age`: `TestTaskListFixtures`.
+- `told-what-cannot-be-read`: "a root whose lineage can't be read ...", "treeRead keeps ok, ...",
+  `TestTaskListFixtures`, `TestLineageEndToEnd`, `TestNeedsFixtures`, `TestHeldMessages`.
+- `read-a-need-in-full`: `TestReadShowsTextAndChoicesThroughShown`.
+- `told-why-nothing-shows`: `TestConversationShowsAnUnknownCommand`, `TestGuard`, "a selected task
+  that drops out of the list keeps its conversation ...".
+- `send-a-message`: "Decline and send on a Waiting task ...".
+- `interrupt-a-session`: the misclick test.
+- `answer-a-permission-request`: `TestAnswerNotDelivered`, `TestAnswerOutcomes`.
+- `answer-in-the-terminal`: `TestHookUnavailableDispatchesWithoutPlugin`.
+- `choose-how-it-runs`: "starting a session closes the form ...", `TestStartTaskShapes`,
+  `TestWorkspacesSayWhichRunSkills`.
+- `keep-a-draft`: two of `setup.test.tsx`, a start that fails while signed out and Check again on
+  the band, and `TestStartTaskShapes`.
+- `start-in-another-workspace`: "two windows on two workspaces each list their own sessions, ...".
+- `make-a-workspace`: `TestMakeRefusals`.
+- `settle-an-unfinished-workspace`: "page: a retry niwa refuses ...", `TestDismissMake`,
+  `TestMakeAfterRestart`.
+
+Something missing, with no existing test; what is missing is in the criterion above:
+
+- `told-what-to-install`: named two of `toolcheck.test.mjs`, one each of `installed.test.mjs` and
+  `setup.test.tsx`, `TestSetupSecondLineTurnsARefusedStartIntoAnAcceptedOne` and
+  `TestResolveKeepsOnlyExistingDirectories`.
+- `see-what-it-waits-for`: named `TestWaitRouteOK`, "a Your-turn row waiting on checks ..." and
+  "the wait lines are worked out against a clock that moves on: ...".
+- `spot-a-stuck-session`: named `TestScriptWaits` and the `modepoll` test.
+- `see-home-summary`: named "three trees, each with one item, ...", `TestMarks`,
+  `TestNeedsFixtures`, `TestWaitRouteOK`, `TestLineageEndToEnd`, `TestConversationFixtures`.
+- `see-what-waits-on-me`: named "on opening, the main area shows the home view: ...", "a second
+  click on the selected session, ...", `TestMarks`, `TestWaitRouteOK`, `TestLineageEndToEnd`.
+- `see-which-need-blocks`: named "the page reads each need's raiser by name under its tree, ...".
+- `get-notified`: named two of `ui/test/bridge.test.tsx` and one each of
+  `desktop/test/bridge.test.mjs`, `notify.test.mjs` and `installed.test.mjs`.
+- `open-from-notification`: named "a listener hears only what it expects, ...".
+- `sessions-know-i-am-here`: named `TestAFailedTakeIsFailedAndNotRunAgain`.
+- `show-tool-calls`: named `TestConversationFixtures`.
+- `hold-a-message`: named the misclick test, a double click with a permission request waiting, "a
+  task that can't take messages ..." and `TestHeldElsewhereCarriesTheState`.
+- `told-why-not-sent`: named "a send that didn't go keeps the Interrupt choice ...", "a task that
+  can't take messages ...", `TestRefusalsAndDeclined`, `TestEndToEnd`.
+- `read-what-is-asked`: named `TestTouchesBunki`, `TestTouchesBunkiSpellings`,
+  `TestEditTouchesBunki`.
+- `read-a-conversation`, `told-when-out-of-date`: nothing to name; the rest is already held.
+- `use-the-macos-menu`: no test, an eye line only.
+
+**Dependencies**: Step 2
+
+**Files**: `scripts/hand-run.sh`, `scripts/hand-run_test.sh`, `core/tools/handrun/`,
+`core/tools/fakeniwa/` where a refusal or the name's form is missing,
+`.github/workflows/ci.yml` (the wrapper's test, and the new files in the `skeleton` job's
+list), `CLAUDE.md` for any command CI gains, `docs/notes/` for the notes on the command, and
+`docs/window-list.md` for the tests its entries gain and any wording or `hand:` line corrected,
+`core/tools/windowlist/` for the message and its comments,
+`docs/prds/PRD-window-keep-list.md`, `docs/designs/DESIGN-window-keep-list.md`, and `ui/test/`, `desktop/test/`,
+`core/cmd/bunki-core/` and `core/internal/permreq/` for the new tests and rows
 
 ### Step 4: a releaser and a contributor are told the rule where they already look
 
