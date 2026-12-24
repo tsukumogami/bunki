@@ -28,21 +28,36 @@ interface Props {
   onAnswered: () => void;
 }
 
+// linesOf draws lines, each with its line break but the text's last.
+function linesOf(lines: string[], last: boolean) {
+  return lines.map((line, i) => (
+    <span key={i} className={line.includes("\t") ? "text-line tabbed" : "text-line"}>
+      {last && i === lines.length - 1 ? line : line + "\n"}
+    </span>
+  ));
+}
+
 // CardText draws the card's text with each line as a block of its own, so
 // that the piece of a long line that wraps is set in from the edge the lines
 // start at (.text-line). The page's labels and markers stand at that edge, so
 // a wrapped piece never reads as one, or as a new line. Each block keeps its
 // line break, so the text is whole and copies as it is. It's drawn again only
 // when the text changes, not on every refresh.
-const CardText = memo(function CardText({ text }: { text: string }) {
-  const lines = text.split("\n");
+//
+// text is what the card showed first and whole all of it, once shown. The
+// lines of text stay the same elements then, since the browser holds the
+// reader's place by one of them; with them gone it holds the buttons, and the
+// reader lands at the text's end. The other lines come as one new element:
+// adding lines to a list React has already drawn takes it time in the square
+// of their number, seconds for a file of 45,000 lines.
+const CardText = memo(function CardText({ text, whole }: { text: string; whole: string }) {
+  const lines = whole.split("\n");
+  const first = text.split("\n").length;
+  const more = lines.length > first;
   return (
     <pre className="text">
-      {lines.map((line, i) => (
-        <span key={i} className={line.includes("\t") ? "text-line tabbed" : "text-line"}>
-          {i < lines.length - 1 ? line + "\n" : line}
-        </span>
-      ))}
+      {linesOf(lines.slice(0, first), !more)}
+      {more && <span>{linesOf(lines.slice(first), true)}</span>}
     </pre>
   );
 });
@@ -124,10 +139,7 @@ export function PermissionCard({ taskId, card, fetchFn, onRefused, onAnswered }:
     <section className="permission-card" aria-label="Permission request">
       <p className="label">Asks to use {card.tool}</p>
       {card.touches_bunki && <p className="warning">This touches bunki's own files.</p>}
-      {/* The key draws the whole text as a new element: adding lines to
-          a list React has already drawn takes it time in the square of
-          their number, seconds for a file of 45,000 lines. */}
-      <CardText key={`${card.id} ${shownAll ? "whole" : "part"}`} text={text} />
+      <CardText key={card.id} text={card.text} whole={text} />
       {/* The line stays once all is shown, unseen but taking the room it
           took, with SHOWN_ALL over it: without it the buttons would move up
           to where Show all stood. CardPlace (cardPlace.tsx) keeps them clear

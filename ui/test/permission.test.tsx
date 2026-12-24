@@ -244,6 +244,21 @@ test("Show all keeps its line, unseen and with the same words, above both button
   await act(() => root.unmount());
 });
 
+test("Show all keeps the lines already drawn, so the reader's place holds", async () => {
+  // The browser holds the reader's place by a line on the screen. Were the
+  // lines drawn anew, it would hold the buttons under them instead, and take
+  // the reader past the text just asked for.
+  const c: Card = { ...long, text: "one\ntwo\nthr", full_text: "one\ntwo\nthree\nfour\nfive" };
+  const { container, root } = await render(<PermissionCard taskId="d1" card={c} fetchFn={async () => reply(200, {})} onAnswered={() => {}} />);
+  const lines = () => elements(container).filter((e) => e.getAttribute("class") === "text-line");
+  const drawn = lines();
+  assert.deepEqual(drawn.map((e) => e.textContent), ["one\n", "two\n", "thr"]);
+  await clickButton(container, "Show all");
+  assert.deepEqual(lines().map((e) => e.textContent), ["one\n", "two\n", "three\n", "four\n", "five"]);
+  drawn.forEach((e, i) => assert.ok(lines()[i] === e, `line ${i + 1} is drawn anew`));
+  await act(() => root.unmount());
+});
+
 // shortenedLine is what a card says under its text when it's shortened.
 function shortenedLine(text: string, full: string | undefined): string {
   const { full_text: _, ...rest } = long;
