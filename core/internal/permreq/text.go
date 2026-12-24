@@ -393,8 +393,9 @@ func wordEnd(r rune) bool {
 	return unicode.IsSpace(r) || strings.ContainsRune(";|&<>()=,:'\"`{}", r)
 }
 
-// jsonUnescape decodes the JSON escapes in s that can spell a path: `\/`,
-// `\\`, `\"` and `\uXXXX`. Any other backslash is kept as it is.
+// jsonUnescape decodes the JSON escapes in s that can spell a path, `\/`,
+// `\\`, `\"` and `\uXXXX`, or end one, `\n`, `\r` and `\t`. Any other
+// backslash is kept as it is.
 func jsonUnescape(s string) string {
 	if !strings.Contains(s, `\`) {
 		return s
@@ -408,6 +409,9 @@ func jsonUnescape(s string) string {
 		switch c := s[i+1]; c {
 		case '/', '\\', '"':
 			out.WriteByte(c)
+			i++
+		case 'n', 'r', 't':
+			out.WriteByte(map[byte]byte{'n': '\n', 'r': '\r', 't': '\t'}[c])
 			i++
 		case 'u':
 			if i+6 <= len(s) {

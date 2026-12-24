@@ -293,6 +293,10 @@ func TestEditTouchesBunki(t *testing.T) {
 		{"an unknown field's value after a line break", "Edit", `{"file_path":"/w/a","old_string":"x","new_string":"y","to":"a\n` + in + `"}`, true},
 		{"an unknown field's name", "Edit", `{"file_path":"/w/a","old_string":"x","new_string":"y","` + in + `":1}`, true},
 		{"deep in an unknown field", "NotebookEdit", `{"notebook_path":"/w/n","new_source":"y","o":{"to":["~/.config/bunki/core/x"]}}`, true},
+		{"a glob in an unknown field, before a line break", "Edit", `{"file_path":"/w/a","old_string":"x","new_string":"y","to":"~/.config/bun*/core\nx"}`, true},
+		{"a glob at an unknown field's end, before a line break", "Edit", `{"file_path":"/w/a","old_string":"x","new_string":"y","to":"rm ~/.config/bunki/co*\nx"}`, true},
+		{"a glob in an unknown field, before a tab", "Edit", `{"file_path":"/w/a","old_string":"x","new_string":"y","to":"~/.config/bunki/co*\tx"}`, true},
+		{"a glob in an unknown field that names another", "Edit", `{"file_path":"/w/a","old_string":"x","new_string":"y","to":"~/.config/bunki/zo*\nx"}`, false},
 		{"an unknown field elsewhere", "Edit", `{"file_path":"/w/a","old_string":"x","new_string":"y","to":"/w/b"}`, false},
 		{"none", "Edit", `{"file_path":"/w/a","old_string":"x","new_string":"y"}`, false},
 	} {

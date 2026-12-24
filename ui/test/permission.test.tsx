@@ -246,8 +246,11 @@ test("a wrapped piece of a line is set in from where lines start", () => {
   const css = readFileSync("src/styles.css", "utf8");
   const rule = /\n\.permission-card \.text-line \{([^}]*)\}/.exec(css)?.[1] ?? "";
   assert.match(rule, /display: block;/);
-  assert.match(rule, /padding-left: var\(--s-4\);/);
-  assert.match(rule, /text-indent: calc\(-1 \* var\(--s-4\)\);/);
+  assert.match(rule, /padding-left: var\(--s-5\);/);
+  assert.match(rule, /text-indent: calc\(-1 \* var\(--s-5\)\);/);
+  // A tab stop is counted from the padded edge, so a tab is as wide as the
+  // indent, or the stops wouldn't fall where the line starts.
+  assert.match(rule, /tab-size: var\(--s-5\);/);
 });
 
 test("Deny on a shortened card posts deny without Show all", async () => {

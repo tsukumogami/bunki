@@ -704,11 +704,14 @@ time,
 }
 
 /* The labels and markers of the card's text stand at its left edge, and the
-   piece of a long line that wraps is set in from them. */
+   piece of a long line that wraps is set in from them. The indent is one tab
+   wide because tab stops are counted from the padded edge: with any other
+   width they'd be out of step with the line's start. */
 .permission-card .text-line {
   display: block;
-  padding-left: var(--s-4);
-  text-indent: calc(-1 * var(--s-4));
+  padding-left: var(--s-5);
+  text-indent: calc(-1 * var(--s-5));
+  tab-size: var(--s-5);
 }
 
 .permission-card .warning {
