@@ -277,3 +277,67 @@ exit 1
 		t.Fatalf("Dispatch answered before niwa finished its rollback: %v", err)
 	}
 }
+
+// warningNiwa writes a fake niwa that prints errText on standard error, then
+// out, and exits with code.
+func warningNiwa(t *testing.T, errText, out string, code int) string {
+	t.Helper()
+	bin := recordingNiwa(t, out, code)
+	if err := os.WriteFile(filepath.Join(bin, "err"), []byte(errText), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(bin, "niwa")
+	script := strings.Replace(readBeside(t, bin, "niwa"), "#!/bin/sh\n", "#!/bin/sh\n/bin/cat \"${0%/*}/err\" >&2\n", 1)
+	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return bin
+}
+
+func TestDispatchKeepsNiwasOwnWarnings(t *testing.T) {
+	const noAuthority = "niwa dispatch: warning: the dispatch holds no authority, and its parent session is recorded as stripped: no caller"
+	// Longer than a pipe holds, so a reader that stopped would stall niwa.
+	noise := strings.Repeat("cloning into a folder\n", 20_000)
+	long := "niwa: warning: " + strings.Repeat("é", maxWarningLine)
+	many := strings.Repeat("niwa: warning: again\n", maxWarnings+3)
+	for _, c := range []struct {
+		what    string
+		errText string
+		lines   []string
+		leftOut int
+	}{
+		{"nothing printed", "", nil, 0},
+		{"no warning among the lines", "niwa dispatch: using --permission-mode default\nerror: made up\nthe warning: is not at the start\n", nil, 0},
+		{"both of niwa's prefixes", noAuthority + "\nniwa: warning: could not mark /w/x to be kept\r\n",
+			[]string{noAuthority, "niwa: warning: could not mark /w/x to be kept"}, 0},
+		{"a last line with no newline", "applied\n" + noAuthority, []string{noAuthority}, 0},
+		{"after more than a pipe holds", noise + noAuthority + "\n" + noise, []string{noAuthority}, 0},
+		{"one line longer than a pipe holds", strings.Repeat("x", 1<<20) + "\n" + noAuthority + "\n", []string{noAuthority}, 0},
+		{"a line git printed, with a token in its address",
+			"warning: fatal: unable to access 'https://git.test/x.git?access_token=FAKESECRET/': no route\nwarning: a hint without one\n", nil, 2},
+		{"an address in a warning of niwa's own", "niwa: warning: could not refresh https://u:FAKESECRET@git.test/x\n" + noAuthority + "\n", []string{noAuthority}, 1},
+		{"an on-reap command's output", "niwa: warning: on-reap for session s1: exit 1: FAKESECRET\n" +
+			"niwa: warning: the on-reap command didn't succeed for session s1 (FAKESECRET), so it runs again\n", nil, 2},
+		{"a line over the cap", long + "\n", []string{"niwa: warning: " + strings.Repeat("é", (maxWarningLine-len("niwa: warning: "))/2) + "…"}, 0},
+		{"more than the cap", many, strings.Split(strings.TrimSpace(strings.Repeat("niwa: warning: again\n", maxWarnings)), "\n"), 3},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			r := Runner{SearchPath: []string{warningNiwa(t, c.errText, started, 0), "/bin", "/usr/bin"}}
+			a := r.Dispatch(context.Background(), t.TempDir(), DispatchRequest{Prompt: mustPrompt(t, "x")})
+			if a.Outcome != Started {
+				t.Fatalf("Dispatch = %+v, want started whatever standard error holds", a)
+			}
+			if !slices.Equal(a.Warnings.Lines, c.lines) || a.Warnings.LeftOut != c.leftOut {
+				t.Fatalf("warnings = %d left out, lines %q; want %d and %q", a.Warnings.LeftOut, a.Warnings.Lines, c.leftOut, c.lines)
+			}
+		})
+	}
+
+	t.Run("a refusal has none", func(t *testing.T) {
+		r := Runner{SearchPath: []string{warningNiwa(t, noAuthority+"\n", `{"schema":"niwa.refusal/v1","reason":"disk-floor"}`, 1), "/bin", "/usr/bin"}}
+		a := r.Dispatch(context.Background(), t.TempDir(), DispatchRequest{Prompt: mustPrompt(t, "x")})
+		if a.Outcome != Refused || len(a.Warnings.Lines) != 0 || a.Warnings.LeftOut != 0 {
+			t.Fatalf("Dispatch = %+v, want a refusal with no warnings", a)
+		}
+	})
+}

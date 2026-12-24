@@ -1254,7 +1254,22 @@ with the form's "Started. The session shows in the list in a moment." over
 it (`startedNotice` in `App.tsx`), until a read of that session holds more
 items than the first read after the start, or the person goes elsewhere;
 with no session named it stays until the person moves, and a start in
-another workspace shows in that workspace's window only, with the same notice. The home view takes its count of working sessions and
+another workspace shows in that workspace's window only, with the same notice.
+What niwa warned of on standard error as it started the session shows there
+too, above the conversation, until the person presses Dismiss
+(`StartWarningsView` in `ui/src/NewTask.tsx`). The start's answer carries it as
+`warnings` and `warnings_left_out`, each left out when empty. The filter in
+`core/internal/niwarun/dispatch.go` (`warningLines`) reads every line as it
+comes, so niwa never waits on a full pipe, and keeps the first 20 that start
+with `niwa dispatch: warning:` or `niwa: warning:`, each cut at 1,000 bytes;
+`shown.Show` then escapes them. Any other `warning:` line, a line holding `://`
+and niwa's lines about an on-reap command are counted and kept nowhere, since
+git's messages, an address and that command's output can hold a credential, and
+the notice says how many were left out. A line that's no warning is dropped.
+The browser keeps the warnings of the last 20 starts under
+`bunki.start.warnings` in `localStorage` (`keepWarnings` in `ui/src/api.ts`),
+by session, so they survive a reload; a start that names no session shows its
+warnings over the home view, in that load only. The home view takes its count of working sessions and
 its trees, items, lines and Turn ended from the `Rail` the band draws, so
 it draws exactly what the band does; its counts line reads "N working · M waiting on
 you", with the band's ending while some needs can't be read, and only "N

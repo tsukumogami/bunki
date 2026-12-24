@@ -9,6 +9,7 @@ import {
   startTask,
   type Fetch,
   type StartTaskResult,
+  type StartWarnings,
 } from "./api";
 import { askGithub, GithubNotice, type GithubProblem } from "./GithubNotice";
 import { EMPTY_FIELDS, MakeForm, MakeNoticeView, withParent, type MakeFields, type MakeNotice } from "./MakeForm";
@@ -222,7 +223,7 @@ interface Props {
   // so the list can be read again at once and the session shown.
   // The root it was started in comes with it, since it may not be the
   // window's workspace.
-  onStarted?: ((id: string, root: string) => void) | undefined;
+  onStarted?: ((id: string, root: string, warnings?: StartWarnings) => void) | undefined;
   // workspace is the root the window shows, if any: the form chooses it
   // once the workspaces document lists it, and again when it changes.
   workspace?: string | null | undefined;
@@ -685,7 +686,7 @@ export function NewTask({ fetchFn, onRefused, onStarted, lost = false, onWorkspa
       setForm(next.form);
       setNotice(next.notice);
       if (r.result === "started") {
-        onStarted?.(r.id, sent.workspace);
+        onStarted?.(r.id, sent.workspace, r.warnings);
       }
       // The core refuses a start while a setup item is failing. The page
       // offers no start then, so this refusal means the setup changed after
@@ -930,6 +931,32 @@ export function NewTaskView({
           Make a workspace
         </button>
       )}
+    </section>
+  );
+}
+
+// leftOutSentence says how many of niwa's warnings aren't shown, and why.
+function leftOutSentence(n: number): string {
+  const [what, them] = n === 1 ? ["1 other warning", "it"] : [`${n} other warnings`, "them"];
+  return `niwa printed ${what}. bunki doesn't show ${them}, because a warning may hold an address or a credential, or there were too many; run niwa in a terminal to see ${them}.`;
+}
+
+// StartWarningsView shows what niwa warned of as it started a session, until
+// the person dismisses it. Each line is a text child, so nothing in it is
+// markup or a link. It takes the look of the notice a removal leaves.
+export function StartWarningsView({ warnings, onDismiss }: { warnings: StartWarnings; onDismiss: () => void }) {
+  return (
+    <section className="remove-notice" aria-label="Warnings from the start">
+      <p>niwa printed warnings as it started this session.</p>
+      {warnings.lines.map((line, i) => (
+        <p key={i} className="detail">
+          {line}
+        </p>
+      ))}
+      {warnings.leftOut > 0 && <p>{leftOutSentence(warnings.leftOut)}</p>}
+      <button type="button" onClick={onDismiss}>
+        Dismiss
+      </button>
     </section>
   );
 }

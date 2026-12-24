@@ -1,6 +1,7 @@
 package niwarun
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -78,6 +79,13 @@ type DispatchRequest struct {
 	Auto   bool
 }
 
+// StartAnswer is a dispatch's answer, and what niwa warned of when it started
+// the task.
+type StartAnswer struct {
+	Answer
+	Warnings Warnings
+}
+
 // Dispatch runs `niwa dispatch --detach --json --interactive
 // --keep-alive=false --permission-mode default --environment - [--name n]
 // [--skill s] -- <prompt>` from dir, the chosen workspace's folder, which must
@@ -87,11 +95,11 @@ type DispatchRequest struct {
 // requests to bunki-core. plugin_dirs is left out when PluginDir is empty.
 // The mode is `default`, so every call the person's rules don't allow raises
 // a request. With req.Auto the arguments are the same but for
-// --interactive, which is left out. A started task's Answer carries its id
-// in ID.
-func (r Runner) Dispatch(ctx context.Context, dir string, req DispatchRequest) Answer {
+// --interactive, which is left out. A started task's answer carries its id
+// in ID and what niwa warned of on standard error in Warnings.
+func (r Runner) Dispatch(ctx context.Context, dir string, req DispatchRequest) StartAnswer {
 	if !filepath.IsAbs(dir) || req.Prompt.s == "" {
-		return Answer{Outcome: Unreadable}
+		return StartAnswer{Answer: Answer{Outcome: Unreadable}}
 	}
 	var plugins []string
 	if r.PluginDir != "" {
@@ -102,7 +110,7 @@ func (r Runner) Dispatch(ctx context.Context, dir string, req DispatchRequest) A
 		PluginDirs []string `json:"plugin_dirs,omitempty"`
 	}{r.SearchPath, plugins})
 	if err != nil {
-		return Answer{Outcome: Unreadable}
+		return StartAnswer{Answer: Answer{Outcome: Unreadable}}
 	}
 	switch {
 	case req.Auto && req.Name.s != "" && req.Skill.s != "":
@@ -141,12 +149,104 @@ func (r Runner) Dispatch(ctx context.Context, dir string, req DispatchRequest) A
 }
 
 // dispatch runs one dispatch invocation and reads its answer.
-func (r Runner) dispatch(ctx context.Context, inv invocation) Answer {
+func (r Runner) dispatch(ctx context.Context, inv invocation) StartAnswer {
+	warned := &warningLines{}
+	inv.warnings = warned
 	res, err := r.run(ctx, inv)
 	if err != nil {
-		return Answer{Outcome: Unreadable}
+		return StartAnswer{Answer: Answer{Outcome: Unreadable}}
 	}
-	return readDispatch(res)
+	a := StartAnswer{Answer: readDispatch(res)}
+	if a.Outcome == Started {
+		a.Warnings = warned.result()
+	}
+	return a
+}
+
+// Caps on what a dispatch's standard error leaves: how many warnings are
+// kept, and how many bytes of each.
+const (
+	maxWarnings    = 20
+	maxWarningLine = 1000
+)
+
+// Warnings are the warnings niwa printed on standard error while it started
+// a task. Lines holds niwa's own, each cut at maxWarningLine bytes and then
+// ending in "…". LeftOut counts the warnings that aren't in Lines: the ones
+// past maxWarnings, and the ones that can hold a credential, which are kept
+// nowhere.
+type Warnings struct {
+	Lines   []string
+	LeftOut int
+}
+
+// ownWarningRe matches a warning niwa dispatch words itself, and
+// anyWarningRe any line marked as a warning. niwa passes git's own messages
+// on as warnings, and git prints an address with whatever token its query
+// holds.
+var (
+	ownWarningRe = regexp.MustCompile(`^niwa(?: dispatch)?: warning: `)
+	anyWarningRe = regexp.MustCompile(`^(?:[^:]+: )?warning:`)
+)
+
+// What marks one of niwa's own warnings that is counted and not kept, since
+// it can hold a credential: an address with a scheme, and the lines about a
+// workspace's on-reap command, which carry that command's error output. A
+// dispatch reaps finished sessions first, so it can print those.
+const (
+	addressMark = "://"
+	onReapMark  = "on-reap"
+)
+
+// warningLines keeps the warnings written to it and drops every other line
+// as it comes, so output before a warning can't push it out. It holds one
+// line at a time, up to its cap, and always takes everything written, so
+// niwa never blocks on a full pipe.
+type warningLines struct {
+	line []byte // the line being read, at most maxWarningLine+1 bytes
+	kept Warnings
+}
+
+func (w *warningLines) Write(p []byte) (int, error) {
+	n := len(p)
+	for len(p) > 0 {
+		part, rest, ended := bytes.Cut(p, []byte("\n"))
+		// One byte past the cap shows that the line was longer.
+		if room := maxWarningLine + 1 - len(w.line); len(part) > room {
+			part = part[:room]
+		}
+		w.line = append(w.line, part...)
+		if ended {
+			w.end()
+		}
+		p = rest
+	}
+	return n, nil
+}
+
+// end takes the line read so far as a whole one.
+func (w *warningLines) end() {
+	line := string(bytes.TrimRight(w.line, "\r"))
+	w.line = w.line[:0]
+	if !anyWarningRe.MatchString(line) {
+		return
+	}
+	if !ownWarningRe.MatchString(line) || strings.Contains(line, addressMark) ||
+		strings.Contains(line, onReapMark) || len(w.kept.Lines) == maxWarnings {
+		w.kept.LeftOut++
+		return
+	}
+	if cut := clip(line, maxWarningLine); cut != line {
+		line = cut + "…"
+	}
+	w.kept.Lines = append(w.kept.Lines, line)
+}
+
+// result is what was kept once niwa has exited, a last line with no newline
+// included.
+func (w *warningLines) result() Warnings {
+	w.end()
+	return w.kept
 }
 
 // readDispatch reads a dispatch run's output: a niwa.dispatch/v1 document on
