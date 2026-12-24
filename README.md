@@ -181,7 +181,8 @@ Two more are written but not available yet:
 
 See the organization's
 [contributing guide](https://github.com/tsukumogami/.github/blob/main/CONTRIBUTING.md).
-Every pull request runs the checks in `.github/workflows/ci.yml`.
+Every pull request runs the checks in `.github/workflows/ci.yml`, a draft only
+the Linux ones until it's marked ready.
 [How bunki works](docs/bunki-core.md) says how to build and run it from a
 clone. [The owner's checklist](docs/release/owner-setup.md) covers what the
 project's owner sets up for releases.

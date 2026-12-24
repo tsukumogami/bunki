@@ -41,7 +41,7 @@ const (
 	eventEnded      = "ended"
 	eventRemoved    = "removed"
 	eventActed      = "acted"
-	eventRequest    = "request" // a permission request has ended
+	eventRequest    = "request" // a permission request or a question has ended
 )
 
 // actMessage is the act of sending a message.

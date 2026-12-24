@@ -28,6 +28,10 @@ type asked struct {
 // ask has the process raise a permission request, as child does: a reply that
 // comes once the process has exited is dropped.
 func (p *fakeProcess) ask(input string, slow chan struct{}) asked {
+	return p.raise(child.Request{ID: "theirs", Tool: "Bash", Input: json.RawMessage(input)}, slow)
+}
+
+func (p *fakeProcess) raise(req child.Request, slow chan struct{}) asked {
 	a := asked{slow: slow, reply: make(chan child.Answer, 1)}
 	ctx, end := context.WithCancelCause(context.Background())
 	go func() {
@@ -35,7 +39,7 @@ func (p *fakeProcess) ask(input string, slow chan struct{}) asked {
 		end(child.ErrExited)
 	}()
 	go func() {
-		got := p.answer(ctx, child.Request{ID: "theirs", Tool: "Bash", Input: json.RawMessage(input)})
+		got := p.answer(ctx, req)
 		if a.slow != nil {
 			<-a.slow
 		}
@@ -161,6 +165,32 @@ func TestAnActRefusesOpenRequests(t *testing.T) {
 				t.Errorf("the log holds what was asked, or can't be read: %v", err)
 			}
 		})
+	}
+}
+
+// A question the agent asked is refused as a permission request is, and what it
+// asked stays out of the log.
+func TestAStopRefusesAnOpenQuestion(t *testing.T) {
+	w := newWorld(t)
+	m := w.open()
+	s := w.start()
+	task := string(s.DispatchID)
+	w.requests.Viewed("w", task, true)
+	q := w.procs.latest().raise(child.Request{ID: "theirs", Tool: "AskUserQuestion", Question: true,
+		Input: json.RawMessage(`{"questions":[{"question":"hunter2?","header":"h","options":[{"label":"yes"},{"label":"no"}]}]}`)}, nil)
+	eventually(t, "the question", func() bool { return w.requests.Question(task) != nil })
+	if err := m.Stop(t.Context(), s.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := q.get(t); got.Allow || got.ByPerson {
+		t.Errorf("the session was told %+v", got)
+	}
+	w.wantEnded(s, "refused stopped")
+	w.restart()
+	w.wantEnded(s, "refused stopped")
+	data, err := os.ReadFile(filepath.Join(w.path, logPath(s.ID)))
+	if err != nil || strings.Contains(string(data), "hunter2") {
+		t.Errorf("the log holds what was asked, or can't be read: %v", err)
 	}
 }
 

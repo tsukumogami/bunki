@@ -121,7 +121,7 @@ const (
 	HandOffNotDelivered = pagedata.NoticeNotDelivered
 )
 
-// The outcomes ApplyAnswer gives besides applied.
+// The outcomes ApplyAnswer and Hosted.AnswerQuestion give besides applied.
 const (
 	// AnswerEnded: the request isn't the task's current one any more, or
 	// a reading has marked it ended in the session.
@@ -133,6 +133,9 @@ const (
 	// the digest of its whole text, so nothing shows the person read it all;
 	// the request keeps waiting.
 	AnswerNotShown = "not_shown"
+	// AnswerNotChosen: what was sent for a question isn't an answer to it; the
+	// question keeps waiting. Only Hosted gives it.
+	AnswerNotChosen = "not_chosen"
 )
 
 // ShownDigest is the digest an allow for a shortened request carries: the

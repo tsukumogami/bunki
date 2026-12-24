@@ -110,12 +110,18 @@ type Answer struct {
 	Allow bool
 	// ByPerson says a person gave this answer by clicking. An Allow without it
 	// is sent as a deny. readonlycheck lets only permreq's Hosted.ApplyAnswer
-	// set it, and no JSON can.
+	// and Hosted.AnswerQuestion set it, and no JSON can.
 	ByPerson bool `json:"-"`
 	// Message tells the agent why it was denied.
 	Message string
+	// Answers are what the person chose, by the text of each question they
+	// answered. An allowed question needs at least one, and each has to be to a
+	// question the request asks; nothing else may have any. An Allow that breaks
+	// this is sent as a deny.
+	Answers map[string]string
 	// Input is a changed input for the tool; nil keeps the request's own. No
-	// allow may change it yet, so an Allow that sets it is sent as a deny.
+	// allow may change it, so an Allow that sets it is sent as a deny: a
+	// question's answers go in Answers.
 	Input json.RawMessage
 	// Handed is called once, after the reply was queued or dropped, and says
 	// whether the request was still open then. It may be nil.
