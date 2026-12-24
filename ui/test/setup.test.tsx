@@ -808,7 +808,8 @@ test("a start answered after a failing item closed the form still opens its sess
   });
 });
 
-// Every way out of the form counts as a pick (bunki#112), these two included.
+// Every way the person leaves the form counts as a pick (bunki#112), these two
+// included.
 test("Esc pressed while a start waits for its answer goes home, and the answer leaves the home view there", async (t) => {
   const core = new FakeCore();
   const { fetch, answer } = heldStart(core);
