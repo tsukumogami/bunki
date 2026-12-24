@@ -1,6 +1,6 @@
 # Packages
 
-Read this before changing how the deb, the tarball, the zips, the disk images or the icon are built or checked.
+Read this before changing how the deb, the tarball, the zips, the disk images or the icon are built or checked. The commands these notes describe are in [CLAUDE.md](../../CLAUDE.md#build-and-test).
 
 ## Names, icons and the Linux packages
 

@@ -1,6 +1,6 @@
 # The desktop app's windows
 
-Read this before changing the app's windows, navigation, preload bridge, notifications, quitting or fuses.
+Read this before changing the app's windows, navigation, preload bridge, notifications, quitting or fuses, or how bunki-core itself shuts down.
 
 ## Workspaces and windows
 

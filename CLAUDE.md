@@ -16,19 +16,25 @@ the pages below. Before you change something, read the page its subject belongs
 to, and put your change's own notes there, not here. A subject with no page gets
 a new one under `docs/notes/` and a line in this table.
 
+By folder: for `ui/`, read the two `ui-` pages. For `core/`, read
+`core-guards.md` and the `core-` page that names your package or subject. For
+`desktop/`, read the `desktop-` page that names your subject, or `packaging.md`
+for its build and package scripts. For `packaging/`, read `packaging.md` or
+`releases.md`.
+
 | Read | when a change touches |
 |------|-----------------------|
-| [core-sessions.md](docs/notes/core-sessions.md) | how bunki-core runs niwa: the task list, starts, sends, held messages, makes, the conversation reader, removal, lineage |
-| [core-marks.md](docs/notes/core-marks.md) | a session's mark, the hand-off notice, sending to a waiting session, signals that leave the window |
-| [core-koto-reads.md](docs/notes/core-koto-reads.md) | the steps, needs, wait, raiser and mode routes, `core/internal/kotorun`, the schemas |
-| [core-permission-requests.md](docs/notes/core-permission-requests.md) | the plugin, `bunki-core hook`, `core/internal/permreq`, the permission card, the change count |
+| [core-sessions.md](docs/notes/core-sessions.md) | how bunki-core runs niwa: the task list, starts, sends, held messages, makes, the conversation reader, removal, lineage; `core/internal/niwarun`, `tasks`, `held`, `makes`, `skills`, `transcript`, `lineage` |
+| [core-marks.md](docs/notes/core-marks.md) | a session's mark, the hand-off notice, sending to a waiting session, signals that leave the window; `core/internal/marks` |
+| [core-koto-reads.md](docs/notes/core-koto-reads.md) | the steps, needs, wait, raiser and mode routes, the schemas; `core/internal/kotorun`, `steps`, `needs`, `waits` |
+| [core-permission-requests.md](docs/notes/core-permission-requests.md) | the plugin, `bunki-core hook`, the permission card, the change count; `core/internal/permreq`, `hookclient`, `shown` |
 | [core-own-sessions.md](docs/notes/core-own-sessions.md) | `core/internal/sessions`, `core/internal/hostlib`, `permreq.Hosted` |
 | [core-guards.md](docs/notes/core-guards.md) | anything bunki-core writes, dials, imports or runs, an API route, `core/internal/child`, `core/internal/wstrust`, `readonlycheck`, `.golangci.yml` |
 | [core-tests.md](docs/notes/core-tests.md) | the scripted session, the fake niwa and koto, the sentinel, the strace allow-list, the timed tests |
 | [ui-look.md](docs/notes/ui-look.md) | the page's styles, tokens, contrast, fonts, Markdown reader and mark drawings |
-| [ui-views.md](docs/notes/ui-views.md) | the rail, the band, the home view, the conversation, the new-session form |
+| [ui-views.md](docs/notes/ui-views.md) | the rail, the band, the home view, the conversation, the new-session form, which of niwa's start warnings show |
 | [desktop-start.md](docs/notes/desktop-start.md) | the toolkit, setup and GitHub checks, how the app starts bunki-core, the tool-check and core-stopped pages |
-| [desktop-windows.md](docs/notes/desktop-windows.md) | the app's windows, navigation, preload, notifications, quitting, fuses |
+| [desktop-windows.md](docs/notes/desktop-windows.md) | the app's windows, navigation, preload, notifications, quitting, fuses, and how bunki-core itself shuts down |
 | [desktop-installed-test.md](docs/notes/desktop-installed-test.md) | `npm run test:installed`, or what it checks |
 | [packaging.md](docs/notes/packaging.md) | how the deb, the tarball, the zips, the disk images and the icon are built and checked |
 | [install-docs.md](docs/notes/install-docs.md) | the README, `docs/install/`, `docs/release/owner-setup.md`, `install.sh` |
@@ -36,6 +42,9 @@ a new one under `docs/notes/` and a line in this table.
 | [ci.md](docs/notes/ci.md) | `.github/workflows/ci.yml`; also read it before merging |
 
 ## Rules for every change
+
+Before merging, read the first paragraph of [ci.md](docs/notes/ci.md): it says
+which jobs to check at the final head.
 
 Every word a person reads on the page or hears from a screen reader, and every
 sentence bunki-core sends for the page, says "session". The names nobody reads
