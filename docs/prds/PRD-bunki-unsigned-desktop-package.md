@@ -123,9 +123,10 @@ installable files: a macOS disk image for Apple Silicon, a macOS disk image for
 Intel, and an Ubuntu 24.04 deb package for amd64. Each is downloadable on its
 own from that build's page, not wrapped in a further archive. Its file name
 names its system, its architecture and the short commit hash it was built from.
-Each is kept for 14 days, which the build page shows as its expiry. A build that fails to produce any
-of the three fails the pull request's checks. A draft pull request runs the Linux
-jobs only (#240). No versioned release is cut by this feature.
+Each is kept for 14 days, which the build page shows as its expiry. A build that
+fails to produce any of the three fails the pull request's checks. A draft pull
+request runs the Linux jobs only (#240). No versioned release is cut by this
+feature.
 
 **R2. What a package holds.** Each package holds the desktop app and a bunki-core
 built from the same commit for the same system and architecture, with the page
