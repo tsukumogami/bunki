@@ -366,6 +366,7 @@ These hold whatever the timing turns out to be:
 - [ ] A session whose background work ends while it's already idle opens a stop.
 - [ ] A session found idle at bunki-core's first look, and already stopped by today's rule, opens none: its mark is committed at once. One idle for under 3 seconds with no turn-end line reads Working at first and opens a stop at that look, settled 3 seconds after the time in its record. A test covers each.
 - [ ] A session that starts working again while its stop is held never shows the stop.
+- [ ] A session that goes idle, busy and idle again between two looks, with no turn-end line for the second stop, settles 3 seconds after the second idle began and not before. What step 2 built keeps the first idle time it saw, as the marker always has, so `Idle.Since` can be early by the time between the two and the stop could show up to 3 seconds too soon. A status record older than the one already seen, read late, doesn't move the time back either. A test covers both.
 - [ ] A stop sets off exactly one wait read, which goes before every other read waiting for a slot. Its tree's needs are read next, so the need is there in one further commit.
 - [ ] A stop in a workspace no interest covers asks koto nothing. When the last window leaves during a hold, the mark is committed as soon as the stop is settled.
 - [ ] The held-message loop and a send work out the mark afresh and don't wait for a held stop.
